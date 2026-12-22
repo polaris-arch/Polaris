@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { UserConfig } from '../../contracts/types';
+import zhCN from '../../i18n/locales/zh-CN.json';
 
 // A real mobile form saves through each consumer; the screenshot is the actual TS settings
 // form with an explicit allowlist. No native service, device, or account is contacted.
@@ -36,7 +37,8 @@ const query = new URLSearchParams(location.search);
 const mode = query.get('mode') || 'ts';
 const observed = query.has('observed');
 const policy = query.has('lan') ? undefined : { mode: 'allowlist', rules: [
-  { sourceCidrs: ['10.0.0.2/32'], network: 'tcp', ports: ['443'], target: 'local' },
+  { sourceCidrs: ['10.0.0.2/32'], network: 'tcp', ports: ['443'],
+    ...(query.has('legacy-forward') ? { target: 'forward', targetCidrs: ['10.90.0.0/24'] } : { target: 'local' }) },
 ] };
 const common = { name: mode + ' node', address: '203.0.113.7', port: 443, meshInboundPolicy: policy };
 const clients = {
@@ -44,7 +46,7 @@ const clients = {
   openconnect: { openconnectSettings: { username: 'fixture', password: 'synthetic', flavor: 'anyconnect' } },
   'openvpn-client': { openvpnClientSettings: { username: 'fixture', password: 'synthetic',
     tls: { certificate: ['-----BEGIN CERTIFICATE-----', 'SYNTHETIC', '-----END CERTIFICATE-----'] } } },
-  'ikev2-client': { ikev2ClientSettings: { pre_shared_key: 'synthetic-key' } },
+  'ikev2-client': { ikev2ClientSettings: { pre_shared_key: 'synthetic-key' }, meshRoutes: ['10.88.0.0/24'] },
 };
 const protocol = query.get('protocol') || 'masque-client';
 const base = mode === 'node'
@@ -162,7 +164,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile mesh inbound p
     }, 30_000);
   }
 
-  for (const protocol of ['wireguard', 'openconnect', 'openvpn-client', 'ikev2-client', 'masque-client'] as const) {
+  for (const protocol of ['wireguard', 'openconnect', 'openvpn-client', 'masque-client'] as const) {
     it(`${protocol} opens with local services and saves explicitly enabled LAN destinations`, async () => {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
       try {
@@ -173,6 +175,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile mesh inbound p
         const destination = page.locator('input[id$="-mesh-lan-cidrs"]');
         expect(await switcher.getAttribute('aria-checked')).toBe('false');
         expect(await destination.count()).toBe(0);
+        if (protocol === 'masque-client') {
+          const name = zhCN.common.viewDetails.replace('{{title}}', zhCN.meshInbound.lanForward);
+          await page.getByRole('button', { name, exact: true }).click();
+          const details = page.getByRole('dialog', { name: zhCN.meshInbound.lanForward, exact: true });
+          await details.getByText(zhCN.meshInbound.masqueLanForwardHint).waitFor();
+          await details.getByRole('button', { name: zhCN.common.close, exact: true }).click();
+        }
         await switcher.click();
         await destination.fill('192.168.1.0/24');
         await destination.press('End');
@@ -188,6 +197,34 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile mesh inbound p
     }, 30_000);
   }
 
+  it('IKEv2 offers local services and preserves an existing downstream restriction', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
+    try {
+      const nodeUrl = `${origin}/__mesh-policy?mode=node&protocol=ikev2-client`;
+      await page.goto(nodeUrl + '&lan');
+      await page.getByRole('button', { name: /隧道入站连接策略 · 本机全部端口/ }).click();
+      expect(await page.getByRole('switch', { name: zhCN.meshInbound.lanForward }).count()).toBe(0);
+
+      await page.goto(nodeUrl);
+      await page.locator('#mnf-target-0').click();
+      await page.getByRole('option', { name: zhCN.meshInbound.local, exact: true }).waitFor();
+      expect(await page.getByRole('option', { name: zhCN.meshInbound.forward, exact: true }).count()).toBe(0);
+
+      await page.goto(nodeUrl + '&legacy-forward');
+      await page.getByText(zhCN.meshInbound.ikev2ForwardUnavailable).waitFor();
+      const destination = page.locator('#mnf-dest-0');
+      expect(await destination.inputValue()).toBe('10.90.0.0/24');
+      expect(await destination.getAttribute('readonly')).not.toBeNull();
+      await page.locator('.m-form-foot .primary').click();
+      await page.waitForFunction(() => (window as any).__meshPolicyTest.saved.length === 1);
+      const saved = await page.evaluate(() => (window as any).__meshPolicyTest.saved[0] as UserConfig);
+      expect(saved.servers[0].meshRoutes).toEqual(['10.88.0.0/24']);
+      expect(saved.servers[0].meshInboundPolicy).toEqual({ mode: 'allowlist', rules: [
+        { sourceCidrs: ['10.0.0.2/32'], network: 'tcp', ports: ['443'], target: 'forward', targetCidrs: ['10.90.0.0/24'] },
+      ] });
+    } finally { await page.close(); }
+  }, 30_000);
+
   for (const [width, height, scale, tag] of [[320, 640, 2, '320-font2'], [390, 844, 1, '390'], [1040, 760, 1, '1040']] as const) {
     it(`TS allowlist layout ${tag}: fields and boundary remain readable without horizontal overflow`, async () => {
       const page = await browser.newPage({ viewport: { width, height }, locale: 'zh-CN' });
@@ -197,7 +234,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile mesh inbound p
         const section = page.locator('.m-form-body').getByText('授权规则 1');
         await section.waitFor();
         await (width === 1040 ? page.locator('#mts-ports-0') : section).scrollIntoViewIfNeeded();
-        expect(await page.getByText(/Tailscale 内置服务仍由 tailnet 权限控制/).count()).toBe(1);
+        const name = zhCN.common.viewDetails.replace('{{title}}', zhCN.meshInbound.title);
+        await page.getByRole('button', { name, exact: true }).click();
+        const details = page.getByRole('dialog', { name: zhCN.meshInbound.title, exact: true });
+        expect(await details.getByText(zhCN.meshInbound.tsBoundary, { exact: false }).count()).toBe(1);
+        await details.getByRole('button', { name: zhCN.common.close, exact: true }).click();
         const geometry = await page.evaluate(() => ({
           bodyScrollWidth: document.body.scrollWidth, viewportWidth: window.innerWidth,
           panelScrollWidth: document.querySelector('.m-form-panel')?.scrollWidth,
@@ -223,7 +264,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile mesh inbound p
       const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
       try {
         await page.goto(`${origin}/__mesh-policy?mode=${mode}`);
-        await page.waitForFunction(() => document.querySelector('select option[value="Own-Peer"]'), undefined, { timeout: 5_000 });
+        await page.waitForFunction(() => document.querySelector('select option[value="100.1.1.1"]'), undefined, { timeout: 5_000 });
         const choices = await page.locator('select option').allTextContents();
         expect(choices.some((text) => text.includes('Own-Peer'))).toBe(true);
         expect(choices.some((text) => text.includes('Other-Peer'))).toBe(false);
@@ -238,21 +279,21 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile mesh inbound p
         await page.goto(`${origin}/__mesh-policy?mode=${mode}&observed`);
         await page.locator('.m-form-panel').waitFor();
         await page.evaluate(() => (window as any).__meshPolicyTest.attachObserved());
-        await page.waitForFunction(() => document.querySelector('select option[value="Own-Peer"]'));
-        expect(await page.locator('select option[value="Other-Peer"]').count()).toBe(0);
+        await page.waitForFunction(() => document.querySelector('select option[value="100.1.1.1"]'));
+        expect(await page.locator('select option[value="100.2.2.2"]').count()).toBe(0);
         expect(await page.evaluate(() => (window as any).__meshPolicyTest.statusReads)).toBe(0);
-        await page.locator('select:has(option[value="Own-Peer"]) + [role="combobox"]').click();
+        await page.locator('select:has(option[value="100.1.1.1"]) + [role="combobox"]').click();
         await page.getByRole('option', { name: /Own-Peer/ }).click();
-        expect(await page.locator('select option:checked[value="Own-Peer"]').count()).toBe(1);
+        expect(await page.locator('select option:checked[value="100.1.1.1"]').count()).toBe(1);
         await page.evaluate(() => (window as any).__meshPolicyTest.stageAuthority());
-        await page.waitForFunction(() => !document.querySelector('select option[value="Own-Peer"]'), undefined, { timeout: 5_000 });
-        expect(await page.locator('select option:checked[value="Own-Peer"]').count()).toBe(0);
+        await page.waitForFunction(() => !document.querySelector('select option[value="100.1.1.1"]'), undefined, { timeout: 5_000 });
+        expect(await page.locator('select option:checked[value="100.1.1.1"]').count()).toBe(0);
         await page.evaluate(() => (window as any).__meshPolicyTest.clearDraft());
-        await page.waitForFunction(() => document.querySelector('select option[value="Own-Peer"]'), undefined, { timeout: 5_000 });
+        await page.waitForFunction(() => document.querySelector('select option[value="100.1.1.1"]'), undefined, { timeout: 5_000 });
         await page.evaluate(() => (window as any).__meshPolicyTest.androidStopped());
         const hint = await page.evaluate(() => (window as any).__meshPolicyTest.exitEmptyHint);
         await page.getByText(hint, { exact: true }).waitFor({ timeout: 5_000 });
-        expect(await page.locator('select option[value="Own-Peer"]').count()).toBe(0);
+        expect(await page.locator('select option[value="100.1.1.1"]').count()).toBe(0);
       }
     } finally { await page.close(); }
   }, 30_000);

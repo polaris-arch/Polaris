@@ -675,7 +675,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
               ? [{ id: 'routing', label: t('node.formGroup.routing'), fields: routingFields,
                   children: isMeshTunnelNodeProtocol(proto)
                     ? <MeshInboundPolicyEditor
-                        idPrefix="node"
+                        idPrefix="node" protocol={proto}
                         value={meshPolicy}
                         onChange={(next) => { setMeshPolicy(next); setDirty(true); }}
                       />

@@ -3,9 +3,19 @@ import type { MeshInboundGrant, MeshInboundPolicy, ServerConfig } from '@/contra
 import { isValidIpCidr, validateRuleValue } from '@/domain/rules';
 import type { FieldSpec } from './field-spec';
 
-export const MESH_LAN_FORWARD_FIELD = {
+const MESH_LAN_FORWARD_FIELD = {
   t: 'switch', k: 'meshLanForward', label: 'meshInbound.lanForward', hint: 'meshInbound.lanForwardHint',
 } satisfies FieldSpec;
+
+export function meshLanForwardSupported(protocol: ServerConfig['protocol']): boolean {
+  return protocol === 'wireguard' || protocol === 'openconnect' || protocol === 'openvpn-client' || protocol === 'masque-client';
+}
+
+export function meshLanForwardField(protocol: ServerConfig['protocol']): FieldSpec {
+  return protocol === 'masque-client'
+    ? { ...MESH_LAN_FORWARD_FIELD, hint: 'meshInbound.masqueLanForwardHint' }
+    : MESH_LAN_FORWARD_FIELD;
+}
 
 export const newMeshInboundGrant = (): MeshInboundGrant => ({
   sourceCidrs: [], network: 'both', ports: ['1-65535'], target: 'local',
@@ -71,12 +81,12 @@ export function meshInboundPolicyError(
   wgAddresses: string[] = [],
 ): string | null {
   if (!policy) return null;
-  if (!['wireguard', 'tailscale', 'masque-client', 'openconnect', 'openvpn-client', 'ikev2-client'].includes(protocol)) {
+  if (!meshLanForwardSupported(protocol) && protocol !== 'tailscale' && protocol !== 'ikev2-client') {
     return 'meshInbound.unsupported';
   }
   if (policy.mode === 'block') return null;
   if (policy.mode === 'services') {
-    if (protocol === 'tailscale') return 'meshInbound.unsupported';
+    if (!meshLanForwardSupported(protocol)) return 'meshInbound.unsupported';
     return policy.forward && (!policy.targetCidrs.length || policy.targetCidrs.some((cidr) => !validLanTarget(cidr)))
       ? 'meshInbound.lanForwardInvalid'
       : null;

@@ -3084,6 +3084,8 @@
     "legacy": "本機所有連接埠（預設）",
     "lanForward": "轉送至區域網路",
     "lanForwardHint": "請用逗號分隔目標 CIDR。對端也需要有經本機前往這些網段的路由。",
+    "masqueLanForwardHint": "請用逗號分隔目標 CIDR。MASQUE 會將這些網段發布給對端。對端仍需要有經本機前往這些網段的路由。",
+    "ikev2ForwardUnavailable": "IKEv2 只接收傳往本機的連線。此目標網段仍保留在已儲存的規則中。",
     "lanForwardInvalid": "請至少輸入一個有效的 IPv4 或 IPv6 目標 CIDR。目標不可為預設路由（/0）或迴環位址。",
     "block": "拒絕隧道轉交的連線",
     "allowlist": "僅允許指定連線",

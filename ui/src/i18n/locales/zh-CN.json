@@ -3084,6 +3084,8 @@
     "legacy": "本机全部端口（默认）",
     "lanForward": "转发到局域网",
     "lanForwardHint": "目标 CIDR 用逗号分隔。对端还需要有经本机到达这些网段的路由。",
+    "masqueLanForwardHint": "目标 CIDR 用逗号分隔。MASQUE 会把这些网段发布给对端。对端仍需有经本机到达这些网段的路由。",
+    "ikev2ForwardUnavailable": "IKEv2 只接收发往本机的连接。此目标网段仍保留在已保存的规则中。",
     "lanForwardInvalid": "请至少填写一个有效的 IPv4 或 IPv6 目标 CIDR。目标不能是默认路由（/0）或回环地址。",
     "block": "拒绝隧道转交的连接",
     "allowlist": "只允许指定连接",

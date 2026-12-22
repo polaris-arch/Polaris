@@ -1,23 +1,24 @@
 /** Desktop mesh inbound policy editor; the pure submit boundary is shared with mobile. */
 import { useTranslation } from 'react-i18next';
-import type { MeshInboundGrant, MeshInboundPolicy } from '@/contracts/types';
+import type { MeshInboundGrant, MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import { InfoIcon } from '../InfoIcon';
 import { Csel } from './Csel';
 import { FieldRenderer } from './FieldSpec';
-import { MESH_LAN_FORWARD_FIELD, meshInboundHelp, newMeshInboundGrant } from './mesh-inbound-policy';
+import { meshInboundHelp, meshLanForwardField, meshLanForwardSupported, newMeshInboundGrant } from './mesh-inbound-policy';
 export { normalizeMeshInboundPolicy, meshInboundPolicyError, applyMeshInboundPolicy } from './mesh-inbound-policy';
 
 const split = (text: string): string[] => text.split(/[\n,]/).map((part) => part.trim());
 
-export function MeshInboundPolicyEditor({ value, onChange, idPrefix, tailscale = false }: {
+export function MeshInboundPolicyEditor({ value, onChange, idPrefix, protocol }: {
   value: MeshInboundPolicy | undefined;
   onChange: (next: MeshInboundPolicy | undefined) => void;
   idPrefix: string;
-  tailscale?: boolean;
+  protocol: ServerConfig['protocol'];
 }) {
   const { t } = useTranslation();
   const services = value?.mode === 'services' ? value : undefined;
   const mode = value?.mode === 'services' ? 'legacy' : value?.mode ?? 'legacy';
+  const canForwardGrant = protocol !== 'ikev2-client';
   const rules = value?.mode === 'allowlist' ? value.rules : [];
   const edit = (index: number, next: MeshInboundGrant) => onChange({
     mode: 'allowlist', rules: rules.map((rule, i) => i === index ? next : rule),
@@ -26,7 +27,7 @@ export function MeshInboundPolicyEditor({ value, onChange, idPrefix, tailscale =
     <div className="fld">
       <div className="fld-l fld-l-info">
         <span>{t('meshInbound.title')}</span>
-        <InfoIcon tip={meshInboundHelp(t, tailscale)} triggerLabel={t('common.viewDetails', { title: t('meshInbound.title') })} />
+        <InfoIcon tip={meshInboundHelp(t, protocol === 'tailscale')} triggerLabel={t('common.viewDetails', { title: t('meshInbound.title') })} />
       </div>
       <Csel
         id={`${idPrefix}-mesh-inbound-mode`}
@@ -39,8 +40,8 @@ export function MeshInboundPolicyEditor({ value, onChange, idPrefix, tailscale =
         ]}
         onChange={(next) => onChange(next === 'legacy' ? undefined : next === 'block' ? { mode: 'block' } : { mode: 'allowlist', rules: [] })}
       />
-      {mode === 'legacy' && !tailscale && <>
-        <FieldRenderer spec={MESH_LAN_FORWARD_FIELD} value={services?.forward}
+      {mode === 'legacy' && meshLanForwardSupported(protocol) && <>
+        <FieldRenderer spec={meshLanForwardField(protocol)} value={services?.forward}
           onChange={(forward) => onChange({ mode: 'services', forward: forward === true, targetCidrs: services?.targetCidrs ?? [] })} />
         {services?.forward && <>
           <label className="fld-l" htmlFor={`${idPrefix}-mesh-lan-cidrs`}>{t('meshInbound.destCidrs')}</label>
@@ -69,15 +70,20 @@ export function MeshInboundPolicyEditor({ value, onChange, idPrefix, tailscale =
           <div className="fld-l">{t('meshInbound.target')}</div>
           <Csel id={`${idPrefix}-mesh-target-${index}`} ariaLabel={t('meshInbound.target')}
             value={rule.target} onChange={(target) => edit(index, { ...rule, target: target as MeshInboundGrant['target'], targetCidrs: undefined })}
-            options={[{ value: 'local', label: t('meshInbound.local') }, { value: 'forward', label: t('meshInbound.forward') }]} />
+            options={[
+              { value: 'local', label: t('meshInbound.local') },
+              ...(canForwardGrant || rule.target === 'forward'
+                ? [{ value: 'forward', label: t('meshInbound.forward'), disabled: !canForwardGrant }] : []),
+            ]} />
           {rule.target === 'forward' && <>
             <div className="fld-l fld-l-info">
               <label htmlFor={`${idPrefix}-mesh-dest-${index}`}>{t('meshInbound.destCidrs')}</label>
-              <InfoIcon tip={t('meshInbound.forwardBoundary')} />
+              {canForwardGrant && <InfoIcon tip={t('meshInbound.forwardBoundary')} />}
             </div>
             <input id={`${idPrefix}-mesh-dest-${index}`} className="input mono" value={(rule.targetCidrs ?? []).join(', ')}
               onChange={(event) => edit(index, { ...rule, targetCidrs: split(event.target.value) })}
-              placeholder={t('meshInbound.destCidrsPlaceholder')} />
+              placeholder={t('meshInbound.destCidrsPlaceholder')} readOnly={!canForwardGrant} />
+            {!canForwardGrant && <div className="warn-line">{t('meshInbound.ikev2ForwardUnavailable')}</div>}
           </>}
           <button type="button" className="btn ghost sm" onClick={() => onChange({ mode: 'allowlist', rules: rules.filter((_, i) => i !== index) })}>
             {t('meshInbound.remove')}

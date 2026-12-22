@@ -3084,6 +3084,8 @@
     "legacy": "All local ports (default)",
     "lanForward": "Forward to the local network",
     "lanForwardHint": "Enter the destination CIDRs separated by commas. Peers need routes to these destinations through this device.",
+    "masqueLanForwardHint": "Enter the destination CIDRs separated by commas. MASQUE advertises these networks to the peer. The peer needs routes to these destinations through this device.",
+    "ikev2ForwardUnavailable": "IKEv2 accepts connections to this device only. This destination remains in the saved rule.",
     "lanForwardInvalid": "Enter at least one valid IPv4 or IPv6 CIDR. Default routes (/0) and loopback destinations are unsupported.",
     "block": "Block Tunnel-Delivered Connections",
     "allowlist": "Allow Specified Connections Only",

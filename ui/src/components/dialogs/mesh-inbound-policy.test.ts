@@ -32,10 +32,11 @@ describe('mesh inbound policy editor boundary', () => {
       mode: 'services', forward: true, targetCidrs: [' 192.168.1.23/32 ', 'fd12:3456::23/128'],
     });
     expect(normalized).toEqual({ mode: 'services', forward: true, targetCidrs: ['192.168.1.23/32', 'fd12:3456::23/128'] });
-    for (const protocol of ['wireguard', 'openconnect', 'openvpn-client', 'ikev2-client', 'masque-client'] as const) {
+    for (const protocol of ['wireguard', 'openconnect', 'openvpn-client', 'masque-client'] as const) {
       expect(meshInboundPolicyError(normalized, protocol)).toBeNull();
     }
     expect(meshInboundPolicyError(normalized, 'tailscale')).toBe('meshInbound.unsupported');
+    expect(meshInboundPolicyError(normalized, 'ikev2-client')).toBe('meshInbound.unsupported');
     for (const targetCidrs of [[], ['192.0.2.1'], ['192.0.2.1/0'], ['::/0'], ['127.0.0.1/32'], ['::1/128'], ['::ffff:127.0.0.1/128']]) {
       expect(meshInboundPolicyError({ mode: 'services', forward: true, targetCidrs }, 'wireguard'))
         .toBe('meshInbound.lanForwardInvalid');
@@ -56,6 +57,14 @@ describe('mesh inbound policy editor boundary', () => {
     expect(meshInboundPolicyError(grant(), 'wireguard', ['10.8.0.1/24'])).toBe('meshInbound.wgHostPrefix');
     expect(meshInboundPolicyError(grant(), 'wireguard', ['10.8.0.1/32'])).toBeNull();
     expect(meshInboundPolicyError({ mode: 'block' }, 'wireguard', [])).toBeNull();
+  });
+
+  it('preserves existing IKEv2 subnet restrictions and explicit blocking', () => {
+    const legacy = grant({ target: 'forward', targetCidrs: ['10.90.0.0/24'] });
+    expect(normalizeMeshInboundPolicy(legacy)).toEqual(legacy);
+    expect(meshInboundPolicyError(legacy, 'ikev2-client')).toBeNull();
+    expect(meshInboundPolicyError(grant(), 'ikev2-client')).toBeNull();
+    expect(meshInboundPolicyError({ mode: 'block' }, 'ikev2-client')).toBeNull();
   });
 
   it('allows port 53 and the full range without treating local aliases as subnet targets', () => {

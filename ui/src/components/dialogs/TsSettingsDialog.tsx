@@ -457,7 +457,7 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
             children: node && <>
               <MeshInboundPolicyEditor
                 idPrefix="ts"
-                tailscale
+                protocol="tailscale"
                 value={meshPolicy}
                 onChange={(next) => { setMeshPolicy(next); setDirty(true); }}
               />

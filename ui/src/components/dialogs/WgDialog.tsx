@@ -350,7 +350,7 @@ function WgForm({ instanceId, base, onAdded }: { instanceId: string; base?: Serv
               { id: 'connection', label: t('node.formGroup.connection'), fields: groups.basic },
               { id: 'routing', label: t('node.formGroup.routing'), fields: groups.routing,
                 children: !isWarpDraft(draft, base) && <MeshInboundPolicyEditor
-                  idPrefix="wg"
+                  idPrefix="wg" protocol="wireguard"
                   value={meshPolicy}
                   onChange={(next) => { setMeshPolicy(next); setDirty(true); }}
                 /> },

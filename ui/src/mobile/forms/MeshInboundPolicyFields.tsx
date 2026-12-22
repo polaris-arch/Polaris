@@ -6,7 +6,7 @@ import { MobileInfo } from '../MobileInfo';
 import { MobileSelect } from '../MobileSelect';
 import { FormGroup } from './FormGroup';
 import { MobileField } from './FormFields';
-import { MESH_LAN_FORWARD_FIELD, meshInboundHelp, newMeshInboundGrant } from '@/components/dialogs/mesh-inbound-policy';
+import { meshInboundHelp, meshLanForwardField, meshLanForwardSupported, newMeshInboundGrant } from '@/components/dialogs/mesh-inbound-policy';
 
 const split = (text: string): string[] => text.split(/[\n,]/).map((part) => part.trim());
 
@@ -36,6 +36,7 @@ export function MeshInboundPolicyFields({ value, onChange, errorKey, errorVersio
   const mode = value?.mode === 'services' ? 'legacy' : value?.mode ?? 'legacy';
   const modeKey = mode === 'legacy' ? 'meshInbound.legacy'
     : mode === 'block' ? 'meshInbound.block' : 'meshInbound.allowlist';
+  const canForwardGrant = protocol !== 'ikev2-client';
   const rules = value?.mode === 'allowlist' ? value.rules : [];
   const edit = (index: number, rule: MeshInboundGrant) => onChange({
     mode: 'allowlist', rules: rules.map((current, i) => i === index ? rule : current),
@@ -60,8 +61,8 @@ export function MeshInboundPolicyFields({ value, onChange, errorKey, errorVersio
         </MobileSelect>
         {errorKey && <p className="m-form-err" role="alert">{t(errorKey)}</p>}
       </div>
-      {mode === 'legacy' && protocol !== 'tailscale' && <>
-        <MobileField spec={MESH_LAN_FORWARD_FIELD} value={services?.forward} t={t}
+      {mode === 'legacy' && meshLanForwardSupported(protocol) && <>
+        <MobileField spec={meshLanForwardField(protocol)} value={services?.forward} t={t}
           onChange={(forward) => onChange({ mode: 'services', forward: forward === true, targetCidrs: services?.targetCidrs ?? [] })} />
         {services?.forward && <div className="m-form-row">
           <label className="m-form-label" htmlFor={`${idPrefix}-mesh-lan-cidrs`}>{t('meshInbound.destCidrs')}</label>
@@ -99,15 +100,20 @@ export function MeshInboundPolicyFields({ value, onChange, errorKey, errorVersio
               <label className="m-form-label" htmlFor={`${idPrefix}-target-${index}`}>{t('meshInbound.target')}</label>
               <MobileSelect id={`${idPrefix}-target-${index}`} className="m-form-select" value={rule.target}
                 onChange={(event) => edit(index, { ...rule, target: event.target.value as MeshInboundGrant['target'], targetCidrs: undefined })}>
-                <option value="local">{t('meshInbound.local')}</option><option value="forward">{t('meshInbound.forward')}</option>
+                <option value="local">{t('meshInbound.local')}</option>
+                {(canForwardGrant || rule.target === 'forward') && (
+                  <option value="forward" disabled={!canForwardGrant}>{t('meshInbound.forward')}</option>
+                )}
               </MobileSelect>
             </div>
             {rule.target === 'forward' && <div className="m-mesh-policy-field full">
-              <MobileInfo title={t('meshInbound.destCidrs')} details={t('meshInbound.forwardBoundary')}
+              {canForwardGrant ? <MobileInfo title={t('meshInbound.destCidrs')} details={t('meshInbound.forwardBoundary')}
                 summary={<label className="m-form-label" htmlFor={`${idPrefix}-dest-${index}`}>{t('meshInbound.destCidrs')}</label>} />
+                : <label className="m-form-label" htmlFor={`${idPrefix}-dest-${index}`}>{t('meshInbound.destCidrs')}</label>}
               <input id={`${idPrefix}-dest-${index}`} className="m-form-input mono"
                 value={(rule.targetCidrs ?? []).join(', ')} placeholder={t('meshInbound.destCidrsPlaceholder')}
-                onChange={(event) => edit(index, { ...rule, targetCidrs: split(event.target.value) })} />
+                onChange={(event) => edit(index, { ...rule, targetCidrs: split(event.target.value) })} readOnly={!canForwardGrant} />
+              {!canForwardGrant && <p className="m-form-hint">{t('meshInbound.ikev2ForwardUnavailable')}</p>}
             </div>}
           </div>
           <button type="button" className="m-form-btn m-mesh-policy-action" onClick={() => onChange({ mode: 'allowlist', rules: rules.filter((_, i) => i !== index) })}>
