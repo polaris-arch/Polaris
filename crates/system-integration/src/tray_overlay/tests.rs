@@ -31,8 +31,8 @@ fn warm_background_ready_does_not_show_and_first_click_claims_once() {
     let user = warm_click(&mut life);
     assert_eq!(life.mark_ready(generation), None);
     assert_eq!(life.request_open(true), OverlayOpenAction::AwaitReady);
-    assert!(life.claim_reveal(user));
-    assert!(!life.claim_reveal(user));
+    assert!(life.claim_reveal(user).is_some());
+    assert!(life.claim_reveal(user).is_none());
     assert_eq!(life.mark_ready(generation), None);
 }
 
@@ -51,7 +51,7 @@ fn duplicate_cold_ready_and_click_cannot_duplicate_a_physical_reveal() {
     let delivered = sends
         .iter()
         .chain(&sends) // simulate the same scheduled callback arriving twice
-        .filter(|&&receipt| life.claim_reveal(receipt))
+        .filter(|&&receipt| life.claim_reveal(receipt).is_some())
         .count();
     assert_eq!(delivered, 1);
 }
@@ -65,9 +65,9 @@ fn old_callback_cannot_consume_same_warm_windows_new_user_open() {
     let fresh = warm_click(&mut life);
     assert_eq!(old.generation, fresh.generation);
     assert_ne!(old.request, fresh.request);
-    assert!(!life.claim_reveal(old));
+    assert!(life.claim_reveal(old).is_none());
     assert!(!life.cancel_reveal(old));
-    assert!(life.claim_reveal(fresh));
+    assert!(life.claim_reveal(fresh).is_some());
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn cold_blur_keeps_pending_and_visible_blur_or_explicit_hide_revokes() {
         let queued = life.mark_ready(generation);
         assert_eq!(queued.is_some(), gets_reveal);
         if let Some(queued) = queued {
-            assert!(life.claim_reveal(queued));
+            assert!(life.claim_reveal(queued).is_some());
         }
     }
 }
@@ -95,10 +95,10 @@ fn failed_delivery_revokes_only_its_permit_and_allows_redelivery_on_new_click() 
     let failed = life.mark_ready(generation).unwrap();
     assert!(life.cancel_reveal(failed));
     assert!(!life.cancel_reveal(failed));
-    assert!(!life.claim_reveal(failed));
+    assert!(life.claim_reveal(failed).is_none());
     let retry = warm_click(&mut life);
     assert_ne!(failed, retry);
-    assert!(life.claim_reveal(retry));
+    assert!(life.claim_reveal(retry).is_some());
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn old_ready_and_permit_cannot_cross_destruction_or_failed_cold_build() {
     assert_ne!(generation, next);
     assert!(!life.build_is_current(generation));
     assert_eq!(life.mark_ready(generation), None);
-    assert!(!life.claim_reveal(old));
+    assert!(life.claim_reveal(old).is_none());
 
     life.build_finished(next, false);
     assert_eq!(life.mark_ready(next), None);
@@ -119,5 +119,91 @@ fn old_ready_and_permit_cannot_cross_destruction_or_failed_cold_build() {
     assert_ne!(next, replacement);
     assert_eq!(life.mark_ready(next), None);
     let current = life.mark_ready(replacement).unwrap();
-    assert!(life.claim_reveal(current));
+    assert!(life.claim_reveal(current).is_some());
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum PresenterEffect {
+    Place,
+    Show,
+    Measure,
+    TakeInput,
+}
+
+#[derive(Default)]
+struct RecordedPresenter {
+    effects: Vec<PresenterEffect>,
+    fail_show: bool,
+}
+
+impl OverlayPresenter for RecordedPresenter {
+    type ShowError = ();
+
+    fn place_against_anchor(&mut self) {
+        self.effects.push(PresenterEffect::Place);
+    }
+
+    fn show_overlay(&mut self) -> Result<(), Self::ShowError> {
+        self.effects.push(PresenterEffect::Show);
+        if self.fail_show {
+            Err(())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn remeasure_visible_overlay(&mut self) {
+        self.effects.push(PresenterEffect::Measure);
+    }
+
+    fn take_overlay_input(&mut self) {
+        self.effects.push(PresenterEffect::TakeInput);
+    }
+}
+
+#[test]
+fn claimed_cold_reveal_runs_the_visible_overlay_sequence_once() {
+    let mut life = OverlayLifecycle::default();
+    let OverlayOpenAction::QueueBuild { generation } = life.request_open(false) else {
+        panic!("cold build");
+    };
+    life.build_finished(generation, true);
+    let receipt = life.mark_ready(generation).unwrap();
+    let mut presenter = RecordedPresenter::default();
+    assert_eq!(
+        life.claim_reveal(receipt).unwrap().present(&mut presenter),
+        Ok(())
+    );
+    use PresenterEffect::*;
+    assert_eq!(presenter.effects, [Place, Show, Place, Measure, TakeInput]);
+    assert!(life.claim_reveal(receipt).is_none());
+}
+
+#[test]
+fn failed_warm_show_does_not_measure_or_take_input_and_user_can_retry() {
+    let mut life = OverlayLifecycle::default();
+    let generation = life.request_prewarm(false).unwrap();
+    life.build_finished(generation, true);
+    assert!(life.mark_ready(generation).is_none());
+    let OverlayOpenAction::ShowNow { receipt } = life.request_open(true) else {
+        panic!("warm reveal");
+    };
+    let mut presenter = RecordedPresenter {
+        fail_show: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        life.claim_reveal(receipt).unwrap().present(&mut presenter),
+        Err(())
+    );
+    assert_eq!(
+        presenter.effects,
+        [PresenterEffect::Place, PresenterEffect::Show]
+    );
+    assert!(life.claim_reveal(receipt).is_none());
+    let OverlayOpenAction::ShowNow { receipt: retry } = life.request_open(true) else {
+        panic!("explicit retry");
+    };
+    assert_ne!(receipt, retry);
+    assert!(life.claim_reveal(retry).is_some());
 }

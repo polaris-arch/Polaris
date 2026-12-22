@@ -35,7 +35,7 @@ fn explicit_cold_dismiss_cancels_ready_but_cold_blur_preserves_first_open() {
         let receipt = lifecycle.mark_ready(generation);
         assert_eq!(receipt.is_some(), !explicit);
         if let Some(receipt) = receipt {
-            assert!(lifecycle.claim_reveal(receipt));
+            assert!(lifecycle.claim_reveal(receipt).is_some());
         }
     }
     let mut warm = OverlayLifecycle::default();
@@ -130,8 +130,8 @@ fn prewarm_commits_hidden_renderer_without_showing_until_first_click() {
     let OverlayOpenAction::ShowNow { receipt } = lifecycle.request_open(true) else {
         panic!("首次点击应直接消费已 ready 的隐藏 renderer");
     };
-    assert!(lifecycle.claim_reveal(receipt));
-    assert!(!lifecycle.claim_reveal(receipt));
+    assert!(lifecycle.claim_reveal(receipt).is_some());
+    assert!(lifecycle.claim_reveal(receipt).is_none());
 }
 
 #[test]
@@ -147,11 +147,11 @@ fn cold_overlay_waits_for_matching_renderer_generation() {
     let old = lifecycle.mark_ready(1).unwrap();
     assert!(lifecycle.mark_ready(1).is_none());
     lifecycle.dismiss(true, true);
-    assert!(!lifecycle.claim_reveal(old));
+    assert!(lifecycle.claim_reveal(old).is_none());
     let OverlayOpenAction::ShowNow { receipt } = lifecycle.request_open(true) else {
         panic!("warm reopen must create a new reveal permit");
     };
-    assert!(lifecycle.claim_reveal(receipt));
+    assert!(lifecycle.claim_reveal(receipt).is_some());
 }
 
 #[test]
@@ -260,11 +260,11 @@ fn both_cold_and_warm_overlay_use_the_same_claim_before_show_and_focus() {
     let fulfill = top_level_fn_body(&tray, "pub(super) fn fulfill_overlay_reveal(");
     let handle = fulfill.find("get_webview_window(TRAY_LABEL)").expect("target window");
     let claim = fulfill.find("lifecycle.claim_reveal(receipt)").expect("one-shot owner");
-    let show = fulfill.find("show_ready_overlay(app, &win)").expect("one physical show");
+    let show = fulfill.find("show_ready_overlay(app, &win, claimed)").expect("one physical show");
     assert!(handle < claim && claim < show);
-    assert_eq!(tray.matches("show_ready_overlay(app, &win)").count(), 1);
+    assert_eq!(tray.matches("show_ready_overlay(app, &win, claimed)").count(), 1);
     let compact = fulfill.split_whitespace().collect::<String>();
-    assert!(compact.contains("ifclaimed{show_ready_overlay(app,&win);}"));
+    assert!(compact.contains("ifletSome(claimed)=claimed{show_ready_overlay(app,&win,claimed);}"));
     assert!(!fulfill.contains("show_main_window"));
     let ready = top_level_fn_body(&tray, "pub async fn tray_renderer_ready(");
     assert!(ready.contains("cancel_overlay_reveal(&app, receipt)"), "failed queue release");
@@ -290,26 +290,28 @@ fn every_overlay_show_tells_the_renderer_to_remeasure() {
         &tray_rs,
         "pub(super) fn show_ready_overlay(",
     );
-    let show_call = show
-        .find("win.show()")
-        .expect("`show_ready_overlay` 里找不到 `win.show()` —— 顺序判据的锚点已过期，先修判据");
-    let bridge = show.find("__POLARIS_TRAY_REMEASURE__").expect(
-        "每次展开都必须叫 renderer 重量：warm 的 WebView 隐藏期间不重建，前端高度锁一旦合上就活到\
-         进程结束 —— 首次量偏矮就一直矮（「退出」被挤进滚动区），中途换屏/改分辨率则可能高到出屏",
-    );
-    assert!(
-        show.contains("win.eval("),
-        "重量通知必须走既有 eval 桥（同 `hide_overlay` 里的 `__POLARIS_NATIVE_HOVER__`），不新开 IPC 通道"
-    );
-    assert!(
-        show_call < bridge,
-        "重量必须排在 `win.show()` 之后：隐藏态 WebView 量到的仍是上一次展开的布局"
-    );
-    assert_eq!(
-        show.matches("__POLARIS_TRAY_REMEASURE__").count(),
-        1,
-        "重量桥在本函数里只该有一处调用点（多处 = 一次展开被要求量好几轮）"
-    );
+    assert!(show.contains("claimed.present(&mut WebOverlayPresenter { window: win })"));
+    let web = tray_rs
+        .split_once("impl OverlayPresenter for WebOverlayPresenter")
+        .expect("the existing production WebView is the presenter")
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    assert!(web.contains("self.window.show()"));
+    assert!(web.contains("reposition(self.window)"));
+    assert!(web.contains("focus_overlay(self.window)"));
+    let web_calls = web.split_whitespace().collect::<String>();
+    assert!(web_calls.contains(r#"self.window.eval("window.__POLARIS_TRAY_REMEASURE__?.('show');")"#));
+    assert_eq!(web.matches("__POLARIS_TRAY_REMEASURE__").count(), 1);
+    let policy = crate::test_support::literal_face(&crate::test_support::repo_file(
+        "crates/system-integration/src/tray_overlay.rs",
+    ));
+    let present = policy
+        .split_once("pub fn present<P: OverlayPresenter>")
+        .expect("presenter sequencing is owned by the shared claimed receipt")
+        .1;
+    assert!(present.contains("presenter.show_overlay()?;\n        presenter.place_against_anchor();\n        presenter.remeasure_visible_overlay();\n        presenter.take_overlay_input();"));
 }
 
 /// 腿 B 的**宿主**半边：屏幕参数变了必须由宿主推给 renderer，且走腿 A 那条既有 eval 桥。

@@ -7,6 +7,7 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use polaris_system_integration::tray_overlay::{ClaimedOverlayReveal, OverlayPresenter};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 #[cfg(desktop)]
@@ -453,41 +454,63 @@ pub(super) fn fulfill_overlay_reveal(app: &AppHandle, receipt: OverlayReveal) {
         cancel_overlay_reveal(app, receipt);
         return;
     };
-    let claimed = app.try_state::<TrayOverlay>().is_some_and(|state| {
+    let claimed = app.try_state::<TrayOverlay>().and_then(|state| {
         state
             .lifecycle
             .lock()
             .ok()
-            .is_some_and(|mut lifecycle| lifecycle.claim_reveal(receipt))
+            .and_then(|mut lifecycle| lifecycle.claim_reveal(receipt))
     });
-    if claimed {
-        show_ready_overlay(app, &win);
+    if let Some(claimed) = claimed {
+        show_ready_overlay(app, &win, claimed);
     }
 }
 
-pub(super) fn show_ready_overlay(app: &AppHandle, win: &tauri::WebviewWindow) {
+pub(super) fn show_ready_overlay(
+    app: &AppHandle,
+    win: &tauri::WebviewWindow,
+    claimed: ClaimedOverlayReveal,
+) {
     invalidate_overlay_reclaim(app);
     #[cfg(target_os = "linux")]
     {
         let _ = win.set_background_color(Some(surface_color(native_dark(app))));
     }
-    reposition(win);
-    if let Err(e) = win.show() {
+    if let Err(e) = claimed.present(&mut WebOverlayPresenter { window: win }) {
         log::warn!("托盘浮层显示失败：{e}");
         return;
     }
-    reposition(win);
-    // 每次展开都叫 renderer 重量一次窗高。缺了这句，前端那把「首次量到就锁死」的高度锁会活到整个
-    // 进程结束：`keepTrayMenuWarm` 默认开启 ⇒ 日常隐藏只收起浮层、不回收 WebView，而本函数其余动作
-    // （reposition / show / focus）一个字节都没往 renderer 送 —— 温着的 WebView 被重新显示时前端
-    // 毫不知情。于是首次量偏矮（字体/i18n 资源尚未落定）就一直矮下去，菜单内部滚动、排在最底下的
-    // 「退出」要往下拉才看得见；中途改了分辨率或换屏则可能反过来高得超出屏幕，连滚都够不到。
-    // 排在 `win.show()` **之后**：隐藏态 WebView 量到的仍是上一次展开的布局。
-    // 走既有 eval 桥（同 `hide_overlay` 里的 `__POLARIS_NATIVE_HOVER__`）而不新开 IPC 通道 ——
-    // show 原因只在成功展开后发送；non-activating 宿主不保证另发 focus。
-    let _ = win.eval("window.__POLARIS_TRAY_REMEASURE__?.('show');");
-    focus_overlay(win);
     log_open_probe(app, "shown", true);
+}
+
+struct WebOverlayPresenter<'a> {
+    window: &'a tauri::WebviewWindow,
+}
+
+impl OverlayPresenter for WebOverlayPresenter<'_> {
+    type ShowError = tauri::Error;
+
+    fn place_against_anchor(&mut self) {
+        reposition(self.window);
+    }
+
+    fn show_overlay(&mut self) -> tauri::Result<()> {
+        self.window.show()
+    }
+
+    fn remeasure_visible_overlay(&mut self) {
+        // A warm renderer may still have its first, stale content height locked.
+        // Reuse the existing eval bridge only after show; measuring while hidden
+        // reads the previous layout, and the macOS nonactivating panel need not
+        // send a focus event. Screen-geometry refresh remains a separate reason.
+        let _ = self
+            .window
+            .eval("window.__POLARIS_TRAY_REMEASURE__?.('show');");
+    }
+
+    fn take_overlay_input(&mut self) {
+        focus_overlay(self.window);
+    }
 }
 
 /// macOS/Windows 托盘左/右键入口（由 `lib.rs` 的 `on_tray_icon_event` 调）。

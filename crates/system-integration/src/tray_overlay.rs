@@ -1,10 +1,9 @@
 //! Desktop tray overlay activation custody, shared by window hosts.
 //!
 //! The owning shell keeps one instance under its existing lock. This module
-//! cannot build, show, focus or dismiss a platform window. Native-menu
-//! selection, clicks, prewarm, renderer readiness and UI-thread dispatch are
-//! still supplied by the owning host; background readiness alone is not a
-//! reveal authorization.
+//! does not own a platform window. Native-menu selection, clicks, prewarm,
+//! renderer readiness and UI-thread dispatch are supplied by the owning host.
+//! Only a claimed user reveal can drive the host presenter below.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverlayOpenAction {
@@ -19,6 +18,33 @@ pub enum OverlayOpenAction {
 pub struct OverlayReveal {
     generation: u64,
     request: u64,
+}
+
+/// The presentation operations of the current overlay window, on its UI lane.
+/// Taking input must preserve the host's overlay activation policy; it is not
+/// an instruction to activate the main window or application.
+pub trait OverlayPresenter {
+    type ShowError;
+
+    fn place_against_anchor(&mut self);
+    fn show_overlay(&mut self) -> Result<(), Self::ShowError>;
+    fn remeasure_visible_overlay(&mut self);
+    fn take_overlay_input(&mut self);
+}
+
+/// One claimed user reveal. Do not move this across UI dispatch turns.
+/// It is neither copyable nor constructible by the window host.
+pub struct ClaimedOverlayReveal(());
+
+impl ClaimedOverlayReveal {
+    pub fn present<P: OverlayPresenter>(self, presenter: &mut P) -> Result<(), P::ShowError> {
+        presenter.place_against_anchor();
+        presenter.show_overlay()?;
+        presenter.place_against_anchor();
+        presenter.remeasure_visible_overlay();
+        presenter.take_overlay_input();
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,8 +138,8 @@ impl OverlayLifecycle {
     /// Called on the UI lane, after finding the actual window handle and
     /// immediately before revealing it. The owner consumes the permit under
     /// its lock, but the platform show/focus itself must run outside the lock.
-    pub fn claim_reveal(&mut self, receipt: OverlayReveal) -> bool {
-        self.renderer_ready && self.cancel_reveal(receipt)
+    pub fn claim_reveal(&mut self, receipt: OverlayReveal) -> Option<ClaimedOverlayReveal> {
+        (self.renderer_ready && self.cancel_reveal(receipt)).then_some(ClaimedOverlayReveal(()))
     }
 
     /// Roll back a failed delivery or missing window without clearing a newer
