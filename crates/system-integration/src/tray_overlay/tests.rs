@@ -154,7 +154,7 @@ fn old_ready_and_permit_cannot_cross_destruction_or_failed_cold_build() {
 enum PresenterEffect {
     Place,
     Show,
-    Measure,
+    Layout(OverlayLayoutUpdate),
     TakeInput,
 }
 
@@ -180,8 +180,8 @@ impl OverlayPresenter for RecordedPresenter {
         }
     }
 
-    fn remeasure_visible_overlay(&mut self) {
-        self.effects.push(PresenterEffect::Measure);
+    fn refresh_overlay_layout(&mut self, update: OverlayLayoutUpdate) {
+        self.effects.push(PresenterEffect::Layout(update));
     }
 
     fn take_overlay_input(&mut self) {
@@ -203,7 +203,10 @@ fn claimed_cold_reveal_runs_the_visible_overlay_sequence_once() {
         Ok(())
     );
     use PresenterEffect::*;
-    assert_eq!(presenter.effects, [Place, Show, Place, Measure, TakeInput]);
+    assert_eq!(
+        presenter.effects,
+        [Place, Show, Place, Layout(OverlayLayoutUpdate::Shown), TakeInput]
+    );
     assert!(life.claim_reveal(receipt).is_none());
 }
 

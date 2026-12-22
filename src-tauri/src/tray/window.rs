@@ -8,7 +8,9 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-use polaris_system_integration::tray_overlay::{ClaimedOverlayReveal, OverlayClick, OverlayPresenter};
+use polaris_system_integration::tray_overlay::{
+    ClaimedOverlayReveal, OverlayClick, OverlayLayoutUpdate, OverlayPresenter,
+};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
@@ -371,7 +373,8 @@ pub(super) fn notify_screen_change_remeasure(app: &AppHandle) {
     };
     // 走腿 A 那条**既有** eval 桥（[`show_ready_overlay`] 里的同一个全局），不新开 IPC 通道、
     // 不新增第二个全局：geometry 只重量，不表示窗口已展开或恢复交互。
-    let _ = win.eval("window.__POLARIS_TRAY_REMEASURE__?.('geometry');");
+    WebOverlayPresenter { window: &win }
+        .refresh_overlay_layout(OverlayLayoutUpdate::GeometryChanged);
 }
 
 /// 把冷建排到托盘点击回调返回之后：W18 已证实 WebView 建/销不能跑在 OS 消息分发栈内；同一纪律
@@ -497,14 +500,14 @@ impl OverlayPresenter for WebOverlayPresenter<'_> {
         self.window.show()
     }
 
-    fn remeasure_visible_overlay(&mut self) {
-        // A warm renderer may still have its first, stale content height locked.
-        // Reuse the existing eval bridge only after show; measuring while hidden
-        // reads the previous layout, and the macOS nonactivating panel need not
-        // send a focus event. Screen-geometry refresh remains a separate reason.
-        let _ = self
-            .window
-            .eval("window.__POLARIS_TRAY_REMEASURE__?.('show');");
+    fn refresh_overlay_layout(&mut self, update: OverlayLayoutUpdate) {
+        // Only the claimed success path emits Shown: a warm nonactivating
+        // panel can become visible without a DOM focus event.
+        let script = match update {
+            OverlayLayoutUpdate::Shown => "window.__POLARIS_TRAY_REMEASURE__?.('show');",
+            OverlayLayoutUpdate::GeometryChanged => "window.__POLARIS_TRAY_REMEASURE__?.('geometry');",
+        };
+        let _ = self.window.eval(script);
     }
 
     fn take_overlay_input(&mut self) {

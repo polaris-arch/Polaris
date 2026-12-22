@@ -12,11 +12,12 @@ const trayBlurDismissScript = trayWindowSource.match(/const TRAY_BLUR_DISMISS_JS
 if (!trayBlurDismissScript) throw new Error('Missing native tray blur dismissal script');
 // Execute the real host call-site scripts: geometry and show share a bridge,
 // but only the successful-show caller may resume a non-activating warm window.
-const trayShowScript = trayWindowSource.match(/pub\(super\) fn show_ready_overlay\([\s\S]*?^}/m)?.[0]
-  .match(/win\.eval\("([^"\n]*__POLARIS_TRAY_REMEASURE__[^"\n]*)"\)/)?.[1];
-const trayGeometryScript = trayWindowSource.match(/pub\(super\) fn notify_screen_change_remeasure\([\s\S]*?^}/m)?.[0]
-  .match(/win\.eval\("([^"\n]*__POLARIS_TRAY_REMEASURE__[^"\n]*)"\)/)?.[1];
-if (!trayShowScript || !trayGeometryScript) throw new Error('Missing native tray remeasure call sites');
+const trayLayoutAdapter = trayWindowSource.match(/fn refresh_overlay_layout\([\s\S]*?^    \}/m)?.[0];
+const trayShowScript = trayLayoutAdapter
+  ?.match(/OverlayLayoutUpdate::Shown\s*=>\s*"([^"\n]*__POLARIS_TRAY_REMEASURE__[^"\n]*)"/)?.[1];
+const trayGeometryScript = trayLayoutAdapter
+  ?.match(/OverlayLayoutUpdate::GeometryChanged\s*=>\s*"([^"\n]*__POLARIS_TRAY_REMEASURE__[^"\n]*)"/)?.[1];
+if (!trayShowScript || !trayGeometryScript) throw new Error('Missing native tray remeasure scripts');
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';

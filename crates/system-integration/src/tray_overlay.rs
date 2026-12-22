@@ -49,6 +49,16 @@ pub struct OverlayReveal {
     request: u64,
 }
 
+/// A layout refresh delivered to the same mounted renderer. Geometry changes
+/// are not a visibility or focus event and must not restart interaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverlayLayoutUpdate {
+    /// A claimed reveal has successfully shown this window.
+    Shown,
+    /// Display geometry changed; only remeasure existing content.
+    GeometryChanged,
+}
+
 /// The presentation operations of the current overlay window, on its UI lane.
 /// Taking input must preserve the host's overlay activation policy; it is not
 /// an instruction to activate the main window or application.
@@ -57,7 +67,7 @@ pub trait OverlayPresenter {
 
     fn place_against_anchor(&mut self);
     fn show_overlay(&mut self) -> Result<(), Self::ShowError>;
-    fn remeasure_visible_overlay(&mut self);
+    fn refresh_overlay_layout(&mut self, update: OverlayLayoutUpdate);
     fn take_overlay_input(&mut self);
 }
 
@@ -70,7 +80,7 @@ impl ClaimedOverlayReveal {
         presenter.place_against_anchor();
         presenter.show_overlay()?;
         presenter.place_against_anchor();
-        presenter.remeasure_visible_overlay();
+        presenter.refresh_overlay_layout(OverlayLayoutUpdate::Shown);
         presenter.take_overlay_input();
         Ok(())
     }

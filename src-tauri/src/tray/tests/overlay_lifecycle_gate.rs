@@ -390,8 +390,10 @@ fn every_overlay_show_tells_the_renderer_to_remeasure() {
     assert!(web.contains("reposition(self.window)"));
     assert!(web.contains("focus_overlay(self.window)"));
     let web_calls = web.split_whitespace().collect::<String>();
-    assert!(web_calls.contains(r#"self.window.eval("window.__POLARIS_TRAY_REMEASURE__?.('show');")"#));
-    assert_eq!(web.matches("__POLARIS_TRAY_REMEASURE__").count(), 1);
+    assert!(web_calls.contains(r#"OverlayLayoutUpdate::Shown=>"window.__POLARIS_TRAY_REMEASURE__?.('show');""#));
+    assert!(web_calls.contains(r#"OverlayLayoutUpdate::GeometryChanged=>"window.__POLARIS_TRAY_REMEASURE__?.('geometry');""#));
+    assert_eq!(web.matches("__POLARIS_TRAY_REMEASURE__").count(), 2);
+    assert_eq!(web_calls.matches("self.window.eval(script)").count(), 1);
     let policy = crate::test_support::literal_face(&crate::test_support::repo_file(
         "crates/system-integration/src/tray_overlay.rs",
     ));
@@ -399,7 +401,7 @@ fn every_overlay_show_tells_the_renderer_to_remeasure() {
         .split_once("pub fn present<P: OverlayPresenter>")
         .expect("presenter sequencing is owned by the shared claimed receipt")
         .1;
-    assert!(present.contains("presenter.show_overlay()?;\n        presenter.place_against_anchor();\n        presenter.remeasure_visible_overlay();\n        presenter.take_overlay_input();"));
+    assert!(present.contains("presenter.show_overlay()?;\n        presenter.place_against_anchor();\n        presenter.refresh_overlay_layout(OverlayLayoutUpdate::Shown);\n        presenter.take_overlay_input();"));
 }
 
 /// 腿 B 的**宿主**半边：屏幕参数变了必须由宿主推给 renderer，且走腿 A 那条既有 eval 桥。
@@ -460,7 +462,9 @@ fn screen_change_is_pushed_by_the_host_over_the_existing_eval_bridge() {
         "pub(super) fn notify_screen_change_remeasure(",
     );
     assert!(
-        notify.contains("win.eval(") && notify.contains("__POLARIS_TRAY_REMEASURE__"),
+        notify.contains("WebOverlayPresenter { window: &win }")
+            && notify.contains(".refresh_overlay_layout(OverlayLayoutUpdate::GeometryChanged)")
+            && !notify.contains("OverlayLayoutUpdate::Shown"),
         "重量通知必须走腿 A 那条既有 eval 桥（同一个全局），不新开 IPC 通道、不新增第二个全局"
     );
     assert!(
