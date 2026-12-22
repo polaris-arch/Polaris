@@ -3,6 +3,32 @@ use crate::test_support::crate_code;
 use serde_json::json;
 
 #[test]
+fn app_runtime_rule_scheduler_is_visible_only_after_the_original_start_returns() {
+    let owner = RuleResourceSchedulerOwner::default();
+    assert!(owner.get().is_none());
+    let mut started = None;
+    owner.start_then_publish(|scheduler| {
+        assert!(owner.get().is_none());
+        owner.start_then_publish(|_| panic!("a reentrant install must not start another scheduler"));
+        started = Some(scheduler.clone());
+    });
+    assert!(Arc::ptr_eq(owner.get().unwrap(), &started.unwrap()));
+    owner.start_then_publish(|_| panic!("a repeated install must keep the identical scheduler"));
+}
+
+#[test]
+fn unwinding_host_setup_leaves_rule_scheduler_unpublished_without_replay() {
+    let owner = RuleResourceSchedulerOwner::default();
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        owner.start_then_publish(|_| panic!("synthetic unwind during host registration"));
+    }));
+    assert!(failed.is_err());
+    assert!(owner.get().is_none());
+    owner.start_then_publish(|_| panic!("an unwound setup must not replay startup"));
+    assert!(owner.get().is_none());
+}
+
+#[test]
 fn poisoned_scheduler_lock_recovers_and_running_guard_still_resets() {
     let scheduler = RuleResourceScheduler::new();
     let poisoned = Arc::clone(&scheduler.inner);

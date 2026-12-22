@@ -1202,10 +1202,9 @@ pub fn run() {
             // ── 规则资源自动更新调度器（启动补更 12s + 周期巡检 30min）──
             // 装法与订阅调度器同构；12s 刻意错开订阅的 8s 启动高峰。UI 的
             // ruleResourceAutoUpdate / ruleResourceUpdateIntervalHours 据此生效（此前零消费者 = 死开关）。
-            let rule_res_scheduler =
-                std::sync::Arc::new(runtime::rule_resource_scheduler::RuleResourceScheduler::new());
-            rule_res_scheduler.start(app.handle().clone());
-            app.manage(rule_res_scheduler);
+            app.state::<AppRuntime>()
+                .rule_resource_scheduler
+                .start_then_publish(|scheduler| scheduler.start(app.handle().clone()));
 
             // ── 周期测速调度器（按订阅的周期，在代理运行期间对其节点发周期来源的测速）──
             // 应用运行时已发布；先安装同一个进程调度器，再用现有宿主启动它。
@@ -1815,7 +1814,8 @@ pub fn run() {
                 state.proxy.spawn_ios_api_recovery();
             }
             if let Some(scheduler) = app_handle
-                .try_state::<Arc<runtime::rule_resource_scheduler::RuleResourceScheduler>>()
+                .try_state::<AppRuntime>()
+                .and_then(|runtime| runtime.inner().rule_resource_scheduler.get())
             {
                 scheduler.on_resume(app_handle.clone());
             }

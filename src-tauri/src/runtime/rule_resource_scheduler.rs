@@ -23,7 +23,8 @@
 
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use serde::Deserialize as _;
@@ -220,6 +221,30 @@ fn plan_due_updates(
     DueUpdatePlan {
         external_ids,
         builtin_tags,
+    }
+}
+
+/// Process-owned slot, visible to lifecycle events only after the current host
+/// returns from its existing start registration.
+#[derive(Default)]
+pub(crate) struct RuleResourceSchedulerOwner {
+    claimed: AtomicBool,
+    published: OnceLock<Arc<RuleResourceScheduler>>,
+}
+
+impl RuleResourceSchedulerOwner {
+    pub(crate) fn start_then_publish(&self, start: impl FnOnce(&Arc<RuleResourceScheduler>)) {
+        if self.claimed.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let scheduler = Arc::new(RuleResourceScheduler::new());
+        start(&scheduler);
+        let _ = self.published.set(scheduler);
+    }
+
+    #[cfg(any(mobile, test))]
+    pub(crate) fn get(&self) -> Option<&Arc<RuleResourceScheduler>> {
+        self.published.get()
     }
 }
 

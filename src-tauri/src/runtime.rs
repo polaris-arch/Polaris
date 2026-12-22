@@ -117,6 +117,8 @@ pub struct AppRuntime {
     pub subscription_parse: Arc<subscription_parse::SubscriptionParseExecutor>,
     /// Shared manual/scheduler refresh ownership, independent for each subscription.
     pub subscription_refresh: subscription_refresh::SubscriptionRefreshAdmission,
+    /// Existing rule-resource effects stay on the host, but this process owns the scheduler.
+    pub(crate) rule_resource_scheduler: rule_resource_scheduler::RuleResourceSchedulerOwner,
     /// Post-host-ready task registrations belong to the process, not the window.
     pub(crate) startup_jobs: startup_jobs::StartupJobOwner,
     /// Process-owned even when the native window is destroyed and replaced.
@@ -196,6 +198,7 @@ impl AppRuntime {
             subscription_create,
             subscription_parse,
             subscription_refresh: subscription_refresh::SubscriptionRefreshAdmission::default(),
+            rule_resource_scheduler: rule_resource_scheduler::RuleResourceSchedulerOwner::default(),
             startup_jobs: startup_jobs::StartupJobOwner::default(),
             measurement_scheduler: measurement_scheduler::MeasurementSchedulerOwner::default(),
             #[cfg(target_os = "android")]
