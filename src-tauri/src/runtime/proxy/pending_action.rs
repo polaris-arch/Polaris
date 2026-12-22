@@ -89,7 +89,7 @@ impl PendingApplyDispatch {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PendingRestartExpectation {
     apply_id: u64,
-    generation_at_submission: u64,
+    scheduled_generation: u64,
     generation_floor: u64,
 }
 
@@ -107,16 +107,17 @@ impl PendingRestartExpectation {
     fn from_receipt(
         status: &str,
         apply_id: Option<u64>,
-        submission_generation: u64,
+        scheduled_generation: Option<u64>,
     ) -> Option<Self> {
         if !matches!(status, "applied" | "deferred") {
             return None;
         }
         let apply_id = apply_id.filter(|id| *id != 0)?;
+        let scheduled_generation = scheduled_generation.filter(|generation| *generation != 0)?;
         Some(Self {
             apply_id,
-            generation_at_submission: submission_generation,
-            generation_floor: submission_generation,
+            scheduled_generation,
+            generation_floor: scheduled_generation,
         })
     }
 
@@ -136,7 +137,7 @@ impl PendingRestartExpectation {
         };
         if event.kind == "stop"
             && event.phase == "stopped"
-            && live_generation > self.generation_at_submission
+            && live_generation > self.scheduled_generation
         {
             return PendingRestartState::CancelledByNewerStop;
         }
@@ -144,7 +145,9 @@ impl PendingRestartExpectation {
             return PendingRestartState::Awaiting;
         }
         match event.phase {
-            "ready" => PendingRestartState::Ready,
+            // A real restart claims a new generation before publishing ready.
+            // The scheduler can still refuse preflight in the old generation.
+            "ready" if live_generation > self.scheduled_generation => PendingRestartState::Ready,
             "failed" => PendingRestartState::Failed,
             _ => PendingRestartState::Awaiting,
         }
@@ -159,8 +162,6 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         action: PendingApplyAction<TakeoverApplyOwner>,
     ) -> PendingApplyDispatch {
-        #[cfg(any(test, feature = "slint-desktop-host"))]
-        let submission_generation = self.core_generation();
         // Keep the existing indirection: the full branch futures are large,
         // particularly when constructed on a Win32 UI thread.
         let receipt = match action {
@@ -189,7 +190,7 @@ impl ProxyRuntime {
         let restart = PendingRestartExpectation::from_receipt(
             receipt.status,
             receipt.apply_id,
-            submission_generation,
+            receipt.scheduled_restart_generation,
         );
         PendingApplyDispatch {
             receipt,
@@ -266,7 +267,7 @@ mod tests {
         );
     }
     #[test]
-    fn only_a_scheduled_reply_with_an_id_can_be_correlated_to_restart() {
+    fn only_a_reply_stamped_at_the_accepted_claim_can_be_correlated_to_restart() {
         for status in [
             "hotApplied",
             "hotDurabilityPending",
@@ -276,12 +277,14 @@ mod tests {
             "skipped",
             "rejected",
         ] {
-            assert!(PendingRestartExpectation::from_receipt(status, Some(8), 3).is_none());
+            assert!(PendingRestartExpectation::from_receipt(status, Some(8), Some(3)).is_none());
         }
         for status in ["applied", "deferred"] {
-            assert!(PendingRestartExpectation::from_receipt(status, None, 3).is_none());
-            assert!(PendingRestartExpectation::from_receipt(status, Some(0), 3).is_none());
-            assert!(PendingRestartExpectation::from_receipt(status, Some(8), 3).is_some());
+            assert!(PendingRestartExpectation::from_receipt(status, None, Some(3)).is_none());
+            assert!(PendingRestartExpectation::from_receipt(status, Some(0), Some(3)).is_none());
+            assert!(PendingRestartExpectation::from_receipt(status, Some(8), None).is_none());
+            assert!(PendingRestartExpectation::from_receipt(status, Some(8), Some(0)).is_none());
+            assert!(PendingRestartExpectation::from_receipt(status, Some(8), Some(3)).is_some());
         }
     }
 
@@ -315,10 +318,12 @@ mod tests {
         let mut scheduled = RuntimeApplyResult::status("deferred");
         scheduled.apply_id = Some(17);
         scheduled.runtime_generation = Some(8);
+        scheduled.scheduled_restart_generation = Some(7);
         scheduled.selection_intent_generation = Some(0);
         let scheduled = encode(scheduled);
         assert_eq!(scheduled["data"]["applyId"], 17);
         assert_eq!(scheduled["data"]["runtimeGeneration"], 8);
+        assert!(scheduled["data"].get("scheduledRestartGeneration").is_none());
         assert_eq!(scheduled["data"]["selectionIntentGeneration"], 0);
 
         let mut restart = RuntimeApplyResult::status("restartRequired");
@@ -403,7 +408,7 @@ mod tests {
     #[test]
     fn event_proof_requires_the_exact_id_current_generation_and_terminal_restart() {
         use PendingRestartState::*;
-        let mut owner = PendingRestartExpectation::from_receipt("applied", Some(8), 3).unwrap();
+        let mut owner = PendingRestartExpectation::from_receipt("applied", Some(8), Some(3)).unwrap();
         assert_eq!(owner.observe(5, None), Awaiting);
         for not_proof in [
             event("restart", "ready", Some(8), 4),
@@ -423,9 +428,33 @@ mod tests {
     }
 
     #[test]
+    fn queued_apply_uses_claim_generation_and_accepts_same_generation_preflight_failure_only() {
+        use PendingRestartState::*;
+        // The request may have waited behind another apply: the actual owner
+        // was generation 7, not the generation when the button was clicked.
+        let mut owner = PendingRestartExpectation::from_receipt("applied", Some(8), Some(7)).unwrap();
+        assert_eq!(
+            owner.observe(6, Some(&event("restart", "failed", Some(8), 6))),
+            Awaiting
+        );
+        assert_eq!(
+            owner.observe(7, Some(&event("stop", "stopped", None, 7))),
+            Awaiting
+        );
+        assert_eq!(
+            owner.observe(7, Some(&event("restart", "ready", Some(8), 7))),
+            Awaiting
+        );
+        assert_eq!(
+            owner.observe(7, Some(&event("restart", "failed", Some(8), 7))),
+            Failed
+        );
+    }
+
+    #[test]
     fn exact_failure_and_newer_explicit_stop_are_not_success_or_a_retry() {
         use PendingRestartState::*;
-        let mut owner = PendingRestartExpectation::from_receipt("applied", Some(8), 3).unwrap();
+        let mut owner = PendingRestartExpectation::from_receipt("applied", Some(8), Some(3)).unwrap();
         assert_eq!(
             owner.observe(3, Some(&event("stop", "stopped", None, 3))),
             Awaiting

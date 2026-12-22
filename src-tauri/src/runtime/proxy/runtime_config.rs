@@ -1459,6 +1459,11 @@ pub(crate) struct RuntimeApplyResult {
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apply_id: Option<u64>,
+    // Only the accepted restart claim can attach this pre-restart generation.
+    // Keep it off the legacy wire; runtimeGeneration has a different meaning.
+    #[cfg(any(test, feature = "slint-desktop-host"))]
+    #[serde(skip)]
+    pub(super) scheduled_restart_generation: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transaction_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1515,6 +1520,8 @@ impl RuntimeApplyResult {
             status,
             ok: matches!(status, "hotApplied" | "hotDurabilityPending" | "applied"),
             apply_id: None,
+            #[cfg(any(test, feature = "slint-desktop-host"))]
+            scheduled_restart_generation: None,
             transaction_id: None,
             runtime_generation: None,
             selection_intent_generation: None,
@@ -9105,6 +9112,10 @@ impl ProxyRuntime {
         self.schedule_restart_for_generation(choice.generation);
         let mut result = RuntimeApplyResult::status("applied");
         result.apply_id = Some(id);
+        #[cfg(any(test, feature = "slint-desktop-host"))]
+        {
+            result.scheduled_restart_generation = Some(choice.generation);
+        }
         self.runtime_native_result(result)
     }
 
