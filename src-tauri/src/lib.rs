@@ -307,9 +307,11 @@ fn create_main_window(
     let window_runtime = app
         .try_state::<AppRuntime>()
         .ok_or("cannot create the Linux main window before runtime publication")?;
-    #[cfg(not(target_os = "linux"))]
+    // Android consumes no desktop material predicate. Its startup still
+    // selects the real profile once; opening a Wry window must not look it up again.
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     let apply_effects = {
-        // These hosts still need their existing raw-text graphics escape hatch.
+        // Keep the other hosts' existing raw-text graphics escape hatch.
         let config_dir = app
             .path()
             .app_config_dir()
@@ -368,7 +370,22 @@ fn create_main_window(
         })
         .ok()
         .flatten();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "ios")]
+    let native_theme = {
+        use window_theme::SavedWindowTheme;
+        let saved = app
+            .try_state::<AppRuntime>()
+            .map(|runtime| {
+                ui_read::UiReadDispatch::from_owner(runtime.inner()).ios_startup_window_theme()
+            })
+            .unwrap_or(SavedWindowTheme::System);
+        match saved {
+            SavedWindowTheme::Light => Some(tauri::Theme::Light),
+            SavedWindowTheme::Dark => Some(tauri::Theme::Dark),
+            SavedWindowTheme::System => None,
+        }
+    };
+    #[cfg(not(any(target_os = "linux", target_os = "ios")))]
     let native_theme = tray::native_theme_override(tray::ui_theme(app).as_deref());
     // iOS 建主窗前没有可查询的窗口。跟随系统时让 Wry 用与启动页一致的
     // systemBackground，首个文档由 prefers-color-scheme 选色。
@@ -535,8 +552,8 @@ fn create_main_window(
     }
     // Linux：不 transparent、不调用任何特效 —— WebKitGTK 无 vibrancy/Mica 等价物，特效分支根本不编译进
     // Linux 目标。故 windowEffects 在 Linux 是结构性 no-op，UI 侧同步隐藏该行（不留死开关）。
-    #[cfg(not(target_os = "linux"))]
-    let _ = apply_effects; // Mobile has no desktop window effects.
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let _ = apply_effects; // Retain the existing no-op on hosts without material effects.
 
     // ── 武装 mount 健康门 ──
     // 若 WebView 已提供绝对 URL，先记下恢复目标；Android 建窗时 URL 可能仍是相对地址，
@@ -1743,7 +1760,12 @@ pub fn run() {
         // 迁移未完成时仅有原生提示，尚未注册退出协调器，也没有运行中的内核。
         #[cfg(desktop)]
         tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
-            if transfer_blocked(app_handle) => {}
+            if transfer_blocked(app_handle) => {
+                #[cfg(target_os = "linux")]
+                if matches!(event, tauri::RunEvent::Exit) {
+                    linux_gtk_theme::stop();
+                }
+            }
         tauri::RunEvent::WindowEvent {
             label,
             event: tauri::WindowEvent::CloseRequested { .. },
@@ -1835,6 +1857,8 @@ pub fn run() {
         }
         // 平台直接终止无法 veto；只 best effort，未确认关闭绝不写 clean marker。
         tauri::RunEvent::Exit => {
+            #[cfg(target_os = "linux")]
+            linux_gtk_theme::stop();
             if let Some(runtime) = app_handle.try_state::<AppRuntime>() {
                 runtime.unlock.shutdown_events();
             }

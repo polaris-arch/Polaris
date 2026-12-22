@@ -2,7 +2,75 @@
 //! The existing host owns GTK initialization and its GLib main context;
 //! moving this state does not make a different event loop drive GTK.
 
-use gtk::prelude::GtkSettingsExt;
+use std::cell::RefCell;
+
+use gtk::{
+    glib,
+    prelude::{GtkSettingsExt, ObjectExt},
+};
+
+/// Held only on the GTK/GLib owner thread. The process theme cache below is
+/// readable by other threads, but GTK objects and pending portal work are not.
+struct ObserverCustody<S, R> {
+    retired: bool,
+    signals: Option<S>,
+    restoration: Option<R>,
+}
+
+impl<S, R> ObserverCustody<S, R> {
+    const fn new() -> Self {
+        Self {
+            retired: false,
+            signals: None,
+            restoration: None,
+        }
+    }
+
+    fn can_observe(&self) -> bool {
+        !self.retired && self.signals.is_none()
+    }
+
+    fn begin_retirement(&mut self) -> (Option<S>, Option<R>) {
+        self.retired = true;
+        (self.signals.take(), self.restoration.take())
+    }
+
+    fn keep_restore(&mut self, restore: R) -> Option<R> {
+        if self.retired {
+            Some(restore)
+        } else {
+            self.restoration.replace(restore)
+        }
+    }
+}
+
+struct SettingsSignals {
+    settings: gtk::Settings,
+    ids: Option<(glib::SignalHandlerId, glib::SignalHandlerId)>,
+}
+
+impl Drop for SettingsSignals {
+    fn drop(&mut self) {
+        if let Some((preference, name)) = self.ids.take() {
+            self.settings.disconnect(preference);
+            self.settings.disconnect(name);
+        }
+    }
+}
+
+/// A GLib JoinHandle normally detaches on drop; this owner retires its source.
+struct RestoreTask(glib::JoinHandle<()>);
+
+impl Drop for RestoreTask {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+thread_local! {
+    static GTK_OBSERVER: RefCell<ObserverCustody<SettingsSignals, RestoreTask>> =
+        const { RefCell::new(ObserverCustody::new()) };
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct LinuxTheme {
@@ -73,17 +141,51 @@ fn sampled_dark(
 /// Install once on the thread already owning GTK and driving GLib. This
 /// function does not initialize GTK or establish a second event loop.
 pub(crate) fn observe() {
-    if let Some(settings) = gtk::Settings::default() {
-        sample_linux_gtk_theme(&settings, false);
-        settings.connect_gtk_application_prefer_dark_theme_notify(|settings| {
-            sample_linux_gtk_theme(settings, true);
-        });
-        settings.connect_gtk_theme_name_notify(|settings| sample_linux_gtk_theme(settings, false));
+    if !GTK_OBSERVER.with(|owner| owner.borrow().can_observe()) {
+        return;
     }
+    let Some(settings) = gtk::Settings::default() else {
+        return;
+    };
+    sample_linux_gtk_theme(&settings, false);
+    let preference = settings.connect_gtk_application_prefer_dark_theme_notify(|settings| {
+        sample_linux_gtk_theme(settings, true);
+    });
+    let name =
+        settings.connect_gtk_theme_name_notify(|settings| sample_linux_gtk_theme(settings, false));
+    let signals = SettingsSignals {
+        settings,
+        ids: Some((preference, name)),
+    };
+    let rejected = GTK_OBSERVER.with(|owner| {
+        let mut owner = owner.borrow_mut();
+        if owner.can_observe() {
+            owner.signals = Some(signals);
+            None
+        } else {
+            Some(signals)
+        }
+    });
+    drop(rejected);
+}
+
+/// Retire only on the final process UI event, never on close or a vetoed exit.
+pub(crate) fn stop() {
+    let (signals, restoration) = GTK_OBSERVER.with(|owner| owner.borrow_mut().begin_retirement());
+    // Mark retired, then release signals and the pending read outside any borrow.
+    drop(signals);
+    drop(restoration);
+}
+
+fn observer_retired() -> bool {
+    GTK_OBSERVER.with(|owner| owner.borrow().retired)
 }
 
 /// Keep the current host's explicit theme or release it to the system.
 pub(crate) fn set_override(dark: Option<bool>) {
+    if observer_retired() {
+        return;
+    }
     let previous = current().explicit_dark;
     if dark.is_none() && previous.is_none() {
         return;
@@ -91,6 +193,8 @@ pub(crate) fn set_override(dark: Option<bool>) {
     let Some(settings) = gtk::Settings::default() else {
         return;
     };
+    let previous_restore = GTK_OBSERVER.with(|owner| owner.borrow_mut().restoration.take());
+    drop(previous_restore);
     // The synchronous GTK observer needs to see the new override (or its
     // removal) before either setter runs. Do not hold the lock during GTK calls.
     LINUX_THEME
@@ -112,13 +216,16 @@ pub(crate) fn set_override(dark: Option<bool>) {
         theme.revision
     };
     if dark.is_none() {
-        restore_linux_portal_theme(settings, revision);
+        let restore = RestoreTask(restore_linux_portal_theme(settings, revision));
+        let retired_or_replaced =
+            GTK_OBSERVER.with(|owner| owner.borrow_mut().keep_restore(restore));
+        drop(retired_or_replaced);
     }
 }
 
-fn restore_linux_portal_theme(settings: gtk::Settings, revision: u64) {
+fn restore_linux_portal_theme(settings: gtk::Settings, revision: u64) -> glib::JoinHandle<()> {
+    use gtk::gio;
     use gtk::glib::variant::ToVariant;
-    use gtk::{gio, glib};
 
     // Tao and the explicit theme both write GTK's application-level property.
     // GTK reset restores the desktop fallback; recover a live portal preference
@@ -144,7 +251,7 @@ fn restore_linux_portal_theme(settings: gtk::Settings, revision: u64) {
         };
         // A newer GTK dark preference or explicit theme choice invalidates
         // this read. A theme name change can only affect the GTK fallback.
-        if current().revision != revision {
+        if observer_retired() || current().revision != revision {
             return;
         }
         let scheme = reply
@@ -157,7 +264,7 @@ fn restore_linux_portal_theme(settings: gtk::Settings, revision: u64) {
             Some(2) => settings.set_gtk_application_prefer_dark_theme(false),
             _ => {}
         }
-    });
+    })
 }
 
 #[cfg(test)]
@@ -165,6 +272,50 @@ mod tests {
     use super::*;
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
+
+    #[test]
+    fn final_retirement_removes_exact_signals_then_pending_restore_once() {
+        use std::{cell::RefCell, rc::Rc};
+        struct Tracked(&'static str, Rc<RefCell<Vec<&'static str>>>);
+        impl Drop for Tracked {
+            fn drop(&mut self) {
+                self.1.borrow_mut().push(self.0);
+            }
+        }
+
+        let released = Rc::new(RefCell::new(Vec::new()));
+        let mut custody = ObserverCustody::new();
+        assert!(custody.can_observe());
+        custody.signals = Some(Tracked("signals", released.clone()));
+        assert!(!custody.can_observe());
+        assert!(custody
+            .keep_restore(Tracked("restore", released.clone()))
+            .is_none());
+        let (signals, restore) = custody.begin_retirement();
+        assert!(custody.retired);
+        assert!(!custody.can_observe());
+        assert!(released.borrow().is_empty());
+        drop(signals);
+        drop(restore);
+        assert_eq!(*released.borrow(), ["signals", "restore"]);
+        let (signals, restore) = custody.begin_retirement();
+        assert!(signals.is_none() && restore.is_none());
+        assert!(custody
+            .keep_restore(Tracked("late", released.clone()))
+            .is_some());
+        assert_eq!(*released.borrow(), ["signals", "restore", "late"]);
+        assert!(custody.restoration.is_none());
+    }
+
+    #[test]
+    fn replacing_restore_returns_the_old_task_without_releasing_signals() {
+        let mut custody = ObserverCustody::new();
+        custody.signals = Some("gtk settings handlers");
+        assert_eq!(custody.keep_restore("old"), None);
+        assert_eq!(custody.keep_restore("new"), Some("old"));
+        assert_eq!(custody.signals, Some("gtk settings handlers"));
+        assert_eq!(custody.restoration, Some("new"));
+    }
 
     #[test]
     fn gtk_explicit_dark_and_environment_short_circuit_older_inputs() {

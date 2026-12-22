@@ -9,6 +9,14 @@ pub enum SavedWindowTheme {
 }
 
 impl SavedWindowTheme {
+    /// Preserve the explicit light/dark rules of the existing iOS window,
+    /// including legacy surrounding whitespace. Do not resolve system color.
+    #[cfg(any(target_os = "ios", test))]
+    pub(crate) fn from_ios_startup_config(config: &serde_json::Value) -> Self {
+        let saved = config.get("uiTheme").and_then(serde_json::Value::as_str);
+        Self::from_saved(saved.map(str::trim))
+    }
+
     pub(crate) fn from_saved(value: Option<&str>) -> Self {
         match value {
             Some("light") => Self::Light,
@@ -52,5 +60,24 @@ mod tests {
             SavedWindowTheme::from_saved(old_linux_value.map(str::trim)),
             SavedWindowTheme::Dark,
         );
+    }
+
+    #[test]
+    fn ios_first_window_projects_only_the_existing_mobile_theme_vocabulary() {
+        use serde_json::json;
+        for (value, expected) in [
+            (json!({}), SavedWindowTheme::System),
+            (json!({"uiTheme":null}), SavedWindowTheme::System),
+            (json!({"uiTheme":42}), SavedWindowTheme::System),
+            (json!({"uiTheme":" dark "}), SavedWindowTheme::Dark),
+            (json!({"uiTheme":"light"}), SavedWindowTheme::Light),
+            (
+                json!({"uiTheme":"system","unrelated":true}),
+                SavedWindowTheme::System,
+            ),
+            (json!({"uiTheme":" Dark "}), SavedWindowTheme::System),
+        ] {
+            assert_eq!(SavedWindowTheme::from_ios_startup_config(&value), expected);
+        }
     }
 }

@@ -267,6 +267,16 @@ def verify(root, overrides=None):
             "UI bootstrap JNI name retained")
     require(ordered(owner, "logging::init(&config_dir)", "android_ui_bootstrap::compare_legacy_config_root(&config_dir)", "android_init_permit.start_product(config_dir)?"),
             "UI bootstrap compares the existing root before constructing the one runtime")
+    window = owner.split("fn create_main_window(", 1)[1].split("\n}\n", 1)[0]
+    desktop_effects = re.search(
+        r'#\[cfg\(not\(any\(target_os = "linux", target_os = "android"\)\)\)\]\s*'
+        r'let apply_effects = \{(.*?)\n    \};',
+        window, flags=re.S,
+    )
+    require(desktop_effects is not None
+            and desktop_effects.group(1).count(".app_config_dir()") == window.count(".app_config_dir()") == 1
+            and desktop_effects.group(1).count("read_config_raw(") == window.count("read_config_raw(") == 1,
+            "Android window creation must not resolve or reread the profile for desktop effects")
     wry = code("vendor/wry/src/android/kotlin/WryActivity.kt")
     require("class MainActivity : TauriActivity()" in code(KT + "MainActivity.kt")
             and wry.count("Rust.onFirstActivityCreate()") == 1
@@ -352,6 +362,11 @@ def negative_tests(root):
         (LIB, "let read_saved_config = || {",
          "let shadow = AppRuntime::new(config_dir.clone())?;\n            let read_saved_config = || {",
          "one official AppRuntime"),
+        (LIB, '#[cfg(not(any(target_os = "linux", target_os = "android")))]\n    let apply_effects =',
+         '#[cfg(not(target_os = "linux"))]\n    let apply_effects =',
+         "Android window creation must not resolve or reread the profile"),
+        (LIB, "let mut window_config = app", "let another_root = app.path().app_config_dir();\n    let mut window_config = app",
+         "Android window creation must not resolve or reread the profile"),
         (PLATFORM_PATH, "context.dataDir", "context.filesDir", "native root must use"),
         (KT + "vpn/AndroidNativeAdmission.kt", "AndroidRuntimePaths.configRoot(context)", "context.filesDir",
          "shared root consumer"),

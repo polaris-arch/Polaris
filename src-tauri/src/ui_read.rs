@@ -32,6 +32,17 @@ impl<'a> UiReadDispatch<'a> {
         Self { owner }
     }
 
+    /// First-window preference only. System theme comes from the UIKit scene
+    /// once it exists; this read never asks another renderer or window.
+    #[cfg(target_os = "ios")]
+    pub(crate) fn ios_startup_window_theme(&self) -> crate::window_theme::SavedWindowTheme {
+        use crate::window_theme::SavedWindowTheme;
+        self.owner
+            .config()
+            .with_current(SavedWindowTheme::from_ios_startup_config)
+            .unwrap_or(SavedWindowTheme::System)
+    }
+
     /// Retain the known startup maintenance and exactly the existing config view.
     pub(crate) fn config_snapshot(&self) -> ApiResponse<Value> {
         let config = self.owner.config();
