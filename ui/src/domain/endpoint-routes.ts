@@ -5,8 +5,8 @@ import { isWarpServer, warpSlotTaken } from './warp';
 /** Only call on an editor copy. Old profiles may carry obsolete interface fields. */
 export function withoutMeshSystemOptions<T extends object>(settings: T): T {
   const bag = settings as Record<string, unknown>;
-  for (const key of ['reverseMesh', 'system', 'name', 'system_interface', 'system_interface_name', 'system_interface_mtu']) {
-    delete bag[key];
+  for (const key of Object.keys(bag)) {
+    if (/^(reversemesh|system|name|system_interface(_name|_mtu)?)$/i.test(key)) delete bag[key];
   }
   return settings;
 }

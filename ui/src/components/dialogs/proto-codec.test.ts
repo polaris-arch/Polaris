@@ -3227,7 +3227,7 @@ describe('retired interface options in managed mesh client JSON', () => {
     ['masque-client', 'masqueClientSettings'],
   ] as const)('discards system interface settings for %s without discarding other options', (protocol, key) => {
     const sample = SAMPLES[protocol];
-    const legacy = { system: true, name: 'old-tun', system_interface: true, system_interface_name: 'old-tun' };
+    const legacy = { system: true, System: true, name: 'old-tun', system_interface: true, system_interface_name: 'old-tun' };
     const from = { ...sample, [key]: { ...sample[key], ...legacy } };
     const codec = protoCodec[protocol];
     const draft = codec.fromConfig(from);

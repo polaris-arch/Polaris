@@ -1682,6 +1682,11 @@ fn mesh_route_edit_keeps_pending_listener_ports() {
         ("masque-client", "meshRoutes", subnet.clone()),
         ("ikev2-client", "meshRoutes", subnet.clone()),
         ("tailscale", "meshInboundPolicy", policy),
+        (
+            "wireguard",
+            "meshInboundPolicy",
+            json!({"mode":"services", "forward":true, "targetCidrs":subnet}),
+        ),
     ] {
         let mut running = runnable_config_fixture();
         running["mixedPort"] = json!(40980);
@@ -6849,8 +6854,11 @@ impl daemon::runtime_config_service_server::RuntimeConfigService for NativeRetir
     async fn set_tailscale_scoped_exit(
         &self,
         _: polaris_singbox_grpc::tonic::Request<daemon::SetTailscaleScopedExitRequest>,
-    ) -> Result<polaris_singbox_grpc::tonic::Response<()>, polaris_singbox_grpc::tonic::Status> {
-        Err(polaris_singbox_grpc::tonic::Status::unimplemented("retired App RPC"))
+    ) -> Result<polaris_singbox_grpc::tonic::Response<()>, polaris_singbox_grpc::tonic::Status>
+    {
+        Err(polaris_singbox_grpc::tonic::Status::unimplemented(
+            "retired App RPC",
+        ))
     }
 
     async fn lookup_public_dns(

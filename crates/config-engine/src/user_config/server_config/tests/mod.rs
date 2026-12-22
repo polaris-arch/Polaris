@@ -81,6 +81,19 @@ fn mesh_inbound_target_does_not_turn_local_aliases_into_forward_grants() {
             "{target}"
         );
     }
+    for targets in [
+        vec![],
+        vec!["10.2.0.2/0"],
+        vec!["::/0"],
+        vec!["127.0.0.1/32"],
+        vec!["not-a-subnet"],
+    ] {
+        let policy = serde_json::json!({"mode":"services", "forward":true, "targetCidrs":targets});
+        assert_eq!(
+            validate_mesh_inbound_policy(&inbound_server("openconnect", policy, "")),
+            Err("mesh-inbound-target-cidr-invalid")
+        );
+    }
     let broad = serde_json::json!({"mode":"allowlist","rules":[grant("tcp", &["443"], "forward", &["0.0.0.0/0", "::/0"])]});
     assert!(
         validate_mesh_inbound_policy(&inbound_server("tailscale", broad, "")).is_ok(),

@@ -10,8 +10,19 @@ use crate::user_config::app_config::UserConfig;
 use crate::user_config::rules::parse_port_values;
 use crate::user_config::server_config::{
     lands_in_endpoints, validate_mesh_inbound_policy, MeshInboundGrant, MeshInboundNetwork,
-    MeshInboundPolicy, MeshInboundTarget,
+    MeshInboundPolicy, MeshInboundTarget, Protocol, ServerConfig,
 };
+
+fn all_local_ports(policy: Option<&MeshInboundPolicy>) -> bool {
+    matches!(policy, None | Some(MeshInboundPolicy::Services(_)))
+}
+
+pub(super) fn forwarded_subnets(server: &ServerConfig) -> &[String] {
+    match server.mesh_inbound_policy.as_ref() {
+        Some(MeshInboundPolicy::Services(settings)) if settings.forward => &settings.target_cidrs,
+        _ => &[],
+    }
+}
 
 fn ingress(tag: &str) -> OneOrMany<String> {
     OneOrMany::Many(vec![tag.to_owned()])
@@ -40,7 +51,7 @@ pub(crate) fn default_local_services(
         .servers
         .iter()
         .filter(|server| {
-            server.mesh_inbound_policy.is_none()
+            all_local_ports(server.mesh_inbound_policy.as_ref())
                 && lands_in_endpoints(server.protocol)
                 && !crate::warp::is_warp_server(server)
         })
@@ -163,19 +174,31 @@ pub fn apply_mesh_inbound_policies(
         };
         let Some(endpoint) = singbox
             .endpoints
-            .as_ref()
-            .and_then(|all| all.iter().find(|ep| &ep.tag == tag))
+            .as_mut()
+            .and_then(|all| all.iter_mut().find(|ep| &ep.tag == tag))
         else {
             // 未发射的 endpoint 无入站路径（已由构造门另行报告），不发孤儿授权规则。
             continue;
         };
         local_endpoints.push(tag.clone());
-        let Some(policy) = &server.mesh_inbound_policy else {
+        let policy = server.mesh_inbound_policy.as_ref();
+        if all_local_ports(policy) {
             defaults.push(tag.clone());
-            // 只转交本端向组网发布的具体子网。接收的路由和出口节点的默认路由不授予入站。
-            // 先于通用 DNS 劫持和组网强制路由，避免把服务请求送回来的隧道。
-            let subnets = strip_catch_all(endpoint.advertise_routes.as_deref().unwrap_or_default());
+            // 仅转发本端指定的网段。接收的路由和默认出口不授予入站。
+            let subnets = if server.protocol == Protocol::Tailscale {
+                strip_catch_all(endpoint.advertise_routes.as_deref().unwrap_or_default())
+            } else {
+                forwarded_subnets(server)
+                    .iter()
+                    .map(|c| c.trim().to_owned())
+                    .collect()
+            };
             if !subnets.is_empty() {
+                // MASQUE 仅接受发往本机或声明前缀的流量。只在主配置显式开启时发布，
+                // 不让测速等临时端点替用户发布路由。
+                if server.protocol == Protocol::MasqueClient {
+                    endpoint.advertise_routes = Some(subnets.clone());
+                }
                 route_head.push(RouteRule {
                     inbound: Some(ingress(tag)),
                     ip_cidr: Some(subnets),
@@ -186,8 +209,8 @@ pub fn apply_mesh_inbound_policies(
                 });
             }
             continue;
-        };
-        if let MeshInboundPolicy::Allowlist { rules } = policy {
+        }
+        if let Some(MeshInboundPolicy::Allowlist { rules }) = policy {
             for rule in rules
                 .iter()
                 .filter(|r| r.target == MeshInboundTarget::Local)

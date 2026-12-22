@@ -331,12 +331,21 @@ pub struct TailscaleSettings {
     pub accept_default_resolvers: Option<bool>,
 }
 
-/// 本机 endpoint 入站策略。缺席即原有行为；显式策略只在用户态 endpoint 施行。
+/// 组网入站策略。缺省开放本机服务，转发范围只由本端指定。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
 pub enum MeshInboundPolicy {
+    Services(Box<MeshForwarding>),
     Block,
     Allowlist { rules: Vec<MeshInboundGrant> },
+}
+
+/// 关闭转发后保留已填写的网段。仅配置转发的节点需要这份数据。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeshForwarding {
+    pub forward: bool,
+    pub target_cidrs: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -371,12 +380,10 @@ pub fn mesh_inbound_policy_shape_ok(value: &serde_json::Value) -> bool {
     let Some(obj) = value.as_object() else {
         return false;
     };
-    let keys_ok = match obj.get("mode").and_then(serde_json::Value::as_str) {
-        Some("block") => obj.len() == 1,
-        Some("allowlist") => obj.len() == 2 && obj.contains_key("rules"),
-        _ => false,
-    };
-    keys_ok && serde_json::from_value::<MeshInboundPolicy>(value.clone()).is_ok()
+    if obj.get("mode").and_then(serde_json::Value::as_str) == Some("block") && obj.len() != 1 {
+        return false;
+    }
+    serde_json::from_value::<MeshInboundPolicy>(value.clone()).is_ok()
 }
 
 fn pure_local_alias(cidr: &str) -> bool {
@@ -408,17 +415,28 @@ pub fn validate_mesh_inbound_policy(server: &ServerConfig) -> Result<(), &'stati
     let Some(policy) = &server.mesh_inbound_policy else {
         return Ok(());
     };
-    if !matches!(
-        server.protocol,
-        Protocol::Wireguard
-            | Protocol::Tailscale
-            | Protocol::MasqueClient
-            | Protocol::Openconnect
-            | Protocol::OpenvpnClient
-            | Protocol::Ikev2Client
-    ) || crate::warp::is_warp_server(server)
-    {
+    if !lands_in_endpoints(server.protocol) || crate::warp::is_warp_server(server) {
         return Err("mesh-inbound-unsupported-protocol");
+    }
+    let valid_target = |cidr: &String| {
+        let cidr = cidr.trim();
+        cidr.contains('/')
+            && crate::user_config::rule_validate::is_valid_ip_cidr(cidr)
+            && !pure_local_alias(cidr)
+    };
+    if let MeshInboundPolicy::Services(settings) = policy {
+        let target_cidrs = &settings.target_cidrs;
+        // Tailscale 使用已有的发布网段。IKEv2 只接收以协商分配的本机地址为目标的数据。
+        if matches!(server.protocol, Protocol::Tailscale | Protocol::Ikev2Client) {
+            return Err("mesh-inbound-unsupported-protocol");
+        }
+        if (settings.forward && target_cidrs.is_empty())
+            || !target_cidrs.iter().all(valid_target)
+            || crate::builder::endpoint_routes::has_catch_all(target_cidrs)
+        {
+            return Err("mesh-inbound-target-cidr-invalid");
+        }
+        return Ok(());
     }
     let MeshInboundPolicy::Allowlist { rules } = policy else {
         return Ok(());
@@ -455,12 +473,7 @@ pub fn validate_mesh_inbound_policy(server: &ServerConfig) -> Result<(), &'stati
         if !match rule.target {
             MeshInboundTarget::Local => rule.target_cidrs.is_empty(),
             MeshInboundTarget::Forward => {
-                !rule.target_cidrs.is_empty()
-                    && rule.target_cidrs.iter().all(|c| {
-                        c.contains('/')
-                            && crate::user_config::rule_validate::is_valid_ip_cidr(c)
-                            && !pure_local_alias(c.trim())
-                    })
+                !rule.target_cidrs.is_empty() && rule.target_cidrs.iter().all(valid_target)
             }
         } {
             return Err("mesh-inbound-target-cidr-invalid");
@@ -649,7 +662,7 @@ pub struct ServerConfig {
     /// 被丢），两处生效；本字段只喂 `route.rules`，OpenVPN/OpenConnect 客户端侧没有对应的过滤层。
     #[serde(rename = "meshRoutes", default, skip_serializing_if = "Vec::is_empty")]
     pub mesh_routes: Vec<String>,
-    /// 缺席保留存量入站行为；显式策略由用户态 endpoint 入站标签约束。
+    /// 按节点的入站标签限制本机服务和后方网段。
     #[serde(rename = "meshInboundPolicy", skip_serializing_if = "Option::is_none")]
     pub mesh_inbound_policy: Option<MeshInboundPolicy>,
     #[serde(rename = "subscriptionId", skip_serializing_if = "Option::is_none")]

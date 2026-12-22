@@ -2025,6 +2025,51 @@ fn mesh_advertised_subnets_reach_services_before_dns_and_exit_rules() {
 }
 
 #[test]
+fn mesh_forward_switch_only_changes_the_requested_subnets() {
+    let mut cfg = mesh_policy_config();
+    let project = |config: &UserConfig| {
+        generate_sing_box_config(config, &BTreeMap::new(), &deps_default())
+            .unwrap()
+            .route
+            .unwrap()
+            .rules
+    };
+    let original = project(&cfg);
+    let fingerprint = crate::builder::orchestration::server_fingerprint;
+    let initial = fingerprint(&cfg.servers[0]);
+    let targets = ["10.20.0.0/24", "fd12::/64"];
+    for forward in [true, false] {
+        let stored = serde_json::json!({"mode":"services","forward":forward,"targetCidrs":targets});
+        cfg.servers[0].mesh_inbound_policy = Some(serde_json::from_value(stored.clone()).unwrap());
+        assert_eq!(fingerprint(&cfg.servers[0]) != initial, forward);
+        let mut rules = project(&cfg);
+        if forward {
+            let rule = rules.remove(0);
+            assert_eq!(rule.outbound.as_deref(), Some("direct"));
+            assert_eq!(rule.ip_cidr.unwrap(), targets);
+        }
+        assert_eq!(
+            serde_json::to_value(rules).unwrap(),
+            serde_json::to_value(&original).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(&cfg.servers[0]).unwrap()["meshInboundPolicy"],
+            stored
+        );
+        let mut mq = cfg.clone();
+        mq.servers[0].protocol = Protocol::MasqueClient;
+        mq.servers[0].wireguard_settings = None;
+        let node = generate_sing_box_config(&mq, &BTreeMap::new(), &deps_default())
+            .unwrap()
+            .endpoints
+            .unwrap()
+            .remove(0);
+        assert_eq!(node.advertise_routes.is_some(), forward);
+        assert_eq!(node.on_demand.unwrap_or_default(), !forward);
+    }
+}
+
+#[test]
 fn mesh_policy_heads_generated_route_and_dns_with_scope_separation() {
     use crate::user_config::server_config::MeshInboundPolicy;
     let mut cfg = mesh_policy_config();

@@ -15,16 +15,18 @@ pub const TAILDROP_SUBDIR: &str = "Taildrop";
 
 /// Older client profiles may still carry native interface options in flattened settings.
 pub fn strip_vpn_interface_fields(settings: &mut serde_json::Map<String, serde_json::Value>) {
-    for key in [
-        "reverseMesh",
-        "system",
-        "name",
-        "system_interface",
-        "system_interface_name",
-        "system_interface_mtu",
-    ] {
-        settings.remove(key);
-    }
+    settings.retain(|key, _| {
+        ![
+            "reverseMesh",
+            "system",
+            "name",
+            "system_interface",
+            "system_interface_name",
+            "system_interface_mtu",
+        ]
+        .iter()
+        .any(|retired| key.eq_ignore_ascii_case(retired))
+    });
 }
 
 /// OpenConnect / OpenVPN 客户端 endpoint 的共享构造器。
@@ -339,9 +341,11 @@ pub fn build_masque_endpoint(
         _ => serde_json::Map::new(),
     };
     strip_vpn_interface_fields(&mut extra);
-    for k in MASQUE_STRIPPED_KEYS {
-        extra.remove(*k);
-    }
+    extra.retain(|key, _| {
+        !MASQUE_STRIPPED_KEYS
+            .iter()
+            .any(|k| key.eq_ignore_ascii_case(k))
+    });
     let dropped: Vec<&str> = masque_incompatible_keys(version)
         .into_iter()
         .filter(|k| extra.remove(*k).is_some())

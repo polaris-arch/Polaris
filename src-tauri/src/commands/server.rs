@@ -781,6 +781,8 @@ fn is_mesh_route_edit(before: &Value, after: &Value) -> bool {
             Protocol::Wireguard => "wireguardSettings",
             Protocol::Openconnect => "openconnectSettings",
             Protocol::OpenvpnClient => "openvpnClientSettings",
+            Protocol::MasqueClient => "masqueClientSettings",
+            Protocol::Ikev2Client => "ikev2ClientSettings",
             _ => return Some(node),
         };
         if let Some(settings) = node.get_mut(key).and_then(Value::as_object_mut) {

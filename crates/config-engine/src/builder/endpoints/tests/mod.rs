@@ -309,13 +309,22 @@ fn masque_strips_forbidden_keys_but_keeps_the_rest_of_the_bag() {
         "system": true,
         "name": "mq0",
         "advertise_routes": ["10.0.0.0/8"],
+        "Advertise_Routes": ["10.20.0.0/16"],
+        "System": true,
         "udp_timeout": "5m",
         "server": "evil.example.com",
         "tls": {"enabled": false},
         "detour": "ghost",
     }))));
     let ep = masque_ep(&s);
-    for k in ["system", "name", "advertise_routes", "detour"] {
+    for k in [
+        "system",
+        "System",
+        "name",
+        "advertise_routes",
+        "Advertise_Routes",
+        "detour",
+    ] {
         assert!(ep.get(k).is_none(), "`{k}` 从透传袋漏进了产物：{ep}");
     }
     assert_eq!(ep["udp_timeout"], "5m", "无害袋键必须原样下发");

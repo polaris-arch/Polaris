@@ -40,7 +40,12 @@ pub fn server_fingerprint(server: &crate::user_config::server_config::ServerConf
         obj.remove("updatedAt");
         obj.remove("createdAt");
         obj.remove("providerName");
-        use crate::user_config::server_config::Protocol;
+        use crate::user_config::server_config::{MeshInboundPolicy, Protocol};
+        // 关闭后保留的转发网段是编辑偏好，不得让未启用的清单制造待应用差异。
+        if matches!(&server.mesh_inbound_policy, Some(MeshInboundPolicy::Services(s)) if !s.forward)
+        {
+            obj.remove("meshInboundPolicy");
+        }
         if server.protocol == Protocol::Tailscale && server.on_demand == Some(false) {
             obj.remove("onDemand");
         } else if server.protocol == Protocol::MasqueClient {

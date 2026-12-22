@@ -242,6 +242,7 @@ fn apply_on_demand(endpoint: &mut Endpoint, server: &ServerConfig) {
 pub(super) fn masque_defaults_to_on_demand(server: &ServerConfig) -> bool {
     server.protocol == Protocol::MasqueClient
         && !is_mesh_node(server)
+        && super::mesh_inbound::forwarded_subnets(server).is_empty()
         && !server
             .masque_client_settings
             .as_ref()
