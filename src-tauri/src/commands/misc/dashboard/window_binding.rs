@@ -65,7 +65,8 @@ impl<E> DashboardBinding<E> {
     }
 
     pub(super) fn matches_preload(&self, current: &Self) -> bool {
-        Arc::ptr_eq(&self.epoch, &current.epoch)
+        self.close_stamp == current.close_stamp
+            && Arc::ptr_eq(&self.epoch, &current.epoch)
             && self.preload_fingerprint == current.preload_fingerprint
     }
 
@@ -108,6 +109,22 @@ mod tests {
         )));
         assert!(Arc::ptr_eq(existing.epoch(), &epoch));
         assert_eq!(existing.language(), "zh-Hans");
+    }
+
+    #[test]
+    fn explicit_same_epoch_reopen_does_not_reuse_a_window_with_an_invalidated_close_stamp() {
+        let clock = DashboardCloseAuthority::new();
+        let epoch = Arc::new(());
+        let closing = DashboardBinding::new(epoch.clone(), [1; 32], "en", clock.stamp());
+        clock.observe_native_close();
+        let reopened = DashboardBinding::new(epoch.clone(), [1; 32], "en", clock.stamp());
+        assert!(!closing.matches_preload(&reopened));
+        assert!(reopened.matches_preload(&DashboardBinding::new(
+            epoch,
+            [1; 32],
+            "en",
+            clock.stamp()
+        )));
     }
 
     #[test]

@@ -80,10 +80,14 @@ pub(crate) fn refresh_open_singbox_dashboard(
     confirmed_handoff: Option<Arc<ApiRelayEpoch>>,
 ) {
     let app = app.clone();
+    let requested_at = DASHBOARD_CLOSE_REVISION.stamp();
     tauri::async_runtime::spawn(async move {
         let _ = reconcile_dashboard_window(
             &app,
-            DashboardWindowIntent::RefreshOpen { confirmed_handoff },
+            DashboardWindowIntent::RefreshOpen {
+                confirmed_handoff,
+                requested_at,
+            },
         )
         .await;
     });
@@ -99,8 +103,14 @@ async fn reconcile_dashboard_window(
     };
     let opening = intent.is_user_open();
     let (parsed, api_url, script, binding) = loop {
-        let window = app.get_webview_window(DASHBOARD_WINDOW_LABEL);
         let close_revision = DASHBOARD_CLOSE_REVISION.stamp();
+        if !intent.accepts_close_stamp(close_revision) {
+            // This task was queued before a user close. Even if the user
+            // already reopened on the same Core epoch, leave that binding
+            // and native window untouched.
+            return ApiResponse::ok(json!({ "ok": false }));
+        }
+        let window = app.get_webview_window(DASHBOARD_WINDOW_LABEL);
         if !opening
             && !active
                 .as_ref()
@@ -210,7 +220,6 @@ async fn reconcile_dashboard_window(
         builder = builder.additional_browser_args(args);
     }
     if !intent.allows_build_after_close(binding.close_stamp(), DASHBOARD_CLOSE_REVISION.stamp()) {
-        *active = None;
         return ApiResponse::ok(json!({ "ok": false }));
     }
     if !app
