@@ -3,6 +3,7 @@
 //! this file doesn't stand in for their native execution.
 
 const APP: &str = include_str!("../src/lib.rs");
+const PROFILE: &str = include_str!("../src/desktop_profile_transfer.rs");
 const DESKTOP_BOOT: &str = include_str!("../src/desktop_runtime_init.rs");
 const APP_RUNTIME: &str = include_str!("../src/runtime.rs");
 const SLINT_STAGE: &str = include_str!("../src/slint_desktop.rs");
@@ -96,6 +97,7 @@ fn desktop_product_uses_the_admitted_root_without_granting_it_to_staging() {
         DESKTOP_BOOT,
         &[
             "fn start_product(",
+            "workspace: crate::desktop_profile_transfer::InstalledDesktopWorkspace",
             "self.prepare_product(",
             "AppRuntime::start_admitted_desktop_product(workspace)",
             "ExitCleanupState::default,",
@@ -132,7 +134,7 @@ fn desktop_product_uses_the_admitted_root_without_granting_it_to_staging() {
     in_order(
         constructor,
         &[
-            "workspace: crate::desktop_profile_transfer::AdmittedDesktopWorkspace",
+            "workspace: crate::desktop_profile_transfer::InstalledDesktopWorkspace",
             "workspace.start_runtime(|root|",
             "core_paths::init_base_dir(root.clone());",
             "Self::new(root)",
@@ -146,11 +148,23 @@ fn desktop_product_uses_the_admitted_root_without_granting_it_to_staging() {
     in_order(
         isolated,
         &[
-            "AdmittedDesktopWorkspace::admit_fresh_staging(root)",
+            "StagingDesktopWorkspace::admit_fresh_staging(root)",
             "workspace.start_runtime(AppRuntime::new)",
         ],
     );
     assert!(!isolated.contains("start_admitted_desktop_product"));
+    assert!(!isolated.contains("InstalledDesktopWorkspace"));
+    let prepare = between(PROFILE, "pub(crate) fn prepare_on_start(", "fn transfer_from(");
+    in_order(
+        prepare,
+        &[
+            "io::Result<InstalledDesktopWorkspace>",
+            "InstalledDesktopWorkspace::admit(current, |current|",
+            "transfer_from(&legacy, current)",
+            "legacy_source_at(",
+            "pending_takeover,",
+        ],
+    );
     assert!(!isolated.contains("init_base_dir"));
 }
 

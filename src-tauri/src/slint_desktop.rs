@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::{path::Path, sync::Arc};
 
 use crate::{
-    desktop_profile_transfer::AdmittedDesktopWorkspace,
+    desktop_profile_transfer::StagingDesktopWorkspace,
     desktop_runtime_init,
     runtime::{stats::DesktopStatsLease, AppRuntime},
     ui_read::{desktop_core::DesktopCoreRead, UiReadDispatch},
@@ -89,7 +89,7 @@ impl SlintDesktopHost {
             .path()
             .canonicalize()
             .map_err(|error| error.to_string())?;
-        let workspace = AdmittedDesktopWorkspace::admit_fresh_staging(root)
+        let workspace = StagingDesktopWorkspace::admit_fresh_staging(root)
             .map_err(|error| error.to_string())?;
         let runtime = workspace.start_runtime(AppRuntime::new)?;
         let owner = Self(Arc::new(IsolatedDesktopRuntime {

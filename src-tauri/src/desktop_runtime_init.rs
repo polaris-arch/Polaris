@@ -82,7 +82,7 @@ impl<'a> DesktopRuntimePermit<'a> {
     #[cfg(desktop)]
     pub(crate) fn start_product(
         self,
-        workspace: crate::desktop_profile_transfer::AdmittedDesktopWorkspace,
+        workspace: crate::desktop_profile_transfer::InstalledDesktopWorkspace,
     ) -> Result<
         PreparedDesktopProduct<
             'a,

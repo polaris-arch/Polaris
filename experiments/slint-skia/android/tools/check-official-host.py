@@ -225,10 +225,17 @@ def verify(root, overrides=None):
                     "self.slot.phase.store(HANDOFF, Ordering::Release);", "install()?;", "self.publish(());"),
         "desktop process claim follows workspace admission and uses the actual publisher receipt",
     )
-    require(ordered(code(SLINT_DESKTOP), "let desktop_runtime_permit = desktop_runtime_init::claim()?",
-                    "let profile = tempfile::Builder::new()", "AdmittedDesktopWorkspace::admit_fresh_staging(root)",
-                    "workspace.start_runtime(AppRuntime::new)?", "let owner = Self(Arc::new(IsolatedDesktopRuntime",
-                    "_profile: profile", "Ok(desktop_runtime_permit.publish(owner))"),
+    _, isolated_start, isolated_tail = code(SLINT_DESKTOP).partition("pub fn isolated()")
+    isolated, isolated_end, _ = isolated_tail.partition("pub fn isolated_profile_path(")
+    require(isolated_start and isolated_end
+            and ordered(isolated, "let desktop_runtime_permit = desktop_runtime_init::claim()?",
+                        "let profile = tempfile::Builder::new()",
+                        "let workspace = StagingDesktopWorkspace::admit_fresh_staging(root)",
+                        "let runtime = workspace.start_runtime(AppRuntime::new)?",
+                        "let owner = Self(Arc::new(IsolatedDesktopRuntime", "_profile: profile",
+                        "Ok(desktop_runtime_permit.publish(owner))")
+            and isolated.count("AppRuntime::new") == 1
+            and "InstalledDesktopWorkspace" not in isolated,
             "desktop isolated runtime requires the existing guarded workspace custody")
     quick_source = code("src-tauri/src/runtime/proxy/quick_connect.rs")
     android_quick = re.search(
@@ -462,6 +469,12 @@ def negative_tests(root):
         (SLINT_DESKTOP, "Ok(desktop_runtime_permit.publish(owner))", "Ok(owner)",
          "desktop isolated runtime requires the existing guarded workspace custody"),
         (SLINT_DESKTOP, "workspace.start_runtime(AppRuntime::new)?", "AppRuntime::new(workspace.root().into())?",
+         "desktop isolated runtime requires the existing guarded workspace custody"),
+        (SLINT_DESKTOP, "StagingDesktopWorkspace::admit_fresh_staging(root)",
+         "InstalledDesktopWorkspace::admit_fresh_staging(root)",
+         "desktop isolated runtime requires the existing guarded workspace custody"),
+        (SLINT_DESKTOP, "StagingDesktopWorkspace::admit_fresh_staging(root)",
+         "staging_workspace_without_empty_root_check(root)",
          "desktop isolated runtime requires the existing guarded workspace custody"),
         (LIB, "let read_saved_config = || {",
          "let spare_factory = AppRuntime::new;\n            let read_saved_config = || {",

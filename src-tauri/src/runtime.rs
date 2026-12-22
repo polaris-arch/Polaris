@@ -211,7 +211,7 @@ impl AppRuntime {
     /// Isolated staging deliberately does not publish the process-wide Core base directory.
     #[cfg(desktop)]
     pub(crate) fn start_admitted_desktop_product(
-        workspace: crate::desktop_profile_transfer::AdmittedDesktopWorkspace,
+        workspace: crate::desktop_profile_transfer::InstalledDesktopWorkspace,
     ) -> Result<Self, String> {
         workspace.start_runtime(|root| {
             core_paths::init_base_dir(root.clone());

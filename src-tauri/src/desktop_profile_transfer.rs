@@ -12,7 +12,9 @@ use tauri::Manager;
 pub(crate) mod linux_paths;
 mod startup;
 pub(crate) mod startup_block;
-pub(crate) use startup::{AdmittedDesktopWorkspace, StartupProfileNotice};
+pub(crate) use startup::{InstalledDesktopWorkspace, StartupProfileNotice};
+#[cfg(feature = "slint-desktop-host")]
+pub(crate) use startup::StagingDesktopWorkspace;
 
 const OLD_ID: &str = "com.polaris.app";
 const NEW_ID: &str = include_str!("../../packaging/desktop-product-identifier.txt").trim_ascii();
@@ -154,8 +156,8 @@ pub(crate) fn prepare_on_start(
     current: PathBuf,
     config_dir: impl Fn() -> Option<PathBuf>,
     installed_config_dir: impl FnOnce() -> Option<PathBuf>,
-) -> io::Result<AdmittedDesktopWorkspace> {
-    AdmittedDesktopWorkspace::admit(current, |current| {
+) -> io::Result<InstalledDesktopWorkspace> {
+    InstalledDesktopWorkspace::admit(current, |current| {
         startup::classify(
             || {
                 let Some(legacy) = platform_legacy_path(identifier, &config_dir, current) else {

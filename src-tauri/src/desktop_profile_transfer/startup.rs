@@ -24,7 +24,7 @@ impl StartupProfileNotice {
     }
 }
 
-/// The result of one desktop workspace admission. Holds the exact root used
+/// The result of the installed desktop profile admission. Holds the exact root used
 /// during transfer, so startup cannot accidentally build stores at another
 /// path after completing transfer or takeover checks.
 ///
@@ -32,36 +32,18 @@ impl StartupProfileNotice {
 /// neither a process lease nor a way to admit an argv/environment-selected
 /// profile. It does not create directories, start services or modify settings.
 #[must_use = "use the admitted root when constructing the desktop runtime"]
-pub(crate) struct AdmittedDesktopWorkspace {
+pub(crate) struct InstalledDesktopWorkspace {
     root: PathBuf,
     notice: Option<StartupProfileNotice>,
 }
 
-impl AdmittedDesktopWorkspace {
+impl InstalledDesktopWorkspace {
     pub(super) fn admit(
         root: PathBuf,
         prepare: impl FnOnce(&Path) -> io::Result<Option<StartupProfileNotice>>,
     ) -> io::Result<Self> {
         let notice = prepare(&root)?;
         Ok(Self { root, notice })
-    }
-
-    /// For the generated staging directory only. Unlike production admission,
-    /// this path does not discover, read or transfer an installation profile.
-    #[cfg(any(feature = "slint-desktop-host", test))]
-    pub(crate) fn admit_fresh_staging(root: PathBuf) -> io::Result<Self> {
-        Self::admit(root, |root| {
-            if !root.is_absolute()
-                || root.canonicalize()? != root
-                || root.read_dir()?.next().transpose()?.is_some()
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "desktop proof requires a fresh absolute profile",
-                ));
-            }
-            Ok(None)
-        })
     }
 
     pub(crate) fn root(&self) -> &Path {
@@ -75,6 +57,32 @@ impl AdmittedDesktopWorkspace {
     /// Use this admission once with the host's runtime constructor.
     pub(crate) fn start_runtime<T>(self, start: impl FnOnce(PathBuf) -> T) -> T {
         start(self.root)
+    }
+}
+
+/// A fresh isolated profile, never an installed startup receipt. It cannot
+/// publish the installed product's Core root or enter its paired exit owner.
+#[cfg(any(feature = "slint-desktop-host", test))]
+#[must_use = "use the checked root when constructing the isolated runtime"]
+pub(crate) struct StagingDesktopWorkspace(PathBuf);
+
+#[cfg(any(feature = "slint-desktop-host", test))]
+impl StagingDesktopWorkspace {
+    pub(crate) fn admit_fresh_staging(root: PathBuf) -> io::Result<Self> {
+        if !root.is_absolute()
+            || root.canonicalize()? != root
+            || root.read_dir()?.next().transpose()?.is_some()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "desktop proof requires a fresh absolute profile",
+            ));
+        }
+        Ok(Self(root))
+    }
+
+    pub(crate) fn start_runtime<T>(self, start: impl FnOnce(PathBuf) -> T) -> T {
+        start(self.0)
     }
 }
 
@@ -109,7 +117,7 @@ mod tests {
     fn only_the_prepared_root_reaches_the_runtime_constructor() {
         let chosen = PathBuf::from("synthetic-platform-root").join("polaris");
         let calls = std::cell::Cell::new(0);
-        let workspace = AdmittedDesktopWorkspace::admit(chosen.clone(), |root| {
+        let workspace = InstalledDesktopWorkspace::admit(chosen.clone(), |root| {
             assert_eq!(root, chosen);
             assert_eq!(calls.replace(1), 0);
             Ok(Some(StartupProfileNotice::ImportWithRecovery))
@@ -130,28 +138,27 @@ mod tests {
     }
 
     #[test]
-    fn staging_consumes_only_the_exact_empty_root_without_a_transfer_notice() {
+    fn staging_consumes_only_the_exact_empty_root() {
         let profile = tempfile::tempdir().unwrap();
         let root = profile.path().canonicalize().unwrap();
-        let admitted = AdmittedDesktopWorkspace::admit_fresh_staging(root.clone()).unwrap();
-        assert_eq!(admitted.notice(), None);
+        let admitted = StagingDesktopWorkspace::admit_fresh_staging(root.clone()).unwrap();
         assert_eq!(admitted.start_runtime(|root| root), root);
 
         let relative = PathBuf::from("not-an-absolute-profile");
         assert!(matches!(
-            AdmittedDesktopWorkspace::admit_fresh_staging(relative),
+            StagingDesktopWorkspace::admit_fresh_staging(relative),
             Err(error) if error.kind() == ErrorKind::InvalidInput
         ));
         let missing = root.join("missing");
         assert!(matches!(
-            AdmittedDesktopWorkspace::admit_fresh_staging(missing.clone()),
+            StagingDesktopWorkspace::admit_fresh_staging(missing.clone()),
             Err(error) if error.kind() == ErrorKind::NotFound
         ));
         assert!(!missing.exists());
 
         std::fs::write(root.join("config.json"), b"fixture").unwrap();
         assert!(matches!(
-            AdmittedDesktopWorkspace::admit_fresh_staging(root.clone()),
+            StagingDesktopWorkspace::admit_fresh_staging(root.clone()),
             Err(error) if error.kind() == ErrorKind::InvalidInput
         ));
         assert_eq!(std::fs::read(root.join("config.json")).unwrap(), b"fixture");
@@ -165,7 +172,7 @@ mod tests {
             ErrorKind::AlreadyExists,
         ] {
             let root = PathBuf::from("synthetic-blocked-root").join("polaris");
-            let result = AdmittedDesktopWorkspace::admit(root, |_| Err(kind.into()))
+            let result = InstalledDesktopWorkspace::admit(root, |_| Err(kind.into()))
                 .map(|workspace| workspace.start_runtime(|_| panic!("runtime must not start")));
             assert_eq!(result.unwrap_err().kind(), kind);
         }
