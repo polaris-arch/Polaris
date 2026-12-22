@@ -146,6 +146,24 @@ fn main_window_rebuild_is_dispatched_to_main_thread() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_main_window_reuses_the_published_owner_for_theme_and_creation() {
+    let source = crate_root_code();
+    let body = crate::commands::guard_scan::top_level_fn_body(&source, "fn create_main_window(");
+    let blocked = body.find("if transfer_blocked(app)").unwrap();
+    let borrow = body.find("let window_runtime = app").unwrap();
+    let theme = body.find("let native_theme = window_runtime").unwrap();
+    let built = body.find("let window = builder.build()?;").unwrap();
+    let mark = body
+        .find("window_runtime.stats().mark_main_window_created()")
+        .unwrap();
+    assert!(blocked < borrow && borrow < theme && theme < built && built < mark);
+    assert_eq!(body.matches("let window_runtime = app").count(), 1);
+    assert!(body.contains("#[cfg(not(target_os = \"linux\"))]\n    let apply_effects = {"));
+    assert!(body[theme..built].contains("SavedWindowTheme::from_saved(saved.map(str::trim))"));
+}
+
 // ── 托盘汇流点幂等闸门（30s 轮询 × 全程 = 每 30s 一次磁盘写 + indicator 重载）────────
 //
 // 下面这组锁的是 `reconcile_tray_visual` 的**全部逃逸面**：短路被删（恒重画）、短路过度（变了不

@@ -1,13 +1,7 @@
 //! Select only the two saved keys rendered by the native read surface.
 use crate::i18n::{explicit_language, resolve_host_language, Lang};
+use crate::window_theme::SavedWindowTheme as SlintTheme;
 use serde_json::Value;
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub enum SlintTheme {
-    System,
-    Light,
-    Dark,
-}
 
 /// Saved preferences are distinct from the effective UI appearance.
 pub struct SlintAppearance {
@@ -28,11 +22,7 @@ impl SavedAppearance {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        let theme = match config.get("uiTheme").and_then(Value::as_str) {
-            Some("light") => SlintTheme::Light,
-            Some("dark") => SlintTheme::Dark,
-            _ => SlintTheme::System,
-        };
+        let theme = SlintTheme::from_saved(config.get("uiTheme").and_then(Value::as_str));
         Self { choice, theme }
     }
 
@@ -82,6 +72,7 @@ mod tests {
             (json!("dark"), SlintTheme::Dark),
             (json!("system"), SlintTheme::System),
             (json!("invalid"), SlintTheme::System),
+            (json!(" dark "), SlintTheme::System),
             (json!(42), SlintTheme::System),
             (Value::Null, SlintTheme::System),
         ] {

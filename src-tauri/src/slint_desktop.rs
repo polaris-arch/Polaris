@@ -20,7 +20,8 @@ mod pending;
 
 use observation::{project_home_snapshot, DesktopStatusReceipt};
 use crate::runtime::config::ConfigPublicationRead;
-pub use appearance::{SlintAppearance, SlintTheme};
+pub use crate::window_theme::SavedWindowTheme as SlintTheme;
+pub use appearance::SlintAppearance;
 pub use crate::i18n::Lang as SlintLocale;
 pub use nodes::{
     SlintSavedExitCursor, SlintSavedExitRead,

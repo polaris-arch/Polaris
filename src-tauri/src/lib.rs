@@ -64,6 +64,8 @@ mod test_support;
 mod tray;
 mod ui_read;
 mod window_health;
+#[cfg(any(target_os = "linux", all(desktop, feature = "slint-desktop-host")))]
+mod window_theme;
 #[cfg(windows)]
 mod windows_file_id;
 #[cfg(windows)]
@@ -431,16 +433,27 @@ fn create_main_window(
     app: &tauri::AppHandle,
     start_hidden: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // 窗口特效总门控（与首建同源：读 config.json 原文本，不依赖 store 具体 API）。
-    // `windowEffects` / `hardwareAcceleration` 任一显式 false → 不上特效。判定收在 graphics_compat 的纯函数里
-    // （可单测）；**别在这儿重写这个 OR** —— 建窗代码在 cfg 门内，单测够不着，逻辑放这儿等于没门。
-    let config_dir = app
-        .path()
-        .app_config_dir()
-        .map(|p| p.join("polaris"))
-        .unwrap_or_else(|_| std::path::PathBuf::from("./polaris"));
-    let raw_config = graphics_compat::read_config_raw(&config_dir);
-    let apply_effects = graphics_compat::should_apply_window_effects(raw_config.as_deref());
+    // Linux neither applies WebView materials nor needs to discover a
+    // second profile path to build or re-open a window.
+    #[cfg(target_os = "linux")]
+    if transfer_blocked(app) {
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    let window_runtime = app
+        .try_state::<AppRuntime>()
+        .ok_or("cannot create the Linux main window before runtime publication")?;
+    #[cfg(not(target_os = "linux"))]
+    let apply_effects = {
+        // These hosts still need their existing raw-text graphics escape hatch.
+        let config_dir = app
+            .path()
+            .app_config_dir()
+            .map(|p| p.join("polaris"))
+            .unwrap_or_else(|_| std::path::PathBuf::from("./polaris"));
+        let raw_config = graphics_compat::read_config_raw(&config_dir);
+        graphics_compat::should_apply_window_effects(raw_config.as_deref())
+    };
 
     // 用官方文档化的 `WebviewWindowBuilder::from_config` 复用同一份 conf 声明（`tauri-utils/src/config.rs`
     // 的 doc 示例即此模式），零字段重复、行为与 conf 直建逐字节相同。保留建窗模式（而非 conf create:true）是为
@@ -476,6 +489,22 @@ fn create_main_window(
     // per-platform 窗口铬（B6）：先 from_config 复用 conf 声明，再按平台覆盖 transparent，最后 build，再挂特效。
     //   · mac/win：开 transparent（配合前端 `.win` 圆角 + 半透底，让圆角内容成为可见轮廓）。
     //   · Linux：**恒不开** transparent、**不调用任何特效**——transparent:false 是白屏逃生门路径，绝不翻转。
+    #[cfg(target_os = "linux")]
+    let native_theme = window_runtime
+        .config()
+        .with_current(|config| {
+            use window_theme::SavedWindowTheme;
+            // Preserve the existing Linux adapter's legacy whitespace support.
+            let saved = config.get("uiTheme").and_then(serde_json::Value::as_str);
+            match SavedWindowTheme::from_saved(saved.map(str::trim)) {
+                SavedWindowTheme::Light => Some(tauri::Theme::Light),
+                SavedWindowTheme::Dark => Some(tauri::Theme::Dark),
+                SavedWindowTheme::System => None,
+            }
+        })
+        .ok()
+        .flatten();
+    #[cfg(not(target_os = "linux"))]
     let native_theme = tray::native_theme_override(tray::ui_theme(app).as_deref());
     // iOS 建主窗前没有可查询的窗口。跟随系统时让 Wry 用与启动页一致的
     // systemBackground，首个文档由 prefers-color-scheme 选色。
@@ -588,6 +617,9 @@ fn create_main_window(
     window_health::log_show_probe(app, "window-built", false);
     // Tauri 的窗口 registry 在 destroy/create 过渡期不等同于“可用 WebView”。把建窗成功作为明确的
     // 生命周期提交点，供 stats/logs 的非阻塞可见性门共享；窗口此刻仍隐藏，renderer ready 后再翻可见。
+    #[cfg(target_os = "linux")]
+    window_runtime.stats().mark_main_window_created();
+    #[cfg(not(target_os = "linux"))]
     if let Some(rt) = app.try_state::<AppRuntime>() {
         rt.stats().mark_main_window_created();
     }
@@ -639,7 +671,8 @@ fn create_main_window(
     }
     // Linux：不 transparent、不调用任何特效 —— WebKitGTK 无 vibrancy/Mica 等价物，特效分支根本不编译进
     // Linux 目标。故 windowEffects 在 Linux 是结构性 no-op，UI 侧同步隐藏该行（不留死开关）。
-    let _ = apply_effects; // Linux：apply_effects 仅 mac/win 特效分支读
+    #[cfg(not(target_os = "linux"))]
+    let _ = apply_effects; // Mobile has no desktop window effects.
 
     // ── 武装 mount 健康门 ──
     // 若 WebView 已提供绝对 URL，先记下恢复目标；Android 建窗时 URL 可能仍是相对地址，
