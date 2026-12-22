@@ -143,6 +143,24 @@ fn restart_and_all_quit_entrypoints_consume_the_shared_prepare_gate() {
     assert!(!crate_root_code().contains("app_handle.exit(0)"));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_session_observes_only_its_own_registered_commit_state() {
+    use std::sync::atomic::Ordering;
+    let paired = super::ExitCleanupState::default();
+    let unrelated = super::ExitCleanupState::default();
+    let read = paired.linux_commit_read();
+    assert!(!read.is_committed());
+    unrelated.committed.store(true, Ordering::SeqCst);
+    assert!(!read.is_committed());
+    paired.committed.store(true, Ordering::SeqCst);
+    assert!(read.is_committed());
+    assert!(
+        paired.linux_commit_read().is_committed(),
+        "a late reader sees the same commit"
+    );
+}
+
 #[test]
 fn deb_removal_listener_replies_only_after_the_host_commits() {
     let source = crate_code("deb_removal.rs");

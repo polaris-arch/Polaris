@@ -377,6 +377,37 @@ fn linux_private_recall_and_quit_wake_the_same_parked_window_dispatcher() {
 }
 
 #[test]
+fn linux_session_reads_the_registered_product_commit_without_host_relookup() {
+    let sessions = include_str!("../src/linux_session_end.rs");
+    in_order(
+        APP,
+        &[
+            "desktop_product.publish_to(",
+            "app.manage(exit_cleanup)",
+            "linux_session_end::install(app.handle());",
+            "deb_removal::listen(app.handle());",
+        ],
+    );
+    let read = between(sessions, "fn is_committed(", "async fn request_quit(");
+    assert!(read.contains("LinuxExitCommitRead::is_committed"));
+    assert!(!read.contains("AppHandle") && !read.contains("try_state"));
+    assert_eq!(
+        sessions.matches("try_state::<ExitCleanupState>()").count(),
+        1
+    );
+    in_order(
+        sessions,
+        &[
+            "fn install(",
+            ".try_state::<ExitCleanupState>()",
+            ".map(|state| state.linux_commit_read())",
+            "run_linux_session_exit(&identifier, &exit)",
+        ],
+    );
+    assert!(sessions.contains("request_quit(&self.app).await"));
+}
+
+#[test]
 fn linux_admitted_runner_only_creates_a_dashboard_owner_inside_the_primary_arm() {
     let admission = between(SLINT_RUNNER, "fn run_linux_admitted(", "fn run_dashboard(");
     in_order(

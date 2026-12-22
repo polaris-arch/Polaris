@@ -2,30 +2,44 @@
 //! 注销在 GNOME 或 Xfce 会话管理器登记，关机和重启持 logind 延迟锁，让系统等退出完成。
 
 use futures::StreamExt;
+use tauri::Manager;
 use zbus::{OwnedFd, OwnedObjectPath};
 
-use crate::exit_lifecycle::{exit_is_committed, request_quit};
+use crate::exit_lifecycle::{request_quit, ExitCleanupState, LinuxExitCommitRead};
 
 mod dispatch;
 pub(crate) use dispatch::SessionExit;
 use dispatch::{logout_action, request_session_quit, run_session_legs, LogoutAction};
 
 /// Adapter for the existing managed AppRuntime, not a second quit owner.
-struct TauriSessionExit(tauri::AppHandle);
+struct TauriSessionExit {
+    app: tauri::AppHandle,
+    commit: Option<LinuxExitCommitRead>,
+}
 
 impl SessionExit for TauriSessionExit {
     fn is_committed(&self) -> bool {
-        exit_is_committed(&self.0)
+        self.commit
+            .as_ref()
+            .is_some_and(LinuxExitCommitRead::is_committed)
     }
 
     async fn request_quit(&self) -> Result<(), String> {
-        request_quit(&self.0).await
+        request_quit(&self.app).await
     }
 }
 
 pub(crate) fn install(app: &tauri::AppHandle) {
     let identifier = app.config().identifier.clone();
-    let exit = TauriSessionExit(app.clone());
+    // Product setup installs this only after publishing the runtime and its
+    // paired exit coordinator. Missing state must never count as committed.
+    let commit = app
+        .try_state::<ExitCleanupState>()
+        .map(|state| state.linux_commit_read());
+    let exit = TauriSessionExit {
+        app: app.clone(),
+        commit,
+    };
     tauri::async_runtime::spawn(async move {
         run_linux_session_exit(&identifier, &exit).await;
     });

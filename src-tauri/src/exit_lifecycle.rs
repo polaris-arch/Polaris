@@ -41,6 +41,25 @@ pub(crate) struct ExitCleanupState {
     committed: Arc<AtomicBool>,
 }
 
+/// A read-only view of the exact exit coordinator already registered by
+/// the product. It cannot prepare, publish or commit an exit.
+#[cfg(target_os = "linux")]
+pub(crate) struct LinuxExitCommitRead(Arc<AtomicBool>);
+
+#[cfg(target_os = "linux")]
+impl LinuxExitCommitRead {
+    pub(crate) fn is_committed(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl ExitCleanupState {
+    pub(crate) fn linux_commit_read(&self) -> LinuxExitCommitRead {
+        LinuxExitCommitRead(Arc::clone(&self.committed))
+    }
+}
+
 /// 私有构造、绑定实际 runtime，且从准备成功到外部动作完成始终持有协调锁。
 /// 安装脚本 spawn 失败时 drop 只释放锁，Ready 与永久关闭的 admission 仍保留供重试。
 pub(crate) struct DesktopExitReady {
