@@ -377,12 +377,8 @@ fn call_site_is_negated(code: &str, call: &str) -> bool {
 /// `FileProvider.getUriForFile`（交付动作的第一步）。
 #[test]
 fn installer_checks_permission_before_handing_the_package_over() {
-    let kt = polaris_source_probe::mask_comments(&polaris_source_probe::expect_marker(
-        polaris_source_probe::repo_file!(PLUGIN_KT),
-        PLUGIN_KT,
-        "class PolarisVpnPlugin",
-    ));
-    let body = kotlin_fn_body(&kt, "handOffToSystemInstaller");
+    let host = apk_framework_host_source();
+    let body = kotlin_fn_body(&host, "handOffToSystemInstaller");
 
     let gate = body.get_or_panic("canRequestPackageInstalls");
     let handoff = body.get_or_panic("FileProvider.getUriForFile");
@@ -402,7 +398,7 @@ fn installer_checks_permission_before_handing_the_package_over() {
     // 设置由独立授权命令完成；授权被撤销时交付必须拒绝，不能再次打开设置或继续安装。
     let denied = &body[gate..handoff];
     assert!(
-        denied.contains("REASON_UNKNOWN_SOURCES_DENIED")
+        denied.contains("APK_PERMISSION_REASON_DENIED")
             && !denied.contains("openUnknownSourcesSettings("),
         "安装前授权已经撤销时必须拒绝，不得隐式再开设置或继续交付"
     );
@@ -466,7 +462,9 @@ fn installation_permission_callbacks_cannot_install_or_accept_expired_receipts()
     );
     assert!(host.contains("elapsedRealtime = SystemClock::elapsedRealtime"));
     assert!(host.contains("results.onActivityResult(requestCode, owner::onActivityResult)"));
-    assert!(host.contains("resumed && !destroyed && !activity.isFinishing && !activity.isDestroyed && isCurrentHost()"));
+    assert!(host.contains(
+        "resumed && !destroyed && !activity.isFinishing && !activity.isDestroyed && isCurrentHost()"
+    ));
     let owner = apk_permission_owner_source();
     let complete = kotlin_fn_body(&owner, "complete");
     let expiry = "elapsedRealtime() >= pending.deadline";
@@ -496,18 +494,44 @@ fn installation_permission_callbacks_cannot_install_or_accept_expired_receipts()
     assert!(
         pause.get_or_panic("apkPermissionHost?.onPause()") < pause.get_or_panic("super.onPause()")
     );
-    assert!(kotlin_fn_body(&main, "onSaveInstanceState")
-        .contains("apkPermissionHost?.onSaveInstanceState(outState)"));
+    assert!(
+        kotlin_fn_body(&main, "onSaveInstanceState")
+            .contains("apkPermissionHost?.onSaveInstanceState(outState)")
+    );
     let create = kotlin_fn_body(&main, "onCreate");
     assert!(create.contains("NativeApkInstallPermissionHost(this, savedInstanceState)"));
     assert!(create.contains("PluginManager.activity === this && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)"));
     let returned = kotlin_fn_body(&owner, "onActivityResult");
     assert!(returned.contains("if (isResumed()) complete(request)"));
     assert!(kotlin_fn_body(&owner, "onResume").contains("if (isResumed()) complete()"));
-    for body in [&callback, &resume, &returned, &complete, &owner, &host] {
+    let request_at = host.get_or_panic("fun request(expiresAtEpochMs:");
+    let install_at = host.get_or_panic("internal fun install(");
+    assert!(request_at < install_at);
+    let permission_request = &host[request_at..install_at];
+    assert!(
+        permission_request
+            .contains("owner.request(Request(reply), expiresAtEpochMs, anotherPermissionPending)")
+    );
+    let settings = kotlin_fn_body(&host, "openUnknownSourcesSettings");
+    let host_resume = kotlin_fn_body(&host, "onResume");
+    let host_result_at = host.get_or_panic("fun onActivityResult(requestCode: Int)");
+    let host_destroy_at = host.get_or_panic("fun onDestroy()");
+    assert!(host_result_at < host_destroy_at);
+    for body in [
+        callback.as_str(),
+        resume.as_str(),
+        returned.as_str(),
+        complete.as_str(),
+        owner.as_str(),
+        permission_request,
+        settings.as_str(),
+        host_resume.as_str(),
+        &host[host_result_at..host_destroy_at],
+    ] {
         assert!(!body.contains("handOffToSystemInstaller("));
         assert!(!body.contains("FileProvider.getUriForFile"));
         assert!(!body.contains("startActivity("));
+        assert!(!body.contains(".install("));
     }
     let destroy = kotlin_fn_body(&main, "onDestroy");
     assert!(
@@ -530,16 +554,30 @@ fn installer_rejects_expired_dispatch_and_system_dialogs_are_mutually_exclusive(
     let install = kotlin_fn_body(&kt, "installApk");
     assert!(install.contains("val origin = PluginManager.activity"));
     assert!(install.contains("val apkPermission = apkHost(origin)"));
+    assert!(install.contains(
+        "apkPermission.install(origin, args.apkPath, args.expiresAtEpochMs, { pendingVpnPermission != null })"
+    ));
+    assert!(!install.contains("handOffToSystemInstaller("));
+    let host = apk_framework_host_source();
+    assert!(!host.contains("app.tauri"));
+    assert!(host.contains("private fun handOffToSystemInstaller("));
+    assert_eq!(host.matches("handOffToSystemInstaller(").count(), 2);
+    let gate = kotlin_fn_body(&host, "install");
+    let first_expiry = gate.get_or_panic("System.currentTimeMillis() >= expiresAtEpochMs");
+    let origin = gate.get_or_panic("origin !== activity");
+    let veto = gate.get_or_panic("anotherPermissionPending()");
+    let active = gate.get_or_panic("!isActive()");
+    let begin = gate.get_or_panic("!owner.beginInstall()");
+    let dispatch = gate.get_or_panic("handOffToSystemInstaller(apkPath, expiresAtEpochMs)");
+    let finish = gate.get_or_panic("owner.finishInstall(outcome.handedOff)");
+    let reply = gate.get_or_panic("reply(outcome)");
+    assert!(first_expiry < origin && origin < veto && veto < active && active < begin);
+    assert!(begin < dispatch && dispatch < finish && finish < reply);
     assert!(
-        install.contains("handOffToSystemInstaller(origin, args.apkPath, args.expiresAtEpochMs)")
+        gate.get_or_panic("owner.finishInstall(false)")
+            < gate.get_or_panic("reply(InstallReceipt.Rejected(e.message")
     );
-    assert!(
-        install.get_or_panic("System.currentTimeMillis() >= args.expiresAtEpochMs")
-            < install.get_or_panic("handOffToSystemInstaller(")
-    );
-    assert!(install.contains("pendingVpnPermission != null"));
-    assert!(install.contains("apkPermission.beginInstall()"));
-    let handoff = kotlin_fn_body(&kt, "handOffToSystemInstaller");
+    let handoff = kotlin_fn_body(&host, "handOffToSystemInstaller");
     assert!(
         handoff.get_or_panic("check(System.currentTimeMillis() < expiresAtEpochMs)")
             < handoff.get_or_panic("activity.startActivity(intent)")
@@ -567,11 +605,11 @@ fn the_reason_reaches_the_response() {
     ));
     let body = kotlin_fn_body(&kt, "installApk");
     assert!(
-        body.contains("result.put(\"handedOff\", outcome.handedOff)"),
+        body.contains("result.put(\"handedOff\", receipt.handedOff)"),
         "installApk 的回包没有发 handedOff"
     );
     assert!(
-        body.contains("result.put(\"reason\", outcome.reason)"),
+        body.contains("result.put(\"reason\", receipt.reason)"),
         "installApk 的回包没有把原因发出去 —— 原因停在 Kotlin 里等于没算过"
     );
 }
@@ -599,7 +637,8 @@ fn no_swallowed_exceptions_on_the_install_legs() {
     for (source, name) in [
         (&kt, "installApk"),
         (&kt, "listInstalledApps"),
-        (&kt, "handOffToSystemInstaller"),
+        (&host, "install"),
+        (&host, "handOffToSystemInstaller"),
         (&host, "openUnknownSourcesSettings"),
         (&owner, "request"),
         (&owner, "complete"),
@@ -660,60 +699,42 @@ fn no_swallowed_exceptions_on_the_install_legs() {
 /// 写的分支永远走不到，而真正发生的事被折进了别的码。
 #[test]
 fn every_declared_reason_code_has_a_return_path() {
-    let kt = polaris_source_probe::mask_comments(&polaris_source_probe::expect_marker(
-        polaris_source_probe::repo_file!(PLUGIN_KT),
-        PLUGIN_KT,
-        "class PolarisVpnPlugin",
-    ));
-    let declared: Vec<String> = kt
-        .match_indices("const val REASON_")
-        .map(|(at, _)| {
-            let tail = &kt[at + "const val ".len()..];
-            let end = tail
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                .unwrap_or(tail.len());
-            tail[..end].to_string()
-        })
-        .collect();
-    assert!(
-        declared.len() >= 5,
-        "只抠到 {} 个 REASON_* 常量（下限 5）—— 抠取口径塌了",
-        declared.len()
-    );
-
     let host = apk_framework_host_source();
     let owner = apk_permission_owner_source();
-    let impl_face = format!(
-        "{}{}{}{}",
-        kotlin_fn_body(&kt, "handOffToSystemInstaller"),
-        kotlin_fn_body(&host, "openUnknownSourcesSettings"),
-        kotlin_fn_body(&owner, "request"),
-        kotlin_fn_body(&owner, "complete"),
-    );
-    for code in &declared {
-        let exported = match code.as_str() {
-            "REASON_UNKNOWN_SOURCES_NO_SETTINGS" => {
-                assert!(kt.contains(
-                    "REASON_UNKNOWN_SOURCES_NO_SETTINGS = APK_PERMISSION_REASON_NO_SETTINGS"
-                ));
-                assert!(owner.contains(
-                    "APK_PERMISSION_REASON_NO_SETTINGS = \"unknown-sources-settings-unavailable\""
-                ));
-                "APK_PERMISSION_REASON_NO_SETTINGS"
+    let handoff = kotlin_fn_body(&host, "handOffToSystemInstaller");
+    let declared: Vec<_> = host
+        .match_indices("const val REASON_")
+        .map(|(at, _)| {
+            let tail = &host[at + "const val ".len()..];
+            match tail.split_once(' ') {
+                Some((name, _)) => name,
+                None => panic!("installer reason name missing"),
             }
-            "REASON_UNKNOWN_SOURCES_DENIED" => {
-                assert!(kt.contains("REASON_UNKNOWN_SOURCES_DENIED = APK_PERMISSION_REASON_DENIED"));
-                assert!(owner.contains("APK_PERMISSION_REASON_DENIED = \"unknown-sources-denied\""));
-                "APK_PERMISSION_REASON_DENIED"
-            }
-            _ => code.as_str(),
-        };
+        })
+        .collect();
+    assert!(declared.len() >= 3);
+    for code in declared {
         assert!(
-            impl_face.contains(exported),
-            "{code} 声明了却没有任何一条实现路径返回它 —— \
-             那是一个许诺过、但永远不会发生的可分辨失败"
+            handoff.contains(code),
+            "installer outcome {code} has no return path"
         );
     }
+    for (code, wire, path) in [
+        (
+            "APK_PERMISSION_REASON_DENIED",
+            "unknown-sources-denied",
+            "complete",
+        ),
+        (
+            "APK_PERMISSION_REASON_NO_SETTINGS",
+            "unknown-sources-settings-unavailable",
+            "request",
+        ),
+    ] {
+        assert!(owner.contains(&format!("{code} = \"{wire}\"")));
+        assert!(kotlin_fn_body(&owner, path).contains(code));
+    }
+    assert!(handoff.contains("Handoff(false, APK_PERMISSION_REASON_DENIED)"));
 }
 
 /// Rust 侧必须把 Kotlin 的 `reason` **原样**透传，不折叠、不兜底。
@@ -770,7 +791,7 @@ fn reason_is_forwarded_verbatim(masked_rs: &str) -> bool {
 /// - `FileProvider` 的配置本身**不构成**「只有私有目录的文件才交得出去」这条约束
 ///   （`/sdcard/Download/x.apk` 落在 `<external-path>` 的覆盖面内，`getUriForFile` 正常返回
 ///   一个 `content://` URI，不会抛 `IllegalArgumentException`）；
-/// - 唯一构成那条约束的是 `PolarisVpnPlugin.handOffToSystemInstaller` 里的
+/// - 唯一构成那条约束的是 `NativeApkInstallPermissionHost.handOffToSystemInstaller` 里的
 ///   `startsWith(cacheRoot)` 前缀判据，由 [`installer_refuses_packages_outside_the_private_cache`] 守。
 ///
 /// 本条登记表守的是**授权面不许悄悄变宽**：往这份文件里加一条 `<root-path path="/" />`
@@ -897,12 +918,8 @@ fn file_provider_exposure_matches_the_registry_exactly() {
 /// 断不了它们在真机上的取值。
 #[test]
 fn installer_refuses_packages_outside_the_private_cache() {
-    let kt = polaris_source_probe::mask_comments(&polaris_source_probe::expect_marker(
-        polaris_source_probe::repo_file!(PLUGIN_KT),
-        PLUGIN_KT,
-        "class PolarisVpnPlugin",
-    ));
-    let body = kotlin_fn_body(&kt, "handOffToSystemInstaller");
+    let host = apk_framework_host_source();
+    let body = kotlin_fn_body(&host, "handOffToSystemInstaller");
 
     // `canonicalFile` 必须在两端都做：只归一化一侧，`..` 与符号链接的逃逸仍然成立。
     assert!(

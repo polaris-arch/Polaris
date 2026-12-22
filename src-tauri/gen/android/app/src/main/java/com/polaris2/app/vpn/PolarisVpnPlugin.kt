@@ -1152,10 +1152,10 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
      *
      * | 情形 | 回包 `reason` | 用户的下一步 |
      * |---|---|---|
-     * | 安装前授权已撤销（API 26+ 按应用授权） | [REASON_UNKNOWN_SOURCES_DENIED] | 再次点击安装请求授权 |
-     * | 本机没有能处理安装 intent 的组件 | [REASON_NO_INSTALLER] | 本机装不了，去别处装 |
-     * | 路径不在应用私有 cache 目录里 | [REASON_NOT_APP_PRIVATE] | 这是接线错误，不是用户能修的 |
-     * | 路径上没有这个文件 | [REASON_PACKAGE_MISSING] | 先下载 |
+     * | 安装前授权已撤销（API 26+ 按应用授权） | `unknown-sources-denied` | 再次点击安装请求授权 |
+     * | 本机没有能处理安装 intent 的组件 | `no-installer-activity` | 本机装不了，去别处装 |
+     * | 路径不在应用私有 cache 目录里 | `package-not-app-private` | 这是接线错误，不是用户能修的 |
+     * | 路径上没有这个文件 | `package-missing` | 先下载 |
      *
      * 🔴 **不许静默失败**是本条腿的承重约束：`startActivity` 在没授权时不会抛异常，系统只是
      * 不装（或弹一个不说原因的框），于是「点了更新什么都没发生」。故授权判据必须在
@@ -1183,27 +1183,20 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         activity.runOnUiThread {
             val origin = PluginManager.activity
             val apkPermission = apkHost(origin)
-            if (System.currentTimeMillis() >= args.expiresAtEpochMs ||
-                origin == null || apkPermission == null ||
-                pendingVpnPermission != null || !apkPermission.beginInstall()
-            ) {
-                invoke.reject("请回到应用完成当前安装操作后重试")
+            if (origin == null || apkPermission == null) {
+                invoke.reject(NativeApkInstallPermissionHost.INSTALL_UNAVAILABLE)
                 return@runOnUiThread
             }
-            try {
-                val outcome = handOffToSystemInstaller(origin, args.apkPath, args.expiresAtEpochMs)
-                apkPermission.finishInstall(outcome.handedOff)
-                val result = JSObject()
-                result.put("handedOff", outcome.handedOff)
-                result.put("reason", outcome.reason)
-                invoke.resolve(result)
-            } catch (e: Throwable) {
-                apkPermission.finishInstall(false)
-                // 走到这里说明连「为什么交不出去」都没算出来（FileProvider 授权面没配、
-                // canonicalFile 触到 I/O 错误…）。原样回传，Rust 侧会落成一个有原因的失败 ——
-                // 吞掉它就又回到「点了更新什么都没发生」。
-                Log.e(TAG, "交系统安装器失败", e)
-                invoke.reject(e.message ?: e.toString())
+            apkPermission.install(origin, args.apkPath, args.expiresAtEpochMs, { pendingVpnPermission != null }) { receipt ->
+                when (receipt) {
+                    is NativeApkInstallPermissionHost.InstallReceipt.Handoff -> {
+                        val result = JSObject()
+                        result.put("handedOff", receipt.handedOff)
+                        result.put("reason", receipt.reason)
+                        invoke.resolve(result)
+                    }
+                    is NativeApkInstallPermissionHost.InstallReceipt.Rejected -> invoke.reject(receipt.message)
+                }
             }
         }
     }
@@ -1250,9 +1243,6 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     // 分出来之后：顶层由 A10 守（`apps` / `handedOff` / `reason`），元素由 A12 守
     // （`installedApp` ⇄ Rust `InstalledApp`，函数名与结构体名同源，不维护映射表）。
 
-    /** [handOffToSystemInstaller] 的结局：交出去了没有 + 没交出去的**原因码**。 */
-    private class Handoff(val handedOff: Boolean, val reason: String?)
-
     /**
      * 一条已装应用的回包元素。
      *
@@ -1268,57 +1258,6 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         entry.put("packageName", app.packageName)
         entry.put("system", app.system)
         return entry
-    }
-
-    /** [installApk] 的实现腿（结局表见该命令的文档）。 */
-    private fun handOffToSystemInstaller(activity: Activity, apkPath: String, expiresAtEpochMs: Long): Handoff {
-        val apk = File(apkPath).canonicalFile
-        val cacheRoot = activity.cacheDir.canonicalFile
-        // 🔴 只认应用私有 cache 目录下的包。**这一条前缀判据是唯一的落点约束** ——
-        // 别指望 FileProvider 的配置替它把关：`res/xml/file_paths.xml` 的授权面**宽于** APK 落点，
-        // 除了 `<cache-path>` 还有一条 `<external-path name="my_images" path="." />`（Tauri 模板
-        // 带来的），那把整个共享外部存储根也声明进了同一个 provider。所以对 `/sdcard/x.apk`
-        // 这种路径，`getUriForFile` 会**正常返回**一个 content:// URI，不会抛
-        // IllegalArgumentException —— 把「FileProvider 已经拦住了」当成理由，等于把这条判据的
-        // 必要性说没了，而删掉它之后非私有落点会被真的授出去。
-        //
-        // 为什么需要这条：本命令的入参最终来自一次 IPC。接受任意路径 = 把「给系统安装器授哪个
-        // 文件的读权限」交给调用方决定。`canonicalFile` 先做符号链接归一化（两端都做），
-        // `..` 逃逸在这一步就死了。
-        // 判据：`src-tauri/tests/android_native_surface_wiring.rs` 的
-        // `installer_refuses_packages_outside_the_private_cache`（含极性对照）。
-        if (!apk.path.startsWith(cacheRoot.path + File.separator)) {
-            Log.e(TAG, "拒绝交付：APK 不在应用私有目录里（${apk.path}）")
-            return Handoff(false, REASON_NOT_APP_PRIVATE)
-        }
-        if (!apk.isFile) {
-            Log.e(TAG, "拒绝交付：APK 不存在（${apk.path}）")
-            return Handoff(false, REASON_PACKAGE_MISSING)
-        }
-
-        // 🔴 授权判据必须在 startActivity **之前**：没授权时 startActivity 不抛异常，
-        // 系统只是不装 —— 那就是「点了更新什么都没发生」，本批明令禁止的形态。
-        if (!activity.packageManager.canRequestPackageInstalls()) {
-            return Handoff(false, REASON_UNKNOWN_SOURCES_DENIED)
-        }
-
-        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apk)
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, APK_MIME)
-            // content:// 的一次性读授权。少了它，安装器拿到 uri 也读不动。
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            // 保持系统安装器独立的任务栈；授权等待在另一条命令里结算。
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return try {
-            check(System.currentTimeMillis() < expiresAtEpochMs) {
-                "安装请求已过期，请再次点击安装"
-            }
-            activity.startActivity(intent)
-            Handoff(true, null)
-        } catch (e: ActivityNotFoundException) {
-            Log.e(TAG, "本机没有能处理 APK 安装 intent 的组件", e)
-            Handoff(false, REASON_NO_INSTALLER)
-        }
     }
 
     // ── 数据面：连接列表 + 流量统计 ──────────────────────────────────────────────
@@ -1386,23 +1325,5 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         const val ERR_ENDPOINT_RETIRED = "API_ENDPOINT_RETIRED"
         const val ERR_MAIN_BUSY_NO_BIRTH = "ANDROID_MAIN_BUSY_NO_BIRTH"
         const val ERR_NATIVE_ADMISSION_CLOSED = ANDROID_CORE_ADMISSION_CLOSED
-
-        /** APK 的 MIME —— 系统安装器就是靠它认领 `ACTION_VIEW` 的。 */
-        const val APK_MIME = "application/vnd.android.package-archive"
-
-        /** 从设置返回后仍未授予，或安装前授权已经撤销。 */
-        const val REASON_UNKNOWN_SOURCES_DENIED = APK_PERMISSION_REASON_DENIED
-
-        /** 没授予，且连那一页都打不开（定制 ROM 摘掉了那个 Activity）。 */
-        const val REASON_UNKNOWN_SOURCES_NO_SETTINGS = APK_PERMISSION_REASON_NO_SETTINGS
-
-        /** 给的路径不在应用私有 cache 目录里 —— 接线错误，不是用户能修的。 */
-        const val REASON_NOT_APP_PRIVATE = "package-not-app-private"
-
-        /** 路径上没有这个文件（多半是还没下载 / 下载被清理了）。 */
-        const val REASON_PACKAGE_MISSING = "package-missing"
-
-        /** 本机没有能处理 APK 安装 intent 的组件。 */
-        const val REASON_NO_INSTALLER = "no-installer-activity"
     }
 }
