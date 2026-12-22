@@ -274,15 +274,16 @@ fn ensure_log_batch_emitter(app: &AppHandle) {
     let mut wake = log_stream_wake().subscribe();
     tauri::async_runtime::spawn(async move {
         loop {
-            let subscribed = subscribed_log_windows();
-            if subscribed.is_empty() {
+            // Own no runtime lock while parked. Keep only the old mount's
+            // target through the coalescer, never a reusable label alone.
+            let target = { log_subscribers().target() };
+            let Some(target) = target else {
                 // 没有所有者时 park，不做每 150ms 的永久空轮询。
                 let _ = wake.changed().await;
                 continue;
-            }
+            };
 
-            let visible = visible_log_windows(&app, &subscribed);
-            if visible.is_empty() {
+            if !log_window_visible(&app) {
                 // 隐藏 / 最小化时不读环、不推进游标；可见性没有事件通道，因此以低频巡检恢复。
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_secs(1)) => {}
@@ -295,12 +296,11 @@ fn ensure_log_batch_emitter(app: &AppHandle) {
                 _ = tokio::time::sleep(Duration::from_millis(LOG_BATCH_INTERVAL_MS)) => {}
                 _ = wake.changed() => continue,
             }
-            let visible = visible_log_windows(&app, &subscribed_log_windows());
-            let Some(label) = visible.first() else {
+            if !log_window_visible(&app) {
                 continue;
-            };
+            }
             let Some(read) = with_log_view_privacy(|privacy| {
-                log_view_leases().try_lock().ok()?.prepare(label, privacy)
+                log_view_leases().try_lock().ok()?.prepare(&target, privacy)
             })
             .flatten() else {
                 continue;
@@ -309,6 +309,7 @@ fn ensure_log_batch_emitter(app: &AppHandle) {
             if next.rows.is_empty() {
                 continue;
             }
+            let label = target.window();
             let Some(window) = app.get_webview_window(label) else {
                 continue;
             };
@@ -341,27 +342,13 @@ fn ensure_log_batch_emitter(app: &AppHandle) {
     });
 }
 
-fn subscribed_log_windows() -> Vec<String> {
-    log_subscribers()
-        .window()
-        .map(str::to_owned)
-        .into_iter()
-        .collect()
-}
-
-fn visible_log_windows(app: &AppHandle, labels: &[String]) -> Vec<String> {
+fn log_window_visible(app: &AppHandle) -> bool {
     // 日志订阅入口只接受 main；后台 task 不直接调平台 getter。wry 的 getter 会跨线程投主循环并阻塞
     // 等回包，原生模态期间占住 tokio worker，destroy 过渡期还会命中失效 WebView。复用 stats 的进程级
     // 可见性缓存：它在主线程刷新，并带明确的主窗 created/destroying 生命周期门，三平台判据一致。
-    let visible = app
-        .try_state::<AppRuntime>()
+    app.try_state::<AppRuntime>()
         .map(|runtime| runtime.stats().window_visible(app))
-        .unwrap_or(true);
-    if visible {
-        labels.to_vec()
-    } else {
-        Vec::new()
-    }
+        .unwrap_or(true)
 }
 
 /// 取日志缓冲并登记本次 LogsScreen mount 对直播流的所有权。

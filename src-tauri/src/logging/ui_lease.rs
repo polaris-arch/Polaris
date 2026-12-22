@@ -23,6 +23,19 @@ struct ActiveView {
     next_seq: u64,
 }
 
+/// A scheduling witness from the existing foreground lease. It has no
+/// rows, privacy decision, cursor or ability to register a new subscriber.
+pub(crate) struct LogTarget {
+    window: String,
+    generation: u64,
+}
+
+impl LogTarget {
+    pub(crate) fn window(&self) -> &str {
+        &self.window
+    }
+}
+
 pub(crate) struct LogReadLease {
     generation: u64,
     next_seq: u64,
@@ -88,15 +101,21 @@ impl LogViewLeases {
         true
     }
 
-    pub(crate) fn window(&self) -> Option<&str> {
-        self.active.as_ref().map(|active| active.window.as_str())
+    pub(crate) fn target(&self) -> Option<LogTarget> {
+        self.active.as_ref().map(|active| LogTarget {
+            window: active.window.clone(),
+            generation: active.generation,
+        })
     }
 
-    pub(crate) fn prepare(&self, window: &str, privacy: LogPrivacyStamp) -> Option<LogReadLease> {
-        let active = self
-            .active
-            .as_ref()
-            .filter(|active| active.window == window)?;
+    pub(crate) fn prepare(
+        &self,
+        target: &LogTarget,
+        privacy: LogPrivacyStamp,
+    ) -> Option<LogReadLease> {
+        let active = self.active.as_ref().filter(|active| {
+            active.window == target.window && active.generation == target.generation
+        })?;
         Some(LogReadLease {
             generation: active.generation,
             next_seq: active.next_seq,
@@ -134,59 +153,88 @@ mod tests {
     const LOCKED: LogPrivacyStamp = LogPrivacyStamp::new(2, true);
     const OPEN_AFTER: LogPrivacyStamp = LogPrivacyStamp::new(3, false);
 
+    fn prepare_current(lease: &LogViewLeases, privacy: LogPrivacyStamp) -> LogReadLease {
+        lease.prepare(&lease.target().unwrap(), privacy).unwrap()
+    }
+
     #[test]
     fn stale_cleanup_preserves_remounted_main_and_rejects_second_window() {
         let mut lease = LogViewLeases::default();
         assert!(lease.register("main", "old", 10));
-        let old = lease.prepare("main", OPEN).unwrap();
+        let old = prepare_current(&lease, OPEN);
         assert!(lease.register("main", "new", 20));
         assert!(!lease.register("other", "other", 40));
         assert!(!lease.unregister("main", "old"));
         assert!(!lease.commit(old, 14, OPEN));
-        assert_eq!(lease.window(), Some("main"));
-        assert_eq!(lease.prepare("main", OPEN).unwrap().next_seq(), 10);
+        assert_eq!(lease.target().as_ref().map(LogTarget::window), Some("main"));
+        assert_eq!(prepare_current(&lease, OPEN).next_seq(), 10);
         assert!(lease.unregister("main", "new"));
-        assert_eq!(lease.window(), None);
+        assert!(lease.target().is_none());
     }
 
     #[test]
     fn reload_or_destroy_can_reuse_a_window_label_without_reusing_a_read() {
         let mut lease = LogViewLeases::default();
         assert!(lease.register("main", "same", 10));
-        let old = lease.prepare("main", OPEN).unwrap();
+        let old = prepare_current(&lease, OPEN);
         assert!(lease.clear_window("main"));
         assert!(!lease.clear_window("main"));
-        assert!(lease.prepare("main", OPEN).is_none());
+        assert!(lease.target().is_none());
         assert!(lease.register("main", "same", 12));
         assert!(!lease.commit(old, 15, OPEN));
-        assert_eq!(lease.prepare("main", OPEN).unwrap().next_seq(), 12);
+        assert_eq!(prepare_current(&lease, OPEN).next_seq(), 12);
+    }
+
+    #[test]
+    fn a_scheduled_target_is_not_rebound_to_a_new_main_mount() {
+        let mut lease = LogViewLeases::default();
+        assert!(lease.register("main", "a", 10));
+        let target = lease.target().unwrap();
+        assert_eq!(target.window(), "main");
+        assert!(lease.register("main", "a", 20));
+        assert_eq!(lease.prepare(&target, OPEN).unwrap().next_seq(), 10);
+
+        assert!(lease.clear_window("main"));
+        assert!(lease.prepare(&target, OPEN).is_none());
+        assert!(lease.register("main", "a", 30));
+        assert!(lease.prepare(&target, OPEN_AFTER).is_none());
+        let replacement = lease.target().unwrap();
+        assert_eq!(
+            lease.prepare(&replacement, OPEN_AFTER).unwrap().next_seq(),
+            30
+        );
+
+        assert!(lease.register("main", "b", 40));
+        assert!(lease.prepare(&replacement, OPEN_AFTER).is_none());
+        let latest = lease.target().unwrap();
+        assert_eq!(lease.prepare(&latest, OPEN_AFTER).unwrap().next_seq(), 30);
     }
 
     #[test]
     fn a_late_read_does_not_advance_through_a_privacy_transition_or_round_trip() {
         let mut lease = LogViewLeases::default();
         assert!(lease.register("main", "a", 11));
-        let before_lock = lease.prepare("main", OPEN).unwrap();
-        let before_round_trip = lease.prepare("main", OPEN).unwrap();
+        let before_lock = prepare_current(&lease, OPEN);
+        let before_round_trip = prepare_current(&lease, OPEN);
         assert!(!lease.commit(before_lock, 15, LOCKED));
         assert!(!lease.commit(before_round_trip, 15, OPEN_AFTER));
-        let fresh = lease.prepare("main", OPEN_AFTER).unwrap();
+        let fresh = prepare_current(&lease, OPEN_AFTER);
         assert_eq!(fresh.next_seq(), 11);
         assert!(lease.commit(fresh, 16, OPEN_AFTER));
-        assert_eq!(lease.prepare("main", OPEN_AFTER).unwrap().next_seq(), 16);
+        assert_eq!(prepare_current(&lease, OPEN_AFTER).next_seq(), 16);
     }
 
     #[test]
     fn failed_or_duplicate_read_cannot_roll_back_the_cursor() {
         let mut lease = LogViewLeases::default();
         assert!(lease.register("main", "a", 10));
-        let abandoned = lease.prepare("main", OPEN).unwrap();
-        let live = lease.prepare("main", OPEN).unwrap();
+        let abandoned = prepare_current(&lease, OPEN);
+        let live = prepare_current(&lease, OPEN);
         assert!(lease.commit(live, 13, OPEN));
         assert!(!lease.commit(abandoned, 20, OPEN));
-        let rollback = lease.prepare("main", OPEN).unwrap();
+        let rollback = prepare_current(&lease, OPEN);
         assert!(!lease.commit(rollback, 12, OPEN));
         assert!(lease.register("main", "a", 40));
-        assert_eq!(lease.prepare("main", OPEN).unwrap().next_seq(), 13);
+        assert_eq!(prepare_current(&lease, OPEN).next_seq(), 13);
     }
 }
