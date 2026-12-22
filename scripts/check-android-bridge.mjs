@@ -1762,10 +1762,17 @@ a14SelfCheck();
       override fun reject(message: String) { invoke.reject(message) }
     })
   }`)) fail('A17 backup picker must use only the current compatible Activity');
+  const create = kotlinFnBody(main, 'onCreate') ?? '';
+  const compactCreate = compact(create);
+  const superCreate = compactCreate.indexOf('super.onCreate(savedInstanceState)');
+  const capture = compactCreate.indexOf('valbackupSession=backupFilePicker.session');
+  if (superCreate < 0 || capture <= superCreate) {
+    fail('A17 backup picker must use the restored Activity registry during onCreate');
+  }
   if (!exactlyOnce(main, 'class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost, ApkInstallPermissionActivity, LibboxReadyHost, ScreenOrientationHost {') ||
       !exactlyOnce(main, 'private val backupFilePicker by viewModels<BackupFilePicker>()') ||
       !exactlyOnce(main, 'override fun pickBackupFile(defaultName: String?, reply: BackupPickerReply)') ||
-      !exactlyOnce(main, `val backupSession = backupFilePicker.session
+      !exactlyOnce(create, `val backupSession = backupFilePicker.session
       val backupFileLauncher = activityResultRegistry.register(
         backupSession.registryKey,
         this,
@@ -1783,6 +1790,10 @@ a14SelfCheck();
       !exactlyOnce(retained, 'val session = BackupPickerSession { viewModelScope }') ||
       !exactlyOnce(retained, 'override fun onCleared() { session.close() }')) {
     fail('A17 Android backup lifecycle owner must not own the result or IPC transport');
+  }
+  if (!exactlyOnce(owner, 'val registryKey = "polaris.backup-file-picker.${UUID.randomUUID()}"') ||
+      /\b(?:SavedStateHandle|Bundle)\b/.test(retained + '\n' + owner)) {
+    fail('A17 backup result identity belongs to the carried session, not to a restored pending reply');
   }
   const settlement = kotlinFnBody(owner, 'complete') ?? '';
   const custody = load('BackupPickerCustody.kt');
