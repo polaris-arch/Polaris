@@ -3,7 +3,7 @@ use crate::binding;
 use polaris_application_ui::{CorePhase, ExitLabel};
 use polaris_lib::slint_desktop::SlintHomeObservation;
 use polaris_linux_instance::Launch;
-use polaris_slint_desktop_surface::window::WINDOW_TICK;
+use polaris_slint_desktop_surface::window::{WindowWake, WINDOW_TICK};
 use slint::{platform::WindowEvent, ComponentHandle};
 use std::{sync::mpsc, thread, time::Duration};
 
@@ -53,6 +53,7 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
     let (tx, rx) = mpsc::sync_channel(1);
     let wake = WindowWake::default();
     let recall = recall_callback!(tx, wake.clone());
+    let ingress = WindowIngress::new(rx, wake.clone());
     recall(Launch::recall_only())?; // admitted before a Dashboard exists
     let ui = Dashboard::new()?;
     let original = ui.as_weak();
@@ -63,7 +64,7 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
         state.clone(),
         running.clone(),
         quit.clone(),
-        Some((rx, wake.clone())),
+        Some(&ingress),
     )?;
 
     ui.show()?;
@@ -347,12 +348,13 @@ fn vetoed_close_keeps_the_existing_window_and_attachment() -> Result<(), slint::
     let wake = WindowWake::default();
     let (tx, rx) = mpsc::sync_channel(1);
     let recall = recall_callback!(tx, wake.clone());
+    let ingress = WindowIngress::new(rx, wake.clone());
     let placement = SurfaceWindowPlacement::bind(
         &ui,
         StatusSource(detaches.clone()),
         Arc::new(Mutex::new(HomeApplicationState::default())),
         committed_quit.clone(),
-        Some((rx, wake.clone())),
+        Some(&ingress),
         move || {
             if observed.get() {
                 CloseRequestResponse::HideWindow

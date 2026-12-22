@@ -4,13 +4,12 @@ use crate::Dashboard;
 use polaris_application_ui::{HomeApplicationState, RateSample};
 use polaris_lib::slint_desktop::{SlintDesktopHost, SlintRateObservation, SlintStatusView};
 use polaris_slint_desktop_surface::window::{
-    WindowPlacement as SurfaceWindowPlacement, WindowStatusAttachment, WindowStatusSource,
-    WindowWake,
+    WindowIngress, WindowPlacement as SurfaceWindowPlacement, WindowStatusAttachment,
+    WindowStatusSource,
 };
 use slint::CloseRequestResponse;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    mpsc::Receiver,
     Arc, Mutex,
 };
 use tokio::runtime::Handle;
@@ -108,15 +107,15 @@ impl WindowPlacement {
         state: Arc<Mutex<HomeApplicationState>>,
         running: Arc<AtomicBool>,
         quit: Arc<AtomicBool>,
-        recall: Option<(Receiver<()>, WindowWake)>,
+        ingress: Option<&WindowIngress>,
     ) -> Result<Self, String> {
-        let staged_launch = recall.is_some();
+        let staged_launch = ingress.is_some();
         let surface = SurfaceWindowPlacement::bind(
             ui,
             StageWindowStatus { host, executor },
             state,
             quit,
-            recall,
+            ingress,
             move || {
                 if !staged_launch {
                     running.store(false, Ordering::Release);

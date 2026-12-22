@@ -19,7 +19,7 @@ use std::{
     time::Duration,
 };
 
-use polaris_slint_desktop_surface::{binding, window::WindowWake, Dashboard};
+use polaris_slint_desktop_surface::{binding, window::{WindowIngress, WindowWake}, Dashboard};
 
 mod appearance;
 mod dashboard_window;
@@ -149,6 +149,7 @@ fn run_dashboard(
     let staged_launch = recall.is_some();
     #[cfg(target_os = "linux")]
     let quit_wake = recall.as_ref().map(|(_, wake)| wake.clone());
+    let ingress = recall.map(|(inbox, wake)| WindowIngress::new(inbox, wake));
     let quit = Arc::new(AtomicBool::new(false));
     let placement = dashboard_window::WindowPlacement::bind(
         &ui,
@@ -157,7 +158,7 @@ fn run_dashboard(
         state.clone(),
         running.clone(),
         quit.clone(),
-        recall,
+        ingress.as_ref(),
     )?;
     let poll_state = state.clone();
     let poll_running = running.clone();
@@ -265,6 +266,7 @@ fn run_dashboard(
         ui.run()
     };
     running.store(false, Ordering::Release);
+    drop(ingress);
     drop(placement);
     #[cfg(target_os = "linux")]
     if let Some(signal) = signal {

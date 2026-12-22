@@ -6,7 +6,7 @@ use polaris_application_ui::{HomeApplicationState, HomeViewCursor};
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use std::{
     cell::{Cell, RefCell},
-    rc::Rc,
+    rc::{Rc, Weak},
     sync::{
         atomic::{AtomicBool, AtomicU8, Ordering},
         mpsc::Receiver,
@@ -141,6 +141,45 @@ impl WindowWake {
     }
 }
 
+/// The launcher owns this once for the life of its process. A placement
+/// borrows the only inbox; disposing a window does not end ingress.
+pub struct WindowIngress(Rc<WindowIngressState>);
+
+struct WindowIngressState {
+    inbox: RefCell<Option<Receiver<()>>>,
+    wake: WindowWake,
+}
+
+impl WindowIngress {
+    pub fn new(inbox: Receiver<()>, wake: WindowWake) -> Self {
+        Self(Rc::new(WindowIngressState {
+            inbox: RefCell::new(Some(inbox)),
+            wake,
+        }))
+    }
+}
+
+impl WindowIngressState {
+    fn close_terminal(&self) {
+        if self.inbox.borrow_mut().take().is_some() {
+            self.wake.close();
+        }
+    }
+
+    fn take_recall(&self) -> bool {
+        self.inbox
+            .borrow()
+            .as_ref()
+            .is_some_and(|inbox| inbox.try_recv().is_ok())
+    }
+}
+
+impl Drop for WindowIngress {
+    fn drop(&mut self) {
+        self.0.close_terminal();
+    }
+}
+
 pub const WINDOW_TICK: Duration = Duration::from_millis(100);
 
 fn window_consumes_status<S: WindowStatusSource>(ui: &Dashboard) -> bool {
@@ -233,8 +272,6 @@ impl RecallAttachment {
 pub struct WindowPlacement<L: WindowStatusAttachment> {
     timer: Rc<Timer>,
     lease: Rc<RefCell<Option<L>>>,
-    inbox: Rc<RefCell<Option<Receiver<()>>>>,
-    wake: Option<WindowWake>,
     ui: slint::Weak<Dashboard>,
 }
 
@@ -247,23 +284,17 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
         status: S,
         state: Arc<Mutex<HomeApplicationState>>,
         quit: Arc<AtomicBool>,
-        recall: Option<(Receiver<()>, WindowWake)>,
+        ingress: Option<&WindowIngress>,
         close_action: impl Fn() -> CloseRequestResponse + 'static,
     ) -> Result<Self, String> {
-        let (inbox, wake) = match recall {
-            Some((inbox, wake)) => (Some(inbox), Some(wake)),
-            None => (None, None),
-        };
-        let inbox = Rc::new(RefCell::new(inbox));
-        let tick_inbox = inbox.clone();
-        let tick_wake = wake.clone();
+        let tick_ingress = ingress.map(|port| Rc::downgrade(&port.0));
         // The first lease starts hidden; the shown window's existing tick opens its gate.
         let lease = status.attach()?;
         let lease = Rc::new(RefCell::new(Some(lease)));
         let cursor = Rc::new(RefCell::new(HomeViewCursor::default()));
         let timer = Rc::new(Timer::default());
         let close_timer = Rc::downgrade(&timer);
-        let can_park = wake.is_some();
+        let can_park = ingress.is_some();
 
         let route_lease = lease.clone();
         let route_window = ui.as_weak();
@@ -317,9 +348,8 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
                 if let Some(view) = tick_lease.borrow().as_ref() {
                     view.set_home_visible(false);
                 }
-                tick_inbox.borrow_mut().take();
-                if let Some(wake) = tick_wake.as_ref() {
-                    wake.close();
+                if let Some(ingress) = tick_ingress.as_ref().and_then(Weak::upgrade) {
+                    ingress.close_terminal();
                 }
                 if let Some(timer) = tick_timer.upgrade() {
                     timer.stop();
@@ -334,10 +364,10 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
                 }
                 return;
             };
-            let waking = tick_inbox
-                .borrow()
+            let waking = tick_ingress
                 .as_ref()
-                .is_some_and(|inbox| inbox.try_recv().is_ok())
+                .and_then(Weak::upgrade)
+                .is_some_and(|ingress| ingress.take_recall())
                 && pending_attachment.begin_show();
             if !needs_home_projection::<S>(
                 &ui,
@@ -446,14 +476,12 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
                 turn();
             }
         });
-        if let Some(wake) = wake.as_ref() {
-            wake.install(ui)?;
+        if let Some(ingress) = ingress {
+            ingress.0.wake.install(ui)?;
         }
         Ok(Self {
             timer,
             lease,
-            inbox,
-            wake,
             ui: ui.as_weak(),
         })
     }
@@ -468,10 +496,6 @@ impl<L: WindowStatusAttachment> WindowPlacement<L> {
 
 impl<L: WindowStatusAttachment> Drop for WindowPlacement<L> {
     fn drop(&mut self) {
-        self.inbox.borrow_mut().take();
-        if let Some(wake) = self.wake.as_ref() {
-            wake.close();
-        }
         self.timer.stop();
         if let Some(view) = self.lease.borrow_mut().take() {
             view.set_visible(false);

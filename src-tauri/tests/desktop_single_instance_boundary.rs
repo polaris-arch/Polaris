@@ -395,26 +395,42 @@ fn linux_private_recall_and_quit_wake_the_same_parked_window_dispatcher() {
             "if can_park",
             "timer.stop();",
             "if quit.load(Ordering::Acquire)",
-            "tick_inbox.borrow_mut().take();",
-            "wake.close();",
+            "ingress.close_terminal();",
             "slint::quit_event_loop();",
-            "inbox.try_recv().is_ok()",
+            "ingress.take_recall()",
             "if ui.window().is_visible() || pending_attachment.is_waiting()",
             "timer.restart();",
             "ui.on_launcher_wake",
             "timer.start(TimerMode::Repeated, WINDOW_TICK",
-            "wake.install(ui)?;",
+            "ingress.0.wake.install(ui)?;",
         ],
     );
+    let window_drop = between(
+        SLINT_WINDOW,
+        "impl<L: WindowStatusAttachment> Drop for WindowPlacement<L>",
+        "#[cfg(test)]",
+    );
+    assert!(!window_drop.contains("close_terminal") && !window_drop.contains("inbox"));
+    in_order(window_drop, &["self.timer.stop();", "ui.on_launcher_wake(|| {});", "ui.hide()"]);
     in_order(
         SLINT_WINDOW,
         &[
-            "fn drop(&mut self)",
-            "self.inbox.borrow_mut().take();",
-            "wake.close();",
-            "self.timer.stop();",
-            "ui.on_launcher_wake(|| {});",
-            "ui.hide()",
+            "if self.inbox.borrow_mut().take().is_some() {",
+            "self.wake.close();",
+            "impl Drop for WindowIngress",
+            "self.0.close_terminal();",
+            "let tick_ingress = ingress.map(|port| Rc::downgrade(&port.0));",
+        ],
+    );
+    in_order(
+        SLINT_RUNNER,
+        &[
+            "WindowIngress::new(inbox, wake)",
+            "ingress.as_ref(),",
+            "slint::run_event_loop_until_quit()",
+            "drop(ingress);",
+            "drop(placement);",
+            "drop(host);",
         ],
     );
     assert_eq!(SLINT_WINDOW.matches("timer.start(").count(), 1);
