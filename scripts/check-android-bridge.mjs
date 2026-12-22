@@ -1798,13 +1798,20 @@ a14SelfCheck();
   const plugin = load('vpn/PolarisVpnPlugin.kt');
   const command = compact(kotlinFnBody(plugin, 'tlsFingerprintCapabilities'));
   const setup = compact(load('vpn/LoadedLibboxIdentity.kt'));
+  const application = compact(load('vpn/PolarisApplication.kt'));
   if (compact(host) !== compact(`package com.polaris2.app
     internal interface LibboxReadyHost { fun notifyLibboxReady() }`) ||
-      !command.startsWith('{Thread({try{LoadedLibboxIdentity.readAfterSetup(') ||
-      !command.includes(compact(`ready = { PolarisApplication.isSetupComplete },
-        setup = { PolarisApplication.ensureSetup() },
-        completed = { (activity as? LibboxReadyHost)?.notifyLibboxReady() },
-        read = {`)) ||
+      !command.startsWith('{Thread({try{PolarisApplication.readLoadedLibbox(') ||
+      !command.includes(compact(`completed = { (activity as? LibboxReadyHost)?.notifyLibboxReady() },
+        read = { library ->`)) ||
+      command.includes('applicationInfo.nativeLibraryDir') ||
+      !application.includes(compact(`internal fun <T> readLoadedLibbox(completed: () -> Unit, read: (File) -> T): T =
+        LoadedLibboxIdentity.readAfterSetup(
+          ready = { isSetupComplete },
+          setup = { ensureSetup() },
+          completed = completed,
+          read = { read(File(application.applicationInfo.nativeLibraryDir, "libbox.so").canonicalFile) },`)) ||
+      !application.includes('super.attachBaseContext(base)instance=this') ||
       !command.endsWith('},"polaris-tls-capabilities").start()}') ||
       !setup.includes('valwasReady=ready()setup()if(!wasReady)completed()returnread()') ||
       compact(kotlinFnBody(load('MainActivity.kt'), 'notifyLibboxReady')) !== compact(`{
@@ -1886,6 +1893,31 @@ a14SelfCheck();
         'funlegacyFileName(packageName:String):String=LEGACY_ACTIVITY_CLASS.removePrefix("$packageName.")}',
       ].join('')) {
     fail('A21 the official Activity must open only the old private appearance preference file');
+  }
+}
+
+// A22: The formal Application JNI still belongs to the existing product
+// Cargo cdylib, not the independent FoldProbe or a second Android installation.
+{
+  const product = join(ROOT, 'src-tauri');
+  const android = join(product, 'gen/android');
+  const buildSrc = join(android, 'buildSrc/src/main/java/com/polaris2/app/kotlin');
+  const load = (file) => stripComments(readFileSync(file, 'utf8'));
+  const cargo = load(join(product, 'Cargo.toml'));
+  const gradle = load(join(android, 'app/build.gradle.kts'));
+  const plugin = load(join(buildSrc, 'RustPlugin.kt'));
+  const task = load(join(buildSrc, 'BuildTask.kt'));
+  const tls = load(join(KOTLIN_SRC, 'com/polaris2/app/PolarisTls.kt'));
+  const rustTls = load(join(RUST_SRC, 'android_tls.rs'));
+  if (!/\[lib\]\s*name\s*=\s*"polaris_lib"\s*crate-type\s*=\s*\[[^\]]*"cdylib"/.test(cargo) ||
+      !gradle.includes('id("rust")') || !/rust\s*\{\s*rootDirRel = "\.\.\/\.\.\/\.\.\/"/.test(gradle) ||
+      !plugin.includes('src/main/jniLibs/${abiList[targetPair.index]}/libpolaris_lib.so') ||
+      !plugin.includes('merge$targetArchCapitalized${profileCapitalized}JniLibFolders') ||
+      !task.includes('Java_app_tauri_plugin_PluginManager_handlePluginResponse') ||
+      !task.includes('listOf("android", "android-studio-script")') ||
+      !tls.includes('System.loadLibrary("polaris_lib")') ||
+      !rustTls.includes('jni_mangle("com.polaris2.app.PolarisTls", "initPlatformVerifier")')) {
+    fail('A22 recheck the product Cargo cdylib, Gradle ABI install path, and sole existing Application JNI library');
   }
 }
 

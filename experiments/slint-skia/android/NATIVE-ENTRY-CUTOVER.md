@@ -13,7 +13,7 @@
 | libbox 与 Helper | Application 启动 `polaris-libbox-setup`；服务按需调用同一个 `PolarisApplication.ensureSetup`。Rust `AppRuntime::new` 组装既有 `HelperRuntime`、`MeshRuntime` 和网络对象。 | 当前 `libbox.aar` 与正式 Rust so 是不同库；`BoxService` 仍拥有 libbox、TUN 和连接结账。不要等 UI 创建才建立系统层，也不要启动桌面 helper 或构造第二个应用运行时。 |
 | 正式 Rust 入口 | `WryLifecycleObserver` 的进程 `ON_CREATE` → `Rust.onFirstActivityCreate` → `lib.rs::run`；`android_product_init::claim` 在 Builder 前，真实 `app.manage(app_runtime)` 回执在调度前。 | 切换后的新入口负责同一进程只装配、发布一次，不可并列保留 Wry 的首启动。Activity 重建只重新绑定窗口。配置路径、TLS、libbox、AppRuntime 发布、Slint 窗口就绪互不替代。 |
 | Kotlin 主 Looper → Rust 执行层 | `PolarisVpnPlugin.start / systemStartStatus` 的既有 `AndroidLifecycleSink`；`VpnBridge` 以 `Handler(Looper.getMainLooper())` 投递；Rust 的 `handle::events` 注册唯一 Tauri Channel。 | 原生传输接入同一进程事件账本。保留确切 runId/birthNonce、旧回执丢弃、终态确认、分流保存与重新查询次序。当前 Rust 效果仍借 `PluginHandle<Wry>` / `AppHandle.try_state::<AppRuntime>()`；先把这些真实宿主依赖替换成能借到已发布运行时的适配器。JNI 局部引用不可转交其他线程；Slint 更新须回其 UI loop。 |
-| libbox 就绪提示 | `tlsFingerprintCapabilities` 的 `polaris-tls-capabilities` worker → `LoadedLibboxIdentity.readAfterSetup` → `LibboxReadyHost.notifyLibboxReady`。当前 `MainActivity` 的实现只在 `runOnUiThread` 发旧页面刷新事件。 | 这是重查提示，不是 VPN 许可、首次连接、TLS 已正确加载或 Runtime 已就绪的证明。已有 libbox、setup 失败或没有窗口时保持原行为，不另开启动腿。 |
+| libbox 就绪提示 | `tlsFingerprintCapabilities` 的既有 worker → `PolarisApplication.readLoadedLibbox` → 同一 `ensureSetup`、`LibboxReadyHost` 与 Application 的 `nativeLibraryDir/libbox.so`。当前 `MainActivity` 只在 `runOnUiThread` 发原刷新提示。 | 这是重查提示，不是 VPN 许可、首次连接、TLS 已正确加载或 Runtime 已就绪的证明。已有 libbox、setup 失败或没有窗口时保持原行为，不另开启动腿。 |
 
 ## 两步替代正式入口
 

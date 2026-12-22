@@ -16,6 +16,7 @@ import com.polaris2.app.BuildConfig
 import com.polaris2.app.PolarisTls
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.SetupOptions
+import java.io.File
 
 /**
  * 进程级单例：libbox 的一次性初始化 + 几个系统服务句柄。
@@ -82,6 +83,15 @@ class PolarisApplication : Application() {
         private var setupDone = false
 
         val isSetupComplete: Boolean get() = setupDone
+
+        /** Read the installed libbox after the same process setup, on the caller's worker. */
+        internal fun <T> readLoadedLibbox(completed: () -> Unit, read: (File) -> T): T =
+            LoadedLibboxIdentity.readAfterSetup(
+                ready = { isSetupComplete },
+                setup = { ensureSetup() },
+                completed = completed,
+                read = { read(File(application.applicationInfo.nativeLibraryDir, "libbox.so").canonicalFile) },
+            )
 
         /**
          * 幂等且阻塞：调用返回后 libbox 要么可用，要么把首次失败的原因抛出来。

@@ -809,12 +809,9 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     fun tlsFingerprintCapabilities(invoke: Invoke) {
         Thread({
             try {
-                LoadedLibboxIdentity.readAfterSetup(
-                    ready = { PolarisApplication.isSetupComplete },
-                    setup = { PolarisApplication.ensureSetup() },
+                PolarisApplication.readLoadedLibbox(
                     completed = { (activity as? LibboxReadyHost)?.notifyLibboxReady() },
-                    read = {
-                        val library = java.io.File(activity.applicationInfo.nativeLibraryDir, "libbox.so").canonicalFile
+                    read = { library ->
                         java.io.FileInputStream(library).use { input ->
                             val stat = android.system.Os.fstat(input.fd)
                             fun mappedIdentity(): Boolean = java.io.File("/proc/self/maps").useLines { lines ->
