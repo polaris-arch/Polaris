@@ -88,7 +88,8 @@ function sendAction(action: PopupAction): void {
   // 唯一绕过它的更新弹窗调用点（`IPC_CHANNELS.UPDATE_POPUP_*` 曾零引用）。
   const args = popupActionArgs(action, current?.actionReceipt, current?.errorCode === 'bootstrapMissing');
   if (!args) return;
-  void invoke(IPC_CHANNELS.UPDATE_POPUP_ACTION, args).catch(() => {
+  // Keep the required key visible to the IPC guard without materializing omitted optional keys.
+  void invoke(IPC_CHANNELS.UPDATE_POPUP_ACTION, { ...args, action: args.action }).catch(() => {
     /* 主进程不可达：Esc / 关闭仍由主进程 close 兜底 */
   });
 }
