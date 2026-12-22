@@ -184,6 +184,23 @@ describe('CI 影响分类器的完备性（fail-open 根治）', () => {
     ).toEqual([]);
   });
 
+  it('单实例传输源码只选实际链接它的平台包', () => {
+    for (const platform of ['linux'] as const) {
+      const scope = `crates/polaris-${platform}-instance/`;
+      expect(isScopeRegistered(scope)).toBe(true);
+      for (const source of ['Cargo.toml', 'src/lib.rs', 'README.md']) {
+        expect(classifyImpact([scope + source])).toMatchObject({
+          kernel: false,
+          platforms: [platform],
+          preflight: true,
+          hasPackage: true,
+          android: false,
+          unregisteredScopes: [],
+        });
+      }
+    }
+  });
+
   it('登记表不是装饰：每条登记的判定必须等于分类器对该 scope 的实际输出', () => {
     // 表里写「四平台」而分类器实际什么都不加（或反过来），在这里红。
     // 没有这条，两张表就退化成注释——注释对执行没有强制力。

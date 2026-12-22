@@ -667,6 +667,12 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
       '随包特权 helper 二进制本体：package.yml 单独构建 polaris-helper（mac 显式 target；Linux/Windows 核对宿主后共享 App target）后铺进 '
       + 'resources/<平台>/，是包内资产（2026-08-10 三平台出过不含它的包）。',
   },
+  'crates/polaris-linux-instance/': {
+    kernel: false,
+    platforms: Object.freeze(['linux']),
+    android: false,
+    why: '仅 Linux 正式单实例插件调用的 D-Bus 召回协议和进程唯一性；Android 和其他桌面包不编译。',
+  },
   'crates/helper/src/platform/linux/': {
     kernel: false,
     platforms: Object.freeze(['linux']),
