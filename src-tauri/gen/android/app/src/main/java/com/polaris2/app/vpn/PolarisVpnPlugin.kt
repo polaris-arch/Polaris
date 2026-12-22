@@ -685,7 +685,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     @Command
     fun reserveMainStart(invoke: Invoke) {
         val runId = invoke.parseArgs(MainStartReservationArgs::class.java).runId
-        if (runId.isBlank() || runId.length > 128 || runId != runId.trim()) {
+        if (!AndroidStartInputShape.validRunId(runId)) {
             invoke.reject("android: 起核身份无效", ERR_STARTUP_FAILED)
             return
         }
@@ -730,10 +730,10 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     fun start(invoke: Invoke) {
         val args = invoke.parseArgs(MainStartArgs::class.java)
         val cfg = args.configContent
-        if (args.runId.isBlank() || args.runId.length > 128 || args.runId != args.runId.trim() ||
+        if (!AndroidStartInputShape.validRunId(args.runId) ||
             !Regex("[0-9a-f]{64}").matches(args.configDigest) ||
             SystemStart.sha256(cfg.toByteArray(Charsets.UTF_8)) != args.configDigest ||
-            (args.claim != null && (args.claim!!.isBlank() || args.claim!!.length > 8192))) {
+            !AndroidStartInputShape.validOptionalClaim(args.claim)) {
             invoke.reject("android: 起核身份或配置摘要无效", ERR_STARTUP_FAILED)
             return
         }
