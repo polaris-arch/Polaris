@@ -952,7 +952,11 @@ fn run_legacy_host(arg_hidden: bool) {
             let app_config_dir = || desktop_profile_transfer::installed_app_config_dir(app.handle());
             #[cfg(all(not(desktop), not(any(target_os = "android", target_os = "ios"))))]
             let app_config_dir = || app.path().app_config_dir();
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            #[cfg(desktop)]
+            let config_dir = desktop_profile_transfer::startup_config_root(app_config_dir(), |e| {
+                log::warn!("app_config_dir 解析失败 {e}，回落 cwd/polaris");
+            });
+            #[cfg(all(not(desktop), not(any(target_os = "android", target_os = "ios"))))]
             let config_dir = app_config_dir()
                 .map(|p| p.join("polaris"))
                 .unwrap_or_else(|e| {

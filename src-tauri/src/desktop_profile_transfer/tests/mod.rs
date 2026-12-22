@@ -1,5 +1,28 @@
 use super::*;
 
+#[test]
+fn desktop_startup_destination_never_turns_fallback_into_import_authority() {
+    use std::cell::RefCell;
+
+    for (initial, later, expected_root, expected_warning) in [
+        (Ok("/approved-config"), Ok("/approved-config"), "/approved-config/polaris", None),
+        (Ok("/approved-config"), Err("notice path unavailable"), "/approved-config/polaris", None),
+        (Err("initial path unavailable"), Ok("/later-host-config"), "./polaris", Some("initial path unavailable")),
+        (Err("initial path unavailable"), Err("notice path unavailable"), "./polaris", Some("initial path unavailable")),
+    ] {
+        let admissions = RefCell::new([initial, later].into_iter());
+        let resolve = || admissions.borrow_mut().next().expect("one result per invocation");
+        let mut warnings = Vec::new();
+        let root = startup_config_root(resolve().map(PathBuf::from), |error| warnings.push(error));
+        assert_eq!(root, PathBuf::from(expected_root));
+        assert_eq!(warnings, expected_warning.into_iter().collect::<Vec<_>>());
+        assert_eq!(admissions.borrow().len(), 1, "keep later resolution lazy");
+        let import_dir = resolve().ok().map(PathBuf::from);
+        assert_eq!(import_dir, later.ok().map(PathBuf::from));
+        assert_eq!(admissions.borrow().len(), 0);
+    }
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn installed_config_overrides_still_use_the_tauri_app_handle() {

@@ -158,6 +158,18 @@ pub(crate) fn legacy_profile_source(app: &tauri::AppHandle) -> io::Result<Option
     ))
 }
 
+/// Select the destination used for this startup, not a source of import authority.
+/// Keep the original installed directory resolver for the later lazy lookup.
+pub(crate) fn startup_config_root<E>(
+    resolved: Result<PathBuf, E>,
+    report_fallback: impl FnOnce(E),
+) -> PathBuf {
+    resolved.map(|path| path.join(PROFILE)).unwrap_or_else(|error| {
+        report_fallback(error);
+        PathBuf::from("./polaris")
+    })
+}
+
 /// Prepare the one production profile before the runtime constructs stores.
 /// The host supplies its platform config paths, not a caller-chosen old
 /// directory. Resolve the installed app path again only when offering import:
