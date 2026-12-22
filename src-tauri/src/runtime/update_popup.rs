@@ -24,9 +24,8 @@
 //! 不复用主窗的 `index.html` —— 否则 380×184 的 toast 里会挂载整个 React 应用（含 i18n/路由/
 //! 全部 provider），既慢又会让主窗的白屏自愈门（`window_health.rs` 只认 label=="main"）误判。
 
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
-use polaris_updater::popup::action::dismiss_orphaned_popup;
 use polaris_updater::popup::{
     PopupBootstrap, PopupPublication, PopupTransport, PopupWindowPresence, RuntimePopupSession,
     TrackedPopupWindow, UpdatePopupState, POPUP_WIDTH,
@@ -311,18 +310,15 @@ fn position_popup_bottom_right(win: &tauri::WebviewWindow, boot: &PopupBootstrap
 /// Only an actually unowned popup can use the unstamped bootstrap escape.
 pub(crate) fn close_unowned_update_popup(
     window: &tauri::WebviewWindow,
-    session_slot: &Mutex<Option<RuntimePopupSession>>,
+    updater: &UpdaterRuntime,
 ) -> Result<bool, String> {
     if window.label() != POPUP_LABEL {
         return Ok(false);
     }
-    let slot = session_slot
-        .lock()
-        .map_err(|e| format!("popup 锁中毒: {e}"))?;
     // Tauri Window::close uses Wry's EventLoopProxy to enqueue by window ID;
     // it does not run close/destroy callbacks inline under the owner lock.
     // Use the invoking handle: a label lookup can resolve to a later window.
-    dismiss_orphaned_popup(slot.as_ref(), || queue_popup_close(window))
+    updater.dismiss_orphaned_popup(|| queue_popup_close(window))
 }
 
 fn queue_popup_close(window: &tauri::WebviewWindow) -> Result<(), String> {

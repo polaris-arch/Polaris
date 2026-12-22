@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 
 use polaris_updater::extract_version_token;
 use polaris_updater::popup::action::{
-    admit_popup_action, AcceptedPopupAction, PopupActionInput, PopupActionReceipt,
+    admit_popup_action, dismiss_orphaned_popup, AcceptedPopupAction, PopupActionInput, PopupActionReceipt,
     PopupActionRejection, PopupOperationReceipt,
 };
 use polaris_updater::popup::projection::PopupAutoClose;
@@ -291,12 +291,6 @@ impl UpdaterRuntime {
 
     // ── 弹窗会话 ──
 
-    /// 弹窗会话（供 `update_popup` 模块建窗/推状态）。
-    #[must_use]
-    pub fn popup(&self) -> &Mutex<Option<RuntimePopupSession>> {
-        &self.popup
-    }
-
     /// Reuse the existing exact transport, or let the active host prepare,
     /// bind and show a new session. The slot stays locked from admission to
     /// commit, as on the existing Wry path. The host must not re-enter the
@@ -388,6 +382,20 @@ impl UpdaterRuntime {
             log::debug!("弹窗状态推送失败（窗可能已关）: {error}");
         }
         close
+    }
+
+    /// An unstamped bootstrap fallback may only close an unowned window.
+    /// The host has already identified the invoking window. Keep the slot
+    /// locked across the enqueue, which must not call into the updater inline.
+    pub(crate) fn dismiss_orphaned_popup(
+        &self,
+        enqueue_invoking_window_close: impl FnOnce() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let slot = self
+            .popup
+            .lock()
+            .map_err(|e| format!("popup 锁中毒: {e}"))?;
+        dismiss_orphaned_popup(slot.as_ref(), enqueue_invoking_window_close)
     }
 
     /// Revalidate the admitted invitation and enqueue close against its bound

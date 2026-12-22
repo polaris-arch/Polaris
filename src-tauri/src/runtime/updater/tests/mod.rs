@@ -121,6 +121,37 @@ fn popup_replay_keeps_the_current_receipt_and_ignores_the_replaced_generation() 
 }
 
 #[test]
+fn bootstrap_orphan_close_checks_the_live_owner_through_exact_enqueue() {
+    use std::sync::TryLockError;
+    let tmp = TestDir::new("polaris-popup-orphan-");
+    let runtime = rt(tmp.path());
+    let mut current = RuntimePopupSession::new(Arc::new(PopupCloseProbe::default()));
+    let _ = current.seed(UpdatePopupState::remind("v2", "v1"));
+    *runtime.popup.lock().unwrap() = Some(current);
+    assert_eq!(
+        runtime.dismiss_orphaned_popup(|| panic!("must not close any live owner")),
+        Ok(false)
+    );
+
+    *runtime.popup.lock().unwrap() = None;
+    assert_eq!(
+        runtime.dismiss_orphaned_popup(|| {
+            assert!(matches!(runtime.popup.try_lock(), Err(TryLockError::WouldBlock)));
+            Err("fixture refused invoking-window close".into())
+        }),
+        Err("fixture refused invoking-window close".into())
+    );
+    assert_eq!(
+        runtime.dismiss_orphaned_popup(|| {
+            assert!(matches!(runtime.popup.try_lock(), Err(TryLockError::WouldBlock)));
+            Ok(())
+        }),
+        Ok(true)
+    );
+    assert!(runtime.popup.lock().unwrap().is_none());
+}
+
+#[test]
 fn updater_uses_observed_popup_presence_before_selecting_a_provider() {
     use polaris_updater::popup::{
         PopupPublication, PopupTransport, PopupWindowPresence, TrackedPopupWindow,

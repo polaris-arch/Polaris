@@ -2052,7 +2052,7 @@ pub async fn update_popup_action(
         if bootstrap_missing == Some(true) && act == PopupAction::Close {
             match crate::runtime::update_popup::close_unowned_update_popup(
                 &window,
-                state.updater().popup(),
+                state.updater(),
             ) {
                 Ok(true) => return Ok(ApiResponse::ok(json!({ "handled": true }))),
                 Ok(false) => {}

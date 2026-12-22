@@ -1962,7 +1962,7 @@ fn every_failure_path_emits_an_error_progress_event() {
 /// become a permit to update or close another publication.
 #[test]
 fn popup_effect_executor_rechecks_the_input_at_the_live_owner() {
-    use crate::commands::guard_scan::top_level_fn_body;
+    use crate::commands::guard_scan::{impl_method_body, top_level_fn_body};
     let wrapper = top_level_fn_body(src(), "pub async fn update_popup_action(");
     let dispatch = "dispatch_popup_input(app, receipt.request(act)).await";
     assert_eq!(wrapper.matches(dispatch).count(), 1);
@@ -1970,15 +1970,24 @@ fn popup_effect_executor_rechecks_the_input_at_the_live_owner() {
     assert!(wrapper.contains("bootstrap_missing == Some(true)"));
     assert!(wrapper.contains("act == PopupAction::Close"));
     let compact: String = wrapper.chars().filter(|c| !c.is_whitespace()).collect();
-    assert!(compact.replace(",)", ")").contains("close_unowned_update_popup(&window,state.updater().popup())"));
+    assert!(compact.replace(",)", ")").contains("close_unowned_update_popup(&window,state.updater())"));
     assert!(!wrapper.contains("window.close()"));
     let window_source = crate::test_support::crate_code("runtime/update_popup.rs");
     let fallback = top_level_fn_body(&window_source, "pub(crate) fn close_unowned_update_popup(");
     assert!(fallback.contains("window.label() != POPUP_LABEL"));
-    let lock = fallback.find("let slot = session_slot").unwrap();
-    let enqueue = fallback.find("dismiss_orphaned_popup(slot.as_ref(), || queue_popup_close(window))").unwrap();
-    assert!(lock < enqueue);
+    let window_check = fallback.find("window.label() != POPUP_LABEL").unwrap();
+    let enqueue = fallback
+        .find("updater.dismiss_orphaned_popup(|| queue_popup_close(window))")
+        .unwrap();
+    assert!(window_check < enqueue);
     assert!(!fallback.contains("get_webview_window"));
+    let runtime = crate::test_support::crate_code("runtime/updater.rs");
+    let orphan = impl_method_body(&runtime, "    pub(crate) fn dismiss_orphaned_popup(");
+    let lock = orphan.find(".lock()").unwrap();
+    let enqueue = orphan
+        .find("dismiss_orphaned_popup(slot.as_ref(), enqueue_invoking_window_close)")
+        .unwrap();
+    assert!(lock < enqueue);
     assert!(!wrapper.contains("LegacyUnstamped"));
     assert!(!wrapper.contains(".popup_action("));
     assert!(!wrapper.contains("match popup.action"));
