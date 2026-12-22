@@ -101,6 +101,28 @@ def verify(root, overrides=None):
     require(probe is not None and any(attrs(m, {"name": "android.app.lib_name", "value": "polaris_slint_android_probe"})
                                      for m in probe.iter("meta-data")), "probe library remains separate")
     owner = code(LIB)
+    # tauri-build emits desktop only when CARGO_CFG_TARGET_OS is neither
+    # android nor ios. Exempt exactly the desktop-custody constructor under
+    # that predicate; count every other call, including any in a shared path.
+    desktop_ctor = re.search(
+        r"#\[cfg\(desktop\)\]\s*let app_runtime = workspace\.start_runtime\(\|root\| \{\s*"
+        r"runtime::core_paths::init_base_dir\(root\.clone\(\)\);\s*"
+        r"AppRuntime::new\(root\)\s*\}\)\?;",
+        owner,
+    )
+    require(desktop_ctor is not None, "desktop custody AppRuntime must stay desktop-only")
+    mobile_ctor = re.search(
+        r"#\[cfg\(not\(desktop\)\)\]\s*let app_runtime = \{\s*"
+        r"runtime::core_paths::init_base_dir\(config_dir\.clone\(\)\);\s*"
+        r"AppRuntime::new\(config_dir\)\?\s*\};",
+        owner,
+    )
+    require(mobile_ctor is not None, "non-desktop AppRuntime binding keeps its config root and cfg")
+    require(
+        ordered(owner, ".setup(move |app| {", desktop_ctor.group(), mobile_ctor.group(), "app.manage(app_runtime)"),
+        "mutually exclusive runtime bindings precede the single setup publisher",
+    )
+    owner_without_desktop = owner[:desktop_ctor.start()] + owner[desktop_ctor.end():]
     rust_prefix = "src-tauri/src/"
     sources = {p.relative_to(root).as_posix() for p in (root / rust_prefix).rglob("*.rs")}
     sources.update(path for path in overrides if path.startswith(rust_prefix) and path.endswith(".rs"))
@@ -109,7 +131,7 @@ def verify(root, overrides=None):
         parts = Path(path).parts[2:]
         if "tests" in parts or parts[-1] in {"tests.rs", "test_support.rs"}:
             continue
-        text = code(path)
+        text = owner_without_desktop if path == LIB else code(path)
         require(not re.search(r"\b(?:android_main|ANativeActivity_onCreate)\s*\(", text),
                 "no alternate native entry in current product sources")
         count = len(re.findall(r"\bAppRuntime\s*::\s*new\s*\(", text))
@@ -118,7 +140,7 @@ def verify(root, overrides=None):
     require(sites == {LIB: 1, "src-tauri/src/slint_desktop.rs": 1}
             and owner.count("app.manage(app_runtime)") == 1,
             "one official AppRuntime constructor and publisher")
-    require(ordered(owner, "android_tls::assert_ready_before_any_https()", "android_bridge::init()",
+    require(ordered(owner_without_desktop, "android_tls::assert_ready_before_any_https()", "android_bridge::init()",
                     "runtime::core_paths::init_base_dir(config_dir.clone())", "AppRuntime::new(config_dir)?",
                     "app.manage(app_runtime)", "scheduler.start(app.handle().clone())"),
             "TLS/bridge/config/runtime/dispatcher ordering")
@@ -180,7 +202,15 @@ def negative_tests(root):
         (LIB, "app.manage(app_runtime);", "app.manage(app_runtime);\n let _ = AppRuntime::new(config_dir);",
          "one official AppRuntime"),
         (LIB, "runtime::core_paths::init_base_dir(config_dir.clone());", "",
-         "TLS/bridge/config/runtime/dispatcher ordering"),
+         "non-desktop AppRuntime binding"),
+        (LIB, "#[cfg(desktop)]\n            let app_runtime = workspace.start_runtime",
+         '#[cfg(any(desktop, target_os = "android"))]\n            let app_runtime = workspace.start_runtime',
+         "desktop custody AppRuntime must stay desktop-only"),
+        (LIB, "#[cfg(not(desktop))]\n            let app_runtime = {",
+         "            let app_runtime = {", "non-desktop AppRuntime binding"),
+        (LIB, "let read_saved_config = || {",
+         "let shadow = AppRuntime::new(config_dir.clone())?;\n            let read_saved_config = || {",
+         "one official AppRuntime"),
         (PLATFORM_PATH, "context.dataDir", "context.filesDir", "native root must use"),
         (KT + "vpn/AndroidNativeAdmission.kt", "AndroidRuntimePaths.configRoot(context)", "context.filesDir",
          "shared root consumer"),
