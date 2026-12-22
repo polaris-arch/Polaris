@@ -1,8 +1,9 @@
 //! 降流门：窗口可见性回读缓存 + 订阅需求门控。
 //!
 //! 两条 relay（连接流 / Status 流）共享一份 [`StreamGateState`]（订阅注册表 × 可见性 + 门变更
-//! 代次），各自持一个 [`StreamGate`] 视图按自己那条需求谓词等门。可见性真值一律经
-//! [`probe_main_window_visible`] 在主线程回读、写进 [`VisibilityCache`]，relay 只读缓存。
+//! 代次），各自持一个 [`StreamGate`] 视图按自己那条需求谓词等门。Web 窗口可见性经
+//! [`probe_main_window_visible`] 写进 [`VisibilityCache`]；原生 Status 只观察自己的窗体，
+//! 不会覆盖 Web 窗体的可见性。
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -185,9 +186,12 @@ impl StreamGateState {
     }
 
     /// 某 topic 此刻是否应 emit（订阅集 × 可见性）。锁毒化 → 保守判否（不做无人消费的 I/O）。
-    fn should_stream(&self, topic: Topic) -> bool {
+    fn should_stream(&self, topic: Topic, host_visibility: Option<bool>) -> bool {
         match self.registry.lock() {
-            Ok(r) => r.should_stream(topic),
+            Ok(r) => match host_visibility {
+                Some(visible) => r.should_stream_with_visibility(topic, visible),
+                None => r.should_stream(topic),
+            },
             Err(e) => {
                 log::warn!("stats registry lock: {e}");
                 false
@@ -245,7 +249,10 @@ pub(super) struct StreamGate {
     ///
     /// 存函数指针而非 `Topic`：连接流的需求本就不是单个 topic，写成 `Topic` 会逼着把那条并集
     /// 判据搬到门里重写一遍（判据必须只有一处定义）。
-    demand: fn(&SubscriptionRegistry) -> bool,
+    demand: fn(&SubscriptionRegistry, Option<bool>) -> bool,
+    /// None = the compatibility window's visibility. Some = this native
+    /// worker's last exact lease observation, not another subscription table.
+    host_visibility: Option<bool>,
 }
 
 impl StreamGate {
@@ -254,7 +261,8 @@ impl StreamGate {
         Self {
             epoch: state.epoch.subscribe(),
             state,
-            demand: SubscriptionRegistry::should_stream_connections,
+            demand: |registry, _| registry.should_stream_connections(),
+            host_visibility: None,
         }
     }
 
@@ -263,7 +271,19 @@ impl StreamGate {
         Self {
             epoch: state.epoch.subscribe(),
             state,
-            demand: |r| r.should_stream(Topic::Stats),
+            demand: |registry, host_visibility| match host_visibility {
+                Some(visible) => registry.should_stream_with_visibility(Topic::Stats, visible),
+                None => registry.should_stream(Topic::Stats),
+            },
+            host_visibility: None,
+        }
+    }
+
+    #[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+    pub(super) fn desktop_stats(state: Arc<StreamGateState>) -> Self {
+        Self {
+            host_visibility: Some(false),
+            ..Self::stats(state)
         }
     }
 
@@ -272,13 +292,13 @@ impl StreamGate {
         self.state
             .registry
             .lock()
-            .map(|r| (self.demand)(&r))
+            .map(|r| (self.demand)(&r, self.host_visibility))
             .unwrap_or(false)
     }
 
     /// 某条 topic 此刻是否该 emit（流开着 ≠ 该流供数的每条 topic 都该推）。
     pub(super) fn topic_open(&self, topic: Topic) -> bool {
-        self.state.should_stream(topic)
+        self.state.should_stream(topic, self.host_visibility)
     }
 
     /// 阻塞到「连接流是否该开」等于 `want` 为止。
@@ -297,7 +317,12 @@ impl StreamGate {
         loop {
             // 顺序要紧：先按实况写可见性（自己这次 bump 随即被 borrow_and_update 吃掉），
             // 再记门代次，最后读判定 —— 判定之后发生的任何 bump 都会让 `changed()` 立刻返回。
-            self.state.set_window_visible(visible());
+            let visible = visible();
+            if let Some(host_visibility) = self.host_visibility.as_mut() {
+                *host_visibility = visible;
+            } else {
+                self.state.set_window_visible(visible);
+            }
             self.epoch.borrow_and_update();
             if self.is_open() == want {
                 return;

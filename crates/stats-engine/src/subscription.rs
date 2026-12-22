@@ -161,13 +161,13 @@ impl SubscriptionRegistry {
     /// 门控项刻意保留 `topic.gated_by_visibility()` 这一跳而非内联成常量：它是契约的显式落点，
     /// 「哪些 topic 受可见性门控」的答案（连同它为何是全部）写在那个方法的文档里，改口径改那一处。
     pub fn should_stream(&self, topic: Topic) -> bool {
-        if self.subscriber_count(topic) == 0 {
-            return false;
-        }
-        if topic.gated_by_visibility() && !self.window_visible {
-            return false;
-        }
-        true
+        self.should_stream_with_visibility(topic, self.window_visible)
+    }
+
+    /// Use the same registered demand with a host-owned visibility observation.
+    /// This read does not publish into the compatibility window visibility.
+    pub fn should_stream_with_visibility(&self, topic: Topic, visible: bool) -> bool {
+        self.subscriber_count(topic) != 0 && (visible || !topic.gated_by_visibility())
     }
 
     /// 判定**连接流**（`SubscribeConnections` 长驻流）是否应保持。

@@ -2012,6 +2012,91 @@ fn test_stats_gate() -> (Arc<StreamGateState>, StreamGate, Arc<GateFlag>) {
     (state, gate, Arc::new(GateFlag::new(true)))
 }
 
+#[cfg(desktop)]
+#[tokio::test(start_paused = true)]
+async fn native_status_visibility_is_independent_of_the_web_connection_gate() {
+    let state = Arc::new(StreamGateState::new());
+    let stats = state
+        .registry
+        .lock()
+        .unwrap()
+        .subscribe(Topic::Stats, "native");
+    state
+        .registry
+        .lock()
+        .unwrap()
+        .subscribe(Topic::Topology, "main");
+    let mut native = StreamGate::desktop_stats(state.clone());
+    let mut web = StreamGate::connections(state.clone());
+
+    web.wait_until(false, &|| false).await;
+    let version = *state.epoch.borrow();
+    native.wait_until(true, &|| true).await;
+    assert!(native.topic_open(Topic::Stats));
+    assert!(!web.topic_open(Topic::Topology));
+    assert!(!state.registry.lock().unwrap().window_visible());
+    assert_eq!(
+        *state.epoch.borrow(),
+        version,
+        "native samples must not publish Web visibility"
+    );
+
+    web.wait_until(true, &|| true).await;
+    native.wait_until(false, &|| false).await;
+    assert!(!native.topic_open(Topic::Stats));
+    assert!(web.topic_open(Topic::Topology));
+    assert!(state.registry.lock().unwrap().window_visible());
+
+    state
+        .registry
+        .lock()
+        .unwrap()
+        .unsubscribe(Topic::Stats, stats);
+    native.wait_until(false, &|| true).await;
+    assert!(
+        !native.topic_open(Topic::Stats),
+        "a visible attached window cannot replace an exact registered demand"
+    );
+}
+
+#[cfg(desktop)]
+#[tokio::test(start_paused = true)]
+async fn native_status_keeps_the_existing_watch_wake_from_the_visible_lease() {
+    let state = Arc::new(StreamGateState::new());
+    state.set_window_visible(false);
+    state
+        .registry
+        .lock()
+        .unwrap()
+        .subscribe(Topic::Stats, "native");
+    let visible = GateFlag::new(false);
+    let mut gate = StreamGate::desktop_stats(state.clone());
+    let start = tokio::time::Instant::now();
+    let source = || visible.load(Ordering::Relaxed);
+    tokio::join!(gate.wait_until(true, &source), async {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        visible.store(true, Ordering::Relaxed);
+        state.bump(); // DesktopStatsLease::set_visible already issues this wake.
+    },);
+    assert_eq!(start.elapsed(), Duration::from_millis(1));
+    assert!(gate.topic_open(Topic::Stats));
+    assert!(!state.registry.lock().unwrap().window_visible());
+}
+
+#[cfg(desktop)]
+#[test]
+fn only_the_real_native_status_worker_supplies_its_local_window_observation() {
+    let src = module_code("runtime/stats");
+    let native = method_body(&src, "    pub(crate) fn attach_desktop_stats(");
+    assert!(native.contains("StreamGate::desktop_stats(self.gate.clone())"));
+    assert!(native.contains("move || visible.is_visible(id)"));
+    assert!(native.contains("frames.publish_with_boundary(id, event, is_boundary)"));
+
+    let web = method_body(&src, "    fn ensure_stats_stream(");
+    assert!(web.contains("StreamGate::stats(self.gate.clone())"));
+    assert!(!web.contains("StreamGate::desktop_stats"));
+}
+
 #[test]
 fn ios_history_reply_is_invalidated_by_a_round_trip_to_inactive() {
     let (state, _, _) = test_stats_gate();

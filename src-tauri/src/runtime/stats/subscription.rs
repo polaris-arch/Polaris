@@ -793,7 +793,7 @@ impl StatsRelay {
             proxy,
             config,
             stop.clone(),
-            StreamGate::stats(self.gate.clone()),
+            StreamGate::desktop_stats(self.gate.clone()),
             move || visible.is_visible(id),
             move |proxy, target, event| {
                 if target.is_none_or(|target| target.is_current(proxy)) {
