@@ -1676,24 +1676,50 @@ pub(crate) static PRIVACY_MODE: AtomicBool = AtomicBool::new(false);
 // Serializes validation, password replacement, mode transition and its event.
 static PRIVACY_TRANSITION: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-// Invalidation witness for foreground log reads, not a second privacy policy.
+// Invalidation witness for foreground view reads, not a second privacy policy.
 // Like the latch itself, this is scoped to the current app process.
-static LOG_VIEW_PRIVACY_EPOCH: AtomicU64 = AtomicU64::new(0);
+static UI_VIEW_PRIVACY_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 /// Observe a coherent mode and revision without triggering an idle-lock action.
 /// A busy/poisoned transition is unavailable, not an unlocked default. The
 /// callback may only validate in-memory ownership, never emit or perform I/O.
+fn with_ui_view_privacy<R>(observe: impl FnOnce(u64, bool) -> R) -> Option<R> {
+    let _transition = PRIVACY_TRANSITION.try_lock().ok()?;
+    let epoch = UI_VIEW_PRIVACY_EPOCH.load(Ordering::Relaxed);
+    (epoch != u64::MAX).then(|| observe(epoch, PRIVACY_MODE.load(Ordering::Relaxed)))
+}
+
 pub(crate) fn with_log_view_privacy<R>(
     observe: impl FnOnce(crate::logging::ui_lease::LogPrivacyStamp) -> R,
 ) -> Option<R> {
-    let _transition = PRIVACY_TRANSITION.try_lock().ok()?;
-    let epoch = LOG_VIEW_PRIVACY_EPOCH.load(Ordering::Relaxed);
-    (epoch != u64::MAX).then(|| {
-        observe(crate::logging::ui_lease::LogPrivacyStamp::new(
-            epoch,
-            PRIVACY_MODE.load(Ordering::Relaxed),
-        ))
+    with_ui_view_privacy(|epoch, locked| {
+        observe(crate::logging::ui_lease::LogPrivacyStamp::new(epoch, locked))
     })
+}
+
+/// Preserve an existing private projection only over one unlocked privacy
+/// incarnation. Never take the privacy guard across the projection's locks
+/// or use this as authentication/idle-lock initialization.
+pub(crate) fn project_unlocked_ui_view<T, E>(
+    project: impl FnOnce() -> Result<Option<T>, E>,
+) -> Result<Option<T>, E> {
+    let unlocked_epoch = || with_ui_view_privacy(|epoch, locked| (!locked).then_some(epoch)).flatten();
+    project_at_unlocked_epoch(unlocked_epoch, project)
+}
+
+fn project_at_unlocked_epoch<T, E>(
+    unlocked_epoch: impl Fn() -> Option<u64>,
+    project: impl FnOnce() -> Result<Option<T>, E>,
+) -> Result<Option<T>, E> {
+    let Some(epoch) = unlocked_epoch() else {
+        return Ok(None);
+    };
+    let result = project();
+    if unlocked_epoch() == Some(epoch) {
+        result
+    } else {
+        Ok(None)
+    }
 }
 
 /// 最后一次用户交互的墙钟时间（Unix 毫秒），闲置上锁据此判定。初值 0：开关已开时五端冷启动第一次判定
@@ -1759,7 +1785,7 @@ fn emit_privacy_transition(app: &AppHandle, value: bool) {
     // Existing callers hold PRIVACY_TRANSITION after a real mode flip. Keep the
     // old JS privacy event, but invalidate a batch captured before this flip.
     // Saturation fails closed for subsequent log reads instead of wrapping.
-    let _ = LOG_VIEW_PRIVACY_EPOCH.try_update(Ordering::Relaxed, Ordering::Relaxed, |epoch| {
+    let _ = UI_VIEW_PRIVACY_EPOCH.try_update(Ordering::Relaxed, Ordering::Relaxed, |epoch| {
         epoch.checked_add(1)
     });
 

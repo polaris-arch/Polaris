@@ -66,12 +66,14 @@ pub fn stats_project_topology(
     slots: usize,
     generation: u64,
 ) -> ApiResponse<Option<ConnectionsAggregate>> {
-    ApiResponse::from_result(state.stats().project_topology(
-        state.proxy(),
-        &query,
-        slots.clamp(4, 128),
-        generation,
-    ))
+    ApiResponse::from_result(super::config::project_unlocked_ui_view(|| {
+        state.stats().project_topology(
+            state.proxy(),
+            &query,
+            slots.clamp(4, 128),
+            generation,
+        )
+    }))
 }
 
 /// 清空独立的已结束连接历史。水位由 runtime 记录，后续 gRPC reset 不会把已清的旧历史重新灌回。

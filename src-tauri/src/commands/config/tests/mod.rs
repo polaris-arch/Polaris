@@ -52,3 +52,26 @@ mod subscription_ua_invalidation_tests;
 mod optimistic_concurrency_tests;
 
 mod config_patch_tests;
+
+#[test]
+fn unlocked_projection_does_not_survive_replaced_privacy_incarnation() {
+    use std::cell::Cell;
+    let epoch = Cell::new(None);
+    assert_eq!(
+        super::project_at_unlocked_epoch::<u8, ()>(|| epoch.get(), || panic!("must not read while locked")),
+        Ok(None),
+    );
+    epoch.set(Some(8));
+    assert_eq!(
+        super::project_at_unlocked_epoch(|| epoch.get(), || Ok::<_, ()>(Some(3))),
+        Ok(Some(3)),
+    );
+    assert_eq!(
+        super::project_at_unlocked_epoch(|| epoch.get(), || {
+            epoch.set(None);
+            epoch.set(Some(10));
+            Ok::<_, ()>(Some(3))
+        }),
+        Ok(None),
+    );
+}
