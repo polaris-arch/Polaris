@@ -5002,6 +5002,7 @@ dependencies = [
 name = "polaris-slint-desktop-surface"
 version = "0.1.0"
 dependencies = [
+ "i-slint-core",
  "polaris-application-ui",
  "slint",
  "slint-build",

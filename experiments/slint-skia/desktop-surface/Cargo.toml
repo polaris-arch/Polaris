@@ -10,6 +10,8 @@ publish = false
 
 [dependencies]
 polaris-application-ui = { path = "../application-ui" }
+# The generated surface embeds SVG assets; do not rely on a renderer for decoding.
+i-slint-core = { version = "=1.19.1", default-features = false, features = ["image-decoders", "svg"] }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2"] }
 
 [build-dependencies]
