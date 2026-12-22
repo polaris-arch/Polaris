@@ -74,7 +74,7 @@ pub(crate) fn config_store_error<T>(error: polaris_store::StoreError) -> ApiResp
 )]
 #[tauri::command]
 pub fn config_get(state: State<'_, AppRuntime>) -> ApiResponse<Value> {
-    crate::ui_read::config_snapshot(state.config())
+    crate::ui_read::UiReadDispatch::from_owner(state.inner()).config_snapshot()
 }
 
 /// 磁盘配置 → **渲染端看到的那一份**的投影。`config_get` 的下发形，也是 [`config_version`] 的定义域。

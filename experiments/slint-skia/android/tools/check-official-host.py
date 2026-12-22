@@ -190,9 +190,23 @@ def verify(root, overrides=None):
     ):
         require(f"File(AndroidRuntimePaths.configRoot(context), {token})" in code(KT + "vpn/" + file),
                 "shared root consumer: " + file)
-    require("ui_read::config_snapshot(state.config())" in code("src-tauri/src/commands/config.rs")
-            and "ui_read::runtime_snapshot(state.config(), state.proxy())" in code("src-tauri/src/commands/proxy.rs"),
-            "current UI reads borrow the managed configuration/runtime")
+    ui_reads = code("src-tauri/src/ui_read.rs")
+
+    def compact(path):
+        return re.sub(r"\s+", "", code(path))
+
+    require(re.search(r"pub\(crate\) struct UiReadDispatch<'a>\s*\{\s*owner: &'a AppRuntime,\s*\}", ui_reads)
+            and "fn from_owner(owner: &'a AppRuntime) -> Self" in ui_reads
+            and "fn config_snapshot(&self)" in ui_reads
+            and "async fn runtime_snapshot(&self)" in ui_reads
+            and "let config = self.owner.config();" in ui_reads
+            and "let proxy = self.owner.proxy();" in ui_reads,
+            "UI dispatcher only borrows one existing owner")
+    require("UiReadDispatch::from_owner(state.inner()).config_snapshot()" in compact("src-tauri/src/commands/config.rs")
+            and "UiReadDispatch::from_owner(state.inner()).runtime_snapshot().await" in compact("src-tauri/src/commands/proxy.rs"),
+            "current UI reads dispatch from managed AppRuntime")
+    require(compact(SLINT_DESKTOP).count("UiReadDispatch::from_owner(&self.0.runtime)") == 3,
+            "existing Slint proof uses the same single-owner query seam")
 
 
 def negative_tests(root):
@@ -228,6 +242,15 @@ def negative_tests(root):
          "UI bootstrap JNI class and method match"),
         (PROGUARD, "native boolean registerConfigRoot(java.lang.String);", "",
          "UI bootstrap JNI name retained"),
+        ("src-tauri/src/ui_read.rs", "owner: &'a AppRuntime,", "owner: &'a AppRuntime, spare: ProxyRuntime,",
+         "UI dispatcher only borrows one existing owner"),
+        ("src-tauri/src/ui_read.rs", "let proxy = self.owner.proxy();", "let proxy = other_profile.proxy();",
+         "UI dispatcher only borrows one existing owner"),
+        ("src-tauri/src/commands/proxy.rs", "UiReadDispatch::from_owner(state.inner())", "UiReadDispatch::from_owner(other_profile())",
+         "current UI reads dispatch from managed AppRuntime"),
+        (SLINT_DESKTOP, "UiReadDispatch::from_owner(&self.0.runtime)\n            .runtime_snapshot()",
+         "UiReadDispatch::from_owner(other_profile())\n            .runtime_snapshot()",
+         "existing Slint proof uses the same single-owner query seam"),
         (LIB, '#[cfg(all(desktop, feature = "slint-desktop-host"))]\npub mod slint_desktop;',
          '#[cfg(feature = "slint-desktop-host")]\npub mod slint_desktop;', "desktop isolated AppRuntime cannot enter Android"),
         (SLINT_DESKTOP, "workspace.start_runtime(AppRuntime::new)?", "AppRuntime::new(workspace.root().into())?",

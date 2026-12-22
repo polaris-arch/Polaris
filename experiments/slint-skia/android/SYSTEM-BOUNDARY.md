@@ -79,6 +79,30 @@ Rust/Slint ELF 与 JNI、以及同一既有 Android bridge/store 的注入；源
 组件变更。它只检查已入库源路径，当前通过表示旧单入口尚未被破坏，不表示 Slint 已取得
 正式所有权。
 
+### 切换正式入口前的三组代码
+
+1. **进程装配与查询分发。** 当前 `lib.rs::run` 的 Tauri `setup` 是唯一正式构造点；
+   它在 `app.manage(app_runtime)` 前注入配置根、规则准备和错误事件接收方，
+   在发布后接订阅、规则资源和周期测速调度器。`config_get`、`proxy_get_status`
+   与现有 Slint 桌面读取现在都通过借用同一 `AppRuntime` 的 `UiReadDispatch`，
+   不再分别注入 config/proxy。原有配置维护和状态刷新不变；这不是无副作用 API。
+   下一步将这段一次性装配与窗口拆开，在同一 Android 私有目录、TLS 就绪的前提下，
+   由唯一进程 owner 发布它，随后挂同一组运行期任务。Activity 只持可释放的借用，
+   不得根据路径回执、进后台或重建再次构造和调度。`core_paths` 仍仅是路径登记。
+2. **系统命令与事件。** 现行 `runtime/proxy/android_bridge.rs::handle` 仍依赖
+   `PluginHandle<Wry>`、Tauri IPC 的进程单一事件通道以及 `try_state::<AppRuntime>()`。
+   先将 Kotlin `PolarisVpnPlugin` 中实际命令的参数、错误码、结果和执行期限切成
+   同一 Rust 调度契约的宿主适配器，保留 `VpnBridge` / `BoxService` 为执行所有者。
+   `systemStartStatus` 的事件挂载、runId/birthNonce 绑定、确切接管、终态去重和
+   QuickControls 分流回执一起验；不得用只读阶段提示替代控制。许可与结果保持
+   现有前台门，不把权限或事件回包当成新的启动许可。
+3. **正式切换。** 等唯一 owner 与系统命令均被实际 native 客户端消费，再在正式
+   Android `:app` 的同一进程与产品包中用 NativeActivity / `android_main` 替换
+   Wry 入口。保留普通和 TV 的唯一 launcher、Application、组件及数据身份；
+   不混入探针 so。源码门届时从验证旧入口改为拒绝双入口、双 owner、WebView
+   生命周期依赖和第二份事件订阅。打包阶段才检查合并 Manifest 与 APK/ELF/ABI；
+   真机阶段再验 Activity 重建、后台服务与各权限回执。
+
 ## 验收
 
 1. 先无设备：独立构建入口不使用旧宿主构建脚本；APK 清单/ELF 检查核对

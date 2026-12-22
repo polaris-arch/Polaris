@@ -11,7 +11,7 @@ use std::{
 use crate::{
     desktop_profile_transfer::AdmittedDesktopWorkspace,
     runtime::{stats::DesktopStatsLease, AppRuntime},
-    ui_read::{config_snapshot, runtime_snapshot},
+    ui_read::UiReadDispatch,
 };
 
 mod appearance;
@@ -110,7 +110,7 @@ impl SlintDesktopHost {
     /// # Errors
     /// Returns a serialization failure if the receipt cannot be represented.
     pub fn config(&self) -> Result<Value, serde_json::Error> {
-        serde_json::to_value(config_snapshot(self.0.runtime.config()))
+        serde_json::to_value(UiReadDispatch::from_owner(&self.0.runtime).config_snapshot())
     }
 
     /// Resolve appearance after the startup configuration has been read.
@@ -141,7 +141,9 @@ impl SlintDesktopHost {
     /// Returns a serialization failure if the receipt cannot be represented.
     pub async fn status(&self) -> Result<Value, serde_json::Error> {
         serde_json::to_value(
-            runtime_snapshot(self.0.runtime.config(), self.0.runtime.proxy()).await,
+            UiReadDispatch::from_owner(&self.0.runtime)
+                .runtime_snapshot()
+                .await,
         )
     }
 
@@ -154,7 +156,9 @@ impl SlintDesktopHost {
     /// Read the Core and confirmed default-path hint from one authoritative
     /// status receipt. This does not perform a network probe or subscribe.
     pub async fn home_snapshot(&self) -> SlintHomeSnapshot {
-        let receipt = runtime_snapshot(self.0.runtime.config(), self.0.runtime.proxy()).await;
+        let receipt = UiReadDispatch::from_owner(&self.0.runtime)
+            .runtime_snapshot()
+            .await;
         let status = receipt
             .data
             .as_ref()

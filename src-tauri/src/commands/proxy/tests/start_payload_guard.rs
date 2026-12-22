@@ -1,4 +1,4 @@
-use crate::commands::guard_scan::top_level_fn_body;
+use crate::commands::guard_scan::{impl_method_body, top_level_fn_body};
 use crate::test_support::crate_code;
 
 /// **起核配置必须由后端读盘**（接线守卫，锚点失配自带 panic）。
@@ -87,8 +87,11 @@ fn status_reads_the_exit_after_adopting_the_running_core() {
     );
     let first_adoption = adoptions[0];
     let android_adoption = adoptions[1];
-    let shared = body.find("crate::ui_read::runtime_snapshot(").unwrap();
+    let shared = body
+        .find("crate::ui_read::UiReadDispatch::from_owner(state.inner())")
+        .unwrap();
     assert!(first_adoption < shared && shared < android_adoption);
+    assert!(body[shared..android_adoption].contains(".runtime_snapshot()"));
     let after_android = &body[android_adoption..];
     assert!(
         after_android
@@ -100,7 +103,10 @@ fn status_reads_the_exit_after_adopting_the_running_core() {
     );
 
     let shared_code = crate_code("ui_read.rs");
-    let snapshot = top_level_fn_body(&shared_code, "async fn runtime_snapshot(");
+    let snapshot = impl_method_body(
+        &shared_code,
+        "    pub(crate) async fn runtime_snapshot(&self)",
+    );
     assert!(
         snapshot
             .find("refresh_native_auto_observation().await")

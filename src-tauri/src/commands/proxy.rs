@@ -365,7 +365,9 @@ pub async fn proxy_get_status(
             ios_system_vpn = None;
         }
         // Native adoption stays with this host; the shared snapshot runs after it.
-        let mut response = crate::ui_read::runtime_snapshot(state.config(), state.proxy()).await;
+        let mut response = crate::ui_read::UiReadDispatch::from_owner(state.inner())
+            .runtime_snapshot()
+            .await;
         #[cfg(target_os = "android")]
         if let Some(observation) = response
             .data
