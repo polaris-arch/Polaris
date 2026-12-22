@@ -392,7 +392,7 @@ final class VpnPlugin: Plugin {
                 self.reconcileSystemTabHost()
             }
             let webviews = self.eligibleTabWebviews()
-            guard let snapshot, SystemTabNavigation.accepts(snapshot),
+            guard let snapshot, snapshot.accepts(),
                   webviews.count == 1, let webview = webviews.first, !webview.isLoading,
                   let observer = self.viewportObservers.object(forKey: webview),
                   // Other phones never stand their bar on the side. The page draws one style for both orientations there.
