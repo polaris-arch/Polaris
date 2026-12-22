@@ -425,6 +425,11 @@ impl WindowHealth {
     }
 
     #[cfg(target_os = "linux")]
+    pub(crate) fn snapshot_linux_close_window(&self) -> LinuxCloseWindowEpoch {
+        LinuxCloseWindowEpoch(self.linux_close_window_epoch.load(Ordering::SeqCst))
+    }
+
+    #[cfg(target_os = "linux")]
     pub(crate) fn owns_linux_close_window(&self, owner: LinuxCloseWindowEpoch) -> bool {
         self.linux_close_window_epoch.load(Ordering::SeqCst) == owner.0
     }

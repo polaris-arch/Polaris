@@ -1472,9 +1472,10 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
             });
         }
         MenuAction::EnterLightweight => {
+            let intent = tray::capture_manual_lightweight_intent(app);
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                let response = tray::tray_enter_lightweight(app.clone()).await;
+                let response = tray::queue_manual_lightweight(app.clone(), intent);
                 notify_menu_response_failure(
                     &app,
                     i18n::app_lang(&app),

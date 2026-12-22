@@ -339,3 +339,19 @@ fn queued_close_cannot_acquire_a_replacement_main_window() {
     );
     assert!(health.owns_linux_close_window(replacement));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tray_click_binds_even_before_the_first_main_window() {
+    let health = WindowHealth::new();
+    let before_first = health.snapshot_linux_close_window();
+    assert!(health.owns_linux_close_window(before_first));
+    let first = health.register_linux_close_window();
+    let clicked = health.snapshot_linux_close_window();
+    assert!(!health.owns_linux_close_window(before_first));
+    assert!(health.owns_linux_close_window(first));
+    assert!(health.owns_linux_close_window(clicked));
+    let next = health.register_linux_close_window();
+    assert!(!health.owns_linux_close_window(clicked));
+    assert!(health.owns_linux_close_window(next));
+}

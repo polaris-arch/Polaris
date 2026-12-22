@@ -695,13 +695,37 @@ fn lightweight_command_defers_out_of_ipc_frame() {
         !body.contains("win.destroy()"),
         "command 体内不得直跑销毁（IPC 分发栈内）"
     );
-    let queue_at = body
-        .find(".run_on_main_thread(")
-        .expect("command 必须经 run_on_main_thread 排回主线程帧外");
-    let enter_at = body
-        .find("enter_lightweight_transition(h")
-        .expect("转场必须经本体 fn（帧外闭包内）");
-    assert!(queue_at < enter_at, "次序必须是排队在先、转场在排回闭包内");
+    assert!(
+        body.find("capture_manual_lightweight_intent(&app)")
+            .unwrap()
+            < body.find("queue_manual_lightweight(app, intent)").unwrap()
+    );
+    let adapter = crate::commands::guard_scan::top_level_fn_body(
+        &tray_rs,
+        "pub(crate) fn queue_manual_lightweight(",
+    );
+    let queue_at = adapter.find(".run_on_main_thread(").unwrap();
+    let check_at = adapter
+        .find("health.owns_linux_close_window(owner)")
+        .unwrap();
+    let enter_at = adapter.find("enter_lightweight_transition(h2)").unwrap();
+    assert!(queue_at < check_at && check_at < enter_at);
+    let native = crate::test_support::crate_code("app_tray.rs");
+    let native =
+        crate::commands::guard_scan::top_level_fn_body(&native, "pub(crate) fn run_menu_action(");
+    let arm = native
+        .split_once("MenuAction::EnterLightweight => {")
+        .unwrap()
+        .1
+        .split_once("MenuAction::CheckUpdate => {")
+        .unwrap()
+        .0;
+    let capture_at = arm.find("capture_manual_lightweight_intent(app)").unwrap();
+    let spawn_at = arm.find("tauri::async_runtime::spawn").unwrap();
+    let queue_at = arm
+        .find("queue_manual_lightweight(app.clone(), intent)")
+        .unwrap();
+    assert!(capture_at < spawn_at && spawn_at < queue_at);
 }
 
 #[test]

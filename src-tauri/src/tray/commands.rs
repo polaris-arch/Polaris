@@ -312,9 +312,45 @@ pub async fn tray_quit(app: AppHandle) -> ApiResponse<()> {
 /// （注意：`run_on_main_thread` 从主线程调用是内联直执——async command 保证了调用点不在主线程）。
 #[tauri::command]
 pub async fn tray_enter_lightweight(app: AppHandle) -> ApiResponse<()> {
-    let h = app.clone();
-    let h2 = h.clone();
-    if let Err(e) = h.run_on_main_thread(move || enter_lightweight_transition(h2)) {
+    let intent = capture_manual_lightweight_intent(&app);
+    queue_manual_lightweight(app, intent)
+}
+
+pub(crate) struct ManualLightweightIntent {
+    #[cfg(target_os = "linux")]
+    owner: Option<crate::window_health::LinuxCloseWindowEpoch>,
+}
+
+pub(crate) fn capture_manual_lightweight_intent(app: &AppHandle) -> ManualLightweightIntent {
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
+    ManualLightweightIntent {
+        #[cfg(target_os = "linux")]
+        owner: app
+            .try_state::<crate::WindowHealth>()
+            .map(|health| health.snapshot_linux_close_window()),
+    }
+}
+
+/// The caller must already be outside the window/IPC dispatch frame.
+/// The existing IPC acknowledgment does not certify window destruction.
+pub(crate) fn queue_manual_lightweight(
+    app: AppHandle,
+    intent: ManualLightweightIntent,
+) -> ApiResponse<()> {
+    let h2 = app.clone();
+    if let Err(e) = app.run_on_main_thread(move || {
+        #[cfg(target_os = "linux")]
+        if !intent.owner.is_some_and(|owner| {
+            h2.try_state::<crate::WindowHealth>()
+                .is_some_and(|health| health.owns_linux_close_window(owner))
+        }) {
+            return;
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = intent;
+        enter_lightweight_transition(h2);
+    }) {
         log::warn!("轻量转场排队失败（事件循环已关闭？主窗/浮层保持原状，托盘唤出可用）：{e}");
     }
     ok_void()
