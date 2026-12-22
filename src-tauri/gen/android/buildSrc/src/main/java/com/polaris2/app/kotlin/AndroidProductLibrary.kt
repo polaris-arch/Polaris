@@ -2,7 +2,20 @@
 internal object AndroidProductLibrary {
     const val FILE_NAME = "libpolaris_lib.so"
 
-    fun stagedJniPath(abi: String): String = "src/main/jniLibs/$abi/$FILE_NAME"
+    data class Output(val target: String, val flavor: String, val abi: String) {
+        val stagedJniPath: String get() = "src/main/jniLibs/$abi/$FILE_NAME"
+    }
+
+    // An ABI-filter list selects Universal packaging, not a Rust output's identity.
+    val outputs = listOf(
+        Output("aarch64", "arm64", "arm64-v8a"),
+        Output("armv7", "arm", "armeabi-v7a"),
+        Output("i686", "x86", "x86"),
+        Output("x86_64", "x86_64", "x86_64"),
+    )
+
+    fun output(target: String, flavor: String): Output? =
+        outputs.singleOrNull { it.target == target && it.flavor == flavor }
 
     // The CLI marker is not an Activity entry. The generated WryActivity
     // attaches through Rust.onCreate, then its process observer calls the

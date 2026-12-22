@@ -1995,7 +1995,17 @@ a14SelfCheck();
   const compact = (code) => code.replace(/\s+/g, '');
   if (!/\[lib\]\s*name\s*=\s*"polaris_lib"\s*crate-type\s*=\s*\[[^\]]*"cdylib"/.test(cargo) ||
       !gradle.includes('id("rust")') || !/rust\s*\{\s*rootDirRel = "\.\.\/\.\.\/\.\.\/"/.test(gradle) ||
-      !compact(plugin).includes('if(initialTarget=="$targetName:$profile"){initialLibrary=project.file(AndroidProductLibrary.stagedJniPath(abiList[targetPair.index]))}') ||
+      !compact(plugin).includes(compact(`val targetArch = archList.getOrNull(targetPair.index)
+        ?: throw GradleException("Android Rust target $targetName has no flavor")
+      val output = AndroidProductLibrary.output(targetName, targetArch)
+        ?: throw GradleException("Android Rust target $targetName does not produce flavor $targetArch")`)) ||
+      !compact(plugin).includes(compact(`if (initialTarget == "$targetName:$profile") {
+        initialLibrary = project.file(output.stagedJniPath)
+      }`)) ||
+      !compact(plugin).includes('outputs.forEach{output->create(output.flavor){dimension="abi"ndk{abiFilters.add(output.abi)}}}') ||
+      !compact(library).includes('valoutputs=listOf(Output("aarch64","arm64","arm64-v8a"),Output("armv7","arm","armeabi-v7a"),' +
+        'Output("i686","x86","x86"),Output("x86_64","x86_64","x86_64"),)') ||
+      !compact(library).includes('outputs.singleOrNull{it.target==target&&it.flavor==flavor}') ||
       !library.includes('const val FILE_NAME = "libpolaris_lib.so"') ||
       !library.includes('"src/main/jniLibs/$abi/$FILE_NAME"') ||
       !plugin.includes('merge$targetArchCapitalized${profileCapitalized}JniLibFolders') ||
