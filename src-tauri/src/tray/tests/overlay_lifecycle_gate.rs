@@ -254,6 +254,15 @@ fn mac_overlay_contract_is_nonactivating_and_never_uses_tauri_focus() {
 }
 
 #[test]
+fn linux_returns_before_any_tray_webview_lookup_or_construction() {
+    let tray_rs = tray_rs();
+    let build = crate::commands::guard_scan::top_level_fn_body(&tray_rs, "fn build_overlay(");
+    let linux = build.find("if cfg!(target_os = \"linux\")").expect("Linux guard");
+    let lookup = build.find("app.get_webview_window(TRAY_LABEL)").expect("overlay lookup");
+    assert!(linux < lookup && build[linux..lookup].contains("return None;"));
+}
+
+#[test]
 fn renderer_ready_is_the_only_cold_show_commit_point() {
     let tray_rs = tray_rs();
     let build = crate::commands::guard_scan::top_level_fn_body(&tray_rs, "fn build_overlay(");

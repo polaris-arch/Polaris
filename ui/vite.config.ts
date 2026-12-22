@@ -18,6 +18,10 @@ import path from 'node:path';
 // Tauri dev 环境变量（TAURI_ENV_PLATFORM 等），供条件编译用
 const host = process.env.TAURI_DEV_HOST;
 const nodeMajor = Number.parseInt(process.versions.node, 10);
+// The pinned Tauri CLI exports both values for its frontend build hook.
+// A normal Vite/browser build (including on a Linux host) still has all entries.
+const linuxTauriTarget = process.env.TAURI_ENV_PLATFORM === 'linux'
+  && process.env.TAURI_ENV_TARGET_TRIPLE?.split('-')[2] === 'linux';
 
 export default defineConfig({
   plugins: [react()],
@@ -51,6 +55,8 @@ export default defineConfig({
   },
 
   build: {
+    // Clean any older all-entry dist before Tauri embeds Linux desktop assets.
+    ...(linuxTauriTarget ? { emptyOutDir: true } : {}),
     // Tauri webview 用相对路径加载本地文件；不指定 base 时默认相对，满足 frontendDist(../ui/dist)。
     target: ['es2021', 'chrome100', 'safari13'],
     // 生产构建产物最小化（Tauri 打包体积敏感）
@@ -79,7 +85,8 @@ export default defineConfig({
       input: {
         index: path.resolve(import.meta.dirname, 'index.html'),
         'update-popup': path.resolve(import.meta.dirname, 'update-popup.html'),
-        tray: path.resolve(import.meta.dirname, 'tray.html'),
+        // Linux uses its native GTK tray menu, not the macOS/Windows overlay.
+        ...Object.fromEntries(linuxTauriTarget ? [] : [['tray', path.resolve(import.meta.dirname, 'tray.html')]]),
         mobile: path.resolve(import.meta.dirname, 'mobile.html'),
       },
     },

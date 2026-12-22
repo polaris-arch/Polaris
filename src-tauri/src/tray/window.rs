@@ -211,6 +211,10 @@ fn hide_overlay_with_reason(app: &AppHandle, explicit: bool) {
 /// 必须携带同一代次才有资格上屏。**非致命**：失败返回 `None`，不自作主张唤出主窗。
 #[cfg(desktop)]
 fn build_overlay(app: &AppHandle, generation: u64) -> Option<tauri::WebviewWindow> {
+    // The Linux release frontend has no tray renderer; the native menu owns its ingress.
+    if cfg!(target_os = "linux") {
+        return None;
+    }
     if let Some(win) = app.get_webview_window(TRAY_LABEL) {
         return Some(win); // 已建（幂等）
     }
