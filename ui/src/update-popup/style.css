@@ -87,6 +87,10 @@ body {
   user-select: none;
 }
 
+#update-root {
+  height: 100%;
+}
+
 .card {
   position: relative; /* `.ut-x` 角标的定位基准 */
   display: flex;
@@ -94,12 +98,28 @@ body {
   gap: 8px;
   height: 100%;
   padding: 12px 16px;
+  justify-content: center;
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
 .title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 660;
   padding-inline-end: 24px;
+}
+.title::before {
+  content: '';
+  flex: none;
+  width: 26px;
+  height: 26px;
+  background: url('/polaris-logo.svg') center / contain no-repeat;
+}
+
+.title + .sub {
+  padding-inline-start: 35px;
 }
 .title.err {
   color: var(--err);
@@ -124,12 +144,6 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-/* `.notes` 已随 #311 删除：它对应的 `UpdatePopupState.notes` 自建档（`2076e86`）起从未被任何
- * 代码赋值，且带 `skip_serializing_if` ⇒ 那个 `<div>` 一次都没进过 DOM。
- * 连带作废的还有它原先声称的作用「按钮行换行时由本区块 `min-height:0` 让位」——从不渲染的元素
- * 让不出任何东西，那条因果链一次都没运行过。真实纵向账见 `styles/text-fit.test.ts` 的
- * `POPUP_ROW_MAX_LINES` 段：184 窗高 − 124.5 内容 = 59.5px 余量，第二行只要 41.5px，本来就够。 */
 
 .badge {
   padding: 1px 6px;
@@ -178,36 +192,35 @@ body {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
-  margin-top: auto; /* 按钮恒贴底，各档窗高不同也不跳 */
-  /* 允许换行 —— 380px 单行装不下四个俄语按钮。实测（`styles/text-fit.test.ts` 的宽度模型）：
-   * remind 四钮 en-US 需 347.7px / 可用 348px，**余量 0.3px**，即这一行本来就是按英文顶格设计的；
-   * ru 需 458.6px、fa 需 427.5px。把字号/内边距压到 11.5px/7px（已到可点性下限）仍需 371.4px，
-   * ⇒ 单行容器**在任何合理排版下都容不下**，不是文案写长了。
-   * 于是让它换行（容器容纳 > 截断 > 精简翻译）：窗高由 Rust `popup_height_for` 按 phase 定死
-   * （remind 184 / error 152，1:1 对齐上游，不动），第二行的 41.5px 出自窗高减内容的 59.5px 余量
-   * （原注释写「由 `.notes` 让出」是错的：那个元素从不渲染，见上方已删段落的说明）。
-   * 行数预算 2 行由 text-fit 门钉住：第 3 行会超出固定窗高 ⇒ 转红。 */
+  margin-top: 6px;
+  /* 俄语、波斯语等较长的操作名在固定窗宽下换行。 */
   flex-wrap: wrap;
 }
 .row.between {
   justify-content: space-between;
   align-items: center;
+  margin-top: 0;
 }
 
 .btn {
-  padding: 6px 12px;
-  border: 1px solid var(--control-edge);
-  border-radius: 6px;
-  background: transparent;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 5%, var(--surface));
   color: var(--text);
-  font: inherit;
+  font: 580 12.5px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
   cursor: pointer;
+}
+@media (prefers-contrast: more) {
+  .btn.ghost {
+    border-color: var(--control-edge);
+  }
 }
 .btn:hover {
   background: var(--hover);
 }
 .btn.primary {
-  border-color: transparent;
+  font-weight: 660;
   background: var(--accent);
   color: var(--on-accent);
 }

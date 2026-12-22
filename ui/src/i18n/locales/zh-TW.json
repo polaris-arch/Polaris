@@ -1037,27 +1037,20 @@
       "ruleResourceAutoStatusManual": "僅手動",
       "formMismatch": "更新包形態與目前安裝形態不符，已交由系統處理",
       "formMismatchNotOpened": "更新包形態與目前安裝形態不符，未開啟該檔案。請到發布頁下載與目前形態對應的更新包。",
-      "portableManualReplace": "可攜版沒有安裝程式，請勿按兩下安裝。更新方式是將壓縮檔內的全部內容解壓縮到程式所在資料夾並選擇覆蓋。\n更新壓縮檔：{{path}}\n程式所在資料夾：{{dir}}\n點擊「結束並開啟資料夾」後，Polaris 會先中斷連線並停止核心，開啟更新壓縮檔和程式所在資料夾，然後結束。請等 Polaris 結束後再覆蓋：應用程式或核心仍在執行時，被占用的檔案會被略過，資料夾內就會新舊混雜。覆蓋時請保留 portable.marker。",
+      "portableManualReplace": "點選「結束並開啟資料夾」會中斷代理連線並結束 Polaris。\n更新檔：{{path}}\n程式資料夾：{{dir}}\n等 Polaris 結束後，將壓縮檔內所有檔案解壓縮到程式資料夾，覆蓋同名檔案。請保留 portable.marker。",
       "portableCompletionUnknown": "手動交接完成情況未確認",
-      "portableCompletionUnverified": "Polaris 無法自動確認上次手動交接是否已完成。同版本修復不會改變版本號。若已完成或不再繼續，請點擊「清除此提示並檢查更新」；這只清除交接提示，不刪除壓縮包，也不記錄為已安裝。若尚未覆蓋，可依照手動更新步驟繼續。",
+      "portableCompletionUnverified": "上次手動更新尚未確認。若已完成，可清除此提示，更新檔會保留。",
       "portableClearAndCheck": "清除此提示並檢查更新",
       "advisory": {
-        "continue": "繼續安裝",
-        "macosGatekeeper": {
-          "title": "關於 macOS 的安全提示",
-          "message": "本應用使用 ad-hoc 簽章（未購買 Apple 開發者憑證）。安裝腳本會自動清除下載檔案的隔離屬性（quarantine），正常情況下更新後可直接開啟。\n\n萬一仍提示「來自身分不明的開發者」，請在「Finder → 應用程式」中按右鍵點擊 Polaris → 選擇「打開」→ 在彈出視窗中再次點擊「打開」，之後即可正常啟動。"
-        },
-        "windowsSmartScreen": {
-          "title": "關於 Windows 的安全提示",
-          "message": "本應用未購買 Authenticode 程式碼簽章憑證，Windows SmartScreen 可能提示「Windows 已保護您的電腦 / 不明的發行者」。\n\n這一步無法在應用內消除。出現該提示時，請點擊視窗中的「其他資訊」，然後點擊「仍要執行」即可繼續安裝。"
-        },
-        "debElevation": {
-          "title": "需要管理員授權",
-          "message": "安裝 .deb 更新包需要系統權限。點擊「繼續安裝」後，應用會先結束，隨後系統會彈出授權（PolicyKit）視窗請你輸入密碼。\n\n若在授權視窗點擊取消，更新不會進行，你可以稍後重試。"
-        }
+        "title": "安裝 Polaris {{version}}",
+        "disconnect": "安裝會結束 Polaris 並中斷代理連線，已儲存的設定會保留。",
+        "macosGatekeeper": "如果 macOS 無法驗證開發者，請先確認安裝檔來源。",
+        "windowsSmartScreen": "Windows 可能顯示「未知的發行者」。請先確認安裝檔來源再繼續。",
+        "debElevation": "請依系統提示授權。取消授權會停止安裝。",
+        "continue": "繼續安裝"
       },
       "autoDownloadApp": "自動下載 App 更新",
-      "autoDownloadAppDesc": "開啟後：啟動時檢查到新版本即在背景下載安裝包，不會自動安裝；何時重新啟動安裝仍由你決定",
+      "autoDownloadAppDesc": "啟動時自動下載新版本，安裝前會請你確認。",
       "bannerTitle": "發現新版本 {{version}}",
       "bannerDesc": "前往「設定 → 更新」查看更新說明並下載安裝",
       "bannerAction": "去更新",
@@ -1085,7 +1078,7 @@
       "releaseNotes": "更新說明",
       "download": "下載",
       "reinstallCurrent": "重新下載目前版本",
-      "reinstallCurrentTip": "只會重新下載並驗證目前版本的安裝檔，不會立即替換應用程式；下載完成後再由你確認安裝。",
+      "reinstallCurrentTip": "重新下載並驗證目前版本，確認後才會安裝。",
       "reinstallUnavailable": "目前通道的最新發佈與已安裝版本不一致，或沒有適用安裝包；為避免意外降級，未開始下載。",
       "downloadingApp": "下載更新中…",
       "downloadDone": "下載完成",
@@ -1094,7 +1087,7 @@
       "digestMissingAfter": "此安裝套件未經 SHA-256 摘要驗證，無法透過應用程式安裝。請開啟發佈頁手動安裝。",
       "restartAndInstall": "重新啟動並安裝",
       "manualInstallPending": "等待手動安裝",
-      "manualInstallerOpened": "安裝磁碟映像已開啟。請手動安裝應用程式，再重新開啟檢查版本。目前尚未確認安裝完成。",
+      "manualInstallerOpened": "已開啟安裝映像檔。請將 Polaris 拖到「應用程式」並取代舊版，再開啟 Polaris 檢查版本。",
       "downloadedManual": "已下載，需手動替換",
       "portableQuitAndOpen": "結束並開啟資料夾",
       "failed": "更新失敗",

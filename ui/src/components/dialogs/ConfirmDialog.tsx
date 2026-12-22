@@ -62,13 +62,6 @@ export function ConfirmDialog({ payload, instanceId }: { payload: ConfirmPayload
         </>
       }
     >
-      {/* `pre-line`：保留 message 里的换行、折叠多余空格。「设置需重启」这类必须交代前因后果的
-          文案要分段才读得懂 —— 挤成一坨等于没写。
-          ⚠️ **不是零影响**：既有调用点里 `SettingsUpdate.tsx:266-279`（三条更新前置忠告
-          `settings.update.advisory.{macosGatekeeper,windowsSmartScreen,debElevation}.message`）
-          在 en-US / zh-CN 里本来就含 `\n\n`，改前被折成一段、改后变两段 ⇒ 弹窗变高。
-          多半是变好（文案本就按分段写的），但那是 mac / Win / deb 三条平台特定更新路径上的
-          **未真机验证的视觉变更**，别把它当已验过。其余调用点确为单句。 */}
       <div className="card-sub" style={{ marginTop: -2, lineHeight: 1.6, whiteSpace: 'pre-line' }}>
         {resolveConfirmText(payload.message, t)}
       </div>

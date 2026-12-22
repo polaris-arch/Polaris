@@ -1037,27 +1037,20 @@
       "ruleResourceAutoStatusManual": "Manual only",
       "formMismatch": "The update package does not match the current install form; handed to the system",
       "formMismatchNotOpened": "The update package does not match the current install form, so it was not opened. Download the package that matches this install from the releases page.",
-      "portableManualReplace": "The portable build has no installer — do not double-click to install. To update, extract everything in the archive into the program folder and choose to replace existing files.\nUpdate archive: {{path}}\nProgram folder: {{dir}}\nClick \"Quit and Open Folders\": Polaris disconnects and stops the core, opens the update archive and the program folder, then quits. Replace the files only after Polaris has quit — while the app or the core is still running, files in use are skipped and the folder ends up with a mix of old and new files. Keep portable.marker in place.",
+      "portableManualReplace": "“Quit and Open Folders” disconnects the proxy and closes Polaris.\nArchive: {{path}}\nApp folder: {{dir}}\nOnce Polaris closes, extract all files into the app folder and replace existing files. Keep portable.marker.",
       "portableCompletionUnknown": "Manual handoff completion unconfirmed",
-      "portableCompletionUnverified": "Polaris cannot automatically confirm whether the previous manual handoff was completed. Repairing the same version does not change its version number. If you have finished or no longer want to continue, click “Clear This Reminder and Check for Updates”. This clears only the reminder, keeps the archive, and does not mark anything as installed. If you have not replaced the files, follow the manual update steps.",
+      "portableCompletionUnverified": "The last manual update is unconfirmed. If it’s complete, clear this reminder. The archive will stay on disk.",
       "portableClearAndCheck": "Clear This Reminder and Check for Updates",
       "advisory": {
-        "continue": "Continue",
-        "macosGatekeeper": {
-          "title": "About the macOS Security Prompt",
-          "message": "This app uses ad-hoc signing (no paid Apple Developer certificate). The installer script automatically clears the download quarantine attribute, so the update normally opens fine.\n\nIf you still see \"unidentified developer\", open Finder → Applications, right-click Polaris → choose Open → click Open again in the dialog. It will launch normally from then on."
-        },
-        "windowsSmartScreen": {
-          "title": "About the Windows Security Prompt",
-          "message": "This app has no Authenticode code-signing certificate, so Windows SmartScreen may show \"Windows protected your PC / Unknown publisher\".\n\nThis cannot be suppressed from inside the app. When it appears, click \"More info\", then \"Run anyway\" to continue installing."
-        },
-        "debElevation": {
-          "title": "Administrator Authorization Required",
-          "message": "Installing the .deb update requires system privileges. After you click Continue, the app exits and the system shows a PolicyKit dialog asking for your password.\n\nIf you cancel that dialog, nothing is updated and you can retry later."
-        }
+        "title": "Install Polaris {{version}}",
+        "disconnect": "Installation closes Polaris and disconnects the proxy. Your saved settings stay in place.",
+        "macosGatekeeper": "If macOS can’t verify the developer, check where the installer came from before continuing.",
+        "windowsSmartScreen": "Windows may show “Unknown publisher”. Check the source of the installer before continuing.",
+        "debElevation": "Approve the system prompt to install. Canceling it stops the installation.",
+        "continue": "Continue"
       },
       "autoDownloadApp": "Auto-Download App Updates",
-      "autoDownloadAppDesc": "When on: if a new version is found at startup, the installer is downloaded in the background. It is never installed automatically — you decide when to restart and install.",
+      "autoDownloadAppDesc": "Download updates at startup. You decide when to install them.",
       "bannerTitle": "Version {{version}} is available",
       "bannerDesc": "Open Settings → Updates to read the release notes and install it.",
       "bannerAction": "Update",
@@ -1085,7 +1078,7 @@
       "releaseNotes": "Release Notes",
       "download": "Download",
       "reinstallCurrent": "Re-Download Current Version",
-      "reinstallCurrentTip": "Only re-downloads and verifies the current installer; it will not replace the app until you confirm installation afterward.",
+      "reinstallCurrentTip": "Download and verify the current version again. Installation requires your confirmation.",
       "reinstallUnavailable": "The latest release in this channel does not match the installed version, or has no suitable package. Nothing was downloaded, avoiding an unintended downgrade.",
       "downloadingApp": "Downloading the update…",
       "downloadDone": "Download finished",
@@ -1094,7 +1087,7 @@
       "digestMissingAfter": "This package has no verified SHA-256 digest and cannot be installed by the app. Open the release page to install manually.",
       "restartAndInstall": "Restart and Install",
       "manualInstallPending": "Manual installation pending",
-      "manualInstallerOpened": "The installer disk image is open. Install the app manually, then reopen it to check the version. Installation is not yet confirmed.",
+      "manualInstallerOpened": "The disk image is open. Drag Polaris to Applications, replace the existing copy, then open Polaris to check the version.",
       "downloadedManual": "Downloaded — replace it by hand",
       "portableQuitAndOpen": "Quit and Open Folders",
       "failed": "Update failed",
