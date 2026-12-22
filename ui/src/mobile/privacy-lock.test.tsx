@@ -1336,13 +1336,13 @@ describe('F FLAG_SECURE：跟着开关走，两个方向都要有', () => {
     expect(body('coverForPrivacy'), '遮挡不跟着隐私锁开关走').toMatch(
       /if \(window\.attributes\.flags and WindowManager\.LayoutParams\.FLAG_SECURE == 0\) return/,
     );
-    expect(body('onStop'), '进后台没有作废旧握手、盖上遮挡').toMatch(/privacyCoverSeq\+\+\s*coverForPrivacy\(\)/);
+    expect(body('onStop'), '进后台没有作废旧握手、盖上遮挡').toMatch(/privacyCoverResume\.invalidate\(\)\s*coverForPrivacy\(\)/);
     expect(body('onResume'), '回前台没有握手 —— 遮挡永远撤不掉').toContain('revealAfterPrivacyCheck()');
     expect(body('revealAfterPrivacyCheck')).toMatch(
-      /if \(result != "true" && seq == privacyCoverSeq\) removePrivacyCover\(\)/,
+      /if \(result != "true" && privacyCoverResume\.admits\(ticket\)\) removePrivacyCover\(\)/,
     );
     expect(body('installSecureScreenBridge'), '回执不核序号 —— 旧握手能撤掉新遮挡').toContain(
-      '"$SECURE_SCREEN_REVEAL$privacyCoverSeq" -> removePrivacyCover()',
+      '"$SECURE_SCREEN_REVEAL${privacyCoverResume.legacySequence}" -> removePrivacyCover()',
     );
   });
 });

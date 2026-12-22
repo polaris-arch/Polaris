@@ -426,7 +426,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
    * 隐私锁开着（窗口带 `FLAG_SECURE`）时在 `onStop` 盖上，`onResume` 握手后由页面回执撤掉。
    */
   private var privacyCover: View? = null
-  private var privacyCoverSeq = 0
+  private val privacyCoverResume = PrivacyCoverResumeGate()
 
   private val windowDark: Boolean
     get() = polarisDark
@@ -446,9 +446,9 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     val webView = webViewTarget
     if (privacyCover == null) return
     if (webView == null) return removePrivacyCover()
-    val seq = ++privacyCoverSeq
-    webView.evaluateJavascript(PRIVACY_RESUME_JS.replace("__SEQ__", seq.toString())) { result ->
-      if (result != "true" && seq == privacyCoverSeq) removePrivacyCover()
+    val ticket = privacyCoverResume.begin()
+    webView.evaluateJavascript(PRIVACY_RESUME_JS.replace("__SEQ__", ticket.legacySequence.toString())) { result ->
+      if (result != "true" && privacyCoverResume.admits(ticket)) removePrivacyCover()
     }
   }
 
@@ -735,7 +735,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
 
   override fun onStop() {
     // 先作废还没回执的握手：它判锁早于这次离开，回执不能撤下一次回前台的遮挡。
-    privacyCoverSeq++
+    privacyCoverResume.invalidate()
     coverForPrivacy()
     getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(viewportDisplayListener)
     AssociatedWifi.hostStopped(this)
@@ -864,7 +864,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
       when (payload) {
         SECURE_SCREEN_ON -> window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         SECURE_SCREEN_OFF -> window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        "$SECURE_SCREEN_REVEAL$privacyCoverSeq" -> removePrivacyCover()
+        "$SECURE_SCREEN_REVEAL${privacyCoverResume.legacySequence}" -> removePrivacyCover()
         else -> Log.w(TAG, "未知的 FLAG_SECURE 载荷，窗口标志不动：$payload")
       }
     }
