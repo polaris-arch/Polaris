@@ -279,8 +279,13 @@ pub(crate) fn webview_system_languages_script() -> Option<String> {
 /// `tray_reconcile_reads_config_by_projection_not_full_clone` 在源码层面钉着这两条。
 #[must_use]
 pub fn app_lang(app: &AppHandle) -> Lang {
-    let choice = app
-        .try_state::<crate::runtime::AppRuntime>()
+    runtime_lang(app.try_state::<crate::runtime::AppRuntime>().as_deref())
+}
+
+/// Resolve the current language from the same runtime and platform preference.
+#[must_use]
+pub(crate) fn runtime_lang(runtime: Option<&crate::runtime::AppRuntime>) -> Lang {
+    let choice = runtime
         .and_then(|rt| {
             rt.config()
                 .with_current(|c| {

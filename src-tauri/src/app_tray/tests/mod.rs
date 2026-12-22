@@ -130,46 +130,111 @@ fn tray_icon_has_polling_self_heal_net() {
 #[test]
 fn tray_reconcile_reads_config_by_projection_not_full_clone() {
     use crate::commands::guard_scan::top_level_fn_body;
-    for (src, head, who) in [
-        (
-            crate_code("app_tray.rs"),
-            "pub(crate) fn reconcile_tray_menu(app: &tauri::AppHandle) {",
-            "菜单汇流点",
-        ),
-        (
-            crate_code("i18n.rs"),
-            "pub fn app_lang(app: &AppHandle) -> Lang {",
-            "原生文案语言",
-        ),
-    ] {
-        let body = top_level_fn_body(&src, head);
-        assert!(
-            !body.contains(".current()"),
-            "{who}（`{head}`）出现了 `config.current()` —— 它挂在 30s 自愈轮询上，\
-                 每次叫醒都会整份深拷贝配置。改用 `with_current(|c| …)` 只投影要用的字段。"
-        );
-        assert!(
-            body.contains(".with_current("),
-            "{who} 里连 `with_current` 都没有了 —— 负面断言会因此恒真（门被抽空）"
-        );
+    let tray = crate_code("app_tray.rs");
+    let i18n = crate_code("i18n.rs");
+    let read = top_level_fn_body(&tray, "pub(crate) fn read_native_tray_menu_model(");
+    let read_lang = top_level_fn_body(&i18n, "pub(crate) fn runtime_lang(");
+    for source in [read, read_lang] {
+        assert!(!source.contains(".current()"));
+        assert!(source.contains(".with_current("));
     }
+    assert_eq!(read.matches(".proxy().status()").count(), 1);
+    assert_eq!(read.matches("stoppable_speed_test()").count(), 1);
+    let observe = top_level_fn_body(&tray, "fn observe_native_tray_menu_model(");
+    let positions = [
+        "let projection = read_config();",
+        "let (running, starting) = read_status();",
+        "speed_testing: read_speed_test(),",
+        "lang: read_language(),",
+    ]
+    .map(|marker| observe.find(marker).expect(marker));
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
 
-    // 嵌套禁忌：`app_lang(app)` 必须在 `with_current` 闭包**之后**（平铺），不得被包进闭包里。
-    let menu = top_level_fn_body(
-        &crate_code("app_tray.rs"),
+    let reconcile = top_level_fn_body(
+        &tray,
         "pub(crate) fn reconcile_tray_menu(app: &tauri::AppHandle) {",
     );
-    let close = menu
-        .find(".with_current(tray_menu_config_projection)")
-        .expect("锚点消失：菜单专用 `with_current` 投影，守卫已失去判据");
-    let lang = menu
-        .find("app_lang(app)")
-        .expect("锚点消失：菜单语言读取，守卫已失去判据");
-    assert!(
-        lang > close,
-        "`app_lang(app)` 落进了 `with_current` 闭包内 —— 闭包里持着 ConfigManager 的读锁，\
-             而 app_lang 自己还要再读一次配置：递归读在有写者排队时永久阻塞。两次读必须平铺。"
+    let positions = [
+        "app.tray_by_id(",
+        "app.try_state::<AppRuntime>()",
+        "read_native_tray_menu_model(rt.as_deref(), || i18n::app_lang(app))",
+        "TRAY_MENU.lock()",
+        "tray.with_inner_tray_icon(",
+    ]
+    .map(|marker| reconcile.find(marker).expect(marker));
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+    let language_bridge = top_level_fn_body(&i18n, "pub fn app_lang(app: &AppHandle) -> Lang {");
+    assert!(language_bridge.contains("runtime_lang(app.try_state::<crate::runtime::AppRuntime>()"));
+}
+
+#[test]
+fn native_tray_model_projects_the_same_fields_in_the_same_owner_read_order() {
+    let order = std::cell::Cell::new(0);
+    let lang = i18n::Lang::EnUS;
+    let groups = vec![TrayMenuGroup {
+        label: TrayMenuGroupLabel::Manual,
+        nodes: vec![TrayMenuNode {
+            id: "fixture".to_string(),
+            name: "Fixture node".to_string(),
+        }],
+    }];
+    let model = observe_native_tray_menu_model(
+        || {
+            assert_eq!(order.replace(1), 0);
+            TrayMenuConfigProjection {
+                mode: Some("global".to_string()),
+                mode_type: Some("system".to_string()),
+                selected_server_id: Some("fixture".to_string()),
+                has_real_nodes: true,
+                has_more_nodes: true,
+                node_groups: groups.clone(),
+            }
+        },
+        || {
+            assert_eq!(order.replace(2), 1);
+            (true, false)
+        },
+        || {
+            assert_eq!(order.replace(3), 2);
+            true
+        },
+        || {
+            assert_eq!(order.replace(4), 3);
+            lang
+        },
     );
+    assert_eq!(
+        model,
+        TrayMenuModel {
+            running: true,
+            starting: false,
+            speed_testing: true,
+            mode: "global".to_string(),
+            mode_type: "system".to_string(),
+            selected_server_id: Some("fixture".to_string()),
+            has_real_nodes: true,
+            has_more_nodes: true,
+            node_groups: groups,
+            lang,
+        }
+    );
+    assert_eq!(order.get(), 4);
+}
+
+#[test]
+fn native_tray_model_missing_config_preserves_the_defaults_and_other_inputs() {
+    let model = observe_native_tray_menu_model(
+        TrayMenuConfigProjection::default,
+        || (false, true),
+        || false,
+        || i18n::Lang::ZhCN,
+    );
+    assert!(!model.running && model.starting && !model.speed_testing);
+    assert_eq!(model.mode, "smart");
+    assert_eq!(model.mode_type, "tun");
+    assert_eq!(model.selected_server_id, None);
+    assert!(!model.has_real_nodes && !model.has_more_nodes && model.node_groups.is_empty());
+    assert_eq!(model.lang, i18n::Lang::ZhCN);
 }
 
 #[test]

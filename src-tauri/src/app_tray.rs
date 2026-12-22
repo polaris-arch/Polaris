@@ -917,6 +917,53 @@ pub(crate) fn build_tray_menu(m: &TrayMenuModel) -> muda::Result<muda::Menu> {
     ])
 }
 
+/// Read the original GTK menu inputs from the admitted runtime, not a window.
+#[cfg(not(any(target_os = "macos", windows)))]
+pub(crate) fn read_native_tray_menu_model(
+    runtime: Option<&AppRuntime>,
+    read_language: impl FnOnce() -> i18n::Lang,
+) -> TrayMenuModel {
+    observe_native_tray_menu_model(
+        || {
+            runtime
+                .and_then(|r| r.config().with_current(tray_menu_config_projection).ok())
+                .unwrap_or_default()
+        },
+        || {
+            let status = runtime.map(|r| r.proxy().status()).unwrap_or_default();
+            (status.running, status.starting)
+        },
+        || commands::speedtest::stoppable_speed_test().is_some(),
+        read_language,
+    )
+}
+
+#[cfg(any(test, not(any(target_os = "macos", windows))))]
+fn observe_native_tray_menu_model(
+    read_config: impl FnOnce() -> TrayMenuConfigProjection,
+    read_status: impl FnOnce() -> (bool, bool),
+    read_speed_test: impl FnOnce() -> bool,
+    read_language: impl FnOnce() -> i18n::Lang,
+) -> TrayMenuModel {
+    // Return the owned projection before any other input reads. In particular,
+    // the language reader can acquire the same ConfigManager's read lock.
+    let projection = read_config();
+    let (running, starting) = read_status();
+    TrayMenuModel {
+        running,
+        starting,
+        speed_testing: read_speed_test(),
+        // Match the Web tray defaults without reading the whole configuration.
+        mode: projection.mode.unwrap_or_else(|| "smart".to_string()),
+        mode_type: projection.mode_type.unwrap_or_else(|| "tun".to_string()),
+        selected_server_id: projection.selected_server_id,
+        has_real_nodes: projection.has_real_nodes,
+        has_more_nodes: projection.has_more_nodes,
+        node_groups: projection.node_groups,
+        lang: read_language(),
+    }
+}
+
 /// Linux 原生托盘菜单的**唯一汇流点**（与 [`reconcile_tray_icon`] 并列，同一批驱动源叫醒）：
 /// 回读 proxy / config 真值 → 模型变了才重建菜单。macOS/Windows 不调用本函数，右键由自绘浮层独占。
 #[cfg(not(any(target_os = "macos", windows)))]
@@ -925,34 +972,7 @@ pub(crate) fn reconcile_tray_menu(app: &tauri::AppHandle) {
         return; // 托盘整体缺失 → 无菜单可装
     };
     let rt = app.try_state::<AppRuntime>();
-    // `ConfigManager::with_current` 持读锁做菜单专用投影，不产整份 owned `Value`：本汇流点挂着 30s
-    // 自愈轮询，节点菜单虽必须复制 id/name，但协议凭据、订阅 URL、规则等大字段仍保持零复制。
-    // ⚠️ `app_lang(app)` 自己也要读配置 —— 必须留在闭包**外**（嵌套读锁是 `with_current` 的禁忌）。
-    let projection = rt
-        .as_ref()
-        .and_then(|r| {
-            // 闭包只做一次读锁内投影；语言解析在下方平铺执行，禁止递归取得同一把读锁。
-            r.config().with_current(tray_menu_config_projection).ok()
-        })
-        .unwrap_or_default();
-    let status = rt
-        .as_ref()
-        .map(|runtime| runtime.proxy().status())
-        .unwrap_or_default();
-    let next = TrayMenuModel {
-        running: status.running,
-        starting: status.starting,
-        speed_testing: commands::speedtest::stoppable_speed_test().is_some(),
-        // 缺省与前端一致：`TrayMenu.tsx` 的 `config?.proxyMode ?? 'smart'` /
-        // `config?.proxyModeType ?? 'tun'`（两个入口显示同一档，不许分叉）。
-        mode: projection.mode.unwrap_or_else(|| "smart".to_string()),
-        mode_type: projection.mode_type.unwrap_or_else(|| "tun".to_string()),
-        selected_server_id: projection.selected_server_id,
-        has_real_nodes: projection.has_real_nodes,
-        has_more_nodes: projection.has_more_nodes,
-        node_groups: projection.node_groups,
-        lang: crate::i18n::app_lang(app),
-    };
+    let next = read_native_tray_menu_model(rt.as_deref(), || i18n::app_lang(app));
     let mut cache = TRAY_MENU.lock().unwrap_or_else(|e| e.into_inner());
     reconcile_tray_menu_model(&mut cache, next, |model| {
         // AppIndicator still owns the popup. Borrow its existing tray icon on the
