@@ -1,0 +1,16 @@
+[package]
+name = "polaris-slint-desktop-surface"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Keep this target out of the product workspace until its compiler
+# dependencies are supported by the production vendor lock.
+[workspace]
+
+[dependencies]
+polaris-application-ui = { path = "../application-ui" }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"

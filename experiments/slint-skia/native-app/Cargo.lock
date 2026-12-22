@@ -4999,6 +4999,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "polaris-slint-desktop-surface"
+version = "0.1.0"
+dependencies = [
+ "polaris-application-ui",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
 name = "polaris-slint-native-app"
 version = "0.1.0"
 dependencies = [
@@ -5006,8 +5015,8 @@ dependencies = [
  "polaris",
  "polaris-application-ui",
  "polaris-linux-instance",
+ "polaris-slint-desktop-surface",
  "slint",
- "slint-build",
  "tokio",
 ]
 

@@ -18,15 +18,10 @@ use std::{
     time::Duration,
 };
 
-slint::include_modules!();
+use polaris_slint_desktop_surface::{binding, AppearanceModel, AppearanceTheme, Dashboard};
+
 mod appearance;
 mod dashboard_window;
-mod binding {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../application-ui/slint_home.rs"
-    ));
-}
 
 fn exit_text(exit: SlintExitLabel) -> ExitLabel {
     match exit {
