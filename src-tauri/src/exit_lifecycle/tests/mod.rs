@@ -46,7 +46,11 @@ fn only_ready_commit_owns_irreversible_shutdown_marker_and_restart_request() {
         "pub(crate) async fn prepare_desktop_runtime_exit(",
     ] {
         let prepare = top_level_fn_body(&source, signature);
-        assert!(!prepare.contains("mark_clean_exit") && !prepare.contains("shutdown_begin"));
+        assert!(
+            !prepare.contains("mark_clean_exit")
+                && !prepare.contains("mark_unless_restarting")
+                && !prepare.contains("shutdown_begin")
+        );
     }
     let prepare = top_level_fn_body(&source, "pub(crate) async fn prepare_desktop_exit(");
     assert!(prepare.contains("prepare_desktop_runtime_exit(&runtime, &state).await"));
@@ -64,33 +68,34 @@ fn only_ready_commit_owns_irreversible_shutdown_marker_and_restart_request() {
     let wait = facade
         .find("subscription_create().shutdown_wait()")
         .unwrap();
-    let finalized = facade.find("on_business_shutdown(runtime)").unwrap();
+    let mark = facade
+        .find("crate::clean_exit::mark_unless_restarting(runtime.config.dir(), kind.restarting());")
+        .unwrap();
+    let finalized = facade.find("on_committed()").unwrap();
     assert!(
         identity < ready
             && ready < started
             && started < begin
             && begin < parser
             && parser < wait
-            && wait < finalized
+            && wait < mark
+            && mark < finalized
     );
-    assert!(!facade.contains("AppHandle") && !facade.contains("mark_unless_restarting"));
+    assert!(!facade.contains("AppHandle") && !facade.contains("app.exit("));
 
     let commit = top_level_fn_body(&source, "pub(crate) fn commit_desktop_exit(");
     let delegate = commit.find("commit_desktop_runtime_exit(").unwrap();
-    let restart_state = commit.find("RestartState").unwrap();
-    let same_runtime = commit.find("|runtime| {").unwrap();
-    let mark = commit
-        .find("crate::clean_exit::mark_unless_restarting(")
-        .unwrap();
+    let kind = commit[delegate..].find("kind,").unwrap() + delegate;
+    let quitting = commit.find("app.state::<QuitState>()").unwrap();
     let restart = commit.find("app.request_restart()").unwrap();
-    assert!(
-        delegate < restart_state
-            && restart_state < same_runtime
-            && same_runtime < mark
-            && mark < restart
-    );
-    assert!(commit[mark..restart].contains("runtime.config.dir(),"));
-    assert!(commit[mark..restart].contains("consume_restart_state(app)"));
+    assert!(delegate < kind && kind < quitting && quitting < restart);
+    assert!(commit.contains("ExitKind::Quit => app.exit(0)"));
+    assert!(commit.contains("ExitKind::Final => {}"));
+    assert!(!commit.contains("mark_unless_restarting") && !commit.contains("RestartState"));
+
+    // The older Android lifecycle still passes its own one-shot restart bit.
+    let mobile = top_level_fn_body(&source, "fn mark_clean_exit(");
+    assert!(mobile.contains("consume_restart_state(app)"));
     let consume = top_level_fn_body(&source, "fn consume_restart_state(");
     assert!(consume.contains("RestartState") && consume.contains("swap(false"));
 }
@@ -147,6 +152,17 @@ fn deb_removal_listener_replies_only_after_the_host_commits() {
     let exit = transport.find("exit();").unwrap();
     assert!(installed < bind && bind < peer && peer < quit && quit < commit);
     assert!(commit < ack && ack < exit);
+    // A disconnected package manager (or timed-out ACK) must not veto an
+    // already committed exit. The error leg must never reach ACK or exit.
+    let success_and_failure = transport[commit..]
+        .split_whitespace()
+        .collect::<String>();
+    assert!(success_and_failure.starts_with(concat!(
+        "matchprepare_and_commit().await{Ok(())=>{",
+        "let_=tokio::time::timeout(Duration::from_secs(1),client.write_u8(CLEAN_EXIT)).await;",
+        "exit();return;}",
+        "Err(error)=>log::warn!",
+    )));
     assert!(!transport.contains("AppHandle") && !transport.contains("tauri::"));
 }
 
@@ -235,6 +251,13 @@ mod desktop {
     use std::sync::Mutex as StdMutex;
 
     use super::super::*;
+
+    #[test]
+    fn desktop_exit_kind_preserves_staged_edits_only_for_restart() {
+        assert!(!ExitKind::Quit.restarting());
+        assert!(!ExitKind::Final.restarting());
+        assert!(ExitKind::Restart.restarting());
+    }
 
     struct FakePorts {
         admission_closed: [AtomicBool; 4],

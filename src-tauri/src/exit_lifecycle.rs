@@ -15,7 +15,9 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::startup::{LightweightState, QuitState};
 #[cfg(not(target_os = "ios"))]
-use crate::{runtime::AppRuntime, startup::RestartState};
+use crate::runtime::AppRuntime;
+#[cfg(target_os = "android")]
+use crate::startup::RestartState;
 
 #[cfg(desktop)]
 const EXIT_PREPARE_BUDGET: Duration = Duration::from_secs(15);
@@ -228,14 +230,15 @@ pub(crate) async fn prepare_desktop_runtime_exit(
 }
 
 /// Commit only for the same runtime that prepared the Ready receipt. The
-/// caller supplies host/process effects; this facade cannot exit, mark a
-/// profile, restart, unsubscribe from the session, or remove a package itself.
+/// business shutdown and clean marker belong to that runtime. Host effects
+/// (exit, restart or Debian acknowledgement) must follow the marker decision.
 #[cfg(desktop)]
 pub(crate) fn commit_desktop_runtime_exit(
     runtime: &AppRuntime,
     ready: DesktopExitReady,
+    kind: ExitKind,
     on_commit_started: impl FnOnce(),
-    on_business_shutdown: impl FnOnce(&AppRuntime),
+    on_committed: impl FnOnce(),
 ) -> Result<(), String> {
     let identity = DesktopExitPorts::from_runtime(runtime).identity();
     ready.commit(identity, || {
@@ -243,7 +246,8 @@ pub(crate) fn commit_desktop_runtime_exit(
         runtime.subscription_create().shutdown_begin();
         runtime.subscription_parse().shutdown();
         runtime.subscription_create().shutdown_wait();
-        on_business_shutdown(runtime);
+        crate::clean_exit::mark_unless_restarting(runtime.config.dir(), kind.restarting());
+        on_committed();
     })
 }
 
@@ -271,6 +275,7 @@ pub(crate) async fn prepare_desktop_exit(
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum ExitKind {
     Quit,
     #[cfg(desktop)]
@@ -279,7 +284,15 @@ pub(crate) enum ExitKind {
     Final,
 }
 
-/// 不可逆业务关闭、RestartState 消费及 clean marker 全部属于实际提交腿。
+#[cfg(desktop)]
+impl ExitKind {
+    fn restarting(self) -> bool {
+        matches!(self, Self::Restart)
+    }
+}
+
+/// Host adapter: signal the window policy and perform the selected process
+/// effect only through the matching runtime's exit commit.
 pub(crate) fn commit_desktop_exit(
     app: &tauri::AppHandle,
     ready: DesktopExitReady,
@@ -293,22 +306,13 @@ pub(crate) fn commit_desktop_exit(
         commit_desktop_runtime_exit(
             &runtime,
             ready,
-            || {
-                app.state::<QuitState>().0.store(true, Ordering::SeqCst);
-                app.state::<RestartState>()
-                    .0
-                    .store(matches!(kind, ExitKind::Restart), Ordering::SeqCst);
-            },
-            |runtime| {
-                crate::clean_exit::mark_unless_restarting(
-                    runtime.config.dir(),
-                    consume_restart_state(app),
-                );
-                match kind {
-                    ExitKind::Quit => app.exit(0),
-                    ExitKind::Restart => app.request_restart(),
-                    ExitKind::Final => {}
-                }
+            kind,
+            || app.state::<QuitState>().0.store(true, Ordering::SeqCst),
+            || match kind {
+                ExitKind::Quit => app.exit(0),
+                ExitKind::Restart => app.request_restart(),
+                // The initiating host owns the final transport and termination.
+                ExitKind::Final => {}
             },
         )
     }
@@ -457,7 +461,7 @@ pub(crate) fn run_android_exit_once(app: &tauri::AppHandle) {
     }
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(target_os = "android")]
 fn consume_restart_state(app: &tauri::AppHandle) -> bool {
     app.try_state::<RestartState>()
         .is_some_and(|s| s.0.swap(false, Ordering::SeqCst))

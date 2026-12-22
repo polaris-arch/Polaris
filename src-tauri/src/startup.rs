@@ -10,6 +10,7 @@ use crate::runtime::AppRuntime;
 
 pub(crate) struct QuitState(pub(crate) AtomicBool);
 pub(crate) struct LightweightState(pub(crate) AtomicBool);
+#[cfg(mobile)]
 pub(crate) struct RestartState(pub(crate) AtomicBool);
 
 #[derive(Clone, Copy, serde::Serialize)]

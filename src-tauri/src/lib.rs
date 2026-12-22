@@ -96,9 +96,9 @@ pub(crate) use crate::startup::{
     refresh_stats_visibility, resolve_close_action, resolve_startup, set_macos_dock_visible,
     CloseAction,
 };
-pub(crate) use crate::startup::{
-    LightweightState, QuitState, RestartState, StartupAction, StartupConfigFlags,
-};
+#[cfg(mobile)]
+pub(crate) use crate::startup::RestartState;
+pub(crate) use crate::startup::{LightweightState, QuitState, StartupAction, StartupConfigFlags};
 use crate::window_health::{MountGateEvent, WindowHealth};
 
 /// macOS 只驻托盘时隐藏 Dock 图标；主窗重新呈现前恢复。其它平台保持 no-op，调用点无需散落 cfg。
@@ -1234,7 +1234,8 @@ pub fn run() {
             app.manage(QuitState(AtomicBool::new(false)));
             // C16 轻量模式转场标记，默认 false = 非轻量销毁；进轻量前置真，供 ExitRequested 守卫保核。
             app.manage(LightweightState(AtomicBool::new(false)));
-            // Q1-b ④：「本次退出是 app:restart 发起的」，默认 false = 真退出（照落正常退出标记）。
+            // Desktop carries the restart intent in the committed ExitKind.
+            #[cfg(mobile)]
             app.manage(RestartState(AtomicBool::new(false)));
             // 正常退出准备可失败重试；Ready 持锁到实际退出提交，防止并发重复提交。
             #[cfg(not(desktop))]
