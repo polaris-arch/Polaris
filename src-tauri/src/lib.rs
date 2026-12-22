@@ -40,6 +40,8 @@ mod deb_removal;
 #[cfg(desktop)]
 mod desktop_profile_transfer;
 #[cfg(desktop)]
+mod desktop_recall_startup;
+#[cfg(desktop)]
 mod desktop_runtime_init;
 mod events;
 mod exit_lifecycle;
@@ -176,6 +178,14 @@ fn show_main_window(app: &tauri::AppHandle) {
 
 /// 主线程内完成“复用现有主窗或完整重建”的唯一实现。
 fn show_main_window_on_main_thread(app: &tauri::AppHandle) {
+    // The native receiver can be live before app setup. Retain an early
+    // delivered recall, but do not look up or build a window yet.
+    #[cfg(desktop)]
+    if transfer_blocked(app)
+        || !app.state::<desktop_recall_startup::StartupRecall>().request()
+    {
+        return;
+    }
     if let Some(w) = app.get_webview_window("main") {
         match window_health::show_timing(app, Some(&w)) {
             window_health::ShowTiming::Now => present_main_window(app),
@@ -860,6 +870,8 @@ fn run_legacy_host(arg_hidden: bool) {
         };
 
     let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder.manage(desktop_recall_startup::StartupRecall::default());
     // ── C2 单实例锁 ──
     // **必须第一个注册**：第二次启动的进程要在其它插件初始化前把 argv 交给首实例并自退，避免双开
     // 双核抢 TUN/端口。回调在**已存在的首实例**里触发（不在第二实例里）→ 召回并聚焦主窗，
@@ -1802,6 +1814,22 @@ fn run_legacy_host(arg_hidden: bool) {
     #[cfg(target_os = "android")]
     let mut reopen = false;
     app.run(move |app_handle, event| match event {
+        #[cfg(desktop)]
+        tauri::RunEvent::Ready => {
+            // Tauri sends Ready only after its setup hook has returned. An
+            // acknowledged launch must not reveal a blocked profile or make
+            // a new owner if the three setup states were not published.
+            let installed_owner = !transfer_blocked(app_handle)
+                && app_handle.try_state::<AppRuntime>().is_some()
+                && app_handle.try_state::<WindowHealth>().is_some()
+                && app_handle.try_state::<exit_lifecycle::ExitCleanupState>().is_some();
+            if app_handle
+                .state::<desktop_recall_startup::StartupRecall>()
+                .finish(installed_owner)
+            {
+                show_main_window(app_handle);
+            }
+        }
         // 迁移未完成时仅有原生提示，尚未注册退出协调器，也没有运行中的内核。
         #[cfg(desktop)]
         tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
