@@ -6,10 +6,28 @@ use zbus::{OwnedFd, OwnedObjectPath};
 
 use crate::exit_lifecycle::{exit_is_committed, request_quit};
 
+mod dispatch;
+use dispatch::{logout_action, request_session_quit, LogoutAction, SessionExit};
+
+/// Adapter for the existing managed AppRuntime, not a second quit owner.
+struct TauriSessionExit(tauri::AppHandle);
+
+impl SessionExit for TauriSessionExit {
+    fn is_committed(&self) -> bool {
+        exit_is_committed(&self.0)
+    }
+
+    async fn request_quit(&self) -> Result<(), String> {
+        request_quit(&self.0).await
+    }
+}
+
 pub(crate) fn install(app: &tauri::AppHandle) {
-    let app = app.clone();
+    let identifier = app.config().identifier.clone();
+    let exit = TauriSessionExit(app.clone());
     tauri::async_runtime::spawn(async move {
-        let (logout, shutdown) = tokio::join!(quit_on_logout(&app), quit_on_shutdown(&app));
+        let (logout, shutdown) =
+            tokio::join!(quit_on_logout(&identifier, &exit), quit_on_shutdown(&exit));
         // 其他桌面可能没有兼容的会话接口，没有 systemd 的系统没有 logind。
         for error in [logout, shutdown].into_iter().filter_map(Result::err) {
             log::info!("会话结束监听不可用: {error}");
@@ -17,7 +35,7 @@ pub(crate) fn install(app: &tauri::AppHandle) {
     });
 }
 
-async fn quit_on_logout(app: &tauri::AppHandle) -> zbus::Result<()> {
+async fn quit_on_logout(identifier: &str, exit: &impl SessionExit) -> zbus::Result<()> {
     // 两种桌面都用 RegisterClient 登记，并区分询问和真正结束会话。
     let xfce = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|value| {
         value
@@ -42,23 +60,20 @@ async fn quit_on_logout(app: &tauri::AppHandle) -> zbus::Result<()> {
     let bus = zbus::Connection::session().await?;
     let manager = zbus::Proxy::new(&bus, service, manager_path, manager_iface).await?;
     'register: loop {
-        let path: OwnedObjectPath = manager
-            .call("RegisterClient", &(app.config().identifier.as_str(), ""))
-            .await?;
+        let path: OwnedObjectPath = manager.call("RegisterClient", &(identifier, "")).await?;
         let client = zbus::Proxy::new(&bus, service, path, client_iface).await?;
         let mut signals = client.receive_all_signals().await?;
         while let Some(signal) = signals.next().await {
             let header = signal.header();
             let member = header.member().map(|member| member.as_str());
-            match member {
-                Some("QueryEndSession") => {}
-                Some("EndSession") => quit(app).await,
-                // Xfce 单独退出程序只发 Stop。普通注销已在 EndSession 清理过。
-                Some("Stop") if xfce && !exit_is_committed(app) => {
-                    quit(app).await;
+            match logout_action(member, xfce, || exit.is_committed()) {
+                LogoutAction::Ignore => continue,
+                LogoutAction::Reply => {}
+                LogoutAction::QuitThenReply => quit(exit).await,
+                LogoutAction::QuitWithoutReply => {
+                    quit(exit).await;
                     continue;
                 }
-                _ => continue,
             }
             let response = client
                 .call::<_, _, ()>("EndSessionResponse", &(true, ""))
@@ -81,7 +96,7 @@ async fn quit_on_logout(app: &tauri::AppHandle) -> zbus::Result<()> {
     }
 }
 
-async fn quit_on_shutdown(app: &tauri::AppHandle) -> zbus::Result<()> {
+async fn quit_on_shutdown(exit: &impl SessionExit) -> zbus::Result<()> {
     let bus = zbus::Connection::system().await?;
     let login = zbus::Proxy::new(
         &bus,
@@ -99,16 +114,14 @@ async fn quit_on_shutdown(app: &tauri::AppHandle) -> zbus::Result<()> {
         )
         .await?;
     if signals.next().await.is_some() {
-        quit(app).await;
+        quit(exit).await;
     }
     Ok(())
 }
 
 /// 不走 `queue_quit`：它失败时弹窗，会话结束时没有人能处理。
-async fn quit(app: &tauri::AppHandle) {
-    if let Err(error) = request_quit(app).await {
-        if !exit_is_committed(app) {
-            log::error!("会话结束，退出准备未完成: {error}");
-        }
+async fn quit(exit: &impl SessionExit) {
+    if let Err(error) = request_session_quit(exit).await {
+        log::error!("会话结束，退出准备未完成: {error}");
     }
 }
