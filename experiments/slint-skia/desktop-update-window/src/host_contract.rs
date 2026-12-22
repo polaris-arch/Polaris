@@ -2,7 +2,7 @@
 //! opts into this contract yet. The Tauri route is unchanged.
 use std::num::NonZeroU64;
 
-use polaris_updater::popup::projection::PopupView;
+use polaris_updater::popup::{placement::PopupAnchor, projection::PopupView};
 
 /// All receipts must be gathered for the current OS backend and compositor.
 /// A platform label alone cannot grant admission.
@@ -59,21 +59,16 @@ fn legacy_anchor(monitor: Option<MonitorBounds>, (width, height): (u32, u32)) ->
     let Some(m) = monitor.filter(|m| m.scale.is_finite() && m.scale > 0.0) else {
         return Anchor::KeepHostDefault;
     };
-    // Legacy order: divide by scale, truncate towards zero, subtract content
-    // dimension and then the 16px margin.
     let edge = |origin, length| f64::from(origin) / m.scale + f64::from(length) / m.scale;
-    let axis = |edge: f64, extent: u32| {
-        let position = edge.trunc() - f64::from(extent) - 16.0;
-        (position.is_finite() && position >= f64::from(i32::MIN) && position <= f64::from(i32::MAX))
-            .then_some(position as i32)
+    let anchor = PopupAnchor {
+        right: edge(m.left, m.width),
+        bottom: edge(m.top, m.height),
+        width,
+        height,
     };
-    match (
-        axis(edge(m.left, m.width), width),
-        axis(edge(m.top, m.height), height),
-    ) {
-        (Some(x), Some(y)) => Anchor::BottomRight { x, y },
-        _ => Anchor::KeepHostDefault,
-    }
+    anchor
+        .checked_position()
+        .map_or(Anchor::KeepHostDefault, |(x, y)| Anchor::BottomRight { x, y })
 }
 
 /// Required order, not capabilities inferred from a generic Window::show().

@@ -26,6 +26,7 @@
 
 use std::sync::{Arc, OnceLock, Weak};
 
+use polaris_updater::popup::placement::PopupAnchor;
 use polaris_updater::popup::{
     PopupBootstrap, PopupPublication, PopupTransport, PopupWindowPresence, RuntimePopupSession,
     TrackedPopupWindow, UpdatePopupState, POPUP_WIDTH,
@@ -285,12 +286,9 @@ pub(crate) fn apply_popup_theme(window: &tauri::WebviewWindow, theme: Option<tau
     }
 }
 
-/// 定位到工作区右下角（= 上游 `positionPopup` 的角落 toast 定位）。
-///
-/// 取当前显示器工作区（排除任务栏/Dock），留 `POPUP_MARGIN` 边距。
-/// 拿不到显示器信息 → 保持默认居中（**不猜坐标**：错位的窗比居中的窗好不到哪去）。
+/// 定位到当前整个显示器的逻辑右下角（不是工作区）。保留宿主原有定位输入。
+/// 拿不到显示器信息则维持默认位置，不猜坐标。
 fn position_popup_bottom_right(win: &tauri::WebviewWindow, boot: &PopupBootstrap) {
-    const POPUP_MARGIN: i32 = 16;
     let Ok(Some(monitor)) = win.current_monitor() else {
         log::debug!("取不到显示器信息：弹窗保持默认位置");
         return;
@@ -298,10 +296,13 @@ fn position_popup_bottom_right(win: &tauri::WebviewWindow, boot: &PopupBootstrap
     let scale = monitor.scale_factor();
     let size = monitor.size().to_logical::<f64>(scale);
     let pos = monitor.position().to_logical::<f64>(scale);
-    #[allow(clippy::cast_possible_truncation)]
-    let x = (pos.x + size.width) as i32 - boot.width as i32 - POPUP_MARGIN;
-    #[allow(clippy::cast_possible_truncation)]
-    let y = (pos.y + size.height) as i32 - boot.height as i32 - POPUP_MARGIN;
+    let (x, y) = PopupAnchor {
+        right: pos.x + size.width,
+        bottom: pos.y + size.height,
+        width: boot.width,
+        height: boot.height,
+    }
+    .legacy_position();
     if let Err(e) = win.set_position(tauri::LogicalPosition::new(f64::from(x), f64::from(y))) {
         log::warn!("弹窗定位失败 {e}：保持默认位置");
     }
