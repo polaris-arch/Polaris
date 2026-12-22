@@ -3908,6 +3908,76 @@ async fn stop_reaches_only_the_manual_run_it_names() {
     assert_eq!(next.cancel().reason(), None);
 }
 
+#[test]
+fn native_speed_test_click_only_cancels_the_captured_manual_run() {
+    let gate = SpeedTestGate::new();
+    let replace = |origin, run: Option<&str>| {
+        let cancel = SpeedTestCancel::default();
+        *gate.holder.lock().unwrap() = Some(GateHolder {
+            origin,
+            cancel: cancel.clone(),
+            stoppable_run: run.map(str::to_owned),
+        });
+        cancel
+    };
+    assert_eq!(
+        finish_native_speed_test_click(&gate, gate.stoppable_run()),
+        NativeSpeedTestClick::Start
+    );
+    for origin in [SpeedTestOrigin::Schedule, SpeedTestOrigin::Failover] {
+        let automated = replace(origin, None);
+        assert_eq!(
+            finish_native_speed_test_click(&gate, gate.stoppable_run()),
+            NativeSpeedTestClick::Start
+        );
+        assert_eq!(automated.reason(), None);
+    }
+    let original = replace(SpeedTestOrigin::Manual, Some("original"));
+    let observed = gate.stoppable_run();
+    let replacement = replace(SpeedTestOrigin::Manual, Some("replacement"));
+    assert_eq!(
+        finish_native_speed_test_click(&gate, observed),
+        NativeSpeedTestClick::StopHandled
+    );
+    assert_eq!(original.reason(), None);
+    assert_eq!(replacement.reason(), None);
+    assert_eq!(
+        finish_native_speed_test_click(&gate, gate.stoppable_run()),
+        NativeSpeedTestClick::StopHandled
+    );
+    assert_eq!(replacement.reason(), Some(InterruptReason::Cancelled));
+}
+
+#[test]
+fn native_speed_test_uses_the_existing_gate_before_the_measurement_command() {
+    use crate::commands::guard_scan::top_level_fn_body;
+    let command = crate_code("commands/speedtest.rs");
+    let click = top_level_fn_body(&command, "pub(crate) fn handle_native_speed_test_click(");
+    assert!(click.contains("SPEED_TEST_GATE.stoppable_run()"));
+    assert!(click.contains("finish_native_speed_test_click(&SPEED_TEST_GATE, observed)"));
+    let web_stop = top_level_fn_body(&command, "pub fn server_speed_test_stop(");
+    assert!(web_stop.contains("SPEED_TEST_GATE.stop(&run_id)"));
+    let source = crate_code("app_tray.rs");
+    let native = top_level_fn_body(&source, "pub(crate) fn run_menu_action(");
+    let speed = native
+        .split_once("MenuAction::SpeedTest =>")
+        .unwrap()
+        .1
+        .split_once("MenuAction::Lock =>")
+        .unwrap()
+        .0;
+    assert!(
+        speed.find("handle_native_speed_test_click()").unwrap()
+            < speed
+                .find("commands::speedtest::server_speed_test(")
+                .unwrap()
+    );
+    assert!(
+        speed.contains("NativeSpeedTestClick::StopHandled\n            {\n                return;")
+    );
+    assert!(!speed.contains("server_speed_test_stop("));
+}
+
 /// 停止之后的回执：已测出的照常带回；没走到测量的失败信封折成「中断、零结果」；没停过的原样返回。
 #[test]
 fn a_stopped_round_is_never_reported_as_an_error() {

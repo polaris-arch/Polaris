@@ -1383,8 +1383,9 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
             });
         }
         MenuAction::SpeedTest => {
-            if let Some(run_id) = commands::speedtest::stoppable_speed_test() {
-                commands::speedtest::server_speed_test_stop(run_id);
+            if commands::speedtest::handle_native_speed_test_click()
+                == commands::speedtest::NativeSpeedTestClick::StopHandled
+            {
                 return;
             }
             let app = app.clone();

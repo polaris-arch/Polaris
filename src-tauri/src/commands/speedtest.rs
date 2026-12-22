@@ -1675,6 +1675,37 @@ pub(crate) fn stoppable_speed_test() -> Option<String> {
     SPEED_TEST_GATE.stoppable_run()
 }
 
+/// A native tray click either starts through the existing measurement command
+/// or is consumed as a request to stop an observed manual run.
+#[cfg(any(desktop, test))]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum NativeSpeedTestClick {
+    Start,
+    StopHandled,
+}
+
+#[cfg(desktop)]
+pub(crate) fn handle_native_speed_test_click() -> NativeSpeedTestClick {
+    let observed = SPEED_TEST_GATE.stoppable_run();
+    finish_native_speed_test_click(&SPEED_TEST_GATE, observed)
+}
+
+#[cfg(any(desktop, test))]
+fn finish_native_speed_test_click(
+    gate: &SpeedTestGate,
+    observed_run: Option<String>,
+) -> NativeSpeedTestClick {
+    match observed_run {
+        None => NativeSpeedTestClick::Start,
+        Some(run_id) => {
+            // If that run finished after the snapshot, this click still
+            // meant stop. Do not stop a newer run or turn it into start.
+            let _ = gate.stop(&run_id);
+            NativeSpeedTestClick::StopHandled
+        }
+    }
+}
+
 /// Wait for new results and for the actual producer to release its single-flight gate.
 pub(crate) async fn speed_test_data_settled(seen: u64) {
     SPEED_TEST_GATE
