@@ -95,6 +95,22 @@ fn tun_ipv6_answer_preference_only_changes_the_dns_policy() {
 }
 
 #[test]
+fn windows_tun_does_not_promote_magicdns_to_a_lan_resolver_or_bootstrap_exception() {
+    let mut config = base_config();
+    config.proxy_mode_type = ProxyModeType::Tun;
+    let mut deps = deps_default();
+    deps.platform = "win32".into();
+    let baseline = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
+    for address in ["100.100.100.100", "FD7A:115C:A1E0:0:0:0:0:53"] {
+        deps.lan_resolver_for_dns = Some(address.into());
+        let actual = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
+        assert_eq!(actual.dns, baseline.dns);
+        assert_eq!(actual.route, baseline.route);
+        assert_eq!(actual.outbounds, baseline.outbounds);
+    }
+}
+
+#[test]
 fn android_single_no_exit_ts_precompiles_both_policies_without_web_dashboard() {
     use crate::builder::mesh_mode::{
         dashboard_mode_selector, has_compiled_modes, DASHBOARD_SELECTOR,

@@ -779,13 +779,15 @@ fn generate_base_config(
     }
 
     // ── 8. buildRouteConfig（L3543-3557）────────────────────────────────────────
+    // 直连例外和解析回退只跟随实际生成的 dns-lan，不带回已排除的系统解析器。
+    let has_lan_dns = dns_tags.contains("dns-lan");
     let route_deps = RouteConfigDeps {
         probe_direct_port: deps.probe_direct_port,
         probe_proxy_port: deps.probe_proxy_port,
         update_in_port: deps.update_in_port,
         subscription_update_in_port: deps.subscription_update_in_port,
         probe_pool_ports: deps.probe_pool_ports.clone(),
-        lan_resolver_for_dns: deps.lan_resolver_for_dns.clone(),
+        lan_resolver_for_dns: dns_deps.lan_resolver_for_dns.filter(|_| has_lan_dns),
         pending_endpoints: &pending_endpoints,
         log: deps.log,
         on_degraded: deps.on_degraded,
@@ -832,11 +834,7 @@ fn generate_base_config(
         services: None,
     };
     // dns-lan 存在时 direct 拨号解析改走 DNS builder 生成的回退 policy（dns-domestic → dns-lan）。
-    if let Some(dns) = singbox
-        .dns
-        .as_ref()
-        .filter(|dns| dns.servers.iter().any(|server| server.tag == "dns-lan"))
-    {
+    if let Some(dns) = singbox.dns.as_ref().filter(|_| has_lan_dns) {
         if let Some(direct) = singbox
             .outbounds
             .iter_mut()

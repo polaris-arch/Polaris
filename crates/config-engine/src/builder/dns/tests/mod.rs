@@ -586,7 +586,7 @@ fn lan_dns_is_private_or_fails_closed_on_every_platform() {
                 None,
                 Some("192.168.1.1"),
                 Some("fd00::53"),
-                Some("100.100.100.100"),
+                Some("100.100.100.101"),
                 Some("8.8.8.8"),
                 Some("127.0.0.1"),
                 Some("::1"),
@@ -624,7 +624,7 @@ fn lan_dns_is_private_or_fails_closed_on_every_platform() {
                 // 独立预期，不调用生产谓词自证。
                 let private = matches!(
                     candidate,
-                    Some("192.168.1.1" | "fd00::53" | "100.100.100.100")
+                    Some("192.168.1.1" | "fd00::53" | "100.100.100.101")
                 );
                 if private {
                     assert_eq!(lan.server.as_deref(), Some("dns-lan"));
