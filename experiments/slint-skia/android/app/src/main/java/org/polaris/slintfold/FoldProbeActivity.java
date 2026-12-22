@@ -21,6 +21,7 @@ import androidx.window.layout.WindowInfoTracker;
 import androidx.window.layout.WindowLayoutInfo;
 import androidx.window.layout.WindowMetricsCalculator;
 
+import io.polarisarch.platform.geometry.ContentSafeInsets;
 import io.polarisarch.platform.geometry.FoldViewportProjection;
 
 import java.util.ArrayList;
@@ -175,8 +176,7 @@ public final class FoldProbeActivity extends NativeActivity {
         final WindowInsetsCompat stableInsets = Build.VERSION.SDK_INT >= 30
             ? WindowInsetsCompat.toWindowInsetsCompat(getWindowManager().getCurrentWindowMetrics().getWindowInsets())
             : insets;
-        final Insets avoid = Insets.max(stableInsets.getInsets(
-            WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()),
+        final Insets avoid = Insets.max(ContentSafeInsets.read(stableInsets),
             insets.getInsets(WindowInsetsCompat.Type.ime()));
         // Project from the *window* safe rectangle into the *surface*. This
         // accounts for adjustResize and does not subtract an IME inset twice.

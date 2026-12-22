@@ -29,7 +29,6 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -48,6 +47,7 @@ import com.polaris2.app.vpn.QuickControls
 import com.polaris2.app.vpn.hasPreciseWifiPermission
 import com.polaris2.app.vpn.localNetworkNotice
 import com.polaris2.app.vpn.needsLocalNetworkPermission
+import io.polarisarch.platform.geometry.ContentSafeInsets
 import java.util.Locale
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -667,10 +667,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     ViewCompat.setOnApplyWindowInsetsListener(host) { view, insets ->
       // systemBars（状态栏 + 导航栏/手势条）∪ displayCutout：取并集而不是二选一 ——
       // 横屏时刘海在侧边而系统栏不在，竖屏时反过来，两者都得让开。
-      val bars =
-        insets.getInsets(
-          WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-        )
+      val bars = ContentSafeInsets.read(insets)
       publishSafeArea(webView, bars, view.resources.displayMetrics.density)
       if (webView === webViewTarget) publishFoldViewport(webView)
       // **不 consume**：insets 要继续往子视图走，WebView 的 cutout 监听器还等着它

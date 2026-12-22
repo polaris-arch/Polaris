@@ -353,14 +353,18 @@ describe('⑦ Android 把系统栏 inset 送进了 web 层（`env()` 在这里�
    * 状态机剥，Kotlin 的行注释与块注释与 JS 同形）。
    */
   const KT = strip(KT_RAW);
+  const INSETS_READER = strip(readFileSync(resolvePath(
+    REPO_ROOT, 'platform/android-fold-geometry/src/main/java/io/polarisarch/platform/geometry/ContentSafeInsets.java',
+  ), 'utf8'));
 
   it('值来自 `WindowInsetsCompat` 的系统栏（只吃 cutout 等于没修）', () => {
     expect(KT, '没有装 inset 监听 —— 原生侧根本没有值可送').toContain('setOnApplyWindowInsetsListener');
-    expect(
-      KT,
-      '取的不是 `WindowInsetsCompat.Type.systemBars()` —— 手势条/状态栏的 inset 只有它给得出，' +
-        'cutout 那份 WebView 自己已经通过 env() 拿到了，再抄一遍等于没修',
-    ).toMatch(/WindowInsetsCompat\.Type\.systemBars\(\)/);
+    expect(KT, '实际的原生安全区发布没有使用共享读口').toMatch(
+      /val bars = ContentSafeInsets\.read\(insets\)\s*publishSafeArea\(webView, bars, view\.resources\.displayMetrics\.density\)/,
+    );
+    expect(INSETS_READER, '必须合并系统栏和 cutout，IME 由宿主单独处理').toMatch(
+      /getInsets\(\s*WindowInsetsCompat\.Type\.systemBars\(\)\s*\|\s*WindowInsetsCompat\.Type\.displayCutout\(\)\)/,
+    );
   });
 
   it('四个方向一个不少地写进根元素（只补 bottom = 无 cutout 的机器上顶部照样被压）', () => {

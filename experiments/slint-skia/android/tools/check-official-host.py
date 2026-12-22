@@ -19,6 +19,7 @@ BOOTSTRAP_RUST = "src-tauri/src/android_ui_bootstrap.rs"
 PROGUARD = "src-tauri/gen/android/app/proguard-rules.pro"
 APPLICATION = KT + "vpn/PolarisApplication.kt"
 PROBE_MANIFEST = "experiments/slint-skia/android/app/src/main/AndroidManifest.xml"
+CONTENT_SAFE_INSETS = "platform/android-fold-geometry/src/main/java/io/polarisarch/platform/geometry/ContentSafeInsets.java"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 
 
@@ -309,9 +310,14 @@ def verify(root, overrides=None):
                 "val sequence = ++foldViewportSequence", "webView.evaluateJavascript(js, null)")
         and ordered(fold_owner, "fun frameFor(", "if (surface.width <= 0 || surface.height <= 0) return null",
                     "FoldSurfaceFrame(current, surface, regionsFor(current, surface), multiWindow)")
-        and ordered(activity, "ViewCompat.setOnApplyWindowInsetsListener(host)", "WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()",
+        and ordered(activity, "ViewCompat.setOnApplyWindowInsetsListener(host)", "val bars = ContentSafeInsets.read(insets)",
                     "publishSafeArea(webView, bars, view.resources.displayMetrics.density)", "ViewCompat.onApplyWindowInsets(view, insets)"),
         "Android Fold projection must come from the current attached surface; the original insets dispatch is separate",
+    )
+    require(
+        re.search(r"return windowInsets\.getInsets\(\s*WindowInsetsCompat\.Type\.systemBars\(\)\s*\|\s*"
+                  r"WindowInsetsCompat\.Type\.displayCutout\(\)\s*\);", code(CONTENT_SAFE_INSETS)),
+        "Android shared content safe insets must union system bars and cutout, without IME",
     )
     wry = code("vendor/wry/src/android/kotlin/WryActivity.kt")
     require("class MainActivity : TauriActivity()" in code(KT + "MainActivity.kt")
@@ -425,6 +431,11 @@ def negative_tests(root):
          "!webView.isAttachedToWindow", "Fold projection must come from the current attached surface"),
         (KT + "FoldViewport.kt", "FoldSurfaceFrame(current, surface, regionsFor(current, surface), multiWindow)",
          "FoldSurfaceFrame(current, surface, emptyList(), multiWindow)", "Fold projection must come from the current attached surface"),
+        (CONTENT_SAFE_INSETS, "systemBars() | WindowInsetsCompat.Type.displayCutout()",
+         "systemBars()", "Android shared content safe insets"),
+        (CONTENT_SAFE_INSETS, "systemBars() | WindowInsetsCompat.Type.displayCutout()",
+         "systemBars() | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime()",
+         "Android shared content safe insets"),
         (PLATFORM_PATH, "context.dataDir", "context.filesDir", "native root must use"),
         (KT + "vpn/AndroidNativeAdmission.kt", "AndroidRuntimePaths.configRoot(context)", "context.filesDir",
          "shared root consumer"),
