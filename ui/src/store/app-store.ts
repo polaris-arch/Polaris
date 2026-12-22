@@ -302,6 +302,17 @@ function pumpConfigRefresh(): void {
   })();
 }
 
+/** Read the publication installed by the live main document only. A previous
+ * successful load is not settled again just because a later refresh failed. */
+export function getSettledMainConfigPublication(): ConfigPublication | null {
+  const session = configSession;
+  const { config, configLoading, configPublication } = useAppStore.getState();
+  if (!session?.off || session.scope !== 'main' || !session.leases
+    || !config || configLoading || !configPublication || refreshNeeded || loadConfigInflight
+    || configPublication.epoch !== requestedEpoch) return null;
+  return { ...configPublication, config };
+}
+
 /** One listener per WebView. Importing this module never acquires a lease. */
 export function acquireConfigSync({ scope }: { scope: ConfigScope }): () => void {
   const session = getConfigSession(scope);

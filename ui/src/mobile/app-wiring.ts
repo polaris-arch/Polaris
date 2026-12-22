@@ -90,7 +90,10 @@ import { configCanonicalText, configContentDigest } from '@/lib/staged-config';
 import { notifyDesktop, setDesktopNotificationsEnabled } from '@/lib/desktop-notify';
 import { matchesObservedSession } from '@/domain/actual-exit';
 import { unlockApi } from '@/ipc';
-import { iosObservedTailscaleGeneration, startPendingChangesSync, useAppStore, useEffectiveConfig } from '@/store/app-store';
+import {
+  getEffectiveConfig, getSettledMainConfigPublication, iosObservedTailscaleGeneration,
+  startPendingChangesSync, useAppStore, useEffectiveConfig,
+} from '@/store/app-store';
 import { useLatencyStore } from '@/store/use-latency-store';
 import { useSubscriptionProgressStore, subscribeSubscriptionProgressEvents } from '@/store/use-subscription-progress-store';
 import {
@@ -103,6 +106,7 @@ import { useTailscaleLoginProgressStore } from '@/store/use-tailscale-login-prog
 import { useVpnStatusStore } from '@/store/use-vpn-status-store';
 import { openMobileSubscriptionCreateRecovery } from './forms/form-store';
 import { armIdlePrivacyLock, resumePrivacyLock } from './privacy-lock';
+import { installPrivacyPolicyReadiness } from './privacy-resume-readiness';
 import { applySecureScreen } from './secure-screen-bridge';
 
 /**
@@ -603,6 +607,18 @@ export function useMobileAppWiring(): void {
       delete window.__polarisPrivacyResume;
     };
   }, [autoPrivacyMode]);
+
+  // The existing resume hook above must be installed first. This only exposes
+  // a read of this document's ready policy; it does not acknowledge a frame.
+  useEffect(() => installPrivacyPolicyReadiness(window, autoPrivacyMode, () => {
+    const publication = getSettledMainConfigPublication();
+    if (!publication) return null;
+    const saved = publication.config.autoPrivacyMode;
+    if (saved !== undefined && typeof saved !== 'boolean') return null;
+    const enabled = saved === true; // The backend treats missing in a settled config as off.
+    if ((getEffectiveConfig()?.autoPrivacyMode ?? false) !== enabled) return null;
+    return { configSerial: publication.serial, enabled };
+  }), [autoPrivacyMode]);
 
   /* TS 登录态的挂载兜底。跟着节点集走：新增一个 TS 节点后也要查一次。 */
   const servers = useAppStore((s) => s.servers);
