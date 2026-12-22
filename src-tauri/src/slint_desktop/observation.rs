@@ -79,7 +79,8 @@ impl SlintRateObservation {
     }
 }
 
-/// A runtime-attested outlet caption, never the saved selector intent.
+/// Outlet caption text. Its enclosing Runtime or Saved read determines
+/// provenance; this enum never grants runtime selection authority.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub enum SlintExitLabel {
     #[default]

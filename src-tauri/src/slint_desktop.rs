@@ -19,9 +19,11 @@ mod observation;
 mod pending;
 
 use observation::{project_home_snapshot, DesktopStatusReceipt};
+use crate::runtime::config::ConfigPublicationRead;
 pub use appearance::{SlintAppearance, SlintTheme};
 pub use crate::i18n::Lang as SlintLocale;
 pub use nodes::{
+    SlintSavedExitCursor, SlintSavedExitRead,
     SlintNodeSubscription, SlintSavedNode, SlintSavedNodes, SlintSavedNodesCursor,
     SlintSavedNodesRead,
 };
@@ -143,6 +145,30 @@ impl SlintDesktopHost {
             .config()
             .observe_published_projection(&mut cursor.0, SlintSavedNodes::project)
             .into()
+    }
+
+    /// Read the explicit saved caption for the existing stopped Home card.
+    /// Same published cache as Nodes, but only this narrow caption is
+    /// projected. No new polling, store load, or access to staged edits.
+    pub fn read_saved_home_exit_if_changed(
+        &self,
+        cursor: &mut SlintSavedExitCursor,
+    ) -> SlintSavedExitRead {
+        let config = self.0.runtime.config();
+        if config.has_staged_pending() {
+            *cursor = SlintSavedExitCursor::default();
+            return SlintSavedExitRead::Unavailable;
+        }
+        let read = config.observe_published_projection(&mut cursor.0, nodes::saved_home_exit);
+        if config.has_staged_pending() {
+            *cursor = SlintSavedExitCursor::default();
+            return SlintSavedExitRead::Unavailable;
+        }
+        match read {
+            ConfigPublicationRead::Unavailable => SlintSavedExitRead::Unavailable,
+            ConfigPublicationRead::Unchanged => SlintSavedExitRead::Unchanged,
+            ConfigPublicationRead::Snapshot { value, .. } => SlintSavedExitRead::Snapshot(value),
+        }
     }
 
     /// Source of truth includes PID, startup time and main generation on

@@ -2,13 +2,18 @@
 use super::HomeModel;
 use polaris_application_ui::{ExitLabel, HomeViewModel, PendingApplication, PhaseLabel};
 
-pub fn model(view: &HomeViewModel) -> HomeModel {
-    let (exit_kind, exit_name) = match &view.exit {
+fn exit_fields(label: &ExitLabel) -> (i32, &str) {
+    match label {
         ExitLabel::Unknown => (0, ""),
         ExitLabel::Direct => (1, ""),
         ExitLabel::Blocked => (2, ""),
         ExitLabel::Named(name) => (3, name.as_str()),
-    };
+    }
+}
+
+pub fn model(view: &HomeViewModel) -> HomeModel {
+    let (exit_kind, exit_name) = exit_fields(&view.exit);
+    let (saved_exit_kind, saved_exit_name) = exit_fields(&view.saved_stopped_exit);
     let (pending_kind, pending_nodes) = match view.pending {
         PendingApplication::Hidden => (0, 0),
         PendingApplication::SavedNodes(count) => (1, i32::try_from(count).unwrap_or(i32::MAX)),
@@ -26,6 +31,8 @@ pub fn model(view: &HomeViewModel) -> HomeModel {
         },
         exit_kind,
         exit_name: exit_name.into(),
+        saved_exit_kind,
+        saved_exit_name: saved_exit_name.into(),
         waiting_for_network: view.waiting_for_network,
         pending_kind,
         pending_nodes,

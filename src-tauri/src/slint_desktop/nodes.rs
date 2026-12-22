@@ -4,6 +4,35 @@ use crate::runtime::config::{ConfigPublicationCursor, ConfigPublicationRead};
 use serde_json::Value;
 use std::collections::HashSet;
 
+use super::{resolve_exit, SlintExitLabel};
+
+#[derive(Default)]
+pub struct SlintSavedExitCursor(pub(super) ConfigPublicationCursor);
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SlintSavedExitRead {
+    Unchanged,
+    Unavailable,
+    Snapshot(SlintExitLabel),
+}
+
+/// The existing Home card can show its explicit saved choice when stopped.
+/// Auto, which may require saved pins or effective drafts, stays unknown in
+/// this narrower read; do not substitute the last concrete stored selection.
+pub(super) fn saved_home_exit(config: &Value) -> SlintExitLabel {
+    if config["selectionIntent"]["mode"].as_str() == Some("auto") {
+        return SlintExitLabel::Unknown;
+    }
+    resolve_exit(config["selectedServerId"].as_str(), |id| {
+        config["servers"]
+            .as_array()?
+            .iter()
+            .find(|row| row["id"].as_str() == Some(id))
+            .and_then(|row| row["name"].as_str())
+            .map(str::to_owned)
+    })
+}
+
 #[derive(Default)]
 pub struct SlintSavedNodesCursor(pub(super) ConfigPublicationCursor);
 
@@ -110,6 +139,31 @@ impl From<ConfigPublicationRead<Option<SlintSavedNodes>>> for SlintSavedNodesRea
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_the_explicit_saved_home_choice_or_sentinel_supplies_a_caption() {
+        let named = json!({"selectedServerId":"node","servers":[
+            {"id":"node","name":"香港 02","address":"hidden-address","password":"hidden-password"}
+        ]});
+        assert_eq!(
+            saved_home_exit(&named),
+            SlintExitLabel::Named("香港 02".into())
+        );
+        for (id, expected) in [
+            ("__direct__", SlintExitLabel::Direct),
+            ("__block__", SlintExitLabel::Blocked),
+            ("missing", SlintExitLabel::Unknown),
+        ] {
+            assert_eq!(
+                saved_home_exit(&json!({"selectedServerId": id, "servers":[]})),
+                expected
+            );
+        }
+        let mut auto = named;
+        auto["selectionIntent"] = json!({"mode":"auto","scope":"global"});
+        assert_eq!(saved_home_exit(&auto), SlintExitLabel::Unknown);
+        assert_eq!(saved_home_exit(&json!({})), SlintExitLabel::Unknown);
+    }
 
     #[test]
     fn real_shape_carries_only_display_fields_and_preserves_saved_order() {

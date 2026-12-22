@@ -129,6 +129,8 @@ export struct HomeModel {
     phase: int,
     exit-kind: int,
     exit-name: string,
+    saved-exit-kind: int,
+    saved-exit-name: string,
     waiting-for-network: bool,
     upload: string,
     download: string,
@@ -325,11 +327,14 @@ export component Dashboard inherits Window {
                                 spacing: 4px;
                                 Text { text: root.labels.exit-node; color: root.ink.fg-dim; horizontal-alignment: root.rtl ? right : left; font-size: 12px; }
                                 Text {
+                                    property <int> kind: root.home.phase == 3 ? root.home.exit-kind
+                                        : root.home.phase == 1 ? root.home.saved-exit-kind : 0;
+                                    property <string> caption: root.home.phase == 3 ? root.home.exit-name
+                                        : root.home.phase == 1 ? root.home.saved-exit-name : "";
                                     text: root.fixture && root.exit-value != "" ? root.exit-value :
-                                        root.home.phase != 3 ? "—" :
-                                        root.home.exit-kind == 1 ? root.labels.direct-exit :
-                                        root.home.exit-kind == 2 ? root.labels.blocked-exit :
-                                        root.home.exit-kind == 3 && root.home.exit-name != "" ? root.home.exit-name : "—";
+                                        self.kind == 1 ? (root.home.phase == 1 ? root.labels.saved-direct-exit : root.labels.direct-exit) :
+                                        self.kind == 2 ? root.labels.blocked-exit :
+                                        self.kind == 3 && self.caption != "" ? self.caption : "—";
                                     color: root.ink.fg;
                                     horizontal-alignment: root.rtl ? right : left;
                                     font-size: 16px;

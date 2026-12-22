@@ -24,6 +24,7 @@ keys = {
     "settings": ("sidebar", "settings"),
     "exit-node": ("home", "exitNode"),
     "direct-exit": ("home", "directConnection"),
+    "saved-direct-exit": ("home", "routingDirect"),
     "blocked-exit": ("home", "routingBlock"),
     "flow": ("home", "connectionFlow"),
     "loading": ("home", "fetchingStatus"),

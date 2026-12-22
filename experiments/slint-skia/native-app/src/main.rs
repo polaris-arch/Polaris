@@ -6,7 +6,7 @@ use polaris_application_ui::{
 };
 use polaris_lib::slint_desktop::{
     SlintDesktopHost, SlintExitLabel, SlintHomeObservation, SlintHomeSnapshot, SlintPendingCursor,
-    SlintPendingRead, SlintPendingView,
+    SlintPendingRead, SlintPendingView, SlintSavedExitCursor, SlintSavedExitRead,
 };
 use slint::ComponentHandle;
 use std::{
@@ -26,6 +26,15 @@ mod binding {
         env!("CARGO_MANIFEST_DIR"),
         "/../application-ui/slint_home.rs"
     ));
+}
+
+fn exit_text(exit: SlintExitLabel) -> ExitLabel {
+    match exit {
+        SlintExitLabel::Unknown => ExitLabel::Unknown,
+        SlintExitLabel::Direct => ExitLabel::Direct,
+        SlintExitLabel::Blocked => ExitLabel::Blocked,
+        SlintExitLabel::Named(name) => ExitLabel::Named(name),
+    }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -135,6 +144,7 @@ fn run_dashboard(
     let reader = host.clone();
     let poller = executor.spawn(async move {
         let mut pending_cursor = SlintPendingCursor::default();
+        let mut saved_exit_cursor = SlintSavedExitCursor::default();
         while poll_running.load(Ordering::Acquire) {
             let snapshot = if configured {
                 reader.home_snapshot().await
@@ -151,13 +161,14 @@ fn run_dashboard(
                         pid: u64::from(run.pid),
                         started_at: run.started_at,
                     }),
-                    match exit {
-                        SlintExitLabel::Unknown => ExitLabel::Unknown,
-                        SlintExitLabel::Direct => ExitLabel::Direct,
-                        SlintExitLabel::Blocked => ExitLabel::Blocked,
-                        SlintExitLabel::Named(name) => ExitLabel::Named(name),
-                    },
+                    exit_text(exit),
                 ),
+            };
+            let saved_exit = if phase == CorePhase::Stopped {
+                reader.read_saved_home_exit_if_changed(&mut saved_exit_cursor)
+            } else {
+                saved_exit_cursor = SlintSavedExitCursor::default();
+                SlintSavedExitRead::Unavailable
             };
             let pending = if configured {
                 reader.read_pending_if_changed(&mut pending_cursor)
@@ -166,6 +177,15 @@ fn run_dashboard(
             };
             if let Ok(mut state) = poll_state.lock() {
                 state.observe_core_status(phase, exit, snapshot.waiting_for_network);
+                match saved_exit {
+                    SlintSavedExitRead::Unchanged => {}
+                    SlintSavedExitRead::Unavailable => {
+                        state.observe_saved_stopped_exit(ExitLabel::Unknown)
+                    }
+                    SlintSavedExitRead::Snapshot(exit) => {
+                        state.observe_saved_stopped_exit(exit_text(exit))
+                    }
+                }
                 match pending {
                     SlintPendingRead::Unchanged => {}
                     SlintPendingRead::Superseded => state.invalidate_pending(),

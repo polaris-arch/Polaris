@@ -54,6 +54,7 @@ pub enum PendingApplication {
 pub struct HomeApplicationState {
     phase: CorePhase,
     exit: ExitLabel,
+    saved_stopped_exit: ExitLabel,
     waiting_for_network: bool,
     traffic: traffic_trend::TrafficTrend,
     pending: PendingApplication,
@@ -75,6 +76,9 @@ impl HomeApplicationState {
         let waiting_for_network = running && waiting_for_network;
         let exit = if running { exit } else { ExitLabel::Unknown };
         self.traffic.observe_core(phase);
+        if phase != CorePhase::Stopped {
+            self.saved_stopped_exit = ExitLabel::Unknown;
+        }
         if self.phase != phase
             || self.exit != exit
             || self.waiting_for_network != waiting_for_network
@@ -83,6 +87,15 @@ impl HomeApplicationState {
             self.phase = phase;
             self.exit = exit;
             self.waiting_for_network = waiting_for_network;
+        }
+    }
+
+    /// An explicitly saved caption is only valid while this receipt says
+    /// stopped. The running exit remains the separately attested owner.
+    pub fn observe_saved_stopped_exit(&mut self, saved: ExitLabel) {
+        if self.phase == CorePhase::Stopped && self.saved_stopped_exit != saved {
+            self.saved_stopped_exit = saved;
+            self.view_revision = self.view_revision.wrapping_add(1);
         }
     }
 
@@ -153,6 +166,7 @@ impl HomeApplicationState {
                 CorePhase::Running(_) => PhaseLabel::Running,
             },
             exit: self.exit.clone(),
+            saved_stopped_exit: self.saved_stopped_exit.clone(),
             waiting_for_network: self.waiting_for_network,
             pending: self.pending,
             upload_text: rate_text(trend.current.map(|rates| rates.upload_bps)),
@@ -189,6 +203,7 @@ pub enum PhaseLabel {
 pub struct HomeViewModel {
     pub label: PhaseLabel,
     pub exit: ExitLabel,
+    pub saved_stopped_exit: ExitLabel,
     pub waiting_for_network: bool,
     pub pending: PendingApplication,
     pub upload_text: String,
@@ -200,6 +215,23 @@ pub struct HomeViewModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_stopped_caption_does_not_become_a_running_exit_or_survive_transition() {
+        let mut state = HomeApplicationState::default();
+        state.observe_core(CorePhase::Stopped, ExitLabel::Named("stale running".into()));
+        state.observe_saved_stopped_exit(ExitLabel::Named("saved".into()));
+        assert_eq!(state.view().exit, ExitLabel::Unknown);
+        assert_eq!(state.view().saved_stopped_exit, ExitLabel::Named("saved".into()));
+        state.observe_core(CorePhase::Starting, ExitLabel::Unknown);
+        state.observe_saved_stopped_exit(ExitLabel::Named("late saved".into()));
+        assert_eq!(state.view().saved_stopped_exit, ExitLabel::Unknown);
+        state.observe_core(running(3, 90), ExitLabel::Named("actual".into()));
+        assert_eq!(state.view().exit, ExitLabel::Named("actual".into()));
+        assert_eq!(state.view().saved_stopped_exit, ExitLabel::Unknown);
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        assert_eq!(state.view().saved_stopped_exit, ExitLabel::Unknown);
+    }
+
     fn running(generation: u64, pid: u64) -> CorePhase {
         CorePhase::Running(CoreRun {
             generation,

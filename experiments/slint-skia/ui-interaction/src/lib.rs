@@ -318,6 +318,49 @@ mod checks {
     }
 
     #[test]
+    fn saved_caption_reaches_existing_home_exit_only_when_confirmed_stopped() {
+        use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState};
+        let app = set_up(1, 1060);
+        let has_label = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        let mut state = HomeApplicationState::default();
+        state.observe_core(CorePhase::Stopped, ExitLabel::Named("old runtime".into()));
+        state.observe_saved_stopped_exit(ExitLabel::Named("香港 02".into()));
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("香港 02") && has_label("Disconnected"));
+        assert!(!has_label("old runtime"));
+
+        state.observe_saved_stopped_exit(ExitLabel::Direct);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Direct"));
+        assert!(!has_label("Direct (No Chain)"));
+        state.observe_saved_stopped_exit(ExitLabel::Blocked);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Blocked"));
+
+        state.observe_core(CorePhase::Starting, ExitLabel::Unknown);
+        state.observe_saved_stopped_exit(ExitLabel::Named("late saved".into()));
+        app.set_home(binding::model(&state.view()));
+        assert!(!has_label("Blocked") && !has_label("late saved"));
+
+        state.observe_core(
+            CorePhase::Running(CoreRun {
+                generation: 5,
+                pid: 7,
+                started_at: 9,
+            }),
+            ExitLabel::Direct,
+        );
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Direct (No Chain)"));
+        assert!(!has_label("Disconnected"));
+    }
+
+    #[test]
     fn flow_draws_live_paths_without_consuming_fixture_and_breaks_on_reprime() {
         use polaris_application_ui::{
             CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
