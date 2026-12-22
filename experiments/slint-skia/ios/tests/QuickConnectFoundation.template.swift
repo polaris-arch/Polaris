@@ -9,7 +9,19 @@ final class Count: @unchecked Sendable {
     func read() -> Int { lock.lock(); defer { lock.unlock() }; return count }
 }
 
+@MainActor final class ContentController {}
+@MainActor final class ContentConfiguration {
+    let userContentController = ContentController()
+}
+struct FrameInformation { let isMainFrame: Bool }
+@MainActor struct ReadyMessage {
+    let webView: WebSink?
+    let frameInfo: FrameInformation
+    let body: Any?
+}
+
 @MainActor final class WebSink {
+    let configuration = ContentConfiguration()
     var scripts = [String]()
     func evaluateJavaScript(_ js: String) { scripts.append(js) }
 }
@@ -28,12 +40,23 @@ final class Count: @unchecked Sendable {
     }
 
     func ask() -> String? {
+        receive(webview?.configuration.userContentController ?? ContentController(),
+                .init(webView: webview, frameInfo: .init(isMainFrame: true), body: "ask"))
+    }
+
+    func receive(_ controller: ContentController, _ message: ReadyMessage) -> String? {
         var response: String?
+        var replies = 0
         let replyHandler: @MainActor (Any?, String?) -> Void = { value, error in
             precondition(error == nil)
+            replies += 1
             response = value as? String
         }
+        func take() {
         __POLARIS_CONSUMER__
+        }
+        take()
+        precondition(replies == 1)
         return response
     }
 }
@@ -41,16 +64,30 @@ final class Count: @unchecked Sendable {
 @main struct FixtureMain {
     @MainActor static func main() throws {
         if CommandLine.arguments.count > 1 {
-            let probe = NativeFixture(webview: nil, refused: { _ in fatalError("request replayed") })
+            let probe = NativeFixture(webview: WebSink(), refused: { _ in fatalError("request replayed") })
             precondition(probe.ask() == nil)
             return
         }
 
         var refusal = [String]()
-        let cold = NativeFixture(webview: nil, refused: { refusal.append($0) })
+        let coldWeb = WebSink()
+        let cold = NativeFixture(webview: coldWeb, refused: { refusal.append($0) })
         NativeFixture.produce(connect: false, reason: "opening only")
         precondition(cold.ask() == nil && refusal.isEmpty)
         NativeFixture.produce(connect: true, reason: "cold")
+        // Ready inputs from a missing/other object do not consume a legitimate
+        // cold receipt, even though the actual page is not mounted in a window.
+        let controller = coldWeb.configuration.userContentController
+        let foreign = WebSink()
+        let empty = NativeFixture(webview: nil, refused: { _ in preconditionFailure("no source") })
+        precondition(empty.ask() == nil)
+        precondition(cold.receive(controller, .init(webView: nil, frameInfo: .init(isMainFrame: true), body: "ask")) == nil)
+        precondition(cold.receive(controller, .init(webView: foreign, frameInfo: .init(isMainFrame: true), body: "ask")) == nil)
+        precondition(cold.receive(foreign.configuration.userContentController,
+                                  .init(webView: coldWeb, frameInfo: .init(isMainFrame: true), body: "ask")) == nil)
+        precondition(cold.receive(controller, .init(webView: coldWeb, frameInfo: .init(isMainFrame: false), body: "ask")) == nil)
+        precondition(cold.receive(controller, .init(webView: coldWeb, frameInfo: .init(isMainFrame: true), body: nil)) == nil)
+        precondition(refusal.isEmpty)
         let coldReplies = [cold.ask(), cold.ask()]
         precondition(coldReplies == ["connect", nil] && refusal == ["cold"])
 
@@ -60,7 +97,7 @@ final class Count: @unchecked Sendable {
 
         // The bucket is consumed before diagnostic presentation; another ask
         // during that presentation must not see the consumed receipt.
-        let nested = NativeFixture(webview: nil, refused: { _ in
+        let nested = NativeFixture(webview: coldWeb, refused: { _ in
             precondition(cold.ask() == nil && refusal == ["cold"])
         })
         NativeFixture.produce(connect: true, reason: "nested observation")

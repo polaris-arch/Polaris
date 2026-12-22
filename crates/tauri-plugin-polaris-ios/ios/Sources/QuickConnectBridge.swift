@@ -30,6 +30,14 @@ final class QuickConnectBridge: NSObject, WKScriptMessageHandlerWithReply {
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
+        // The cold page may ask before attaching to a UIWindow. Bind the
+        // receipt to its originating view and main frame, not window state.
+        guard let webview, message.webView === webview,
+              controller === webview.configuration.userContentController,
+              message.frameInfo.isMainFrame, message.body as? String == "ask" else {
+            replyHandler(nil, nil)
+            return
+        }
         let request = QuickConnectRequest.take()
         if let reason = request?.refusalReason { refused(reason) }
         replyHandler(request == nil ? nil : "connect", nil)
