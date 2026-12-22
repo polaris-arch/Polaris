@@ -83,10 +83,12 @@
   或额外 JNI 调用启动一个 Runtime。
 - 正式 `RustPlugin.kt` 仍按既有 ABI/profile 选择首个已暂存 so。首个 ABI 的
   `BuildTask.kt::assemble` 只用原来一次 NDK `llvm-nm -D --defined-only -j`，
-  现在通过 `AndroidProductLibrary` 检查这一个 `libpolaris_lib.so` 同时导出旧
-  `Java_app_tauri_plugin_PluginManager_handlePluginResponse` 与下面两个早期 Application JNI。
-  只带旧 marker 或只带新宿主入口的旧缓存/不完整库均不能进入复用；
-  即使三个旧符号齐全，含有精确定义的 `ANativeActivity_onCreate` 导出也拒绝，
+  通过 `AndroidProductLibrary` 检查这一个 `libpolaris_lib.so` 同时导出旧
+  `Java_app_tauri_plugin_PluginManager_handlePluginResponse`、WryActivity 实际调用的
+  `Java_com_polaris2_app_Rust_{onCreate,onFirstActivityCreate,onFirstActivityCreateWry}`
+  和下面两个早期 Application JNI。仅有 CLI marker 与两个 Application JNI，
+  但缺实际 attach、产品启动或 WebView 启动导出的库不能进入复用；
+  即使六个旧符号齐全，含有精确定义的 `ANativeActivity_onCreate` 导出也拒绝，
   避免旧构建接收混合入口库。只约束此显式复用点，不声明其他 ABI 或产物已经验收，
   也不是改变旧运行时容错。
   其他 ABI 仍经 `tauri android android-studio-script`。在同一个正式切换中替换这两条旧

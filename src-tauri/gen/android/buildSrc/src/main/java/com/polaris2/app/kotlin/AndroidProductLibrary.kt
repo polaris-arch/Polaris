@@ -4,11 +4,15 @@ internal object AndroidProductLibrary {
 
     fun stagedJniPath(abi: String): String = "src/main/jniLibs/$abi/$FILE_NAME"
 
-    // Exact defined dynamic symbols from the same staged file. The current Tauri
-    // host still requires its original marker; Application runs both JNI calls
-    // before any Activity. A new host's entry must not satisfy this old path.
+    // The CLI marker is not an Activity entry. The generated WryActivity
+    // attaches through Rust.onCreate, then its process observer calls the
+    // Tao (product startup) and Wry (webview startup) entry points in order.
+    // Application still runs the two bootstrap JNI calls before any Activity.
     private val requiredInitialExports = listOf(
         "Java_app_tauri_plugin_PluginManager_handlePluginResponse",
+        "Java_com_polaris2_app_Rust_onCreate",
+        "Java_com_polaris2_app_Rust_onFirstActivityCreate",
+        "Java_com_polaris2_app_Rust_onFirstActivityCreateWry",
         "Java_com_polaris2_app_PolarisTls_initPlatformVerifier",
         "Java_com_polaris2_app_AndroidUiProcessBootstrap_registerConfigRoot",
     )

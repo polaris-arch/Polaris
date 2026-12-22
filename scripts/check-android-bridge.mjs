@@ -1970,6 +1970,14 @@ a14SelfCheck();
   const tls = load(join(KOTLIN_SRC, 'com/polaris2/app/PolarisTls.kt'));
   const rustTls = load(join(RUST_SRC, 'android_tls.rs'));
   const rustRoot = load(join(RUST_SRC, 'android_ui_bootstrap.rs'));
+  const packagePrefix = JSON.parse(readFileSync(join(product, 'tauri.android.conf.json'), 'utf8')).identifier.replaceAll('.', '_');
+  const wry = load(join(ROOT, 'vendor/wry/src/android/kotlin/WryActivity.kt'));
+  const taoGlue = load(join(ROOT, 'vendor/tao/src/platform_impl/android/ndk_glue.rs'));
+  const wryGlue = load(join(ROOT, 'vendor/wry/src/android/binding.rs'));
+  const wryKeep = load(join(ROOT, 'vendor/wry/src/android/kotlin/proguard-wry.pro'));
+  const entries = ['onCreate', 'onFirstActivityCreate', 'onFirstActivityCreateWry'].map(
+    (name) => `"Java_${packagePrefix}_Rust_${name}",`,
+  ).join('');
   const compact = (code) => code.replace(/\s+/g, '');
   if (!/\[lib\]\s*name\s*=\s*"polaris_lib"\s*crate-type\s*=\s*\[[^\]]*"cdylib"/.test(cargo) ||
       !gradle.includes('id("rust")') || !/rust\s*\{\s*rootDirRel = "\.\.\/\.\.\/\.\.\/"/.test(gradle) ||
@@ -1981,15 +1989,22 @@ a14SelfCheck();
       !compact(task).includes('valexports=AndroidProductLibrary.inspectInitialExports(symbols.toString())if(exports.missing.isNotEmpty()){throwGradleException(') ||
       !compact(task).includes('if(exports.hasNativeActivityEntry){throwGradleException(') ||
       !compact(library).includes('privatevalrequiredInitialExports=listOf(' +
-        '"Java_app_tauri_plugin_PluginManager_handlePluginResponse",' +
+        '"Java_app_tauri_plugin_PluginManager_handlePluginResponse",' + entries +
         '"Java_com_polaris2_app_PolarisTls_initPlatformVerifier",' +
         '"Java_com_polaris2_app_AndroidUiProcessBootstrap_registerConfigRoot",)') ||
       !compact(library).includes('returnInitialExports(missing=requiredInitialExports.filterNot(exports::contains),hasNativeActivityEntry="ANativeActivity_onCreate"inexports,)') ||
+      !wry.includes('Rust.onCreate(this)') ||
+      !wryKeep.includes('-keep class {{package-unescaped}}.* {\n  native <methods>;') ||
+      !gradle.includes('file("src/main/java/com/polaris2/app/generated/proguard-wry.pro")') ||
+      !compact(wry).includes('Rust.onFirstActivityCreate()Rust.onFirstActivityCreateWry()') ||
+      !compact(taoGlue).includes('android_fn!($domain,$package,$activity,onCreate,[JObject],') ||
+      !compact(taoGlue).includes('android_fn!($domain,$package,$activity,onFirstActivityCreate,[],') ||
+      !compact(wryGlue).includes('android_fn!($domain,$package,Rust,onFirstActivityCreateWry,[]);') ||
       !task.includes('listOf("android", "android-studio-script")') ||
       !tls.includes('System.loadLibrary("polaris_lib")') ||
       !rustTls.includes('jni_mangle("com.polaris2.app.PolarisTls", "initPlatformVerifier")') ||
       !rustRoot.includes('jni_mangle("com.polaris2.app.AndroidUiProcessBootstrap", "registerConfigRoot")')) {
-    fail('A22 recheck the product Cargo cdylib, Gradle ABI install path, and sole existing Application JNI library');
+    fail('A22 recheck the product Cargo cdylib, Gradle ABI install path, and actual Activity/Application JNI exports');
   }
 }
 
