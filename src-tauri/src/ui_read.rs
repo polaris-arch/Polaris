@@ -107,6 +107,60 @@ impl<'a> UiReadDispatch<'a> {
         response
     }
 
+    /// The existing iOS App-owner read, including system VPN adoption and
+    /// observed-session publication. A renderer must borrow this managed owner;
+    /// it must not run an independent status loop or construct a Runtime.
+    #[cfg(target_os = "ios")]
+    pub(crate) async fn ios_runtime_snapshot(
+        &self,
+        app: &tauri::AppHandle,
+    ) -> ApiResponse<ProxyStatus> {
+        use crate::runtime::proxy::{code, IosSystemVpnPhase};
+
+        self.owner.proxy.retire_replaced_ios_session().await;
+        let mut ios_system_vpn = self.owner.proxy().ios_system_vpn_phase().await;
+        if matches!(ios_system_vpn, Some((_, Ok(IosSystemVpnPhase::Ready))))
+            && self.owner.proxy.adopt_system_core().await
+        {
+            ios_system_vpn = None;
+        }
+        // Reuse the shared snapshot after the app-owner iOS adoption path.
+        let mut response = self.runtime_snapshot().await;
+        if let Some(((_, phase), status)) =
+            ios_system_vpn
+                .zip(response.data.as_mut())
+                .filter(|((generation, _), status)| {
+                    !status.running
+                        && !status.starting
+                        && *generation == status.main_generation
+                        && *generation == self.owner.proxy().core_generation()
+                })
+        {
+            match phase {
+                Ok(phase) => {
+                    if matches!(phase, IosSystemVpnPhase::Ready) {
+                        status.ios_measurement = self
+                            .owner
+                            .proxy()
+                            .ios_measurement_status(status.main_generation);
+                        self.owner
+                            .proxy
+                            .activate_observed_ios_reads(app, status.main_generation);
+                    }
+                    status.ios_system_vpn = Some(phase);
+                }
+                Err(error) => {
+                    if error.code != Some(code::IOS_STOP_CLEANUP_FAILED) {
+                        status.ios_system_vpn = Some(IosSystemVpnPhase::Unavailable);
+                    }
+                    status.error = Some(error.message);
+                    status.error_code = error.code.map(str::to_owned);
+                }
+            }
+        }
+        response
+    }
+
     /// Preserve the saved-context and writer-fence behaviour of the original UI.
     pub(crate) async fn runtime_snapshot(&self) -> ApiResponse<ProxyStatus> {
         let config = self.owner.config();

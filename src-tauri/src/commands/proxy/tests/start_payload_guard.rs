@@ -101,22 +101,21 @@ fn start_reads_the_config_from_disk_not_from_the_caller() {
 fn status_reads_the_exit_after_adopting_the_running_core() {
     let src = crate_code("commands/proxy.rs");
     let body = top_level_fn_body(&src, "pub async fn proxy_get_status(");
-    let adoptions: Vec<_> = body
-        .match_indices("state.proxy.adopt_system_core().await")
-        .map(|(at, _)| at)
-        .collect();
-    assert_eq!(
-        adoptions.len(),
-        2,
-        "iOS and Android status reads adopt the running Core"
-    );
-    let first_adoption = adoptions[0];
-    let android_adoption = adoptions[1];
-    let shared = body
+    let owner = body
         .find("crate::ui_read::UiReadDispatch::from_owner(state.inner())")
         .unwrap();
-    assert!(first_adoption < shared && shared < android_adoption);
-    assert!(body[shared..android_adoption].contains(".runtime_snapshot()"));
+    let ios_delegate = body.find("read.ios_runtime_snapshot(&app).await").unwrap();
+    let android_snapshot = body.find("read.runtime_snapshot().await").unwrap();
+    let android_adoption = body.find("state.proxy.adopt_system_core().await").unwrap();
+    assert!(
+        owner < ios_delegate && owner < android_snapshot && android_snapshot < android_adoption
+    );
+    assert_eq!(
+        body.matches("state.proxy.adopt_system_core().await")
+            .count(),
+        1,
+        "the iOS adoption belongs to the borrowed iOS status operation"
+    );
     let after_android = &body[android_adoption..];
     assert!(
         after_android
@@ -128,6 +127,29 @@ fn status_reads_the_exit_after_adopting_the_running_core() {
     );
 
     let shared_code = crate_code("ui_read.rs");
+    let ios = impl_method_body(
+        &shared_code,
+        "    pub(crate) async fn ios_runtime_snapshot(",
+    );
+    let ios_steps = [
+        "retire_replaced_ios_session().await",
+        "ios_system_vpn_phase().await",
+        "adopt_system_core().await",
+        "self.runtime_snapshot().await",
+        "*generation == status.main_generation",
+        "*generation == self.owner.proxy().core_generation()",
+        "ios_measurement_status(status.main_generation)",
+        "activate_observed_ios_reads(app, status.main_generation)",
+        "status.ios_system_vpn = Some(phase)",
+    ]
+    .map(|step| {
+        ios.find(step)
+            .unwrap_or_else(|| panic!("missing iOS status step: {step}"))
+    });
+    assert!(ios_steps.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(ios.contains("!status.running") && ios.contains("!status.starting"));
+    assert!(!ios.contains("AppRuntime::new("));
+
     let snapshot = impl_method_body(
         &shared_code,
         "    pub(crate) async fn runtime_snapshot(&self)",

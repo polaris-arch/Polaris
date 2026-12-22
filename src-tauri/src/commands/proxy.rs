@@ -381,25 +381,17 @@ pub async fn proxy_get_status(
     app: AppHandle,
     state: State<'_, AppRuntime>,
 ) -> Result<ApiResponse<ProxyStatus>, ()> {
+    let read = crate::ui_read::UiReadDispatch::from_owner(state.inner());
+    #[cfg(target_os = "ios")]
+    {
+        Ok(read.ios_runtime_snapshot(&app).await)
+    }
     #[cfg(not(target_os = "ios"))]
-    let _ = app;
-    Ok(async {
-        #[cfg(target_os = "ios")]
-        state.proxy.retire_replaced_ios_session().await;
-        #[cfg(target_os = "ios")]
-        let mut ios_system_vpn = state.proxy().ios_system_vpn_phase().await;
-        #[cfg(target_os = "ios")]
-        if matches!(
-            ios_system_vpn,
-            Some((_, Ok(crate::runtime::proxy::IosSystemVpnPhase::Ready)))
-        ) && state.proxy.adopt_system_core().await
-        {
-            ios_system_vpn = None;
-        }
-        // Native adoption stays with this host; the shared snapshot runs after it.
-        let mut response = crate::ui_read::UiReadDispatch::from_owner(state.inner())
-            .runtime_snapshot()
-            .await;
+    {
+        let _ = app;
+        let response = read.runtime_snapshot().await;
+        #[cfg(target_os = "android")]
+        let mut response = response;
         #[cfg(target_os = "android")]
         if let Some(observation) = response
             .data
@@ -411,46 +403,12 @@ pub async fn proxy_get_status(
                 && state.proxy.adopt_system_core().await
             {
                 state.proxy().refresh_native_auto_observation().await;
-                return proxy_status_response(state.proxy());
+                return Ok(proxy_status_response(state.proxy()));
             }
             observation.publish(phase, state.proxy().core_generation());
         }
-        #[cfg(target_os = "ios")]
-        if let Some(((_, phase), status)) =
-            ios_system_vpn
-                .zip(response.data.as_mut())
-                .filter(|((generation, _), status)| {
-                    !status.running
-                        && !status.starting
-                        && *generation == status.main_generation
-                        && *generation == state.proxy().core_generation()
-                })
-        {
-            use crate::runtime::proxy::IosSystemVpnPhase;
-
-            match phase {
-                Ok(phase) => {
-                    if matches!(phase, IosSystemVpnPhase::Ready) {
-                        status.ios_measurement =
-                            state.proxy().ios_measurement_status(status.main_generation);
-                        state
-                            .proxy
-                            .activate_observed_ios_reads(&app, status.main_generation);
-                    }
-                    status.ios_system_vpn = Some(phase);
-                }
-                Err(error) => {
-                    if error.code != Some(code::IOS_STOP_CLEANUP_FAILED) {
-                        status.ios_system_vpn = Some(IosSystemVpnPhase::Unavailable);
-                    }
-                    status.error = Some(error.message);
-                    status.error_code = error.code.map(str::to_owned);
-                }
-            }
-        }
-        response
+        Ok(response)
     }
-    .await)
 }
 
 // Preserve the direct post-adoption snapshot and existing fixture call sites.
