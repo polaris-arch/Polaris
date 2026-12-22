@@ -203,6 +203,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     private let cardBackdrop = UIVisualEffectView(effect: nil)
     private var cardBlur: UIViewPropertyAnimator?
     private var reduceTransparencyObservation: NSObjectProtocol?
+    private let sceneNotifications = SceneNotifications()
     private var cardMoving = false
     private var pageSnapshot: UIView?
     /// The posture the page last laid out for.
@@ -285,10 +286,13 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         controller.delegate = self
         // Restore the light material before the first foreground frame. An
         // interruption without backgrounding only sends didActivate.
-        NotificationCenter.default.addObserver(self, selector: #selector(refreshCardBackdrop(_:)),
-            name: UIScene.willEnterForegroundNotification, object: window.windowScene)
-        NotificationCenter.default.addObserver(self, selector: #selector(refreshCardBackdrop(_:)),
-            name: UIScene.didActivateNotification, object: window.windowScene)
+        sceneNotifications.observe(window.windowScene, names: [
+            UIScene.willEnterForegroundNotification, UIScene.didActivateNotification
+        ]) { [weak self, weak window] _ in
+            guard let self, let window, let scene = window.windowScene,
+                  self.sceneNotifications.scene === scene else { return }
+            self.refreshCardBackdrop()
+        }
         reduceTransparencyObservation = NotificationCenter.default.addObserver(
             forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -487,7 +491,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         DispatchQueue.main.async { [weak self] in self?.refreshCardBackdrop() }
     }
 
-    @objc private func refreshCardBackdrop(_ notification: Notification? = nil) {
+    private func refreshCardBackdrop() {
         guard cardBackdrop.superview != nil, card?.navigationController?.isBeingDismissed == false else { return }
         if UIAccessibility.isReduceTransparencyEnabled {
             clearCardBlur()
@@ -819,8 +823,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         managed = false
         removePageAction()
         backgroundObservation = nil
-        NotificationCenter.default.removeObserver(self, name: UIScene.willEnterForegroundNotification, object: nil)
-        NotificationCenter.default.removeObserver(self, name: UIScene.didActivateNotification, object: nil)
+        sceneNotifications.stop()
         if let reduceTransparencyObservation {
             NotificationCenter.default.removeObserver(reduceTransparencyObservation)
             self.reduceTransparencyObservation = nil

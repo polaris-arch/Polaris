@@ -30,8 +30,7 @@ struct HostedGeometry: Equatable {
     private let surface: any HostedSlintSurface
     private let detailTitle: String
     private var takingInput = false
-    private weak var observedScene: UIWindowScene?
-    private var sceneObservers: [NSObjectProtocol] = []
+    private let sceneNotifications = SceneNotifications()
 
     init(surface: any HostedSlintSurface, title: String, detailTitle: String) {
         self.surface = surface
@@ -85,23 +84,11 @@ struct HostedGeometry: Equatable {
     }
 
     private func observeScene(_ scene: UIWindowScene?) {
-        guard scene !== observedScene || (scene == nil && !sceneObservers.isEmpty) else { return }
-        sceneObservers.forEach { NotificationCenter.default.removeObserver($0) }
-        sceneObservers.removeAll()
-        observedScene = scene
-        guard let scene else { return }
-        for name in [UIScene.didActivateNotification, UIScene.willDeactivateNotification] {
-            let observer = NotificationCenter.default.addObserver(
-                forName: name, object: scene, queue: .main
-            ) { [weak self, weak scene] notification in
-                let foreground = notification.name == UIScene.didActivateNotification
-                MainActor.assumeIsolated {
-                    guard let self, let scene, self.observedScene === scene else { return }
-                    if foreground { self.refreshActivity() }
-                    else { self.surface.setActive(false) }
-                }
-            }
-            sceneObservers.append(observer)
+        sceneNotifications.observe(scene, names: [UIScene.didActivateNotification, UIScene.willDeactivateNotification]) {
+            [weak self] name in
+            guard let self else { return }
+            if name == UIScene.didActivateNotification { self.refreshActivity() }
+            else { self.surface.setActive(false) }
         }
     }
 
@@ -114,7 +101,7 @@ struct HostedGeometry: Equatable {
         let content = surface.contentView
         let window = content.window
         let scene = window?.windowScene
-        let changedScene = takingInput && scene !== observedScene
+        let changedScene = takingInput && scene !== sceneNotifications.scene
         if changedScene {
             surface.setActive(false)
             observeScene(scene)

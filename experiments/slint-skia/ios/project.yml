@@ -11,6 +11,7 @@ targets:
       - UIKitDuoHost.swift
       - MetalSlintSurface.swift
       - ../../../crates/tauri-plugin-polaris-ios/ios/Sources/DuoSheetPlacement.swift
+      - ../../../crates/tauri-plugin-polaris-ios/ios/Sources/SceneNotifications.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.polaris.slintduoprobe
