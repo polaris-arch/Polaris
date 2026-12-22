@@ -207,16 +207,12 @@ fn spawn_auto_check_update(app: AppHandle) {
         let state = app.state::<AppRuntime>();
         let include_prerelease =
             crate::commands::updater::app_update_channel_is_prerelease(&config);
-        let resp =
-            match crate::commands::update_check(app.clone(), state, Some(include_prerelease), None)
-                .await
-            {
-                Ok(r) => r,
-                Err(()) => {
-                    log::error!("自动检查更新异常：命令层返回错误");
-                    return;
-                }
-            };
+        let current = app.package_info().version.to_string();
+        let request = crate::commands::updater::AppUpdateCheckRequest::newer(
+            current.clone(),
+            Some(include_prerelease),
+        );
+        let resp = crate::commands::updater::run_app_update_check(&state, request).await;
         if !resp.success {
             log::warn!(
                 "自动检查更新失败: {}",
@@ -243,7 +239,6 @@ fn spawn_auto_check_update(app: AppHandle) {
         // Checking and optional background downloading remain enabled on every platform.
         #[cfg(desktop)]
         {
-            let current = app.package_info().version.to_string();
             let r = crate::commands::update_popup_show(
                 app.clone(),
                 version,

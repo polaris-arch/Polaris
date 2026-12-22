@@ -212,16 +212,12 @@ pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
         .load_full()
         .map(|config| crate::commands::updater::app_update_channel_is_prerelease(&config))
         .unwrap_or(false);
-    let resp =
-        match crate::commands::update_check(app.clone(), state, Some(include_prerelease), None)
-            .await
-        {
-            Ok(r) => r,
-            Err(()) => {
-                log::warn!("托盘检查更新失败：更新命令未返回结果");
-                return failure(key::TRAY_UPDATE_CHECK_FAILED);
-            }
-        };
+    let current = app.package_info().version.to_string();
+    let request = crate::commands::updater::AppUpdateCheckRequest::newer(
+        current.clone(),
+        Some(include_prerelease),
+    );
+    let resp = crate::commands::updater::run_app_update_check(&state, request).await;
     if !resp.success {
         log::warn!(
             "托盘检查更新失败: {}",
@@ -241,7 +237,6 @@ pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
         log::warn!("托盘检查更新：hasUpdate 为真但缺 updateInfo.version，跳过弹窗");
         return failure(key::NATIVE_UPDATE_INFO_INCOMPLETE);
     };
-    let current = app.package_info().version.to_string();
     let r =
         crate::commands::update_popup_show(app.clone(), version, current, Some(include_prerelease))
             .await;

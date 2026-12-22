@@ -1010,30 +1010,19 @@ fn call_args(src: &str, open: usize) -> Vec<String> {
     panic!("update_check 调用括号未配平")
 }
 
-/// 启动和托盘走兼容 command 并只检查新版；弹窗复查走正式 Rust 入口、仅使用会话保存的通道。
-/// 同版本查找只能由设置页显式指定，且不代表授权下载或安装。
+/// Startup, tray, and popup use the product check runner, not their own
+/// IPC shell; only the explicit Settings command may request Current.
 #[test]
 fn every_internal_update_check_preserves_channel_and_disables_current_version_resolution() {
-    const NEEDLE: &str = "update_check(";
+    use crate::commands::guard_scan::{strip_line_comments, top_level_fn_body};
+    const LEGACY_CALL: &str = "update_check(";
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     rust_sources_under(&root, &mut files);
-
-    let expected: std::collections::BTreeMap<&str, &str> = [
-        ("runtime/startup_tasks.rs", "Some(include_prerelease)"),
-        ("tray/commands.rs", "Some(include_prerelease)"),
-    ]
-    .into_iter()
-    .collect();
-    let mut seen = std::collections::BTreeMap::new();
-
     for (path, raw) in &files {
-        let src = crate::commands::guard_scan::strip_line_comments(raw);
-        let mut from = 0usize;
-        while let Some(rel) = src[from..].find(NEEDLE) {
-            let at = from + rel;
-            from = at + NEEDLE.len();
-            let before = &src[..at];
+        let source = strip_line_comments(raw);
+        for (at, _) in source.match_indices(LEGACY_CALL) {
+            let before = &source[..at];
             if before
                 .chars()
                 .next_back()
@@ -1046,39 +1035,34 @@ fn every_internal_update_check_preserves_channel_and_disables_current_version_re
             if before[line_start..].matches('"').count() % 2 == 1 {
                 continue;
             }
-
-            let rel_path = path
-                .strip_prefix(&root)
-                .unwrap_or(path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let args = call_args(&src, at + "update_check".len());
-            assert_eq!(
-                args.len(),
-                4,
-                "{rel_path} 的 update_check 应有四个实参：{args:?}"
-            );
-            let expected_channel = expected
-                .get(rel_path.as_str())
-                .unwrap_or_else(|| panic!("出现未登记的内部 update_check 调用：{rel_path}"));
-            assert_eq!(&args[2], expected_channel, "{rel_path} 的通道来源漂移");
-            assert_eq!(args[3], "None", "{rel_path} 不得解析同版本安装包");
-            assert!(
-                seen.insert(rel_path, args[2].clone()).is_none(),
-                "同一文件出现重复调用"
-            );
+            panic!("production code called the legacy update_check IPC shell: {path:?}");
         }
     }
 
-    assert_eq!(
-        seen.len(),
-        expected.len(),
-        "启动和托盘两条兼容入口必须全部处于守卫射程"
-    );
-    let popup = crate::commands::guard_scan::top_level_fn_body(
-        src(),
-        "pub(crate) async fn dispatch_popup_input(",
-    );
+    for (file, anchor, tail) in [
+        ("runtime/startup_tasks.rs", "fn spawn_auto_check_update(", "spawn_auto_download("),
+        ("tray/commands.rs", "pub async fn tray_check_update(", "ApiResponse::ok(true)"),
+    ] {
+        let body = top_level_fn_body(&crate::test_support::crate_code(file), anchor);
+        let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+        assert_eq!(compact.matches("app.package_info().version.to_string()").count(), 1, "{file}");
+        assert!(compact.contains("AppUpdateCheckRequest::newer(current.clone(),Some(include_prerelease),)"), "{file}");
+        assert_eq!(body.matches("app_update_channel_is_prerelease(&config)").count(), 1, "{file}");
+        assert!(!body.contains("AppUpdateCheckRequest::from_ipc("), "{file}");
+        let check = "run_app_update_check(";
+        assert_eq!(body.matches(check).count(), 1, "{file}");
+        let at = body.find(check).unwrap();
+        let args = call_args(&body, at + "run_app_update_check".len());
+        assert_eq!(args, ["&state", "request"], "{file}");
+        let success = body.find("if !resp.success").unwrap();
+        let version = body.find(".pointer(\"/updateInfo/version\")").unwrap();
+        let popup = body.find("crate::commands::update_popup_show(").unwrap();
+        assert_eq!(body.matches("crate::commands::update_popup_show(").count(), 1, "{file}");
+        let tail = body.find(tail).unwrap();
+        assert!(at < success && success < version && version < popup && popup < tail, "{file}");
+    }
+
+    let popup = top_level_fn_body(src(), "pub(crate) async fn dispatch_popup_input(");
     let compact: String = popup.chars().filter(|c| !c.is_whitespace()).collect();
     assert_eq!(compact.matches("super::run_app_update_check(").count(), 1);
     assert!(compact.contains("super::AppUpdateCheckRequest::newer(app.package_info().version.to_string(),popup.include_prerelease,)"));
