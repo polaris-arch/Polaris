@@ -867,8 +867,10 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     fun systemStartStatus(invoke: Invoke) {
         val args = invoke.parseArgs(SystemStartStatusArgs::class.java)
         val result = JSObject()
-        VpnBridge.systemStartPhase(args.lifecycleEvents)?.let { result.put("phase", it) }
-        VpnBridge.systemStartTarget()?.let { result.put("runId", it.runId).put("birthNonce", it.birthNonce) }
+        VpnBridge.systemStartObservationWithEvents(args.lifecycleEvents)?.let { observed ->
+            result.put("phase", observed.phase.wireValue)
+            result.put("runId", observed.target.runId).put("birthNonce", observed.target.birthNonce)
+        }
         invoke.resolve(result)
     }
 
@@ -1628,29 +1630,37 @@ internal object VpnBridge {
     @Synchronized
     fun idleForFence(): Boolean = !starting && !stopping && !running && pendingStart == null && systemAttempt == null
 
+    /** A reading host cannot register or replace the legacy event subscriber. */
     @Synchronized
-    fun systemStartPhase(events: Channel? = null): String? {
-        if (events != null) {
-            systemStatusEvents = events
-            deliverRouting()
-        }
-        val attempt = systemAttempt ?: return null
-        return when {
-            attempt.closeFailure() != null -> "unavailable"
-            stopping || attempt.revoked || (!starting && !running) -> "closing"
-            running -> "ready"
-            else -> "starting"
-        }
+    fun systemStartObservation(): AndroidSystemStartObservation? = systemStartObservationLocked()
+
+    /** Only the existing bridge command may install its own invalidation subscriber. */
+    @Synchronized
+    fun systemStartObservationWithEvents(events: Channel): AndroidSystemStartObservation? {
+        systemStatusEvents = events
+        deliverRouting()
+        return systemStartObservationLocked()
     }
 
-    @Synchronized
-    fun systemStartTarget(): MainKernelExactTarget? =
-        systemAttempt?.let { MainKernelExactTarget(it.runId, it.birthNonce) }
+    private fun systemStartObservationLocked(): AndroidSystemStartObservation? {
+        check(Thread.holdsLock(this))
+        val attempt = systemAttempt ?: return null
+        return AndroidSystemStartObservation(
+            when {
+                attempt.closeFailure() != null -> AndroidSystemStartPhase.Unavailable
+                stopping || attempt.revoked || (!starting && !running) -> AndroidSystemStartPhase.Closing
+                running -> AndroidSystemStartPhase.Ready
+                else -> AndroidSystemStartPhase.Starting
+            },
+            MainKernelExactTarget(attempt.runId, attempt.birthNonce),
+        )
+    }
 
     /** 只有这一轮此刻仍在跑才算数。 */
     @Synchronized
     fun adoptSystemStart(target: MainKernelExactTarget): Boolean {
-        if (systemStartTarget() != target || systemStartPhase() != "ready") return false
+        val observed = systemStartObservationLocked() ?: return false
+        if (observed.target != target || observed.phase != AndroidSystemStartPhase.Ready) return false
         systemAdopted = true
         return true
     }

@@ -7,6 +7,10 @@ internal object AndroidNativeMain {
         AndroidNativeProducer.MainSystem,
     )
 
+    /** Foreground UI hint only; null is no observed system attempt, not "Core stopped". */
+    fun observeSystemStartForUi(): AndroidSystemStartPhase? =
+        VpnBridge.systemStartObservation()?.phase
+
     val controls: AndroidNativeMainControls
         get() = AndroidNativeMainControls(AndroidNativeAdmissionGate.ledger)
 

@@ -284,6 +284,34 @@ class LegacyAdmissionFenceTest {
         assertEquals("native-in-flight", gate.status("fence-native").closedRunId)
     }
 
+    @Test fun foregroundObservationKeepsThePhaseWithTheExactAttemptAcrossReplacement() {
+        val first = MainKernelAttempt<Any>(runId = "restored-by-system")
+        val next = MainKernelAttempt<Any>(runId = first.runId)
+        try {
+            assertTrue(VpnBridge.beginSystemStart(first))
+            assertEquals(AndroidSystemStartPhase.Starting, AndroidNativeMain.observeSystemStartForUi())
+            assertTrue(VpnBridge.finishStart(null, attempt = first))
+            val captured = VpnBridge.systemStartObservation()!!
+            assertEquals(AndroidSystemStartPhase.Ready, captured.phase)
+            assertEquals(first.birthNonce, captured.target.birthNonce)
+
+            VpnBridge.finishStop(attempt = first)
+            assertNull(AndroidNativeMain.observeSystemStartForUi())
+            assertTrue(VpnBridge.beginSystemStart(next))
+            val current = VpnBridge.systemStartObservation()!!
+            assertEquals(AndroidSystemStartPhase.Starting, current.phase)
+            assertEquals(next.birthNonce, current.target.birthNonce)
+            assertEquals(first.runId, current.target.runId)
+            assertEquals(AndroidSystemStartPhase.Ready, captured.phase)
+            assertEquals(first.birthNonce, captured.target.birthNonce)
+            assertFalse(VpnBridge.adoptSystemStart(captured.target))
+            assertEquals(AndroidSystemStartPhase.Starting, AndroidNativeMain.observeSystemStartForUi())
+        } finally {
+            VpnBridge.finishStop(attempt = first)
+            VpnBridge.finishStop(attempt = next)
+        }
+    }
+
     @Test fun openingAppObservesSystemStartAndExactCloseWithoutChangingTheAttempt() {
         val original = MainKernelAttempt<Any>(runId = "system-before-app")
         val stale = MainKernelAttempt<Any>(runId = original.runId)
@@ -297,24 +325,24 @@ class LegacyAdmissionFenceTest {
         val appInvoke = Invoke(0L, "start", 1L, 2L, { _, _ -> error("no bridge callback expected") }, "{}", ObjectMapper())
         try {
             assertEquals(true, LegacySystemStartFence.admit { VpnBridge.beginSystemStart(original) })
-            assertEquals("starting", VpnBridge.systemStartPhase())
+            assertEquals("starting", VpnBridge.systemStartObservation()?.phase?.wireValue)
             assertTrue(VpnBridge.finishStart(null, attempt = original))
-            assertEquals("ready", VpnBridge.systemStartPhase())
+            assertEquals("ready", VpnBridge.systemStartObservation()?.phase?.wireValue)
             assertFalse(VpnBridge.reserveStart(appRequest.runId, reserve))
             assertEquals(0, booked)
             assertFalse(VpnBridge.beginStart(appRequest, appInvoke))
             assertNull(VpnBridge.currentStartRequest())
             assertFalse(VpnBridge.beginSystemStart(stale))
             VpnBridge.finishStop(attempt = stale)
-            assertEquals("ready", VpnBridge.systemStartPhase())
+            assertEquals("ready", VpnBridge.systemStartObservation()?.phase?.wireValue)
             assertFalse(VpnBridge.adoptSystemStart(MainKernelExactTarget(stale.runId, stale.birthNonce)))
-            assertEquals(MainKernelExactTarget(original.runId, original.birthNonce), VpnBridge.systemStartTarget())
-            assertTrue(VpnBridge.adoptSystemStart(VpnBridge.systemStartTarget()!!))
+            assertEquals(MainKernelExactTarget(original.runId, original.birthNonce), VpnBridge.systemStartObservation()?.target)
+            assertTrue(VpnBridge.adoptSystemStart(VpnBridge.systemStartObservation()!!.target))
             original.revokeAndDetachTun()
-            assertEquals("closing", VpnBridge.systemStartPhase())
-            assertFalse(VpnBridge.adoptSystemStart(VpnBridge.systemStartTarget()!!))
+            assertEquals("closing", VpnBridge.systemStartObservation()?.phase?.wireValue)
+            assertFalse(VpnBridge.adoptSystemStart(VpnBridge.systemStartObservation()!!.target))
             VpnBridge.finishStop(attempt = original)
-            assertNull(VpnBridge.systemStartPhase())
+            assertNull(VpnBridge.systemStartObservation()?.phase?.wireValue)
             assertTrue(VpnBridge.reserveStart(appRequest.runId, reserve))
             assertEquals(1, booked)
             VpnBridge.releaseStart("stale-run")
