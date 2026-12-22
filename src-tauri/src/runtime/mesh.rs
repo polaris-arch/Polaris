@@ -1245,8 +1245,6 @@ impl MeshRuntime {
         runtime.login_registry = registry;
         runtime
     }
-
-
 }
 
 // ── WARP 服务装配（注入真实 HTTP + keypair + 日志，供 warp_register/warp_apply_license 命令）─────
@@ -1606,7 +1604,10 @@ pub(super) fn legacy_linux_exit_may_remain(config_path: &Path) -> bool {
         return false;
     };
     let mut bytes = Vec::new();
-    if file.take(4 * 1024 * 1024 + 1).read_to_end(&mut bytes).is_err()
+    if file
+        .take(4 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
         || bytes.len() > 4 * 1024 * 1024
     {
         return false;

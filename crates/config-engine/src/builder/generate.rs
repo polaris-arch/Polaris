@@ -776,6 +776,9 @@ fn generate_base_config(
     // ── 8. buildRouteConfig（L3543-3557）────────────────────────────────────────
     // 直连例外和解析回退只跟随实际生成的 dns-lan，不带回已排除的系统解析器。
     let has_lan_dns = dns_tags.contains("dns-lan");
+    // Darwin 拒绝 direct 回拨自己的 utun 地址。本机服务留在 Core 的原生 HostPort；
+    // 具有明确阻止/允许列表的端点仍经入站规则处理。
+    let native_host = matches!(log_platform, Platform::Mac | Platform::Ios);
     let route_deps = RouteConfigDeps {
         probe_direct_port: deps.probe_direct_port,
         probe_proxy_port: deps.probe_proxy_port,
@@ -786,7 +789,7 @@ fn generate_base_config(
         pending_endpoints: &pending_endpoints,
         tun_addresses: inbounds
             .iter()
-            .find(|inbound| inbound.type_field == "tun")
+            .find(|inbound| inbound.type_field == "tun" && !native_host)
             .and_then(|tun| tun.address.as_deref()),
         log: deps.log,
         on_degraded: deps.on_degraded,
@@ -911,6 +914,7 @@ fn generate_base_config(
         config,
         &id_to_tag_map,
         &mut singbox,
+        native_host,
     )?;
     let mesh_route_dns_owner_server_id = singbox
         .dns

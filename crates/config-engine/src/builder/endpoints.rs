@@ -5,13 +5,34 @@
 use crate::builder::endpoint_routes::{mesh_node_carries_full_tunnel, wireguard_peer_allowed_ips};
 use crate::singbox::{DomainResolver, Endpoint, OneOrMany, WireGuardPeer};
 use crate::user_config::ip::is_ip_literal;
-use crate::user_config::protocol_settings::{Ikev2CertificateSettings, Ikev2ClientSettings};
-use crate::user_config::server_config::{Protocol, ServerConfig};
+use crate::user_config::protocol_settings::{
+    custom_outbound_type, Ikev2CertificateSettings, Ikev2ClientSettings,
+};
+use crate::user_config::server_config::{
+    lands_in_endpoints, Protocol, ServerConfig, ALL_PROTOCOLS,
+};
 
 /// Taildrop 收件目录相对 `state_dir` 的子目录名。取与内核默认值相同的字面量（`"Taildrop"`），
 /// 差别只在**我们把它锚成绝对路径**、不让它跟着 CWD 漂 —— 见
 /// [`crate::singbox::Endpoint::taildrop_directory`]。
 pub const TAILDROP_SUBDIR: &str = "Taildrop";
+
+/// 自定义端点与表单节点共享相同的协议判定。未知类型不推断其入站能力。
+pub(super) fn endpoint_protocol(server: &ServerConfig) -> Option<Protocol> {
+    if server.protocol != Protocol::Custom {
+        return lands_in_endpoints(server.protocol).then_some(server.protocol);
+    }
+    let settings = server
+        .custom_settings
+        .as_ref()
+        .filter(|s| s.is_endpoint == Some(true))?;
+    let kind = custom_outbound_type(&settings.outbound)?;
+    ALL_PROTOCOLS
+        .iter()
+        .copied()
+        .filter(|p| lands_in_endpoints(*p))
+        .find(|p| crate::builder::outbound::protocol_str(*p) == kind)
+}
 
 /// Older client profiles may still carry native interface options in flattened settings.
 pub fn strip_vpn_interface_fields(settings: &mut serde_json::Map<String, serde_json::Value>) {

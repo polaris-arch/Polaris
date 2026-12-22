@@ -1286,7 +1286,7 @@ fn mesh_node(id: &str, protocol: Protocol) -> ServerConfig {
 }
 
 #[test]
-fn custom_system_endpoint_is_never_emitted() {
+fn custom_system_endpoints_keep_identity_and_userspace_options() {
     for (kind, flag) in [
         ("tailscale", "system_interface"),
         ("wireguard", "system"),
@@ -1295,20 +1295,38 @@ fn custom_system_endpoint_is_never_emitted() {
         ("masque-client", "system"),
         ("ikev2-client", "system"),
     ] {
+        let raw = serde_json::json!({
+            "type":kind, (flag):true, "system_interface_name":"old0", "name":"old0",
+            "mtu":1310
+        });
+        let mut node = custom_node("custom", raw.clone(), true);
+        node.bind_interface = Some("en0".into());
         let config = UserConfig {
             selected_server_id: Some("custom".into()),
-            servers: vec![custom_node(
-                "custom",
-                serde_json::json!({"type":kind,(flag):true}),
-                true,
-            )],
+            servers: vec![node],
             ..Default::default()
         };
-        let error = build_outbounds(&config, &mut deps_default()).unwrap_err();
+        let mut deps = deps_default();
+        let result = build_outbounds(&config, &mut deps).unwrap();
+        let endpoint = serde_json::to_value(&result.pending_endpoints[0]).unwrap();
         assert_eq!(
-            error,
-            crate::builder::system_interfaces::INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM
+            endpoint,
+            serde_json::json!({
+                "type":kind, "tag":"custom", "bind_interface":"en0","mtu":1310
+            })
         );
+        assert_eq!(
+            config.servers[0].custom_settings.as_ref().unwrap().outbound,
+            raw
+        );
+        let fingerprint = crate::builder::orchestration::server_fingerprint;
+        let mut clean = config.servers[0].clone();
+        clean.custom_settings.as_mut().unwrap().outbound =
+            serde_json::json!({"type":kind, "mtu":1310});
+        assert_eq!(fingerprint(&config.servers[0]), fingerprint(&clean));
+        clean.bind_interface = None;
+        assert_ne!(fingerprint(&config.servers[0]), fingerprint(&clean));
+        assert!(deps.gate_invalid_nodes.is_empty());
     }
 }
 

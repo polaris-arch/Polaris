@@ -107,7 +107,7 @@ export function MeshInboundPolicyFields({ value, onChange, errorKey, errorVersio
               </MobileSelect>
             </div>
             {rule.target === 'forward' && <div className="m-mesh-policy-field full">
-              {canForwardGrant ? <MobileInfo title={t('meshInbound.destCidrs')} details={t('meshInbound.forwardBoundary')}
+              {canForwardGrant ? <MobileInfo title={t('meshInbound.destCidrs')} details={t(protocol === 'masque-client' ? 'meshInbound.masqueLanForwardHint' : 'meshInbound.forwardBoundary')}
                 summary={<label className="m-form-label" htmlFor={`${idPrefix}-dest-${index}`}>{t('meshInbound.destCidrs')}</label>} />
                 : <label className="m-form-label" htmlFor={`${idPrefix}-dest-${index}`}>{t('meshInbound.destCidrs')}</label>}
               <input id={`${idPrefix}-dest-${index}`} className="m-form-input mono"

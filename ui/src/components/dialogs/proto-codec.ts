@@ -496,6 +496,14 @@ function base0(proto: NodeProto): FormValues {
   return draftFromSpecs(allFields(proto));
 }
 
+function customJsonText(settings: ServerConfig['customSettings']): string {
+  const saved = settings?.outbound ?? {};
+  return JSON.stringify(
+    settings?.isEndpoint && !Array.isArray(saved) && typeof saved === 'object'
+      ? withoutMeshSystemOptions({ ...saved }) : saved, null, 2,
+  );
+}
+
 /** torrc map ⇄ 原生语法文本（每行 `Key Value`）。 */
 const torrcToText = (m: unknown): string =>
   m && typeof m === 'object'
@@ -1616,8 +1624,8 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
   custom: {
     fromConfig(cfg) {
       const d = base0('custom');
-      d.outbound = JSON.stringify(cfg.customSettings?.outbound ?? {}, null, 2);
       d.isEndpoint = cfg.customSettings?.isEndpoint === true;
+      d.outbound = customJsonText(cfg.customSettings);
       d.secretKeys = cfg.customSettings?.secretKeys?.join(',') ?? '';
       return d;
     },
@@ -1650,7 +1658,9 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
       return {
         ...base,
         customSettings: {
-          outbound,
+          // 只改节点名称等外层信息时，不重写存量 JSON。
+          outbound: isEndpoint && base.customSettings?.isEndpoint && raw === customJsonText(base.customSettings)
+            ? base.customSettings.outbound : outbound,
           isEndpoint: isEndpoint || undefined,
           secretKeys: secretKeys ? secretKeys.split(',').map((s) => s.trim()).filter(Boolean) : undefined,
         },

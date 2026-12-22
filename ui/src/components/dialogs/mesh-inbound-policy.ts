@@ -101,6 +101,8 @@ export function meshInboundPolicyError(
     if (!rule.ports.length || rule.ports.some((port) => !validateRuleValue('port', port))) {
       return 'meshInbound.portInvalid';
     }
+    if (protocol === 'masque-client' && rule.target === 'forward' &&
+      rule.targetCidrs?.some((cidr) => !validLanTarget(cidr))) return 'meshInbound.lanForwardInvalid';
     if (rule.target === 'forward' && (!rule.targetCidrs?.length ||
       rule.targetCidrs.some((cidr) => !validCidr(cidr) || loopbackOnly(cidr)))) {
       return 'meshInbound.targetInvalid';

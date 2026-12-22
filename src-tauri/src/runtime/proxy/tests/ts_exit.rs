@@ -427,8 +427,6 @@ async fn ts_tunnel_ready_invalidates_unlock_and_refreshes_exit_ip_once() {
         "端点消失后再回到 Running = 新的上升沿，须重探（出口在这期间确实换过）"
     );
     assert_eq!(inval.lock().unwrap().len(), 2, "同上：解锁快照同样须作废");
-
-
 }
 
 /// `endpoint_tag_to_id` = `build_id_to_tag_map` 的逆（tag→id）。打断（tuple 反了 → id→tag）→ 查 tag 取不到 → 转红。
@@ -997,8 +995,6 @@ async fn ts_exit_recover_once_ends_with_a_reprobe() {
     *rt.current_config.write().unwrap() = Some(ts_exit_config(Some("exit-host")));
     let generation = rt.gate.generation();
     rt.status.write().unwrap().running = true;
-
-
 
     rt.ts_exit_recover_once(generation).await;
 

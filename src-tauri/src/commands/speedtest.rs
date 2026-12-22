@@ -2541,14 +2541,6 @@ async fn run_temp_core_speed_test(
         proxy.network_epoch(),
     );
     if plan.testable.is_empty() {
-        if plan.unusable.iter().any(|(_, reason)| {
-            *reason == crate::runtime::speedtest::UnusableReason::SystemInterfaceUnsupported
-        }) {
-            return ApiResponse::err_with_code(
-                polaris_config_engine::builder::system_interfaces::INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM,
-                crate::runtime::proxy::code::SYSTEM_INTERFACE_UNSUPPORTED,
-            );
-        }
         return ApiResponse::err_with_code(
             temp_core_none_testable_message(
                 requested.len(),

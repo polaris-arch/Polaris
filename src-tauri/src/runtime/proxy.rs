@@ -815,7 +815,6 @@ pub trait ProxyErrorEmitter: Send + Sync {
     /// `AppHandleProxyErrorEmitter` 已持 `AppHandle`、已在 `lib.rs` setup 一次接线，扩方法**无需动 lib.rs**。
     fn schedule_exit_ip_refresh(&self, running: bool);
 
-
     /// OS 网络变化后的恢复探测：先跑出口探测，成功后再由 command 层按旧快照/能力置信度决定是否补跑
     /// 解锁检测。与起停/热切的普通出口刷新分开，避免所有出口刷新都被误读成「网络恢复」。
     #[cfg(any(desktop, test))]

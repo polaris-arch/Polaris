@@ -39,6 +39,9 @@ fn system_endpoint_servers(system: bool) -> Vec<ServerConfig> {
             "openconnectSettings":{"server":"vpn.example:443", "system":system}}),
         json!({"id":"ov-system", "name":"OV", "protocol":"openvpn-client",
             "openvpnClientSettings":{"server":"vpn.example", "server_port":1194, "tls":{}, "system":system}}),
+        json!({"id":"raw-masque", "name":"Custom MASQUE", "protocol":"custom",
+            "customSettings":{"isEndpoint":true,"outbound":{"type":"masque-client", "system":system,
+                "advertise_routes":"10.42.0.0/16"}}}),
         json!({"id":"raw-system", "name":"Custom", "protocol":"custom",
             "customSettings":{"isEndpoint":true,"outbound":{"type":"wireguard", "system_interface":system}}}),
     ].into_iter().map(|value| serde_json::from_value(value).unwrap()).collect()
@@ -107,36 +110,41 @@ fn android_auth_stays_in_memory_and_rejects_identity_escape() {
 }
 
 #[test]
-fn temp_planner_rejects_raw_system_endpoints_and_projects_legacy_nodes_to_userspace() {
+fn temp_planner_projects_legacy_endpoints_without_opening_a_second_tailscale_session() {
     let mut servers = system_endpoint_servers(true);
     servers.push(serde_json::from_value(json!({
         "id": "raw-tailscale-system", "name": "raw-tailscale-system", "protocol": "custom",
         "customSettings": {"isEndpoint": true,"outbound": {"type":"tailscale","system_interface":true}}
     })).unwrap());
-    servers.push(serde_json::from_value(json!({
-        "id": "mesh-wg", "name": "Mesh WireGuard", "protocol": "wireguard",
-        "address": "192.0.2.5", "port": 51820,
-        "wireguardSettings": {
-            "privateKey": "synthetic", "peerPublicKey": "synthetic",
-            "localAddress": ["10.0.0.2/32"], "reverseMesh": true
-        }
-    })).unwrap());
+    servers.push(
+        serde_json::from_value(json!({
+            "id": "mesh-wg", "name": "Mesh WireGuard", "protocol": "wireguard",
+            "address": "192.0.2.5", "port": 51820,
+            "wireguardSettings": {
+                "privateKey": "synthetic", "peerPublicKey": "synthetic",
+                "localAddress": ["10.0.0.2/32"], "reverseMesh": true
+            }
+        }))
+        .unwrap(),
+    );
     for platform in ["linux", "darwin", "win32", "android", "ios"] {
         let mut build_env = env();
         build_env.platform = platform.into();
         let plan = plan_temp_core_with_utls_policy(&servers, &build_env, &BTreeMap::new(), None);
-        assert_eq!(
-            plan.unusable,
-            [
-                ("raw-system".into(), UnusableReason::SystemInterfaceUnsupported),
-                ("raw-tailscale-system".into(), UnusableReason::SystemInterfaceUnsupported),
-            ],
-            "{platform}"
-        );
-        assert!(plan.tailscale.is_empty(), "{platform}");
-        assert_eq!(plan.testable.len(), 3, "{platform}");
-        assert!(plan.testable.iter().all(|probe| !raw_endpoint_requests_system_interface(&probe.node)));
-        let probe = plan.testable.iter().find(|node| node.id == "mesh-wg").unwrap();
+        assert!(plan.unusable.is_empty(), "{platform}");
+        assert_eq!(plan.tailscale, ["raw-tailscale-system"], "{platform}");
+        assert_eq!(plan.testable.len(), 5, "{platform}");
+        let masque = plan.testable.iter().find(|n| n.id == "raw-masque").unwrap();
+        assert!(masque.node.get("advertise_routes").is_none());
+        assert!(plan
+            .testable
+            .iter()
+            .all(|probe| !raw_endpoint_requests_system_interface(&probe.node)));
+        let probe = plan
+            .testable
+            .iter()
+            .find(|node| node.id == "mesh-wg")
+            .unwrap();
         assert!(probe.node.get("name").is_none());
         assert_eq!(probe.node["peers"][0]["address"], "192.0.2.5");
     }
@@ -4937,7 +4945,6 @@ fn temp_plan_applies_global_utls_to_node_and_shadow_without_changing_the_subscri
         &env(),
         &BTreeMap::new(),
         Some("safari"),
-
     );
     assert_eq!(plan.testable.len(), 1);
     assert_eq!(
@@ -4952,13 +4959,7 @@ fn temp_plan_applies_global_utls_to_node_and_shadow_without_changing_the_subscri
     node.tls_settings.as_mut().unwrap().engine = Some("apple".into());
     let mut native = env();
     native.platform = "darwin".into();
-    let plan = plan_temp_core_with_utls_policy(
-        &[node],
-        &native,
-        &BTreeMap::new(),
-        Some("safari"),
-
-    );
+    let plan = plan_temp_core_with_utls_policy(&[node], &native, &BTreeMap::new(), Some("safari"));
     assert_eq!(plan.testable.len(), 1);
     assert_eq!(plan.testable[0].node["tls"]["engine"], "apple");
     assert!(plan.testable[0].node["tls"].get("utls").is_none());
@@ -4998,7 +4999,6 @@ fn temp_shadow_disabled_utls_uses_the_same_standard_tls_fallback_as_main() {
             &env(),
             &BTreeMap::new(),
             None,
-
         );
         assert_eq!(plan.testable.len(), 1);
         let tls = &plan.testable[0].companion_outbounds[0]["tls"];
@@ -5068,7 +5068,6 @@ fn temp_tls_defaults_match_main_and_reality_still_rejects_explicit_disabled() {
                 &env(),
                 &BTreeMap::new(),
                 policy,
-
             );
             assert_eq!(plan.testable.len(), 1, "{protocol:?}");
             assert_eq!(
@@ -5087,7 +5086,6 @@ fn temp_tls_defaults_match_main_and_reality_still_rejects_explicit_disabled() {
             &env(),
             &BTreeMap::new(),
             Some("follow"),
-
         );
         assert_eq!(plan.testable.len(), 1);
         assert_eq!(
@@ -5099,13 +5097,8 @@ fn temp_tls_defaults_match_main_and_reality_still_rejects_explicit_disabled() {
             utls_mode: Some(UtlsMode::Disabled),
             ..Default::default()
         });
-        let plan = plan_temp_core_with_utls_policy(
-            &[node],
-            &env(),
-            &BTreeMap::new(),
-            Some("follow"),
-
-        );
+        let plan =
+            plan_temp_core_with_utls_policy(&[node], &env(), &BTreeMap::new(), Some("follow"));
         assert!(plan.testable.is_empty());
         assert_eq!(plan.unusable.len(), 1);
     }
@@ -5121,14 +5114,7 @@ fn temporary_probe_rejects_invalid_pin_even_when_insecure() {
     }))
     .unwrap();
     assert_eq!(
-        build_temp_node(
-            &server,
-            "pin-probe",
-            &env(),
-            None,
-
-        )
-        .err(),
+        build_temp_node(&server, "pin-probe", &env(), None,).err(),
         Some("TLS_PIN_INVALID")
     );
 }
@@ -5140,13 +5126,7 @@ fn vision_transport_temp_plan_reports_fixed_failure_without_losing_good_nodes() 
         {"id":"good","name":"Good","protocol":"vless","address":"good.example","port":443}
     ])).unwrap();
     let before = serde_json::to_value(&servers).unwrap();
-    let plan = plan_temp_core_with_utls_policy(
-        &servers,
-        &env(),
-        &BTreeMap::new(),
-        Some("follow"),
-
-    );
+    let plan = plan_temp_core_with_utls_policy(&servers, &env(), &BTreeMap::new(), Some("follow"));
     assert_eq!(plan.testable.len(), 1);
     assert_eq!(plan.testable[0].id, "good");
     assert_eq!(

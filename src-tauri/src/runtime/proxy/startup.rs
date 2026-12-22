@@ -53,10 +53,7 @@ use polaris_config_engine::builder::network_env::{
     NetworkCanaryPlan, ProbeFacts, PrunedEnvRule, ResolvedProbe,
 };
 use polaris_config_engine::builder::outbounds::required_bind_interfaces;
-use polaris_config_engine::builder::system_interfaces::{
-    endpoint_requests_system_interface, ensure_userspace_endpoints,
-    raw_endpoint_requests_system_interface, INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM,
-};
+use polaris_config_engine::builder::system_interfaces::INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM;
 use polaris_config_engine::builder::{
     build_id_to_tag_map, generate_sing_box_config_with_report_and_runtime_bindings,
     GenerateConfigDeps, GenerateOutcome, InvalidNode,
@@ -68,7 +65,7 @@ use polaris_config_engine::user_config::dns_constants::{
 };
 use polaris_config_engine::user_config::proxy_mode::ProxyMode;
 use polaris_config_engine::user_config::proxy_ports::{control_api_port, local_proxy_port};
-use polaris_config_engine::user_config::server_config::{Protocol, ServerConfig};
+use polaris_config_engine::user_config::server_config::ServerConfig;
 use polaris_config_engine::user_config::tun_config::resolve_win_tun_interface_name;
 use polaris_config_engine::user_config::ProxyModeType;
 use polaris_core_supervisor::port_bookkeeping::{
@@ -796,6 +793,7 @@ pub(super) fn ios_ikev2_check_configs(
     saved: &UserConfig,
     id_to_tag: &BTreeMap<String, String>,
 ) -> Vec<SingBoxConfig> {
+    use polaris_config_engine::builder::system_interfaces::endpoint_requests_system_interface;
     use polaris_config_engine::user_config::{
         auto_select,
         server_config::{is_mesh_node, Protocol},
@@ -1761,23 +1759,6 @@ impl ProxyRuntime {
             .map_err(|error| StartError::from(error.to_string()))?;
         let user_config: UserConfig = serde_json::from_value(config.clone())
             .map_err(|e| format!("配置解析失败（UserConfig）: {e}"))?;
-        if let Some(server) = user_config.servers.iter().find(|server| {
-            server.protocol == Protocol::Custom
-                && server.custom_settings.as_ref().is_some_and(|custom| {
-                    custom.is_endpoint == Some(true)
-                        && raw_endpoint_requests_system_interface(&custom.outbound)
-                })
-        }) {
-            let reason = INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM;
-            self.emit_invalid_nodes(&[InvalidNode {
-                id: server.id.clone(),
-                tag: server.name.clone(),
-                reason,
-            }]);
-            let message = format!("{}: {reason}", server.name);
-            self.set_error(&message, code::SYSTEM_INTERFACE_UNSUPPORTED);
-            return Err(StartError::coded(message, code::SYSTEM_INTERFACE_UNSUPPORTED));
-        }
         // Keep missing or damaged dependencies visible before helper authorization or VPN reservation.
         let seed_options = crate::runtime::geo_seed::SeedOptions {
             required_tags: crate::runtime::geo_seed::required_builtin_rule_tags(&user_config),
@@ -2280,8 +2261,8 @@ impl ProxyRuntime {
                 pruned_rule_set_tags,
                 pruned_env_rules,
                 network_canary,
-                invalid_nodes,
                 checks_run,
+                ..
             } = self.consume_gate_outcome(
                 gate,
                 &user_config,
@@ -2318,37 +2299,6 @@ impl ProxyRuntime {
                         continue;
                     }
                 }
-            }
-
-            // Check the final post-gate endpoints before any mesh ownership or core spawn. An
-            // invalid-node report alone must never turn this into a silently running direct exit.
-            if let Err(msg) = ensure_userspace_endpoints(
-                singbox_config.endpoints.as_deref().unwrap_or_default(),
-            ) {
-                let wrappers: Vec<ServerLikeRef<'_>> = effective_user_config
-                    .servers
-                    .iter()
-                    .map(ServerLikeRef)
-                    .collect();
-                let tags = build_id_to_tag_map(&wrappers);
-                let mut invalid_nodes = invalid_nodes;
-                for endpoint in singbox_config
-                    .endpoints
-                    .iter()
-                    .flatten()
-                    .filter(|e| endpoint_requests_system_interface(e))
-                {
-                    if let Some((id, _)) = tags.iter().find(|(_, tag)| **tag == endpoint.tag) {
-                        invalid_nodes.push(InvalidNode {
-                            id: id.clone(),
-                            tag: endpoint.tag.clone(),
-                            reason: INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM,
-                        });
-                    }
-                }
-                self.emit_invalid_nodes(&invalid_nodes);
-                self.set_error(&msg, code::SYSTEM_INTERFACE_UNSUPPORTED);
-                return Err(StartError::coded(msg, code::SYSTEM_INTERFACE_UNSUPPORTED));
             }
 
             // Android 上 `core_binary_for_start()` **恒 Err**：核是进程内 `.so`，盘上根本没有可执行
@@ -3000,8 +2950,7 @@ impl ProxyRuntime {
                             );
                             // 退避期被接管 → 让位（本腿 spawn 就没成，无核可孤；不 set_error、不重试）。
                             let t_backoff = std::time::Instant::now();
-                            let superseded =
-                                self.sleep_start_backoff(attempt, my_gen).await;
+                            let superseded = self.sleep_start_backoff(attempt, my_gen).await;
                             retry_backoff_ms += t_backoff.elapsed().as_millis();
                             if superseded {
                                 return Ok(self.status());
@@ -4771,11 +4720,7 @@ impl ProxyRuntime {
     ///
     /// 走 [`sleep_unless_superseded`](Self::sleep_unless_superseded) 而非裸 `tokio::time::sleep`：
     /// 退避是这条腿上**最长的单次阻塞**（TUN 预算下 2s→4s），裸 sleep 会把取消延迟抬到一个退避周期。
-    async fn sleep_start_backoff(
-        &self,
-        attempt: u32,
-        my_gen: u64,
-    ) -> bool {
+    async fn sleep_start_backoff(&self, attempt: u32, my_gen: u64) -> bool {
         let delay = 2_000u64.saturating_mul(1u64 << (attempt.saturating_sub(1)).min(16));
         log::info!("起核失败，将在 {delay}ms 后进行第 {} 次尝试", attempt + 1);
         if self
@@ -5624,6 +5569,7 @@ impl ProxyRuntime {
             pruned_rule_set_tags,
             pruned_env_rules,
             network_canary,
+            #[cfg(any(target_os = "ios", test))]
             invalid_nodes: gate.invalid_nodes,
             checks_run: gate.checks_run,
         })
@@ -5918,6 +5864,7 @@ pub(super) struct GateRun {
     pruned_rule_set_tags: Vec<String>,
     pruned_env_rules: Vec<PrunedEnvRule>,
     network_canary: Option<NetworkCanaryPlan>,
+    #[cfg(any(target_os = "ios", test))]
     invalid_nodes: Vec<InvalidNode>,
     checks_run: u32,
 }

@@ -78,7 +78,8 @@ describe('mesh inbound policy editor boundary', () => {
       expect(meshInboundPolicyError(grant({ target: 'forward', targetCidrs: [cidr] }), 'tailscale'))
         .toBe('meshInbound.targetInvalid');
     }
-    expect(meshInboundPolicyError(grant({ target: 'forward', targetCidrs: ['0.0.0.0/0'] }), 'tailscale'))
-      .toBeNull();
+    const anySubnet = grant({ target: 'forward', targetCidrs: ['0.0.0.0/0'] });
+    expect(meshInboundPolicyError(anySubnet, 'tailscale')).toBeNull();
+    expect(meshInboundPolicyError(anySubnet, 'masque-client')).toBe('meshInbound.lanForwardInvalid');
   });
 });

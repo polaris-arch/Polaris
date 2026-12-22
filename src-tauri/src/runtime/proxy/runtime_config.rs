@@ -5732,14 +5732,6 @@ impl ProxyRuntime {
                     return Err(Box::new(result));
                 }
             };
-            if ensure_userspace_endpoints(outcome.config.endpoints.as_deref().unwrap_or_default())
-                .is_err()
-            {
-                return Err(Box::new(RuntimeApplyResult::rejected(
-                    super::code::SYSTEM_INTERFACE_UNSUPPORTED,
-                    "endpoints",
-                )));
-            }
             let invalid = outcome
                 .invalid_nodes
                 .iter()

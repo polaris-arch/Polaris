@@ -37,8 +37,8 @@ use polaris_helper_client::{
 use polaris_helper_proto::{
     ErrorCode, FlushDns, HelperBirthTarget, LinuxBirthStart, LinuxBirthStatus, LinuxBirthStop,
     LinuxDns, LinuxDnsSetParams, NativeBirthStart, NativeBirthStatus, NativeBirthStop, Platform,
-    Request, Response, ResponseKind, Start, StartNotAdmitted, StartParams,
-    Status as CoreStatus, Stop,
+    Request, Response, ResponseKind, Start, StartNotAdmitted, StartParams, Status as CoreStatus,
+    Stop,
 };
 use polaris_system_integration::dns_flush::HelperFlushResult;
 use polaris_system_integration::linux_resolved::LinuxResolvedOps;

@@ -78,7 +78,7 @@ export function MeshInboundPolicyEditor({ value, onChange, idPrefix, protocol }:
           {rule.target === 'forward' && <>
             <div className="fld-l fld-l-info">
               <label htmlFor={`${idPrefix}-mesh-dest-${index}`}>{t('meshInbound.destCidrs')}</label>
-              {canForwardGrant && <InfoIcon tip={t('meshInbound.forwardBoundary')} />}
+              {canForwardGrant && <InfoIcon tip={t(protocol === 'masque-client' ? 'meshInbound.masqueLanForwardHint' : 'meshInbound.forwardBoundary')} />}
             </div>
             <input id={`${idPrefix}-mesh-dest-${index}`} className="input mono" value={(rule.targetCidrs ?? []).join(', ')}
               onChange={(event) => edit(index, { ...rule, targetCidrs: split(event.target.value) })}

@@ -24,9 +24,7 @@ use crate::user_config::dns_constants::{
     is_block_selection, is_direct_selection, DIRECT_TAG, PROXY_SELECTOR_TAG,
 };
 use crate::user_config::log_level::LogLevel;
-use crate::user_config::server_config::{
-    is_mesh_node, lands_in_endpoints, Protocol, ServerConfig, ALL_PROTOCOLS,
-};
+use crate::user_config::server_config::{is_mesh_node, lands_in_endpoints, Protocol, ServerConfig};
 use polaris_helper_proto::Platform;
 
 /// 「detour 级联剔除」的 reason 判别符（`InvalidNodeInfo.reason` 的稳定机器 token）。
@@ -660,15 +658,12 @@ pub fn build_outbounds_with_runtime_bindings(
                 // 自定义 endpoint：raw JSON 逐键原样进 `endpoints[]`（`Endpoint::extra` flatten 回顶层）。
                 // 这条腿是 `openvpn-client` / `openconnect` 一族的**唯一**通路——实测把它们塞进
                 // `outbounds[]` 是 `unknown outbound type`，它们只在 `$defs/Endpoint/oneOf` 里。
-                Some((type_field, extra)) if is_custom_endpoint => {
+                Some((type_field, mut extra)) if is_custom_endpoint => {
+                    crate::builder::endpoints::strip_vpn_interface_fields(&mut extra);
                     let detour = resolve_detour_tag(server, config, &id_to_tag);
                     if detour.is_some() {
                         // The bundled Core's modeled endpoint clients use dialer options.
-                        let protocol = ALL_PROTOCOLS
-                            .iter()
-                            .copied()
-                            .filter(|p| lands_in_endpoints(*p))
-                            .find(|p| protocol_str(*p) == type_field);
+                        let protocol = super::endpoints::endpoint_protocol(server);
                         let wireguard_listens = protocol == Some(Protocol::Wireguard)
                             && extra
                                 .get("listen_port")

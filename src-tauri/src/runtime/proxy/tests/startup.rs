@@ -709,39 +709,42 @@ fn should_start_via_helper_truth_table() {
     }
 }
 
-#[tokio::test]
-async fn main_start_rejects_final_system_endpoints_with_node_diagnostics() {
-    use polaris_config_engine::builder::system_interfaces::INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM;
-
+#[test]
+fn main_config_projects_custom_system_endpoints_without_changing_the_selected_node() {
     for mode in ["manual", "systemProxy", "tun"] {
         for (kind, field) in [("tailscale", "system_interface"), ("wireguard", "system")] {
-            let clearer: Box<dyn SystemProxyClearer> = Box::new(RecordingClearer {
-                calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            });
-            let (rt, _dir, frames, _residual) = test_runtime_recording_full(clearer);
-            rt.stale_sweep_disabled.store(true, Ordering::SeqCst);
-            // Test runtimes deny resolving a real binary, so a missing guard cannot spawn either.
-            // The ownership code and node report prove this guard, rather than binary denial, fired.
-            let config = serde_json::json!({"servers":[{"id":"vpn", "name":"System VPN", "protocol":"custom",
-                "customSettings":{"isEndpoint":true,"outbound":{"type":kind, (field):true}}}],
+            let config: UserConfig = serde_json::from_value(serde_json::json!({
+                "servers":[{"id":"vpn", "name":"Legacy VPN", "protocol":"custom",
+                "customSettings":{"isEndpoint":true,"outbound":{"type":kind, (field):true,
+                    "system_interface_name":"old0", "mtu":1310}}}],
                 "selectedServerId":"vpn", "proxyMode":"global", "proxyModeType":mode,
-                "clashApiSecret":FIXTURE_MANAGEMENT_SECRET});
-            let error = rt.start(config).await.unwrap_err();
-            assert_eq!(error.code, Some(code::SYSTEM_INTERFACE_UNSUPPORTED));
-            assert!(error.message.contains("System VPN"));
-            assert!(!rt.status().running);
-            assert_eq!(rt.status().pid, 0);
-            assert_eq!(
-                rt.status().error_code.as_deref(),
-                Some(code::SYSTEM_INTERFACE_UNSUPPORTED)
-            );
-            assert!(frames
-                .lock()
+            }))
+            .unwrap();
+            let report = polaris_config_engine::builder::generate_sing_box_config_with_report(
+                &config,
+                &BTreeMap::new(),
+                &probe_pool_generate_deps(0),
+            )
+            .unwrap();
+            let generated = serde_json::to_value(report.config).unwrap();
+            let endpoint = &generated["endpoints"][0];
+            assert!(report.invalid_nodes.is_empty());
+            assert_eq!(endpoint["type"], kind);
+            assert_eq!(endpoint["mtu"], 1310);
+            assert!(generated["route"]["rules"]
+                .as_array()
                 .unwrap()
                 .iter()
-                .flatten()
-                .any(|node| node.id == "vpn"
-                    && node.reason == INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM));
+                .any(|rule| rule["inbound"][0] == endpoint["tag"]
+                    && rule["outbound"] == "direct"
+                    && rule["ip_cidr"][0] == "127.0.0.1/32"));
+            assert!(endpoint.get(field).is_none());
+            assert!(endpoint.get("system_interface_name").is_none());
+            assert!(generated["outbounds"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|out| out["tag"] == "proxy-selector" && out["default"] == endpoint["tag"]));
         }
     }
 }

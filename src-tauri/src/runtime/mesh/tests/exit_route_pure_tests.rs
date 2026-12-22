@@ -26,12 +26,22 @@ fn legacy_linux_exit_readback_is_only_for_previous_system_tailscale() {
     let path = dir.path().join("singbox-runtime.json");
     assert!(!legacy_linux_exit_may_remain(&path));
     for (endpoint, legacy) in [
-        (serde_json::json!({"type":"tailscale","system_interface":true}), true),
+        (
+            serde_json::json!({"type":"tailscale","system_interface":true}),
+            true,
+        ),
         (serde_json::json!({"type":"tailscale","system":true}), true),
-        (serde_json::json!({"type":"tailscale","system_interface":false}), false),
+        (
+            serde_json::json!({"type":"tailscale","system_interface":false}),
+            false,
+        ),
         (serde_json::json!({"type":"wireguard","system":true}), false),
     ] {
-        std::fs::write(&path, serde_json::json!({"endpoints":[endpoint]}).to_string()).unwrap();
+        std::fs::write(
+            &path,
+            serde_json::json!({"endpoints":[endpoint]}).to_string(),
+        )
+        .unwrap();
         assert_eq!(legacy_linux_exit_may_remain(&path), legacy);
     }
 }

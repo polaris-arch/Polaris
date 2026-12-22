@@ -3941,11 +3941,7 @@ impl LoginCoreRegistry {
             if self.attempts.owns_state(&id) || self.shared.contains(&id) {
                 return Err(ClaimError::Busy(BusyReason::LoginInFlight));
             }
-            planned.push((
-                id,
-                directory,
-                main_endpoint_request_identity(ep),
-            ));
+            planned.push((id, directory, main_endpoint_request_identity(ep)));
         }
         let mut main = self
             .shared

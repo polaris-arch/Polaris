@@ -2001,20 +2001,50 @@ fn mesh_advertised_subnets_reach_services_before_dns_and_exit_rules() {
         let built = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps).unwrap();
         let route = built.route.unwrap();
         let tag = &built.endpoints.as_ref().unwrap()[0].tag;
-        assert_eq!(route.local_endpoint_inbound, [tag.as_str()]);
+        let native_host = matches!(platform, "darwin" | "ios");
+        if native_host {
+            assert!(route.local_endpoint_inbound.is_empty(), "{platform}");
+        } else {
+            assert_eq!(route.local_endpoint_inbound, [tag.as_str()]);
+        }
         let hosts: Vec<_> = route
             .rules
             .iter()
             .filter(|r| r.inbound == Some(crate::singbox::OneOrMany::Many(vec![tag.clone()])))
             .filter_map(|r| r.override_address.as_deref())
             .collect();
-        assert_eq!(hosts, ["172.19.0.1", "fdfe:dcba:9876::1"], "{platform}");
+        if native_host {
+            assert!(hosts.is_empty(), "{platform}");
+        } else {
+            assert_eq!(hosts, ["172.19.0.1", "fdfe:dcba:9876::1"], "{platform}");
+        }
         assert_eq!(
             serde_json::to_value(&route.rules[0]).unwrap(),
             serde_json::json!({"inbound":[tag], "ip_cidr":["10.20.0.0/24", "fd12::/64"],
                 "network":["tcp","udp"],"action":"route","outbound":"direct"}),
             "{platform}"
         );
+    }
+    for (kind, routes) in [
+        ("tailscale", serde_json::json!(["10.20.0.0/24", "::/0"])),
+        ("masque-client", serde_json::json!("10.20.0.0/24")),
+    ] {
+        let mut custom = cfg.clone();
+        *custom.servers.last_mut().unwrap() = serde_json::from_value(serde_json::json!({
+            "id":"router", "name":"Subnet", "protocol":"custom",
+            "customSettings":{"isEndpoint":true, "outbound":{
+                "type":kind, "advertise_routes":routes, "system":true
+            }}
+        }))
+        .unwrap();
+        let built = generate_sing_box_config(&custom, &BTreeMap::new(), &deps).unwrap();
+        assert_eq!(
+            built.route.unwrap().rules[0].ip_cidr.as_deref().unwrap(),
+            ["10.20.0.0/24"]
+        );
+        let node = &built.endpoints.as_ref().unwrap()[0];
+        assert_eq!(node.extra["advertise_routes"], routes);
+        assert!(!node.extra.contains_key("system"));
     }
     cfg.servers.last_mut().unwrap().mesh_inbound_policy = Some(MeshInboundPolicy::Block);
     let built = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps).unwrap();
@@ -2067,6 +2097,25 @@ fn mesh_forward_switch_only_changes_the_requested_subnets() {
         assert_eq!(node.advertise_routes.is_some(), forward);
         assert_eq!(node.on_demand.unwrap_or_default(), !forward);
     }
+
+    // A restrictive MASQUE grant also needs a route advertisement, but not a default route.
+    cfg.servers[0].protocol = Protocol::MasqueClient;
+    cfg.servers[0].wireguard_settings = None;
+    cfg.servers[0].mesh_inbound_policy = Some(
+        serde_json::from_value(serde_json::json!({
+            "mode":"allowlist","rules":[{"sourceCidrs":["10.42.0.1/32"],"network":"udp",
+            "ports":["53"],"target":"forward","targetCidrs":["10.20.0.0/24","::/0"]}]
+        }))
+        .unwrap(),
+    );
+    let narrowed = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps_default()).unwrap();
+    assert_eq!(
+        narrowed.endpoints.unwrap()[0]
+            .advertise_routes
+            .as_deref()
+            .unwrap(),
+        ["10.20.0.0/24"]
+    );
 }
 
 #[test]

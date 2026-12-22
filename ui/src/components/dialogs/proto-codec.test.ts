@@ -2061,8 +2061,14 @@ describe('custom：JSON 校验（镜像后端 store/validate.rs#protocol_require
   });
 
   it.each(['system', 'system_interface', 'System'])('rejects custom endpoints that enable %s', (key) => {
-    const draft = protoCodec.custom.fromConfig(base);
-    draft.isEndpoint = true;
+    const raw = { type: 'wireguard', [key]: true, name: 'old0', mtu: 1310, bind_interface: 'en0' };
+    const saved = { ...base, customSettings: { isEndpoint: true, outbound: raw } };
+    const draft = protoCodec.custom.fromConfig(saved);
+    expect(JSON.parse(String(draft.outbound))).toEqual({ type: 'wireguard', mtu: 1310, bind_interface: 'en0' });
+    expect(raw[key]).toBe(true);
+    expect(protoCodec.custom.toConfig(draft, { ...saved, name: 'New' }).customSettings?.outbound).toEqual(raw);
+    draft.outbound = JSON.stringify({ type: 'wireguard', mtu: 1350 });
+    expect(protoCodec.custom.toConfig(draft, saved).customSettings?.outbound).toEqual({ type: 'wireguard', mtu: 1350 });
     draft.outbound = JSON.stringify({ type: 'wireguard', [key]: true });
     expect(() => protoCodec.custom.toConfig(draft, base)).toThrow(
       expect.objectContaining<Partial<ProtoCodecError>>({ code: 'systemInterfaceUnsupported', field: 'outbound' }),

@@ -1239,7 +1239,6 @@ pub struct TempNode {
 pub enum UnusableReason {
     /// 协议是 naive，但本机没有 cronet 动态库 —— 放进核会 FATAL 拖垮**整批**，故预筛掉。
     NaiveWithoutCronet,
-    SystemInterfaceUnsupported,
     /// 出站/端点构造失败。载荷 = **卡在哪一步**（WG 缺 privateKey / 自定义 JSON 形态非法 / …），
     /// 它是「为什么这个节点每次都缺席」的唯一线索。
     BuildFailed(&'static str),
@@ -1333,15 +1332,10 @@ pub fn plan_temp_core_with_utls_policy(
         // Custom endpoints can carry a raw tailscale type even when the typed
         // protocol is Custom. Reject before constructing a node: constructing
         // a second tsnet identity could initialize its state_directory.
-        let custom = s.custom_settings.as_ref().filter(|_| s.protocol == Protocol::Custom);
-        if custom.is_some_and(|custom| {
-            custom.is_endpoint == Some(true)
-                && raw_endpoint_requests_system_interface(&custom.outbound)
-        }) {
-            out.unusable
-                .push((s.id.clone(), UnusableReason::SystemInterfaceUnsupported));
-            continue;
-        }
+        let custom = s
+            .custom_settings
+            .as_ref()
+            .filter(|_| s.protocol == Protocol::Custom);
         if s.protocol == Protocol::Tailscale
             || custom.is_some_and(|custom| {
                 custom.outbound.get("type").and_then(Value::as_str) == Some("tailscale")
@@ -1357,12 +1351,7 @@ pub fn plan_temp_core_with_utls_policy(
         }
         let tag = unique_temp_core_tag(&s.id, &seen_tags);
         seen_tags.insert(tag.clone());
-        match build_temp_node(
-            s,
-            &tag,
-            env,
-            bind_interfaces.get(&s.id).map(String::as_str),
-        ) {
+        match build_temp_node(s, &tag, env, bind_interfaces.get(&s.id).map(String::as_str)) {
             Ok(node) => out.testable.push(node),
             Err(step) => {
                 // tag 已占坑但节点没建成 → 归还，免得后一个真能建成的同 tag 节点被误判成碰撞。
@@ -1514,7 +1503,7 @@ fn build_temp_node(
     }
 
     if is_custom_endpoint {
-        // 自定义 endpoint：原样透传用户 JSON，仅覆盖 tag、剥内层 detour（对齐 config-engine
+        // 自定义 endpoint：与主核同样只在副本上去除独立网卡配置、覆盖 tag、剥内层 detour（对齐 config-engine
         // `build_outbounds` 的自定义 endpoint 腿；detour 在临时核里指向不存在的 tag 会 FATAL）。
         let mut val = s
             .custom_settings
@@ -1523,6 +1512,11 @@ fn build_temp_node(
             .outbound
             .clone();
         let obj = val.as_object_mut().ok_or("自定义 endpoint JSON 非对象")?;
+        polaris_config_engine::builder::endpoints::strip_vpn_interface_fields(obj);
+        // 临时核不承接组网入站，子网只由主核发布。
+        if obj.get("type").and_then(Value::as_str) == Some("masque-client") {
+            obj.remove("advertise_routes");
+        }
         obj.remove("detour");
         obj.insert("tag".into(), Value::from(tag));
         set_bind_interface(&mut val, bind_interface).ok_or("自定义 endpoint 网卡绑定")?;
