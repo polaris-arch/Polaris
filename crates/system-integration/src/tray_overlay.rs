@@ -5,7 +5,34 @@
 //! renderer readiness and UI-thread dispatch are supplied by the owning host.
 //! Only a claimed user reveal can drive the host presenter below.
 
+use std::time::Duration;
+
 pub mod main_window;
+
+const REOPEN_DEBOUNCE: Duration = Duration::from_millis(300);
+
+/// A trusted tray click observes visibility before checking the dismiss
+/// clock. The host must route only `RequestOpen` to the lifecycle owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverlayClick {
+    DismissVisible,
+    SuppressReopen,
+    RequestOpen,
+}
+
+impl OverlayClick {
+    #[must_use]
+    pub fn classify(visible: bool, since_hidden: impl FnOnce() -> Option<Duration>) -> Self {
+        if visible {
+            Self::DismissVisible
+        } else if since_hidden().is_some_and(|elapsed| elapsed < REOPEN_DEBOUNCE) {
+            // The tray icon click can itself have blurred and hidden the panel.
+            Self::SuppressReopen
+        } else {
+            Self::RequestOpen
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverlayOpenAction {
@@ -186,6 +213,8 @@ impl OverlayLifecycle {
         self.request = None;
     }
 }
+
+pub mod placement;
 
 #[cfg(test)]
 mod tests;

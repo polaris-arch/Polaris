@@ -1,5 +1,33 @@
 use super::*;
 
+#[test]
+fn tray_click_prefers_dismiss_without_sampling_the_hidden_clock() {
+    assert_eq!(
+        OverlayClick::classify(true, || panic!("visible clicks do not read the hidden clock")),
+        OverlayClick::DismissVisible
+    );
+}
+
+#[test]
+fn hidden_click_only_suppresses_reopen_strictly_before_300_ms() {
+    let threshold = Duration::from_millis(300);
+    for (elapsed, expected) in [
+        (None, OverlayClick::RequestOpen),
+        (Some(Duration::ZERO), OverlayClick::SuppressReopen),
+        (
+            Some(threshold - Duration::from_nanos(1)),
+            OverlayClick::SuppressReopen,
+        ),
+        (Some(threshold), OverlayClick::RequestOpen),
+        (
+            Some(threshold + Duration::from_nanos(1)),
+            OverlayClick::RequestOpen,
+        ),
+    ] {
+        assert_eq!(OverlayClick::classify(false, || elapsed), expected);
+    }
+}
+
 fn cold_click(lifecycle: &mut OverlayLifecycle) -> u64 {
     let OverlayOpenAction::QueueBuild { generation } = lifecycle.request_open(false) else {
         panic!("cold click must queue a single generation");

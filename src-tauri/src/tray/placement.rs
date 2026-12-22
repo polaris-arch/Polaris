@@ -9,59 +9,17 @@ use tauri::{Position, Size};
 
 use super::window::{anchor, TRAY_EDGE_GAP_LOGICAL};
 
-/// 托盘图标的屏幕物理矩形（左上角 + 尺寸）。`TrayIconEvent::Click` 的 `rect` 原样存这里。
-/// `tray-icon` 的三平台事件契约均为物理坐标；尤其 Windows 源自 `Shell_NotifyIconGetRect`，不能再拿
-/// 浮层窗当前屏的 DPI 猜一次转换比例。
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PhysicalRect {
-    pub(super) x: f64,
-    pub(super) y: f64,
-    pub(super) w: f64,
-    pub(super) h: f64,
-}
+pub(super) use polaris_system_integration::tray_overlay::placement::PhysicalRect;
+use polaris_system_integration::tray_overlay::placement::{
+    overlay_xy, resolve_tray_edge, ScreenArea, TrayEdge,
+};
 
-/// 一块显示器上的物理像素区域，边界采用左闭右开/上闭下开。窗口定位只认它，不把「整屏」与
-/// 「扣掉任务栏/Dock/菜单栏后的工作区」混在同一组 `(position, size)` 参数里。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct ScreenArea {
-    pub(super) left: i32,
-    pub(super) top: i32,
-    pub(super) right: i32,
-    pub(super) bottom: i32,
-}
-
-impl ScreenArea {
-    fn new(position: &PhysicalPosition<i32>, size: &PhysicalSize<u32>) -> Self {
-        Self {
-            left: position.x,
-            top: position.y,
-            right: position.x.saturating_add(size.width as i32),
-            bottom: position.y.saturating_add(size.height as i32),
-        }
-    }
-
-    fn is_usable(self) -> bool {
-        self.right > self.left && self.bottom > self.top
-    }
-}
-
-/// 托盘所在的系统边缘；浮层朝相反方向（工作区内部）展开。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum TrayEdge {
-    Top,
-    Bottom,
-    Left,
-    Right,
-}
-
-impl TrayEdge {
-    fn attr(self) -> &'static str {
-        match self {
-            Self::Top => "top",
-            Self::Bottom => "bottom",
-            Self::Left => "left",
-            Self::Right => "right",
-        }
+fn edge_attr(edge: TrayEdge) -> &'static str {
+    match edge {
+        TrayEdge::Top => "top",
+        TrayEdge::Bottom => "bottom",
+        TrayEdge::Left => "left",
+        TrayEdge::Right => "right",
     }
 }
 
@@ -85,77 +43,12 @@ pub(super) fn physical_tray_rect(rect: tauri::Rect) -> Option<PhysicalRect> {
     })
 }
 
-fn valid_anchor(anchor: PhysicalRect) -> bool {
-    anchor.x.is_finite()
-        && anchor.y.is_finite()
-        && anchor.w.is_finite()
-        && anchor.h.is_finite()
-        && anchor.w > 0.0
-        && anchor.h > 0.0
-}
-
 pub(super) fn default_tray_edge() -> TrayEdge {
     if cfg!(target_os = "macos") {
         TrayEdge::Top
     } else {
         TrayEdge::Bottom
     }
-}
-
-fn edge_distance(anchor: PhysicalRect, screen: ScreenArea, edge: TrayEdge) -> f64 {
-    match edge {
-        TrayEdge::Top => (anchor.y - f64::from(screen.top)).abs(),
-        TrayEdge::Bottom => (f64::from(screen.bottom) - (anchor.y + anchor.h)).abs(),
-        TrayEdge::Left => (anchor.x - f64::from(screen.left)).abs(),
-        TrayEdge::Right => (f64::from(screen.right) - (anchor.x + anchor.w)).abs(),
-    }
-}
-
-fn work_inset(screen: ScreenArea, work: ScreenArea, edge: TrayEdge) -> i32 {
-    match edge {
-        TrayEdge::Top => work.top.saturating_sub(screen.top),
-        TrayEdge::Bottom => screen.bottom.saturating_sub(work.bottom),
-        TrayEdge::Left => work.left.saturating_sub(screen.left),
-        TrayEdge::Right => screen.right.saturating_sub(work.right),
-    }
-    .max(0)
-}
-
-/// 从托盘锚点与同屏工作区推断系统栏所在边。工作区有保留边时只在这些边中选离锚点最近者：这能在
-/// Windows 竖向任务栏的底角处打破“左/右与底边同距”的歧义，也能在 mac 同时存在顶部菜单栏与
-/// 底部/侧边 Dock 时仍选中图标实际所在的顶部。自动隐藏使工作区等于整屏时，再退回四边最近距离；
-/// 距离完全相同时保持平台默认（mac 顶、其余底）。
-pub(super) fn resolve_tray_edge(
-    anchor: Option<PhysicalRect>,
-    screen: ScreenArea,
-    work: ScreenArea,
-    preferred: TrayEdge,
-) -> TrayEdge {
-    let Some(anchor) = anchor.filter(|anchor| valid_anchor(*anchor)) else {
-        return preferred;
-    };
-    let edges = [
-        preferred,
-        TrayEdge::Top,
-        TrayEdge::Bottom,
-        TrayEdge::Left,
-        TrayEdge::Right,
-    ];
-    let has_reserved_edge = edges
-        .iter()
-        .copied()
-        .any(|edge| work_inset(screen, work, edge) > 0);
-    let mut best: Option<(TrayEdge, f64)> = None;
-    for edge in edges {
-        if has_reserved_edge && work_inset(screen, work, edge) == 0 {
-            continue;
-        }
-        let distance = edge_distance(anchor, screen, edge);
-        if best.is_none_or(|(_, best_distance)| distance < best_distance) {
-            best = Some((edge, distance));
-        }
-    }
-    best.map(|(edge, _)| edge).unwrap_or(preferred)
 }
 
 /// 托盘锚点中心点是选屏的唯一权威：不再看浮层窗上一次停留的 `current_monitor()`。Tauri 的
@@ -165,7 +58,7 @@ pub(super) fn overlay_placement(
     app: &AppHandle,
     anchor: Option<PhysicalRect>,
 ) -> Option<OverlayPlacement> {
-    let anchor = anchor.filter(|anchor| valid_anchor(*anchor));
+    let anchor = anchor.filter(|anchor| anchor.is_valid());
     let monitor = anchor
         .and_then(|anchor| {
             app.monitor_from_point(anchor.x + anchor.w / 2.0, anchor.y + anchor.h / 2.0)
@@ -173,9 +66,14 @@ pub(super) fn overlay_placement(
                 .flatten()
         })
         .or_else(|| app.primary_monitor().ok().flatten())?;
-    let screen = ScreenArea::new(monitor.position(), monitor.size());
+    let position = monitor.position();
+    let size = monitor.size();
+    let screen = ScreenArea::from_origin_size((position.x, position.y), (size.width, size.height));
     let monitor_work = monitor.work_area();
-    let work = ScreenArea::new(&monitor_work.position, &monitor_work.size);
+    let work = ScreenArea::from_origin_size(
+        (monitor_work.position.x, monitor_work.position.y),
+        (monitor_work.size.width, monitor_work.size.height),
+    );
     let work = if work.is_usable() { work } else { screen };
     Some(OverlayPlacement {
         work_area: work,
@@ -204,52 +102,15 @@ pub(super) fn tray_edge_boot_script(edge: TrayEdge) -> String {
   document.addEventListener('readystatechange', apply);
   document.addEventListener('DOMContentLoaded', apply);
 }})();"#,
-        edge = edge.attr()
+        edge = edge_attr(edge)
     )
 }
 
 fn apply_tray_edge(win: &tauri::WebviewWindow, edge: TrayEdge) {
     let _ = win.eval(format!(
         "window.__POLARIS_SET_TRAY_EDGE__ && window.__POLARIS_SET_TRAY_EDGE__('{}');",
-        edge.attr()
+        edge_attr(edge)
     ));
-}
-
-/// 纯几何：由锚点（图标屏幕物理矩形）+ **同屏工作区** + 窗口尺寸 + 系统栏边缘算浮层左上角。
-/// 有锚点时只沿系统栏方向按图标中心对齐；垂直于系统栏的坐标始终以工作区边界为准。后者不能取锚点
-/// 边缘：Windows 隐藏图标面板里的图标位于工作区内部，拿它定位会把菜单额外抬高一整行。无/退化锚点
-/// 时贴该边的右下惯用角。最终只在同一工作区内 clamp，绝不跨回浮层旧屏或主屏。
-pub(super) fn overlay_xy(
-    anchor: Option<PhysicalRect>,
-    work: ScreenArea,
-    win_size: (u32, u32),
-    gap: i32,
-    edge: TrayEdge,
-) -> (i32, i32) {
-    let wsw = i32::try_from(win_size.0).unwrap_or(i32::MAX);
-    let wsh = i32::try_from(win_size.1).unwrap_or(i32::MAX);
-
-    let (x, y) = match anchor.filter(|anchor| valid_anchor(*anchor)) {
-        Some(a) => {
-            let cx = (a.x + a.w / 2.0).round() as i32 - wsw / 2;
-            let cy = (a.y + a.h / 2.0).round() as i32 - wsh / 2;
-            match edge {
-                TrayEdge::Top => (cx, work.top + gap),
-                TrayEdge::Bottom => (cx, work.bottom - wsh - gap),
-                TrayEdge::Left => (work.left + gap, cy),
-                TrayEdge::Right => (work.right - wsw - gap, cy),
-            }
-        }
-        None => match edge {
-            TrayEdge::Top => (work.right - wsw - gap, work.top + gap),
-            TrayEdge::Bottom => (work.right - wsw - gap, work.bottom - wsh - gap),
-            TrayEdge::Left => (work.left + gap, work.bottom - wsh - gap),
-            TrayEdge::Right => (work.right - wsw - gap, work.bottom - wsh - gap),
-        },
-    };
-    let x = x.clamp(work.left, work.right.saturating_sub(wsw).max(work.left));
-    let y = y.clamp(work.top, work.bottom.saturating_sub(wsh).max(work.top));
-    (x, y)
 }
 
 /// 把浮层对齐到**托盘图标**并夹回屏内。锚点来自 `TrayIconEvent::Click` 的 `rect`（OS 给的图标屏幕矩形，

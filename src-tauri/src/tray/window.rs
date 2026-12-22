@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-use polaris_system_integration::tray_overlay::{ClaimedOverlayReveal, OverlayPresenter};
+use polaris_system_integration::tray_overlay::{ClaimedOverlayReveal, OverlayClick, OverlayPresenter};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
@@ -82,11 +82,6 @@ pub(super) const TRAY_MAX_HEIGHT_LOGICAL: f64 = 700.0;
 #[cfg(not(target_os = "windows"))]
 pub(super) const TRAY_MAX_HEIGHT_LOGICAL: f64 = 720.0;
 
-/// 浮层「刚被隐藏」的去抖窗口：托盘图标点击会先让浮层失焦（→ 自动隐藏），
-/// 若紧接着的 Click 事件在此窗口内到达，视为「点击图标关闭」，不再重开（否则闪一下又弹回）。
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-const REOPEN_DEBOUNCE_MS: u128 = 300;
-
 /// 用户关闭 `keepTrayMenuWarm` 后，托盘浮层隐藏至此时限才自动回收。
 const TRAY_IDLE_RECLAIM_SECS: u64 = 120;
 
@@ -125,10 +120,10 @@ fn mark_hidden(app: &AppHandle) {
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn recently_hidden(app: &AppHandle) -> bool {
+fn time_since_overlay_hidden(app: &AppHandle) -> Option<Duration> {
     app.try_state::<TrayOverlay>()
         .and_then(|state| state.last_hidden.lock().ok().and_then(|g| *g))
-        .is_some_and(|t| t.elapsed().as_millis() < REOPEN_DEBOUNCE_MS)
+        .map(|hidden_at| hidden_at.elapsed())
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -524,16 +519,16 @@ pub fn toggle_overlay(app: &AppHandle, rect: Option<tauri::Rect>) {
         store_anchor(app, rect);
     }
     let existing = app.get_webview_window(TRAY_LABEL);
-    if existing
+    let visible = existing
         .as_ref()
-        .is_some_and(|win| win.is_visible().unwrap_or(false))
-    {
-        hide_overlay(app);
-        return;
-    }
-    // 刚因本次点击导致失焦隐藏（<300ms）→ 视为「点击图标关闭」，不重开。
-    if recently_hidden(app) {
-        return;
+        .is_some_and(|win| win.is_visible().unwrap_or(false));
+    match OverlayClick::classify(visible, || time_since_overlay_hidden(app)) {
+        OverlayClick::DismissVisible => {
+            hide_overlay(app);
+            return;
+        }
+        OverlayClick::SuppressReopen => return,
+        OverlayClick::RequestOpen => {}
     }
     let action = app.try_state::<TrayOverlay>().and_then(|state| {
         state
