@@ -1040,6 +1040,9 @@ fn config_with_proxy_and_wg() -> UserConfig {
 fn dial_domain_resolver_is_structured_when_ipv6_off() {
     let mut config = config_with_proxy_and_wg();
     config.enable_ipv6 = Some(false);
+    config
+        .servers
+        .push(mesh_node("mesh", Protocol::Tailscale, false));
     let result = build_outbounds(&config, &mut deps_default()).unwrap();
 
     // 缺省开启原生策略，节点地址始终 prefer_ipv4。
@@ -1058,6 +1061,26 @@ fn dial_domain_resolver_is_structured_when_ipv6_off() {
         .find(|e| e.type_field == "wireguard")
         .expect("wireguard endpoint 应存在");
     assert_eq!(ep.domain_resolver.as_ref(), Some(&expected));
+
+    let ts = result
+        .pending_endpoints
+        .iter()
+        .find(|e| e.type_field == "tailscale")
+        .unwrap();
+    assert_eq!(ts.domain_resolver.as_ref(), Some(&expected));
+    let dns = config.dns_config.get_or_insert_with(Default::default);
+    dns.resolve_node_domains_ahead = Some(false);
+    dns.node_resolver_single = Some("system".into());
+    let single = build_outbounds(&config, &mut deps_default()).unwrap();
+    let ts = single
+        .pending_endpoints
+        .iter()
+        .find(|e| e.type_field == "tailscale")
+        .unwrap();
+    assert_eq!(
+        ts.domain_resolver,
+        Some(get_node_dial_domain_resolver("dns-local", false))
+    );
 
     // direct 拨的是目标站点，**刻意**保持纯 tag（#57 的 AAAA 抑制在那条腿上是收益不是 bug）。
     let direct = result

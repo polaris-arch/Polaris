@@ -2174,7 +2174,7 @@
     "meshInfoIntranetIp": "Внутренний IP",
     "meshInfoLocalAddress": "Внутренний адрес",
     "meshInfoNone": "Нет",
-    "meshInfoNotAssigned": "Ещё не назначен",
+    "meshInfoIpUnavailable": "Пока не получен",
     "meshInfoOn": "Вкл",
     "meshInfoPeers": "Пиры онлайн",
     "meshInfoRoutes": "Маршруты",

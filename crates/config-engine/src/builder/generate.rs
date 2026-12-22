@@ -685,7 +685,8 @@ fn generate_base_config(
         netenv_dhcp_suppressed: deps.netenv_dhcp_suppressed,
     };
     let mut dns = build_dns_config(config, &id_to_tag_map, &dns_deps);
-    let pending_endpoints = dns_deps.pending_endpoints;
+    let mut pending_endpoints = dns_deps.pending_endpoints;
+    crate::node_dns::isolate_tailscale_control(&mut dns, &mut pending_endpoints);
     // The configuration graph can be valid while platform gates remove a node used
     // by a DNS transport. Validate actual emitted dependencies before any missing
     // policy action can disappear into the domestic default.

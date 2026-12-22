@@ -2521,7 +2521,7 @@
     "meshInfoIntranetIp": "Intranet IP",
     "meshInfoLocalAddress": "Intranet Address",
     "meshInfoNone": "None",
-    "meshInfoNotAssigned": "Not assigned yet",
+    "meshInfoIpUnavailable": "Not available yet",
     "meshInfoOn": "On",
     "meshInfoPeers": "Peers Online",
     "meshInfoRoutes": "Routes",

@@ -155,6 +155,7 @@ fn local_tailscale_import_survives_real_config_store_save_load() {
         "ts-a",
         "/managed/tailscale/ts-1",
         "linux",
+        &polaris_config_engine::node_dns::resolver(),
         None,
     );
     let second = polaris_config_engine::builder::endpoints::build_tailscale_endpoint(
@@ -162,6 +163,7 @@ fn local_tailscale_import_survives_real_config_store_save_load() {
         "ts-b",
         "/managed/tailscale/ts-2",
         "linux",
+        &polaris_config_engine::node_dns::resolver(),
         None,
     );
     assert_eq!(

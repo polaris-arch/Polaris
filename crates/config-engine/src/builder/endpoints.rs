@@ -525,6 +525,7 @@ pub fn build_tailscale_endpoint(
     tag: &str,
     state_dir: &str,
     platform: &str,
+    domain_resolver: &DomainResolver,
     detour_tag: Option<&str>,
 ) -> Endpoint {
     // 只读，故借而不拷（与 `builder/outbound.rs` 的 snell 那处同型、同修法）。
@@ -542,9 +543,7 @@ pub fn build_tailscale_endpoint(
     let mut ep = Endpoint {
         type_field: "tailscale".into(),
         tag: tag.to_string(),
-        // Control/DERP bootstrap must not re-enter this endpoint's own
-        // preferred_by / MagicDNS policy while Tailscale is starting.
-        domain_resolver: Some(DomainResolver::Tag("dns-bootstrap".into())),
+        domain_resolver: Some(domain_resolver.clone()),
         detour: detour_tag.map(String::from),
         // 线格式占位：按需连接的**策略**由 `builder::outbounds::apply_on_demand` 在 push 前统一注入，
         // 不在各 endpoint 构造器里各读一次 `server.on_demand`（四条腿各读一次 = 四个可遗漏点）。

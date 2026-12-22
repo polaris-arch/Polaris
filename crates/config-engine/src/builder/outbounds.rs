@@ -542,6 +542,7 @@ pub fn build_outbounds_with_runtime_bindings(
                 &tag,
                 &state_dir,
                 &deps.platform,
+                &dial_resolver,
                 detour_tag.as_deref(),
             );
             if downgrade_mesh {

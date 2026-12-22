@@ -64,7 +64,14 @@ fn ts_endpoint_exit_node_when_full_tunnel() {
             ..Default::default()
         },
     ));
-    let ep = build_tailscale_endpoint(&s, "tag-t1", "/fake/ts/t1", "linux", None);
+    let ep = build_tailscale_endpoint(
+        &s,
+        "tag-t1",
+        "/fake/ts/t1",
+        "linux",
+        &crate::node_dns::resolver(),
+        None,
+    );
     // exit_node 设 → mesh_allows_internet=true → exit_node 下发。
     assert_eq!(ep.exit_node.as_deref(), Some("exit-peer"));
 }
@@ -84,7 +91,14 @@ fn ts_endpoint_always_pins_taildrop_directory_under_state_dir() {
     };
     // 用户一个 tailscale 设置都没填的最小形态：本字段仍须下发。
     s.tailscale_settings = Some(Default::default());
-    let ep = build_tailscale_endpoint(&s, "tag-t1", "/fake/ts/t1", "linux", None);
+    let ep = build_tailscale_endpoint(
+        &s,
+        "tag-t1",
+        "/fake/ts/t1",
+        "linux",
+        &crate::node_dns::resolver(),
+        None,
+    );
     let dir = ep
         .taildrop_directory
         .as_deref()
@@ -123,7 +137,14 @@ fn ts_endpoint_emits_listen_port_only_when_set_nonzero() {
                 ..Default::default()
             },
         ));
-        build_tailscale_endpoint(&s, "tag-t1", "/fake/ts/t1", "linux", None)
+        build_tailscale_endpoint(
+            &s,
+            "tag-t1",
+            "/fake/ts/t1",
+            "linux",
+            &crate::node_dns::resolver(),
+            None,
+        )
     }
     assert_eq!(ep_with(Some(41641)).listen_port, Some(41641));
     // 0 = 内核的「自动选端口」，等价未设 ⇒ 不写进配置。
@@ -552,7 +573,14 @@ fn parked_tailscale_credentials_are_not_main_or_transient_endpoint_input() {
         }
     })).unwrap();
     for platform in ["linux", "darwin", "ios", "android"] {
-        let main = build_tailscale_endpoint(&server, "tag", "/fake/ts/parked", platform, None);
+        let main = build_tailscale_endpoint(
+            &server,
+            "tag",
+            "/fake/ts/parked",
+            platform,
+            &crate::node_dns::resolver(),
+            None,
+        );
         assert!(main.auth_key.is_none());
         let emitted = serde_json::to_string(&main).unwrap();
         assert!(!emitted.contains("builder-retained-secret"));

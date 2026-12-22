@@ -2521,7 +2521,7 @@
     "meshInfoIntranetIp": "内网 IP",
     "meshInfoLocalAddress": "内网地址",
     "meshInfoNone": "无",
-    "meshInfoNotAssigned": "尚未分配",
+    "meshInfoIpUnavailable": "暂未获取",
     "meshInfoOn": "已开启",
     "meshInfoPeers": "对端在线",
     "meshInfoRoutes": "路由",

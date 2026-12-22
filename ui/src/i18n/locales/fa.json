@@ -2174,7 +2174,7 @@
     "meshInfoIntranetIp": "IP داخلی",
     "meshInfoLocalAddress": "نشانی داخلی",
     "meshInfoNone": "هیچ‌کدام",
-    "meshInfoNotAssigned": "هنوز اختصاص نیافته",
+    "meshInfoIpUnavailable": "هنوز دریافت نشده است",
     "meshInfoOn": "روشن",
     "meshInfoPeers": "همتاهای آنلاین",
     "meshInfoRoutes": "مسیرها",

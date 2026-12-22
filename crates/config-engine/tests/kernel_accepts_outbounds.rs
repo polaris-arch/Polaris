@@ -1156,6 +1156,7 @@ fn bundled_core_accepts_tailscale_endpoint() {
             auth_key: Some("tskey-auth-example".into()),
             control_url: Some("https://controlplane.example.com".into()),
             hostname: Some("polaris-node".into()),
+            resolve_by_name: Some(true),
             ephemeral: Some(true),
             accept_routes: Some(true),
             advertise_routes: vec!["10.7.0.0/24".into()],
@@ -1202,27 +1203,22 @@ fn bundled_core_accepts_tailscale_endpoint() {
         );
     }
 
-    // ── 与 openconnect/openvpn 那条腿的关键差异：tailscale 不带 per-endpoint 解析器 ──
-    //
-    // 它的 `control_url` 是域名，而 `build_tailscale_endpoint` 写死 `domain_resolver: None`
-    // ⇒ 解析全靠 `route.default_domain_resolver`。实测：surface 里不带 route 那一段，
-    // 内核就判 `initialize endpoint[0]: missing domain resolver for domain server address`
-    // —— **initialize 阶段硬失败，整个核起不来**。
-    //
-    // 这不是缺陷（生产配置恒有 `route.default_domain_resolver = dns-bootstrap`），但它是一条
-    // 没写下来的**跨段耦合**：哪天 route 那处不再下发，症状是「装了 tailscale 节点就起不了核」，
-    // 而所有只判出站面的门都还是绿的。故这里把它当判据显式钉住，再连同 route 段一起送真核。
-    let resolver = v["route"]["default_domain_resolver"]
-        .as_str()
-        .expect(
-            "route.default_domain_resolver 没了 —— tailscale 的域名 control_url 将无解析器可用，\
-             内核在 initialize 阶段直接失败，整个核起不来",
-        )
-        .to_string();
+    // 主核拨号复用节点解析策略，控制面不能依赖自己提供的 MagicDNS。
+    let policy = &ep["domain_resolver"]["policy"];
+    assert_eq!(policy, "tailscale-bootstrap");
+    let rules = v["dns"]["rules"].as_array().unwrap();
+    assert!(rules
+        .iter()
+        .any(|r| r["resolver_policy"] == "node-bootstrap" && r["server"] == "dns-tailscale"));
+    assert!(!rules
+        .iter()
+        .any(|r| r["resolver_policy"] == *policy && r["server"] == "dns-tailscale"));
+    assert!(rules
+        .iter()
+        .any(|r| r["resolver_policy"] == *policy && r["action"] == "evaluate"));
 
     if let Some(core) = core_or_skip("tailscale endpoint 门") {
-        let mut surface = outbound_surface(&v);
-        surface["route"] = json!({ "default_domain_resolver": resolver });
+        let surface = outbound_surface(&v);
         let dir = test_temp_dir("polaris-ts-");
         let p = dir.path().join("cfg.json");
         std::fs::write(&p, serde_json::to_vec_pretty(&surface).unwrap()).expect("写盘");

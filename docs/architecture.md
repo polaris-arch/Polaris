@@ -73,7 +73,8 @@ DNS 服务器、DNS 服务器组、DNS 规则和默认解析行为是一等配�
 1500ms、A/AAAA 与两层共享 2s。候选禁缓存，最终选中正/负响应由内核现有 Client 缓存。
 App 不再拥有节点 DNS UDP 服务、动态端口、故障回退服务或候选连接路由豁免。
 系统 DNS 接管/恢复、明确的 dns-bootstrap 引导及普通 DNS Groups 保持独立。
-Tailscale 控制/DERP 保留显式 dns-bootstrap，防止启动时递归进入自身 MagicDNS；custom
+Tailscale 控制面和 DERP 沿用节点解析设置。开启按名解析时，提供 MagicDNS 的节点在竞速策略中
+排除自身的解析服务，避免启动时递归依赖。custom
 原始 JSON 的显式 resolver 不覆盖。节点 bind_interface 不代表 DNS 候选继承相同网卡。
 此策略要求通过独立验收的新核心；旧核心应明确拒绝新字段，禁止恢复本地服务作为降级。
 
