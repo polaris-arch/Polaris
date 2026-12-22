@@ -17,11 +17,12 @@
 //! 四个纯函数（环境真值由调用方注入，全单测覆盖）；[`spawn`] 只剩「睡多久 + 调哪个既有命令 +
 //! 记什么日志」的薄壳。
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
+use crate::runtime::helper::{HelperRuntime, StartupHelperCoreNotice};
 use crate::runtime::startup_jobs::{StartupJob, StartupJobPolicy};
 use crate::runtime::update_install::{decide_install_plan, detect_run_form as decide_run_form};
 use crate::runtime::AppRuntime;
@@ -94,7 +95,9 @@ pub fn spawn(app: AppHandle) {
             StartupJob::AutoConnect => spawn_auto_connect(app.clone()),
             StartupJob::CheckAppUpdate => spawn_auto_check_update(app.clone()),
             StartupJob::ProbeExitIp => spawn_exit_ip_probe(&app),
-            StartupJob::RegisterHelperCore => spawn_helper_core_registration(app.clone()),
+            StartupJob::RegisterHelperCore => {
+                spawn_helper_core_registration(app.clone(), state.helper.clone());
+            }
         },
     );
 }
@@ -389,38 +392,24 @@ fn spawn_auto_download(app: &AppHandle, config: &Value, update_info: Option<Valu
 
 /// Register a missing desktop Core quietly; a later TUN start or Settings can
 /// act on a confirmed Helper capability shortage.
-fn spawn_helper_core_registration(app: AppHandle) {
+fn spawn_helper_core_registration(app: AppHandle, helper: Arc<HelperRuntime>) {
     tauri::async_runtime::spawn(async move {
         use crate::events::channel::{EVENT_HELPER_CORE_REGISTERED, EVENT_HELPER_UPGRADEABLE};
-        use crate::runtime::helper::{can_try_trusted_release_registration, TrustedReleaseCore};
         tokio::time::sleep(Duration::from_millis(HELPER_CORE_REGISTRATION_DELAY_MS)).await;
-        let Some(state) = app.try_state::<AppRuntime>() else {
+        let Some(job) = helper.startup_trusted_core_registration_job() else {
             return;
         };
-        let helper = state.helper.clone();
-        if !crate::runtime::helper::uses_trusted_release_registration(helper.platform()) {
+        let Ok(Some(notice)) = tokio::task::spawn_blocking(job).await else {
             return;
-        }
-        let Ok(Some((status, outcome))) = tokio::task::spawn_blocking(move || {
-            let status = helper.status();
-            if !status.selected_core_missing()
-                || !can_try_trusted_release_registration(helper.platform(), &status)
-            {
-                return None;
+        };
+        match notice {
+            StartupHelperCoreNotice::Registered => {
+                crate::events::emit_to_main(&app, EVENT_HELPER_CORE_REGISTERED, ());
             }
-            let outcome = helper.prepare_trusted_release_core(true);
-            log::debug!("startup trusted release Core registration: {outcome:?}");
-            Some((status, outcome.ok()?))
-        })
-        .await
-        else {
-            return;
-        };
-        if outcome == TrustedReleaseCore::Registered {
-            crate::events::emit_to_main(&app, EVENT_HELPER_CORE_REGISTERED, ());
-        } else if outcome.confirms_legacy_helper(&status) {
-            // Only an open Settings page uses this readback signal.
-            crate::events::emit_to_main(&app, EVENT_HELPER_UPGRADEABLE, status);
+            StartupHelperCoreNotice::LegacyUpgradeable(status) => {
+                // Only an open Settings page uses this readback signal.
+                crate::events::emit_to_main(&app, EVENT_HELPER_UPGRADEABLE, status);
+            }
         }
     });
 }

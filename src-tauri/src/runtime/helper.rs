@@ -860,6 +860,13 @@ impl TrustedReleaseCore {
     }
 }
 
+/// The existing background registration reports only what this helper owner
+/// just confirmed. The window decides how to display that result.
+pub(crate) enum StartupHelperCoreNotice {
+    Registered,
+    LegacyUpgradeable(HelperStatusSnapshot),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TrustedReleaseRegistrationError {
     BundleMismatch,
@@ -1714,6 +1721,36 @@ impl HelperRuntime {
             result.clone()
         });
         result
+    }
+
+    /// Capture a blocking job for this already published helper owner. No
+    /// helper contact, path resolution or package registration happens until
+    /// the existing startup scheduler actually invokes the job.
+    pub(crate) fn startup_trusted_core_registration_job(
+        self: &Arc<Self>,
+    ) -> Option<impl FnOnce() -> Option<StartupHelperCoreNotice> + Send + 'static> {
+        if !uses_trusted_release_registration(self.platform()) {
+            return None;
+        }
+        let helper = Arc::clone(self);
+        Some(move || {
+            let status = helper.status();
+            if !status.selected_core_missing()
+                || !can_try_trusted_release_registration(helper.platform(), &status)
+            {
+                return None;
+            }
+            let outcome = helper.prepare_trusted_release_core(true);
+            log::debug!("startup trusted release Core registration: {outcome:?}");
+            let outcome = outcome.ok()?;
+            if outcome == TrustedReleaseCore::Registered {
+                Some(StartupHelperCoreNotice::Registered)
+            } else if outcome.confirms_legacy_helper(&status) {
+                Some(StartupHelperCoreNotice::LegacyUpgradeable(status))
+            } else {
+                None
+            }
+        })
     }
 
     fn finish_trusted_release_install(
