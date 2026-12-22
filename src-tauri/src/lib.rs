@@ -1023,7 +1023,11 @@ pub fn run() {
             let desktop_product = desktop_runtime_permit.start_product(workspace)?;
             #[cfg(desktop)]
             let app_runtime = desktop_product.runtime();
-            #[cfg(not(desktop))]
+            #[cfg(target_os = "android")]
+            let android_product = android_init_permit.start_product(config_dir)?;
+            #[cfg(target_os = "android")]
+            let app_runtime = android_product.runtime();
+            #[cfg(all(not(desktop), not(target_os = "android")))]
             let app_runtime = {
                 runtime::core_paths::init_base_dir(config_dir.clone());
                 AppRuntime::new(config_dir)?
@@ -1121,7 +1125,7 @@ pub fn run() {
                 },
             )?;
             #[cfg(target_os = "android")]
-            android_init_permit.publish_to(app_runtime, |owner| app.manage(owner))?;
+            android_product.publish_to(|owner| app.manage(owner))?;
             #[cfg(all(not(desktop), not(target_os = "android")))]
             let _ = app.manage(app_runtime);
             #[cfg(not(desktop))]

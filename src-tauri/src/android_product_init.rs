@@ -1,11 +1,14 @@
-//! Publish a non-owning Android system proxy reference from the one managed runtime.
-//! This is not a profile, service admission, callback registry, or UI-ready signal.
+//! Assemble the Android product once and publish a non-owning system proxy reference.
+//! This does not select a profile, admit a system service, or signal that a UI is ready.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
 #[cfg(target_os = "android")]
-use crate::runtime::{AppRuntime, proxy::ProxyRuntime};
+use std::path::PathBuf;
+
+#[cfg(target_os = "android")]
+use crate::runtime::{AppRuntime, core_paths, proxy::ProxyRuntime};
 
 const UNCLAIMED: u8 = 0;
 const CLAIMED: u8 = 1;
@@ -135,15 +138,43 @@ static PRODUCT_INIT: InitWitness<ProxyRuntime> = InitWitness::new();
 pub(crate) struct AndroidInitPermit(InitPermit<'static, ProxyRuntime>);
 
 #[cfg(target_os = "android")]
+#[must_use = "the admitted runtime must be installed before Android system callbacks can borrow it"]
+pub(crate) struct StartingAndroidProduct {
+    permit: AndroidInitPermit,
+    runtime: AppRuntime,
+}
+
+#[cfg(target_os = "android")]
 impl AndroidInitPermit {
-    /// Publish both weak references from the exact runtime accepted by install.
+    /// Start the product with the already selected application profile.
+    /// Neither the early JNI path receipt nor a window can choose this path.
+    pub(crate) fn start_product(
+        self,
+        config_dir: PathBuf,
+    ) -> Result<StartingAndroidProduct, String> {
+        core_paths::init_base_dir(config_dir.clone());
+        let runtime = AppRuntime::new(config_dir)?;
+        Ok(StartingAndroidProduct {
+            permit: self,
+            runtime,
+        })
+    }
+}
+
+#[cfg(target_os = "android")]
+impl StartingAndroidProduct {
+    /// The host attaches its startup effects before installing the same owner.
+    pub(crate) fn runtime(&self) -> &AppRuntime {
+        &self.runtime
+    }
+
     pub(crate) fn publish_to(
         self,
-        owner: AppRuntime,
         install: impl FnOnce(AppRuntime) -> bool,
     ) -> Result<(), &'static str> {
-        let proxy = PublishedProxy::new(owner.android_publication_lifetime(), &owner.proxy);
-        self.0.publish_to(owner, proxy, install)
+        let Self { permit, runtime } = self;
+        let proxy = PublishedProxy::new(runtime.android_publication_lifetime(), &runtime.proxy);
+        permit.0.publish_to(runtime, proxy, install)
     }
 }
 

@@ -11,6 +11,7 @@ APP = "src-tauri/gen/android/app/src/main/"
 KT = APP + "java/com/polaris2/app/"
 MANIFEST = APP + "AndroidManifest.xml"
 LIB = "src-tauri/src/lib.rs"
+ANDROID_INIT = "src-tauri/src/android_product_init.rs"
 SLINT_DESKTOP = "src-tauri/src/slint_desktop.rs"
 PLATFORM_PATH = KT + "AndroidRuntimePaths.kt"
 BOOTSTRAP_KOTLIN = KT + "AndroidUiProcessBootstrap.kt"
@@ -111,15 +112,23 @@ def verify(root, overrides=None):
         owner,
     )
     require(desktop_ctor is not None, "desktop custody AppRuntime must stay desktop-only")
-    mobile_ctor = re.search(
-        r"#\[cfg\(not\(desktop\)\)\]\s*let app_runtime = \{\s*"
+    android_ctor = re.search(
+        r'#\[cfg\(target_os = "android"\)\]\s*'
+        r'let android_product = android_init_permit\.start_product\(config_dir\)\?;\s*'
+        r'#\[cfg\(target_os = "android"\)\]\s*let app_runtime = android_product\.runtime\(\);',
+        owner,
+    )
+    require(android_ctor is not None, "Android AppRuntime must be assembled through the claimed permit")
+    ios_ctor = re.search(
+        r'#\[cfg\(all\(not\(desktop\), not\(target_os = "android"\)\)\)\]\s*let app_runtime = \{\s*'
         r"runtime::core_paths::init_base_dir\(config_dir\.clone\(\)\);\s*"
         r"AppRuntime::new\(config_dir\)\?\s*\};",
         owner,
     )
-    require(mobile_ctor is not None, "non-desktop AppRuntime binding keeps its config root and cfg")
+    require(ios_ctor is not None, "non-Android mobile AppRuntime binding keeps its config root and cfg")
     require(
-        ordered(owner, ".setup(move |app| {", desktop_ctor.group(), mobile_ctor.group(), "app.manage(app_runtime)"),
+        ordered(owner, ".setup(move |app| {", desktop_ctor.group(), android_ctor.group(), ios_ctor.group(),
+                "android_product.publish_to(", "app.manage(app_runtime)"),
         "mutually exclusive runtime bindings precede the single setup publisher",
     )
     owner_without_desktop = owner[:desktop_ctor.start()] + owner[desktop_ctor.end():]
@@ -137,14 +146,10 @@ def verify(root, overrides=None):
         count = len(re.findall(r"\bAppRuntime\s*::\s*new\b", text))
         if count:
             sites[path] = count
-    require(sites == {LIB: 1, SLINT_DESKTOP: 1}
+    require(sites == {LIB: 1, SLINT_DESKTOP: 1, ANDROID_INIT: 1}
             and owner.count("app.manage(app_runtime)") == 1,
             "one official AppRuntime constructor and publisher")
-    require(ordered(owner_without_desktop, "android_tls::assert_ready_before_any_https()", "android_bridge::init()",
-                    "runtime::core_paths::init_base_dir(config_dir.clone())", "AppRuntime::new(config_dir)?",
-                    "android_init_permit.publish_to(", "scheduler.start(app.handle().clone())"),
-            "TLS/bridge/config/runtime/dispatcher ordering")
-    runtime_publish = "android_init_permit.publish_to(app_runtime,|owner|app.manage(owner))?"
+    runtime_publish = "android_product.publish_to(|owner|app.manage(owner))?"
     require(
         owner.count("android_product_init::claim()") == 1
         and re.sub(r"\s+", "", owner).count(runtime_publish) == 1
@@ -152,13 +157,23 @@ def verify(root, overrides=None):
             owner_without_desktop, "android_tls::assert_ready_before_any_https()",
             "StartupAction::Run { hidden } => hidden,", "android_product_init::claim()",
             "let builder = tauri::Builder::default()", "android_bridge::init()",
-            "android_ui_bootstrap::compare_legacy_config_root(&config_dir)", "AppRuntime::new(config_dir)?",
-            "android_init_permit.publish_to(",
+            "android_ui_bootstrap::compare_legacy_config_root(&config_dir)", android_ctor.group(),
+            "recover_system_proxy_on_startup()", "spawn_warp_drain(", "set_error_emitter(",
+            "android_product.publish_to(",
             "scheduler.start(app.handle().clone())",
         ),
         "process initialization must claim before setup and publish only from the real owner receipt",
     )
-    witness = code("src-tauri/src/android_product_init.rs")
+    witness = code(ANDROID_INIT)
+    require(
+        ordered(witness, "impl AndroidInitPermit", "fn start_product(", "self,", "config_dir: PathBuf,",
+                "core_paths::init_base_dir(config_dir.clone())", "AppRuntime::new(config_dir)?",
+                "Ok(StartingAndroidProduct {", "permit: self,", "runtime,",
+                "impl StartingAndroidProduct", "fn runtime(&self) -> &AppRuntime", "&self.runtime",
+                "let Self { permit, runtime } = self;", "permit.0.publish_to(runtime, proxy, install)")
+        and "tauri::" not in witness,
+        "claimed Android permit owns the assembled product and hands off that exact runtime",
+    )
     runtime = code("src-tauri/src/runtime.rs")
     require(
         "proxy: OnceLock<PublishedProxy<T>>" in witness
@@ -171,7 +186,7 @@ def verify(root, overrides=None):
                     "self.proxy.get()?.borrow()")
         and ordered(witness, "fn publish_to<U>", "if !install(owner)", ".set(proxy)",
                     "self.0.phase.store(PUBLISHED, Ordering::Release)")
-        and "PublishedProxy::new(owner.android_publication_lifetime(), &owner.proxy)" in witness
+        and "PublishedProxy::new(runtime.android_publication_lifetime(), &runtime.proxy)" in witness
         and re.search(r'pub struct AppRuntime \{\s*#\[cfg\(target_os = "android"\)\]\s*android_publication_lifetime:', runtime)
         and "android_publication_lifetime: Default::default()" in runtime
         and "&self.android_publication_lifetime" in runtime,
@@ -224,7 +239,7 @@ def verify(root, overrides=None):
     require(
         re.search(r'#\[cfg\(target_os = "android"\)\]\s*runtime::proxy::quick_controls_ready\(\);', owner)
         and owner.count("runtime::proxy::quick_controls_ready();") == 1
-        and ordered(owner, "android_init_permit.publish_to(", "runtime::proxy::quick_controls_ready();",
+        and ordered(owner, "android_product.publish_to(", "runtime::proxy::quick_controls_ready();",
                     "runtime::startup_tasks::spawn(app.handle().clone())")
         and re.search(r'#\[cfg\(target_os = "ios"\)\]\s*runtime::proxy::quick_controls_ready\(app.handle\(\)\);', owner)
         and android_quick is not None
@@ -250,7 +265,7 @@ def verify(root, overrides=None):
             "UI bootstrap JNI class and method match")
     require(re.search(r"-keep class com\.polaris2\.app\.AndroidUiProcessBootstrap\s*\{\s*native boolean registerConfigRoot\(java\.lang\.String\);", source(PROGUARD)),
             "UI bootstrap JNI name retained")
-    require(ordered(owner, "logging::init(&config_dir)", "android_ui_bootstrap::compare_legacy_config_root(&config_dir)", "AppRuntime::new(config_dir)?"),
+    require(ordered(owner, "logging::init(&config_dir)", "android_ui_bootstrap::compare_legacy_config_root(&config_dir)", "android_init_permit.start_product(config_dir)?"),
             "UI bootstrap compares the existing root before constructing the one runtime")
     wry = code("vendor/wry/src/android/kotlin/WryActivity.kt")
     require("class MainActivity : TauriActivity()" in code(KT + "MainActivity.kt")
@@ -328,12 +343,12 @@ def negative_tests(root):
         (LIB, "app.manage(app_runtime);", "app.manage(app_runtime);\n let _ = AppRuntime::new(config_dir);",
          "one official AppRuntime"),
         (LIB, "runtime::core_paths::init_base_dir(config_dir.clone());", "",
-         "non-desktop AppRuntime binding"),
+         "non-Android mobile AppRuntime binding"),
         (LIB, "#[cfg(desktop)]\n            let desktop_product = desktop_runtime_permit.start_product",
          '#[cfg(any(desktop, target_os = "android"))]\n            let desktop_product = desktop_runtime_permit.start_product',
          "desktop custody AppRuntime must stay desktop-only"),
-        (LIB, "#[cfg(not(desktop))]\n            let app_runtime = {",
-         "            let app_runtime = {", "non-desktop AppRuntime binding"),
+        (LIB, '#[cfg(all(not(desktop), not(target_os = "android")))]\n            let app_runtime = {',
+         "            let app_runtime = {", "non-Android mobile AppRuntime binding"),
         (LIB, "let read_saved_config = || {",
          "let shadow = AppRuntime::new(config_dir.clone())?;\n            let read_saved_config = || {",
          "one official AppRuntime"),
@@ -387,10 +402,16 @@ def negative_tests(root):
          "one official AppRuntime"),
         (LIB, "android_product_init::claim()", "another_entry_claim()",
          "process initialization must claim before setup"),
-        (LIB, "android_init_permit.publish_to(app_runtime, |owner| app.manage(owner))?;",
-         "android_init_permit.publish_to(app_runtime, |_owner| true)?;", "publish only from the real owner receipt"),
+        (LIB, "android_product.publish_to(|owner| app.manage(owner))?;",
+         "android_product.publish_to(|_owner| true)?;", "publish only from the real owner receipt"),
+        (LIB, "android_init_permit.start_product(config_dir)?",
+         "outside_permit.start_product(config_dir)?", "Android AppRuntime must be assembled through the claimed permit"),
+        (ANDROID_INIT, "core_paths::init_base_dir(config_dir.clone());", "",
+         "claimed Android permit owns the assembled product"),
+        (ANDROID_INIT, "permit.0.publish_to(runtime, proxy, install)",
+         "permit.0.publish_to(other_runtime, proxy, install)", "claimed Android permit owns the assembled product"),
         ("src-tauri/src/android_product_init.rs",
-         "PublishedProxy::new(owner.android_publication_lifetime(), &owner.proxy)",
+         "PublishedProxy::new(runtime.android_publication_lifetime(), &runtime.proxy)",
          "proxy_from_other_window()", "process proxy borrow requires its managed runtime"),
         ("src-tauri/src/android_product_init.rs", "if !install(owner)", "if !true",
          "process proxy borrow requires its managed runtime"),
