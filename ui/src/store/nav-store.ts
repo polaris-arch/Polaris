@@ -10,6 +10,7 @@
 import { create } from 'zustand';
 import { IPC_CHANNELS } from '@/domain/ipc-channels';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
+import { subscribeThenDrainTrayScreen } from './tray-screen-delivery';
 
 // A late bootstrap take must not resurrect an intent already delivered by an event or superseded by navigation.
 let trayIntentGeneration = 0;
@@ -154,7 +155,7 @@ declare global {
  * 后端 `tray_take_pending_screen` 的取货 + 「消费后清」。
  *
  * 两个调用时机，同一个动作：
- *  1. **装配时取一发** —— 覆盖「窗在、但 webview 还没挂上订阅」那段：那时事件腿 emit 出去没人听，
+ *  1. **确认订阅后取一发** —— 覆盖「窗在、但 webview 还没挂上订阅」那段：那时事件腿 emit 出去没人听，
  *     种子腿也不会再注入（窗早建好了）⇒ intent 静默丢失（窗开了、屏没跳）。这条腿把它补上。
  *  2. **事件腿命中之后再调一次** —— `tray_show_main` 现在**恒写** pending，事件腿处理掉的那一路
  *     会在后端留下一份余量；不清的话它会以陈旧意图的形式活到下一次建窗（重建即跳设置页）。
@@ -190,19 +191,16 @@ if (typeof window !== 'undefined') {
     delete window.__POLARIS_TRAY_SCREEN__;
     applyTrayScreenIntent(seeded);
   }
-  // ② 取货腿：装配即取一发。种子腿已经跳过屏时**只清不跳**（同一条 intent 不跳两次）。
-  void drainTrayPendingScreen(seeded === undefined);
-  // ③ 事件腿：动态 import 避免把 Tauri event API 拉进非 Tauri 预览态的同步依赖链（失败即静默降级，
-  //    只剩另两条腿——与浮层里所有 invoke 的 `.catch(() => {})` 同款「非 Tauri 不报错」取向）。
-  void import('@tauri-apps/api/event')
-    .then(({ listen }) =>
-      listen<string>(IPC_CHANNELS.EVENT_TRAY_OPEN_SCREEN, (e) => {
-        applyTrayScreenIntent(e.payload);
-        // 消费后清：把 `tray_show_main` 恒写下的那份余量取走丢弃（不再 apply，已经跳过了）。
-        void drainTrayPendingScreen(false);
-      })
-    )
-    .catch(() => {
-      /* 非 Tauri（浏览器预览 / 测试）：无事件通道，另两条腿仍在 */
-    });
+  // Install the actual event listener before the boot pull. A click received
+  // while registration was pending is still in the same native pending slot.
+  const bootstrapGeneration = trayIntentGeneration;
+  void subscribeThenDrainTrayScreen(
+    async (onScreen) => {
+      const { listen } = await import('@tauri-apps/api/event');
+      await listen<string>(IPC_CHANNELS.EVENT_TRAY_OPEN_SCREEN, (event) => onScreen(event.payload));
+    },
+    applyTrayScreenIntent,
+    drainTrayPendingScreen,
+    () => seeded === undefined && bootstrapGeneration === trayIntentGeneration,
+  );
 }
