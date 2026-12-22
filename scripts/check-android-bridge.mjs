@@ -1087,7 +1087,7 @@ for (const c of FRAME_CONTRACTS) {
 //
 //  A13a 正面：`startKernel` 交给共享 native Start 的配置变量，必须是「桥配置 ?: SystemStart.load(…)」。
 //       共享入口在同一 server 上调用 typed Start，只有找不到该方法时才调用旧入口。
-//  A13b 同一份字节：`SystemStart` 读的路径 = `context.dataDir` / <子目录> / <文件名>，两段字面量与
+//  A13b 同一份字节：`SystemStart` 经 AndroidRuntimePaths 读 `context.dataDir` / <子目录> / <文件名>，两段字面量与
 //       Rust `lib.rs` 的 `app_config_dir()…join("<子目录>")`、`ProxyRuntime::runtime_config_path` 的
 //       `join("<文件名>")` 逐字相等（Tauri Android 的 app_config_dir 就是 dataDir）。
 //  A13c 存放面：准入摘要住 `noBackupFilesDir`；`SystemStart.kt` 里不许出现外部存储 / 可备份目录 API。
@@ -1258,7 +1258,11 @@ function a13SelfCheck(bridge) {
   // A13b
   const ktConst = (name) =>
     new RegExp(`const\\s+val\\s+${name}\\s*=\\s*"([^"]+)"`).exec(sys.noComments)?.[1] ?? null;
-  const ktSubdir = ktConst('RUST_CONFIG_SUBDIR');
+  const paths = stripComments(readFileSync(join(KOTLIN_SRC, 'com/polaris2/app/AndroidRuntimePaths.kt'), 'utf8'));
+  const ktSubdir = /const\s+val\s+RUST_CONFIG_SUBDIR\s*=\s*"([^"]+)"/.exec(paths)?.[1] ?? null;
+  if (!/fun\s+configRoot\(context:\s*Context\)\s*:\s*File\s*=\s*File\(context\.dataDir,\s*RUST_CONFIG_SUBDIR\)/.test(paths)) {
+    fail('A13b AndroidRuntimePaths 必须只派生 context.dataDir 下的正式配置根');
+  }
   const ktFile = ktConst('RUST_RUNTIME_CONFIG_FILE');
   const rustRuntimePath = (() => {
     const at = rustSrcAll.indexOf('fn runtime_config_path(');
@@ -1267,7 +1271,7 @@ function a13SelfCheck(bridge) {
   })();
   const rustSubdir =
     /app_config_dir\(\)\s*\.map\(\s*\|\s*p\s*\|\s*p\.join\(\s*"([^"]+)"\s*\)\s*\)/.exec(rustSrcAll)?.[1] ?? null;
-  if (!ktSubdir || !ktFile) fail('A13b SystemStart.kt：抠不出 RUST_CONFIG_SUBDIR / RUST_RUNTIME_CONFIG_FILE 常量');
+  if (!ktSubdir || !ktFile) fail('A13b 正式配置路径：抠不出 RUST_CONFIG_SUBDIR / RUST_RUNTIME_CONFIG_FILE 常量');
   if (!rustRuntimePath) fail('A13b Rust：抠不出 runtime_config_path 的 join("<文件名>") —— 判据塌了');
   if (!rustSubdir) fail('A13b Rust：抠不出 lib.rs 里 app_config_dir().map(|p| p.join("<子目录>")) —— 判据塌了');
   if (ktFile && rustRuntimePath && ktFile !== rustRuntimePath) {
@@ -1279,8 +1283,8 @@ function a13SelfCheck(bridge) {
   // 表达式体函数（`fun runtimeConfig(…): File = File(…)`）没有大括号块：取到下一个空行为止。
   const rcAt = sys.code.indexOf('fun runtimeConfig(');
   const runtimeConfigFn = rcAt < 0 ? '' : sys.code.slice(rcAt, sys.code.indexOf('\n\n', rcAt));
-  if (!/context\.dataDir/.test(runtimeConfigFn) || !/RUST_CONFIG_SUBDIR/.test(runtimeConfigFn) || !/RUST_RUNTIME_CONFIG_FILE/.test(runtimeConfigFn)) {
-    fail('A13b SystemStart.runtimeConfig 没有由 context.dataDir + 两个对拍常量拼出（Tauri Android 的 app_config_dir = dataDir）');
+  if (!/File\(AndroidRuntimePaths\.configRoot\(context\),\s*RUST_RUNTIME_CONFIG_FILE\)/.test(runtimeConfigFn)) {
+    fail('A13b SystemStart.runtimeConfig 没有从 AndroidRuntimePaths 共享正式配置根');
   }
   if (!/runtimeConfig\(/.test(kotlinFnBody(sys.code, 'load') ?? '')) {
     fail('A13b SystemStart.load 没有读 runtimeConfig(…) —— 读的不是 Rust 落的那一份');

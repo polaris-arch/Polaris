@@ -1,6 +1,7 @@
 package com.polaris2.app.vpn
 
 import android.content.Context
+import com.polaris2.app.AndroidRuntimePaths
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -742,7 +743,7 @@ internal object AndroidNativeAdmissionGate {
     val ledger = AndroidNativeAdmission()
 
     fun bootstrap(context: Context) {
-        val marker = File(File(context.dataDir, "polaris"), REQUIRED_MARKER)
+        val marker = File(AndroidRuntimePaths.configRoot(context), REQUIRED_MARKER)
         val proof = try {
             Os.stat(marker.path)
             RequiredMarkerProof.PresentOrUnknown

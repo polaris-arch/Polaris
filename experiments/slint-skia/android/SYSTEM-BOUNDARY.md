@@ -53,6 +53,29 @@ Android Framework 回传 APK 设置结果；APK 不再占 Tauri 通用结果槽�
 声明未改，VPN、备份、Wi-Fi 等结果仍走各自原通道。正式 NativeActivity 和独立折叠探针
 都还没有开放更新入口；不能把 MainActivity 的接线证据计作 NativeActivity 迁移完成。
 
+### 正式 Android 宿主的配置与进程归属
+
+当前 `:app` 只声明 `MainActivity → TauriActivity/WryActivity`（普通与 TV 共用）。
+`PolarisApplication.onCreate` 在 Activity 之前负责系统准入、内置规则准备、同步 TLS
+初始化和 libbox 准备；`PolarisTls` 加载正式的 `polaris_lib`，不依赖独立折叠探针的 so。
+随后 Rust `src-tauri/src/lib.rs::run` 注册 Android bridge，`setup` 按
+`PathPlugin.getConfigDir → Context.dataDir → polaris` 解析旧配置根，先注入
+`core_paths`，再构造并登记唯一 `AppRuntime`，之后启动进程调度器。Kotlin 系统启动、
+冷启动准入标记和恢复提示现共享 `AndroidRuntimePaths.configRoot`；这是路径投影，
+不读写文件或建立第二份配置。不把 `filesDir`、外部路径或 CWD 当成正式原生入口的回退。
+
+正式 NativeActivity 要么沿用同一进程 owner，要么在旧入口下线时原位替代它。每个
+Activity 只借用已有配置和状态读取契约，不得自身构建 `AppRuntime`、重复注册调度者、
+再次注入不同的根，或把探针库混进正式 `:app`；`core_paths` 的 OnceLock 不是运行时
+唯一性门。要验同版冷启、Activity 重建/再次进入复用同一 owner，以及未开 UI 的
+Service/Boot/Tile/Widget 仍归原系统层。首次真实入口还要确认合并的 manifest/配置、
+Rust/Slint ELF 与 JNI、以及同一既有 Android bridge/store 的注入；源码门不替代产物验收。
+
+`python3 experiments/slint-skia/android/tools/check-official-host.py --negative-tests`
+固定当前单入口合同，拒绝加一条 native launcher、第二个运行时构造点、配置根偏移和系统
+组件变更。它只检查已入库源路径，当前通过表示旧单入口尚未被破坏，不表示 Slint 已取得
+正式所有权。
+
 ## 验收
 
 1. 先无设备：独立构建入口不使用旧宿主构建脚本；APK 清单/ELF 检查核对

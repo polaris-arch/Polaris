@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Guard today's Android owner until replacement, never authorizing a NativeActivity cutover."""
+import argparse
+import json
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[4]
+APP = "src-tauri/gen/android/app/src/main/"
+KT = APP + "java/com/polaris2/app/"
+MANIFEST = APP + "AndroidManifest.xml"
+LIB = "src-tauri/src/lib.rs"
+PLATFORM_PATH = KT + "AndroidRuntimePaths.kt"
+APPLICATION = KT + "vpn/PolarisApplication.kt"
+PROBE_MANIFEST = "experiments/slint-skia/android/app/src/main/AndroidManifest.xml"
+ANDROID = "{http://schemas.android.com/apk/res/android}"
+
+
+class InvalidHost(RuntimeError):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise InvalidHost(message)
+
+
+def ordered(source, *markers):
+    cursor = 0
+    for marker in markers:
+        cursor = source.find(marker, cursor)
+        if cursor < 0:
+            return False
+        cursor += len(marker)
+    return True
+
+
+def attrs(element, expected):
+    return all(element.get(ANDROID + key) == value for key, value in expected.items())
+
+
+def verify(root, overrides=None):
+    overrides = overrides or {}
+
+    def source(path):
+        return overrides[path] if path in overrides else (root / path).read_text(encoding="utf-8")
+
+    def code(path):
+        return re.sub(r"/\*.*?\*/|//[^\n]*", "", source(path), flags=re.S)
+
+    app = ET.fromstring(source(MANIFEST)).find("application")
+    require(app is not None and attrs(app, {"name": ".vpn.PolarisApplication", "backupAgent": ".PolarisBackupAgent"}), "Application/backup owner")
+    require(ANDROID + "process" not in app.attrib and ANDROID + "directBootAware" not in app.attrib, "same process and storage domain")
+    require(not app.findall("activity-alias") and set(a.get(ANDROID + "name") for a in app.findall("activity")) == {
+        ".MainActivity", ".vpn.QuickConnectActivity",
+    } and len(app.findall("activity")) == 2, "single official host; no alternate Activity")
+    require(not any(m.get(ANDROID + "name") == "android.app.lib_name" for m in app.iter("meta-data")), "no second native entry library")
+
+    def component(tag, name):
+        matches = [e for e in app.findall(tag) if e.get(ANDROID + "name") == name]
+        require(len(matches) == 1, "component ownership: " + name)
+        require(ANDROID + "process" not in matches[0].attrib and ANDROID + "directBootAware" not in matches[0].attrib,
+                "component shares original process and storage: " + name)
+        return matches[0]
+
+    def intent_filter(element, action, categories=()):
+        filters = [
+            f for f in element.findall("intent-filter")
+            if any(a.get(ANDROID + "name") == action for a in f.findall("action"))
+        ]
+        return len(filters) == 1 and {c.get(ANDROID + "name") for c in filters[0].findall("category")} == set(categories)
+
+    main = component("activity", ".MainActivity")
+    require(attrs(main, {"launchMode": "singleTask", "exported": "true", "windowSoftInputMode": "adjustResize"})
+            and intent_filter(main, "android.intent.action.MAIN",
+                              ("android.intent.category.LAUNCHER", "android.intent.category.LEANBACK_LAUNCHER")),
+            "existing sole handset and TV launcher")
+    quick = component("activity", ".vpn.QuickConnectActivity")
+    require(attrs(quick, {"exported": "false", "theme": "@android:style/Theme.NoDisplay"})
+            and not quick.findall("intent-filter"), "QuickConnect remains private and not a launcher")
+    vpn = component("service", ".vpn.PolarisVpnService")
+    require(attrs(vpn, {"exported": "false", "foregroundServiceType": "systemExempted",
+                        "permission": "android.permission.BIND_VPN_SERVICE"})
+            and intent_filter(vpn, "android.net.VpnService"), "VPN Service ownership")
+    tile = component("service", ".vpn.QuickTile")
+    require(attrs(tile, {"exported": "true", "permission": "android.permission.BIND_QUICK_SETTINGS_TILE"})
+            and intent_filter(tile, "android.service.quicksettings.action.QS_TILE"), "system Tile entry")
+    boot = component("receiver", ".vpn.BootReceiver")
+    require(attrs(boot, {"exported": "false"}) and intent_filter(boot, "android.intent.action.BOOT_COMPLETED"), "existing boot receiver")
+    for suffix in ("Small", "Medium"):
+        widget = component("receiver", ".vpn.QuickWidget" + suffix)
+        require(attrs(widget, {"exported": "false"}) and intent_filter(widget, "android.appwidget.action.APPWIDGET_UPDATE"), "existing widget " + suffix)
+    provider = component("provider", "androidx.core.content.FileProvider")
+    require(attrs(provider, {"exported": "false", "grantUriPermissions": "true", "authorities": "${applicationId}.fileprovider"}), "existing private FileProvider")
+
+    probe = ET.fromstring(source(PROBE_MANIFEST)).find("application")
+    require(probe is not None and any(attrs(m, {"name": "android.app.lib_name", "value": "polaris_slint_android_probe"})
+                                     for m in probe.iter("meta-data")), "probe library remains separate")
+    owner = code(LIB)
+    rust_prefix = "src-tauri/src/"
+    sources = {p.relative_to(root).as_posix() for p in (root / rust_prefix).rglob("*.rs")}
+    sources.update(path for path in overrides if path.startswith(rust_prefix) and path.endswith(".rs"))
+    sites = {}
+    for path in sources:
+        parts = Path(path).parts[2:]
+        if "tests" in parts or parts[-1] in {"tests.rs", "test_support.rs"}:
+            continue
+        text = code(path)
+        require(not re.search(r"\b(?:android_main|ANativeActivity_onCreate)\s*\(", text),
+                "no alternate native entry in current product sources")
+        count = len(re.findall(r"\bAppRuntime\s*::\s*new\s*\(", text))
+        if count:
+            sites[path] = count
+    require(sites == {LIB: 1, "src-tauri/src/slint_desktop.rs": 1}
+            and owner.count("app.manage(app_runtime)") == 1,
+            "one official AppRuntime constructor and publisher")
+    require(ordered(owner, "android_tls::assert_ready_before_any_https()", "android_bridge::init()",
+                    "runtime::core_paths::init_base_dir(config_dir.clone())", "AppRuntime::new(config_dir)?",
+                    "app.manage(app_runtime)", "scheduler.start(app.handle().clone())"),
+            "TLS/bridge/config/runtime/dispatcher ordering")
+    require('#[cfg(all(desktop, feature = "slint-desktop-host"))]' in source(LIB)
+            and re.search(r'#\[cfg\(all\(desktop, feature = "slint-desktop-host"\)\)\]\s*pub mod slint_desktop;', source(LIB)),
+            "desktop isolated AppRuntime cannot enter Android")
+    require(ordered(code(APPLICATION), "AndroidNativeAdmissionGate.bootstrap(this)", "BundledRules.prepare(this)",
+                    "PolarisTls.initPlatformVerifier(this)", 'Thread({ ensureSetup() }, "polaris-libbox-setup").start()',
+                    "QuickControls.refresh()"), "Application's pre-Activity setup remains independent")
+    require('System.loadLibrary("polaris_lib")' in code(KT + "PolarisTls.kt"), "TLS binding uses the official Rust library")
+    require("Rust.onFirstActivityCreate()" in code("vendor/wry/src/android/kotlin/WryActivity.kt")
+            and "class MainActivity : TauriActivity()" in code(KT + "MainActivity.kt"),
+            "baseline Wry entry is still the installed owner")
+
+    require('app_dir(AppDirectory::Config, || self.call_resolve("getConfigDir"))'
+            in code("vendor/tauri/src/path/android.rs"), "current Rust Android path adapter")
+    require(ordered(code("vendor/tauri/mobile/android/src/main/java/app/tauri/PathPlugin.kt"),
+                    "fun getConfigDir", "activity.dataDir.absolutePath"), "platform private data root")
+    for file in ("src-tauri/tauri.conf.json", "src-tauri/tauri.android.conf.json"):
+        require("appDirectoriesOverride" not in json.loads(source(file)).get("app", {}), "checked-in app config root must not redirect")
+    require(re.search(r'app_config_dir\(\)\s*\.map\(\|p\| p\.join\("polaris"\)\)', owner), "Rust existing config subdirectory")
+    require('const val RUST_CONFIG_SUBDIR = "polaris"' in code(PLATFORM_PATH)
+            and "fun configRoot(context: Context): File = File(context.dataDir, RUST_CONFIG_SUBDIR)" in code(PLATFORM_PATH),
+            "native root must use the same internal directory without alternate paths")
+    for file, token in (
+        ("SystemStart.kt", "RUST_RUNTIME_CONFIG_FILE"),
+        ("AndroidNativeAdmission.kt", "REQUIRED_MARKER"),
+        ("NativeReconnectNotice.kt", "FILE_NAME"),
+    ):
+        require(f"File(AndroidRuntimePaths.configRoot(context), {token})" in code(KT + "vpn/" + file),
+                "shared root consumer: " + file)
+    require("ui_read::config_snapshot(state.config())" in code("src-tauri/src/commands/config.rs")
+            and "ui_read::runtime_snapshot(state.config(), state.proxy())" in code("src-tauri/src/commands/proxy.rs"),
+            "current UI reads borrow the managed configuration/runtime")
+
+
+def negative_tests(root):
+    mutants = [
+        (MANIFEST, "</application>", '<activity android:name=".OtherNativeActivity" /></application>',
+         "single official host"),
+        (MANIFEST, "</application>", '<meta-data android:name="android.app.lib_name" android:value="polaris_slint_android_probe" /></application>',
+         "no second native entry library"),
+        (MANIFEST, 'android:foregroundServiceType="systemExempted"', 'android:foregroundServiceType="dataSync"',
+         "VPN Service ownership"),
+        (MANIFEST, 'android:name=".vpn.BootReceiver"', 'android:name=".vpn.BootReceiver" android:process=":boot"',
+         "component shares original process"),
+        (LIB, "app.manage(app_runtime);", "app.manage(app_runtime);\n let _ = AppRuntime::new(config_dir);",
+         "one official AppRuntime"),
+        (LIB, "runtime::core_paths::init_base_dir(config_dir.clone());", "",
+         "TLS/bridge/config/runtime/dispatcher ordering"),
+        (PLATFORM_PATH, "context.dataDir", "context.filesDir", "native root must use"),
+        (KT + "vpn/AndroidNativeAdmission.kt", "AndroidRuntimePaths.configRoot(context)", "context.filesDir",
+         "shared root consumer"),
+    ]
+    for path, old, new, expected in mutants:
+        src = (root / path).read_text(encoding="utf-8")
+        require(src.count(old) == 1, "negative fixture anchor changed")
+        try:
+            verify(root, {path: src.replace(old, new)})
+        except InvalidHost as error:
+            require(expected in str(error), f"wrong rejection: {error}")
+        else:
+            raise InvalidHost(f"negative fixture escaped: {expected}")
+    try:
+        verify(root, {"src-tauri/src/second_android_owner.rs": "fn init() { let _ = AppRuntime::new(root); }"})
+    except InvalidHost as error:
+        require("one official AppRuntime" in str(error), f"wrong rejection: {error}")
+    else:
+        raise InvalidHost("negative fixture escaped: an additional runtime source")
+    return len(mutants) + 1
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", type=Path, default=ROOT)
+    parser.add_argument("--negative-tests", action="store_true")
+    args = parser.parse_args()
+    try:
+        verify(args.repo)
+        print("PASS: current single Android owner, private config root and system components; native cutover not authorized")
+        if args.negative_tests:
+            n = negative_tests(args.repo)
+            print(f"PASS: {n}/{n} ownership mutations rejected")
+    except (InvalidHost, OSError, ET.ParseError, json.JSONDecodeError) as error:
+        parser.exit(1, f"Android host guard: {error}\n")

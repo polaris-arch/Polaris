@@ -2,6 +2,7 @@
 package com.polaris2.app.vpn
 
 import android.content.Context
+import com.polaris2.app.AndroidRuntimePaths
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -42,9 +43,6 @@ import org.json.JSONObject
 internal object SystemStart {
     private const val TAG = "PolarisSystemStart"
 
-    /** Rust `lib.rs` setup 里 `app_config_dir().join("polaris")` 的那一段。A13 逐字对拍。 */
-    private const val RUST_CONFIG_SUBDIR = "polaris"
-
     /** Rust `ProxyRuntime::runtime_config_path` 的文件名。A13 逐字对拍。 */
     private const val RUST_RUNTIME_CONFIG_FILE = "singbox-runtime.json"
 
@@ -77,13 +75,13 @@ internal object SystemStart {
     fun generation(): Long = disconnectGeneration
 
     private fun runtimeConfig(context: Context): File =
-        File(File(context.dataDir, RUST_CONFIG_SUBDIR), RUST_RUNTIME_CONFIG_FILE)
+        File(AndroidRuntimePaths.configRoot(context), RUST_RUNTIME_CONFIG_FILE)
 
     private fun quickConnectFile(context: Context): File =
-        File(File(context.dataDir, RUST_CONFIG_SUBDIR), QUICK_CONNECT_FILE)
+        File(AndroidRuntimePaths.configRoot(context), QUICK_CONNECT_FILE)
 
     private fun managedMarker(context: Context): File =
-        File(File(context.dataDir, RUST_CONFIG_SUBDIR), MANAGED_MARKER_FILE)
+        File(AndroidRuntimePaths.configRoot(context), MANAGED_MARKER_FILE)
 
     /** Only ENOENT proves legacy admission. Any other stat failure remains unknown and blocks. */
     fun requireLegacyAllowed(context: Context) {
@@ -218,7 +216,7 @@ internal object SystemStart {
         runCatching { JSONObject(quickConnectFile(context).readText()) }.getOrDefault(JSONObject())
 
     private fun quickTrafficFile(context: Context): File =
-        File(File(context.dataDir, RUST_CONFIG_SUBDIR), QUICK_TRAFFIC_FILE)
+        File(AndroidRuntimePaths.configRoot(context), QUICK_TRAFFIC_FILE)
 
     fun trafficTotal(context: Context): WidgetTraffic = runCatching {
         WidgetTraffic.fromJson(JSONObject(quickTrafficFile(context).readText()))
@@ -234,7 +232,7 @@ internal object SystemStart {
         return requireUserStart(
             lastStartDigestFile(context),
             runtimeConfig(context),
-            File(File(context.dataDir, RUST_CONFIG_SUBDIR), RUST_USER_CONFIG_FILE),
+            File(AndroidRuntimePaths.configRoot(context), RUST_USER_CONFIG_FILE),
             quickConnect(context).optString("configDigest"),
             MainDualModeEndpointTombstone,
         )

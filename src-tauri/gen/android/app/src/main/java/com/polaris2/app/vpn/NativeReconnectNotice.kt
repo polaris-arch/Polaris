@@ -2,6 +2,7 @@ package com.polaris2.app.vpn
 
 import android.app.Notification
 import android.content.Context
+import com.polaris2.app.AndroidRuntimePaths
 import java.io.File
 
 /** Process-scoped reason read by Rust's proxy status projection on app resume. */
@@ -9,7 +10,7 @@ internal object NativeReconnectNotice {
     // Same app_config_dir()/polaris as Rust ProxyRuntime::config.dir().
     private const val FILE_NAME = "native-reconnect-required"
     const val NOTIFICATION_ID = 39091
-    private fun marker(context: Context) = File(File(context.dataDir, "polaris"), FILE_NAME)
+    private fun marker(context: Context) = File(AndroidRuntimePaths.configRoot(context), FILE_NAME)
 
     @Synchronized fun clear(context: Context) {
         clear(marker(context))
