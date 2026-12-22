@@ -6,6 +6,16 @@ export function macosInfoOverrideViolations(config) {
     : [`bundle.macOS.infoPlist must bind "${macosInfoOverrideSource}"`];
 }
 
+export const macosBundleIconSource = '../packaging/macos-metadata/icon.icns';
+
+export function macosBundleIconViolations(config) {
+  const sources = config.bundle?.icon;
+  const icns = Array.isArray(sources)
+    ? sources.filter(path => typeof path === 'string' && path.endsWith('.icns')) : [];
+  return icns.length === 1 && icns[0] === macosBundleIconSource ? []
+    : [`bundle.icon must bind the single macOS ICNS input "${macosBundleIconSource}"`];
+}
+
 const locales = ['en', 'zh-Hans', 'zh-Hant', 'ru', 'fa'];
 
 export const macosInfoLocalizationRows = Object.freeze(locales.map(locale => {

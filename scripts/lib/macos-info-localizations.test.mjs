@@ -3,7 +3,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { macosInfoLocalizationRows, macosInfoLocalizationViolations, macosInfoOverrideSource, macosInfoOverrideViolations } from './macos-info-localizations.mjs';
+import { macosBundleIconSource, macosBundleIconViolations, macosInfoLocalizationRows, macosInfoLocalizationViolations, macosInfoOverrideSource, macosInfoOverrideViolations } from './macos-info-localizations.mjs';
 import { classifyImpact } from '../classify-ci-impact.mjs';
 
 const sourceRoot = fileURLToPath(new URL('../../src-tauri/', import.meta.url));
@@ -86,5 +86,32 @@ test('both macOS producers inherit the relocated metadata override without losin
   for (const infoPlist of [old, null, 'Info.plist']) {
     cfg.bundle.macOS.infoPlist = infoPlist;
     assert.equal(macosInfoOverrideViolations(cfg).length, 1);
+  }
+});
+
+test('both Mac producers inherit the same ICNS basename without changing other icons', () => {
+  const cfg = config();
+  assert.deepEqual(macosBundleIconViolations(cfg), []);
+  assert.equal(lstatSync(join(sourceRoot, 'icons/icon.icns'), { throwIfNoEntry: false }), undefined);
+  const canonical = join(sourceRoot, macosBundleIconSource);
+  assert.ok(lstatSync(canonical).isFile());
+  const icon = readFileSync(canonical);
+  assert.equal(icon.subarray(0, 4).toString('ascii'), 'icns');
+  assert.equal(icon.readUInt32BE(4), icon.length);
+  assert.deepEqual(cfg.bundle.icon.filter(path => !path.endsWith('.icns')),
+    ['icons/32x32.png', 'icons/128x128.png', 'icons/icon.ico']);
+  assert.equal(cfg.bundle.windows.nsis.installerIcon, 'icons/icon.ico');
+  for (const arch of ['arm64', 'x64']) {
+    const overlay = JSON.parse(readFileSync(join(sourceRoot, `tauri.macos-${arch}.conf.json`), 'utf8'));
+    assert.equal(overlay.bundle.icon, undefined);
+  }
+  const impact = classifyImpact([macosBundleIconSource.slice(3)]);
+  assert.deepEqual(impact.platforms, ['macos-arm64', 'macos-x64']);
+  assert.equal(impact.android, false);
+  assert.equal(impact.preflight, true);
+  assert.deepEqual(impact.unregisteredScopes, []);
+  for (const icns of [[], ['icons/icon.icns'], [macosBundleIconSource, 'duplicate.icns']]) {
+    cfg.bundle.icon = icns;
+    assert.equal(macosBundleIconViolations(cfg).length, 1);
   }
 });

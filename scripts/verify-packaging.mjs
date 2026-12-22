@@ -73,7 +73,7 @@ import { execFileSync } from 'child_process';
 import { join, dirname, resolve, basename, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { macOpenGuideViolations } from './lib/macos-open-guide.mjs';
-import { macosInfoLocalizationRows, macosInfoLocalizationViolations, macosInfoOverrideViolations } from './lib/macos-info-localizations.mjs';
+import { macosBundleIconViolations, macosInfoLocalizationRows, macosInfoLocalizationViolations, macosInfoOverrideViolations } from './lib/macos-info-localizations.mjs';
 import { appImageRuntimeViolations } from './postprocess-appimage.mjs';
 import { inspectFormalArtifact, rejectWindowsReparsePoints, verifyFormalArtifactBytes } from './lib/formal-package-selection.mjs';
 import { verifyCronetPayload } from './lib/cronet-payload.mjs';
@@ -410,6 +410,7 @@ function checkConfs() {
     return;
   }
   for (const violation of linuxDebBindingViolations(base)) fail(`tauri.conf.json: ${violation}`);
+  for (const violation of macosBundleIconViolations(base)) fail(`tauri.conf.json: ${violation}`);
   for (const violation of macosInfoOverrideViolations(base)) fail(`tauri.conf.json: ${violation}`);
   for (const violation of macosInfoLocalizationViolations(base)) fail(`tauri.conf.json: ${violation}`);
   const desktopResources = new Map([['tauri.conf.json', baseResources]]);
