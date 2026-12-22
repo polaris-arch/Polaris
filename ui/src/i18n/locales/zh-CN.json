@@ -3081,7 +3081,10 @@
   "meshInbound": {
     "title": "隧道入站连接策略",
     "pendingApply": "在更新生效前，运行中的隧道继续使用当前入站策略。",
-    "legacy": "全部端口（默认）",
+    "legacy": "本机全部端口（默认）",
+    "lanForward": "转发到局域网",
+    "lanForwardHint": "目标 CIDR 用逗号分隔。对端还需要有经本机到达这些网段的路由。",
+    "lanForwardInvalid": "请至少填写一个有效的 IPv4 或 IPv6 目标 CIDR。目标不能是默认路由（/0）或回环地址。",
     "block": "拒绝隧道转交的连接",
     "allowlist": "只允许指定连接",
     "emptyBlocks": "允许列表为空时，所有隧道转交的连接均被拒绝。",

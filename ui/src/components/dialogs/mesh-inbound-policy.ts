@@ -1,6 +1,11 @@
 /** Shared mesh inbound policy normalization and validation for desktop and mobile. */
 import type { MeshInboundGrant, MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import { isValidIpCidr, validateRuleValue } from '@/domain/rules';
+import type { FieldSpec } from './field-spec';
+
+export const MESH_LAN_FORWARD_FIELD = {
+  t: 'switch', k: 'meshLanForward', label: 'meshInbound.lanForward', hint: 'meshInbound.lanForwardHint',
+} satisfies FieldSpec;
 
 export const newMeshInboundGrant = (): MeshInboundGrant => ({
   sourceCidrs: [], network: 'both', ports: ['1-65535'], target: 'local',
@@ -36,8 +41,18 @@ const loopbackOnly = (cidr: string): boolean => {
     (mapped[1] === '0' && mapped[2] === '0' && prefix === 128);
 };
 
+function validLanTarget(cidr: string): boolean {
+  return validCidr(cidr) && Number(cidr.split('/')[1]) > 0 && !loopbackOnly(cidr);
+}
+
 export function normalizeMeshInboundPolicy(policy: MeshInboundPolicy | undefined): MeshInboundPolicy | undefined {
   if (!policy || policy.mode === 'block') return policy;
+  if (policy.mode === 'services') {
+    const targetCidrs = clean(policy.targetCidrs);
+    if (policy.forward) return { ...policy, targetCidrs };
+    const retained = targetCidrs.filter(validLanTarget);
+    return retained.length ? { ...policy, targetCidrs: retained } : undefined;
+  }
   return {
     mode: 'allowlist',
     rules: policy.rules.map((rule) => ({
@@ -60,6 +75,12 @@ export function meshInboundPolicyError(
     return 'meshInbound.unsupported';
   }
   if (policy.mode === 'block') return null;
+  if (policy.mode === 'services') {
+    if (protocol === 'tailscale') return 'meshInbound.unsupported';
+    return policy.forward && (!policy.targetCidrs.length || policy.targetCidrs.some((cidr) => !validLanTarget(cidr)))
+      ? 'meshInbound.lanForwardInvalid'
+      : null;
+  }
   if (protocol === 'wireguard' && (!wgAddresses.length || wgAddresses.some((cidr) =>
     !validCidr(cidr) || !cidr.endsWith(cidr.includes(':') ? '/128' : '/32')
   ))) return 'meshInbound.wgHostPrefix';

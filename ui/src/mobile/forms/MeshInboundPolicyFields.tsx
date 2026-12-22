@@ -5,7 +5,8 @@ import { revealElement, useRevealAfterCommit } from '@/components/reveal';
 import { MobileInfo } from '../MobileInfo';
 import { MobileSelect } from '../MobileSelect';
 import { FormGroup } from './FormGroup';
-import { meshInboundHelp, newMeshInboundGrant } from '@/components/dialogs/mesh-inbound-policy';
+import { MobileField } from './FormFields';
+import { MESH_LAN_FORWARD_FIELD, meshInboundHelp, newMeshInboundGrant } from '@/components/dialogs/mesh-inbound-policy';
 
 const split = (text: string): string[] => text.split(/[\n,]/).map((part) => part.trim());
 
@@ -31,7 +32,8 @@ export function MeshInboundPolicyFields({ value, onChange, errorKey, errorVersio
       setOpen(true);
     }
   }, [errorKey, errorVersion]);
-  const mode = value?.mode ?? 'legacy';
+  const services = value?.mode === 'services' ? value : undefined;
+  const mode = value?.mode === 'services' ? 'legacy' : value?.mode ?? 'legacy';
   const modeKey = mode === 'legacy' ? 'meshInbound.legacy'
     : mode === 'block' ? 'meshInbound.block' : 'meshInbound.allowlist';
   const rules = value?.mode === 'allowlist' ? value.rules : [];
@@ -58,6 +60,17 @@ export function MeshInboundPolicyFields({ value, onChange, errorKey, errorVersio
         </MobileSelect>
         {errorKey && <p className="m-form-err" role="alert">{t(errorKey)}</p>}
       </div>
+      {mode === 'legacy' && protocol !== 'tailscale' && <>
+        <MobileField spec={MESH_LAN_FORWARD_FIELD} value={services?.forward} t={t}
+          onChange={(forward) => onChange({ mode: 'services', forward: forward === true, targetCidrs: services?.targetCidrs ?? [] })} />
+        {services?.forward && <div className="m-form-row">
+          <label className="m-form-label" htmlFor={`${idPrefix}-mesh-lan-cidrs`}>{t('meshInbound.destCidrs')}</label>
+          <input id={`${idPrefix}-mesh-lan-cidrs`} className="m-form-input mono" dir="ltr" spellCheck={false}
+            value={services.targetCidrs.join(',')}
+            onChange={(event) => onChange({ ...services, targetCidrs: event.target.value.split(',') })}
+            placeholder="192.168.1.0/24, fd12:3456::/64" />
+        </div>}
+      </>}
       {mode === 'allowlist' && <>
         {rules.length === 0 && <p className="m-form-hint">{t('meshInbound.emptyBlocks')}</p>}
         {rules.map((rule, index) => <div key={index} className="m-form-row m-mesh-policy-rule">

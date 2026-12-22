@@ -27,6 +27,29 @@ describe('mesh inbound policy editor boundary', () => {
     expect(server).not.toHaveProperty('meshInboundPolicy');
   });
 
+  it('validates explicit destinations in default services mode', () => {
+    const normalized = normalizeMeshInboundPolicy({
+      mode: 'services', forward: true, targetCidrs: [' 192.168.1.23/32 ', 'fd12:3456::23/128'],
+    });
+    expect(normalized).toEqual({ mode: 'services', forward: true, targetCidrs: ['192.168.1.23/32', 'fd12:3456::23/128'] });
+    for (const protocol of ['wireguard', 'openconnect', 'openvpn-client', 'ikev2-client', 'masque-client'] as const) {
+      expect(meshInboundPolicyError(normalized, protocol)).toBeNull();
+    }
+    expect(meshInboundPolicyError(normalized, 'tailscale')).toBe('meshInbound.unsupported');
+    for (const targetCidrs of [[], ['192.0.2.1'], ['192.0.2.1/0'], ['::/0'], ['127.0.0.1/32'], ['::1/128'], ['::ffff:127.0.0.1/128']]) {
+      expect(meshInboundPolicyError({ mode: 'services', forward: true, targetCidrs }, 'wireguard'))
+        .toBe('meshInbound.lanForwardInvalid');
+    }
+  });
+
+  it('omits the default when off and retains only valid destinations from an edited draft', () => {
+    expect(normalizeMeshInboundPolicy({ mode: 'services', forward: false, targetCidrs: [] })).toBeUndefined();
+    const targetCidrs = ['192.168.1.0/24', 'invalid', ' ', 'fd12::/64', '::/0'];
+    expect(normalizeMeshInboundPolicy({ mode: 'services', forward: false, targetCidrs })).toEqual({
+      mode: 'services', forward: false, targetCidrs: ['192.168.1.0/24', 'fd12::/64'],
+    });
+  });
+
   it('requires source, port, and WG host prefixes for an allowlist', () => {
     expect(meshInboundPolicyError(grant({ sourceCidrs: [] }), 'tailscale')).toBe('meshInbound.sourceInvalid');
     expect(meshInboundPolicyError(grant({ ports: [] }), 'tailscale')).toBe('meshInbound.portInvalid');

@@ -3081,7 +3081,10 @@
   "meshInbound": {
     "title": "Tunnel Inbound Connection Policy",
     "pendingApply": "A running tunnel keeps using its current inbound policy until the update takes effect.",
-    "legacy": "All ports (default)",
+    "legacy": "All local ports (default)",
+    "lanForward": "Forward to the local network",
+    "lanForwardHint": "Enter the destination CIDRs separated by commas. Peers need routes to these destinations through this device.",
+    "lanForwardInvalid": "Enter at least one valid IPv4 or IPv6 CIDR. Default routes (/0) and loopback destinations are unsupported.",
     "block": "Block Tunnel-Delivered Connections",
     "allowlist": "Allow Specified Connections Only",
     "emptyBlocks": "An empty allowlist blocks all tunnel-delivered connections.",

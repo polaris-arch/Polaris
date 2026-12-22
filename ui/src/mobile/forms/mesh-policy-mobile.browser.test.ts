@@ -32,12 +32,23 @@ import '/src/mobile/redesign.css';
 import '/src/mobile/screens/rules/rules-redesign.css';
 import '/src/mobile/connections/connections-redesign.css';
 await i18nReady;
-const mode = new URLSearchParams(location.search).get('mode') || 'ts';
-const observed = new URLSearchParams(location.search).has('observed');
-const policy = { mode: 'allowlist', rules: [{ sourceCidrs: ['10.0.0.2/32'], network: 'tcp', ports: ['443'], target: 'local' }] };
+const query = new URLSearchParams(location.search);
+const mode = query.get('mode') || 'ts';
+const observed = query.has('observed');
+const policy = query.has('lan') ? undefined : { mode: 'allowlist', rules: [
+  { sourceCidrs: ['10.0.0.2/32'], network: 'tcp', ports: ['443'], target: 'local' },
+] };
 const common = { name: mode + ' node', address: '203.0.113.7', port: 443, meshInboundPolicy: policy };
+const clients = {
+  'masque-client': { masqueClientSettings: {} },
+  openconnect: { openconnectSettings: { username: 'fixture', password: 'synthetic', flavor: 'anyconnect' } },
+  'openvpn-client': { openvpnClientSettings: { username: 'fixture', password: 'synthetic',
+    tls: { certificate: ['-----BEGIN CERTIFICATE-----', 'SYNTHETIC', '-----END CERTIFICATE-----'] } } },
+  'ikev2-client': { ikev2ClientSettings: { pre_shared_key: 'synthetic-key' } },
+};
+const protocol = query.get('protocol') || 'masque-client';
 const base = mode === 'node'
-  ? { ...common, id: 'oc-1', protocol: 'masque-client', masqueClientSettings: {} }
+  ? { ...common, id: 'oc-1', protocol, ...clients[protocol] }
   : mode === 'wg'
   ? { ...common, id: 'wg-1', protocol: 'wireguard', port: 51820, wireguardSettings: {
       privateKey: 'synthetic-private', localAddress: ['10.0.0.2/32'], peerPublicKey: 'synthetic-public' } }
@@ -137,6 +148,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile mesh inbound p
       try {
         await page.goto(`${origin}/__mesh-policy?mode=${mode}`);
         await page.getByText('授权规则 1').waitFor();
+        expect(await page.getByRole('switch', { name: '转发到局域网' }).count()).toBe(0);
         await page.locator('.m-form-foot .primary').click();
         await page.waitForFunction(() => (window as any).__meshPolicyTest.saved.length === 1);
         const saved = await page.evaluate(() => (window as any).__meshPolicyTest.saved[0] as UserConfig);
@@ -146,6 +158,32 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile mesh inbound p
         ] });
         if (mode === 'ts') expect(saved.servers[0].tailscaleSettings?.sourceTag).toBe('imported');
         expect(pageErrors).toEqual([]);
+      } finally { await page.close(); }
+    }, 30_000);
+  }
+
+  for (const protocol of ['wireguard', 'openconnect', 'openvpn-client', 'ikev2-client', 'masque-client'] as const) {
+    it(`${protocol} opens with local services and saves explicitly enabled LAN destinations`, async () => {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
+      try {
+        const mode = protocol === 'wireguard' ? 'wg' : 'node';
+        await page.goto(`${origin}/__mesh-policy?mode=${mode}&protocol=${protocol}&lan`);
+        await page.getByRole('button', { name: /隧道入站连接策略 · 本机全部端口/ }).click();
+        const switcher = page.getByRole('switch', { name: '转发到局域网' });
+        const destination = page.locator('input[id$="-mesh-lan-cidrs"]');
+        expect(await switcher.getAttribute('aria-checked')).toBe('false');
+        expect(await destination.count()).toBe(0);
+        await switcher.click();
+        await destination.fill('192.168.1.0/24');
+        await destination.press('End');
+        await destination.pressSequentially(', fd12::/64');
+        expect(await destination.inputValue()).toBe('192.168.1.0/24, fd12::/64');
+        await page.locator('.m-form-foot .primary').click();
+        await page.waitForFunction(() => (window as any).__meshPolicyTest.saved.length === 1);
+        const saved = await page.evaluate(() => (window as any).__meshPolicyTest.saved[0] as UserConfig);
+        expect(saved.servers[0].meshInboundPolicy).toEqual({
+          mode: 'services', forward: true, targetCidrs: ['192.168.1.0/24', 'fd12::/64'],
+        });
       } finally { await page.close(); }
     }, 30_000);
   }

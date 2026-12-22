@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import type { MeshInboundGrant, MeshInboundPolicy } from '@/contracts/types';
 import { InfoIcon } from '../InfoIcon';
 import { Csel } from './Csel';
-import { meshInboundHelp, newMeshInboundGrant } from './mesh-inbound-policy';
+import { FieldRenderer } from './FieldSpec';
+import { MESH_LAN_FORWARD_FIELD, meshInboundHelp, newMeshInboundGrant } from './mesh-inbound-policy';
 export { normalizeMeshInboundPolicy, meshInboundPolicyError, applyMeshInboundPolicy } from './mesh-inbound-policy';
 
 const split = (text: string): string[] => text.split(/[\n,]/).map((part) => part.trim());
@@ -15,7 +16,8 @@ export function MeshInboundPolicyEditor({ value, onChange, idPrefix, tailscale =
   tailscale?: boolean;
 }) {
   const { t } = useTranslation();
-  const mode = value?.mode ?? 'legacy';
+  const services = value?.mode === 'services' ? value : undefined;
+  const mode = value?.mode === 'services' ? 'legacy' : value?.mode ?? 'legacy';
   const rules = value?.mode === 'allowlist' ? value.rules : [];
   const edit = (index: number, next: MeshInboundGrant) => onChange({
     mode: 'allowlist', rules: rules.map((rule, i) => i === index ? next : rule),
@@ -37,6 +39,17 @@ export function MeshInboundPolicyEditor({ value, onChange, idPrefix, tailscale =
         ]}
         onChange={(next) => onChange(next === 'legacy' ? undefined : next === 'block' ? { mode: 'block' } : { mode: 'allowlist', rules: [] })}
       />
+      {mode === 'legacy' && !tailscale && <>
+        <FieldRenderer spec={MESH_LAN_FORWARD_FIELD} value={services?.forward}
+          onChange={(forward) => onChange({ mode: 'services', forward: forward === true, targetCidrs: services?.targetCidrs ?? [] })} />
+        {services?.forward && <>
+          <label className="fld-l" htmlFor={`${idPrefix}-mesh-lan-cidrs`}>{t('meshInbound.destCidrs')}</label>
+          <input id={`${idPrefix}-mesh-lan-cidrs`} className="input mono" dir="ltr" spellCheck={false}
+            value={services.targetCidrs.join(',')}
+            onChange={(event) => onChange({ ...services, targetCidrs: event.target.value.split(',') })}
+            placeholder="192.168.1.0/24, fd12:3456::/64" />
+        </>}
+      </>}
       {mode === 'allowlist' && <>
         {rules.length === 0 && <div className="warn-line" role="status">{t('meshInbound.emptyBlocks')}</div>}
         {rules.map((rule, index) => <div key={index} className="fld">

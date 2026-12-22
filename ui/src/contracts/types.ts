@@ -373,6 +373,7 @@ export interface ServerConfig {
 }
 
 export type MeshInboundPolicy =
+  | { mode: 'services'; forward: boolean; targetCidrs: string[] }
   | { mode: 'block' }
   | { mode: 'allowlist'; rules: MeshInboundGrant[] };
 
