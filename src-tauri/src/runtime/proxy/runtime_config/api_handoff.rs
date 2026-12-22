@@ -7,6 +7,9 @@ use std::sync::{
 };
 use tokio::sync::Notify;
 
+mod dashboard_launch;
+pub(crate) use dashboard_launch::VerifiedDashboardEndpoint;
+
 const PROTOCOL: &str = "listener-handoff-hmac-v1";
 const HANDOFF_AUTH_LIFETIME: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
@@ -966,14 +969,14 @@ impl ProxyRuntime {
     /// The dashboard stays bound to one verified API listener, even across a same-port handoff.
     pub(crate) fn verified_dashboard_endpoint(
         &self,
-    ) -> Option<(Arc<ApiRelayEpoch>, u16, String, bool)> {
+    ) -> Option<VerifiedDashboardEndpoint> {
         let _publication = self.gate.lock_generation_publication();
         if !self.core_running() {
             return None;
         }
         self.with_verified_runtime_api_baseline(|b| {
             let e = b.management.as_ref().filter(|e| !e.secret.is_empty())?;
-            Some((
+            Some(VerifiedDashboardEndpoint::new(
                 b.api_epoch.clone(),
                 e.port,
                 e.secret.clone(),

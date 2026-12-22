@@ -54,7 +54,9 @@ pub(super) async fn apply_dashboard_toggle(
         })
         .unwrap();
     assert_eq!(
-        rt.verified_dashboard_endpoint().unwrap().3,
+        rt.verified_dashboard_endpoint()
+            .unwrap()
+            .enabled_for_native_verification(),
         !enabled,
         "saving a draft preserves the confirmed serving state"
     );
@@ -77,7 +79,10 @@ pub(super) async fn apply_dashboard_toggle(
                 .status,
             "cancelled"
         );
-        assert!(!rt.verified_dashboard_endpoint().unwrap().3);
+        assert!(!rt
+            .verified_dashboard_endpoint()
+            .unwrap()
+            .enabled_for_native_verification());
         choice = rt.apply_pending_transaction(None).await;
         assert_eq!(choice.status, "impactConfirmationRequired");
     }
@@ -108,5 +113,7 @@ pub(super) async fn apply_dashboard_toggle(
         .await
         .unwrap()
         .is_empty());
-    rt.verified_dashboard_endpoint().unwrap().3
+    rt.verified_dashboard_endpoint()
+        .unwrap()
+        .enabled_for_native_verification()
 }

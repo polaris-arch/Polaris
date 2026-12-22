@@ -102,7 +102,7 @@ async fn reconcile_dashboard_window(
         return ApiResponse::ok(json!({ "ok": false }));
     };
     let opening = intent.is_user_open();
-    let (parsed, api_url, script, binding) = loop {
+    let (parsed, launch, binding) = loop {
         let close_revision = DASHBOARD_CLOSE_REVISION.stamp();
         if !intent.accepts_close_stamp(close_revision) {
             // This task was queued before a user close. Even if the user
@@ -119,17 +119,17 @@ async fn reconcile_dashboard_window(
             *active = None;
             return ApiResponse::ok(json!({ "ok": false }));
         }
-        let Some((epoch, port, secret, enabled)) = app
+        let Some(endpoint) = app
             .state::<AppRuntime>()
             .proxy()
             .verified_dashboard_endpoint()
         else {
             return ApiResponse::ok(json!({ "ok": false }));
         };
-        if !intent.accepts_endpoint(&epoch) {
+        if !intent.accepts_endpoint(endpoint.epoch()) {
             return ApiResponse::ok(json!({ "ok": false }));
         }
-        if !enabled {
+        let Some(launch) = endpoint.into_launch_document(language) else {
             if !opening {
                 if let Some(window) = window {
                     if let Err(e) = window.destroy() {
@@ -139,22 +139,19 @@ async fn reconcile_dashboard_window(
                 *active = None;
             }
             return ApiResponse::ok(json!({ "ok": false }));
-        }
-        let bare = format!("127.0.0.1:{port}");
-        let api_url = format!("http://{bare}");
-        let parsed = match format!("{api_url}/dashboard/").parse::<tauri::Url>() {
+        };
+        let parsed = match launch.page_url().parse::<tauri::Url>() {
             Ok(u) => u,
             Err(e) => return ApiResponse::err(format!("面板 URL 非法：{e}")),
         };
-        let script = build_dashboard_preload_script(&bare, &secret, language);
         let binding = DashboardBinding::new(
-            epoch,
-            Sha256::digest(script.as_bytes()).into(),
+            Arc::clone(launch.epoch()),
+            Sha256::digest(launch.preload_script().as_bytes()).into(),
             language,
             close_revision,
         );
         let Some(win) = window else {
-            break (parsed, api_url, script, binding);
+            break (parsed, launch, binding);
         };
         if active.as_ref().is_some_and(|b| b.matches_preload(&binding)) {
             if opening {
@@ -183,7 +180,7 @@ async fn reconcile_dashboard_window(
         }
     };
     // 仅允许停留在本地 api service 源（`http://127.0.0.1:<port>/…`）；跨源 http(s) 拦下。内部 scheme 放行。
-    let allowed_prefix = format!("{api_url}/");
+    let allowed_prefix = launch.allowed_http_prefix().to_owned();
     let navigation_app = app.clone();
     let navigation_epoch = Arc::clone(binding.epoch());
     let mut builder =
@@ -195,7 +192,7 @@ async fn reconcile_dashboard_window(
             .inner_size(1100.0, 760.0)
             .min_inner_size(800.0, 600.0)
             // preload 等价：document-start 于面板同源预写 localStorage（读前已写）。
-            .initialization_script(&script)
+            .initialization_script(launch.preload_script())
             // 同一条 preload 通道再挂一次系统右键菜单禁用（面板是第三方产物，改不了它的 JS）。
             .initialization_script(DISABLE_CONTEXT_MENU_SCRIPT)
             .on_navigation(move |u| {
@@ -256,32 +253,6 @@ fn map_locale_to_dashboard_lang(locale: Option<&str>) -> &'static str {
     } else {
         "en"
     }
-}
-
-/// 构造面板 preload 脚本（注入 localStorage 后端连接）。payload 经 serde_json **双重序列化**嵌为 JS 字符串字面量
-/// （secret 含引号/反斜杠也不破——serde 产的字符串本身即合法 JS 字面量），杜绝脚本注入。对齐 上游 `dashboard-preload.ts`。
-fn build_dashboard_preload_script(bare_url: &str, secret: &str, lang: &str) -> String {
-    // 单一 server（id 固定即可，面板按 activeId 选中）。
-    const SERVER_ID: &str = "polaris";
-    let servers_val = json!({
-        "servers": [{ "id": SERVER_ID, "name": "", "url": bare_url, "secret": secret }],
-        "activeId": SERVER_ID,
-    });
-    let legacy_val = json!({ "url": bare_url, "secret": secret });
-    // localStorage 值须为 string → 先 stringify 成 JSON 字符串，再序列化成 JS 字符串字面量嵌入脚本。
-    let servers_lit =
-        serde_json::to_string(&servers_val.to_string()).unwrap_or_else(|_| "\"\"".into());
-    let legacy_lit =
-        serde_json::to_string(&legacy_val.to_string()).unwrap_or_else(|_| "\"\"".into());
-    let lang_lit = serde_json::to_string(lang).unwrap_or_else(|_| "\"en\"".into());
-    let origin_lit = json!(format!("http://{bare_url}"));
-    format!(
-        "(function(){{try{{if(window.location.origin!=={origin_lit})return;var ls=window.localStorage;if(!ls)return;\
-ls.setItem('sing-box-dashboard.servers',{servers_lit});\
-ls.setItem('sing-box-dashboard.server',{legacy_lit});\
-if(!ls.getItem('sing-box-dashboard.language')){{ls.setItem('sing-box-dashboard.language',{lang_lit});}}\
-}}catch(e){{}}}})();"
-    )
 }
 
 /// 面板窗的系统右键菜单禁用脚本（document-start 注入）—— 本仓第四个 webview 入口。

@@ -784,7 +784,10 @@ async fn real_core_hot_switch_keeps_pid() {
         mixed2,
         "timer must use the exact confirmed snapshot and commit R only after core readiness"
     );
-    assert!(!rt.verified_dashboard_endpoint().unwrap().3);
+    assert!(!rt
+        .verified_dashboard_endpoint()
+        .unwrap()
+        .enabled_for_native_verification());
     println!("[④] 旧核已退、新核监听 {mixed2} → 重启路径完好 ✓");
 
     rt.stop().await.expect("停核应成功");

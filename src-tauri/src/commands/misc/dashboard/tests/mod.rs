@@ -13,36 +13,9 @@ fn dashboard_lang_maps_by_prefix() {
     assert_eq!(map_locale_to_dashboard_lang(None), "en");
 }
 
-/// preload 脚本：写两个权威键 + 语言键；且**含引号的 secret 经双重序列化后不破坏脚本**（防注入）。
-/// 变异门：把 `serde_json::to_string(&…to_string())` 退成裸拼接 → 含 `"` 的 secret 会截断字面量 →
-/// 解析出的 JSON 不再含完整 secret → 下面 `payload["secret"]` 断言转红。
 #[test]
-fn dashboard_preload_script_injects_keys_and_escapes_secret() {
-    let evil_secret = r#"a"b\c'd"#; // 引号 + 反斜杠 + 单引号
-    let s = build_dashboard_preload_script("127.0.0.1:9090", evil_secret, "zh-Hans");
-    assert!(s.contains("sing-box-dashboard.servers"));
-    assert!(s.contains("sing-box-dashboard.server'"), "须写旧版迁移键");
-    assert!(s.contains("sing-box-dashboard.language"));
-    let origin_check = s
-        .find("window.location.origin!==\"http://127.0.0.1:9090\"")
-        .unwrap();
-    assert!(origin_check < s.find("window.localStorage").unwrap());
-
-    // 提取 servers setItem 的 JS 字面量 → 反序列化两层 → 校验 secret/url 完整无损。
-    let marker = "ls.setItem('sing-box-dashboard.servers',";
-    let start = s.find(marker).unwrap() + marker.len();
-    let rest = &s[start..];
-    let end = rest.find(");").unwrap();
-    let js_literal = &rest[..end]; // 形如 "{\"servers\":[…]}"（含外层引号的 JS 字符串字面量）
-    let inner_json: String =
-        serde_json::from_str(js_literal).expect("外层字面量应为合法 JSON 字符串");
-    let payload: Value = serde_json::from_str(&inner_json).expect("内层应为合法 JSON");
-    assert_eq!(payload["activeId"], "polaris");
-    assert_eq!(payload["servers"][0]["url"], "127.0.0.1:9090");
-    assert_eq!(
-        payload["servers"][0]["secret"], evil_secret,
-        "含引号/反斜杠的 secret 须原样无损（双重序列化防注入）"
-    );
+fn dashboard_binding_is_exact_even_when_reopening_at_the_same_origin() {
+    let s = "first prepared document";
     let epoch = Arc::new(ApiRelayEpoch::default());
     let ownership = DashboardCloseAuthority::new();
     let stamp = ownership.stamp();
@@ -54,7 +27,7 @@ fn dashboard_preload_script_injects_keys_and_escapes_secret() {
             stamp,
         )
     };
-    let mut current = binding(epoch.clone(), &s);
+    let mut current = binding(epoch.clone(), s);
     assert!(current.allows_refresh(stamp, true));
     assert!(!current.allows_refresh(stamp, false));
     current.mark_replacement_pending();
@@ -62,14 +35,9 @@ fn dashboard_preload_script_injects_keys_and_escapes_secret() {
     ownership.observe_native_close();
     assert!(!current.allows_refresh(ownership.stamp(), false));
     assert!(!current.allows_refresh(ownership.stamp(), true));
-    assert!(current.matches_preload(&binding(epoch.clone(), &s)));
-    assert!(!current.matches_preload(&binding(Arc::default(), &s)));
-    for next in [
-        build_dashboard_preload_script("127.0.0.1:9091", evil_secret, "zh-Hans"),
-        build_dashboard_preload_script("127.0.0.1:9090", "replacement", "zh-Hans"),
-    ] {
-        assert!(!current.matches_preload(&binding(epoch.clone(), &next)));
-    }
+    assert!(current.matches_preload(&binding(epoch.clone(), s)));
+    assert!(!current.matches_preload(&binding(Arc::default(), s)));
+    assert!(!current.matches_preload(&binding(epoch, "replacement document")));
 }
 
 #[test]
