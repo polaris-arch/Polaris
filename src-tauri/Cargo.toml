@@ -131,6 +131,8 @@ nix = { version = "0.32", features = ["time"] }
 tauri-plugin-polaris-ios = { path = "../crates/tauri-plugin-polaris-ios" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Same config directory resolver and locked version as the existing desktop host.
+dirs = "=7.0.0"
 gtk = "0.19"
 # 隐私锁系统认证调 polkit（P-D2）。notify-rust 已把 zbus 6 拉进依赖图，这里只是把边显式化，lock 不新增包。
 zbus = "6"

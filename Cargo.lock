@@ -2711,6 +2711,7 @@ dependencies = [
  "android_system_properties",
  "async-trait",
  "block2",
+ "dirs",
  "flate2",
  "futures",
  "gtk",

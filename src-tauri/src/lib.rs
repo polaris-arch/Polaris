@@ -901,9 +901,11 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             observe_linux_gtk_theme();
             // 配置目录：<app_config_dir>/polaris/（对齐 上游 `app.getPath('userData')`）。
-            let config_dir = app
-                .path()
-                .app_config_dir()
+            #[cfg(desktop)]
+            let app_config_dir = || desktop_profile_transfer::installed_app_config_dir(app.handle());
+            #[cfg(not(desktop))]
+            let app_config_dir = || app.path().app_config_dir();
+            let config_dir = app_config_dir()
                 .map(|p| p.join("polaris"))
                 .unwrap_or_else(|e| {
                     log::warn!("app_config_dir 解析失败 {e}，回落 cwd/polaris");
@@ -913,8 +915,8 @@ pub fn run() {
             let workspace = match desktop_profile_transfer::prepare_on_start(
                 &app.config().identifier,
                 config_dir,
-                || app.path().config_dir().ok(),
-                || app.path().app_config_dir().ok(),
+                || desktop_profile_transfer::installed_config_dir(app.handle()),
+                || app_config_dir().ok(),
             ) {
                 Ok(workspace) => {
                     if let Some(notice) = workspace.notice() {

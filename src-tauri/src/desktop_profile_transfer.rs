@@ -8,6 +8,8 @@ use std::time::SystemTime;
 use sha2::{Digest, Sha256};
 use tauri::Manager;
 
+#[cfg(target_os = "linux")]
+pub(crate) mod linux_paths;
 mod startup;
 pub(crate) use startup::{AdmittedDesktopWorkspace, StartupProfileNotice};
 
@@ -104,12 +106,32 @@ fn legacy_source_at(legacy: Option<PathBuf>) -> io::Result<Option<PathBuf>> {
     Ok(legacy_config(&legacy)?.map(|_| legacy))
 }
 
+/// Keep configured directory overrides on the existing host resolver. The
+/// normal Linux path uses the same platform lookup without a window handle.
+pub(crate) fn installed_app_config_dir(app: &tauri::AppHandle) -> tauri::Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if app.config().app.app_directories_override.is_none() {
+        return linux_paths::default_app_config_dir(&app.config().identifier)
+            .ok_or(tauri::Error::UnknownPath);
+    }
+    app.path().app_config_dir()
+}
+
+pub(crate) fn installed_config_dir(_app: &tauri::AppHandle) -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        linux_paths::config_base()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        _app.path().config_dir().ok()
+    }
+}
+
 /// Finds the old profile for the existing category import. This never creates or
 /// removes files, and intentionally also works when both profiles contain config.
 pub(crate) fn legacy_profile_source(app: &tauri::AppHandle) -> io::Result<Option<PathBuf>> {
-    let Some(current) = app
-        .path()
-        .app_config_dir()
+    let Some(current) = installed_app_config_dir(app)
         .ok()
         .map(|base| base.join(PROFILE))
     else {
@@ -117,7 +139,7 @@ pub(crate) fn legacy_profile_source(app: &tauri::AppHandle) -> io::Result<Option
     };
     legacy_source_at(platform_legacy_path(
         &app.config().identifier,
-        || app.path().config_dir().ok(),
+        || installed_config_dir(app),
         &current,
     ))
 }
