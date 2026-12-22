@@ -95,10 +95,23 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
     assert!(!window_consumes_status(&ui));
     assert_eq!(host.status_viewers(), 1);
     assert!(host.attach_stats(executor.handle()).is_err());
-    ui.window().set_minimized(false);
+    queue_tick();
+    assert!(ui.window().is_minimized(), "idle ticks cannot restore the window");
+    recall(Launch::recall_only())?;
+    recall(Launch::recall_only())?;
+    assert!(
+        ui.window().is_minimized(),
+        "acceptance does not show the window inline"
+    );
+
     queue_tick();
     assert!(window_consumes_status(&ui));
+    assert!(std::ptr::eq(
+        ui.window(),
+        original.upgrade().unwrap().window()
+    ));
     assert_eq!(host.status_viewers(), 1);
+    assert!(host.attach_stats(executor.handle()).is_err());
 
     for _ in 0..2 {
         ui.window()
@@ -140,9 +153,14 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
 
     // Explicit quit is intentionally exercised with the component visible;
     // the platform does not send close-request for this path.
+    ui.window().set_minimized(true);
     recall(Launch::recall_only())?;
     quit.store(true, Ordering::Release);
     queue_tick();
+    assert!(
+        ui.window().is_minimized(),
+        "quitting must not restore for an old recall"
+    );
     assert_eq!(host.status_viewers(), 1);
     assert!(
         recall(Launch::recall_only()).is_err(),

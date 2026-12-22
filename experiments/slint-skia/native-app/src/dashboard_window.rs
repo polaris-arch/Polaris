@@ -21,6 +21,16 @@ fn window_consumes_status(ui: &Dashboard) -> bool {
     SlintStatusView::window_consumes_status(window.is_visible(), || window.is_minimized())
 }
 
+// Called only for an accepted recall, after publishing the current Rust model.
+// Restoring a minimized existing window is distinct from showing it again.
+// This is a backend request, not a restore receipt (Winit/Wayland ignores it).
+fn show_recalled_main(ui: &Dashboard) -> Result<(), slint::PlatformError> {
+    if ui.window().is_minimized() {
+        ui.window().set_minimized(false);
+    }
+    ui.show()
+}
+
 fn invalidate_receipt(state: &mut HomeApplicationState, cursor: &mut HomeViewCursor) {
     state.clear_unmeasured();
     *cursor = HomeViewCursor::default();
@@ -215,7 +225,7 @@ impl WindowPlacement {
             if waking && pending_attachment.is_showing() && !quit.load(Ordering::Acquire) {
                 // Publish the current Rust model before showing the existing component.
                 let was_hidden = !ui.window().is_visible();
-                let result = ui.show();
+                let result = show_recalled_main(&ui);
                 pending_attachment.finish_show(result.is_ok() && tick_lease.borrow().is_none());
                 if let Err(error) = result {
                     eprintln!("desktop recall could not show the existing window: {error}");
