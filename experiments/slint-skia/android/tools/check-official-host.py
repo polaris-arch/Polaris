@@ -11,6 +11,7 @@ APP = "src-tauri/gen/android/app/src/main/"
 KT = APP + "java/com/polaris2/app/"
 MANIFEST = APP + "AndroidManifest.xml"
 LIB = "src-tauri/src/lib.rs"
+SLINT_DESKTOP = "src-tauri/src/slint_desktop.rs"
 PLATFORM_PATH = KT + "AndroidRuntimePaths.kt"
 BOOTSTRAP_KOTLIN = KT + "AndroidUiProcessBootstrap.kt"
 BOOTSTRAP_RUST = "src-tauri/src/android_ui_bootstrap.rs"
@@ -134,10 +135,10 @@ def verify(root, overrides=None):
         text = owner_without_desktop if path == LIB else code(path)
         require(not re.search(r"\b(?:android_main|ANativeActivity_onCreate)\s*\(", text),
                 "no alternate native entry in current product sources")
-        count = len(re.findall(r"\bAppRuntime\s*::\s*new\s*\(", text))
+        count = len(re.findall(r"\bAppRuntime\s*::\s*new\b", text))
         if count:
             sites[path] = count
-    require(sites == {LIB: 1, "src-tauri/src/slint_desktop.rs": 1}
+    require(sites == {LIB: 1, SLINT_DESKTOP: 1}
             and owner.count("app.manage(app_runtime)") == 1,
             "one official AppRuntime constructor and publisher")
     require(ordered(owner_without_desktop, "android_tls::assert_ready_before_any_https()", "android_bridge::init()",
@@ -147,6 +148,11 @@ def verify(root, overrides=None):
     require('#[cfg(all(desktop, feature = "slint-desktop-host"))]' in source(LIB)
             and re.search(r'#\[cfg\(all\(desktop, feature = "slint-desktop-host"\)\)\]\s*pub mod slint_desktop;', source(LIB)),
             "desktop isolated AppRuntime cannot enter Android")
+    require(ordered(code(SLINT_DESKTOP), "let mut started = STARTED", "if *started",
+                    "AdmittedDesktopWorkspace::admit_fresh_staging(root)",
+                    "workspace.start_runtime(AppRuntime::new)?", "*started = true",
+                    "Ok(Self(Arc::new(IsolatedDesktopRuntime", "_profile: profile"),
+            "desktop isolated runtime requires the existing guarded workspace custody")
     require(ordered(code(APPLICATION), "AndroidNativeAdmissionGate.bootstrap(this)", "BundledRules.prepare(this)",
                     "PolarisTls.initPlatformVerifier(this)", "AndroidUiProcessBootstrap.publish(this)",
                     'Thread({ ensureSetup() }, "polaris-libbox-setup").start()',
@@ -222,6 +228,13 @@ def negative_tests(root):
          "UI bootstrap JNI class and method match"),
         (PROGUARD, "native boolean registerConfigRoot(java.lang.String);", "",
          "UI bootstrap JNI name retained"),
+        (LIB, '#[cfg(all(desktop, feature = "slint-desktop-host"))]\npub mod slint_desktop;',
+         '#[cfg(feature = "slint-desktop-host")]\npub mod slint_desktop;', "desktop isolated AppRuntime cannot enter Android"),
+        (SLINT_DESKTOP, "workspace.start_runtime(AppRuntime::new)?", "AppRuntime::new(workspace.root().into())?",
+         "desktop isolated runtime requires the existing guarded workspace custody"),
+        (LIB, "let read_saved_config = || {",
+         "let spare_factory = AppRuntime::new;\n            let read_saved_config = || {",
+         "one official AppRuntime"),
     ]
     for path, old, new, expected in mutants:
         src = (root / path).read_text(encoding="utf-8")
