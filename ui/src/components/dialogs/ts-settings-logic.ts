@@ -246,10 +246,10 @@ function peerLabel(peer: TailscaleStatusPeer, labels: ExitNodeLabels): string {
   return parts.join(' · ');
 }
 
-/** 排序：可作出口优先 → 在线优先 → 名称。不排的话可用出口会被埋在一堆禁用行中间。 */
+/** 先看设备是否在线，组内优先可作出口的设备。 */
 function compareExitPeers(a: TailscaleStatusPeer, b: TailscaleStatusPeer): number {
-  if (a.exitNodeOption !== b.exitNodeOption) return a.exitNodeOption ? -1 : 1;
   if (a.online !== b.online) return a.online ? -1 : 1;
+  if (a.exitNodeOption !== b.exitNodeOption) return a.exitNodeOption ? -1 : 1;
   return (a.hostName || a.ip).localeCompare(b.hostName || b.ip);
 }
 
@@ -289,7 +289,7 @@ export function exitNodeOptions(
     const value = peerMatches(p, saved) ? saved : p.hostName || p.ip;
     if (!value || seen.has(value)) continue;
     seen.add(value);
-    rows.push([value, peerLabel(p, labels), peerDisabled(p, saved)]);
+    rows.push([value, peerLabel(p, labels), peerDisabled(p, saved), p.online]);
   }
   return [
     ['', labels.none],

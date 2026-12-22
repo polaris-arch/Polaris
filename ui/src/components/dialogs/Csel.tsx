@@ -52,6 +52,7 @@ export interface CselOption {
   value: string;
   label: string;
   disabled?: boolean;
+  online?: boolean;
   /** 下拉行第二层说明；用于协议、端点、出口或禁用原因等资源元信息。 */
   description?: string;
   /**
@@ -422,6 +423,7 @@ export function Csel({
             role="option"
             aria-selected={row.opt.value === value}
             aria-disabled={row.opt.disabled || undefined}
+            data-online={row.opt.online}
             onClick={() => choose(row.flatIndex)}
             onMouseMove={() => setActive(row.flatIndex)}
           >

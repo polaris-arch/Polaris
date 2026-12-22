@@ -6,6 +6,7 @@
  * 它的代价要到「日后改默认」那天才显形——存量配置不跟随，两个真值源开始分叉。故单独钉。
  */
 import { describe, it, expect } from 'vitest';
+import type { SelectOption } from './field-spec';
 import type { ServerConfig, TailscaleSettings } from '@/contracts/types';
 import { tsNodeStatus } from '@/domain/tailscale-conn-state';
 import type { TailscaleStatusEvent, TailscaleStatusPeer, TailscaleStatusSnapshot } from '@/contracts/tailscale-status';
@@ -337,10 +338,10 @@ describe('TS exit candidates stay within the selected node', () => {
 });
 
 /** 只取设备行（掐掉首尾的「无 / 自定义…」），断言时不必每条都数偏移。 */
-const devices = (opts: readonly (readonly [string, string, boolean?])[]) => opts.slice(1, -1);
-const labelOf = (opts: readonly (readonly [string, string, boolean?])[], value: string) =>
+const devices = (opts: readonly SelectOption[]) => opts.slice(1, -1);
+const labelOf = (opts: readonly SelectOption[], value: string) =>
   opts.find((o) => o[0] === value)?.[1];
-const disabledOf = (opts: readonly (readonly [string, string, boolean?])[], value: string) =>
+const disabledOf = (opts: readonly SelectOption[], value: string) =>
   opts.find((o) => o[0] === value)?.[2];
 
 describe('exitNodeOptions：列全部 peer（不再按 exitNodeOption 过滤）', () => {
@@ -479,7 +480,7 @@ describe('exitNodeOptions：已保存值恒可寻址（Csel 的 value 必须命�
 });
 
 describe('exitNodeOptions：排序与去重（Csel 靠 value 唯一定位选中行）', () => {
-  it('可作出口 → 在线 → 名称，可用出口不会被埋在禁用行中间', () => {
+  it('在线设备在前，同一组内可作出口优先，状态与禁用独立', () => {
     const opts = exitNodeOptions(
       [
         peer({ hostName: 'z-adv-online' }),
@@ -494,10 +495,11 @@ describe('exitNodeOptions：排序与去重（Csel 靠 value 唯一定位选中�
     expect(devices(opts).map((o) => o[0])).toEqual([
       'a-adv-online',
       'z-adv-online',
-      'a-adv-offline',
       'b-plain-online',
+      'a-adv-offline',
       'a-plain-offline',
     ]);
+    expect(devices(opts).map((o) => o[3])).toEqual([true, true, true, false, false]);
   });
 
   /**

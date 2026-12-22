@@ -142,6 +142,7 @@ export interface CselOptionLike {
   value: string;
   label: string;
   disabled?: boolean;
+  online?: boolean;
   /** 下拉行第二层说明；只在菜单中显示，触发器继续保持紧凑主标签。 */
   description?: string;
   /**

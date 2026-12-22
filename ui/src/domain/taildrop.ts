@@ -61,8 +61,8 @@ export function taildropRecipients(peers: readonly TailscaleStatusPeer[] = [], t
       peer.online ? t('ts.peerOnline') : t('taildrop.peerOffline'),
       peer.online && !canReceive && t('taildrop.peerCannotReceive'),
     ].filter(Boolean).join(' · ');
-    return [{ value: peer.stableID, label: peer.hostName, description, disabled: !peer.online || !canReceive }];
-  });
+    return [{ value: peer.stableID, label: peer.hostName, description, online: peer.online, disabled: !peer.online || !canReceive }];
+  }).sort((a, b) => Number(b.online) - Number(a.online) || Number(a.disabled) - Number(b.disabled));
 }
 
 /**

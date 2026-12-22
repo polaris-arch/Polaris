@@ -153,7 +153,7 @@ export function MobileField({ spec, value, onChange, t, reality = false, tlsEngi
             onChange={(e) => onChange(e.target.value)}
           >
             {normalizeSelectOptions(isUtlsField(spec.k) ? nodeUtlsOptions(spec.k === 'stlsFp', tlsFingerprints, reality, typeof value === 'string' ? value : undefined, tlsEngine) : spec.options, value, t).map((o) => (
-              <option key={o.value} value={o.value} disabled={o.disabled === true}>
+              <option key={o.value} value={o.value} disabled={o.disabled === true} data-online={o.online}>
                 {o.label}
               </option>
             ))}

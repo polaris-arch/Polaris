@@ -1735,6 +1735,10 @@ body:has(.pending-bar.show) #toast-stack{
 .csel-menu .csel-opt > .csel-lbl{ flex:1; min-width:0; overflow-wrap:anywhere; white-space:normal; }
 .csel-menu .csel-opt > .csel-lbl.has-description{ display:flex; flex-direction:column; gap:2px; white-space:normal; }
 .csel-menu .csel-primary{ min-width:0; white-space:normal; overflow-wrap:anywhere; }
+/* 在线与能否选中是两件事，禁用时也要看得清设备状态。 */
+.csel-menu .csel-opt[data-online].disabled{ opacity:1; color:hsl(var(--fg-faint)); }
+.csel-opt[data-online]::before{ content:""; flex:none; width:7px; height:7px; border-radius:50%; background:hsl(var(--fg-faint)); }
+.csel-opt[data-online="true"]::before{ background:hsl(var(--ok)); }
 .np-saved-wifi.csel{ justify-self:stretch; min-inline-size:0; }
 .np-saved-wifi .csel-primary{ white-space:pre-wrap; unicode-bidi:plaintext; }
 .csel-menu .csel-description{ min-width:0; white-space:normal; overflow-wrap:anywhere; color:hsl(var(--fg-dim)); font-size:10.5px; font-weight:450; }

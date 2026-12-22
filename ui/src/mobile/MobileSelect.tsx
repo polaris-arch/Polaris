@@ -7,17 +7,17 @@ import { useSheetFocus } from './use-sheet-focus';
 import { FloatingActionDismiss } from '@/shared/FloatingActions';
 
 type Option = Pick<OptionHTMLAttributes<HTMLOptionElement>, 'dir' | 'style'> & {
-  value: string; label: ReactNode; disabled: boolean; group?: string;
+  value: string; label: ReactNode; disabled: boolean; group?: string; online?: boolean;
 };
 const ENABLED_OPTION = 'button[role="option"]:not(:disabled)';
 
 function optionsOf(children: ReactNode, group?: string, disabled = false): Option[] {
   return Children.toArray(children).flatMap((child): Option[] => {
-    if (!isValidElement<OptionHTMLAttributes<HTMLOptionElement>>(child)) return [];
+    if (!isValidElement<OptionHTMLAttributes<HTMLOptionElement> & { 'data-online'?: boolean }>(child)) return [];
     if (child.type === 'option') return [{
       value: String(child.props.value ?? child.props.children ?? ''),
       label: child.props.children, disabled: disabled || child.props.disabled === true, group,
-      dir: child.props.dir, style: child.props.style,
+      dir: child.props.dir, style: child.props.style, online: child.props['data-online'],
     }];
     return optionsOf(child.props.children, child.type === 'optgroup' ? child.props.label : group, disabled || child.props.disabled === true);
   });
@@ -99,7 +99,7 @@ export function MobileSelect({ placeholder, leadingIcon, trailingIcon, triggerTe
           <div id={uid} role="listbox" aria-label={title} tabIndex={-1} data-pinned-first-option={pinFirstOption || undefined}>
             {options.map((option, index) => <div key={optionKey(option.value)}>
               {option.group && options[index - 1]?.group !== option.group && <p className="m-select-group">{option.group}</p>}
-              <button type="button" role="option" aria-selected={option.value === value} disabled={option.disabled}
+              <button type="button" role="option" aria-selected={option.value === value} disabled={option.disabled} data-online={option.online}
                 onClick={(event) => {
                   if (native.current) {
                     native.current.value = option.value;

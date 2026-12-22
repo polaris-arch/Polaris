@@ -143,8 +143,8 @@ export function TsExitPanel({
                 setExit(next);
               }}
             >
-              {options.map(([value, label, disabled]) => (
-                <option key={value} value={value} disabled={disabled === true}>
+              {options.map(([value, label, disabled, online]) => (
+                <option key={value} value={value} disabled={disabled === true} data-online={online}>
                   {label}
                 </option>
               ))}

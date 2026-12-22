@@ -353,7 +353,7 @@ export function TaildropPanel({
           >
             {peerOptions.length === 0 && <option value="">{t('taildrop.peerPlaceholder')}</option>}
             {peerOptions.map((p) => (
-              <option key={p.value} value={p.value} disabled={p.disabled}>
+              <option key={p.value} value={p.value} disabled={p.disabled} data-online={p.online}>
                 {[p.label, p.description].filter(Boolean).join(' · ')}
               </option>
             ))}
