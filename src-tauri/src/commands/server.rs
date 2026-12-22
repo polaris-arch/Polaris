@@ -1075,6 +1075,21 @@ pub(crate) async fn server_switch_with_source(
     server_id: &str,
     source: ExitSelectionSource,
 ) -> Result<ApiResponse<ServerSwitchReceipt>, ()> {
+    server_switch_with_saved_signal(state, server_id, source, || {
+        emit_config_changed_signal(app);
+    })
+    .await
+}
+
+/// Use the one admitted runtime for a manual selection. The host may enqueue
+/// a saved-config notice, but must not reenter this transaction, present UI
+/// inline or apply unrelated desired settings while the intent is in custody.
+pub(crate) async fn server_switch_with_saved_signal(
+    state: &AppRuntime,
+    server_id: &str,
+    source: ExitSelectionSource,
+    signal_saved_config: impl FnOnce() + Send,
+) -> Result<ApiResponse<ServerSwitchReceipt>, ()> {
     let generation = state.proxy().automatic_selection_generation();
     let saved = server_switch_core_with_owner(
         state.config(),
@@ -1107,7 +1122,7 @@ pub(crate) async fn server_switch_with_source(
             }
             // 只发磁盘变更信号：显式选择在下方等待受限 R 投影的结果，不能再让普通广播
             // 后台把完整 D（含此前保存未 Apply 的 DNS/规则）送入运行核。
-            emit_config_changed_signal(app);
+            signal_saved_config();
             let starting_generation = state.proxy().core_generation();
             // Box：热切 future 达数百 KiB，Windows 主线程（1MB 栈）按值构造命令 future 会栈溢出。
             let result = Box::pin(

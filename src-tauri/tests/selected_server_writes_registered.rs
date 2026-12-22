@@ -177,7 +177,7 @@ const WRITES: &[(&str, &[Site])] = &[
         "src-tauri/src/app_tray.rs",
         &[(
             Class::Projection,
-            "reconcile_tray_menu",
+            "observe_native_tray_menu_model",
             "托盘菜单模型的字段（从配置投影出来给原生托盘渲染），不是配置",
         )],
     ),
@@ -330,6 +330,11 @@ const GENERIC: &[(&str, &str, &str)] = &[
 /// 原生源码目录而这里不动即红。
 const NATIVE_ROOTS: &[&str] = &[
     "crates/tauri-plugin-polaris-ios/ios",
+    "experiments/slint-skia/android/app/src/main/java",
+    "experiments/slint-skia/android/system-boundary/src/main/kotlin",
+    "experiments/slint-skia/android/system-boundary/src/test/kotlin",
+    "experiments/slint-skia/ios",
+    "platform/android-fold-geometry",
     "src-tauri/gen/android",
     "src-tauri/gen/apple",
 ];
@@ -1494,11 +1499,33 @@ fn the_single_explicit_write_has_three_callers_that_each_settle_the_intent() {
             && select_exit.contains("server_switch_with_source(&app, &state, &server_id, source)"),
         "原生托盘手动选择必须以原生菜单来源走同一个入口"
     );
+    let host = body_of("pub(crate) async fn server_switch_with_source(");
     assert!(
-        body_of("pub(crate) async fn server_switch_with_source(")
-            .contains("server_switch_core_with_owner("),
-        "手动选择的共用入口必须通过登记的落盘入口"
+        host.contains("server_switch_with_saved_signal(state, server_id, source,")
+            && host.contains("emit_config_changed_signal(app)")
+            && !host.contains("broadcast_config_changed("),
+        "现役宿主只给同一个已存配置事务注入通知，不重做落盘或热切"
     );
+    let owner = body_of("pub(crate) async fn server_switch_with_saved_signal(");
+    let ordered = [
+        "server_switch_core_with_owner(",
+        "state.proxy().push_pending_changes()",
+        "Ok((_cfg, _exit_changed, intent_generation, intent_cleared, mut automatic))",
+        "owner.mark_committed()",
+        "signal_saved_config()",
+        "let starting_generation = state.proxy().core_generation();",
+        ".switch_selected_server_if_current(server_id, intent_generation)",
+        "drop(automatic)",
+        ".settle_selected_switch_receipt(",
+    ]
+    .map(|anchor| owner.find(anchor).unwrap_or_else(|| panic!("缺少 {anchor}")));
+    assert!(
+        ordered.windows(2).all(|pair| pair[0] < pair[1]),
+        "只有该意图落盘并提交后才通知；运行代次采样、热切和收据仍在原顺序"
+    );
+    assert_eq!(owner.matches("signal_saved_config()").count(), 1);
+    assert!(!owner.contains("AppHandle"));
+    assert!(!owner.contains("broadcast_config_changed("));
     assert!(manual.contains("select_in_place("));
     assert!(
         manual.contains("obj.remove(polaris_store::SELECTION_INTENT_KEY)"),
