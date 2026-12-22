@@ -50,6 +50,8 @@ mod idle_lightweight;
 #[cfg(target_os = "ios")]
 mod ios_quick_routing;
 #[cfg(target_os = "linux")]
+mod linux_gtk_theme;
+#[cfg(target_os = "linux")]
 mod linux_session_end;
 mod logging;
 mod response;
@@ -79,7 +81,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 #[cfg(target_os = "linux")]
-use gtk::prelude::GtkSettingsExt;
+use linux_gtk_theme::{current as linux_theme, observe as observe_linux_gtk_theme};
 use polaris_helper_proto::Platform;
 use tauri::{Manager, WebviewWindowBuilder};
 #[cfg(desktop)]
@@ -280,147 +282,8 @@ fn dark_bg_from_probe(primary: Option<bool>, fallback: Option<bool>) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-#[derive(Clone, Copy)]
-struct LinuxTheme {
-    gtk_dark: bool,
-    explicit_dark: Option<bool>,
-    revision: u64,
-}
-
-#[cfg(target_os = "linux")]
-static LINUX_THEME: std::sync::Mutex<LinuxTheme> = std::sync::Mutex::new(LinuxTheme {
-    gtk_dark: true,
-    explicit_dark: None,
-    revision: 0,
-});
-
-#[cfg(target_os = "linux")]
-fn linux_theme() -> LinuxTheme {
-    *LINUX_THEME
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-}
-
-#[cfg(target_os = "linux")]
-fn sample_linux_gtk_theme(settings: &gtk::Settings, preference_changed: bool) {
-    // Tao also writes this app-wide property on portal changes and when it
-    // creates another window. Keep the user's explicit choice while it is set.
-    if let Some(dark) = linux_theme().explicit_dark {
-        if settings.is_gtk_application_prefer_dark_theme() != dark {
-            settings.set_gtk_application_prefer_dark_theme(dark);
-        }
-    }
-    // GTK is initialized on this thread before the main window is built. Use
-    // the same inputs as WebKitGTK without making another Settings portal call.
-    let dark_theme_name = |theme: &str| theme.ends_with("-dark") || theme.ends_with("-Dark");
-    let dark = settings.is_gtk_application_prefer_dark_theme()
-        || match std::env::var_os("GTK_THEME") {
-            Some(theme) => theme
-                .to_str()
-                .is_some_and(|theme| dark_theme_name(theme) || theme.ends_with(":dark")),
-            None => settings
-                .gtk_theme_name()
-                .as_deref()
-                .is_some_and(dark_theme_name),
-        };
-    let mut theme = LINUX_THEME
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    theme.gtk_dark = dark;
-    if preference_changed {
-        theme.revision = theme.revision.wrapping_add(1);
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn observe_linux_gtk_theme() {
-    if let Some(settings) = gtk::Settings::default() {
-        sample_linux_gtk_theme(&settings, false);
-        settings.connect_gtk_application_prefer_dark_theme_notify(|settings| {
-            sample_linux_gtk_theme(settings, true);
-        });
-        settings.connect_gtk_theme_name_notify(|settings| sample_linux_gtk_theme(settings, false));
-    }
-}
-
-#[cfg(target_os = "linux")]
 fn apply_linux_native_theme(theme: Option<tauri::Theme>) {
-    let dark = theme.map(|theme| theme == tauri::Theme::Dark);
-    let previous = linux_theme().explicit_dark;
-    if dark.is_none() && previous.is_none() {
-        return;
-    }
-    let Some(settings) = gtk::Settings::default() else {
-        return;
-    };
-    // The synchronous GTK observer needs to see the new override (or its
-    // removal) before either setter runs. Do not hold the lock during GTK calls.
-    LINUX_THEME
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .explicit_dark = dark;
-    if let Some(dark) = dark {
-        if settings.is_gtk_application_prefer_dark_theme() != dark {
-            settings.set_gtk_application_prefer_dark_theme(dark);
-        }
-    } else {
-        settings.reset_property("gtk-application-prefer-dark-theme");
-    }
-    let revision = {
-        let mut theme = LINUX_THEME
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        theme.revision = theme.revision.wrapping_add(1);
-        theme.revision
-    };
-    if dark.is_none() {
-        restore_linux_portal_theme(settings, revision);
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn restore_linux_portal_theme(settings: gtk::Settings, revision: u64) {
-    use gtk::glib::variant::ToVariant;
-    use gtk::{gio, glib};
-
-    // Tao and the explicit theme both write GTK's application-level property.
-    // GTK reset restores the desktop fallback; recover a live portal preference
-    // once when leaving the explicit theme, without adding another listener.
-    glib::MainContext::default().spawn_local(async move {
-        let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
-            return;
-        };
-        let Ok(reply) = bus
-            .call_future(
-                Some("org.freedesktop.portal.Desktop"),
-                "/org/freedesktop/portal/desktop",
-                "org.freedesktop.portal.Settings",
-                "Read",
-                Some(&("org.freedesktop.appearance", "color-scheme").to_variant()),
-                None,
-                gio::DBusCallFlags::NONE,
-                -1,
-            )
-            .await
-        else {
-            return;
-        };
-        // A newer GTK dark preference or explicit theme choice invalidates
-        // this read. A theme name change can only affect the GTK fallback.
-        if linux_theme().revision != revision {
-            return;
-        }
-        let scheme = reply
-            .try_child_value(0)
-            .and_then(|value| value.as_variant())
-            .and_then(|value| value.as_variant())
-            .and_then(|value| value.get::<u32>());
-        match scheme {
-            Some(1) => settings.set_gtk_application_prefer_dark_theme(true),
-            Some(2) => settings.set_gtk_application_prefer_dark_theme(false),
-            _ => {}
-        }
-    });
+    linux_gtk_theme::set_override(theme.map(|theme| theme == tauri::Theme::Dark));
 }
 
 #[cfg(target_os = "android")]
