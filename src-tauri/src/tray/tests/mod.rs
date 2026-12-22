@@ -235,8 +235,18 @@ fn legacy_and_native_tray_actions_share_the_real_typed_main_window_port() {
         .0;
     assert!(show.contains("crate::show_main_window(self.0);"));
 
+    let record = command_src
+        .split_once("fn record_pending_destination(&mut self, target: TrayMainTarget) {")
+        .unwrap()
+        .1
+        .split_once("fn dismiss_tray_overlay(")
+        .unwrap()
+        .0;
+    assert!(record.contains("state.pending_screen.record(target);"));
+    assert!(crate_code("tray.rs").contains("pending_screen: PendingTrayMainDestination"));
     let take = top_level_fn_body(&command_src, "pub fn take_pending_screen(");
-    assert!(take.contains("s.pending_screen.lock().ok().and_then(|mut g| g.take())"));
+    assert!(take.contains("s.pending_screen.take()"));
+    assert!(command_src.contains("crate::events::channel::EVENT_TRAY_OPEN_SCREEN"));
     let web_take = top_level_fn_body(&command_src, "pub fn tray_take_pending_screen(");
     assert!(web_take.contains("take_pending_screen(&app).map(TrayMainTarget::as_wire_name)"));
     let boot = crate_root_code();

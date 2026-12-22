@@ -35,7 +35,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use polaris_system_integration::tray_overlay::main_window::TrayMainTarget;
+use polaris_system_integration::tray_overlay::main_window::PendingTrayMainDestination;
 
 mod commands;
 mod lifecycle;
@@ -138,8 +138,8 @@ pub struct TrayOverlay {
     open_probe: Mutex<Option<OverlayOpenProbe>>,
     /// A1「打开设置」的**首帧种子腿**：主窗已被 C16 轻量模式销毁时，目标屏存在这里，等
     /// `create_main_window` 重建时注入首帧脚本（事件腿此刻必丢，见 [`tray_show_main`]）。
-    /// [`TrayMainTarget`] 保留已登记目标，只有事件/首帧/IPC 出口才转为线名。
-    pending_screen: Mutex<Option<TrayMainTarget>>,
+    /// 保留已登记的类型化目标，只有事件/首帧/IPC 出口才转为线名。
+    pending_screen: PendingTrayMainDestination,
     /// 隐藏回收任务代次：每次 show/hide/destroy 都递增，过期任务只在代次仍匹配时销毁窗口。
     reclaim_generation: AtomicU64,
     /// `config.keepTrayMenuWarm` 的运行期镜像。只由启动同步与 CONFIG_CHANGED 事件更新；hide 热路径
@@ -161,7 +161,7 @@ impl Default for TrayOverlay {
             lifecycle: Mutex::default(),
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             open_probe: Mutex::default(),
-            pending_screen: Mutex::default(),
+            pending_screen: PendingTrayMainDestination::default(),
             reclaim_generation: AtomicU64::default(),
             // 与 store 的缺省值同口径；启动同步尚未执行时也不能短暂排下一条冷态回收任务。
             keep_warm: AtomicBool::new(true),

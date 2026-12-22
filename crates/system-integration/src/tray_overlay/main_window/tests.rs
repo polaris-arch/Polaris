@@ -149,3 +149,36 @@ fn native_menu_reveal_only_uses_the_same_show_port() {
         assert_eq!(host.pending, pending);
     }
 }
+
+#[test]
+fn the_real_pending_slot_delivers_latest_once_to_either_boot_reader() {
+    let pending = PendingTrayMainDestination::default();
+    assert_eq!(pending.take(), None);
+    pending.record(TrayMainTarget::Nodes);
+    pending.record(TrayMainTarget::Settings);
+    // Either boot seed generation or the late subscriber may win; never both.
+    let reads = std::thread::scope(|scope| {
+        let cold = scope.spawn(|| pending.take());
+        let late = scope.spawn(|| pending.take());
+        [cold.join().unwrap(), late.join().unwrap()]
+    });
+    assert_eq!(
+        reads.into_iter().flatten().collect::<Vec<_>>(),
+        [TrayMainTarget::Settings]
+    );
+    assert_eq!(pending.take(), None);
+    pending.record(TrayMainTarget::Nodes);
+    assert_eq!(pending.take(), Some(TrayMainTarget::Nodes));
+}
+
+#[test]
+fn a_poisoned_pending_slot_does_not_publish_a_destination() {
+    let pending = PendingTrayMainDestination::default();
+    pending.record(TrayMainTarget::Settings);
+    let _ = std::panic::catch_unwind(|| {
+        let _held = pending.next.lock().unwrap();
+        panic!("synthetic pending-slot failure");
+    });
+    pending.record(TrayMainTarget::Nodes);
+    assert_eq!(pending.take(), None);
+}

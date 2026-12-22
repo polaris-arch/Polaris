@@ -130,9 +130,7 @@ impl TrayMainWindowHost for TauriTrayMainHost<'_> {
 
     fn record_pending_destination(&mut self, target: TrayMainTarget) {
         if let Some(state) = self.0.try_state::<TrayOverlay>() {
-            if let Ok(mut pending) = state.pending_screen.lock() {
-                *pending = Some(target);
-            }
+            state.pending_screen.record(target);
         }
     }
 
@@ -159,7 +157,7 @@ impl TrayMainWindowHost for TauriTrayMainHost<'_> {
 /// 一条陈旧意图变成反复发作的跳屏。
 pub fn take_pending_screen(app: &AppHandle) -> Option<TrayMainTarget> {
     app.try_state::<TrayOverlay>()
-        .and_then(|s| s.pending_screen.lock().ok().and_then(|mut g| g.take()))
+        .and_then(|s| s.pending_screen.take())
 }
 
 /// 前端主动取货口 —— [`tray_show_main`] 第 3 条腿（窗在、订阅还没挂）的收货端，兼「消费后清」。

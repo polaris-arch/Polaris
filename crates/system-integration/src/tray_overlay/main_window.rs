@@ -36,6 +36,27 @@ impl TrayMainTarget {
     }
 }
 
+/// The existing one-slot navigation intent, owned by the main window host.
+/// A new target replaces the old target. The next real reader takes it once,
+/// whether it renders from a cold seed or pulls after subscribing.
+#[derive(Default)]
+pub struct PendingTrayMainDestination {
+    next: std::sync::Mutex<Option<TrayMainTarget>>,
+}
+
+impl PendingTrayMainDestination {
+    pub fn record(&self, target: TrayMainTarget) {
+        if let Ok(mut next) = self.next.lock() {
+            *next = Some(target);
+        }
+    }
+
+    #[must_use]
+    pub fn take(&self) -> Option<TrayMainTarget> {
+        self.next.lock().ok().and_then(|mut next| next.take())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayMainRequest {
     Show,
