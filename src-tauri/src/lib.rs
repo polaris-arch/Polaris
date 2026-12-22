@@ -816,6 +816,12 @@ pub fn run() {
         StartupAction::Run { hidden } => hidden,
     };
 
+    run_legacy_host(arg_hidden);
+}
+
+/// The current product host owns platform initialization and installed instance admission.
+/// Keep the host-free process preflight in run(), before entering this host.
+fn run_legacy_host(arg_hidden: bool) {
     // The first Wry process entry owns product assembly. A new Activity is
     // only a client of that owner; it must not register the bridge again.
     #[cfg(target_os = "android")]

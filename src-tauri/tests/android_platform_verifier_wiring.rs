@@ -346,7 +346,7 @@ fn the_only_call_site_is_a_direct_statement_of_application_on_create() {
     assert!(super_at < call_at, "断言已由 `before` 的取材面保证");
 }
 
-/// ④ 生产调用点（Rust 侧）：`run()` 必须在建 Tauri builder **之前**无条件断言校验器已到场。
+/// ④ 生产调用点（Rust 侧）：`run()` 必须在调用唯一的产品宿主前无条件断言校验器已到场。
 #[test]
 fn run_asserts_the_verifier_before_building_anything() {
     let raw = polaris_source_probe::expect_marker(
@@ -370,16 +370,31 @@ fn run_asserts_the_verifier_before_building_anything() {
                  应用照常起来、界面完好，只有后台每一条 HTTPS 静默失败。"
             )
         });
-    let builder_at = body
-        .find("tauri :: Builder :: default")
-        .or_else(|| body.find("tauri::Builder::default"))
-        .expect("run() 里必然有 tauri::Builder::default()");
+    let launch = "run_legacy_host(arg_hidden);";
+    let join_at = body.find(launch).expect("run() must call the product host");
+    assert_eq!(body.matches(launch).count(), 1);
+    assert_eq!(src.matches(launch).count(), 1);
     assert!(
-        guard_at < builder_at,
-        "lib.rs：断言必须在 `tauri::Builder::default()` 之前（实测 {guard_at} vs {builder_at}）。\
-         排在后面 = 排在 `AppRuntime::new()`（reqwest client 在那里建）与全部 spawn 之后，\
-         那时第一次 HTTPS 可能已经在飞。"
+        guard_at < join_at,
+        "Android TLS readiness must precede the product host",
     );
+    let before_host = &body[..join_at];
+    assert_eq!(
+        before_host.matches('{').count(),
+        before_host.matches('}').count()
+    );
+    assert!(!body.contains("tauri::Builder::default"));
+
+    let host_sig = "fn run_legacy_host(arg_hidden: bool) {";
+    let host_at = src.find(host_sig).expect("missing actual product host");
+    let host_body = balanced_block(&src, host_at + host_sig.len() - 1, "lib.rs");
+    let platform_init = host_body
+        .find("android_product_init::claim()")
+        .expect("Android product still owns its existing init claim");
+    let builder_at = host_body
+        .find("tauri::Builder::default()")
+        .expect("selected product host must build Tauri");
+    assert!(platform_init < builder_at);
     // `?` / 提前 return 都可能把它跳过：断言必须是 run() 的直属语句。
     let before = &body[..guard_at];
     let depth = before.matches('{').count() as i64 - before.matches('}').count() as i64;
