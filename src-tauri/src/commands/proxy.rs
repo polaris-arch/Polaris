@@ -448,19 +448,19 @@ pub async fn proxy_apply_pending_changes(
     cancel_restart_confirmation: Option<String>,
     takeover_owner: Option<crate::runtime::proxy::runtime_config::TakeoverApplyOwner>,
 ) -> Result<ApiResponse<crate::runtime::proxy::runtime_config::RuntimeApplyResult>, ()> {
-    let action = crate::runtime::proxy::PendingApplyRequest {
+    let request = crate::runtime::proxy::PendingApplyRequest {
         restart_confirmation,
         retry_persistence_transaction_id,
         impact_confirmation,
         cancel_impact_confirmation,
         cancel_restart_confirmation,
         takeover_owner,
-    }
-    .into_action()
-    .map_err(|_| ())?;
-    let result = Box::pin(state.proxy.dispatch_pending_apply(action))
-        .await
-        .into_legacy_receipt();
+    };
+    let dispatch = state
+        .proxy
+        .prepare_pending_apply_request(request)
+        .map_err(|_| ())?;
+    let result = Box::pin(dispatch).await.into_legacy_receipt();
     // Keep the runtime receipt typed until Tauri serializes the unchanged envelope.
     Ok(ApiResponse::ok(result))
 }

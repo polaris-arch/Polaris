@@ -1,7 +1,7 @@
 //! Apply of already-saved configuration. This is not the editor's unsaved
 //! draft Reset, saved-settings Revert, or a capability to start a new Core.
 
-use std::sync::Arc;
+use std::{future::Future, sync::Arc};
 
 #[cfg(any(test, feature = "slint-desktop-host"))]
 use super::ProxyLifecycleEvent;
@@ -24,7 +24,7 @@ pub(crate) struct PendingApplyRequest<Owner> {
 /// Typed Rust intent. Opaque confirmations and transaction IDs remain
 /// in Rust and are checked by their original owners.
 #[derive(Debug, Eq, PartialEq)]
-pub(crate) enum PendingApplyAction<Owner> {
+enum PendingApplyAction<Owner> {
     ApplySaved,
     ConfirmRestart(String),
     RetryPersistence(String),
@@ -38,7 +38,7 @@ pub(crate) enum PendingApplyAction<Owner> {
 pub(crate) struct ConflictingPendingApplyActions;
 
 impl<Owner> PendingApplyRequest<Owner> {
-    pub(crate) fn into_action(
+    fn into_action(
         self,
     ) -> Result<PendingApplyAction<Owner>, ConflictingPendingApplyActions> {
         use PendingApplyAction::*;
@@ -155,10 +155,23 @@ impl PendingRestartExpectation {
 }
 
 impl ProxyRuntime {
-    /// Transferable handler for the original accepted Apply action. A reply
-    /// saying a restart was scheduled is not a ready/stopped receipt; the
-    /// application shell must follow the actual attributed lifecycle event.
-    pub(crate) async fn dispatch_pending_apply(
+    /// Check the request shape and prepare the original owner's typed Apply.
+    /// Preparing does not authorize a confirmation or run an operation; those
+    /// checks and effects are performed by the existing runtime when polled.
+    pub(crate) fn prepare_pending_apply_request(
+        self: &Arc<Self>,
+        request: PendingApplyRequest<TakeoverApplyOwner>,
+    ) -> Result<
+        impl Future<Output = PendingApplyDispatch> + Send + '_,
+        ConflictingPendingApplyActions,
+    > {
+        let action = request.into_action()?;
+        Ok(self.dispatch_pending_apply(action))
+    }
+
+    /// A reply saying a restart was scheduled is not a ready/stopped receipt;
+    /// the shell must follow the actual attributed lifecycle event.
+    async fn dispatch_pending_apply(
         self: &Arc<Self>,
         action: PendingApplyAction<TakeoverApplyOwner>,
     ) -> PendingApplyDispatch {
