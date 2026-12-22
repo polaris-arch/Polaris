@@ -48,6 +48,7 @@ use polaris_config_engine::user_config::effective_view::DEFAULT_FAKEIP_FILTER_LI
 use serde::Serialize;
 
 mod hot_postcommit;
+pub(crate) mod takeover_handoff;
 use hot_postcommit::HotConfigPostcommit;
 
 pub(crate) fn config_write_pending<T>() -> ApiResponse<T> {
@@ -823,18 +824,6 @@ fn write_takeover_config(next: &mut Value, mode: ProxyModeType) -> bool {
 
 type ConfigEdit = (Option<String>, Value, bool, u64);
 
-fn config_takeover_edit_if(
-    config: &ConfigManager,
-    mode: ProxyModeType,
-    corrected: &std::cell::Cell<bool>,
-    admitted: impl FnOnce() -> bool,
-) -> Result<Option<ConfigEdit>, polaris_store::StoreError> {
-    config_edit_with_revision(config, admitted, move |next| {
-        corrected.set(write_takeover_config(next, mode));
-        true
-    })
-}
-
 fn config_edit_core(
     config: &ConfigManager,
     edit: impl FnOnce(&mut Value) -> bool,
@@ -1003,14 +992,16 @@ pub async fn config_set_takeover(
             },
         ));
     }
-    if let Some(owner) = expected_owner {
-        let corrected = std::cell::Cell::new(false);
-        let saved = config_takeover_edit_if(state.config(), mode, &corrected, || {
-            state.config().saved_revision() == owner.saved_revision
-                && state.proxy().takeover_owner_is_live(owner)
-        });
+    if let Some(expected) = expected_owner {
+        let saved = takeover_handoff::save_after_confirmation(state.inner(), mode, expected);
         return Ok(match saved {
-            Ok(Some((old_selected, mut cfg, changed, revision))) => {
+            Ok(Some(takeover_handoff::SavedTakeover {
+                old_selected,
+                config: mut cfg,
+                changed,
+                corrected,
+                apply_owner,
+            })) => {
                 if changed {
                     emit_config_changed_signal(&app);
                 }
@@ -1023,12 +1014,8 @@ pub async fn config_set_takeover(
                 );
                 state.proxy().push_pending_changes();
                 apply_frontend_view(&mut cfg);
-                let owner = TakeoverApplyOwner {
-                    saved_revision: revision,
-                    ..owner
-                };
                 ApiResponse::ok(
-                    json!({"config": cfg, "corrected": corrected.get(), "owner": owner}),
+                    json!({"config": cfg, "corrected": corrected, "owner": apply_owner}),
                 )
             }
             Ok(None) => takeover_conflict(),

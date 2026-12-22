@@ -398,6 +398,45 @@ it('finishes persistence recovery while a scoped exit route still needs Apply', 
   expect(toast.success).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['restart', 'ready', 8],
+  ['restart', 'failed', 8],
+  ['stop', 'stopped', undefined],
+] as const)('cannot settle an Apply from a late %s/%s below the real Core readback', async (kind, phase, applyId) => {
+  h.applyNow.mockResolvedValueOnce({ saved: true, ok: true, status: 'applied', applyId: 8, runtimeGeneration: 7 });
+  click('home.pendingApplyBtn');
+  await microtasks();
+  const listener = h.lifecycleReady.mock.calls[0][0] as (event: unknown) => void;
+  h.app.proxyStatus = { running: true, mainGeneration: 9 };
+  listener({ kind, phase, terminal: true, applyId, mainGeneration: 8 });
+  await microtasks();
+  expect(h.states[0]).toMatchObject({ phase: 'applying', applyId: 8 });
+  // An older asynchronous status read cannot lower the per-request floor.
+  h.app.proxyStatus = { running: true, mainGeneration: 8 };
+  listener({ kind, phase, terminal: true, applyId, mainGeneration: 8 });
+  await microtasks();
+  expect(h.states[0]).toMatchObject({ phase: 'applying', applyId: 8 });
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['restart', 'ready', 8],
+  ['restart', 'failed', 8],
+  ['stop', 'stopped', undefined],
+] as const)('rechecks buffered %s/%s against Core readback before replay', async (kind, phase, applyId) => {
+  let complete!: (receipt: PendingApplyResult & { saved: boolean }) => void;
+  h.applyNow.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+  click('home.pendingApplyBtn');
+  await microtasks();
+  const listener = h.lifecycleReady.mock.calls[0][0] as (event: unknown) => void;
+  listener({ kind, phase, terminal: true, applyId, mainGeneration: 8 });
+  h.app.proxyStatus = { running: true, mainGeneration: 9 };
+  complete({ saved: true, ok: true, status: 'applied', applyId: 8, runtimeGeneration: 7 });
+  await microtasks();
+  expect(h.states[0]).toMatchObject({ phase: 'applying', applyId: 8 });
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
 it('keeps route work pending after the attributed restart reaches ready', async () => {
   h.applyNow.mockResolvedValueOnce({ saved: true, ok: true, status: 'applied', applyId: 8, runtimeGeneration: 7 });
   click('home.pendingApplyBtn');

@@ -409,6 +409,23 @@ export function applyReceiptState(
   return next;
 }
 
+/** A process status read can disqualify older evidence; it can never settle Apply. */
+export function advanceRestartReadbackFloor(
+  previous: number | undefined,
+  statusGeneration: number | undefined,
+): number | undefined {
+  if (statusGeneration === undefined || !Number.isSafeInteger(statusGeneration) || statusGeneration <= 0) return previous;
+  return Math.max(previous ?? 0, statusGeneration);
+}
+
+export function restartEvidenceSurvivesReadback(
+  eventGeneration: number,
+  readbackFloor: number | undefined,
+): boolean {
+  return Number.isSafeInteger(eventGeneration) && eventGeneration > 0
+    && eventGeneration >= (readbackFloor ?? 0);
+}
+
 /** Only an attributed terminal event may conclude this Apply request. */
 export function applyStateOnLifecycle(
   current: ApplyState,

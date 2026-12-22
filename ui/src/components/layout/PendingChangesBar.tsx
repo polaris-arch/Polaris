@@ -52,6 +52,8 @@ import type { PendingApplyResult, ProxyLifecycleEvent, TakeoverApplyOwner } from
 import type { ProxyErrorTranslate } from '@/domain/proxy-error-text';
 import {
   APPLY_CONFIRM_TIMEOUT_MS,
+  advanceRestartReadbackFloor,
+  restartEvidenceSurvivesReadback,
   applyOutcome,
   applyReceiptState,
   mergeNativeRetirements,
@@ -135,7 +137,8 @@ export default function PendingChangesBar() {
     precedingSave: PendingApplyResult | null;
     early: ProxyLifecycleEvent[];
     earlyGeneration: number | undefined;
-    earlyStopped: boolean;
+    earlyStoppedGeneration: number | undefined;
+    restartReadbackFloor: number | undefined;
   } | null>(null);
   const lifecycleReady = useRef<Promise<void> | null>(null);
   // Adapt the existing minimal translator contract without widening its optional argument.
@@ -185,7 +188,11 @@ export default function PendingChangesBar() {
       }
       const request = applyRequest.current;
       if (!request) return;
-      if (data.kind === 'stop' && data.terminal === true && data.phase === 'stopped'
+      request.restartReadbackFloor = advanceRestartReadbackFloor(
+        request.restartReadbackFloor, useAppStore.getState().proxyStatus?.mainGeneration,
+      );
+      if (restartEvidenceSurvivesReadback(data.mainGeneration, request.restartReadbackFloor)
+          && data.kind === 'stop' && data.terminal === true && data.phase === 'stopped'
           && Number.isSafeInteger(data.mainGeneration)
           && data.mainGeneration >= (request.earlyGeneration ?? Number.POSITIVE_INFINITY)) {
         request.cancelled = true;
@@ -202,14 +209,21 @@ export default function PendingChangesBar() {
           const previous = request.earlyGeneration;
           if (data.kind === 'stop' && data.terminal === true && data.phase === 'stopped'
               && previous !== undefined && data.mainGeneration > previous) {
-            request.earlyStopped = true;
+            request.earlyStoppedGeneration = data.mainGeneration;
           }
           if (data.mainGeneration > (previous ?? 0)) request.earlyGeneration = data.mainGeneration;
         }
         request.early = [...request.early, data].slice(-32);
         return;
       }
-      setApply((state) => applyStateOnLifecycle(state, data, translateRef.current) ?? state);
+      setApply((state) => {
+        if (applyRequest.current !== request || state.phase !== 'applying') return state;
+        const floor = advanceRestartReadbackFloor(
+          request.restartReadbackFloor, useAppStore.getState().proxyStatus?.mainGeneration,
+        );
+        if (!restartEvidenceSurvivesReadback(data.mainGeneration, floor)) return state;
+        return applyStateOnLifecycle(state, data, translateRef.current) ?? state;
+      });
     }).then((off) => {
       if (disposed) off();
       else offLifecycle = off;
@@ -311,7 +325,8 @@ export default function PendingChangesBar() {
       runtimeGeneration: initial.mainGeneration,
       precedingSave: useStagedConfigStore.getState().savedRuntimeApply,
       early: [] as ProxyLifecycleEvent[],
-      earlyGeneration: initial.mainGeneration, earlyStopped: false };
+      earlyGeneration: initial.mainGeneration, earlyStoppedGeneration: undefined as number | undefined,
+      restartReadbackFloor: initial.mainGeneration };
     applyRequest.current = request;
     setApply(initial);
     try {
@@ -431,13 +446,21 @@ export default function PendingChangesBar() {
           next = preserveNativeRetirements(initial, { phase: 'failed', reason: null });
         } else {
           next.applyId = result.applyId;
-          if (request.earlyStopped) {
+          request.restartReadbackFloor = advanceRestartReadbackFloor(
+            request.restartReadbackFloor, useAppStore.getState().proxyStatus?.mainGeneration,
+          );
+          if (request.earlyStoppedGeneration !== undefined
+              && restartEvidenceSurvivesReadback(request.earlyStoppedGeneration, request.restartReadbackFloor)) {
             next = preserveNativeRetirements(initial, { phase: 'idle', reason: null });
           } else {
-            // A retained old terminal cannot settle below a newer observation that overflow
-            // evicted. Missing payload remains pending for a future owned event or timeout.
+            // A retained terminal below a newer event or independent Core status
+            // cannot end this Apply. Status itself is never completion evidence.
             next.mainGeneration = request.earlyGeneration;
-            for (const event of request.early) next = applyStateOnLifecycle(next, event, translateRef.current) ?? next;
+            for (const event of request.early) {
+              if (restartEvidenceSurvivesReadback(event.mainGeneration, request.restartReadbackFloor)) {
+                next = applyStateOnLifecycle(next, event, translateRef.current) ?? next;
+              }
+            }
           }
         }
       }
