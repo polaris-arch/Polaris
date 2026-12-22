@@ -1,0 +1,85 @@
+import Foundation
+
+struct ReservedViewportRegion: Encodable, Equatable {
+    let kind: String
+    let x: Double
+    let y: Double
+    let width: Double
+    let height: Double
+
+    init?(kind: String, frame: CGRect, in bounds: CGRect) {
+        // A zero-thickness division line is still an active partition.
+        guard let rect = ViewportRect(frame, in: bounds, retainingEmpty: true) else { return nil }
+        self.kind = kind
+        x = rect.x
+        y = rect.y
+        width = rect.width
+        height = rect.height
+    }
+}
+
+struct ViewportRect: Encodable, Equatable {
+    let x: Double
+    let y: Double
+    let width: Double
+    let height: Double
+
+    init?(_ frame: CGRect, in bounds: CGRect) {
+        self.init(frame, in: bounds, retainingEmpty: false)
+    }
+
+    fileprivate init?(_ frame: CGRect, in bounds: CGRect, retainingEmpty: Bool) {
+        let rect = frame.intersection(bounds)
+        guard (retainingEmpty ? !rect.isNull : !rect.isEmpty), !rect.isInfinite,
+              rect.minX.isFinite, rect.minY.isFinite,
+              rect.width.isFinite, rect.height.isFinite else { return nil }
+        x = rect.minX - bounds.minX
+        y = rect.minY - bounds.minY
+        width = rect.width
+        height = rect.height
+    }
+}
+
+struct VerticalBarViewportLayout: Encodable, Equatable {
+    let frame: ViewportRect
+    let statusBar: ViewportRect?
+}
+
+struct ViewportSnapshot: Encodable, Equatable {
+    let x: Double
+    let y: Double
+    let width: Double
+    let height: Double
+    let windowAspectRatio: Double?
+    let top: Double
+    let right: Double
+    let bottom: Double
+    let left: Double
+    let horizontalSizeClass: String
+    let verticalSizeClass: String
+    let isPad: Bool
+    let fontScale: Double
+    let keyboardVisibleBottom: Double
+    let verticalBarEdge: String
+    let verticalBarSide: String
+    let portraitBottomSide: String?
+    let verticalBarLayout: VerticalBarViewportLayout?
+    let reservedRegions: [ReservedViewportRegion]
+}
+
+// All inputs are already in the observer's UIKit coordinate space. The
+// caller still owns window membership, trait tracking and document delivery.
+enum ViewportGeometry {
+    static func sideNavigationSafeTop(windowTop: CGFloat, verticalCorner: CGFloat,
+                                      oppositeCorner: CGFloat, viewTopInWindow: CGFloat) -> CGFloat {
+        let corner = min(verticalCorner, oppositeCorner)
+        return max(0, max(windowTop, corner) - viewTopInWindow)
+    }
+
+    static func keyboardVisibleBottom(in bounds: CGRect, keyboardFrame: CGRect) -> CGFloat {
+        let keyboardIntersection = bounds.intersection(keyboardFrame)
+        return keyboardIntersection.isNull || keyboardIntersection.isEmpty
+            ? bounds.height
+            : max(0, min(bounds.height, keyboardIntersection.minY - bounds.minY))
+    }
+}

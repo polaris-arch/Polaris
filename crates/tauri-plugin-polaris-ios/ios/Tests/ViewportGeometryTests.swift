@@ -1,0 +1,48 @@
+import Foundation
+
+/// Compile with Sources/ViewportGeometry.swift; no UIKit/WK host.
+@main
+struct ViewportGeometryTests {
+    static func main() throws {
+        let bounds = CGRect(x: 40, y: 80, width: 800, height: 600)
+        let hinge = ReservedViewportRegion(kind: "division", frame: CGRect(x: 400, y: 20, width: 0, height: 750), in: bounds)
+        precondition(hinge?.x == 360 && hinge?.y == 0 && hinge?.width == 0 && hinge?.height == 600)
+        let crossHinge = ReservedViewportRegion(kind: "division", frame: CGRect(x: 0, y: 390, width: 900, height: 0), in: bounds)
+        precondition(crossHinge?.x == 0 && crossHinge?.y == 310 && crossHinge?.width == 800 && crossHinge?.height == 0)
+        precondition(ReservedViewportRegion(kind: "occlusion", frame: .null, in: bounds) == nil)
+        let notch = ReservedViewportRegion(kind: "occlusion", frame: CGRect(x: 25, y: 50, width: 85, height: 60), in: bounds)
+        precondition(notch?.x == 0 && notch?.y == 0 && notch?.width == 70 && notch?.height == 30)
+        precondition(ReservedViewportRegion(kind: "division", frame: CGRect(x: 0, y: 200, width: 0, height: 40), in: bounds) == nil)
+        precondition(ViewportRect(CGRect(x: 400, y: 20, width: 0, height: 750), in: bounds) == nil)
+        precondition(ViewportRect(CGRect.infinite, in: .infinite) == nil)
+        let rail = ViewportRect(CGRect(x: 30, y: 60, width: 90, height: 700), in: bounds)!
+        precondition(rail.x == 0 && rail.y == 0 && rail.width == 80 && rail.height == 600)
+        let keyboardBottom = ViewportGeometry.keyboardVisibleBottom(in: bounds,
+            keyboardFrame: CGRect(x: 20, y: 480, width: 830, height: 260))
+        precondition(keyboardBottom == 400)
+        precondition(ViewportGeometry.keyboardVisibleBottom(in: bounds,
+            keyboardFrame: CGRect(x: 20, y: 680, width: 830, height: 0)) == 600)
+        precondition(ViewportGeometry.keyboardVisibleBottom(in: bounds,
+            keyboardFrame: CGRect(x: 1200, y: 480, width: 300, height: 100)) == 600)
+        precondition(ViewportGeometry.keyboardVisibleBottom(in: bounds, keyboardFrame: .null) == 600)
+        precondition(ViewportGeometry.keyboardVisibleBottom(in: bounds,
+            keyboardFrame: CGRect(x: 40, y: 20, width: 800, height: 800)) == 0)
+        let safeTop = ViewportGeometry.sideNavigationSafeTop(windowTop: 44, verticalCorner: 70,
+            oppositeCorner: 56, viewTopInWindow: 16)
+        precondition(safeTop == 40)
+        precondition(ViewportGeometry.sideNavigationSafeTop(windowTop: 44, verticalCorner: 70,
+            oppositeCorner: 0, viewTopInWindow: 48) == 0)
+        let snapshot = ViewportSnapshot(x: 40, y: 80, width: 800, height: 600,
+            windowAspectRatio: nil, top: Double(safeTop), right: 11, bottom: 21, left: 31,
+            horizontalSizeClass: "regular", verticalSizeClass: "compact", isPad: true, fontScale: 1.2,
+            keyboardVisibleBottom: Double(keyboardBottom), verticalBarEdge: "leading", verticalBarSide: "left",
+            portraitBottomSide: nil, verticalBarLayout: VerticalBarViewportLayout(frame: rail, statusBar: nil),
+            reservedRegions: [hinge!, crossHinge!, notch!])
+        let encoded = try JSONEncoder().encode(snapshot)
+        let json = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+        precondition(json["windowAspectRatio"] == nil && json["portraitBottomSide"] == nil && json["documentId"] == nil)
+        precondition((json["verticalBarLayout"] as? [String: Any])?["statusBar"] == nil)
+        if CommandLine.arguments.count == 2 { try encoded.write(to: URL(fileURLWithPath: CommandLine.arguments[1])) }
+        print("PASS reserved divisions/occlusions, bar clipping, docked keyboard, safe area, and unchanged payload")
+    }
+}

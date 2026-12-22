@@ -4,58 +4,6 @@ import UIKit
 import WebKit
 import os
 
-private struct ReservedViewportRegion: Encodable, Equatable {
-    let kind: String
-    let x: Double
-    let y: Double
-    let width: Double
-    let height: Double
-}
-
-private struct ViewportRect: Encodable, Equatable {
-    let x: Double
-    let y: Double
-    let width: Double
-    let height: Double
-
-    init?(_ frame: CGRect, in bounds: CGRect) {
-        let rect = frame.intersection(bounds)
-        guard !rect.isEmpty, !rect.isInfinite, rect.minX.isFinite, rect.minY.isFinite,
-              rect.width.isFinite, rect.height.isFinite else { return nil }
-        x = rect.minX - bounds.minX
-        y = rect.minY - bounds.minY
-        width = rect.width
-        height = rect.height
-    }
-}
-
-private struct VerticalBarViewportLayout: Encodable, Equatable {
-    let frame: ViewportRect
-    let statusBar: ViewportRect?
-}
-
-private struct ViewportSnapshot: Encodable, Equatable {
-    let x: Double
-    let y: Double
-    let width: Double
-    let height: Double
-    let windowAspectRatio: Double?
-    let top: Double
-    let right: Double
-    let bottom: Double
-    let left: Double
-    let horizontalSizeClass: String
-    let verticalSizeClass: String
-    let isPad: Bool
-    let fontScale: Double
-    let keyboardVisibleBottom: Double
-    let verticalBarEdge: String
-    let verticalBarSide: String
-    let portraitBottomSide: String?
-    let verticalBarLayout: VerticalBarViewportLayout?
-    let reservedRegions: [ReservedViewportRegion]
-}
-
 private final class KeyboardLayoutProbe: UIView {
     var didLayout: (() -> Void)?
     override func layoutSubviews() { super.layoutSubviews(); didLayout?() }
@@ -140,14 +88,8 @@ final class ViewportObserver: UIView {
                 webview.reservedRegions(kind: kind).compactMap { region in
                     guard region.isActive else { return nil }
                     // frame already includes UIKit's interaction margins.
-                    // Keep zero-thickness division lines; they still partition.
-                    let rect = region.frame.intersection(bounds)
-                    guard !rect.isNull, !rect.isInfinite,
-                          rect.minX.isFinite, rect.minY.isFinite,
-                          rect.width.isFinite, rect.height.isFinite else { return nil }
                     return ReservedViewportRegion(kind: kind == .division ? "division" : "occlusion",
-                        x: rect.minX - bounds.minX, y: rect.minY - bounds.minY,
-                        width: rect.width, height: rect.height)
+                        frame: region.frame, in: bounds)
                 }
             }
         } else { reservedRegions = [] }
@@ -327,15 +269,15 @@ final class ViewportObserver: UIView {
             // The page needs room there for the screen corner it reaches instead, the one away from the bar.
             if #available(iOS 27.1, *), barSide != "unspecified" {
                 let beside = window.edgeInsets(for: .safeArea(cornerAdaptation: .horizontal))
-                let corner = min(window.edgeInsets(for: .safeArea(cornerAdaptation: .vertical)).top,
-                                 barSide == "left" ? beside.right : beside.left)
-                insets.top = max(0, max(window.safeAreaInsets.top, corner) - webview.convert(bounds, to: window).minY)
+                let verticalCorner = window.edgeInsets(for: .safeArea(cornerAdaptation: .vertical)).top
+                insets.top = ViewportGeometry.sideNavigationSafeTop(
+                    windowTop: window.safeAreaInsets.top,
+                    verticalCorner: verticalCorner,
+                    oppositeCorner: barSide == "left" ? beside.right : beside.left,
+                    viewTopInWindow: webview.convert(bounds, to: window).minY)
             }
             let keyboardFrame = self.convert(self.keyboardLayoutGuide.layoutFrame, to: webview)
-            let keyboardIntersection = bounds.intersection(keyboardFrame)
-            let keyboardVisibleBottom = keyboardIntersection.isNull || keyboardIntersection.isEmpty
-                ? bounds.height
-                : max(0, min(bounds.height, keyboardIntersection.minY - bounds.minY))
+            let keyboardVisibleBottom = ViewportGeometry.keyboardVisibleBottom(in: bounds, keyboardFrame: keyboardFrame)
             let windowSize = window.bounds.size
             let portraitBottomSide: String?
             switch window.windowScene?.effectiveGeometry.interfaceOrientation {
