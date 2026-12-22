@@ -581,11 +581,10 @@ pub(super) fn runtime_binding_roots_covered(
 /// - **TUN 模式**：只有 TUN 会建 wintun 适配器；systemProxy/manual 根本不碰它，探了必然恒 `Absent`
 ///   —— 那不是白等，是把一次完全正常的起核判成失败。
 /// - **Windows**：wintun 是 Windows 专属，`WinAdapterProbe` 枚举的也只是 Windows 适配器
-///   （mac 用 utun、Linux 用 tun 设备，创建语义与命名谱系都不同，由各自的腿处理——mac 的双 utun
-///   竞态走的是 `resolve_start_retry_budget` 放宽预算那条）。
+///   （macOS 用 utun，Linux 用 tun，由各自的启动流程处理）。
 ///
 /// 平台从 [`platform_tag`] 取（`win32`，Node 约定）而非 `cfg!(windows)`：让判定在**任何 host 上都可测**，
-/// 而不是变成本机永远跑不到的 cfg 死代码（同 `resolve_start_retry_budget` 收平台入参的手法）。
+/// 而不是变成本机永远跑不到的 cfg 死代码。
 ///
 /// 接管方式取**本平台生效值**（[`ProxyModeType::effective_on`]，字符串轴经 [`Platform::parse`]
 /// 这座唯一的桥换到枚举轴）。这一格今天**零行为差** —— 合取项写死 `win32`，Android 永远走不到 ——
@@ -639,7 +638,7 @@ pub(super) enum TunAdapterVerdict {
 ///   「wintun 根本建不出来」，把用户导向「重装驱动」这条错误的下一步。见过一次就永远不是那条结论。
 ///
 /// 重试条件 `attempt <= max_retries` 与 Dead/Timeout 两腿逐字一致（预算的定义在
-/// [`StartRetryBudget::max_retries`](super::startup::StartRetryBudget::max_retries)：总尝试 = max_retries + 1）。
+/// 总尝试 = 重试次数 + 1）。
 #[must_use]
 pub(super) fn classify_tun_adapter_leg(
     observation: TunAdapterObservation,

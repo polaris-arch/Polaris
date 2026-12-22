@@ -1287,7 +1287,7 @@ pub(crate) async fn run_case(case: &str) -> Result<(), String> {
     eprintln!("native verification stage: runtime constructors");
     let config = Arc::new(ConfigManager::new(dir.clone()));
     let helper = Arc::new(HelperRuntime::new(session.config_root.clone()));
-    let mesh = Arc::new(MeshRuntime::new_with_helper(dir.clone(), helper.clone()));
+    let mesh = Arc::new(MeshRuntime::new(dir.clone()));
     let clearer = Box::new(polaris_system_integration::production_proxy_controller(
         dir.join(polaris_system_integration::PROXY_MARKER_FILENAME)
             .to_string_lossy()

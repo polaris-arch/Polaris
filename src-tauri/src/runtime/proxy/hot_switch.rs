@@ -1210,11 +1210,6 @@ impl ProxyRuntime {
         // ── rule-sel 映射（重算 + live 过滤）──
         // OutboundsDeps 逐字段镜像 config-engine `generate.rs:208-219`；漏一个字段就可能算出与运行核
         // 不同的 selector 集合（→ 被 live 过滤兜住，退化为「该规则不热切」而非 PUT 到错的 selector）。
-        let system_interface_available =
-            polaris_config_engine::builder::endpoint_routes::mesh_system_interface_available(
-                user_config.proxy_mode_type,
-                &deps.platform,
-            );
         let mut outbounds_deps = OutboundsDeps {
             platform: deps.platform.clone(),
             arch: deps.arch.clone(),
@@ -1222,7 +1217,6 @@ impl ProxyRuntime {
             // （值 = 剔除原因 token，供 UI 说清「这个节点为什么不可用」）。此处是**预置为空**的
             // 入参，语义未变：`build_outbounds` 只往里写，不读预置内容。
             gate_invalid_nodes: std::collections::BTreeMap::new(),
-            system_interface_available,
             probe_pool_ports: deps.probe_pool_ports.clone(),
             tailscale_state_dir_prefix: deps.tailscale_state_dir_prefix.clone(),
             has_cronet_lib: deps.has_cronet,
@@ -1922,17 +1916,6 @@ impl ProxyRuntime {
                     switch_guard,
                 )
                 .await;
-                #[cfg(target_os = "macos")]
-                if self.scoped_exit_pending(switch_generation)
-                    && !self
-                        .reconcile_emitted_exit_route_then_probe(switch_generation, false)
-                        .await
-                {
-                    return SwitchOutcome::Pending;
-                }
-                if self.scoped_exit_pending(switch_generation) {
-                    return SwitchOutcome::Pending;
-                }
                 return SwitchOutcome::Unchanged;
             }
             ClassifiedSwitch::Fallback(why) => {
@@ -2322,10 +2305,6 @@ impl ProxyRuntime {
                             self.rebind_ios_tailnet_writer(switch_generation).await;
                         }
                         self.selector_reconcile.clear_required();
-                        // C5：热切换可能切换了全局出口节点（到/离 TS System 全隧道出口）→ 对齐出口路由。
-                        // 重启腿的出口路由由重启后 start_inner 的就绪后 reconcile 覆盖，故仅热切腿需在此显式对齐。
-                        let scoped_exit_confirmed =
-                            self.reconcile_emitted_exit_route(switch_generation).await;
                         let disconnect = self
                             .finish_logical_exit_disconnect(
                                 captured,
@@ -2342,7 +2321,7 @@ impl ProxyRuntime {
                         // Report the running graph's own proxy-selector flag, generated
                         // only without auto members; selection PUTs never change it.
                         log::info!(
-                            "switchMode：selector 已热切（核未重启），出口路由确认={scoped_exit_confirmed}，内核 selector 中断={}；应用侧补关 选中 {} / 确认 {} / 失败 {}",
+                            "switchMode：selector 已热切（核未重启），内核 selector 中断={}；应用侧补关 选中 {} / 确认 {} / 失败 {}",
                             if self.runtime_config_baseline.read().is_ok_and(|baseline| {
                                 baseline.as_ref().is_some_and(|baseline| {
                                     baseline.generated.outbounds.iter().any(|outbound| {
@@ -2367,12 +2346,8 @@ impl ProxyRuntime {
                         self.invalidate_unlock_cache(true, false);
                         // 同理（上游「节点热切换」触发点）：热切换换掉的正是出口本身 ⇒ 状态栏 IP + 旗面
                         // + 伴测延迟全部作废，须重探。留着旧值 = 用上一个出口冒充当前出口。
-                        if scoped_exit_confirmed {
-                            self.schedule_exit_ip_refresh(true);
-                            SwitchOutcome::HotSwitched
-                        } else {
-                            SwitchOutcome::Pending
-                        }
+                        self.schedule_exit_ip_refresh(true);
+                        SwitchOutcome::HotSwitched
                     }
                     // Failure or missing readiness remains visibly pending. Do not
                     // fall through to no-op success or authorize an implicit restart.
@@ -2462,19 +2437,7 @@ impl ProxyRuntime {
                 } else {
                     self.commit_applied(&new_config);
                 }
-                #[cfg(target_os = "macos")]
-                if self.scoped_exit_pending(switch_generation)
-                    && !self
-                        .reconcile_emitted_exit_route_then_probe(switch_generation, false)
-                        .await
-                {
-                    return SwitchOutcome::Pending;
-                }
-                if self.scoped_exit_pending(switch_generation) {
-                    SwitchOutcome::Pending
-                } else {
-                    SwitchOutcome::NoOp
-                }
+                SwitchOutcome::NoOp
             }
             SwitchDecision::Defer => {
                 if selected_only {
@@ -2653,14 +2616,11 @@ impl ProxyRuntime {
 
         self.commit_applied(&reconciled_runtime);
         self.selector_reconcile.clear_required();
-        let scoped_exit_confirmed = self.reconcile_emitted_exit_route(generation).await;
         if !self.selector_operation_is_current(generation, intent_generation) {
             return SelectorReconcileOutcome::Superseded;
         }
         self.invalidate_unlock_cache(true, false);
-        if scoped_exit_confirmed {
-            self.schedule_exit_ip_refresh(true);
-        }
+        self.schedule_exit_ip_refresh(true);
         self.reconcile_login_fallback_locked(&switch_guard).await;
         if !self.selector_operation_is_current(generation, intent_generation) {
             return SelectorReconcileOutcome::Superseded;
@@ -3293,7 +3253,7 @@ impl ProxyRuntime {
         // A Stop may claim while the invalidation callback runs.
         self.invalidate_unlock_cache(true, false);
         let _publication = self.gate.lock_generation_publication();
-        if self.gate.generation() == my_gen && !self.scoped_exit_pending(my_gen) {
+        if self.gate.generation() == my_gen {
             self.schedule_exit_ip_refresh(true);
         }
     }

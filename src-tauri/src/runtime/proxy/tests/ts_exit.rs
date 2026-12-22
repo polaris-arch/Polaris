@@ -428,27 +428,7 @@ async fn ts_tunnel_ready_invalidates_unlock_and_refreshes_exit_ip_once() {
     );
     assert_eq!(inval.lock().unwrap().len(), 2, "同上：解锁快照同样须作废");
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        let generation = rt.gate.generation();
-        let token = admit_ts_relay_fixture(&rt, &tag_to_id);
-        rt.apply_ts_status_frame(
-            &daemon::TailscaleStatusUpdate { endpoints: vec![] },
-            &tag_to_id,
-            generation,
-            token,
-        );
-        *rt.scoped_exit_unconfirmed.lock().unwrap() = Some(generation);
-        rt.ts_exit_recovering.store(true, Ordering::SeqCst);
-        rt.apply_ts_status_frame(&frame("Running"), &tag_to_id, generation, token);
 
-        assert!(rt.ts_exit_recover_pending.swap(false, Ordering::SeqCst));
-        assert_eq!(inval.lock().unwrap().len(), 3);
-        assert_eq!(*refreshes.lock().unwrap(), vec![true, true]);
-        rt.apply_ts_status_frame(&frame("Running"), &tag_to_id, generation, token);
-        assert!(!rt.ts_exit_recover_pending.load(Ordering::SeqCst));
-        assert_eq!(inval.lock().unwrap().len(), 3);
-    }
 }
 
 /// `endpoint_tag_to_id` = `build_id_to_tag_map` 的逆（tag→id）。打断（tuple 反了 → id→tag）→ 查 tag 取不到 → 转红。
@@ -1009,12 +989,7 @@ fn reconcile_generation_guard_is_inside_the_cache_lock() {
     );
 }
 
-/// **R2 恢复腿单轮**跑完三步后必须以「重探」收尾（顺序的可观测末端）。
-///
-/// 端口为 0，恢复不发 gRPC。桌面先以缺失已发配置测试确认失败，再以手动模式测试无需系统路由。
-///
-/// **变异锁**：删掉末尾的 `schedule_exit_ip_refresh` → 空转红；把它挪到 reapply 之前 → 顺序守卫
-/// （`ts_exit_recover_once_order_is_reapply_reassert_refresh`）转红。
+/// A still-current Tailscale exit recovery schedules a fresh observation.
 #[tokio::test]
 async fn ts_exit_recover_once_ends_with_a_reprobe() {
     let (rt, _dir, _inval, refreshes, _marks) = test_runtime_r2();
@@ -1023,27 +998,9 @@ async fn ts_exit_recover_once_ends_with_a_reprobe() {
     let generation = rt.gate.generation();
     rt.status.write().unwrap().running = true;
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        *rt.scoped_exit_unconfirmed.lock().unwrap() = Some(generation);
-        rt.ts_exit_recover_once(generation).await;
-        assert!(rt.scoped_exit_pending(generation));
-        assert!(refreshes.lock().unwrap().is_empty());
-        *rt.switch_snapshot.write().unwrap() = Some(SwitchSnapshot::default());
-        assert!(
-            rt.reconcile_emitted_exit_route_then_probe(generation, false)
-                .await
-        );
-        assert!(
-            rt.reconcile_emitted_exit_route_then_probe(generation, false)
-                .await
-        );
-        assert_eq!(*refreshes.lock().unwrap(), [true]);
-        refreshes.lock().unwrap().clear();
-    }
+
 
     rt.ts_exit_recover_once(generation).await;
-    assert!(!rt.scoped_exit_pending(generation));
 
     assert_eq!(
         *refreshes.lock().unwrap(),
@@ -1106,41 +1063,6 @@ fn periodic_legs_read_config_by_projection_not_full_clone() {
             );
         }
     }
-}
-
-#[test]
-fn ts_exit_recover_once_order_is_reapply_reassert_refresh() {
-    let source = module_code("runtime/proxy");
-    let seg = method_body(
-        &source,
-        "    pub(super) async fn ts_exit_recover_once(&self, my_gen: u64) {",
-    );
-    let reapply = seg
-        .find("self.reapply_ts_exit_node().await")
-        .expect("热重设");
-    let reassert = seg
-        .find("self.reconcile_emitted_exit_route_then_probe(my_gen, true)")
-        .expect("确认路由并重探");
-    assert!(reapply < reassert);
-    assert_eq!(
-        seg.matches("if self.gate.generation() != my_gen {").count(),
-        2
-    );
-
-    let confirmation = method_body(
-        &source,
-        "    pub(super) async fn reconcile_emitted_exit_route_then_probe(",
-    );
-    let receipt = confirmation
-        .find("if !self.reconcile_emitted_exit_route(generation).await {")
-        .expect("确认路由");
-    let generation = confirmation
-        .find("self.gate.generation() != generation")
-        .expect("发布前复核世代");
-    let refresh = confirmation
-        .find("self.schedule_exit_ip_refresh(true);")
-        .expect("重探");
-    assert!(receipt < generation && generation < refresh);
 }
 
 /// **R1 热重设的守卫链**：核未运行 → 一律跳过（返 false），**零 gRPC 连接**（本机零网络的前提）。

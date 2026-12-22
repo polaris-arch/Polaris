@@ -565,9 +565,6 @@ impl ProxyRuntime {
     }
 
     pub(crate) fn host_effect_pending(&self) -> bool {
-        if self.scoped_exit_pending(self.core_generation()) {
-            return true;
-        }
         self.runtime_config_apply
             .lock()
             .map(|state| state.host.pending())

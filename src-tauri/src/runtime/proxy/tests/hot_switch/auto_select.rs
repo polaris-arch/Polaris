@@ -2108,33 +2108,6 @@ fn native_concurrent_announcements_never_deliver_an_old_generation_after_a_new_o
     assert!(seen.windows(2).all(|pair| pair[0] < pair[1]), "{seen:?}");
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[test]
-fn native_route_projection_uses_running_emitted_members_and_clears_unknown_or_stopped() {
-    let (rt, _dir, _sink, config) = native_fixture(Some(AutoSelectTarget::Global), true);
-    let mut desired = config.clone();
-    desired["servers"][0]["address"] = serde_json::json!("unapplied.example");
-    rt.config.save_full(&desired).unwrap();
-    rt.switch_snapshot
-        .write()
-        .unwrap()
-        .as_mut()
-        .unwrap()
-        .id_to_tag
-        .remove("node-c");
-    let (projected, _) = rt.emitted_exit_route_config().unwrap();
-    assert_eq!(projected.servers.len(), 2);
-    assert!(!projected.servers.iter().any(|node| node.id == "node-c"));
-    assert_eq!(
-        projected.servers[0].address,
-        config["servers"][0]["address"].as_str().unwrap()
-    );
-    *rt.switch_snapshot.write().unwrap() = None;
-    assert!(rt.emitted_exit_route_config().is_none());
-    rt.status.write().unwrap().running = false;
-    assert!(rt.emitted_exit_route_config().is_none());
-}
-
 #[cfg(not(target_os = "ios"))]
 #[test]
 fn native_runtime_snapshot_excludes_configured_but_unemitted_nodes() {
@@ -2646,19 +2619,6 @@ async fn native_observation_fences_old_success_failure_and_relay_queue() {
     assert_eq!(events.lock().unwrap()[0]["actualServerId"], "node-b");
     assert_eq!(*refreshes.lock().unwrap(), [true]);
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let selector = {
-        *rt.scoped_exit_unconfirmed.lock().unwrap() = Some(generation);
-        let next = rt
-            .publish_native_groups(generation, selector, a.clone())
-            .unwrap();
-        assert_eq!(
-            rt.native_auto_cached_status().actual_server_id.as_deref(),
-            Some("node-a")
-        );
-        assert_eq!(*refreshes.lock().unwrap(), [true]);
-        next
-    };
     rt.bump_generation();
     assert!(rt.publish_native_groups(generation, selector, a).is_none());
     assert_eq!(rt.native_auto_cached_status().actual_server_id, None);

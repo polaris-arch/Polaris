@@ -825,7 +825,7 @@ fn closed_native_configuration_scope(
             "letdir=session.case_dir.clone();",
             "letconfig=Arc::new(ConfigManager::new(dir.clone()));",
             "lethelper=Arc::new(HelperRuntime::new(session.config_root.clone()));",
-            "letmesh=Arc::new(MeshRuntime::new_with_helper(dir.clone(),helper.clone()));",
+            "letmesh=Arc::new(MeshRuntime::new(dir.clone()));",
             "letclearer=Box::new(polaris_system_integration::production_proxy_controller(",
             "letruntime=Arc::new(ProxyRuntime::new(config,helper,mesh,clearer));",
             "DIRECTORY.set(dir.clone()).map_err(",

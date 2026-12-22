@@ -94,7 +94,7 @@ use super::hot_switch::*;
 // ⇒ 子模块的 `pub(super)` 项要显式再引一次。
 use super::lifecycle::*;
 // B9：`startup` 域的自由项（内核闸门缓存族 / `HelperGateDecision` / `should_start_via_helper`
-// / `with_helper_gate_suppressed` / `TEST_CORE_NOT_INJECTED` / `PeelTarget` 一族 / `StartRetryBudget`
+// / `with_helper_gate_suppressed` / `TEST_CORE_NOT_INJECTED` / `PeelTarget` 一族
 // / `ExitAttestation` 一族 / `server_ids` …）随生产码搬进 `proxy::startup`，顶部那条 `use super::*;`
 // 只覆盖 façade ⇒ 子模块的 `pub(super)` 项要显式再引一次。
 use super::startup::*;
@@ -334,19 +334,9 @@ async fn hold_stop_exit_route_lock(
     acquired: Arc<tokio::sync::Notify>,
     release: Arc<tokio::sync::Notify>,
 ) {
-    // Linux confirms the retired Core's routes under scoped_exit. Other
-    // platforms still drain the mesh route writer on Stop.
-    #[cfg(target_os = "linux")]
-    {
-        let _guard = runtime.scoped_exit.lock().await;
-        acquired.notify_one();
-        release.notified().await;
-    }
-    #[cfg(not(target_os = "linux"))]
-    runtime
-        .mesh
-        .occupy_exit_route_lock_for_test(acquired, release)
-        .await;
+    let _guard = runtime.legacy_mesh_exit_retirement.lock().await;
+    acquired.notify_one();
+    release.notified().await;
 }
 
 /// 同 [`test_runtime`]，但收口器换成 [`RecordingClearer`] mock，额外返回其调用计数句柄——
@@ -1093,8 +1083,6 @@ impl ProxyErrorEmitter for RecordingErrorEmitter {
     fn schedule_exit_ip_refresh(&self, running: bool) {
         self.exit_ip_refreshes.lock().unwrap().push(running);
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn defer_exit_ip_refresh(&self) {}
     fn schedule_network_recovery_refresh(&self) {
         self.network_recovery_refreshes
             .fetch_add(1, Ordering::SeqCst);

@@ -1,9 +1,8 @@
-//! C5 出口路由 op 纯逻辑门（argv 构造 / ifconfig 解析 / tailnet 反查）——真 OS 手术是 mac/Linux 真机门，
-//! 但 argv 与解析是纯字符串→数据，可离线单测 + 变异（防真机门代码悄悄写错却无人守）。
+//! Legacy system route retirement readback.
 use super::super::*;
 
 #[test]
-fn macos_scoped_exit_requires_current_core_socket_and_self_addresses() {
+fn macos_retirement_inventory_keeps_socket_owner_pids() {
     let fixture = "Registered kernel control modules
 Active kernel control sockets
 Proto Recv-Q Send-Q rxbytes txbytes rhiwat shiwat process:pid state options gencnt flags flags1 usecnt rtncnt fltrs unit id name
@@ -12,46 +11,29 @@ kctl 0 0 0 0 524288 524288 sing-box:42 00182 00000000 0000000000001002 00008000 
 kctl 0 0 0 0 524288 524288 sing-box:42 00182 00000000 0000000000001003 00008000 00000000 1 0 000000 9 5 com.apple.net.utun_control
 ";
     let sockets = parse_macos_utun_sockets(fixture).unwrap();
-    let addresses = [
-        "100.64.0.9".parse().unwrap(),
-        "fd7a:115c:a1e0::9".parse().unwrap(),
-    ];
-    let source = "utun3: flags=1
-    inet 100.64.0.9
-    inet6 fd7a:115c:a1e0::9
-utun7: flags=1
-    inet6 fe80::7%utun7
-    inet 100.64.0.9
-    inet6 fd7a:115c:a1e0:0::9
-en0: flags=1
-    inet 100.64.0.9
-utun8: flags=1
-    inet 100.64.0.9
-";
-    let ifaces = parse_ifconfig_ifaces(source);
-    // A concurrent VPN with identical addresses finishes first.
-    assert_eq!(
-        pick_tailnet_iface(&ifaces[..1], &sockets, 42, &addresses),
-        None
-    );
-    assert_eq!(
-        pick_tailnet_iface(&ifaces, &sockets, 42, &addresses),
-        Some((
-            "utun7".into(),
-            MacosUtunSocket {
-                pid: 42,
-                generation: 0x1002
-            }
-        ))
-    );
-    assert_eq!(
-        pick_tailnet_iface(&ifaces, &sockets, 42, &addresses[..1]),
-        None
-    );
-    assert_eq!(pick_tailnet_iface(&ifaces, &sockets, 42, &[]), None);
+    assert_eq!(sockets["utun3"].pid, 55);
+    assert_eq!(sockets["utun7"].pid, 42);
+    assert_eq!(sockets["utun8"].pid, 42);
     let unstable = format!("{fixture}Some kctl sockets may have been created.\n");
     assert!(parse_macos_utun_sockets(&unstable).is_none());
     assert!(parse_macos_utun_sockets(&fixture.replace("gencnt", "unknown")).is_none());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn legacy_linux_exit_readback_is_only_for_previous_system_tailscale() {
+    let dir = crate::test_support::TestDir::new("legacy-exit");
+    let path = dir.path().join("singbox-runtime.json");
+    assert!(!legacy_linux_exit_may_remain(&path));
+    for (endpoint, legacy) in [
+        (serde_json::json!({"type":"tailscale","system_interface":true}), true),
+        (serde_json::json!({"type":"tailscale","system":true}), true),
+        (serde_json::json!({"type":"tailscale","system_interface":false}), false),
+        (serde_json::json!({"type":"wireguard","system":true}), false),
+    ] {
+        std::fs::write(&path, serde_json::json!({"endpoints":[endpoint]}).to_string()).unwrap();
+        assert_eq!(legacy_linux_exit_may_remain(&path), legacy);
+    }
 }
 
 #[test]

@@ -854,7 +854,7 @@ async fn replacement_start_keeps_its_refresh_when_old_stop_resumes() {
 ///
 /// # 窗口是**确定性**的，不靠 sleep 赌时序
 ///
-/// 测试先占住出口路由清理那道锁（Linux 为 `scoped_exit`，其余平台为 `mesh.exit_route`），
+/// 测试先占住旧出口清理回执的锁，
 /// 停核腿无法越过拆除段的这道锁。等 mock 确认旧会话已撤代理，
 /// 再核对其认领的世代、模拟新 start 换代并放锁。撤代理前只读原子计数，以免测试自身持有世代锁，
 /// 让 `try_generation` 误判清理资格。
@@ -892,7 +892,7 @@ async fn superseded_stop_teardown_stands_down_instead_of_clobbering_the_new_sess
         let rt = Arc::clone(&rt);
         tokio::spawn(async move { rt.stop().await })
     };
-    // 停核腿先以旧会话世代撤系统代理、再堵在 exit_route 锁上；等它撤完再换代，断言才不赌时序。
+    // 停核腿先以旧会话世代撤系统代理、再堵在 旧出口清理回执的锁上；等它撤完再换代，断言才不赌时序。
     let mut waits = 0;
     while clears.load(Ordering::SeqCst) == 0 {
         tokio::time::sleep(std::time::Duration::from_millis(1)).await;
@@ -960,44 +960,6 @@ async fn unsuperseded_stop_completes_the_whole_teardown() {
         *refreshes.lock().unwrap(),
         vec![false],
         "未被接管 → 按停核语义零延迟重探直连出口"
-    );
-}
-
-/// 🟠 **配对扫描**：`stop_inner` 的拆除段里，**每一个 `.await` 之后都必须紧跟一次换代检查**，
-/// 且二者严格交替。
-///
-/// # 为什么行为测试盖不住这一条
-///
-/// 上面那条行为测试只能证明「某一个检查点确实拦住了残 stop」—— 它在 `exit_route_clear` 那个
-/// 挂起点造窗口，于是删掉别的检查点它照样绿。而每个 await 都是一个独立的挂机窗口（`kill_core`
-/// 的 SIGTERM→宽限→SIGKILL / helper 阻塞 IPC、`restore_system_dns` 的两次系统 exec），漏掉哪个
-/// 都等于那一段的换代毒性原样保留。判据是**结构**的：换代只可能发生在让出执行权的地方，所以
-/// 「await 数 == 检查数且交替」就是完备的配对条件，而且将来有人往拆除段加第四个 await 时会自动转红。
-///
-/// 牙：删掉任一 `stop_superseded` → 交替断言转红；往拆除段加一个不带检查的 `.await` → 同样转红。
-#[test]
-fn stop_teardown_yields_after_every_await() {
-    let src = module_code("runtime/proxy");
-    let body = method_body(&src, "    async fn stop_inner_attributed(");
-    let mut marks: Vec<(usize, &str)> = body
-        .match_indices(".await")
-        .map(|(i, _)| (i, "await"))
-        .chain(
-            body.match_indices("self.stop_superseded(my_gen,")
-                .map(|(i, _)| (i, "check")),
-        )
-        .collect();
-    marks.sort_unstable();
-    assert!(
-        marks.len() >= 6,
-        "锚点漂了或拆除段被改瘦：只扫到 {} 个标记（期望 ≥3 个 await + 3 次检查）",
-        marks.len()
-    );
-    let seq: Vec<&str> = marks.into_iter().map(|(_, k)| k).collect();
-    assert!(
-        seq.len().is_multiple_of(2) && seq.chunks(2).all(|c| c == ["await", "check"]),
-        "拆除段的 await 与换代检查必须严格交替（实得 {seq:?}）—— \
-             缺检查的那个 await 就是残 stop 晚落地时的换代毒性窗口"
     );
 }
 

@@ -29,6 +29,9 @@ use polaris_config_engine::builder::outbounds::INVALID_REASON_VISION_TRANSPORT;
 use polaris_config_engine::builder::route::{
     mesh_selected_exit_falls_back_to_direct, subscription_update_route_uses_proxy,
 };
+use polaris_config_engine::builder::system_interfaces::{
+    ensure_userspace_endpoints, INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM,
+};
 use polaris_config_engine::builder::GenerateConfigDeps;
 use polaris_config_engine::singbox::{Endpoint as SingBoxEndpoint, Outbound, SingBoxConfig};
 use polaris_config_engine::user_config::auto_select::referenced_targets;
@@ -520,30 +523,6 @@ fn ios_tailscale_endpoint_manageable(
             == taildrop.as_os_str()
 }
 
-fn system_tailscale(config: &SingBoxConfig) -> Option<&SingBoxEndpoint> {
-    config
-        .endpoints
-        .as_deref()?
-        .iter()
-        .find(|ep| ep.type_field == "tailscale" && ep.system_interface == Some(true))
-}
-
-fn system_tailscale_changed(accepted: &SingBoxConfig, candidate: &SingBoxConfig) -> bool {
-    let before = system_tailscale(accepted);
-    let after = system_tailscale(candidate);
-    let changed = match (before, after) {
-        (Some(before), Some(after)) => {
-            before.tag != after.tag
-                || before.state_directory != after.state_directory
-                || before.taildrop_directory != after.taildrop_directory
-                || before.system_interface_name != after.system_interface_name
-        }
-        (None, None) => false,
-        _ => true,
-    };
-    DESKTOP_TAILSCALE_HOT && changed
-}
-
 /// Desktop direct and helper births own every Tailscale writer of their
 /// process. Windows additionally needs the running Core's directory capability.
 const DESKTOP_TAILSCALE_HOT: bool = cfg!(any(target_os = "linux", target_os = "macos", windows));
@@ -682,10 +661,7 @@ impl ProxyRuntime {
         let mut ids = Vec::with_capacity(added.len() + removed.len());
         for endpoint in &added {
             match tailscale_node_id(endpoint) {
-                Some(id)
-                    if (DESKTOP_TAILSCALE_HOT || endpoint.system_interface != Some(true))
-                        && !removed.contains(&id) =>
-                {
+                Some(id) if !removed.contains(&id) => {
                     ids.push(id);
                 }
                 _ => return Err(TailscaleAdmission::Restart(RESTART)),
@@ -747,9 +723,6 @@ impl ProxyRuntime {
             Err(ClaimError::Busy(reason)) => Err(TailscaleAdmission::Decline(Box::new(
                 tailscale_deferred(reason, &ids),
             ))),
-            Err(ClaimError::InterfaceRetirementPending(owner)) => Err(TailscaleAdmission::Decline(
-                Box::new(tailscale_deferred(BusyReason::RetirementPending, &[owner])),
-            )),
             Err(ClaimError::RetirementUnknown) => {
                 Err(TailscaleAdmission::Restart("tailscaleRetirementUnknown"))
             }
@@ -1827,32 +1800,10 @@ impl ProxyRuntime {
         .ok()?
     }
 
-    /// Core can publish a new graph before App receives its commit. Keep exit
-    /// observations stalled during that window and until native route readback.
-    pub(crate) fn exit_ip_probe_deferred(&self, generation: u64) -> bool {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.scoped_exit_pending(generation)
-                || self.runtime_config_apply.try_lock().is_ok_and(|state| {
-                    state.pending.as_ref().is_some_and(|pending| {
-                        pending.generation == generation
-                            && !pending.published
-                            && pending.scoped_exit_changed
-                    })
-                })
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = generation;
-            false
-        }
-    }
-
     fn snapshot_exit_ip_http_route(&self, generation: u64, intent: u64) -> Option<ExitIpHttpRoute> {
         if !self.core_running()
             || self.selector_reconcile.is_required()
             || self.login_fallback_engaged()
-            || self.scoped_exit_pending(generation)
             || !self.exit_ip_graph_is_published(generation)
         {
             return None;
@@ -2027,7 +1978,6 @@ impl ProxyRuntime {
                 || self.gate.try_idle_generation() != Some(route.generation)
                 || !self.core_running()
                 || self.selector_reconcile.is_required()
-                || self.scoped_exit_pending(route.generation)
                 || !self.exit_ip_graph_is_published(route.generation)
                 || route.api_epoch.is_closed()
                 || !route.control.captured_transport_live()
@@ -2312,10 +2262,6 @@ struct PendingOperation {
     tailnet_suspended_token: Option<u64>,
     tailnet_bindings: BTreeMap<String, super::tailnet_rules::TailnetRouteBinding>,
     tailscale_claim: Option<TailscaleRuntimeClaim>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    system_tailscale_changed: bool,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    scoped_exit_changed: bool,
     tailscale_replay: Option<u64>,
     /// Selector-first exit from mesh-direct; restored if Core proves the old graph unapplied.
     left_mesh_direct: Option<polaris_config_engine::builder::hotswitch::HotSwitchPlan>,
@@ -3699,29 +3645,6 @@ impl ProxyRuntime {
         annotate_native_retirement_debts(result, self.native_retirement_debts());
     }
 
-    fn annotate_scoped_exit_result(&self, result: &mut RuntimeApplyResult) {
-        let generation = self.core_generation();
-        const CODE: &str = "TAILSCALE_SCOPED_EXIT_UNCONFIRMED";
-        if result
-            .runtime_generation
-            .is_none_or(|owner| owner == generation)
-            && self.scoped_exit_pending(generation)
-            && matches!(
-                result.status,
-                "hotApplied" | "hotDurabilityPending" | "unconfirmed"
-            )
-            && !result.reasons.iter().any(|reason| reason.code == CODE)
-        {
-            result.ok = false;
-            result.status = "unconfirmed";
-            result.pending_apply = true;
-            result.reasons.push(RuntimeApplyReason {
-                code: CODE,
-                path: "endpoints.tailscale.scoped_exit".into(),
-            });
-        }
-    }
-
     fn runtime_native_result(&self, mut result: RuntimeApplyResult) -> RuntimeApplyResult {
         self.annotate_runtime_native_result(&mut result);
         result
@@ -3739,9 +3662,6 @@ impl ProxyRuntime {
         {
             self.restart_deferred.store(true, Ordering::SeqCst);
         }
-        // Keep the cached Core and host receipts independent of the scoped
-        // route so a later route acknowledgement clears only this work.
-        self.annotate_scoped_exit_result(&mut result);
         self.push_pending_changes();
         result
     }
@@ -5795,6 +5715,12 @@ impl ProxyRuntime {
                 Ok(outcome) => outcome,
                 Err(error) => {
                     let result = match error.split_once(':') {
+                        _ if error == INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM => {
+                            RuntimeApplyResult::rejected(
+                                super::code::SYSTEM_INTERFACE_UNSUPPORTED,
+                                "endpoints",
+                            )
+                        }
                         Some((super::code::NODE_RESOLVER_UNSUPPORTED, _)) => {
                             RuntimeApplyResult::rejected(
                                 super::code::NODE_RESOLVER_UNSUPPORTED,
@@ -5806,6 +5732,14 @@ impl ProxyRuntime {
                     return Err(Box::new(result));
                 }
             };
+            if ensure_userspace_endpoints(outcome.config.endpoints.as_deref().unwrap_or_default())
+                .is_err()
+            {
+                return Err(Box::new(RuntimeApplyResult::rejected(
+                    super::code::SYSTEM_INTERFACE_UNSUPPORTED,
+                    "endpoints",
+                )));
+            }
             let invalid = outcome
                 .invalid_nodes
                 .iter()
@@ -5936,18 +5870,13 @@ impl ProxyRuntime {
         }
         // All connected writers reserve before Plan. Early returns drop an
         // unarmed reservation; only the original receipt can settle an Apply.
-        let system_tailscale_changed =
-            system_tailscale_changed(&baseline.generated, &outcome.config);
-        if system_tailscale_changed
-            && !capabilities
-                .tailscale_hot_features
-                .iter()
-                .any(|feature| feature == "ts-system-interface-v1")
+        if ensure_userspace_endpoints(baseline.generated.endpoints.as_deref().unwrap_or_default())
+            .is_err()
         {
             return decline(restart_choice(
                 &candidate,
-                "tailscaleStateScopeRequiresRestart",
-                vec!["endpoints.tailscale.system_interface".into()],
+                "structuralChange",
+                vec!["endpoints".into()],
                 generation,
                 intent,
             ));
@@ -6453,7 +6382,7 @@ impl ProxyRuntime {
             }
             // A resource rejection can precede Core's endpoint impact checks.
             // A recursive resource Plan must not reacquire this candidate's writer.
-            let reserved_tailscale_owner = tailscale_claim.is_some() || system_tailscale_changed;
+            let reserved_tailscale_owner = tailscale_claim.is_some();
             #[cfg(target_os = "android")]
             let reserved_tailscale_owner = reserved_tailscale_owner
                 || android_runtime_writer
@@ -6656,26 +6585,6 @@ impl ProxyRuntime {
             }
             Err(result) => return decline(*result),
         };
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let scoped_exit_changed = {
-            let old_endpoint = system_tailscale(&baseline.generated);
-            let new_endpoint = system_tailscale(&generated);
-            let before = old_endpoint.and_then(|endpoint| {
-                let (_, tag) = self.emitted_exit_route_config()?;
-                tag.filter(|tag| tag == &endpoint.tag)
-            });
-            let after = new_endpoint.and_then(|endpoint| {
-                let (_, tag) = Self::project_scoped_exit_config(typed.clone(), &targets);
-                tag.filter(|tag| tag == &endpoint.tag)
-            });
-            before != after
-                || (before.is_some()
-                    && (system_tailscale_changed
-                        || Self::tun_carries_ipv6(&baseline.generated)
-                            != Self::tun_carries_ipv6(&generated)
-                        || old_endpoint.and_then(|ep| ep.exit_node.as_ref())
-                            != new_endpoint.and_then(|ep| ep.exit_node.as_ref())))
-        };
         let pending = PendingOperation {
             host_plan: Some(host_plan),
             api_handoff,
@@ -6694,10 +6603,6 @@ impl ProxyRuntime {
             #[cfg(target_os = "android")]
             android_runtime_writer,
             tailscale_claim,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            system_tailscale_changed,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            scoped_exit_changed,
             tailscale_replay: None,
             left_mesh_direct: left.as_ref().map(|(plan, _)| plan.clone()),
             generation,
@@ -7642,12 +7547,6 @@ impl ProxyRuntime {
                 }
                 host_execution = Some(execution);
             }
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            if transaction_id.is_some() && pending.scoped_exit_changed {
-                // This receipt owns the next native route. Retire the previous
-                // exit observation before releasing the publication fence.
-                self.defer_scoped_exit_probe(pending.generation);
-            }
             self.coex
                 .commit_config(&mut current, pending.candidate.clone());
             *snapshot = Some(Self::build_switch_snapshot(
@@ -8248,27 +8147,8 @@ impl ProxyRuntime {
             self.spawn_runtime_host_effects(execution);
         }
         if !pending.published {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            if pending.scoped_exit_changed {
-                self.push_pending_changes();
-            }
             if tailnet_context_changed {
                 self.restart_tailnet_relay_if_active(pending.generation);
-            }
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            if system_tailscale(&pending.generated).is_some()
-                || pending.system_tailscale_changed
-                || self.scoped_exit_pending(pending.generation)
-            {
-                self.reconcile_emitted_exit_route_then_probe(pending.generation, false)
-                    .await;
-                if self.core_generation() != pending.generation {
-                    return self.committed_runtime_without_publication(
-                        pending,
-                        &operation,
-                        "RUNTIME_PUBLICATION_UNCONFIRMED",
-                    );
-                }
             }
             #[cfg(any(target_os = "android", target_os = "ios"))]
             self.schedule_mobile_tailnet_routes(pending.generation);
@@ -8508,16 +8388,6 @@ impl ProxyRuntime {
         if rearm_canary {
             self.rearm_published_network_canary(&pending);
         }
-        if self.scoped_exit_pending(pending.generation) {
-            // A NoOp Plan can still have unfinished native route work. Use
-            // the just-published projection, so a retry cannot reselect an old exit.
-            self.reconcile_emitted_exit_route_then_probe(pending.generation, false)
-                .await;
-            #[cfg(target_os = "macos")]
-            if self.core_generation() != pending.generation {
-                return RuntimeApplyResult::status("conflict");
-            }
-        }
         let mut result = RuntimeApplyResult::status("hotApplied");
         result.core_state = Some("unchanged");
         result.configuration_durable = Some(true);
@@ -8654,22 +8524,6 @@ impl ProxyRuntime {
                     return;
                 }
                 if retirement == "DRAINED" {
-                    #[cfg(any(target_os = "linux", target_os = "macos"))]
-                    if me.scoped_exit_pending(generation) {
-                        // Reconcile current demand after the original endpoint
-                        // retires. The old edit no longer owns selection.
-                        let _serial = me.switch_serial.lock().await;
-                        if me.core_generation() == generation
-                            && me.scoped_exit_pending(generation)
-                            && (cfg!(target_os = "macos")
-                                || me
-                                    .emitted_exit_route_config()
-                                    .is_some_and(|(_, tag)| tag.is_none()))
-                        {
-                            me.reconcile_emitted_exit_route_then_probe(generation, false)
-                                .await;
-                        }
-                    }
                     if scope.is_empty() {
                         return;
                     }
@@ -9375,7 +9229,6 @@ impl ProxyRuntime {
             .await;
         result.transaction_id = Some(transaction_id);
         self.annotate_runtime_host_result(&mut result);
-        self.annotate_scoped_exit_result(&mut result);
         result
     }
 

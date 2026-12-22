@@ -37,7 +37,7 @@ use polaris_helper_client::{
 use polaris_helper_proto::{
     ErrorCode, FlushDns, HelperBirthTarget, LinuxBirthStart, LinuxBirthStatus, LinuxBirthStop,
     LinuxDns, LinuxDnsSetParams, NativeBirthStart, NativeBirthStatus, NativeBirthStop, Platform,
-    Request, Response, ResponseKind, RouteParams, Start, StartNotAdmitted, StartParams,
+    Request, Response, ResponseKind, Start, StartNotAdmitted, StartParams,
     Status as CoreStatus, Stop,
 };
 use polaris_system_integration::dns_flush::HelperFlushResult;
@@ -103,9 +103,6 @@ impl HelperStopTarget {
 
 /// helper flush-dns 通信超时（对齐 上游 `HelperManager.flushDns` 的 5000ms；flush 为瞬时操作）。
 const HELPER_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// One scoped route request gives the compatible Helper up to 8s to run /sbin/route.
-const HELPER_ROUTE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// SystemConfiguration 单事务通常为毫秒级；5s 只兜 configd 瞬态繁忙。超时属于结果未知，
 /// 调用方不会再回落 networksetup 重复写入。
@@ -2235,40 +2232,6 @@ impl HelperRuntime {
         match resp {
             Response::Ok(_) => Ok(()),
             Response::Err(e) => Err(format!("helper 清扫失败：{e}")),
-        }
-    }
-
-    /// Send the macOS scoped route command. `false` means the Helper could
-    /// still execute a request whose acknowledgement was lost. A settled
-    /// reply or a known pre-send failure still needs kernel readback.
-    #[must_use]
-    pub fn route_op_settled(&self, op: &str, iface: &str, cidrs: &[String]) -> bool {
-        let client = match self.build_client() {
-            Ok(c) => c,
-            Err(e) => {
-                log::warn!("出口路由 helper：建 client 失败（{e}）→ route-{op} 失败");
-                return true;
-            }
-        };
-        let params = RouteParams {
-            iface: iface.to_string(),
-            cidrs: cidrs.to_vec(),
-        };
-        let req = if op == "add" {
-            Request::RouteAdd(params)
-        } else {
-            Request::RouteDel(params)
-        };
-        match client.send_with_timeout(&req, HELPER_ROUTE_TIMEOUT) {
-            Ok(Response::Ok(ResponseKind::Route)) => true,
-            Ok(other) => {
-                log::warn!("helper route-{op} 返回非预期响应（可能 helper 版本过旧）：{other:?}");
-                true
-            }
-            Err(e) => {
-                log::warn!("helper route-{op} 通信失败：{e}");
-                matches!(e, polaris_helper_client::ClientError::Connect(_))
-            }
         }
     }
 

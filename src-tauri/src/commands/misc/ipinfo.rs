@@ -91,9 +91,6 @@ struct IpinfoState {
     revision: u64,
     /// 延迟排程的归属。手动探测不取消它；更新的起停/热切事件会替换它。
     pending_seq: Option<u64>,
-    /// A real network event waiting on native readback for this Core.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    deferred_network_recovery: Option<u64>,
     /// Latest route-driven schedule or blocked verdict. A manual request does not revoke it.
     automatic_revocation: watch::Sender<u64>,
 }
@@ -105,32 +102,12 @@ impl Default for IpinfoState {
             visible: empty_ipinfo_snapshot(),
             revision: 0,
             pending_seq: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            deferred_network_recovery: None,
             automatic_revocation: watch::channel(0).0,
         }
     }
 }
 
 impl IpinfoState {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn scoped_recovery_for_schedule(
-        &mut self,
-        generation: u64,
-        delayed: bool,
-        recovery: bool,
-        route_pending: bool,
-    ) -> Option<bool> {
-        if delayed && route_pending {
-            if recovery {
-                self.deferred_network_recovery = Some(generation);
-            }
-            return None;
-        }
-        let deferred = self.deferred_network_recovery.take() == Some(generation);
-        Some(recovery || (delayed && deferred))
-    }
-
     fn publish(&mut self, mut snapshot: Value, cache: bool) -> Value {
         self.revision = self
             .revision
@@ -1288,15 +1265,7 @@ async fn probe_publish_ipinfo(
                         .with_exit_ip_http_route(route, commit)
                         .flatten()
                 }),
-                None if snap["proxy"].is_null()
-                    && !app.try_state::<AppRuntime>().is_some_and(|state| {
-                        state
-                            .proxy()
-                            .exit_ip_probe_deferred(inputs.status.main_generation)
-                    }) =>
-                {
-                    commit()
-                }
+                None if snap["proxy"].is_null() => commit(),
                 None => None,
             },
         };
@@ -1705,31 +1674,7 @@ async fn try_first_proxy_probe(
     (committed, FirstProxyAttempt::Completed(partial))
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn defer_exit_ip_refresh(app: &AppHandle) {
-    let (_, frame) = declare_scheduled_refresh(IPINFO_SETTLE_DELAY_MS);
-    crate::events::broadcast(app, crate::events::channel::EVENT_IP_INFO_UPDATED, frame);
-}
-
 fn schedule_ipinfo_refresh_inner(app: &AppHandle, delay_ms: u64, recheck_unlock_on_recovery: bool) {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let recheck_unlock_on_recovery = if let Some(runtime) = app.try_state::<AppRuntime>() {
-        // Hold the schedule lock across the decision. A route that clears
-        // concurrently must then consume any recovery intent on its new ticket.
-        let mut state = ipinfo_state().lock().unwrap();
-        let generation = runtime.proxy().core_generation();
-        let Some(recovery) = state.scoped_recovery_for_schedule(
-            generation,
-            delay_ms > 0,
-            recheck_unlock_on_recovery,
-            runtime.proxy().scoped_exit_pending(generation),
-        ) else {
-            return;
-        };
-        recovery
-    } else {
-        recheck_unlock_on_recovery
-    };
     // 宣告与可见帧落地同步完成：停核调用返回前，任何 peek 都已看不到旧代理出口。
     // 广播携带同一份 revision；若事件晚于下一帧抵达，渲染端可按 revision 丢弃。
     let previous_snapshot = if recheck_unlock_on_recovery {

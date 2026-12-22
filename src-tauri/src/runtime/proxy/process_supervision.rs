@@ -1620,8 +1620,17 @@ impl ProxyRuntime {
         // 排除表（受管主核 + 两种在飞瞬态核）**必须读在扫描之后**，顺序契约见 `sweep_exclusions`。
         let exclude = self.sweep_exclusions();
         self.sweep_scanned_cores(candidates, &exclude, &NativeStaleCoreIo)
-            .await
-            .map(|()| false)
+            .await?;
+        #[cfg(target_os = "linux")]
+        if crate::runtime::mesh::legacy_linux_exit_may_remain(&self.runtime_config_path())
+            && !crate::runtime::mesh::verify_linux_exit_route_absent().await
+        {
+            return Err(StartError::coded(
+                "Previous Core stopped; legacy Tailscale routes remain unconfirmed",
+                code::STARTUP_FAILED,
+            ));
+        }
+        Ok(false)
     }
 
     /// [`cleanup_stale_cores`](Self::cleanup_stale_cores) 扫描之后的全部动作：按形状与属主选出清扫

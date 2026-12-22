@@ -113,26 +113,6 @@ async fn exit_ip_routes_reject_active_switch_and_stale_graphs() {
     assert!(runtime.exit_ip_http_route(generation + 1).is_none());
     assert_eq!(runtime.with_exit_ip_http_route(&route, || ()), Some(()));
     let pinned = runtime.pinned_exit_ip_route().unwrap();
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        // The same running Core and graph are insufficient during native route
-        // cleanup. Neither a new request nor an old reply may use that route.
-        {
-            let _publication = runtime.gate.lock_generation_publication();
-            runtime.defer_scoped_exit_probe(generation);
-        }
-        assert!(runtime.exit_ip_probe_deferred(generation));
-        assert!(runtime
-            .wait_for_exit_ip_http_route(generation)
-            .await
-            .is_none());
-        assert!(runtime.exit_ip_http_route(generation).is_none());
-        assert_eq!(runtime.with_exit_ip_http_route(&route, || ()), None);
-        assert_eq!(runtime.with_pinned_exit_ip_route(&pinned, || ()), None);
-        assert!(runtime.reconcile_emitted_exit_route(generation).await);
-        assert!(!runtime.exit_ip_probe_deferred(generation));
-        assert_eq!(runtime.with_exit_ip_http_route(&route, || ()), Some(()));
-    }
     let switch = runtime.switch_serial.try_lock().unwrap();
     assert!(runtime.pinned_exit_ip_route().is_none());
     assert_eq!(runtime.with_pinned_exit_ip_route(&pinned, || ()), None);
@@ -178,13 +158,6 @@ async fn exit_ip_routes_reject_active_switch_and_stale_graphs() {
     let pinned = runtime.pinned_exit_ip_route().unwrap();
 
     runtime.runtime_config_apply.lock().unwrap().pending = Some(pending.clone());
-    assert!(!runtime.exit_ip_probe_deferred(generation));
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        pending.scoped_exit_changed = true;
-        runtime.runtime_config_apply.lock().unwrap().pending = Some(pending.clone());
-        assert!(runtime.exit_ip_probe_deferred(generation));
-    }
     assert_eq!(runtime.with_exit_ip_http_route(&route, || ()), None);
     assert_eq!(runtime.with_pinned_exit_ip_route(&pinned, || ()), None);
     assert!(runtime.exit_ip_http_route(generation).is_none());
@@ -2783,37 +2756,6 @@ pub(super) fn runnable_config_fixture() -> Value {
     raw
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
-#[test]
-fn desktop_system_tailscale_edit_tracks_the_emitted_owner() {
-    let empty: SingBoxConfig = serde_json::from_value(json!({
-        "log": {"level": "warn", "timestamp": false},
-        "inbounds": [], "outbounds": []
-    }))
-    .unwrap();
-    let mut userspace = empty.clone();
-    userspace.endpoints = Some(vec![SingBoxEndpoint {
-        type_field: "tailscale".into(),
-        tag: "node".into(),
-        state_directory: Some("tailscale/node".into()),
-        ..Default::default()
-    }]);
-    assert!(!system_tailscale_changed(&empty, &userspace));
-
-    let mut system = userspace.clone();
-    system.endpoints.as_mut().unwrap()[0].system_interface = Some(true);
-    assert!(system_tailscale_changed(&empty, &system));
-    assert!(system_tailscale_changed(&userspace, &system));
-    assert!(system_tailscale_changed(&system, &empty));
-    assert!(!system_tailscale_changed(&system, &system));
-
-    let mut renamed = system.clone();
-    renamed.endpoints.as_mut().unwrap()[0].tag = "renamed".into();
-    assert!(system_tailscale_changed(&system, &renamed));
-    renamed.endpoints.as_mut().unwrap()[0].state_directory = Some("tailscale/other".into());
-    assert!(system_tailscale_changed(&system, &renamed));
-}
-
 #[tokio::test]
 async fn retained_rule_rejection_does_not_hide_the_next_damaged_source() {
     let (runtime, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
@@ -3009,10 +2951,6 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         tailnet_suspended_token: None,
         tailnet_bindings,
         tailscale_claim: None,
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        system_tailscale_changed: false,
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        scoped_exit_changed: false,
         tailscale_replay: None,
         left_mesh_direct: None,
     }
@@ -6765,9 +6703,6 @@ struct NativeRetirementRpcFixture {
     failed_plans: Arc<std::sync::Mutex<Vec<polaris_singbox_grpc::tonic::Code>>>,
     failed_plan_reply: Arc<std::sync::Mutex<Option<daemon::RuntimeConfigPlan>>>,
     graph_on_failed_plan: Arc<std::sync::Mutex<Option<(daemon::RuntimeIdentity, u64)>>>,
-    scoped_exit_requests: Arc<std::sync::Mutex<Vec<daemon::SetTailscaleScopedExitRequest>>>,
-    scoped_exit_error: Arc<std::sync::Mutex<Option<polaris_singbox_grpc::tonic::Code>>>,
-    scoped_exit_hold: RuntimeRpcReplyHold,
 }
 
 #[derive(Clone)]
@@ -6913,29 +6848,9 @@ impl NativeRetirementRpcFixture {
 impl daemon::runtime_config_service_server::RuntimeConfigService for NativeRetirementRpcFixture {
     async fn set_tailscale_scoped_exit(
         &self,
-        request: polaris_singbox_grpc::tonic::Request<daemon::SetTailscaleScopedExitRequest>,
-    ) -> Result<polaris_singbox_grpc::tonic::Response<()>, polaris_singbox_grpc::tonic::Status>
-    {
-        assert_eq!(
-            request.metadata().get("authorization").unwrap(),
-            "Bearer native-retirement-test"
-        );
-        self.scoped_exit_requests
-            .lock()
-            .unwrap()
-            .push(request.into_inner());
-        let hold = self.scoped_exit_hold.lock().unwrap().take();
-        if let Some((entered, release)) = hold {
-            entered.send(()).unwrap();
-            release.await.unwrap();
-        }
-        if let Some(code) = *self.scoped_exit_error.lock().unwrap() {
-            return Err(polaris_singbox_grpc::tonic::Status::new(
-                code,
-                "scoped route operation failed",
-            ));
-        }
-        Ok(polaris_singbox_grpc::tonic::Response::new(()))
+        _: polaris_singbox_grpc::tonic::Request<daemon::SetTailscaleScopedExitRequest>,
+    ) -> Result<polaris_singbox_grpc::tonic::Response<()>, polaris_singbox_grpc::tonic::Status> {
+        Err(polaris_singbox_grpc::tonic::Status::unimplemented("retired App RPC"))
     }
 
     async fn lookup_public_dns(
@@ -7189,9 +7104,6 @@ async fn native_retirement_rpc_peer(
         failed_plans: Arc::default(),
         failed_plan_reply: Arc::default(),
         graph_on_failed_plan: Arc::default(),
-        scoped_exit_requests: Arc::default(),
-        scoped_exit_error: Arc::default(),
-        scoped_exit_hold: Arc::default(),
     };
     let incoming = futures::stream::unfold(listener, |listener| async move {
         let next = listener.accept().await.map(|(stream, _)| stream);
@@ -7457,352 +7369,6 @@ async fn ios_capability_check_keeps_attested_route_after_subscription_reconcile(
         Err(MainPrerequisiteError::ApiViewStale)
     );
     server.abort();
-}
-
-#[cfg(target_os = "macos")]
-#[tokio::test]
-async fn macos_scoped_exit_receipt_keeps_core_success_and_retries_noop() {
-    use polaris_singbox_grpc::tonic::Code;
-
-    let (runtime, _dir, _) = crate::runtime::proxy::tests::test_runtime_recording();
-    let mut direct = runnable_config_fixture();
-    direct["proxyModeType"] = json!("tun");
-    direct["dnsConfig"]["takeoverSystemDns"] = json!(false);
-    runtime.config.save_full(&direct).unwrap();
-    let mut pending = ts_pending_raw_fixture(&runtime, runtime.config.current().unwrap());
-    let generation = pending.generation;
-    let (peer, server) =
-        native_retirement_rpc_peer(&runtime, &pending, committed_ts_receipt(&pending)).await;
-    let port = runtime
-        .runtime_config_baseline
-        .read()
-        .unwrap()
-        .as_ref()
-        .unwrap()
-        .management
-        .as_ref()
-        .unwrap()
-        .port;
-    {
-        let mut status = runtime.status.write().unwrap();
-        status.clash_api_port = port;
-        status.pid = 42;
-        status.mixed_port = pending
-            .generated
-            .inbounds
-            .iter()
-            .find(|inbound| inbound.tag == MIXED_INBOUND_TAG)
-            .and_then(|inbound| inbound.listen_port)
-            .unwrap_or(0);
-    }
-    let scoped_snapshot = super::super::hot_switch::SwitchSnapshot {
-        id_to_tag: BTreeMap::from([("ts".into(), "emitted-ts".into())]),
-        ..Default::default()
-    };
-    *runtime.switch_snapshot.write().unwrap() = Some(scoped_snapshot.clone());
-    let mut active = pending.candidate.clone();
-    active["selectedServerId"] = json!("ts");
-    active["servers"] = json!([{
-        "id": "ts", "name": "ts", "protocol": "tailscale",
-        "tailscaleSettings": {"reverseMesh": true, "exitNode": "100.64.0.77"}
-    }]);
-    // The active TUN is dual stack even when proxy domains only return IPv4.
-    active["enableIPv6"] = json!(false);
-    *runtime.current_config.write().unwrap() = Some(active.clone());
-    runtime.core_via_helper.store(true, Ordering::SeqCst);
-    *peer.scoped_exit_error.lock().unwrap() = Some(Code::FailedPrecondition);
-    assert!(!runtime.reconcile_emitted_exit_route(generation).await);
-    assert_eq!(runtime.mesh.legacy_exit_route_lookups(), 0);
-    assert!(runtime.host_effect_pending());
-    assert!(!runtime.reconcile_emitted_exit_route(generation + 1).await);
-    assert!(runtime.scoped_exit_pending(generation));
-
-    let mut graph = RuntimeApplyResult::status("hotApplied");
-    graph.runtime_generation = Some(generation);
-    graph.core_state = Some("committed");
-    graph.configuration_durable = Some(true);
-    let receipt = runtime.remember_runtime_result(graph);
-    assert_eq!(receipt.status, "unconfirmed");
-    assert_eq!(receipt.core_state, Some("committed"));
-    assert_eq!(receipt.configuration_durable, Some(true));
-    assert_eq!(receipt.reasons[0].code, "TAILSCALE_SCOPED_EXIT_UNCONFIRMED");
-    assert_eq!(
-        ProxyRuntime::runtime_result_outcome(&receipt),
-        SwitchOutcome::Pending
-    );
-
-    // Once Core might own a route, even a later Unsupported reply cannot
-    // authorize a second writer on the same generation.
-    *peer.scoped_exit_error.lock().unwrap() = Some(Code::Unimplemented);
-    assert!(!runtime.reconcile_emitted_exit_route(generation).await);
-    assert_eq!(runtime.mesh.legacy_exit_route_lookups(), 0);
-
-    *runtime.current_config.write().unwrap() = Some(pending.candidate.clone());
-    *peer.scoped_exit_error.lock().unwrap() = None;
-    pending.plan.no_op = true;
-    pending.plan.expires_at_unix_milli = i64::MAX;
-    {
-        let caps = peer.capabilities.lock().unwrap();
-        pending.plan.expected = caps.active.clone();
-        pending.plan.expected_control_revision = caps.control_revision;
-    }
-    pending.host_plan = Some(
-        runtime
-            .prepare_runtime_host_effects(
-                &pending.desired,
-                &pending.candidate,
-                generation,
-                pending.intent,
-                false,
-            )
-            .unwrap_or_else(|result| panic!("NoOp host plan: {}", result.status)),
-    );
-    let client = runtime.runtime_management_client(generation).await.unwrap();
-    let result = runtime
-        .execute_runtime_host_only(&client, pending, None)
-        .await;
-    assert_eq!(result.status, "hotApplied");
-    assert_eq!(result.core_state, Some("unchanged"));
-    assert!(!runtime.host_effect_pending());
-    assert_eq!(peer.mutations.load(Ordering::SeqCst), 0);
-    assert_eq!(runtime.mesh.legacy_exit_route_lookups(), 0);
-    assert_eq!(
-        *peer.scoped_exit_requests.lock().unwrap(),
-        [
-            daemon::SetTailscaleScopedExitRequest {
-                endpoint_tag: "emitted-ts".into(),
-                ipv6: true,
-            },
-            daemon::SetTailscaleScopedExitRequest {
-                endpoint_tag: "emitted-ts".into(),
-                ipv6: true,
-            },
-            daemon::SetTailscaleScopedExitRequest::default(),
-        ]
-    );
-
-    // No native route remains after the empty-tag receipt. Begin another
-    // birth on the existing fixture's authenticated channel.
-    let next = runtime.gate.bump_generation();
-    assert!(runtime.confirm_macos_scoped_exit_stopped(next).await);
-    let pending = ts_pending_raw_fixture(&runtime, runtime.config.current().unwrap());
-    let (old_core, old_core_server) =
-        native_retirement_rpc_peer(&runtime, &pending, committed_ts_receipt(&pending)).await;
-    {
-        let mut status = runtime.status.write().unwrap();
-        status.pid = 43;
-        status.clash_api_port = runtime
-            .runtime_config_baseline
-            .read()
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .management
-            .as_ref()
-            .unwrap()
-            .port;
-    }
-    *runtime.switch_snapshot.write().unwrap() = Some(scoped_snapshot);
-    *runtime.current_config.write().unwrap() = Some(active);
-    *old_core.scoped_exit_error.lock().unwrap() = Some(Code::Unavailable);
-    assert!(!runtime.reconcile_emitted_exit_route(next).await);
-    assert_eq!(runtime.mesh.legacy_exit_route_lookups(), 0);
-    *old_core.scoped_exit_error.lock().unwrap() = Some(Code::Unimplemented);
-    assert!(!runtime.reconcile_emitted_exit_route(next).await);
-    assert_eq!(runtime.mesh.legacy_exit_route_lookups(), 1);
-    assert!(!runtime.reconcile_emitted_exit_route(next).await);
-    assert_eq!(runtime.mesh.legacy_exit_route_lookups(), 2);
-    assert_eq!(old_core.scoped_exit_requests.lock().unwrap().len(), 2);
-
-    // The test Helper performs no native writes. Its original cleanup owns
-    // teardown, and stop sends no RPC through the obsolete Core channel.
-    let stopped = runtime.gate.bump_generation();
-    assert!(runtime.confirm_macos_scoped_exit_stopped(stopped).await);
-    assert_eq!(old_core.scoped_exit_requests.lock().unwrap().len(), 2);
-    old_core_server.abort();
-    let _ = old_core_server.await;
-    server.abort();
-    let _ = server.await;
-}
-
-#[cfg(target_os = "linux")]
-#[tokio::test]
-async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_selection() {
-    use crate::runtime::proxy::pending_changes::PendingConfigChange;
-    use polaris_config_engine::user_config::proxy_mode::{ProxyMode, ProxyModeType};
-    use polaris_config_engine::user_config::server_config::{
-        Protocol, ServerConfig, TailscaleSettings,
-    };
-
-    let (runtime, _dir, _) = crate::runtime::proxy::tests::test_runtime_recording();
-    let mut direct = runnable_config_fixture();
-    direct["proxyModeType"] = json!("tun");
-    direct["dnsConfig"]["takeoverSystemDns"] = json!(false);
-    runtime.config.save_full(&direct).unwrap();
-    *runtime.startup_snapshot.write().unwrap() = Some(direct);
-    let mut pending = ts_pending_raw_fixture(&runtime, runtime.config.current().unwrap());
-    let generation = pending.generation;
-    let (peer, server) =
-        native_retirement_rpc_peer(&runtime, &pending, committed_ts_receipt(&pending)).await;
-    let port = runtime
-        .runtime_config_baseline
-        .read()
-        .unwrap()
-        .as_ref()
-        .unwrap()
-        .management
-        .as_ref()
-        .unwrap()
-        .port;
-    {
-        let mut status = runtime.status.write().unwrap();
-        status.running = true;
-        status.clash_api_port = port;
-        status.mixed_port = pending
-            .generated
-            .inbounds
-            .iter()
-            .find(|inbound| inbound.tag == MIXED_INBOUND_TAG)
-            .and_then(|inbound| inbound.listen_port)
-            .unwrap_or(0);
-    }
-    let scoped_snapshot = super::super::hot_switch::SwitchSnapshot {
-        id_to_tag: BTreeMap::from([("ts".into(), "emitted-ts".into())]),
-        ..Default::default()
-    };
-    *runtime.switch_snapshot.write().unwrap() = Some(scoped_snapshot.clone());
-    let mut config = UserConfig {
-        proxy_mode: ProxyMode::Smart,
-        proxy_mode_type: ProxyModeType::SystemProxy,
-        selected_server_id: Some("ts".into()),
-        enable_ipv6: Some(false),
-        servers: vec![ServerConfig {
-            id: "ts".into(),
-            protocol: Protocol::Tailscale,
-            tailscale_settings: Some(Box::new(TailscaleSettings {
-                reverse_mesh: Some(true),
-                exit_node: Some("100.64.0.77".into()),
-                ..Default::default()
-            })),
-            ..Default::default()
-        }],
-        ..pending.typed.clone()
-    };
-    *runtime.current_config.write().unwrap() = Some(serde_json::to_value(&config).unwrap());
-    assert!(runtime.reconcile_emitted_exit_route(generation).await);
-    assert!(peer.scoped_exit_requests.lock().unwrap().is_empty());
-    assert!(!runtime.host_effect_pending());
-
-    config.proxy_mode_type = ProxyModeType::Tun;
-    *runtime.current_config.write().unwrap() = Some(serde_json::to_value(&config).unwrap());
-    assert!(!runtime.reconcile_emitted_exit_route(generation).await);
-    runtime.core_via_helper.store(true, Ordering::SeqCst);
-    runtime.reconcile_emitted_exit_route(generation + 1).await;
-    assert!(peer.scoped_exit_requests.lock().unwrap().is_empty());
-
-    runtime.status.write().unwrap().clash_api_port = 0;
-    assert!(!runtime.reconcile_emitted_exit_route(generation).await);
-    assert!(runtime.host_effect_pending());
-    assert!(runtime.scoped_exit.lock().await.is_none());
-    assert!(runtime
-        .pending_changes()
-        .config_changes
-        .contains(&PendingConfigChange::ScopedExitRoute));
-    runtime.status.write().unwrap().clash_api_port = port;
-
-    *peer.scoped_exit_error.lock().unwrap() =
-        Some(polaris_singbox_grpc::tonic::Code::FailedPrecondition);
-    assert!(!runtime.reconcile_emitted_exit_route(generation).await);
-    assert!(runtime.host_effect_pending());
-    assert!(runtime.scoped_exit.lock().await.is_some());
-
-    *runtime.current_config.write().unwrap() = Some(pending.candidate.clone());
-    pending.plan.no_op = true;
-    pending.plan.expires_at_unix_milli = i64::MAX;
-    {
-        let caps = peer.capabilities.lock().unwrap();
-        pending.plan.expected = caps.active.clone();
-        pending.plan.expected_control_revision = caps.control_revision;
-    }
-    pending.host_plan = Some(
-        runtime
-            .prepare_runtime_host_effects(
-                &pending.desired,
-                &runtime.current_config_snapshot().unwrap(),
-                generation,
-                pending.intent,
-                false,
-            )
-            .unwrap_or_else(|result| {
-                panic!(
-                    "could not prepare the NoOp host plan: {} {:?}",
-                    result.status, result.reasons
-                )
-            }),
-    );
-    let client = runtime.runtime_management_client(generation).await.unwrap();
-    let result = runtime
-        .execute_runtime_host_only(&client, pending.clone(), None)
-        .await;
-    assert_eq!(result.status, "unconfirmed");
-    assert_eq!(result.core_state, Some("unchanged"));
-    assert_eq!(result.configuration_durable, Some(true));
-    assert!(result.pending_apply);
-    assert_eq!(result.reasons[0].code, "TAILSCALE_SCOPED_EXIT_UNCONFIRMED");
-    assert_eq!(
-        ProxyRuntime::runtime_result_outcome(&result),
-        SwitchOutcome::Pending
-    );
-    assert!(runtime.scoped_exit.lock().await.is_some());
-
-    *peer.scoped_exit_error.lock().unwrap() = None;
-    let result = runtime
-        .execute_runtime_host_only(&client, pending, None)
-        .await;
-    assert_eq!(result.status, "hotApplied");
-    assert_eq!(result.core_state, Some("unchanged"));
-    assert!(!runtime.host_effect_pending());
-    assert_eq!(peer.mutations.load(Ordering::SeqCst), 0);
-    assert!(!runtime
-        .pending_changes()
-        .config_changes
-        .contains(&PendingConfigChange::ScopedExitRoute));
-    assert!(runtime.scoped_exit.lock().await.is_some());
-    runtime.status.write().unwrap().clash_api_port = 0;
-    assert!(runtime.reconcile_emitted_exit_route(generation).await);
-    assert!(!runtime.host_effect_pending());
-    assert_eq!(
-        *peer.scoped_exit_requests.lock().unwrap(),
-        [
-            daemon::SetTailscaleScopedExitRequest {
-                endpoint_tag: "emitted-ts".into(),
-                ipv6: true
-            },
-            daemon::SetTailscaleScopedExitRequest::default(),
-            daemon::SetTailscaleScopedExitRequest::default(),
-        ]
-    );
-    // An accepted request can lose the App generation before its reply.
-    runtime.status.write().unwrap().clash_api_port = port;
-    *runtime.current_config.write().unwrap() = Some(serde_json::to_value(&config).unwrap());
-    *runtime.switch_snapshot.write().unwrap() = Some(scoped_snapshot);
-    let (entered, request_entered) = tokio::sync::oneshot::channel();
-    let (release, request_release) = tokio::sync::oneshot::channel();
-    *peer.scoped_exit_hold.lock().unwrap() = Some((entered, request_release));
-    let inflight = {
-        let runtime = Arc::clone(&runtime);
-        tokio::spawn(async move { runtime.reconcile_emitted_exit_route(generation).await })
-    };
-    tokio::time::timeout(polaris_singbox_grpc::UNARY_DEADLINE, request_entered)
-        .await
-        .expect("managed RPC was not sent to the captured Core")
-        .unwrap();
-    let successor = runtime.gate.bump_generation();
-    release.send(()).unwrap();
-    assert!(!inflight.await.unwrap());
-    assert!(!runtime.scoped_exit_pending(successor));
-    server.abort();
-    let _ = server.await;
 }
 
 #[tokio::test]

@@ -20,6 +20,8 @@ pub(super) fn native_reconnect_required(config_dir: &std::path::Path) -> bool {
 use serde_json::Value;
 use tokio::sync::{MutexGuard, Notify};
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use polaris_config_engine::builder::system_interfaces::endpoint_requests_system_interface;
 use polaris_config_engine::builder::InvalidNode;
 use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::ProxyModeType;
@@ -1704,7 +1706,7 @@ impl ProxyRuntime {
     /// **有预算**的（`WATCHDOG_JOIN_BUDGET`）：超预算后命令直接返回，那次 `proxy.stop()` 变成**残任务**
     /// 继续挂着。用户此时完全可能重装 helper 并起一个新核 —— 残 stop 随后醒来，后半段每一步都在改
     /// **当前会话**的共享态：`status = default` 抹掉新核的 running 态、`restore_system_dns` 把
-    /// 新核接管的 DNS 还原掉、`mesh.exit_route_clear()` 连带取消新会话在飞的出口路由作业。
+    /// 新核接管的 DNS 还原掉。
     ///
     /// 判据用**本腿自己 bump 出来的世代**（`bump_generation` 返回值）：全仓只有 `start` / `stop` 两个
     /// 入口 bump 世代 ⇒ 「世代变了」⟺「有更新的 start 或 stop 接管了」，两种情况都该让位（接管方是
@@ -1750,6 +1752,25 @@ impl ProxyRuntime {
             self.finish_lifecycle(LifecycleKind::Stop);
             return Ok(None);
         }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let legacy_mesh_pid = {
+            let pid = self.status().pid;
+            (pid != 0
+                && self.runtime_config_baseline.read().is_ok_and(|baseline| {
+                    baseline.as_ref().is_some_and(|baseline| {
+                        baseline
+                            .generated
+                            .endpoints
+                            .iter()
+                            .flatten()
+                            .any(|endpoint| {
+                                endpoint.type_field == "tailscale"
+                                    && endpoint_requests_system_interface(endpoint)
+                            })
+                    })
+                }))
+            .then_some(pid)
+        };
         let kill_result = self
             .kill_core_and_release_main(_tailscale_gate.guard())
             .await;
@@ -1764,18 +1785,37 @@ impl ProxyRuntime {
             self.finish_lifecycle(LifecycleKind::Stop);
             return Err(error);
         }
-        // Check the retired Core's scoped routes before certifying teardown.
-        #[cfg(target_os = "linux")]
-        let mesh_cleanup = self.confirm_linux_scoped_exit_stopped(my_gen);
-        #[cfg(target_os = "macos")]
-        let mesh_cleanup = self.confirm_macos_scoped_exit_stopped(my_gen);
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let mesh_cleanup = self.mesh.exit_route_clear();
-        let mesh_cleanup_confirmed = mesh_cleanup.await;
-        if self.stop_superseded(my_gen, "exit_route_clear") {
-            self.finish_lifecycle(LifecycleKind::Stop);
-            return Ok(None);
-        }
+        // An older Core may have owned scoped Tailscale routes. Stop owns the
+        // original retirement evidence and retries readback without touching routes.
+        #[cfg(any(target_os = "linux", target_os = "macos", test))]
+        let mesh_cleanup_confirmed = {
+            let mut retirement = self.legacy_mesh_exit_retirement.lock().await;
+            if self.stop_superseded(my_gen, "legacy_mesh_exit_retirement") {
+                self.finish_lifecycle(LifecycleKind::Stop);
+                return Ok(None);
+            }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            if let Some(pid) = legacy_mesh_pid {
+                *retirement = Some(pid);
+            }
+            let confirmed = match *retirement {
+                #[cfg(target_os = "linux")]
+                Some(_) => crate::runtime::mesh::verify_linux_exit_route_absent().await,
+                #[cfg(target_os = "macos")]
+                Some(pid) => crate::runtime::mesh::verify_macos_utun_retired(pid).await,
+                _ => true,
+            };
+            if self.stop_superseded(my_gen, "legacy_mesh_exit_readback") {
+                self.finish_lifecycle(LifecycleKind::Stop);
+                return Ok(None);
+            }
+            if confirmed {
+                *retirement = None;
+            }
+            confirmed
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "macos", test)))]
+        let mesh_cleanup_confirmed = true;
         // R2：停核 → 复位 TS 出口无效直判的翻转对账缓存（新会话首帧须能重新触发 none→blocked，
         // 对齐 上游 会话起点 `lastTsExitBlock = null`）。
         self.reset_ts_exit_block_state();

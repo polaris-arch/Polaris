@@ -167,12 +167,6 @@ const RAW_JSON_REGISTRY: &[RawJsonSite] = &[
         "snapshot_proxy_mode_type deserializes the running snapshot's stored value into the typed ProxyModeType and returns only mode.effective_on(self.helper.platform()). Android therefore reports TUN for every valid stored mode; the raw read only avoids parsing the whole UserConfig on each status read.",
     ),
     (
-        "src-tauri/src/commands/speedtest.rs",
-        "mixed_port, http_port, proxy_mode_type: config .get(\"proxyModeType\") .cloned() .and_then(|value| serde_json::from_value(value).ok()) .unwrap_or_default(), ..Default::default()",
-        1,
-        "user_config_for_temp_core rebuilds the typed UserConfig field when an unrelated field fails to parse. The temporary-core planner consumes it only through mesh_system_interface_available and managed_system_interfaces, both of which apply effective_on(platform); Android resolves to TUN there, and the platform guard still keeps mobile system interfaces off.",
-    ),
-    (
         "src-tauri/src/runtime/proxy/pending_changes.rs",
         r#""mixedPort" | "httpPort" => value .as_u64() .is_some_and(|port| port <= u64::from(u16::MAX)), "proxyMode" => matches!(value.as_str(), Some("direct" | "smart" | "global")), "proxyModeType" => matches!(value.as_str(), Some("systemProxy" | "tun" | "manual")), "logLevel" => matches!( value.as_str(), Some("trace" | "debug" | "info" | "warn" | "error" | "fatal" | "panic") ), "allowLan" | "enableIPv6" | "singboxDashboard" | "tlsFragment" | "blockQuic" | "blockBrowserDoh" | "fakeIpFilter" | "bypassLAN" | "appRoutingEnabled" | "interruptConnectionsOnSwitch" | "disableLogFile" => value.is_boolean(), _ => false,"#,
         1,
@@ -500,7 +494,7 @@ fn closed_native_configuration_scope(
             "letdir=session.case_dir.clone();",
             "letconfig=Arc::new(ConfigManager::new(dir.clone()));",
             "lethelper=Arc::new(HelperRuntime::new(session.config_root.clone()));",
-            "letmesh=Arc::new(MeshRuntime::new_with_helper(dir.clone(),helper.clone()));",
+            "letmesh=Arc::new(MeshRuntime::new(dir.clone()));",
             "letclearer=Box::new(polaris_system_integration::production_proxy_controller(",
             "letruntime=Arc::new(ProxyRuntime::new(config,helper,mesh,clearer));",
             "DIRECTORY.set(dir.clone()).map_err(",

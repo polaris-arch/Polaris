@@ -2384,11 +2384,6 @@ fn user_config_for_temp_core(config: &Value) -> UserConfig {
             let mut fallback = UserConfig {
                 mixed_port,
                 http_port,
-                proxy_mode_type: config
-                    .get("proxyModeType")
-                    .cloned()
-                    .and_then(|value| serde_json::from_value(value).ok())
-                    .unwrap_or_default(),
                 ..Default::default()
             };
             fallback.utls_policy = config
@@ -2510,7 +2505,6 @@ async fn run_temp_core_speed_test(
         &proxy.core_build_env(),
         &bind_interfaces,
         user_config.utls_policy.as_deref(),
-        user_config.proxy_mode_type,
     );
     let skip_request = SpeedTestRequest {
         origin: SpeedTestOrigin::Manual,
@@ -2539,7 +2533,6 @@ async fn run_temp_core_speed_test(
                 "notInPool",
             ),
             (&plan.tailscale, "tsNotReady"),
-            (&plan.system_interface_blocked, "notInPool"),
         ]
         .into_iter()
         .flat_map(|(ids, reason)| ids.iter().map(move |id| (id.clone(), reason)))
@@ -2548,26 +2541,13 @@ async fn run_temp_core_speed_test(
         proxy.network_epoch(),
     );
     if plan.testable.is_empty() {
-        if !plan.system_interface_blocked.is_empty() {
-            #[cfg(target_os = "android")]
+        if plan.unusable.iter().any(|(_, reason)| {
+            *reason == crate::runtime::speedtest::UnusableReason::SystemInterfaceUnsupported
+        }) {
             return ApiResponse::err_with_code(
-                "Android VPN mode cannot run a system-interface endpoint speed test",
+                polaris_config_engine::builder::system_interfaces::INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM,
                 crate::runtime::proxy::code::SYSTEM_INTERFACE_UNSUPPORTED,
             );
-            #[cfg(not(target_os = "android"))]
-            {
-                let blocked_names: Vec<String> = servers
-                    .iter()
-                    .filter(|server| plan.system_interface_blocked.contains(&server.id))
-                    .map(|server| server.name.clone())
-                    .collect();
-                return ApiResponse::err_with_code(
-                polaris_config_engine::builder::system_interfaces::system_interface_ownership_error(
-                    &blocked_names,
-                ),
-                crate::runtime::proxy::code::SYSTEM_INTERFACE_REQUIRES_HELPER,
-            );
-            }
         }
         return ApiResponse::err_with_code(
             temp_core_none_testable_message(
@@ -2653,10 +2633,6 @@ async fn run_temp_core_speed_test(
             "tempCoreUnsupported",
             plan.unusable.len() + plan.tailscale.len(),
         ),
-        (
-            "systemInterfaceBlocked",
-            plan.system_interface_blocked.len(),
-        ),
         ("missing", missing.len()),
     ]);
 
@@ -2706,7 +2682,6 @@ async fn run_temp_core_speed_test(
             "outcome": outcome,
             "notInPool": not_in_pool,
             "tsNotReady": plan.tailscale,
-            "systemInterfaceBlocked": plan.system_interface_blocked,
             "dirty": Vec::<String>::new(),
         })),
         // 起核前就被主核接管 → 一个节点都没测。**失败信封**：零进度事件 + 成功信封会把前端测速按钮
@@ -2725,23 +2700,10 @@ async fn run_temp_core_speed_test(
         ),
         TempCoreOutcome::Failed(e) => ApiResponse::err_with_code(e, CODE_TEMP_CORE_FAILED),
         TempCoreOutcome::CleanupUnknown(e) => ApiResponse::err_with_code(e, CODE_TEMP_CORE_FAILED),
-        TempCoreOutcome::SystemInterfaceRequired(e) => {
-            #[cfg(target_os = "android")]
-            {
-                let _ = e;
-                ApiResponse::err_with_code(
-                    "Android VPN mode cannot run a system-interface endpoint speed test",
-                    crate::runtime::proxy::code::SYSTEM_INTERFACE_UNSUPPORTED,
-                )
-            }
-            #[cfg(not(target_os = "android"))]
-            {
-                ApiResponse::err_with_code(
-                    e,
-                    crate::runtime::proxy::code::SYSTEM_INTERFACE_REQUIRES_HELPER,
-                )
-            }
-        }
+        TempCoreOutcome::SystemInterfaceUnsupported(error) => ApiResponse::err_with_code(
+            error,
+            crate::runtime::proxy::code::SYSTEM_INTERFACE_UNSUPPORTED,
+        ),
         // 规模超限**必须**是独立的码：并进 `CODE_TEMP_CORE_FAILED` 就等于告诉用户「测速中断」，
         // 与就绪超时逐字相同，而两者的修法南辕北辙（一个是少选 naive 节点，一个是查网络/端口）。
         TempCoreOutcome::Oversized(e) => ApiResponse::err_with_code(e, CODE_TEMP_CORE_OVERSIZED),
