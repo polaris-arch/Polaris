@@ -682,44 +682,43 @@ fn transfer_blocked(app: &tauri::AppHandle) -> bool {
 
 #[cfg(desktop)]
 fn report_transfer_error(app: &tauri::AppHandle, error: &std::io::Error) {
+    use desktop_profile_transfer::startup_block::StartupProfileBlock;
     use i18n::{app_lang, key, t};
-    use std::io::ErrorKind;
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     use tauri_plugin_opener::OpenerExt;
 
     eprintln!("Polaris profile transfer: {error}");
     app.manage(PreviousProfile::Blocked);
     let lang = app_lang(app);
-    let message = match error.kind() {
-        #[cfg(windows)]
-        ErrorKind::PermissionDenied
-            if polaris_helper::platform::windows::native_caller::require_non_elevated_process()
-                .is_err() =>
-        {
-            key::NATIVE_TRANSFER_AS_USER
-        }
-        ErrorKind::PermissionDenied => key::NATIVE_TRANSFER_PERMISSION,
-        ErrorKind::AlreadyExists => key::NATIVE_TRANSFER_CONFLICT,
-        ErrorKind::WouldBlock => key::NATIVE_TRANSFER_TAKEOVER,
-        _ => key::NATIVE_TRANSFER_FAILED,
-    };
-    let previous = desktop_profile_transfer::legacy_profile_source(app)
-        .ok()
-        .flatten();
+    let block = StartupProfileBlock::from_error(
+        error.kind(),
+        || {
+            #[cfg(windows)]
+            {
+                polaris_helper::platform::windows::native_caller::require_non_elevated_process()
+                    .is_err()
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        },
+        || desktop_profile_transfer::legacy_profile_source(app),
+    );
     let quit = t(lang, key::TRAY_QUIT);
-    let buttons = if previous.is_some() {
+    let buttons = if block.can_open_previous() {
         MessageDialogButtons::OkCancelCustom(t(lang, key::NATIVE_SHOW_PREVIOUS), quit)
     } else {
         MessageDialogButtons::OkCustom(quit)
     };
     let handle = app.clone();
     app.dialog()
-        .message(t(lang, message))
+        .message(t(lang, block.message_key()))
         .title("Polaris")
         .kind(MessageDialogKind::Error)
         .buttons(buttons)
         .show(move |show| {
-            if let Some(dir) = previous.filter(|_| show) {
+            if let Some(dir) = block.take_previous_on_confirmation(show) {
                 let _ = handle
                     .opener()
                     .open_path(dir.to_string_lossy(), None::<&str>);

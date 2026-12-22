@@ -11,6 +11,7 @@ use tauri::Manager;
 #[cfg(target_os = "linux")]
 pub(crate) mod linux_paths;
 mod startup;
+pub(crate) mod startup_block;
 pub(crate) use startup::{AdmittedDesktopWorkspace, StartupProfileNotice};
 
 const OLD_ID: &str = "com.polaris.app";
