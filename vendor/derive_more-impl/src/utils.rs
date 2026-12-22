@@ -950,11 +950,11 @@ fn parse_punctuated_nested_meta(
                                             ),
                                         ));
                                     };
-                                    syn::TypePath {
+                                    syn::Type::Path(syn::TypePath {
+                                        attrs: Vec::new(),
                                         qself: None,
                                         path: path.clone().into(),
-                                    }
-                                    .into()
+                                    })
                                 }
                                 polyfill::NestedMeta::Lit(syn::Lit::Str(s)) => s.parse()?,
                                 polyfill::NestedMeta::Lit(lit) => return Err(Error::new(
