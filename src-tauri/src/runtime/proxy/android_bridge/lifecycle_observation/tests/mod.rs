@@ -86,3 +86,61 @@ fn rejected_start_does_not_clear_current_and_closed_never_downgrades() {
         Some(TerminalState::Closed)
     );
 }
+
+#[test]
+fn routing_and_system_effects_do_not_change_the_observed_attempt() {
+    let state = Mutex::new(Observation::default());
+    state.lock().unwrap().begin("a");
+    assert!(state.lock().unwrap().confirm(target("a")));
+
+    assert_eq!(
+        event_effect(r#""systemStartChanged""#, &state),
+        LifecycleEffect::FollowSystemAndInvalidate
+    );
+    for (wire, mode) in [
+        (r#"{"setRouting":"global"}"#, ProxyMode::Global),
+        (r#"{"setRouting":"smart"}"#, ProxyMode::Smart),
+        (r#"{"setRouting":"direct"}"#, ProxyMode::Direct),
+    ] {
+        assert_eq!(
+            event_effect(wire, &state),
+            LifecycleEffect::SetRouting(mode)
+        );
+    }
+    for unknown in [
+        r#""anotherEvent""#,
+        r#"{"setRouting":"unrecognized"}"#,
+        r#"{"runId":"a","state":"closed"}"#,
+    ] {
+        assert_eq!(event_effect(unknown, &state), LifecycleEffect::Ignore);
+    }
+
+    let observed = state
+        .try_lock()
+        .expect("receiver releases the ledger before effects");
+    assert_eq!(observed.target(), Some(target("a")));
+    assert!(observed.running());
+}
+
+#[test]
+fn only_exact_new_terminal_transition_requests_host_follow() {
+    let state = Mutex::new(Observation::default());
+    state.lock().unwrap().begin("a");
+    assert!(state.lock().unwrap().confirm(target("a")));
+
+    let stale = r#"{"runId":"a","birthNonce":"wrong","state":"closed"}"#;
+    assert_eq!(event_effect(stale, &state), LifecycleEffect::Ignore);
+    let unavailable = r#"{"runId":"a","birthNonce":"birth-a","state":"unavailable"}"#;
+    assert_eq!(
+        event_effect(unavailable, &state),
+        LifecycleEffect::FollowSystemAndInvalidate
+    );
+    assert_eq!(event_effect(unavailable, &state), LifecycleEffect::Ignore);
+    let closed = r#"{"runId":"a","birthNonce":"birth-a","state":"closed"}"#;
+    assert_eq!(
+        event_effect(closed, &state),
+        LifecycleEffect::FollowSystemAndInvalidate
+    );
+    assert_eq!(event_effect(unavailable, &state), LifecycleEffect::Ignore);
+    assert!(!state.lock().unwrap().running());
+}

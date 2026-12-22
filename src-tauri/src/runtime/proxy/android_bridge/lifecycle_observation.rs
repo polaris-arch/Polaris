@@ -1,4 +1,11 @@
 //! Availability observations, never native retirement/custody evidence.
+use std::sync::Mutex;
+
+#[cfg(target_os = "android")]
+use std::sync::OnceLock;
+
+use polaris_config_engine::user_config::ProxyMode;
+
 use super::AndroidExactTarget;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -21,7 +28,7 @@ pub(super) struct TerminalEvent {
 pub(super) enum SystemStatusEvent {
     SystemStartChanged,
     /// 小组件上点的分流策略（Kotlin `VpnBridge.requestRouting`）。
-    SetRouting(polaris_config_engine::user_config::ProxyMode),
+    SetRouting(ProxyMode),
 }
 
 #[derive(serde::Deserialize)]
@@ -29,6 +36,52 @@ pub(super) enum SystemStatusEvent {
 pub(super) enum LifecycleEvent {
     SystemStatus(SystemStatusEvent),
     Terminal(TerminalEvent),
+}
+
+/// One process ledger used by both current bridge commands and incoming
+/// lifecycle receipts. The renderer/transport does not get a private copy.
+#[cfg(target_os = "android")]
+static PROCESS_OBSERVATION: OnceLock<Mutex<Observation>> = OnceLock::new();
+
+#[cfg(target_os = "android")]
+pub(super) fn process_observation() -> &'static Mutex<Observation> {
+    PROCESS_OBSERVATION.get_or_init(|| Mutex::new(Observation::default()))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum LifecycleEffect {
+    Ignore,
+    FollowSystemAndInvalidate,
+    SetRouting(ProxyMode),
+}
+
+/// Interpret one receipt against the existing process ledger. Neither routing
+/// mutation nor adoption runs here; the current host executes those effects.
+#[cfg(target_os = "android")]
+pub(super) fn receive_process_event(json: &str) -> LifecycleEffect {
+    event_effect(json, process_observation())
+}
+
+fn event_effect(json: &str, observation: &Mutex<Observation>) -> LifecycleEffect {
+    match serde_json::from_str::<LifecycleEvent>(json) {
+        Ok(LifecycleEvent::SystemStatus(SystemStatusEvent::SystemStartChanged)) => {
+            LifecycleEffect::FollowSystemAndInvalidate
+        }
+        Ok(LifecycleEvent::SystemStatus(SystemStatusEvent::SetRouting(mode))) => {
+            LifecycleEffect::SetRouting(mode)
+        }
+        Ok(LifecycleEvent::Terminal(event)) => {
+            if observation
+                .lock()
+                .is_ok_and(|mut state| state.observe(event))
+            {
+                LifecycleEffect::FollowSystemAndInvalidate
+            } else {
+                LifecycleEffect::Ignore
+            }
+        }
+        Err(_) => LifecycleEffect::Ignore,
+    }
 }
 
 #[derive(Default)]

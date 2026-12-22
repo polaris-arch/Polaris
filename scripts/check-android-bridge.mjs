@@ -1713,6 +1713,8 @@ a14SelfCheck();
   const ownerAt = plugin.indexOf('internal object VpnBridge {');
   const owner = ownerAt < 0 ? '' : plugin.slice(ownerAt);
   const rust = stripComments(readFileSync(join(RUST_SRC, 'runtime/proxy/android_bridge.rs'), 'utf8'));
+  const receiptOwner = stripComments(readFileSync(
+    join(RUST_SRC, 'runtime/proxy/android_bridge/lifecycle_observation.rs'), 'utf8'));
   const compact = (code) => (code ?? '').replace(/\s+/g, '');
   if (!neutral.includes('internal fun interface AndroidLifecycleSink') ||
       /app\.tauri|\b(?:Channel|JSObject|Invoke)\b/.test(neutral) ||
@@ -1730,6 +1732,15 @@ a14SelfCheck();
       (rust.match(/static EVENTS: OnceLock<tauri::ipc::Channel>/g) ?? []).length !== 1 ||
       (rust.match(/lifecycle_events: handle::events\(\)/g) ?? []).length !== 2) {
     fail('A18 system status and explicit Start must retain their current process callback registration');
+  }
+  if ((receiptOwner.match(/static PROCESS_OBSERVATION: OnceLock<Mutex<Observation>>/g) ?? []).length !== 1 ||
+      /tauri::|PluginHandle|AppHandle/.test(receiptOwner) ||
+      /OnceLock<Mutex<Observation>>|serde_json::from_str::<LifecycleEvent>/.test(rust) ||
+      (rust.match(/lifecycle_observation::process_observation\(\)/g) ?? []).length !== 9 ||
+      !compact(receiptOwner).includes('event_effect(json,process_observation())') ||
+      !compact(rust).includes('matchreceive_process_event(&json){LifecycleEffect::FollowSystemAndInvalidate=>{follow_system_core();super::publish_status_invalidation();}') ||
+      !compact(rust).includes('quick_connect::set_quick_mode(&app,mode).await;super::refresh_quick_controls(Some(mode));')) {
+    fail('A18 the single Rust observation must receive every lifecycle receipt without owning host effects');
   }
   const adapterAt = plugin.indexOf('private fun Channel.lifecycleSink()');
   const adapter = compact(adapterAt < 0 ? '' : braceBlock(plugin, adapterAt));

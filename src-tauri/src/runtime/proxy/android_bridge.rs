@@ -863,8 +863,7 @@ mod lifecycle_observation;
 
 #[cfg(target_os = "android")]
 mod handle {
-    use super::lifecycle_observation::{LifecycleEvent, Observation, SystemStatusEvent};
-    use std::sync::Mutex;
+    use super::lifecycle_observation::{receive_process_event, LifecycleEffect};
     use std::sync::OnceLock;
     use tauri::plugin::PluginHandle;
     use tauri::Wry;
@@ -878,10 +877,6 @@ mod handle {
 
     // One process channel, not a new permanent Tauri callback per start.
     static EVENTS: OnceLock<tauri::ipc::Channel> = OnceLock::new();
-    static OBSERVATION: OnceLock<Mutex<Observation>> = OnceLock::new();
-    pub(super) fn observation() -> &'static Mutex<Observation> {
-        OBSERVATION.get_or_init(|| Mutex::new(Observation::default()))
-    }
     /// 系统侧停掉或拉起了核：收掉停掉的，接管起来的。
     fn follow_system_core() {
         if let Some(app) = PLUGIN.get().map(|plugin| plugin.app().clone()) {
@@ -898,16 +893,12 @@ mod handle {
             .get_or_init(|| {
                 tauri::ipc::Channel::new(|body| {
                     if let tauri::ipc::InvokeResponseBody::Json(json) = body {
-                        let changed = match serde_json::from_str::<LifecycleEvent>(&json) {
-                            Ok(LifecycleEvent::SystemStatus(
-                                SystemStatusEvent::SystemStartChanged,
-                            )) => {
+                        match receive_process_event(&json) {
+                            LifecycleEffect::FollowSystemAndInvalidate => {
                                 follow_system_core();
-                                true
+                                super::publish_status_invalidation();
                             }
-                            Ok(LifecycleEvent::SystemStatus(SystemStatusEvent::SetRouting(
-                                mode,
-                            ))) => {
+                            LifecycleEffect::SetRouting(mode) => {
                                 if let Some(plugin) = PLUGIN.get() {
                                     let app = plugin.app().clone();
                                     tauri::async_runtime::spawn(async move {
@@ -916,21 +907,8 @@ mod handle {
                                         super::refresh_quick_controls(Some(mode));
                                     });
                                 }
-                                false
                             }
-                            Ok(LifecycleEvent::Terminal(event)) => {
-                                let changed = observation()
-                                    .lock()
-                                    .is_ok_and(|mut state| state.observe(event));
-                                if changed {
-                                    follow_system_core();
-                                }
-                                changed
-                            }
-                            Err(_) => false,
-                        };
-                        if changed {
-                            super::publish_status_invalidation();
+                            LifecycleEffect::Ignore => {}
                         }
                     }
                     Ok(())
@@ -1409,7 +1387,7 @@ async fn start_core_with_claim_and_birth(
             lifecycle_events: tauri::ipc::Channel,
         }
         let plugin = plugin_handle()?;
-        handle::observation()
+        lifecycle_observation::process_observation()
             .lock()
             .map_err(|_| {
                 (
@@ -1434,7 +1412,7 @@ async fn start_core_with_claim_and_birth(
         .await;
         let accepted = match &result {
             Ok(receipt) if receipt.matches_request(run_id, &config_digest, claim) => {
-                handle::observation()
+                lifecycle_observation::process_observation()
                     .lock()
                     .map(|mut s| s.confirm(receipt.exact_target()))
                     .unwrap_or(false)
@@ -1442,7 +1420,7 @@ async fn start_core_with_claim_and_birth(
             _ => false,
         };
         if !accepted {
-            if let Ok(mut state) = handle::observation().lock() {
+            if let Ok(mut state) = lifecycle_observation::process_observation().lock() {
                 state.abort(run_id);
             }
         }
@@ -1501,7 +1479,10 @@ pub(super) async fn stop_core_with_birth(
     #[cfg(target_os = "android")]
     {
         let plugin = plugin_handle().map_err(|(msg, _)| msg)?;
-        let target = handle::observation().lock().ok().and_then(|s| s.target());
+        let target = lifecycle_observation::process_observation()
+            .lock()
+            .ok()
+            .and_then(|s| s.target());
         let r =
             match call_with_budget::<(), _>(plugin, "stop", (), STOP_TIMEOUT, Some(request_birth))
                 .await
@@ -1519,7 +1500,7 @@ pub(super) async fn stop_core_with_birth(
         // 记账只在**确认停下**时清：桥失败时隧道可能还在，把记账清成「没核」会让下一次起核
         // 以为现场是干净的。
         if r.is_ok() {
-            if let Ok(mut state) = handle::observation().lock() {
+            if let Ok(mut state) = lifecycle_observation::process_observation().lock() {
                 state.clear_exact(target.as_ref());
             }
         }
@@ -1709,7 +1690,7 @@ pub(super) async fn adopt_system_start(target: &AndroidExactTarget) -> bool {
         return false;
     };
     // 先登记再询问：随后到的关闭事件不会漏掉。
-    if let Ok(mut observation) = handle::observation().lock() {
+    if let Ok(mut observation) = lifecycle_observation::process_observation().lock() {
         observation.begin(&target.run_id);
     }
     call_with_budget::<AdoptedSystemStart, _>(
@@ -1728,14 +1709,14 @@ pub(super) async fn adopt_system_start(target: &AndroidExactTarget) -> bool {
 
 #[cfg(target_os = "android")]
 pub(super) fn confirm_system_start(target: &AndroidExactTarget) {
-    if let Ok(mut observation) = handle::observation().lock() {
+    if let Ok(mut observation) = lifecycle_observation::process_observation().lock() {
         observation.confirm(target.clone());
     }
 }
 
 #[cfg(target_os = "android")]
 pub(super) fn abandon_system_start(target: &AndroidExactTarget) {
-    if let Ok(mut observation) = handle::observation().lock() {
+    if let Ok(mut observation) = lifecycle_observation::process_observation().lock() {
         observation.abort(&target.run_id);
         observation.clear_exact(Some(target));
     }
@@ -2093,7 +2074,7 @@ pub(crate) async fn hand_apk_to_system_installer(apk_path: &str) -> Result<ApkHa
 pub(super) fn core_started() -> bool {
     #[cfg(target_os = "android")]
     {
-        handle::observation()
+        lifecycle_observation::process_observation()
             .lock()
             .map(|s| s.running())
             .unwrap_or(false)
