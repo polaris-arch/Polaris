@@ -21,8 +21,7 @@ final class ViewportObserver: UIView {
     private weak var webview: WKWebView?
     private let keyboardProbe = KeyboardLayoutProbe()
     private var loadingObservation: NSKeyValueObservation?
-    private weak var themeScene: UIWindowScene?
-    private var themeRegistration: (any UITraitChangeRegistration)?
+    private let sceneAppearance = SceneAppearanceObservation()
     private var traitRegistration: (any UITraitChangeRegistration)?
     private var barTraitRegistration: (any UITraitChangeRegistration)?
     private var barGuideEdge: UIRectEdge?
@@ -116,14 +115,9 @@ final class ViewportObserver: UIView {
             return TurnCover.Source(view: content, backgroundColor: { content.underPageBackgroundColor })
         }
         let scene = window?.windowScene
-        if themeScene !== scene {
-            releaseThemeObservation()
-            themeScene = scene
-            // A window or native sheet can override the WebView's effective
-            // style. The scene still reports the system choice in that window.
-            themeRegistration = scene?.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
-                [weak self] (_: UIWindowScene, _: UITraitCollection) in self?.publishSystemTheme()
-            }
+        sceneAppearance.observe(scene) { [weak self, weak scene] style in
+            guard let self, let scene, self.window?.windowScene === scene else { return }
+            self.publishSystemTheme(style)
         }
         publishSystemTheme()
         if traitRegistration == nil {
@@ -164,9 +158,9 @@ final class ViewportObserver: UIView {
         }
     }
 
-    private func publishSystemTheme() {
+    private func publishSystemTheme(_ observed: UIUserInterfaceStyle? = nil) {
         let value: String
-        switch window?.windowScene?.traitCollection.userInterfaceStyle ?? .unspecified {
+        switch observed ?? window?.windowScene?.traitCollection.userInterfaceStyle ?? .unspecified {
         case .dark: value = "'dark'"
         case .light: value = "'light'"
         default: value = "undefined"
@@ -181,12 +175,6 @@ final class ViewportObserver: UIView {
         """, completionHandler: nil)
     }
 
-    private func releaseThemeObservation() {
-        if let themeRegistration { themeScene?.unregisterForTraitChanges(themeRegistration) }
-        themeRegistration = nil
-        themeScene = nil
-    }
-
     func detach() {
         detached = true
         releaseObservations()
@@ -196,7 +184,7 @@ final class ViewportObserver: UIView {
     private func releaseObservations() {
         loadingObservation?.invalidate()
         loadingObservation = nil
-        releaseThemeObservation()
+        sceneAppearance.stop()
         if let traitRegistration { unregisterForTraitChanges(traitRegistration) }
         traitRegistration = nil
         if let barTraitRegistration { unregisterForTraitChanges(barTraitRegistration) }
