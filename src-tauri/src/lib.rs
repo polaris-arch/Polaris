@@ -1120,11 +1120,7 @@ pub fn run() {
                 },
             )?;
             #[cfg(target_os = "android")]
-            android_init_permit.publish_to(
-                app_runtime,
-                |owner| app.manage(owner),
-                runtime::proxy::android_bridge::visit_tauri_runtime,
-            )?;
+            android_init_permit.publish_to(app_runtime, |owner| app.manage(owner))?;
             #[cfg(all(not(desktop), not(target_os = "android")))]
             let _ = app.manage(app_runtime);
             #[cfg(not(desktop))]

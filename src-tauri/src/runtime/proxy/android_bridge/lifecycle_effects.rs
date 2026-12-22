@@ -3,8 +3,6 @@
 
 use std::sync::Arc;
 
-use crate::runtime::AppRuntime;
-
 use super::super::ProxyRuntime;
 
 /// The host can schedule a reconciliation, not start or stop a Core.
@@ -12,8 +10,8 @@ use super::super::ProxyRuntime;
 pub(super) struct FollowSystemWork(Arc<ProxyRuntime>);
 
 impl FollowSystemWork {
-    pub(super) fn from_runtime(runtime: &AppRuntime) -> Self {
-        Self(Arc::clone(&runtime.proxy))
+    pub(super) fn new(proxy: Arc<ProxyRuntime>) -> Self {
+        Self(proxy)
     }
 
     pub(super) async fn run(self) {

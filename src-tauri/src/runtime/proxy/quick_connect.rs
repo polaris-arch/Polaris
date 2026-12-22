@@ -403,9 +403,7 @@ fn write_if_changed(path: &std::path::Path, content: &str) -> Result<(), StoreEr
 /// `setup` 收尾时调用：界面没开过也要让小组件拿到已保存的选择，再补上点小组件打开 App 的那一次切换。
 #[cfg(target_os = "android")]
 pub(crate) fn quick_controls_ready() {
-    let Some(proxy) =
-        crate::android_product_init::with_published_runtime(|owner| Arc::clone(&owner.proxy))
-    else {
+    let Some(proxy) = crate::android_product_init::published_proxy() else {
         return;
     };
     tauri::async_runtime::spawn(async move {

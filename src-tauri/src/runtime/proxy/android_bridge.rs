@@ -888,9 +888,8 @@ mod handle {
                     if let tauri::ipc::InvokeResponseBody::Json(json) = body {
                         match receive_process_event(&json) {
                             LifecycleEffect::FollowSystemAndInvalidate => {
-                                let work = crate::android_product_init::with_published_runtime(
-                                    FollowSystemWork::from_runtime,
-                                );
+                                let work = crate::android_product_init::published_proxy()
+                                    .map(FollowSystemWork::new);
                                 follow_system_and_invalidate(
                                     work,
                                     |follow| {
@@ -916,17 +915,6 @@ mod handle {
                 })
             })
             .clone()
-    }
-}
-
-/// Existing product publisher adapter. The receiver chooses this only after
-/// Tauri has managed its one AppRuntime; no window or Activity owns the borrow.
-#[cfg(target_os = "android")]
-pub(crate) fn visit_tauri_runtime(visit: &mut dyn FnMut(&crate::AppRuntime)) {
-    use tauri::Manager;
-
-    if let Some(state) = plugin().and_then(|plugin| plugin.app().try_state::<crate::AppRuntime>()) {
-        visit(state.inner());
     }
 }
 

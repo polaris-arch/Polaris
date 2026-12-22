@@ -1,23 +1,62 @@
-//! One process entry may assemble and publish the existing Android UI runtime.
+//! Publish a non-owning Android system proxy reference from the one managed runtime.
 //! This is not a profile, service admission, callback registry, or UI-ready signal.
 
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
 
-use crate::runtime::AppRuntime;
-
-/// The published owner lends a synchronous reference, never a second runtime
-/// or a renderer handle. A reader cannot choose a different provider.
-pub(crate) type RuntimeBorrow = fn(&mut dyn FnMut(&AppRuntime));
+#[cfg(target_os = "android")]
+use crate::runtime::{AppRuntime, proxy::ProxyRuntime};
 
 const UNCLAIMED: u8 = 0;
 const CLAIMED: u8 = 1;
 const PUBLISHED: u8 = 2;
 const ABANDONED: u8 = 3;
 
-struct InitWitness {
+/// Kept only by the owning AppRuntime, as its first field to drop.
+/// A borrower retaining the allocation cannot retain this revocation right.
+pub(crate) struct AndroidPublicationLifetime(Arc<AtomicBool>);
+
+impl Default for AndroidPublicationLifetime {
+    fn default() -> Self {
+        Self(Arc::new(AtomicBool::new(true)))
+    }
+}
+
+impl Drop for AndroidPublicationLifetime {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+struct PublishedProxy<T> {
+    // Other background work can hold a live proxy after disposal of the
+    // AppRuntime. That proxy alone must not make a new callback admissible.
+    runtime_lifetime: Weak<AtomicBool>,
+    proxy: Weak<T>,
+}
+
+impl<T> PublishedProxy<T> {
+    fn new(runtime_lifetime: &AndroidPublicationLifetime, proxy: &Arc<T>) -> Self {
+        Self {
+            runtime_lifetime: Arc::downgrade(&runtime_lifetime.0),
+            proxy: Arc::downgrade(proxy),
+        }
+    }
+
+    fn borrow(&self) -> Option<Arc<T>> {
+        let runtime_lifetime = self.runtime_lifetime.upgrade()?;
+        // Read the owner before capturing work. A borrow admitted at this
+        // point may finish after destruction; later borrows are refused.
+        if !runtime_lifetime.load(Ordering::Acquire) {
+            return None;
+        }
+        self.proxy.upgrade()
+    }
+}
+
+struct InitWitness<T> {
     phase: AtomicU8,
-    borrow: OnceLock<RuntimeBorrow>,
+    proxy: OnceLock<PublishedProxy<T>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -28,17 +67,17 @@ pub(crate) enum InitRefusal {
 }
 
 #[must_use = "dropping the permit retires this process's incomplete initialization"]
-pub(crate) struct InitPermit<'a>(&'a InitWitness);
+struct InitPermit<'a, T>(&'a InitWitness<T>);
 
-impl InitWitness {
+impl<T> InitWitness<T> {
     const fn new() -> Self {
         Self {
             phase: AtomicU8::new(UNCLAIMED),
-            borrow: OnceLock::new(),
+            proxy: OnceLock::new(),
         }
     }
 
-    fn claim(&self) -> Result<InitPermit<'_>, InitRefusal> {
+    fn claim(&self) -> Result<InitPermit<'_, T>, InitRefusal> {
         match self
             .phase
             .compare_exchange(UNCLAIMED, CLAIMED, Ordering::AcqRel, Ordering::Acquire)
@@ -50,48 +89,37 @@ impl InitWitness {
         }
     }
 
-    fn with_runtime<R>(&self, use_runtime: impl FnOnce(&AppRuntime) -> R) -> Option<R> {
+    fn published_proxy(&self) -> Option<Arc<T>> {
         if self.phase.load(Ordering::Acquire) != PUBLISHED {
             return None;
         }
-        let borrow = self.borrow.get()?;
-        let mut callback = Some(use_runtime);
-        let mut result = None;
-        borrow(&mut |runtime| {
-            if let Some(callback) = callback.take() {
-                result = Some(callback(runtime));
-            }
-        });
-        result
+        self.proxy.get()?.borrow()
     }
 }
 
-impl InitPermit<'_> {
-    /// Move the admitted owner into the selected registry while this permit
-    /// still owns the process claim. Only a successful installation allows
-    /// subsequent callbacks to borrow that owner.
-    pub(crate) fn publish_to<T>(
+impl<T> InitPermit<'_, T> {
+    fn publish_to<U>(
         self,
-        owner: T,
-        install: impl FnOnce(T) -> bool,
-        borrow: RuntimeBorrow,
+        owner: U,
+        proxy: PublishedProxy<T>,
+        install: impl FnOnce(U) -> bool,
     ) -> Result<(), &'static str> {
         if !install(owner) {
             return Err("Android product runtime is already managed");
         }
         self.0
-            .borrow
-            .set(borrow)
-            .map_err(|_| "Android product runtime borrow is already installed")?;
+            .proxy
+            .set(proxy)
+            .map_err(|_| "Android product proxy is already published")?;
         self.0.phase.store(PUBLISHED, Ordering::Release);
         Ok(())
     }
 }
 
-impl Drop for InitPermit<'_> {
+impl<T> Drop for InitPermit<'_, T> {
     fn drop(&mut self) {
-        // A partial Bootstrap can already have registered native callbacks.
-        // Never restart it in the same process. A cold process has a fresh slot.
+        // A partial bootstrap may have registered native callbacks. Never
+        // restart it in the same process; a cold process has a fresh slot.
         let _ =
             self.0
                 .phase
@@ -100,120 +128,129 @@ impl Drop for InitPermit<'_> {
 }
 
 #[cfg(target_os = "android")]
-static PRODUCT_INIT: InitWitness = InitWitness::new();
+static PRODUCT_INIT: InitWitness<ProxyRuntime> = InitWitness::new();
 
 #[cfg(target_os = "android")]
-pub(crate) fn claim() -> Result<InitPermit<'static>, InitRefusal> {
-    PRODUCT_INIT.claim()
+#[must_use = "dropping the permit retires this process's incomplete initialization"]
+pub(crate) struct AndroidInitPermit(InitPermit<'static, ProxyRuntime>);
+
+#[cfg(target_os = "android")]
+impl AndroidInitPermit {
+    /// Publish both weak references from the exact runtime accepted by install.
+    pub(crate) fn publish_to(
+        self,
+        owner: AppRuntime,
+        install: impl FnOnce(AppRuntime) -> bool,
+    ) -> Result<(), &'static str> {
+        let proxy = PublishedProxy::new(owner.android_publication_lifetime(), &owner.proxy);
+        self.0.publish_to(owner, proxy, install)
+    }
 }
 
-/// A native window may borrow only after the process has actually published
-/// its single runtime. It never receives a reference that escapes this call.
 #[cfg(target_os = "android")]
-pub(crate) fn with_published_runtime<R>(use_runtime: impl FnOnce(&AppRuntime) -> R) -> Option<R> {
-    PRODUCT_INIT.with_runtime(use_runtime)
+pub(crate) fn claim() -> Result<AndroidInitPermit, InitRefusal> {
+    PRODUCT_INIT.claim().map(AndroidInitPermit)
+}
+
+/// Only Android boot/lifecycle effects borrow this proxy. No new task may
+/// borrow after the owning AppRuntime is gone, even if other tasks retain it.
+#[cfg(target_os = "android")]
+pub(crate) fn published_proxy() -> Option<Arc<ProxyRuntime>> {
+    PRODUCT_INIT.published_proxy()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    thread_local! {
-        static BORROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    struct Owner {
+        lifetime: AndroidPublicationLifetime,
+        proxy: Arc<u8>,
     }
 
-    fn unavailable_runtime(_visit: &mut dyn FnMut(&AppRuntime)) {
-        BORROWS.with(|count| count.set(count.get() + 1));
+    impl Owner {
+        fn new() -> Self {
+            Self {
+                lifetime: AndroidPublicationLifetime::default(),
+                proxy: Arc::new(73),
+            }
+        }
+        fn publication(&self) -> PublishedProxy<u8> {
+            PublishedProxy::new(&self.lifetime, &self.proxy)
+        }
     }
 
     #[test]
-    fn runtime_provider_is_never_consulted_before_publication_or_after_failure() {
+    fn proxy_is_unavailable_before_publication_or_after_failed_install() {
         let process = InitWitness::new();
-        assert_eq!(process.with_runtime(|_| panic!("unpublished")), None::<()>);
+        assert!(process.published_proxy().is_none());
         let permit = process.claim().unwrap();
-        assert_eq!(process.with_runtime(|_| panic!("in progress")), None::<()>);
-        assert!(permit
-            .publish_to((), |()| false, unavailable_runtime)
-            .is_err());
-        assert_eq!(process.with_runtime(|_| panic!("abandoned")), None::<()>);
-        assert_eq!(BORROWS.with(std::cell::Cell::get), 0);
+        assert!(process.published_proxy().is_none());
+        let owner = Owner::new();
+        let publication = owner.publication();
+        assert!(permit.publish_to(owner, publication, |_| false).is_err());
+        assert!(process.published_proxy().is_none());
+        assert!(matches!(process.claim(), Err(InitRefusal::Abandoned)));
+    }
 
-        let new_process = InitWitness::new();
-        new_process
+    #[test]
+    fn dropped_bootstrap_never_restores_another_claim() {
+        let process: InitWitness<u8> = InitWitness::new();
+        drop(process.claim().unwrap());
+        assert!(matches!(process.claim(), Err(InitRefusal::Abandoned)));
+        assert!(process.published_proxy().is_none());
+    }
+
+    #[test]
+    fn installation_consumes_the_same_owner_and_its_exact_proxy() {
+        let process = InitWitness::new();
+        let owner = Box::new(Owner::new());
+        let identity = std::ptr::from_ref(owner.as_ref());
+        let publication = owner.publication();
+        let mut installed = None;
+        process
             .claim()
             .unwrap()
-            .publish_to((), |()| true, unavailable_runtime)
+            .publish_to(owner, publication, |owner| {
+                assert!(matches!(process.claim(), Err(InitRefusal::InProgress)));
+                assert!(process.published_proxy().is_none());
+                assert_eq!(std::ptr::from_ref(owner.as_ref()), identity);
+                installed = Some(owner);
+                true
+            })
             .unwrap();
-        assert_eq!(
-            new_process.with_runtime(|_| panic!("no managed state")),
-            None::<()>
-        );
-        assert_eq!(BORROWS.with(std::cell::Cell::get), 1);
-    }
-
-    #[test]
-    fn successful_publication_blocks_later_entries() {
-        let process = InitWitness::new();
-        let permit = process.claim().unwrap();
-        assert!(matches!(process.claim(), Err(InitRefusal::InProgress)));
-        permit
-            .publish_to((), |()| true, unavailable_runtime)
-            .unwrap();
+        let installed = installed.unwrap();
+        assert!(Arc::ptr_eq(
+            &process.published_proxy().unwrap(),
+            &installed.proxy
+        ));
+        assert_eq!(Arc::strong_count(&installed.lifetime.0), 1);
+        assert_eq!(Arc::strong_count(&installed.proxy), 1);
         assert!(matches!(process.claim(), Err(InitRefusal::Published)));
     }
 
     #[test]
-    fn publisher_refusal_and_dropped_bootstrap_are_distinct_from_publication() {
-        let managed_elsewhere = InitWitness::new();
-        assert!(managed_elsewhere
-            .claim()
-            .unwrap()
-            .publish_to((), |()| false, unavailable_runtime)
-            .is_err());
-        assert!(matches!(
-            managed_elsewhere.claim(),
-            Err(InitRefusal::Abandoned)
-        ));
-
-        let setup_failed = InitWitness::new();
-        drop(setup_failed.claim().unwrap());
-        assert!(matches!(setup_failed.claim(), Err(InitRefusal::Abandoned)));
-
-        let new_process = InitWitness::new();
-        assert!(new_process
-            .claim()
-            .unwrap()
-            .publish_to((), |()| true, unavailable_runtime)
-            .is_ok());
-    }
-
-    #[test]
-    fn installation_consumes_the_same_owner_while_publication_is_unavailable() {
+    fn retired_runtime_denies_new_borrows_while_already_scheduled_work_can_finish() {
         let process = InitWitness::new();
-        let owner = Box::new(73u8);
-        let address = std::ptr::from_ref(owner.as_ref());
+        let owner = Owner::new();
+        let publication = owner.publication();
         let mut installed = None;
-
         process
             .claim()
             .unwrap()
-            .publish_to(
-                owner,
-                |owner| {
-                    assert!(matches!(process.claim(), Err(InitRefusal::InProgress)));
-                    assert_eq!(
-                        process.with_runtime(|_| panic!("premature read")),
-                        None::<()>
-                    );
-                    assert_eq!(std::ptr::from_ref(owner.as_ref()), address);
-                    installed = Some(owner);
-                    true
-                },
-                unavailable_runtime,
-            )
+            .publish_to(owner, publication, |owner| {
+                installed = Some(owner);
+                true
+            })
             .unwrap();
-
-        assert_eq!(installed.as_deref(), Some(&73));
+        let in_flight = process.published_proxy().unwrap();
+        // An acquisition may itself still hold the lifetime allocation when
+        // the owner goes away. It must not let a later callback borrow.
+        let pinned_by_a_reader = Arc::clone(&installed.as_ref().unwrap().lifetime.0);
+        drop(installed.take().unwrap());
+        assert!(!pinned_by_a_reader.load(Ordering::Acquire));
+        assert!(process.published_proxy().is_none());
+        assert_eq!(*in_flight, 73);
         assert!(matches!(process.claim(), Err(InitRefusal::Published)));
     }
 
@@ -227,9 +264,9 @@ mod tests {
                     threads.spawn(|| {
                         barrier.wait();
                         process.claim().is_ok_and(|permit| {
-                            permit
-                                .publish_to((), |()| true, unavailable_runtime)
-                                .is_ok()
+                            let owner = Owner::new();
+                            let publication = owner.publication();
+                            permit.publish_to(owner, publication, |_| true).is_ok()
                         })
                     })
                 })

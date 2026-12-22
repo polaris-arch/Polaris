@@ -94,6 +94,9 @@ use crate::runtime::{
 /// 各字段用 `Arc<...>` 以便后台任务（stats relay / 事件广播）克隆持有、跨 `tokio::spawn` 边界。
 /// 单实例（`manage` 一次），command 经 `State<'_, AppRuntime>` 取引用。
 pub struct AppRuntime {
+    // Revoke Android boot/lifecycle borrowing before dropping other fields.
+    #[cfg(target_os = "android")]
+    android_publication_lifetime: crate::android_product_init::AndroidPublicationLifetime,
     pub config: Arc<ConfigManager>,
     pub proxy: Arc<ProxyRuntime>,
     pub stats: Arc<StatsRelay>,
@@ -192,7 +195,16 @@ impl AppRuntime {
             subscription_parse,
             subscription_refresh: subscription_refresh::SubscriptionRefreshAdmission::default(),
             startup_jobs: startup_jobs::StartupJobOwner::default(),
+            #[cfg(target_os = "android")]
+            android_publication_lifetime: Default::default(),
         })
+    }
+
+    #[cfg(target_os = "android")]
+    pub(crate) fn android_publication_lifetime(
+        &self,
+    ) -> &crate::android_product_init::AndroidPublicationLifetime {
+        &self.android_publication_lifetime
     }
 
     /// Assemble the formal desktop runtime from the host's already admitted workspace.

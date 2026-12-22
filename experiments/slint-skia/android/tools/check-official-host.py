@@ -144,7 +144,7 @@ def verify(root, overrides=None):
                     "runtime::core_paths::init_base_dir(config_dir.clone())", "AppRuntime::new(config_dir)?",
                     "android_init_permit.publish_to(", "scheduler.start(app.handle().clone())"),
             "TLS/bridge/config/runtime/dispatcher ordering")
-    runtime_publish = "android_init_permit.publish_to(app_runtime,|owner|app.manage(owner),runtime::proxy::android_bridge::visit_tauri_runtime,)?"
+    runtime_publish = "android_init_permit.publish_to(app_runtime,|owner|app.manage(owner))?"
     require(
         owner.count("android_product_init::claim()") == 1
         and re.sub(r"\s+", "", owner).count(runtime_publish) == 1
@@ -159,15 +159,23 @@ def verify(root, overrides=None):
         "process initialization must claim before setup and publish only from the real owner receipt",
     )
     witness = code("src-tauri/src/android_product_init.rs")
+    runtime = code("src-tauri/src/runtime.rs")
     require(
-        "type RuntimeBorrow = fn(&mut dyn FnMut(&AppRuntime));" in witness
-        and "borrow: OnceLock<RuntimeBorrow>" in witness
-        and "AppHandle" not in witness and "Arc<" not in witness
-        and ordered(witness, "fn with_runtime<R>", "self.phase.load(Ordering::Acquire) != PUBLISHED",
-                    "self.borrow.get()?", "callback.take()")
-        and ordered(witness, "fn publish_to<T>", "if !install(owner)", ".set(borrow)",
-                    "self.0.phase.store(PUBLISHED, Ordering::Release)"),
-        "process runtime borrow must use the owner callback only after successful publication",
+        "proxy: OnceLock<PublishedProxy<T>>" in witness
+        and "runtime_lifetime: Weak<AtomicBool>" in witness and "proxy: Weak<T>" in witness
+        and "AppHandle" not in witness and "PluginHandle" not in witness
+        and ordered(witness, "impl Drop for AndroidPublicationLifetime", "self.0.store(false, Ordering::Release)")
+        and ordered(witness, "fn borrow(&self)", "self.runtime_lifetime.upgrade()?",
+                    "!runtime_lifetime.load(Ordering::Acquire)", "self.proxy.upgrade()")
+        and ordered(witness, "fn published_proxy(&self)", "self.phase.load(Ordering::Acquire) != PUBLISHED",
+                    "self.proxy.get()?.borrow()")
+        and ordered(witness, "fn publish_to<U>", "if !install(owner)", ".set(proxy)",
+                    "self.0.phase.store(PUBLISHED, Ordering::Release)")
+        and "PublishedProxy::new(owner.android_publication_lifetime(), &owner.proxy)" in witness
+        and re.search(r'pub struct AppRuntime \{\s*#\[cfg\(target_os = "android"\)\]\s*android_publication_lifetime:', runtime)
+        and "android_publication_lifetime: Default::default()" in runtime
+        and "&self.android_publication_lifetime" in runtime,
+        "process proxy borrow requires its managed runtime lifetime and successful publication",
     )
     require('#[cfg(all(desktop, feature = "slint-desktop-host"))]' in source(LIB)
             and re.search(r'#\[cfg\(all\(desktop, feature = "slint-desktop-host"\)\)\]\s*pub mod slint_desktop;', source(LIB)),
@@ -221,7 +229,7 @@ def verify(root, overrides=None):
         and re.search(r'#\[cfg\(target_os = "ios"\)\]\s*runtime::proxy::quick_controls_ready\(app.handle\(\)\);', owner)
         and android_quick is not None
         and ordered(android_quick.group(1),
-                    "with_published_runtime(|owner| Arc::clone(&owner.proxy))", "return;",
+                    "android_product_init::published_proxy()", "return;",
                     "tauri::async_runtime::spawn", "proxy.push_pending_changes();",
                     "proxy.adopt_system_core().await;", "super::android_bridge::system_start_phase().await;")
         and "AppHandle" not in android_quick.group(1)
@@ -363,13 +371,13 @@ def negative_tests(root):
         (LIB, "let desktop_runtime_permit = desktop_runtime_init::claim()?;",
          "let desktop_runtime_permit = bypass_process_claim()?;",
          "desktop process claim follows workspace admission"),
-        (LIB, "desktop_product.publish_to(|owner| app.manage(owner))?;",
-         "desktop_product.publish_to(|_owner| true)?;",
+        (LIB, "desktop_product.publish_to(\n                |owner| app.manage(owner),",
+         "desktop_product.publish_to(\n                |_owner| true,",
          "desktop process claim follows workspace admission"),
         (LIB, '#[cfg(all(not(desktop), not(target_os = "android")))]\n            let _ = app.manage(app_runtime);',
          "let _ = app.manage(app_runtime);", "desktop process claim follows workspace admission"),
-        ("src-tauri/src/desktop_runtime_init.rs", "let installed = install(owner);",
-         "let installed = true;", "desktop process claim follows workspace admission"),
+        ("src-tauri/src/desktop_runtime_init.rs", "if !install_runtime(self.runtime)",
+         "if !true", "desktop process claim follows workspace admission"),
         (SLINT_DESKTOP, "Ok(desktop_runtime_permit.publish(owner))", "Ok(owner)",
          "desktop isolated runtime requires the existing guarded workspace custody"),
         (SLINT_DESKTOP, "workspace.start_runtime(AppRuntime::new)?", "AppRuntime::new(workspace.root().into())?",
@@ -379,18 +387,23 @@ def negative_tests(root):
          "one official AppRuntime"),
         (LIB, "android_product_init::claim()", "another_entry_claim()",
          "process initialization must claim before setup"),
-        (LIB, "android_init_permit.publish_to(\n                app_runtime,\n                |owner| app.manage(owner),",
-         "android_init_permit.publish_to(\n                app_runtime,\n                |_owner| true,", "publish only from the real owner receipt"),
-        (LIB, "runtime::proxy::android_bridge::visit_tauri_runtime,", "another_runtime_provider,",
-         "publish only from the real owner receipt"),
+        (LIB, "android_init_permit.publish_to(app_runtime, |owner| app.manage(owner))?;",
+         "android_init_permit.publish_to(app_runtime, |_owner| true)?;", "publish only from the real owner receipt"),
+        ("src-tauri/src/android_product_init.rs",
+         "PublishedProxy::new(owner.android_publication_lifetime(), &owner.proxy)",
+         "proxy_from_other_window()", "process proxy borrow requires its managed runtime"),
         ("src-tauri/src/android_product_init.rs", "if !install(owner)", "if !true",
-         "process runtime borrow must use the owner callback only after successful publication"),
+         "process proxy borrow requires its managed runtime"),
         ("src-tauri/src/android_product_init.rs", "self.phase.load(Ordering::Acquire) != PUBLISHED",
-         "false", "process runtime borrow must use the owner callback only after successful publication"),
+         "false", "process proxy borrow requires its managed runtime"),
+        ("src-tauri/src/android_product_init.rs", "!runtime_lifetime.load(Ordering::Acquire)",
+         "false", "process proxy borrow requires its managed runtime"),
+        ("src-tauri/src/android_product_init.rs", "self.0.store(false, Ordering::Release)",
+         "self.0.store(true, Ordering::Release)", "process proxy borrow requires its managed runtime"),
         (LIB, "runtime::proxy::quick_controls_ready();", "runtime::proxy::quick_controls_ready(app.handle());",
          "Android quick controls must enqueue from the published owner"),
         ("src-tauri/src/runtime/proxy/quick_connect.rs",
-         "with_published_runtime(|owner| Arc::clone(&owner.proxy))", "runtime_from_the_current_window()",
+         "android_product_init::published_proxy()", "runtime_from_the_current_window()",
          "Android quick controls must enqueue from the published owner"),
         ("src-tauri/src/runtime/proxy/quick_connect.rs",
          "let _ = super::android_bridge::system_start_phase().await;", "",
