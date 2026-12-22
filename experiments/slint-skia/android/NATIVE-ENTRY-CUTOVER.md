@@ -81,9 +81,12 @@
   `src-tauri/src/lib.rs::run` 的进程入口；`android_product_init::claim` 仍只由
   这个真实装配点调用。不能从 Kotlin 的 resume/pause、实验 `android_main`
   或额外 JNI 调用启动一个 Runtime。
-- 正式 `BuildTask.kt::assemble` 的首个 ABI 必须在既有 `libpolaris_lib.so`
-  看到 `Java_app_tauri_plugin_PluginManager_handlePluginResponse`；其余 ABI
-  尚经 `tauri android android-studio-script`。在同一个正式切换中替换这两条旧
+- 正式 `RustPlugin.kt` 仍按既有 ABI/profile 选择首个已暂存 so。首个 ABI 的
+  `BuildTask.kt::assemble` 只用原来一次 NDK `llvm-nm -D --defined-only -j`，
+  现在通过 `AndroidProductLibrary` 检查这一个 `libpolaris_lib.so` 同时导出旧
+  `Java_app_tauri_plugin_PluginManager_handlePluginResponse` 与下面两个早期 Application JNI。
+  只带旧 marker 或只带新宿主入口的旧缓存/不完整库均不能进入复用；不是改变旧运行时容错。
+  其他 ABI 仍经 `tauri android android-studio-script`。在同一个正式切换中替换这两条旧
   构建路由，再由 `NativeActivity` 从同一 `polaris_lib` 调用
   `ANativeActivity_onCreate`（android-activity glue）进入唯一 Rust `android_main`。
   `PolarisApplication.onCreate` 早期两个原 JNI
@@ -113,8 +116,8 @@
 - `scripts/build-android-apk.mjs` 现在先由现有 Tauri CLI 启动 Android 构建。
   `RustPlugin.kt` 按 ABI/构建类型把 `merge*JniLibFolders` 绑定到 `BuildTask.kt`，
   首个产物复用路径确切为 `src/main/jniLibs/<abi>/libpolaris_lib.so`。
-  `BuildTask` 复用首个 so 前用 NDK LLVM 确认旧
-  `Java_app_tauri_plugin_PluginManager_handlePluginResponse`；其它目标仍调用
+  `BuildTask` 复用首个 so 前用原来的 NDK LLVM 核对旧宿主及早期 Application JNI；
+  其它目标仍调用
   `tauri android android-studio-script`。这个旧校验不能提前删：需要在实际替换
   构建图时，与同一正式 so 的 NativeActivity 入口及现有 Application TLS/根路径 JNI
   检查一起切换，而不是为探针再开一个构建链。

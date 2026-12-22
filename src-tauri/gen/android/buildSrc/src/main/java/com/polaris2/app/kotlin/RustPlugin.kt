@@ -74,7 +74,7 @@ open class RustPlugin : Plugin<Project> {
                         target = targetName
                         release = profile == "release"
                         if (initialTarget == "$targetName:$profile") {
-                            initialLibrary = project.file("src/main/jniLibs/${abiList[targetPair.index]}/libpolaris_lib.so")
+                            initialLibrary = project.file(AndroidProductLibrary.stagedJniPath(abiList[targetPair.index]))
                         }
                     }
 

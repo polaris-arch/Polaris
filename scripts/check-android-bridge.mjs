@@ -1966,16 +1966,28 @@ a14SelfCheck();
   const gradle = load(join(android, 'app/build.gradle.kts'));
   const plugin = load(join(buildSrc, 'RustPlugin.kt'));
   const task = load(join(buildSrc, 'BuildTask.kt'));
+  const library = load(join(buildSrc, 'AndroidProductLibrary.kt'));
   const tls = load(join(KOTLIN_SRC, 'com/polaris2/app/PolarisTls.kt'));
   const rustTls = load(join(RUST_SRC, 'android_tls.rs'));
+  const rustRoot = load(join(RUST_SRC, 'android_ui_bootstrap.rs'));
+  const compact = (code) => code.replace(/\s+/g, '');
   if (!/\[lib\]\s*name\s*=\s*"polaris_lib"\s*crate-type\s*=\s*\[[^\]]*"cdylib"/.test(cargo) ||
       !gradle.includes('id("rust")') || !/rust\s*\{\s*rootDirRel = "\.\.\/\.\.\/\.\.\/"/.test(gradle) ||
-      !plugin.includes('src/main/jniLibs/${abiList[targetPair.index]}/libpolaris_lib.so') ||
+      !compact(plugin).includes('if(initialTarget=="$targetName:$profile"){initialLibrary=project.file(AndroidProductLibrary.stagedJniPath(abiList[targetPair.index]))}') ||
+      !library.includes('const val FILE_NAME = "libpolaris_lib.so"') ||
+      !library.includes('"src/main/jniLibs/$abi/$FILE_NAME"') ||
       !plugin.includes('merge$targetArchCapitalized${profileCapitalized}JniLibFolders') ||
-      !task.includes('Java_app_tauri_plugin_PluginManager_handlePluginResponse') ||
+      !task.includes('commandLine(ndkTool(File(ndkHome.get()), "llvm-nm"), "-D", "--defined-only", "-j", library)') ||
+      !compact(task).includes('valmissing=AndroidProductLibrary.missingInitialExports(symbols.toString())if(missing.isNotEmpty()){throwGradleException(') ||
+      !compact(library).includes('privatevalrequiredInitialExports=listOf(' +
+        '"Java_app_tauri_plugin_PluginManager_handlePluginResponse",' +
+        '"Java_com_polaris2_app_PolarisTls_initPlatformVerifier",' +
+        '"Java_com_polaris2_app_AndroidUiProcessBootstrap_registerConfigRoot",)') ||
+      !compact(library).includes('returnrequiredInitialExports.filterNot(exports::contains)') ||
       !task.includes('listOf("android", "android-studio-script")') ||
       !tls.includes('System.loadLibrary("polaris_lib")') ||
-      !rustTls.includes('jni_mangle("com.polaris2.app.PolarisTls", "initPlatformVerifier")')) {
+      !rustTls.includes('jni_mangle("com.polaris2.app.PolarisTls", "initPlatformVerifier")') ||
+      !rustRoot.includes('jni_mangle("com.polaris2.app.AndroidUiProcessBootstrap", "registerConfigRoot")')) {
     fail('A22 recheck the product Cargo cdylib, Gradle ABI install path, and sole existing Application JNI library');
   }
 }

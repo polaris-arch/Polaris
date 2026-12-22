@@ -52,8 +52,9 @@ abstract class BuildTask : DefaultTask() {
                 commandLine(ndkTool(File(ndkHome.get()), "llvm-nm"), "-D", "--defined-only", "-j", library)
                 standardOutput = symbols
             }.assertNormalExitValue()
-            if (symbols.toString().lineSequence().none { it == "Java_app_tauri_plugin_PluginManager_handlePluginResponse" }) {
-                throw GradleException("Tauri plugin entry point missing from $library")
+            val missing = AndroidProductLibrary.missingInitialExports(symbols.toString())
+            if (missing.isNotEmpty()) {
+                throw GradleException("Android initial Rust library $library is missing defined JNI exports: ${missing.joinToString()}")
             }
             return
         }
