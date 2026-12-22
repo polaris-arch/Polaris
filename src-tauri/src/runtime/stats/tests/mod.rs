@@ -1235,7 +1235,9 @@ async fn desktop_status_lease_reopens_against_same_cold_runtime() {
 #[test]
 fn stop_stats_stream_keeps_running_while_subscriber_remains() {
     let relay = StatsRelay::new();
-    *relay.stats_poller.lock().unwrap() = Some(dummy_poller(None));
+    let poller = dummy_poller(None);
+    let stop_flag = poller.stop.clone();
+    *relay.stats_poller.lock().unwrap() = Some(poller);
     // 模拟并发 subscribe 已重新计数（见 slot=Some 依赖现有 poller）。
     let token = relay
         .gate
@@ -1250,6 +1252,7 @@ fn stop_stats_stream_keeps_running_while_subscriber_remains() {
         relay.stats_poller.lock().unwrap().is_some(),
         "仍有活订阅 → 闸门必须拦住 stop（否则 liveness gap）"
     );
+    assert!(!stop_flag.load(Ordering::Relaxed));
 
     // 退订到 0 → stop 正常生效。
     relay
@@ -1264,6 +1267,7 @@ fn stop_stats_stream_keeps_running_while_subscriber_remains() {
         relay.stats_poller.lock().unwrap().is_none(),
         "无订阅 → 正常停 relay"
     );
+    assert!(stop_flag.load(Ordering::Relaxed));
 }
 
 /// 🔴 **TOCTOU 闸门 + 共用槽位：任一条投影还有订阅者，连接流就不许停。**

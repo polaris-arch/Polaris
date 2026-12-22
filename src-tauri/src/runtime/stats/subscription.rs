@@ -6,7 +6,7 @@
 //! 订阅准入（[`accepts_stats_subscription`]）两个纯判定同域。
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use tauri::AppHandle;
 
@@ -778,10 +778,7 @@ impl StatsRelay {
             return;
         }
         self.remove_subscription(DESKTOP_STATS_LABEL, Topic::Stats);
-        if let Some(poller) = slot.take() {
-            poller.stop.store(true, Ordering::Relaxed);
-            poller.handle.abort();
-        }
+        retire_status_worker(&mut slot);
     }
 
     /// Observable verification of the one Status worker's registered viewers.
@@ -850,12 +847,24 @@ impl StatsRelay {
         if self.stats_subscriber_count() != 0 {
             return; // 并发 subscribe 已重新计数并依赖此 relay → 绝不停。
         }
-        if let Some(p) = slot.take() {
-            p.stop.store(true, Ordering::Relaxed);
-            p.handle.abort();
+        if retire_status_worker(&mut slot) {
             log::debug!("stats relay 已停止");
         }
     }
+}
+
+/// Retire the current Status worker once, under the same slot lock as attach.
+/// Each host first revokes its own delivery (web subscriptions or exact lease).
+/// A successor may queue immediately, but the worker turn still serializes
+/// actual upstream use until Rust has unwound the cancelled future.
+fn retire_status_worker(slot: &mut MutexGuard<'_, Option<AggregatePoller>>) -> bool {
+    let Some(poller) = slot.take() else {
+        return false;
+    };
+    debug_assert!(poller.connection_epoch.is_none());
+    poller.stop.store(true, Ordering::Relaxed);
+    poller.handle.abort();
+    true
 }
 
 /// Window detach can abort without blocking its event loop. The replacement
