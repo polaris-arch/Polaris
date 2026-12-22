@@ -323,6 +323,48 @@ fn reapplying_a_content_uri_goes_through_the_gateway_and_really_reads() {
 }
 
 #[test]
+fn reopened_stream_binds_exact_preview_bytes_not_the_equivalent_json() {
+    let preview = r#"{"version":"1.1","config":{}}"#;
+    let digest = polaris_updater::sha256_hex(preview.as_bytes());
+    assert_eq!(
+        parse_reopened_backup(Ok(preview.as_bytes()), &digest),
+        parse_backup_content(preview).map_err(|_| "invalidFormat"),
+    );
+    let equivalent = format!("{preview}\n");
+    assert_eq!(
+        parse_reopened_backup(Ok(equivalent.as_bytes()), &digest),
+        Err("changedSincePreview"),
+    );
+}
+
+#[test]
+fn reopened_stream_preserves_open_read_format_and_size_failures_before_digest() {
+    let denied = io::Error::new(io::ErrorKind::PermissionDenied, "synthetic provider denial");
+    assert_eq!(
+        parse_reopened_backup(Err::<io::Empty, _>(denied), "nonmatching"),
+        Err("readFailed"),
+    );
+    struct BrokenReader;
+    impl Read for BrokenReader {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("synthetic provider read failure"))
+        }
+    }
+    assert_eq!(
+        parse_reopened_backup(Ok(BrokenReader), "nonmatching"),
+        Err("readFailed"),
+    );
+    assert_eq!(
+        parse_reopened_backup(Ok(&b"not-json"[..]), "nonmatching"),
+        Err("invalidFormat"),
+    );
+    assert_eq!(
+        parse_reopened_backup(Ok(io::repeat(b' ').take(MAX_BACKUP_BYTES + 1)), "nonmatching"),
+        Err("fileTooLarge"),
+    );
+}
+
+#[test]
 fn reapplying_a_desktop_path_never_touches_the_gateway() {
     // 桌面负侧：`backup_import_pick` 在桌面回的是 `path.to_string_lossy()`，原样喂回来。
     let dir = TestDir::new("polaris-backup-apply-path");

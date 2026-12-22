@@ -344,7 +344,16 @@ fn read_apply_source(
     preview_digest: &str,
 ) -> Result<polaris_store::backup::ParsedBackup, &'static str> {
     let source = FilePath::from_str(file_path).expect("FilePath::from_str 是 Infallible");
-    let (parsed, digest) = read_backup(gateway, &source)?;
+    parse_reopened_backup(open_picked_for_read(gateway, &source), preview_digest)
+}
+
+/// Verify bytes from a read opened by the existing grant owner; this function
+/// cannot choose/reopen a target or acquire an Android permission.
+fn parse_reopened_backup(
+    source: io::Result<impl Read>,
+    preview_digest: &str,
+) -> Result<polaris_store::backup::ParsedBackup, &'static str> {
+    let (parsed, digest) = parse_backup(source.map_err(|_| "readFailed")?)?;
     if digest != preview_digest {
         return Err("changedSincePreview");
     }
