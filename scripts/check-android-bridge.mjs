@@ -1592,6 +1592,33 @@ a14SelfCheck();
     )) {
     fail('A15 warm reentry must preserve token-first routing and ACTION_VIEW forwarding; saved Activity state must not replay Connect');
   }
+  const handoff = load('QuickConnectHandoff.kt');
+  const createRenderer = compact(kotlinFnBody(main, 'onWebViewCreate') ?? '');
+  const dropRenderer = compact(kotlinFnBody(main, 'onDestroy') ?? '');
+  const consume = compact(kotlinFnBody(main, 'installQuickConnectBridge') ?? '');
+  if (!createRenderer.includes('webViewTarget=webViewquickConnect.bind(webView)') ||
+      !dropRenderer.includes('quickConnect.close()') ||
+      dropRenderer.indexOf('quickConnect.close()') >= dropRenderer.indexOf('super.onDestroy()') ||
+      !consume.includes(compact(`
+        if (isMainFrame && message.type == WebMessageCompat.TYPE_STRING && message.data == QUICK_CONNECT_ASK &&
+          quickConnect.takeWhenReady(view) == QuickConnectHandoff.Receipt.ConnectRequested
+        ) {
+          replyProxy.postMessage(QUICK_CONNECT_START)
+        }`
+      )) ||
+      compact(kotlinFnBody(handoff, 'takeWhenReady') ?? '') !== compact(`{
+        if (this.renderer !== renderer) return null
+        val result = pending
+        pending = null
+        return result
+      }`) ||
+      compact(kotlinFnBody(handoff, 'close') ?? '') !== compact(`{
+        closed = true
+        renderer = null
+        pending = null
+      }`)) {
+    fail('A15 quick-connect receipt belongs to the current renderer and is consumed once');
+  }
   const required = [
     ['quick launcher', quick, `fun openApp(context: Context, connect: Boolean): Intent =
       PolarisUiIntents.launcher(context).apply { if (connect) putExtra(EXTRA_CONNECT, connectToken) }`],
