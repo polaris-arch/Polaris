@@ -35,6 +35,10 @@ impl WindowStatusSource for StageWindowStatus {
         SlintDesktopHost::home_traffic_now_ms()
     }
 
+    fn home_core_generation(&self) -> u64 {
+        self.host.home_core_generation()
+    }
+
     fn can_consume(visible: bool, read_minimized: impl FnOnce() -> bool) -> bool {
         SlintStatusView::window_consumes_status(visible, read_minimized)
     }

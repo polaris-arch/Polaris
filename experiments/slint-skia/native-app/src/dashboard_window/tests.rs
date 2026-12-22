@@ -231,6 +231,75 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
 }
 
 #[test]
+fn published_home_drops_replaced_run_before_another_status_or_stats_delivery() -> Result<(), slint::PlatformError> {
+    use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, RateSample};
+    use std::{cell::Cell, rc::Rc};
+
+    struct Source(Rc<Cell<u64>>);
+    struct Lease;
+    impl WindowStatusSource for Source {
+        type Attachment = Lease;
+
+        fn attach(&self) -> Result<Lease, String> { Ok(Lease) }
+        fn now_ms(&self) -> u64 { 1200 }
+        fn home_core_generation(&self) -> u64 { self.0.get() }
+        fn can_consume(visible: bool, read_minimized: impl FnOnce() -> bool) -> bool {
+            visible && !read_minimized()
+        }
+    }
+    impl WindowStatusAttachment for Lease {
+        fn set_visible(&self, _visible: bool) {}
+        fn apply_latest_rate(&self, _state: &mut HomeApplicationState) {}
+    }
+
+    i_slint_backend_testing::init_integration_test_with_mock_time();
+    let ui = Dashboard::new()?;
+    let current = Rc::new(Cell::new(2_u64));
+    let state = Arc::new(Mutex::new(HomeApplicationState::default()));
+    {
+        let mut state = state.lock().unwrap();
+        state.observe_core(CorePhase::Running(CoreRun {
+            generation: 2, pid: 3, started_at: 4,
+        }), ExitLabel::Named("current outlet".into()));
+        for at in [1000, 1200] {
+            state.observe_rates(RateSample {
+                generation: 2, observed_at_ms: at, measured: Some((23, 0)),
+            });
+        }
+    }
+    let _placement = SurfaceWindowPlacement::bind(
+        &ui,
+        Source(current.clone()),
+        state,
+        Arc::new(AtomicBool::new(false)),
+        None,
+        || CloseRequestResponse::HideWindow,
+    ).unwrap();
+    ui.show()?;
+    let tick = || i_slint_backend_testing::mock_elapsed_time(
+        polaris_slint_desktop_surface::window::WINDOW_TICK,
+    );
+    tick();
+    let before = ui.get_home();
+    assert_eq!(before.exit_name.as_str(), "current outlet");
+    assert_eq!(before.download.as_str(), "0 B/s");
+    assert!(!before.upload_path.is_empty());
+    assert!(!before.traffic_axis_upper.is_empty());
+
+    current.set(3);
+    tick();
+    let after = ui.get_home();
+    assert_eq!(after.phase, 0);
+    assert!(after.exit_name.is_empty());
+    assert_eq!(after.download.as_str(), "—");
+    assert!(after.upload_path.is_empty());
+    assert!(after.download_path.is_empty());
+    assert!(after.traffic_axis_upper.is_empty());
+    ui.hide()?;
+    Ok(())
+}
+
+#[test]
 fn vetoed_close_keeps_the_existing_window_and_attachment() -> Result<(), slint::PlatformError> {
     use std::{cell::Cell, rc::Rc};
 
@@ -245,6 +314,10 @@ fn vetoed_close_keeps_the_existing_window_and_attachment() -> Result<(), slint::
         }
 
         fn now_ms(&self) -> u64 {
+            0
+        }
+
+        fn home_core_generation(&self) -> u64 {
             0
         }
 

@@ -100,6 +100,15 @@ impl HomeApplicationState {
         }
     }
 
+    /// A different authoritative generation can only reject an old run.
+    /// Unknown is not Stopped, and the stamp cannot establish a new run.
+    /// Leave the independently sourced pending configuration alone.
+    pub fn invalidate_replaced_run(&mut self, current_generation: u64) {
+        if matches!(self.phase, CorePhase::Running(run) if run.generation != current_generation) {
+            self.observe_core(CorePhase::Unavailable, ExitLabel::Unknown);
+        }
+    }
+
     /// An explicitly saved caption is only valid while this receipt says
     /// stopped. The running exit remains the separately attested owner.
     pub fn observe_saved_stopped_exit(&mut self, saved: ExitLabel) {
@@ -290,6 +299,68 @@ mod tests {
         assert!(state.view().waiting_for_network);
         state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
         assert_eq!(state.view().stopped_fault, HomeStoppedFault::None);
+    }
+
+    #[test]
+    fn home_render_discards_cached_exit_and_rates_on_owner_change_without_a_new_status() {
+        let mut state = HomeApplicationState::default();
+        let mut cursor = HomeViewCursor::default();
+        state.observe_core_status(running(3, 90), ExitLabel::Named("actual A".into()), true);
+        state.observe_rates(rate(3, 1000, Some((0, 300))));
+        state.observe_rates(rate(3, 2000, Some((100, 0))));
+        state.observe_pending(PendingApplication::SavedNodes(2));
+
+        let before = state.view_since_at(&mut cursor, 2000).unwrap();
+        assert_eq!(before.download_text, "0 B/s");
+        assert!(!before.upload_path.is_empty());
+        assert!(before.traffic_axis_upper.is_some());
+        state.invalidate_replaced_run(3);
+        assert!(state.view_since_at(&mut cursor, 2000).is_none());
+        assert_eq!(state.view(), before);
+
+        state.invalidate_replaced_run(4);
+        let invalidated = state.view_since_at(&mut cursor, 2000).unwrap();
+        assert_eq!(invalidated.label, PhaseLabel::Unavailable);
+        assert_eq!(invalidated.exit, ExitLabel::Unknown);
+        assert_eq!(invalidated.saved_stopped_exit, ExitLabel::Unknown);
+        assert_eq!(invalidated.upload_text, "—");
+        assert_eq!(invalidated.download_text, "—");
+        assert!(invalidated.upload_path.is_empty());
+        assert!(invalidated.download_path.is_empty());
+        assert_eq!(invalidated.traffic_axis_upper, None);
+        assert!(!invalidated.waiting_for_network);
+        assert_eq!(invalidated.pending, PendingApplication::SavedNodes(2));
+
+        // A delayed successful projection may race its async handoff. Check
+        // again at publication, without making generation 4 claim Running.
+        state.observe_core(running(3, 90), ExitLabel::Named("late A".into()));
+        state.observe_rates(rate(3, 2001, Some((400, 100))));
+        state.invalidate_replaced_run(4);
+        assert_eq!(state.view_since_at(&mut cursor, 2001), Some(invalidated));
+
+        state.observe_core(running(4, 91), ExitLabel::Direct);
+        state.observe_rates(rate(4, 2002, Some((0, 0))));
+        state.invalidate_replaced_run(4);
+        let after = state.view_since_at(&mut cursor, 2002).unwrap();
+        assert_eq!(after.label, PhaseLabel::Running);
+        assert_eq!(after.exit, ExitLabel::Direct);
+        assert_eq!(after.download_text, "0 B/s");
+        assert!(after.download_path.is_empty(), "first new-run point cannot join the old run");
+    }
+
+    #[test]
+    fn core_stamp_does_not_replace_a_confirmed_stopped_saved_exit_or_guess_a_running_one() {
+        let mut state = HomeApplicationState::default();
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        state.observe_saved_stopped_exit(ExitLabel::Named("saved".into()));
+        state.observe_stopped_fault(HomeStoppedFault::HelperRegistration);
+        let stopped = state.view();
+        state.invalidate_replaced_run(9);
+        assert_eq!(state.view(), stopped);
+        state.observe_core(CorePhase::Starting, ExitLabel::Unknown);
+        let starting = state.view();
+        state.invalidate_replaced_run(10);
+        assert_eq!(state.view(), starting);
     }
 
     fn running(generation: u64, pid: u64) -> CorePhase {

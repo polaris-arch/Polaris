@@ -229,6 +229,13 @@ impl SlintDesktopHost {
         )
     }
 
+    /// Existing atomic lifecycle stamp for the window's final cached-Home check.
+    /// This is not a status read and cannot attest a newer Core as running.
+    #[must_use]
+    pub fn home_core_generation(&self) -> u64 {
+        self.0.runtime.proxy().core_generation()
+    }
+
     /// Read the monotonic clock used by desktop traffic receipts. The UI
     /// uses this only to age its current view, never to synthesize samples.
     #[must_use]

@@ -22,6 +22,8 @@ pub trait WindowStatusSource: 'static {
 
     fn attach(&self) -> Result<Self::Attachment, String>;
     fn now_ms(&self) -> u64;
+    /// Read the already-admitted owner's lifecycle stamp, not another status.
+    fn home_core_generation(&self) -> u64;
     fn can_consume(visible: bool, read_minimized: impl FnOnce() -> bool) -> bool;
 }
 
@@ -372,6 +374,10 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
                         view.apply_latest_rate(&mut state);
                     }
                 }
+                // Delivery may be absent, or the accepted sample may belong to
+                // an older run already published by the background status reader.
+                // Check the cached model even on recall before showing the window.
+                state.invalidate_replaced_run(status.home_core_generation());
                 state.view_since_at(&mut cursor.borrow_mut(), status.now_ms())
             };
             if let Some(snapshot) = snapshot {
