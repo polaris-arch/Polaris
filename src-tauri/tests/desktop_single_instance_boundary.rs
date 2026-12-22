@@ -155,6 +155,75 @@ fn desktop_product_uses_the_admitted_root_without_granting_it_to_staging() {
 }
 
 #[test]
+fn deb_removal_preflight_does_not_boot_a_workspace_or_a_second_app() {
+    let startup = between(APP, "pub fn run() {", "let has_display");
+    let preflight = startup.split_once("let args: Vec<String>").unwrap().1;
+    let compact = preflight.split_whitespace().collect::<String>();
+    assert!(compact.contains(concat!(
+        "#[cfg(target_os=\"linux\")]",
+        "ifargs.get(1).is_some_and(|arg|arg==deb_removal::CHECK_ARG){",
+        "std::process::exit(i32::from(args.len()!=2||deb_removal::prepare().is_err(),));}",
+    )));
+    assert_eq!(startup.matches("deb_removal::prepare()").count(), 1);
+    for not_allowed in [
+        "prepare_on_start(",
+        "desktop_runtime_init::claim(",
+        "tauri::generate_context!",
+        "tauri::Builder",
+        "deb_removal::listen(",
+    ] {
+        assert!(!startup.contains(not_allowed));
+    }
+    let product = APP.split_once("pub fn run() {").unwrap().1;
+    in_order(
+        product,
+        &[
+            "arg == deb_removal::CHECK_ARG",
+            ".plugin(tauri_plugin_single_instance::init(",
+            "desktop_profile_transfer::prepare_on_start(",
+            "desktop_runtime_permit.start_product(workspace)?;",
+            ".build(ctx)",
+            "deb_removal::listen(app.handle());",
+            "app.run(move",
+        ],
+    );
+}
+
+#[test]
+fn only_the_pre_runtime_blocked_startup_may_skip_exit_preparation() {
+    let module = include_str!("../src/deb_removal.rs");
+    let host = between(
+        module,
+        "pub(crate) fn listen(",
+        "pub(crate) fn installed_exit_listener",
+    );
+    in_order(
+        host,
+        &[
+            "installed_exit_listener(",
+            "if crate::transfer_blocked(&app)",
+            "Ok(())",
+            "} else {",
+            "prepare_desktop_exit(&app)",
+            "commit_desktop_exit(&app, ready, ExitKind::Final)",
+        ],
+    );
+    assert_eq!(host.matches("Ok(())").count(), 1);
+    assert_eq!(APP.matches("app.manage(PreviousProfile::Blocked)").count(), 1);
+    let startup = between(
+        APP,
+        "let workspace = match desktop_profile_transfer::prepare_on_start(",
+        "let desktop_runtime_permit = desktop_runtime_init::claim()?;",
+    );
+    in_order(
+        startup,
+        &["Err(error) =>", "report_transfer_error(app.handle(), &error);", "return Ok(());"],
+    );
+    let blocked = between(APP, "fn transfer_blocked(", "fn report_transfer_error(");
+    assert!(blocked.contains("matches!(*state, PreviousProfile::Blocked)"));
+}
+
+#[test]
 fn informational_commands_exit_before_either_desktop_launches_a_host() {
     in_order(
         APP,
