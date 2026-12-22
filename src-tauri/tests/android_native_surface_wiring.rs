@@ -80,6 +80,27 @@ fn apk_permission_owner_source() -> String {
     ))
 }
 
+const APK_FRAMEWORK_HOST_KT: &str =
+    "src-tauri/gen/android/app/src/main/java/com/polaris2/app/vpn/NativeApkInstallPermissionHost.kt";
+const MAIN_ACTIVITY_KT: &str =
+    "src-tauri/gen/android/app/src/main/java/com/polaris2/app/MainActivity.kt";
+
+fn apk_framework_host_source() -> String {
+    polaris_source_probe::mask_comments(&polaris_source_probe::expect_marker(
+        polaris_source_probe::repo_file!(APK_FRAMEWORK_HOST_KT),
+        APK_FRAMEWORK_HOST_KT,
+        "class NativeApkInstallPermissionHost",
+    ))
+}
+
+fn apk_main_activity_source() -> String {
+    polaris_source_probe::mask_comments(&polaris_source_probe::expect_marker(
+        polaris_source_probe::repo_file!(MAIN_ACTIVITY_KT),
+        MAIN_ACTIVITY_KT,
+        "class MainActivity",
+    ))
+}
+
 /// FileProvider 的授权面声明（相对 workspace 根）。
 const FILE_PATHS_XML: &str = "src-tauri/gen/android/app/src/main/res/xml/file_paths.xml";
 /// Rust 侧的桥（reason 透传那一条断言的取材，相对 workspace 根）。
@@ -384,26 +405,27 @@ fn unknown_sources_branch_guides_the_user_and_distinguishes_a_dead_end() {
         PLUGIN_KT,
         "class PolarisVpnPlugin",
     ));
-    let body = kotlin_fn_body(&kt, "openUnknownSourcesSettings");
-
-    assert!(
-        body.contains("Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES"),
-        "引导腿没有打开「安装未知应用」那一页 —— 可读的引导就是这一跳本身"
-    );
-    assert!(
-        body.contains("startActivityForResult(invoke, intent, \"apkInstallPermissionResult\")"),
-        "引导腿没有真的起跳"
-    );
-    assert!(
-        body.contains("package:${activity.packageName}"),
-        "授权必须定向到本应用的安装来源设置"
-    );
-    let request = kotlin_fn_body(&kt, "requestApkInstallPermission");
-    assert!(request.contains(
-        "apkInstallPermission.request(invoke, args.expiresAtEpochMs, pendingVpnPermission != null)"
+    let host = apk_framework_host_source();
+    let body = kotlin_fn_body(&host, "openUnknownSourcesSettings");
+    assert!(body.contains("Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES"));
+    assert!(body.contains("package:${activity.packageName}"));
+    assert!(body.contains(
+        "results.launch(request) { code -> activity.startActivityForResult(intent, code) }"
     ));
-    assert!(kt.contains("openSettings = ::openUnknownSourcesSettings"));
-    assert!(kt.contains("isResumed = ::installActivityResumed"));
+    assert!(body.contains("catch (_: ActivityNotFoundException)"));
+    assert!(host.contains("openSettings = ::openUnknownSourcesSettings"));
+    assert!(host.contains("isResumed = ::isActive"));
+
+    let request = kotlin_fn_body(&kt, "requestApkInstallPermission");
+    assert!(request.contains("val owner = apkHost(PluginManager.activity)"));
+    assert!(request.contains("owner.request(args.expiresAtEpochMs, pendingVpnPermission != null)"));
+    assert!(
+        request.contains("resolveApkInstallPermission(invoke, receipt.granted, receipt.reason)")
+    );
+    assert!(request.contains("invoke.reject(receipt.message)"));
+    assert!(!request.contains("handOffToSystemInstaller("));
+    assert!(!kt.contains("apkInstallPermissionResult"));
+    assert!(!kt.contains("ApkInstallPermissionOwner("));
     let owner = apk_permission_owner_source();
     let request = kotlin_fn_body(&owner, "request");
     assert!(request.contains("APK_PERMISSION_REASON_NO_SETTINGS"));
@@ -422,8 +444,14 @@ fn installation_permission_callbacks_cannot_install_or_accept_expired_receipts()
         PLUGIN_KT,
         "class PolarisVpnPlugin",
     ));
-    assert!(kt.contains("hasPermission = { activity.packageManager.canRequestPackageInstalls() }"));
-    assert!(kt.contains("elapsedRealtime = SystemClock::elapsedRealtime"));
+    assert!(!kt.contains("apkInstallPermissionResult"));
+    let host = apk_framework_host_source();
+    assert!(
+        host.contains("hasPermission = { activity.packageManager.canRequestPackageInstalls() }")
+    );
+    assert!(host.contains("elapsedRealtime = SystemClock::elapsedRealtime"));
+    assert!(host.contains("results.onActivityResult(requestCode, owner::onActivityResult)"));
+    assert!(host.contains("resumed && !destroyed && !activity.isFinishing && !activity.isDestroyed && isCurrentHost()"));
     let owner = apk_permission_owner_source();
     let complete = kotlin_fn_body(&owner, "complete");
     let expiry = "elapsedRealtime() >= pending.deadline";
@@ -438,20 +466,40 @@ fn installation_permission_callbacks_cannot_install_or_accept_expired_receipts()
     assert!(before < query && query < after);
     assert!(complete.contains("flow.takeReturned(request)"));
     assert!(complete.contains("APK_PERMISSION_REASON_DENIED"));
-    let callback = kotlin_fn_body(&kt, "apkInstallPermissionResult");
-    assert!(callback.contains("apkInstallPermission.onActivityResult(invoke)"));
-    let resume = kotlin_fn_body(&kt, "onResume");
-    assert!(resume.contains("apkInstallPermission.onResume()"));
+    let main = apk_main_activity_source();
+    let callback = kotlin_fn_body(&main, "onActivityResult");
+    assert!(
+        callback.contains("if (apkPermissionHost?.onActivityResult(requestCode) == true) return")
+    );
+    assert!(callback.contains("super.onActivityResult(requestCode, resultCode, data)"));
+    let resume = kotlin_fn_body(&main, "onResume");
+    assert!(
+        resume.get_or_panic("super.onResume()")
+            < resume.get_or_panic("apkPermissionHost?.onResume()")
+    );
+    let pause = kotlin_fn_body(&main, "onPause");
+    assert!(
+        pause.get_or_panic("apkPermissionHost?.onPause()") < pause.get_or_panic("super.onPause()")
+    );
+    assert!(kotlin_fn_body(&main, "onSaveInstanceState")
+        .contains("apkPermissionHost?.onSaveInstanceState(outState)"));
+    let create = kotlin_fn_body(&main, "onCreate");
+    assert!(create.contains("NativeApkInstallPermissionHost(this, savedInstanceState)"));
+    assert!(create.contains("PluginManager.activity === this && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)"));
     let returned = kotlin_fn_body(&owner, "onActivityResult");
     assert!(returned.contains("if (isResumed()) complete(request)"));
     assert!(kotlin_fn_body(&owner, "onResume").contains("if (isResumed()) complete()"));
-    for body in [&callback, &resume, &returned, &complete, &owner] {
+    for body in [&callback, &resume, &returned, &complete, &owner, &host] {
         assert!(!body.contains("handOffToSystemInstaller("));
         assert!(!body.contains("FileProvider.getUriForFile"));
         assert!(!body.contains("startActivity("));
     }
-    let destroy = kotlin_fn_body(&kt, "onDestroy");
-    assert!(destroy.contains("apkInstallPermission.onDestroy()"));
+    let destroy = kotlin_fn_body(&main, "onDestroy");
+    assert!(
+        destroy.get_or_panic("apkPermissionHost = null")
+            < destroy.get_or_panic("installer?.onDestroy()")
+    );
+    assert!(kotlin_fn_body(&host, "onDestroy").contains("owner.onDestroy()"));
     let owner_destroy = kotlin_fn_body(&owner, "onDestroy");
     assert!(owner_destroy.contains("flow.destroy()?.let { reject(it,"));
     assert!(owner_destroy.contains("clearTimeout()"));
@@ -465,12 +513,17 @@ fn installer_rejects_expired_dispatch_and_system_dialogs_are_mutually_exclusive(
         "class PolarisVpnPlugin",
     ));
     let install = kotlin_fn_body(&kt, "installApk");
+    assert!(install.contains("val origin = PluginManager.activity"));
+    assert!(install.contains("val apkPermission = apkHost(origin)"));
+    assert!(
+        install.contains("handOffToSystemInstaller(origin, args.apkPath, args.expiresAtEpochMs)")
+    );
     assert!(
         install.get_or_panic("System.currentTimeMillis() >= args.expiresAtEpochMs")
             < install.get_or_panic("handOffToSystemInstaller(")
     );
     assert!(install.contains("pendingVpnPermission != null"));
-    assert!(install.contains("apkInstallPermission.beginInstall()"));
+    assert!(install.contains("apkPermission.beginInstall()"));
     let handoff = kotlin_fn_body(&kt, "handOffToSystemInstaller");
     assert!(
         handoff.get_or_panic("check(System.currentTimeMillis() < expiresAtEpochMs)")
@@ -478,7 +531,7 @@ fn installer_rejects_expired_dispatch_and_system_dialogs_are_mutually_exclusive(
     );
     let vpn = kotlin_fn_body(&kt, "requestVpnPermission");
     assert!(
-        vpn.get_or_panic("apkInstallPermission.busy()")
+        vpn.get_or_panic("apkHost(PluginManager.activity)?.busy() == true")
             < vpn.get_or_panic("VpnService.prepare(activity)")
     );
     let permission = kotlin_fn_body(&kt, "requestApkInstallPermission");
@@ -526,12 +579,13 @@ fn no_swallowed_exceptions_on_the_install_legs() {
     ));
 
     let owner = apk_permission_owner_source();
+    let host = apk_framework_host_source();
     let mut checked = 0usize;
     for (source, name) in [
         (&kt, "installApk"),
         (&kt, "listInstalledApps"),
         (&kt, "handOffToSystemInstaller"),
-        (&kt, "openUnknownSourcesSettings"),
+        (&host, "openUnknownSourcesSettings"),
         (&owner, "request"),
         (&owner, "complete"),
     ] {
@@ -612,11 +666,12 @@ fn every_declared_reason_code_has_a_return_path() {
         declared.len()
     );
 
+    let host = apk_framework_host_source();
     let owner = apk_permission_owner_source();
     let impl_face = format!(
         "{}{}{}{}",
         kotlin_fn_body(&kt, "handOffToSystemInstaller"),
-        kotlin_fn_body(&kt, "openUnknownSourcesSettings"),
+        kotlin_fn_body(&host, "openUnknownSourcesSettings"),
         kotlin_fn_body(&owner, "request"),
         kotlin_fn_body(&owner, "complete"),
     );

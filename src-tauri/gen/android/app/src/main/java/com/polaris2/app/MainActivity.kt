@@ -43,7 +43,10 @@ import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.PluginManager
+import com.polaris2.app.vpn.ApkInstallPermissionActivity
 import com.polaris2.app.vpn.AssociatedWifi
+import com.polaris2.app.vpn.NativeApkInstallPermissionHost
 import com.polaris2.app.vpn.QuickControls
 import com.polaris2.app.vpn.hasPreciseWifiPermission
 import com.polaris2.app.vpn.localNetworkNotice
@@ -355,7 +358,10 @@ private const val THEME_PROBE_JS =
  * `addJavascriptInterface`：前者能限定来源、回调保证在 UI 线程，且用的是本文件已经在用的
  * 同一个 androidx.webkit，不引新依赖。
  */
-class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost {
+class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost, ApkInstallPermissionActivity {
+  private var apkPermissionHost: NativeApkInstallPermissionHost? = null
+
+  override fun apkInstallPermissionHost(): NativeApkInstallPermissionHost? = apkPermissionHost
   private val backupFilePicker by viewModels<BackupFilePicker>()
   private lateinit var backupFileLauncher: ActivityResultLauncher<Intent>
   private var pendingWifiPermission: ((Boolean) -> Unit)? = null
@@ -506,6 +512,9 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost 
       SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM, dark),
     )
     super.onCreate(savedInstanceState)
+    apkPermissionHost = NativeApkInstallPermissionHost(this, savedInstanceState) {
+      PluginManager.activity === this && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    }
     // 重建时系统会把同一个 Intent 再交一次，那不是用户又点了一下。
     quickConnectRequested = savedInstanceState == null && QuickControls.isConnectRequest(intent)
     addOnMultiWindowModeChangedListener {
@@ -567,6 +576,9 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost 
 
   override fun onDestroy() {
     finishWifiPermission(false)
+    val installer = apkPermissionHost
+    apkPermissionHost = null
+    installer?.onDestroy()
     webViewTarget?.removeOnLayoutChangeListener(foldLayoutListener)
     foldViewportScript?.remove()
     foldViewportScript = null
@@ -710,6 +722,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost 
 
   override fun onResume() {
     super.onResume()
+    apkPermissionHost?.onResume()
     // 回到前台时重报一次：后台期间用户可能改过导航模式（手势 ↔ 三键，24dp ↔ 48dp）。
     insetTarget?.let { ViewCompat.requestApplyInsets(it) }
     // 字号：用户是**离开应用**去系统设置改的，回来必经这里。实测下这一步多半是重建后的
@@ -732,6 +745,22 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost 
       localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
     }
     webViewTarget?.evaluateJavascript("window.dispatchEvent(new Event('$LOCAL_NETWORK_EVENT'))", null)
+  }
+
+  override fun onPause() {
+    apkPermissionHost?.onPause()
+    super.onPause()
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    apkPermissionHost?.onSaveInstanceState(outState)
+    super.onSaveInstanceState(outState)
+  }
+
+  @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    if (apkPermissionHost?.onActivityResult(requestCode) == true) return
+    super.onActivityResult(requestCode, resultCode, data)
   }
 
   private fun localNetworkNeeded(): Boolean = needsLocalNetworkPermission(

@@ -31,7 +31,7 @@
 | 开机 | `vpn/BootReceiver.kt`；Manifest 系统 `BOOT_COMPLETED`，非导出、`RECEIVE_BOOT_COMPLETED` | Receiver 检查动作、开机设置、已有授权及持久配置准入；合规则交给 Service 异步起核。未授权/未准入不打开任何 Activity。不把启动 receiver 误迁成 launcher 的副作用。 |
 | QS Tile | `vpn/QuickTile.kt`、`QuickControls.kt`；Manifest `BIND_QUICK_SETTINGS_TILE` | TileService 通过 QuickControls 观察 Service 并发起明确用户动作；后台和 UI 冷/无窗口时已授权的启停不依赖 NativeActivity。当前未授权 fallback 会开旧 MainActivity；改为仅前台打开专用权限入口。 |
 | 两种 App Widget | `vpn/QuickWidget.kt` 中 `QuickWidgetSmall`、`QuickWidgetMedium`、`QuickConnectActivity`；Manifest 对应两组 provider XML/非导出 receiver 和非导出 NoDisplay activity | Widget/RemoteViews 用 QuickControls 的独立工作线程生成已确认状态；PendingIntent/NoDisplay 路径保持权限和用户动作边界。未授权时使用许可宿主；不要从 Widget 启动完整 Slint/初始化 WebView，不增加后台授权。 |
-| Permission Host | 尚无独立实现；`vpn/PolarisVpnPlugin.kt:586–648` 的 VPN 授权结果和取消；`MainActivity.kt:363–370` 的 Wi-Fi/局域网授权 launcher，另有 `vpn/ApkInstallPermissionFlow.kt` | 拆成独立非导出 Kotlin 前台许可宿主，分别处理 VPN consent、按需 Wi-Fi/局域网和现有 APK 安装许可，通知授权按适用 SDK 和用户动作接线。先检查是否已授权；拒绝、取消、旋转只完成对应请求，授权回执本身不启动内核。不能把旧 plugin Invoke 和 AppCompat Activity 当成新宿主的生命周期控制器。 |
+| Permission Host | `vpn/PolarisVpnPlugin.kt` 的 VPN 授权和取消、`MainActivity.kt` 的 Wi-Fi/局域网 launcher、`vpn/NativeApkInstallPermissionHost.kt` 的 APK 设置回执 | 拆成独立非导出 Kotlin 前台许可宿主，分别处理 VPN consent、按需 Wi-Fi/局域网和现有 APK 安装许可，通知授权按适用 SDK 和用户动作接线。先检查是否已授权；拒绝、取消、旋转只完成对应请求，授权回执本身不启动内核。不能把旧 plugin Invoke 和 AppCompat Activity 当成新宿主的生命周期控制器。 |
 | Notification | `vpn/ServiceNotification.kt`；Manifest `POST_NOTIFICATIONS`，Service 有 FGS 要求 | Kotlin Service 管频道、前台通知/状态线程和停止；点击通知的旧 Activity 路由改为新的中性 launch intent。未授权通知的可见性与服务上报不是同一个状态，按目标 SDK 分别验收。 |
 | 远程 Push | 此基线的 app manifest/源码没有远程消息 service/receiver 或 Firebase Messaging 接线；已有是本地/FGS 通知 | 本次不新增空 service，不申请供应商权限，不模拟通知已经有推送。将来如确有产品协议，再单独实现 Kotlin 消息 worker，确保没有 UI 时仍可路由，后台消息不能绕过 VPN 许可。 |
 
@@ -40,6 +40,18 @@
 intent。不要把旧 Activity 类保留作隐形转发器。独立的
 `PolarisBackupAgent`/FileProvider、更新 prompt 及包可见性另列生产退休核对，
 本探针不变更对应能力或权限。
+
+### APK 授权回执的 NativeActivity 接线
+
+正式 Android 源目录中的 `vpn/NativeApkInstallPermissionHost.kt` 复用
+`ApkInstallPermissionOwner`，不依赖 Tauri 或 AndroidX ActivityResult。
+新宿主创建时传入保存状态和当前有效窗口判据，转发 `onResume`、`onPause`、
+`onSaveInstanceState`、`onDestroy` 和 `onActivityResult`；后者只消费本边界保留的
+`0x4000..0x7fff`，其他结果继续原有分发。旧权限等待不会恢复到新 Activity；
+授权回包仍只回读系统权限，不能启动安装器。正式 MainActivity 现通过
+Android Framework 回传 APK 设置结果；APK 不再占 Tauri 通用结果槽。现行安装器和权限
+声明未改，VPN、备份、Wi-Fi 等结果仍走各自原通道。正式 NativeActivity 和独立折叠探针
+都还没有开放更新入口；不能把 MainActivity 的接线证据计作 NativeActivity 迁移完成。
 
 ## 验收
 

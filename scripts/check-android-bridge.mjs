@@ -1680,7 +1680,7 @@ a14SelfCheck();
     val args = invoke.parseArgs(BackupPickerArgs::class.java)
     host.pickBackupFile(args.defaultName, invoke)
   }`)) fail('A17 backup picker must use only the current compatible Activity');
-  if (!exactlyOnce(main, 'class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost {') ||
+  if (!exactlyOnce(main, 'class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost, ApkInstallPermissionActivity {') ||
       !exactlyOnce(main, 'private val backupFilePicker by viewModels<BackupFilePicker>()') ||
       !exactlyOnce(main, 'override fun pickBackupFile(defaultName: String?, invoke: Invoke)') ||
       !exactlyOnce(main, `backupFileLauncher = activityResultRegistry.register(
