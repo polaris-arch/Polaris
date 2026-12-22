@@ -67,6 +67,33 @@ it('failed durable skip keeps the offered version actionable and only hides it a
   expect(render().noUpdate).toBe(true);
   expect(render(true).noUpdate).toBe(false);
 });
+it('passes display facts to the actual card owner result, not action or recovery data', async () => {
+  render();
+  h.state[1] = '1.1.0';
+  h.state[6] = '/fixture/private-download';
+  h.state[11] = { archive: '/fixture/private-handoff', completionUnverified: true };
+  const release = {
+    version: 'v1.2.3',
+    title: 'release title',
+    releaseNotes: 'shown notes',
+    downloadUrl: 'https://example.test/private-update',
+    fileName: 'fixture.zip',
+    fileSize: 37,
+    publishedAt: '2026-12-22T00:00:00Z',
+    isPrerelease: true,
+    sha256: 'a'.repeat(64),
+  };
+  vi.mocked(updateApi.check).mockResolvedValueOnce({ hasUpdate: true, updateInfo: release });
+  await render().checkUpdate();
+  const view = render();
+  expect(view.appVersion).toBe('1.1.0');
+  expect(view.updateInfo).toStrictEqual({
+    version: 'v1.2.3', isPrerelease: true, publishedAt: release.publishedAt,
+    fileSize: 37, releaseNotes: 'shown notes',
+  });
+  expect(view.releaseDigestMissing).toBe(false);
+  expect(JSON.stringify(view)).not.toMatch(/private-handoff|private-download|private-update|fixture\.zip|"sha256"/);
+});
 it('only shows a completed no-update check in the channel that was checked', async () => {
   const stable = render();
   expect(stable.us).toBe('idle');

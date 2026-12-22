@@ -40,10 +40,11 @@ vi.mock('./Primitives', async (original) => ({
 }));
 vi.mock('./use-app-update', () => ({
   useAppUpdate: () => ({
-    appVersionInfo: null,
+    appVersion: null,
     us: view.us as AppUpdateState,
     noUpdate: view.noUpdate,
-    updateInfo: { version: 'v1.2.3', isPrerelease: view.isPrerelease, sha256: view.sha256 },
+    updateInfo: { version: 'v1.2.3', isPrerelease: view.isPrerelease },
+    releaseDigestMissing: !view.sha256?.trim(),
     progress: 0,
     receivedBytes: null,
     errMsg: view.errMsg,

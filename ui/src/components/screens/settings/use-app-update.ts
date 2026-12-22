@@ -27,6 +27,7 @@ import {
   appUpdateErrText,
   formMismatchKey,
   installFailureKey,
+  releaseShipsDigest,
   wireUpdateProgress,
   type AppDownloadIntegrity,
 } from './settings-logic';
@@ -56,7 +57,7 @@ export function useAppUpdate(includePrerelease: boolean) {
   const openDialog = useDialogStore((s) => s.open);
   const closeDialog = useDialogStore((s) => s.close);
   const [us, setUs] = useState<AppUpdateState>('idle');
-  const [appVersionInfo, setAppVersionInfo] = useState<VersionInfo | null>(null);
+  const [appVersion, setAppVersion] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateProgressManifest | null>(null);
   const [progress, setProgress] = useState(0);
   const [receivedBytes, setReceivedBytes] = useState<number | null>(null);
@@ -83,7 +84,7 @@ export function useAppUpdate(includePrerelease: boolean) {
     void versionApi
       .getInfo()
       .then((info) => {
-        setAppVersionInfo(info);
+        setAppVersion(info.appVersion);
         setPendingPortable(info.pendingPortableUpdate);
       })
       .catch(() => undefined);
@@ -312,10 +313,18 @@ export function useAppUpdate(includePrerelease: boolean) {
   }, [pendingPortable, visibleState]);
 
   return {
-    appVersionInfo,
+    appVersion,
     us: visibleState,
     noUpdate: visibleState === 'idle' && currentChannelChecked,
-    updateInfo,
+    // The card gets display facts only; action/recovery data stays with this owner.
+    updateInfo: updateInfo && {
+      version: updateInfo.version,
+      isPrerelease: updateInfo.isPrerelease,
+      publishedAt: updateInfo.publishedAt,
+      fileSize: updateInfo.fileSize,
+      releaseNotes: updateInfo.releaseNotes,
+    },
+    releaseDigestMissing: !releaseShipsDigest(updateInfo),
     progress,
     receivedBytes,
     errMsg: message?.(t) ?? '',

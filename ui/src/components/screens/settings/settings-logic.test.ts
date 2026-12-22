@@ -1288,7 +1288,7 @@ describe('预发布档次明示：接线面 + 五语文案', () => {
       expect(b, `取材锚点不在了：${to}`).toBeGreaterThan(a);
       return src.slice(a, b);
     };
-    const body = cut('async function installUpdate(', '\n  return {\n    appVersionInfo,');
+    const body = cut('async function installUpdate(', '\n  return {\n    appVersion,');
     expect(body.length, 'installUpdate 取材为空').toBeGreaterThan(400);
 
     // ① **结构性**判据：整条快照语句必须**结束**在第一个 await 之前。形状怎么写随意（见头注）。

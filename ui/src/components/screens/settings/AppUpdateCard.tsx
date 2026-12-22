@@ -22,7 +22,6 @@ import {
   SetRowSection,
   Switch,
 } from './Primitives';
-import { releaseShipsDigest } from './settings-logic';
 import { useAppUpdate } from './use-app-update';
 import { useProgressDisclosure } from '@/lib/use-progress-disclosure';
 
@@ -36,10 +35,11 @@ export default function AppUpdateCard({ config, update }: AppUpdateCardProps) {
   const appUpdateChannel: AppUpdateChannel = config.appUpdateChannel ?? 'stable';
   const includePrerelease = appUpdateIncludePrerelease(config);
   const {
-    appVersionInfo,
+    appVersion,
     us,
     noUpdate,
     updateInfo,
+    releaseDigestMissing,
     progress,
     receivedBytes,
     errMsg,
@@ -55,7 +55,6 @@ export default function AppUpdateCard({ config, update }: AppUpdateCardProps) {
     downloadUpdate,
     installUpdate,
   } = useAppUpdate(includePrerelease);
-  const releaseDigestMissing = !releaseShipsDigest(updateInfo);
   const downloadUnverified = downloadIntegrity === 'unverified';
   const progressActive = us === 'checking' || us === 'downloading';
   const progressView = useProgressDisclosure(progressActive);
@@ -84,7 +83,7 @@ export default function AppUpdateCard({ config, update }: AppUpdateCardProps) {
             <div style={{ flex: 1 }}>
               <b>Polaris</b>{' '}
               <span className="cv-tag">
-                {appVersionInfo?.appVersion ? `v${appVersionInfo.appVersion}` : '—'}
+                {appVersion ? `v${appVersion}` : '—'}
               </span>
               {noUpdate && <CardSub>{t('settings.update.noUpdateAvailable')}</CardSub>}
             </div>
