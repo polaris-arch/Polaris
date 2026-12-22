@@ -1916,7 +1916,7 @@ fn popup_effect_executor_rechecks_the_input_at_the_live_owner() {
     let fallback = top_level_fn_body(&window_source, "pub(crate) fn close_unowned_update_popup(");
     assert!(fallback.contains("window.label() != POPUP_LABEL"));
     let lock = fallback.find("let slot = session_slot").unwrap();
-    let enqueue = fallback.find("dismiss_orphaned_popup(slot.as_ref(), || queue_popup_close(Some(window.clone())))").unwrap();
+    let enqueue = fallback.find("dismiss_orphaned_popup(slot.as_ref(), || queue_popup_close(window))").unwrap();
     assert!(lock < enqueue);
     assert!(!fallback.contains("get_webview_window"));
     assert!(!wrapper.contains("LegacyUnstamped"));
@@ -2090,4 +2090,34 @@ fn the_no_download_path_never_claims_a_download() {
         !body.contains("ProgressStage::Downloaded"),
         "「没有可下的东西」不得广播 downloaded —— 无文件、无 filePath，设置页会显示假的「已下载」"
     );
+}
+
+#[test]
+fn popup_runtime_erases_only_its_transport_and_closes_the_bound_window() {
+    use crate::commands::guard_scan::{impl_method_body, top_level_fn_body};
+    let owner = crate::test_support::crate_code("runtime/updater.rs");
+    assert_eq!(owner.matches("popup: Mutex<Option<RuntimePopupSession>>").count(), 1);
+    assert!(!owner.contains("TauriPopupTransport"));
+    let host = crate::test_support::crate_code("runtime/update_popup.rs");
+    let show = top_level_fn_body(&host, "pub fn show_update_popup(");
+    let seed = show.find("RuntimePopupSession::new(transport.clone())").unwrap();
+    let bind = show.find(".set(win.clone())").unwrap();
+    let publish = show.find("*slot = Some(session)").unwrap();
+    assert!(seed < bind && bind < publish);
+    for anchor in [
+        "pub(crate) fn close_update_popup_if_current(",
+        "pub(crate) fn close_update_popup(",
+    ] {
+        let close = top_level_fn_body(&host, anchor);
+        let borrow = close.find("Arc::clone(session.transport())").unwrap();
+        let receipt = close.find("receipt.dismiss(&mut slot").unwrap();
+        let enqueue = close.find("transport.enqueue_close()").unwrap();
+        assert!(borrow < receipt && receipt < enqueue);
+        assert!(!close.contains("get_webview_window"));
+    }
+    let close = impl_method_body(&host, "    fn enqueue_close(&self) -> Result<(), String>");
+    let stored_handle = close.find(".window").unwrap();
+    let queue = close.find("queue_popup_close(window)").unwrap();
+    assert!(stored_handle < queue);
+    assert!(!close.contains("get_webview_window"));
 }

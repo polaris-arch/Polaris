@@ -38,6 +38,7 @@
 //! 语义与上游一致：先写 `last_state`、再推 renderer（对齐 `UpdateService.ts:637` 的「写在 destroyed 检查之前」）。
 
 use crate::state::PopupPhase;
+use std::sync::Arc;
 
 /// 弹窗宽度（= 上游 `UPDATE_POPUP_WIDTH`，`update-popup-layout.ts:11`）。
 pub const POPUP_WIDTH: u32 = 380;
@@ -458,7 +459,35 @@ pub trait PopupTransport {
     ///
     /// 窗口已销毁 / 平台调用失败。
     fn set_content_height(&self, height: u32) -> Result<(), String>;
+
+    /// Nonblocking close enqueue against the exact attached window. This may
+    /// be called under the popup owner lock; never wait for window callbacks.
+    /// An unsupported transport must leave the owner in place.
+    ///
+    /// # Errors
+    /// No close implementation is installed, or the host refuses the enqueue.
+    fn enqueue_close(&self) -> Result<(), String> {
+        Err("popup transport does not support close enqueue".to_owned())
+    }
 }
+
+impl<T: PopupTransport + ?Sized> PopupTransport for Arc<T> {
+    fn send_state(&self, publication: PopupPublication<'_>) -> Result<(), String> {
+        (**self).send_state(publication)
+    }
+
+    fn set_content_height(&self, height: u32) -> Result<(), String> {
+        (**self).set_content_height(height)
+    }
+
+    fn enqueue_close(&self) -> Result<(), String> {
+        (**self).enqueue_close()
+    }
+}
+
+/// The application's single popup slot stores this session. Erasure changes
+/// only the transport type; it does not give another host a second slot.
+pub type RuntimePopupSession = PopupSession<Arc<dyn PopupTransport + Send + Sync>>;
 
 /// 弹窗代次的**进程级**计数源（🟡#4，复审 F1 修正）。
 ///
@@ -525,7 +554,9 @@ impl<T: PopupTransport> PopupSession<T> {
         self.operation_revision = None;
         // 新窗口 = 从进程计数领新号（🟡#4/F1）：跨会话不复用，上一窗遗留的定时器永远对不上新窗的号。
         self.generation = POPUP_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-        let publication = self.publication().expect("open seeds the state and its receipt");
+        let publication = self
+            .publication()
+            .expect("open seeds the state and its receipt");
         PopupBootstrap {
             init_script: Self::build_init_script(publication),
             width: POPUP_WIDTH,
@@ -595,7 +626,9 @@ impl<T: PopupTransport> PopupSession<T> {
         if height_changed {
             self.transport.set_content_height(height)?;
         }
-        let publication = self.publication().ok_or_else(|| "popup has not opened".to_owned())?;
+        let publication = self
+            .publication()
+            .ok_or_else(|| "popup has not opened".to_owned())?;
         self.transport.send_state(publication)
     }
 
@@ -609,7 +642,9 @@ impl<T: PopupTransport> PopupSession<T> {
     ///
     /// 透传推送失败。
     pub fn replay(&self) -> Result<bool, String> {
-        let Some(publication) = self.publication() else { return Ok(false); };
+        let Some(publication) = self.publication() else {
+            return Ok(false);
+        };
         self.transport.send_state(publication)?;
         Ok(true)
     }

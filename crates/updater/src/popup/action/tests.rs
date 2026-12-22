@@ -4,7 +4,16 @@ use crate::{
     state::PopupPhase,
 };
 
-struct NoEffects;
+use std::sync::{
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc,
+};
+
+#[derive(Default)]
+struct NoEffects {
+    close_attempts: AtomicUsize,
+    close_refused: AtomicBool,
+}
 impl PopupTransport for NoEffects {
     fn send_state(&self, _: super::super::PopupPublication<'_>) -> Result<(), String> {
         Ok(())
@@ -12,11 +21,19 @@ impl PopupTransport for NoEffects {
     fn set_content_height(&self, _: u32) -> Result<(), String> {
         Ok(())
     }
+    fn enqueue_close(&self) -> Result<(), String> {
+        self.close_attempts.fetch_add(1, Ordering::Relaxed);
+        if self.close_refused.load(Ordering::Relaxed) {
+            Err("fixture refused close".to_owned())
+        } else {
+            Ok(())
+        }
+    }
 }
 
 #[test]
 fn shipped_wire_uses_the_current_phase_and_preserves_rejection_strings() {
-    let mut session = PopupSession::new(NoEffects);
+    let mut session = PopupSession::new(NoEffects::default());
     let legacy = PopupActionInput::LegacyUnstamped;
     assert_eq!(
         admit_popup_action(Some(&session), legacy(PopupAction::Update))
@@ -52,7 +69,7 @@ fn shipped_wire_uses_the_current_phase_and_preserves_rejection_strings() {
 
 #[test]
 fn same_phase_new_invitation_rejects_old_confirmation_even_if_the_button_stays() {
-    let mut session = PopupSession::new(NoEffects);
+    let mut session = PopupSession::new(NoEffects::default());
     session.open(UpdatePopupState::remind_with_channel("v2", "v1", false));
     let old = session.view().unwrap().action_receipt();
     session
@@ -83,7 +100,7 @@ fn same_phase_new_invitation_rejects_old_confirmation_even_if_the_button_stays()
 
 #[test]
 fn replay_retains_the_frame_but_new_phase_only_accepts_corner_close_from_it() {
-    let mut session = PopupSession::new(NoEffects);
+    let mut session = PopupSession::new(NoEffects::default());
     session.open(UpdatePopupState::remind_with_channel("v2", "v1", true));
     let old = session.view().unwrap().action_receipt();
     assert!(session.replay().unwrap());
@@ -118,7 +135,7 @@ fn replay_retains_the_frame_but_new_phase_only_accepts_corner_close_from_it() {
 
 #[test]
 fn a_receipt_from_a_destroyed_window_cannot_even_close_a_reopened_owner() {
-    let mut session = PopupSession::new(NoEffects);
+    let mut session = PopupSession::new(NoEffects::default());
     session.open(UpdatePopupState::no_update(Some("v2".into())));
     let old_close = session
         .view()
@@ -130,7 +147,7 @@ fn a_receipt_from_a_destroyed_window_cannot_even_close_a_reopened_owner() {
         admit_popup_action(Some(&session), old_close),
         Err(PopupActionRejection::Closed)
     );
-    let mut reopened = PopupSession::new(NoEffects);
+    let mut reopened = PopupSession::new(NoEffects::default());
     reopened.open(UpdatePopupState::remind("v3", "v1"));
     assert_eq!(
         admit_popup_action(Some(&reopened), old_close),
@@ -140,7 +157,7 @@ fn a_receipt_from_a_destroyed_window_cannot_even_close_a_reopened_owner() {
 }
 
 fn create_session() -> PopupSession<NoEffects> {
-    let mut session = PopupSession::new(NoEffects);
+    let mut session = PopupSession::new(NoEffects::default());
     session.open(UpdatePopupState::remind("v2", "v1"));
     session
 }
@@ -331,4 +348,97 @@ fn missing_bootstrap_cannot_bypass_live_progress_but_orphan_escape_and_stamped_c
         dismiss_orphaned_popup(slot.as_ref(), || Ok::<_, ()>(())),
         Ok(true)
     );
+}
+
+#[test]
+fn erased_owner_queues_same_invitation_close_once_on_its_exact_transport() {
+    use super::super::RuntimePopupSession;
+    let owned = Arc::new(NoEffects::default());
+    let mut session = RuntimePopupSession::new(owned.clone());
+    session.open(UpdatePopupState::remind("v2", "v1"));
+    let first = session.view().unwrap().action_receipt();
+    let transport = Arc::clone(session.transport());
+    let erased: Arc<dyn PopupTransport + Send + Sync> = owned.clone();
+    assert!(Arc::ptr_eq(&transport, &erased));
+
+    let (operation, _) = session.begin_operation(first).unwrap();
+    session.publish_operation(operation, UpdatePopupState::progress(36, None, None));
+    let mut slot = Some(session);
+    assert_eq!(
+        first.dismiss(&mut slot, PopupAction::Close, || transport.enqueue_close()),
+        Ok(true)
+    );
+    assert_eq!(
+        first.dismiss(&mut slot, PopupAction::Close, || transport.enqueue_close()),
+        Ok(false)
+    );
+    assert_eq!(owned.close_attempts.load(Ordering::Relaxed), 1);
+    assert!(slot.is_none());
+}
+
+#[test]
+fn erased_owner_does_not_touch_replaced_invitation_or_different_window() {
+    use super::super::RuntimePopupSession;
+    let owned = Arc::new(NoEffects::default());
+    let mut session = RuntimePopupSession::new(owned.clone());
+    session.open(UpdatePopupState::remind("v2", "v1"));
+    let first = session.view().unwrap().action_receipt();
+    session.reuse(UpdatePopupState::remind("v3", "v1")).unwrap();
+    let next = session.view().unwrap().action_receipt();
+    let mut slot = Some(session);
+    let transport = slot.as_ref().unwrap().transport().clone();
+    assert_eq!(
+        first.dismiss(&mut slot, PopupAction::Close, || transport.enqueue_close()),
+        Ok(false)
+    );
+    assert_eq!(owned.close_attempts.load(Ordering::Relaxed), 0);
+    assert!(slot.is_some());
+
+    let replacement = Arc::new(NoEffects::default());
+    let mut reopened = RuntimePopupSession::new(replacement.clone());
+    reopened.open(UpdatePopupState::remind("v3", "v1"));
+    slot = Some(reopened);
+    let fresh_transport = slot.as_ref().unwrap().transport().clone();
+    assert_eq!(
+        next.dismiss(&mut slot, PopupAction::Close, || fresh_transport
+            .enqueue_close()),
+        Ok(false)
+    );
+    assert_eq!(replacement.close_attempts.load(Ordering::Relaxed), 0);
+    assert!(slot.is_some());
+}
+
+#[test]
+fn erased_owner_keeps_exact_terminal_publication_if_enqueue_fails() {
+    use super::super::RuntimePopupSession;
+    let transport = Arc::new(NoEffects::default());
+    transport.close_refused.store(true, Ordering::Relaxed);
+    let mut session = RuntimePopupSession::new(transport.clone());
+    session.open(UpdatePopupState::remind("v2", "v1"));
+    let initial = session.view().unwrap().action_receipt();
+    let (operation, _) = session.begin_operation(initial).unwrap();
+    let (terminal, _) =
+        session.publish_operation(operation, UpdatePopupState::no_update(Some("v2".into())));
+    let terminal = terminal.unwrap();
+    let effect = session.transport().clone();
+    let mut slot = Some(session);
+    assert_eq!(
+        terminal.dismiss(&mut slot, || effect.enqueue_close()),
+        Err("fixture refused close".to_owned())
+    );
+    assert!(terminal.matches(slot.as_ref().unwrap()));
+    assert_eq!(slot.as_ref().unwrap().replay(), Ok(true));
+    assert!(terminal.matches(slot.as_ref().unwrap()));
+
+    transport.close_refused.store(false, Ordering::Relaxed);
+    assert_eq!(
+        terminal.dismiss(&mut slot, || effect.enqueue_close()),
+        Ok(true)
+    );
+    assert_eq!(
+        terminal.dismiss(&mut slot, || effect.enqueue_close()),
+        Ok(false)
+    );
+    assert!(slot.is_none());
+    assert_eq!(transport.close_attempts.load(Ordering::Relaxed), 2);
 }

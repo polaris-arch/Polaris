@@ -35,11 +35,9 @@ use polaris_updater::popup::action::{
     admit_popup_action, AcceptedPopupAction, PopupActionInput, PopupActionReceipt,
     PopupActionRejection,
 };
-use polaris_updater::popup::PopupSession;
+use polaris_updater::popup::RuntimePopupSession;
 use polaris_updater::progress::ProgressFeed;
 use serde::{Deserialize, Serialize};
-
-use crate::runtime::update_popup::TauriPopupTransport;
 
 pub(crate) mod custody;
 use custody::UpdateCustody;
@@ -149,7 +147,7 @@ pub struct UpdaterRuntime {
     // Retain original process/readers when cleanup cannot yet be observed.
     core_version_probe: CoreVersionProbe,
     /// mini 更新弹窗会话（None = 弹窗未开）。
-    popup: Mutex<Option<PopupSession<TauriPopupTransport>>>,
+    popup: Mutex<Option<RuntimePopupSession>>,
     /// 本次进程发出的**最后一帧** App 更新进度（`update:progress` 的原样载荷）。
     ///
     /// 设置页的更新卡状态全在组件本地 state 里，初值 idle。窗口销毁重建 / 切页 / 轻量模式回收之后
@@ -294,7 +292,7 @@ impl UpdaterRuntime {
 
     /// 弹窗会话（供 `update_popup` 模块建窗/推状态）。
     #[must_use]
-    pub fn popup(&self) -> &Mutex<Option<PopupSession<TauriPopupTransport>>> {
+    pub fn popup(&self) -> &Mutex<Option<RuntimePopupSession>> {
         &self.popup
     }
 

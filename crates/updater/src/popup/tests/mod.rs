@@ -888,3 +888,12 @@ fn bootstrap_existing_event_and_replay_share_the_typed_owner_receipt() {
         Err(action::PopupActionRejection::StalePublication)
     );
 }
+
+#[test]
+fn a_transport_without_close_capability_does_not_report_success() {
+    let transport = RecordingTransport::default();
+    assert_eq!(
+        transport.enqueue_close(),
+        Err("popup transport does not support close enqueue".to_owned())
+    );
+}

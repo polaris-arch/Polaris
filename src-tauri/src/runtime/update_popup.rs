@@ -24,14 +24,14 @@
 //! 不复用主窗的 `index.html` —— 否则 380×184 的 toast 里会挂载整个 React 应用（含 i18n/路由/
 //! 全部 provider），既慢又会让主窗的白屏自愈门（`window_health.rs` 只认 label=="main"）误判。
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use polaris_updater::popup::action::{dismiss_orphaned_popup, PopupActionReceipt};
 
 use polaris_updater::popup::projection::PopupAutoClose;
 use polaris_updater::popup::{
-    PopupAction, PopupBootstrap, PopupPublication, PopupSession, PopupTransport, UpdatePopupState,
-    POPUP_WIDTH,
+    PopupAction, PopupBootstrap, PopupPublication, PopupTransport, RuntimePopupSession,
+    UpdatePopupState, POPUP_WIDTH,
 };
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -85,6 +85,15 @@ impl PopupTransport for TauriPopupTransport {
         ))
         .map_err(|e| format!("调整弹窗高度失败: {e}"))
     }
+
+    fn enqueue_close(&self) -> Result<(), String> {
+        let window = self
+            .window
+            .get()
+            .ok_or_else(|| "更新弹窗未绑定".to_owned())?;
+        // The stored Wry handle targets its native ID, never a current label lookup.
+        queue_popup_close(window)
+    }
 }
 
 /// 建窗（或复用）并下发状态。
@@ -100,7 +109,7 @@ impl PopupTransport for TauriPopupTransport {
 /// 建窗失败（Tauri builder / webview 创建）。
 pub fn show_update_popup(
     app: &AppHandle,
-    session_slot: &Mutex<Option<PopupSession<TauriPopupTransport>>>,
+    session_slot: &Mutex<Option<RuntimePopupSession>>,
     state: UpdatePopupState,
 ) -> Result<(), String> {
     let mut slot = session_slot
@@ -123,13 +132,17 @@ pub fn show_update_popup(
     // ── 新建分支 ──
     // open() 是 bootstrap 的唯一产地，且必然 seed last_state：拿不到 script 就建不出窗，
     // 于是「建窗但没初始态」写不出来（#300 不变式的结构性落点）。
-    let mut session = PopupSession::new(TauriPopupTransport::new(app.clone()));
+    let transport = Arc::new(TauriPopupTransport::new(app.clone()));
+    let mut session = RuntimePopupSession::new(transport.clone());
     let boot: PopupBootstrap = session.open(state);
 
     let win = build_popup_window(app, &boot, session.generation())?;
     // Capture the exact Wry window once. An old receipt must never resolve
     // the same label to a later native instance.
-    let _ = session.transport().window.set(win.clone());
+    transport
+        .window
+        .set(win.clone())
+        .map_err(|_| "更新弹窗已绑定".to_owned())?;
     win.show().map_err(|e| format!("显示更新弹窗失败: {e}"))?;
     *slot = Some(session);
     Ok(())
@@ -290,41 +303,39 @@ fn position_popup_bottom_right(win: &tauri::WebviewWindow, boot: &PopupBootstrap
 /// between. In Wry, close queues an event for this handle's window ID; it does
 /// not synchronously enter the window callback.
 pub(crate) fn close_update_popup_if_current(
-    session_slot: &Mutex<Option<PopupSession<TauriPopupTransport>>>,
+    session_slot: &Mutex<Option<RuntimePopupSession>>,
     receipt: PopupAutoClose,
 ) -> Result<bool, String> {
     let mut slot = session_slot
         .lock()
         .map_err(|e| format!("popup 锁中毒: {e}"))?;
-    let owned_window = slot
-        .as_ref()
-        .and_then(|session| session.transport().window.get())
-        .cloned();
-    receipt.dismiss(&mut slot, || queue_popup_close(owned_window))
+    let Some(transport) = slot.as_ref().map(|session| Arc::clone(session.transport())) else {
+        return Ok(false);
+    };
+    receipt.dismiss(&mut slot, || transport.enqueue_close())
 }
 
 /// A user-triggered close is scoped to the invitation admitted immediately
 /// before effects. Progress frames may advance, but a new invitation may not
 /// be closed by the old action.
 pub(crate) fn close_update_popup(
-    session_slot: &Mutex<Option<PopupSession<TauriPopupTransport>>>,
+    session_slot: &Mutex<Option<RuntimePopupSession>>,
     receipt: PopupActionReceipt,
     action: PopupAction,
 ) -> Result<bool, String> {
     let mut slot = session_slot
         .lock()
         .map_err(|e| format!("popup 锁中毒: {e}"))?;
-    let owned_window = slot
-        .as_ref()
-        .and_then(|session| session.transport().window.get())
-        .cloned();
-    receipt.dismiss(&mut slot, action, || queue_popup_close(owned_window))
+    let Some(transport) = slot.as_ref().map(|session| Arc::clone(session.transport())) else {
+        return Ok(false);
+    };
+    receipt.dismiss(&mut slot, action, || transport.enqueue_close())
 }
 
 /// Only an actually unowned popup can use the unstamped bootstrap escape.
 pub(crate) fn close_unowned_update_popup(
     window: &tauri::WebviewWindow,
-    session_slot: &Mutex<Option<PopupSession<TauriPopupTransport>>>,
+    session_slot: &Mutex<Option<RuntimePopupSession>>,
 ) -> Result<bool, String> {
     if window.label() != POPUP_LABEL {
         return Ok(false);
@@ -335,12 +346,9 @@ pub(crate) fn close_unowned_update_popup(
     // Tauri Window::close uses Wry's EventLoopProxy to enqueue by window ID;
     // it does not run close/destroy callbacks inline under the owner lock.
     // Use the invoking handle: a label lookup can resolve to a later window.
-    dismiss_orphaned_popup(slot.as_ref(), || queue_popup_close(Some(window.clone())))
+    dismiss_orphaned_popup(slot.as_ref(), || queue_popup_close(window))
 }
 
-fn queue_popup_close(owned_window: Option<tauri::WebviewWindow>) -> Result<(), String> {
-    if let Some(win) = owned_window {
-        win.close().map_err(|e| format!("关闭更新弹窗失败: {e}"))?;
-    }
-    Ok(())
+fn queue_popup_close(window: &tauri::WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|e| format!("关闭更新弹窗失败: {e}"))
 }
