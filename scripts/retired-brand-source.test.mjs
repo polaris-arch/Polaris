@@ -20,7 +20,7 @@ test('R01 admits the current source tree and keeps release-impact selection on t
   }
 });
 
-test('real producer entrypoints reject R01 mutations before launching any external tools', () => {
+test('real producer entrypoints reject retired authored artwork before launching any external tools', () => {
   const fixture = `
     import fs from 'node:fs';
     import cp from 'node:child_process';
@@ -54,14 +54,26 @@ test('real producer entrypoints reject R01 mutations before launching any extern
     commands.push(['scripts/local-package.mjs', process.platform === 'linux' ? '--platform=linux' : '--platform=mac-arm64']);
   }
   for (const cmd of commands) {
-    for (const [path, type, expected] of [
+    const mutations = [
       [oldTauri, 'file', 'Retired R01 brand source must not exist: ' + oldTauri],
       [oldWeb, 'directory', 'Retired R01 brand source must not exist: ' + oldWeb],
       [oldWeb, 'dangling', 'Retired R01 brand source must not exist: ' + oldWeb],
       [source, 'missing', 'R01 requires the nonempty shared brand source: ' + source],
       [source, 'empty', 'R01 requires the nonempty shared brand source: ' + source],
       [source, 'dangling', 'R01 requires the nonempty shared brand source: ' + source],
-    ]) {
+    ];
+    for (const kind of ['connecting', 'error', 'filled', 'outline']) {
+      const retired = `src-tauri/icons/tray-star-${kind}.svg`;
+      const master = `assets/branding/tray/tray-star-${kind}.svg`;
+      mutations.push(
+        [retired, 'file', 'Retired tray artwork source must not exist: ' + retired],
+        [retired, 'dangling', 'Retired tray artwork source must not exist: ' + retired],
+        [master, 'missing', 'Tray artwork requires the nonempty shared master: ' + master],
+        [master, 'empty', 'Tray artwork requires the nonempty shared master: ' + master],
+        [master, 'dangling', 'Tray artwork requires the nonempty shared master: ' + master],
+      );
+    }
+    for (const [path, type, expected] of mutations) {
       const out = spawnSync(process.execPath, ['--import', prelude, ...cmd], {
         cwd: root, encoding: 'utf8', timeout: 10000,
         env: { ...process.env, R01_FIXTURE: path, R01_TYPE: type },

@@ -7,8 +7,10 @@ const RETIRED_MIRRORS = [
   'ui/public/polaris-logo.svg',
 ];
 
-// R01 source admission only, not an archive inventory check. lstat rejects
-// even dormant links (including dangling links) at either retired leaf.
+const TRAY_MASTER_NAMES = ['connecting', 'error', 'filled', 'outline'];
+
+// Authored source admission only: no render, resource copy, or archive check.
+// lstat rejects even dangling links at retired paths.
 export function verifyRetiredBrandSource(root) {
   for (const path of RETIRED_MIRRORS) {
     if (lstatSync(join(root, path), { throwIfNoEntry: false }) !== undefined) {
@@ -18,5 +20,17 @@ export function verifyRetiredBrandSource(root) {
   const source = lstatSync(join(root, BRAND_SOURCE), { throwIfNoEntry: false });
   if (!source?.isFile() || source.size === 0) {
     throw Error(`R01 requires the nonempty shared brand source: ${BRAND_SOURCE}`);
+  }
+  for (const kind of TRAY_MASTER_NAMES) {
+    const leaf = `tray-star-${kind}.svg`;
+    const retired = `src-tauri/icons/${leaf}`;
+    if (lstatSync(join(root, retired), { throwIfNoEntry: false }) !== undefined) {
+      throw Error(`Retired tray artwork source must not exist: ${retired}`);
+    }
+    const canonical = `assets/branding/tray/${leaf}`;
+    const master = lstatSync(join(root, canonical), { throwIfNoEntry: false });
+    if (!master?.isFile() || master.size === 0) {
+      throw Error(`Tray artwork requires the nonempty shared master: ${canonical}`);
+    }
   }
 }
