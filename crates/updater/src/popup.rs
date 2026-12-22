@@ -422,6 +422,23 @@ pub struct PopupBootstrap {
     pub height: u32,
 }
 
+/// Existing renderer state together with the owner's exact action receipt.
+/// The same object seeds the initial document and the existing update event.
+#[derive(Clone, Copy, serde::Serialize)]
+pub struct PopupPublication<'a> {
+    #[serde(flatten)]
+    pub state: &'a UpdatePopupState,
+    #[serde(rename = "actionReceipt", serialize_with = "serialize_action_receipt")]
+    pub receipt: action::PopupActionReceipt,
+}
+
+fn serialize_action_receipt<S: serde::Serializer>(
+    receipt: &action::PopupActionReceipt,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(receipt)
+}
+
 /// 状态推送通道（宿主注入真实 Tauri `emit_to`；测试注入记录器）。
 ///
 /// 移植自 上游 `webContents.send(IPC_CHANNELS.UPDATE_POPUP_STATE, state)`。
@@ -433,7 +450,7 @@ pub trait PopupTransport {
     /// 窗口已销毁 / IPC 失败。上游对此**静默吞掉**（`sendPopupState` 先写 `lastPopupState` 再检查
     /// destroyed），本 trait 返回 [`Result`] 让宿主决定记日志与否——但
     /// [`PopupSession::send_state`] 保证**先写 `last_state` 再推**，故推送失败不影响重放兜底。
-    fn send_state(&self, state: &UpdatePopupState) -> Result<(), String>;
+    fn send_state(&self, publication: PopupPublication<'_>) -> Result<(), String>;
 
     /// 按 phase 调整窗口内容高度（= 上游 `sendPopupState` 内的 `setContentSize`，`:641-645`）。
     ///
@@ -501,7 +518,6 @@ impl<T: PopupTransport> PopupSession<T> {
     /// 本移植直接做进建窗路径）。
     pub fn open(&mut self, state: UpdatePopupState) -> PopupBootstrap {
         let height = state.height();
-        let init_script = Self::build_init_script(&state);
         // 先落 last_state：did-finish-load / renderer 崩溃重建时靠它重放（#300 的 lastPopupState 恒 null 即死在这）。
         self.last_state = Some(state);
         self.publication_revision = 1;
@@ -509,8 +525,9 @@ impl<T: PopupTransport> PopupSession<T> {
         self.operation_revision = None;
         // 新窗口 = 从进程计数领新号（🟡#4/F1）：跨会话不复用，上一窗遗留的定时器永远对不上新窗的号。
         self.generation = POPUP_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let publication = self.publication().expect("open seeds the state and its receipt");
         PopupBootstrap {
-            init_script,
+            init_script: Self::build_init_script(publication),
             width: POPUP_WIDTH,
             height,
         }
@@ -578,9 +595,8 @@ impl<T: PopupTransport> PopupSession<T> {
         if height_changed {
             self.transport.set_content_height(height)?;
         }
-        // unwrap 安全：上一行刚写入 Some。
-        let s = self.last_state.as_ref().expect("last_state just written");
-        self.transport.send_state(s)
+        let publication = self.publication().ok_or_else(|| "popup has not opened".to_owned())?;
+        self.transport.send_state(publication)
     }
 
     /// 重放最后一次状态（= 上游 `did-finish-load` 的 `lastPopupState` 重放，`:596-599`）。
@@ -593,13 +609,16 @@ impl<T: PopupTransport> PopupSession<T> {
     ///
     /// 透传推送失败。
     pub fn replay(&self) -> Result<bool, String> {
-        match &self.last_state {
-            Some(s) => {
-                self.transport.send_state(s)?;
-                Ok(true)
-            }
-            None => Ok(false),
-        }
+        let Some(publication) = self.publication() else { return Ok(false); };
+        self.transport.send_state(publication)?;
+        Ok(true)
+    }
+
+    fn publication(&self) -> Option<PopupPublication<'_>> {
+        Some(PopupPublication {
+            state: self.last_state.as_ref()?,
+            receipt: self.view()?.action_receipt(),
+        })
     }
 
     /// 最后一次状态（宿主/测试断言用）。
@@ -632,11 +651,12 @@ impl<T: PopupTransport> PopupSession<T> {
     /// 且本脚本经 Tauri `initialization_script` 注入（**不是**拼进 HTML 文本），不存在
     /// `</script>` 提前闭合的注入面。状态内容全部来自本地 manifest / 版本号 / 本地化文案，
     /// 但仍按不可信输入处理（`version` 取自远端 GitHub tag）。
-    fn build_init_script(state: &UpdatePopupState) -> String {
+    fn build_init_script(publication: PopupPublication<'_>) -> String {
         // serde_json 对本结构不可能失败（全 Plain Old Data，无 Map<非字符串键>/非有限浮点）；
         // 万一失败也必须给页面一个可渲染的初始态 —— 绝不产出「无 bootstrap 的窗」（那正是 #300）。
-        let json = serde_json::to_string(state).unwrap_or_else(|_| {
-            r#"{"phase":"error","errorCode":"downloadFailed","errorDetail":"popup bootstrap serialization failed"}"#.to_string()
+        let json = serde_json::to_string(&publication).unwrap_or_else(|_| {
+            // The receipt is a string of decimal ids and colon separators.
+            format!(r#"{{"phase":"error","errorCode":"downloadFailed","errorDetail":"popup bootstrap serialization failed","actionReceipt":"{}"}}"#,publication.receipt)
         });
         format!("window.__POLARIS_UPDATE_POPUP_INITIAL__ = {json};")
     }

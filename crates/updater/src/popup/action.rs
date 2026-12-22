@@ -27,7 +27,43 @@ impl PopupView<'_> {
     }
 }
 
+impl std::fmt::Display for PopupActionReceipt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}:{}:{}",
+            self.generation, self.publication_revision, self.invitation_revision
+        )
+    }
+}
+
 impl PopupActionReceipt {
+    /// Parse the lossless WebView representation of the existing action
+    /// receipt. These are frame identities, not credentials or permissions.
+    #[must_use]
+    pub fn from_wire(wire: &str) -> Option<Self> {
+        fn decimal(part: &str) -> Option<NonZeroU64> {
+            if !matches!(part.as_bytes().first(), Some(b'1'..=b'9'))
+                || !part.bytes().all(|ch| ch.is_ascii_digit())
+            {
+                return None;
+            }
+            part.parse().ok()
+        }
+        let mut parts = wire.splitn(4, ':');
+        let generation = decimal(parts.next()?)?;
+        let publication_revision = decimal(parts.next()?)?;
+        let invitation_revision = decimal(parts.next()?)?;
+        if parts.next().is_some() {
+            return None;
+        }
+        Some(Self {
+            generation,
+            publication_revision,
+            invitation_revision,
+        })
+    }
+
     #[must_use]
     pub fn request(self, action: PopupAction) -> PopupActionInput {
         PopupActionInput::FromFrame(self, action)
@@ -106,6 +142,19 @@ pub fn admit_popup_action<T: PopupTransport>(
         version: state.version.clone(),
         include_prerelease: state.include_prerelease,
     })
+}
+
+/// A bootstrap-free escape may dismiss only an orphan, never any live
+/// popup session. The caller holds its existing owner guard through enqueue.
+pub fn dismiss_orphaned_popup<T: PopupTransport, E>(
+    owner: Option<&PopupSession<T>>,
+    enqueue_invoking_window_close: impl FnOnce() -> Result<(), E>,
+) -> Result<bool, E> {
+    if owner.is_some() {
+        return Ok(false);
+    }
+    enqueue_invoking_window_close()?;
+    Ok(true)
 }
 
 /// One explicitly accepted recheck/download. Its UI ownership ends when the

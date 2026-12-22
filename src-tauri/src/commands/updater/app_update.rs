@@ -2070,13 +2070,38 @@ pub(super) fn reconcile_recheck(advertised: Option<&str>, rechecked: &str) -> Re
 #[tauri::command]
 pub async fn update_popup_action(
     app: AppHandle,
-    _state: State<'_, AppRuntime>,
+    state: State<'_, AppRuntime>,
+    window: tauri::WebviewWindow,
     action: String,
+    frame_receipt: Option<String>,
+    bootstrap_missing: Option<bool>,
 ) -> Result<ApiResponse<Value>, ()> {
     let Ok(act) = serde_json::from_value::<PopupAction>(Value::String(action.clone())) else {
         return Ok(ApiResponse::err(format!("未知弹窗动作: {action}")));
     };
-    dispatch_popup_input(app, PopupActionInput::LegacyUnstamped(act)).await
+    let Some(wire) = frame_receipt else {
+        // A caller's bootstrap flag is only a request for the orphan
+        // escape path. The existing backend owner slot decides if it is safe.
+        if bootstrap_missing == Some(true) && act == PopupAction::Close {
+            match crate::runtime::update_popup::close_unowned_update_popup(
+                &window,
+                state.updater().popup(),
+            ) {
+                Ok(true) => return Ok(ApiResponse::ok(json!({ "handled": true }))),
+                Ok(false) => {}
+                Err(error) => return Ok(ApiResponse::err(error)),
+            }
+        }
+        return Ok(ApiResponse::ok(
+            json!({ "handled": false, "reason": "stale-publication" }),
+        ));
+    };
+    let Some(receipt) = PopupActionReceipt::from_wire(&wire) else {
+        return Ok(ApiResponse::ok(
+            json!({ "handled": false, "reason": "stale-publication" }),
+        ));
+    };
+    dispatch_popup_input(app, receipt.request(act)).await
 }
 
 /// The actual effect executor. Accept only the typed intent (including a

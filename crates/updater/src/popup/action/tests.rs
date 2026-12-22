@@ -6,7 +6,7 @@ use crate::{
 
 struct NoEffects;
 impl PopupTransport for NoEffects {
-    fn send_state(&self, _: &UpdatePopupState) -> Result<(), String> {
+    fn send_state(&self, _: super::super::PopupPublication<'_>) -> Result<(), String> {
         Ok(())
     }
     fn set_content_height(&self, _: u32) -> Result<(), String> {
@@ -278,6 +278,57 @@ fn old_skip_cannot_override_update_but_corner_close_can_still_dismiss_it() {
     );
     assert_eq!(
         admitted.dismiss(&mut slot, PopupAction::Close, || Ok::<_, ()>(())),
+        Ok(true)
+    );
+}
+
+#[test]
+fn web_action_receipt_text_is_canonical_and_preserves_rust_u64() {
+    let receipt = PopupActionReceipt {
+        generation: NonZeroU64::MAX,
+        publication_revision: NonZeroU64::new(9_007_199_254_740_993).unwrap(),
+        invitation_revision: NonZeroU64::new(1).unwrap(),
+    };
+    let wire = receipt.to_string();
+    assert_eq!(wire, "18446744073709551615:9007199254740993:1");
+    assert_eq!(PopupActionReceipt::from_wire(&wire), Some(receipt));
+    for bad in [
+        "0:1:1",
+        "1:01:1",
+        "1:+1:1",
+        "1:1",
+        "1:1:1:1",
+        "1:1:18446744073709551616",
+    ] {
+        assert!(PopupActionReceipt::from_wire(bad).is_none(), "{bad}");
+    }
+}
+
+#[test]
+fn missing_bootstrap_cannot_bypass_live_progress_but_orphan_escape_and_stamped_close_still_work() {
+    // The caller may claim a missing bootstrap at any time. It is not an
+    // owner receipt, and the backend must not queue a live-window close.
+    let mut session = create_session();
+    let initial = session.view().unwrap().action_receipt();
+    let (operation, _) = session.begin_operation(initial).unwrap();
+    session.publish_operation(operation, UpdatePopupState::progress(42, None, None));
+    let mut slot = Some(session);
+    assert_eq!(
+        dismiss_orphaned_popup(slot.as_ref(), || -> Result<(), ()> {
+            panic!("an unstamped action cannot close a live progress window")
+        }),
+        Ok(false)
+    );
+    assert_eq!(
+        slot.as_ref().unwrap().last_state().unwrap().percentage,
+        Some(42)
+    );
+    assert_eq!(
+        initial.dismiss(&mut slot, PopupAction::Close, || Ok::<_, ()>(())),
+        Ok(true)
+    );
+    assert_eq!(
+        dismiss_orphaned_popup(slot.as_ref(), || Ok::<_, ()>(())),
         Ok(true)
     );
 }

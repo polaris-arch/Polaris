@@ -26,11 +26,12 @@
 
 use std::sync::{Mutex, OnceLock};
 
-use polaris_updater::popup::action::PopupActionReceipt;
+use polaris_updater::popup::action::{dismiss_orphaned_popup, PopupActionReceipt};
 
 use polaris_updater::popup::projection::PopupAutoClose;
 use polaris_updater::popup::{
-    PopupAction, PopupBootstrap, PopupSession, PopupTransport, UpdatePopupState, POPUP_WIDTH,
+    PopupAction, PopupBootstrap, PopupPublication, PopupSession, PopupTransport, UpdatePopupState,
+    POPUP_WIDTH,
 };
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -66,10 +67,10 @@ impl TauriPopupTransport {
 }
 
 impl PopupTransport for TauriPopupTransport {
-    fn send_state(&self, state: &UpdatePopupState) -> Result<(), String> {
+    fn send_state(&self, publication: PopupPublication<'_>) -> Result<(), String> {
         // emit_to 只投给弹窗 label —— 主窗不该收到弹窗态（避免主窗 listener 误响应）。
         self.app
-            .emit_to(POPUP_LABEL, EVENT_UPDATE_POPUP_STATE, state)
+            .emit_to(POPUP_LABEL, EVENT_UPDATE_POPUP_STATE, publication)
             .map_err(|e| format!("推送弹窗状态失败: {e}"))
     }
 
@@ -318,6 +319,23 @@ pub(crate) fn close_update_popup(
         .and_then(|session| session.transport().window.get())
         .cloned();
     receipt.dismiss(&mut slot, action, || queue_popup_close(owned_window))
+}
+
+/// Only an actually unowned popup can use the unstamped bootstrap escape.
+pub(crate) fn close_unowned_update_popup(
+    window: &tauri::WebviewWindow,
+    session_slot: &Mutex<Option<PopupSession<TauriPopupTransport>>>,
+) -> Result<bool, String> {
+    if window.label() != POPUP_LABEL {
+        return Ok(false);
+    }
+    let slot = session_slot
+        .lock()
+        .map_err(|e| format!("popup 锁中毒: {e}"))?;
+    // Tauri Window::close uses Wry's EventLoopProxy to enqueue by window ID;
+    // it does not run close/destroy callbacks inline under the owner lock.
+    // Use the invoking handle: a label lookup can resolve to a later window.
+    dismiss_orphaned_popup(slot.as_ref(), || queue_popup_close(Some(window.clone())))
 }
 
 fn queue_popup_close(owned_window: Option<tauri::WebviewWindow>) -> Result<(), String> {

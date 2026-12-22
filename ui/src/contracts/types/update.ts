@@ -49,6 +49,11 @@ export interface UpdatePopupState {
   errorDetail?: string;
 }
 
+/** The existing popup state and its Rust owner receipt travel together. */
+export interface UpdatePopupPublication extends UpdatePopupState {
+  actionReceipt: string;
+}
+
 /** Rust `UpdateErrCode::wire()` 的全联合（U1）。覆盖门与两张 i18n 表都对拍它。 */
 export type UpdateErrWire =
   | 'missingDownloadUrl'
@@ -105,6 +110,6 @@ export interface AppVersionInfo {
 /** 主进程注入弹窗文档的初始态全局（= Rust `PopupBootstrap::init_script` 定义的变量）。 */
 declare global {
   interface Window {
-    __POLARIS_UPDATE_POPUP_INITIAL__?: UpdatePopupState;
+    __POLARIS_UPDATE_POPUP_INITIAL__?: UpdatePopupPublication;
   }
 }

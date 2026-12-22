@@ -1904,8 +1904,22 @@ fn every_failure_path_emits_an_error_progress_event() {
 fn popup_effect_executor_rechecks_the_input_at_the_live_owner() {
     use crate::commands::guard_scan::top_level_fn_body;
     let wrapper = top_level_fn_body(src(), "pub async fn update_popup_action(");
-    let dispatch = "dispatch_popup_input(app, PopupActionInput::LegacyUnstamped(act)).await";
+    let dispatch = "dispatch_popup_input(app, receipt.request(act)).await";
     assert_eq!(wrapper.matches(dispatch).count(), 1);
+    assert!(wrapper.contains("PopupActionReceipt::from_wire(&wire)"));
+    assert!(wrapper.contains("bootstrap_missing == Some(true)"));
+    assert!(wrapper.contains("act == PopupAction::Close"));
+    let compact: String = wrapper.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(compact.replace(",)", ")").contains("close_unowned_update_popup(&window,state.updater().popup())"));
+    assert!(!wrapper.contains("window.close()"));
+    let window_source = crate::test_support::crate_code("runtime/update_popup.rs");
+    let fallback = top_level_fn_body(&window_source, "pub(crate) fn close_unowned_update_popup(");
+    assert!(fallback.contains("window.label() != POPUP_LABEL"));
+    let lock = fallback.find("let slot = session_slot").unwrap();
+    let enqueue = fallback.find("dismiss_orphaned_popup(slot.as_ref(), || queue_popup_close(Some(window.clone())))").unwrap();
+    assert!(lock < enqueue);
+    assert!(!fallback.contains("get_webview_window"));
+    assert!(!wrapper.contains("LegacyUnstamped"));
     assert!(!wrapper.contains(".popup_action("));
     assert!(!wrapper.contains("match popup.action"));
     let executor = top_level_fn_body(src(), "pub(crate) async fn dispatch_popup_input(");

@@ -23,7 +23,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { IPC_CHANNELS } from '@/domain/ipc-channels';
 import { LANGUAGE_STORAGE_KEY } from '@/domain/language';
-import type { PopupAction, PopupPhase, UpdatePopupState } from '@/contracts/types/update';
+import type { PopupAction, PopupPhase, UpdatePopupPublication, UpdatePopupState } from '@/contracts/types/update';
 import { disableNativeContextMenu } from '@/lib/native-context-menu';
 import { createAuxI18n } from '@/i18n/auxiliary';
 import { updatePopup as zhCN } from '@/i18n/locales/auxiliary/zh-CN.json';
@@ -32,6 +32,7 @@ import { updatePopup as enUS } from '@/i18n/locales/auxiliary/en-US.json';
 import { updatePopup as ru } from '@/i18n/locales/auxiliary/ru.json';
 import { updatePopup as fa } from '@/i18n/locales/auxiliary/fa.json';
 import { exitActionFor } from './exit-action';
+import { isNewPopupPublication, popupActionArgs } from './publication';
 import { bytesText, doneSubject } from './state-facts';
 import './style.css';
 
@@ -85,7 +86,9 @@ const root = document.getElementById('update-root');
 function sendAction(action: PopupAction): void {
   // 走常量表而非裸字面量：`IPC_CHANNELS` 存在的目的就是防两处漂移，而此处此前是全仓
   // 唯一绕过它的更新弹窗调用点（`IPC_CHANNELS.UPDATE_POPUP_*` 曾零引用）。
-  void invoke(IPC_CHANNELS.UPDATE_POPUP_ACTION, { action }).catch(() => {
+  const args = popupActionArgs(action, current?.actionReceipt, current?.errorCode === 'bootstrapMissing');
+  if (!args) return;
+  void invoke(IPC_CHANNELS.UPDATE_POPUP_ACTION, args).catch(() => {
     /* 主进程不可达：Esc / 关闭仍由主进程 close 兜底 */
   });
 }
@@ -107,16 +110,17 @@ function esc(s: string): string {
 }
 
 /** Reuse the current updater snapshot when the main window changes language. */
-let current: UpdatePopupState | undefined;
+type RenderedPopupState = UpdatePopupState & { actionReceipt?: string };
+let current: RenderedPopupState | undefined;
 
 /** 切换阶段时重绘。同一下载阶段保留按钮，让进度事件不打断键盘操作。 */
-function render(state: UpdatePopupState, languageChanged = false): void {
+function render(state: RenderedPopupState, languageChanged = false): void {
+  const wasProgress = current?.phase === 'progress';
+  current = state;
   if (!root) return;
   const focusedButton = languageChanged
     ? Array.from(root.querySelectorAll('button')).findIndex((button) => button === document.activeElement)
     : -1;
-  const wasProgress = current?.phase === 'progress';
-  current = state;
 
   switch (state.phase) {
     case 'remind':
@@ -227,19 +231,19 @@ disableNativeContextMenu();
 // 按钮：事件委托（全量重绘后 listener 不失效）。
 root?.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement)?.closest('[data-act]');
-  const act = el?.getAttribute('data-act') as PopupAction | undefined;
+  if (!el || !root?.contains(el)) return;
+  const act = el.getAttribute('data-act') as PopupAction | undefined;
   if (act) sendAction(act);
 });
 
-// Esc 逃生：**无条件生效**（上游 `!current` 短路 = #300 的「Esc 失效」成因），但发什么动作按 phase 映射
-// —— 恒发 `close` 会在 progress 态被后端白名单静默拒收，等于死键（见 `exitActionFor`）。
+// Esc 用当前发布回执；只有缺少 bootstrap 才走宿主的原窗关闭兜底。
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') sendAction(exitActionFor(current?.phase));
 });
 
 // 首帧：同步读注入的初始态。**这是 #300 整类 bug 的解**——无需等任何 IPC。
 const initial = window.__POLARIS_UPDATE_POPUP_INITIAL__;
-if (initial) {
+if (initial && isNewPopupPublication(initial.actionReceipt)) {
   render(initial);
 } else {
   // 不可达（主进程 open() 必然注入）。真到这儿说明不变式被破坏 —— 显式报错 + 给逃生按钮，
@@ -248,7 +252,9 @@ if (initial) {
 }
 
 // 后续状态：订阅主进程推送（progress 百分比流转 / did-finish-load 重放）。
-void listen<UpdatePopupState>(IPC_CHANNELS.EVENT_UPDATE_POPUP_STATE, (ev) => render(ev.payload));
+void listen<UpdatePopupPublication>(IPC_CHANNELS.EVENT_UPDATE_POPUP_STATE, (ev) => {
+  if (isNewPopupPublication(ev.payload.actionReceipt, current?.actionReceipt)) render(ev.payload);
+});
 
 window.addEventListener('storage', (event) => {
   if (event.key !== LANGUAGE_STORAGE_KEY) return;

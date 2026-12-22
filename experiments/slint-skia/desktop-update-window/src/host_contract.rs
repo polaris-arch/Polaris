@@ -159,7 +159,7 @@ mod tests {
 
     struct NoTransport;
     impl PopupTransport for NoTransport {
-        fn send_state(&self, _: &UpdatePopupState) -> Result<(), String> {
+        fn send_state(&self, _: polaris_updater::popup::PopupPublication<'_>) -> Result<(), String> {
             Ok(())
         }
         fn set_content_height(&self, _: u32) -> Result<(), String> {

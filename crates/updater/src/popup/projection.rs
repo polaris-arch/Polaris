@@ -204,7 +204,7 @@ mod tests {
     }
 
     impl PopupTransport for ProbeTransport {
-        fn send_state(&self, _: &UpdatePopupState) -> Result<(), String> {
+        fn send_state(&self, _: crate::popup::PopupPublication<'_>) -> Result<(), String> {
             self.sends.set(self.sends.get() + 1);
             if self.fail.get() {
                 Err("test delivery failure".into())

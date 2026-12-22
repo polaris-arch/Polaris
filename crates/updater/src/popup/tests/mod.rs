@@ -5,6 +5,7 @@ use std::cell::RefCell;
 #[derive(Debug, Default)]
 struct RecordingTransport {
     sent: RefCell<Vec<UpdatePopupState>>,
+    receipts: RefCell<Vec<action::PopupActionReceipt>>,
     heights: RefCell<Vec<u32>>,
     fail: bool,
 }
@@ -19,11 +20,12 @@ impl RecordingTransport {
 }
 
 impl PopupTransport for RecordingTransport {
-    fn send_state(&self, state: &UpdatePopupState) -> Result<(), String> {
+    fn send_state(&self, publication: PopupPublication<'_>) -> Result<(), String> {
         if self.fail {
             return Err("mock: window destroyed".into());
         }
-        self.sent.borrow_mut().push(state.clone());
+        self.sent.borrow_mut().push(publication.state.clone());
+        self.receipts.borrow_mut().push(publication.receipt);
         Ok(())
     }
 
@@ -862,4 +864,27 @@ fn auto_close_preserves_owner_if_window_enqueue_fails() {
     );
     assert!(slot.is_some());
     assert_eq!(receipt.dismiss(&mut slot, || Ok::<_, ()>(())), Ok(true));
+}
+
+#[test]
+fn bootstrap_existing_event_and_replay_share_the_typed_owner_receipt() {
+    let mut session = PopupSession::new(RecordingTransport::default());
+    let boot = session.open(UpdatePopupState::remind("v2", "v1"));
+    let json = boot.init_script.strip_prefix("window.__POLARIS_UPDATE_POPUP_INITIAL__ = ").unwrap().strip_suffix(';').unwrap();
+    let state: serde_json::Value = serde_json::from_str(json).unwrap();
+    assert_eq!(state["phase"], "remind");
+    assert_eq!(state["version"], "v2");
+    let old = session.view().unwrap().action_receipt();
+    let transmitted = action::PopupActionReceipt::from_wire(state["actionReceipt"].as_str().unwrap()).unwrap();
+    assert_eq!(transmitted, old);
+    session.replay().unwrap();
+    session.reuse(UpdatePopupState::remind("v3", "v1")).unwrap();
+    session.replay().unwrap();
+    let next = session.view().unwrap().action_receipt();
+    assert_eq!(*session.transport().receipts.borrow(), [old, next, next]);
+    assert_ne!(next, old);
+    assert_eq!(
+        action::admit_popup_action(Some(&session), transmitted.request(PopupAction::Update)),
+        Err(action::PopupActionRejection::StalePublication)
+    );
 }
