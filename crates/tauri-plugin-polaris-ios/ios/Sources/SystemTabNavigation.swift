@@ -519,20 +519,27 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     }
 
     /// The fold of a device that stands half open on its lower half.
-    private var laptopFold: CGRect? { posture.dropFirst().first { $0.width > $0.height } }
+    private var laptopFold: CGRect? { DuoSheetPlacement.horizontalFold(in: posture.dropFirst()) }
 
     /// Half folded like a book, a card opens on the side that was pressed.
     @available(iOS 27.0, *)
     private var cardPlacement: UISheetPresentationController.Placement {
-        if laptopFold != nil { return .automatic }
-        guard let fold = posture.dropFirst().first(where: { $0.height > $0.width }) else { return .center }
-        // Pressed on the outer screen, the card opens beside the bars once unfolded.
-        guard let cardX, cardScreen == controller.view.bounds.size else {
-            if #available(iOS 27.1, *), controller.traitCollection.verticalBarEdge == .leading { return .leading }
-            return .trailing
+        let placement = DuoSheetPlacement.resolve(divisions: posture.dropFirst()) {
+            // Pressed on the outer screen, the card opens beside the bars once unfolded.
+            guard let cardX, cardScreen == controller.view.bounds.size else {
+                if #available(iOS 27.1, *), controller.traitCollection.verticalBarEdge == .leading {
+                    return .besideBar(leading: true)
+                }
+                return .besideBar(leading: false)
+            }
+            return .pressed(x: cardX, leftToRight: controller.view.effectiveUserInterfaceLayoutDirection == .leftToRight)
         }
-        let leftToRight = controller.view.effectiveUserInterfaceLayoutDirection == .leftToRight
-        return (cardX < fold.midX) == leftToRight ? .leading : .trailing
+        switch placement {
+        case .automatic: return .automatic
+        case .center: return .center
+        case .leading: return .leading
+        case .trailing: return .trailing
+        }
     }
 
     /// No placement avoids a fold across the device. UIKit centers the preferred
