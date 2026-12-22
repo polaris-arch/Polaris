@@ -396,6 +396,119 @@ mod checks {
     }
 
     #[test]
+    fn shared_home_cards_can_use_separate_qualified_panes_without_new_state() {
+        use polaris_application_ui::home_adaptive::{
+            plan, Arrangement, Card, Geometry, Placement, Plan, SafeArea, SafePane,
+        };
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, RateSample,
+        };
+
+        i_slint_backend_testing::init_no_event_loop();
+        let window = HomeCardsInSafePanes::new().unwrap();
+        window.window().set_size(PhysicalSize::new(740, 420));
+        window.show().unwrap();
+        let panes = [
+            SafePane {
+                id: 1,
+                area: SafeArea {
+                    inline: 330.0,
+                    block: 380.0,
+                },
+            },
+            SafePane {
+                id: 2,
+                area: SafeArea {
+                    inline: 340.0,
+                    block: 380.0,
+                },
+            },
+        ];
+        let geometry = Geometry::Book {
+            panes,
+            qualified_outer_tracks: true,
+        };
+        let Plan::Ready { lanes, .. } = plan(geometry, 16.0, 12.0, Arrangement::Inactive).unwrap()
+        else {
+            panic!("qualified fold must have Home lanes");
+        };
+        let pane_for = |card| {
+            let lane = lanes
+                .iter()
+                .find(|lane| lane.cards.contains(&card))
+                .unwrap();
+            let Placement::Pane { id } = lane.placement else {
+                panic!("a qualified fold card must not straddle the fold");
+            };
+            match id {
+                1 => PaneSlot {
+                    left: 14.0,
+                    span: panes[0].area.inline,
+                },
+                2 => PaneSlot {
+                    left: 370.0,
+                    span: panes[1].area.inline,
+                },
+                _ => panic!("unknown safe pane"),
+            }
+        };
+        window.set_exit(pane_for(Card::Current));
+        window.set_trend(pane_for(Card::TrafficChart));
+        let mut state = HomeApplicationState::default();
+        state.observe_core(
+            CorePhase::Running(CoreRun {
+                generation: 8,
+                pid: 11,
+                started_at: 1,
+            }),
+            ExitLabel::Named("已确认出口".into()),
+        );
+        for at in [1_000, 2_000] {
+            state.observe_rates(RateSample {
+                generation: 8,
+                observed_at_ms: at,
+                measured: Some((0, 0)),
+            });
+        }
+        let mut cursor = polaris_application_ui::HomeViewCursor::default();
+        window.set_home(binding::model(
+            &state.view_since_at(&mut cursor, 2_000).unwrap(),
+        ));
+        let exit = ElementQuery::from_root(&window)
+            .match_accessible_label("已确认出口")
+            .find_first()
+            .expect("typed receipt was rendered by the shared exit card");
+        let chart =
+            ElementHandle::find_by_element_id(&window, "HomeTrafficTrendCard::actual-download")
+                .next()
+                .expect("measured zero has a real path, not an empty card");
+        let right = |item: &ElementHandle| item.absolute_position().x + item.size().width;
+        assert!(exit.absolute_position().x >= 14.0 && right(&exit) <= 344.0);
+        assert!(chart.absolute_position().x >= 370.0 && right(&chart) <= 710.0);
+
+        // Apply one new Rust model to both cards; no redraw-side copy or
+        // fixture label is allowed to keep old data after stopped.
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        window.set_home(binding::model(
+            &state.view_since_at(&mut cursor, 2_001).unwrap(),
+        ));
+        assert!(ElementQuery::from_root(&window)
+            .match_accessible_label("已确认出口")
+            .find_first()
+            .is_none());
+        assert!(ElementHandle::find_by_element_id(
+            &window,
+            "HomeTrafficTrendCard::actual-download"
+        )
+        .next()
+        .is_none());
+        assert!(ElementQuery::from_root(&window)
+            .match_accessible_label("暂无采样")
+            .find_first()
+            .is_some());
+    }
+
+    #[test]
     fn flow_draws_live_paths_without_consuming_fixture_and_breaks_on_reprime() {
         use polaris_application_ui::{
             CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
@@ -404,7 +517,7 @@ mod checks {
         let app = set_up(1, 1060);
         app.set_traffic_path("M 0 38 L 100 5".into());
         let exists = |id: &str| -> bool {
-            ElementHandle::find_by_element_id(&app, &format!("Dashboard::{id}"))
+            ElementHandle::find_by_element_id(&app, &format!("HomeTrafficTrendCard::{id}"))
                 .next()
                 .is_some()
         };
@@ -466,7 +579,7 @@ mod checks {
 
         let app = set_up(1, 1060);
         let exists = |id| {
-            ElementHandle::find_by_element_id(&app, &format!("Dashboard::{id}"))
+            ElementHandle::find_by_element_id(&app, &format!("HomeTrafficTrendCard::{id}"))
                 .next()
                 .is_some()
         };

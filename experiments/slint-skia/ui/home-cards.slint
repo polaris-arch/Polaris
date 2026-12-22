@@ -1,0 +1,110 @@
+import { SharedDesign, Labels } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+// Rust publishes one coherent view snapshot; no raw runtime or config state.
+export struct HomeModel {
+    phase: int,
+    exit-kind: int,
+    exit-name: string,
+    saved-exit-kind: int,
+    saved-exit-name: string,
+    waiting-for-network: bool,
+    stopped-fault: bool,
+    upload: string,
+    download: string,
+    pending-kind: int,
+    pending-nodes: int,
+    upload-path: string,
+    download-path: string,
+}
+
+export component HomeCurrentExitCard inherits SurfaceCard {
+    in property <HomeModel> home;
+    in property <Labels> labels;
+    in property <bool> rtl;
+    in property <bool> fixture;
+    in property <string> exit-value;
+    height: 76px;
+    VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: 4px;
+        Text { text: root.labels.exit-node; color: root.ink.fg-dim; horizontal-alignment: root.rtl ? right : left; font-size: 12px; }
+        Text {
+            property <int> kind: root.home.phase == 3 ? root.home.exit-kind
+                : root.home.phase == 1 ? root.home.saved-exit-kind : 0;
+            property <string> caption: root.home.phase == 3 ? root.home.exit-name
+                : root.home.phase == 1 ? root.home.saved-exit-name : "";
+            text: root.fixture && root.exit-value != "" ? root.exit-value :
+                self.kind == 1 ? (root.home.phase == 1 ? root.labels.saved-direct-exit : root.labels.direct-exit) :
+                self.kind == 2 ? root.labels.blocked-exit :
+                self.kind == 3 && self.caption != "" ? self.caption : "—";
+            color: root.ink.fg;
+            horizontal-alignment: root.rtl ? right : left;
+            font-size: 16px;
+            overflow: elide;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+    }
+}
+
+export component HomeTrafficTrendCard inherits SurfaceCard {
+    in property <HomeModel> home;
+    in property <Labels> labels;
+    in property <bool> rtl;
+    in property <bool> fixture;
+    in property <string> traffic-path;
+    in property <string> upload-text;
+    in property <string> download-text;
+    vertical-stretch: 1;
+    min-height: 126px;
+    VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        HorizontalLayout {
+            alignment: root.rtl ? end : start;
+            Text { text: root.labels.flow; color: root.ink.fg; font-size: 15px; }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            if root.fixture && root.traffic-path != "": fixture-trend := Path {
+                viewbox-width: 100;
+                viewbox-height: 42;
+                stroke: root.ink.dn;
+                stroke-width: 1.5px;
+                commands: root.traffic-path;
+            }
+            if !root.fixture && root.home.upload-path != "": actual-upload := Path {
+                viewbox-width: 300;
+                viewbox-height: 100;
+                stroke: root.ink.up;
+                stroke-width: 1.5px;
+                commands: root.home.upload-path;
+            }
+            if !root.fixture && root.home.download-path != "": actual-download := Path {
+                viewbox-width: 300;
+                viewbox-height: 100;
+                stroke: root.ink.dn;
+                stroke-width: 1.5px;
+                commands: root.home.download-path;
+            }
+            if root.fixture ? root.traffic-path == "" :
+                root.home.upload-path == "" && root.home.download-path == "": flow-empty := Text {
+                text: root.fixture ? root.labels.loading : root.labels.traffic-no-samples;
+                accessible-role: text;
+                accessible-label: self.text;
+                color: root.ink.fg-dim;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                font-size: 12px;
+            }
+        }
+        HorizontalLayout {
+            spacing: SharedDesign.sp-4;
+            alignment: root.rtl ? end : start;
+            Text { text: "↓ " + (root.fixture ? root.download-text : root.home.download); color: root.ink.dn; font-size: 14px; }
+            Text { text: "↑ " + (root.fixture ? root.upload-text : root.home.upload); color: root.ink.up; font-size: 14px; }
+        }
+    }
+}

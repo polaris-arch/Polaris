@@ -1,9 +1,10 @@
 import { Palette as NativePalette } from "std-widgets.slint";
 import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
-import { SurfaceCard } from "../design-system/surface-card.slint";
+import { HomeModel, HomeCurrentExitCard, HomeTrafficTrendCard } from "home-cards.slint";
 import { AppearanceModel, DisplaySettings } from "appearance.slint";
 import { AboutSettings } from "about.slint";
 export { AppearanceModel, AppearanceTheme } from "appearance.slint";
+export { HomeModel } from "home-cards.slint";
 
 component Action inherits Rectangle {
     in property <string> label;
@@ -122,23 +123,6 @@ component PendingActions inherits HorizontalLayout {
     if root.rtl: Action { ink: root.ink; label: root.labels.apply; primary: true; activated => { root.apply(); } }
     Action { ink: root.ink; label: root.labels.reset; activated => { root.reset(); } }
     if !root.rtl: Action { ink: root.ink; label: root.labels.apply; primary: true; activated => { root.apply(); } }
-}
-
-// Rust publishes one coherent view snapshot; no raw runtime or config state.
-export struct HomeModel {
-    phase: int,
-    exit-kind: int,
-    exit-name: string,
-    saved-exit-kind: int,
-    saved-exit-name: string,
-    waiting-for-network: bool,
-    stopped-fault: bool,
-    upload: string,
-    download: string,
-    pending-kind: int,
-    pending-nodes: int,
-    upload-path: string,
-    download-path: string,
 }
 
 export component Dashboard inherits Window {
@@ -320,84 +304,23 @@ export component Dashboard inherits Window {
                                 activated => { root.show-settings(true); }
                             }
                         }
-                        SurfaceCard {
-                            height: 76px;
+                        HomeCurrentExitCard {
                             ink: root.ink;
-                            VerticalLayout {
-                                padding: SharedDesign.sp-3;
-                                spacing: 4px;
-                                Text { text: root.labels.exit-node; color: root.ink.fg-dim; horizontal-alignment: root.rtl ? right : left; font-size: 12px; }
-                                Text {
-                                    property <int> kind: root.home.phase == 3 ? root.home.exit-kind
-                                        : root.home.phase == 1 ? root.home.saved-exit-kind : 0;
-                                    property <string> caption: root.home.phase == 3 ? root.home.exit-name
-                                        : root.home.phase == 1 ? root.home.saved-exit-name : "";
-                                    text: root.fixture && root.exit-value != "" ? root.exit-value :
-                                        self.kind == 1 ? (root.home.phase == 1 ? root.labels.saved-direct-exit : root.labels.direct-exit) :
-                                        self.kind == 2 ? root.labels.blocked-exit :
-                                        self.kind == 3 && self.caption != "" ? self.caption : "—";
-                                    color: root.ink.fg;
-                                    horizontal-alignment: root.rtl ? right : left;
-                                    font-size: 16px;
-                                    overflow: elide;
-                                    accessible-role: text;
-                                    accessible-label: self.text;
-                                }
-                            }
+                            labels: root.labels;
+                            rtl: root.rtl;
+                            home: root.home;
+                            fixture: root.fixture;
+                            exit-value: root.exit-value;
                         }
-                        SurfaceCard {
-                            vertical-stretch: 1;
-                            min-height: 126px;
+                        HomeTrafficTrendCard {
                             ink: root.ink;
-                            VerticalLayout {
-                                padding: SharedDesign.sp-3;
-                                spacing: SharedDesign.sp-2;
-                                HorizontalLayout {
-                                    alignment: root.rtl ? end : start;
-                                    Text { text: root.labels.flow; color: root.ink.fg; font-size: 15px; }
-                                }
-                                Rectangle {
-                                    vertical-stretch: 1;
-                                    clip: true;
-                                    if root.fixture && root.traffic-path != "": fixture-trend := Path {
-                                        viewbox-width: 100;
-                                        viewbox-height: 42;
-                                        stroke: root.ink.dn;
-                                        stroke-width: 1.5px;
-                                        commands: root.traffic-path;
-                                    }
-                                    if !root.fixture && root.home.upload-path != "": actual-upload := Path {
-                                        viewbox-width: 300;
-                                        viewbox-height: 100;
-                                        stroke: root.ink.up;
-                                        stroke-width: 1.5px;
-                                        commands: root.home.upload-path;
-                                    }
-                                    if !root.fixture && root.home.download-path != "": actual-download := Path {
-                                        viewbox-width: 300;
-                                        viewbox-height: 100;
-                                        stroke: root.ink.dn;
-                                        stroke-width: 1.5px;
-                                        commands: root.home.download-path;
-                                    }
-                                    if root.fixture ? root.traffic-path == "" :
-                                        root.home.upload-path == "" && root.home.download-path == "": flow-empty := Text {
-                                        text: root.fixture ? root.labels.loading : root.labels.traffic-no-samples;
-                                        accessible-role: text;
-                                        accessible-label: self.text;
-                                        color: root.ink.fg-dim;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                        font-size: 12px;
-                                    }
-                                }
-                                HorizontalLayout {
-                                    spacing: SharedDesign.sp-4;
-                                    alignment: root.rtl ? end : start;
-                                    Text { text: "↓ " + (root.fixture ? root.download-text : root.home.download); color: root.ink.dn; font-size: 14px; }
-                                    Text { text: "↑ " + (root.fixture ? root.upload-text : root.home.upload); color: root.ink.up; font-size: 14px; }
-                                }
-                            }
+                            labels: root.labels;
+                            rtl: root.rtl;
+                            home: root.home;
+                            fixture: root.fixture;
+                            traffic-path: root.traffic-path;
+                            upload-text: root.upload-text;
+                            download-text: root.download-text;
                         }
                         if root.pending-visible: Rectangle {
                             height: root.compact ? 78px : 52px;
