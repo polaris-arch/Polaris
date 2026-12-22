@@ -862,11 +862,15 @@ pub(super) const MAIN_BUSY_NO_BIRTH: &str = "ANDROID_MAIN_BUSY_NO_BIRTH";
 mod lifecycle_observation;
 
 #[cfg(target_os = "android")]
+mod lifecycle_effects;
+
+#[cfg(target_os = "android")]
 mod handle {
+    use super::lifecycle_effects::follow_system_and_invalidate;
     use super::lifecycle_observation::{receive_process_event, LifecycleEffect};
     use std::sync::OnceLock;
     use tauri::plugin::PluginHandle;
-    use tauri::Wry;
+    use tauri::{Manager, Wry};
 
     /// 插件句柄。
     ///
@@ -877,17 +881,6 @@ mod handle {
 
     // One process channel, not a new permanent Tauri callback per start.
     static EVENTS: OnceLock<tauri::ipc::Channel> = OnceLock::new();
-    /// 系统侧停掉或拉起了核：收掉停掉的，接管起来的。
-    fn follow_system_core() {
-        if let Some(app) = PLUGIN.get().map(|plugin| plugin.app().clone()) {
-            tauri::async_runtime::spawn(async move {
-                use tauri::Manager;
-                if let Some(state) = app.try_state::<crate::AppRuntime>() {
-                    state.proxy.adopt_system_core().await;
-                }
-            });
-        }
-    }
     pub(super) fn events() -> tauri::ipc::Channel {
         EVENTS
             .get_or_init(|| {
@@ -895,8 +888,16 @@ mod handle {
                     if let tauri::ipc::InvokeResponseBody::Json(json) = body {
                         match receive_process_event(&json) {
                             LifecycleEffect::FollowSystemAndInvalidate => {
-                                follow_system_core();
-                                super::publish_status_invalidation();
+                                let runtime = PLUGIN.get().and_then(|plugin| {
+                                    plugin.app().try_state::<crate::AppRuntime>()
+                                });
+                                follow_system_and_invalidate(
+                                    runtime.as_ref().map(|state| state.inner()),
+                                    |follow| {
+                                        tauri::async_runtime::spawn(follow.run());
+                                    },
+                                    super::publish_status_invalidation,
+                                );
                             }
                             LifecycleEffect::SetRouting(mode) => {
                                 if let Some(plugin) = PLUGIN.get() {

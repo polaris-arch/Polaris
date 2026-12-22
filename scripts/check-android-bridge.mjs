@@ -1715,6 +1715,8 @@ a14SelfCheck();
   const rust = stripComments(readFileSync(join(RUST_SRC, 'runtime/proxy/android_bridge.rs'), 'utf8'));
   const receiptOwner = stripComments(readFileSync(
     join(RUST_SRC, 'runtime/proxy/android_bridge/lifecycle_observation.rs'), 'utf8'));
+  const follow = stripComments(readFileSync(
+    join(RUST_SRC, 'runtime/proxy/android_bridge/lifecycle_effects.rs'), 'utf8'));
   const compact = (code) => (code ?? '').replace(/\s+/g, '');
   if (!neutral.includes('internal fun interface AndroidLifecycleSink') ||
       /app\.tauri|\b(?:Channel|JSObject|Invoke)\b/.test(neutral) ||
@@ -1738,9 +1740,18 @@ a14SelfCheck();
       /OnceLock<Mutex<Observation>>|serde_json::from_str::<LifecycleEvent>/.test(rust) ||
       (rust.match(/lifecycle_observation::process_observation\(\)/g) ?? []).length !== 9 ||
       !compact(receiptOwner).includes('event_effect(json,process_observation())') ||
-      !compact(rust).includes('matchreceive_process_event(&json){LifecycleEffect::FollowSystemAndInvalidate=>{follow_system_core();super::publish_status_invalidation();}') ||
+      !compact(rust).includes('matchreceive_process_event(&json){LifecycleEffect::FollowSystemAndInvalidate=>{') ||
       !compact(rust).includes('quick_connect::set_quick_mode(&app,mode).await;super::refresh_quick_controls(Some(mode));')) {
     fail('A18 the single Rust observation must receive every lifecycle receipt without owning host effects');
+  }
+  if (/tauri::|PluginHandle|AppHandle|\.spawn\(|\.start\(|\.stop\(/.test(follow) ||
+      !compact(follow).includes('runtime:Option<&AppRuntime>') ||
+      !compact(follow).includes('enqueue(FollowSystemWork(Arc::clone(&runtime.proxy)));}invalidate();') ||
+      !compact(follow).includes('self.0.adopt_system_core().await;') ||
+      !compact(rust).includes('.and_then(|plugin|{plugin.app().try_state::<crate::AppRuntime>()});follow_system_and_invalidate(') ||
+      !compact(rust).includes('runtime.as_ref().map(|state|state.inner()),|follow|{tauri::async_runtime::spawn(follow.run());},super::publish_status_invalidation,') ||
+      (rust.match(/follow_system_and_invalidate\(/g) ?? []).length !== 1) {
+    fail('A18 follow must borrow the one published runtime, queue through the existing executor and invalidate immediately');
   }
   const adapterAt = plugin.indexOf('private fun Channel.lifecycleSink()');
   const adapter = compact(adapterAt < 0 ? '' : braceBlock(plugin, adapterAt));
