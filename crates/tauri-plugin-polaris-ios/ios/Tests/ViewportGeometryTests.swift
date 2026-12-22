@@ -40,11 +40,43 @@ struct ViewportGeometryTests {
             keyboardVisibleBottom: Double(keyboardBottom), verticalBarEdge: "leading", verticalBarSide: "left",
             portraitBottomSide: nil, verticalBarLayout: VerticalBarViewportLayout(frame: rail, statusBar: nil),
             reservedRegions: [hinge!, crossHinge!, notch!])
+        checkDelivery(snapshot)
         let encoded = try JSONEncoder().encode(snapshot)
         let json = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
         precondition(json["windowAspectRatio"] == nil && json["portraitBottomSide"] == nil && json["documentId"] == nil)
         precondition((json["verticalBarLayout"] as? [String: Any])?["statusBar"] == nil)
         if CommandLine.arguments.count == 2 { try encoded.write(to: URL(fileURLWithPath: CommandLine.arguments[1])) }
         print("PASS reserved divisions/occlusions, bar clipping, docked keyboard, safe area, and unchanged payload")
+    }
+
+    static func checkDelivery(_ snapshot: ViewportSnapshot) {
+        let first = ViewportDelivery.Scope(lifetime: 0, document: 1)
+        let reloaded = ViewportDelivery.Scope(lifetime: 0, document: 2)
+        let reattached = ViewportDelivery.Scope(lifetime: 1, document: 2)
+        var delivery = ViewportDelivery()
+        delivery.begin(sequence: 1, scope: first)
+        precondition(delivery.finish(sequence: 1, in: first, written: snapshot) == .current)
+        precondition(delivery.delivered == snapshot && !delivery.isInFlight)
+
+        delivery.begin(sequence: 2, scope: first)
+        delivery.invalidateBaseline()
+        precondition(delivery.delivered == nil && delivery.isInFlight)
+        precondition(delivery.finish(sequence: 2, in: reloaded, written: snapshot) == .stale)
+        precondition(delivery.delivered == nil && !delivery.isInFlight)
+
+        delivery.begin(sequence: 3, scope: reloaded)
+        precondition(delivery.finish(sequence: 2, in: reloaded, written: snapshot) == .ignored)
+        precondition(delivery.delivered == nil && delivery.isInFlight)
+        delivery.invalidateBaseline()
+        precondition(delivery.finish(sequence: 3, in: reattached, written: snapshot) == .stale)
+        precondition(delivery.delivered == nil && !delivery.isInFlight)
+
+        delivery.begin(sequence: 4, scope: reattached)
+        precondition(delivery.finish(sequence: 4, in: reattached, written: nil) == .current)
+        precondition(delivery.delivered == nil && !delivery.isInFlight)
+        delivery.begin(sequence: 5, scope: reattached)
+        precondition(delivery.finish(sequence: 5, in: reattached, written: snapshot) == .current)
+        precondition(delivery.delivered == snapshot && !delivery.isInFlight)
+        print("PASS exact viewport receipt: same document, reload, detach/reattach, duplicate callback, failure")
     }
 }

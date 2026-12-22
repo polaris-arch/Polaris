@@ -32,9 +32,8 @@ final class ViewportObserver: UIView {
     private weak var regionWindow: UIWindow?
     private var queued = false
     private var forceQueued = false
-    private var inFlight = false
+    private var delivery = ViewportDelivery()
     private var pending: (ViewportSnapshot, UInt64)?
-    private var delivered: ViewportSnapshot?
     private static var sequence: UInt64 = 0
     private var lifetime: UInt64 = 0
     private var detached = false
@@ -153,6 +152,8 @@ final class ViewportObserver: UIView {
     private func documentLoadingChanged(_ loading: Bool) {
         if loading {
             documentGeneration &+= 1
+            pending = nil
+            delivery.invalidateBaseline()
             documentLoadStarted?()
         } else {
             publishSystemTheme()
@@ -206,7 +207,11 @@ final class ViewportObserver: UIView {
         // A submitted evaluation cannot be cancelled by leaving its window.
         // Keep its physical slot until that call's actual callback returns.
         pending = nil
-        delivered = nil
+        delivery.invalidateBaseline()
+    }
+
+    private var deliveryScope: ViewportDelivery.Scope {
+        .init(lifetime: lifetime, document: documentGeneration)
     }
 
     func refresh(force: Bool = false) {
@@ -293,7 +298,7 @@ final class ViewportObserver: UIView {
             if !force {
                 if snapshot == self.pending?.0 { return }
                 // Delivered A cannot suppress a return to A while B is in flight.
-                if !self.inFlight && self.pending == nil && snapshot == self.delivered { return }
+                if !self.delivery.isInFlight && self.pending == nil && snapshot == self.delivery.delivered { return }
             }
             Self.sequence += 1
             self.pending = (snapshot, Self.sequence)
@@ -302,7 +307,7 @@ final class ViewportObserver: UIView {
     }
 
     private func deliver() {
-        guard !inFlight, !detached, let webview, webview.window != nil,
+        guard !delivery.isInFlight, !detached, let webview, webview.window != nil,
               let (snapshot, sequence) = pending else { return }
         pending = nil
         let payload: String
@@ -310,8 +315,7 @@ final class ViewportObserver: UIView {
             guard let json = String(data: try JSONEncoder().encode(snapshot), encoding: .utf8) else { return }
             payload = json
         } catch { logger.error("Viewport snapshot is invalid: \(error.localizedDescription, privacy: .public)"); return }
-        inFlight = true
-        let lifetime = self.lifetime
+        delivery.begin(sequence: sequence, scope: deliveryScope)
         let canPublishDocument = !webview.isLoading
         // One evaluation is in flight; layout callbacks replace only the latest
         // pending value. The document also rejects any older sequence on replay.
@@ -358,11 +362,11 @@ final class ViewportObserver: UIView {
         webview.evaluateJavaScript(script) { [weak self] _, error in
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                self.inFlight = false
-                guard !self.detached else { return }
-                if self.lifetime == lifetime {
-                    if let error { self.logger.error("Viewport delivery failed: \(error.localizedDescription, privacy: .public)") }
-                    else { self.delivered = snapshot }
+                let result = self.delivery.finish(sequence: sequence, in: self.deliveryScope,
+                                                  written: error == nil ? snapshot : nil)
+                guard result != .ignored, !self.detached else { return }
+                if result == .current, let error {
+                    self.logger.error("Viewport delivery failed: \(error.localizedDescription, privacy: .public)")
                 }
                 self.deliver()
             }

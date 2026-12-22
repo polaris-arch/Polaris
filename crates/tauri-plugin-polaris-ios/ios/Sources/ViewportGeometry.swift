@@ -94,6 +94,38 @@ struct ViewportSnapshot: Encodable, Equatable {
     let reservedRegions: [ReservedViewportRegion]
 }
 
+/// One physical submission slot for this view. A changed attachment or
+/// document invalidates its receipt, but cannot cancel the in-flight call.
+struct ViewportDelivery {
+    struct Scope: Equatable {
+        let lifetime: UInt64
+        let document: UInt64
+    }
+
+    enum Completion: Equatable { case ignored, stale, current }
+
+    private var inFlight: (sequence: UInt64, scope: Scope)?
+    private(set) var delivered: ViewportSnapshot?
+
+    var isInFlight: Bool { inFlight != nil }
+
+    mutating func begin(sequence: UInt64, scope: Scope) {
+        precondition(!isInFlight)
+        inFlight = (sequence, scope)
+    }
+
+    mutating func invalidateBaseline() { delivered = nil }
+
+    mutating func finish(sequence: UInt64, in scope: Scope,
+                         written snapshot: ViewportSnapshot?) -> Completion {
+        guard let submission = inFlight, submission.sequence == sequence else { return .ignored }
+        inFlight = nil
+        guard submission.scope == scope else { return .stale }
+        if let snapshot { delivered = snapshot }
+        return .current
+    }
+}
+
 // All inputs are already in the observer's UIKit coordinate space. The
 // caller still owns window membership, trait tracking and document delivery.
 enum ViewportGeometry {
