@@ -601,6 +601,16 @@ fn passive_and_automatic_entrypoints_do_not_request_normal_start() {
     let shared = crate_source("ui_read.rs");
     let hydration = impl_method_body(&shared, "    pub(crate) fn network_detection_snapshot(");
     assert!(hydration.contains("self.owner.unlock().peek(unix_millis())"));
+    assert_eq!(hydration.matches("proxy.status()").count(), 1);
+    assert_eq!(hydration.matches(".peek(").count(), 1);
+    for source in [
+        "read_still_current_detection(",
+        "status.running.then_some(status.main_generation)",
+        "|| proxy.core_generation()",
+        "|| self.owner.unlock().epoch()",
+    ] {
+        assert!(hydration.contains(source), "missing cache read fence: {source}");
+    }
     for forbidden in [
         "await_normal_main",
         "normal_start_completion",

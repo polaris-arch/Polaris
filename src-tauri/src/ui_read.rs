@@ -75,10 +75,14 @@ impl<'a> UiReadDispatch<'a> {
     /// outlet invalidation and TTL; this read never runs a detector or
     /// refreshes Core status. The consumer still owns event/response ordering.
     pub(crate) fn network_detection_snapshot(&self) -> Option<UnlockSnapshot> {
-        if !self.owner.proxy().status().running {
-            return None;
-        }
-        self.owner.unlock().peek(unix_millis())
+        let proxy = self.owner.proxy();
+        let status = proxy.status();
+        read_still_current_detection(
+            status.running.then_some(status.main_generation),
+            || proxy.core_generation(),
+            || self.owner.unlock().epoch(),
+            || self.owner.unlock().peek(unix_millis()),
+        )
     }
 
     /// Existing product pending-details query, including the revert preview.
@@ -105,9 +109,97 @@ impl<'a> UiReadDispatch<'a> {
     }
 }
 
+/// Keep the owner's cache result only if this read witnessed no Core or
+/// detector invalidation. Neither stamp grants provenance to a cached result;
+/// the existing detector writer and consumer session checks remain authoritative.
+fn read_still_current_detection<T>(
+    running_generation: Option<u64>,
+    core_generation: impl Fn() -> u64,
+    detector_epoch: impl Fn() -> u64,
+    peek: impl FnOnce() -> Option<T>,
+) -> Option<T> {
+    let generation = running_generation?;
+    let epoch = detector_epoch();
+    if core_generation() != generation {
+        return None;
+    }
+    let snapshot = peek()?;
+    (detector_epoch() == epoch && core_generation() == generation).then_some(snapshot)
+}
+
 pub(crate) fn proxy_status_response(proxy: &ProxyRuntime) -> ApiResponse<ProxyStatus> {
     match proxy.status_with_owned_stop_context() {
         Ok(status) => ApiResponse::ok(status),
         Err(error) => ApiResponse::err_with_code(error.to_string(), error.code()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_still_current_detection;
+    use std::cell::Cell;
+
+    #[test]
+    fn detection_hydration_keeps_exact_owner_snapshot_or_missing() {
+        let snapshot = ("observed terminal result", 73_u64);
+        assert_eq!(
+            read_still_current_detection(Some(8), || 8, || 3, || Some(&snapshot)),
+            Some(&snapshot),
+        );
+        assert_eq!(
+            read_still_current_detection::<u8>(Some(8), || 8, || 3, || None),
+            None,
+        );
+    }
+
+    #[test]
+    fn stopped_or_already_replaced_status_never_reads_detection_cache() {
+        assert_eq!(
+            read_still_current_detection::<()>(
+                None,
+                || panic!("no running receipt"),
+                || panic!("no running receipt"),
+                || panic!("no running receipt"),
+            ),
+            None,
+        );
+        assert_eq!(
+            read_still_current_detection::<()>(
+                Some(8),
+                || 9,
+                || 3,
+                || panic!("stale running receipt cannot read the cache"),
+            ),
+            None,
+        );
+    }
+
+    #[test]
+    fn detection_barrier_rejects_core_or_detector_change_during_cache_read() {
+        for (next_generation, next_epoch) in [(9, 3), (8, 4), (9, 4)] {
+            let generation = Cell::new(8);
+            let epoch = Cell::new(3);
+            let result = read_still_current_detection(
+                Some(8),
+                || generation.get(),
+                || epoch.get(),
+                || {
+                    let cloned = "old cache receipt";
+                    generation.set(next_generation);
+                    epoch.set(next_epoch);
+                    Some(cloned)
+                },
+            );
+            assert_eq!(result, None);
+            assert_eq!(
+                read_still_current_detection(
+                    Some(next_generation),
+                    || generation.get(),
+                    || epoch.get(),
+                    || Some("subsequent authoritative cache read"),
+                ),
+                Some("subsequent authoritative cache read"),
+            );
+        }
     }
 }
