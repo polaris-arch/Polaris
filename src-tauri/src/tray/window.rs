@@ -29,6 +29,7 @@ use super::lifecycle::{
 use super::placement::{
     default_tray_edge, overlay_placement, physical_tray_rect, reposition, tray_edge_boot_script,
 };
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use super::placement::PhysicalRect;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use super::platform::focus_overlay;
@@ -66,6 +67,7 @@ const TRAY_BLUR_DISMISS_JS: &str = r#"
 
 /// 浮层窗逻辑宽度（固定；高度由前端量内容后经 [`tray_resize`](super::commands::tray_resize) 自适应）。
 /// 卡片 `.tray-menu` 宽 246 + 浮层 CSS 左右各 ~11 外边距（让圆角/1px 边框不贴窗沿被裁）≈ 268。
+#[cfg(any(target_os = "macos", target_os = "windows", all(desktop, test)))]
 pub(super) const TRAY_WIDTH: f64 = 268.0;
 
 /// Windows 11 普通托盘弹窗的**可见窗体**与任务栏工作区边界保留 12 逻辑像素。
@@ -73,7 +75,7 @@ pub(super) const TRAY_WIDTH: f64 = 268.0;
 /// 由高度上限留下的窗内透明尾部，不能把宿主外框的 4px 误当成可见卡片间距。
 #[cfg(target_os = "windows")]
 pub(super) const TRAY_EDGE_GAP_LOGICAL: f64 = 12.0;
-#[cfg(not(target_os = "windows"))]
+#[cfg(any(target_os = "macos", all(desktop, test, not(target_os = "windows"))))]
 pub(super) const TRAY_EDGE_GAP_LOGICAL: f64 = 1.0;
 
 /// Windows 的主视图卡片实测为约 688 逻辑像素高，底部任务栏形态还要加 12px 远侧 margin。
@@ -81,7 +83,7 @@ pub(super) const TRAY_EDGE_GAP_LOGICAL: f64 = 1.0;
 /// `set_inner_size`（透明无装饰窗会多出 20px，并被 ResizeObserver 正反馈放大到上限）。
 #[cfg(target_os = "windows")]
 pub(super) const TRAY_MAX_HEIGHT_LOGICAL: f64 = 700.0;
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
 pub(super) const TRAY_MAX_HEIGHT_LOGICAL: f64 = 720.0;
 
 /// 用户关闭 `keepTrayMenuWarm` 后，托盘浮层隐藏至此时限才自动回收。
@@ -108,6 +110,7 @@ fn store_anchor(app: &AppHandle, rect: tauri::Rect) {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn anchor(app: &AppHandle) -> Option<PhysicalRect> {
     app.try_state::<TrayOverlay>()
         .and_then(|state| state.anchor.lock().ok().and_then(|g| *g))

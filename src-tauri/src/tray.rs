@@ -40,6 +40,7 @@ use polaris_system_integration::tray_overlay::main_window::PendingTrayMainDestin
 mod commands;
 mod lifecycle;
 mod model;
+#[cfg(any(target_os = "macos", target_os = "windows", all(desktop, test)))]
 mod placement;
 mod platform;
 mod transition;
@@ -64,6 +65,7 @@ pub use model::{
 };
 #[cfg(all(desktop, any(test, not(any(target_os = "macos", windows)))))]
 pub use model::{routing_key, takeover_key};
+#[cfg(any(target_os = "macos", target_os = "windows", all(desktop, test)))]
 use placement::PhysicalRect;
 // `TRAY_AUTOSAVE_NAME`（macOS 专属 `pub const`）**不在**门面再导出：全仓零消费点（唯一真实用法
 // 在 `platform::pin_tray_autosave_name` 自己体内，守卫 `tray_autosave_name_is_frozen` 走的是
@@ -131,6 +133,7 @@ pub(crate) fn tray_present(_app: &tauri::AppHandle) -> bool {
 /// 托盘图标屏幕矩形（供 [`reposition`](placement::reposition) 对齐图标；[`tray_resize`] 改高后重定位也复用它）。
 pub struct TrayOverlay {
     last_hidden: Mutex<Option<Instant>>,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     anchor: Mutex<Option<PhysicalRect>>,
     lifecycle: Mutex<OverlayLifecycle>,
     /// 点击到 renderer-ready / show 的真机时延探针。只记录运行期指标，不参与状态机判定。
@@ -157,6 +160,7 @@ impl Default for TrayOverlay {
     fn default() -> Self {
         Self {
             last_hidden: Mutex::default(),
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             anchor: Mutex::default(),
             lifecycle: Mutex::default(),
             #[cfg(any(target_os = "macos", target_os = "windows"))]

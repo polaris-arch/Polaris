@@ -3,16 +3,18 @@
 //! `use super::window::{anchor, TRAY_EDGE_GAP_LOGICAL}` 回指兄弟模块 `window.rs`（批 B7 落地后
 //! 两项已随浮层窗域迁走，此处不再经 façade 中转）。
 
-use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-use tauri::{Position, Size};
+use tauri::{AppHandle, Manager, PhysicalPosition};
+#[cfg(any(target_os = "macos", target_os = "windows", all(desktop, test)))]
+use tauri::{LogicalSize, PhysicalSize, Position, Size};
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use super::window::{anchor, TRAY_EDGE_GAP_LOGICAL};
 
 pub(super) use polaris_system_integration::tray_overlay::placement::PhysicalRect;
-use polaris_system_integration::tray_overlay::placement::{
-    overlay_xy, resolve_tray_edge, ScreenArea, TrayEdge,
-};
+use polaris_system_integration::tray_overlay::placement::TrayEdge;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use polaris_system_integration::tray_overlay::placement::{overlay_xy, resolve_tray_edge, ScreenArea};
 
 fn edge_attr(edge: TrayEdge) -> &'static str {
     match edge {
@@ -23,6 +25,7 @@ fn edge_attr(edge: TrayEdge) -> &'static str {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct OverlayPlacement {
     work_area: ScreenArea,
@@ -30,7 +33,7 @@ pub(super) struct OverlayPlacement {
     pub(super) scale_factor: f64,
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", all(desktop, test)))]
 pub(super) fn physical_tray_rect(rect: tauri::Rect) -> Option<PhysicalRect> {
     let (Position::Physical(p), Size::Physical(s)) = (rect.position, rect.size) else {
         return None;
@@ -43,6 +46,7 @@ pub(super) fn physical_tray_rect(rect: tauri::Rect) -> Option<PhysicalRect> {
     })
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn default_tray_edge() -> TrayEdge {
     if cfg!(target_os = "macos") {
         TrayEdge::Top
@@ -54,6 +58,7 @@ pub(super) fn default_tray_edge() -> TrayEdge {
 /// 托盘锚点中心点是选屏的唯一权威：不再看浮层窗上一次停留的 `current_monitor()`。Tauri 的
 /// `monitor_from_point` 在 Windows 直达 `MonitorFromPoint`，`work_area()` 直达 `GetMonitorInfoW.rcWork`；
 /// 因而多屏负坐标、异 DPI 与任务栏保留区都来自同一个 monitor 事实源。无有效锚点才回退主屏。
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn overlay_placement(
     app: &AppHandle,
     anchor: Option<PhysicalRect>,
@@ -84,7 +89,7 @@ pub(super) fn overlay_placement(
 
 /// 首帧前播种托盘边缘，供 CSS 把卡片的透明留白移到**远离**系统栏的一侧；四个方向的外边距总量不变，
 /// 所以不会让 `tray_resize` 高度或固定窗宽发生二次抖动。运行期热开到另一块屏时由同一个 setter 更新。
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", all(desktop, test)))]
 pub(super) fn tray_edge_boot_script(edge: TrayEdge) -> String {
     format!(
         r#"(function () {{
@@ -106,6 +111,7 @@ pub(super) fn tray_edge_boot_script(edge: TrayEdge) -> String {
     )
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn apply_tray_edge(win: &tauri::WebviewWindow, edge: TrayEdge) {
     let _ = win.eval(format!(
         "window.__POLARIS_SET_TRAY_EDGE__ && window.__POLARIS_SET_TRAY_EDGE__('{}');",
@@ -116,6 +122,7 @@ fn apply_tray_edge(win: &tauri::WebviewWindow, edge: TrayEdge) {
 /// 把浮层对齐到**托盘图标**并夹回屏内。锚点来自 `TrayIconEvent::Click` 的 `rect`（OS 给的图标屏幕矩形，
 /// 本来就是物理像素）。真正的几何在 [`overlay_xy`]（纯函数、可单测）；本函数只负责按锚点中心找
 /// monitor/work area、同步 CSS 边缘并下发 `set_position`。取不到显示器信息 → 保持当前位置（不猜坐标）。
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn reposition(win: &tauri::WebviewWindow) {
     let app = win.app_handle();
     let anchor = anchor(app);
@@ -192,7 +199,7 @@ pub(super) fn set_overlay_size(
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
 pub(super) fn set_overlay_size(
     win: &tauri::WebviewWindow,
     width: f64,

@@ -22,16 +22,25 @@ use crate::i18n::{app_lang, key, t};
 use crate::response::{ok_void, ApiResponse};
 use crate::runtime::{update_popup::show_update_popup, updater::UpdaterRuntime};
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use super::placement::{overlay_placement, reposition, set_overlay_size};
 use super::transition::enter_lightweight_transition;
-use super::window::{anchor, hide_overlay, TRAY_MAX_HEIGHT_LOGICAL, TRAY_WIDTH};
+use super::window::hide_overlay;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use super::window::{anchor, TRAY_MAX_HEIGHT_LOGICAL, TRAY_WIDTH};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use super::window::{cancel_overlay_reveal, fulfill_overlay_reveal, log_open_probe};
-use super::{TrayOverlay, TRAY_LABEL};
+use super::TrayOverlay;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use super::TRAY_LABEL;
 
-/// 浮层量出内容高度后回报 → 设窗高（宽固定 [`TRAY_WIDTH`]）并重定位（自适应高）。
+/// 浮层量出内容高度后回报 → 设窗高并重定位。没有浮层的宿主仍返回原来的成功信封。
 #[tauri::command]
 pub fn tray_resize(app: AppHandle, height: f64) -> ApiResponse<()> {
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let _ = (app, height);
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     if let Some(win) = app.get_webview_window(TRAY_LABEL) {
         let h = height.clamp(80.0, TRAY_MAX_HEIGHT_LOGICAL);
         let scale_factor = overlay_placement(&app, anchor(&app))

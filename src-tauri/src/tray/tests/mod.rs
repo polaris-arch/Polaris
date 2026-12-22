@@ -76,6 +76,26 @@ fn edge_boot_script_sets_stable_css_contract() {
 }
 
 #[test]
+fn web_tray_resize_only_requests_geometry_on_platforms_that_compile_its_surface() {
+    let tray = module_code("tray");
+    let wry_only = "#[cfg(any(target_os = \"macos\", target_os = \"windows\"))]";
+    assert!(tray.contains(&format!("{wry_only}\nfn build_overlay(")));
+    assert_eq!(
+        tray.matches("WebviewWindowBuilder::new(app, TRAY_LABEL, WebviewUrl::App(TRAY_PAGE.into()))")
+            .count(),
+        1
+    );
+    let resize = crate::commands::guard_scan::top_level_fn_body(&tray, "pub fn tray_resize(");
+    let unsupported = resize.find("let _ = (app, height);").unwrap();
+    let start = resize.find(wry_only).unwrap();
+    let lookup = resize.find("app.get_webview_window(TRAY_LABEL)").unwrap();
+    let size = resize.find("set_overlay_size(&win, TRAY_WIDTH, h, scale_factor)").unwrap();
+    let position = resize.find("reposition(&win)").unwrap();
+    let ack = resize.find("ok_void()").unwrap();
+    assert!(unsupported < start && start < lookup && lookup < size && size < position && position < ack);
+}
+
+#[test]
 fn placement_uses_anchor_monitor_and_work_area_not_overlay_current_screen() {
     let tray_rs = module_code("tray");
     let store = crate::commands::guard_scan::top_level_fn_body(&tray_rs, "fn store_anchor(");
