@@ -49,39 +49,48 @@ pub(crate) fn android_backup_picker_plugin() -> tauri::plugin::TauriPlugin<tauri
         .build()
 }
 
+#[cfg(any(target_os = "android", test))]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AndroidBackupPicked {
+    file: Option<FilePath>,
+    display_name: Option<String>,
+}
+
+/// Only a successful no-file reply is a picker cancellation. Transport,
+/// decoding, and task failures use the existing stable import error.
+#[cfg(any(target_os = "android", test))]
+fn finish_android_picker<J, E>(
+    result: Result<Result<AndroidBackupPicked, E>, J>,
+) -> Result<Option<(FilePath, Option<String>)>, &'static str> {
+    let picked = result.map_err(|_| "readFailed")?.map_err(|_| "readFailed")?;
+    Ok(picked.file.map(|file| (file, picked.display_name)))
+}
+
 #[cfg(target_os = "android")]
 async fn ask_android_path(
     app: &AppHandle,
     default_name: Option<&str>,
     operation: &BackupOperation,
-) -> Option<(FilePath, Option<String>)> {
+) -> Result<Option<(FilePath, Option<String>)>, &'static str> {
     #[derive(serde::Serialize)]
     #[serde(rename_all = "camelCase")]
     struct BackupPickerArgs {
         default_name: Option<String>,
     }
 
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Picked {
-        file: Option<FilePath>,
-        display_name: Option<String>,
-    }
-
-    let picker = app.try_state::<AndroidBackupPicker>()?.0.clone();
+    let picker = app.try_state::<AndroidBackupPicker>().ok_or("readFailed")?.0.clone();
     let default_name = default_name.map(str::to_owned);
     let operation = Arc::clone(operation);
     // Keep the slot through the exact native reply even if the command stops awaiting it.
     let picked = tauri::async_runtime::spawn(async move {
         let _operation = operation;
         picker
-            .run_mobile_plugin_async::<Picked>("pickFile", BackupPickerArgs { default_name })
+            .run_mobile_plugin_async::<AndroidBackupPicked>("pickFile", BackupPickerArgs { default_name })
             .await
     })
-    .await
-    .ok()?
-    .ok()?;
-    Some((picked.file?, picked.display_name))
+    .await;
+    finish_android_picker(picked)
 }
 
 /// 把前端传来的类别串解析成枚举；空 / None → 全选。
@@ -156,6 +165,8 @@ async fn ask_save_path(
 ) -> Option<FilePath> {
     ask_android_path(app, Some(default_name), operation)
         .await
+        .ok()
+        .flatten()
         .map(|(file, _)| file)
 }
 
@@ -185,7 +196,7 @@ async fn ask_open_path(
 async fn ask_open_path(
     app: &AppHandle,
     operation: &BackupOperation,
-) -> Option<(FilePath, Option<String>)> {
+) -> Result<Option<(FilePath, Option<String>)>, &'static str> {
     ask_android_path(app, None, operation).await
 }
 
@@ -529,9 +540,14 @@ pub async fn backup_import_pick(
     let (picked, display_name) = if content.is_some() || previous_profile {
         (None, None)
     } else {
-        ask_open_path(&app, &operation)
-            .await
-            .map_or((None, None), |(file, name)| (Some(file), name))
+        #[cfg(target_os = "android")]
+        let selected = match ask_open_path(&app, &operation).await {
+            Ok(picked) => picked,
+            Err(code) => return Ok(ApiResponse::ok(json!({ "canceled": false, "errorCode": code }))),
+        };
+        #[cfg(not(target_os = "android"))]
+        let selected = ask_open_path(&app, &operation).await;
+        selected.map_or((None, None), |(file, name)| (Some(file), name))
     };
     // 同 `backup_export`：路径和 URI 均派线程，`JoinError` 收成 readFailed。
     let read_operation = Arc::clone(&operation);

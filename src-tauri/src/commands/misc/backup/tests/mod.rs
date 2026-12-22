@@ -2,6 +2,37 @@ use super::*;
 use polaris_store::backup::parse_backup_content;
 
 #[test]
+fn android_picker_back_is_a_successful_optional_file_field() {
+    for reply in ["{}", r#"{"file":null}"#] {
+        let parsed = serde_json::from_str::<AndroidBackupPicked>(reply);
+        assert!(finish_android_picker(Ok::<_, ()>(parsed)).unwrap().is_none());
+    }
+}
+
+#[test]
+fn android_picker_delivers_the_same_file_and_optional_display_name() {
+    let wire = r#"{"file":"content://synthetic.invalid/document/backup%3A1","displayName":"Example"}"#;
+    let parsed = serde_json::from_str::<AndroidBackupPicked>(wire);
+    let (file, name) = finish_android_picker(Ok::<_, ()>(parsed)).unwrap().unwrap();
+    assert_eq!(file.to_string(), "content://synthetic.invalid/document/backup%3A1");
+    assert_eq!(name.as_deref(), Some("Example"));
+}
+
+#[test]
+fn android_picker_failures_do_not_become_cancellation() {
+    let join = Err::<Result<AndroidBackupPicked, ()>, _>("synthetic task failure");
+    let reject = Ok::<_, ()>(Err::<AndroidBackupPicked, _>("synthetic host failure"));
+    let malformed = Ok::<_, ()>(serde_json::from_str::<AndroidBackupPicked>(r#"{"file":7}"#));
+    for failure in [
+        finish_android_picker(join).unwrap_err(),
+        finish_android_picker(reject).unwrap_err(),
+        finish_android_picker(malformed).unwrap_err(),
+    ] {
+        assert_eq!(failure, "readFailed");
+    }
+}
+
+#[test]
 fn import_rejection_is_distinct_from_a_disk_failure_without_exposing_values() {
     assert_eq!(
         backup_save_error_code(&polaris_store::StoreError::validation(
