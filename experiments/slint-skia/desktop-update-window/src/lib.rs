@@ -12,12 +12,39 @@ use slint::{ComponentHandle, LogicalSize, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
 pub mod host_contract;
+pub mod native_owner;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refresh {
     Displayed,
     StaleWindow,
     StalePublication,
+}
+
+/// An owned, display-only projection. It contains no window handles or backend
+/// side effects, so a caller may prepare it under the existing owner lock.
+struct DisplayFrame {
+    generation: NonZeroU64,
+    publication: NonZeroU64,
+    receipt: PopupActionReceipt,
+    title: SharedString,
+    dark: bool,
+    model: UpdateModel,
+    size: (u32, u32),
+}
+
+impl DisplayFrame {
+    fn new(view: &PopupView<'_>, locale: &str, words: &Value, dark: bool) -> Self {
+        Self {
+            generation: view.generation,
+            publication: view.publication_revision,
+            receipt: view.action_receipt(),
+            title: word(words, "windowTitle").into(),
+            dark,
+            model: project_view(view, locale, words),
+            size: (view.width, view.height),
+        }
+    }
 }
 
 pub struct BoundPopupView {
@@ -36,43 +63,49 @@ impl BoundPopupView {
         locale: &str,
         dark: bool,
     ) -> Result<Self, slint::PlatformError> {
+        Self::seed_frame(DisplayFrame::new(view, locale, bundle(locale), dark))
+    }
+
+    fn seed_frame(frame: DisplayFrame) -> Result<Self, slint::PlatformError> {
         let window = UpdatePopupFixture::new()?;
         let mut panel = Self {
-            generation: view.generation,
+            generation: frame.generation,
             latest_publication: None,
-            displayed_action: Rc::new(Cell::new(view.action_receipt())),
+            displayed_action: Rc::new(Cell::new(frame.receipt)),
             window,
             size: (0, 0),
         };
-        let _ = panel.refresh(view, locale, dark);
+        let _ = panel.apply_frame(frame);
         Ok(panel)
     }
 
     /// Apply a synchronous read from the current owner. A different window
     /// generation requires a new instance, not mutation of the original one.
     pub fn refresh(&mut self, view: &PopupView<'_>, locale: &str, dark: bool) -> Refresh {
-        if self.generation != view.generation {
+        self.apply_frame(DisplayFrame::new(view, locale, bundle(locale), dark))
+    }
+
+    fn apply_frame(&mut self, frame: DisplayFrame) -> Refresh {
+        if self.generation != frame.generation {
             return Refresh::StaleWindow;
         }
         if self
             .latest_publication
-            .is_some_and(|latest| view.publication_revision < latest)
+            .is_some_and(|latest| frame.publication < latest)
         {
             return Refresh::StalePublication;
         }
-        self.latest_publication = Some(view.publication_revision);
-        let words = bundle(locale);
-        self.window
-            .set_window_title(word(words, "windowTitle").into());
-        self.window.set_dark(dark);
-        self.window.set_model(project_view(view, locale, words));
-        if self.size != (view.width, view.height) {
-            self.size = (view.width, view.height);
+        self.latest_publication = Some(frame.publication);
+        self.window.set_window_title(frame.title);
+        self.window.set_dark(frame.dark);
+        self.window.set_model(frame.model);
+        if self.size != frame.size {
+            self.size = frame.size;
             self.window
                 .window()
-                .set_size(LogicalSize::new(view.width as f32, view.height as f32));
+                .set_size(LogicalSize::new(frame.size.0 as f32, frame.size.1 as f32));
         }
-        self.displayed_action.set(view.action_receipt());
+        self.displayed_action.set(frame.receipt);
         Refresh::Displayed
     }
 

@@ -98,6 +98,20 @@ impl<T: PopupTransport> PopupSession<T> {
 }
 
 impl PopupAutoClose {
+    /// The host binds the timer only to the mounted window for this generation.
+    #[must_use]
+    pub fn generation(self) -> NonZeroU64 {
+        self.generation
+    }
+
+    /// The caller must check the actual owner, never a last rendered view.
+    #[must_use]
+    pub fn matches<T: PopupTransport>(self, session: &PopupSession<T>) -> bool {
+        session.generation() == self.generation.get()
+            && session.publication_revision == self.publication_revision.get()
+            && session.last_state().is_some()
+    }
+
     /// Match and enqueue dismissal under the host's session lock. The callback
     /// must be nonblocking and address the matched window instance, not a later
     /// lookup by label. A rejected enqueue preserves the current session.
@@ -106,11 +120,7 @@ impl PopupAutoClose {
         slot: &mut Option<PopupSession<T>>,
         enqueue: impl FnOnce() -> Result<(), E>,
     ) -> Result<bool, E> {
-        let matches = slot.as_ref().is_some_and(|session| {
-            session.generation() == self.generation.get()
-                && session.publication_revision == self.publication_revision.get()
-                && session.last_state().is_some()
-        });
+        let matches = slot.as_ref().is_some_and(|session| self.matches(session));
         if !matches {
             return Ok(false);
         }

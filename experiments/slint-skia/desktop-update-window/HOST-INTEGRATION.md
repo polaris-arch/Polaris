@@ -61,6 +61,36 @@ or reserve an asynchronous check/download against a later publication.
 Production transport, automation, terminal timers, build inputs and
 permissions are unchanged.
 
+## Internal native presenter wiring
+
+`NativePopupDriver` borrows its caller's already-existing updater slot. Both
+opening sources may call `present` on the **same** UI-thread driver after
+publishing; same-generation reuse does not call the backend show or placement
+operations again. The driver copies only display fields under the owner lock,
+seeds hidden, checks the publication again after backend preparation, and
+requires a verified inactive-show provider. Choosing legacy leaves the owner
+slot in place. The production startup/tray paths still use the existing
+Tauri window; this driver is not registered there and must not run alongside
+that window for the same invitation.
+
+Slint mouse, keyboard, and shell-close callbacks pass the frame receipt to
+the current session, then hand the admitted intent and receipt to the original
+effect executor's port **outside the lock**. A deferred executor must re-admit
+the receipt before acting. No effect executor is installed by the fixture.
+Terminal close takes the receipt and absolute deadline from the publisher
+that produced the original Done or NoUpdate state. It uses one real Slint
+timer, not replay or a synthetic tick counter; a repeated refresh cannot
+postpone the deadline. At expiry it clears the owner only after the backend
+accepts a nonblocking enqueue against the exact old component. Enqueue
+success is not an observed OS destruction.
+
+Headless tests inject an effect recorder and a shell that uses the Slint
+testing backend to exercise rendering, event delivery and actual timer
+scheduling. They **do not** prove non-activating show, taskbar exclusion,
+monitor positioning, or first-frame placement on any OS. A real platform
+provider and original live updater effect runner still have to be registered
+on one owning event loop, and legacy/native selection must be exclusive.
+
 ## Independent native acceptance before any opt-in
 
 For Windows, macOS, and separately Linux X11/Wayland, put a normal window in
