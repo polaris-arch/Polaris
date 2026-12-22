@@ -325,3 +325,17 @@ fn fatal_page_script_embeds_html_as_js_literal() {
     assert!(rtl.contains(r#"d.documentElement.dir="rtl""#));
     assert!(rtl.contains("راه‌اندازی رابط کاربری انجام نشد"));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn queued_close_cannot_acquire_a_replacement_main_window() {
+    let health = WindowHealth::new();
+    let original = health.register_linux_close_window();
+    assert!(health.owns_linux_close_window(original));
+    let replacement = health.register_linux_close_window();
+    assert!(
+        !health.owns_linux_close_window(original),
+        "a newer hidden window must not inherit the old close"
+    );
+    assert!(health.owns_linux_close_window(replacement));
+}

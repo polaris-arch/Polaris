@@ -659,6 +659,17 @@ fn lightweight_transition_is_deferred_out_of_close_frame() {
     let recheck_at = arm
         .find("win.is_visible()")
         .expect("销毁前必须复核主窗可见性（迟到销毁不得杀用户刚唤出的窗）");
+    let owner_before_hide = arm.find("if !owns_linux_close(&app_handle)").unwrap();
+    let owner_before_probe = arm.find("if !owns_linux_close(&h2)").unwrap();
+    assert!(
+        owner_before_hide < hide_at
+            && queue_at < owner_before_probe
+            && owner_before_probe < recheck_at
+    );
+    let built = main_rs.find("let window = builder.build()?;").unwrap();
+    let identity = main_rs.find("health.register_linux_close_window()").unwrap();
+    let event_callback = main_rs.find("window.on_window_event(move |event|").unwrap();
+    assert!(built < identity && identity < event_callback);
     assert!(
         hide_at < spawn_at
             && spawn_at < queue_at

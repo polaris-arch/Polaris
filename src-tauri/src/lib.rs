@@ -495,6 +495,10 @@ fn create_main_window(
         builder = builder.visible(false);
     }
     let window = builder.build()?;
+    #[cfg(target_os = "linux")]
+    let linux_close_owner = app
+        .try_state::<WindowHealth>()
+        .map(|health| health.register_linux_close_window());
     window_health::log_show_probe(app, "window-built", false);
     // Tauri 的窗口 registry 在 destroy/create 过渡期不等同于“可用 WebView”。把建窗成功作为明确的
     // 生命周期提交点，供 stats/logs 的非阻塞可见性门共享；窗口此刻仍隐藏，renderer ready 后再翻可见。
@@ -630,6 +634,19 @@ fn create_main_window(
                 CloseAction::AllowClose => {}
                 CloseAction::EnterLightweight => {
                     api.prevent_close();
+                    // A same-label replacement is not the window that asked
+                    // to close. Do not hide or schedule work for it.
+                    #[cfg(target_os = "linux")]
+                    let owns_linux_close = move |app: &tauri::AppHandle| {
+                        linux_close_owner.is_some_and(|owner| {
+                            app.try_state::<WindowHealth>()
+                                .is_some_and(|health| health.owns_linux_close_window(owner))
+                        })
+                    };
+                    #[cfg(target_os = "linux")]
+                    if !owns_linux_close(&app_handle) {
+                        return;
+                    }
                     // 明确点“关闭”与最小化分流：前者进入轻量驻留，后者仍只 minimize。暂存层已经
                     // 持久化到 localStorage，可跨 WebView 重建恢复；正在编辑但尚未提交的弹窗草稿按
                     // 关闭窗口语义丢弃。自动轻量开关只控制 idle 触发，不控制本条显式关闭腿。
@@ -649,6 +666,12 @@ fn create_main_window(
                     tauri::async_runtime::spawn(async move {
                         let h2 = h.clone();
                         if let Err(e) = h.run_on_main_thread(move || {
+                            // Reject a replaced window before even probing its
+                            // visibility. A hidden replacement is still a different window.
+                            #[cfg(target_os = "linux")]
+                            if !owns_linux_close(&h2) {
+                                return;
+                            }
                             // F2 复核（评审）：排队期间（极端调度饥饿下）用户可能已把主窗唤回
                             // （show_main_window 对未销毁的窗走 present）。此刻可见 = 用户意图
                             // 已翻盘，放弃本轮销毁——LightweightState 由转场本体置位，跳过即
