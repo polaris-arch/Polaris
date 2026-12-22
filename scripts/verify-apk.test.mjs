@@ -1228,6 +1228,8 @@ test('NA05 real SDK AAPT2 reads original compiled manifest and permission-only b
     const result = apkPermissions(apk, { bin });
     assert.ok(result);
     assert.equal(result.packageName, meta.packageName);
+    // This is the authentic SFA AXML fixture, not the Polaris product contract.
+    assert.deepEqual(result.sdkLevels, { minSdk: 24, targetSdk: 37 });
     assert.equal(result.declaredProtectionLevels[originalName], value);
     assert.deepEqual(result.declared, [originalName]);
     assert.ok(permissionViolations(result).some((violation) => violation.includes('applicationId')));

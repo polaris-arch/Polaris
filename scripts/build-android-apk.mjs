@@ -8,6 +8,7 @@ import { constants, homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { readAndroidProductSdkLevels, verifyLegacyAndroidSdkOverlay } from './verify-apk.mjs';
 
 const root = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const pinned = (name) => readFileSync(join(root, 'scripts', name), 'utf8').replace(/\n+$/, '');
@@ -43,9 +44,9 @@ Object.assign(env, { ANDROID_NDK_HOME: selected, NDK_HOME: selected, ANDROID_NDK
 // btls-sys 0.5.6 runs bindgen with an unversioned triple, which NDK r30 headers reject
 // ("Unversioned target triples are not supported"). Use the app's NDK API level.
 const config = join(root, 'src-tauri/tauri.android.conf.json');
-const { minSdkVersion } = JSON.parse(readFileSync(config, 'utf8')).bundle.android;
+const { minSdk } = readAndroidProductSdkLevels(root);
 for (const triple of ['aarch64-linux-android', 'armv7-linux-androideabi', 'i686-linux-android', 'x86_64-linux-android']) {
-  env[`BINDGEN_EXTRA_CLANG_ARGS_${triple.replaceAll('-', '_')}`] ??= `--target=${triple}${minSdkVersion}`;
+  env[`BINDGEN_EXTRA_CLANG_ARGS_${triple.replaceAll('-', '_')}`] ??= `--target=${triple}${minSdk}`;
 }
 
 const cliVersion = pinned('tauri-cli.version');
@@ -73,7 +74,10 @@ const { values } = parseArgs({ args: options, strict: false, options: {
 } });
 env.POLARIS_TAURI_INITIAL_TARGET = values.open ? '' :
   `${values.target?.[0] ?? 'aarch64'}:${values.debug ? 'debug' : 'release'}`;
-if (!values.config?.length) args.unshift('--config', config);
+if (!values.config?.length) {
+  verifyLegacyAndroidSdkOverlay(JSON.parse(readFileSync(config, 'utf8')), minSdk);
+  args.unshift('--config', config);
+}
 const build = spawnSync(cli, ['android', 'build', ...args], { cwd: root, env, stdio: 'inherit' });
 if (build.error) throw build.error;
 // A signal-terminated build reports the shell's 128+N status, as the former `exec` did to bash callers.

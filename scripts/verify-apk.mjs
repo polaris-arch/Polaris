@@ -422,6 +422,79 @@ export function parseDeclaredPermissionLevels(text) {
   return sawManifest && finish() ? result : null;
 }
 
+// Use AGP's product defaults, not a legacy bundler overlay or SDK defaults.
+// Refuse a missing/ambiguous/nonliteral declaration instead of assuming an API.
+export function androidGradleSdkLevels(gradle) {
+  const blocks = [...gradle.matchAll(/^android \{\r?\n([\s\S]*?)^\}\r?$/gmu)];
+  const defaults = blocks.length === 1
+    ? [...blocks[0][1].matchAll(/^ {4}defaultConfig \{\r?\n([\s\S]*?)^ {4}\}\r?$/gmu)] : [];
+  function value(key) {
+    const match = [...(defaults[0]?.[1] ?? '').matchAll(new RegExp(`^[ \t]*${key}\\b[^\\r\\n]*`, 'gmu'))];
+    if (match.length !== 1) return null;
+    const number = new RegExp(`^[ \t]*${key}[ \t]*=[ \t]*([1-9][0-9]*)[ \t]*(?://[^\\r\\n]*)?$`, 'u')
+      .exec(match[0][0].trimEnd());
+    const version = Number(number?.[1]);
+    return Number.isSafeInteger(version) && version <= 0x7fffffff ? version : null;
+  }
+  const minSdk = value('minSdk'), targetSdk = value('targetSdk');
+  if (defaults.length !== 1 || minSdk === null || targetSdk === null || minSdk > targetSdk)
+    throw new Error('Android product defaultConfig must declare one literal minSdk and targetSdk');
+  return { minSdk, targetSdk };
+}
+
+export function readAndroidProductSdkLevels(root = ROOT) {
+  const gradle = join(root, 'src-tauri/gen/android/app/build.gradle.kts');
+  return androidGradleSdkLevels(readFileSync(gradle, 'utf8'));
+}
+
+export function verifyLegacyAndroidSdkOverlay(config, minSdk) {
+  if (config?.bundle?.android?.minSdkVersion !== minSdk)
+    throw new Error('Default legacy Android overlay minSdkVersion differs from the Gradle product minimum');
+}
+
+export function parseApkSdkLevels(text) {
+  const sdk = {};
+  const stack = [];
+  let sawManifest = false, sdkElements = 0;
+  for (const line of String(text).split(/\r?\n/u)) {
+    const element = /^([ \t]*)E:\s+([^\s(]+)/u.exec(line);
+    if (element) {
+      const [, indent, tag] = element;
+      const depth = indent.length;
+      while (stack.at(-1)?.depth >= depth) stack.pop();
+      if (tag === 'manifest') {
+        if (sawManifest || stack.length) return null;
+        sawManifest = true;
+      }
+      if (tag === 'uses-sdk') {
+        if (stack.length !== 1 || stack[0].tag !== 'manifest' || ++sdkElements !== 1) return null;
+      } else if (stack.at(-1)?.tag === 'uses-sdk') return null;
+      stack.push({ depth, tag });
+      continue;
+    }
+    const node = stack.at(-1);
+    if (node?.tag !== 'uses-sdk') continue;
+    const attribute = /^([ \t]*)A:\s+http:\/\/schemas\.android\.com\/apk\/res\/android:(minSdkVersion|targetSdkVersion)\b(.*)$/u.exec(line);
+    if (!attribute) continue;
+    const values = /^(?:\((0x[0-9a-f]+)\))?=(0x[0-9a-f]{1,8}|[1-9][0-9]*)(?:[ \t]+\(Raw: "[^"\r\n]*"\))?\s*$/iu.exec(attribute[3]);
+    if (!values || attribute[1].length <= node.depth) return null;
+    const [, id, raw] = values;
+    const [key, wantedId] = attribute[2] === 'minSdkVersion' ? ['minSdk', 0x0101020c] : ['targetSdk', 0x01010270];
+    const value = Number(raw);
+    if (Object.hasOwn(sdk, key) || (id !== undefined && Number(id) !== wantedId)
+      || !Number.isSafeInteger(value) || value <= 0 || value > 0x7fffffff) return null;
+    sdk[key] = value;
+  }
+  return sdkElements === 1 && Object.hasOwn(sdk, 'minSdk') && Object.hasOwn(sdk, 'targetSdk')
+    && sdk.minSdk <= sdk.targetSdk ? sdk : null;
+}
+
+export function apkSdkLevelViolations(actual, expected) {
+  if (!actual) return ['APK AndroidManifest.xml 无法从 AAPT2 读取唯一且完整的 minSdk/targetSdk'];
+  if (actual.minSdk === expected.minSdk && actual.targetSdk === expected.targetSdk) return [];
+  return [`APK AndroidManifest.xml minSdk/targetSdk 为 ${actual.minSdk}/${actual.targetSdk}，Gradle 产品应为 ${expected.minSdk}/${expected.targetSdk}`];
+}
+
 /** AndroidX names its signature-only receiver permission after the final applicationId. */
 export function permissionRegistriesForPackage(packageName) {
   if (packageName !== RELEASE_APP_ID && packageName !== DEBUG_APP_ID) return null;
@@ -1268,7 +1341,9 @@ export function apkPermissions(apk, { bin = aapt2Path(), run = execFileSync } = 
     if (parsed === null) return null;
     const xml = run(bin, ['dump', 'xmltree', '--file', 'AndroidManifest.xml', apk],
       { maxBuffer: 8 * 1024 * 1024 });
-    parsed.declaredProtectionLevels = parseDeclaredPermissionLevels(xml.toString('utf8'));
+    const tree = xml.toString('utf8');
+    parsed.declaredProtectionLevels = parseDeclaredPermissionLevels(tree);
+    parsed.sdkLevels = parseApkSdkLevels(tree);
     return parsed;
   } catch {
     return null;
@@ -1419,9 +1494,15 @@ function main() {
     zipEntries,
   });
 
+  const expectedSdk = readAndroidProductSdkLevels();
+  const sdkErrors = apkSdkLevelViolations(permissions?.sdkLevels, expectedSdk);
+  violations.push(...sdkErrors);
+  const actualSdk = permissions?.sdkLevels;
+
   // 收据：不管红绿都把**实际数到的东西**打出来。只打印 "ok" 的门，红的时候没人知道它平时在看什么。
   // ABI 一并打出来：判据全挂在它上面，收据不说清按哪个 ABI 判，读的人无从知道量的是哪半个包。
   console.log(`APK：${apk}（${names.length} 条成员，按 ABI ${abi} 判）`);
+  console.log(`  ${sdkErrors.length ? '✘' : '✔'} Android SDK：APK ${actualSdk ? actualSdk.minSdk + '/' + actualSdk.targetSdk : '未知'} / Gradle ${expectedSdk.minSdk}/${expectedSdk.targetSdk}（min/target）`);
   for (const name of LICENSE_FILES) {
     const entry = `${ASSET_UP}${name}`;
     console.log(
