@@ -263,8 +263,10 @@ impl MeasurementLedger {
 pub(crate) fn snapshot(app: &AppHandle) -> ApiResponse<Value> {
     let runtime = app.state::<AppRuntime>();
     snapshot_for(runtime.config(), runtime.proxy(), || {
-        app.try_state::<std::sync::Arc<measurement_scheduler::MeasurementScheduler>>()
-            .map(|scheduler| scheduler.inner().as_ref())
+        runtime
+            .measurement_scheduler
+            .get()
+            .map(std::sync::Arc::as_ref)
     })
 }
 

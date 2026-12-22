@@ -1,5 +1,41 @@
 use super::*;
 
+#[test]
+fn measurement_owner_is_lazy_and_installs_one_inert_scheduler_per_process() {
+    let owner = MeasurementSchedulerOwner::default();
+    let other = MeasurementSchedulerOwner::default();
+    assert!(owner.get().is_none());
+    assert!(other.get().is_none());
+    let first = owner.install();
+    assert!(Arc::ptr_eq(first, owner.install()));
+    assert!(Arc::ptr_eq(first, owner.get().unwrap()));
+    assert!(!first.started.load(Ordering::SeqCst));
+    assert!(other.get().is_none());
+    assert!(!Arc::ptr_eq(first, other.install()));
+}
+
+#[test]
+fn concurrent_measurement_custody_shares_the_same_unstarted_scheduler() {
+    let owner = MeasurementSchedulerOwner::default();
+    let start = std::sync::Barrier::new(8);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    start.wait();
+                    owner.install().clone()
+                })
+            })
+            .collect();
+        let attached: Vec<_> = workers.into_iter().map(|task| task.join().unwrap()).collect();
+        let published = owner.get().unwrap();
+        assert!(attached
+            .iter()
+            .all(|scheduler| Arc::ptr_eq(published, scheduler)));
+        assert!(!published.started.load(Ordering::SeqCst));
+    });
+}
+
 const WALL: u64 = 1_700_000_000_000;
 const MINUTE: u64 = 60_000;
 

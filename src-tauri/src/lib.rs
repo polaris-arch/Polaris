@@ -1208,13 +1208,12 @@ pub fn run() {
             app.manage(rule_res_scheduler);
 
             // ── 周期测速调度器（按订阅的周期，在代理运行期间对其节点发周期来源的测速）──
-            // 进程级单例，自己按拍读核世代与配置，不挂在起核流程上。先 manage 再启动：
-            // 拍循环与状态命令都经 State 找它。
-            let measurement_scheduler = std::sync::Arc::new(
-                runtime::measurement_scheduler::MeasurementScheduler::new(),
-            );
-            app.manage(measurement_scheduler.clone());
-            measurement_scheduler.start(app.handle().clone());
+            // 应用运行时已发布；先安装同一个进程调度器，再用现有宿主启动它。
+            let runtime = app.state::<AppRuntime>();
+            runtime
+                .measurement_scheduler
+                .install()
+                .start(app.handle().clone());
 
             // ── 自动轻量模式窗口驻留巡检（隐藏 / 最小化 10 分钟，30s 一拍）──
             // 计时**必须在主进程**：原实现挂在主窗 renderer 里，等于让那个正要被回收的 webview
@@ -1820,8 +1819,9 @@ pub fn run() {
             {
                 scheduler.on_resume(app_handle.clone());
             }
-            if let Some(scheduler) =
-                app_handle.try_state::<Arc<runtime::measurement_scheduler::MeasurementScheduler>>()
+            if let Some(scheduler) = app_handle
+                .try_state::<AppRuntime>()
+                .and_then(|runtime| runtime.inner().measurement_scheduler.get())
             {
                 scheduler.on_resumed();
             }
@@ -1842,9 +1842,7 @@ pub fn run() {
                 let state = app_handle.state::<AppRuntime>();
                 let config = std::sync::Arc::clone(&state.config);
                 let proxy = std::sync::Arc::clone(&state.proxy);
-                let scheduler = app_handle
-                    .try_state::<Arc<runtime::measurement_scheduler::MeasurementScheduler>>()
-                    .map(|scheduler| scheduler.inner().clone());
+                let scheduler = state.measurement_scheduler.get().cloned();
                 tauri::async_runtime::spawn_blocking(move || {
                     runtime::measurement_ledger::relaunch::save_from_owners(
                         &config,
@@ -1853,8 +1851,9 @@ pub fn run() {
                     );
                 });
             }
-            if let Some(scheduler) =
-                app_handle.try_state::<Arc<runtime::measurement_scheduler::MeasurementScheduler>>()
+            if let Some(scheduler) = app_handle
+                .try_state::<AppRuntime>()
+                .and_then(|runtime| runtime.inner().measurement_scheduler.get())
             {
                 scheduler.on_suspended();
             }

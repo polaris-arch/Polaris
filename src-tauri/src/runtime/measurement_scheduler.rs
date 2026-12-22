@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use futures::FutureExt;
@@ -1685,7 +1685,21 @@ struct Shared {
     announced: Option<(String, Option<String>)>,
 }
 
-/// 周期测速调度器（进程级单例，`lib.rs` 装配时启动一次并 `manage`）。
+/// Process-owned slot. Installation does not start timers or register events.
+#[derive(Default)]
+pub(crate) struct MeasurementSchedulerOwner(OnceLock<Arc<MeasurementScheduler>>);
+
+impl MeasurementSchedulerOwner {
+    pub(crate) fn install(&self) -> &Arc<MeasurementScheduler> {
+        self.0.get_or_init(|| Arc::new(MeasurementScheduler::new()))
+    }
+
+    pub(crate) fn get(&self) -> Option<&Arc<MeasurementScheduler>> {
+        self.0.get()
+    }
+}
+
+/// 周期测速调度器（进程级单例，`lib.rs` 在现有装配点安装后启动）。
 pub struct MeasurementScheduler {
     shared: Mutex<Shared>,
     wake: Notify,
@@ -2098,9 +2112,9 @@ impl LedgerView {
 
 /// 计划状态（状态命令与状态事件共用）。调度器没装上时也答得出来：如实报停滞。
 pub(crate) fn status(app: &AppHandle) -> Value {
-    status_for(app.state::<AppRuntime>().proxy(), || {
-        app.try_state::<Arc<MeasurementScheduler>>()
-            .map(|scheduler| scheduler.inner().as_ref())
+    let runtime = app.state::<AppRuntime>();
+    status_for(runtime.proxy(), || {
+        runtime.measurement_scheduler.get().map(Arc::as_ref)
     })
 }
 

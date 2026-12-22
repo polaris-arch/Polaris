@@ -119,6 +119,8 @@ pub struct AppRuntime {
     pub subscription_refresh: subscription_refresh::SubscriptionRefreshAdmission,
     /// Post-host-ready task registrations belong to the process, not the window.
     pub(crate) startup_jobs: startup_jobs::StartupJobOwner,
+    /// Process-owned even when the native window is destroyed and replaced.
+    pub(crate) measurement_scheduler: measurement_scheduler::MeasurementSchedulerOwner,
 }
 
 impl AppRuntime {
@@ -195,6 +197,7 @@ impl AppRuntime {
             subscription_parse,
             subscription_refresh: subscription_refresh::SubscriptionRefreshAdmission::default(),
             startup_jobs: startup_jobs::StartupJobOwner::default(),
+            measurement_scheduler: measurement_scheduler::MeasurementSchedulerOwner::default(),
             #[cfg(target_os = "android")]
             android_publication_lifetime: Default::default(),
         })
