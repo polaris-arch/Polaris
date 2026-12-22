@@ -12,6 +12,33 @@ new row, add an ID and update the denominator explicitly.
 
 ## Latest migration-branch checkpoint
 
+Audited commit `1bf6b094a190fa7df18795e96921e4b04a2f225c`
+(tree `a2f2726a4e98bb447913f153da6735becb9ac19e`), including upstream
+App dev `0255956e7`. The checked-in source scan inspected all 5,557
+eligible text files, recorded 396 blocking file/rule pairs and no
+unresolved reads, and correctly returned `legacy-consumers-remain`.
+All five inventory tests passed. The group result remains **1/15**.
+
+- The Web public directory has no tracked assets after `92a4a59`.
+  The remaining in-source SVG and font retain actual stylesheet consumers.
+  Shared brand, native icons, Core/Helper and system resources stay.
+- Linux no longer compiles the old tray renderer's cold build or ready
+  presentation path; scoped CLI assets, dedicated ACL and warm settings
+  were removed or restricted to their actual hosts. macOS/Windows still
+  consume the existing Web tray window. The shared native GTK menu remains.
+- Formal Linux entry still has a real GTK event-loop dependency. Moving the
+  appearance module and the shared Slint window binder did not switch
+  who drives GTK or how it wakes while the window is hidden.
+- Formal iOS still links the existing start wrapper, launch resources and
+  archive in both build paths. Android still consumes generated Gradle
+  settings and its current activity/URI reader. The mobile Web root,
+  Dashboard and update window are not yet eligible for deletion.
+- The releases, installed-package graph, and physical devices were not
+  built or checked in this scan; scoped renderer or text-byte fixtures
+  do not certify an installed framework cutover.
+
+## Earlier migration-branch checkpoint
+
 Audited source commit `e3fa6d4e883498ee6c0573d5ffc9b03175b666e3`,
 tree `f52a25b8ce9b812ec4edc0fd135b2abbf0d97fb4`. The retirement
 gate still rejects the overall cutover: all 5,552 eligible text files
