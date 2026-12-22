@@ -82,6 +82,88 @@ fn native_speed_test_notice_reports_measured_results() {
 }
 
 #[test]
+fn native_routing_menu_effect_preserves_each_real_save_receipt() {
+    use crate::{commands::config::SaveOutcome, response::ApiResponse};
+    use NativeRoutingMenuEffect::{
+        ReportResponseFailure, ReportUnknownFailure, RevealForReview, Silent,
+    };
+
+    let cases = [
+        (SaveOutcome::NeedsManual { reasons: vec![] }, true),
+        (SaveOutcome::BlockedByPending, true),
+        (
+            SaveOutcome::Conflict {
+                disk_version: "after".into(),
+            },
+            false,
+        ),
+        (SaveOutcome::Retryable { reasons: vec![] }, false),
+        (SaveOutcome::Rejected { reasons: vec![] }, false),
+    ];
+    for (outcome, wants_review) in cases {
+        let mut receipt = Ok(ApiResponse::ok(outcome));
+        assert!(matches!(
+            (wants_review, native_routing_menu_effect(&receipt)),
+            (true, RevealForReview) | (false, ReportUnknownFailure)
+        ));
+        // A rejection always owns feedback, even if a stale review payload exists.
+        let response = receipt.as_mut().unwrap();
+        response.success = false;
+        response.error = Some("original diagnostic".into());
+        let ReportResponseFailure(original) = native_routing_menu_effect(&receipt) else {
+            panic!("failed response must bypass save outcome handling");
+        };
+        assert!(std::ptr::eq(original, receipt.as_ref().unwrap()));
+    }
+
+    let mut receipt = Ok(ApiResponse::ok(SaveOutcome::Saved {
+        version: "saved".into(),
+        config: serde_json::Value::Null,
+        runtime_apply: None,
+        saved_offline: false,
+    }));
+    assert!(matches!(native_routing_menu_effect(&receipt), Silent));
+    let response = receipt.as_mut().unwrap();
+    response.data = None;
+    assert!(matches!(native_routing_menu_effect(&receipt), Silent));
+    assert!(matches!(
+        native_routing_menu_effect(&Err(())),
+        ReportUnknownFailure
+    ));
+}
+
+#[test]
+fn native_routing_receipt_is_consumed_without_a_second_save_or_apply() {
+    use crate::commands::guard_scan::top_level_fn_body;
+    let source = crate::test_support::crate_code("app_tray.rs");
+    let owner = top_level_fn_body(&source, "pub(crate) fn run_menu_action(");
+    let routing = owner
+        .split_once("MenuAction::Routing(mode) =>")
+        .unwrap()
+        .1
+        .split_once("MenuAction::Takeover(kind) =>")
+        .unwrap()
+        .0;
+    assert_eq!(
+        routing
+            .matches("commands::config::config_update_mode(")
+            .count(),
+        1
+    );
+    assert!(
+        routing.find("config_update_mode(").unwrap()
+            < routing.find("native_routing_menu_effect(").unwrap()
+    );
+    assert!(routing.contains("RevealForReview => show_main_window(&app)"));
+    assert!(routing
+        .split_whitespace()
+        .collect::<String>()
+        .contains("notify_menu_response_failure(&app,lang,i18n::key::TRAY_GROUP_MODE,response,)"));
+    assert!(!routing.contains("config_save("));
+    assert!(!routing.contains("dispatch_pending_apply("));
+}
+
+#[test]
 fn native_update_notice_uses_delivery_language_and_actual_receipt() {
     use crate::response::ApiResponse;
     use i18n::{key, t, Lang};

@@ -1127,6 +1127,37 @@ fn native_update_notice(
     Some(t(lang, body_key))
 }
 
+/// Renderer-neutral follow-up for the real config_update_mode receipt.
+pub(crate) enum NativeRoutingMenuEffect<'a> {
+    Silent,
+    RevealForReview,
+    ReportResponseFailure(&'a crate::response::ApiResponse<crate::commands::config::SaveOutcome>),
+    ReportUnknownFailure,
+}
+
+pub(crate) fn native_routing_menu_effect(
+    result: &Result<crate::response::ApiResponse<crate::commands::config::SaveOutcome>, ()>,
+) -> NativeRoutingMenuEffect<'_> {
+    use crate::commands::config::SaveOutcome;
+    use NativeRoutingMenuEffect::*;
+
+    let Ok(response) = result else {
+        return ReportUnknownFailure;
+    };
+    if !response.success {
+        return ReportResponseFailure(response);
+    }
+    match response.data.as_ref() {
+        Some(SaveOutcome::NeedsManual { .. } | SaveOutcome::BlockedByPending) => RevealForReview,
+        Some(
+            SaveOutcome::Conflict { .. }
+            | SaveOutcome::Retryable { .. }
+            | SaveOutcome::Rejected { .. },
+        ) => ReportUnknownFailure,
+        Some(SaveOutcome::Saved { .. }) | None => Silent,
+    }
+}
+
 /// Linux 原生菜单动作执行（副作用腿）。
 ///
 /// 业务动作**复用 `commands::*` 里那几个 `#[tauri::command]` 函数本体**，不另写一份：它们同时也是浮层
@@ -1192,7 +1223,6 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
         }
         // Routing uses the same native hot admission as the custom tray.
         MenuAction::Routing(mode) => {
-            use crate::commands::config::SaveOutcome;
             let Ok(mode) = serde_json::from_value(serde_json::json!(mode)) else {
                 return;
             };
@@ -1201,34 +1231,15 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                 let state = app.state::<AppRuntime>();
                 let response = commands::config::config_update_mode(app.clone(), state, mode).await;
                 let lang = i18n::app_lang(&app);
-                match response {
-                    Ok(response) => {
-                        if notify_menu_response_failure(
-                            &app,
-                            lang,
-                            i18n::key::TRAY_GROUP_MODE,
-                            &response,
-                        ) {
-                            return;
-                        }
-                        match response.data {
-                            Some(
-                                SaveOutcome::NeedsManual { .. } | SaveOutcome::BlockedByPending,
-                            ) => show_main_window(&app),
-                            Some(
-                                SaveOutcome::Conflict { .. }
-                                | SaveOutcome::Retryable { .. }
-                                | SaveOutcome::Rejected { .. },
-                            ) => notify_menu_action_error(
-                                &app,
-                                lang,
-                                i18n::key::TRAY_GROUP_MODE,
-                                &i18n::t(lang, i18n::key::NATIVE_UNKNOWN_ERROR),
-                            ),
-                            _ => {}
-                        }
+                match native_routing_menu_effect(&response) {
+                    NativeRoutingMenuEffect::Silent => {}
+                    NativeRoutingMenuEffect::RevealForReview => show_main_window(&app),
+                    NativeRoutingMenuEffect::ReportResponseFailure(response) => {
+                        notify_menu_response_failure(
+                            &app, lang, i18n::key::TRAY_GROUP_MODE, response,
+                        );
                     }
-                    Err(()) => notify_menu_action_error(
+                    NativeRoutingMenuEffect::ReportUnknownFailure => notify_menu_action_error(
                         &app,
                         lang,
                         i18n::key::TRAY_GROUP_MODE,
