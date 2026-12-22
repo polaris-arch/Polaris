@@ -42,6 +42,61 @@ mod checks {
     }
 
     #[test]
+    fn home_traffic_rates_have_localized_direction_labels_without_button_roles() {
+        use i_slint_backend_testing::AccessibleRole;
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
+        };
+
+        let app = set_up(1, 390);
+        let role = |label: &str| {
+            let matches = ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_all();
+            assert_eq!(matches.len(), 1, "one labeled rate for {label}");
+            assert_eq!(matches[0].accessible_role(), Some(AccessibleRole::Text));
+            assert!(matches[0].size().width > 0.0);
+        };
+        let mut state = HomeApplicationState::default();
+        state.observe_core(
+            CorePhase::Running(CoreRun {
+                generation: 8,
+                pid: 11,
+                started_at: 1,
+            }),
+            ExitLabel::Direct,
+        );
+        state.observe_rates(RateSample {
+            generation: 8,
+            observed_at_ms: 1_000,
+            measured: Some((1_048_576, 0)),
+        });
+        let mut cursor = HomeViewCursor::default();
+        app.set_home(binding::model(&state.view_since_at(&mut cursor, 1_000).unwrap()));
+        let languages = [
+            (0, "下载", "上传"),
+            (1, "Download", "Upload"),
+            (2, "下載", "上傳"),
+            (3, "Загрузка", "Отдача"),
+            (4, "دریافت", "ارسال"),
+        ];
+
+        for (language, down, up) in languages {
+            app.set_language(language);
+            role(&format!("{down} 0 B/s"));
+            role(&format!("{up} 1.00 MB/s"));
+        }
+
+        app.set_home(binding::model(&state.view_since_at(&mut cursor, 3_001).unwrap()));
+        for (language, down, up) in languages {
+            app.set_language(language);
+            role(&format!("{down} —"));
+            role(&format!("{up} —"));
+        }
+        assert!(buttons(&app).is_empty());
+    }
+
+    #[test]
     fn release_rail_settings_shows_language_and_theme_without_edit_controls() {
         let app = set_up(1, 1060);
         app.set_settings_enabled(true);

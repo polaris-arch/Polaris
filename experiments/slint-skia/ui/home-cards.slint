@@ -115,8 +115,22 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
         HorizontalLayout {
             spacing: SharedDesign.sp-4;
             alignment: root.rtl ? end : start;
-            Text { text: "↓ " + (root.fixture ? root.download-text : root.home.download); color: root.ink.dn; font-size: 14px; }
-            Text { text: "↑ " + (root.fixture ? root.upload-text : root.home.upload); color: root.ink.up; font-size: 14px; }
+            Text {
+                property <string> rate: root.fixture ? root.download-text : root.home.download;
+                text: "↓ " + self.rate;
+                color: root.ink.dn;
+                font-size: 14px;
+                accessible-role: text;
+                accessible-label: root.labels.traffic-download + " " + self.rate;
+            }
+            Text {
+                property <string> rate: root.fixture ? root.upload-text : root.home.upload;
+                text: "↑ " + self.rate;
+                color: root.ink.up;
+                font-size: 14px;
+                accessible-role: text;
+                accessible-label: root.labels.traffic-upload + " " + self.rate;
+            }
         }
     }
 }
