@@ -2309,20 +2309,8 @@ fn schedule_popup_auto_close(updater: &Arc<UpdaterRuntime>, receipt: Option<Popu
     let Some(receipt) = receipt else {
         return;
     };
-    // A display timer is not another runtime owner. It may only complete
-    // against the originating updater if the application still owns it.
-    let updater = Arc::downgrade(updater);
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(receipt.delay()).await;
-        let Some(updater) = updater.upgrade() else {
-            return;
-        };
-        match updater.dismiss_terminal_popup(receipt) {
-            Ok(true) => {}
-            Ok(false) => log::debug!("自动关窗跳过：终态已被替换"),
-            Err(e) => log::debug!("终态自动关窗失败: {e}"),
-        }
-    });
+    let web_executor = tauri::async_runtime::handle();
+    updater.schedule_terminal_popup_dismissal(web_executor.inner(), receipt);
 }
 
 /// 开 mini 更新弹窗（主动唤起入口；供检查到新版本后调用）。

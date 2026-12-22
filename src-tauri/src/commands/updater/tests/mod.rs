@@ -1370,8 +1370,18 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     assert!(publication.contains("publish_operation(operation, state)"));
     assert!(!publication.contains("AppHandle"));
 
-    let timer = top_level_fn_body(src(), "fn schedule_popup_auto_close(");
-    let borrow = timer.find("Arc::downgrade(updater)").unwrap();
+    let adapter = top_level_fn_body(src(), "fn schedule_popup_auto_close(");
+    let some = adapter.find("let Some(receipt) = receipt").unwrap();
+    let handle = adapter.find("tauri::async_runtime::handle()").unwrap();
+    let submit = adapter.find("schedule_terminal_popup_dismissal(web_executor.inner(), receipt)").unwrap();
+    assert!(some < handle && handle < submit);
+    assert!(!adapter.contains("tokio::time"));
+    assert!(!adapter.contains("dismiss_terminal_popup"));
+    let timer = crate::commands::guard_scan::impl_method_body(&runtime, "    pub(crate) fn schedule_terminal_popup_dismissal(");
+    assert!(timer.contains("executor.spawn(async move"));
+    assert!(!timer.contains("tauri::"));
+    assert!(!timer.contains("Handle::current"));
+    let borrow = timer.find("Arc::downgrade(self)").unwrap();
     let wait = timer.find("tokio::time::sleep(receipt.delay()).await").unwrap();
     let load = timer.find("updater.upgrade()").unwrap();
     let close = timer.find("updater.dismiss_terminal_popup(receipt)").unwrap();

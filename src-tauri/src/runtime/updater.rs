@@ -415,6 +415,29 @@ impl UpdaterRuntime {
         receipt.dismiss(&mut slot, action, || transport.enqueue_close())
     }
 
+    /// Schedule the original terminal receipt on the active host's executor.
+    /// Queuing a close is not a physical window destruction receipt.
+    pub(crate) fn schedule_terminal_popup_dismissal(
+        self: &Arc<Self>,
+        executor: &tokio::runtime::Handle,
+        receipt: PopupAutoClose,
+    ) {
+        // A display timer is not another runtime owner. It may only complete
+        // against the originating updater if the application still owns it.
+        let updater = Arc::downgrade(self);
+        drop(executor.spawn(async move {
+            tokio::time::sleep(receipt.delay()).await;
+            let Some(updater) = updater.upgrade() else {
+                return;
+            };
+            match updater.dismiss_terminal_popup(receipt) {
+                Ok(true) => {}
+                Ok(false) => log::debug!("自动关窗跳过：终态已被替换"),
+                Err(e) => log::debug!("终态自动关窗失败: {e}"),
+            }
+        }));
+    }
+
     /// Match the exact terminal publication and enqueue its close under the
     /// same owner lock. Transport callbacks must not run inside this lock.
     pub(crate) fn dismiss_terminal_popup(&self, receipt: PopupAutoClose) -> Result<bool, String> {
