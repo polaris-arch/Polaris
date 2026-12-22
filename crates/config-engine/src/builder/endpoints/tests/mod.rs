@@ -19,7 +19,7 @@ fn wg_endpoint_basic() {
         ..Default::default()
     }));
     let dial = crate::builder::helpers::get_node_dial_domain_resolver("dns-bootstrap", false);
-    let ep = build_wireguard_endpoint(&s, "tag-w1", Some(&dial), "linux", None).unwrap();
+    let ep = build_wireguard_endpoint(&s, "tag-w1", Some(&dial), None).unwrap();
     assert_eq!(ep.type_field, "wireguard");
     assert_eq!(ep.mtu, Some(1408));
     assert_eq!(ep.peers.as_ref().unwrap()[0].address, "1.2.3.4");
@@ -47,7 +47,7 @@ fn wg_unroutable_errors() {
         allowed_ips: vec![],         // 无具体段
         ..Default::default()
     }));
-    assert!(build_wireguard_endpoint(&s, "tag", None, "linux", None).is_err());
+    assert!(build_wireguard_endpoint(&s, "tag", None, None).is_err());
 }
 
 #[test]
@@ -169,15 +169,10 @@ fn wg_endpoint_never_sets_taildrop_directory() {
         })),
         ..Default::default()
     };
-    let ep = build_wireguard_endpoint(&s, "tag-w1", None, "linux", None).unwrap();
+    let ep = build_wireguard_endpoint(&s, "tag-w1", None, None).unwrap();
     assert_eq!(ep.taildrop_directory, None);
 }
 
-/// 落盘态直达生成器：`reverseMesh:true` 的 WARP 节点**不得**发出 `system:true` / 接口名。
-///
-/// 谓词单测（`endpoint_routes.rs`）只钉判据；这条钉的是**发射面** —— 判据与 `ep.system`
-/// 之间的接线断了（比如有人把 `ep.system = Some(uses_system)` 改成 `Some(reverse_mesh)`），
-/// 谓词测试照绿，而磁盘上的 WARP 节点照样 FATAL。
 #[test]
 fn warp_endpoint_policy_differs_from_plain_wireguard() {
     fn wg(address: &str) -> ServerConfig {
@@ -191,31 +186,22 @@ fn warp_endpoint_policy_differs_from_plain_wireguard() {
                 private_key: Some("priv".into()),
                 peer_public_key: Some("pub".into()),
                 local_address: vec!["172.16.0.2/32".into()],
-                reverse_mesh: Some(true),
                 ..Default::default()
             })),
             ..Default::default()
         }
     }
 
-    // 非 darwin 才会下发接口名 → 用 linux 让「接口名也没漏出去」这条断言有意义。
-    let warp = build_wireguard_endpoint(
-        &wg("engage.cloudflareclient.com"),
-        "tag",
-        None,
-        "linux",
-        None,
-    )
-    .expect("WARP endpoint 应能构建");
-    assert_eq!(warp.system, Some(false), "WARP 不得发 system:true");
+    let warp = build_wireguard_endpoint(&wg("engage.cloudflareclient.com"), "tag", None, None)
+        .expect("WARP endpoint 应能构建");
+    assert_eq!(warp.system, Some(false));
     assert_eq!(warp.name, None, "WARP 不得占用内核接口名");
     assert_eq!(warp.mtu, Some(crate::warp::WARP_MTU));
 
-    // 反向对照：同样的 reverseMesh:true，普通 WG 仍应发 system:true + 接口名。
-    let plain = build_wireguard_endpoint(&wg("vpn.example.com"), "tag", None, "linux", None)
+    let plain = build_wireguard_endpoint(&wg("vpn.example.com"), "tag", None, None)
         .expect("普通 WG endpoint 应能构建");
-    assert_eq!(plain.system, Some(true));
-    assert_eq!(plain.name.as_deref(), Some(WG_SYSTEM_INTERFACE_NAME));
+    assert_eq!(plain.system, Some(false));
+    assert!(plain.name.is_none());
     assert_eq!(plain.mtu, Some(1408));
 
     // 用户显式设置始终优先于协议缺省值。
@@ -223,7 +209,7 @@ fn warp_endpoint_policy_differs_from_plain_wireguard() {
     let settings = custom.wireguard_settings.as_mut().unwrap();
     settings.mtu = Some(1360);
     settings.persistent_keepalive = Some(0);
-    let custom = build_wireguard_endpoint(&custom, "tag", None, "linux", None)
+    let custom = build_wireguard_endpoint(&custom, "tag", None, None)
         .expect("显式 MTU 的 WARP endpoint 应能构建");
     assert_eq!(custom.mtu, Some(1360));
     assert_eq!(

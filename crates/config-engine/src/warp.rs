@@ -1,24 +1,6 @@
 //! Cloudflare WARP 节点身份判定（`ui/src/domain/warp.ts` 的 Rust 对应物）。
 //!
-//! # 为什么这个谓词必须在 Rust 侧有一份
-//!
-//! 渲染端 `isWarpServer` 原本被标注为「Rust 侧无对应物，漂移后果止于 UI」——**那个前提在
-//! `meshUsesSystemInterface` 上不成立**。config-engine 是 `system:true` 的**唯一发射方**，
-//! 而落盘的 `servers[]` 有三条**不经渲染端**的入口（导入配置 / 手改 config.json /
-//! 从 上游 迁移的配置）。于是：磁盘上一个 `protocol:"wireguard" + reverseMesh:true` 的
-//! WARP 节点 ⇒ Rust `mesh_uses_system_interface` 返 true ⇒ endpoint 带 `system:true` ⇒
-//! 与主 TUN 抢内核 utun ⇒ `post-start endpoint/wireguard[...]: Connect: resource busy`
-//! **FATAL，整个内核起不来**（真机实证记于 `ui/src/domain/warp.ts` 的 `isWarpServer` 文档）。
-//! 前端那道否决（`ui/src/domain/endpoint-routes.ts` 的 `meshUsesSystemInterface`）挡不住这三条腿。
-//!
-//! # 判据与前端逐字同源
-//!
-//! 三个字段、同样的短路顺序：`protocol == wireguard` → `wireguardSettings.warpDevice` 存在 →
-//! `address` 含 [`WARP_ENDPOINT_DOMAIN`]。**兜底那条不可省**：老 WARP 节点（含从 上游 迁来的）
-//! 没有 `warpDevice` 自删凭据标记，只认标记会漏判 —— 而漏判的后果正是上面那条 FATAL。
-//!
-//! 两侧不漂移由 `ui/src/contracts/warp-veto-parity.test.ts` 这道跨语言门守（读两边源码对字段集
-//! 与常量字面量，并断言两侧的否决接线仍在）。
+//! 与 UI 共用判据。早期 WARP 节点没有 warpDevice，仍需用地址识别正确的 MTU 和出口行为。
 //!
 //! # 常量归属
 //!

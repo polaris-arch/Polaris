@@ -222,7 +222,9 @@ fn two_tailscale_userspace_nodes_survive_real_save_load() {
         "tunConfig": {"mtu":1400,"autoRoute":true,"strictRoute":false},
         "servers": [
             {"id":"ts-a", "name":"Tailnet A", "protocol":"tailscale",
-             "tailscaleSettings":{"reverseMesh":false,"controlUrl":"https://a.example"}},
+             "bindInterface":"en0", "meshInboundPolicy":{"mode":"block"},
+             "tailscaleSettings":{"reverseMesh":true,"controlUrl":"https://a.example",
+             "system_interface":true,"system_interface_name":"legacy","advertiseRoutes":["10.40.0.0/24"]}},
             {"id":"ts-b", "name":"Tailnet B", "protocol":"tailscale",
              "tailscaleSettings":{"reverseMesh":false,"controlUrl":"https://b.example"}}
         ]
@@ -234,6 +236,17 @@ fn two_tailscale_userspace_nodes_survive_real_save_load() {
     assert_eq!(nodes.len(), 2);
     assert_eq!(nodes[0]["id"], "ts-a");
     assert_eq!(nodes[1]["id"], "ts-b");
+    assert_eq!(nodes[0]["bindInterface"], "en0");
+    assert_eq!(nodes[0]["meshInboundPolicy"]["mode"], "block");
+    assert_eq!(
+        nodes[0]["tailscaleSettings"]["advertiseRoutes"][0],
+        "10.40.0.0/24"
+    );
+    for settings in nodes.iter().map(|s| &s["tailscaleSettings"]) {
+        assert!(settings.get("reverseMesh").is_none());
+        assert!(settings.get("system_interface").is_none());
+        assert!(settings.get("system_interface_name").is_none());
+    }
     assert_eq!(
         nodes[1]["tailscaleSettings"]["controlUrl"],
         "https://b.example"

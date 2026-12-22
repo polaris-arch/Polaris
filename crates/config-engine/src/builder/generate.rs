@@ -26,7 +26,6 @@ use crate::builder::dns::{
     build_dns_config, default_region_dns_geo_tags, node_domains, DnsConfigDeps,
     NODE_DOMAINS_RULE_SET_TAG,
 };
-use crate::builder::endpoint_routes::mesh_system_interface_available;
 use crate::builder::helpers::{build_id_to_tag_map, ServerLike};
 use crate::builder::inbounds::{build_inbounds, InboundsDeps};
 use crate::builder::log::{build_log_config, LogBuildDeps, LogConfigInput};
@@ -166,7 +165,7 @@ pub struct GenerateConfigDeps {
     /// Runtime selected Linux Helper execution as the resolved owner. False for
     /// exported configs and non-Helper paths; not a successful takeover receipt.
     pub linux_resolved_external: bool,
-    /// process.platform（neighbor match / mesh system 门控 / log output 谓词）。
+    /// process.platform（neighbor match / log output 谓词）。
     pub platform: String,
     /// 编译目标 arch（outbound tls_spoof 门控）。
     pub arch: String,
@@ -604,15 +603,10 @@ fn generate_base_config(
 
     // ── 4. buildOutbounds（L3501-3515，先行）────────────────────────────────────
     // 产 pendingEndpoints / pendingRuleSelectors，供 route/dns 消费。
-    // 接管方式取**本平台生效值**（[`ProxyModeType::effective_on`]）。
-    //
-    let system_interface_available =
-        mesh_system_interface_available(config.proxy_mode_type, &deps.platform);
     let mut outbounds_deps = OutboundsDeps {
         platform: deps.platform.clone(),
         arch: deps.arch.clone(),
         gate_invalid_nodes: std::collections::BTreeMap::new(),
-        system_interface_available,
         probe_pool_ports: deps.probe_pool_ports.clone(),
         tailscale_state_dir_prefix: deps.tailscale_state_dir_prefix.clone(),
         has_cronet_lib: deps.has_cronet,

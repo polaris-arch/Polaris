@@ -96,15 +96,11 @@ impl ProxyModeType {
     /// | `builder::log` | `log.output` 落不落盘 | 一条核日志都不落盘（导出诊断是空的） |
     /// | `builder::dns` INV-1 | 节点解析器 `system` 档 | 退回 `dns-local`，防自递归那条腿关掉 |
     /// | `builder::dns` `win_loop_risk` | Win DNS 死环防护 | 今天无差异（合取项写死 win32） |
-    /// | `builder::generate` | `system_interface_available` | 今天无差异（合取项是 mesh 平台允许清单） |
-    ///
-    /// 后两格今天接不接入结果逐字相同，**仍然接**：留例外就要靠人逐处复核「这个例外今天还成立
-    /// 吗」，而 `mesh_system_supported_on_platform` 是个会变的函数，不是写死在同一行里的字面量。
     ///
     /// # iOS（2026-09-06 加变体时答的题）
     ///
     /// 答案同 Android（恒 `Tun`），**理由不同**，逐条见函数体里 `Platform::Ios` 臂上的注释。
-    /// 上表六格对 iOS 逐格同样成立：核在 NE 扩展进程内、tun fd 由 `NEPacketTunnelProvider`
+    /// 上表各项对 iOS 逐格同样成立：核在 NE 扩展进程内、tun fd 由 `NEPacketTunnelProvider`
     /// 授予，「系统代理」与「手动」两档在 iOS 上同样没有承载物。
     ///
     /// **未验证**：上表第二行 `auto_detect_interface` 在 Android 上的机制是接 `VpnService

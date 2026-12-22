@@ -221,7 +221,6 @@ fn wireguard_absent_and_zero_keepalive_remain_disabled() {
             &r.servers[0],
             "wg",
             None,
-            "linux",
             None,
         )
         .unwrap();

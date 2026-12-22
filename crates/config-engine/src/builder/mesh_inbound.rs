@@ -4,18 +4,14 @@
 
 use std::collections::BTreeMap;
 
-use crate::builder::system_interfaces::endpoint_requests_system_interface;
+use crate::builder::endpoint_routes::strip_catch_all;
 use crate::singbox::{DnsRule, Endpoint, OneOrMany, RouteRule, SingBoxConfig};
 use crate::user_config::app_config::UserConfig;
 use crate::user_config::rules::parse_port_values;
 use crate::user_config::server_config::{
     lands_in_endpoints, validate_mesh_inbound_policy, MeshInboundGrant, MeshInboundNetwork,
-    MeshInboundPolicy, MeshInboundTarget,
+    MeshInboundPolicy, MeshInboundTarget, Protocol,
 };
-
-/// 上层只据此固定生成错误分类，绝不解析自由文本或内核 stderr。
-pub const SYSTEM_INTERFACE_POLICY_ERROR: &str =
-    "mesh-inbound-system-interface-requires-external-firewall";
 
 fn ingress(tag: &str) -> OneOrMany<String> {
     OneOrMany::Many(vec![tag.to_owned()])
@@ -44,7 +40,7 @@ fn legacy_local_direct(tag: &str) -> RouteRule {
 }
 
 /// 原有 DNS sniff/hijack 与用户 traffic/app 规则之后、通用出口与 mesh force-route 之前插入。
-/// 只依据 outbounds builder 已发射的 endpoint；未发射/system/WARP 都没有可承接的用户态入站。
+/// 仅处理已发射的组网端点，排除只承载出站的 WARP。
 pub(crate) fn legacy_userspace_local_routes(
     config: &UserConfig,
     id_to_tag: &BTreeMap<String, String>,
@@ -60,8 +56,10 @@ pub(crate) fn legacy_userspace_local_routes(
         })
         .filter_map(|server| {
             let tag = id_to_tag.get(&server.id)?;
-            let endpoint = emitted.iter().find(|endpoint| &endpoint.tag == tag)?;
-            (!endpoint_requests_system_interface(endpoint)).then(|| legacy_local_direct(tag))
+            emitted
+                .iter()
+                .any(|endpoint| &endpoint.tag == tag)
+                .then(|| legacy_local_direct(tag))
         })
         .collect()
 }
@@ -115,9 +113,9 @@ pub fn apply_mesh_inbound_policies(
     let mut dns_head = Vec::new();
     let mut local_endpoints = Vec::new();
     for server in &config.servers {
-        let Some(policy) = server.mesh_inbound_policy.as_ref() else {
+        if server.mesh_inbound_policy.is_none() && server.protocol != Protocol::Tailscale {
             continue;
-        };
+        }
         validate_mesh_inbound_policy(server).map_err(str::to_owned)?;
         let Some(tag) = id_to_tag.get(&server.id) else {
             // 被 detour/配置门剔除的节点没有可接收的 endpoint；既有 invalid report 负责告知。
@@ -131,9 +129,22 @@ pub fn apply_mesh_inbound_policies(
             // 未发射的 endpoint 无入站路径（已由构造门另行报告），不发孤儿授权规则。
             continue;
         };
-        if endpoint_requests_system_interface(endpoint) {
-            return Err(SYSTEM_INTERFACE_POLICY_ERROR.into());
-        }
+        let Some(policy) = &server.mesh_inbound_policy else {
+            // 只转交本端向组网发布的具体子网。接收的路由和出口节点的默认路由不授予入站。
+            // 先于通用 DNS 劫持和组网强制路由，避免把服务请求送回来的隧道。
+            let subnets = strip_catch_all(endpoint.advertise_routes.as_deref().unwrap_or_default());
+            if !subnets.is_empty() {
+                route_head.push(RouteRule {
+                    inbound: Some(ingress(tag)),
+                    ip_cidr: Some(subnets),
+                    network: Some(vec!["tcp".into(), "udp".into()]),
+                    action: Some("route".into()),
+                    outbound: Some("direct".into()),
+                    ..RouteRule::default()
+                });
+            }
+            continue;
+        };
         local_endpoints.push(tag.clone());
         if let MeshInboundPolicy::Allowlist { rules } = policy {
             for rule in rules
@@ -162,7 +173,7 @@ pub fn apply_mesh_inbound_policies(
             }
         }
         route_head.push(reject(tag, None));
-        // NewDNSPacket 不走 route；先于缓存与通用 DNS 规则拒绝该 endpoint 的解析请求。
+        // 允许的 53 端口走上方服务规则。若进入 Core 解析路径，仍不能借用本机的解析缓存。
         dns_head.push(DnsRule {
             inbound: Some(ingress(tag)),
             action: Some("reject".into()),

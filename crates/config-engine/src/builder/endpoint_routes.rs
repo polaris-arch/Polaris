@@ -6,7 +6,6 @@
 
 #![forbid(unsafe_code)]
 
-use polaris_helper_proto::Platform;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::builder::custom_rule_files::rule_file_base_with_prefix;
@@ -18,7 +17,6 @@ use crate::user_config::rule::{Rule, RuleAction};
 use crate::user_config::server_config::{
     declares_mesh_routes, is_mesh_node, lands_in_endpoints, Protocol, ServerConfig,
 };
-use crate::user_config::ProxyModeType;
 
 mod mesh_route_report;
 pub use mesh_route_report::{
@@ -149,14 +147,10 @@ pub fn force_route_emission_order_key(
     u8::from(!has_observed_tailnet_cidrs(server, observed))
 }
 
-/// System 模式内核接口固定名（TS）。原 上游 `polaris-ts`，改名 `polaris-ts`（§D.2 品牌改名）。
-pub const TS_SYSTEM_INTERFACE_NAME: &str = "polaris-ts";
-
-/// System 模式内核接口固定名（WG）。原 上游 `polaris-wg`，改名 `polaris-wg`。
-pub const WG_SYSTEM_INTERFACE_NAME: &str = "polaris-wg";
-
 fn is_catch_all(c: &str) -> bool {
-    FULL_TUNNEL_CIDRS.contains(&c.trim())
+    c.trim()
+        .split_once('/')
+        .is_some_and(|(_, mask)| mask.parse::<u8>() == Ok(0))
 }
 
 /// 剥离全网段（catch-all），仅留具体段。上游 `stripCatchAll`。
@@ -262,34 +256,6 @@ pub fn mesh_always_routes_subnets(server: &ServerConfig) -> bool {
     }
 }
 
-/// 组网节点是否启用 system 内核接口（reverseMesh）。上游 `meshUsesSystemInterface`。
-/// WG：reverseMesh（WARP 否决）；TS：reverseMesh。
-pub fn mesh_uses_system_interface(server: &ServerConfig) -> bool {
-    match server.protocol {
-        Protocol::Wireguard => {
-            // WARP 恒否决：它是 anycast 出口、不是子网路由器，不可被反向访问，system 对它无意义；
-            // 而 `system:true` 会与主 TUN / 另一 System 接口抢内核 utun →
-            // `post-start endpoint/wireguard[Cloudflare WARP]: Connect: resource busy` **FATAL**。
-            // 判据与前端 `isWarpServer` 同源（见 crate::warp）——导入配置 / 手改 config.json /
-            // 上游 迁移这三条腿不经渲染端，前端那道否决在这里挡不住。
-            if crate::warp::is_warp_server(server) {
-                return false;
-            }
-            server
-                .wireguard_settings
-                .as_ref()
-                .and_then(|w| w.reverse_mesh)
-                .unwrap_or(false)
-        }
-        Protocol::Tailscale => server
-            .tailscale_settings
-            .as_ref()
-            .and_then(|t| t.reverse_mesh)
-            .unwrap_or(false),
-        _ => false,
-    }
-}
-
 /// 组网节点是否承载全隧道默认出口（= 允许外网）。上游 `meshNodeCarriesFullTunnel`。
 pub fn mesh_node_carries_full_tunnel(server: &ServerConfig) -> bool {
     mesh_allows_internet(server)
@@ -325,43 +291,6 @@ pub fn is_mesh_node_unroutable(server: &ServerConfig) -> bool {
     } else {
         false
     }
-}
-
-/// 平台是否支持组网 System 内核接口（**允许清单**：只有 mac / linux 支持）。
-/// 上游 `meshSystemSupportedOnPlatform`。
-///
-/// **本函数与 `polaris_mesh::mesh_system_supported_on_platform` 是同一条判据的两份实现**（入参一个
-/// 是 `std::env::consts::OS` 直传串、一个是 `Platform` 枚举），两份必须同答，否则会出现「config
-/// 生成侧认为 System 可用、出口路由状态机认为不可用」这种半开状态。2026-09-04 K10 给 Android 补
-/// 禁令时两份一起改，理由（无 `CAP_NET_ADMIN`、只有一个由 `VpnService` 授予的 tun fd）见枚举版
-/// 的函数文档，此处不复述。**两份同答由 `crates/mesh/src/exit_route/tests/mod.rs` 的
-/// `mesh_system_support_agrees_with_the_platform_string_form` 逐名对拍钉死**，不再靠人记。
-///
-/// # 为什么从「禁止清单」改成「允许清单」（2026-09-05）
-///
-/// 旧写法是 `!= "win32" && != "android"` —— 一条禁止清单，于是**任何没被点名的串都得到 `true`**。
-/// 那是枚举版 `Platform::Other => true` 在字符串轴上的同一个缺陷：不认识的平台默认被当成支持，
-/// 而这条路在 Android 上导致过整个内核起不来。取舍与代价不对称的完整论证见枚举版函数文档，
-/// 此处只记两条本轴独有的事实：
-///
-/// 1. **禁止清单在这里还多一个别名洞**：本函数收的是 上游 `process.platform` 风格串
-///    （`win32` / `darwin` / `linux`），而 `std::env::consts::OS` 的原值是 `windows` / `macos`。
-///    生产入参全部经 `runtime/proxy/platform_contracts.rs::platform_tag()` 映射过（故线上未触发），
-///    但只要有一处忘了映射直传 `"windows"`，旧写法就会对 **Windows** 答 `true` —— 而 Windows 正是
-///    它想禁的那个平台。允许清单没有这个形态的洞：漏映射的结果是 `false`（安全侧）。
-/// 2. 允许清单里同时收 `"darwin"` 与 `"macos"`（以及不收 `"windows"`）不是冗余，是与
-///    [`Platform::parse`](polaris_helper_proto::Platform::parse) 的别名表对齐 —— 上面那条对拍门
-///    正是按 `parse` 的全部字面量逐名比对两份实现的。
-pub fn mesh_system_supported_on_platform(platform: &str) -> bool {
-    matches!(
-        platform.to_ascii_lowercase().as_str(),
-        "darwin" | "macos" | "linux"
-    )
-}
-
-pub fn mesh_system_interface_available(mode: ProxyModeType, platform: &str) -> bool {
-    mode.effective_on(Platform::parse(platform)).is_tun()
-        && mesh_system_supported_on_platform(platform)
 }
 
 /// 该组网节点的 force-route 段本轮是否应发射。上游 `shouldForceRouteSubnets`。
@@ -774,23 +703,8 @@ fn custom_endpoint_carries_traffic(raw: &serde_json::Value) -> bool {
     }
 }
 
-/// custom-endpoint 承载流量的语义键集合。上游 `CARRY_TRAFFIC_KEYS`。
-///
-/// ⚠️ **这个集合的覆盖面由「内核支持哪些端点类型」决定，不由「写它时手边有哪些类型」决定。**
-/// 2026-08-11 补 OpenVPN 三键前，全表都是 WireGuard / Tailscale 的词汇 —— 而随包核
-/// （1.14.0-beta.12，tags 含 `with_openvpn` / `with_openconnect`）的 `$defs/Endpoint` 有 5 支：
-/// wireguard / tailscale / openconnect / openvpn-client / openvpn-server。逐支对过：
-///   · openconnect —— 路由类键只有 `system`，**原表已覆盖**；
-///   · openvpn-client —— 另有 `redirect_gateway`（OpenVPN 的全隧道开关，等价 WG 的
-///     `allowed_ips: 0.0.0.0/0`）、`redirect_private`、`route_no_pull`，**原表一个都不认**。
-///
-/// 补进来**不要求**先证明「`redirect_gateway:true` 且 `system:false` 时内核是否真独立导流」：
-/// 本判据的既定安全方向是「过度纳入只多一次重启、绝不错跳」，而漏纳入的后果写在调用点
-/// （`can_skip_restart_for_added_unreferenced` 那段）—— 走 defer 腿不重启、核继续用旧参数出网
-/// 且无任何提示。不确定时按方向站队，不是按证据强弱站队。
+/// 自定义用户态端点中影响选路的选项。
 const CARRY_TRAFFIC_KEYS: &[&str] = &[
-    "system",
-    "system_interface",
     "allowed_ips",
     "routes",
     "route_address",
@@ -834,7 +748,7 @@ fn selected_server_precludes_selector_fallback(s: &ServerConfig) -> bool {
     match s.protocol {
         Protocol::Naive => true,
         Protocol::Wireguard => {
-            crate::builder::endpoints::build_wireguard_endpoint(s, "", None, "", None).is_ok()
+            crate::builder::endpoints::build_wireguard_endpoint(s, "", None, None).is_ok()
         }
         Protocol::Tailscale => s
             .tailscale_settings

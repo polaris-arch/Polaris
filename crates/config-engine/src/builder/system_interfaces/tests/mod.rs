@@ -13,6 +13,7 @@ fn system_requests_include_typed_extra_and_conflicting_fields() {
             }
             endpoint.extra.insert(field.into(), json!(extra));
             assert!(endpoint_requests_system_interface(&endpoint));
+            assert!(ensure_userspace_endpoints(&[endpoint]).is_err());
         }
         let raw = json!({field: true, "type": "custom", "tag": "custom"});
         assert!(raw_endpoint_requests_system_interface(&raw));
@@ -27,32 +28,7 @@ fn system_requests_include_typed_extra_and_conflicting_fields() {
     assert!(!raw_endpoint_requests_system_interface(
         &json!({"system": "true"})
     ));
-    assert!(ensure_managed_system_interfaces(&[userspace], false).is_ok());
-}
-
-#[test]
-fn unmanaged_errors_identify_only_actual_system_endpoints() {
-    let endpoints = [
-        Endpoint {
-            tag: "OC".into(),
-            system: Some(true),
-            ..Default::default()
-        },
-        Endpoint {
-            tag: "OV".into(),
-            extra: json!({"system":true}).as_object().unwrap().clone(),
-            ..Default::default()
-        },
-        Endpoint {
-            tag: "userspace".into(),
-            system: Some(false),
-            ..Default::default()
-        },
-    ];
-    let error = ensure_managed_system_interfaces(&endpoints, false).unwrap_err();
-    assert!(error.contains("[OC, OV]"));
-    assert!(!error.contains("userspace"));
-    assert!(ensure_managed_system_interfaces(&endpoints, true).is_ok());
+    assert!(ensure_userspace_endpoints(&[userspace]).is_ok());
 }
 
 #[test]
@@ -79,11 +55,11 @@ fn android_final_json_guard_matches_native_fixture_cases() {
         match case["outcome"].as_str().unwrap() {
             "invalid" => assert!(parsed.is_err(), "{name}"),
             "allowed" => assert!(
-                ensure_android_supported_endpoints(&parsed.unwrap()).is_ok(),
+                ensure_userspace_endpoints(&parsed.unwrap()).is_ok(),
                 "{name}"
             ),
             "unsupported" => assert!(
-                ensure_android_supported_endpoints(&parsed.unwrap()).is_err(),
+                ensure_userspace_endpoints(&parsed.unwrap()).is_err(),
                 "{name}"
             ),
             other => panic!("unexpected fixture outcome: {other}"),

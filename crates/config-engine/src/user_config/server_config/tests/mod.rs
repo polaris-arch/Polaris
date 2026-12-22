@@ -45,19 +45,15 @@ fn mesh_inbound_explicit_policy_has_strict_scope_and_ports() {
         Err("mesh-inbound-unsupported-protocol")
     );
 
-    for network in ["udp", "both"] {
-        for port in ["53", "50-60", "0053"] {
+    for network in ["tcp", "udp", "both"] {
+        for port in ["53", "50-60", "0053", "1-65535"] {
             let policy = serde_json::json!({"mode":"allowlist","rules":[grant(network, &[port], "local", &[])]});
-            assert_eq!(
-                validate_mesh_inbound_policy(&inbound_server("tailscale", policy, "")),
-                Err("mesh-inbound-udp53-unsupported"),
+            assert!(
+                validate_mesh_inbound_policy(&inbound_server("tailscale", policy, "")).is_ok(),
                 "{network}/{port}"
             );
         }
     }
-    let tcp_dns =
-        serde_json::json!({"mode":"allowlist","rules":[grant("tcp", &["53"], "local", &[])]});
-    assert!(validate_mesh_inbound_policy(&inbound_server("tailscale", tcp_dns, "")).is_ok());
     let bad_port = serde_json::json!({"mode":"allowlist","rules":[grant("tcp", &["0", "65536"], "local", &[])]});
     assert_eq!(
         validate_mesh_inbound_policy(&inbound_server("tailscale", bad_port, "")),

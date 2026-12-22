@@ -1383,10 +1383,7 @@ fn parse_singbox_endpoints_unresolved(
 ///
 /// # 刻意不映射（非遗漏）
 ///
-/// - **`system` → `reverseMesh`**：`system:true` 要抢内核 utun（需提权、与主 TUN 冲突，
-///   `builder/endpoint_routes.rs:112-128` 记有 WARP 恒否决与 `resource busy` FATAL 实证）。
-///   外部文件不该能翻这个开关；且 wg-quick 导入腿同样恒 false（`wg-logic.ts:170`）。
-///   导入时保持用户态默认值；用户态并不禁止入站，是否可反向接入由路由与对端配置决定。
+/// - **`system`**：App 组网固定走用户态。入站能力由对端路由和本机入站策略决定。
 /// - **`listen_port` / `udp_timeout` / `name`**：`WireGuardSettings` 无落点；
 ///   导入汇合处应向用户报告这些字段未保留。
 ///
@@ -1425,6 +1422,7 @@ fn map_endpoint_vpn_client(
         "user_agent",
         "reported_os",
         "system",
+        "name",
         "domain_resolver",
         "detour",
     ];
@@ -1441,6 +1439,7 @@ fn map_endpoint_vpn_client(
         "mtu",
         "redirect_gateway",
         "system",
+        "name",
         "tls",
         "domain_resolver",
         "detour",
@@ -1563,7 +1562,6 @@ fn map_endpoint_vpn_client(
             allow_insecure_crypto: ep.get("allow_insecure_crypto").map(|v| bool_true(Some(v))),
             user_agent: str_ne(ep.get("user_agent")),
             reported_os: str_ne(ep.get("reported_os")),
-            system: ep.get("system").map(|v| bool_true(Some(v))),
             extra: endpoint_bag(ep, MODELED_OC),
         }));
     } else {
@@ -1590,7 +1588,6 @@ fn map_endpoint_vpn_client(
             auth: str_ne(ep.get("auth")),
             mtu: num_val(ep.get("mtu")),
             redirect_gateway: ep.get("redirect_gateway").map(|v| bool_true(Some(v))),
-            system: ep.get("system").map(|v| bool_true(Some(v))),
             tls: (ep.get("mode").and_then(Value::as_str) != Some("static_key")).then(|| {
                 OpenvpnTlsSettings {
                     certificate: pem("certificate"),

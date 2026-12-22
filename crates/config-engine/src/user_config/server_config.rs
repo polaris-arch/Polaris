@@ -206,8 +206,6 @@ pub struct WireGuardSettings {
     pub mtu: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workers: Option<u32>,
-    #[serde(rename = "reverseMesh", skip_serializing_if = "Option::is_none")]
-    pub reverse_mesh: Option<bool>,
     #[serde(rename = "warpDevice", skip_serializing_if = "Option::is_none")]
     pub warp_device: Option<crate::user_config::protocol_settings::WarpDevice>,
 }
@@ -263,7 +261,6 @@ pub const TAILSCALE_CANDIDATE_SETTINGS_FIELDS: &[&str] = &[
     "hostname",
     "ephemeral",
     "advertiseRoutes",
-    "reverseMesh",
     "advertiseTags",
     "sshServer",
     "relayServerPort",
@@ -308,8 +305,6 @@ pub struct TailscaleSettings {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub advertise_routes: Vec<String>,
-    #[serde(rename = "reverseMesh", skip_serializing_if = "Option::is_none")]
-    pub reverse_mesh: Option<bool>,
     #[serde(
         rename = "advertiseTags",
         default,
@@ -470,17 +465,6 @@ pub fn validate_mesh_inbound_policy(server: &ServerConfig) -> Result<(), &'stati
         } {
             return Err("mesh-inbound-target-cidr-invalid");
         }
-        if rule.network != MeshInboundNetwork::Tcp
-            && rule.ports.iter().any(|p| {
-                let token = p.trim();
-                let (start, end) = token.split_once('-').unwrap_or((token, token));
-                let start = start.parse::<u16>().unwrap_or(0);
-                let end = end.parse::<u16>().unwrap_or(0);
-                start <= 53 && 53 <= end
-            })
-        {
-            return Err("mesh-inbound-udp53-unsupported");
-        }
     }
     Ok(())
 }
@@ -634,8 +618,7 @@ pub struct ServerConfig {
     ///
     /// Tailscale 侧挂起 = `localBackend.EditPrefs(WantRunning: false)`，**等价 `tailscale down`**：
     /// 交出 tailnet 地址、停 MagicDNS 与 DERP，但**不清 state、不改 config**，恢复后身份不变。
-    /// 恢复分两条互斥的腿：`system_interface = true` 走引用恢复即主动 resume；用户态则是
-    /// `DialContext` / `ListenPacket` 开头的懒恢复（**第一笔流量到达时才连**）。
+    /// 用户态在第一笔流量触发 `DialContext` 或 `ListenPacket` 时恢复。
     ///
     /// # 缺省即不发射
     ///
