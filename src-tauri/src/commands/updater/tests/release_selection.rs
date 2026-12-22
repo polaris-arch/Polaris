@@ -48,11 +48,28 @@ fn actual_host_dispatch_selects_current_independently_of_available_newer_release
     );
     assert_eq!(current.sha256, Some("ab".repeat(32)));
 
-    // Verify the IPC command uses this same tested dispatch before constructing the response.
-    let source = src();
-    let command = &source[source.find("pub async fn update_check(").unwrap()..];
-    let command = &command[..command.find("\n}").unwrap()];
+    use crate::commands::guard_scan::top_level_fn_body;
+    let wrapper = top_level_fn_body(src(), "pub async fn update_check(");
+    let compact_wrapper: String = wrapper.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(compact_wrapper.contains("AppUpdateCheckRequest::from_ipc(app.package_info().version.to_string(),include_prerelease,include_current,)"));
+    assert_eq!(
+        wrapper
+            .matches("run_app_update_check(&state, request).await")
+            .count(),
+        1
+    );
+    let command = top_level_fn_body(src(), "pub(crate) async fn run_app_update_check(");
     let compact: String = command.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(!compact.contains("AppHandle"));
+    assert!(!compact.contains("State<"));
+    let platform = command.find("if !github_app_updates_supported()").unwrap();
+    let fetch = command
+        .find("fetch_releases_json(runtime, owner, repo).await")
+        .unwrap();
+    let custody = command
+        .find("runtime.updater().custody.select(info_v.clone())")
+        .unwrap();
+    assert!(platform < fetch && fetch < custody);
     assert!(compact.contains("check_requested_app_release(&body,&current,include_pre,include_current,skipped.as_deref(),(platform,arch,loose_form),)"));
     assert!(!compact.contains("=check_app_update("));
     assert!(compact.contains("\"hasUpdate\":!include_current"));
@@ -145,5 +162,31 @@ fn release_only_fallback_keeps_highest_version_and_never_claims_a_current_instal
     );
     for include_current in [false, true] {
         assert!(!release_only_response("bad json", "2.0.0", false, None, include_current).success);
+    }
+}
+
+#[test]
+fn check_request_preserves_optional_channel_and_explicit_current_lookup() {
+    for include_pre in [None, Some(false), Some(true)] {
+        for current in [None, Some(false), Some(true)] {
+            let request = AppUpdateCheckRequest::from_ipc("1.2.3".into(), include_pre, current);
+            let target = if current == Some(true) {
+                AppUpdateCheckTarget::Current
+            } else {
+                AppUpdateCheckTarget::Newer
+            };
+            assert_eq!(
+                request.policy(),
+                ("1.2.3", include_pre == Some(true), target)
+            );
+        }
+        assert_eq!(
+            AppUpdateCheckRequest::newer("1.2.3".into(), include_pre).policy(),
+            (
+                "1.2.3",
+                include_pre == Some(true),
+                AppUpdateCheckTarget::Newer
+            ),
+        );
     }
 }

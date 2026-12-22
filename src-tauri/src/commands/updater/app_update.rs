@@ -603,13 +603,71 @@ pub async fn update_check(
     include_prerelease: Option<bool>,
     include_current: Option<bool>,
 ) -> Result<ApiResponse<Value>, ()> {
-    if !github_app_updates_supported() {
-        return Ok(ApiResponse::err(
-            "Use your iOS installation source for app updates",
-        ));
+    let request = AppUpdateCheckRequest::from_ipc(
+        app.package_info().version.to_string(),
+        include_prerelease,
+        include_current,
+    );
+    Ok(run_app_update_check(&state, request).await)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum AppUpdateCheckTarget {
+    Newer,
+    Current,
+}
+
+/// An internal check request. The installed build version comes from the
+/// host, never from the command payload. Looking up Current only resolves a
+/// manifest; it does not authorize a download, installation or restart.
+pub(crate) struct AppUpdateCheckRequest {
+    current: String,
+    include_pre: bool,
+    target: AppUpdateCheckTarget,
+}
+
+impl AppUpdateCheckRequest {
+    pub(crate) fn newer(current: String, include_pre: Option<bool>) -> Self {
+        Self {
+            current,
+            include_pre: include_pre.unwrap_or(false),
+            target: AppUpdateCheckTarget::Newer,
+        }
     }
-    let include_pre = include_prerelease.unwrap_or(false);
-    let include_current = include_current.unwrap_or(false);
+
+    pub(super) fn from_ipc(
+        current: String,
+        include_pre: Option<bool>,
+        include_current: Option<bool>,
+    ) -> Self {
+        let mut request = Self::newer(current, include_pre);
+        if include_current == Some(true) {
+            request.target = AppUpdateCheckTarget::Current;
+        }
+        request
+    }
+
+    #[cfg(test)]
+    pub(super) fn policy(&self) -> (&str, bool, AppUpdateCheckTarget) {
+        (&self.current, self.include_pre, self.target)
+    }
+}
+
+/// The existing check transaction with no Tauri AppHandle or injected State.
+/// The caller must use its live AppRuntime and installed package version.
+pub(crate) async fn run_app_update_check(
+    runtime: &AppRuntime,
+    request: AppUpdateCheckRequest,
+) -> ApiResponse<Value> {
+    if !github_app_updates_supported() {
+        return ApiResponse::err("Use your iOS installation source for app updates");
+    }
+    let AppUpdateCheckRequest {
+        current,
+        include_pre,
+        target,
+    } = request;
+    let include_current = target == AppUpdateCheckTarget::Current;
 
     // Checks are observational, including startup/tray/popup callers. Only
     // update_clear_portable_handoff may discard a retained manual handoff.
@@ -639,28 +697,28 @@ pub async fn update_check(
         Some(AssetPlatform::Macos | AssetPlatform::Android) | None => false,
     };
 
-    // await 前取出 owned 值（当前版本 / 跳过版本），fetch 不持 State 借用（同 icon.rs 纪律）。
-    let current = app.package_info().version.to_string();
-    let skipped = state.updater().state().skipped_version;
+    // Own the version and skip decision before the fetch; no Tauri state
+    // wrapper or frontend-supplied package version enters this transaction.
+    let skipped = runtime.updater().state().skipped_version;
 
     let (owner, repo) = APP_UPDATE_REPO;
-    let body = match fetch_releases_json(&state, owner, repo).await {
+    let body = match fetch_releases_json(runtime, owner, repo).await {
         Ok(b) => b,
         // U1/F1：msg 是信封正文（英文回落）兼 RecheckFailed 的 detail（语言中性诊断串）——
         // 不再用中文（曾渗进弹窗括注：ru/fa 用户看到本地化正文 + 整句中文括注）。
-        Err(e) => return Ok(ApiResponse::err(format!("update check failed: {e}"))),
+        Err(e) => return ApiResponse::err(format!("update check failed: {e}")),
     };
 
     // 其余本仓不为它发包的平台：没有可选的资产，也没有可下载的东西。
     // 这一档仍然如实回答「有没有比当前新的 release」—— 绝不因为「拿不到包」就报「已是最新」。
     let Some(platform) = platform else {
-        return Ok(release_only_response(
+        return release_only_response(
             &body,
             &current,
             include_pre,
             skipped.as_deref(),
             include_current,
-        ));
+        );
     };
 
     let checked = check_requested_app_release(
@@ -674,8 +732,8 @@ pub async fn update_check(
     match checked {
         Ok(AppUpdateCheck::Available(info)) => {
             let info_v = serde_json::to_value(&info).unwrap_or(Value::Null);
-            if let Err(error) = state.updater().custody.select(info_v.clone()) {
-                return Ok(ApiResponse::err(error));
+            if let Err(error) = runtime.updater().custody.select(info_v.clone()) {
+                return ApiResponse::err(error);
             }
             let mut response = json!({
                 "hasUpdate": !include_current,
@@ -684,7 +742,7 @@ pub async fn update_check(
             if include_current {
                 response["isCurrentVersion"] = json!(true);
             }
-            Ok(ApiResponse::ok(response))
+            ApiResponse::ok(response)
         }
         // ── Android：资产腿说「没有」时，再问一次「到底有没有新版本」───────────────────
         //
@@ -701,18 +759,10 @@ pub async fn update_check(
         // `includeCurrent` 已在 check_requested_app_release 中独立分派；当前版本缺资产时
         // 如实返回不可用，不能再经此兜底替换成一个新版本。
         Ok(AppUpdateCheck::NoUpdate) if !include_current && platform == AssetPlatform::Android => {
-            Ok(release_only_response(
-                &body,
-                &current,
-                include_pre,
-                skipped.as_deref(),
-                false,
-            ))
+            release_only_response(&body, &current, include_pre, skipped.as_deref(), false)
         }
-        Ok(AppUpdateCheck::NoUpdate) => Ok(ApiResponse::ok(json!({ "hasUpdate": false }))),
-        Err(e) => Ok(ApiResponse::err(format!(
-            "failed to parse GitHub response: {e}"
-        ))),
+        Ok(AppUpdateCheck::NoUpdate) => ApiResponse::ok(json!({ "hasUpdate": false })),
+        Err(e) => ApiResponse::err(format!("failed to parse GitHub response: {e}")),
     }
 }
 
@@ -2109,8 +2159,14 @@ pub(crate) async fn dispatch_popup_input(
                 }
             };
             // 候选口径取自本次邀请的弹窗会话，而不是重新读取可能已被用户改动的配置。
-            let checked =
-                update_check(app.clone(), state.clone(), popup.include_prerelease, None).await?;
+            let checked = super::run_app_update_check(
+                &state,
+                super::AppUpdateCheckRequest::newer(
+                    app.package_info().version.to_string(),
+                    popup.include_prerelease,
+                ),
+            )
+            .await;
             let Some(data) = checked.data.filter(|_| checked.success) else {
                 // 复查请求本身失败（网络 / 超时 / 非 2xx）。**只推弹窗，不广播** —— 与下面
                 // 「已是最新」那档同一条理由：这条路径一个字节都没下，而 `emit_progress` 会把

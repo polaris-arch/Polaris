@@ -1010,8 +1010,8 @@ fn call_args(src: &str, open: usize) -> Vec<String> {
     panic!("update_check 调用括号未配平")
 }
 
-/// 启动和托盘从当前配置产出提醒；弹窗复查必须使用会话保存的口径。三条内部调用都不得启用
-/// `include_current`，同版本重下只能由设置页的显式 IPC 动作触发。
+/// 启动和托盘走兼容 command 并只检查新版；弹窗复查走正式 Rust 入口、仅使用会话保存的通道。
+/// 同版本查找只能由设置页显式指定，且不代表授权下载或安装。
 #[test]
 fn every_internal_update_check_preserves_channel_and_disables_current_version_resolution() {
     const NEEDLE: &str = "update_check(";
@@ -1022,7 +1022,6 @@ fn every_internal_update_check_preserves_channel_and_disables_current_version_re
     let expected: std::collections::BTreeMap<&str, &str> = [
         ("runtime/startup_tasks.rs", "Some(include_prerelease)"),
         ("tray/commands.rs", "Some(include_prerelease)"),
-        ("commands/updater/app_update.rs", "popup.include_prerelease"),
     ]
     .into_iter()
     .collect();
@@ -1074,8 +1073,16 @@ fn every_internal_update_check_preserves_channel_and_disables_current_version_re
     assert_eq!(
         seen.len(),
         expected.len(),
-        "三条更新入口必须全部处于守卫射程"
+        "启动和托盘两条兼容入口必须全部处于守卫射程"
     );
+    let popup = crate::commands::guard_scan::top_level_fn_body(
+        src(),
+        "pub(crate) async fn dispatch_popup_input(",
+    );
+    let compact: String = popup.chars().filter(|c| !c.is_whitespace()).collect();
+    assert_eq!(compact.matches("super::run_app_update_check(").count(), 1);
+    assert!(compact.contains("super::AppUpdateCheckRequest::newer(app.package_info().version.to_string(),popup.include_prerelease,)"));
+    assert!(!compact.contains("AppUpdateCheckRequest::from_ipc("));
 }
 /// 🟡 **真值表：对账判定本身（`reconcile_recheck`）。**
 ///
@@ -1307,7 +1314,7 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     assert!(worker.contains("popup,"));
     let owned = top_level_fn_body(src(), "pub(crate) async fn dispatch_popup_input(");
     let reserve = owned.find("begin_popup_operation(&app, admitted)").unwrap();
-    let await_check = owned.find("update_check(").unwrap();
+    let await_check = owned.find("super::run_app_update_check(").unwrap();
     assert!(reserve < await_check);
     assert!(owned.contains("update_download_inner(app, state, info, Some(operation)).await"));
     assert!(!owned[await_check..].contains("popup_state()"));

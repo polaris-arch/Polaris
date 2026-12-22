@@ -44,8 +44,8 @@ pub use uninstall_command::app_uninstall_all;
 
 // 仅供同 crate 的启动任务复用。
 pub(crate) use app_update::{
-    github_app_updates_supported, is_portable_layout, GITHUB_FETCH_TIMEOUT_MS,
-    MAX_GITHUB_JSON_BYTES,
+    github_app_updates_supported, is_portable_layout, run_app_update_check, AppUpdateCheckRequest,
+    GITHUB_FETCH_TIMEOUT_MS, MAX_GITHUB_JSON_BYTES,
 };
 pub(crate) use app_update_policy::app_update_channel_is_prerelease;
 use shared::fetch_releases_json;
