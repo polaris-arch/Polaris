@@ -181,10 +181,14 @@ pub fn surface_color(dark: bool) -> tauri::window::Color {
 /// 非法值一律交回系统，避免创建时的原生面与运行期 config 更新使用两套解析口径。
 #[must_use]
 pub fn native_theme_override(ui_theme: Option<&str>) -> Option<tauri::Theme> {
-    match ui_theme.map(str::trim) {
-        Some("dark") => Some(tauri::Theme::Dark),
-        Some("light") => Some(tauri::Theme::Light),
-        _ => None,
+    use crate::window_theme::SavedWindowTheme;
+
+    // The existing Web host trims saved values; the Slint setting reader
+    // passes its saved input through unchanged. Share only the vocabulary.
+    match SavedWindowTheme::from_saved(ui_theme.map(str::trim)) {
+        SavedWindowTheme::Dark => Some(tauri::Theme::Dark),
+        SavedWindowTheme::Light => Some(tauri::Theme::Light),
+        SavedWindowTheme::System => None,
     }
 }
 

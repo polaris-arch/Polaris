@@ -57,6 +57,12 @@ fn native_theme_override_is_the_single_explicit_theme_parser() {
     assert!(main.contains("tray::native_theme_override(tray::ui_theme(app).as_deref())"));
     assert!(config.contains("crate::tray::native_theme_override("));
     assert!(model.contains("native_theme_override(ui_theme)"));
+    let adapter = crate::commands::guard_scan::top_level_fn_body(
+        &crate_code("tray/model.rs"),
+        "pub fn native_theme_override(",
+    );
+    assert!(adapter.contains("SavedWindowTheme::from_saved(ui_theme.map(str::trim))"));
+    assert!(!adapter.contains("Some(\"dark\")") && !adapter.contains("Some(\"light\")"));
     assert!(
         !model.contains("Some(\"dark\")") && !model.contains("Some(\"light\")"),
         "resolve_native_dark 不得另写显式主题 match"
