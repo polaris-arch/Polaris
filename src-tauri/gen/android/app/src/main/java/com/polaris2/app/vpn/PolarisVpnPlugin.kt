@@ -38,6 +38,7 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import app.tauri.plugin.PluginManager
 import com.polaris2.app.AndroidUiEnvironment
+import com.polaris2.app.LibboxReadyHost
 import com.polaris2.app.MainActivity
 import com.polaris2.app.WifiScenePermissionHost
 import com.polaris2.app.PolarisBackupAgent
@@ -811,7 +812,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
                 LoadedLibboxIdentity.readAfterSetup(
                     ready = { PolarisApplication.isSetupComplete },
                     setup = { PolarisApplication.ensureSetup() },
-                    completed = { (activity as? com.polaris2.app.MainActivity)?.notifyLibboxReady() },
+                    completed = { (activity as? LibboxReadyHost)?.notifyLibboxReady() },
                     read = {
                         val library = java.io.File(activity.applicationInfo.nativeLibraryDir, "libbox.so").canonicalFile
                         java.io.FileInputStream(library).use { input ->

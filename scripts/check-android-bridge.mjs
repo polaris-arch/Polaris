@@ -1684,7 +1684,7 @@ a14SelfCheck();
     val args = invoke.parseArgs(BackupPickerArgs::class.java)
     host.pickBackupFile(args.defaultName, invoke)
   }`)) fail('A17 backup picker must use only the current compatible Activity');
-  if (!exactlyOnce(main, 'class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost, ApkInstallPermissionActivity {') ||
+  if (!exactlyOnce(main, 'class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost, ApkInstallPermissionActivity, LibboxReadyHost {') ||
       !exactlyOnce(main, 'private val backupFilePicker by viewModels<BackupFilePicker>()') ||
       !exactlyOnce(main, 'override fun pickBackupFile(defaultName: String?, invoke: Invoke)') ||
       !exactlyOnce(main, `backupFileLauncher = activityResultRegistry.register(
@@ -1775,6 +1775,33 @@ a14SelfCheck();
   const stop = box.indexOf('state = ServiceState.Stopping');
   const seal = box.indexOf('DebugAppliedInputs.witness.seal(attempt)', stop);
   if (stop < 0 || seal < stop || seal > box.indexOf('attempt.revokeAndDetachTun()', stop)) fail('Stop must seal the exact input observer before native cleanup');
+}
+
+// A19: The loaded-core diagnostics readiness hint may target a native UI
+// eventually, but currently must stay on the existing worker and MainActivity.
+{
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const load = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
+  const compact = (code) => (code ?? '').replace(/\s+/g, '');
+  const host = load('LibboxReadyHost.kt');
+  const plugin = load('vpn/PolarisVpnPlugin.kt');
+  const command = compact(kotlinFnBody(plugin, 'tlsFingerprintCapabilities'));
+  const setup = compact(load('vpn/LoadedLibboxIdentity.kt'));
+  if (compact(host) !== compact(`package com.polaris2.app
+    internal interface LibboxReadyHost { fun notifyLibboxReady() }`) ||
+      !command.startsWith('{Thread({try{LoadedLibboxIdentity.readAfterSetup(') ||
+      !command.includes(compact(`ready = { PolarisApplication.isSetupComplete },
+        setup = { PolarisApplication.ensureSetup() },
+        completed = { (activity as? LibboxReadyHost)?.notifyLibboxReady() },
+        read = {`)) ||
+      !command.endsWith('},"polaris-tls-capabilities").start()}') ||
+      !setup.includes('valwasReady=ready()setup()if(!wasReady)completed()returnread()') ||
+      compact(kotlinFnBody(load('MainActivity.kt'), 'notifyLibboxReady')) !== compact(`{
+        runOnUiThread { webViewTarget?.evaluateJavascript(
+          "window.dispatchEvent(new Event('polaris-libbox-ready'))", null) }
+      }`)) {
+    fail('A19 loaded-core readiness must keep the existing worker, successful setup, and main-thread repaint only');
+  }
 }
 
 // Preserve the normal transient speedtest cleanup bound after retiring fault injection.
