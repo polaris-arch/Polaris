@@ -2,8 +2,8 @@
   "$schema": "https://schema.tauri.app/config/2",
   "identifier": "com.polarisarch.polaris",
   "build": {
-    "beforeBuildCommand": "node scripts/fetch-dashboard.mjs && pnpm --dir ui build",
-    "beforeDevCommand": "node scripts/fetch-dashboard.mjs && pnpm --dir ui dev"
+    "beforeBuildCommand": "pnpm --dir ui build",
+    "beforeDevCommand": "pnpm --dir ui dev"
   },
   "bundle": {
     "iOS": {

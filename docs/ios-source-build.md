@@ -13,7 +13,6 @@ iOS 和 iPadOS 在本机 Mac 从源码构建并自行签名。GitHub Actions 对
 ```sh
 rustup target add aarch64-apple-ios
 pnpm --dir ui install --frozen-lockfile
-node scripts/fetch-dashboard.mjs
 pnpm --dir ui build
 node scripts/mobile-core/build-apple-app.mjs \
   --source "$CORE_SOURCE" \

@@ -147,6 +147,7 @@ const NON_CORE_CONFS = {
       'iOS 包：build hook 仅生成移动端 UI（不构建桌面 dashboard）；按平台重筛 bundle.resources（桌面专属的 core-manifest.json 与 dashboard 不进 .ipa，'
       + '许可三份仍进）；identifier 对应 iOS 正式版与 TestFlight 的主 App',
     topKeys: ['identifier', 'build', 'bundle'],
+    buildHooks: { beforeBuildCommand: 'pnpm --dir ui build', beforeDevCommand: 'pnpm --dir ui dev' },
     resources: [
       // 与 Android 同一条许可义务：.ipa 也是「副本」，MIT 版权声明与 NOTICE 的第三方来源指引都要随行。
       '../LICENSE',
@@ -727,6 +728,14 @@ function checkPlatformConfRegistry() {
           `${JSON.stringify(topKeys)} —— 平台 conf 按 RFC 7396 覆盖 base，多一个键就是多一处` +
           `静默改写（version / productName / 安全策略尤其危险）`
       );
+    }
+
+    if (spec.buildHooks) {
+      const build = conf.build;
+      const hooks = Object.entries(spec.buildHooks);
+      if (!build || Object.keys(build).length !== hooks.length || hooks.some(([key, command]) => build[key] !== command)) {
+        fail(`src-tauri/${name}: iOS build hooks must only run the existing UI commands (no desktop dashboard fetch)`);
+      }
     }
 
     // ④b bundle.resources 集合恰等于登记值。「不多」= 不变量 E 那个方向；

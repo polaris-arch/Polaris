@@ -23,4 +23,6 @@ pub(crate) fn clear_download_override(config_dir: &Path) {
 }
 
 #[cfg(test)]
+mod build_gate;
+#[cfg(test)]
 mod tests;
