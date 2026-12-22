@@ -993,22 +993,26 @@ pub fn run() {
                     std::path::PathBuf::from("./polaris")
                 });
             #[cfg(desktop)]
-            match desktop_profile_transfer::prepare_on_start(
+            let workspace = match desktop_profile_transfer::prepare_on_start(
                 &app.config().identifier,
-                &config_dir,
+                config_dir,
                 || app.path().config_dir().ok(),
                 || app.path().app_config_dir().ok(),
             ) {
-                Ok(Some(notice)) => {
-                    app.manage(PreviousProfile::Notice(notice));
+                Ok(workspace) => {
+                    if let Some(notice) = workspace.notice() {
+                        app.manage(PreviousProfile::Notice(notice));
+                    }
+                    workspace
                 }
-                Ok(None) => {}
                 Err(error) => {
                     // 在创建运行时和默认配置前退出，修复原因后仍可重试。
                     report_transfer_error(app.handle(), &error);
                     return Ok(());
                 }
-            }
+            };
+            #[cfg(desktop)]
+            let config_dir = workspace.root().to_path_buf();
             #[cfg(target_os = "ios")]
             let config_dir =
                 tauri_plugin_polaris_ios::shared_directory().unwrap_or_else(|error| {
@@ -1080,11 +1084,17 @@ pub fn run() {
             // `create_main_window` 内按同源 raw config 重算（特效关时**不** apply，避免与逃生门叠加合成负担）。
             graphics_compat::apply_hardware_acceleration_escape(hardware_acceleration_disabled);
 
-            // ── 配置根目录注入（供无 AppHandle 的自由函数取用）──
-            runtime::core_paths::init_base_dir(config_dir.clone());
-
-            // 装配 18 crate 运行时（注入 tokio / std::fs / 真 socket / 真 HTTP client）。
-            let app_runtime = AppRuntime::new(config_dir)?;
+            // ── 配置根目录注入（供无 AppHandle 的自由函数取用）+ 装配运行时 ──
+            #[cfg(desktop)]
+            let app_runtime = workspace.start_runtime(|root| {
+                runtime::core_paths::init_base_dir(root.clone());
+                AppRuntime::new(root)
+            })?;
+            #[cfg(not(desktop))]
+            let app_runtime = {
+                runtime::core_paths::init_base_dir(config_dir.clone());
+                AppRuntime::new(config_dir)?
+            };
             let read_saved_config = || {
                 app_runtime.config().current().ok().and_then(|raw| {
                     serde_json::from_value::<polaris_config_engine::user_config::UserConfig>(raw).ok()

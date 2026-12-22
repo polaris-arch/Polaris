@@ -377,14 +377,15 @@ fn startup_profile_keeps_existing_config_and_reports_prior_takeover() {
         if expected == StartupProfileNotice::ImportWithRecovery {
             fs::write(&prior_takeover, b"synthetic marker").unwrap();
         }
-        let notice = prepare_on_start(
+        let workspace = prepare_on_start(
             NEW_ID,
-            &current,
+            current.clone(),
             || Some(base.path().to_path_buf()),
             || Some(base.path().join(NEW_ID)),
         )
         .unwrap();
-        assert_eq!(notice, Some(expected));
+        assert_eq!(workspace.notice(), Some(expected));
+        assert_eq!(workspace.start_runtime(|root| root), current);
         assert_eq!(fs::read(previous.join(CONFIG)).unwrap(), previous_config);
         assert_eq!(fs::read(current.join(CONFIG)).unwrap(), current_config);
     }
@@ -399,9 +400,9 @@ fn startup_profile_does_not_grant_transfer_to_nonstandard_profile_or_identifier(
     put(&previous, CONFIG, r#"{"logLevel":"warn"}"#);
     let fallback = base.path().join("isolated").join(PROFILE);
     let examined_install = Cell::new(false);
-    let notice = prepare_on_start(
+    let workspace = prepare_on_start(
         NEW_ID,
-        &fallback,
+        fallback.clone(),
         || Some(base.path().to_path_buf()),
         || {
             examined_install.set(true);
@@ -409,18 +410,46 @@ fn startup_profile_does_not_grant_transfer_to_nonstandard_profile_or_identifier(
         },
     )
     .unwrap();
-    assert_eq!(notice, None);
+    assert_eq!(workspace.notice(), None);
+    assert_eq!(workspace.start_runtime(|root| root), fallback);
     assert!(examined_install.get());
     assert!(!fallback.exists());
 
-    let notice = prepare_on_start(
+    let workspace = prepare_on_start(
         OLD_ID,
-        &current,
+        current.clone(),
         || panic!("another identifier must not resolve the config root"),
         || Some(base.path().join(NEW_ID)),
     )
     .unwrap();
-    assert_eq!(notice, None);
+    assert_eq!(workspace.notice(), None);
+    assert_eq!(workspace.start_runtime(|root| root), current);
     assert!(!current.exists());
     assert!(previous.join(CONFIG).is_file());
+}
+
+#[test]
+fn takeover_marker_blocks_workspace_before_default_profile_creation() {
+    if elevated_windows() {
+        return;
+    }
+    let base = tempfile::tempdir().unwrap();
+    let (previous, current) = profiles(base.path());
+    put(&previous, CONFIG, r#"{"logLevel":"warn"}"#);
+    put(
+        &previous,
+        TAKEOVER_MARKERS[0],
+        "synthetic recovery in progress",
+    );
+    let result = prepare_on_start(
+        NEW_ID,
+        current.clone(),
+        || Some(base.path().to_path_buf()),
+        || panic!("a blocked transfer must not probe import metadata"),
+    )
+    .map(|workspace| workspace.start_runtime(|_| panic!("runtime must not start")));
+    assert_eq!(result.unwrap_err().kind(), ErrorKind::WouldBlock);
+    assert!(!current.exists());
+    assert!(previous.join(CONFIG).is_file());
+    assert!(previous.join(TAKEOVER_MARKERS[0]).is_file());
 }

@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use tauri::Manager;
 
 mod startup;
-pub(crate) use startup::StartupProfileNotice;
+pub(crate) use startup::{AdmittedDesktopWorkspace, StartupProfileNotice};
 
 const OLD_ID: &str = "com.polaris.app";
 const NEW_ID: &str = "com.polarisarch.polaris";
@@ -118,25 +118,27 @@ pub(crate) fn legacy_profile_source(app: &tauri::AppHandle) -> io::Result<Option
 /// a fallback startup path does not acquire legacy-transfer authority.
 pub(crate) fn prepare_on_start(
     identifier: &str,
-    current: &Path,
+    current: PathBuf,
     config_dir: impl Fn() -> Option<PathBuf>,
     installed_config_dir: impl FnOnce() -> Option<PathBuf>,
-) -> io::Result<Option<StartupProfileNotice>> {
-    startup::classify(
-        || {
-            let Some(legacy) = platform_legacy_path(identifier, &config_dir, current) else {
-                return Ok(false);
-            };
-            transfer_from(&legacy, current)
-        },
-        || {
-            let Some(current) = installed_config_dir().map(|base| base.join(PROFILE)) else {
-                return Ok(None);
-            };
-            legacy_source_at(platform_legacy_path(identifier, &config_dir, &current))
-        },
-        pending_takeover,
-    )
+) -> io::Result<AdmittedDesktopWorkspace> {
+    AdmittedDesktopWorkspace::admit(current, |current| {
+        startup::classify(
+            || {
+                let Some(legacy) = platform_legacy_path(identifier, &config_dir, current) else {
+                    return Ok(false);
+                };
+                transfer_from(&legacy, current)
+            },
+            || {
+                let Some(current) = installed_config_dir().map(|base| base.join(PROFILE)) else {
+                    return Ok(None);
+                };
+                legacy_source_at(platform_legacy_path(identifier, &config_dir, &current))
+            },
+            pending_takeover,
+        )
+    })
 }
 
 /// Returns true when the transferred profile still has managed Tailscale data

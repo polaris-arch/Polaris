@@ -1,4 +1,4 @@
-//! Select the current startup notice without requiring a window host.
+//! Desktop workspace custody and its startup notice, without a window host.
 use std::{
     io,
     path::{Path, PathBuf},
@@ -21,6 +21,42 @@ impl StartupProfileNotice {
             Self::Unreadable => "unreadable",
             Self::MeshRetained => "meshRetained",
         }
+    }
+}
+
+/// The result of one production profile admission. Holds the exact root used
+/// during transfer, so startup cannot accidentally build stores at another
+/// path after completing transfer or takeover checks.
+///
+/// The entrypoint must already hold its platform startup authority. This is
+/// neither a process lease nor a way to admit an argv/environment-selected
+/// profile. It does not create directories, start services or modify settings.
+#[must_use = "use the admitted root when constructing the desktop runtime"]
+pub(crate) struct AdmittedDesktopWorkspace {
+    root: PathBuf,
+    notice: Option<StartupProfileNotice>,
+}
+
+impl AdmittedDesktopWorkspace {
+    pub(super) fn admit(
+        root: PathBuf,
+        prepare: impl FnOnce(&Path) -> io::Result<Option<StartupProfileNotice>>,
+    ) -> io::Result<Self> {
+        let notice = prepare(&root)?;
+        Ok(Self { root, notice })
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub(crate) fn notice(&self) -> Option<StartupProfileNotice> {
+        self.notice
+    }
+
+    /// Use this admission once with the host's runtime constructor.
+    pub(crate) fn start_runtime<T>(self, start: impl FnOnce(PathBuf) -> T) -> T {
+        start(self.root)
     }
 }
 
@@ -50,6 +86,44 @@ pub(super) fn classify(
 mod tests {
     use super::*;
     use std::io::ErrorKind;
+
+    #[test]
+    fn only_the_prepared_root_reaches_the_runtime_constructor() {
+        let chosen = PathBuf::from("synthetic-platform-root").join("polaris");
+        let calls = std::cell::Cell::new(0);
+        let workspace = AdmittedDesktopWorkspace::admit(chosen.clone(), |root| {
+            assert_eq!(root, chosen);
+            assert_eq!(calls.replace(1), 0);
+            Ok(Some(StartupProfileNotice::ImportWithRecovery))
+        })
+        .unwrap();
+        assert_eq!(workspace.root(), chosen);
+        assert_eq!(
+            workspace.notice(),
+            Some(StartupProfileNotice::ImportWithRecovery)
+        );
+        let result = workspace.start_runtime(|root| {
+            assert_eq!(root, chosen);
+            assert_eq!(calls.replace(2), 1);
+            Err::<(), _>("runtime constructor error")
+        });
+        assert_eq!(result, Err("runtime constructor error"));
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn failed_admission_cannot_invoke_the_runtime_constructor() {
+        for kind in [
+            ErrorKind::PermissionDenied,
+            ErrorKind::WouldBlock,
+            ErrorKind::AlreadyExists,
+        ] {
+            let root = PathBuf::from("synthetic-blocked-root").join("polaris");
+            let result = AdmittedDesktopWorkspace::admit(root, |_| Err(kind.into()))
+                .map(|workspace| workspace.start_runtime(|_| panic!("runtime must not start")));
+            assert_eq!(result.unwrap_err().kind(), kind);
+        }
+    }
 
     #[test]
     fn transfer_denial_stops_startup_before_any_read() {
