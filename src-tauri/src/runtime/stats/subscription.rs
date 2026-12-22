@@ -913,11 +913,15 @@ impl StatsRelay {
 
     /// 当前 stats（[`Topic::Stats`]）活跃订阅者数。
     pub(super) fn stats_subscriber_count(&self) -> usize {
+        self.try_stats_subscriber_count().unwrap_or(0)
+    }
+
+    fn try_stats_subscriber_count(&self) -> Result<usize, String> {
         self.gate
             .registry
             .lock()
             .map(|r| r.subscriber_count(Topic::Stats))
-            .unwrap_or(0)
+            .map_err(|error| format!("stats registry lock: {error}"))
     }
 
     /// 确保 stats（Status 流）relay 在跑（单例 + TOCTOU 闸门，见 [`should_spawn_poller`]）。
@@ -968,8 +972,14 @@ impl StatsRelay {
                 return;
             }
         };
-        if self.stats_subscriber_count() != 0 {
-            return; // 并发 subscribe 已重新计数并依赖此 relay → 绝不停。
+        // An unreadable registry is not proof that no one owns this worker.
+        match self.try_stats_subscriber_count() {
+            Ok(0) => {}
+            Ok(_) => return,
+            Err(error) => {
+                log::warn!("{error}");
+                return;
+            }
         }
         if retire_status_worker(&mut slot) {
             log::debug!("stats relay 已停止");

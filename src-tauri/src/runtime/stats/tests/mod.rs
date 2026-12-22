@@ -1704,6 +1704,30 @@ fn stop_stats_stream_keeps_running_while_subscriber_remains() {
     assert!(stop_flag.load(Ordering::Relaxed));
 }
 
+#[test]
+fn status_unsubscribe_does_not_retire_when_subscriber_count_is_unknown() {
+    let relay = StatsRelay::new();
+    assert!(relay.register_subscription("main", Topic::Stats).unwrap());
+    let poller = dummy_poller(None);
+    let stop_flag = poller.stop.clone();
+    *relay.stats_poller.lock().unwrap() = Some(poller);
+
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _locked = relay.gate.registry.lock().unwrap();
+        panic!("poison the registry without withdrawing its Web Status token");
+    }));
+
+    // Actual Web teardown must not turn a failed ledger read into "zero".
+    relay.unsubscribe("main", "stats");
+
+    assert!(relay.stats_poller.lock().unwrap().is_some());
+    assert!(!stop_flag.load(Ordering::Relaxed));
+    let registry = relay.gate.registry.lock().unwrap_err().into_inner();
+    assert_eq!(registry.subscriber_count(Topic::Stats), 1);
+    drop(registry);
+    assert_eq!(relay.subs.lock().unwrap().len(), 1);
+}
+
 /// 🔴 **TOCTOU 闸门 + 共用槽位：任一条投影还有订阅者，连接流就不许停。**
 ///
 /// 取代了原来分列的 poller —— 三个 topic
