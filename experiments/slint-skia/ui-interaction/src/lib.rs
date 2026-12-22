@@ -55,7 +55,11 @@ mod checks {
         assert!(labeled(&app, "Appearance").size().width > 0.0);
         assert!(labeled(&app, "Language: 繁體中文").size().width > 0.0);
         assert!(labeled(&app, "Theme: Dark").size().width > 0.0);
-        assert_eq!(buttons(&app).len(), 2, "only Home and Settings can act");
+        assert_eq!(
+            buttons(&app).len(),
+            3,
+            "only Home, Settings and About can act"
+        );
         assert_eq!(
             app.get_dark(),
             dark_before,
@@ -82,7 +86,7 @@ mod checks {
         });
         labeled(&app, "زبان: سیستم");
         labeled(&app, "پوسته: سیستم");
-        assert_eq!(buttons(&app).len(), 1);
+        assert_eq!(buttons(&app).len(), 2);
         let home = labeled(&app, "خانه");
         assert!(
             home.absolute_position().x < 100.0,
@@ -144,6 +148,38 @@ mod checks {
         home.invoke_accessible_default_action();
         assert!(ElementQuery::from_root(&app)
             .match_accessible_label("ظاهر")
+            .find_first()
+            .is_none());
+    }
+
+    #[test]
+    fn about_credits_original_slint_widget_and_uses_bundled_identity_only() {
+        let app = set_up(1, 360);
+        app.set_settings_enabled(true);
+        app.set_dark(true);
+        app.invoke_show_about(true); // Home cannot open a hidden Settings child.
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("#MadeWithSlint")
+            .find_first()
+            .is_none());
+        labeled(&app, "Settings").invoke_accessible_default_action();
+        labeled(&app, "About").mock_single_click(PointerEventButton::Left);
+        let credit = labeled(&app, "#MadeWithSlint");
+        let origin = credit.absolute_position();
+        let size = credit.size();
+        assert!(origin.x >= 0.0 && origin.x + size.width <= 360.0 && size.height > 0.0);
+        labeled(&app, "sing-box Core · Bundled Version: —");
+        app.set_bundled_core("v1.15.0-polaris-alpha.16.18".into());
+        labeled(
+            &app,
+            "sing-box Core · Bundled Version: v1.15.0-polaris-alpha.16.18",
+        );
+        let display = labeled(&app, "Display");
+        display.invoke_accessible_default_action();
+        labeled(&app, "Appearance");
+        labeled(&app, "Home").invoke_accessible_default_action();
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("#MadeWithSlint")
             .find_first()
             .is_none());
     }

@@ -126,6 +126,14 @@ impl SlintDesktopHost {
             .map_err(|error| error.to_string())
     }
 
+    /// The selected build's bundled Core identity. Does not run a probe,
+    /// consult an installed Core, or touch update handoff state.
+    #[must_use]
+    pub fn bundled_core_version(&self) -> Option<&str> {
+        let baseline = self.0.runtime.updater().bundled_core_version();
+        (!baseline.is_empty() && baseline != "unknown").then_some(baseline)
+    }
+
     /// Source of truth includes PID, startup time and main generation on
     /// desktop. Busy or failed reads remain explicit failure receipts.
     ///

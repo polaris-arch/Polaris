@@ -108,6 +108,9 @@ fn run_dashboard(
         .is_some_and(|cfg| cfg["success"].as_bool() == Some(true));
     let ui = Dashboard::new()?;
     ui.set_settings_enabled(true);
+    if let Some(baseline) = host.bundled_core_version() {
+        ui.set_bundled_core(baseline.into());
+    }
     if configured {
         if let Ok(appearance) = host.appearance() {
             crate::appearance::bind(&ui, appearance);

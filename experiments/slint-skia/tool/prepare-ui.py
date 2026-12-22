@@ -47,6 +47,10 @@ keys = {
     "appearance-system": ("settings", "appearance", "system"),
     "appearance-light": ("settings", "appearance", "light"),
     "appearance-dark": ("settings", "appearance", "dark"),
+    "about": ("settings", "nav", "about"),
+    "about-tagline": ("settings", "about", "tagline"),
+    "about-core": ("settings", "update", "coreCard"),
+    "about-core-bundled": ("settings", "update", "coreBundled"),
 }
 languages = ("zh-CN", "en-US", "zh-TW", "ru", "fa")
 lines = ["// Generated from Polaris token and locale sources. Do not edit.", "export struct Labels {"]

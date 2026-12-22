@@ -1,0 +1,57 @@
+import { Palette as NativePalette } from "std-widgets.slint";
+import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+import { SlintAttribution } from "../design-system/slint-attribution.slint";
+
+export component AboutSettings inherits VerticalLayout {
+    in property <Labels> labels;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    // Build-selected identity, not a claim about the installed or running binary.
+    in property <string> bundled-core;
+    spacing: SharedDesign.sp-3;
+    alignment: start;
+    SurfaceCard {
+        ink: root.ink;
+        height: 86px;
+        VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: 4px;
+            Text {
+                text: root.labels.about-tagline;
+                color: root.ink.fg;
+                vertical-alignment: center;
+                horizontal-alignment: root.rtl ? right : left;
+                font-size: 15px;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            Text {
+                text: root.labels.about-core + " · " + root.labels.about-core-bundled + ": "
+                    + (root.bundled-core != "" ? root.bundled-core : "—");
+                color: root.ink.fg-dim;
+                vertical-alignment: center;
+                horizontal-alignment: root.rtl ? right : left;
+                font-size: 13px;
+                overflow: elide;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: root.rtl ? end : start;
+        Rectangle {
+            height: 116px;
+            width: 280px;
+            border-radius: SharedDesign.r-lg;
+            border-color: root.ink.line;
+            border-width: 1px;
+            // The upstream widget chooses its artwork using the native theme.
+            // Keep its small surface in that theme even with an app override.
+            background: NativePalette.background;
+            SlintAttribution {}
+        }
+    }
+}

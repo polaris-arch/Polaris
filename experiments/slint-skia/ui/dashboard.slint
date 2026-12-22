@@ -2,6 +2,7 @@ import { Palette as NativePalette } from "std-widgets.slint";
 import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 import { AppearanceModel, DisplaySettings } from "appearance.slint";
+import { AboutSettings } from "about.slint";
 export { AppearanceModel, AppearanceTheme } from "appearance.slint";
 
 component Action inherits Rectangle {
@@ -149,6 +150,17 @@ export component Dashboard inherits Window {
     in-out property <bool> fixture: false;
     in-out property <string> core-status: "";
     in property <AppearanceModel> appearance;
+    in property <string> bundled-core;
+    property <bool> about-requested: false;
+    property <bool> about-open: root.settings-open && root.about-requested;
+    callback show-about(bool);
+    show-about(open) => {
+        let next = root.settings-open && open;
+        if (root.about-requested != next) {
+            root.about-requested = next;
+            workspace.content-y = 0px;
+        }
+    }
     in property <bool> settings-enabled;
     property <bool> settings-requested: false;
     property <bool> settings-open: root.settings-enabled && !root.fixture && root.settings-requested;
@@ -156,6 +168,7 @@ export component Dashboard inherits Window {
     show-settings(open) => {
         let available = root.settings-enabled && !root.fixture;
         let next = available && open;
+        if !next { root.about-requested = false; }
         if (root.settings-requested != next) {
             root.settings-requested = next;
             workspace.content-y = 0px;
@@ -215,7 +228,8 @@ export component Dashboard inherits Window {
                 // Only short viewports scroll: leave existing full-height layout intact.
                 // Keep the footer fixed and use the same cards/tokens in both cases.
                 property <length> content-minimum: root.settings-open
-                    ? 33px + 128px + SharedDesign.sp-3
+                    ? 33px + (root.about-open ? 86px + 116px + SharedDesign.sp-3 : 128px)
+                          + SharedDesign.sp-3
                     : 33px + 76px + 126px + 2 * SharedDesign.sp-3
                         + (root.pending-visible ? (root.compact ? 78px : 52px) + SharedDesign.sp-3 : 0px);
                 content-width: self.width;
@@ -238,18 +252,29 @@ export component Dashboard inherits Window {
                         alignment: start;
                         HorizontalLayout {
                             height: 33px;
+                            spacing: SharedDesign.sp-2;
                             if root.compact && root.rtl: Action {
                                 label: root.labels.home;
                                 ink: root.ink;
                                 activated => { root.show-settings(false); }
                             }
+                            if root.rtl: Action {
+                                label: root.about-open ? root.labels.display : root.labels.about;
+                                ink: root.ink;
+                                activated => { root.show-about(!root.about-open); }
+                            }
                             Text {
-                                text: root.labels.display;
+                                text: root.about-open ? root.labels.about : root.labels.display;
                                 color: root.ink.fg;
                                 font-size: 23px;
                                 horizontal-stretch: 1;
                                 horizontal-alignment: root.rtl ? right : left;
                                 vertical-alignment: center;
+                            }
+                            if !root.rtl: Action {
+                                label: root.about-open ? root.labels.display : root.labels.about;
+                                ink: root.ink;
+                                activated => { root.show-about(!root.about-open); }
                             }
                             if root.compact && !root.rtl: Action {
                                 label: root.labels.home;
@@ -257,7 +282,13 @@ export component Dashboard inherits Window {
                                 activated => { root.show-settings(false); }
                             }
                         }
-                        DisplaySettings {
+                        if root.about-open: AboutSettings {
+                            labels: root.labels;
+                            ink: root.ink;
+                            rtl: root.rtl;
+                            bundled-core: root.bundled-core;
+                        }
+                        if !root.about-open: DisplaySettings {
                             labels: root.labels;
                             ink: root.ink;
                             rtl: root.rtl;
