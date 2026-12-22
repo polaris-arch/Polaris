@@ -105,6 +105,21 @@ function childrenWithSuffix(root, suffix) {
   return readdirSync(root).filter(name => name.endsWith(suffix)).map(name => join(root, name));
 }
 
+// Only the explicitly signed archive can produce this observation; the
+// default device/simulator link probes deliberately make no signing claim.
+export async function verifyAppleArchiveSigningTeam(app, packetTunnel, quickControls, team, run) {
+  demand(typeof team === 'string' && /^[0-9A-Za-z]+$/u.test(team), 'explicit device signing team differs');
+  for (const [role, bundle] of [['App', app], ['PacketTunnel', packetTunnel], ['QuickControls', quickControls]]) {
+    demand(isAbsolute(bundle), 'absolute archived ' + role + ' required');
+    await run(['/usr/bin/codesign', '--verify', '--strict', bundle]);
+    // codesign emits display details on stderr; native run() captures stdout.
+    const details = await run(['/bin/sh', '-c', 'exec /usr/bin/codesign --display --verbose=4 "$1" 2>&1',
+      'polaris-signed-app', bundle]);
+    const observed = details.split(/\r?\n/u).filter(line => line.startsWith('TeamIdentifier='));
+    demand(observed.length === 1 && observed[0] === 'TeamIdentifier=' + team, 'archived ' + role + ' signing team differs');
+  }
+}
+
 function linkmaps(root) {
   const result = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
@@ -231,6 +246,12 @@ async function main() {
     const extensions = childrenWithSuffix(join(apps[0], 'PlugIns'), '.appex')
       .filter(path => basename(path) !== 'PolarisQuickControls.appex');
     demand(extensions.length === 1 && lstatSync(extensions[0]).isDirectory(), 'one actual PacketTunnel archive required');
+    if (args['signing-team']) {
+      const quickControls = join(apps[0], 'PlugIns', 'PolarisQuickControls.appex');
+      demand(lstatSync(quickControls, { throwIfNoEntry: false })?.isDirectory(), 'actual QuickControls archive required');
+      await verifyAppleArchiveSigningTeam(apps[0], extensions[0], quickControls, args['signing-team'],
+        command => run(command, { env }));
+    }
     const info = await parsePlist(pinned(join(extensions[0], 'Info.plist'), 65536).bytes,
       { run, scratch: privateDir(join(root, 'carrier-plist')) });
     const executable = info.CFBundleExecutable;

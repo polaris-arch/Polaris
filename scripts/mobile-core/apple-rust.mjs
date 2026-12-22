@@ -1,14 +1,14 @@
 // Formal Apple Cargo code is compiled under the archive parent's lease.
 import { constants, closeSync, createReadStream, createWriteStream, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync,
-  openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+  openSync, readSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { container } from '../apple-carrier.mjs';
-import { canonical, load, require as demand, ROOT, sha } from './fork-input.mjs';
+import { canonical, decode, load, require as demand, ROOT, sha } from './fork-input.mjs';
 import { AppleBuildInfoBatch, filePin, readReceipt } from './component-admission.mjs';
 import { appIdentity, TAILNET_BRIDGES, TAILNET_INSTALL_NAME, TAILNET_POLICY, tailnetNativeIdentity,
-  verifyLink } from './mobile-consumption.mjs';
+  readAppleReleaseIdentity, verifyLegacyAppleBuildOverlay, verifyLink } from './mobile-consumption.mjs';
 import { createNativeRunner, privateDir } from './native-runner.mjs';
 import { observeAppleToolchain } from './producer.mjs';
 import { pinned } from './source-admission.mjs';
@@ -136,6 +136,8 @@ async function buildReserved(env, runner, value, root) {
   demand(process.platform === 'darwin' && env.POLARIS_FORMAL_APP_BUILD === '1',
     'formal Apple hook must be called by the admitted App builder');
   const { run } = runner;
+  const legacyOverlay = decode(pinned(CONFIG, 1024 ** 2).bytes, 1024 ** 2);
+  verifyLegacyAppleBuildOverlay(legacyOverlay, readAppleReleaseIdentity());
   const triple = targetFor(env.PLATFORM_NAME, env.ARCHS, env.CONFIGURATION), target = TARGETS.get(triple);
   const targetDir = privateDir(env.POLARIS_APP_RUST_TARGET);
   demand(statSync(targetDir).dev === statSync(root).dev, 'App Rust target must share the reserved filesystem');
@@ -151,7 +153,7 @@ async function buildReserved(env, runner, value, root) {
   demand(realpathSync(env.SDKROOT) === sdk, 'Xcode SDKROOT differs from selected SDK');
   const macSdk = (await native(['xcrun', '--sdk', 'macosx', '--show-sdk-path'])).trim();
   const cargoEnv = { ...env, CARGO_TARGET_DIR: targetDir, IPHONEOS_DEPLOYMENT_TARGET: '18.5',
-    TAURI_CONFIG: JSON.stringify(JSON.parse(readFileSync(CONFIG, 'utf8'))), TAURI_ENV_TARGET_TRIPLE: triple,
+    TAURI_CONFIG: JSON.stringify(legacyOverlay), TAURI_ENV_TARGET_TRIPLE: triple,
     TAURI_ENV_ARCH: 'aarch64', TAURI_ENV_PLATFORM: 'ios', TAURI_ENV_FAMILY: 'unix', TAURI_IOS_PROJECT_PATH: XCODE_PROJECT };
   const suffix = triple.replaceAll('-', '_');
   const { library, pin: originalPin, thin, selection } = await selectedLibrary(link, triple, target);
