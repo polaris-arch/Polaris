@@ -760,12 +760,15 @@ fn report_transfer_error(app: &tauri::AppHandle, error: &std::io::Error) {
         .kind(MessageDialogKind::Error)
         .buttons(buttons)
         .show(move |show| {
-            if let Some(dir) = block.take_previous_on_confirmation(show) {
-                let _ = handle
-                    .opener()
-                    .open_path(dir.to_string_lossy(), None::<&str>);
-            }
-            handle.exit(1);
+            block.finish(
+                show,
+                |dir| {
+                    let _ = handle
+                        .opener()
+                        .open_path(dir.to_string_lossy(), None::<&str>);
+                },
+                || handle.exit(1),
+            );
         });
 }
 

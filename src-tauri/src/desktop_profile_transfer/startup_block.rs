@@ -52,8 +52,22 @@ impl StartupProfileBlock {
         self.previous.is_some()
     }
 
+    /// Complete the already-blocked host's one answer. Opening is optional;
+    /// quitting remains mandatory even when nothing was opened.
+    pub(crate) fn finish(
+        self,
+        confirmed: bool,
+        open: impl FnOnce(PathBuf),
+        quit: impl FnOnce(),
+    ) {
+        if let Some(dir) = self.take_previous_on_confirmation(confirmed) {
+            open(dir);
+        }
+        quit();
+    }
+
     /// Only the positive answer can consume the exact discovered location.
-    pub(crate) fn take_previous_on_confirmation(self, confirmed: bool) -> Option<PathBuf> {
+    fn take_previous_on_confirmation(self, confirmed: bool) -> Option<PathBuf> {
         self.previous.filter(|_| confirmed)
     }
 }
@@ -122,6 +136,44 @@ mod tests {
             );
             assert!(block.can_open_previous());
             assert_eq!(block.take_previous_on_confirmation(confirmed), expected);
+        }
+    }
+
+    #[test]
+    fn blocked_answer_opens_only_exact_confirmed_source_then_quits_once() {
+        use std::cell::RefCell;
+
+        let old = PathBuf::from("/synthetic/old-profile");
+        for source in [Ok(Some(old.clone())), Ok(None), Err(ErrorKind::PermissionDenied)] {
+            for confirmed in [true, false] {
+                for opener_succeeds in [true, false] {
+                    let block = StartupProfileBlock::from_error(
+                        ErrorKind::AlreadyExists,
+                        || unreachable!(),
+                        || source.clone().map_err(std::io::Error::from),
+                    );
+                    let events = RefCell::new(Vec::new());
+                    block.finish(
+                        confirmed,
+                        |path| {
+                            assert_eq!(path, old);
+                            events.borrow_mut().push("open");
+                            let attempt: Result<(), ErrorKind> = if opener_succeeds {
+                                Ok(())
+                            } else {
+                                Err(ErrorKind::PermissionDenied)
+                            };
+                            let _ = attempt;
+                        },
+                        || events.borrow_mut().push("quit"),
+                    );
+                    let opened = confirmed && matches!(source, Ok(Some(_)));
+                    assert_eq!(
+                        events.into_inner().as_slice(),
+                        if opened { &["open", "quit"][..] } else { &["quit"][..] },
+                    );
+                }
+            }
         }
     }
 }
