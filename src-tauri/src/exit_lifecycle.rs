@@ -251,21 +251,31 @@ pub(crate) fn commit_desktop_runtime_exit(
     })
 }
 
+/// Resolve the existing host-managed owner pair. A missing owner is not a
+/// NoOwner receipt: retain the established admission fences and fail closed.
+#[cfg(desktop)]
+fn desktop_exit_owners(
+    app: &tauri::AppHandle,
+) -> Result<(tauri::State<'_, AppRuntime>, tauri::State<'_, ExitCleanupState>), String> {
+    let Some(runtime) = app.try_state::<AppRuntime>() else {
+        crate::runtime::speedtest::begin_shutdown();
+        let _ = polaris_core_supervisor::begin_check_shutdown();
+        return Err("运行时尚未装配，无法确认本地内核已关闭".into());
+    };
+    let Some(state) = app.try_state::<ExitCleanupState>() else {
+        fence_all(&DesktopExitPorts::from_runtime(&runtime))?;
+        return Err("退出协调尚未装配，无法确认本地内核已关闭".into());
+    };
+    Ok((runtime, state))
+}
+
 /// 唯一桌面退出准备门；没有装配实际 runtime 不代表 NoOwner，须明确失败。
 pub(crate) async fn prepare_desktop_exit(
     app: &tauri::AppHandle,
 ) -> Result<DesktopExitReady, String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let Some(runtime) = app.try_state::<AppRuntime>() else {
-            crate::runtime::speedtest::begin_shutdown();
-            let _ = polaris_core_supervisor::begin_check_shutdown();
-            return Err("运行时尚未装配，无法确认本地内核已关闭".into());
-        };
-        let Some(state) = app.try_state::<ExitCleanupState>() else {
-            fence_all(&DesktopExitPorts::from_runtime(&runtime))?;
-            return Err("退出协调尚未装配，无法确认本地内核已关闭".into());
-        };
+        let (runtime, state) = desktop_exit_owners(app)?;
         prepare_desktop_runtime_exit(&runtime, &state).await
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -328,11 +338,36 @@ pub(crate) fn exit_is_committed(app: &tauri::AppHandle) -> bool {
         .is_some_and(|state| state.committed.load(Ordering::SeqCst))
 }
 
+/// Normal desktop Quit uses the same borrowed runtime for readiness and commit.
+/// Hosts supply only the window policy signal and final process effect.
+#[cfg(desktop)]
+pub(crate) async fn request_desktop_runtime_quit(
+    runtime: &AppRuntime,
+    state: &ExitCleanupState,
+    on_commit_started: impl FnOnce(),
+    on_committed: impl FnOnce(),
+) -> Result<(), String> {
+    let ready = prepare_desktop_runtime_exit(runtime, state).await?;
+    commit_desktop_runtime_exit(
+        runtime,
+        ready,
+        ExitKind::Quit,
+        on_commit_started,
+        on_committed,
+    )
+}
+
 pub(crate) async fn request_quit(app: &tauri::AppHandle) -> Result<(), String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let ready = prepare_desktop_exit(app).await?;
-        commit_desktop_exit(app, ready, ExitKind::Quit)
+        let (runtime, state) = desktop_exit_owners(app)?;
+        request_desktop_runtime_quit(
+            &runtime,
+            &state,
+            || app.state::<QuitState>().0.store(true, Ordering::SeqCst),
+            || app.exit(0),
+        )
+        .await
     }
     #[cfg(target_os = "android")]
     {

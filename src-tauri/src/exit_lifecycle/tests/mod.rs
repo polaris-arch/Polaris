@@ -116,11 +116,23 @@ fn restart_and_all_quit_entrypoints_consume_the_shared_prepare_gate() {
         "pub(crate) async fn request_quit(",
     );
     assert!(
-        request.find("prepare_desktop_exit(app).await?").unwrap()
-            < request
-                .find("commit_desktop_exit(app, ready, ExitKind::Quit)")
-                .unwrap()
+        request.find("desktop_exit_owners(app)?").unwrap()
+            < request.find("request_desktop_runtime_quit(").unwrap()
     );
+    assert!(request.contains("|| app.state::<QuitState>().0.store(true, Ordering::SeqCst)"));
+    assert!(request.contains("|| app.exit(0)"));
+    let shared = top_level_fn_body(
+        &crate_code("exit_lifecycle.rs"),
+        "pub(crate) async fn request_desktop_runtime_quit(",
+    );
+    assert!(
+        shared
+            .find("prepare_desktop_runtime_exit(runtime, state).await?")
+            .unwrap()
+            < shared.find("commit_desktop_runtime_exit(").unwrap()
+    );
+    assert!(shared.contains("ExitKind::Quit"));
+    assert!(!shared.contains("AppHandle") && !shared.contains("app.exit("));
     let tray = top_level_fn_body(&crate_code("tray/commands.rs"), "pub async fn tray_quit(");
     assert!(tray.contains("request_quit(&app).await") && !tray.contains("app.exit("));
     let menu = top_level_fn_body(&crate_code("app_tray.rs"), "pub(crate) fn run_menu_action(");
