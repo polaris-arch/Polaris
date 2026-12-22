@@ -22,10 +22,20 @@ test('Linux keeps the configured DEB files with the required permissions', () =>
   }
 });
 
+test('Linux does not admit either retired Debian hook source path', () => {
+  for (const [key, oldPath] of [['postInstallScript', 'linux/polaris-postinst'], ['preRemoveScript', 'linux/polaris-prerm']]) {
+    const cfg = config();
+    cfg.bundle.linux.deb[key] = oldPath;
+    assert.deepEqual(linuxDebBindingViolations(cfg).map(value => value.split(' ')[0]), [
+      'bundle.linux.deb.' + key,
+    ]);
+  }
+});
+
 test('Linux rejects lost DEB bindings', () => {
   const cfg = config();
   delete cfg.bundle.linux.deb.postInstallScript;
-  cfg.bundle.linux.deb.preRemoveScript = 'linux/polaris-postinst';
+  cfg.bundle.linux.deb.preRemoveScript = cfg.bundle.linux.deb.preRemoveScript.replace('/prerm', '/postinst');
   cfg.bundle.linux.deb.files = {};
   assert.deepEqual(linuxDebBindingViolations(cfg).map(value => value.split(' ')[0]), [
     'bundle.linux.deb.postInstallScript', 'bundle.linux.deb.preRemoveScript', 'bundle.linux.deb.files',

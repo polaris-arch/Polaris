@@ -74,8 +74,8 @@
         }
       },
       "deb": {
-        "postInstallScript": "linux/polaris-postinst",
-        "preRemoveScript": "linux/polaris-prerm",
+        "postInstallScript": "../packaging/linux/deb/postinst",
+        "preRemoveScript": "../packaging/linux/deb/prerm",
         "files": {
           "/usr/share/polkit-1/actions/com.polarisarch.polaris.privacy.policy": "linux/com.polarisarch.polaris.privacy.policy"
         },

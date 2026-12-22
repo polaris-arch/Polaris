@@ -760,7 +760,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     kernel: false,
     platforms: Object.freeze(['linux']),
     android: false,
-    why: 'tauri.conf.json 的 bundle.linux.deb.preRemoveScript 把此脚本打入 Linux DEB 控制归档。',
+    why: 'Linux 专属 AppStream/Polkit 源；回溯历史范围时也覆盖此处迁出的旧 Debian 控制脚本。',
   },
   'src-tauri/src/deb_removal.rs': {
     kernel: false,
@@ -1005,7 +1005,11 @@ const SHARED_PACKAGE_PATHS = new Set([
   'ui/pnpm-lock.yaml',
 ]);
 
-const LINUX_PACKAGE_PATHS = new Set(['scripts/postprocess-appimage.mjs']);
+const LINUX_PACKAGE_PATHS = new Set([
+  'scripts/postprocess-appimage.mjs',
+  'packaging/linux/deb/postinst',
+  'packaging/linux/deb/prerm',
+]);
 
 function normalized(path) {
   return String(path).replaceAll('\\', '/').replace(/^\.\//, '').trim();

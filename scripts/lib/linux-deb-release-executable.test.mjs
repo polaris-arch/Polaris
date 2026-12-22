@@ -7,7 +7,7 @@ const app = 'usr/bin/polaris';
 const row = { kind: 'file', mode: 0o755, bytes: 12 };
 
 test('Debian publication uses the exact non-aliased executable required by the native removal hook', () => {
-  const hook = readFileSync(new URL('../../src-tauri/linux/polaris-prerm', import.meta.url), 'utf8');
+  const hook = readFileSync(new URL('../../packaging/linux/deb/prerm', import.meta.url), 'utf8');
   assert.ok(hook.includes('if [ -f /' + app + ' ] && [ -x /' + app + ' ] && [ ! -L /' + app + ' ]; then'));
   assert.ok(hook.includes('/usr/bin/env -i /' + app + ' --prepare-deb-removal'));
   assert.doesNotThrow(() => assertDebProductExecutable(new Map([[app, row]])));

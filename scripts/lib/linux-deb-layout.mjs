@@ -2,9 +2,11 @@
 const bundleResources = '_up_/resources';
 const policyMember = '/usr/share/polkit-1/actions/com.polarisarch.polaris.privacy.policy';
 const policySource = 'linux/com.polarisarch.polaris.privacy.policy';
+// The pinned Tauri bundler reads these OS-owned sources from the app directory
+// and writes them as fixed postinst/prerm members of the Debian control archive.
 const controlHooks = [
-  ['postInstallScript', 'linux/polaris-postinst'],
-  ['preRemoveScript', 'linux/polaris-prerm'],
+  ['postInstallScript', '../packaging/linux/deb/postinst'],
+  ['preRemoveScript', '../packaging/linux/deb/prerm'],
 ];
 
 // The product library component is the same productName compiled by src-tauri/build.rs.

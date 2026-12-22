@@ -201,9 +201,12 @@ describe('CI 影响分类器的完备性（fail-open 根治）', () => {
       ).toBeGreaterThan(0);
     }
 
-    const removalHook = 'src-tauri/linux/polaris-prerm';
+    const removalHook = 'packaging/linux/deb/prerm';
+    const installHook = 'packaging/linux/deb/postinst';
     const removalModule = 'src-tauri/src/deb_removal.rs';
-    for (const paths of [[removalHook], [removalModule], [removalHook, removalModule]]) {
+    const historicalHooks = ['src-tauri/linux/polaris-prerm', 'src-tauri/linux/polaris-postinst'];
+    for (const paths of [[removalHook], [installHook], [removalModule], [removalHook, removalModule],
+      ...historicalHooks.map(path => [path])]) {
       expect(classifyImpact(paths)).toMatchObject({
         kernel: false,
         platforms: ['linux'],
