@@ -39,3 +39,9 @@ build or check an installer. On an isolated debug checkout without bundled
 payloads, the Tauri build script only needs the configured Linux and dashboard
 resource directories to exist, even if they are empty. Do not create
 placeholder executable files or use empty directories for release builds.
+
+For an isolated source-level window lifecycle check, use
+`python3 check.py --offline --test-lifecycle`. It uses the Slint testing
+backend and a temporary, stopped AppRuntime, with the same recall callback
+but no operating-system bus registration. This is separate from the real
+Unix D-Bus and installed-window acceptance.

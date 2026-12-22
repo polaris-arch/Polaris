@@ -5001,6 +5001,7 @@ dependencies = [
 name = "polaris-slint-native-app"
 version = "0.1.0"
 dependencies = [
+ "i-slint-backend-testing",
  "polaris",
  "polaris-application-ui",
  "polaris-linux-instance",

@@ -9,7 +9,7 @@ import tempfile
 import tomllib
 
 
-def check(native: Path, *, offline: bool, resolve_only: bool) -> int:
+def check(native: Path, *, offline: bool, resolve_only: bool, test_lifecycle: bool) -> int:
     native = native.resolve()
     repo = native.parents[2]
     patches = tomllib.loads((repo / "Cargo.toml").read_text())["patch"]["crates-io"]
@@ -53,7 +53,7 @@ def check(native: Path, *, offline: bool, resolve_only: bool) -> int:
                 print(f'{json.dumps(name)} = {{ path = {json.dumps(os.fspath(path))} }}', file=text)
         command = [
             "cargo",
-            "tree" if resolve_only else "check",
+            "tree" if resolve_only else "test" if test_lifecycle else "check",
             "--locked",
             "--config", os.fspath(config),
             "--manifest-path", os.fspath(native / "Cargo.toml"),
@@ -62,6 +62,8 @@ def check(native: Path, *, offline: bool, resolve_only: bool) -> int:
             command.extend(("--depth", "0"))
         if offline:
             command.append("--offline")
+        if test_lifecycle:
+            command.extend(("--bin", "polaris-slint-native-app", "--", "dashboard_window::tests", "--test-threads=1"))
         return subprocess.run(command, cwd=repo, check=False).returncode
 
 
@@ -69,6 +71,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest-dir", type=Path, default=Path(__file__).parent)
     parser.add_argument("--offline", action="store_true")
-    parser.add_argument("--resolve-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resolve-only", action="store_true")
+    mode.add_argument("--test-lifecycle", action="store_true")
     opts = parser.parse_args()
-    raise SystemExit(check(opts.manifest_dir, offline=opts.offline, resolve_only=opts.resolve_only))
+    raise SystemExit(
+        check(
+            opts.manifest_dir,
+            offline=opts.offline,
+            resolve_only=opts.resolve_only,
+            test_lifecycle=opts.test_lifecycle,
+        )
+    )

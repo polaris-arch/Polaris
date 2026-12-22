@@ -2,17 +2,14 @@
 //! Legacy Tauri linkage is transitional: this does not construct a Tauri
 //! window, app or IPC bridge, but reuses the existing AppRuntime package.
 use polaris_application_ui::{
-    CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, PendingApplication,
-    RateSample,
+    CorePhase, CoreRun, ExitLabel, HomeApplicationState, PendingApplication,
 };
 use polaris_lib::slint_desktop::{
     SlintDesktopHost, SlintExitLabel, SlintHomeObservation, SlintHomeSnapshot, SlintPendingCursor,
-    SlintPendingRead, SlintPendingView, SlintRateObservation,
+    SlintPendingRead, SlintPendingView,
 };
-use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
+use slint::ComponentHandle;
 use std::{
-    cell::RefCell,
-    rc::Rc,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::Receiver,
@@ -22,6 +19,7 @@ use std::{
 };
 
 slint::include_modules!();
+mod dashboard_window;
 mod binding {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -49,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn run_linux_admitted(
     executor: &tokio::runtime::Runtime,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    use polaris_linux_instance::{admit, offer_recall, Admission, Launch, POLARIS_ID};
+    use polaris_linux_instance::{admit, Admission, Launch, POLARIS_ID};
 
     // Do not take the formally installed name on a user's desktop session.
     // This staging mode must name the same disposable Unix session explicitly.
@@ -67,7 +65,7 @@ fn run_linux_admitted(
             admit(
                 POLARIS_ID,
                 None,
-                move |_| offer_recall(&tx),
+                dashboard_window::recall_callback!(tx),
                 Launch::recall_only,
                 Some(Duration::from_secs(2)),
             ),
@@ -130,6 +128,17 @@ fn run_dashboard(
     // The poller feeds the Rust projection; it never queues writes to Slint.
     let state = Arc::new(Mutex::new(HomeApplicationState::default()));
     let running = Arc::new(AtomicBool::new(true));
+    let staged_launch = recall.is_some();
+    let quit = Arc::new(AtomicBool::new(false));
+    let placement = dashboard_window::WindowPlacement::bind(
+        &ui,
+        host.clone(),
+        executor.handle().clone(),
+        state.clone(),
+        running.clone(),
+        quit.clone(),
+        recall,
+    )?;
     let poll_state = state.clone();
     let poll_running = running.clone();
     let reader = host.clone();
@@ -187,12 +196,6 @@ fn run_dashboard(
             tokio::time::sleep(Duration::from_millis(750)).await;
         }
     });
-    let lease = Rc::new(RefCell::new(Some(host.attach_stats(executor.handle())?)));
-    if let Some(view) = lease.borrow().as_ref() {
-        view.set_visible(true);
-    }
-    let staged_launch = recall.is_some();
-    let quit = Arc::new(AtomicBool::new(false));
     // The staged launcher has no rollout tray yet. SIGINT is its explicit,
     // controlled exit path; the UI loop owns shutdown and drops the stats lease.
     #[cfg(target_os = "linux")]
@@ -204,91 +207,18 @@ fn run_dashboard(
             }
         })
     });
-    let for_close = lease.clone();
-    let stop_poll = running.clone();
-    ui.window().on_close_requested(move || {
-        if !staged_launch {
-            stop_poll.store(false, Ordering::Release);
-        }
-        if let Some(view) = for_close.borrow_mut().take() {
-            view.set_visible(false);
-        }
-        CloseRequestResponse::HideWindow
-    });
-    let weak = ui.as_weak();
-    let timer = Timer::default();
-    let cursor = RefCell::new(HomeViewCursor::default());
-    let recall_reader = host.clone();
-    let recall_executor = executor.handle().clone();
-    timer.start(TimerMode::Repeated, Duration::from_millis(100), move || {
-        if quit.load(Ordering::Acquire) {
-            let _ = slint::quit_event_loop();
-            return;
-        }
-        let Some(ui) = weak.upgrade() else {
-            return;
-        };
-        if recall
-            .as_ref()
-            .is_some_and(|inbox| inbox.try_recv().is_ok())
-        {
-            if lease.borrow().is_none() {
-                match recall_reader.attach_stats(&recall_executor) {
-                    Ok(view) => {
-                        view.set_visible(true);
-                        *lease.borrow_mut() = Some(view);
-                    }
-                    Err(error) => {
-                        eprintln!("desktop recall could not reattach statistics: {error}")
-                    }
-                }
-            }
-            if let Err(error) = ui.show() {
-                eprintln!("desktop recall could not show the existing window: {error}");
-            }
-        }
-        let frame = lease
-            .borrow()
-            .as_ref()
-            .and_then(|view| view.take_rate_observation());
-        let view = if let Ok(mut state) = state.lock() {
-            match frame {
-                Some(SlintRateObservation::Timed {
-                    generation,
-                    observed_at_ms,
-                    measured,
-                }) => state.observe_rates(RateSample {
-                    generation,
-                    observed_at_ms,
-                    measured,
-                }),
-                Some(SlintRateObservation::Unmeasured) => state.clear_unmeasured(),
-                None => {}
-            }
-            state.view_since_at(
-                &mut cursor.borrow_mut(),
-                SlintDesktopHost::home_traffic_now_ms(),
-            )
-        } else {
-            return;
-        };
-        if let Some(view) = view {
-            ui.set_home(binding::model(&view));
-        }
-    });
     let result = if staged_launch {
         ui.show().and_then(|()| slint::run_event_loop_until_quit())
     } else {
         ui.run()
     };
     running.store(false, Ordering::Release);
-    timer.stop();
+    drop(placement);
     #[cfg(target_os = "linux")]
     if let Some(signal) = signal {
         signal.abort();
     }
     // Drain our two runtime owners before releasing the process-wide bus name.
-    drop(timer);
     drop(ui);
     poller.abort();
     let _ = executor.block_on(poller);

@@ -1,0 +1,166 @@
+use super::*;
+use polaris_application_ui::{CorePhase, CoreRun, ExitLabel};
+use polaris_lib::slint_desktop::SlintHomeObservation;
+use polaris_linux_instance::Launch;
+use slint::platform::WindowEvent;
+use std::{sync::mpsc, thread};
+
+#[test]
+fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
+) -> Result<(), Box<dyn std::error::Error>> {
+    i_slint_backend_testing::init_integration_test_with_mock_time();
+    let queue_tick = || i_slint_backend_testing::mock_elapsed_time(WINDOW_TICK);
+
+    let profile = tempfile::Builder::new()
+        .prefix("polaris-slint-recall-test-")
+        .tempdir()?;
+    let path = profile.path().canonicalize()?;
+    let executor = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?;
+    let host = SlintDesktopHost::isolated(&path)?;
+    let before = executor.block_on(host.home_snapshot());
+    let SlintHomeObservation::Stopped { generation } = before.core else {
+        panic!("cold fixture needs the real stopped acknowledgement");
+    };
+    assert!(!before.waiting_for_network);
+    let config = host.config()?;
+    assert_eq!(config["success"], true);
+
+    let mut initial = HomeApplicationState::default();
+    initial.observe_core_status(CorePhase::Stopped, ExitLabel::Unknown, false);
+    let expected_home = binding::model(&initial.view());
+    let state = Arc::new(Mutex::new(initial));
+    let running = Arc::new(AtomicBool::new(true));
+    let quit = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = mpsc::sync_channel(1);
+    let recall = recall_callback!(tx);
+    let ui = Dashboard::new()?;
+    let original = ui.as_weak();
+    let placement = WindowPlacement::bind(
+        &ui,
+        host.clone(),
+        executor.handle().clone(),
+        state.clone(),
+        running.clone(),
+        quit.clone(),
+        Some(rx),
+    )?;
+
+    ui.show()?;
+    queue_tick();
+    assert!(ui.window().is_visible());
+    assert_eq!(ui.get_home().phase, expected_home.phase);
+    assert_eq!(host.status_viewers(), 1);
+
+    for _ in 0..2 {
+        ui.window()
+            .dispatch_event_with_result(WindowEvent::CloseRequested)?;
+        assert!(!ui.window().is_visible());
+        assert_eq!(host.status_viewers(), 0);
+        assert!(
+            running.load(Ordering::Acquire),
+            "ordinary close is not quit"
+        );
+
+        recall(Launch::recall_only())?;
+        recall(Launch::recall_only())?;
+        assert!(
+            !ui.window().is_visible(),
+            "reply must not wait for a window"
+        );
+        assert_eq!(host.status_viewers(), 0, "reply only queues intent");
+
+        queue_tick();
+        assert!(ui.window().is_visible());
+        assert!(std::ptr::eq(
+            ui.window(),
+            original.upgrade().unwrap().window()
+        ));
+        assert_eq!(host.status_viewers(), 1);
+        assert!(host.attach_stats(executor.handle()).is_err());
+        let rendered = ui.get_home();
+        assert_eq!(rendered.phase, expected_home.phase);
+        assert_eq!(rendered.upload, expected_home.upload);
+        assert_eq!(rendered.download, expected_home.download);
+        assert!(!rendered.waiting_for_network);
+        let after = executor.block_on(host.home_snapshot());
+        assert_eq!(after.core, SlintHomeObservation::Stopped { generation });
+        assert!(!after.waiting_for_network);
+        assert_eq!(host.config()?, config);
+        assert_eq!(profile.path().canonicalize()?, path);
+    }
+
+    // Explicit quit is intentionally exercised with the component visible;
+    // the platform does not send close-request for this path.
+    recall(Launch::recall_only())?;
+    quit.store(true, Ordering::Release);
+    queue_tick();
+    assert_eq!(host.status_viewers(), 1);
+    assert!(
+        recall(Launch::recall_only()).is_err(),
+        "exiting endpoint is closed"
+    );
+    let (finished_tx, finished_rx) = mpsc::channel::<()>();
+    let watchdog = thread::spawn(move || {
+        if finished_rx.recv_timeout(Duration::from_secs(3)).is_ok() {
+            false
+        } else {
+            let _ = slint::quit_event_loop();
+            true
+        }
+    });
+    let result = slint::run_event_loop_until_quit();
+    let _ = finished_tx.send(());
+    assert!(
+        !watchdog.join().unwrap(),
+        "window loop did not observe explicit quit"
+    );
+    result?;
+    drop(placement);
+    assert!(!ui.window().is_visible());
+    assert_eq!(host.status_viewers(), 0);
+    drop(ui);
+    assert!(
+        original.upgrade().is_none(),
+        "Slint no longer retains this window"
+    );
+    drop(host);
+    drop(executor);
+    drop(profile);
+    assert!(!path.exists(), "the only temporary profile was released");
+    Ok(())
+}
+
+#[test]
+fn closing_invalidates_captions_but_keeps_observed_history() {
+    // Pure projection fixture: no Core is started and this is not a transport
+    // or real-traffic result.
+    let mut state = HomeApplicationState::default();
+    state.observe_core_status(
+        CorePhase::Running(CoreRun {
+            generation: 1,
+            pid: 1,
+            started_at: 0,
+        }),
+        ExitLabel::Direct,
+        false,
+    );
+    for (at, rate) in [(1000, 10), (1200, 20)] {
+        state.observe_rates(RateSample {
+            generation: 1,
+            observed_at_ms: at,
+            measured: Some((rate, rate)),
+        });
+    }
+    let mut cursor = HomeViewCursor::default();
+    let previous = state.view_since_at(&mut cursor, 1200).unwrap();
+    assert_eq!(previous.upload_text, "20 B/s");
+    assert!(!previous.upload_path.is_empty());
+    invalidate_receipt(&mut state, &mut cursor);
+    let reopened = state.view_since_at(&mut cursor, 1200).unwrap();
+    assert_eq!(reopened.upload_text, "—");
+    assert_eq!(reopened.download_text, "—");
+    assert_eq!(reopened.upload_path, previous.upload_path);
+}
