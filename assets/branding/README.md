@@ -1,8 +1,9 @@
 # Polaris brand source
 
 This vector is the byte-identical carry-forward of the app's existing
-brand asset. Slint Dashboard and Android launcher generation read it directly.
-The Web About copy remains a separate delivered resource and is unchanged.
+brand asset. Slint Dashboard, Android launcher generation, and the mobile
+Web About screen all read it directly. Vite emits the About image as a local
+asset rather than copying a second tracked SVG from its public directory.
 
 The path relocation does not alter the geometry or raster outputs. The 20
 existing PNGs and two adaptive-icon XMLs were not changed or regenerated.

@@ -13,6 +13,7 @@
 
 import { useEffect, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import polarisLogoUrl from '../../../../assets/branding/polaris-logo.svg?url&no-inline';
 import type { AppVersionInfo } from '@/contracts/types/update';
 import { systemApi, versionApi } from '@/ipc/api-client';
 import { SETTINGS_ROW_GEOMETRY, SettingsGroup, SettingsRow } from './SettingsChrome';
@@ -92,7 +93,7 @@ export function AboutPage({ commit }: { commit: CommitWrite }): ReactElement {
     <>
       <SettingsGroup>
         <div className="m-about-hero" data-setting="about-version" style={SETTINGS_ROW_GEOMETRY}>
-          <img src="./polaris-logo.svg" width={64} height={64} alt="" />
+          <img src={polarisLogoUrl} width={64} height={64} alt="" />
           <h2>Polaris</h2>
           <p className="m-about-version">
             {info?.appVersion ? `v${info.appVersion}` : '—'}

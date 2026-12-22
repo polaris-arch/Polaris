@@ -132,9 +132,11 @@ authoritative. This is an asset cleanup within R11, not retirement of R11.
 
 ## Retained or rehomed, not counted as retired
 
-- Shared brand source, generated Android launcher assets, live Web About
-  mirror (covered as a consumer of R03), application icons and native tray
-  glyphs/inputs. Some default icon paths are implicit in code generation.
+- Shared brand source, now also imported by the live Web About screen,
+  generated Android launcher assets, application icons and native tray
+  glyphs/inputs. The byte-identical public About mirror was removed once
+  the real importer used the canonical SVG; the Web screen remains an
+  R03 consumer. Some default icon paths are implicit in code generation.
 - Android application/VPN services, boot, tile, widget, QuickConnect,
   FileProvider, permission and notification roles. iOS PacketTunnel,
   QuickControls, App Group, entitlements and native localization.

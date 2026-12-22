@@ -32,7 +32,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { IS_TEST_ONLY_MODULE } from '@/contracts/test-only-modules';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import i18next, { type i18n as I18n } from 'i18next';
@@ -51,6 +51,7 @@ import {
   remotePresets,
 } from '@/components/screens/settings/settings-dns-logic';
 import zhCN from '@/i18n/locales/zh-CN.json';
+import polarisLogoUrl from '../../../../assets/branding/polaris-logo.svg?url&no-inline';
 import { importListEntryRows, listEntryRows, listEntrySources, listEntryAcceptance, nextListEntryDraft } from '@/domain/list-entries';
 
 import { crateRootSource, maskRustComments } from '@/contracts/rust-source.test-support';
@@ -805,7 +806,15 @@ describe('⑥ 关于页保留 Android 产物许可，iOS 使用通用许可说�
     expect(MARKUP.about).toContain(copy('mobileSettings.about.uninstallNote'));
     expect(MARKUP.about).toContain(copy('settings.about.intro'));
     expect(MARKUP.about).toContain(copy('settings.about.noTelemetry'));
-    expect(MARKUP.about).toContain('polaris-logo.svg');
+  });
+
+  it('About renders the shared logo as a 64px decorative image without the public mirror', () => {
+    const escapedUrl = polarisLogoUrl.replaceAll('&', '&amp;');
+    const image = MARKUP.about.match(/<img\b[^>]*>/g)?.find((tag) => tag.includes(`src="${escapedUrl}"`));
+    expect(image).toContain('width="64"');
+    expect(image).toContain('height="64"');
+    expect(image).toContain('alt=""');
+    expect(existsSync(join(REPO, 'ui/public/polaris-logo.svg'))).toBe(false);
   });
 });
 
