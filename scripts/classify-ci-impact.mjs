@@ -808,7 +808,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     kernel: false,
     platforms: Object.freeze(['windows']),
     android: false,
-    why: 'NSIS 安装器模板，只进 windows 安装器。',
+    why: '已退役的 NSIS 旧占位路径；历史删除差集仍只选 Windows，不读取该文件。',
   },
   'packaging/nsis-languages/Farsi.nsh': {
     kernel: false,

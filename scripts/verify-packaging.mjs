@@ -987,6 +987,12 @@ function checkWindowsInstallMode(base) {
 /** Windows NSIS 四条自定义钩子的静态契约（安装/卸载前结束本目录内核；安装前清 legacy；安装后归一形态；卸载后清 helper）。 */
 function checkWindowsInstallerHooks(base) {
   const errorsBefore = errors.length;
+  // This exact historical scaffold is retired, not an installer template.
+  // Do not broaden the guard to current hooks, active templates or neighboring paths.
+  const retired = 'src-tauri/nsis-installer.nsi';
+  if (lstatSync(join(ROOT, retired), { throwIfNoEntry: false }) !== undefined) {
+    fail(`Retired Windows installer scaffold must not exist: ${retired}`);
+  }
   checkWindowsNsisLocalization(base);
   const canonical = 'packaging/nsis-hooks.nsh';
   const expected = '../' + canonical;

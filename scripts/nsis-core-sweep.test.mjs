@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { win32 } from 'node:path';
@@ -63,6 +64,59 @@ test('the NSIS Farsi source keeps its staged basename and Windows-only scope', (
     assert.deepEqual(impact.unregisteredScopes, []);
   }
 });
+
+test('actual Windows packaging confs rejects only the retired installer scaffold leaf', () => {
+  const legacy = 'src-tauri/nsis-installer.nsi';
+  const message = 'Retired Windows installer scaffold must not exist: ' + legacy;
+  const prelude = `
+    import fs from 'node:fs';
+    import cp from 'node:child_process';
+    import { resolve } from 'node:path';
+    import { syncBuiltinESMExports } from 'node:module';
+    const target = resolve(process.env.NSIS_SOURCE_FIXTURE);
+    const before = fs.lstatSync;
+    fs.lstatSync = (path, options) => {
+      if (path !== target) return before(path, options);
+      const type = process.env.NSIS_SOURCE_TYPE;
+      if (type === 'absent') return undefined;
+      return {
+        size: 0,
+        isFile: () => type === 'file',
+        isDirectory: () => type === 'directory',
+        isSymbolicLink: () => type === 'dangling',
+      };
+    };
+    for (const name of ['exec', 'execFile', 'execFileSync', 'execSync', 'spawn', 'spawnSync', 'fork']) {
+      cp[name] = () => { throw Error('external tool launch forbidden by NSIS source fixture'); };
+    }
+    syncBuiltinESMExports();
+  `;
+  const preload = 'data:text/javascript;base64,' + Buffer.from(prelude).toString('base64');
+  const run = (path, type) => {
+    const result = spawnSync(process.execPath, ['--import', preload, 'scripts/verify-packaging.mjs', 'confs'], {
+      cwd: root, encoding: 'utf8', timeout: 10000,
+      env: { ...process.env, NSIS_SOURCE_FIXTURE: path, NSIS_SOURCE_TYPE: type },
+    });
+    assert.ifError(result.error);
+    assert.doesNotMatch(result.stderr, /external tool launch forbidden/);
+    return result;
+  };
+  // Other confs checks can report unstaged Core files; this is the formal NSIS
+  // source check, not a completed build or full release preflight.
+  const clean = run(legacy, 'absent');
+  assert.match(clean.stdout, /^ok: Windows NSIS：/m);
+  assert.ok(!clean.stderr.includes(message));
+  const neighbor = run('src-tauri/future-installer-template.nsi', 'file');
+  assert.equal(neighbor.stdout, clean.stdout);
+  assert.equal(neighbor.stderr, clean.stderr);
+  for (const type of ['file', 'directory', 'dangling']) {
+    const rejected = run(legacy, type);
+    assert.equal(rejected.status, 1, type);
+    assert.ok(rejected.stderr.includes(message), type);
+    assert.doesNotMatch(rejected.stdout, /^ok: Windows NSIS：/m, type);
+  }
+});
+
 test('real PRE native producer and Rust source satisfy executable contracts', () => {
   assert.deepEqual(nsisCoreSweepViolations(hook), []);
   assert.deepEqual(nativeSweepViolations(native), []);
