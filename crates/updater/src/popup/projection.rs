@@ -1,8 +1,11 @@
 //! Read-only desktop popup view, borrowed from the existing popup owner.
 //! It does not create a window, schedule a timer, or handle an action.
-use std::num::NonZeroU64;
+use std::{num::NonZeroU64, time::Duration};
 
-use super::{PopupAction, PopupSession, PopupTransport, UpdatePopupState, POPUP_WIDTH};
+use super::{
+    PopupAction, PopupSession, PopupTransport, UpdatePopupState, DONE_AUTO_CLOSE_MS,
+    NO_UPDATE_AUTO_CLOSE_MS, POPUP_WIDTH,
+};
 use crate::state::PopupPhase;
 
 /// One synchronous read from the live popup session. A host must not show a
@@ -77,30 +80,51 @@ impl<T: PopupTransport> PopupSession<T> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TerminalPhase {
+    Downloaded,
+    NoUpdate,
+}
+
 /// A delayed dismissal can only act on the terminal publication that armed it.
+/// The publication's phase also supplies its delay; a host cannot re-pair it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PopupAutoClose {
     generation: NonZeroU64,
     publication_revision: NonZeroU64,
+    terminal: TerminalPhase,
 }
 
 impl<T: PopupTransport> PopupSession<T> {
     /// Obtain a close receipt only while the expected terminal phase is current.
     #[must_use]
     pub fn auto_close_receipt(&self, expected: PopupPhase) -> Option<PopupAutoClose> {
-        if !matches!(expected, PopupPhase::Done | PopupPhase::NoUpdate)
-            || self.last_state()?.phase != expected
-        {
+        let terminal = match expected {
+            PopupPhase::Done => TerminalPhase::Downloaded,
+            PopupPhase::NoUpdate => TerminalPhase::NoUpdate,
+            _ => return None,
+        };
+        if self.last_state()?.phase != expected {
             return None;
         }
         Some(PopupAutoClose {
             generation: NonZeroU64::new(self.generation())?,
             publication_revision: NonZeroU64::new(self.publication_revision)?,
+            terminal,
         })
     }
 }
 
 impl PopupAutoClose {
+    /// Existing phase-specific dwell time, tied to this exact publication.
+    #[must_use]
+    pub const fn delay(self) -> Duration {
+        Duration::from_millis(match self.terminal {
+            TerminalPhase::Downloaded => DONE_AUTO_CLOSE_MS,
+            TerminalPhase::NoUpdate => NO_UPDATE_AUTO_CLOSE_MS,
+        })
+    }
+
     /// The host binds the timer only to the mounted window for this generation.
     #[must_use]
     pub fn generation(self) -> NonZeroU64 {

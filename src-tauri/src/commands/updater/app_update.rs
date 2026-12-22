@@ -22,8 +22,7 @@ use polaris_updater::popup::action::{
 };
 use polaris_updater::popup::projection::PopupAutoClose;
 use polaris_updater::popup::{
-    PopupAction, UpdateErr, UpdateErrCode, UpdatePopupState, DONE_AUTO_CLOSE_MS,
-    NO_UPDATE_AUTO_CLOSE_MS,
+    PopupAction, UpdateErr, UpdateErrCode, UpdatePopupState,
 };
 
 // The bounded update budget must fit the target pointer width. Android armv7
@@ -206,7 +205,7 @@ fn emit_progress_for_download(
         updater.publish_popup_operation(operation, popup_state_for(info, stage))
     });
     if matches!(stage, ProgressStage::Downloaded { .. }) {
-        schedule_popup_auto_close(updater, DONE_AUTO_CLOSE_MS, receipt);
+        schedule_popup_auto_close(updater, receipt);
     }
 }
 
@@ -2025,7 +2024,7 @@ pub(super) fn reconcile_recheck(advertised: Option<&str>, rechecked: &str) -> Re
 ///
 ///  1. **复查期**：`update_check` 可跑满 15s，其间 `emit_progress` 一次都不发 → 用户点完按钮
 ///     看着 remind 态发呆。故本分支在复查**之前**先手动推一发 `progress(0)`。
-///  2. **done 后关窗**：`done` 是终态，上游 800ms（[`DONE_AUTO_CLOSE_MS`]）后自动关窗；
+///  2. **done 后关窗**：`done` 是终态，上游 800ms（由终态回执给出）后自动关窗；
 ///     进度事件本身不含「关窗」语义，故收在这里。
 ///
 /// # 已知边界（如实登记）
@@ -2204,7 +2203,7 @@ pub(crate) async fn dispatch_popup_input(
                     operation,
                     UpdatePopupState::no_update(popup.version.clone()),
                 );
-                schedule_popup_auto_close(updater, NO_UPDATE_AUTO_CLOSE_MS, receipt);
+                schedule_popup_auto_close(updater, receipt);
                 return Ok(ApiResponse::ok(
                     json!({ "handled": true, "hasUpdate": false }),
                 ));
@@ -2282,17 +2281,11 @@ pub(crate) async fn dispatch_popup_input(
 
 /// 终态后延时自动关窗。
 ///
-/// 延时**由调用点传**，不是写死的 [`DONE_AUTO_CLOSE_MS`]：两个终态对用户的要求不同 ——
-/// `done` 那一屏（= 上游 `UpdateService.ts:772` 的 800ms）用户不必读字就知道发生了什么；
-/// `noupdate` 是唯一要求把一句话读完才有信息量的一屏，故取 [`NO_UPDATE_AUTO_CLOSE_MS`]。
-/// 写死一个值就等于让后者一闪而过 —— 说了等于没说。
+/// 同一终态回执同时给出关窗身份和延时：下载完成停留 800ms，
+/// 无更新提示停留 3000ms 以便读完。调用处不另传一个可能错配的延时。
 ///
 /// 单独 spawn 而非在命令里 sleep：命令得立刻返回给渲染端，否则弹窗按钮多转这么久才复位。
-fn schedule_popup_auto_close(
-    updater: &Arc<UpdaterRuntime>,
-    delay_ms: u64,
-    receipt: Option<PopupAutoClose>,
-) {
+fn schedule_popup_auto_close(updater: &Arc<UpdaterRuntime>, receipt: Option<PopupAutoClose>) {
     let Some(receipt) = receipt else {
         return;
     };
@@ -2300,7 +2293,7 @@ fn schedule_popup_auto_close(
     // against the originating updater if the application still owns it.
     let updater = Arc::downgrade(updater);
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+        tokio::time::sleep(receipt.delay()).await;
         let Some(updater) = updater.upgrade() else {
             return;
         };

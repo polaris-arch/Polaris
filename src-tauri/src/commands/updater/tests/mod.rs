@@ -1363,7 +1363,7 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
 
     let timer = top_level_fn_body(src(), "fn schedule_popup_auto_close(");
     let borrow = timer.find("Arc::downgrade(updater)").unwrap();
-    let wait = timer.find("tokio::time::sleep(").unwrap();
+    let wait = timer.find("tokio::time::sleep(receipt.delay()).await").unwrap();
     let load = timer.find("updater.upgrade()").unwrap();
     let close = timer.find("updater.dismiss_terminal_popup(receipt)").unwrap();
     assert!(borrow < wait && wait < load && load < close);
@@ -2104,8 +2104,8 @@ fn the_no_download_path_never_claims_a_download() {
                 "「没有可下的东西」仍须把弹窗推出 progress（否则永远转圈），且必须推 `no_update` 那一档",
             ),
             (
-                "schedule_popup_auto_close(updater, NO_UPDATE_AUTO_CLOSE_MS, receipt)",
-                "`noupdate` 终态没有排自动关窗，或沿用了 done 的 800ms —— 后者一闪而过，等于没说",
+                "schedule_popup_auto_close(updater, receipt)",
+                "`noupdate` 终态没有把同一发布回执交给自动关窗；延时必须由该回执提供",
             ),
         ] {
             // 🔴 唯一性断言（confirm 轮 #2 的修法）：`top_level_fn_body` 只剥**整行**注释

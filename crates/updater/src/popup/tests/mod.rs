@@ -1185,3 +1185,26 @@ fn web_and_native_use_the_same_seed_delivery_and_replay_publication() {
     );
     assert_ne!(event["actionReceipt"], seed_wire["actionReceipt"]);
 }
+
+#[test]
+fn terminal_close_delay_is_bound_to_the_current_phase_receipt() {
+    use std::time::Duration;
+
+    let mut session = PopupSession::new(RecordingTransport::default());
+    let _ = session.seed(UpdatePopupState::remind("v2", "v1"));
+    assert!(session.auto_close_receipt(PopupPhase::Remind).is_none());
+
+    session.reuse(UpdatePopupState::done(None, "/synthetic/update.deb")).unwrap();
+    let done = session.auto_close_receipt(PopupPhase::Done).unwrap();
+    assert_eq!(done.delay(), Duration::from_millis(800));
+    assert!(session.auto_close_receipt(PopupPhase::NoUpdate).is_none());
+    assert!(session.replay().unwrap());
+    assert!(done.matches(&session));
+
+    session.reuse(UpdatePopupState::no_update(Some("v2".into()))).unwrap();
+    let no_update = session.auto_close_receipt(PopupPhase::NoUpdate).unwrap();
+    assert_eq!(no_update.delay(), Duration::from_millis(3_000));
+    assert!(session.auto_close_receipt(PopupPhase::Done).is_none());
+    assert!(no_update.matches(&session));
+    assert!(!done.matches(&session));
+}
