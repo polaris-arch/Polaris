@@ -558,8 +558,16 @@ mod checks {
                 .next()
                 .is_some()
         };
+        let axis_title = "Traffic Trend · Last 60 seconds · 0 B/s – 50 B/s";
+        let has_axis = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(axis_title)
+                .find_first()
+                .is_some()
+        };
         assert!(!exists("fixture-trend"));
         assert!(!exists("actual-download"));
+        assert!(!has_axis());
 
         let mut state = HomeApplicationState::default();
         let mut cursor = HomeViewCursor::default();
@@ -591,11 +599,13 @@ mod checks {
         assert!(exists("actual-upload"));
         assert!(!exists("fixture-trend"));
         assert_eq!(app.get_home().download.as_str(), "30 B/s");
+        assert!(has_axis());
 
         let stale = state.view_since_at(&mut cursor, 7001).unwrap();
         app.set_home(binding::model(&stale));
         assert!(exists("actual-download"));
         assert_eq!(app.get_home().download.as_str(), "—");
+        assert!(has_axis(), "historic paths retain their scale without claiming a live rate");
 
         state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
         app.set_home(binding::model(
@@ -603,9 +613,11 @@ mod checks {
         ));
         assert!(!exists("actual-download"));
         assert!(!exists("actual-upload"));
+        assert!(!has_axis());
         app.set_fixture(true);
         assert!(exists("fixture-trend"));
         assert!(!exists("actual-download"));
+        assert!(!has_axis());
     }
 
     #[test]

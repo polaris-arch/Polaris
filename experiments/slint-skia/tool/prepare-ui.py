@@ -29,6 +29,8 @@ keys = {
     "flow": ("home", "connectionFlow"),
     "loading": ("home", "fetchingStatus"),
     "traffic-no-samples": ("mobileHome", "noSamples"),
+    "traffic-chart": ("mobileHome", "trafficChart"),
+    "traffic-window": ("mobileHome", "trafficWindow"),
     "unavailable": ("home", "statusProxyUnavailable"),
     "helper-registration": ("helper", "actionError", "registrationFailedCompact"),
     "stopped": ("home", "statusDisconnected"),

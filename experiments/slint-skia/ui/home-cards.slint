@@ -18,6 +18,7 @@ export struct HomeModel {
     pending-nodes: int,
     upload-path: string,
     download-path: string,
+    traffic-axis-upper: string,
 }
 
 export component HomeCurrentExitCard inherits SurfaceCard {
@@ -67,9 +68,18 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
             alignment: root.rtl ? end : start;
             Text { text: root.labels.flow; color: root.ink.fg; font-size: 15px; }
         }
-        Rectangle {
+        plot := Rectangle {
             vertical-stretch: 1;
             clip: true;
+            // The current desktop card keeps its visual geometry. Talk about
+            // the retained plotting window, not an instantaneous measurement.
+            property <bool> has-live-axis: !root.fixture && root.home.traffic-axis-upper != ""
+                && (root.home.upload-path != "" || root.home.download-path != "");
+            if plot.has-live-axis: Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                accessible-role: image;
+                accessible-label: "\{root.labels.traffic-chart} · \{root.labels.traffic-window} · 0 B/s – \{root.home.traffic-axis-upper}";
+            }
             if root.fixture && root.traffic-path != "": fixture-trend := Path {
                 viewbox-width: 100;
                 viewbox-height: 42;

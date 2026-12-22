@@ -187,6 +187,8 @@ impl HomeApplicationState {
 
     fn view_at(&self, now_ms: u64) -> HomeViewModel {
         let trend = self.traffic.view(now_ms);
+        let traffic_axis_upper = (!trend.upload_path.is_empty() || !trend.download_path.is_empty())
+            .then(|| format!("{} B/s", trend.scale_max_bps));
         HomeViewModel {
             label: match self.phase {
                 CorePhase::Loading => PhaseLabel::Loading,
@@ -204,6 +206,7 @@ impl HomeApplicationState {
             download_text: rate_text(trend.current.map(|rates| rates.download_bps)),
             upload_path: trend.upload_path,
             download_path: trend.download_path,
+            traffic_axis_upper,
         }
     }
 }
@@ -242,6 +245,8 @@ pub struct HomeViewModel {
     pub download_text: String,
     pub upload_path: String,
     pub download_path: String,
+    /// Same window/scale as the paths. None is not a measured axis.
+    pub traffic_axis_upper: Option<String>,
 }
 
 #[cfg(test)]
@@ -370,6 +375,49 @@ mod tests {
         s.observe_core(running(4, 5), ExitLabel::Direct);
         assert!(s.view().download_path.is_empty());
         assert_eq!(s.view().download_text, "—");
+    }
+
+    #[test]
+    fn traffic_axis_only_describes_the_existing_visible_history_and_its_exact_scale() {
+        let mut state = HomeApplicationState::default();
+        state.observe_core(
+            CorePhase::Running(CoreRun {
+                generation: 9,
+                pid: 1,
+                started_at: 0,
+            }),
+            ExitLabel::Direct,
+        );
+        assert_eq!(state.view().traffic_axis_upper, None);
+        state.observe_rates(RateSample {
+            generation: 9,
+            observed_at_ms: 1000,
+            measured: Some((0, 0)),
+        });
+        assert_eq!(state.view().traffic_axis_upper, None);
+        state.observe_rates(RateSample {
+            generation: 9,
+            observed_at_ms: 2000,
+            measured: Some((0, 0)),
+        });
+        assert_eq!(state.view().traffic_axis_upper.as_deref(), Some("1024 B/s"));
+        state.observe_rates(RateSample {
+            generation: 9,
+            observed_at_ms: 3000,
+            measured: Some((17, u64::MAX)),
+        });
+        let mut cursor = HomeViewCursor::default();
+        let observed = state.view_since_at(&mut cursor, 3000).unwrap();
+        assert_eq!(
+            observed.traffic_axis_upper.as_deref(),
+            Some("20000000000000000000 B/s")
+        );
+        assert!(!observed.upload_path.is_empty() && !observed.download_path.is_empty());
+        let retained = state.view_since_at(&mut cursor, 5001).unwrap();
+        assert_eq!(retained.download_text, "—");
+        assert_eq!(retained.traffic_axis_upper, observed.traffic_axis_upper);
+        let expired = state.view_since_at(&mut cursor, 64000).unwrap();
+        assert_eq!(expired.traffic_axis_upper, None);
     }
 
     #[test]

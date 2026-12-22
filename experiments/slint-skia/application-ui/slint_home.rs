@@ -45,5 +45,6 @@ pub fn model(view: &HomeViewModel) -> HomeModel {
         download: view.download_text.as_str().into(),
         upload_path: view.upload_path.as_str().into(),
         download_path: view.download_path.as_str().into(),
+        traffic_axis_upper: view.traffic_axis_upper.as_deref().unwrap_or_default().into(),
     }
 }
