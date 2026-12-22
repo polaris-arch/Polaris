@@ -1,8 +1,8 @@
-//! Linux product profile location data, without a UI host or file writes.
+//! Linux and Windows product profile location data, without a UI host or file writes.
 
 use std::path::PathBuf;
 
-/// Identical to the vendored desktop resolver (including its XDG/HOME rules).
+/// Same vendored resolver: XDG/HOME on Linux, Roaming AppData Known Folder on Windows.
 pub(crate) fn config_base() -> Option<PathBuf> {
     dirs::config_dir()
 }
@@ -12,6 +12,20 @@ pub(crate) fn default_app_config_dir(identifier: &str) -> Option<PathBuf> {
     qualify_app_config_dir(config_base(), identifier)
 }
 
+/// Let the existing host interpret every declared override, including maps
+/// without a Config key and failures. Do not try the other resolver on error.
+pub(crate) fn with_host_override<T>(
+    declared: bool,
+    native: impl FnOnce() -> T,
+    host: impl FnOnce() -> T,
+) -> T {
+    if declared {
+        host()
+    } else {
+        native()
+    }
+}
+
 fn qualify_app_config_dir(base: Option<PathBuf>, identifier: &str) -> Option<PathBuf> {
     base.map(|base| base.join(identifier))
 }
@@ -19,6 +33,7 @@ fn qualify_app_config_dir(base: Option<PathBuf>, identifier: &str) -> Option<Pat
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
     use std::{path::Path, process::Command};
 
     const ID: &str = "com.polarisarch.polaris";
@@ -28,6 +43,41 @@ mod tests {
         assert_eq!(qualify_app_config_dir(None, ID), None);
     }
 
+    #[test]
+    fn declared_overrides_are_resolved_by_the_existing_host_even_on_error() {
+        let result = with_host_override(
+            true,
+            || panic!("a declared override cannot bypass the host"),
+            || Err::<PathBuf, _>("override rejected by host"),
+        );
+        assert_eq!(result, Err("override rejected by host"));
+        let path = PathBuf::from("synthetic-override");
+        assert_eq!(
+            with_host_override(true, || panic!("host only"), || Some(path.clone())),
+            Some(path)
+        );
+    }
+
+    #[test]
+    fn native_default_does_not_retry_through_the_host_on_missing_config_base() {
+        assert_eq!(
+            with_host_override(
+                false,
+                || qualify_app_config_dir(None, ID),
+                || panic!("no fallback here"),
+            ),
+            None
+        );
+        let base = PathBuf::from(r"C:\Synthetic User\AppData\Roaming");
+        let result = with_host_override(
+            false,
+            || qualify_app_config_dir(Some(base.clone()), ID),
+            || panic!("native only"),
+        );
+        assert_eq!(result, Some(base.join(ID)));
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn pinned_linux_resolver_accepts_only_absolute_xdg_and_preserves_home_fallback() {
         let module = module_path!().split_once("::").unwrap().1;
@@ -63,6 +113,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn read_probe_paths() {
         let Some(expected) = std::env::var_os("POLARIS_EXPECT_CONFIG_BASE") else {

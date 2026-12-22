@@ -8,8 +8,8 @@ use std::time::SystemTime;
 use sha2::{Digest, Sha256};
 use tauri::Manager;
 
-#[cfg(target_os = "linux")]
-pub(crate) mod linux_paths;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) mod desktop_paths;
 mod startup;
 pub(crate) mod startup_block;
 pub(crate) use startup::{InstalledDesktopWorkspace, StartupProfileNotice};
@@ -110,22 +110,33 @@ fn legacy_source_at(legacy: Option<PathBuf>) -> io::Result<Option<PathBuf>> {
 }
 
 /// Keep configured directory overrides on the existing host resolver. The
-/// normal Linux path uses the same platform lookup without a window handle.
-pub(crate) fn installed_app_config_dir(app: &tauri::AppHandle) -> tauri::Result<PathBuf> {
-    #[cfg(target_os = "linux")]
-    if app.config().app.app_directories_override.is_none() {
-        return linux_paths::default_app_config_dir(&app.config().identifier)
-            .ok_or(tauri::Error::UnknownPath);
+/// normal Linux and Windows paths share the same native config lookup.
+pub(crate) fn installed_app_config_dir<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> tauri::Result<PathBuf> {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    {
+        desktop_paths::with_host_override(
+            app.config().app.app_directories_override.is_some(),
+            || {
+                desktop_paths::default_app_config_dir(&app.config().identifier)
+                    .ok_or(tauri::Error::UnknownPath)
+            },
+            || app.path().app_config_dir(),
+        )
     }
-    app.path().app_config_dir()
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        app.path().app_config_dir()
+    }
 }
 
 pub(crate) fn installed_config_dir(_app: &tauri::AppHandle) -> Option<PathBuf> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     {
-        linux_paths::config_base()
+        desktop_paths::config_base()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         _app.path().config_dir().ok()
     }

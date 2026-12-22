@@ -1,5 +1,32 @@
 use super::*;
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[test]
+fn installed_config_overrides_still_use_the_tauri_app_handle() {
+    use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
+
+    let make_app = |path: &str| {
+        let mut context = mock_context::<MockRuntime, _>(noop_assets());
+        context.config_mut().app.app_directories_override =
+            Some(serde_json::from_value(serde_json::json!({ "config": path })).unwrap());
+        mock_builder().build(context).unwrap()
+    };
+    #[cfg(target_os = "windows")]
+    let synthetic = r"C:\Polaris synthetic override";
+    #[cfg(target_os = "linux")]
+    let synthetic = "/polaris-synthetic-override";
+    let app = make_app(synthetic);
+    assert_eq!(
+        installed_app_config_dir(app.handle()).unwrap(),
+        PathBuf::from(synthetic),
+    );
+    let rejected = make_app("$POLARIS_UNKNOWN_BASE/never-resolved");
+    assert!(matches!(
+        installed_app_config_dir(rejected.handle()),
+        Err(tauri::Error::InvalidAppDirectoriesOverride(_, _))
+    ));
+}
+
 fn profiles(base: &Path) -> (PathBuf, PathBuf) {
     let current = base.join(NEW_ID).join(PROFILE);
     let legacy = legacy_path(base, &current).unwrap();
