@@ -374,7 +374,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
   private var localNetworkAsking = false
   private val localNetworkPermissionLauncher =
     registerForActivityResult(ActivityResultContracts.RequestPermission()) { localNetworkAsking = false }
-  private val appearancePreferences by lazy { getPreferences(MODE_PRIVATE) }
+  private val appearancePreferences by lazy { AndroidAppearancePreferences.open(this) }
   private val orientation by lazy { AndroidWindowOrientation(this, appearancePreferences) }
 
   override fun screenOrientation(enabled: Boolean?): Boolean = orientation.preference(enabled)

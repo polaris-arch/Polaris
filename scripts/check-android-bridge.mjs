@@ -1838,7 +1838,7 @@ a14SelfCheck();
       }`)) {
     fail('A20 orientation command must use the current compatible window, keeping the original active-window gate');
   }
-  if (!compact(activity).includes('privatevalappearancePreferencesbylazy{getPreferences(MODE_PRIVATE)}') ||
+  if (!compact(activity).includes('privatevalappearancePreferencesbylazy{AndroidAppearancePreferences.open(this)}') ||
       !compact(activity).includes('privatevalorientationbylazy{AndroidWindowOrientation(this,appearancePreferences)}') ||
       !compact(activity).includes('overridefunscreenOrientation(enabled:Boolean?):Boolean=orientation.preference(enabled)') ||
       (activity.match(/orientation\.applyConfiguration\(/g) ?? []).length !== 3 ||
@@ -1851,6 +1851,41 @@ a14SelfCheck();
       !compact(host).includes('if(adaptive||followScreenOrientation)ActivityInfo.SCREEN_ORIENTATION_USERelseActivityInfo.SCREEN_ORIENTATION_LOCKED') ||
       !compact(host).includes('if(activity.requestedOrientation!=request)activity.requestedOrientation=request')) {
     fail('A20 orientation must preserve its preferences, three lifecycle consumers, and adaptive layout policy');
+  }
+}
+
+// A21: The old entry must continue to open exactly the Activity's original
+// preference file. No new variant or manifest component may change its name silently.
+{
+  const android = join(ROOT, 'src-tauri/gen/android');
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const load = (file) => stripComments(readFileSync(file, 'utf8'));
+  const gradle = load(join(android, 'app/build.gradle.kts'));
+  const flavors = load(join(android, 'buildSrc/src/main/java/com/polaris2/app/kotlin/RustPlugin.kt'));
+  const manifests = collect(join(android, 'app/src'), 'AndroidManifest.xml');
+  const manifest = readFileSync(join(android, 'app/src/main/AndroidManifest.xml'), 'utf8');
+  const provider = load(join(dir, 'AndroidAppearancePreferences.kt')).replace(/\s+/g, '');
+  const activity = load(join(dir, 'MainActivity.kt')).replace(/\s+/g, '');
+  const namespace = (gradle.match(/\bnamespace\s*=\s*"([^"]+)"/g) ?? []);
+  const id = (gradle.match(/\bapplicationId\s*=\s*"([^"]+)"/g) ?? []);
+  const suffix = (gradle.match(/\bapplicationIdSuffix\s*=\s*"([^"]+)"/g) ?? []);
+  if (namespace.length !== 1 || !/namespace\s*=\s*"com\.polaris2\.app"/.test(namespace[0]) ||
+      id.length !== 1 || !/applicationId\s*=\s*"com\.polarisarch\.polaris"/.test(id[0]) ||
+      suffix.length !== 1 || !/getByName\("debug"\)\s*\{\s*applicationIdSuffix\s*=\s*"\.debug"/.test(gradle) ||
+      /\b(?:applicationId(?:Suffix)?|namespace)\b/.test(flavors) ||
+      manifests.length !== 1 || !/<activity\b[^>]*android:name="\.MainActivity"/.test(manifest) ||
+      /<activity-alias\b/.test(manifest)) {
+    fail('A21 recheck legacy appearance preference identity when product IDs, ABI flavors, or the Activity manifest change');
+  }
+  if (!activity.includes('privatevalappearancePreferencesbylazy{AndroidAppearancePreferences.open(this)}') ||
+      activity.includes('getPreferences(') ||
+      provider !== [
+        'packagecom.polaris2.appimportandroid.content.Contextimportandroid.content.SharedPreferences',
+        'internalobjectAndroidAppearancePreferences{privateconstvalLEGACY_ACTIVITY_CLASS="com.polaris2.app.MainActivity"',
+        'funopen(context:Context):SharedPreferences=context.getSharedPreferences(legacyFileName(context.packageName),Context.MODE_PRIVATE)',
+        'funlegacyFileName(packageName:String):String=LEGACY_ACTIVITY_CLASS.removePrefix("$packageName.")}',
+      ].join('')) {
+    fail('A21 the official Activity must open only the old private appearance preference file');
   }
 }
 

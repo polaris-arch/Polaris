@@ -44,9 +44,11 @@
   检查一起切换，而不是为探针再开一个构建链。
 - 设置的屏幕方向命令现在只依赖 `ScreenOrientationHost`。正式 Activity 启动、
   Configuration 变化与多窗口回调沿用 `AndroidWindowOrientation` 的同一策略，
-  使用已有 `appearancePreferences`，不新建偏好文件。日后换类之前要固定旧文件来源；
+  使用既有 `appearancePreferences`。正式 `MainActivity` 现在通过
+  `AndroidAppearancePreferences.open(this)` 访问该文件，不复制或回退到第二份数据。
   [Android 框架实现](https://android.googlesource.com/platform/frameworks/base/+/a3894f99a570/core/java/android/app/Activity.java)
   中 `getPreferences` 根据 `getLocalClassName` 取名，包名不匹配时保留完整类名。
-  据目前包和组件源码推导，旧名为 `com.polaris2.app.MainActivity`；打包时仍须复核合并清单。不能让新 Activity
-  按自己的类名创建另一个存储。同一类名原位换基类或显式沿用旧偏好是两个候选，
-  本次没有切换组件、路径或偏好。
+  现有 release `com.polarisarch.polaris`、debug `com.polarisarch.polaris.debug`
+  和所有 ABI flavors 的旧文件名都是 `com.polaris2.app.MainActivity`，
+  各安装仍在自己的私有数据域，不能混读。新 Activity 应在同一存储域复用此 provider，
+  不以新类名创建文件。打包阶段仍复核合并 Manifest，本次未切换组件或迁移偏好数据。
