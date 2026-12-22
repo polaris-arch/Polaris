@@ -47,6 +47,8 @@ mod graphics_compat;
 mod i18n;
 mod icon_cache;
 mod idle_lightweight;
+#[cfg(any(target_os = "ios", test))]
+mod ios_startup_profile;
 #[cfg(target_os = "ios")]
 mod ios_quick_routing;
 #[cfg(target_os = "linux")]
@@ -948,9 +950,9 @@ fn run_legacy_host(arg_hidden: bool) {
             // 配置目录：<app_config_dir>/polaris/（对齐 上游 `app.getPath('userData')`）。
             #[cfg(desktop)]
             let app_config_dir = || desktop_profile_transfer::installed_app_config_dir(app.handle());
-            #[cfg(all(not(desktop), not(target_os = "android")))]
+            #[cfg(all(not(desktop), not(any(target_os = "android", target_os = "ios"))))]
             let app_config_dir = || app.path().app_config_dir();
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             let config_dir = app_config_dir()
                 .map(|p| p.join("polaris"))
                 .unwrap_or_else(|e| {
@@ -990,11 +992,12 @@ fn run_legacy_host(arg_hidden: bool) {
             #[cfg(desktop)]
             let desktop_runtime_permit = desktop_runtime_init::claim()?;
             #[cfg(target_os = "ios")]
-            let config_dir =
-                tauri_plugin_polaris_ios::shared_directory().unwrap_or_else(|error| {
-                    eprintln!("iOS shared container unavailable: {error}");
-                    config_dir
-                });
+            let config_dir = ios_startup_profile::resolve(
+                || app.path().app_config_dir(),
+                tauri_plugin_polaris_ios::shared_directory,
+                |e| log::warn!("app_config_dir 解析失败 {e}，回落 cwd/polaris"),
+                |error| eprintln!("iOS shared container unavailable: {error}"),
+            );
             // An elevated launch can create administrator-owned data that the
             // Helper cannot register. Keep the standard path for existing profiles.
             #[cfg(windows)]
