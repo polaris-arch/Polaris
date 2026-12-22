@@ -22,6 +22,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
+use crate::runtime::startup_jobs::{StartupJob, StartupJobPolicy};
 use crate::runtime::update_install::{decide_install_plan, detect_run_form as decide_run_form};
 use crate::runtime::AppRuntime;
 
@@ -83,13 +84,19 @@ pub fn should_auto_check_update(config: &Value) -> bool {
 
 /// 挂上四条启动期延迟任务。在 `lib.rs` setup 内、主窗建好之后调用一次。
 pub fn spawn(app: AppHandle) {
-    spawn_auto_connect(app.clone());
-    if crate::commands::updater::github_app_updates_supported() {
-        spawn_auto_check_update(app.clone());
-    }
-    #[cfg(not(target_os = "ios"))]
-    spawn_exit_ip_probe(&app);
-    spawn_helper_core_registration(app);
+    let state = app.state::<AppRuntime>();
+    state.startup_jobs.install_once(
+        StartupJobPolicy {
+            app_update_supported: crate::commands::updater::github_app_updates_supported(),
+            independent_exit_probe: cfg!(not(target_os = "ios")),
+        },
+        |job| match job {
+            StartupJob::AutoConnect => spawn_auto_connect(app.clone()),
+            StartupJob::CheckAppUpdate => spawn_auto_check_update(app.clone()),
+            StartupJob::ProbeExitIp => spawn_exit_ip_probe(&app),
+            StartupJob::RegisterHelperCore => spawn_helper_core_registration(app.clone()),
+        },
+    );
 }
 
 /// 3s：首次出口 IP 探测（上游 `IpInfoService` 启动腿，错开 2s 自动连接高峰）。

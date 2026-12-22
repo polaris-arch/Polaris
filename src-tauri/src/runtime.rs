@@ -40,6 +40,7 @@ pub mod rule_resource_scheduler;
 pub mod speedtest;
 /// 单节点测速的 **CONNECT 隧道**探针（建隧道 + 隧道内两次 GET；`commands/speedtest.rs` 的传输面）。
 pub mod speedtest_tunnel;
+pub(crate) mod startup_jobs;
 pub mod startup_tasks;
 pub mod stats;
 pub mod subscription_create;
@@ -110,6 +111,8 @@ pub struct AppRuntime {
     pub subscription_parse: Arc<subscription_parse::SubscriptionParseExecutor>,
     /// Shared manual/scheduler refresh ownership, independent for each subscription.
     pub subscription_refresh: subscription_refresh::SubscriptionRefreshAdmission,
+    /// Post-host-ready task registrations belong to the process, not the window.
+    pub(crate) startup_jobs: startup_jobs::StartupJobOwner,
 }
 
 impl AppRuntime {
@@ -185,6 +188,7 @@ impl AppRuntime {
             subscription_create,
             subscription_parse,
             subscription_refresh: subscription_refresh::SubscriptionRefreshAdmission::default(),
+            startup_jobs: startup_jobs::StartupJobOwner::default(),
         })
     }
 
