@@ -92,8 +92,40 @@ fn body_read_failures_map_to_existing_subscription_error_keywords() {
             received: 0,
             message: "connection reset by peer".to_string(),
         }),
-        "connection refused or unreachable"
+        "response body read failed: connection refused or unreachable"
     );
+}
+
+#[tokio::test]
+async fn via_local_proxy_distinguishes_connect_rejection_from_a_truncated_response() {
+    for (reply, expected) in [
+        (
+            http_response("407 Proxy Authentication Required", &[], b""),
+            "proxy authentication required",
+        ),
+        (
+            http_response("502 Bad Gateway", &[], b"private.example"),
+            "proxy tunnel failed",
+        ),
+        (Vec::new(), "proxy tunnel failed"),
+    ] {
+        let addr = spawn_server(vec![reply]);
+        let http = HttpRuntime::via_local_proxy(addr.port(), None).unwrap();
+        let err = http
+            .fetch("https://example.invalid/", &FetchInit::default())
+            .await
+            .unwrap_err();
+        assert_eq!(err, expected);
+    }
+    let addr = spawn_server(vec![
+        b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc".to_vec()
+    ]);
+    let http = HttpRuntime::via_local_proxy(addr.port(), None).unwrap();
+    let err = http
+        .fetch("http://example.invalid/", &FetchInit::default())
+        .await
+        .unwrap_err();
+    assert!(err.starts_with("response body read failed: "));
 }
 
 // ── provider 陷阱的门（见模块文档）────────────────────────────────────────

@@ -87,6 +87,18 @@ pub(super) fn classify_transport_failure(
         return "request timeout";
     }
     let chain = source_chain.to_ascii_lowercase();
+    // hyper-util 只保留 CONNECT 的 407，其余拒绝或提前断开均没有可靠的远端归因。
+    // 建立底层 TCP 连接失败也会套上 tunnel error，仍按下方原始连接错误分类。
+    for cause in chain.lines() {
+        match cause {
+            "tunnel error: proxy authorization required" => return "proxy authentication required",
+            "tunnel error: unsuccessful"
+            | "tunnel error: unexpected end of file"
+            | "tunnel error: proxy response headers too long"
+            | "tunnel error: io error establishing tunnel" => return "proxy tunnel failed",
+            _ => {}
+        }
+    }
     if [
         "dns",
         "getaddrinfo",
@@ -154,9 +166,10 @@ pub(super) fn sanitized_body_read_error(error: BodyReadError) -> String {
         BodyReadError::TooLarge(limit) => {
             format!("response body too large (limit {limit} bytes)")
         }
-        BodyReadError::Io { message, .. } => {
-            classify_transport_failure(false, false, &message).to_string()
-        }
+        BodyReadError::Io { message, .. } => format!(
+            "response body read failed: {}",
+            classify_transport_failure(false, false, &message)
+        ),
         // `read_body_capped` 没有 sink，生产不可达；完整匹配保留类型未来扩展时的编译器提醒。
         BodyReadError::Sink { .. } => "response body sink failed".to_string(),
     }

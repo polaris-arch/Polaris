@@ -101,6 +101,7 @@ pub struct DiagnosticReportInput {
     /// ISO 8601 生成时刻。
     pub generated_at: String,
     pub app: AppSection,
+    pub exit_probe: Option<String>,
     pub runtime: RuntimeSection,
     /// **已过 `redact_deep`** 的 UserConfig。
     pub redacted_user_config: Value,
@@ -199,6 +200,16 @@ fn build_diagnostic_report_in(input: &DiagnosticReportInput, locale: DiagnosticL
         locale.pick("系统：", "系統：", "System: "),
         app.os
     ));
+    if let Some(result) = &input.exit_probe {
+        lines.push(format!(
+            "- {}{result}",
+            locale.pick(
+                "App 最近出口探测：",
+                "App 最近出口探測：",
+                "Last app exit probe: "
+            )
+        ));
+    }
     lines.push(String::new());
 
     lines.push(locale.pick("## 运行态", "## 執行狀態", "## Runtime").into());
@@ -414,6 +425,8 @@ pub enum RuntimeOmission {
 pub struct DiagnosticReportSource {
     pub generated_at: String,
     pub app: AppSection,
+    /// App 上次采样的时间和两路脱敏结果，独立于导出时的 Core 回执。
+    pub exit_probe: Option<String>,
     pub runtime: RuntimeSection,
     /// **原始** UserConfig（未脱敏）。
     pub user_config: Value,
@@ -451,6 +464,7 @@ pub fn assemble_diagnostic_report_in(
     let input = DiagnosticReportInput {
         generated_at: src.generated_at.clone(),
         app: src.app.clone(),
+        exit_probe: src.exit_probe.clone(),
         runtime: src.runtime.clone(),
         redacted_user_config: crate::redact::redact_deep(&src.user_config, &extra),
         redacted_singbox_config: if let Some(reason) = src.runtime_omission {
