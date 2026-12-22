@@ -5,6 +5,82 @@ fn rt(dir: &Path) -> UpdaterRuntime {
     UpdaterRuntime::new(dir.to_path_buf())
 }
 
+#[derive(Default)]
+struct PopupCloseProbe {
+    attempts: std::sync::atomic::AtomicUsize,
+    refuses_close: std::sync::atomic::AtomicBool,
+}
+
+impl polaris_updater::popup::PopupTransport for PopupCloseProbe {
+    fn send_state(&self, _: polaris_updater::popup::PopupPublication<'_>) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn set_content_height(&self, _: u32) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn enqueue_close(&self) -> Result<(), String> {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.attempts.fetch_add(1, Relaxed);
+        if self.refuses_close.load(Relaxed) {
+            return Err("fixture refused close".to_owned());
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn updater_popup_action_closes_only_the_current_bound_presentation() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let tmp = TestDir::new("polaris-popup-owner-");
+    let runtime = rt(tmp.path());
+    let prior = Arc::new(PopupCloseProbe::default());
+    let mut session = RuntimePopupSession::new(prior.clone());
+    let _ = session.seed(UpdatePopupState::remind("v2", "v1"));
+    let stale = session.view().unwrap().action_receipt();
+    let current = Arc::new(PopupCloseProbe::default());
+    let mut replacement = RuntimePopupSession::new(current.clone());
+    let _ = replacement.seed(UpdatePopupState::remind("v3", "v1"));
+    let fresh = replacement.view().unwrap().action_receipt();
+    *runtime.popup.lock().unwrap() = Some(replacement);
+
+    assert_eq!(runtime.dismiss_popup_action(stale, PopupAction::Close), Ok(false));
+    assert_eq!(current.attempts.load(Relaxed), 0);
+    assert_eq!(runtime.dismiss_popup_action(fresh, PopupAction::Close), Ok(true));
+    assert_eq!(runtime.dismiss_popup_action(fresh, PopupAction::Close), Ok(false));
+    assert_eq!(current.attempts.load(Relaxed), 1);
+    assert_eq!(prior.attempts.load(Relaxed), 0);
+    assert!(runtime.popup.lock().unwrap().is_none());
+}
+
+#[test]
+fn updater_terminal_popup_close_refusal_keeps_the_exact_publication() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let tmp = TestDir::new("polaris-popup-owner-");
+    let runtime = rt(tmp.path());
+    let probe = Arc::new(PopupCloseProbe::default());
+    probe.refuses_close.store(true, Relaxed);
+    let mut session = RuntimePopupSession::new(probe.clone());
+    let _ = session.seed(UpdatePopupState::remind("v2", "v1"));
+    let init = session.view().unwrap().action_receipt();
+    let (operation, _) = session.begin_operation(init).unwrap();
+    *runtime.popup.lock().unwrap() = Some(session);
+    let receipt = runtime
+        .publish_popup_operation(operation, UpdatePopupState::no_update(Some("v2".into())))
+        .unwrap();
+
+    assert_eq!(
+        runtime.dismiss_terminal_popup(receipt),
+        Err("fixture refused close".to_owned())
+    );
+    assert!(receipt.matches(runtime.popup.lock().unwrap().as_ref().unwrap()));
+    probe.refuses_close.store(false, Relaxed);
+    assert_eq!(runtime.dismiss_terminal_popup(receipt), Ok(true));
+    assert_eq!(runtime.dismiss_terminal_popup(receipt), Ok(false));
+    assert_eq!(probe.attempts.load(Relaxed), 2);
+}
+
 #[test]
 fn bundled_core_version_uses_the_same_selected_build_as_http() {
     assert_eq!(

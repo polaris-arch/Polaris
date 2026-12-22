@@ -29,12 +29,10 @@ use std::sync::{
     Arc, Mutex, OnceLock,
 };
 
-use polaris_updater::popup::action::{dismiss_orphaned_popup, PopupActionReceipt};
-
-use polaris_updater::popup::projection::PopupAutoClose;
+use polaris_updater::popup::action::dismiss_orphaned_popup;
 use polaris_updater::popup::{
-    PopupAction, PopupBootstrap, PopupPublication, PopupTransport, PopupWindowPresence,
-    RuntimePopupSession, UpdatePopupState, POPUP_WIDTH,
+    PopupBootstrap, PopupPublication, PopupTransport, PopupWindowPresence, RuntimePopupSession,
+    UpdatePopupState, POPUP_WIDTH,
 };
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -338,36 +336,6 @@ fn position_popup_bottom_right(win: &tauri::WebviewWindow, boot: &PopupBootstrap
     if let Err(e) = win.set_position(tauri::LogicalPosition::new(f64::from(x), f64::from(y))) {
         log::warn!("弹窗定位失败 {e}：保持默认位置");
     }
-}
-
-/// Match and close one terminal publication without releasing the owner slot in
-/// between. In Wry, close queues an event for this handle's window ID; it does
-/// not synchronously enter the window callback.
-pub(crate) fn close_update_popup_if_current(
-    session_slot: &Mutex<Option<RuntimePopupSession>>,
-    receipt: PopupAutoClose,
-) -> Result<bool, String> {
-    let mut slot = session_slot
-        .lock()
-        .map_err(|e| format!("popup 锁中毒: {e}"))?;
-    receipt.dismiss_attached(&mut slot)
-}
-
-/// A user-triggered close is scoped to the invitation admitted immediately
-/// before effects. Progress frames may advance, but a new invitation may not
-/// be closed by the old action.
-pub(crate) fn close_update_popup(
-    session_slot: &Mutex<Option<RuntimePopupSession>>,
-    receipt: PopupActionReceipt,
-    action: PopupAction,
-) -> Result<bool, String> {
-    let mut slot = session_slot
-        .lock()
-        .map_err(|e| format!("popup 锁中毒: {e}"))?;
-    let Some(transport) = slot.as_ref().map(|session| Arc::clone(session.transport())) else {
-        return Ok(false);
-    };
-    receipt.dismiss(&mut slot, action, || transport.enqueue_close())
 }
 
 /// Only an actually unowned popup can use the unstamped bootstrap escape.

@@ -36,7 +36,7 @@ use polaris_updater::popup::action::{
     PopupActionRejection, PopupOperationReceipt,
 };
 use polaris_updater::popup::projection::PopupAutoClose;
-use polaris_updater::popup::{RuntimePopupSession, UpdatePopupState};
+use polaris_updater::popup::{PopupAction, RuntimePopupSession, UpdatePopupState};
 use polaris_updater::progress::ProgressFeed;
 use serde::{Deserialize, Serialize};
 
@@ -331,6 +331,33 @@ impl UpdaterRuntime {
             log::debug!("弹窗状态推送失败（窗可能已关）: {error}");
         }
         close
+    }
+
+    /// Revalidate the admitted invitation and enqueue close against its bound
+    /// presentation. A later invitation must not be closed by an old action.
+    pub(crate) fn dismiss_popup_action(
+        &self,
+        receipt: PopupActionReceipt,
+        action: PopupAction,
+    ) -> Result<bool, String> {
+        let mut slot = self
+            .popup
+            .lock()
+            .map_err(|e| format!("popup 锁中毒: {e}"))?;
+        let Some(transport) = slot.as_ref().map(|session| Arc::clone(session.transport())) else {
+            return Ok(false);
+        };
+        receipt.dismiss(&mut slot, action, || transport.enqueue_close())
+    }
+
+    /// Match the exact terminal publication and enqueue its close under the
+    /// same owner lock. Transport callbacks must not run inside this lock.
+    pub(crate) fn dismiss_terminal_popup(&self, receipt: PopupAutoClose) -> Result<bool, String> {
+        let mut slot = self
+            .popup
+            .lock()
+            .map_err(|e| format!("popup 锁中毒: {e}"))?;
+        receipt.dismiss_attached(&mut slot)
     }
 
     /// Borrow the single feed for this runtime. Download jobs may move a

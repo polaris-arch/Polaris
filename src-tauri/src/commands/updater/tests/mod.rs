@@ -1325,7 +1325,7 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     assert!(reserve < await_check);
     assert!(owned.contains("update_download_inner(app, state, info, Some(operation)).await"));
     assert!(!owned[await_check..].contains("popup_state()"));
-    assert_eq!(owned.matches("close_update_popup(u.popup(), admitted, popup.action)").count(), 2);
+    assert_eq!(owned.matches("u.dismiss_popup_action(admitted, popup.action)").count(), 2);
     let plain = top_level_fn_body(src(), "pub async fn update_download(");
     assert!(plain.contains("update_download_inner(app, state, update_info, None).await"));
     let real = top_level_fn_body(src(), "async fn update_download_inner(");
@@ -1352,7 +1352,7 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     let borrow = timer.find("Arc::downgrade(updater)").unwrap();
     let wait = timer.find("tokio::time::sleep(").unwrap();
     let load = timer.find("updater.upgrade()").unwrap();
-    let close = timer.find("close_update_popup_if_current(updater.popup(), receipt)").unwrap();
+    let close = timer.find("updater.dismiss_terminal_popup(receipt)").unwrap();
     assert!(borrow < wait && wait < load && load < close);
     assert!(!timer.contains("AppHandle"));
     assert!(!timer.contains("try_state"));
@@ -2154,13 +2154,15 @@ fn popup_runtime_erases_only_its_transport_and_closes_the_bound_window() {
     let attach = impl_method_body(&host, "    fn attach_window(");
     assert!(attach.contains("tauri::WindowEvent::Destroyed"));
     assert!(!attach.contains("get_webview_window"));
-    let timer = top_level_fn_body(&host, "pub(crate) fn close_update_popup_if_current(");
+    assert!(!host.contains("fn close_update_popup_if_current("));
+    assert!(!host.contains("fn close_update_popup("));
+    let timer = impl_method_body(&owner, "    pub(crate) fn dismiss_terminal_popup(");
     let lock = timer.find(".lock()").unwrap();
     let dismiss = timer.find("receipt.dismiss_attached(&mut slot)").unwrap();
     assert!(lock < dismiss);
     assert!(!timer.contains("get_webview_window"));
 
-    let close = top_level_fn_body(&host, "pub(crate) fn close_update_popup(");
+    let close = impl_method_body(&owner, "    pub(crate) fn dismiss_popup_action(");
     let borrow = close.find("Arc::clone(session.transport())").unwrap();
     let receipt = close.find("receipt.dismiss(&mut slot").unwrap();
     let enqueue = close.find("transport.enqueue_close()").unwrap();

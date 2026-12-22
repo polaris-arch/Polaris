@@ -10,9 +10,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use super::{fetch_releases_json, updater_downloader};
 use crate::response::{ok_void, ApiResponse};
-use crate::runtime::update_popup::{
-    close_update_popup, close_update_popup_if_current, show_update_popup,
-};
+use crate::runtime::update_popup::show_update_popup;
 use crate::runtime::updater::UpdaterRuntime;
 use crate::runtime::{update_install, AppRuntime};
 use polaris_updater::github::{
@@ -2136,7 +2134,7 @@ pub(crate) async fn dispatch_popup_input(
             // strip_v 后的口径不同 ⇒ 存前必须过同一个归一化点（stored_skip_version）。
             // Store the admitted invitation's version, never reread a replacement.
             let stored = popup.version.as_deref().map(stored_skip_version);
-            match close_update_popup(u.popup(), admitted, popup.action) {
+            match u.dismiss_popup_action(admitted, popup.action) {
                 Ok(true) => {}
                 Ok(false) => {
                     return Ok(ApiResponse::ok(
@@ -2154,7 +2152,7 @@ pub(crate) async fn dispatch_popup_input(
         PopupAction::Later | PopupAction::Close | PopupAction::Cancel => {
             let u = state.updater();
             Ok(
-                match close_update_popup(u.popup(), admitted, popup.action) {
+                match u.dismiss_popup_action(admitted, popup.action) {
                     Ok(true) => ApiResponse::ok(json!({ "handled": true })),
                     Ok(false) => {
                         ApiResponse::ok(json!({ "handled": false, "reason": "stale-publication" }))
@@ -2328,7 +2326,7 @@ fn schedule_popup_auto_close(
         let Some(updater) = updater.upgrade() else {
             return;
         };
-        match close_update_popup_if_current(updater.popup(), receipt) {
+        match updater.dismiss_terminal_popup(receipt) {
             Ok(true) => {}
             Ok(false) => log::debug!("自动关窗跳过：终态已被替换"),
             Err(e) => log::debug!("终态自动关窗失败: {e}"),
