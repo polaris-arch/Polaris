@@ -8,6 +8,7 @@ import { constants, homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { verifyRetiredBrandSource } from './retired-brand-source.mjs';
 import { readAndroidProductSdkLevels, verifyLegacyAndroidSdkOverlay } from './verify-apk.mjs';
 
 const root = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
@@ -16,6 +17,8 @@ const fail = (...lines) => {
   for (const line of lines) console.error(line);
   process.exit(1);
 };
+try { verifyRetiredBrandSource(root); }
+catch (error) { fail(error.message); }
 const env = process.env;
 const sdk = env.ANDROID_HOME || env.ANDROID_SDK_ROOT || join(homedir(), 'Android/Sdk');
 const rustNdkVersion = pinned('android-rust-ndk.version');

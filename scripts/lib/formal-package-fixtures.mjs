@@ -1,6 +1,6 @@
 // Shared inert fixtures. Linux/ZIP containers are real; 7-Zip-only formats use
 // an explicit controlled backend, never native package/signature evidence.
-import { cpSync, mkdirSync, copyFileSync, writeFileSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, copyFileSync, writeFileSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -131,9 +131,11 @@ export function paxRecords(fields) {
 export function copyPackagingSource(original, root) {
   mkdirSync(join(root, 'scripts'), { recursive: true });
   for (const dir of ['desktop-core', 'lib']) cpSync(join(original, 'scripts', dir), join(root, 'scripts', dir), { recursive: true, filter: p => !p.includes('__pycache__') && !p.includes('node_modules') });
-  for (const name of ['verify-packaging.mjs', 'postprocess-appimage.mjs', 'release-assets.mjs']) {
+  for (const name of ['verify-packaging.mjs', 'postprocess-appimage.mjs', 'release-assets.mjs', 'retired-brand-source.mjs']) {
     copyFileSync(join(original, 'scripts', name), join(root, 'scripts', name));
   }
+  mkdirSync(join(root, 'assets/branding'), { recursive: true });
+  copyFileSync(join(original, 'assets/branding/polaris-logo.svg'), join(root, 'assets/branding/polaris-logo.svg'));
   if (process.platform === 'linux') {
     const require = createRequire(join(original, 'ui/package.json'));
     const modules = join(root, 'ui/node_modules');
@@ -175,6 +177,7 @@ export function writeFormalAssets(directory, names) {
           const path = join(stage, name);
           mkdirSync(dirname(path), { recursive: true });
           writeFileSync(path, data);
+          if (name === 'usr/bin/polaris') chmodSync(path, 0o755);
         }
         writeLinuxFixture(stage, path);
       } finally {

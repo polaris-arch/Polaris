@@ -22,11 +22,16 @@ import { main } from './macos-nested-code.mjs';
 // `release-consumer.test.mjs` 覆盖正式核验入口的签名判据；本文件的模拟不给出真实验签证据。
 // 真 codesign 的行为（linker-signed 签名是否过 `--strict`、`--deep` 是否触碰 Resources）不在本文件射程内。
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'macos-nested-code.mjs');
+const productIdentifier = readFileSync(new URL('../packaging/desktop-product-identifier.txt', import.meta.url), 'utf8').trim();
 
 function stubRun(log, missing) {
   return (command, args) => {
     const last = args.at(-1);
     if (command === missing) return { status: null, error: Object.assign(new Error(`spawnSync ${command} ENOENT`), { code: 'ENOENT' }) };
+    if (command === '/usr/bin/plutil') {
+      assert.deepEqual(args.slice(0, -1), ['-convert', 'json', '-o', '-', '--']);
+      return { status: 0, stdout: readFileSync(last, 'utf8'), stderr: '' };
+    }
     if (command === 'file') {
       return { status: 0, stdout: readFileSync(last, 'utf8').startsWith('MACHO-') ? 'Mach-O 64-bit executable\n' : 'ASCII text\n', stderr: '' };
     }
@@ -61,6 +66,7 @@ function fixture(files, { ref } = {}) {
   const key = refBytes.startsWith('MACHO-x86_64') ? 'mac-x64' : 'mac-arm64';
   const core = join(app, 'Contents', 'Resources', '_up_', 'resources', key);
   mkdirSync(core, { recursive: true });
+  writeFileSync(join(app, 'Contents', 'Info.plist'), JSON.stringify({ CFBundleIdentifier: productIdentifier }));
   for (const [name, body] of Object.entries(files)) writeFileSync(join(core, name), body);
   const refPath = join(root, 'resources', key, 'sing-box');
   mkdirSync(dirname(refPath), { recursive: true });
@@ -117,6 +123,37 @@ function withFixture(files, options, body) {
     rmSync(fx.root, { recursive: true, force: true });
   }
 }
+
+test('actual macOS seal reader binds the installed CFBundleIdentifier to the native desktop profile owner', () => {
+  const legacy = JSON.parse(readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
+  assert.equal(productIdentifier, legacy.identifier);
+  const profile = readFileSync(new URL('../src-tauri/src/desktop_profile_transfer.rs', import.meta.url), 'utf8');
+  assert.match(profile, /const NEW_ID: &str = include_str!\("\.\.\/\.\.\/packaging\/desktop-product-identifier\.txt"\)\.trim_ascii\(\)/u);
+  for (const architecture of [ARM_SIGNED, X64_SIGNED]) {
+    withFixture({ 'sing-box': architecture, 'polaris-helper': architecture }, {}, (fx) => {
+      const expected = run(fx);
+      assert.equal(expected.status, 0, expected.stderr);
+      const plist = join(fx.app, 'Contents', 'Info.plist');
+      for (const value of ['com.polaris.app', productIdentifier + '.debug', undefined, ' ' + productIdentifier]) {
+        writeFileSync(plist, JSON.stringify({ CFBundleIdentifier: value }));
+        const wrong = run(fx);
+        assert.equal(wrong.status, 1, wrong.stderr);
+        assert.match(wrong.stderr, /CFBundleIdentifier/);
+      }
+      writeFileSync(plist, 'unreadable plist data');
+      const invalid = run(fx);
+      assert.equal(invalid.status, 1, invalid.stderr);
+      assert.match(invalid.stderr, /无法解析正式 App/);
+      rmSync(plist);
+      const outside = join(fx.root, 'other.plist');
+      writeFileSync(outside, JSON.stringify({ CFBundleIdentifier: productIdentifier }));
+      if (process.platform !== 'win32') symlinkSync(outside, plist);
+      const alias = run(fx);
+      assert.equal(alias.status, 1, alias.stderr);
+      assert.match(alias.stderr, /必须包含普通的 Contents\/Info\.plist/);
+    });
+  }
+});
 
 test('actual nested-code entry rejects malformed explicit release selection', () => {
   withFixture({ 'sing-box': ARM_SIGNED, 'polaris-helper': ARM_SIGNED }, {}, (fx) => {

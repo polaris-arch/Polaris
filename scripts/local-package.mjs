@@ -9,6 +9,7 @@ import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyPackagedRelease } from './desktop-core/release-consumer.mjs';
+import { verifyRetiredBrandSource } from './retired-brand-source.mjs';
 import { readDesktopAppVersion, verifyLegacyDesktopAppVersion } from './lib/desktop-app-version.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,6 +23,7 @@ const leg = legs[platform];
 if (process.argv.length !== 3 || leg?.host !== process.platform) {
   throw Error('Usage: --platform=linux|win on a Linux host, --platform=mac-arm64 on a macOS host');
 }
+verifyRetiredBrandSource(root);
 verifyLegacyDesktopAppVersion(readDesktopAppVersion(root), JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8')));
 const env = { ...process.env, CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16' };
 const run = (command, args) => execFileSync(command, args, { cwd: root, env, stdio: 'inherit' });

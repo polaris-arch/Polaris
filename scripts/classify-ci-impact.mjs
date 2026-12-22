@@ -996,6 +996,10 @@ const SHARED_PACKAGE_PATHS = new Set([
   // 它挂了整条打包链就编不出 singbox-grpc。2026-08-30 前它不在任何表里 = 同一 fail-open。
   'scripts/fetch-protoc.mjs',
   'scripts/verify-packaging.mjs',
+  // Shared R01 source gate; ui/public/ is deliberately not broadly classified.
+  'scripts/retired-brand-source.mjs',
+  'ui/public/polaris-logo.svg',
+  'assets/branding/polaris-logo.svg',
   'scripts/tauri-cli.version',
   'ui/package.json',
   'ui/pnpm-lock.yaml',

@@ -12,7 +12,7 @@ mod startup;
 pub(crate) use startup::{AdmittedDesktopWorkspace, StartupProfileNotice};
 
 const OLD_ID: &str = "com.polaris.app";
-const NEW_ID: &str = "com.polarisarch.polaris";
+const NEW_ID: &str = include_str!("../../packaging/desktop-product-identifier.txt").trim_ascii();
 const CONFIG: &str = "config.json";
 const PROFILE: &str = crate::runtime::uninstall::CONFIG_DIR_LEAF;
 const TAKEOVER_MARKERS: &[&str] = &[

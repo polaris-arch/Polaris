@@ -10,7 +10,7 @@
  * 四个模式（各自独立、都可在任意平台的开发机上跑）：
  *
  *   node scripts/verify-packaging.mjs confs
- *     纯静态：只读 4 个平台 conf + core-manifest.json + `.github/workflows/*.yml`。不需要构建产物。
+ *     纯静态：只读源码/config 和发布合同，不需要构建产物；R01 已退役的品牌副本不得回到源码树。
  *     守：公共资源不丢 / 每个 conf 恰含一个平台内核 / base 不含任何平台内核 /
  *         每个 conf 都被 workflow 显式引用（改名即红）/
  *         **per-platform conf 不得含未登记条目**（不变量 E，反向；见下）/
@@ -1902,7 +1902,7 @@ async function checkAssets(label, dir, namesOnly = false) {
   const pathOf = (n) => paths.find((p) => basename(p) === n);
   if (!namesOnly) for (const path of paths.filter(p => /\.(?:exe|zip|dmg|deb|AppImage|apk)$/.test(p))) {
     try {
-      const checked = await inspectFormalArtifact(path);
+      const checked = await inspectFormalArtifact(path, { requireInstalledDebApp: true });
       verifyFormalArtifactBytes(path, checked);
     } catch (error) {
       if (error.name === 'AbortError') throw error;
@@ -2711,6 +2711,12 @@ try {
 }
 
 async function runMode() {
+  if (mode === 'confs') {
+    try {
+      const { verifyRetiredBrandSource } = await import('./retired-brand-source.mjs');
+      verifyRetiredBrandSource(ROOT);
+    } catch (error) { fail(error.message); return; }
+  }
   const manifest = readJson(join(SRC_TAURI, 'core-manifest.json'));
   try { loadReleaseContract(ROOT, manifest); }
   catch (error) { fail(`Desktop release admission failed: ${error.message}`); return; }

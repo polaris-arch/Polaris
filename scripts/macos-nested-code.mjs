@@ -4,7 +4,7 @@
 // 用法：
 //   node scripts/macos-nested-code.mjs <Polaris.app> <源内核文件>
 //   <源内核文件> = 本次打包取用的那份 `resources/mac-<arch>/sing-box`（必填，没有缺省值）。
-//   封印整个 bundle 前和打开最终产物后各做一次只读核验。
+//   封印整个 bundle 前和打开最终产物后各做一次只读核验，包括实际 App 的桌面产品标识。
 //
 // 为什么需要它：
 //   内核 `sing-box` 与 `polaris-helper` 住在 `Contents/Resources/_up_/resources/mac-<arch>/`，应用直接
@@ -53,6 +53,23 @@ const fail = (message, status = 1) => { throw Object.assign(new Error(message), 
 // Unreadable bytes count as different, as `cmp -s` reports them.
 const same = (a, b) => { try { return readFileSync(a).equals(readFileSync(b)); } catch { return false; } };
 
+function requireProductIdentifier(bundle, tool) {
+  const contents = join(bundle, 'Contents'), plist = join(contents, 'Info.plist');
+  const isDir = file => lstatSync(file, { throwIfNoEntry: false })?.isDirectory();
+  const info = isDir(bundle) && isDir(contents) ? lstatSync(plist, { throwIfNoEntry: false }) : undefined;
+  if (!info?.isFile() || info.size <= 0 || info.size > 1024 * 1024) {
+    fail('正式 App 必须包含普通的 Contents/Info.plist');
+  }
+  const result = tool('/usr/bin/plutil', ['-convert', 'json', '-o', '-', '--', plist]);
+  if (result.status !== 0) fail('无法读取正式 App 的 Contents/Info.plist');
+  let installed;
+  try { installed = JSON.parse(result.stdout)?.CFBundleIdentifier; }
+  catch { fail('无法解析正式 App 的 Contents/Info.plist'); }
+  const expected = readFileSync(new URL('../packaging/desktop-product-identifier.txt', import.meta.url), 'utf8').trim();
+  if (!/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/u.test(expected)) fail('正式桌面产品标识无效');
+  if (installed !== expected) fail('正式 App CFBundleIdentifier 与桌面产品标识不符');
+}
+
 export function main(argv, run = spawnSync, verifyRelease = verifyPackagedRelease, host = process.platform) {
   try {
     if (argv.length !== 2) fail('用法 macos-nested-code.mjs <App.app> <源内核文件>', 2);
@@ -68,6 +85,7 @@ export function main(argv, run = spawnSync, verifyRelease = verifyPackagedReleas
       if (result.error?.code === 'ENOENT') fail(`找不到命令 ${command}（本脚本只在带 Xcode 命令行工具的 macOS 上有意义）`, 2);
       return result;
     };
+    requireProductIdentifier(bundle, tool);
     const verifySignature = (file, message) => {
       const result = tool('codesign', ['--verify', '--strict', file]);
       if (result.status !== 0) {

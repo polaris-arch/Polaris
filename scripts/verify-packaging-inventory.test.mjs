@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, before, after } from 'node:test';
-import { copyPackagingSource, writeFormalAssets } from './lib/formal-package-fixtures.mjs';
+import { copyPackagingSource, fixtureTar, writeFormalAssets } from './lib/formal-package-fixtures.mjs';
 import { cronetFixture, fixtureContract, fixtureManifest } from './lib/cronet-payload.test.mjs';
 import { assetNames } from './release-assets.mjs';
 import { selectedCoreManifest } from './lib/core-identity.mjs';
@@ -340,6 +340,45 @@ for (const label of ['linux','windows','macos-x64','macos-arm64']) test(`actual 
   });
   assert.equal(r.code,1,r.output);assert.match(r.output,/LocalDevelopmentSelection executable/);
 });
+test('actual Linux release asset gate requires the directly installed DEB executable',
+  { skip: process.platform !== 'linux' }, t => {
+    const root = mkdtempSync(join(tmpdir(), 'polaris-deb-installed-executable-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const version = JSON.parse(readFileSync(join(cleanRepo, 'src-tauri/tauri.conf.json'))).version;
+    const names = assetNames(version, 'linux');
+    writeFormalAssets(root, names);
+    const deb = join(root, names.find(name => name.endsWith('.deb')));
+    const work = mkdtempSync(join(tmpdir(), 'polaris-deb-installed-tar-'));
+    t.after(() => rmSync(work, { recursive: true, force: true }));
+    writeFileSync(join(work, 'debian-binary'), '2.0\n');
+    const control = 'Package: polaris-fixture\nVersion: 1.0\nArchitecture: amd64\nMaintainer: fixture\nDescription: inert artifact\n';
+    writeFileSync(join(work, 'control.tar.gz'), fixtureTar([{ name: 'control', data: control }]));
+    const main = 'usr/bin/polaris', other = 'opt/polaris/polaris';
+    const ordinary = { data: 'inert App executable', mode: 0o755 };
+    const helper = { name: 'usr/lib/Polaris/_up_/resources/linux/polaris-helper', data: 'inert Helper', mode: 0o755 };
+    for (const [rows, error] of [
+      [[{ name: main, ...ordinary }], null],
+      [[{ name: other, ...ordinary }], /formal DEB missing \/usr\/bin\/polaris/],
+      [[{ name: 'usr/bin/Polaris', ...ordinary }], /formal DEB missing \/usr\/bin\/polaris/],
+      [[{ name: other, ...ordinary }, { name: main, type: 'SymbolicLink', linkpath: '../../' + other }],
+        /must not be an archive link/],
+      [[{ name: other, ...ordinary }, { name: main, type: 'Link', linkpath: other }],
+        /must not be an archive link/],
+      [[{ name: main, ...ordinary, mode: 0o644 }], /must be non-empty and executable/],
+      [[{ name: main, ...ordinary, data: '' }], /must be non-empty and executable/],
+    ]) {
+      rmSync(deb);
+      writeFileSync(join(work, 'data.tar.gz'), fixtureTar([...rows, helper]));
+      execFileSync('ar', ['rcs', deb, 'debian-binary', 'control.tar.gz', 'data.tar.gz'], { cwd: work });
+      const result = spawnSync(process.execPath, [verifier, 'assets', '--label', 'linux', '--dir', root],
+        { encoding: 'utf8' });
+      assert.ifError(result.error);
+      const output = result.stdout + result.stderr;
+      assert.equal(result.status, error ? 1 : 0, output);
+      if (error) assert.match(output, error);
+    }
+  });
+
 test('actual Linux assets entry rejects compressed Local App despite clean ROOT and recomputed whole-file SHA',{ skip: process.platform !== 'linux' },t=>{
   const root=mkdtempSync(join(tmpdir(),'local-object-assets-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
   const version=JSON.parse(readFileSync(join(cleanRepo,'src-tauri/tauri.conf.json'))).version;
