@@ -361,6 +361,41 @@ mod checks {
     }
 
     #[test]
+    fn stopped_fault_updates_only_existing_home_footer_and_recovery_clears_it() {
+        use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState};
+        let app = set_up(1, 1060);
+        let has_label = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        let mut state = HomeApplicationState::default();
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        state.observe_saved_stopped_exit(ExitLabel::Named("Saved outlet".into()));
+        state.observe_stopped_fault(true);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Proxy unavailable") && has_label("Saved outlet"));
+        assert!(!has_label("Disconnected"));
+        state.observe_stopped_fault(false);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Disconnected") && has_label("Saved outlet"));
+        state.observe_core_status(
+            CorePhase::Running(CoreRun {
+                generation: 6,
+                pid: 8,
+                started_at: 10,
+            }),
+            ExitLabel::Direct,
+            true,
+        );
+        state.observe_stopped_fault(true);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Waiting for network"));
+        assert!(!has_label("Proxy unavailable"));
+    }
+
+    #[test]
     fn flow_draws_live_paths_without_consuming_fixture_and_breaks_on_reprime() {
         use polaris_application_ui::{
             CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,

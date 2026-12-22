@@ -209,6 +209,7 @@ impl SlintDesktopHost {
                 pid: status.pid,
                 started_at: status.start_time,
                 actual_exit: status.actual_server_id.as_deref(),
+                error_code: status.error_code.as_deref(),
             });
         project_home_snapshot(status, |actual| {
             self.exit_label_for_runtime_id(Some(actual))

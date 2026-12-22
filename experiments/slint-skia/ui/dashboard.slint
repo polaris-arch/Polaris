@@ -132,6 +132,7 @@ export struct HomeModel {
     saved-exit-kind: int,
     saved-exit-name: string,
     waiting-for-network: bool,
+    stopped-fault: bool,
     upload: string,
     download: string,
     pending-kind: int,
@@ -464,7 +465,7 @@ export component Dashboard inherits Window {
                 text: root.fixture && root.core-status != "" ? root.core-status :
                     root.home.phase == 3 ? (root.home.waiting-for-network ? root.labels.waiting-for-network : root.labels.running) :
                     root.home.phase == 2 ? root.labels.starting :
-                    root.home.phase == 1 ? root.labels.stopped :
+                    root.home.phase == 1 ? (root.home.stopped-fault ? root.labels.unavailable : root.labels.stopped) :
                     root.home.phase == 0 ? root.labels.unavailable : root.labels.loading;
                 horizontal-alignment: root.rtl ? right : left;
                 vertical-alignment: center;

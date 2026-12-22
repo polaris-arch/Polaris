@@ -1,4 +1,6 @@
 //! The exact typed mapping shared by the native desktop host and cold checks.
+use crate::runtime::proxy::code;
+
 /// Exact desktop identity from a confirmed running receipt.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SlintDesktopRun {
@@ -27,6 +29,8 @@ pub enum SlintHomeObservation {
 pub struct SlintHomeSnapshot {
     pub core: SlintHomeObservation,
     pub waiting_for_network: bool,
+    /// Footer-only truth; a stopped failure does not change exit or rate ownership.
+    pub stopped_fault: bool,
     runtime_node: SlintRuntimeNodeSelection,
 }
 
@@ -47,6 +51,7 @@ impl SlintHomeSnapshot {
         Self {
             core: SlintHomeObservation::Unavailable,
             waiting_for_network: false,
+            stopped_fault: false,
             runtime_node: SlintRuntimeNodeSelection::Unconfirmed,
         }
     }
@@ -99,6 +104,16 @@ pub(super) struct DesktopStatusReceipt<'a> {
     pub pid: u32,
     pub started_at: Option<u64>,
     pub actual_exit: Option<&'a str>,
+    pub error_code: Option<&'a str>,
+}
+
+/// Matches the Web StatusBar's terminal-error axis. This receives only
+/// owner-provided structured codes, never diagnostic text or guessed causes.
+fn has_terminal_error(error_code: Option<&str>) -> bool {
+    const STOP_AUTH_CANCELLED: &str = "STOP_AUTH_CANCELLED";
+    error_code.is_some_and(|raw| {
+        !raw.is_empty() && !matches!(raw, code::HELPER_GATE_ABORTED | STOP_AUTH_CANCELLED)
+    })
 }
 
 pub(super) fn project_home_snapshot(
@@ -107,6 +122,7 @@ pub(super) fn project_home_snapshot(
 ) -> SlintHomeSnapshot {
     let network_offline = status.as_ref().is_some_and(|status| status.network_offline);
     let actual = status.as_ref().and_then(|status| status.actual_exit);
+    let error_code = status.as_ref().and_then(|status| status.error_code);
     let core = project_home(status, resolve_exit);
     let runtime_node = match (&core, actual) {
         (SlintHomeObservation::Stopped { .. }, _) => SlintRuntimeNodeSelection::Inactive,
@@ -129,6 +145,8 @@ pub(super) fn project_home_snapshot(
     let waiting_for_network =
         network_offline && matches!(core, SlintHomeObservation::Running { .. });
     SlintHomeSnapshot {
+        stopped_fault: matches!(core, SlintHomeObservation::Stopped { .. })
+            && has_terminal_error(error_code),
         core,
         waiting_for_network,
         runtime_node,
@@ -174,6 +192,59 @@ pub(super) fn project_home(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_fault_is_only_from_a_confirmed_stopped_structured_receipt() {
+        for (code, fault) in [
+            (None, false),
+            (Some(""), false),
+            (Some(code::HELPER_GATE_ABORTED), false),
+            (Some("STOP_AUTH_CANCELLED"), false),
+            (Some(code::STARTUP_FAILED), true),
+            (Some(code::PROCESS_EXITED), true),
+        ] {
+            let data = project_home_snapshot(
+                Some(DesktopStatusReceipt {
+                    running: false,
+                    error_code: code,
+                    ..ready()
+                }),
+                |_| SlintExitLabel::Unknown,
+            );
+            assert!(matches!(data.core, SlintHomeObservation::Stopped { .. }));
+            assert_eq!(data.stopped_fault, fault, "{code:?}");
+        }
+        for data in [
+            project_home_snapshot(
+                Some(DesktopStatusReceipt {
+                    running: false,
+                    starting: true,
+                    error_code: Some(code::STARTUP_FAILED),
+                    ..ready()
+                }),
+                |_| SlintExitLabel::Unknown,
+            ),
+            project_home_snapshot(
+                Some(DesktopStatusReceipt {
+                    running: false,
+                    busy: true,
+                    error_code: Some(code::STARTUP_FAILED),
+                    ..ready()
+                }),
+                |_| SlintExitLabel::Unknown,
+            ),
+            project_home_snapshot(
+                Some(DesktopStatusReceipt {
+                    error_code: Some(code::PROCESS_EXITED),
+                    ..ready()
+                }),
+                |_| SlintExitLabel::Unknown,
+            ),
+            SlintHomeSnapshot::unavailable(),
+        ] {
+            assert!(!data.stopped_fault);
+        }
+    }
 
     #[test]
     fn runtime_node_is_from_the_exact_ready_receipt_and_never_the_saved_choice() {
@@ -246,6 +317,7 @@ mod tests {
             pid: 42,
             started_at: Some(20),
             actual_exit: Some("observed-id"),
+            error_code: None,
         }
     }
 

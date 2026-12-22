@@ -34,6 +34,7 @@ pub fn model(view: &HomeViewModel) -> HomeModel {
         saved_exit_kind,
         saved_exit_name: saved_exit_name.into(),
         waiting_for_network: view.waiting_for_network,
+        stopped_fault: view.stopped_fault,
         pending_kind,
         pending_nodes,
         upload: view.upload_text.as_str().into(),

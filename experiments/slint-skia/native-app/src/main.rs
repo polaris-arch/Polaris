@@ -177,6 +177,7 @@ fn run_dashboard(
             };
             if let Ok(mut state) = poll_state.lock() {
                 state.observe_core_status(phase, exit, snapshot.waiting_for_network);
+                state.observe_stopped_fault(snapshot.stopped_fault);
                 match saved_exit {
                     SlintSavedExitRead::Unchanged => {}
                     SlintSavedExitRead::Unavailable => {
