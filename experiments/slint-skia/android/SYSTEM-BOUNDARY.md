@@ -67,6 +67,14 @@ TLS 初始化完成后，同一个正式 `Application` 经 `AndroidUiProcessBoot
 绝对路径作为只读回执登记到同一 Rust 库。旧 Rust 入口只比较已选根与回执并记结果，
 不存在或不一致不会让旧入口改目录，也不构成新入口的运行时授权。
 
+正式 `run` 先检查 Kotlin Application 已安装 TLS 注入，再在建立 Builder / 注册桥之前
+领取进程内唯一初始化许可。实际 `app.manage(app_runtime)` 成功后才消耗该许可发布
+运行时装配回执，再启动现有调度器；这是 AppRuntime 发布，不是窗口就绪或 VPN 授权。
+`WryLifecycleObserver` 是 `ProcessLifecycleOwner` 下的单例，不是 Activity 的
+`ON_CREATE`。Activity 重建只重新接收 Activity 生命周期；同进程中止的装配不会重试
+并重复注册可能已经生效的桥。新进程重启时重新申请，许可不落盘，也不改变原目录选择。
+它没有接入独立探针或新 NativeActivity，也不增加新的 JNI、命令或事件入口。
+
 正式 NativeActivity 要么沿用同一进程 owner，要么在旧入口下线时原位替代它。每个
 Activity 只借用已有配置和状态读取契约，不得自身构建 `AppRuntime`、重复注册调度者、
 再次注入不同的根，或把探针库混进正式 `:app`；`core_paths` 的 OnceLock 不是运行时

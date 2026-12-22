@@ -23,6 +23,8 @@
 //! 本文件内、由 `#[cfg(desktop)]` 门控，而不是搬进 `main.rs` —— 搬过去它就只在 bin target 里，
 //! 源码级门（取材面是 crate 根）与 `cargo doc` 的判据面都会跟着一分为二。
 
+#[cfg(any(target_os = "android", test))]
+mod android_product_init;
 #[cfg(target_os = "android")]
 mod android_tls;
 #[cfg(any(target_os = "android", test))]
@@ -869,6 +871,17 @@ pub fn run() {
         StartupAction::Run { hidden } => hidden,
     };
 
+    // The first Wry process entry owns product assembly. A new Activity is
+    // only a client of that owner; it must not register the bridge again.
+    #[cfg(target_os = "android")]
+    let android_init_permit = match android_product_init::claim() {
+        Ok(permit) => permit,
+        Err(state) => {
+            eprintln!("Android product UI startup already claimed: {state:?}");
+            return;
+        }
+    };
+
     let ctx = tauri::generate_context!();
     // Clear a legacy language override before AppKit resolves native controls.
     #[cfg(target_os = "macos")]
@@ -1172,7 +1185,11 @@ pub fn run() {
                     let _ = proxy.check_builtin_rule_streams_on_open(&config).await;
                 });
             }
-            app.manage(app_runtime);
+            let runtime_managed = app.manage(app_runtime);
+            #[cfg(target_os = "android")]
+            android_init_permit.publish(runtime_managed)?;
+            #[cfg(not(target_os = "android"))]
+            let _ = runtime_managed;
             app.manage(WindowHealth::new());
             // 退出意图标记（关窗语义分流用），默认 false = 关窗按 hide/兜底走。
             app.manage(QuitState(AtomicBool::new(false)));
