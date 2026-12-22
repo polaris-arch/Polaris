@@ -38,8 +38,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .enable_all()
         .build()?;
     match mode.as_slice() {
-        [] => run_dashboard(&executor, false, None),
-        [mode] if mode == "--headless-check" => run_dashboard(&executor, true, None),
+        [] => run_dashboard(&executor, SlintDesktopHost::isolated()?, None),
+        [mode] if mode == "--headless-check" => {
+            let host = SlintDesktopHost::isolated()?;
+            executor.block_on(polaris_lib::slint_desktop::verify_cold_wiring(
+                &host,
+                executor.handle(),
+            ))
+        }
         #[cfg(target_os = "linux")]
         [mode] if mode == "--linux-desktop-admission" => run_linux_admitted(&executor),
         _ => Err(
@@ -79,7 +85,10 @@ fn run_linux_admitted(
     })??;
     match admission {
         Admission::Primary(lease) => {
-            let result = run_dashboard(executor, false, Some(rx));
+            let result = (|| {
+                let host = SlintDesktopHost::isolated()?;
+                run_dashboard(executor, host, Some(rx))
+            })();
             executor.block_on(lease.release());
             result
         }
@@ -89,16 +98,9 @@ fn run_linux_admitted(
 
 fn run_dashboard(
     executor: &tokio::runtime::Runtime,
-    headless: bool,
+    host: SlintDesktopHost,
     recall: Option<Receiver<()>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let host = SlintDesktopHost::isolated()?;
-    if headless {
-        return executor.block_on(polaris_lib::slint_desktop::verify_cold_wiring(
-            &host,
-            executor.handle(),
-        ));
-    }
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("skia".into())

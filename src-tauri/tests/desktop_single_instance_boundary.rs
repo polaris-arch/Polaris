@@ -5,6 +5,7 @@
 const APP: &str = include_str!("../src/lib.rs");
 const APP_RUNTIME: &str = include_str!("../src/runtime.rs");
 const SLINT_STAGE: &str = include_str!("../src/slint_desktop.rs");
+const SLINT_RUNNER: &str = include_str!("../../experiments/slint-skia/native-app/src/main.rs");
 const WIN: &str =
     include_str!("../../vendor/tauri-plugin-single-instance/src/platform_impl/windows.rs");
 const WIN_GATE: &str = include_str!("../src/windows_single_instance.rs");
@@ -103,6 +104,40 @@ fn desktop_product_uses_the_admitted_root_without_granting_it_to_staging() {
     );
     assert!(!isolated.contains("start_admitted_desktop_product"));
     assert!(!isolated.contains("init_base_dir"));
+}
+
+#[test]
+fn linux_admitted_runner_only_creates_a_dashboard_owner_inside_the_primary_arm() {
+    let admission = between(SLINT_RUNNER, "fn run_linux_admitted(", "fn run_dashboard(");
+    in_order(
+        admission,
+        &[
+            "if address != private",
+            "admit(",
+            "Admission::Primary(lease)",
+            "let result = (|| {",
+            "let host = SlintDesktopHost::isolated()?;",
+            "run_dashboard(executor, host, Some(rx))",
+            "})();",
+            "executor.block_on(lease.release());",
+            "Admission::Forwarded => Ok(())",
+        ],
+    );
+    assert_eq!(admission.matches("SlintDesktopHost::isolated()").count(), 1);
+    assert!(!admission.contains("start_admitted_desktop_product"));
+
+    let renderer = SLINT_RUNNER.split_once("fn run_dashboard(").unwrap().1;
+    assert!(renderer.contains("host: SlintDesktopHost"));
+    assert!(!renderer.contains("SlintDesktopHost::isolated()"));
+    assert!(!renderer.contains("verify_cold_wiring"));
+
+    let headless = between(
+        SLINT_RUNNER,
+        "[mode] if mode == \"--headless-check\"",
+        "fn run_linux_admitted(",
+    );
+    assert!(headless.contains("verify_cold_wiring"));
+    assert!(!headless.contains("run_dashboard("));
 }
 
 #[test]
