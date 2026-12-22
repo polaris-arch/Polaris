@@ -127,6 +127,8 @@ component PendingActions inherits HorizontalLayout {
 
 export component Dashboard inherits Window {
     title: "Polaris · Slint prototype";
+    // UI-lane wake for an already accepted launcher intent; never an IPC receipt.
+    callback launcher-wake();
     preferred-width: 1060px;
     preferred-height: 630px;
     background: root.ink.bg;

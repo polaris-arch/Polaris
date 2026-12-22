@@ -7,6 +7,10 @@ const DESKTOP_BOOT: &str = include_str!("../src/desktop_runtime_init.rs");
 const APP_RUNTIME: &str = include_str!("../src/runtime.rs");
 const SLINT_STAGE: &str = include_str!("../src/slint_desktop.rs");
 const SLINT_RUNNER: &str = include_str!("../../experiments/slint-skia/native-app/src/main.rs");
+const SLINT_WINDOW: &str =
+    include_str!("../../experiments/slint-skia/desktop-surface/src/window.rs");
+const SLINT_WINDOW_ADAPTER: &str =
+    include_str!("../../experiments/slint-skia/native-app/src/dashboard_window.rs");
 const LINUX_INSTANCE: &str = include_str!("../../crates/polaris-linux-instance/src/lib.rs");
 const LINUX_PLUGIN: &str =
     include_str!("../../vendor/tauri-plugin-single-instance/src/platform_impl/linux.rs");
@@ -210,6 +214,61 @@ fn linux_installed_ingress_keeps_the_compatibility_route_out_of_private_staging(
 }
 
 #[test]
+fn linux_private_recall_and_quit_wake_the_same_parked_window_dispatcher() {
+    in_order(
+        SLINT_WINDOW_ADAPTER,
+        &[
+            "let accepted = polaris_linux_instance::offer_recall(&sender);",
+            "if accepted.is_ok()",
+            "wake.request();",
+            "accepted",
+        ],
+    );
+    in_order(
+        SLINT_RUNNER,
+        &[
+            "let signal = quit_wake.map",
+            "tokio::signal::ctrl_c().await.is_ok()",
+            "quit.store(true, Ordering::Release);",
+            "wake.request();",
+        ],
+    );
+    in_order(
+        SLINT_WINDOW,
+        &[
+            "target.upgrade_in_event_loop",
+            "ui.invoke_launcher_wake()",
+            "let action = close_action();",
+            "return action;",
+            "if can_park",
+            "timer.stop();",
+            "if quit.load(Ordering::Acquire)",
+            "tick_inbox.borrow_mut().take();",
+            "wake.close();",
+            "slint::quit_event_loop();",
+            "inbox.try_recv().is_ok()",
+            "if ui.window().is_visible() || pending_attachment.is_waiting()",
+            "timer.restart();",
+            "ui.on_launcher_wake",
+            "timer.start(TimerMode::Repeated, WINDOW_TICK",
+            "wake.install(ui)?;",
+        ],
+    );
+    in_order(
+        SLINT_WINDOW,
+        &[
+            "fn drop(&mut self)",
+            "self.inbox.borrow_mut().take();",
+            "wake.close();",
+            "self.timer.stop();",
+            "ui.on_launcher_wake(|| {});",
+            "ui.hide()",
+        ],
+    );
+    assert_eq!(SLINT_WINDOW.matches("timer.start(").count(), 1);
+}
+
+#[test]
 fn linux_admitted_runner_only_creates_a_dashboard_owner_inside_the_primary_arm() {
     let admission = between(SLINT_RUNNER, "fn run_linux_admitted(", "fn run_dashboard(");
     in_order(
@@ -220,7 +279,7 @@ fn linux_admitted_runner_only_creates_a_dashboard_owner_inside_the_primary_arm()
             "Admission::Primary(lease)",
             "let result = (|| {",
             "let host = SlintDesktopHost::isolated()?;",
-            "run_dashboard(executor, host, Some(rx))",
+            "run_dashboard(executor, host, Some((rx, wake)))",
             "})();",
             "executor.block_on(lease.release());",
             "Admission::Forwarded => Ok(())",

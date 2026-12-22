@@ -8,9 +8,9 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         mpsc::Receiver,
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
     },
     time::Duration,
 };
@@ -28,6 +28,112 @@ pub trait WindowStatusSource: 'static {
 pub trait WindowStatusAttachment {
     fn set_visible(&self, visible: bool);
     fn apply_latest_rate(&self, state: &mut HomeApplicationState);
+}
+
+/// Nudge the existing UI dispatcher without owning either the window or the
+/// recall payload. The host calls request only after it accepted a recall or
+/// accepted its own quit intent (only after commit in a formal host).
+#[derive(Clone, Default)]
+pub struct WindowWake(Arc<WindowWakeState>);
+
+#[derive(Default)]
+struct WindowWakeState {
+    target: OnceLock<slint::Weak<Dashboard>>,
+    gate: WakeGate,
+}
+
+const DIRTY: u8 = 1;
+const POSTED: u8 = 2;
+const CLOSED: u8 = 4;
+
+/// One slot for a UI notification, not the authoritative recall queue.
+#[derive(Default)]
+struct WakeGate(AtomicU8);
+
+impl WakeGate {
+    fn mark(&self) {
+        let _ = self
+            .0
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                (state & CLOSED == 0).then_some(state | DIRTY)
+            });
+    }
+
+    fn reserve(&self) -> bool {
+        self.0
+            .compare_exchange(DIRTY, POSTED, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    fn rejected(&self) -> bool {
+        // Retain the work, unreserve the failed post. A true return means a
+        // newer accepted request arrived during that failed attempt.
+        self.0
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                (state & POSTED != 0 && state & CLOSED == 0).then_some(DIRTY)
+            })
+            .is_ok_and(|previous| previous & DIRTY != 0)
+    }
+
+    fn dispatched(&self) -> bool {
+        let previous = self.0.fetch_and(CLOSED, Ordering::AcqRel);
+        previous & POSTED != 0 && previous & CLOSED == 0
+    }
+
+    fn close(&self) {
+        self.0.store(CLOSED, Ordering::Release);
+    }
+}
+
+impl WindowWake {
+    fn install(&self, ui: &Dashboard) -> Result<(), String> {
+        self.0
+            .target
+            .set(ui.as_weak())
+            .map_err(|_| "window wake already belongs to a component".to_owned())?;
+        self.post_pending();
+        Ok(())
+    }
+
+    /// Queue a callback, not a window show or a cleanup receipt. If this
+    /// arrives before binding, only the real pending wake is posted at bind.
+    pub fn request(&self) {
+        self.0.gate.mark();
+        self.post_pending();
+    }
+
+    fn post_pending(&self) {
+        let Some(target) = self.0.target.get() else {
+            return;
+        };
+        // Do not spin on a dead dispatcher. Retry at most once for an
+        // actual newer accepted request that raced a rejected enqueue.
+        for _ in 0..2 {
+            if !self.0.gate.reserve() {
+                return;
+            }
+            let queued = self.0.clone();
+            if let Err(error) = target.upgrade_in_event_loop(move |ui| {
+                // Clear before reading the real inbox so a concurrent
+                // acceptance can schedule another turn.
+                if queued.gate.dispatched() {
+                    ui.invoke_launcher_wake();
+                }
+            }) {
+                let newer = self.0.gate.rejected();
+                eprintln!("desktop wake could not reach its window loop: {error}");
+                if !newer {
+                    return;
+                }
+            } else {
+                return;
+            }
+        }
+    }
+
+    fn close(&self) {
+        self.0.gate.close();
+    }
 }
 
 pub const WINDOW_TICK: Duration = Duration::from_millis(100);
@@ -120,8 +226,10 @@ impl RecallAttachment {
 /// Owns the window's one render tick and its exclusive attachment, not a
 /// Runtime, another window, or the process event loop.
 pub struct WindowPlacement<L: WindowStatusAttachment> {
-    timer: Timer,
+    timer: Rc<Timer>,
     lease: Rc<RefCell<Option<L>>>,
+    inbox: Rc<RefCell<Option<Receiver<()>>>>,
+    wake: Option<WindowWake>,
     ui: slint::Weak<Dashboard>,
 }
 
@@ -134,13 +242,23 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
         status: S,
         state: Arc<Mutex<HomeApplicationState>>,
         quit: Arc<AtomicBool>,
-        mut recall: Option<Receiver<()>>,
+        recall: Option<(Receiver<()>, WindowWake)>,
         close_action: impl Fn() -> CloseRequestResponse + 'static,
     ) -> Result<Self, String> {
+        let (inbox, wake) = match recall {
+            Some((inbox, wake)) => (Some(inbox), Some(wake)),
+            None => (None, None),
+        };
+        let inbox = Rc::new(RefCell::new(inbox));
+        let tick_inbox = inbox.clone();
+        let tick_wake = wake.clone();
         // The first lease starts hidden; the shown window's existing tick opens its gate.
         let lease = status.attach()?;
         let lease = Rc::new(RefCell::new(Some(lease)));
         let cursor = Rc::new(RefCell::new(HomeViewCursor::default()));
+        let timer = Rc::new(Timer::default());
+        let close_timer = Rc::downgrade(&timer);
+        let can_park = wake.is_some();
 
         let close_lease = lease.clone();
         let close_cursor = cursor.clone();
@@ -153,6 +271,12 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
                 return action;
             }
             close_attachment.reset();
+            // Only a host which can wake this very dispatcher may park.
+            if can_park {
+                if let Some(timer) = close_timer.upgrade() {
+                    timer.stop();
+                }
+            }
             if let Some(view) = close_lease.borrow_mut().take() {
                 view.set_visible(false);
             }
@@ -168,11 +292,17 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
         let weak = ui.as_weak();
         let tick_lease = lease.clone();
         let mut status_active = false;
-        let timer = Timer::default();
-        timer.start(TimerMode::Repeated, WINDOW_TICK, move || {
+        let tick_timer = Rc::downgrade(&timer);
+        let drive = Rc::new(RefCell::new(move || {
             if quit.load(Ordering::Acquire) {
                 pending_attachment.reset();
-                recall.take();
+                tick_inbox.borrow_mut().take();
+                if let Some(wake) = tick_wake.as_ref() {
+                    wake.close();
+                }
+                if let Some(timer) = tick_timer.upgrade() {
+                    timer.stop();
+                }
                 let _ = slint::quit_event_loop();
                 return;
             }
@@ -183,7 +313,8 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
                 }
                 return;
             };
-            let waking = recall
+            let waking = tick_inbox
+                .borrow()
                 .as_ref()
                 .is_some_and(|inbox| inbox.try_recv().is_ok())
                 && pending_attachment.begin_show();
@@ -193,6 +324,11 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
                 pending_attachment.is_waiting(),
                 tick_lease.borrow().is_some(),
             ) {
+                if can_park && !ui.window().is_visible() {
+                    if let Some(timer) = tick_timer.upgrade() {
+                        timer.stop();
+                    }
+                }
                 return;
             }
             let snapshot = {
@@ -256,17 +392,59 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
                     }
                 }
             }
+            // An accepted recall may have arrived with the timer parked.
+            // Resume the same cadence only for a visible Dashboard or a
+            // still-pending observation after a successful show request.
+            if ui.window().is_visible() || pending_attachment.is_waiting() {
+                if let Some(timer) = tick_timer.upgrade().filter(|t| !t.running()) {
+                    timer.restart();
+                }
+            }
+        }));
+        let ui_drive = Rc::downgrade(&drive);
+        let ui_timer = Rc::downgrade(&timer);
+        ui.on_launcher_wake(move || {
+            if let Some(drive) = ui_drive.upgrade() {
+                if let Ok(mut turn) = drive.try_borrow_mut() {
+                    turn();
+                } else if let Some(timer) = ui_timer.upgrade().filter(|t| !t.running()) {
+                    // An already accepted wake must not be lost to a nested
+                    // dispatch. Reuse the same timer; never enter a nested turn.
+                    timer.restart();
+                }
+            }
         });
+        timer.start(TimerMode::Repeated, WINDOW_TICK, move || {
+            if let Ok(mut turn) = drive.try_borrow_mut() {
+                turn();
+            }
+        });
+        if let Some(wake) = wake.as_ref() {
+            wake.install(ui)?;
+        }
         Ok(Self {
             timer,
             lease,
+            inbox,
+            wake,
             ui: ui.as_weak(),
         })
     }
 }
 
+impl<L: WindowStatusAttachment> WindowPlacement<L> {
+    #[doc(hidden)]
+    pub fn is_refresh_scheduled(&self) -> bool {
+        self.timer.running()
+    }
+}
+
 impl<L: WindowStatusAttachment> Drop for WindowPlacement<L> {
     fn drop(&mut self) {
+        self.inbox.borrow_mut().take();
+        if let Some(wake) = self.wake.as_ref() {
+            wake.close();
+        }
         self.timer.stop();
         if let Some(view) = self.lease.borrow_mut().take() {
             view.set_visible(false);
@@ -275,6 +453,7 @@ impl<L: WindowStatusAttachment> Drop for WindowPlacement<L> {
         // does not dispatch CloseRequested, so dropping the handle alone is
         // insufficient to release a visible window and its subscription.
         if let Some(ui) = self.ui.upgrade() {
+            ui.on_launcher_wake(|| {});
             if let Err(error) = ui.hide() {
                 eprintln!("desktop shutdown could not hide the window: {error}");
             }

@@ -17,6 +17,15 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
 ) -> Result<(), Box<dyn std::error::Error>> {
     i_slint_backend_testing::init_integration_test_with_mock_time();
     let queue_tick = || i_slint_backend_testing::mock_elapsed_time(WINDOW_TICK);
+    // The mocked clock alone does not process Slint events. Allow already
+    // queued callbacks to run in the very UI dispatcher used by the launcher.
+    let dispatch_wakes = || -> Result<(), Box<dyn std::error::Error>> {
+        slint::invoke_from_event_loop(|| {
+            let _ = slint::quit_event_loop();
+        })?;
+        slint::run_event_loop_until_quit()?;
+        Ok(())
+    };
 
     let executor = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -42,7 +51,9 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
     let running = Arc::new(AtomicBool::new(true));
     let quit = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::sync_channel(1);
-    let recall = recall_callback!(tx);
+    let wake = WindowWake::default();
+    let recall = recall_callback!(tx, wake.clone());
+    recall(Launch::recall_only())?; // admitted before a Dashboard exists
     let ui = Dashboard::new()?;
     let original = ui.as_weak();
     let placement = WindowPlacement::bind(
@@ -52,12 +63,20 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
         state.clone(),
         running.clone(),
         quit.clone(),
-        Some(rx),
+        Some((rx, wake.clone())),
     )?;
 
     ui.show()?;
+    ui.window()
+        .dispatch_event_with_result(WindowEvent::CloseRequested)?;
+    assert!(!placement._surface.is_refresh_scheduled());
+    assert!(!ui.window().is_visible());
+    dispatch_wakes()?;
+    assert!(
+        ui.window().is_visible(),
+        "bind delivered the pre-existing recall"
+    );
     queue_tick();
-    assert!(ui.window().is_visible());
     assert_eq!(ui.get_home().phase, expected_home.phase);
     assert_eq!(host.status_viewers(), 1);
     // The shown component keeps its exact attachment across minimize and restore.
@@ -79,7 +98,7 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
         "acceptance does not show the window inline"
     );
 
-    queue_tick();
+    dispatch_wakes()?;
     assert!(window_consumes_status(&ui));
     assert!(std::ptr::eq(
         ui.window(),
@@ -92,6 +111,7 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
     // Dashboard. A failed reattach cannot freeze unrelated Home publications.
     ui.window()
         .dispatch_event_with_result(WindowEvent::CloseRequested)?;
+    assert!(!placement._surface.is_refresh_scheduled());
     let other_viewer = host.attach_stats(executor.handle())?;
     state
         .lock()
@@ -99,7 +119,13 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
         .observe_pending(polaris_application_ui::PendingApplication::SavedNodes(2));
     recall(Launch::recall_only())?;
     queue_tick();
+    assert!(
+        !ui.window().is_visible(),
+        "clock advancement cannot deliver a wake"
+    );
+    dispatch_wakes()?;
     assert!(ui.window().is_visible());
+    assert!(placement._surface.is_refresh_scheduled());
     assert_eq!(ui.get_home().pending_nodes, 2);
     assert_eq!(
         host.status_viewers(),
@@ -120,6 +146,11 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
             .dispatch_event_with_result(WindowEvent::CloseRequested)?;
         assert!(!ui.window().is_visible());
         assert_eq!(host.status_viewers(), 0);
+        assert!(!placement._surface.is_refresh_scheduled());
+        for _ in 0..3 {
+            queue_tick();
+        }
+        assert!(!placement._surface.is_refresh_scheduled());
         assert!(
             running.load(Ordering::Acquire),
             "ordinary close is not quit"
@@ -133,8 +164,9 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
         );
         assert_eq!(host.status_viewers(), 0, "reply only queues intent");
 
-        queue_tick();
+        dispatch_wakes()?;
         assert!(ui.window().is_visible());
+        assert!(placement._surface.is_refresh_scheduled());
         assert!(std::ptr::eq(
             ui.window(),
             original.upgrade().unwrap().window()
@@ -158,16 +190,7 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
     ui.window().set_minimized(true);
     recall(Launch::recall_only())?;
     quit.store(true, Ordering::Release);
-    queue_tick();
-    assert!(
-        ui.window().is_minimized(),
-        "quitting must not restore for an old recall"
-    );
-    assert_eq!(host.status_viewers(), 1);
-    assert!(
-        recall(Launch::recall_only()).is_err(),
-        "exiting endpoint is closed"
-    );
+    wake.request();
     let (finished_tx, finished_rx) = mpsc::channel::<()>();
     let watchdog = thread::spawn(move || {
         if finished_rx.recv_timeout(Duration::from_secs(3)).is_ok() {
@@ -184,6 +207,15 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
         "window loop did not observe explicit quit"
     );
     result?;
+    assert!(
+        ui.window().is_minimized(),
+        "quitting must not restore for an old recall"
+    );
+    assert_eq!(host.status_viewers(), 1);
+    assert!(
+        recall(Launch::recall_only()).is_err(),
+        "exiting endpoint is closed"
+    );
     drop(placement);
     assert!(!ui.window().is_visible());
     assert_eq!(host.status_viewers(), 0);
@@ -233,17 +265,21 @@ fn vetoed_close_keeps_the_existing_window_and_attachment() -> Result<(), slint::
     }
 
     // Only the Slint test window and a counted attachment are involved.
-    i_slint_backend_testing::init_no_event_loop();
+    i_slint_backend_testing::init_integration_test_with_mock_time();
     let ui = Dashboard::new()?;
     let close_allowed = Rc::new(Cell::new(false));
     let observed = close_allowed.clone();
     let detaches = Rc::new(Cell::new(0));
-    let _placement = SurfaceWindowPlacement::bind(
+    let committed_quit = Arc::new(AtomicBool::new(false));
+    let wake = WindowWake::default();
+    let (tx, rx) = mpsc::sync_channel(1);
+    let recall = recall_callback!(tx, wake.clone());
+    let placement = SurfaceWindowPlacement::bind(
         &ui,
         StatusSource(detaches.clone()),
         Arc::new(Mutex::new(HomeApplicationState::default())),
-        Arc::new(AtomicBool::new(false)),
-        None,
+        committed_quit.clone(),
+        Some((rx, wake.clone())),
         move || {
             if observed.get() {
                 CloseRequestResponse::HideWindow
@@ -258,11 +294,39 @@ fn vetoed_close_keeps_the_existing_window_and_attachment() -> Result<(), slint::
         .dispatch_event_with_result(WindowEvent::CloseRequested)?;
     assert!(ui.window().is_visible());
     assert_eq!(detaches.get(), 0);
+    assert!(placement.is_refresh_scheduled());
 
     close_allowed.set(true);
     ui.window()
         .dispatch_event_with_result(WindowEvent::CloseRequested)?;
     assert!(!ui.window().is_visible());
     assert_eq!(detaches.get(), 1);
+    assert!(!placement.is_refresh_scheduled());
+
+    recall(Launch::recall_only()).unwrap();
+    committed_quit.store(true, Ordering::Release);
+    wake.request();
+    let (done, pending) = mpsc::channel::<()>();
+    let watchdog = thread::spawn(move || {
+        if pending.recv_timeout(Duration::from_secs(3)).is_ok() {
+            false
+        } else {
+            let _ = slint::quit_event_loop();
+            true
+        }
+    });
+    let result = slint::run_event_loop_until_quit();
+    let _ = done.send(());
+    assert!(
+        !watchdog.join().unwrap(),
+        "parked window missed the quit wake"
+    );
+    result?;
+    assert!(!ui.window().is_visible(), "quit wins over queued recall");
+    assert!(!placement.is_refresh_scheduled());
+    assert!(
+        recall(Launch::recall_only()).is_err(),
+        "quit closed ingress"
+    );
     Ok(())
 }

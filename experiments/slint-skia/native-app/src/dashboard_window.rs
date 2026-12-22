@@ -5,6 +5,7 @@ use polaris_application_ui::{HomeApplicationState, RateSample};
 use polaris_lib::slint_desktop::{SlintDesktopHost, SlintRateObservation, SlintStatusView};
 use polaris_slint_desktop_surface::window::{
     WindowPlacement as SurfaceWindowPlacement, WindowStatusAttachment, WindowStatusSource,
+    WindowWake,
 };
 use slint::CloseRequestResponse;
 use std::sync::{
@@ -69,9 +70,16 @@ impl WindowStatusAttachment for StageStatusAttachment {
 /// callback. Only the test's ingress bypasses the OS transport.
 #[cfg(target_os = "linux")]
 macro_rules! recall_callback {
-    ($sender:expr) => {{
+    ($sender:expr, $wake:expr) => {{
         let sender = $sender;
-        move |_: polaris_linux_instance::Launch| polaris_linux_instance::offer_recall(&sender)
+        let wake = $wake;
+        move |_: polaris_linux_instance::Launch| {
+            let accepted = polaris_linux_instance::offer_recall(&sender);
+            if accepted.is_ok() {
+                wake.request();
+            }
+            accepted
+        }
     }};
 }
 
@@ -90,7 +98,7 @@ impl WindowPlacement {
         state: Arc<Mutex<HomeApplicationState>>,
         running: Arc<AtomicBool>,
         quit: Arc<AtomicBool>,
-        recall: Option<Receiver<()>>,
+        recall: Option<(Receiver<()>, WindowWake)>,
     ) -> Result<Self, String> {
         let staged_launch = recall.is_some();
         let surface = SurfaceWindowPlacement::bind(

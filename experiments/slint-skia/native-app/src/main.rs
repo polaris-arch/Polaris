@@ -6,7 +6,8 @@ use polaris_application_ui::{
 };
 use polaris_lib::slint_desktop::{
     SlintDesktopHost, SlintExitLabel, SlintHomeObservation, SlintHomeSnapshot, SlintPendingCursor,
-    SlintPendingRead, SlintPendingView, SlintSavedExitCursor, SlintSavedExitRead, SlintStoppedFault,
+    SlintPendingRead, SlintPendingView, SlintSavedExitCursor, SlintSavedExitRead,
+    SlintStoppedFault,
 };
 use slint::ComponentHandle;
 use std::{
@@ -18,7 +19,9 @@ use std::{
     time::Duration,
 };
 
-use polaris_slint_desktop_surface::{binding, AppearanceModel, AppearanceTheme, Dashboard};
+use polaris_slint_desktop_surface::{
+    binding, window::WindowWake, AppearanceModel, AppearanceTheme, Dashboard,
+};
 
 mod appearance;
 mod dashboard_window;
@@ -40,7 +43,9 @@ const LAUNCHER_USAGE: &str =
     "usage: polaris-slint-native-app [--version | --help | --headless-check]";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    use polaris_lib::slint_desktop::{desktop_cli_query, desktop_cli_version_line, DesktopCliQuery};
+    use polaris_lib::slint_desktop::{
+        desktop_cli_query, desktop_cli_version_line, DesktopCliQuery,
+    };
 
     let mode = std::env::args_os().skip(1).collect::<Vec<_>>();
     match desktop_cli_query(&mode) {
@@ -91,13 +96,15 @@ fn run_linux_admitted(
         );
     }
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let wake = WindowWake::default();
+    let callback_wake = wake.clone();
     let admission = executor.block_on(async {
         tokio::time::timeout(
             Duration::from_secs(5),
             admit(
                 POLARIS_ID,
                 None,
-                dashboard_window::recall_callback!(tx),
+                dashboard_window::recall_callback!(tx, callback_wake),
                 Launch::recall_only,
                 Some(Duration::from_secs(2)),
             ),
@@ -108,7 +115,7 @@ fn run_linux_admitted(
         Admission::Primary(lease) => {
             let result = (|| {
                 let host = SlintDesktopHost::isolated()?;
-                run_dashboard(executor, host, Some(rx))
+                run_dashboard(executor, host, Some((rx, wake)))
             })();
             executor.block_on(lease.release());
             result
@@ -120,7 +127,7 @@ fn run_linux_admitted(
 fn run_dashboard(
     executor: &tokio::runtime::Runtime,
     host: SlintDesktopHost,
-    recall: Option<Receiver<()>>,
+    recall: Option<(Receiver<()>, WindowWake)>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
@@ -143,6 +150,8 @@ fn run_dashboard(
     let state = Arc::new(Mutex::new(HomeApplicationState::default()));
     let running = Arc::new(AtomicBool::new(true));
     let staged_launch = recall.is_some();
+    #[cfg(target_os = "linux")]
+    let quit_wake = recall.as_ref().map(|(_, wake)| wake.clone());
     let quit = Arc::new(AtomicBool::new(false));
     let placement = dashboard_window::WindowPlacement::bind(
         &ui,
@@ -229,11 +238,12 @@ fn run_dashboard(
     // The staged launcher has no rollout tray yet. SIGINT is its explicit,
     // controlled exit path; the UI loop owns shutdown and drops the stats lease.
     #[cfg(target_os = "linux")]
-    let signal = staged_launch.then(|| {
+    let signal = quit_wake.map(|wake| {
         let quit = quit.clone();
         executor.spawn(async move {
             if tokio::signal::ctrl_c().await.is_ok() {
                 quit.store(true, Ordering::Release);
+                wake.request();
             }
         })
     });

@@ -67,3 +67,57 @@ fn closing_invalidates_captions_but_keeps_observed_history() {
     assert_eq!(reopened.download_text, "—");
     assert_eq!(reopened.upload_path, previous.upload_path);
 }
+
+#[test]
+fn wake_gate_waits_for_binding_and_coalesces_before_dispatch() {
+    let gate = WakeGate::default();
+    assert!(!gate.reserve());
+    gate.mark();
+    gate.mark();
+    // These marks did not post anything before a caller acquired the slot.
+    assert!(gate.reserve());
+    assert!(!gate.reserve());
+    gate.mark();
+    assert!(!gate.reserve());
+    assert!(gate.dispatched());
+    assert!(!gate.dispatched());
+    assert!(!gate.reserve());
+}
+
+#[test]
+fn a_rejected_wake_unreserves_without_losing_new_demand() {
+    let gate = WakeGate::default();
+    gate.mark();
+    assert!(gate.reserve());
+    gate.mark();
+    assert!(gate.rejected());
+    assert!(gate.reserve());
+    assert!(!gate.rejected()); // no newer demand; a bounded caller stops here
+    gate.mark();
+    assert!(gate.reserve()); // a later eligible wake can retry
+    assert!(gate.dispatched());
+    assert!(!gate.reserve());
+}
+
+#[test]
+fn work_accepted_during_ui_dispatch_can_post_the_next_turn() {
+    let gate = WakeGate::default();
+    gate.mark();
+    assert!(gate.reserve());
+    assert!(gate.dispatched()); // releases the slot before draining the inbox
+    gate.mark();
+    assert!(gate.reserve());
+    assert!(gate.dispatched());
+}
+
+#[test]
+fn closed_wake_cannot_be_rearmed_by_a_queued_delivery_or_failure() {
+    let gate = WakeGate::default();
+    gate.mark();
+    assert!(gate.reserve());
+    gate.close();
+    assert!(!gate.dispatched());
+    assert!(!gate.rejected());
+    gate.mark();
+    assert!(!gate.reserve());
+}
