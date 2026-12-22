@@ -615,8 +615,8 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     }
 
     // 只在主线程读写。取消后仍保留窗口占位，直到旧回调归来，避免覆盖 Tauri 的单个结果回调。
-    private var pendingVpnPermission: Invoke? = null
-    private var vpnPermissionCancelled = false
+    private val vpnPermissionResults = VpnPermissionResultOwner<Invoke>()
+    private val pendingVpnPermission: Invoke? get() = vpnPermissionResults.pendingRequest
 
     /** 授权独立于起核：用户阅读系统弹窗的时间不占用 Rust 的 30 秒起核预算。 */
     @Command
@@ -639,11 +639,10 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
                 invoke.reject("请回到 Polaris 点击连接以授予 VPN 权限", ERR_VPN_PERMISSION_DENIED)
                 return
             }
-            pendingVpnPermission = invoke
-            vpnPermissionCancelled = false
+            vpnPermissionResults.begin(invoke)
             startActivityForResult(invoke, intent, "vpnPermissionResult")
         } catch (e: Exception) {
-            pendingVpnPermission = null
+            vpnPermissionResults.abandon(invoke)
             Log.w(TAG, "打开 VPN 授权窗口失败", e)
             invoke.reject("无法打开 VPN 授权窗口：${e.message}", ERR_VPN_PERMISSION_DENIED)
         }
@@ -651,9 +650,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
 
     @ActivityCallback
     fun vpnPermissionResult(invoke: Invoke, result: ActivityResult) {
-        if (pendingVpnPermission !== invoke) return
-        pendingVpnPermission = null
-        if (vpnPermissionCancelled) return
+        if (!vpnPermissionResults.finish(invoke)) return
         try {
             if (result.resultCode == Activity.RESULT_OK && VpnService.prepare(activity) == null) {
                 // 只回报授权，起核仍由 Rust 在检查本次连接未被取消后驱动。
@@ -667,15 +664,13 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     }
 
     private fun cancelVpnPermission() {
-        val pending = pendingVpnPermission ?: return
-        if (vpnPermissionCancelled) return
-        vpnPermissionCancelled = true
+        val pending = vpnPermissionResults.cancel() ?: return
         pending.reject("VPN 连接已取消", ERR_VPN_PERMISSION_DENIED)
     }
 
     override fun onDestroy(activity: AppCompatActivity) {
         cancelVpnPermission()
-        pendingVpnPermission = null
+        vpnPermissionResults.clearAfterDestroy()
         super.onDestroy(activity)
     }
 
