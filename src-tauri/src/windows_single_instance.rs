@@ -1,8 +1,8 @@
 //! Windows 单实例插件的启动串行闸门。
 //!
-//! `tauri-plugin-single-instance 2.4.3` 先创建命名 mutex、后创建接收 `WM_COPYDATA` 的隐藏窗。
-//! 两个进程在这段间隙并发启动时，第二个会看到 mutex 已存在但 `FindWindowW` 为空；上游当前会
-//! 直接继续完整启动，并且不为这个新进程创建监听窗，最终形成多个不可召回的托盘实例。
+//! 单实例插件先创建命名 mutex、后创建接收 `WM_COPYDATA` 的隐藏窗。
+//! 两个进程在这段间隙并发启动时，第二个会看到 mutex 已存在但 `FindWindowW` 为空。
+//! 本闸门覆盖正常启动时的发布间隙；旧版插件还曾从这一分支继续完整启动。
 //!
 //! 本闸门不替代官方插件，也不复制它的 argv/IPC 协议；只用另一个短生命周期 mutex 把
 //! `Builder::build`（插件 setup 在其中执行）串行化。首实例建好官方监听窗后才释放，后续实例再进入
@@ -15,8 +15,8 @@ use windows_sys::Win32::{
         CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0,
         WAIT_TIMEOUT,
     },
-    System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject},
-    UI::WindowsAndMessaging::FindWindowW,
+    System::Threading::{CreateMutexW, GetCurrentProcessId, ReleaseMutex, WaitForSingleObject},
+    UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId},
 };
 
 const STARTUP_GATE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -78,7 +78,7 @@ impl Drop for StartupGate {
     }
 }
 
-/// 官方插件监听窗必须在释放启动闸门前存在；类名/窗名与 2.4.3 的公开源码派生规则一致。
+/// 本进程的官方插件监听窗必须在释放闸门前存在；不能把同名旧窗算成本次发布。
 pub fn verify_listener(identifier: &str) -> io::Result<()> {
     let class_name = wide(&format!("{identifier}-sic"));
     let window_name = wide(&format!("{identifier}-siw"));
@@ -88,6 +88,15 @@ pub fn verify_listener(identifier: &str) -> io::Result<()> {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             "tauri single-instance listener window was not created",
+        ));
+    }
+    let mut listener_pid = 0;
+    // SAFETY: listener 非空，系统只写入本地 PID；运行中窗口若已销毁也不能算就绪。
+    let thread_id = unsafe { GetWindowThreadProcessId(listener, &mut listener_pid) };
+    if thread_id == 0 || listener_pid != unsafe { GetCurrentProcessId() } {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "tauri single-instance listener does not belong to this process",
         ));
     }
     Ok(())

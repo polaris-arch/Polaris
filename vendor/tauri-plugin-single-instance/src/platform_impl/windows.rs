@@ -6,12 +6,16 @@
 use crate::semver_compat::semver_compat_string;
 
 use crate::{SingleInstanceCallback, manage_instance_lock};
+use std::io;
 use tauri::{
     AppHandle, Resource, Runtime,
     plugin::{self, TauriPlugin},
 };
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM},
+    Foundation::{
+        CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, SetLastError,
+        WPARAM,
+    },
     System::{
         DataExchange::COPYDATASTRUCT,
         LibraryLoader::GetModuleHandleW,
@@ -21,7 +25,7 @@ use windows_sys::Win32::{
         self as w32wm, AllowSetForegroundWindow, CREATESTRUCTW, CreateWindowExW, DefWindowProcW,
         DestroyWindow, FindWindowW, GWL_STYLE, GWLP_USERDATA, GetWindowThreadProcessId,
         RegisterClassExW, SMTO_NORMAL, SendMessageTimeoutW, WINDOW_LONG_PTR_INDEX, WM_COPYDATA,
-        WM_CREATE, WM_DESTROY, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WM_CREATE, WM_NCDESTROY, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         WS_EX_TRANSPARENT, WS_OVERLAPPED, WS_POPUP, WS_VISIBLE,
     },
 };
@@ -48,9 +52,9 @@ impl Resource for InstanceLock {}
 impl Drop for InstanceLock {
     fn drop(&mut self) {
         unsafe {
+            DestroyWindow(self.window as _);
             ReleaseMutex(self.mutex as _);
             CloseHandle(self.mutex as _);
-            DestroyWindow(self.window as _);
         }
     }
 }
@@ -63,10 +67,6 @@ struct UserData<R: Runtime> {
 impl<R: Runtime> UserData<R> {
     unsafe fn from_hwnd_raw(hwnd: HWND) -> *mut Self {
         unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Self }
-    }
-
-    unsafe fn from_hwnd<'a>(hwnd: HWND) -> &'a mut Self {
-        unsafe { &mut *Self::from_hwnd_raw(hwnd) }
     }
 
     fn run_callback(&mut self, args: Vec<String>, cwd: String) {
@@ -89,10 +89,16 @@ pub fn init<R: Runtime>(callback: Box<SingleInstanceCallback<R>>) -> TauriPlugin
             let window_name = encode_wide(format!("{id}-siw"));
             let mutex_name = encode_wide(format!("{id}-sim"));
 
+            unsafe { SetLastError(0) };
             let hmutex =
                 unsafe { CreateMutexW(std::ptr::null(), true.into(), mutex_name.as_ptr()) };
+            if hmutex.is_null() {
+                return Err(io::Error::last_os_error().into());
+            }
 
             if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+                // This process did not acquire the already-existing mutex.
+                unsafe { CloseHandle(hmutex) };
                 unsafe {
                     // When instances launch concurrently (e.g. quick double-click), the first
                     // instance publishes the mutex before its event target window is created.
@@ -135,6 +141,8 @@ pub fn init<R: Runtime>(callback: Box<SingleInstanceCallback<R>>) -> TauriPlugin
                             lpData: bytes.as_ptr() as _,
                         };
 
+                        let mut acknowledged = 0;
+                        SetLastError(0);
                         let sent = SendMessageTimeoutW(
                             hwnd,
                             WM_COPYDATA,
@@ -142,30 +150,40 @@ pub fn init<R: Runtime>(callback: Box<SingleInstanceCallback<R>>) -> TauriPlugin
                             &cds as *const _ as _,
                             SMTO_NORMAL,
                             FORWARD_TIMEOUT_MS,
-                            std::ptr::null_mut(),
+                            &mut acknowledged,
                         );
                         if sent == 0 {
-                            tracing::warn!(
-                                "single_instance failed to forward arguments to the running instance within {FORWARD_TIMEOUT_MS}ms (error {})",
+                            return Err(format!(
+                                "single_instance failed to forward arguments within {FORWARD_TIMEOUT_MS}ms (error {})",
                                 GetLastError()
-                            );
+                            )
+                            .into());
+                        }
+                        // A delivered message and an accepted notice are separate receipts.
+                        if acknowledged != 1 {
+                            return Err("single_instance listener did not acknowledge delivery".into());
                         }
                     } else {
-                        tracing::warn!(
-                            "single_instance detected an existing instance mutex, but the target window was not found within 1000ms"
-                        );
+                        return Err("single_instance owns a mutex but has no ready listener".into());
                     }
 
                     app.cleanup_before_exit();
                     std::process::exit(0);
                 }
             } else {
-                let userdata = UserData {
+                let userdata = Box::new(UserData {
                     app: app.clone(),
                     callback,
-                };
-                let userdata = Box::into_raw(Box::new(userdata));
+                });
                 let hwnd = create_event_target_window::<R>(&class_name, &window_name, userdata);
+                if hwnd.is_null() {
+                    let error = io::Error::last_os_error();
+                    unsafe {
+                        ReleaseMutex(hmutex);
+                        CloseHandle(hmutex);
+                    }
+                    return Err(error.into());
+                }
                 manage_instance_lock(
                     app,
                     InstanceLock {
@@ -189,17 +207,33 @@ unsafe extern "system" fn single_instance_window_proc<R: Runtime>(
     match msg {
         WM_CREATE => {
             let create_struct = unsafe { &*(lparam as *const CREATESTRUCTW) };
-            let userdata = create_struct.lpCreateParams as *const UserData<R>;
-            unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, userdata as _) };
+            // CreateWindowExW sends WM_CREATE synchronously on the thread which owns this
+            // Option. Until then, the caller owns the allocation even if creation fails.
+            let pending =
+                unsafe { &mut *(create_struct.lpCreateParams as *mut Option<Box<UserData<R>>>) };
+            let Some(userdata) = pending.take() else {
+                return -1;
+            };
+            let userdata = Box::into_raw(userdata);
+            unsafe { SetLastError(0) };
+            let previous = unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, userdata as _) };
+            if previous == 0 && unsafe { GetLastError() } != 0 {
+                drop(unsafe { Box::from_raw(userdata) });
+                return -1;
+            }
             0
         }
 
         WM_COPYDATA => {
+            let userdata = unsafe { UserData::<R>::from_hwnd_raw(hwnd) };
+            if userdata.is_null() || lparam == 0 {
+                return 0;
+            }
             let cds = unsafe { &*(lparam as *const COPYDATASTRUCT) };
             let separator = match cds.dwData {
                 WMCOPYDATA_SINGLE_INSTANCE_DATA_NUL => '\0',
                 WMCOPYDATA_SINGLE_INSTANCE_DATA => '|',
-                _ => return 1,
+                _ => return 0,
             };
 
             let bytes = if cds.lpData.is_null() {
@@ -220,15 +254,17 @@ unsafe extern "system" fn single_instance_window_proc<R: Runtime>(
             let cwd = s.next().unwrap_or_default().to_string();
             let args = s.map(|s| s.to_string()).collect();
 
-            let userdata = unsafe { UserData::<R>::from_hwnd(hwnd) };
-            userdata.run_callback(args, cwd);
+            unsafe { (*userdata).run_callback(args, cwd) };
             1
         }
 
-        WM_DESTROY => {
+        WM_NCDESTROY => {
             let userdata = unsafe { UserData::<R>::from_hwnd_raw(hwnd) };
-            drop(unsafe { Box::from_raw(userdata) });
-            0
+            unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) };
+            if !userdata.is_null() {
+                drop(unsafe { Box::from_raw(userdata) });
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
@@ -237,8 +273,9 @@ unsafe extern "system" fn single_instance_window_proc<R: Runtime>(
 fn create_event_target_window<R: Runtime>(
     class_name: &[u16],
     window_name: &[u16],
-    userdata: *const UserData<R>,
+    userdata: Box<UserData<R>>,
 ) -> HWND {
+    let mut pending = Some(userdata);
     unsafe {
         let class = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
@@ -279,8 +316,11 @@ fn create_event_target_window<R: Runtime>(
             std::ptr::null_mut(),
             std::ptr::null_mut(),
             GetModuleHandleW(std::ptr::null()),
-            userdata as _,
+            (&mut pending as *mut Option<Box<UserData<R>>>).cast(),
         );
+        if hwnd.is_null() {
+            return hwnd;
+        }
         SetWindowLongPtrW(
             hwnd,
             GWL_STYLE,

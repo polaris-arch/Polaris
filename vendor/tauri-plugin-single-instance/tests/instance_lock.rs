@@ -216,3 +216,63 @@ fn lock_is_held_during_the_exit_event() {
     // `App::run` cleans up after the exit event.
     assert_started(launch_second_instance(&identifier), &forwarded);
 }
+
+/// A named mutex without its receiving window must be reported as unavailable, not forwarded.
+#[test]
+#[cfg(all(windows, not(feature = "semver")))]
+fn windows_mutex_without_listener_does_not_acknowledge_or_admit_a_second_app() {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, HANDLE},
+        System::Threading::{CreateMutexW, ReleaseMutex},
+    };
+
+    struct TestMutex(HANDLE);
+    impl Drop for TestMutex {
+        fn drop(&mut self) {
+            unsafe {
+                ReleaseMutex(self.0);
+                CloseHandle(self.0);
+            }
+        }
+    }
+
+    let identifier = unique_identifier();
+    let name: Vec<u16> = format!("{identifier}-sim")
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 1, name.as_ptr()) };
+    assert!(!handle.is_null());
+    let _keeper = TestMutex(handle);
+    let output = launch_second_instance(&identifier);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(!String::from_utf8_lossy(&output.stdout).contains(STARTED));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("has no ready listener"),
+        "{output:?}"
+    );
+}
+
+/// Keep the queued consumer blocked while the actual WM_COPYDATA IPC round trip completes.
+#[test]
+#[cfg(windows)]
+fn windows_forward_acknowledges_enqueue_before_window_consumer_finishes() {
+    let identifier = unique_identifier();
+    let (app, incoming) = primary(&identifier);
+    let (observed_tx, observed_rx) = mpsc::channel();
+    let (unblock_tx, unblock_rx) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        let args = incoming.recv_timeout(Duration::from_secs(30)).unwrap();
+        observed_tx.send(args).unwrap();
+        unblock_rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert!(matches!(
+            incoming.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+    });
+    assert_forwarded(launch_second_instance(&identifier), &observed_rx);
+    assert!(!worker.is_finished());
+    unblock_tx.send(()).unwrap();
+    worker.join().unwrap();
+    tauri_plugin_single_instance::destroy(&app);
+}
