@@ -943,12 +943,17 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
 
         // UIKit lays out the actions in the pane's horizontal or vertical bar.
         let items = action.items.map { command in
+            // The same native item can receive a new translated label in place.
+            // Hold its identity weakly, rather than using that label to find it.
+            weak var sourceItem: UIBarButtonItem?
             let item = UIBarButtonItem(title: command.label, image: UIImage(systemName: command.kind.symbol), primaryAction: UIAction { [weak self] _ in
-                guard let self, self.pageActionID == action.id, let webview = self.webview, self.hosts(webview) else { return }
-                let button = self.pageBarItems.first { $0.title == command.label }
-                self.cardSource = button
-                self.callPageAction("perform", id: action.id, kind: command.kind, source: button?.frame(in: webview))
+                guard let self, self.pageActionID == action.id, let sourceItem,
+                      self.pageBarItems.contains(where: { $0 === sourceItem }),
+                      let webview = self.webview, self.hosts(webview) else { return }
+                self.cardSource = sourceItem
+                self.callPageAction("perform", id: action.id, kind: command.kind, source: sourceItem.frame(in: webview))
             })
+            sourceItem = item
             item.accessibilityLabel = command.label
             item.accessibilityValue = command.value
             item.isEnabled = !command.disabled
