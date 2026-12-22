@@ -26,7 +26,7 @@
 
 use std::sync::{Arc, OnceLock, Weak};
 
-use polaris_updater::popup::placement::PopupAnchor;
+use polaris_updater::popup::placement::PhysicalPopupMonitor;
 use polaris_updater::popup::{
     PopupBootstrap, PopupPublication, PopupTransport, PopupWindowPresence, RuntimePopupSession,
     TrackedPopupWindow, UpdatePopupState, POPUP_WIDTH,
@@ -301,16 +301,18 @@ fn position_popup_bottom_right(win: &tauri::WebviewWindow, boot: &PopupBootstrap
         log::debug!("取不到显示器信息：弹窗保持默认位置");
         return;
     };
-    let scale = monitor.scale_factor();
-    let size = monitor.size().to_logical::<f64>(scale);
-    let pos = monitor.position().to_logical::<f64>(scale);
-    let (x, y) = PopupAnchor {
-        right: pos.x + size.width,
-        bottom: pos.y + size.height,
-        width: boot.width,
-        height: boot.height,
-    }
-    .legacy_position();
+    let bounds = PhysicalPopupMonitor {
+        left: monitor.position().x,
+        top: monitor.position().y,
+        width: monitor.size().width,
+        height: monitor.size().height,
+        scale: monitor.scale_factor(),
+    };
+    let Some(anchor) = bounds.popup_anchor((boot.width, boot.height)) else {
+        log::debug!("显示器缩放无效：弹窗保持默认位置");
+        return;
+    };
+    let (x, y) = anchor.legacy_position();
     if let Err(e) = win.set_position(tauri::LogicalPosition::new(f64::from(x), f64::from(y))) {
         log::warn!("弹窗定位失败 {e}：保持默认位置");
     }

@@ -1,7 +1,35 @@
-//! Initial popup anchor math. Each window host owns its monitor read, unit
-//! conversion, positioning request, and presentation lifecycle.
+//! Initial popup anchor math. Each window host owns its monitor read,
+//! positioning request, and presentation lifecycle.
 
 const POPUP_MARGIN: i32 = 16;
+
+/// Physical origin and extent of the full display, not its work area.
+#[derive(Debug, Clone, Copy)]
+pub struct PhysicalPopupMonitor {
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
+    pub scale: f64,
+}
+
+impl PhysicalPopupMonitor {
+    /// Match dpi 0.1.2: divide the origin and the size separately before
+    /// adding. Leave positioning to the host when it cannot supply a scale.
+    #[must_use]
+    pub fn popup_anchor(self, (width, height): (u32, u32)) -> Option<PopupAnchor> {
+        if !self.scale.is_sign_positive() || !self.scale.is_normal() {
+            return None;
+        }
+        let edge = |origin, extent| f64::from(origin) / self.scale + f64::from(extent) / self.scale;
+        Some(PopupAnchor {
+            right: edge(self.left, self.width),
+            bottom: edge(self.top, self.height),
+            width,
+            height,
+        })
+    }
+}
 
 /// The current presenter uses the full display (not its work area).
 /// `right` and `bottom` are already in that host's logical coordinate space.
@@ -54,6 +82,24 @@ mod tests {
             let anchor = PopupAnchor { right, bottom, width, height };
             assert_eq!(anchor.legacy_position(), expected);
             assert_eq!(anchor.checked_position(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn physical_geometry_preserves_separate_fractional_conversion() {
+        let monitor = PhysicalPopupMonitor {
+            left: -1540,
+            top: -2200,
+            width: 1520,
+            height: 2160,
+            scale: 1.5,
+        };
+        let anchor = monitor.popup_anchor((380, 184)).unwrap();
+        assert_eq!(anchor.legacy_position(), (-409, -226));
+        assert_eq!(anchor.checked_position(), Some((-409, -226)));
+        for scale in [0.0, -1.0, f64::INFINITY, f64::NAN, f64::from_bits(1)] {
+            let invalid = PhysicalPopupMonitor { scale, ..monitor };
+            assert!(invalid.popup_anchor((380, 184)).is_none());
         }
     }
 

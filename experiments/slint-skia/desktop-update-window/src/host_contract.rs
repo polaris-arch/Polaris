@@ -2,7 +2,8 @@
 //! opts into this contract yet. The Tauri route is unchanged.
 use std::num::NonZeroU64;
 
-use polaris_updater::popup::{placement::PopupAnchor, projection::PopupView};
+pub use polaris_updater::popup::placement::PhysicalPopupMonitor as MonitorBounds;
+use polaris_updater::popup::projection::PopupView;
 
 /// All receipts must be gathered for the current OS backend and compositor.
 /// A platform label alone cannot grant admission.
@@ -39,35 +40,16 @@ impl NativeEvidence {
     }
 }
 
-/// The actual legacy input is full monitor physical bounds, NOT its work area.
-#[derive(Debug, Clone, Copy)]
-pub struct MonitorBounds {
-    pub left: i32,
-    pub top: i32,
-    pub width: u32,
-    pub height: u32,
-    pub scale: f64,
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub enum Anchor {
     BottomRight { x: i32, y: i32 },
     KeepHostDefault,
 }
 
-fn legacy_anchor(monitor: Option<MonitorBounds>, (width, height): (u32, u32)) -> Anchor {
-    let Some(m) = monitor.filter(|m| m.scale.is_finite() && m.scale > 0.0) else {
-        return Anchor::KeepHostDefault;
-    };
-    let edge = |origin, length| f64::from(origin) / m.scale + f64::from(length) / m.scale;
-    let anchor = PopupAnchor {
-        right: edge(m.left, m.width),
-        bottom: edge(m.top, m.height),
-        width,
-        height,
-    };
-    anchor
-        .checked_position()
+fn legacy_anchor(monitor: Option<MonitorBounds>, size: (u32, u32)) -> Anchor {
+    monitor
+        .and_then(|m| m.popup_anchor(size))
+        .and_then(|anchor| anchor.checked_position())
         .map_or(Anchor::KeepHostDefault, |(x, y)| Anchor::BottomRight { x, y })
 }
 
