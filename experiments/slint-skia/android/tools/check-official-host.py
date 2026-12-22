@@ -321,6 +321,22 @@ def verify(root, overrides=None):
         and "tauri" not in android_back and "androidx" not in android_back,
         "only the current live Activity surface may deliver a committed top-frame Back result",
     )
+    target = activity.split("private fun showLaunchBrand(", 1)[-1].split("override fun onWebViewCreate(", 1)
+    require(
+        len(target) == 2 and ordered(target[0],
+                    "decor.addView(brand)",
+                    "document.addEventListener('DOMContentLoaded'",
+                    "const observer = new MutationObserver(check);",
+                    "window.polarisFirstFrame.postMessage('ready');",
+                    "WebViewCompat.addWebMessageListener(webView, \"polarisFirstFrame\", setOf(\"*\"))",
+                    "if (!mainFrame || view !== webViewTarget) return@addWebMessageListener",
+                    "val cover = decor.findViewById<View>(R.id.launch_brand) ?: return@addWebMessageListener",
+                    "view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {",
+                    "override fun onComplete(requestId: Long) {",
+                    "if (view === webViewTarget) decor.removeView(cover)")
+        and target[1].split("webViewTarget = webView", 1)[0].count("showLaunchBrand(webView)") == 1,
+        "launch brand needs drawable state from the current Android renderer",
+    )
     fold_owner = code(KT + "FoldViewport.kt")
     require(
         ordered(activity, "private fun publishFoldViewport(webView: WebView)",
@@ -384,12 +400,13 @@ def verify(root, overrides=None):
     def compact(path):
         return re.sub(r"\s+", "", code(path))
 
+    runtime_read = ui_reads.split("async fn runtime_snapshot(&self)", 1)[-1]
     require(re.search(r"pub\(crate\) struct UiReadDispatch<'a>\s*\{\s*owner: &'a AppRuntime,\s*\}", ui_reads)
             and "fn from_owner(owner: &'a AppRuntime) -> Self" in ui_reads
             and "fn config_snapshot(&self)" in ui_reads
             and "async fn runtime_snapshot(&self)" in ui_reads
-            and "let config = self.owner.config();" in ui_reads
-            and "let proxy = self.owner.proxy();" in ui_reads,
+            and ordered(runtime_read, "let config = self.owner.config();",
+                        "let proxy = self.owner.proxy();", "proxy.refresh_native_auto_observation().await;"),
             "UI dispatcher only borrows one existing owner")
     require("UiReadDispatch::from_owner(state.inner()).config_snapshot()" in compact("src-tauri/src/commands/config.rs")
             and "UiReadDispatch::from_owner(state.inner()).runtime_snapshot().await" in compact("src-tauri/src/commands/proxy.rs")
@@ -449,6 +466,16 @@ def negative_tests(root):
          "committed top-frame Back result"),
         (KT + "MainActivity.kt", "webView !== webViewTarget || !webView.isAttachedToWindow",
          "!webView.isAttachedToWindow", "Fold projection must come from the current attached surface"),
+        (KT + "MainActivity.kt", "if (!mainFrame || view !== webViewTarget) return@addWebMessageListener\n      val cover = decor.findViewById<View>(R.id.launch_brand)",
+         "if (view !== webViewTarget) return@addWebMessageListener\n      val cover = decor.findViewById<View>(R.id.launch_brand)", "launch brand needs drawable state from the current Android renderer"),
+        (KT + "MainActivity.kt", "view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {",
+         "view.post { object : WebView.VisualStateCallback() {", "launch brand needs drawable state from the current Android renderer"),
+        (KT + "MainActivity.kt", "if (view === webViewTarget) decor.removeView(cover)",
+         "decor.removeView(cover)", "launch brand needs drawable state from the current Android renderer"),
+        (KT + "MainActivity.kt", "val cover = decor.findViewById<View>(R.id.launch_brand) ?: return@addWebMessageListener",
+         "val cover = decor.getChildAt(0)", "launch brand needs drawable state from the current Android renderer"),
+        (KT + "MainActivity.kt", "const observer = new MutationObserver(check);",
+         "check();", "launch brand needs drawable state from the current Android renderer"),
         (KT + "FoldViewport.kt", "FoldSurfaceFrame(current, surface, regionsFor(current, surface), multiWindow)",
          "FoldSurfaceFrame(current, surface, emptyList(), multiWindow)", "Fold projection must come from the current attached surface"),
         (CONTENT_SAFE_INSETS, "systemBars() | WindowInsetsCompat.Type.displayCutout()",
@@ -469,7 +496,8 @@ def negative_tests(root):
          "UI bootstrap JNI name retained"),
         ("src-tauri/src/ui_read.rs", "owner: &'a AppRuntime,", "owner: &'a AppRuntime, spare: ProxyRuntime,",
          "UI dispatcher only borrows one existing owner"),
-        ("src-tauri/src/ui_read.rs", "let proxy = self.owner.proxy();", "let proxy = other_profile.proxy();",
+        ("src-tauri/src/ui_read.rs", "let proxy = self.owner.proxy();\n        proxy.refresh_native_auto_observation().await;",
+         "let proxy = other_profile.proxy();\n        proxy.refresh_native_auto_observation().await;",
          "UI dispatcher only borrows one existing owner"),
         ("src-tauri/src/commands/proxy.rs", "UiReadDispatch::from_owner(state.inner())\n            .runtime_snapshot()",
          "UiReadDispatch::from_owner(other_profile())\n            .runtime_snapshot()", "current UI reads dispatch from managed AppRuntime"),
@@ -516,7 +544,8 @@ def negative_tests(root):
          "android_product.publish_to(|_owner| true)?;", "publish only from the real owner receipt"),
         (LIB, "android_init_permit.start_product(android_profile)?",
          "outside_permit.start_product(android_profile)?", "Android AppRuntime must be assembled through the claimed permit"),
-        (LIB, "app.path().app_config_dir(),", "Ok(read_registered_android_data_dir()),",
+        (LIB, "AndroidStartupProfile::from_app_config_dir(\n                app.path().app_config_dir(),",
+         "AndroidStartupProfile::from_app_config_dir(\n                Ok(read_registered_android_data_dir()),",
          "profile decision must use the real resolver's outcome"),
         (ANDROID_INIT, 'const LEGACY_ANDROID_CONFIG_ROOT: &str = "./polaris";',
          'const LEGACY_ANDROID_CONFIG_ROOT: &str = "/new/root";',
