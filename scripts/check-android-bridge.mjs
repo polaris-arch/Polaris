@@ -1709,6 +1709,23 @@ a14SelfCheck();
   if (!destroy.startsWith('{wifiScenePermissionResult.finish(false)') || !destroy.endsWith('super.onDestroy()}')) {
     fail('A16 Wi-Fi scene changed: destroying the current host must clear its pending reply');
   }
+  // Local-network onboarding owns a visibility flag, not the Wi-Fi reply.
+  contains('local-network result affects only its current Activity flag', main, `
+    private var localNetworkAsking = false
+    private val localNetworkPermissionLauncher =
+      registerForActivityResult(ActivityResultContracts.RequestPermission()) { localNetworkAsking = false }`);
+  contains('one local-network prompt is requested from the foreground Activity', kotlinFnBody(main, 'onResume') ?? '', `
+    if (localNetworkNeeded() && !appearancePreferences.getBoolean("localNetworkAsked", false)) {
+      appearancePreferences.edit().putBoolean("localNetworkAsked", true).apply()
+      localNetworkAsking = true
+      localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+    }
+    webViewTarget?.evaluateJavascript("window.dispatchEvent(new Event('$LOCAL_NETWORK_EVENT'))", null)`);
+  contains('home notices stay hidden while the local-network prompt is open', kotlinFnBody(main, 'installLocalNetworkBridge') ?? '', `
+    replyProxy.postMessage(if (show && !localNetworkAsking) LOCAL_NETWORK_SHOW else "hide")`);
+  if ((main.match(/\blocalNetworkAsking\s*=/g) ?? []).length !== 3) {
+    fail('A16 local-network prompt flag must stay local to its Activity and its own result');
+  }
 }
 
 // A17: Typing the backup receiver must not change the active owner or result registry.
