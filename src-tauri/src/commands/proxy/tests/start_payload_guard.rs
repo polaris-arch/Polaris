@@ -48,7 +48,32 @@ fn start_reads_the_config_from_disk_not_from_the_caller() {
             "{signature} must not accept renderer config"
         );
     }
-    let body = top_level_fn_body(&src, "async fn proxy_start_with_admission(");
+    let adapter = top_level_fn_body(&src, "async fn proxy_start_with_admission(");
+    assert!(adapter.contains("start_runtime_proxy(&state, intent, || unsaved_start_message(&app))"));
+    assert!(
+        adapter.find("background_time().await").unwrap()
+            < adapter.find("start_runtime_proxy(").unwrap()
+    );
+    let ipc = top_level_fn_body(&src, "pub async fn proxy_start(");
+    assert!(
+        ipc.find("ios_legacy_recovery && !cfg!(target_os = \"ios\")")
+            .unwrap()
+            < ipc.find("proxy_start_with_admission(").unwrap()
+    );
+    assert!(
+        ipc.find("proxy_start_with_admission(").unwrap()
+            < ipc.find("Some(code::HELPER_CORE_ABSENT)").unwrap()
+    );
+    let native = top_level_fn_body(&crate_code("app_tray.rs"), "pub(crate) fn run_menu_action(");
+    assert!(native.contains("commands::proxy::proxy_start(app.clone(), state, None).await"));
+    let body = top_level_fn_body(&src, "pub(crate) async fn start_runtime_proxy(");
+    let draft = body.find("if should_block_unsaved_start(").unwrap();
+    let maintenance = body
+        .find("run_startup_maintenance_once(state.config())")
+        .unwrap();
+    let read = body.find("state.config().current()").unwrap();
+    assert!(draft < maintenance && maintenance < read);
+    assert!(!body.contains("AppHandle") && !body.contains(".emit("));
     assert!(
         body.contains("state.config().current()"),
         "shared start must load backend config"

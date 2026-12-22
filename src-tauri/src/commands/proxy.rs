@@ -33,12 +33,11 @@ fn should_block_unsaved_start(running: bool, staged_pending: bool) -> bool {
     !running && staged_pending
 }
 
-fn unsaved_config_response(app: &AppHandle) -> ApiResponse<()> {
-    let message = crate::i18n::t(
+fn unsaved_start_message(app: &AppHandle) -> String {
+    crate::i18n::t(
         crate::i18n::app_lang(app),
         crate::i18n::key::NATIVE_UNSAVED_CONFIG_CHANGES,
-    );
-    ApiResponse::err_with_code(message, UNSAVED_CONFIG_CHANGES)
+    )
 }
 
 /// 上游 `PROXY_START`：启动 sing-box 进程 + 系统代理 + 广播 event:proxyStarted。
@@ -108,6 +107,36 @@ async fn proxy_start_with_admission(
     // 点完就切后台、锁屏也要走完；没有它，App 一挂起就停在半路。断开和重启同理。
     #[cfg(target_os = "ios")]
     let _background = tauri_plugin_polaris_ios::background_time().await;
+    let intent = match admission {
+        Some(admission) => RuntimeProxyStartIntent(ProxyStartMode::Automatic(admission)),
+        None if ios_legacy_recovery => RuntimeProxyStartIntent(ProxyStartMode::IosLegacyRecovery),
+        None => RuntimeProxyStartIntent::EXPLICIT,
+    };
+    Ok(start_runtime_proxy(&state, intent, || unsaved_start_message(&app)).await)
+}
+
+/// Native hosts may request a normal explicit start, not a privileged mode.
+/// Automatic and the platform-validated iOS legacy path stay with their
+/// existing adapters. No host can provide its own copy of the configuration.
+pub(crate) struct RuntimeProxyStartIntent(ProxyStartMode);
+
+enum ProxyStartMode {
+    Explicit,
+    Automatic(crate::runtime::proxy::StartupAdmission),
+    IosLegacyRecovery,
+}
+
+impl RuntimeProxyStartIntent {
+    pub(crate) const EXPLICIT: Self = Self(ProxyStartMode::Explicit);
+}
+
+/// Use the application's existing runtime, including its own admission and
+/// platform authorization. The host supplies only the unsaved-draft message.
+pub(crate) async fn start_runtime_proxy(
+    state: &AppRuntime,
+    intent: RuntimeProxyStartIntent,
+    unsaved_message: impl FnOnce() -> String,
+) -> ApiResponse<()> {
     // 主窗连接会先复用 staged save；托盘与 2s 自动连接没有冲突裁决 UI，只能 fail-closed。
     // 不设这道门会让界面显示草稿新值、内核却按旧磁盘值启动，形成最危险的双真值。
     if should_block_unsaved_start(
@@ -115,14 +144,11 @@ async fn proxy_start_with_admission(
         state.config().has_staged_pending(),
     ) {
         log::info!("proxy:start 被未保存配置草稿拦截");
-        return Ok(unsaved_config_response(&app));
+        return ApiResponse::err_with_code(unsaved_message(), UNSAVED_CONFIG_CHANGES);
     }
     if let Err(error) = crate::commands::config::run_startup_maintenance_once(state.config()) {
         log::warn!("proxy:start 安全配置维护未完成，未启动: {error}");
-        return Ok(ApiResponse::err_with_code(
-            error,
-            "CONFIG_SECURITY_MAINTENANCE_FAILED",
-        ));
+        return ApiResponse::err_with_code(error, "CONFIG_SECURITY_MAINTENANCE_FAILED");
     }
     // 盘是单一真值（`current()` = 进程内权威缓存，每次 `save_full` 同刻刷新；缓存冷则读盘）。
     let config = match state.config().current() {
@@ -131,7 +157,7 @@ async fn proxy_start_with_admission(
             // 诊断收口在此：调用方里有 `let _ = …`（托盘原生菜单）会把返回值丢掉，
             // 只靠 ApiResponse 传就等于那条腿读盘失败时全静默。
             log::warn!("proxy:start 读配置失败 → 未启动: {e}");
-            return Ok(ApiResponse::err(format!("读取配置失败，未启动: {e}")));
+            return ApiResponse::err(format!("读取配置失败，未启动: {e}"));
         }
     };
     // Arc clone：start 需 `&Arc<Self>`（去抖重启回调要把运行时移进 spawn 的 task）。
@@ -141,12 +167,12 @@ async fn proxy_start_with_admission(
     // 更糟的是它**先于** `start()` 返回，使 `start()` 内新增的 TUN 提权引导门（弹框 → 就地授权安装 →
     // 原地续起核）在这条最主要的入口上永远跑不到 —— 用户点「安装」只会跳设置页。门已下沉到
     // `ProxyRuntime::start_inner` 的唯一汇流点，这里放行即可。
-    let started = match admission {
-        Some(admission) => proxy.start_automatic(config, admission).await,
-        None if ios_legacy_recovery => proxy.start_ios_legacy_recovery(config).await,
-        None => proxy.start(config).await,
+    let started = match intent.0 {
+        ProxyStartMode::Automatic(admission) => proxy.start_automatic(config, admission).await,
+        ProxyStartMode::IosLegacyRecovery => proxy.start_ios_legacy_recovery(config).await,
+        ProxyStartMode::Explicit => proxy.start(config).await,
     };
-    Ok(match started {
+    match started {
         // **只在核真起来了才广播 proxyStarted**。让位腿（本次起核被 stop 取消 / 被更新的 start 接管）
         // 也返 `Ok`，但返回的是 `status()` 快照、`running:false` —— 此前一律 emit，等于告诉渲染端和托盘
         // 「已连接」，而核根本没起：用户点取消后会看到一次「已连接」提示、托盘也会翻成运行态，随后才被
@@ -161,7 +187,7 @@ async fn proxy_start_with_admission(
             ok_void()
         }
         Err(e) => start_err_response(e),
-    })
+    }
 }
 
 /// 起核失败 → 渲染端信封：把**本次失败自带的**结构化码带回去。
