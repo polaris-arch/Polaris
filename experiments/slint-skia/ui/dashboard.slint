@@ -381,8 +381,10 @@ export component Dashboard inherits Window {
                                         commands: root.home.download-path;
                                     }
                                     if root.fixture ? root.traffic-path == "" :
-                                        root.home.upload-path == "" && root.home.download-path == "": Text {
-                                        text: root.labels.loading;
+                                        root.home.upload-path == "" && root.home.download-path == "": flow-empty := Text {
+                                        text: root.fixture ? root.labels.loading : root.labels.traffic-no-samples;
+                                        accessible-role: text;
+                                        accessible-label: self.text;
                                         color: root.ink.fg-dim;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;

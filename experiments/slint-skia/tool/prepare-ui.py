@@ -28,6 +28,7 @@ keys = {
     "blocked-exit": ("home", "routingBlock"),
     "flow": ("home", "connectionFlow"),
     "loading": ("home", "fetchingStatus"),
+    "traffic-no-samples": ("mobileHome", "noSamples"),
     "unavailable": ("home", "statusProxyUnavailable"),
     "stopped": ("home", "statusDisconnected"),
     "starting": ("home", "statusStarting"),

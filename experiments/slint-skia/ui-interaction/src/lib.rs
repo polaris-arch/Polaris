@@ -459,6 +459,81 @@ mod checks {
     }
 
     #[test]
+    fn flow_empty_copy_does_not_confuse_live_zero_or_expiry_with_loading() {
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
+        };
+
+        let app = set_up(1, 1060);
+        let exists = |id| {
+            ElementHandle::find_by_element_id(&app, &format!("Dashboard::{id}"))
+                .next()
+                .is_some()
+        };
+        let mut state = HomeApplicationState::default();
+        for (dark, w) in [(false, 1060), (true, 390)] {
+            let mut cursor = HomeViewCursor::default();
+            app.set_dark(dark);
+            app.window().set_size(PhysicalSize::new(w, 515));
+            state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+            app.set_home(binding::model(
+                &state.view_since_at(&mut cursor, 1_000).unwrap(),
+            ));
+            assert!(labeled(&app, "No samples yet").size().width > 0.0);
+            assert!(!exists("actual-download"));
+            assert_eq!(app.get_home().download.as_str(), "—");
+
+            state.observe_core(
+                CorePhase::Running(CoreRun {
+                    generation: 8,
+                    pid: 11,
+                    started_at: 1,
+                }),
+                ExitLabel::Direct,
+            );
+            let zero_at = |observed_at_ms| RateSample {
+                generation: 8,
+                observed_at_ms,
+                measured: Some((0, 0)),
+            };
+            state.observe_rates(zero_at(1_000));
+            app.set_home(binding::model(
+                &state.view_since_at(&mut cursor, 1_000).unwrap(),
+            ));
+            assert!(exists("flow-empty")); // One sample has a rate, but no drawn series.
+            assert_eq!(app.get_home().download.as_str(), "0 B/s");
+            state.observe_rates(zero_at(2_000));
+            app.set_home(binding::model(
+                &state.view_since_at(&mut cursor, 2_000).unwrap(),
+            ));
+            assert!(!exists("flow-empty"));
+            assert!(exists("actual-download"));
+
+            app.set_home(binding::model(
+                &state.view_since_at(&mut cursor, 4_001).unwrap(),
+            ));
+            assert!(!exists("flow-empty"));
+            assert!(exists("actual-download"));
+            assert_eq!(app.get_home().download.as_str(), "—");
+            app.set_home(binding::model(
+                &state.view_since_at(&mut cursor, 62_001).unwrap(),
+            ));
+            assert!(exists("flow-empty"));
+            assert!(!exists("actual-download"));
+            assert!(labeled(&app, "No samples yet").size().width > 0.0);
+        }
+        for (language, label) in [
+            (0, "暂无采样"),
+            (2, "尚無取樣"),
+            (3, "Пока нет измерений"),
+            (4, "هنوز نمونه‌ای نیست"),
+        ] {
+            app.set_language(language);
+            assert!(labeled(&app, label).size().width > 0.0);
+        }
+    }
+
+    #[test]
     fn live_status_reports_confirmed_network_wait_in_the_current_language_and_recovers() {
         use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState};
 
