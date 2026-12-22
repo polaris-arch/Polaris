@@ -255,7 +255,11 @@ final class ViewportObserver: UIView {
             } else {
                 barLayout = nil
             }
-            var insets = webview.safeAreaInsets
+            // A synchronous layout may have moved the content to another window.
+            // Do not mix that view's insets with the prior window's bar/corner data.
+            guard let viewport = AttachedViewportInputs.capture(in: webview, expecting: window),
+                  viewport.bounds == bounds else { return }
+            var insets = viewport.safeInsets
             // A navigation bar laid out along the side still insets the top, only on pages that show one.
             // The page needs room there for the screen corner it reaches instead, the one away from the bar.
             if #available(iOS 27.1, *), barSide != "unspecified" {
@@ -271,7 +275,7 @@ final class ViewportObserver: UIView {
             let keyboardVisibleBottom = ViewportGeometry.keyboardVisibleBottom(in: bounds, keyboardFrame: keyboardFrame)
             let windowSize = window.bounds.size
             let portraitBottomSide: String?
-            switch window.windowScene?.effectiveGeometry.interfaceOrientation {
+            switch viewport.scene?.effectiveGeometry.interfaceOrientation {
             case .landscapeLeft: portraitBottomSide = "left"
             case .landscapeRight: portraitBottomSide = "right"
             default: portraitBottomSide = nil

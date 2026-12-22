@@ -1,6 +1,26 @@
 import Foundation
 #if canImport(UIKit)
 import UIKit
+
+
+/// Renderer-neutral facts of the same attached content view. Native consumers
+/// may require a scene; the legacy Web payload also permits an absent scene.
+@MainActor
+struct AttachedViewportInputs {
+    let window: UIWindow
+    let scene: UIWindowScene?
+    let bounds: CGRect
+    let safeInsets: UIEdgeInsets
+
+    static func capture(in view: UIView, expecting window: UIWindow) -> Self? {
+        guard view.window === window else { return nil }
+        let scene = window.windowScene
+        let bounds = view.bounds
+        let safeInsets = view.safeAreaInsets
+        guard view.window === window, window.windowScene === scene else { return nil }
+        return Self(window: window, scene: scene, bounds: bounds, safeInsets: safeInsets)
+    }
+}
 #endif
 
 /// An active UIKit region in the source view's own coordinates, including the

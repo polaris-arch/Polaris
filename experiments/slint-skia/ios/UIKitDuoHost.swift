@@ -100,14 +100,16 @@ struct HostedGeometry: Equatable {
             surface.setActive(false)
             observeScene(scene)
         }
-        guard let window, let scene, content.bounds.width.isFinite, content.bounds.height.isFinite,
-              content.bounds.width > 0, content.bounds.height > 0 else {
+        guard let window, let scene,
+              let viewport = AttachedViewportInputs.capture(in: content, expecting: window),
+              viewport.scene === scene, viewport.bounds.width.isFinite, viewport.bounds.height.isFinite,
+              viewport.bounds.width > 0, viewport.bounds.height > 0 else {
             surface.updateGeometry(nil)
             return
         }
         surface.updateGeometry(.init(
-            window: ObjectIdentifier(window), scene: ObjectIdentifier(scene), bounds: content.bounds,
-            safeInsets: content.safeAreaInsets, scale: scene.screen.scale,
+            window: ObjectIdentifier(viewport.window), scene: ObjectIdentifier(scene), bounds: viewport.bounds,
+            safeInsets: viewport.safeInsets, scale: scene.screen.scale,
             reserved: ActiveReservedViewportRegion.capture(in: content)
         ))
         if changedScene { surface.setActive(scene.activationState == .foregroundActive) }
