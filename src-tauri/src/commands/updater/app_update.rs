@@ -18,7 +18,7 @@ use polaris_updater::github::{
     AppUpdateCheck, AssetArch, AssetPlatform, APP_UPDATE_REPO,
 };
 use polaris_updater::popup::action::{
-    PopupActionInput, PopupActionReceipt, PopupActionRejection, PopupOperationReceipt,
+    PopupActionInput, PopupActionReceipt, PopupOperationReceipt,
 };
 use polaris_updater::popup::projection::PopupAutoClose;
 use polaris_updater::popup::{
@@ -274,28 +274,6 @@ pub(super) fn popup_state_for(info: &Value, stage: ProgressStage<'_>) -> UpdateP
             UpdatePopupState::error(code, detail.unwrap_or(""))
         }
     }
-}
-
-/// Reserve the operation before the recheck can await. A failed transport
-/// does not invalidate the owner state, which can still be replayed.
-fn begin_popup_operation(
-    app: &AppHandle,
-    admitted: PopupActionReceipt,
-) -> Result<PopupOperationReceipt, PopupActionRejection> {
-    let rt = app
-        .try_state::<AppRuntime>()
-        .ok_or(PopupActionRejection::Closed)?;
-    let mut slot = rt
-        .updater()
-        .popup()
-        .lock()
-        .map_err(|_| PopupActionRejection::Closed)?;
-    let session = slot.as_mut().ok_or(PopupActionRejection::Closed)?;
-    let (receipt, transport_error) = session.begin_operation(admitted)?;
-    if let Some(error) = transport_error {
-        log::debug!("弹窗初始进度发送失败: {error}");
-    }
-    Ok(receipt)
 }
 
 /// 纯函数：`(已收字节, Content-Length)` → **该发的百分比**（`None` = 本 chunk 不发事件）。
@@ -2165,7 +2143,7 @@ pub(crate) async fn dispatch_popup_input(
         PopupAction::Update | PopupAction::Retry => {
             let updater = &state.updater;
             // 复查期没有进度事件（可达 15s）→ 先把弹窗推进 progress，否则窗内零反馈。
-            let operation = match begin_popup_operation(&app, admitted) {
+            let operation = match updater.begin_popup_operation(admitted) {
                 Ok(operation) => operation,
                 Err(reason) => {
                     return Ok(ApiResponse::ok(

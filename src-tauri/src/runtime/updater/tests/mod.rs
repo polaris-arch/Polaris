@@ -64,8 +64,12 @@ fn updater_terminal_popup_close_refusal_keeps_the_exact_publication() {
     let mut session = RuntimePopupSession::new(probe.clone());
     let _ = session.seed(UpdatePopupState::remind("v2", "v1"));
     let init = session.view().unwrap().action_receipt();
-    let (operation, _) = session.begin_operation(init).unwrap();
     *runtime.popup.lock().unwrap() = Some(session);
+    let operation = runtime.begin_popup_operation(init).unwrap();
+    assert!(matches!(
+        runtime.begin_popup_operation(init),
+        Err(PopupActionRejection::StalePublication)
+    ));
     let receipt = runtime
         .publish_popup_operation(operation, UpdatePopupState::no_update(Some("v2".into())))
         .unwrap();

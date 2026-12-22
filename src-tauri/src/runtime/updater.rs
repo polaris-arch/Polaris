@@ -345,6 +345,24 @@ impl UpdaterRuntime {
         Ok((action, frame))
     }
 
+    /// Reserve the admitted invitation before recheck can await. Failure
+    /// to deliver the first progress frame leaves the owner state replayable.
+    pub(crate) fn begin_popup_operation(
+        &self,
+        admitted: PopupActionReceipt,
+    ) -> Result<PopupOperationReceipt, PopupActionRejection> {
+        let mut slot = self
+            .popup
+            .lock()
+            .map_err(|_| PopupActionRejection::Closed)?;
+        let session = slot.as_mut().ok_or(PopupActionRejection::Closed)?;
+        let (receipt, transport_error) = session.begin_operation(admitted)?;
+        if let Some(error) = transport_error {
+            log::debug!("弹窗初始进度发送失败: {error}");
+        }
+        Ok(receipt)
+    }
+
     /// Publish through the same slot that admitted the popup operation.
     /// The receipt fences old work; the transport owns rendering and no host
     /// handle is needed to recover the updater from an app registry.

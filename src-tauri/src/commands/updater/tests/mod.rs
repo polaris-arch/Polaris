@@ -1320,7 +1320,7 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     assert!(!worker.contains("AppHandle"));
     assert!(worker.contains("popup,"));
     let owned = top_level_fn_body(src(), "pub(crate) async fn dispatch_popup_input(");
-    let reserve = owned.find("begin_popup_operation(&app, admitted)").unwrap();
+    let reserve = owned.find("updater.begin_popup_operation(admitted)").unwrap();
     let await_check = owned.find("super::run_app_update_check(").unwrap();
     assert!(reserve < await_check);
     assert!(owned.contains("update_download_inner(app, state, info, Some(operation)).await"));
@@ -1340,6 +1340,12 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     assert_eq!(owned.matches("updater.publish_popup_operation(").count(), 4);
     assert!(owned.contains("let updater = &state.updater;"));
     let runtime = crate::test_support::crate_code("runtime/updater.rs");
+    let begin = crate::commands::guard_scan::impl_method_body(
+        &runtime,
+        "    pub(crate) fn begin_popup_operation(",
+    );
+    assert!(begin.contains("session.begin_operation(admitted)?"));
+    assert!(!begin.contains("AppHandle") && !begin.contains("try_state"));
     let publication = crate::commands::guard_scan::impl_method_body(
         &runtime,
         "    pub(crate) fn publish_popup_operation(",
