@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
+import logPresentation from './fixtures/log-presentation.json';
 import {
   IDLE_PRIVACY_LOCK_MS,
   resolveUnlockAttempt,
   shouldArmIdleLock,
   shouldRedactLogs,
   redactSensitive,
+  projectLogMessage,
 } from './privacy';
 
 describe('resolveUnlockAttempt（解锁提交决策）', () => {
@@ -104,5 +106,14 @@ describe('colon-delimited IPv6 log values', () => {
   it('keeps tagged timestamps, versions and incomplete colon groups', () => {
     expect(redactSensitive('time:12:34:56 version:1.14.0-alpha.43 key:abc:def:123'))
       .toBe('time:12:34:56 version:1.14.0-alpha.43 key:abc:def:123');
+  });
+});
+
+describe('foreground display/copy projection: shared Rust/Web fixtures', () => {
+  it.each(logPresentation)('preserves the prior mask for %s', (line, masked) => {
+    expect(projectLogMessage(line, shouldRedactLogs(true, false))).toBe(masked);
+    expect(projectLogMessage(line, shouldRedactLogs(true, true))).toBe(masked);
+    expect(projectLogMessage(line, shouldRedactLogs(false, true))).toBe(masked);
+    expect(projectLogMessage(line, shouldRedactLogs(false, false))).toBe(line);
   });
 });

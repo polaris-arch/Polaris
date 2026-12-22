@@ -82,3 +82,8 @@ export function redactSensitive(text: string): string {
     return candidate;
   }).replace(IPV4, MASK).replace(DOMAIN, MASK);
 }
+
+/** Shared display/copy projection. The active Web host still owns the policy. */
+export function projectLogMessage(text: string, redacting: boolean): string {
+  return redacting ? redactSensitive(text) : text;
+}

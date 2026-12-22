@@ -68,7 +68,7 @@ import { useConfirmTwice } from '@/lib/confirm-twice';
 import { createTopicSubscription } from '@/lib/topic-subscription';
 import { iosMeasurementSession, isObservedIosVpn, matchesIosMeasurementEpoch } from '@/domain/actual-exit';
 import { fmtBytes } from '@/components/screens/shared/format';
-import { redactSensitive, shouldRedactLogs } from '@/domain/privacy';
+import { projectLogMessage, shouldRedactLogs } from '@/domain/privacy';
 import { ruleConditions, ruleTypeNameKey, type RuleSubject } from '@/domain/rules';
 import {
   ruleAppendTargets,
@@ -679,7 +679,7 @@ export function MobileConnectionsScreen(): ReactElement {
         key: String(l._id ?? `${l.timestamp}-${i}`),
         ts: fmtLogTs(l.timestamp),
         level: l.level,
-        message: redacting ? redactSensitive(l.message) : l.message,
+        message: projectLogMessage(l.message, redacting),
       })),
     [visibleLogs, logWindow.start, logWindow.end, redacting],
   );
@@ -1049,7 +1049,7 @@ export function MobileConnectionsScreen(): ReactElement {
       .map(
         (l) =>
           `[${fmtLogTs(l.timestamp)}] ${l.level.toUpperCase()}: ${
-            redacting ? redactSensitive(l.message) : l.message
+            projectLogMessage(l.message, redacting)
           }`,
       )
       .join('\n');

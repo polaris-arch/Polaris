@@ -50,7 +50,7 @@ import { useStagingActive } from '@/store/use-staging-active';
 import { editRoute } from '@/lib/staged-config';
 import { useLogRedactStore } from '@/store/use-log-redact-store';
 import { useConfirmTwice } from '@/lib/confirm-twice';
-import { redactSensitive, shouldRedactLogs } from '@/domain/privacy';
+import { projectLogMessage, shouldRedactLogs } from '@/domain/privacy';
 import {
   mergeHydration, mergeSearchSnapshot, maxLogId, retainAfterClear, type LogRow, type LogSearchSnapshot,
 } from './logs-buffer';
@@ -741,7 +741,7 @@ export function LogsScreen() {
   /** 是否对日志正文脱敏（隐私锁 或 C18 常态脱敏偏好）—— 渲染与复制**同一判定、同一函数**。 */
   const redacting = shouldRedactLogs(privacyMode, redactLogs);
   const renderMessage = useCallback(
-    (msg: string) => (redacting ? redactSensitive(msg) : msg),
+    (msg: string) => projectLogMessage(msg, redacting),
     [redacting]
   );
 
