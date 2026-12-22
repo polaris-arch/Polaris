@@ -1,4 +1,31 @@
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// An active UIKit region in the source view's own coordinates, including the
+/// system's interaction margins. Consumers choose their own coordinate policy.
+struct ActiveReservedViewportRegion: Equatable {
+    enum Kind: String { case division, occlusion }
+
+    let kind: Kind
+    let frame: CGRect
+
+    #if canImport(UIKit)
+    @MainActor static func capture(in view: UIView) -> [Self] {
+        guard #available(iOS 27.1, *) else { return [] }
+        let kinds: [(UIView.ReservedRegion.Kind, Kind)] = [
+            (.division, .division), (.occlusion, .occlusion),
+        ]
+        return kinds.flatMap { (nativeKind, kind) in
+            view.reservedRegions(kind: nativeKind).compactMap { region in
+                guard region.isActive else { return nil }
+                return Self(kind: kind, frame: region.frame)
+            }
+        }
+    }
+    #endif
+}
 
 struct ReservedViewportRegion: Encodable, Equatable {
     let kind: String
@@ -7,10 +34,10 @@ struct ReservedViewportRegion: Encodable, Equatable {
     let width: Double
     let height: Double
 
-    init?(kind: String, frame: CGRect, in bounds: CGRect) {
+    init?(_ region: ActiveReservedViewportRegion, in bounds: CGRect) {
         // A zero-thickness division line is still an active partition.
-        guard let rect = ViewportRect(frame, in: bounds, retainingEmpty: true) else { return nil }
-        self.kind = kind
+        guard let rect = ViewportRect(region.frame, in: bounds, retainingEmpty: true) else { return nil }
+        kind = region.kind.rawValue
         x = rect.x
         y = rect.y
         width = rect.width

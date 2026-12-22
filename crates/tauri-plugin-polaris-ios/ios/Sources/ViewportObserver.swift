@@ -82,15 +82,10 @@ final class ViewportObserver: UIView {
         super.layoutSubviews()
         // Read during UIKit's observation-tracked layout, before asynchronous
         // JavaScript coalescing. Bounds need not change when a region changes.
-        if #available(iOS 27.1, *), let webview {
+        if let webview {
             let bounds = webview.bounds
-            reservedRegions = [UIView.ReservedRegion.Kind.division, .occlusion].flatMap { kind in
-                webview.reservedRegions(kind: kind).compactMap { region in
-                    guard region.isActive else { return nil }
-                    // frame already includes UIKit's interaction margins.
-                    return ReservedViewportRegion(kind: kind == .division ? "division" : "occlusion",
-                        frame: region.frame, in: bounds)
-                }
+            reservedRegions = ActiveReservedViewportRegion.capture(in: webview).compactMap {
+                ReservedViewportRegion($0, in: bounds)
             }
         } else { reservedRegions = [] }
         regionBounds = webview?.bounds

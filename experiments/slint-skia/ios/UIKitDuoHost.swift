@@ -1,19 +1,13 @@
 import UIKit
 
-struct ReservedRegion: Equatable {
-    enum Kind: Equatable { case division, occlusion }
-    var kind: Kind
-    var frame: CGRect
-}
-
 struct HostedGeometry: Equatable {
     var window: ObjectIdentifier
     var scene: ObjectIdentifier
     var bounds: CGRect
     var safeInsets: UIEdgeInsets
     var scale: CGFloat
-    // Native producer is still required on iOS 27.1. Empty is not Duo proof.
-    var reserved: [ReservedRegion]
+    // Keep raw content-view coordinates for native sheet placement.
+    var reserved: [ActiveReservedViewportRegion]
 }
 
 @MainActor protocol HostedSlintSurface: AnyObject {
@@ -113,19 +107,10 @@ struct HostedGeometry: Equatable {
         }
         surface.updateGeometry(.init(
             window: ObjectIdentifier(window), scene: ObjectIdentifier(scene), bounds: content.bounds,
-            safeInsets: content.safeAreaInsets, scale: scene.screen.scale, reserved: Self.systemReservedRegions(in: content)
+            safeInsets: content.safeAreaInsets, scale: scene.screen.scale,
+            reserved: ActiveReservedViewportRegion.capture(in: content)
         ))
         if changedScene { surface.setActive(scene.activationState == .foregroundActive) }
-    }
-
-    private static func systemReservedRegions(in content: UIView) -> [ReservedRegion] {
-        guard #available(iOS 27.1, *) else { return [] }
-        return [UIView.ReservedRegion.Kind.division, .occlusion].flatMap { kind in
-            content.reservedRegions(kind: kind).compactMap { region in
-                guard region.isActive else { return nil }
-                return ReservedRegion(kind: kind == .division ? .division : .occlusion, frame: region.frame)
-            }
-        }
     }
 
     private func presentDetails(for geometry: HostedGeometry) {

@@ -5,14 +5,16 @@ import Foundation
 struct ViewportGeometryTests {
     static func main() throws {
         let bounds = CGRect(x: 40, y: 80, width: 800, height: 600)
-        let hinge = ReservedViewportRegion(kind: "division", frame: CGRect(x: 400, y: 20, width: 0, height: 750), in: bounds)
-        precondition(hinge?.x == 360 && hinge?.y == 0 && hinge?.width == 0 && hinge?.height == 600)
-        let crossHinge = ReservedViewportRegion(kind: "division", frame: CGRect(x: 0, y: 390, width: 900, height: 0), in: bounds)
+        let nativeHinge = ActiveReservedViewportRegion(kind: .division, frame: CGRect(x: 400, y: 20, width: 0, height: 750))
+        let hinge = ReservedViewportRegion(nativeHinge, in: bounds)
+        precondition(nativeHinge.frame.minX == 400 && nativeHinge.frame.minY == 20 && nativeHinge.frame.height == 750)
+        precondition(hinge?.kind == "division" && hinge?.x == 360 && hinge?.y == 0 && hinge?.width == 0 && hinge?.height == 600)
+        let crossHinge = ReservedViewportRegion(.init(kind: .division, frame: CGRect(x: 0, y: 390, width: 900, height: 0)), in: bounds)
         precondition(crossHinge?.x == 0 && crossHinge?.y == 310 && crossHinge?.width == 800 && crossHinge?.height == 0)
-        precondition(ReservedViewportRegion(kind: "occlusion", frame: .null, in: bounds) == nil)
-        let notch = ReservedViewportRegion(kind: "occlusion", frame: CGRect(x: 25, y: 50, width: 85, height: 60), in: bounds)
-        precondition(notch?.x == 0 && notch?.y == 0 && notch?.width == 70 && notch?.height == 30)
-        precondition(ReservedViewportRegion(kind: "division", frame: CGRect(x: 0, y: 200, width: 0, height: 40), in: bounds) == nil)
+        precondition(ReservedViewportRegion(.init(kind: .occlusion, frame: .null), in: bounds) == nil)
+        let notch = ReservedViewportRegion(.init(kind: .occlusion, frame: CGRect(x: 25, y: 50, width: 85, height: 60)), in: bounds)
+        precondition(notch?.kind == "occlusion" && notch?.x == 0 && notch?.y == 0 && notch?.width == 70 && notch?.height == 30)
+        precondition(ReservedViewportRegion(.init(kind: .division, frame: CGRect(x: 0, y: 200, width: 0, height: 40)), in: bounds) == nil)
         precondition(ViewportRect(CGRect(x: 400, y: 20, width: 0, height: 750), in: bounds) == nil)
         precondition(ViewportRect(CGRect.infinite, in: .infinite) == nil)
         let rail = ViewportRect(CGRect(x: 30, y: 60, width: 90, height: 700), in: bounds)!
