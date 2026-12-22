@@ -23,4 +23,13 @@ internal object PolarisUiIntents {
         .setAction(Intent.ACTION_VIEW)
         .setData(uri)
         .setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+
+    /** An already foregrounded launcher task has no payload to deliver to the renderer. */
+    fun isPlainLauncherReentry(intent: Intent): Boolean {
+        val category = intent.categories?.singleOrNull()
+        return intent.action == Intent.ACTION_MAIN &&
+            (category == Intent.CATEGORY_LAUNCHER || category == Intent.CATEGORY_LEANBACK_LAUNCHER) &&
+            intent.data == null && intent.type == null && intent.clipData == null &&
+            intent.selector == null && intent.extras?.isEmpty != false
+    }
 }

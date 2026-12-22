@@ -46,6 +46,29 @@
 保留仍属于同一窗口的观察。180° 改向在边界与 Insets 没变时也能触发重报。
 注册时机、主线程、Insets 和侧栏选择不变；只有旧适配器负责 WebView 发布。
 
+## 正式 UI 的四路入场
+
+1. **普通/TV 启动**：清单由一个 `.MainActivity` 的
+   `MAIN + LAUNCHER / LEANBACK_LAUNCHER` 提供，保留 `singleTask`。复用
+   `PolarisUiIntents.isPlainLauncherReentry` 识别只唤回窗口、不带数据、
+   MIME、剪贴项、selector 或附加字段的重入。
+2. **快捷连接**：磁贴和小组件的 UI 回退由 `QuickControls.openApp`
+   送到 `PolarisUiIntents.launcher`；仅用户要求连接时才附加现有同进程 token。
+   正式 Activity 先验 token，再交原 `QuickConnectHandoff` 仅向当前 renderer
+   交一次；`savedInstanceState != null` 的重建不会重放旧启动 Intent。
+3. **常驻/重连通知唤回**：`ServiceNotification` 和 `BoxService` 走同一个
+   `PolarisUiIntents.foreground` 显式组件，无 connect extra，不启动 Core。
+   保留现有 `REORDER_TO_FRONT`、请求码与各自的 PendingIntent flags。
+4. **事件通知**：`BoxService.sendNotification` 有非空 openURL 才建立显式
+   `notificationView`，保留 `ACTION_VIEW`、URI 与 flags。当前热重入不吃掉
+   这些 Intent，仍转交 Tauri/Wry；冷启动和热重入的底层 Tao 有接收点。
+   未发现 Polaris UI 对这些 URI 的专门接收契约，不能将底层接收写成业务验收。
+
+正式切换时，清单的唯一新 Activity 与工厂的显式组件要在同一变更中一致，
+并在同一宿主保留普通唤回、快捷一次性和事件载荷。历史已投递通知可能仍含旧组件：
+不假定升级后自动迁移或失效，需用合并 Manifest 和覆盖升级的设备实测旧通知、
+重发的新通知以及冷/热 URI；本轮没有改变组件名、创建别名或增加启动入口。
+
 ## 两步替代正式入口
 
 1. 先保留官方清单，在同一个 Rust 进程组装点收口真实 profile、单一 AppRuntime、

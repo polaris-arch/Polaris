@@ -541,16 +541,9 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
       quickConnect.request()?.evaluateJavascript("window.dispatchEvent(new Event('$QUICK_CONNECT_EVENT'))", null)
       return
     }
-    val category = intent.categories?.singleOrNull()
     // A launcher re-entry already brings this singleTask activity forward. Sending it
     // to Tauri can reach notification 2.8.1 before the plugin initializes its manager.
-    if (intent.action == Intent.ACTION_MAIN &&
-      (category == Intent.CATEGORY_LAUNCHER || category == Intent.CATEGORY_LEANBACK_LAUNCHER) &&
-      intent.data == null && intent.type == null && intent.clipData == null &&
-      intent.selector == null && intent.extras?.isEmpty != false
-    ) {
-      return
-    }
+    if (PolarisUiIntents.isPlainLauncherReentry(intent)) return
     super.onNewIntent(intent)
   }
 

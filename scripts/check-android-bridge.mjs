@@ -1564,6 +1564,13 @@ a14SelfCheck();
           .setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         fun notificationView(context: Context, uri: Uri): Intent = Intent(context, entryActivity)
           .setAction(Intent.ACTION_VIEW).setData(uri).setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        fun isPlainLauncherReentry(intent: Intent): Boolean {
+          val category = intent.categories?.singleOrNull()
+          return intent.action == Intent.ACTION_MAIN &&
+            (category == Intent.CATEGORY_LAUNCHER || category == Intent.CATEGORY_LEANBACK_LAUNCHER) &&
+            intent.data == null && intent.type == null && intent.clipData == null &&
+            intent.selector == null && intent.extras?.isEmpty != false
+        }
       `)) {
     fail('A15 Android UI factory changed the explicit launcher target/action/category/URI/flags or added a side effect');
   }
@@ -1571,6 +1578,20 @@ a14SelfCheck();
   const quick = compact(load('vpn/QuickControls.kt'));
   const box = compact(load('vpn/BoxService.kt'));
   const notification = compact(load('vpn/ServiceNotification.kt'));
+  const main = load('MainActivity.kt');
+  const onNewIntent = compact(kotlinFnBody(main, 'onNewIntent') ?? '');
+  if (onNewIntent !== compact(`{
+      if (QuickControls.isConnectRequest(intent)) {
+        quickConnect.request()?.evaluateJavascript("window.dispatchEvent(new Event('$QUICK_CONNECT_EVENT'))", null)
+        return
+      }
+      if (PolarisUiIntents.isPlainLauncherReentry(intent)) return
+      super.onNewIntent(intent)
+    }`) || !compact(kotlinFnBody(main, 'onCreate') ?? '').includes(
+      'if(savedInstanceState==null&&QuickControls.isConnectRequest(intent))quickConnect.request()'
+    )) {
+    fail('A15 warm reentry must preserve token-first routing and ACTION_VIEW forwarding; saved Activity state must not replay Connect');
+  }
   const required = [
     ['quick launcher', quick, `fun openApp(context: Context, connect: Boolean): Intent =
       PolarisUiIntents.launcher(context).apply { if (connect) putExtra(EXTRA_CONNECT, connectToken) }`],
