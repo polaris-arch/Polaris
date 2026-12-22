@@ -56,6 +56,8 @@ mod ios_quick_routing;
 #[cfg(target_os = "linux")]
 mod linux_gtk_theme;
 #[cfg(target_os = "linux")]
+mod linux_main_window_identity;
+#[cfg(target_os = "linux")]
 mod linux_session_end;
 mod logging;
 mod response;

@@ -64,6 +64,11 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, Url};
 
+#[cfg(target_os = "linux")]
+pub(crate) use crate::linux_main_window_identity::LinuxCloseWindowEpoch;
+#[cfg(target_os = "linux")]
+use crate::linux_main_window_identity::LinuxMainWindowIdentity;
+
 /// renderer 未在此期限内回发 `renderer:ready` → 判 mount 失败。
 ///
 /// 12s 对齐 上游 `RENDERER_READY_TIMEOUT_MS`：需覆盖冷启动最慢的 bundle 解析 + 首次 render，
@@ -363,15 +368,10 @@ try{{window.__TAURI_INTERNALS__.invoke('fatal_retry',{{}})}}catch(e){{location.r
 
 // ─────────────────────────── 接线层（计时器 / 副作用）───────────────────────────
 
-/// A concrete Linux main window, not the reused "main" label or page epoch.
-#[cfg(target_os = "linux")]
-#[derive(Clone, Copy)]
-pub(crate) struct LinuxCloseWindowEpoch(u64);
-
 /// 主窗健康态（Tauri managed state）。
 pub struct WindowHealth {
     #[cfg(target_os = "linux")]
-    linux_close_window_epoch: AtomicU64,
+    linux_main_window: LinuxMainWindowIdentity,
     state: Mutex<MountGateState>,
     /// 计时器代次：每次 Arm/Clear/Reload/Fatal 递增，到点的计时器代次不符即自行作废
     /// （替代 Electron 侧 `clearTimeout`——无需持有 JoinHandle，也不怕竞态重复取消）。
@@ -406,7 +406,7 @@ impl WindowHealth {
         Self {
             state: Mutex::new(MountGateState::default()),
             #[cfg(target_os = "linux")]
-            linux_close_window_epoch: AtomicU64::new(0),
+            linux_main_window: LinuxMainWindowIdentity::default(),
             epoch: AtomicU64::new(0),
             app_url: Mutex::new(None),
             console_ts: Mutex::new(Vec::new()),
@@ -420,18 +420,17 @@ impl WindowHealth {
     /// Publish after a successful native build, once per window, not on reload.
     #[cfg(target_os = "linux")]
     pub(crate) fn register_linux_close_window(&self) -> LinuxCloseWindowEpoch {
-        let previous = self.linux_close_window_epoch.fetch_add(1, Ordering::SeqCst);
-        LinuxCloseWindowEpoch(previous.wrapping_add(1))
+        self.linux_main_window.register_built_window()
     }
 
     #[cfg(target_os = "linux")]
     pub(crate) fn snapshot_linux_close_window(&self) -> LinuxCloseWindowEpoch {
-        LinuxCloseWindowEpoch(self.linux_close_window_epoch.load(Ordering::SeqCst))
+        self.linux_main_window.snapshot()
     }
 
     #[cfg(target_os = "linux")]
     pub(crate) fn owns_linux_close_window(&self, owner: LinuxCloseWindowEpoch) -> bool {
-        self.linux_close_window_epoch.load(Ordering::SeqCst) == owner.0
+        self.linux_main_window.owns(owner)
     }
 
     /// 消费「待上屏」意图。`true` = 本次调用**赢得**上屏权。
