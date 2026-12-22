@@ -24,14 +24,17 @@
 //! 不复用主窗的 `index.html` —— 否则 380×184 的 toast 里会挂载整个 React 应用（含 i18n/路由/
 //! 全部 provider），既慢又会让主窗的白屏自愈门（`window_health.rs` 只认 label=="main"）误判。
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex, OnceLock,
+};
 
 use polaris_updater::popup::action::{dismiss_orphaned_popup, PopupActionReceipt};
 
 use polaris_updater::popup::projection::PopupAutoClose;
 use polaris_updater::popup::{
-    PopupAction, PopupBootstrap, PopupPublication, PopupTransport, RuntimePopupSession,
-    UpdatePopupState, POPUP_WIDTH,
+    PopupAction, PopupBootstrap, PopupPublication, PopupTransport, PopupWindowPresence,
+    RuntimePopupSession, UpdatePopupState, POPUP_WIDTH,
 };
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -46,7 +49,12 @@ const POPUP_PAGE: &str = "update-popup.html";
 /// Tauri 实现的 [`PopupTransport`]：经 `emit_to(label, ...)` 推状态、经窗口句柄改窗高。
 pub struct TauriPopupTransport {
     app: AppHandle,
-    window: OnceLock<tauri::WebviewWindow>,
+    window: OnceLock<TrackedPopupWindow>,
+}
+
+struct TrackedPopupWindow {
+    handle: tauri::WebviewWindow,
+    destroyed: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for TauriPopupTransport {
@@ -64,9 +72,37 @@ impl TauriPopupTransport {
             window: OnceLock::new(),
         }
     }
+
+    fn attach_window(&self, window: tauri::WebviewWindow) -> Result<(), String> {
+        let destroyed = Arc::new(AtomicBool::new(false));
+        let destroyed_by_host = Arc::clone(&destroyed);
+        // Track this exact handle, not its reusable label. A request to close
+        // may be refused; only the destruction event is authoritative.
+        window.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                destroyed_by_host.store(true, Ordering::Release);
+            }
+        });
+        self.window
+            .set(TrackedPopupWindow {
+                handle: window,
+                destroyed,
+            })
+            .map_err(|_| "更新弹窗已绑定".to_owned())
+    }
 }
 
 impl PopupTransport for TauriPopupTransport {
+    fn window_presence(&self) -> PopupWindowPresence {
+        match self.window.get() {
+            None => PopupWindowPresence::Unknown,
+            Some(window) if window.destroyed.load(Ordering::Acquire) => {
+                PopupWindowPresence::Destroyed
+            }
+            Some(_) => PopupWindowPresence::Attached,
+        }
+    }
+
     fn send_state(&self, publication: PopupPublication<'_>) -> Result<(), String> {
         // emit_to 只投给弹窗 label —— 主窗不该收到弹窗态（避免主窗 listener 误响应）。
         self.app
@@ -79,7 +115,7 @@ impl PopupTransport for TauriPopupTransport {
             // 窗口已销毁：对齐上游 `sendPopupState` 的 destroyed 检查（静默跳过，不报错升级）。
             return Ok(());
         };
-        win.set_size(tauri::LogicalSize::new(
+        win.handle.set_size(tauri::LogicalSize::new(
             f64::from(POPUP_WIDTH),
             f64::from(height),
         ))
@@ -92,7 +128,7 @@ impl PopupTransport for TauriPopupTransport {
             .get()
             .ok_or_else(|| "更新弹窗未绑定".to_owned())?;
         // The stored Wry handle targets its native ID, never a current label lookup.
-        queue_popup_close(window)
+        queue_popup_close(&window.handle)
     }
 }
 
@@ -100,13 +136,13 @@ impl PopupTransport for TauriPopupTransport {
 ///
 /// 移植自 `UpdateService.createUpdatePopup:541-631`，两条路径逐条对齐：
 ///
-///  1. **复用分支**（`:542-545`）：窗口已存在 → `session.reuse(state)`（= 上游 `sendPopupState` + 早返回）。
+///  1. **复用分支**（`:542-545`）：当前会话已绑定窗口 → 通过同一 transport 发布，早返回。
 ///  2. **新建分支**（`:552-631`）：`session.seed(state)` 提供唯一渲染帧，转换为 bootstrap → 建窗（注入 init script）→ 显示。
 ///     **初始态随文档注入，不经 IPC** → #300 的「建窗但从未下发初始态」在此不可达。
 ///
 /// # Errors
 ///
-/// 建窗失败（Tauri builder / webview 创建）。
+/// 当前会话窗口状态未知、发布失败或建窗失败。
 pub fn show_update_popup(
     app: &AppHandle,
     session_slot: &Mutex<Option<RuntimePopupSession>>,
@@ -116,17 +152,22 @@ pub fn show_update_popup(
         .lock()
         .map_err(|e| format!("popup 锁中毒: {e}"))?;
 
-    // ── 复用分支 ── 窗口仍在 → 只下发状态（= 上游早返回，不重建）。
-    if app.get_webview_window(POPUP_LABEL).is_some() {
-        if let Some(session) = slot.as_mut() {
-            return session.reuse(state);
-        }
-        // 窗口在、会话没了（理论上不可达：二者同生命周期）。窗口无人可驱动 = #300 的白屏形态。
-        // 与其带着一个驱动不了的窗继续跑，不如关掉它走新建分支重建（自愈优于挂死）。
+    let state = if let Some(session) = slot.as_mut() {
+        let Some(state) = session.reuse_attached_window(state)? else {
+            return Ok(());
+        };
+        // Only this session's own transport can certify destruction.
+        *slot = None;
+        state
+    } else {
+        state
+    };
+
+    // Legacy Wry orphan recovery only, never an owner/presence lookup for a
+    // session. The Wry builder still enforces label uniqueness during close.
+    if let Some(orphan) = app.get_webview_window(POPUP_LABEL) {
         log::warn!("弹窗窗口存在但会话缺失：关窗重建（避免无人驱动的挂死窗）");
-        if let Some(w) = app.get_webview_window(POPUP_LABEL) {
-            let _ = w.close();
-        }
+        let _ = orphan.close();
     }
 
     // ── 新建分支 ──
@@ -139,11 +180,11 @@ pub fn show_update_popup(
     let win = build_popup_window(app, &boot, session.generation())?;
     // Capture the exact Wry window once. An old receipt must never resolve
     // the same label to a later native instance.
-    transport
-        .window
-        .set(win.clone())
-        .map_err(|_| "更新弹窗已绑定".to_owned())?;
-    win.show().map_err(|e| format!("显示更新弹窗失败: {e}"))?;
+    transport.attach_window(win.clone())?;
+    if let Err(e) = win.show() {
+        let _ = queue_popup_close(&win);
+        return Err(format!("显示更新弹窗失败: {e}"));
+    }
     *slot = Some(session);
     Ok(())
 }

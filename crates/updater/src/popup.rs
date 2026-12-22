@@ -481,10 +481,27 @@ fn serialize_action_receipt<S: serde::Serializer>(
     serializer.collect_str(receipt)
 }
 
+/// Lifecycle evidence for the exact window attached to one popup transport.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PopupWindowPresence {
+    /// A window is attached and its host has not reported destruction.
+    Attached,
+    /// The host has confirmed destruction of that exact window.
+    Destroyed,
+    /// The transport has not established lifecycle evidence.
+    Unknown,
+}
+
 /// 状态推送通道（宿主注入真实 Tauri `emit_to`；测试注入记录器）。
 ///
 /// 移植自 上游 `webContents.send(IPC_CHANNELS.UPDATE_POPUP_STATE, state)`。
 pub trait PopupTransport {
+    /// Read this transport's bound window, without looking up a mutable label
+    /// or waiting for its event loop. Only explicit destruction permits replacement.
+    fn window_presence(&self) -> PopupWindowPresence {
+        PopupWindowPresence::Unknown
+    }
+
     /// 推一条状态到弹窗 renderer。
     ///
     /// # Errors
@@ -513,6 +530,10 @@ pub trait PopupTransport {
 }
 
 impl<T: PopupTransport + ?Sized> PopupTransport for Arc<T> {
+    fn window_presence(&self) -> PopupWindowPresence {
+        (**self).window_presence()
+    }
+
     fn send_state(&self, publication: PopupPublication<'_>) -> Result<(), String> {
         (**self).send_state(publication)
     }
@@ -612,6 +633,23 @@ impl<T: PopupTransport> PopupSession<T> {
     /// 透传 [`PopupTransport::send_state`] 失败（`last_state` 已先写，重放仍可兜底）。
     pub fn reuse(&mut self, state: UpdatePopupState) -> Result<(), String> {
         self.send_state(state)
+    }
+
+    /// Reuse this session's exact attached window, or return the requested state
+    /// for a new window only after this transport has confirmed destruction.
+    ///
+    /// # Errors
+    /// Missing lifecycle evidence or a failed publication; neither is permission
+    /// to replace the current session.
+    pub fn reuse_attached_window(
+        &mut self,
+        state: UpdatePopupState,
+    ) -> Result<Option<UpdatePopupState>, String> {
+        match self.transport.window_presence() {
+            PopupWindowPresence::Attached => self.reuse(state).map(|()| None),
+            PopupWindowPresence::Destroyed => Ok(Some(state)),
+            PopupWindowPresence::Unknown => Err("无法确认当前更新弹窗的窗口状态".to_owned()),
+        }
     }
 
     /// 推一条新状态：**先写 `last_state`，再推 renderer**（对齐 `UpdateService.ts:637` 的写入时序）。

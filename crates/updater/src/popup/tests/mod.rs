@@ -44,6 +44,101 @@ impl PopupTransport for RecordingTransport {
     }
 }
 
+struct PresenceProbe {
+    presence: PopupWindowPresence,
+    sends: std::sync::atomic::AtomicUsize,
+    fail_send: bool,
+}
+
+impl PopupTransport for PresenceProbe {
+    fn window_presence(&self) -> PopupWindowPresence {
+        self.presence
+    }
+
+    fn send_state(&self, _: PopupPublication<'_>) -> Result<(), String> {
+        self.sends.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if self.fail_send {
+            return Err("publication failed".to_owned());
+        }
+        Ok(())
+    }
+
+    fn set_content_height(&self, _: u32) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[test]
+fn owner_show_reuses_the_type_erased_attached_transport_without_a_new_generation() {
+    let transport = Arc::new(PresenceProbe {
+        presence: PopupWindowPresence::Attached,
+        sends: 0.into(),
+        fail_send: false,
+    });
+    let mut session = RuntimePopupSession::new(transport.clone());
+    let _ = session.seed(UpdatePopupState::remind("v2", "v1"));
+    let generation = session.generation();
+
+    let replacement = session
+        .reuse_attached_window(UpdatePopupState::remind("v3", "v1"))
+        .unwrap();
+
+    assert!(replacement.is_none());
+    assert_eq!(session.generation(), generation);
+    assert_eq!(session.last_state().unwrap().version.as_deref(), Some("v3"));
+    assert_eq!(transport.sends.load(std::sync::atomic::Ordering::Relaxed), 1);
+}
+
+#[test]
+fn owner_show_returns_replacement_only_after_exact_destruction() {
+    let transport = Arc::new(PresenceProbe {
+        presence: PopupWindowPresence::Destroyed,
+        sends: 0.into(),
+        fail_send: false,
+    });
+    let mut session = RuntimePopupSession::new(transport.clone());
+    let _ = session.seed(UpdatePopupState::remind("v2", "v1"));
+
+    let replacement = session
+        .reuse_attached_window(UpdatePopupState::remind("v3", "v1"))
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(replacement.version.as_deref(), Some("v3"));
+    assert_eq!(session.last_state().unwrap().version.as_deref(), Some("v2"));
+    assert_eq!(transport.sends.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn owner_show_cannot_replace_a_transport_without_lifecycle_evidence() {
+    let mut session = PopupSession::new(RecordingTransport::default());
+    let _ = session.seed(UpdatePopupState::remind("v2", "v1"));
+
+    assert!(session
+        .reuse_attached_window(UpdatePopupState::remind("v3", "v1"))
+        .is_err());
+    assert_eq!(session.last_state().unwrap().version.as_deref(), Some("v2"));
+    assert!(session.transport().sent.borrow().is_empty());
+}
+
+#[test]
+fn owner_show_does_not_convert_publication_failure_to_replacement_permission() {
+    let mut session = PopupSession::new(PresenceProbe {
+        presence: PopupWindowPresence::Attached,
+        sends: 0.into(),
+        fail_send: true,
+    });
+    let _ = session.seed(UpdatePopupState::remind("v2", "v1"));
+    let generation = session.generation();
+
+    assert!(matches!(
+        session.reuse_attached_window(UpdatePopupState::remind("v3", "v1")),
+        Err(ref error) if error == "publication failed"
+    ));
+    assert_eq!(session.generation(), generation);
+    assert_eq!(session.last_state().unwrap().version.as_deref(), Some("v3"));
+}
+
 // ── #300/#301 不变式 ──
 
 #[test]
