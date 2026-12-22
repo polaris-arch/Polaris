@@ -77,15 +77,16 @@ APK, IPA, or installed host is intended.
 | R14 | `android.yml` uses `build-android-apk.mjs` for split arm64 and the combined arm64/armv7 leg. It pins the Rust NDK (30.0.16248370) and the mobile component source/receipt inputs, merges `tauri.android.conf.json` and calls the pinned `tauri android build`. Product Gradle still applies generated `tauri.settings.gradle`/`tauri.build.gradle.kts`, reads `tauri.properties` for version fields, and the Rust Gradle plug-in consumes the JNI library. The Android verifier checks packaged binary manifest/ABI/resource evidence; a source manifest alone is insufficient. | Verified product application ID `com.polarisarch.polaris` (Gradle and `verify-apk.mjs`), distinct from namespace/overlay identifier `com.polaris2.app`; package version, release signature and debug suffix, API 26/37, ABI/NDK/native-input contracts, VPN/boot/tile/widget/FileProvider, permissions and user data. | After R07, make the product NativeActivity and Rust JNI/version/resource inputs explicit in the formal Gradle/CI sources rather than generated Tauri inputs. Stage split/combined outputs against the merged binary manifest, version/signing, actual JNI/ELF members, complete permissions/system contracts and update/upgrade identity. Remove generated scripts/properties/support inputs only when no build leg consumes them. |
 | R15 | Formal Mac `scripts/mobile-core/build-apple-app.mjs` freezes component/link inputs, invokes `apple-rust.mjs`, then archives the product project. The Rust leg uses `Cargo.lock`, iOS overlay and `--locked --features tauri/custom-protocol`, stages `libapp.a`, and checks `_start_app`. `gen/apple/project.yml` and tracked `polaris.xcodeproj/project.pbxproj` link that archive; the **developer** branch still calls `tauri ios xcode-script`. The formal script's App/extension link-carrier result is not standalone signed-distribution acceptance. | App identity/version, entitlements, App Group, localized files and installed data; PacketTunnel/QuickControls memberships, separately pinned Libbox/native link receipts and the native tailnet dylib/link map. Keep the shared `VpnEvidence.swift` consumer in both extensions. | After R08, change the actual App scene/link inputs together in the formal and developer paths and regenerate the tracked project. Stage and inspect the real App+extensions archive/IPA and link receipts for intended destinations, IDs, entitlements/signing and native assets; show there is no legacy App-start symbol/archive or Tauri Web/hook input. Preserve extension product/sharing and independent Core receipts. |
 
-**Historical Windows input located, not removed:** a tracked-reference
-search at this SHA found `src-tauri/nsis-installer.nsi` named only in
-`scripts/classify-ci-impact.mjs`. The current base config has
-`nsis.template: null`, the Windows overlay does not override it, and the
-formal verifier requires that default and inspects the **generated**
-script. No formal packaging-input edge to the historical file was found
-on these checked-in paths. Keep the active `nsis-hooks.nsh` distinct;
-confirm the generated input graph before changing the historical file
-or its classification. This is not a newly retired consumer group.
+**Historical Windows placeholder removed:** `src-tauri/nsis-installer.nsi`
+was an all-comment note, not an installer template. The base config has
+`nsis.template: null`, the Windows overlay has no template override,
+and the formal verifier reads the generated `nsis/x64/installer.nsi`.
+The only other tracked name was a changed-path literal in
+`scripts/classify-ci-impact.mjs`; it does not load the file and stays in
+place for historical diffs. The actual `nsis-hooks.nsh`, localization,
+WebView2 and install/update/uninstall policy are unchanged. The previous
+note can be read at `c6e034b`; the active hook and configuration remain
+authoritative. This is an asset cleanup within R11, not retirement of R11.
 
 ## Retained or rehomed, not counted as retired
 
