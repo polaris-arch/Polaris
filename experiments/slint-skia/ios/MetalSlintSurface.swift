@@ -192,12 +192,33 @@ import UIKit
         }
     }
 
-    private func touch(_ phase: UInt8, _ point: CGPoint) -> Bool {
-        guard active, submitted, let epoch = mountedEpoch else { return false }
-        guard let geometry, matchesLiveView(geometry) else {
+    /// Input can run before the next tracked layout, even with unchanged
+    /// bounds and insets. Recheck on input/effect, not on every display tick.
+    private func currentInputGeometry() -> HostedGeometry? {
+        guard let geometry, matchesLiveView(geometry),
+              Self.sameReservedRegions(ActiveReservedViewportRegion.capture(in: view),
+                                       geometry.reserved) else {
             attachmentChanged()
-            return false
+            return nil
         }
+        return geometry
+    }
+
+    private static func sameReservedRegions(_ current: [ActiveReservedViewportRegion],
+                                            _ mounted: [ActiveReservedViewportRegion]) -> Bool {
+        if current == mounted { return true }
+        guard current.count == mounted.count else { return false }
+        // The API need not enumerate equal regions in the same order.
+        var unmatched = mounted
+        for region in current {
+            guard let index = unmatched.firstIndex(of: region) else { return false }
+            unmatched.remove(at: index)
+        }
+        return true
+    }
+
+    private func touch(_ phase: UInt8, _ point: CGPoint) -> Bool {
+        guard active, submitted, let epoch = mountedEpoch, currentInputGeometry() != nil else { return false }
         return polaris_duo_touch(handle, epoch, phase, Float(point.x), Float(point.y))
     }
 
@@ -205,7 +226,7 @@ import UIKit
         guard let epoch = mountedEpoch else { return }
         Task { @MainActor [weak self] in
             guard let self, self.active, self.submitted, self.mountedEpoch == epoch,
-                  let geometry = self.geometry, self.matchesLiveView(geometry) else { return }
+                  let geometry = self.currentInputGeometry() else { return }
             self.onDetails?(geometry)
         }
     }
