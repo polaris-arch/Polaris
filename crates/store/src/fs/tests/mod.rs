@@ -15,13 +15,19 @@ fn durable_managed_write_rejects_pre_replace_failure() {
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
 
-    let before = durable_atomic_write_with_hook(&path, "new", "abcdef012345", |stage| {
-        if stage == DurableWriteStage::BeforeReplace {
-            Err(crate::StoreError::Io("injected pre-replace failure".into()))
-        } else {
-            Ok(())
-        }
-    });
+    let before = durable_atomic_write_with_hook(
+        &path,
+        "new",
+        "abcdef012345",
+        create_private_file,
+        |stage| {
+            if stage == DurableWriteStage::BeforeReplace {
+                Err(crate::StoreError::Io("injected pre-replace failure".into()))
+            } else {
+                Ok(())
+            }
+        },
+    );
     assert!(matches!(before, Err(crate::StoreError::Io(_))));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
     assert!(!tmp_path(&path, "abcdef012345").exists());

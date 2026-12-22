@@ -762,6 +762,11 @@ fn native_config_acl_does_not_accept_other_users_or_unknown_aces() {
         flags: 0,
     });
     assert!(is_private_user_config(&sec, sid));
+    let mut legacy = sec.clone();
+    legacy.owner_sid = Some(SID_ADMINISTRATORS.into());
+    assert!(is_private_legacy_asset(&legacy, sid));
+    assert!(!is_private_user_config(&legacy, sid));
+    assert!(!is_private_legacy_asset(&legacy, SID_A_USER));
     for other in [
         Ace {
             sid: "S-1-5-32-545".into(),
@@ -774,6 +779,8 @@ fn native_config_acl_does_not_accept_other_users_or_unknown_aces() {
         let mut bad = sec.clone();
         bad.dacl.as_mut().unwrap().push(other);
         assert!(!is_private_user_config(&bad, sid));
+        bad.owner_sid = Some(SID_ADMINISTRATORS.into());
+        assert!(!is_private_legacy_asset(&bad, sid));
     }
     sec.dacl = None;
     assert!(!is_private_user_config(&sec, sid));

@@ -13,6 +13,12 @@ fn roles_are_closed() {
         (vec!["--launch"], Some(Role::Launcher)),
         (vec!["--worker"], Some(Role::Worker)),
         (
+            vec!["--repair-profile-owner", "S-1-5-21-1-2-3-1001"],
+            Some(Role::RepairProfileOwner("S-1-5-21-1-2-3-1001".into())),
+        ),
+        (vec!["--repair-profile-owner", r"C:\other"], None),
+        (vec!["--repair-profile-owner", "S-1-5-18", "extra"], None),
+        (
             vec!["--sweep-installed-cores"],
             Some(Role::SweepInstalledCores),
         ),
@@ -26,6 +32,18 @@ fn roles_are_closed() {
     ] {
         assert_eq!(role(args.into_iter().map(Into::into)), expected);
     }
+}
+#[test]
+fn profile_repair_requires_a_private_acl_for_the_original_user() {
+    let sid = "S-1-5-21-1-2-3-1001";
+    let mut access = vec![ace(0, 0, 0x1f01ff, sid), ace(0, 0, 0x1f01ff, ADMINS)];
+    assert!(private_profile(ADMINS, &access, sid));
+    assert!(private_profile(sid, &access, sid));
+    assert!(!private_profile(SYSTEM, &access, sid));
+    assert!(!private_profile("S-1-5-21-1-2-3-1002", &access, sid));
+    assert!(!private_profile(ADMINS, &access[1..], sid));
+    access.push(ace(0, 0, 1, "S-1-5-32-545"));
+    assert!(!private_profile(ADMINS, &access, sid));
 }
 #[test]
 fn protected_owner_and_every_effective_grant_are_checked() {

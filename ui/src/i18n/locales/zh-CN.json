@@ -56,6 +56,7 @@
       "authorizationLaunchFailed": "无法启动管理员授权进程。请先查看安装日志，再决定是否重试。",
       "upgradeDeferred": "现有 Polaris 提权助手未批准安全升级，可能仍在使用中或不支持升级协议。请断开它管理的连接后重新检测；若仍被阻止，请查看日志，确认是否需要旧版迁移。",
       "installerFailed": "Polaris 提权助手安装命令执行失败。请先查看安装日志中的具体原因，再决定是否重试。",
+      "registrationFailed": "助手未能登记当前 Windows 用户（83）。请用原登录账户正常打开 Polaris，在「设置 → 助手」中重试安装或修复。",
       "failed": "Polaris 提权助手操作未能完成",
       "bundleMismatch": "恢复文件与本应用不匹配，请使用可信安装包重新安装相同版本的 Polaris。"
     },

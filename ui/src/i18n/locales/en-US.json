@@ -56,6 +56,7 @@
       "authorizationLaunchFailed": "The administrator authorization process could not be started. Check the installation log before trying again.",
       "upgradeDeferred": "The existing Polaris Privileged Helper did not approve a safe upgrade. It may be busy or lack upgrade support. Disconnect its managed connections and check again; if it remains blocked, check the logs to determine whether a confirmed legacy migration is needed.",
       "installerFailed": "The Polaris Privileged Helper installation command failed. Check the installation log for the cause before trying again.",
+      "registrationFailed": "The helper could not register this Windows user (83). Open Polaris normally with your original account and retry installation or repair in Settings → Helper.",
       "failed": "Could not complete the operation for Polaris Privileged Helper",
       "bundleMismatch": "Recovery inputs do not match this app. Reinstall the same Polaris version from a trusted package."
     },

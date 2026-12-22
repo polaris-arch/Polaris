@@ -68,6 +68,16 @@ pub(crate) fn pending_takeover(legacy: &Path) -> io::Result<bool> {
     Ok(false)
 }
 
+fn require_released(legacy: &Path) -> io::Result<()> {
+    if pending_takeover(legacy)? {
+        return Err(io::Error::new(
+            ErrorKind::WouldBlock,
+            "old Polaris system settings still need recovery",
+        ));
+    }
+    Ok(())
+}
+
 fn legacy_path(config_base: &Path, current: &Path) -> Option<PathBuf> {
     (config_base.is_absolute() && current == config_base.join(NEW_ID).join(PROFILE))
         .then(|| config_base.join(OLD_ID).join(PROFILE))
@@ -107,7 +117,22 @@ pub(crate) fn transfer_on_start(app: &tauri::AppHandle, current: &Path) -> io::R
     if !present(&current.join(CONFIG))? && present(&legacy.join(CONFIG))? {
         polaris_helper::platform::windows::native_caller::require_non_elevated_process()?;
     }
-    transfer_profile(&legacy, current).map_err(|error| {
+    let transfer = transfer_profile(&legacy, current);
+    #[cfg(windows)]
+    let transfer = match transfer {
+        // The worker changes ownership only. Continue the import in this
+        // original, non-elevated process, with no restart or extra dialog.
+        Err(ref error)
+            if error.kind() == ErrorKind::PermissionDenied
+                && !present(&current.join(CONFIG))?
+                && !pending_takeover(&legacy)?
+                && polaris_helper_client::repair_previous_profile(&legacy) =>
+        {
+            transfer_profile(&legacy, current)
+        }
+        other => other,
+    };
+    transfer.map_err(|error| {
         io::Error::new(
             error.kind(),
             format!("Polaris desktop profile transfer failed: {error}"),
@@ -115,10 +140,14 @@ pub(crate) fn transfer_on_start(app: &tauri::AppHandle, current: &Path) -> io::R
     })
 }
 
-struct ProfileUser(polaris_helper_proto::core_protocol::CallerIdentity);
+struct ProfileUser {
+    identity: polaris_helper_proto::core_protocol::CallerIdentity,
+    #[cfg(windows)]
+    legacy: PathBuf,
+}
 
 impl ProfileUser {
-    fn current() -> io::Result<Self> {
+    fn current(_legacy: &Path) -> io::Result<Self> {
         #[cfg(unix)]
         {
             let uid = nix::unistd::getuid();
@@ -128,13 +157,16 @@ impl ProfileUser {
                     "open Polaris as the desktop user",
                 ));
             }
-            Ok(Self(
-                polaris_helper_proto::core_protocol::CallerIdentity::Unix(uid.as_raw()),
-            ))
+            Ok(Self {
+                identity: polaris_helper_proto::core_protocol::CallerIdentity::Unix(uid.as_raw()),
+            })
         }
         #[cfg(windows)]
         {
-            polaris_helper::platform::windows::native_caller::current_user().map(Self)
+            Ok(Self {
+                identity: polaris_helper::platform::windows::native_caller::current_user()?,
+                legacy: _legacy.to_owned(),
+            })
         }
     }
 
@@ -161,7 +193,7 @@ impl ProfileUser {
             {
                 return Err(invalid("profile entry changed during lookup"));
             }
-            if !matches!(self.0, polaris_helper_proto::core_protocol::CallerIdentity::Unix(uid) if uid == opened.uid())
+            if !matches!(self.identity, polaris_helper_proto::core_protocol::CallerIdentity::Unix(uid) if uid == opened.uid())
             {
                 return Err(io::Error::new(
                     ErrorKind::PermissionDenied,
@@ -195,7 +227,17 @@ impl ProfileUser {
                 return Err(invalid("profile entry is linked or has the wrong type"));
             }
             let security = winproc::file_security(&file)?;
-            if !matches!(&self.0, polaris_helper_proto::core_protocol::CallerIdentity::Windows(sid) if coreacl::is_private_user_config(&security, sid))
+            // Once the two roots and config.json belong to this user, copy
+            // private old assets with ordinary access. Never chown a subtree.
+            let asset = path.strip_prefix(&self.legacy).is_ok_and(|relative| {
+                !relative.as_os_str().is_empty() && relative != Path::new(CONFIG)
+            });
+            let polaris_helper_proto::core_protocol::CallerIdentity::Windows(sid) = &self.identity
+            else {
+                return Err(invalid("missing Windows profile identity"));
+            };
+            if !(coreacl::is_private_user_config(&security, sid)
+                || asset && coreacl::is_private_legacy_asset(&security, sid))
             {
                 return Err(io::Error::new(
                     ErrorKind::PermissionDenied,
@@ -242,7 +284,7 @@ fn legacy_config(legacy: &Path) -> io::Result<Option<ProfileUser>> {
 }
 
 fn legacy_owner(legacy: &Path) -> io::Result<ProfileUser> {
-    let user = ProfileUser::current()?;
+    let user = ProfileUser::current(legacy)?;
     user.open(legacy.parent().expect("legacy bundle directory"), true)?;
     user.open(legacy, true)?;
     Ok(user)
@@ -443,6 +485,7 @@ fn publish_file(
                 &loaded.config,
             )
             .map_err(|_| invalid("new Polaris managed configuration did not validate"))?;
+            require_released(src.parent().expect("legacy profile"))?;
         }
         if file_version(&source)? != version {
             return Err(invalid("old Polaris data changed during transfer"));
@@ -511,15 +554,12 @@ fn transfer_profile(legacy: &Path, current: &Path) -> io::Result<bool> {
                 || retained_windows_tailscale(&user, legacy)
         }));
     }
-    let Some(user) = legacy_config(legacy)? else {
+    if !present(&legacy.join(CONFIG))? {
         return Ok(false);
-    };
-    if pending_takeover(legacy)? {
-        return Err(io::Error::new(
-            ErrorKind::WouldBlock,
-            "old Polaris system settings still need recovery",
-        ));
     }
+    require_released(legacy)?;
+    let user = legacy_owner(legacy)?;
+    user.open(&legacy.join(CONFIG), false)?;
     let old_bundle = legacy.parent().expect("legacy bundle directory");
     let new_bundle = current.parent().expect("current bundle directory");
     let (files, retained_mesh) = data_files(&user, legacy)?;
@@ -580,6 +620,7 @@ fn transfer_profile(legacy: &Path, current: &Path) -> io::Result<bool> {
     }
     if let Some(stage) = stage {
         let expected = file_version(&user.open(&stage.path().join(CONFIG), false)?)?;
+        require_released(legacy)?;
         if present(current)? {
             user.open(current, true)?;
             fs::remove_dir(current)?; // Never replace a populated profile on any platform.
@@ -604,6 +645,9 @@ fn transfer_profile(legacy: &Path, current: &Path) -> io::Result<bool> {
         return Ok(retained_mesh);
     }
     if let Err(error) = retire_profile(&user, legacy, &parents, old_config, version, written) {
+        if error.kind() == ErrorKind::WouldBlock {
+            return Err(error);
+        }
         eprintln!("Polaris loaded the transferred profile but could not finish old-profile cleanup: {error}");
     }
     Ok(retained_mesh)
@@ -628,6 +672,7 @@ fn retire_profile(
         verify(user, path, version)?;
     }
     verify(user, &config, &config_version)?;
+    require_released(legacy)?;
     fs::remove_file(config)?;
     let logs = legacy.join("logs");
     let old_core = legacy.join("core_update");

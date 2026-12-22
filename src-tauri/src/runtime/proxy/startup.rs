@@ -956,6 +956,8 @@ pub(super) fn persist_kernel_gate_cache(
 /// **不装、不起核**这一侧。默认 `Proceed` 会让缺省值悄悄替用户按下「安装」（弹系统授权框）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HelperGateDecision {
+    /// Keep the installer's user-registration error if readiness is still absent.
+    RegistrationFailed,
     /// 用户确认 → 已就地尝试授权安装。**不代表安装成功**：成败由调用方复检 helper 状态裁定
     /// （起核门仍须回读状态，安装失败时不得继续 spawn）。
     Proceed,
@@ -1450,6 +1452,12 @@ impl ProxyRuntime {
             return Ok(());
         }
         if !status.ready {
+            if decision == HelperGateDecision::RegistrationFailed {
+                let message = "Windows helper user registration failed (83)";
+                let code = code::HELPER_USER_REGISTRATION_FAILED;
+                self.set_error_if_current(generation, message, code);
+                return Err(StartError::coded(message, code));
+            }
             log::warn!("TUN 提权引导：用户已确认但起核前置条件仍未满足");
             return Err(self.report_helper_gate_failure(&status, generation));
         }
@@ -5371,7 +5379,7 @@ impl ProxyRuntime {
             // attempt reaches native readiness. Preflight can lose to SystemStart.
             // iOS likewise stages the logical bytes until provider admission.
             if writes_startup_config_file(Platform::parse(&deps.platform)) {
-                write_private_runtime_config(config_path, &json)
+                write_startup_config(config_path, &json, effective.proxy_mode_type)
                     .map_err(|e| format!("写 sing-box 配置失败 {}: {e}", config_path.display()))?;
             }
             log::debug!(
@@ -5624,7 +5632,7 @@ impl ProxyRuntime {
                 );
                 if config.polaris_windows_directory.is_some() {
                     json = serde_json::to_string(&config).map_err(|error| error.to_string())?;
-                    write_private_runtime_config(config_path, &json)
+                    write_startup_config(config_path, &json, user_config.proxy_mode_type)
                         .map_err(|error| error.to_string())?;
                 }
             }
@@ -7185,6 +7193,25 @@ fn rule_content_acknowledged(
                 && s.watcher_state == "watching"
         })
 }
+fn write_startup_config(path: &Path, text: &str, _mode: ProxyModeType) -> Result<(), String> {
+    #[cfg(windows)]
+    if should_start_via_helper(_mode, Platform::Win)
+        && polaris_helper::platform::windows::native_caller::process_is_elevated()
+            .map_err(|e| e.to_string())?
+    {
+        // The Helper checks the file owner as well as the registered directory.
+        return polaris_store::fs::durable_atomic_write_with_creator(
+            path,
+            text,
+            &polaris_store::fs::random_tmp_suffix(),
+            |tmp| polaris_helper::platform::windows::create_profile_entry(tmp, false),
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string());
+    }
+    write_private_runtime_config(path, text)
+}
+
 pub(super) fn write_private_runtime_config(path: &Path, text: &str) -> Result<(), String> {
     let parent = path.parent().ok_or("runtime config has no parent")?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;

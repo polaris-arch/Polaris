@@ -36,6 +36,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 pub(crate) mod install;
 #[cfg(feature = "packaging")]
 pub mod package_custody;
+pub(crate) mod profile;
 mod sweep;
 pub use install::{launch_install, run_install_worker};
 pub use sweep::sweep_installed_cores;
@@ -98,10 +99,14 @@ fn sid_string(sid: PSID) -> io::Result<String> {
     }))
 }
 
-fn token_info() -> io::Result<(String, bool)> {
+fn process_token() -> io::Result<OwnedHandle> {
     let mut raw = null_mut();
     bool_ok(unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw) })?;
-    let token = OwnedHandle(raw);
+    Ok(OwnedHandle(raw))
+}
+
+fn token_info() -> io::Result<(String, bool)> {
+    let token = process_token()?;
     let mut bytes = 0;
     unsafe {
         GetTokenInformation(token.0, TokenUser, null_mut(), 0, &mut bytes);
@@ -135,6 +140,15 @@ fn token_info() -> io::Result<(String, bool)> {
 }
 
 fn security(file: &File, caller: Option<&str>, ancestor: bool) -> io::Result<()> {
+    let (owner, aces) = file_acl(file)?;
+    if crate::trusted_security(&owner, Some(&aces), caller, ancestor) {
+        Ok(())
+    } else {
+        Err(error("untrusted owner/DACL"))
+    }
+}
+
+fn file_acl(file: &File) -> io::Result<(String, Vec<Ace>)> {
     let mut owner = null_mut();
     let mut acl = null_mut();
     let mut descriptor = null_mut();
@@ -187,11 +201,7 @@ fn security(file: &File, caller: Option<&str>, ancestor: bool) -> io::Result<()>
             sid,
         });
     }
-    if crate::trusted_security(&owner, Some(&aces), caller, ancestor) {
-        Ok(())
-    } else {
-        Err(error("untrusted owner/DACL"))
-    }
+    Ok((owner, aces))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,6 +241,22 @@ fn child(
     create_dir: bool,
     descriptor: PSECURITY_DESCRIPTOR,
 ) -> io::Result<File> {
+    child_with_access(
+        parent,
+        name,
+        if delete { DELETE } else { 0 },
+        create_dir,
+        descriptor,
+    )
+}
+
+fn child_with_access(
+    parent: &File,
+    name: &OsStr,
+    access: u32,
+    create_dir: bool,
+    descriptor: PSECURITY_DESCRIPTOR,
+) -> io::Result<File> {
     let units: Vec<u16> = name.encode_wide().collect();
     if units.is_empty()
         || units == [46]
@@ -262,7 +288,7 @@ fn child(
         // ancestor rename barrier (C's 2026-10-29 negative observation).
         | FILE_LIST_DIRECTORY
         | SYNCHRONIZE
-        | if delete { DELETE } else { 0 };
+        | access;
     // FILE_SHARE_READ alone rejects existing writable/deletable handles as well
     // as future replacements. No FILE_SHARE_DELETE, including for directories.
     let status = unsafe {
@@ -779,7 +805,7 @@ impl Image {
     }
 }
 
-fn elevate(image: Image) -> Outcome {
+fn elevate(image: Image, worker: &str) -> Outcome {
     if let Err(e) = image.check() {
         log::warn!(
             "native cleaner refused stage=controller-image-recheck kind={:?} os_code={:?}",
@@ -790,7 +816,7 @@ fn elevate(image: Image) -> Outcome {
     }
     let verb = wide(OsStr::new("runas"));
     let image_path = wide(&image.path);
-    let args = wide(OsStr::new("--worker"));
+    let args = wide(OsStr::new(worker));
     // Each call owns its COM apartment on this thread. Changed-mode errors
     // fail closed instead of silently borrowing a GUI thread's apartment.
     let hr = unsafe {
@@ -838,7 +864,7 @@ fn elevate(image: Image) -> Outcome {
     }
     let outcome = Outcome::from_code(code);
     log::info!("native cleaner stage=worker-exit child_exit={code} outcome={outcome:?}");
-    if outcome == Outcome::Refused {
+    if outcome == Outcome::Refused && worker == "--worker" {
         // ShellExecuteExW provides only an exit code, not the elevated child's
         // stderr. Exit 2 here proves neither which preflight failed nor cleanup.
         log::warn!(
@@ -852,7 +878,7 @@ fn elevate(image: Image) -> Outcome {
 
 pub fn launch_current() -> Outcome {
     match Image::current() {
-        Ok(image) => elevate(image),
+        Ok(image) => elevate(image, "--worker"),
         Err(e) => {
             eprintln!("cleaner custody refused: {e}");
             Outcome::Refused
@@ -861,6 +887,10 @@ pub fn launch_current() -> Outcome {
 }
 
 pub fn launch_bundle() -> Outcome {
+    launch_bundled_worker("--worker")
+}
+
+fn launch_bundled_worker(worker: &str) -> Outcome {
     let result = (|| {
         let (sid, _) = token_info()?;
         let exe = std::env::current_exe()?;
@@ -887,7 +917,7 @@ pub fn launch_bundle() -> Outcome {
         }
     })();
     match result {
-        Ok(image) => elevate(image),
+        Ok(image) => elevate(image, worker),
         Err(e) => {
             // This branch runs inside the GUI App. eprintln alone is not routed
             // to its log sink; retain a bounded stage without paths or SID text.

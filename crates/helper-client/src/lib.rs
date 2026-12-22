@@ -53,6 +53,8 @@ pub use manager::{
     HelperManager, HelperStatus, InstallParams, InstallPaths, MaintenanceOutcome,
     MaintenanceUtility, ManagerError, StdSysOps, SysOps, READY_POLL_ATTEMPTS, READY_POLL_DELAY,
 };
+#[cfg(windows)]
+pub use polaris_windows_cleaner::repair_previous_profile;
 pub use privilege::{
     classify_outcome, is_user_cancelled, osascript_escalation, pkexec_escalation, run_escalation,
     uac_escalation, Escalation, EscalationOutcome, Executor, PrivilegeMethod, StdExecutor,

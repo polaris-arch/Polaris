@@ -242,6 +242,7 @@ export function handleProxyErrorEvent(
   }
   if (data.errorCode === 'HELPER_CORE_REGISTRATION_UNAVAILABLE' ||
       data.errorCode === 'HELPER_UPGRADE_REQUIRED' ||
+      data.errorCode === 'HELPER_USER_REGISTRATION_FAILED' ||
       data.errorCode === 'CORE_ADMISSION_EXACT_OBJECT' ||
       data.errorCode === 'CORE_ADMISSION_UNSUPPORTED_CAPABILITY' ||
       data.errorCode === 'CORE_ADMISSION_LOADER_POLICY' ||

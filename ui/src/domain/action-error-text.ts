@@ -24,6 +24,7 @@ export function helperActionErrorText(
     case 'authorizationLaunchFailed': return t('helper.actionError.authorizationLaunchFailed');
     case 'upgradeDeferred': return t('helper.actionError.upgradeDeferred');
     case 'installerFailed': return t('helper.actionError.installerFailed');
+    case 'registrationFailed': return t('helper.actionError.registrationFailed');
     case 'notReady': return t('helper.actionError.notReady');
     default: return t('helper.actionError.failed');
   }

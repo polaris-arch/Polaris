@@ -525,6 +525,22 @@ pub(crate) fn create_current_user_file(path: &Path) -> io::Result<File> {
     scope.create_file(&scope.root().join(leaf), false)
 }
 
+/// App profiles are not recovery stages. Set the TokenUser and the new
+/// object's private DACL directly, independent of parent ACL inheritance.
+pub fn create_profile_entry(path: &Path, directory: bool) -> io::Result<File> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| changed("profile parent absent"))?;
+    let parent = open(parent, true, true)?;
+    create_member(
+        &parent,
+        path,
+        &ProcessIdentity::capture()?.sid,
+        directory,
+        false,
+    )
+}
+
 fn create_member(
     parent: &File,
     path: &Path,

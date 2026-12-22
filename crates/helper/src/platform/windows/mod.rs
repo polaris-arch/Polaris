@@ -57,6 +57,8 @@ pub mod service;
 #[cfg(windows)]
 pub(crate) mod user_data;
 #[cfg(windows)]
+pub use user_data::create_profile_entry;
+#[cfg(windows)]
 pub mod winproc;
 
 // 便利重导出：让 `platform::windows::WinHelper` 等无需钻模块路径。

@@ -1145,6 +1145,18 @@ async fn missing_core_requires_install_and_readback_even_with_an_installed_helpe
         (&absent, Abort, legacy(), Some(code::HELPER_GATE_ABORTED)),
         (&absent, Proceed, legacy(), Some(code::HELPER_CORE_ABSENT)),
         (&old, Proceed, legacy(), Some(code::HELPER_UPGRADE_REQUIRED)),
+        (
+            &absent,
+            HelperGateDecision::RegistrationFailed,
+            legacy(),
+            Some(code::HELPER_USER_REGISTRATION_FAILED),
+        ),
+        (
+            &present,
+            HelperGateDecision::RegistrationFailed,
+            legacy(),
+            None,
+        ),
         (&invalid, Proceed, legacy(), Some(code::HELPER_CORE_INVALID)),
         (
             &unavailable,
@@ -1190,7 +1202,7 @@ async fn missing_core_requires_install_and_readback_even_with_an_installed_helpe
         );
         assert_eq!(
             rt.helper.status_reads_for_tests(),
-            1 + usize::from(registration == legacy() && decision == Proceed),
+            1 + usize::from(registration == legacy() && decision != Abort),
         );
         assert_eq!(upgrades.load(Ordering::SeqCst), 0);
         assert!(!rt.status().running);

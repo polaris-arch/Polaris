@@ -400,6 +400,8 @@ pub mod key {
     #[cfg(desktop)]
     mod desktop {
         pub const NATIVE_TRANSFER_PERMISSION: &str = "native.transferPermission";
+        #[cfg(windows)]
+        pub const NATIVE_TRANSFER_AS_USER: &str = "native.transferAsUser";
         pub const NATIVE_TRANSFER_CONFLICT: &str = "native.transferConflict";
         pub const NATIVE_TRANSFER_TAKEOVER: &str = "native.transferTakeover";
         pub const NATIVE_TRANSFER_FAILED: &str = "native.transferFailed";

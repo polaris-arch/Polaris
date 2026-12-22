@@ -51,7 +51,7 @@ it('asks for a fresh preview when the backup changed after preview', () => {
   expect(backupErrorText('changedSincePreview', t)).toBe('translated:backupImport.error.changedSincePreview');
 });
 
-it.each(["invalidInstallation", "tokenWriteFailed", "scriptWriteFailed", "authorizationLaunchFailed", "installerFailed", "upgradeDeferred"])('preserves Helper installation stage %s', code => {
+it.each(["invalidInstallation", "tokenWriteFailed", "scriptWriteFailed", "authorizationLaunchFailed", "installerFailed", "registrationFailed", "upgradeDeferred"])('preserves Helper installation stage %s', code => {
   expect(helperActionErrorText(code as Parameters<typeof helperActionErrorText>[0], t)).toBe(`translated:helper.actionError.${code}`);
 });
 
