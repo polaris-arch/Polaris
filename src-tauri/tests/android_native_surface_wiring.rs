@@ -449,6 +449,49 @@ fn unknown_sources_branch_guides_the_user_and_distinguishes_a_dead_end() {
 }
 
 #[test]
+fn apk_framework_result_precedes_generic_dispatch_and_persists_only_watermark() {
+    let compact = |text: &str| -> String {
+        text.chars().filter(|c| !c.is_whitespace()).collect()
+    };
+    let main = apk_main_activity_source();
+    let callback = kotlin_fn_body(&main, "onActivityResult");
+    assert_eq!(
+        compact(&callback),
+        concat!(
+            "{if(apkPermissionHost?.onActivityResult(requestCode)==true)return",
+            "super.onActivityResult(requestCode,resultCode,data)}",
+        ),
+        "reserved APK results must be consumed before dispatch reaches the generic registry",
+    );
+    let save = kotlin_fn_body(&main, "onSaveInstanceState");
+    assert_eq!(
+        compact(&save),
+        "{apkPermissionHost?.onSaveInstanceState(outState)super.onSaveInstanceState(outState)}",
+        "the APK owner supplies only its own saved-state contribution",
+    );
+    let host = apk_framework_host_source();
+    let host_save = kotlin_fn_body(&host, "onSaveInstanceState");
+    assert_eq!(
+        compact(&host_save),
+        "{out.putInt(WATERMARK,codes.watermark())}",
+        "saved state must not carry pending requests or permission receipts",
+    );
+    let active = compact(&host);
+    assert!(
+        active.contains(concat!(
+            "privatevalcodes=NativeApkSettingsCodes.process.also{codes->",
+            "savedInstanceState?.getInt(WATERMARK)?.let(codes::restoreWatermark)}",
+            "privatevalresults=NativeApkSettingsResults<Request>(codes)",
+        ))
+    );
+    assert_eq!(
+        active.matches("savedInstanceState").count(),
+        2,
+        "saved state may be used only to restore the allocator watermark",
+    );
+}
+
+#[test]
 fn installation_permission_callbacks_cannot_install_or_accept_expired_receipts() {
     let kt = polaris_source_probe::mask_comments(&polaris_source_probe::expect_marker(
         polaris_source_probe::repo_file!(PLUGIN_KT),
