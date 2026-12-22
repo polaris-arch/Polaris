@@ -81,8 +81,9 @@ import { nsisHelperCleanupViolations } from './lib/nsis-helper-cleanup.mjs';
 import { assetMatches, assetNames } from './release-assets.mjs';
 import { verifySelectedCoreManifest } from './lib/core-identity.mjs';
 import { loadReleaseContract, regularPath, releasePayloadMembers, verifyPackagedRelease } from './desktop-core/release-consumer.mjs';
-import { linuxBundleResourceRoot, linuxDebBindingViolations, linuxReleaseResourceRows } from './lib/linux-deb-layout.mjs';
+import { linuxBundleResourceRoot, linuxDebBindingViolations } from './lib/linux-deb-layout.mjs';
 import { generated } from './desktop-core/import-release.mjs';
+import { desktopBundleCoreDirectory, desktopBundleReleaseRows } from './lib/desktop-bundle-layout.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC_TAURI = join(ROOT, 'src-tauri');
@@ -2293,7 +2294,7 @@ function expectedSrsCount() {
  * 它挡的是白名单门的经典假绿：**空目录也满足「没有多余文件」**。
  */
 function payloadAllowRules(label, coreDir, srsCount, releaseContract) {
-  const core = reQuote(coreDir);
+  const core = reQuote(desktopBundleCoreDirectory(coreDir));
   const rules = [
     {
       id: 'core-manifest',
@@ -2360,21 +2361,21 @@ function payloadAllowRules(label, coreDir, srsCount, releaseContract) {
     },
     {
       id: 'core-binary',
-      re: new RegExp(`^_up_/resources/${core}/sing-box(\\.exe)?$`),
+      re: new RegExp(`^${core}/sing-box(\\.exe)?$`),
       min: 1,
       max: 1,
       why: '本平台的 sing-box 内核本体 —— 整个产品的运行前提。恰 1 份：多一份别平台的就是 §10.2 的四平台内核死重回潮。',
     },
     {
       id: 'helper-binary',
-      re: new RegExp(`^_up_/resources/${core}/polaris-helper(\\.exe)?$`),
+      re: new RegExp(`^${core}/polaris-helper(\\.exe)?$`),
       min: 1,
       max: 1,
       why: '特权 helper：缺了 resolve_helper_binary → Err ⇒ TUN / 路由 / DNS 接管整条不可用，而 app 照常启动（2026-08-10 出过三平台静默缺 helper 的货）。',
     },
     {
       id: 'installed-core-manifest',
-      re: new RegExp(`^_up_/resources/${core}/core-manifest\\.json$`),
+      re: new RegExp(`^${core}/core-manifest\\.json$`),
       min: 1,
       max: 1,
       why: 'B2b/B3 本平台安装输入：严格内容 id、完整 core/sidecar 字节和实际 helper 哈希；helper 构建/签名后、App 编译前冻结。',
@@ -2426,7 +2427,7 @@ function payloadAllowRules(label, coreDir, srsCount, releaseContract) {
   if (label === 'linux' || label === 'windows') {
     rules.push({
       id: 'cronet-sidecar',
-      re: new RegExp(`^_up_/resources/${core}/libcronet\\.(so|dll)$`),
+      re: new RegExp(`^${core}/libcronet\\.(so|dll)$`),
       min: 1,
       max: 1,
       why: 'Naive/H3 出站的 Cronet 动态库，核在 initialize 阶段就要它、且必须与核同目录；缺了那两类节点直接起不来。',
@@ -2435,8 +2436,7 @@ function payloadAllowRules(label, coreDir, srsCount, releaseContract) {
   // Legal/source/provenance bytes retain their original reviewed archive paths.
   // No directory-wide exemption for arbitrary files.
   const members = releaseContract ? releasePayloadMembers(releaseContract, coreDir) : [];
-  const rows = label === 'linux' ? linuxReleaseResourceRows(members)
-    : members.map(id => ({ id, member: `_up_/resources/${coreDir}/${id}` }));
+  const rows = desktopBundleReleaseRows(coreDir, members);
   for (const { id, member } of rows) rules.push({
     id: `release-member:${id}`, re: new RegExp(`^${reQuote(member)}$`),
     min: 1, max: 1, releaseMember: true,

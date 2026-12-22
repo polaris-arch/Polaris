@@ -1,6 +1,5 @@
 // Installed paths already used by the Linux package verifier.
 const bundleResources = '_up_/resources';
-const linuxPrefix = `${bundleResources}/linux`;
 const policyMember = '/usr/share/polkit-1/actions/com.polarisarch.polaris.privacy.policy';
 const policySource = 'linux/com.polarisarch.polaris.privacy.policy';
 const controlHooks = [
@@ -15,16 +14,6 @@ export function linuxBundleResourceRoot({ productName }) {
     throw new Error('tauri.conf.json productName must be a non-empty single path component');
   }
   return `usr/lib/${productName}/${bundleResources}`;
-}
-
-// Relative to the product library directory, in both DEB and AppImage.
-export function linuxReleaseResourceRows(releaseMembers) {
-  if (new Set(releaseMembers).size !== releaseMembers.length || releaseMembers.some(name =>
-    typeof name !== 'string' || !name.startsWith('core-release/') || /[\\\x00-\x1f]/.test(name) ||
-    name.split('/').some(part => !part || part === '.' || part === '..'))) {
-    throw new Error('Invalid Linux release resource member');
-  }
-  return releaseMembers.map(id => ({ id, member: `${linuxPrefix}/${id}` }));
 }
 
 export function linuxDebBindingViolations(config) {

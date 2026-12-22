@@ -11,6 +11,7 @@ import { basename, dirname, isAbsolute, join, parse as parsePath, relative, reso
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { requireGraph as demand } from './desktop-core/source-graph.mjs';
+import { desktopBundleCoreDirectory } from './lib/desktop-bundle-layout.mjs';
 import { buildPortableZip, inspectBoundNsis, inspectPortableZip, memberKey } from './lib/formal-package-selection.mjs';
 import { MAX_LISTING, MAX_STDERR, now, parse, startCustody, streamChild, wire, withHolds } from './lib/windows-package-custody.mjs';
 
@@ -269,7 +270,7 @@ export function forPackage(custody) {
     names(Object.keys(resources));
     for (const name of ['core-manifest.json', ...legal.map(name => '_up_/' + name),
       ...['core-manifest.json', 'polaris-helper.exe', 'polaris-helper-setup.exe', 'sing-box.exe', 'libcronet.dll']
-        .map(name => '_up_/resources/win/' + name)]) {
+        .map(name => desktopBundleCoreDirectory('win') + '/' + name)]) {
       demand(resources[name]?.bytes > 0, 'required source missing: ' + name);
     }
     demand(Object.values(resources).reduce((sum, row) => sum + row.bytes, 0) <= MAX_TOTAL, 'source inventory total budget exceeded');

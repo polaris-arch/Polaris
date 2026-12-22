@@ -47,6 +47,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyPackagedRelease } from './desktop-core/release-consumer.mjs';
 import { verifySelectedCoreManifest } from './lib/core-identity.mjs';
+import { desktopBundleCoreDirectory } from './lib/desktop-bundle-layout.mjs';
 
 const fail = (message, status = 1) => { throw Object.assign(new Error(message), { status }); };
 // Unreadable bytes count as different, as `cmp -s` reports them.
@@ -132,7 +133,7 @@ export function main(argv, run = spawnSync, verifyRelease = verifyPackagedReleas
 
     // Verify the exact pre-compilation installation metadata and helper/core bytes.
     const coreKey = basename(dirname(coreRef));
-    verifySelectedCoreManifest(join(res, '_up_', 'resources', coreKey), dirname(coreRef), coreKey);
+    verifySelectedCoreManifest(join(res, desktopBundleCoreDirectory(coreKey)), dirname(coreRef), coreKey);
 
     console.log(`macos-nested-code: Contents/Resources 下 ${count} 个 Mach-O 已逐个判定；内核 ${coreSeen} 份与源内核逐字节相同（其中未签名的 x86_64 ${coreUnsigned} 份，其余签名有效），polaris-helper ${helperSeen} 份签名有效`);
     return 0;
