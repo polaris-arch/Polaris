@@ -182,3 +182,20 @@ export function normalizeSelectOptions(
   }
   return opts;
 }
+
+/** Keep an imported engine visible without offering it for new selections on another platform. */
+export function tlsEngineSelectOptions(
+  options: readonly SelectOption[],
+  current: FormValue,
+  platform?: 'mac' | 'win' | 'lin',
+): readonly SelectOption[] {
+  // Mirrors builder/outbound_helpers.rs::should_emit_tls_engine. Mobile uses Go.
+  const nativeEngine = platform === 'win' ? 'windows' : platform === 'mac' ? 'apple' : undefined;
+  const available = options.filter(([value]) => value === '' || value === nativeEngine)
+    .map((option): SelectOption => option[0] === '' && current === 'go' ? ['go', option[1]] : option);
+  if (typeof current !== 'string' || current === '' || available.some(([value]) => value === current)) {
+    return available;
+  }
+  const savedLabel = options.find(([value]) => value === current)?.[1] ?? current;
+  return [...available, [current, savedLabel, true]];
+}

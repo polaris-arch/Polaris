@@ -219,6 +219,10 @@ describe('⑤ 渲染：逐协议、逐字段真的画出来（字段表与分组
           expect(html, `${proto} 的桌面专用系统接口开关出现在移动端`).not.toContain(tx(f.label));
           continue;
         }
+        if (f.k === 'engine') {
+          expect(html).not.toContain(tx(f.label));
+          continue;
+        }
         if (f.when !== undefined && !f.when(draft)) continue;
         expect(html, `${proto}.${f.k} 的标签没渲染`).toContain(tx(f.label));
         if (f.hint !== undefined) {
@@ -269,6 +273,25 @@ describe('⑤ 渲染：逐协议、逐字段真的画出来（字段表与分组
       expect(html, proto).toContain(tx('node.field.certPkSha256'));
       expect(html, proto).toContain(tx('mobileHelp.certPin'));
     }
+  });
+
+  it('keeps an imported TLS engine on save and allows an explicit return to the default', async () => {
+    const saved: ServerConfig = {
+      id: 'engine', name: 'work', address: 'proxy.example', port: 443,
+      protocol: 'trojan', security: 'tls', password: 'secret', tlsSettings: { engine: 'windows' },
+    };
+    const html = renderEdit(saved);
+    expect(html).toContain(tx('node.field.tlsEngineSavedUnavailable'));
+    expect(html).toMatch(/<option (?=[^>]*value="windows")(?=[^>]*disabled="")[^>]*>/);
+    expect(html).toContain('<option value="">go</option>');
+    expect(html).not.toContain('Apple (Network.framework)');
+
+    await submitEdit(saved);
+    expect(probe.save.mock.lastCall?.[0].servers[0]?.tlsSettings?.engine).toBe('windows');
+
+    probe.draftPatch = { engine: '' };
+    await submitEdit(saved);
+    expect(probe.save.mock.lastCall?.[0].servers[0]?.tlsSettings?.engine).toBeUndefined();
   });
 
   it('custom：内核兼容性探测按钮在场，其它协议不画', () => {

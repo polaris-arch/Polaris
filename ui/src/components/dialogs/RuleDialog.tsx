@@ -477,9 +477,10 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
       {/* 匹配条件（多条件 AND/OR） */}
       <div className="fld">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <label className="fld-l" style={{ margin: 0 }}>
+          <span className="fld-l" style={{ margin: 0 }}>
             {t('rules.conditions')}
-          </label>
+            <InfoIcon tip={t('rules.conditionsHint')} triggerLabel={t('common.viewDetails', { title: t('rules.conditions') })} />
+          </span>
           {conds.length >= 2 && (
             <div className="form-tabs" data-form-segments role="group" aria-label={t('rules.combineMode')}>
               {/* 裸 AND/OR 对非技术用户无信息量（且与 hover 卡上的中文「全部满足 / 满足任一」是
@@ -549,9 +550,6 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
             <span>{t('rules.addCondition')}</span>
           </button>
         )}
-        <div className="card-sub" style={{ marginTop: 8 }}>
-          {t('rules.conditionsHint')}
-        </div>
       </div>
 
       {/* 生效网络（spec §6.1）：放在效果区上方；字段不进 RULE_TYPES 描述符表（那张表只管条件类型）。 */}

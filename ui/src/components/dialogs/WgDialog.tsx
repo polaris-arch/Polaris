@@ -131,6 +131,7 @@ function WgForm({ instanceId, base, onAdded }: { instanceId: string; base?: Serv
   const fields = desktopMeshFields(
     wgSpec(draft, base, detourOpts, interfaceOpts), shellPlatformFromDataOs(), proxyModeType, base?.wireguardSettings?.reverseMesh === true
   );
+  const systemInterface = desktopSystemInterfaceRequested(fields, proxyModeType, draft.reverseMesh === true);
 
   const onParse = () => {
     const d = parseConfToDraft(confText);
@@ -195,7 +196,7 @@ function WgForm({ instanceId, base, onAdded }: { instanceId: string; base?: Serv
     }
     const policy = normalizeMeshInboundPolicy(meshPolicy);
     const policyError = !isWarpDraft(draft, base)
-      ? meshInboundPolicyError(policy, 'wireguard', splitCsv(draft.localAddress))
+      ? meshInboundPolicyError(policy, 'wireguard', splitCsv(draft.localAddress), systemInterface)
       : null;
     if (policyError) {
       setSrc('manual');
@@ -357,7 +358,7 @@ function WgForm({ instanceId, base, onAdded }: { instanceId: string; base?: Serv
                 children: !isWarpDraft(draft, base) && <MeshInboundPolicyEditor
                   idPrefix="wg"
                   value={meshPolicy}
-                  systemInterfaceRequested={desktopSystemInterfaceRequested(groups.routing, proxyModeType, draft.reverseMesh === true)}
+                  systemInterfaceRequested={systemInterface}
                   onChange={(next) => { setMeshPolicy(next); setDirty(true); }}
                 /> },
               { id: 'advanced', label: t('node.formGroup.advanced'), fields: groups.advanced },

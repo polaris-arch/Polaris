@@ -347,7 +347,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
       return;
     }
     const policy = normalizeMeshInboundPolicy(meshPolicy);
-    const policyError = isMeshTunnelNodeProtocol(proto) ? meshInboundPolicyError(policy, proto) : null;
+    const policyError = isMeshTunnelNodeProtocol(proto) ? meshInboundPolicyError(policy, proto, [], systemInterface) : null;
     if (policyError) {
       revealFormGroup('routing');
       toast.error(t(policyError));
@@ -465,6 +465,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
     .filter((group) => group.id === 'basic' || group.id === 'transport')
     .flatMap((group) => group.fields);
   const routingFields = groups.find((group) => group.id === 'routing')?.fields ?? [];
+  const systemInterface = desktopSystemInterfaceRequested(routingFields, proxyModeType, draft.sysIface === true, 'sysIface');
   const advancedFields = groups.find((group) => group.id === 'advanced')?.fields ?? [];
   const middleGroups = groups.filter((group) => group.id !== 'basic' && group.id !== 'advanced');
   const groupTitle = (group: NodeFieldGroupId) =>
@@ -683,7 +684,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
                     ? <MeshInboundPolicyEditor
                         idPrefix="node"
                         value={meshPolicy}
-                        systemInterfaceRequested={desktopSystemInterfaceRequested(routingFields, proxyModeType, draft.sysIface === true, 'sysIface')}
+                        systemInterfaceRequested={systemInterface}
                         onChange={(next) => { setMeshPolicy(next); setDirty(true); }}
                       />
                     : undefined }]

@@ -1,17 +1,20 @@
 /** Desktop mesh inbound policy editor; the pure submit boundary is shared with mobile. */
 import { useTranslation } from 'react-i18next';
 import type { MeshInboundGrant, MeshInboundPolicy } from '@/contracts/types';
+import { InfoIcon } from '../InfoIcon';
 import { Csel } from './Csel';
+import { meshInboundHelp } from './mesh-inbound-policy';
 export { normalizeMeshInboundPolicy, meshInboundPolicyError, applyMeshInboundPolicy } from './mesh-inbound-policy';
 
 const split = (text: string): string[] => text.split(/[\n,]/).map((part) => part.trim());
 const emptyGrant = (): MeshInboundGrant => ({ sourceCidrs: [], network: 'tcp', ports: [], target: 'local' });
 
-export function MeshInboundPolicyEditor({ value, onChange, idPrefix, systemInterfaceRequested }: {
+export function MeshInboundPolicyEditor({ value, onChange, idPrefix, systemInterfaceRequested, tailscale = false }: {
   value: MeshInboundPolicy | undefined;
   onChange: (next: MeshInboundPolicy | undefined) => void;
   idPrefix: string;
   systemInterfaceRequested: boolean;
+  tailscale?: boolean;
 }) {
   const { t } = useTranslation();
   const mode = value?.mode ?? 'legacy';
@@ -21,8 +24,13 @@ export function MeshInboundPolicyEditor({ value, onChange, idPrefix, systemInter
   });
   return (
     <div className="fld">
-      <div className="fld-l">{t('meshInbound.title')}</div>
-      <Csel
+      <div className="fld-l fld-l-info">
+        <span>{t('meshInbound.title')}</span>
+        <InfoIcon tip={meshInboundHelp(t, tailscale, systemInterfaceRequested)} triggerLabel={t('common.viewDetails', { title: t('meshInbound.title') })} />
+      </div>
+      {systemInterfaceRequested && !value ? (
+        <div className="card-sub">{t('meshInbound.systemManaged')}</div>
+      ) : <Csel
         id={`${idPrefix}-mesh-inbound-mode`}
         ariaLabel={t('meshInbound.title')}
         value={mode}
@@ -32,15 +40,12 @@ export function MeshInboundPolicyEditor({ value, onChange, idPrefix, systemInter
           { value: 'allowlist', label: t('meshInbound.allowlist') },
         ]}
         onChange={(next) => onChange(next === 'legacy' ? undefined : next === 'block' ? { mode: 'block' } : { mode: 'allowlist', rules: [] })}
-      />
-      {systemInterfaceRequested && value ? (
+      />}
+      {systemInterfaceRequested && value && (
         <div className="warn-line" role="status">{t('errors.meshInboundSystemInterface')}</div>
-      ) : (
-        <div className="card-sub form-inline-note">{t('meshInbound.systemBoundary')}</div>
       )}
-      <div className="card-sub form-inline-note">{t('meshInbound.pendingApply')}</div>
       {mode === 'allowlist' && <>
-        <div className="card-sub form-inline-note">{t('meshInbound.emptyBlocks')}</div>
+        {rules.length === 0 && <div className="warn-line" role="status">{t('meshInbound.emptyBlocks')}</div>}
         {rules.map((rule, index) => <div key={index} className="fld">
           <div className="fld-l">{t('meshInbound.rule', { number: index + 1 })}</div>
           <label className="fld-l" htmlFor={`${idPrefix}-mesh-source-${index}`}>{t('meshInbound.source')}</label>
@@ -60,11 +65,13 @@ export function MeshInboundPolicyEditor({ value, onChange, idPrefix, systemInter
             value={rule.target} onChange={(target) => edit(index, { ...rule, target: target as MeshInboundGrant['target'], targetCidrs: undefined })}
             options={[{ value: 'local', label: t('meshInbound.local') }, { value: 'forward', label: t('meshInbound.forward') }]} />
           {rule.target === 'forward' && <>
-            <label className="fld-l" htmlFor={`${idPrefix}-mesh-dest-${index}`}>{t('meshInbound.destCidrs')}</label>
+            <div className="fld-l fld-l-info">
+              <label htmlFor={`${idPrefix}-mesh-dest-${index}`}>{t('meshInbound.destCidrs')}</label>
+              <InfoIcon tip={t('meshInbound.forwardBoundary')} />
+            </div>
             <input id={`${idPrefix}-mesh-dest-${index}`} className="input mono" value={(rule.targetCidrs ?? []).join(', ')}
               onChange={(event) => edit(index, { ...rule, targetCidrs: split(event.target.value) })}
               placeholder={t('meshInbound.destCidrsPlaceholder')} />
-            <div className="card-sub form-inline-note">{t('meshInbound.forwardBoundary')}</div>
           </>}
           <button type="button" className="btn ghost sm" onClick={() => onChange({ mode: 'allowlist', rules: rules.filter((_, i) => i !== index) })}>
             {t('meshInbound.remove')}

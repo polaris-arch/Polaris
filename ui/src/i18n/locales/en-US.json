@@ -2392,6 +2392,7 @@
       "stlsSni": "ShadowTLS SNI",
       "tlsEngine": "TLS Engine",
       "tlsEngineHint": "Uses the OS-native TLS stack so the ClientHello fingerprint looks genuine. It only takes effect on the matching platform; the wrong choice is simply not written to the config.",
+      "tlsEngineSavedUnavailable": "Saved · This TLS engine is unavailable on this device",
       "tlsFragment": "TLS Fragmentation",
       "tlsFragmentHint": "Splits the TLS ClientHello to bypass SNI-based blocking. Try it only when the handshake is reset; it adds latency and some servers may reject it. Not available for Hysteria2, TUIC, or NaiveProxy.",
       "udp": "UDP Relay",
@@ -2965,7 +2966,7 @@
     "resolveByNameHint": "Default tailnet name resolution uses one generated node with this option enabled: the selected node first, otherwise the first in configuration order. Managed DNS policies are separate.",
     "retryLogin": "Retry",
     "reverseMesh": "System Access Mode (Kernel Interface)",
-    "reverseMeshHint": "Supported only in TUN mode on macOS/Linux; other cases fall back to userspace. Peer access still needs routing, ACL and firewall permissions. This mode is excluded from node speed tests.",
+    "reverseMeshHint": "Only one Tailscale node can use System mode in a run. Requires TUN on macOS or Linux. Routes, network permissions and firewall rules still apply. This node is excluded from speed tests.",
     "routes": "Subnets Routed Through This Node",
     "settingsTitle": "Tailscale Settings",
     "signIn": "Log In",
@@ -3006,7 +3007,6 @@
     "loginSessionReadFailed": "Could not read the previous login session. New authorization was not started. Try again.",
     "loginProgressReadFailed": "Could not check this authorization result yet. Authorization may still be in progress; returning to the app will retry",
     "loginStateUnknown": "The previous login state is unverified. It will be checked again before submitting an auth key; a failed check will not switch accounts.",
-    "systemInstanceBoundary": "Only one Tailscale node can use System mode in a run.",
     "userspaceCoexistenceHint": "You can add multiple userspace nodes; check their ranges and routes before using them together. Successful name resolution does not isolate overlapping IP addresses."
   },
   "warp": {
@@ -3100,7 +3100,7 @@
     "legacy": "Existing Behavior (No Local Restriction)",
     "block": "Block Tunnel-Delivered Connections",
     "allowlist": "Allow Specified Connections Only",
-    "systemBoundary": "Limits only TCP/UDP and DNS passed through Polaris. Explicit block or allowlist policies cannot be used with System mode; System needs an external firewall.",
+    "systemBoundary": "Turn off this node’s system interface to use a local inbound policy.",
     "emptyBlocks": "An empty allowlist blocks all tunnel-delivered connections.",
     "rule": "Grant {{number}}",
     "source": "Source CIDR",
@@ -3122,7 +3122,9 @@
     "portInvalid": "Each grant needs a valid destination port or range.",
     "targetInvalid": "Enter a valid destination CIDR. Use the local-service scope for loopback addresses.",
     "udp53": "The core handles UDP 53 through its DNS path, so this policy cannot grant it. Remove the port or use TCP.",
-    "tsBoundary": "Tailscale built-in services (file reception, SSH and DNS) remain controlled by the tailnet."
+    "tsBoundary": "Tailscale built-in services (file reception, SSH and DNS) remain controlled by the tailnet.",
+    "boundary": "Limits only tunnel-forwarded TCP/UDP connections and DNS resolution.",
+    "systemManaged": "The system firewall handles inbound traffic in System mode"
   },
   "mobileNav": {
     "home": "Home",
@@ -3374,7 +3376,6 @@
     "derpServers": "One hostname or single-line JSON per line; hostname must match the certificate.",
     "onDemand": "Pauses when unreferenced; paused Tailscale disables MagicDNS and cannot receive Taildrop.",
     "wgDetour": "Detour must support UDP; failure does not fall back to a direct connection.",
-    "reverseMesh": "Requires TUN; unsupported on Windows. Otherwise falls back to userspace; speed tests are disabled.",
     "tsDetour": "Control plane and DERP require TCP; detour failure never falls back to direct.",
     "tsListenPort": "Peer-to-peer UDP port; empty selects randomly. A fixed port allows router port mapping.",
     "tsResolveByName": "Default tailnet name resolution uses one candidate: the selected node, otherwise the first.",
@@ -3392,11 +3393,6 @@
     "measuredCounts": "Succeeded {{ok}} · Failed {{failed}}",
     "skippedCount": "Skipped {{count}}",
     "pendingCount": "Unfinished {{count}}"
-  },
-  "mobileMeshInbound": {
-    "boundary": "Limits only tunnel-forwarded TCP/UDP connections and DNS resolution.",
-    "boundaryTs": "Limits only TCP/UDP and DNS forwarded by Polaris; Tailscale built-in services remain governed by tailnet permissions.",
-    "applySummary": "The current policy stays in effect until updated."
   },
   "mobileMeshRouteEvidence": {
     "title": "Mesh Range Report",

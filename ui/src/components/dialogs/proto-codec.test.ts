@@ -21,8 +21,10 @@ import type { ServerConfig } from '@/contracts/types';
 vi.mock('./Csel', async () => {
   const { createElement: h } = await import('react');
   return {
-    Csel: (props: { options: readonly { value: string }[] }) =>
-      h('div', { 'data-opts': props.options.map((o) => o.value).join('|') }),
+    Csel: (props: { options: readonly { value: string; disabled?: boolean }[] }) => h('div', {
+      'data-opts': props.options.map((o) => o.value).join('|'),
+      'data-disabled-opts': props.options.filter((o) => o.disabled).map((o) => o.value).join('|'),
+    }),
   };
 });
 import { protoCodec, ProtoCodecError } from './proto-codec';
@@ -2084,6 +2086,30 @@ describe('parseNumberField（R2：清空归 undefined 非 0）', () => {
 });
 
 describe('toCselOptions（FieldSpec select → Csel 选项）', () => {
+  it('offers only local TLS engines and keeps a foreign saved choice disabled', () => {
+    const spec = allFields('trojan').find((f) => f.k === 'engine');
+    if (!spec) throw new Error('TLS engine field is missing');
+    let platform = 'win';
+    vi.stubGlobal('document', { documentElement: { getAttribute: () => platform } });
+    const renderEngine = (value: string) => renderToStaticMarkup(
+      createElement(FieldRenderer, { spec, value, onChange: () => {} }),
+    );
+    try {
+      expect(renderEngine('')).toContain('data-opts="|windows"');
+      expect(renderEngine('go')).toContain('data-opts="go|windows"');
+      platform = 'mac';
+      expect(renderEngine('')).toContain('data-opts="|apple"');
+      const foreign = renderEngine('windows');
+      expect(foreign).toContain('data-opts="|apple|windows"');
+      expect(foreign).toContain('data-disabled-opts="windows"');
+      expect(foreign).toContain('class="warn-line"');
+      platform = 'lin';
+      expect(renderEngine('')).toBe('');
+      expect(renderEngine('apple')).toContain('data-opts="|apple"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('点分选项标签经翻译器解析，技术字面量保持原样', () => {
     const t = (key: string) => ({ 'common.default': 'Default' })[key] ?? key;
     expect(toCselOptions([['', 'common.default'], ['tcp', 'TCP']], undefined, t)).toEqual([

@@ -5,6 +5,7 @@ import { revealElement, useRevealAfterCommit } from '@/components/reveal';
 import { MobileInfo } from '../MobileInfo';
 import { MobileSelect } from '../MobileSelect';
 import { FormGroup } from './FormGroup';
+import { meshInboundHelp } from '@/components/dialogs/mesh-inbound-policy';
 
 const split = (text: string): string[] => text.split(/[\n,]/).map((part) => part.trim());
 const emptyGrant = (): MeshInboundGrant => ({ sourceCidrs: [], network: 'tcp', ports: [], target: 'local' });
@@ -40,7 +41,6 @@ export function MeshInboundPolicyFields({ value, onChange, errorKey, errorVersio
   });
 
   return <div ref={section}>
-    <p className="m-form-hint">{t(protocol === 'tailscale' ? 'mobileMeshInbound.boundaryTs' : 'mobileMeshInbound.boundary')}</p>
     <FormGroup title={`${t('meshInbound.title')} · ${t(modeKey)}`} open={open}
       onToggle={() => {
         const willOpen = !open;
@@ -48,7 +48,8 @@ export function MeshInboundPolicyFields({ value, onChange, errorKey, errorVersio
         setOpen(willOpen);
       }}>
       <div className="m-form-row">
-        <label className="m-form-label" htmlFor={`${idPrefix}-mesh-mode`}>{t('meshInbound.title')}</label>
+        <MobileInfo title={t('meshInbound.title')} details={meshInboundHelp(t, protocol === 'tailscale')}
+          summary={<label className="m-form-label" htmlFor={`${idPrefix}-mesh-mode`}>{t('meshInbound.title')}</label>} />
         <MobileSelect id={`${idPrefix}-mesh-mode`} className="m-form-select" value={mode}
           onChange={(event) => onChange(event.target.value === 'legacy' ? undefined
             : event.target.value === 'block' ? { mode: 'block' } : { mode: 'allowlist', rules: [] })}>
@@ -56,8 +57,6 @@ export function MeshInboundPolicyFields({ value, onChange, errorKey, errorVersio
           <option value="block">{t('meshInbound.block')}</option>
           <option value="allowlist">{t('meshInbound.allowlist')}</option>
         </MobileSelect>
-        <div className="m-form-hint"><MobileInfo title={t('meshInbound.title')}
-          summary={t('mobileMeshInbound.applySummary')} details={t('meshInbound.pendingApply')} /></div>
         {errorKey && <p className="m-form-err" role="alert">{t(errorKey)}</p>}
       </div>
       {mode === 'allowlist' && <>
@@ -92,11 +91,11 @@ export function MeshInboundPolicyFields({ value, onChange, errorKey, errorVersio
               </MobileSelect>
             </div>
             {rule.target === 'forward' && <div className="m-mesh-policy-field full">
-              <label className="m-form-label" htmlFor={`${idPrefix}-dest-${index}`}>{t('meshInbound.destCidrs')}</label>
+              <MobileInfo title={t('meshInbound.destCidrs')} details={t('meshInbound.forwardBoundary')}
+                summary={<label className="m-form-label" htmlFor={`${idPrefix}-dest-${index}`}>{t('meshInbound.destCidrs')}</label>} />
               <input id={`${idPrefix}-dest-${index}`} className="m-form-input mono"
                 value={(rule.targetCidrs ?? []).join(', ')} placeholder={t('meshInbound.destCidrsPlaceholder')}
                 onChange={(event) => edit(index, { ...rule, targetCidrs: split(event.target.value) })} />
-              <p className="m-form-hint">{t('meshInbound.forwardBoundary')}</p>
             </div>}
           </div>
           <button type="button" className="m-form-btn m-mesh-policy-action" onClick={() => onChange({ mode: 'allowlist', rules: rules.filter((_, i) => i !== index) })}>

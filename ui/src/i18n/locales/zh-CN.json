@@ -2392,6 +2392,7 @@
       "stlsSni": "ShadowTLS SNI",
       "tlsEngine": "TLS 引擎",
       "tlsEngineHint": "用系统原生 TLS 栈让 ClientHello 指纹更真。仅在对应平台运行时生效，跨平台选错档不会下发。",
+      "tlsEngineSavedUnavailable": "已保存 · 此设备不支持该 TLS 引擎",
       "tlsFragment": "TLS 分片",
       "tlsFragmentHint": "拆分 TLS ClientHello 以绕过按 SNI 阻断。仅在握手被重置时尝试；会增加延迟，且部分服务端可能拒绝。Hysteria2、TUIC 与 NaiveProxy 不适用。",
       "udp": "UDP 中继",
@@ -2965,7 +2966,7 @@
     "resolveByNameHint": "默认 tailnet 名解析只用一个已生成且开启此项的节点：优先当前选中节点，否则按配置顺序取首个。受管 DNS 策略另行决定。",
     "retryLogin": "重试",
     "reverseMesh": "System 接入模式（内核接口）",
-    "reverseMeshHint": "仅 macOS/Linux 的 TUN 模式支持；其他情况降级为用户态。对端访问仍需路由、ACL 和防火墙授权。此模式不参与节点测速。",
+    "reverseMeshHint": "同一次运行最多一个 Tailscale System 节点。仅支持 macOS 和 Linux 的 TUN 模式。访问仍受路由、组网权限和系统防火墙限制。开启后不参与测速。",
     "routes": "经此节点路由的网段",
     "settingsTitle": "Tailscale 设置",
     "signIn": "登录",
@@ -3006,7 +3007,6 @@
     "loginSessionReadFailed": "无法读取旧登录会话，未发起新的授权。请重试。",
     "loginProgressReadFailed": "暂时无法核对本次授权结果。授权可能仍在进行；返回应用时会重试",
     "loginStateUnknown": "旧登录状态暂无法确认；提交 Auth Key 前会重新读取，读取失败则不会更换账号。",
-    "systemInstanceBoundary": "同一次运行最多一个 Tailscale System 节点。",
     "userspaceCoexistenceHint": "用户态可添加多个节点；并用前请核对网段和路由。名称解析成功不代表重叠 IP 已隔离。"
   },
   "warp": {
@@ -3100,7 +3100,7 @@
     "legacy": "现有行为（未启用本地限制）",
     "block": "拒绝隧道转交的连接",
     "allowlist": "只允许指定连接",
-    "systemBoundary": "仅限制 Polaris 转交的 TCP/UDP 与 DNS。显式拒绝或允许列表策略不能与 System 同用；System 需外部防火墙。",
+    "systemBoundary": "使用本地入站策略前，请先关闭此节点的系统接口。",
     "emptyBlocks": "允许列表为空时，所有隧道转交的连接均被拒绝。",
     "rule": "授权规则 {{number}}",
     "source": "来源 CIDR",
@@ -3122,7 +3122,9 @@
     "portInvalid": "每条规则必须填写合法的目标端口或范围。",
     "targetInvalid": "请填写合法的目标 CIDR；回环地址请改选“隧道地址对应的本机服务”。",
     "udp53": "UDP 53 由内核 DNS 路径处理，不能通过此策略授权；请移除该端口或改用 TCP。",
-    "tsBoundary": "Tailscale 内置服务（文件接收、SSH、DNS）仍由 tailnet 控制。"
+    "tsBoundary": "Tailscale 内置服务（文件接收、SSH、DNS）仍由 tailnet 控制。",
+    "boundary": "仅限制隧道转交的 TCP/UDP 连接及 DNS 解析。",
+    "systemManaged": "System 模式由系统防火墙管理入站"
   },
   "mobileNav": {
     "home": "首页",
@@ -3374,7 +3376,6 @@
     "derpServers": "每行主机名或单行 JSON；主机名须匹配证书。",
     "onDemand": "未被引用时暂停；Tailscale 暂停会停用 MagicDNS，并无法接收 Taildrop。",
     "wgDetour": "前置代理必须支持 UDP；不可用时连接失败，不回落直连。",
-    "reverseMesh": "需 TUN，Windows 不支持；不满足时降级用户态，开启后不测速。",
     "tsDetour": "控制面与 DERP 需要 TCP；前置代理失败时不回落直连。",
     "tsListenPort": "点对点 UDP 端口；留空随机选择，固定端口可用于路由器映射。",
     "tsResolveByName": "默认 tailnet 名解析择一候选：优先当前选择，否则取首个。",
@@ -3392,11 +3393,6 @@
     "measuredCounts": "成功 {{ok}} · 失败 {{failed}}",
     "skippedCount": "未纳入 {{count}}",
     "pendingCount": "未测完 {{count}}"
-  },
-  "mobileMeshInbound": {
-    "boundary": "仅限制隧道转交的 TCP/UDP 连接及 DNS 解析。",
-    "boundaryTs": "仅限制 Polaris 转交的 TCP/UDP 与 DNS；Tailscale 内置服务仍由 tailnet 权限控制。",
-    "applySummary": "更新生效前沿用当前策略。"
   },
   "mobileMeshRouteEvidence": {
     "title": "组网网段报告",

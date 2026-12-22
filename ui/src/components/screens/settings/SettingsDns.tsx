@@ -98,6 +98,9 @@ export default function SettingsDns({
     foreignDns: DNS_FALLBACK.foreignDns,
     enableFakeIp: true,
   };
+  const showSystemDnsTakeover = section !== 'policy' && shellPlatformFromDataOs() !== 'win';
+  const systemDnsTakeoverInactive = config.proxyModeType !== 'tun';
+  const systemDnsReasonId = useId();
 
   // 同一连接内也能交接系统 DNS。按已保存的开关和待应用状态刷新，地址始终取自系统接管报告。
   const proxyRunning = useAppStore((s) => s.proxyStatus?.running ?? false);
@@ -108,6 +111,7 @@ export default function SettingsDns({
   const [displacedResolvers, setDisplacedResolvers] = useState<string[]>([]);
   const resolverColumnWidth = displacedResolvers.reduce((width, address) => Math.max(width, address.length + 1), 24);
   useEffect(() => {
+    if (!showSystemDnsTakeover) return;
     let cancelled = false;
     api.config
       .dnsTakeoverReport()
@@ -121,7 +125,7 @@ export default function SettingsDns({
     return () => {
       cancelled = true;
     };
-  }, [proxyRunning, takeoverEnabled, dnsPending]);
+  }, [showSystemDnsTakeover, proxyRunning, takeoverEnabled, dnsPending]);
 
   function patchDns(patch: Partial<DnsConfig>) {
     void update({ dnsConfig: { ...dns, ...patch } });
@@ -142,7 +146,6 @@ export default function SettingsDns({
   }
 
   const raceStrategy: RaceStrategy = dns.resolveNodeDomainsAhead === false ? 'single' : 'race';
-  const systemDnsTakeoverUnsupported = shellPlatformFromDataOs() === 'win';
 
   /* ── 国内/国外 DNS + 查询超时：本地草稿 + onBlur 提交（契约 L94）──────────────
    * 三个都是文本输入，逐键写盘会在代理运行时按每个字符触发一次整核重启评估，且中间态是非法值。
@@ -463,18 +466,23 @@ export default function SettingsDns({
         </SetRow>
         </>)}
 
-        <SetRowGroup>
-          <SetRow
-            label={t('settings.advanced.takeoverSystemDns')}
-            tip={systemDnsTakeoverUnsupported ? t('settings.dns.takeoverSystemDnsUnsupported') : t('settings.dns.takeoverSystemDnsDesc')}
-          >
-            <Switch checked={dns.takeoverSystemDns !== false}
-              disabled={systemDnsTakeoverUnsupported}
-              tip={systemDnsTakeoverUnsupported ? t('settings.dns.takeoverSystemDnsUnsupported') : undefined}
-              onChange={(v) => { if (!systemDnsTakeoverUnsupported) patchDns({ takeoverSystemDns: v }); }} />
-          </SetRow>
-          {takeoverWarning}
-        </SetRowGroup>
+        {showSystemDnsTakeover && (
+          <SetRowGroup>
+            <SetRow
+              label={t('settings.advanced.takeoverSystemDns')}
+              tip={t('settings.dns.takeoverSystemDnsDesc')}
+              desc={systemDnsTakeoverInactive && (
+                <span className="warn-line" id={systemDnsReasonId}>{t('settings.tun.requiresTun')}</span>
+              )}
+            >
+              <Switch checked={dns.takeoverSystemDns !== false}
+                ineffective={systemDnsTakeoverInactive}
+                describedBy={systemDnsTakeoverInactive ? systemDnsReasonId : undefined}
+                onChange={(v) => patchDns({ takeoverSystemDns: v })} />
+            </SetRow>
+            {takeoverWarning}
+          </SetRowGroup>
+        )}
 
         {/* 乐观 DNS 缓存 → 顶层 dns.optimistic（builder/dns.rs:465，仅 true 时下发）。
             缺省/false=关，故 `=== true` 判定（不能写 `!== false`，那会让存量配置默认显示成开）。 */}

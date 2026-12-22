@@ -449,15 +449,12 @@ export function TsSettingsPanel({
         <p className="m-form-hint">{t('ts.noNode')}</p>
       ) : (
         <>
-          <div className="m-form-hint" data-ts-coexistence>
-            <MobileInfo title={t('ts.settingsTitle')}
-              summary={t('ts.systemInstanceBoundary')}
-              details={t('ts.userspaceCoexistenceHint')} />
-          </div>
           <div className="m-form-row">
-            <label className="m-form-label" htmlFor="mts-settings-name">
-              {t('ts.nodeName')}<span className="m-form-req" aria-hidden>*</span>
-            </label>
+            <MobileInfo title={t('ts.nodeName')} details={t('ts.userspaceCoexistenceHint')} summary={
+              <label className="m-form-label" htmlFor="mts-settings-name">
+                {t('ts.nodeName')}<span className="m-form-req" aria-hidden>*</span>
+              </label>
+            } />
             <input id="mts-settings-name" className="m-form-input" value={name} disabled={busy}
               onChange={(e) => { setName(e.target.value); setErrName(false); setDirty(true); }} />
             {errName && <p className="m-form-err">{t('ts.errName')}</p>}
@@ -492,10 +489,10 @@ export function TsSettingsPanel({
             onChange={(next) => { setMeshPolicy(next); setMeshPolicyError(null); setDirty(true); }} />
 
           <div className="m-form-row">
-            <span className="m-form-label">{t('ts.authKey')}</span>
+            <MobileInfo title={t('ts.authKey')} details={t('ts.authKeyClearHint')}
+              summary={<span className="m-form-label">{t('ts.authKey')}</span>} />
             <p className="m-form-hint" role="status">{t(credentialClearIntent ? 'ts.authKeyClearPending'
               : authKeyStored ? 'ts.authKeySaved' : retainedAuthKeyStored ? 'ts.authKeyRetained' : 'ts.authKeyNone')}</p>
-            <p className="m-form-hint">{t('ts.authKeyClearHint')}</p>
             {(authKeyStored || retainedAuthKeyStored) && !credentialClearIntent && (
               <button type="button" className={`m-form-btn danger${armed === 'ts-authkey-clear' ? ' confirming' : ''}`}
                 disabled={busy || !tsCredentialClearIntent(credentialNode)}

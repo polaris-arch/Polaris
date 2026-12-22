@@ -177,7 +177,7 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   ).map(({ value, label, disabled }) => [value, label, disabled]);
   // 桌面名称随表单草稿保存；移动端已有独立名称输入，其他字段共用 ts-spec。
   const spec: FieldSpec[] = [
-    { t: 'text', k: 'name', label: 'ts.nodeName' },
+    { t: 'text', k: 'name', label: 'ts.nodeName', hint: node ? 'ts.userspaceCoexistenceHint' : undefined },
     ...tsMainSpec(exitOpts, detourOpts, interfaceOpts, t('ts.hostnamePlaceholder')),
   ];
   const setField = (k: string, v: FormValue) => {
@@ -187,6 +187,7 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   const groups = groupTsFields(desktopMeshFields(
     [...spec, ...TS_ADV_SPEC], shellPlatformFromDataOs(), proxyModeType, node?.tailscaleSettings?.reverseMesh === true
   ));
+  const systemInterface = desktopSystemInterfaceRequested(groups.routing, proxyModeType, draft.reverseMesh === true);
 
   const requestClose = () => {
     if (!dirty) {
@@ -246,7 +247,7 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
       return;
     }
     const policy = normalizeMeshInboundPolicy(meshPolicy);
-    const policyError = meshInboundPolicyError(policy, 'tailscale');
+    const policyError = meshInboundPolicyError(policy, 'tailscale', [], systemInterface);
     if (policyError) {
       setFormTab('routing');
       toast.error(t(policyError));
@@ -444,13 +445,6 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
         </div>
       )}
 
-      {node && (
-        <div className="card-sub form-inline-note" data-ts-coexistence>
-          <span>{t('ts.systemInstanceBoundary')}</span>{' '}
-          <InfoIcon tip={t('ts.userspaceCoexistenceHint')} />
-        </div>
-      )}
-
       <FormTabs
         id="ts-settings-form"
         ariaLabel={t('node.formGroup.aria')}
@@ -472,11 +466,11 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
             children: node && <>
               <MeshInboundPolicyEditor
                 idPrefix="ts"
+                tailscale
                 value={meshPolicy}
-                systemInterfaceRequested={desktopSystemInterfaceRequested(groups.routing, proxyModeType, draft.reverseMesh === true)}
+                systemInterfaceRequested={systemInterface}
                 onChange={(next) => { setMeshPolicy(next); setDirty(true); }}
               />
-              <div className="card-sub form-inline-note">{t('meshInbound.tsBoundary')}</div>
             </> },
           { id: 'advanced', label: t('node.formGroup.advanced'), fields: groups.advanced },
         ]}

@@ -8,6 +8,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DnsGroupIcon, DnsServerIcon } from '@/components/Icons';
+import { InfoIcon } from '@/components/InfoIcon';
 import type {
   DnsServerGroup,
   DnsServerKind,
@@ -272,12 +273,15 @@ function DnsServerForm({
             {!builtin && <option value="hosts">{t('settings.dns.serverType_hosts')}</option>}
           </Select>
         </Field>
-        {network && (
+        {network && (bootstrap ? (
+          <Field label={t('settings.dns.serverOutbound')}>
+            <span>{t('settings.dns.outboundDirect')}</span>
+            <div className="card-sub">{t('settings.dns.bootstrapDirectOnly')}</div>
+          </Field>
+        ) : (
           <Field label={t('settings.dns.serverOutbound')} required>
             <Select
-              value={bootstrap ? 'direct' : outbound}
-              disabled={bootstrap}
-              tip={bootstrap ? t('settings.dns.bootstrapDirectOnly') : undefined}
+              value={outbound}
               onChange={(event) => {
                 setOutbound(event.target.value);
                 touch();
@@ -285,15 +289,15 @@ function DnsServerForm({
               aria-label={t('settings.dns.serverOutbound')}
             >
               <option value="direct">{t('settings.dns.outboundDirect')}</option>
-              {!bootstrap && <option value="currentExit">{t('settings.dns.outboundCurrentExit')}</option>}
-              {!bootstrap && (config.servers ?? []).map((node) => (
+              <option value="currentExit">{t('settings.dns.outboundCurrentExit')}</option>
+              {(config.servers ?? []).map((node) => (
                 <option key={node.id} value={`node:${node.id}`}>
                   {t('settings.dns.outboundNode', { name: node.name })}
                 </option>
               ))}
             </Select>
           </Field>
-        )}
+        ))}
       </div>
 
       {network && (
@@ -503,7 +507,11 @@ function DnsGroupForm({
             aria-label={t('settings.dns.groupName')}
           />
         </Field>
-        <Field label={t('settings.dns.groupMode')} required>
+        <Field label={<>
+          {t('settings.dns.groupMode')}
+          <InfoIcon tip={t(mode === 'race' ? 'settings.dns.groupRaceDesc' : 'settings.dns.groupFallbackDesc')}
+            triggerLabel={t('common.viewDetails', { title: t('settings.dns.groupMode') })} />
+        </>} required>
           <Select
             value={mode}
             onChange={(event) => {
@@ -517,11 +525,8 @@ function DnsGroupForm({
           </Select>
         </Field>
       </div>
-      <div className="card-sub">
-        {t(mode === 'race' ? 'settings.dns.groupRaceDesc' : 'settings.dns.groupFallbackDesc')}
-      </div>
       {mode === 'race' && members.length > 0 && memberServers.filter((server) => server.enabled).length < 2 && (
-        <div className="err-line">{t('settings.dns.groupRaceDegraded')}</div>
+        <div className="warn-line" role="status">{t('settings.dns.groupRaceDegraded')}</div>
       )}
 
       <Field

@@ -2,6 +2,14 @@
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import { isValidIpCidr, validateRuleValue } from '@/domain/rules';
 
+export function meshInboundHelp(t: (key: string) => string, tailscale: boolean, system = false): string {
+  return [
+    t(system ? 'meshInbound.systemBoundary' : 'meshInbound.boundary'),
+    tailscale && t('meshInbound.tsBoundary'),
+    t('meshInbound.pendingApply'),
+  ].filter(Boolean).join('\n');
+}
+
 const clean = (values: string[]): string[] => values.map((v) => v.trim()).filter(Boolean);
 const validCidr = (cidr: string): boolean => cidr.includes('/') && isValidIpCidr(cidr);
 const loopbackOnly = (cidr: string): boolean => {
@@ -42,8 +50,10 @@ export function meshInboundPolicyError(
   policy: MeshInboundPolicy | undefined,
   protocol: ServerConfig['protocol'],
   wgAddresses: string[] = [],
+  systemInterfaceRequested = false,
 ): string | null {
   if (!policy) return null;
+  if (systemInterfaceRequested) return 'errors.meshInboundSystemInterface';
   if (!['wireguard', 'tailscale', 'masque-client', 'openconnect', 'openvpn-client', 'ikev2-client'].includes(protocol)) {
     return 'meshInbound.unsupported';
   }

@@ -33,6 +33,8 @@ describe('mesh inbound policy editor boundary', () => {
     expect(meshInboundPolicyError(grant(), 'wireguard', ['10.8.0.1/24'])).toBe('meshInbound.wgHostPrefix');
     expect(meshInboundPolicyError(grant(), 'wireguard', ['10.8.0.1/32'])).toBeNull();
     expect(meshInboundPolicyError({ mode: 'block' }, 'wireguard', [])).toBeNull();
+    expect(meshInboundPolicyError({ mode: 'block' }, 'wireguard', [], true)).toBe('errors.meshInboundSystemInterface');
+    expect(meshInboundPolicyError(undefined, 'tailscale', [], true)).toBeNull();
   });
 
   it('cannot grant DNS UDP53 or pure loopback and unspecified target aliases', () => {
