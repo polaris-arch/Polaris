@@ -16,7 +16,15 @@
  * 仅影响卡片副标题（已连接·实时 IP vs 已登录·上次），由组件层据 proxyRunning 决定文案，不进本派生。
  */
 import type { ServerConfig } from '../contracts/types';
-import type { TailscaleStatusDetails, TailscaleStatusSnapshot } from '../contracts/tailscale-status';
+import type { TailscaleStatusDetails, TailscaleStatusPeer, TailscaleStatusSnapshot } from '../contracts/tailscale-status';
+
+/** Order by presence, then by the capability the picker actually needs, then by device name. */
+export function sortedPeers(peers: readonly TailscaleStatusPeer[], capable: (peer: TailscaleStatusPeer) => boolean) {
+  return [...peers].sort((a, b) =>
+    Number(b.online) - Number(a.online) || Number(capable(b)) - Number(capable(a))
+    || (a.hostName || a.ip).localeCompare(b.hostName || b.ip)
+  );
+}
 
 /** The native snapshot contains every tailnet. Never borrow another endpoint's peers. */
 export function tsNodeStatus(snapshot: TailscaleStatusSnapshot | undefined, serverId: string | undefined) {

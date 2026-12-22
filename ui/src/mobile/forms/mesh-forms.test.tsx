@@ -721,11 +721,8 @@ describe('⑤ 喂参数那一跳：调用点交给函数的就是那条真腿', 
       none: tr('ts.exitNone'),
       custom: tr('common.customEllipsis'),
       inUse: tr('ts.exitInUse'),
-      online: tr('ts.peerOnline'),
-      offline: tr('ts.exitOffline'),
-      notAdvertised: tr('ts.exitNotAdvertised'),
     });
-    expect(opts.map((o) => o[0]), '出口候选里没有那台 peer —— 下面那条会在空气上跑').toContain('gate-router');
+    expect(opts.map((o) => o[0]), '出口候选里没有那台 peer —— 下面那条会在空气上跑').toContain(peers[0].ip);
     const tsHtml = html(
       <MobileFields
         fields={groupTsFields([...tsMainSpec(opts, [], []), ...TS_ADV_SPEC]).basic}
@@ -735,7 +732,8 @@ describe('⑤ 喂参数那一跳：调用点交给函数的就是那条真腿', 
       />,
     );
     expect(tsHtml, 'peer 没有被画成出口候选').toContain('gate-router');
-    expect(tsHtml).toContain(tr('ts.peerOnline'));
+    expect(tsHtml).toContain('data-online="true"');
+    expect(tsHtml).toContain('data-capability="exit"');
     // 反向对照：空 peers 时画不出它（证明上一条量的是候选而不是别处的串）。
     const emptyTs = html(
       <MobileFields
@@ -743,9 +741,6 @@ describe('⑤ 喂参数那一跳：调用点交给函数的就是那条真腿', 
           none: tr('ts.exitNone'),
           custom: tr('common.customEllipsis'),
           inUse: tr('ts.exitInUse'),
-          online: tr('ts.peerOnline'),
-          offline: tr('ts.exitOffline'),
-          notAdvertised: tr('ts.exitNotAdvertised'),
         }), [], []), ...TS_ADV_SPEC]).basic}
         values={initTsDraft(tsNode())}
         onChange={() => {}}

@@ -290,9 +290,6 @@ const L: ExitNodeLabels = {
   none: '<none>',
   custom: '<custom>',
   inUse: '<in-use>',
-  online: '<online>',
-  offline: '<offline>',
-  notAdvertised: '<not-adv>',
 };
 
 function peer(p: Partial<TailscaleStatusPeer> & { hostName: string }): TailscaleStatusPeer {
@@ -324,8 +321,8 @@ describe('TS exit candidates stay within the selected node', () => {
 
   it('keeps another control plane out of choices while retaining a manually saved exit', () => {
     const options = exitNodeOptions(tsNodeStatus(snapshot, 'ts-a')?.peers ?? [], 'manual-a', L);
-    expect(devices(options).map(([value]) => value)).toEqual(['tailnet-a-exit', 'manual-a']);
-    expect(options.map(([value]) => value)).not.toContain('tailnet-b-exit');
+    expect(devices(options).map(([value]) => value)).toEqual([a.ip, 'manual-a']);
+    expect(options.map(([value]) => value)).not.toContain(b.ip);
   });
 
   it('never borrows peers when the selected node has no frame', () => {
@@ -352,12 +349,12 @@ describe('exitNodeOptions：列全部 peer（不再按 exitNodeOption 过滤）'
    */
   it('未广告出口的 peer 也在列表里，且被禁用 + 标注原因', () => {
     const opts = exitNodeOptions([peer({ hostName: 'adv' }), peer({ hostName: 'plain', exitNodeOption: false })], '', L);
-    expect(devices(opts).map((o) => o[0])).toEqual(['adv', 'plain']);
-    expect(disabledOf(opts, 'plain')).toBe(true);
-    expect(labelOf(opts, 'plain')).toContain('<not-adv>');
+    expect(devices(opts).map((o) => o[0])).toEqual(['100.64.0.3', '100.64.0.5']);
+    expect(disabledOf(opts, '100.64.0.5')).toBe(true);
+    expect(devices(opts)[1].slice(3)).toEqual([true, 'nonExit']);
     // 可作出口的那台不禁用、也不带「未广告」注记。
-    expect(disabledOf(opts, 'adv')).toBe(false);
-    expect(labelOf(opts, 'adv')).not.toContain('<not-adv>');
+    expect(disabledOf(opts, '100.64.0.3')).toBe(false);
+    expect(devices(opts)[0].slice(3)).toEqual([true, 'exit']);
   });
 
   it('首尾恒为「无 / 自定义…」，值分别是空串与哨兵', () => {
@@ -371,57 +368,19 @@ describe('exitNodeOptions：列全部 peer（不再按 exitNodeOption 过滤）'
   });
 });
 
-describe('exitNodeOptions：三条注记各自独立叠加', () => {
-  /** 牙：删掉 `if (peer.exitNode) parts.push(labels.inUse)` → 本条转红。 */
-  it('使用中', () => {
-    const opts = exitNodeOptions([peer({ hostName: 'cur', exitNode: true })], '', L);
-    expect(labelOf(opts, 'cur')).toBe('cur · 100.64.0.3 · <in-use> · <online>');
-  });
-
-  it('离线（此前离线 peer 混在候选里，没有任何标记）', () => {
-    const opts = exitNodeOptions([peer({ hostName: 'down', online: false })], '', L);
-    expect(labelOf(opts, 'down')).toBe('down · 100.64.0.4 · <offline>');
-  });
-
-  /** 牙：删掉 `if (!peer.exitNodeOption) parts.push(labels.notAdvertised)` → 本条转红。 */
-  it('未广告出口', () => {
-    const opts = exitNodeOptions([peer({ hostName: 'plain', exitNodeOption: false })], '', L);
-    expect(labelOf(opts, 'plain')).toBe('plain · 100.64.0.5 · <online> · <not-adv>');
-  });
-
-  /**
-   * 牙：把三条改成互斥分支（`else if`）→ 只出现第一条 → 本条转红。
-   * 一台机器可以同时「离线 · 未广告出口」，这正是 上游 注释点名的独立叠加。
-   */
-  it('离线 + 未广告出口同时命中时两条都出现，顺序固定', () => {
-    const opts = exitNodeOptions(
-      [peer({ hostName: 'dead', online: false, exitNodeOption: false })],
-      '',
-      L
-    );
-    expect(labelOf(opts, 'dead')).toBe('dead · 100.64.0.4 · <offline> · <not-adv>');
-  });
-
-  it('三条全中时按「使用中 · 离线 · 未广告出口」排列', () => {
-    const opts = exitNodeOptions(
-      [peer({ hostName: 'x', ip: '100.64.0.9', exitNode: true, online: false, exitNodeOption: false })],
-      '',
-      L
-    );
-    expect(labelOf(opts, 'x')).toBe('x · 100.64.0.9 · <in-use> · <offline> · <not-adv>');
-  });
-
-  it('在线且可作出口的设备也明确显示在线', () => {
-    const opts = exitNodeOptions([peer({ hostName: 'ok', ip: '100.64.0.1' })], '', L);
-    expect(labelOf(opts, 'ok')).toBe('ok · 100.64.0.1 · <online>');
+describe('exitNodeOptions：使用中、在线与出口资格分别呈现', () => {
+  it.each([
+    [true, true, 'exit'], [true, false, 'nonExit'],
+    [false, true, 'exit'], [false, false, 'nonExit'],
+  ] as const)('online=%s, advertised=%s', (online, exitNodeOption, capability) => {
+    const device = peer({ hostName: 'x', ip: '100.64.0.9', exitNode: true, online, exitNodeOption });
+    expect(devices(exitNodeOptions([device], '', L))[0]).toEqual([
+      device.ip, 'x · 100.64.0.9 · <in-use>', !exitNodeOption, online, capability,
+    ]);
   });
 });
 
 describe('exitNodeOptions：当前已配置项恒豁免禁用', () => {
-  /**
-   * 牙：把 `peerDisabled` 里的 `&& !peerMatches(peer, savedExit)` 删掉 → 已配置行被禁用
-   * → 用户既选不回来也看不出为什么 → 本条转红。
-   */
   it('已配置的那台即使没广告出口也可选', () => {
     const opts = exitNodeOptions(
       [peer({ hostName: 'mine', exitNodeOption: false }), peer({ hostName: 'other', exitNodeOption: false })],
@@ -429,25 +388,20 @@ describe('exitNodeOptions：当前已配置项恒豁免禁用', () => {
       L
     );
     expect(disabledOf(opts, 'mine')).toBe(false);
-    expect(disabledOf(opts, 'other')).toBe(true);
+    expect(disabledOf(opts, '100.64.0.5')).toBe(true);
     // 豁免只豁免「能不能选」，不粉饰事实：注记照旧写明未广告出口。
-    expect(labelOf(opts, 'mine')).toContain('<not-adv>');
+    expect(opts.find(([value]) => value === 'mine')?.[4]).toBe('nonExit');
   });
 
-  /** 牙：把 `peerMatches` 的 ip 分支删掉（只比 hostName）→ 本条转红。 */
   it('按 ip 配置也命中（sing-box exit_node 两种写法都合法），且不另生重复行', () => {
     const opts = exitNodeOptions([peer({ hostName: 'nas', ip: '100.64.0.7', exitNodeOption: false })], '100.64.0.7', L);
     expect(devices(opts)).toHaveLength(1);
     // 该行的选项值取「已配置值」，回显✓ 落在设备行上而不是另加一行裸 IP。
     expect(devices(opts)[0][0]).toBe('100.64.0.7');
     expect(disabledOf(opts, '100.64.0.7')).toBe(false);
-    expect(labelOf(opts, '100.64.0.7')).toBe('nas · 100.64.0.7 · <online> · <not-adv>');
+    expect(labelOf(opts, '100.64.0.7')).toBe('nas · 100.64.0.7');
   });
 
-  /**
-   * 牙：把 `peerMatches` 开头的 `if (!saved) return false` 删掉 → ip 为空的 peer 会被
-   * 「空配置值」误命中而豁免掉禁用 → 本条转红。
-   */
   it('未配置（空串）不豁免任何人，含 ip 为空的 peer', () => {
     const opts = exitNodeOptions([peer({ hostName: 'noip', ip: '', exitNodeOption: false })], '', L);
     expect(disabledOf(opts, 'noip')).toBe(true);
@@ -466,7 +420,7 @@ describe('exitNodeOptions：已保存值恒可寻址（Csel 的 value 必须命�
 
   it('手填的 IP（自定义出口存盘后回显）同样补得到行', () => {
     const opts = exitNodeOptions([peer({ hostName: 'a' })], '100.99.99.99', L);
-    expect(opts.map((o) => o[0])).toEqual(['', 'a', '100.99.99.99', EXIT_CUSTOM]);
+    expect(opts.map((o) => o[0])).toEqual(['', '100.64.0.1', '100.99.99.99', EXIT_CUSTOM]);
   });
 
   it('已保存值命中列表里的 peer 时**不**补重复行', () => {
@@ -476,7 +430,7 @@ describe('exitNodeOptions：已保存值恒可寻址（Csel 的 value 必须命�
 
   it('哨兵值 `__custom__` 不当作已保存主机名补行', () => {
     const opts = exitNodeOptions([peer({ hostName: 'a' })], EXIT_CUSTOM, L);
-    expect(opts.map((o) => o[0])).toEqual(['', 'a', EXIT_CUSTOM]);
+    expect(opts.map((o) => o[0])).toEqual(['', '100.64.0.1', EXIT_CUSTOM]);
   });
 });
 
@@ -484,16 +438,16 @@ describe('exitNodeOptions：排序与去重（Csel 靠 value 唯一定位选中�
   it('在线设备在前，同一组内可作出口优先，状态与禁用独立', () => {
     const opts = exitNodeOptions(
       [
-        peer({ hostName: 'z-adv-online' }),
-        peer({ hostName: 'b-plain-online', exitNodeOption: false }),
-        peer({ hostName: 'a-adv-offline', online: false }),
-        peer({ hostName: 'a-plain-offline', online: false, exitNodeOption: false }),
-        peer({ hostName: 'a-adv-online' }),
+        peer({ hostName: 'z-adv-online', ip: '100.64.0.1' }),
+        peer({ hostName: 'b-plain-online', ip: '100.64.0.2', exitNodeOption: false }),
+        peer({ hostName: 'a-adv-offline', ip: '100.64.0.3', online: false }),
+        peer({ hostName: 'a-plain-offline', ip: '100.64.0.4', online: false, exitNodeOption: false }),
+        peer({ hostName: 'a-adv-online', ip: '100.64.0.5' }),
       ],
       '',
       L
     );
-    expect(devices(opts).map((o) => o[0])).toEqual([
+    expect(devices(opts).map((o) => o[1].split(' · ')[0])).toEqual([
       'a-adv-online',
       'z-adv-online',
       'b-plain-online',
@@ -513,17 +467,21 @@ describe('exitNodeOptions：排序与去重（Csel 靠 value 唯一定位选中�
     expect(devices(opts)).toHaveLength(1);
   });
 
-  it('同名不同机时留下的是「可作出口 / 在线」那一台（排序在前，去重取先）', () => {
-    const opts = exitNodeOptions(
-      [
-        peer({ hostName: 'dup', ip: '100.64.0.1', online: false, exitNodeOption: false }),
-        peer({ hostName: 'dup', ip: '100.64.0.2' }),
-      ],
-      '',
-      L
-    );
-    expect(devices(opts)).toHaveLength(1);
-    expect(labelOf(opts, 'dup')).toBe('dup · 100.64.0.2 · <online>');
+  it('同名不同机各用自己的 IP，旧主机名单独回显而不冒充排在前面的设备', () => {
+    const peers = [
+      peer({ hostName: 'dup', ip: '100.64.0.1', online: false, exitNodeOption: false }),
+      peer({ hostName: 'dup', ip: '100.64.0.2' }),
+    ];
+    const initial = devices(exitNodeOptions([peers[1]], '', L))[0][0];
+    expect(initial).toBe('100.64.0.2');
+    expect(labelOf(exitNodeOptions(peers, '', L), initial)).toBe('dup · 100.64.0.2');
+    const opts = exitNodeOptions(peers, 'dup', L);
+    expect(devices(opts)).toEqual([
+      ['100.64.0.2', 'dup · 100.64.0.2', false, true, 'exit'],
+      ['100.64.0.1', 'dup · 100.64.0.1', true, false, 'nonExit'],
+      ['dup', 'dup', true],
+    ]);
+    expect(disabledOf(exitNodeOptions(peers, '100.64.0.1', L), '100.64.0.1')).toBe(false);
   });
 
   it('hostName 缺失退到 ip 作选项值；两者皆空的 peer 无法寻址，只能丢', () => {
@@ -533,7 +491,7 @@ describe('exitNodeOptions：排序与去重（Csel 靠 value 唯一定位选中�
       L
     );
     expect(devices(opts).map((o) => o[0])).toEqual(['100.64.0.8']);
-    expect(labelOf(opts, '100.64.0.8')).toBe('100.64.0.8 · <online>');
+    expect(labelOf(opts, '100.64.0.8')).toBe('100.64.0.8');
     // 「无」那一行的空串值没有被 peer 抢走（否则选「无」等于选那台机器）。
     expect(opts[0]).toEqual(['', '<none>']);
   });

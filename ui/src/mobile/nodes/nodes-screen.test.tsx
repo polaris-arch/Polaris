@@ -1786,6 +1786,9 @@ describe('⑫ 行内颜色角色：延迟分档色 + 角标族', () => {
     expect(html, '「可作出口」角标没挂 exit').toContain('class="mn-pill exit"');
     // 反向对照：非组网行不该出现 exit 那颗（证明上一条不是恒真）。
     expect(render({ rows: [row('y', { isExit: false })] })).not.toContain('mn-pill exit');
+    const lanOnly = render({ rows: [row('lan', { isExit: true, lanOnly: true })] });
+    expect(lanOnly).toContain('class="mn-pill warn">nodes.lanOnly');
+    expect(lanOnly).not.toContain('mn-pill exit');
   });
 
   it('已保存选择以互动色标识，不暗示运行核已经切到该出口', () => {

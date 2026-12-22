@@ -20,6 +20,7 @@
 import {
   useCallback,
   useContext,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -28,6 +29,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { PeerBadges } from '@/shared/PeerBadges';
 import { getControlBoundary } from '@/lib/overlay-position';
 import { ModalContext } from './Modal';
 import { onAnchorScroll, revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
@@ -44,27 +46,12 @@ import {
   getCselAsideSpace,
   flattenCselOptions,
   type CselGroup,
+  type CselOptionLike,
   type CselPosition,
   type Rect,
 } from './csel-logic';
 
-export interface CselOption {
-  value: string;
-  label: string;
-  disabled?: boolean;
-  online?: boolean;
-  /** 下拉行第二层说明；用于协议、端点、出口或禁用原因等资源元信息。 */
-  description?: string;
-  /**
-   * 行首图标（省略 = 不画）。用于让本组件承载的下拉与 `.node-menu` / `.tray-menu` 那两处节点
-   * 选择器**同一套行词汇**（那两处的节点行本就带国旗、策略行本就带 svg，只有这里此前什么都没有）。
-   * 渲染端只负责摆位（`.csel-ico` 定尺寸并复位 prototype 那条 `.sel svg{position:absolute}`
-   * 泄漏，见 styles/index.css），画什么由调用方给。
-   */
-  icon?: ReactNode;
-  /** 危险度（选中即破坏性，如「阻断」）。语义与落类见 csel-logic.ts `CselOptionLike.danger`。 */
-  danger?: boolean;
-}
+export type CselOption = CselOptionLike;
 
 export type { CselGroup } from './csel-logic';
 
@@ -148,7 +135,8 @@ export function Csel({
 
   const [state, setState] = useState<OpenState>({ open: false, rect: null });
   const [pos, setPos] = useState<CselPosition | null>(null);
-  const [active, setActive] = useState(0);
+  const [activeValue, setActiveValue] = useState<string>();
+  const peerValueId = useId();
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(openGroupIds ?? NO_OPEN_GROUPS);
 
   // 扁平选项列表（value↔flatIndex 的单一口径，**与折叠无关**）+ 渲染行（分组时含组头，
@@ -157,7 +145,9 @@ export function Csel({
   const rows = useMemo(() => buildCselRows(options, openGroups), [options, openGroups]);
 
   const currentIndex = flat.findIndex((o) => o.value === value);
-  const currentLabel = currentIndex >= 0 ? flat[currentIndex].label : (placeholder ?? '');
+  const current = flat[currentIndex];
+  // Live lists can reorder between ArrowDown and Enter. Removed options have no active index.
+  const active = state.open ? flat.findIndex((o) => o.value === activeValue) : -1;
   /**
    * 触发器也吃 `danger` —— 菜单里表达不了「已选中的危险项」。
    *
@@ -166,7 +156,7 @@ export function Csel({
    * 描述的「下拉里被选中的那一项在全仓是同一个视觉」就破了。⇒ 选中态的红只能落在触发器上，而
    * 触发器恰恰是菜单关着时（99% 的时间）唯一可见的那一格。
    */
-  const currentDanger = currentIndex >= 0 && flat[currentIndex].danger === true;
+  const currentDanger = current?.danger === true;
 
   const closeMenu = useCallback(() => {
     setState((s) => (s.open ? { open: false, rect: null } : s));
@@ -191,8 +181,8 @@ export function Csel({
     // 折叠态每次开菜单重置（见 openGroupIds 的注释）。
     setOpenGroups(openGroupIds ?? NO_OPEN_GROUPS);
     setState({ open: true, rect: { left: r.left, top: r.top, bottom: r.bottom, width: r.width } });
-    setActive(currentIndex >= 0 ? currentIndex : 0);
-  }, [currentIndex, openGroupIds]);
+    setActiveValue((current ?? flat[0])?.value);
+  }, [current, flat, openGroupIds]);
 
   /** 展开/收起一个可折叠组（多组可同时展开，非手风琴互斥——与 `.mini-menu`/`.node-menu` 同款）。 */
   const scheduleReveal = useRevealAfterCommit();
@@ -340,7 +330,8 @@ export function Csel({
     }
     // LOW-8：↑/↓ 跳过 disabled 选项，禁用行永不落为 active（否则 Enter 在其上是无声 no-op，体感卡死）。
     const key = e.key === 'Unidentified' && e.code === 'Tab' ? 'Tab' : e.key;
-    const { active: next, action } = cselKeyReduce(active, flat.length, key, (i) => flat[i]?.disabled === true);
+    const from = active < 0 && key === 'ArrowUp' ? 0 : active;
+    const { active: next, action } = cselKeyReduce(from, flat.length, key, (i) => flat[i]?.disabled === true);
     if (action === 'close-blur') {
       // The event reaches Modal before React unmounts the options. Exclude them from this Tab's focus order.
       if (ctx && menuRef.current) menuRef.current.inert = true;
@@ -350,7 +341,7 @@ export function Csel({
     if (action === 'none') return;
     e.preventDefault();
     if (action === 'move') {
-      setActive(next);
+      setActiveValue(flat[next]?.value);
       // 落进折叠组 ⇒ 就地展开那一组。组头不在焦点链里（菜单一 Tab 就关），不展开的话折叠组里的
       // 选项对键盘用户是**不可达的死区** —— 折叠是给鼠标省滚动的，不该顺手把一批节点藏死。
       const gid = cselGroupIdAt(options, next);
@@ -417,7 +408,7 @@ export function Csel({
         }
         return (
           <button
-            key={`opt-${row.flatIndex}`}
+            key={row.opt.online === undefined ? `opt-${row.flatIndex}` : `peer-${row.opt.value}`}
             type="button"
             className={`csel-opt${row.opt.value === value ? ' on' : ''}${row.flatIndex === active ? ' active' : ''}${row.opt.disabled ? ' disabled' : ''}${row.opt.danger ? ' danger' : ''}`}
             role="option"
@@ -425,7 +416,7 @@ export function Csel({
             aria-disabled={row.opt.disabled || undefined}
             data-online={row.opt.online}
             onClick={() => choose(row.flatIndex)}
-            onMouseMove={() => setActive(row.flatIndex)}
+            onMouseMove={() => setActiveValue(row.opt.value)}
           >
             {row.opt.icon}
             {/* `.csel-lbl`：有图标时 label 不再是 `:first-child`，prototype.css:1540 那条
@@ -434,6 +425,7 @@ export function Csel({
             <span className={`csel-lbl${row.opt.description ? ' has-description' : ''}`}>
               <span className="csel-primary">{row.opt.label}</span>
               {row.opt.description && <span className="csel-description">{row.opt.description}</span>}
+              {row.opt.online !== undefined && <PeerBadges online={row.opt.online} capability={row.opt.capability} />}
             </span>
             <svg className="csel-ck" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4}>
               <path d="M5 12l5 5 9-11" />
@@ -456,6 +448,7 @@ export function Csel({
         aria-haspopup="listbox"
         aria-expanded={state.open}
         aria-label={ariaLabel}
+        aria-describedby={ariaLabel && current?.online !== undefined ? peerValueId : undefined}
         onClick={(e) => {
           e.preventDefault();
           if (state.open) closeMenu();
@@ -464,7 +457,11 @@ export function Csel({
         onKeyDown={onTriggerKeyDown}
       >
         {leadingIcon && <span className="csel-leading-icon" aria-hidden="true">{leadingIcon}</span>}
-        <span className="csv">{currentLabel}</span>
+        <span className="csv" id={current?.online !== undefined ? peerValueId : undefined}>
+          {current?.label ?? placeholder ?? ''}
+          {current?.online !== undefined && current.description && ` · ${current.description}`}
+          {current?.online !== undefined && <PeerBadges compact online={current.online} capability={current.capability} />}
+        </span>
         <svg className="csel-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
           <path d="M6 9l6 6 6-6" />
         </svg>

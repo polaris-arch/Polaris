@@ -1,0 +1,26 @@
+.peer-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block-start: 4px;
+}
+.peer-badges > span {
+  max-inline-size: 100%;
+  border-radius: var(--r-pill, 999px);
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: hsl(var(--surface-3));
+  color: hsl(var(--fg-dim));
+}
+.peer-badges > .online {
+  background: hsl(var(--ok-weak));
+  color: hsl(var(--ok));
+}
+.peer-badges > .capable {
+  background: hsl(var(--flow-weak));
+  color: hsl(var(--flow-hi));
+}

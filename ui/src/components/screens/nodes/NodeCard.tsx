@@ -47,7 +47,7 @@ export interface NodeCardProps {
   /** 当前出口（选中节点）。 */
   isCurrent?: boolean;
   autoSelected?: boolean;
-  /** 组网出口节点（显示「出口」标记）。 */
+  /** 组网节点。能否显示「出口」还取决于 lanOnly。 */
   isExit?: boolean;
   /** 仅局域网组网节点（`meshAllowsInternet=false`：WG/WARP 关了「允许访问外网」、TS 没设出口节点）。 */
   lanOnly?: boolean;
@@ -261,8 +261,8 @@ function NodeCardView({
             {t('home.stagedOnlyBadge')}
           </span>
         )}
-        {isCurrent && <span className="nd-cur">{t('nodes.currentExit')}</span>}
-        {isExit && !isCurrent && (
+        {isCurrent && <span className="nd-cur">{t(lanOnly ? 'nodes.selectedChoice' : 'nodes.currentExit')}</span>}
+        {isExit && !lanOnly && !isCurrent && (
           <span className="nd-cap exit">{t('nodes.exitCapableBadge')}</span>
         )}
         {/* 角标带上解释：「仅局域网」= 该组网节点没有公网出口（WG/WARP 关了「允许访问外网」/

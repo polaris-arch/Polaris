@@ -33,6 +33,7 @@
 
 import type { ServerConfig, TailscaleSettings } from '@/contracts/types';
 import type { TailscaleStatusPeer } from '@/contracts/tailscale-status';
+import { sortedPeers } from '@/domain/tailscale-conn-state';
 import type { FormValues, SelectOption } from './field-spec';
 import { splitCsv } from './wg-logic';
 import { detourDraftValue } from './detour-options';
@@ -210,65 +211,18 @@ export interface ExitNodeLabels {
   none: string;
   custom: string;
   inUse: string;
-  online: string;
-  offline: string;
-  notAdvertised: string;
-}
-
-/** 配置值命中该 peer 吗 —— ip 或 hostName 双匹配：sing-box `exit_node` 两种写法都合法。 */
-function peerMatches(peer: TailscaleStatusPeer, saved: string): boolean {
-  if (!saved) return false; // 空值不许命中「ip 也为空」的 peer（否则那台会被白白豁免掉禁用）
-  return peer.ip === saved || peer.hostName === saved;
-}
-
-/**
- * 是否禁用：**非广告出口 且 非当前已配置项**。当前配置项恒豁免 —— 保证已配置行始终可见可选，
- * 不因对端一时未广告出口（离线 / 刚重启 / 临时关了 `--advertise-exit-node`）就无法回显与重选。
- * 判据用**已保存值**而非草稿值：草稿值会随用户点选变动，用它的话「选走了就再也选不回来」。
- */
-function peerDisabled(peer: TailscaleStatusPeer, savedExit: string): boolean {
-  return !peer.exitNodeOption && !peerMatches(peer, savedExit);
 }
 
 /** 在线状态与是否可作出口无关。灰显只表示这行不可选。 */
 function peerLabel(peer: TailscaleStatusPeer, labels: ExitNodeLabels): string {
   const parts = [peer.hostName, peer.ip].filter(Boolean);
   if (peer.exitNode) parts.push(labels.inUse);
-  parts.push(peer.online ? labels.online : labels.offline);
-  if (!peer.exitNodeOption) parts.push(labels.notAdvertised);
   return parts.join(' · ');
 }
 
-/** 先看设备是否在线，组内优先可作出口的设备。 */
-function compareExitPeers(a: TailscaleStatusPeer, b: TailscaleStatusPeer): number {
-  if (a.online !== b.online) return a.online ? -1 : 1;
-  if (a.exitNodeOption !== b.exitNodeOption) return a.exitNodeOption ? -1 : 1;
-  return (a.hostName || a.ip).localeCompare(b.hostName || b.ip);
-}
-
 /**
- * tailnet peers → 出口下拉候选 `[无, ...设备, (已保存值), 自定义…]`。
- *
- * # 列全部 peer，不再过滤
- *
- * 此前只留 `exitNodeOption` 的 peer，于是「对端就在 tailnet 里、只是没开 `--advertise-exit-node`」
- * 与「对端根本不存在」在界面上**长得一模一样**（都是不在列表里），用户无从判断该去哪台机器上开开关。
- * 现在全部列出，不可用的**显示但禁用**并注明原因 —— 与 上游 `exit-node-field-logic.ts` 同口径。
- *
- * # 去重按「选项值」，不按 hostName
- *
- * `Csel` 的选中态、键盘索引、回填✓ 全靠 `value` 唯一（`Csel.tsx:129` 的 `findIndex`）——
- * 重复值会让第二行永远选不中且两行同时打勾。故去重的判据必须**就是选项值本身**：
- * 先排序再逐个取值，撞了就丢后来的 ⇒ 同名多台时留下的是「可作出口 / 在线」那一台（排序已保证），
- * 而不是 `flatMap` 顺序里碰巧排前面的那台。
- * （选项值取 `hostName || ip`：写盘的是它，沿用既有口径不改磁盘形状；hostName 缺失才退到 ip，
- * 两者皆空的 peer 无法寻址 ⇒ 只能丢，否则它会造出一个 `value===''` 的行与「无」撞车。）
- *
- * # 已保存值恒可寻址
- *
- * 已保存值命中某个 peer（ip 或 hostName）⇒ 该行的选项值直接取已保存值，回显✓ 落在设备行上、
- * 不另生一行重复项。一个都命不中（核没跑 ⇒ peers 全空 / 该机已退出 tailnet / 手填了个 IP）
- * ⇒ 末尾补一行原样值 —— 禁用豁免只能救「在列表里的行」，救不了**空列表**，两者覆盖的是不同情形。
+ * 新选择按组网 IP 寻址，同名设备上线或离线时，草稿仍指向原设备。
+ * 已保存的主机名在唯一时原样回显，重名时独立显示，不替用户指定其中一台。
  */
 export function exitNodeOptions(
   peers: readonly TailscaleStatusPeer[],
@@ -276,18 +230,23 @@ export function exitNodeOptions(
   labels: ExitNodeLabels
 ): SelectOption[] {
   const saved = savedExit === EXIT_CUSTOM ? '' : savedExit;
+  const addresses = new Map<string, string | null>();
+  for (const peer of peers) {
+    const ip = addresses.get(peer.hostName);
+    addresses.set(peer.hostName, ip === undefined || ip === peer.ip ? peer.ip : null);
+  }
   const seen = new Set<string>();
   const rows: SelectOption[] = [];
-  for (const p of [...peers].sort(compareExitPeers)) {
-    const value = peerMatches(p, saved) ? saved : p.hostName || p.ip;
+  for (const p of sortedPeers(peers, (peer) => peer.exitNodeOption)) {
+    const name = addresses.get(p.hostName) === null ? '' : p.hostName;
+    const value = name && name === saved ? name : p.ip || name;
     if (!value || seen.has(value)) continue;
     seen.add(value);
-    rows.push([value, peerLabel(p, labels), peerDisabled(p, saved), p.online]);
+    const disabled = !p.exitNodeOption && value !== saved;
+    rows.push([value, peerLabel(p, labels), disabled, p.online, p.exitNodeOption ? 'exit' : 'nonExit']);
   }
-  return [
-    ['', labels.none],
-    ...rows,
-    ...(saved && !seen.has(saved) ? ([[saved, saved]] as SelectOption[]) : []),
-    [EXIT_CUSTOM, labels.custom],
-  ];
+  if (saved && !seen.has(saved)) {
+    rows.push(addresses.get(saved) === null ? [saved, saved, true] : [saved, saved]);
+  }
+  return [['', labels.none], ...rows, [EXIT_CUSTOM, labels.custom]];
 }

@@ -155,9 +155,6 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
     none: t('ts.exitNone'),
     custom: t('common.customEllipsis'),
     inUse: t('ts.exitInUse'),
-    online: t('ts.peerOnline'),
-    offline: t('ts.exitOffline'),
-    notAdvertised: t('ts.exitNotAdvertised'),
   });
   // 前置代理候选：排除自身与 endpoint 类节点（判据对齐生成侧，见 `detour-options.ts`）。
   const detourOpts = endpointDetourOptions(

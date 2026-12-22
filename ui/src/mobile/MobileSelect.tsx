@@ -5,19 +5,23 @@ import { useDismissableLayer } from './back-stack';
 import { SheetHeading } from './SheetHeading';
 import { useSheetFocus } from './use-sheet-focus';
 import { FloatingActionDismiss } from '@/shared/FloatingActions';
+import { PeerBadges } from '@/shared/PeerBadges';
+import type { PeerCapability } from '@/components/dialogs/field-spec';
 
 type Option = Pick<OptionHTMLAttributes<HTMLOptionElement>, 'dir' | 'style'> & {
   value: string; label: ReactNode; disabled: boolean; group?: string; online?: boolean;
+  capability?: PeerCapability;
 };
 const ENABLED_OPTION = 'button[role="option"]:not(:disabled)';
 
 function optionsOf(children: ReactNode, group?: string, disabled = false): Option[] {
   return Children.toArray(children).flatMap((child): Option[] => {
-    if (!isValidElement<OptionHTMLAttributes<HTMLOptionElement> & { 'data-online'?: boolean }>(child)) return [];
+    if (!isValidElement<OptionHTMLAttributes<HTMLOptionElement> & { 'data-online'?: boolean; 'data-capability'?: PeerCapability }>(child)) return [];
     if (child.type === 'option') return [{
       value: String(child.props.value ?? child.props.children ?? ''),
       label: child.props.children, disabled: disabled || child.props.disabled === true, group,
       dir: child.props.dir, style: child.props.style, online: child.props['data-online'],
+      capability: child.props['data-capability'],
     }];
     return optionsOf(child.props.children, child.type === 'optgroup' ? child.props.label : group, disabled || child.props.disabled === true);
   });
@@ -54,7 +58,10 @@ export function MobileSelect({ placeholder, leadingIcon, trailingIcon, triggerTe
   const value = String(props.value ?? props.defaultValue ?? options[0]?.value ?? '');
   const selected = options.find((option) => option.value === value);
   // Named launcher captions don't echo the chosen option. Retain its accessible description.
-  const hasTriggerValue = triggerText !== undefined && selected !== undefined;
+  const hasTriggerValue = selected !== undefined && (triggerText !== undefined || selected.online !== undefined);
+  const selectedLabel = selected?.online === undefined ? selected?.label : (
+    <>{selected.label}<PeerBadges compact online={selected.online} capability={selected.capability} /></>
+  );
   const triggerValueId = `${uid}-value`;
   const describedBy = hasTriggerValue
     ? [props['aria-describedby'], triggerValueId].filter(Boolean).join(' ')
@@ -76,8 +83,8 @@ export function MobileSelect({ placeholder, leadingIcon, trailingIcon, triggerTe
         setTitle(typeof label === 'string' ? label : t('mobileActions.chooseOption'));
         setOpen(true);
       }}
-    >{leadingIcon && <span className="m-select-leading" aria-hidden="true">{leadingIcon}</span>}<span className={leadingIcon ? 'm-select-value' : undefined}>{triggerText ?? selected?.label ?? placeholder ?? value}</span>{triggerText === undefined && (trailingIcon ?? <span aria-hidden="true">⌄</span>)}</button>
-    {hasTriggerValue && <span id={triggerValueId} hidden>{selected?.label}</span>}
+    >{leadingIcon && <span className="m-select-leading" aria-hidden="true">{leadingIcon}</span>}<span className={leadingIcon ? 'm-select-value' : undefined}>{triggerText ?? selectedLabel ?? placeholder ?? value}</span>{triggerText === undefined && (trailingIcon ?? <span aria-hidden="true">⌄</span>)}</button>
+    {hasTriggerValue && <span id={triggerValueId} hidden>{selectedLabel}</span>}
     {open && createPortal(
       <div className="m-select-layer" onClick={(event) => { event.stopPropagation(); close(); }}>
         <div ref={panel} className="m-select-panel" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
@@ -117,7 +124,11 @@ export function MobileSelect({ placeholder, leadingIcon, trailingIcon, triggerTe
                     });
                   }
                 }}>
-                <span dir={option.dir} style={option.style}>{option.label}</span>{option.value === value && <span className="m-select-check" aria-hidden="true">✓</span>}
+                <span dir={option.dir} style={option.style}>
+                  {option.label}
+                  {option.online !== undefined && <PeerBadges online={option.online} capability={option.capability} />}
+                </span>
+                {option.value === value && <span className="m-select-check" aria-hidden="true">✓</span>}
               </button>
             </div>)}
           </div>

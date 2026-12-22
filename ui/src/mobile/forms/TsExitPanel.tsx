@@ -78,9 +78,6 @@ export function TsExitPanel({
     none: t('ts.exitNone'),
     custom: t('common.customEllipsis'),
     inUse: t('ts.exitInUse'),
-    online: t('ts.peerOnline'),
-    offline: t('ts.exitOffline'),
-    notAdvertised: t('ts.exitNotAdvertised'),
   });
 
   const save = async (): Promise<void> => {
@@ -143,8 +140,8 @@ export function TsExitPanel({
                 setExit(next);
               }}
             >
-              {options.map(([value, label, disabled, online]) => (
-                <option key={value} value={value} disabled={disabled === true} data-online={online}>
+              {options.map(([value, label, disabled, online, capability]) => (
+                <option key={value} value={value} disabled={disabled === true} data-online={online} data-capability={capability}>
                   {label}
                 </option>
               ))}

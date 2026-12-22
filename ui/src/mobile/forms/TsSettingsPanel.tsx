@@ -188,9 +188,6 @@ export function TsSettingsPanel({
     none: t('ts.exitNone'),
     custom: t('common.customEllipsis'),
     inUse: t('ts.exitInUse'),
-    online: t('ts.peerOnline'),
-    offline: t('ts.exitOffline'),
-    notAdvertised: t('ts.exitNotAdvertised'),
   });
   const detourOpts = endpointDetourOptions(servers, node?.id, t('node.detourDirect'), node?.detour);
   const interfaceOpts: SelectOption[] = buildNetworkInterfaceChoices(

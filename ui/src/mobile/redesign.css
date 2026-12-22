@@ -562,11 +562,6 @@
 /* Unavailable picker options keep the same surface; only the text is muted. */
 .m-select-panel [role='option']:disabled { color: hsl(var(--fg-disabled)); filter: grayscale(1); }
 .m-select-panel [role='option'][data-online]:disabled { color: hsl(var(--fg-faint)); filter: none; }
-.m-select-panel [data-online] > span:first-child::before {
-  content: ""; display: inline-block; width: 7px; height: 7px; margin-inline-end: 8px;
-  vertical-align: middle; border-radius: 50%; background: hsl(var(--fg-faint));
-}
-.m-select-panel [data-online="true"] > span:first-child::before { background: hsl(var(--ok)); }
 /* Bundled/downloaded catalog entries are status, not an available command. */
 .m-resource-catalog-list > .mr-sel-opt:disabled {
   color: hsl(var(--fg-disabled));

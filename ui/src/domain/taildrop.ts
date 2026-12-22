@@ -5,6 +5,7 @@
  */
 
 import type { TailscaleStatusEvent, TailscaleStatusPeer } from '@/contracts/tailscale-status';
+import { sortedPeers } from './tailscale-conn-state';
 
 /**
  * 后端 `ApiResponse.code` → i18n 键。
@@ -52,17 +53,16 @@ export function taildropAvailability(
 }
 
 /** 在线与收件权限分别显示，同名设备保留组网地址和独立的收件 ID。 */
-export function taildropRecipients(peers: readonly TailscaleStatusPeer[] = [], t: (key: string) => string) {
-  return peers.flatMap((peer) => {
+export function taildropRecipients(peers: readonly TailscaleStatusPeer[] = []) {
+  return sortedPeers(peers, (peer) => peer.details?.canReceiveFiles === true).flatMap((peer) => {
     if (!peer.stableID) return [];
-    const canReceive = peer.details?.canReceiveFiles === true;
-    const description = [
-      peer.ip,
-      peer.online ? t('ts.peerOnline') : t('taildrop.peerOffline'),
-      peer.online && !canReceive && t('taildrop.peerCannotReceive'),
-    ].filter(Boolean).join(' · ');
-    return [{ value: peer.stableID, label: peer.hostName, description, online: peer.online, disabled: !peer.online || !canReceive }];
-  }).sort((a, b) => Number(b.online) - Number(a.online) || Number(a.disabled) - Number(b.disabled));
+    const canReceive = peer.details?.canReceiveFiles;
+    return [{
+      value: peer.stableID, label: peer.hostName || peer.ip, description: peer.hostName ? peer.ip : undefined,
+      online: peer.online, disabled: !peer.online || !canReceive,
+      capability: canReceive === undefined ? undefined : canReceive ? 'receive' as const : 'noReceive' as const,
+    }];
+  });
 }
 
 /**

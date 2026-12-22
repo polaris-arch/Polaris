@@ -392,7 +392,7 @@ const NodeRow = memo(function NodeRow({
             <span className="mn-pill proto">{row.protocolLabel}</span>
             {row.transport !== '' && <span className="mn-xfer">{row.transport}</span>}
             {row.isCurrent && <span className="mn-pill cur">{t('nodes.selectedChoice')}</span>}
-            {row.isExit && !row.isCurrent && (
+            {row.isExit && !row.lanOnly && !row.isCurrent && (
               <span className="mn-pill exit">{t('nodes.exitCapableBadge')}</span>
             )}
             {row.lanOnly && <span className="mn-pill warn">{t('nodes.lanOnly')}</span>}

@@ -155,7 +155,7 @@ export function MobileField({ spec, value, onChange, t, reality = false, tlsEngi
             onChange={(e) => onChange(e.target.value)}
           >
             {options.map((o) => (
-              <option key={o.value} value={o.value} disabled={o.disabled === true} data-online={o.online}>
+              <option key={o.value} value={o.value} disabled={o.disabled === true} data-online={o.online} data-capability={o.capability}>
                 {o.label}
               </option>
             ))}

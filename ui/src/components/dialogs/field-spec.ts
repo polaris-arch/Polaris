@@ -32,7 +32,8 @@ export type FormValue = string | number | boolean | undefined;
  * （实测 `tsc --noEmit` 全绿），要禁用的那一处多写一位即可。改成对象则要么全量改写、
  * 要么两种形状并存。
  */
-export type SelectOption = readonly [value: string, label: string, disabled?: boolean, online?: boolean];
+export type PeerCapability = 'exit' | 'nonExit' | 'receive' | 'noReceive';
+export type SelectOption = readonly [value: string, label: string, disabled?: boolean, online?: boolean, capability?: PeerCapability];
 
 /** 表单草稿：键（FieldSpec.k）→ 值。协议特定字段的扁平袋，protoCodec 在此与 ServerConfig 往返。 */
 export type FormValues = Record<string, FormValue>;
@@ -141,6 +142,7 @@ export interface NormalizedSelectOption {
   label: string;
   disabled?: boolean;
   online?: boolean;
+  capability?: PeerCapability;
 }
 
 /**
@@ -171,11 +173,12 @@ export function normalizeSelectOptions(
   current?: FormValue,
   translate: (key: string) => string = (key) => key,
 ): NormalizedSelectOption[] {
-  const opts: NormalizedSelectOption[] = options.map(([value, label, disabled, online]) => ({
+  const opts: NormalizedSelectOption[] = options.map(([value, label, disabled, online, capability]) => ({
     value,
-    label: /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(label) ? translate(label) : label,
+    label: online === undefined && /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(label) ? translate(label) : label,
     disabled,
     online,
+    capability,
   }));
   if (typeof current === 'string' && current !== '' && !opts.some((o) => o.value === current)) {
     opts.unshift({ value: current, label: current, disabled: undefined });
