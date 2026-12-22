@@ -3,6 +3,9 @@
 use polaris_unlock::{detector::unix_millis, UnlockSnapshot};
 use serde_json::Value;
 
+#[cfg(desktop)]
+pub(crate) mod desktop_core;
+
 #[cfg(all(desktop, feature = "slint-desktop-host"))]
 pub(crate) mod pending;
 

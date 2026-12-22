@@ -7,7 +7,7 @@
 //! **只有呈现层**：托盘图标、原生菜单树、鼠标事件解析。
 //!
 //! 留在两端共用面上的是**动作模型与执行器** —— [`MenuAction`] / [`parse_menu_action`] /
-//! [`run_menu_action`] / [`TrayMenuModel`] / [`tray_proxy_action`] /
+//! [`run_menu_action`] / [`TrayMenuModel`] / [`crate::ui_read::desktop_core::tray_proxy_action`] /
 //! [`tray_menu_config_projection`]。它们一个 Tauri 窗口/托盘 API 都不碰，只调 command，
 //! 所以移动端真要长出触发面（通知的 action 按钮、QuickSettings Tile）时，**接的是同一份执行器**，
 //! 不会出现「两个平台各写一份动作分发」这种必然漂移的形态。
@@ -35,6 +35,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use polaris_system_integration::tray_overlay::main_window::{TrayMainRequest, TrayMainTarget};
 use tauri::Manager;
 
+#[cfg(any(test, not(any(target_os = "macos", windows))))]
+use crate::ui_read::desktop_core::tray_proxy_action;
+use crate::ui_read::desktop_core::{DesktopCoreRead, TrayProxyAction};
 use crate::{commands, i18n, show_main_window, tray, AppRuntime, Platform};
 #[cfg(all(desktop, not(target_os = "macos")))]
 use crate::{dark_bg_from_probe, system_dark_bg};
@@ -225,8 +228,8 @@ pub(crate) fn reconcile_tray_icon(app: &tauri::AppHandle) {
     let state = app
         .try_state::<AppRuntime>()
         .map(|rt| {
-            let s = rt.proxy().status();
-            crate::tray::resolve_tray_state(s.running, s.starting, s.error_code.is_some())
+            let status = rt.proxy().status();
+            DesktopCoreRead::from_status(&status).tray_icon_state()
         })
         .unwrap_or(crate::tray::TrayState::Idle);
     set_tray_state(app, state);
@@ -616,24 +619,6 @@ pub(crate) fn tray_menu_config_projection(config: &serde_json::Value) -> TrayMen
         has_real_nodes: has_more_nodes || !nodes.is_empty(),
         has_more_nodes,
         node_groups,
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum TrayProxyAction {
-    Start,
-    Stop,
-    Cancel,
-}
-
-/// 与主窗/自绘托盘的连接按钮同一优先级：`starting` 压过 `running`，起核中点击必须走 stop 取消。
-pub(crate) fn tray_proxy_action(running: bool, starting: bool) -> TrayProxyAction {
-    if starting {
-        TrayProxyAction::Cancel
-    } else if running {
-        TrayProxyAction::Stop
-    } else {
-        TrayProxyAction::Start
     }
 }
 
@@ -1149,7 +1134,7 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
             tauri::async_runtime::spawn(async move {
                 let state = app.state::<AppRuntime>();
                 let status = state.proxy().status();
-                let action = tray_proxy_action(status.running, status.starting);
+                let action = DesktopCoreRead::from_status(&status).tray_proxy_action();
                 let (response, action_key) = match action {
                     TrayProxyAction::Start => (
                         // 起核载荷由 `proxy_start` 自己读盘（见其头注），不消费菜单构建时快照。

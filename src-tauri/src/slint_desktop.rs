@@ -9,7 +9,7 @@ use crate::{
     desktop_profile_transfer::AdmittedDesktopWorkspace,
     desktop_runtime_init,
     runtime::{stats::DesktopStatsLease, AppRuntime},
-    ui_read::UiReadDispatch,
+    ui_read::{desktop_core::DesktopCoreRead, UiReadDispatch},
 };
 
 mod appearance;
@@ -206,16 +206,19 @@ impl SlintDesktopHost {
             .data
             .as_ref()
             .filter(|_| receipt.success)
-            .map(|status| DesktopStatusReceipt {
-                running: status.running,
-                starting: status.starting,
-                busy: status.lifecycle_busy,
-                network_offline: status.network_offline,
-                generation: status.main_generation,
-                pid: status.pid,
-                started_at: status.start_time,
-                actual_exit: status.actual_server_id.as_deref(),
-                error_code: status.error_code.as_deref(),
+            .map(|status| {
+                let core = DesktopCoreRead::from_status(status);
+                DesktopStatusReceipt {
+                    running: core.running,
+                    starting: core.starting,
+                    busy: status.lifecycle_busy,
+                    network_offline: status.network_offline,
+                    generation: status.main_generation,
+                    pid: status.pid,
+                    started_at: status.start_time,
+                    actual_exit: core.confirmed_exit(),
+                    error_code: core.error_code,
+                }
             });
         project_home_snapshot(status, |actual| {
             self.exit_label_for_runtime_id(Some(actual))
