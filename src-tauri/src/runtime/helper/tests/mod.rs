@@ -1050,6 +1050,10 @@ fn helper_action_error_codes_serialize_as_frontend_contract() {
             "authorizationLaunchFailed",
         ),
         (HelperActionErrorCode::InstallerFailed, "installerFailed"),
+        (
+            HelperActionErrorCode::RegistrationFailed,
+            "registrationFailed",
+        ),
         (HelperActionErrorCode::UpgradeDeferred, "upgradeDeferred"),
         (HelperActionErrorCode::Failed, "failed"),
     ];
@@ -1763,6 +1767,14 @@ fn windows_installer_stage_codes_are_presentation_only_and_platform_scoped() {
     for code in 81..=88 {
         assert_eq!(
             install_command_failure_code(Platform::Win, code, "secret details"),
+            if code == 83 {
+                HelperActionErrorCode::RegistrationFailed
+            } else {
+                HelperActionErrorCode::InstallerFailed
+            }
+        );
+        assert_eq!(
+            install_command_failure_code(Platform::Linux, code, ""),
             HelperActionErrorCode::InstallerFailed
         );
         assert!(install_command_diagnostic(Platform::Win, code).contains("Windows"));

@@ -199,8 +199,12 @@ pub fn current_user() -> io::Result<CallerIdentity> {
     identity(&open_process_token()?)
 }
 
+pub fn process_is_elevated() -> io::Result<bool> {
+    is_elevated_token(&open_process_token()?)
+}
+
 pub fn require_non_elevated_process() -> io::Result<()> {
-    if is_elevated_token(&open_process_token()?)? {
+    if process_is_elevated()? {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "open Polaris without administrator elevation to transfer the desktop profile",

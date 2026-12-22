@@ -56,6 +56,7 @@
       "authorizationLaunchFailed": "无法启动管理员授权进程。请先查看安装日志，再决定是否重试。",
       "upgradeDeferred": "现有 Polaris 提权助手未批准安全升级，可能仍在使用中或不支持升级协议。请断开它管理的连接后重新检测；若仍被阻止，请查看日志，确认是否需要旧版迁移。",
       "installerFailed": "Polaris 提权助手安装命令执行失败。请先查看安装日志中的具体原因，再决定是否重试。",
+      "registrationFailed": "助手未能登记当前 Windows 用户（83）。请用原登录账户正常打开 Polaris，在「设置 → 助手」中重试安装或修复。",
       "failed": "Polaris 提权助手操作未能完成",
       "bundleMismatch": "恢复文件与本应用不匹配，请使用可信安装包重新安装相同版本的 Polaris。"
     },
@@ -2138,6 +2139,8 @@
       "invalidFormat": "这不是有效的 Polaris 备份文件",
       "invalidArgs": "请至少选择一个要恢复的类别",
       "sharedDependencyConflict": "所选类别与未选类别使用的共享资源冲突，未保存任何更改。请检查类别选择后重试。",
+      "configValidationFailed": "恢复后的配置未通过校验，未保存更改。请检查所选类别与本机设置是否冲突。",
+      "serverIdentityAmbiguous": "恢复后会出现重复的节点标识。请检查备份和本机节点，处理冲突后再试。",
       "saveFailed": "无法保存恢复后的配置",
       "meshRoutingRequiresTrustedRestore": "组网路由策略恢复需要可信旧范围证明，当前已阻止写入。",
       "meshRoutingInvalidPolicy": "组网路由策略校验失败，备份未导出。",

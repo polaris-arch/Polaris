@@ -235,6 +235,7 @@ pub enum HelperActionErrorCode {
     ScriptWriteFailed,
     AuthorizationLaunchFailed,
     InstallerFailed,
+    RegistrationFailed,
     UpgradeDeferred,
     Failed,
 }
@@ -312,6 +313,9 @@ fn install_command_failure_code(
 ) -> HelperActionErrorCode {
     if matches!(platform, Platform::Win) && code == 75 {
         return HelperActionErrorCode::UpgradeDeferred;
+    }
+    if matches!(platform, Platform::Win) && code == 83 {
+        return HelperActionErrorCode::RegistrationFailed;
     }
     // osascript wraps the script's exit 75 as exit 1. Recognize only the exact
     // installer marker (optionally its AppleScript exit suffix), never prose,
@@ -1517,10 +1521,16 @@ impl HelperRuntime {
                 "administrator authorization cancelled",
             ),
             Ok(EscalationOutcome::Failed { stderr, code }) => {
-                log::warn!("helper install command failed (exit {code}): {stderr}");
+                let diagnostic = install_command_diagnostic(self.platform, code);
+                let detail = if matches!(self.platform, Platform::Win) {
+                    diagnostic
+                } else {
+                    &stderr
+                };
+                log::warn!("helper install command failed (exit {code}): {detail}");
                 let mut result = self.action_failed(
                     install_command_failure_code(self.platform, code, &stderr),
-                    install_command_diagnostic(self.platform, code),
+                    diagnostic,
                 );
                 result.execution_diagnostic =
                     helper_execution_diagnostic(self.platform, code, &stderr);

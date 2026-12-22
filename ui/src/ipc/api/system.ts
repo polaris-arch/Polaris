@@ -26,6 +26,7 @@ export type HelperActionErrorCode =
   | 'scriptWriteFailed'
   | 'authorizationLaunchFailed'
   | 'installerFailed'
+  | 'registrationFailed'
   | 'upgradeDeferred'
   | 'failed';
 

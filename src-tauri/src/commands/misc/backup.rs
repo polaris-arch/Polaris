@@ -689,8 +689,9 @@ pub async fn backup_import_apply(
     ) {
         Ok(saved) => saved,
         Err(e) => {
-            log::warn!("[backup] import save failed: {e}");
-            return Ok(ApiResponse::ok(backup_failure(backup_save_error_code(&e))));
+            let code = backup_save_error_code(&e);
+            log::warn!("[backup] import save failed: {code}");
+            return Ok(ApiResponse::ok(backup_failure(code)));
         }
     };
     if saved.unavailable_interface_bindings > 0 {
@@ -760,11 +761,23 @@ fn backup_failure(code: &str) -> Value {
 }
 
 fn backup_save_error_code(error: &polaris_store::StoreError) -> &'static str {
+    use polaris_store::StoreError;
     match error {
-        polaris_store::StoreError::Validation(code) if code == SHARED_DEPENDENCY_CONFLICT => {
+        StoreError::Validation(code) if code == SHARED_DEPENDENCY_CONFLICT => {
             "sharedDependencyConflict"
         }
-        _ => "saveFailed",
+        StoreError::Validation(code) if code == crate::runtime::config::IDENTITY_AMBIGUOUS => {
+            crate::runtime::config::IDENTITY_AMBIGUOUS
+        }
+        StoreError::Validation(reason) => match reason.as_str() {
+            "invalidRuleResources" => "invalidRuleResources",
+            "invalidNetworkProfiles" => "invalidNetworkProfiles",
+            "invalidCustomAppPresets" => "invalidCustomAppPresets",
+            text if text.starts_with("invalid bypassLANList CIDR:") => "invalidBypassLANList",
+            _ => "configValidationFailed",
+        },
+        StoreError::Parse(_) => "configLoadFailed",
+        StoreError::DnsDependency(_) | StoreError::Io(_) => error.code().unwrap_or("saveFailed"),
     }
 }
 

@@ -828,6 +828,13 @@ fn report_transfer_error(app: &tauri::AppHandle, error: &std::io::Error) {
     app.manage(PreviousProfile::Blocked);
     let lang = app_lang(app);
     let message = match error.kind() {
+        #[cfg(windows)]
+        ErrorKind::PermissionDenied
+            if polaris_helper::platform::windows::native_caller::require_non_elevated_process()
+                .is_err() =>
+        {
+            key::NATIVE_TRANSFER_AS_USER
+        }
         ErrorKind::PermissionDenied => key::NATIVE_TRANSFER_PERMISSION,
         ErrorKind::AlreadyExists => key::NATIVE_TRANSFER_CONFLICT,
         ErrorKind::WouldBlock => key::NATIVE_TRANSFER_TAKEOVER,
@@ -1070,6 +1077,18 @@ pub fn run() {
                     eprintln!("iOS shared container unavailable: {error}");
                     config_dir
                 });
+            // An elevated launch can create administrator-owned data that the
+            // Helper cannot register. Keep the standard path for existing profiles.
+            #[cfg(windows)]
+            if !config_dir.exists()
+                && polaris_helper::platform::windows::native_caller::process_is_elevated()?
+            {
+                for dir in config_dir.parent().into_iter().chain([config_dir.as_path()]) {
+                    if !dir.try_exists()? {
+                        polaris_helper::platform::windows::create_profile_entry(dir, true)?;
+                    }
+                }
+            }
             // 确保目录存在（首次启动）。
             let _ = std::fs::create_dir_all(&config_dir);
             // Helper 要求该目录组/他人不可写（helper core_objects::check_owner，同为 linux/macos），

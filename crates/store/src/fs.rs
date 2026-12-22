@@ -83,13 +83,35 @@ pub fn durable_atomic_write(
     content: &str,
     suffix_hex: &str,
 ) -> Result<DurableWriteGuarantee, crate::StoreError> {
-    durable_atomic_write_with_hook(path, content, suffix_hex, |_| Ok(()))
+    durable_atomic_write_with_creator(path, content, suffix_hex, create_private_file)
+}
+
+fn create_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    opts.open(path)
+}
+
+/// Same atomic publication, with a platform-specific private CREATE_NEW operation.
+pub fn durable_atomic_write_with_creator(
+    path: &Path,
+    content: &str,
+    suffix_hex: &str,
+    create: impl FnOnce(&Path) -> std::io::Result<std::fs::File>,
+) -> Result<DurableWriteGuarantee, crate::StoreError> {
+    durable_atomic_write_with_hook(path, content, suffix_hex, create, |_| Ok(()))
 }
 
 fn durable_atomic_write_with_hook(
     path: &Path,
     content: &str,
     suffix_hex: &str,
+    create: impl FnOnce(&Path) -> std::io::Result<std::fs::File>,
     mut hook: impl FnMut(DurableWriteStage) -> Result<(), crate::StoreError>,
 ) -> Result<DurableWriteGuarantee, crate::StoreError> {
     use std::io::Write;
@@ -99,18 +121,9 @@ fn durable_atomic_write_with_hook(
         .ok_or_else(|| crate::StoreError::Io("managed document has no parent directory".into()))?;
     std::fs::create_dir_all(parent).map_err(|e| crate::StoreError::Io(e.to_string()))?;
     let temporary = tmp_path(path, suffix_hex);
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
     let mut owned_temporary = false;
     let result = (|| {
-        let mut file = opts
-            .open(&temporary)
-            .map_err(|e| crate::StoreError::Io(e.to_string()))?;
+        let mut file = create(&temporary).map_err(|e| crate::StoreError::Io(e.to_string()))?;
         owned_temporary = true;
         file.write_all(content.as_bytes())
             .map_err(|e| crate::StoreError::Io(e.to_string()))?;

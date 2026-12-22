@@ -2,7 +2,7 @@ use super::*;
 use polaris_store::backup::parse_backup_content;
 
 #[test]
-fn shared_backup_dependency_conflict_has_its_stable_ui_code() {
+fn import_rejection_is_distinct_from_a_disk_failure_without_exposing_values() {
     assert_eq!(
         backup_save_error_code(&polaris_store::StoreError::validation(
             SHARED_DEPENDENCY_CONFLICT,
@@ -11,9 +11,27 @@ fn shared_backup_dependency_conflict_has_its_stable_ui_code() {
     );
     assert_eq!(
         backup_save_error_code(&polaris_store::StoreError::validation(
-            "unrelated validation failure",
+            "invalid bypassLANList CIDR: private value",
         )),
-        "saveFailed"
+        "invalidBypassLANList"
+    );
+    assert_eq!(
+        backup_save_error_code(&polaris_store::StoreError::validation(
+            "unknown: private value"
+        )),
+        "configValidationFailed"
+    );
+    assert_eq!(
+        backup_save_error_code(&polaris_store::StoreError::validation(
+            crate::runtime::config::IDENTITY_AMBIGUOUS,
+        )),
+        "serverIdentityAmbiguous"
+    );
+    assert_eq!(
+        backup_save_error_code(&polaris_store::StoreError::DnsDependency(
+            "private name".into()
+        )),
+        "DNS_DEPENDENCY_INVALID"
     );
     assert_eq!(
         backup_save_error_code(&polaris_store::StoreError::Io("private local path".into(),)),

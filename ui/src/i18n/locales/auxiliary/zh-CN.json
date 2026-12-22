@@ -177,6 +177,7 @@
     "editSelectAll": "全选",
     "exitBlocked": "后台连接尚未确认关闭，应用保持运行，请重试退出。",
     "transferPermission": "无法迁移旧版配置，原文件已保留。请退出旧版，确认原登录用户有权读写配置目录，再以该用户启动 Polaris。",
+    "transferAsUser": "请先退出旧版，再用原登录账户正常打开 Polaris。请勿选择“以管理员身份运行”。",
     "transferConflict": "新配置目录已有同名文件且内容不同。两个版本的文件都已保留。请先备份并核对新目录 com.polarisarch.polaris 中的文件，再重新打开 Polaris。",
     "transferTakeover": "旧版仍有系统代理或 DNS 接管记录。请先用旧版断开连接并还原网络设置，正常退出后重新打开新版。",
     "transferFailed": "配置迁移未完成，原文件已保留。请退出旧版，检查配置文件和可用空间后重新打开 Polaris。",

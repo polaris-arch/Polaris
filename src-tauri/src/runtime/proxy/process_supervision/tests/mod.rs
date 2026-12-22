@@ -212,7 +212,7 @@ fn ios_managed_start_keeps_logical_bytes_off_shared_disk() {
         startup_compact.contains("start_managed_prepared(&start,measurement.as_ref(),preflight,)")
     );
     assert!(startup_compact.contains(
-        "ifwrites_startup_config_file(Platform::parse(&deps.platform)){write_private_runtime_config(config_path,&json)",
+        "ifwrites_startup_config_file(Platform::parse(&deps.platform)){write_startup_config(config_path,&json,",
     ));
     use crate::runtime::proxy::startup::writes_startup_config_file;
     assert!(!writes_startup_config_file(

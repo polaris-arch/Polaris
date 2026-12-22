@@ -177,6 +177,7 @@
     "editSelectAll": "Select All",
     "exitBlocked": "Background connections have not been confirmed closed. Polaris remains running; retry quitting.",
     "transferPermission": "Polaris could not transfer your previous settings. The original files are intact. Quit the previous version, check that your original account can read and write the settings folders, then start Polaris with that account.",
+    "transferAsUser": "Quit the previous version, then open Polaris normally with your original Windows account. Do not use “Run as administrator”.",
     "transferConflict": "The new settings folder contains a file with the same name but different contents. Both copies are intact. Back up and check files in com.polarisarch.polaris, then reopen Polaris.",
     "transferTakeover": "The previous version still has a system proxy or DNS recovery record. Disconnect and restore network settings in the previous version, quit it, then open the new version.",
     "transferFailed": "Polaris could not finish transferring your settings. The original files are intact. Quit the previous version, check your settings files and available disk space, then reopen Polaris.",

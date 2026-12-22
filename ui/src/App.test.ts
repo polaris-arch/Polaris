@@ -566,6 +566,7 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
     ['CORE_ADMISSION_UNAVAILABLE', 'helper.coreAdmission.unavailable'],
     ['HELPER_CORE_REGISTRATION_UNAVAILABLE', 'errors.helperCoreRegistrationUnavailable'],
     ['HELPER_UPGRADE_REQUIRED', 'errors.helperUpgradeRequired'],
+    ['HELPER_USER_REGISTRATION_FAILED', 'helper.actionError.registrationFailed'],
   ])('%s reports its localized failure when no Home action is waiting', (errorCode, body) => {
     handleProxyErrorEvent({ errorCode, message: '/private/native/path diagnostic' }, { t, refreshProxyStatus });
     expect(refreshProxyStatus).toHaveBeenCalledTimes(1);

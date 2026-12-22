@@ -461,6 +461,7 @@ pub mod code {
     pub const HELPER_NOT_INSTALLED: &str = "HELPER_NOT_INSTALLED";
     /// The installed desktop Helper cannot register the selected release Core.
     pub const HELPER_UPGRADE_REQUIRED: &str = "HELPER_UPGRADE_REQUIRED";
+    pub const HELPER_USER_REGISTRATION_FAILED: &str = "HELPER_USER_REGISTRATION_FAILED";
     /// **Android**：起核被拒是因为用户没给 VPN 授权（`VpnService.prepare()` 返回非 null）
     /// ——「权限/环境」轴。控制流位置可诚实断言：判定点是 Kotlin 侧起核前的那次 `prepare()`，
     /// 不是猜 message；码经 `invoke.reject(msg, code)` 原样过桥，再经
@@ -599,7 +600,7 @@ pub mod code {
 /// 本码也表示「装着但太旧」（见 [`code::HELPER_NOT_INSTALLED`]），故文案两种情形都要说到，动作
 /// 也是两个：安装，或升级。
 pub const HELPER_NOT_INSTALLED_MSG: &str =
-    "运行当前内核需要 Polaris 提权助手。请到「设置 › Polaris 提权助手」安装或升级后重试。";
+    "运行当前内核需要 Polaris 提权助手。请到「设置 › 助手」安装或升级后重试。";
 
 /// [`code::HELPER_GATE_ABORTED`] 的用户可见兜底文案（zh）。渲染端另有 i18n key
 /// (`errors.helperGateAborted`) 覆写多语，此常量为无 emitter / 极早期失败时的兜底。
@@ -1305,6 +1306,8 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
                     log::info!("TUN 提权引导：已处理安装请求 → 交由起核门复检");
                 } else if r.error_code == Some(HelperActionErrorCode::Cancelled) {
                     return HelperGateDecision::Abort;
+                } else if r.error_code == Some(HelperActionErrorCode::RegistrationFailed) {
+                    return HelperGateDecision::RegistrationFailed;
                 } else {
                     log::warn!(
                         "TUN 提权引导：helper 安装未成功（{}）→ 交由起核门复检裁定",

@@ -2253,7 +2253,8 @@ pub fn run_install_worker(path: &Path, compiled_anchor: Option<&'static str>) ->
                 .ok_or_else(|| error("maintenance producer anchor missing"))?
                 .as_bytes(),
         )?;
-        if !token_info().is_ok_and(|(sid, elevated)| elevated || sid == SYSTEM) {
+        let (worker_sid, elevated) = token_info()?;
+        if !elevated && worker_sid != SYSTEM {
             return Err(error("administrator required"));
         }
         // Request is already held no-write/no-delete by the App. Acquire its
@@ -2317,6 +2318,9 @@ pub fn run_install_worker(path: &Path, compiled_anchor: Option<&'static str>) ->
         }
         let source = Source::open(&request, false)?;
         let mut installer = Installer::open(request, source)?;
+        if !installer.request.core_only && worker_sid == installer.request.original_sid {
+            profile::prepare_registration(Path::new(&installer.request.config), &worker_sid);
+        }
         let code = transaction::run(&mut installer);
         drop(installer);
         drop(image);

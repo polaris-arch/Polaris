@@ -8,6 +8,9 @@ fn main() {
     let outcome = match role {
         polaris_windows_cleaner::Role::Launcher => polaris_windows_cleaner::launch_current(),
         polaris_windows_cleaner::Role::Worker => polaris_windows_cleaner::run_worker(),
+        polaris_windows_cleaner::Role::RepairProfileOwner(sid) => {
+            polaris_windows_cleaner::repair_profile_owner(&sid)
+        }
         polaris_windows_cleaner::Role::InstallWorker(path) => {
             // BIN ONLY: never read the process environment for installation
             // authority, and never compile this anchor into the Helper's LIB

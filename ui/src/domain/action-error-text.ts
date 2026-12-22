@@ -24,6 +24,7 @@ export function helperActionErrorText(
     case 'authorizationLaunchFailed': return t('helper.actionError.authorizationLaunchFailed');
     case 'upgradeDeferred': return t('helper.actionError.upgradeDeferred');
     case 'installerFailed': return t('helper.actionError.installerFailed');
+    case 'registrationFailed': return t('helper.actionError.registrationFailed');
     case 'notReady': return t('helper.actionError.notReady');
     default: return t('helper.actionError.failed');
   }
@@ -33,6 +34,7 @@ export function backupErrorText(
   code: BackupErrorCode | null | undefined,
   t: Translate,
 ): string {
+  const invalid = (label: string) => `${t(label)} · ${t('backupImport.error.configValidationFailed')}`;
   switch (code) {
     case 'cancelled': return t('backupImport.error.cancelled');
     case 'busy': return t('backupImport.error.busy');
@@ -45,6 +47,13 @@ export function backupErrorText(
     case 'invalidArgs': return t('backupImport.error.invalidArgs');
     case 'changedSincePreview': return t('backupImport.error.changedSincePreview');
     case 'sharedDependencyConflict': return t('backupImport.error.sharedDependencyConflict');
+    case 'configValidationFailed': return t('backupImport.error.configValidationFailed');
+    case 'invalidRuleResources': return invalid('settings.section.ruleResources');
+    case 'invalidNetworkProfiles': return invalid('rules.networkProfile.title');
+    case 'invalidCustomAppPresets': return invalid('settings.section.customAppPresets');
+    case 'invalidBypassLANList': return invalid('settings.section.bypassLanList');
+    case 'serverIdentityAmbiguous': return t('backupImport.error.serverIdentityAmbiguous');
+    case 'DNS_DEPENDENCY_INVALID': return t('errors.dnsDependencyInvalid');
     case 'saveFailed': return t('backupImport.error.saveFailed');
     case 'meshRoutingRequiresTrustedRestore': return t('backupImport.error.meshRoutingRequiresTrustedRestore');
     case 'meshRoutingInvalidPolicy': return t('backupImport.error.meshRoutingInvalidPolicy');

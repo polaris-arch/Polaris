@@ -662,9 +662,17 @@ mod tests;
 /// Config directories are private to their native SID; SYSTEM/admin remain
 /// trusted. An unreadable/conditional ACE never proves caller isolation.
 pub fn is_private_user_config(sec: &ObjectSecurity, sid: &str) -> bool {
-    if sec.owner_sid.as_deref() != Some(sid)
-        || polaris_helper_proto::core_protocol::CallerIdentity::windows(sid).is_none()
-    {
+    sec.owner_sid.as_deref() == Some(sid) && private_config_access(sec, sid)
+}
+
+/// Old assets can still be owned by Administrators. The non-elevated importer
+/// must already have access. The live profile always uses is_private_user_config.
+pub fn is_private_legacy_asset(sec: &ObjectSecurity, sid: &str) -> bool {
+    sec.owner_sid.as_deref() == Some(SID_ADMINISTRATORS) && private_config_access(sec, sid)
+}
+
+fn private_config_access(sec: &ObjectSecurity, sid: &str) -> bool {
+    if polaris_helper_proto::core_protocol::CallerIdentity::windows(sid).is_none() {
         return false;
     }
     let Some(aces) = &sec.dacl else {

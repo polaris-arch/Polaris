@@ -2,6 +2,92 @@ use super::*;
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 
 #[test]
+fn previous_profile_repair_changes_only_admin_owners_and_preserves_access() {
+    let (sid, elevated) = token_info().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let old = root.path().join("com.polaris.app");
+    let dir = old.join("polaris");
+    let config = dir.join("config.json");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(&config, b"original").unwrap();
+    // Unprivileged runners can exercise the already user-owned path only.
+    let owner = if elevated { "BA" } else { &sid };
+    let sd = Descriptor::parse(&format!(
+        "O:{owner}D:P(A;;FA;;;{sid})(A;;FA;;;SY)(A;;FA;;;BA)"
+    ))
+    .unwrap();
+    let paths = [&old, &dir, &config];
+    for file in paths {
+        set_security(
+            &open_security(file, true).unwrap(),
+            &sd,
+            OWNER_SECURITY_INFORMATION
+                | DACL_SECURITY_INFORMATION
+                | PROTECTED_DACL_SECURITY_INFORMATION,
+        )
+        .unwrap();
+        assert_eq!(
+            file_owner(&open_security(file, false).unwrap()).unwrap(),
+            if elevated { crate::ADMINS } else { &sid }
+        );
+    }
+    let snapshot = || {
+        paths.map(|path| {
+            let file = open_security(path, false).unwrap();
+            file_descriptor(&file)
+                .unwrap()
+                .text(DACL_SECURITY_INFORMATION)
+                .unwrap()
+        })
+    };
+    let before = snapshot();
+    let link = root.path().join("link");
+    std::fs::hard_link(&config, &link).unwrap();
+    assert_eq!(
+        profile::repair(root.path(), &sid, profile::LEGACY).unwrap(),
+        Outcome::Refused
+    );
+    assert_eq!(
+        file_owner(&open_security(&old, false).unwrap()).unwrap(),
+        if elevated { crate::ADMINS } else { &sid }
+    );
+    std::fs::remove_file(link).unwrap();
+    assert_eq!(
+        profile::repair(root.path(), &sid, profile::LEGACY).unwrap(),
+        if elevated {
+            Outcome::Success
+        } else {
+            Outcome::Refused
+        }
+    );
+    for path in paths {
+        assert_eq!(
+            file_owner(&open_security(path, false).unwrap()).unwrap(),
+            sid
+        );
+    }
+    assert_eq!(snapshot(), before);
+    assert_eq!(std::fs::read(&config).unwrap(), b"original");
+
+    // A clean install needs the same fix even before config.json exists.
+    let current = root.path().join("com.polarisarch.polaris").join("polaris");
+    std::fs::create_dir_all(&current).unwrap();
+    set_security(
+        &open_security(&current, true).unwrap(),
+        &sd,
+        OWNER_SECURITY_INFORMATION
+            | DACL_SECURITY_INFORMATION
+            | PROTECTED_DACL_SECURITY_INFORMATION,
+    )
+    .unwrap();
+    profile::prepare_registration_at(root.path(), &current, &sid);
+    assert_eq!(
+        file_owner(&open_security(&current, false).unwrap()).unwrap(),
+        sid
+    );
+}
+
+#[test]
 fn policy_fixture_host_is_the_native_absolute_system_powershell() {
     let mut path = vec![0u16; 32768];
     // SAFETY: bounded writable system-directory buffer; no PATH/env lookup.

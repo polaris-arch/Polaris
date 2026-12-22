@@ -38,15 +38,20 @@ describe('structured action error text', () => {
   });
 });
 
-it('maps shared dependency conflicts to actionable localized backup copy', () => {
+it('distinguishes backup validation, reference conflicts and writing to disk', () => {
   expect(backupErrorText('sharedDependencyConflict', t)).toBe('translated:backupImport.error.sharedDependencyConflict');
+  expect(backupErrorText('configValidationFailed', t)).toBe('translated:backupImport.error.configValidationFailed');
+  expect(backupErrorText('invalidNetworkProfiles', t)).toBe('translated:rules.networkProfile.title · translated:backupImport.error.configValidationFailed');
+  expect(backupErrorText('serverIdentityAmbiguous', t)).toBe('translated:backupImport.error.serverIdentityAmbiguous');
+  expect(backupErrorText('DNS_DEPENDENCY_INVALID', t)).toBe('translated:errors.dnsDependencyInvalid');
+  expect(backupErrorText('saveFailed', t)).toBe('translated:backupImport.error.saveFailed');
 });
 
 it('asks for a fresh preview when the backup changed after preview', () => {
   expect(backupErrorText('changedSincePreview', t)).toBe('translated:backupImport.error.changedSincePreview');
 });
 
-it.each(["invalidInstallation", "tokenWriteFailed", "scriptWriteFailed", "authorizationLaunchFailed", "installerFailed", "upgradeDeferred"])('preserves Helper installation stage %s', code => {
+it.each(["invalidInstallation", "tokenWriteFailed", "scriptWriteFailed", "authorizationLaunchFailed", "installerFailed", "registrationFailed", "upgradeDeferred"])('preserves Helper installation stage %s', code => {
   expect(helperActionErrorText(code as Parameters<typeof helperActionErrorText>[0], t)).toBe(`translated:helper.actionError.${code}`);
 });
 

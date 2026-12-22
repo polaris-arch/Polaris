@@ -177,6 +177,7 @@
     "editSelectAll": "全選",
     "exitBlocked": "背景連線尚未確認關閉，應用程式保持執行，請重試結束。",
     "transferPermission": "無法移轉舊版設定，已保留原始檔案。請結束舊版，確認原登入使用者可讀寫設定目錄，再以該使用者啟動 Polaris。",
+    "transferAsUser": "請先結束舊版，再以原登入帳戶正常開啟 Polaris。請勿選擇「以系統管理員身分執行」。",
     "transferConflict": "新設定目錄已有同名檔案，內容不同。兩個版本的檔案皆已保留。請先備份並核對新目錄 com.polarisarch.polaris 中的檔案，再重新開啟 Polaris。",
     "transferTakeover": "舊版仍有系統代理或 DNS 接管紀錄。請先用舊版中斷連線並還原網路設定，正常結束後再開啟新版。",
     "transferFailed": "設定移轉尚未完成，已保留原始檔案。請結束舊版，檢查設定檔與可用空間後重新開啟 Polaris。",

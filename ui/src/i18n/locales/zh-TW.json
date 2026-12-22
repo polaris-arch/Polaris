@@ -56,6 +56,7 @@
       "authorizationLaunchFailed": "無法啟動管理員授權程序。請先查看安裝日誌，再決定是否重試。",
       "upgradeDeferred": "現有 Polaris 提權助手未批准安全升級，可能仍在使用中或不支援升級協定。請中斷它管理的連線後重新偵測；若仍被阻止，請查看日誌，確認是否需要舊版遷移。",
       "installerFailed": "Polaris 提權助手安裝命令執行失敗。請先查看安裝日誌中的詳細原因，再決定是否重試。",
+      "registrationFailed": "助手無法登記目前的 Windows 使用者（83）。請用原登入帳號正常開啟 Polaris，在「設定 → 助手」中重試安裝或修復。",
       "failed": "Polaris 提權助手操作未能完成",
       "bundleMismatch": "恢復檔案與本應用不符，請使用可信安裝包重新安裝相同版本的 Polaris。"
     },
@@ -2138,6 +2139,8 @@
       "invalidFormat": "這不是有效的 Polaris 備份檔案",
       "invalidArgs": "請至少選擇一個要復原的類別",
       "sharedDependencyConflict": "所選類別與未選類別使用的共用資源衝突，未儲存任何變更。請檢查類別選擇後重試。",
+      "configValidationFailed": "還原後的設定未通過驗證，未儲存變更。請檢查所選類別與本機設定是否衝突。",
+      "serverIdentityAmbiguous": "還原後會出現重複的節點識別碼。請檢查備份與本機節點，解決衝突後再試。",
       "saveFailed": "無法儲存復原後的設定",
       "meshRoutingRequiresTrustedRestore": "組網路由策略還原需要可信舊範圍證明，目前已阻止寫入。",
       "meshRoutingInvalidPolicy": "組網路由策略驗證失敗，備份未匯出。",

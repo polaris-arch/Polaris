@@ -54,6 +54,7 @@ impl Outcome {
 pub enum Role {
     Launcher,
     Worker,
+    RepairProfileOwner(String),
     InstallWorker(std::path::PathBuf),
     SweepInstalledCores,
 }
@@ -63,6 +64,11 @@ pub fn role(args: impl IntoIterator<Item = std::ffi::OsString>) -> Option<Role> 
     let role = match args.next()?.to_str()? {
         "--launch" => Role::Launcher,
         "--worker" => Role::Worker,
+        "--repair-profile-owner" => {
+            let sid = args.next()?.into_string().ok()?;
+            polaris_helper_proto::core_protocol::CallerIdentity::windows(&sid)?;
+            Role::RepairProfileOwner(sid)
+        }
         "--sweep-installed-cores" => Role::SweepInstalledCores,
         "--install-worker" => {
             if args.next()?.to_str()? != "--request" {
@@ -161,11 +167,26 @@ pub fn trusted_security(
 }
 
 #[cfg(any(windows, test))]
+fn private_profile(owner: &str, aces: &[Ace], sid: &str) -> bool {
+    // Ownership repair is limited to a private profile already accessible to
+    // this same user. It never grants access to another user's files.
+    (owner == sid || owner == ADMINS)
+        && aces
+            .iter()
+            .any(|a| a.kind == 0 && a.sid == sid && a.mask & 1 != 0)
+        && aces.iter().all(|a| {
+            a.kind == 1 || (a.kind == 0 && (a.sid == sid || a.sid == SYSTEM || a.sid == ADMINS))
+        })
+}
+
+#[cfg(any(windows, test))]
 mod service;
 #[cfg(windows)]
 mod windows;
 #[cfg(all(windows, feature = "packaging"))]
 pub use windows::package_custody;
+#[cfg(windows)]
+pub use windows::profile::{repair_previous_profile, repair_profile_owner};
 #[cfg(windows)]
 pub use windows::{launch_bundle, launch_current, run_worker};
 #[cfg(windows)]
