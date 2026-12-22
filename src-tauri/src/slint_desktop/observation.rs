@@ -131,7 +131,28 @@ fn has_terminal_error(error_code: Option<&str>) -> bool {
     })
 }
 
-pub(super) fn project_home_snapshot(
+/// The status receipt and the catalog/name read are separate: a new Core
+/// can claim ownership in between. Never present that receipt as current.
+/// The generation reads are the existing atomic stamp, not a second status
+/// snapshot; no generation/config locks are held across caption resolution.
+pub(super) fn project_current_home_snapshot(
+    status: Option<DesktopStatusReceipt<'_>>,
+    current_generation: impl Fn() -> u64,
+    resolve_exit: impl FnOnce(&str) -> SlintExitLabel,
+) -> SlintHomeSnapshot {
+    let Some(status) = status.filter(|status| status.generation == current_generation()) else {
+        return SlintHomeSnapshot::unavailable();
+    };
+    let generation = status.generation;
+    let projected = project_home_snapshot(Some(status), resolve_exit);
+    if generation == current_generation() {
+        projected
+    } else {
+        SlintHomeSnapshot::unavailable()
+    }
+}
+
+fn project_home_snapshot(
     status: Option<DesktopStatusReceipt<'_>>,
     resolve_exit: impl FnOnce(&str) -> SlintExitLabel,
 ) -> SlintHomeSnapshot {
@@ -385,6 +406,58 @@ mod tests {
 
     fn no_lookup(_: &str) -> SlintExitLabel {
         panic!("this receipt must not resolve an exit")
+    }
+
+    #[test]
+    fn stale_core_status_never_resolves_or_advertises_a_current_outlet() {
+        for status in [
+            ready(),
+            DesktopStatusReceipt { running: false, ..ready() },
+        ] {
+            assert_eq!(
+                project_current_home_snapshot(Some(status), || 5, no_lookup),
+                SlintHomeSnapshot::unavailable(),
+            );
+        }
+        assert_eq!(
+            project_current_home_snapshot(None, || panic!("no receipt needs no fence"), no_lookup),
+            SlintHomeSnapshot::unavailable(),
+        );
+    }
+
+    #[test]
+    fn generation_replacement_during_catalog_read_discards_the_entire_old_receipt() {
+        let current = std::cell::Cell::new(4);
+        let status = DesktopStatusReceipt { network_offline: true, ..ready() };
+        assert_eq!(
+            project_current_home_snapshot(Some(status), || current.get(), |id| {
+                assert_eq!(id, "observed-id");
+                current.set(5);
+                SlintExitLabel::Named("formerly confirmed".into())
+            }),
+            SlintHomeSnapshot::unavailable(),
+        );
+    }
+
+    #[test]
+    fn stable_confirmed_none_starting_and_cold_zero_keep_the_original_model() {
+        let cases = [
+            (true, false, false, 4, Some("observed-id"), SlintExitLabel::Named("Current".into())),
+            (true, false, false, 4, None, SlintExitLabel::Unknown),
+            (true, false, false, 4, Some("direct"), SlintExitLabel::Direct),
+            (true, false, false, 4, Some("block"), SlintExitLabel::Blocked),
+            (false, true, true, 4, None, SlintExitLabel::Unknown),
+            (false, false, false, 0, None, SlintExitLabel::Unknown),
+        ];
+        for (running, starting, busy, generation, actual_exit, caption) in cases {
+            let status = || DesktopStatusReceipt {
+                running, starting, busy, generation, actual_exit, ..ready()
+            };
+            assert_eq!(
+                project_current_home_snapshot(Some(status()), || generation, |_| caption.clone()),
+                project_home_snapshot(Some(status()), |_| caption),
+            );
+        }
     }
 
     #[test]

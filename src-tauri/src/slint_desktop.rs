@@ -17,7 +17,7 @@ mod cold_check;
 mod nodes;
 mod observation;
 
-use observation::{project_home_snapshot, DesktopStatusReceipt};
+use observation::{project_current_home_snapshot, DesktopStatusReceipt};
 use crate::runtime::config::ConfigPublicationRead;
 pub use crate::startup::{desktop_cli_query, desktop_cli_version_line, DesktopCliQuery};
 pub use crate::window_theme::SavedWindowTheme as SlintTheme;
@@ -222,9 +222,11 @@ impl SlintDesktopHost {
                     terminal_fault_generation: status.terminal_fault_generation,
                 }
             });
-        project_home_snapshot(status, |actual| {
-            self.exit_label_for_runtime_id(Some(actual))
-        })
+        project_current_home_snapshot(
+            status,
+            || self.0.runtime.proxy().core_generation(),
+            |actual| self.exit_label_for_runtime_id(Some(actual)),
+        )
     }
 
     /// Read the monotonic clock used by desktop traffic receipts. The UI
