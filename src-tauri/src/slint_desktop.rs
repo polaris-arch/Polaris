@@ -200,14 +200,22 @@ impl SlintDesktopHost {
     /// Read the Core and confirmed default-path hint from one authoritative
     /// status receipt. This does not perform a network probe or subscribe.
     pub async fn home_snapshot(&self) -> SlintHomeSnapshot {
-        let receipt = UiReadDispatch::from_owner(&self.0.runtime)
-            .runtime_snapshot()
-            .await;
-        let status = receipt
-            .data
-            .as_ref()
-            .filter(|_| receipt.success)
-            .map(|status| {
+        self.home_snapshot_with_exit_scope().await.0
+    }
+
+    /// The mounted Home keeps the weak scope until render, when a same-Core
+    /// API rebind must hide just the old exit, not rates or Core status.
+    pub async fn home_snapshot_with_exit_scope(
+        &self,
+    ) -> (SlintHomeSnapshot, Option<impl Fn() -> bool + Send + Sync + 'static>) {
+        let owner = UiReadDispatch::from_owner(&self.0.runtime);
+        let proxy = self.0.runtime.proxy();
+        let receipt = owner.published_desktop_home_status().await;
+        let status = receipt.data.as_ref().filter(|_| receipt.success);
+        let confirmed = status
+            .filter(|status| status.running && !status.starting && !status.lifecycle_busy)
+            .and_then(|status| proxy.published_native_home_exit(status.main_generation));
+        let status = status.map(|status| {
                 let core = DesktopCoreRead::from_status(status);
                 DesktopStatusReceipt {
                     running: core.running,
@@ -217,16 +225,23 @@ impl SlintDesktopHost {
                     generation: status.main_generation,
                     pid: status.pid,
                     started_at: status.start_time,
-                    actual_exit: core.confirmed_exit(),
+                    actual_exit: confirmed.as_ref().map(|(id, _)| id.as_str()),
                     error_code: core.error_code,
                     terminal_fault_generation: status.terminal_fault_generation,
                 }
             });
-        project_current_home_snapshot(
+        let mut snapshot = project_current_home_snapshot(
             status,
-            || self.0.runtime.proxy().core_generation(),
+            || proxy.core_generation(),
             |actual| self.exit_label_for_runtime_id(Some(actual)),
-        )
+        );
+        let scope = confirmed.and_then(|(_, epoch)| epoch).map(|epoch| move || {
+            epoch.upgrade().is_some_and(|epoch| !epoch.is_closed())
+        });
+        if scope.as_ref().is_some_and(|is_current| !is_current()) {
+            snapshot.discard_runtime_exit();
+        }
+        (snapshot, scope)
     }
 
     /// Existing atomic lifecycle stamp for the window's final cached-Home check.

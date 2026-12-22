@@ -91,6 +91,22 @@ impl<'a> UiReadDispatch<'a> {
         ApiResponse::ok(self.owner.proxy().pending_changes())
     }
 
+    /// Reuse one published desktop status; the runtime-owned groups relay
+    /// already owns native observation and no presentation reader refreshes it here.
+    #[cfg(all(desktop, feature = "slint-desktop-host"))]
+    pub(crate) async fn published_desktop_home_status(&self) -> ApiResponse<ProxyStatus> {
+        let proxy = self.owner.proxy();
+        let mut response = proxy_status_response(proxy);
+        for _ in 0..50 {
+            if response.code.as_deref() != Some("PROXY_STATUS_WRITER_BUSY") {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            response = proxy_status_response(proxy);
+        }
+        response
+    }
+
     /// Preserve the saved-context and writer-fence behaviour of the original UI.
     pub(crate) async fn runtime_snapshot(&self) -> ApiResponse<ProxyStatus> {
         let config = self.owner.config();

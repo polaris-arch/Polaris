@@ -29,7 +29,7 @@ pub(crate) struct DesktopCoreRead<'a> {
     pub(crate) starting: bool,
     /// Only the owner's structured code, never diagnostic text.
     pub(crate) error_code: Option<&'a str>,
-    #[cfg(any(test, feature = "slint-desktop-host"))]
+    #[cfg(test)]
     actual_exit: Option<&'a str>,
 }
 
@@ -39,7 +39,7 @@ impl<'a> DesktopCoreRead<'a> {
             running: status.running,
             starting: status.starting,
             error_code: status.error_code.as_deref(),
-            #[cfg(any(test, feature = "slint-desktop-host"))]
+            #[cfg(test)]
             actual_exit: status.actual_server_id.as_deref(),
         }
     }
@@ -55,7 +55,7 @@ impl<'a> DesktopCoreRead<'a> {
     }
 
     /// The saved selector is not proof of the live network exit.
-    #[cfg(any(test, feature = "slint-desktop-host"))]
+    #[cfg(test)]
     pub(crate) fn confirmed_exit(self) -> Option<&'a str> {
         if self.running {
             self.actual_exit
@@ -136,11 +136,16 @@ mod tests {
         assert!(action.contains("proxy_stop_unconditional"));
 
         let slint = crate_code("slint_desktop.rs");
-        let home = impl_method_body(&slint, "    pub async fn home_snapshot(");
-        assert_eq!(home.matches(".runtime_snapshot()").count(), 1);
+        let home = impl_method_body(&slint, "    pub async fn home_snapshot_with_exit_scope(");
+        assert_eq!(home.matches(".published_desktop_home_status()").count(), 1);
         assert!(home.contains(".filter(|_| receipt.success)"));
-        assert!(home.contains("actual_exit: core.confirmed_exit()"));
-        assert!(!home.contains("selected_server_id"));
+        assert!(home.contains("proxy.published_native_home_exit(status.main_generation)"));
+        assert!(!home.contains("runtime_snapshot(") && !home.contains("selected_server_id"));
+
+        let shared = crate_code("ui_read.rs");
+        let passive = impl_method_body(&shared, "    pub(crate) async fn published_desktop_home_status(");
+        assert!(passive.contains("proxy_status_response(proxy)"));
+        assert!(!passive.contains("refresh_native_auto_observation("));
     }
 
     #[test]

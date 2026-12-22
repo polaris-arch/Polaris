@@ -230,6 +230,11 @@ impl ApiRelayTask {
     }
 }
 impl ApiRelayBorrow {
+    /// Passive display stamp; unlike a borrowed client, it cannot delay retirement.
+    pub(in crate::runtime::proxy) fn display_epoch(&self) -> std::sync::Weak<ApiRelayEpoch> {
+        Arc::downgrade(&self.epoch)
+    }
+
     pub(crate) fn is_closed(&self) -> bool {
         self.epoch.state.lock().unwrap_or_else(|p| p.into_inner()).0
     }
@@ -867,6 +872,18 @@ impl ProxyRuntime {
         }
         Ok(Some((control.clone(), lease)))
     }
+    #[cfg(all(desktop, feature = "slint-desktop-host"))]
+    pub(in crate::runtime::proxy) fn current_home_display_api_epoch(
+        &self,
+        generation: u64,
+    ) -> Option<Arc<ApiRelayEpoch>> {
+        let baseline = self.runtime_config_baseline.try_read().ok()?;
+        baseline
+            .as_ref()
+            .filter(|b| b.generation == generation && !b.api_epoch.is_closed())
+            .map(|b| b.api_epoch.clone())
+    }
+
     pub(in crate::runtime::proxy) fn managed_readback_binding(
         &self,
         ticket: Option<&super::super::ReadyMainTicket>,

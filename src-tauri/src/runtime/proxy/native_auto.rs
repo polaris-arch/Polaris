@@ -1,6 +1,6 @@
 //! Native groups own ranking and measurement cadence. This layer only resolves
 //! references, attests runtime choices, and transactionally changes wrapper mode.
-use super::ProxyRuntime;
+use super::{runtime_config::api_handoff::ApiRelayEpoch, ProxyRuntime};
 use crate::runtime::config::Decision;
 use polaris_config_engine::builder::helpers::PROBE_POOL_SELECTOR_TAG_PREFIX;
 use polaris_config_engine::user_config::{
@@ -12,7 +12,7 @@ use polaris_switch_engine::ManagementApi;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +50,8 @@ pub(super) struct NativeObservation {
     generation: u64,
     revision: u64,
     groups: Vec<Group>,
+    #[cfg(all(desktop, feature = "slint-desktop-host"))]
+    display_epoch: Option<Weak<ApiRelayEpoch>>,
 }
 
 /// Resolve immediate TCP group selections recursively. Missing groups, cycles,
@@ -496,6 +498,16 @@ impl ProxyRuntime {
         revision: u64,
         groups: Vec<Group>,
     ) -> Option<u64> {
+        self.publish_native_groups_with_display_epoch(generation, revision, groups, None)
+    }
+
+    fn publish_native_groups_with_display_epoch(
+        &self,
+        generation: u64,
+        revision: u64,
+        groups: Vec<Group>,
+        _display_epoch: Option<Weak<ApiRelayEpoch>>,
+    ) -> Option<u64> {
         let publication = self.gate.lock_generation_publication();
         if !self.core_running() || self.core_generation() != generation {
             return None;
@@ -529,6 +541,8 @@ impl ProxyRuntime {
                     .checked_add(1)
                     .expect("native observation revision exhausted"),
                 groups,
+                #[cfg(all(desktop, feature = "slint-desktop-host"))]
+                display_epoch: _display_epoch,
             };
             changed
         };
@@ -556,8 +570,8 @@ impl ProxyRuntime {
                     return;
                 }
                 let mut revision = me.native_observation_revision();
-                if let Ok(client) = me.current_management_client(api_port)
-                .await
+                if let Ok((client, display_epoch)) =
+                    me.current_management_client_for_observation(api_port).await
                 {
                     if let Ok(mut stream) = client.open_groups().await {
                         loop {
@@ -568,7 +582,9 @@ impl ProxyRuntime {
                             tokio::select! {
                                 _=changed=>{ if me.core_generation()!=generation || !me.core_running() { return; } }
                                 frame=stream.message()=>match frame {
-                                    Ok(Some(frame))=>match me.publish_native_groups(generation, revision, frame.group) {
+                                    Ok(Some(frame))=>match me.publish_native_groups_with_display_epoch(
+                                        generation, revision, frame.group, display_epoch.clone()
+                                    ) {
                                         Some(next) => revision = next,
                                         // An independent readback won. Reopen for a fresh
                                         // first frame rather than replay this stream's queue.
@@ -1476,6 +1492,43 @@ impl ProxyRuntime {
             &state.groups,
             &snapshot.as_ref()?.id_to_tag,
         )
+    }
+
+    /// Passive Home display read. Only the existing live relay can attest a
+    /// cached selector exit; independent refreshes cannot inherit its scope.
+    #[cfg(all(desktop, feature = "slint-desktop-host"))]
+    pub(crate) fn published_native_home_exit(
+        &self,
+        generation: u64,
+    ) -> Option<(String, Option<Weak<ApiRelayEpoch>>)> {
+        let _publication = self.gate.lock_generation_publication();
+        if self.core_generation() != generation || !self.core_running() {
+            return None;
+        }
+        let running = self.current_config_snapshot();
+        let startup = self.startup_snapshot.read().ok()?.clone();
+        if running.as_ref().is_some_and(blocked_runtime_exit) {
+            return startup.as_ref().is_some_and(blocked_runtime_exit)
+                .then(|| ("__block__".into(), None));
+        }
+        let current = self.current_home_display_api_epoch(generation)?;
+        let state = self.native_observation.lock().ok()?;
+        let source = state.display_epoch.as_ref()?;
+        let observed = source.upgrade()?;
+        if state.generation != generation
+            || !Arc::ptr_eq(&observed, &current)
+            || observed.is_closed()
+        {
+            return None;
+        }
+        let snapshot = self.switch_snapshot.read().ok()?;
+        let id = runtime_exit_id(
+            running.as_ref(),
+            startup.as_ref(),
+            &state.groups,
+            &snapshot.as_ref()?.id_to_tag,
+        )?;
+        Some((id, Some(source.clone())))
     }
 
     /// Native history is projected through the same display IPC as App HTTP

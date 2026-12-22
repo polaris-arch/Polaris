@@ -272,13 +272,25 @@ impl ProxyRuntime {
         &self,
         expected_port: u16,
     ) -> Result<SingBoxApiClient, ClientError> {
+        self.current_management_client_for_observation(expected_port)
+            .await
+            .map(|(client, _)| client)
+    }
+
+    pub(in crate::runtime::proxy) async fn current_management_client_for_observation(
+        &self,
+        expected_port: u16,
+    ) -> Result<(SingBoxApiClient, Option<std::sync::Weak<ApiRelayEpoch>>), ClientError> {
         let invalid = |reason| {
             ClientError::Status(polaris_singbox_grpc::tonic::Status::failed_precondition(
                 format!("management endpoint/epoch changed: {reason}"),
             ))
         };
         match self.managed_api_call(expected_port).map_err(invalid)? {
-            Some((control, lease)) => Ok(control.as_ref().clone().retain_lifetime(lease)),
+            Some((control, lease)) => {
+                let display_epoch = lease.display_epoch();
+                Ok((control.as_ref().clone().retain_lifetime(lease), Some(display_epoch)))
+            }
             None => {
                 if expected_port == 0 {
                     return Err(invalid("endpoint unavailable"));
@@ -288,6 +300,7 @@ impl ProxyRuntime {
                     current_clash_api_secret(&self.config),
                 )
                 .await
+                .map(|client| (client, None))
             }
         }
     }

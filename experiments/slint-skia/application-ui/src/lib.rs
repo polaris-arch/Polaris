@@ -64,6 +64,7 @@ pub enum HomeStoppedFault {
 pub struct HomeApplicationState {
     phase: CorePhase,
     exit: ExitLabel,
+    exit_scope: Option<Box<dyn Fn() -> bool + Send + Sync>>,
     saved_stopped_exit: ExitLabel,
     stopped_generation: Option<u64>,
     stopped_fault: HomeStoppedFault,
@@ -88,6 +89,7 @@ impl HomeApplicationState {
         let waiting_for_network = running && waiting_for_network;
         let exit = if running { exit } else { ExitLabel::Unknown };
         self.traffic.observe_core(phase);
+        self.exit_scope = None;
         self.stopped_generation = None;
         if phase != CorePhase::Stopped {
             self.saved_stopped_exit = ExitLabel::Unknown;
@@ -113,6 +115,14 @@ impl HomeApplicationState {
         self.stopped_generation = Some(generation);
     }
 
+    /// The scope does not own a runtime, relay or subscription. A producer
+    /// may close it after a view was composed but before it can be rendered.
+    pub fn bind_running_exit_scope(&mut self, scope: impl Fn() -> bool + Send + Sync + 'static) {
+        if matches!(self.phase, CorePhase::Running(_)) && self.exit != ExitLabel::Unknown {
+            self.exit_scope = Some(Box::new(scope));
+        }
+    }
+
     /// A different authoritative generation can only reject an old receipt.
     /// Unknown is not Stopped, and the stamp cannot establish a new run.
     /// Leave the independently sourced pending configuration alone.
@@ -124,6 +134,10 @@ impl HomeApplicationState {
         };
         if generation.is_some_and(|generation| generation != current_generation) {
             self.observe_core(CorePhase::Unavailable, ExitLabel::Unknown);
+        } else if self.exit_scope.as_ref().is_some_and(|is_current| !is_current()) {
+            self.exit_scope = None;
+            self.exit = ExitLabel::Unknown;
+            self.view_revision = self.view_revision.wrapping_add(1);
         }
     }
 
@@ -409,6 +423,33 @@ mod tests {
         assert_eq!(state.view().saved_stopped_exit, ExitLabel::Unknown);
         state.invalidate_replaced_run(2);
         assert_eq!(state.view().label, PhaseLabel::Stopped);
+    }
+
+    #[test]
+    fn same_core_exit_scope_replacement_does_not_erase_rates_or_stopped_state() {
+        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+        let epoch = Arc::new(AtomicBool::new(true));
+        let scope = Arc::downgrade(&epoch);
+        let mut state = HomeApplicationState::default();
+        state.observe_core(running(9, 17), ExitLabel::Named("last exit".into()));
+        state.bind_running_exit_scope(move || {
+            scope.upgrade().is_some_and(|live| live.load(Ordering::Acquire))
+        });
+        state.observe_rates(rate(9, 1, Some((0, 50))));
+        state.observe_pending(PendingApplication::SavedConfig);
+        state.invalidate_replaced_run(9);
+        assert_eq!(state.view().exit, ExitLabel::Named("last exit".into()));
+        let rates = state.view().download_text;
+        epoch.store(false, Ordering::Release);
+        state.invalidate_replaced_run(9);
+        assert_eq!(state.view().label, PhaseLabel::Running);
+        assert_eq!(state.view().exit, ExitLabel::Unknown);
+        assert_eq!(state.view().download_text, rates);
+        assert_eq!(state.view().pending, PendingApplication::SavedConfig);
+        state.observe_core(running(9, 17), ExitLabel::Blocked);
+        state.invalidate_replaced_run(9);
+        assert_eq!(state.view().exit, ExitLabel::Blocked);
     }
 
     fn running(generation: u64, pid: u64) -> CorePhase {

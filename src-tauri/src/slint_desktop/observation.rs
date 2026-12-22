@@ -64,6 +64,13 @@ impl SlintHomeSnapshot {
         }
     }
 
+    pub(super) fn discard_runtime_exit(&mut self) {
+        if let SlintHomeObservation::Running { exit, .. } = &mut self.core {
+            *exit = SlintExitLabel::Unknown;
+            self.runtime_node = SlintRuntimeNodeSelection::Unconfirmed;
+        }
+    }
+
     /// Same status receipt as Home; a saved selector is never substituted.
     pub fn runtime_node(&self) -> &SlintRuntimeNodeSelection {
         &self.runtime_node

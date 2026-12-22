@@ -167,10 +167,10 @@ fn run_dashboard(
         let mut saved_exit_cursor = SlintSavedExitCursor::default();
         let mut last_stopped_generation = None;
         while poll_running.load(Ordering::Acquire) {
-            let snapshot = if configured {
-                reader.home_snapshot().await
+            let (snapshot, exit_scope) = if configured {
+                reader.home_snapshot_with_exit_scope().await
             } else {
-                SlintHomeSnapshot::unavailable()
+                (SlintHomeSnapshot::unavailable(), None)
             };
             let (phase, exit, stopped_generation) = match snapshot.core {
                 SlintHomeObservation::Unavailable => (CorePhase::Unavailable, ExitLabel::Unknown, None),
@@ -208,6 +208,9 @@ fn run_dashboard(
                     state.observe_owned_stopped(generation);
                 } else {
                     state.observe_core_status(phase, exit, snapshot.waiting_for_network);
+                    if let Some(scope) = exit_scope {
+                        state.bind_running_exit_scope(scope);
+                    }
                 }
                 state.observe_stopped_fault(match snapshot.stopped_fault {
                     SlintStoppedFault::None => HomeStoppedFault::None,
