@@ -1472,14 +1472,21 @@ pub(crate) fn backup_import_save_core(
         let restores_rules = effective_selected
             .iter()
             .any(|cat| matches!(cat, BackupCategory::CustomRules | BackupCategory::DnsRules));
-        if restores_rules
-            && (invalid_backup_rows::<RuleResource>(backup, "ruleResources")
-                || invalid_backup_rows::<NetworkProfile>(backup, "networkProfiles"))
-            || effective_selected.contains(&BackupCategory::AppRules)
-                && invalid_backup_rows::<CustomAppPreset>(backup, "customAppPresets")
+        if restores_rules && invalid_backup_rows::<RuleResource>(backup, "ruleResources") {
+            return Decision::Skip(Err(polaris_store::StoreError::validation(
+                "invalidRuleResources",
+            )));
+        }
+        if restores_rules && invalid_backup_rows::<NetworkProfile>(backup, "networkProfiles") {
+            return Decision::Skip(Err(polaris_store::StoreError::validation(
+                "invalidNetworkProfiles",
+            )));
+        }
+        if effective_selected.contains(&BackupCategory::AppRules)
+            && invalid_backup_rows::<CustomAppPreset>(backup, "customAppPresets")
         {
             return Decision::Skip(Err(polaris_store::StoreError::validation(
-                "invalid backup resource, network profile or app preset",
+                "invalidCustomAppPresets",
             )));
         }
         let unavailable = available_interfaces.map_or(0, |names| {
