@@ -47,6 +47,9 @@ use polaris_config_engine::builder::orchestration::stable_stringify;
 use polaris_config_engine::user_config::effective_view::DEFAULT_FAKEIP_FILTER_LIST_VIEW_KEY;
 use serde::Serialize;
 
+mod hot_postcommit;
+use hot_postcommit::HotConfigPostcommit;
+
 pub(crate) fn config_write_pending<T>() -> ApiResponse<T> {
     ApiResponse::err_with_code(
         "Previous configuration change still pending",
@@ -652,9 +655,10 @@ async fn config_save_hot_only(
             revision,
             saved_offline,
         }) => {
-            if edit.previous != edit.candidate {
-                log_invalidated_validators(invalidated);
-                if config.saved_revision() == revision {
+            HotConfigPostcommit::new(revision, edit.previous != edit.candidate).publish(
+                |saved_revision| config.saved_revision() == saved_revision,
+                || log_invalidated_validators(invalidated),
+                || {
                     apply_process_config_projections(app, &edit.candidate);
                     invalidate_unlock_on_exit_change(
                         state.unlock(),
@@ -667,9 +671,13 @@ async fn config_save_hot_only(
                             .get("selectedServerId")
                             .and_then(Value::as_str),
                     );
-                }
-                emit_config_changed_signal(app);
-            }
+                },
+                || emit_config_changed_event(app),
+                || {
+                    #[cfg(mobile)]
+                    spawn_config_pending_push(&state.proxy);
+                },
+            );
             let mut frontend = edit.candidate;
             apply_frontend_view(&mut frontend);
             ApiResponse::ok(SaveOutcome::Saved {
@@ -2848,14 +2856,23 @@ pub(crate) fn broadcast_saved_edit(
 /// `selectedServerId` 热切事务，必须用本腿刷新各 WebView/托盘；若复用 [`broadcast_config_changed`]
 /// 会再次调用普通 `switch_mode`，把 D 中其它已保存未 Apply 的字段夹带重启入核。
 pub(crate) fn emit_config_changed_signal(app: &AppHandle) {
-    let _ = app.emit(EVENT_CONFIG_CHANGED, json!({}));
-    // 磁贴和小组件每次保存后都要重新判断能否沿用上次的配置，而停核时的保存不走差集推送。
-    // 放进任务里：调用方可能正持有发布锁。
+    emit_config_changed_event(app);
     #[cfg(mobile)]
     if let Some(state) = app.try_state::<AppRuntime>() {
-        let proxy = state.proxy.clone();
-        tauri::async_runtime::spawn(async move { proxy.push_pending_changes() });
+        spawn_config_pending_push(&state.proxy);
     }
+}
+
+fn emit_config_changed_event(app: &AppHandle) {
+    let _ = app.emit(EVENT_CONFIG_CHANGED, json!({}));
+}
+
+// 磁贴和小组件每次保存后都要重新判断能否沿用上次的配置，而停核时的保存不走差集推送。
+// 放进任务里：调用方可能正持有发布锁。
+#[cfg(mobile)]
+fn spawn_config_pending_push(proxy: &std::sync::Arc<ProxyRuntime>) {
+    let proxy = std::sync::Arc::clone(proxy);
+    tauri::async_runtime::spawn(async move { proxy.push_pending_changes() });
 }
 
 /// 配置落盘后立即生效的 App/窗口投影，调用方在共享的运行时串行门内使用最新配置。

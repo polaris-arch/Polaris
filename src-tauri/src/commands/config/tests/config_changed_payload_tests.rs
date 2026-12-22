@@ -320,10 +320,16 @@ fn emit_site_carries_no_config_content() {
         !broadcast_body.contains("config_changed_payload_tests"),
         "切片切进了本测试模块，判据会被自己写的字面量喂饱"
     );
-    let body = top_level_fn_body(
-        &crate_code("commands/config.rs"),
-        "pub(crate) fn emit_config_changed_signal(",
-    );
+    let source = crate_code("commands/config.rs");
+    let signal = top_level_fn_body(&source, "pub(crate) fn emit_config_changed_signal(");
+    assert!(signal.contains("emit_config_changed_event(app)"));
+    let hot = top_level_fn_body(&source, "async fn config_save_hot_only(");
+    assert!(hot.contains("HotConfigPostcommit::new("));
+    assert!(hot.contains("|| emit_config_changed_event(app)"));
+    assert!(hot.contains("spawn_config_pending_push(&state.proxy)"));
+    assert!(!hot.contains("app.try_state::<AppRuntime>()"));
+    assert_eq!(source.matches("app.emit(EVENT_CONFIG_CHANGED,").count(), 1);
+    let body = top_level_fn_body(&source, "fn emit_config_changed_event(");
     assert!(
         !body.contains("config_changed_payload_tests"),
         "signal-only 发射函数切片切进了测试模块"

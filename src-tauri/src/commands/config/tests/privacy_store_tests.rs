@@ -523,7 +523,7 @@ fn retained_credentials_stay_raw_while_real_frontend_projection_and_version_are_
     // broadcast is only a signal; server save and login don't return raw nodes.
     let source = crate::test_support::crate_source("commands/config.rs");
     let event = source
-        .split("pub(crate) fn emit_config_changed_signal")
+        .split("fn emit_config_changed_event")
         .nth(1)
         .unwrap()
         .split("\n}")
