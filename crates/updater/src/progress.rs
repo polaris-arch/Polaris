@@ -6,11 +6,73 @@ use std::sync::{Arc, Mutex};
 
 /// Opaque identity of a stored progress publication. Equal frame contents
 /// from two publications, or from two runtimes, are not the same receipt.
+/// Only the feed can mint this process-local identity.
+///
+/// ```compile_fail,E0423
+/// use polaris_updater::progress::ProgressReceipt;
+/// fn forge() {
+///     let _forged = ProgressReceipt(Default::default());
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// use polaris_updater::progress::ProgressReceipt;
+/// fn send_as_json(receipt: ProgressReceipt) {
+///     let _ = serde_json::to_value(receipt);
+/// }
+/// ```
 #[derive(Clone)]
 pub struct ProgressReceipt(Arc<Value>);
 
 /// Read-only presentation data. No package path, download target, error
 /// diagnostic or integrity state leaves the updater through this projection.
+///
+/// A host attaches a read-only view to its existing updater feed only after
+/// it has a real mounted consumer. Keep the feed and mount identity in the
+/// host; hand the view only the typed projection. At GUI delivery check the
+/// current mount and publication; discard expired deliveries and detach the
+/// observer on unmount. A current check is point-in-time, not a lock across
+/// rendering: newer publications still require their own delivery. No
+/// publication (or unknown frame) makes no display claim.
+///
+/// ```
+/// use polaris_updater::progress::{ProgressDisplay, ProgressFeed};
+///
+/// fn deliver(
+///     feed: &ProgressFeed,
+///     mount_is_current: impl FnOnce() -> bool,
+///     render: impl FnOnce(ProgressDisplay<'_>),
+/// ) {
+///     let Some(receipt) = feed.receipt() else { return };
+///     if !mount_is_current() || !feed.is_current(&receipt) {
+///         return;
+///     }
+///     if let Some(display) = receipt.display() {
+///         render(display);
+///     }
+/// }
+///
+/// let feed = ProgressFeed::default();
+/// deliver(&feed, || true, |_| panic!("no publication must not render"));
+/// feed.publish(serde_json::json!({"status":"downloading","percentage":37}), |_| {});
+/// deliver(&feed, || false, |_| panic!("detached mount must not render"));
+/// deliver(&feed, || true, |display| assert_eq!(display.percentage, Some(37)));
+/// ```
+///
+/// ```compile_fail,E0609
+/// use polaris_updater::progress::ProgressDisplay;
+/// fn raw_package_path(display: ProgressDisplay<'_>) {
+///     let _ = display.file_path;
+/// }
+/// ```
+///
+/// ```compile_fail,E0515
+/// use polaris_updater::progress::{ProgressDisplay, ProgressFeed};
+/// fn outlive_receipt(feed: &ProgressFeed) -> Option<ProgressDisplay<'static>> {
+///     let receipt = feed.receipt()?;
+///     receipt.display()
+/// }
+/// ```
 #[derive(Debug, PartialEq, Eq)]
 pub struct ProgressDisplay<'receipt> {
     pub phase: ProgressDisplayPhase,
