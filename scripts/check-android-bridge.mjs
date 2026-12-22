@@ -1820,7 +1820,8 @@ a14SelfCheck();
       (rust.match(/lifecycle_observation::process_observation\(\)/g) ?? []).length !== 9 ||
       !compact(receiptOwner).includes('event_effect(json,process_observation())') ||
       !compact(rust).includes('matchreceive_process_event(&json){LifecycleEffect::FollowSystemAndInvalidate=>{') ||
-      !compact(rust).includes('quick_connect::set_quick_mode(&app,mode).await;super::refresh_quick_controls(Some(mode));')) {
+      !compact(rust).includes('usesuper::super::quick_connect::set_quick_mode;') ||
+      !compact(rust).includes('LifecycleEffect::SetRouting(mode)=>{ifletSome(plugin)=PLUGIN.get(){letapp=plugin.app().clone();tauri::async_runtime::spawn(settle_widget_routing(mode,move|requested|asyncmove{set_quick_mode(&app,requested).await},super::refresh_quick_controls,));}}')) {
     fail('A18 the single Rust observation must receive every lifecycle receipt without owning host effects');
   }
   if (/tauri::|PluginHandle|AppHandle|\.spawn\(|\.start\(|\.stop\(/.test(follow) ||
@@ -1833,6 +1834,12 @@ a14SelfCheck();
       !compact(rust).includes('work,|follow|{tauri::async_runtime::spawn(follow.run());},super::publish_status_invalidation,') ||
       (rust.match(/follow_system_and_invalidate\(/g) ?? []).length !== 1) {
     fail('A18 follow must borrow the one published runtime, queue through the existing executor and invalidate immediately');
+  }
+  const widgetRouting = stripComments(readFileSync(
+    join(RUST_SRC, 'runtime/proxy/android_bridge/widget_routing_effect.rs'), 'utf8'));
+  if (/tauri::|PluginHandle|AppHandle|ProxyRuntime|ConfigManager|\.spawn\(|\.start\(|\.stop\(/.test(widgetRouting) ||
+      !compact(widgetRouting).includes('let_saved=apply(requested).await;refresh(Some(requested));')) {
+    fail('A18 widget routing must call the original authority, then refresh with the same intent regardless of outcome');
   }
   const adapterAt = plugin.indexOf('private fun Channel.lifecycleSink()');
   const adapter = compact(adapterAt < 0 ? '' : braceBlock(plugin, adapterAt));

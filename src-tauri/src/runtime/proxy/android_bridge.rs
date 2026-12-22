@@ -864,10 +864,15 @@ mod lifecycle_observation;
 #[cfg(target_os = "android")]
 mod lifecycle_effects;
 
+#[cfg(any(target_os = "android", test))]
+mod widget_routing_effect;
+
 #[cfg(target_os = "android")]
 mod handle {
     use super::lifecycle_effects::{follow_system_and_invalidate, FollowSystemWork};
+    use super::super::quick_connect::set_quick_mode;
     use super::lifecycle_observation::{receive_process_event, LifecycleEffect};
+    use super::widget_routing_effect::settle_widget_routing;
     use std::sync::OnceLock;
     use tauri::plugin::PluginHandle;
     use tauri::Wry;
@@ -901,11 +906,13 @@ mod handle {
                             LifecycleEffect::SetRouting(mode) => {
                                 if let Some(plugin) = PLUGIN.get() {
                                     let app = plugin.app().clone();
-                                    tauri::async_runtime::spawn(async move {
-                                        super::super::quick_connect::set_quick_mode(&app, mode)
-                                            .await;
-                                        super::refresh_quick_controls(Some(mode));
-                                    });
+                                    tauri::async_runtime::spawn(settle_widget_routing(
+                                        mode,
+                                        move |requested| async move {
+                                            set_quick_mode(&app, requested).await
+                                        },
+                                        super::refresh_quick_controls,
+                                    ));
                                 }
                             }
                             LifecycleEffect::Ignore => {}
