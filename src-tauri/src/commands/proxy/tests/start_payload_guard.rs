@@ -104,11 +104,17 @@ fn status_reads_the_exit_after_adopting_the_running_core() {
     let owner = body
         .find("crate::ui_read::UiReadDispatch::from_owner(state.inner())")
         .unwrap();
-    let ios_delegate = body.find("read.ios_runtime_snapshot(&app).await").unwrap();
+    let ios_delegate = body.find(".ios_runtime_snapshot(|generation|").unwrap();
+    let ios_activation = body
+        .find("state.proxy.activate_observed_ios_reads(&app, generation)")
+        .unwrap();
     let android_snapshot = body.find("read.runtime_snapshot().await").unwrap();
     let android_adoption = body.find("state.proxy.adopt_system_core().await").unwrap();
     assert!(
-        owner < ios_delegate && owner < android_snapshot && android_snapshot < android_adoption
+        owner < ios_delegate
+            && ios_delegate < ios_activation
+            && ios_activation < android_snapshot
+            && android_snapshot < android_adoption
     );
     assert_eq!(
         body.matches("state.proxy.adopt_system_core().await")
@@ -139,7 +145,7 @@ fn status_reads_the_exit_after_adopting_the_running_core() {
         "*generation == status.main_generation",
         "*generation == self.owner.proxy().core_generation()",
         "ios_measurement_status(status.main_generation)",
-        "activate_observed_ios_reads(app, status.main_generation)",
+        "on_observed_ready(status.main_generation)",
         "status.ios_system_vpn = Some(phase)",
     ]
     .map(|step| {
@@ -148,7 +154,14 @@ fn status_reads_the_exit_after_adopting_the_running_core() {
     });
     assert!(ios_steps.windows(2).all(|pair| pair[0] < pair[1]));
     assert!(ios.contains("!status.running") && ios.contains("!status.starting"));
+    assert_eq!(
+        ios.matches("on_observed_ready(status.main_generation)")
+            .count(),
+        1
+    );
+    assert!(ios.contains("on_observed_ready: impl FnOnce(u64)"));
     assert!(!ios.contains("AppRuntime::new("));
+    assert!(!ios.contains("tauri::") && !ios.contains("activate_observed_ios_reads"));
 
     let snapshot = impl_method_body(
         &shared_code,

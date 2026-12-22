@@ -1,5 +1,6 @@
-//! Shared UI read contracts. Platform VPN adoption and the window event loop
-//! remain responsibilities of the caller; this code never starts a Core.
+//! Shared UI read contracts. The iOS status read coordinates existing VPN
+//! adoption through the managed owner. Host effects and the window event loop
+//! remain with the caller; this code never starts a Core.
 
 mod system_proxy;
 
@@ -113,7 +114,7 @@ impl<'a> UiReadDispatch<'a> {
     #[cfg(target_os = "ios")]
     pub(crate) async fn ios_runtime_snapshot(
         &self,
-        app: &tauri::AppHandle,
+        on_observed_ready: impl FnOnce(u64),
     ) -> ApiResponse<ProxyStatus> {
         use crate::runtime::proxy::{code, IosSystemVpnPhase};
 
@@ -143,9 +144,7 @@ impl<'a> UiReadDispatch<'a> {
                             .owner
                             .proxy()
                             .ios_measurement_status(status.main_generation);
-                        self.owner
-                            .proxy
-                            .activate_observed_ios_reads(app, status.main_generation);
+                        on_observed_ready(status.main_generation);
                     }
                     status.ios_system_vpn = Some(phase);
                 }

@@ -384,7 +384,11 @@ pub async fn proxy_get_status(
     let read = crate::ui_read::UiReadDispatch::from_owner(state.inner());
     #[cfg(target_os = "ios")]
     {
-        Ok(read.ios_runtime_snapshot(&app).await)
+        Ok(read
+            .ios_runtime_snapshot(|generation| {
+                state.proxy.activate_observed_ios_reads(&app, generation);
+            })
+            .await)
     }
     #[cfg(not(target_os = "ios"))]
     {
