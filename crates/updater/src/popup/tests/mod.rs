@@ -102,15 +102,79 @@ fn terminal_enqueue_failure_and_observed_destruction_keep_distinct_custody() {
     destroyed.observe_destroyed();
     assert_eq!(old.window_presence(), PopupWindowPresence::Destroyed);
     let (current, _) = attach(42);
-    let mut reopened = RuntimePopupSession::new(current.clone());
-    let _ = reopened.seed(UpdatePopupState::no_update(Some("v3".into())));
-    let current_receipt = reopened.auto_close_receipt(PopupPhase::NoUpdate).unwrap();
-    slot = Some(reopened);
+    RuntimePopupSession::present_in_slot(
+        &mut slot,
+        UpdatePopupState::no_update(Some("v3".into())),
+        |state| {
+            let mut reopened = RuntimePopupSession::new(current.clone());
+            let _ = reopened.seed(state);
+            Ok(reopened)
+        },
+    )
+    .unwrap();
+    let current_receipt = slot
+        .as_ref()
+        .unwrap()
+        .auto_close_receipt(PopupPhase::NoUpdate)
+        .unwrap();
     assert_eq!(receipt.dismiss_attached(&mut slot), Ok(false));
     assert!(current_receipt.matches(slot.as_ref().unwrap()));
     assert!(current.queued.lock().unwrap().is_empty());
     destroyed.observe_destroyed();
     assert_eq!(current.window_presence(), PopupWindowPresence::Attached);
+}
+
+#[test]
+fn present_slot_only_reopens_after_exact_destruction_and_commits_after_open() {
+    fn session(presence: PopupWindowPresence, fail_send: bool) -> PopupSession<PresenceProbe> {
+        let mut session = PopupSession::new(PresenceProbe {
+            presence,
+            sends: std::sync::atomic::AtomicUsize::new(0),
+            fail_send,
+        });
+        let _ = session.seed(UpdatePopupState::remind("v2", "v1"));
+        session
+    }
+
+    let request = || UpdatePopupState::remind("v3", "v1");
+    for (presence, fail_send, expected_version) in [
+        (PopupWindowPresence::Attached, false, "v3"),
+        (PopupWindowPresence::Attached, true, "v3"),
+        (PopupWindowPresence::Unknown, false, "v2"),
+    ] {
+        let mut slot = Some(session(presence, fail_send));
+        let generation = slot.as_ref().unwrap().generation();
+        let result = PopupSession::present_in_slot(&mut slot, request(), |_| {
+            panic!("opened without destruction")
+        });
+        assert_eq!(
+            result.is_ok(),
+            presence == PopupWindowPresence::Attached && !fail_send
+        );
+        let kept = slot.as_ref().unwrap();
+        assert_eq!(kept.generation(), generation);
+        assert_eq!(
+            kept.last_state().unwrap().version.as_deref(),
+            Some(expected_version)
+        );
+    }
+
+    let mut slot = Some(session(PopupWindowPresence::Destroyed, false));
+    let previous = slot.as_ref().unwrap().generation();
+    assert_eq!(
+        PopupSession::present_in_slot(&mut slot, request(), |_| Err("show refused".to_owned())),
+        Err("show refused".to_owned())
+    );
+    assert!(slot.is_none());
+    PopupSession::present_in_slot(&mut slot, request(), |state| {
+        let mut candidate = session(PopupWindowPresence::Attached, false);
+        let _ = candidate.seed(state);
+        Ok(candidate)
+    })
+    .unwrap();
+    let current = slot.as_ref().unwrap();
+    assert_ne!(current.generation(), previous);
+    assert_eq!(current.last_state().unwrap().version.as_deref(), Some("v3"));
 }
 
 /// 记录型 transport：把推送过的状态与窗高留痕，供断言。

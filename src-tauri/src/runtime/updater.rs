@@ -311,18 +311,7 @@ impl UpdaterRuntime {
             .lock()
             .map_err(|e| format!("popup 锁中毒: {e}"))?;
 
-        let state = if let Some(session) = slot.as_mut() {
-            let Some(state) = session.reuse_attached_window(state)? else {
-                return Ok(());
-            };
-            // Only this session's own transport can certify destruction.
-            *slot = None;
-            state
-        } else {
-            state
-        };
-        *slot = Some(open(state)?);
-        Ok(())
+        RuntimePopupSession::present_in_slot(&mut slot, state, open)
     }
 
     /// Replay the last frame only to the presentation that owns this generation.

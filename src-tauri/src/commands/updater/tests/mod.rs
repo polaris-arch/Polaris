@@ -2218,9 +2218,10 @@ fn popup_runtime_erases_only_its_transport_and_closes_the_bound_window() {
     assert!(matched < replay_frame);
     let open = impl_method_body(&owner, "    pub(crate) fn present_popup(");
     let lock = open.find(".lock()").unwrap();
-    let reuse = open.find("session.reuse_attached_window(state)?").unwrap();
-    let commit = open.find("*slot = Some(open(state)?)").unwrap();
-    assert!(lock < reuse && reuse < commit);
+    let present = open
+        .find("RuntimePopupSession::present_in_slot(&mut slot, state, open)")
+        .unwrap();
+    assert!(lock < present);
     assert!(!open.contains("get_webview_window"));
     let ingress = crate::test_support::crate_code("commands/updater/app_update.rs");
     assert!(top_level_fn_body(&ingress, "pub async fn update_popup_show(")

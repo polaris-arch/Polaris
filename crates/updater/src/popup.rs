@@ -678,6 +678,35 @@ impl<T: PopupTransport> PopupSession<T> {
         self.send_state(state)
     }
 
+    /// Run the original show/reuse/reopen transaction for the caller's one
+    /// owned slot. Only that session's transport can confirm destruction.
+    ///
+    /// The caller holds its owner lock through this call. The presenter must
+    /// return the same prepared session it actually bound and showed, and must
+    /// not re-enter the owner inline. This helper neither creates a slot nor
+    /// decides which presenter or event loop to use.
+    ///
+    /// # Errors
+    /// Unknown window presence, failed reuse publication or an open failure.
+    /// Failed reuse keeps the original slot; failed open publishes no session.
+    pub fn present_in_slot(
+        slot: &mut Option<Self>,
+        state: UpdatePopupState,
+        open: impl FnOnce(UpdatePopupState) -> Result<Self, String>,
+    ) -> Result<(), String> {
+        let state = if let Some(session) = slot.as_mut() {
+            let Some(state) = session.reuse_attached_window(state)? else {
+                return Ok(());
+            };
+            *slot = None;
+            state
+        } else {
+            state
+        };
+        *slot = Some(open(state)?);
+        Ok(())
+    }
+
     /// Reuse this session's exact attached window, or return the requested state
     /// for a new window only after this transport has confirmed destruction.
     ///
