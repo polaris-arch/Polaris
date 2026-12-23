@@ -36,3 +36,17 @@ Swift 用 `String.utf8` 传递字节与长度；Rust 严格解码后再交给 Sl
 真机要分别检查普通 iPhone、iPad / Duo 上的导航、当前连接、长节点名和待应用提示，
 在默认与较大系统文字下确认没有乱码、缺字方框或裁切。如果 UTF-8 字节一致但仍缺字，
 按字体覆盖与回退排查，不降级为替换字符。
+
+仅验证当前探针 CTA 时，可在已获准并预装探针的模拟器上复用正式词条；以下命令本身不用于正式 App。每种语言
+分别重启探针，在 Connections 标签查看 CTA 并点击一次，确认打开原 UIKit sheet；Home 始终用原英文，
+没有参数的启动也仍显示原英文。语言参数不改变系统语言、窗口或应用配置。
+
+```sh
+# 仓库根目录；分别替换为 en-US、zh-CN、zh-TW。
+label=$(node experiments/slint-skia/ios/tests/connection-label.mjs zh-CN)
+xcrun simctl launch --terminate-running-process booted org.polaris.slintduoprobe \
+  --probe-connections-label "$label"
+```
+
+Slint 自身的无障碍名称与绘制文本共用同一个 label。当前没有通往 UIKit VoiceOver 的适配，
+因此检测到 Slint 节点不等于 VoiceOver 或设备字体回退已验证。
