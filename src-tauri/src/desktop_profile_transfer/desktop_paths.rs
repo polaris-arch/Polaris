@@ -1,8 +1,9 @@
-//! Linux and Windows product profile location data, without a UI host or file writes.
+//! Linux, macOS and Windows product profile location data, without a UI host or file writes.
 
 use std::path::PathBuf;
 
-/// Same vendored resolver: XDG/HOME on Linux, Roaming AppData Known Folder on Windows.
+/// Same resolver as the vendored host: Linux XDG/HOME, macOS Application Support,
+/// and the Windows Roaming AppData Known Folder.
 pub(crate) fn config_base() -> Option<PathBuf> {
     dirs::config_dir()
 }
@@ -75,6 +76,23 @@ mod tests {
             || panic!("native only"),
         );
         assert_eq!(result, Some(base.join(ID)));
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn synthetic_macos_application_support_base_needs_no_host_lookup() {
+        let base = PathBuf::from("/synthetic-home/Library/Application Support");
+        let resolved = with_host_override(
+            false,
+            || qualify_app_config_dir(Some(base), ID),
+            || panic!("the default Application Support path needs no host"),
+        );
+        assert_eq!(
+            resolved,
+            Some(PathBuf::from(
+                "/synthetic-home/Library/Application Support/com.polarisarch.polaris"
+            ))
+        );
     }
 
     #[cfg(target_os = "linux")]

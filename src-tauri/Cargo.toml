@@ -131,7 +131,7 @@ nix = { version = "0.32", features = ["time"] }
 [target.'cfg(target_os = "ios")'.dependencies]
 tauri-plugin-polaris-ios = { path = "../crates/tauri-plugin-polaris-ios" }
 
-[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
 # Share the desktop host's native config directory resolver and locked version.
 dirs = "=7.0.0"
 

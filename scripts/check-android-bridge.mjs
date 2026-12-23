@@ -1856,13 +1856,27 @@ a14SelfCheck();
       !exactlyOnce(owner, 'custody.abandon()?.reply?.reject("The backup picker window closed")')) {
     fail('A17 backup picker must keep the result and delayed metadata with the same single reply');
   }
-  if (compact(kotlinFnBody(main, 'pickBackupFile')) !== compact(`{
-    if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-      reply.reject("The backup picker needs an active Polaris window")
-      return
-    }
-    launchBackupPicker(defaultName, reply)
-  }`)) fail('A17 backup picker must reject a stale/inactive owner before launch');
+  const window = load('BackupPickerWindow.kt');
+  if (/app\.tauri|androidx|import android\./.test(window) ||
+      !exactlyOnce(main, `private val backupPickerWindow = BackupPickerWindow {
+        launchBackupPicker?.takeIf {
+          PluginManager.activity === this && !isFinishing && !isDestroyed &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+      }`) ||
+      compact(kotlinFnBody(main, 'pickBackupFile')) !== compact(`{
+        backupPickerWindow.pickBackupFile(defaultName, reply)
+      }`) ||
+      compact(kotlinFnBody(window, 'pickBackupFile')) !== compact(`{
+        val launch = currentLaunch()
+        if (launch == null) {
+          reply.reject("The backup picker needs an active Polaris window")
+          return
+        }
+        launch(defaultName, reply)
+      }`)) {
+    fail('A17 backup picker must reject stale/inactive owners before the same single launch');
+  }
 }
 
 // A18: The two existing lifecycle registrations must keep the one Rust

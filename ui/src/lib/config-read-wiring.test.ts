@@ -199,11 +199,11 @@ interface Site {
 }
 
 const SITES: readonly Site[] = [
-  ...['NodeDialog', 'TsSettingsDialog', 'WgDialog', 'AppAddDialog', 'RuleCondRow'].map((name): Site => ({
+  ...['AppAddDialog', 'RuleCondRow'].map((name): Site => ({
     file: `components/dialogs/${name}.tsx`,
     shape: shapeOf('useAppStore((s) => desktopTakeoverMode(s.proxyStatus, s.config?.proxyModeType))'),
     route: 'disk',
-    why: '对账类：运行时按 Core 回读判断系统接口与进程条件是否可用，停核时以已保存的接管方式为基准；可编辑内容仍读 effective。',
+    why: '对账类：运行时按 Core 回读判断进程条件是否可用，停核时以已保存的接管方式为基准；可编辑内容仍读 effective。',
   })),
   {
     file: 'components/screens/app-policy/AppPolicyScreen.tsx',
@@ -332,6 +332,12 @@ const SITES: readonly Site[] = [
     shape: 'useAppStore.subscribe((state,previous)=>{if(state.config===p…',
     route: 'disk',
     why: '对账类：所有完整磁盘配置发布使较早读取代次失效；引用比较只驱动排序，不显示或修改暂存配置',
+  },
+  {
+    file: 'store/app-store.ts',
+    shape: shapeOf('{ config, configLoading, configPublication } = useAppStore.getState()'),
+    route: 'disk',
+    why: '对账类：iOS 隐私策略只认可活跃主文档当前代次的已保存发布；加载中、旧回包或缺少确认时不得把暂存或默认关闭当作已保存。',
   },
   {
     file: 'mobile/SavedAutoSelectControls.tsx',

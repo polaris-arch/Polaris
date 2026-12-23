@@ -1,0 +1,19 @@
+import { SharedDesign } from "../design-system/tokens.slint";
+import { CoreManagementModel, CoreManagementPanel, CoreManagementPhase } from "../ui/core-management-panel.slint";
+
+// No desktop registry or production Rust runtime: source interaction fixture.
+export component CoreManagementPanelFixture inherits Window {
+    in property <CoreManagementModel> panel: { phase: CoreManagementPhase.loading, upload: "—", download: "—", active-connections: "—" };
+    in property <int> language: 1;
+    in property <bool> dark;
+    background: root.dark ? SharedDesign.dark.bg : SharedDesign.light.bg;
+    VerticalLayout {
+        padding: SharedDesign.sp-3;
+        CoreManagementPanel {
+            model: root.panel;
+            ink: root.dark ? SharedDesign.dark : SharedDesign.light;
+            labels: SharedDesign.labels[root.language];
+            rtl: root.language == 4;
+        }
+    }
+}

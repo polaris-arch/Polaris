@@ -355,7 +355,13 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
 
   override fun apkInstallPermissionHost(): NativeApkInstallPermissionHost? = apkPermissionHost
   private val backupFilePicker by viewModels<BackupFilePicker>()
-  private lateinit var launchBackupPicker: (String?, BackupPickerReply) -> Unit
+  private var launchBackupPicker: ((String?, BackupPickerReply) -> Unit)? = null
+  private val backupPickerWindow = BackupPickerWindow {
+    launchBackupPicker?.takeIf {
+      PluginManager.activity === this && !isFinishing && !isDestroyed &&
+        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    }
+  }
   private val wifiScenePermissionResult = WifiScenePermissionResult()
   // Give the scene request its own Activity result so another plugin's permission prompt cannot replace it.
   private val wifiPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -372,11 +378,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
   override fun screenOrientation(enabled: Boolean?): Boolean = orientation.preference(enabled)
 
   override fun pickBackupFile(defaultName: String?, reply: BackupPickerReply) {
-    if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-      reply.reject("The backup picker needs an active Polaris window")
-      return
-    }
-    launchBackupPicker(defaultName, reply)
+    backupPickerWindow.pickBackupFile(defaultName, reply)
   }
 
   /** 上一次注册的文档起始脚本；inset 变了要先撤旧的，否则同一份文档会被灌进两组值。 */

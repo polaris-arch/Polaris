@@ -74,6 +74,7 @@ describe('⓪ 四个层叠上下文', () => {
   it('桌面入口图按静态遍历顺序精确包含组件 CSS、index.css 的递归导入和本体', () => {
     expect(context('desktop').files).toEqual([
       'src/components/dialogs/rule-pick-dialog.css',
+      'src/shared/peer-badges.css',
       'src/shared/backup-sensitive-warning.css',
       ...indexChain,
     ]);
@@ -96,9 +97,9 @@ describe('⓪ 四个层叠上下文', () => {
     }
   });
 
-  it('托盘链 = index.css 递归导入及本体 + tray-overlay.css；弹窗链只有它自己', () => {
-    // 桌面 Backup 组件不在托盘入口的依赖图里。
-    expect(context('tray').files).toEqual([...indexChain, 'src/tray/tray-overlay.css']);
+  it('托盘按顺序加载共享选择器、全局样式和托盘样式；弹窗链只有它自己', () => {
+    // TrayMenu → AutoSelectControls → SettingsChrome → MobileSelect。
+    expect(context('tray').files).toEqual(['src/shared/peer-badges.css', ...indexChain, 'src/tray/tray-overlay.css']);
     expect(context('popup').files).toEqual(['src/update-popup/style.css']);
   });
 });

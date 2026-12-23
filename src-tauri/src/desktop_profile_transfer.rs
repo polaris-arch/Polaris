@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use sha2::{Digest, Sha256};
 use tauri::Manager;
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) mod desktop_paths;
 mod startup;
 pub(crate) mod startup_block;
@@ -110,11 +110,11 @@ fn legacy_source_at(legacy: Option<PathBuf>) -> io::Result<Option<PathBuf>> {
 }
 
 /// Keep configured directory overrides on the existing host resolver. The
-/// normal Linux and Windows paths share the same native config lookup.
+/// normal Linux, macOS and Windows paths share the same native config lookup.
 pub(crate) fn installed_app_config_dir<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> tauri::Result<PathBuf> {
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     {
         desktop_paths::with_host_override(
             app.config().app.app_directories_override.is_some(),
@@ -125,18 +125,18 @@ pub(crate) fn installed_app_config_dir<R: tauri::Runtime>(
             || app.path().app_config_dir(),
         )
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         app.path().app_config_dir()
     }
 }
 
 pub(crate) fn installed_config_dir(_app: &tauri::AppHandle) -> Option<PathBuf> {
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     {
         desktop_paths::config_base()
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         _app.path().config_dir().ok()
     }

@@ -1473,8 +1473,7 @@
       "upstreamPreset": "上游预设",
       "raceCustomEmpty": "没有自定义上游",
       "fakeIpFilterEmpty": "无自定义例外；A/AAAA 查询可使用 FakeIP",
-      "browserDohEmpty": "清单为空，不会拦截任何端点",
-      "takeoverSystemDnsUnsupported": "此平台不单独接管系统 DNS，此开关不生效。"
+      "browserDohEmpty": "清单为空，不会拦截任何端点"
     }
   },
   "rules": {
@@ -3351,7 +3350,6 @@
     "certPin": "服务端证书 SHA-256；十六进制或 Base64，多个逗号分隔。",
     "noParrot": "Ed25519 证书握手失败时，可关闭 Chrome QUIC 拟态。",
     "spoofMethod": "需要提权，不支持 ARM64；诱饵 SNI 须不同于真实 SNI。",
-    "tlsEngine": "仅对应平台生效；平台不匹配时不下发。",
     "tlsFragment": "仅握手被重置时尝试；增加延迟，部分服务端可能拒绝。",
     "meshRoutes": "每行一个强制路由子网；留空不启用。",
     "extraJson": "填写协议原生 JSON 对象。同名键以表单中的专用字段为准。不需要补充字段时留空。",

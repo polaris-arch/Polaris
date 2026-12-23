@@ -1,0 +1,83 @@
+import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export enum CoreManagementPhase { loading, unavailable, stopped, starting, running, waiting-for-network }
+
+export struct CoreManagementModel {
+    phase: CoreManagementPhase,
+    upload: string,
+    download: string,
+    active-connections: string,
+}
+
+component Readout inherits Rectangle {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <string> label;
+    in property <string> value;
+    height: 24px;
+    accessible-role: text;
+    accessible-label: root.label + " " + root.value;
+
+    Text {
+        x: root.rtl ? root.width * 0.4 : 0px;
+        width: root.width * 0.6;
+        text: root.label;
+        color: root.ink.fg-dim;
+        font-size: 13px;
+        horizontal-alignment: root.rtl ? right : left;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+    Text {
+        x: root.rtl ? 0px : root.width * 0.6;
+        width: root.width * 0.4;
+        text: root.value;
+        color: root.ink.fg;
+        font-size: 13px;
+        horizontal-alignment: root.rtl ? left : right;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+}
+
+// A distinct read-only native component, not the Home dashboard or Web panel.
+export component CoreManagementPanel inherits SurfaceCard {
+    in property <CoreManagementModel> model: { phase: CoreManagementPhase.loading, upload: "—", download: "—", active-connections: "—" };
+    in property <Labels> labels: SharedDesign.labels[0];
+    in property <bool> rtl;
+    min-width: 216px;
+    min-height: 160px;
+    accessible-role: groupbox;
+    accessible-label: root.labels.about-core;
+
+    VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: 3px;
+        Text {
+            text: root.labels.about-core;
+            font-size: 16px;
+            color: root.ink.fg;
+            horizontal-alignment: root.rtl ? right : left;
+            accessible-role: none;
+        }
+        Text {
+            text: root.model.phase == CoreManagementPhase.loading ? root.labels.loading
+                : root.model.phase == CoreManagementPhase.unavailable ? root.labels.unavailable
+                : root.model.phase == CoreManagementPhase.stopped ? root.labels.stopped
+                : root.model.phase == CoreManagementPhase.starting ? root.labels.starting
+                : root.model.phase == CoreManagementPhase.waiting-for-network ? root.labels.waiting-for-network
+                : root.labels.running;
+            color: root.ink.fg-dim;
+            font-size: 12px;
+            horizontal-alignment: root.rtl ? right : left;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+        Readout { ink: root.ink; rtl: root.rtl; label: root.labels.traffic-upload; value: root.model.upload; }
+        Readout { ink: root.ink; rtl: root.rtl; label: root.labels.traffic-download; value: root.model.download; }
+        Readout { ink: root.ink; rtl: root.rtl; label: root.labels.connections; value: root.model.active-connections; }
+    }
+}

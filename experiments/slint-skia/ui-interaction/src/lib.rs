@@ -17,6 +17,123 @@ mod checks {
         ));
     }
 
+    mod core_management_binding {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../application-ui/slint_core_management.rs"
+        ));
+    }
+
+    #[test]
+    fn core_management_panel_renders_owned_readouts_without_actions() {
+        use i_slint_backend_testing::AccessibleRole;
+        use polaris_application_ui::{
+            core_management_panel::{project, ConnectionCountReceipt},
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, RateSample,
+        };
+
+        i_slint_backend_testing::init_no_event_loop();
+        let panel = CoreManagementPanelFixture::new().unwrap();
+        panel.window().set_size(PhysicalSize::new(285, 185));
+        panel.show().unwrap();
+
+        let group = |label| {
+            let mut groups = ElementQuery::from_root(&panel)
+                .match_accessible_role(AccessibleRole::Groupbox)
+                .match_accessible_label(label)
+                .find_all();
+            assert_eq!(groups.len(), 1);
+            groups.pop().unwrap()
+        };
+        let text = |group: &ElementHandle, label: &str| {
+            let mut matches = group
+                .query_descendants()
+                .match_accessible_role(AccessibleRole::Text)
+                .match_accessible_label(label)
+                .find_all();
+            assert_eq!(matches.len(), 1, "expected one readout {label}");
+            let value = matches.pop().unwrap();
+            assert!(value.size().width > 0.0);
+        };
+        let set = |home: &HomeApplicationState, now_ms, count| {
+            panel.set_panel(core_management_binding::model(&project(
+                home, now_ms, count,
+            )));
+        };
+
+        let mut home = HomeApplicationState::default();
+        let run = CoreRun {
+            generation: 4,
+            pid: 8,
+            started_at: 1,
+        };
+        let count = |active| Some(ConnectionCountReceipt { run, active });
+        set(&home, 1_000, count(23));
+        let card = || group("sing-box Core");
+        text(&card(), "Fetching status...");
+        text(&card(), "Connections —");
+
+        home.observe_core(CorePhase::Running(run), ExitLabel::Direct);
+        set(&home, 1_000, None);
+        text(&card(), "Connected");
+        text(&card(), "Upload —");
+        text(&card(), "Download —");
+        text(&card(), "Connections —");
+
+        home.observe_rates(RateSample {
+            generation: run.generation,
+            observed_at_ms: 1_000,
+            measured: Some((0, 1024)),
+        });
+        set(&home, 1_000, count(0));
+        text(&card(), "Upload 0 B/s");
+        text(&card(), "Download 1.00 KB/s");
+        text(&card(), "Connections 0");
+
+        set(&home, 1_000, count(23));
+        text(&card(), "Connections 23");
+        set(&home, 3_001, None);
+        text(&card(), "Upload —");
+        text(&card(), "Download —");
+        text(&card(), "Connections —");
+
+        let replaced = CoreRun { pid: 9, ..run };
+        home.observe_core(CorePhase::Running(replaced), ExitLabel::Direct);
+        set(&home, 1_000, count(23));
+        text(&card(), "Connections —");
+        text(&card(), "Upload —");
+        home.observe_core_status(CorePhase::Running(replaced), ExitLabel::Direct, true);
+        set(
+            &home,
+            1_000,
+            Some(ConnectionCountReceipt {
+                run: replaced,
+                active: 123,
+            }),
+        );
+        text(&card(), "Waiting for network");
+        text(&card(), "Connections —");
+
+        home.observe_core(CorePhase::Unavailable, ExitLabel::Unknown);
+        set(&home, 1_000, count(0));
+        text(&card(), "Proxy unavailable");
+        text(&card(), "Connections —");
+
+        panel.set_dark(true);
+        panel.set_language(4);
+        home.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        set(&home, 1_000, count(0));
+        let rtl = group("هسته sing-box");
+        text(&rtl, "قطع");
+        text(&rtl, "اتصالات —");
+        text(&rtl, "ارسال —");
+        text(&rtl, "دریافت —");
+        assert!(ElementQuery::from_root(&panel)
+            .match_accessible_role(AccessibleRole::Button)
+            .find_all()
+            .is_empty());
+    }
+
     fn set_up(lang: i32, w: u32) -> Dashboard {
         i_slint_backend_testing::init_no_event_loop();
         let app = Dashboard::new().unwrap();

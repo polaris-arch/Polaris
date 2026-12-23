@@ -1473,8 +1473,7 @@
       "upstreamPreset": "Upstream Preset",
       "raceCustomEmpty": "No custom upstreams",
       "fakeIpFilterEmpty": "No custom exceptions; A/AAAA queries can use FakeIP",
-      "browserDohEmpty": "No endpoints listed; nothing is blocked",
-      "takeoverSystemDnsUnsupported": "This platform does not separately take over system DNS, so this switch has no effect."
+      "browserDohEmpty": "No endpoints listed; nothing is blocked"
     }
   },
   "rules": {
@@ -3351,7 +3350,6 @@
     "certPin": "Server certificate SHA-256; hex or Base64, comma-separated for multiple pins.",
     "noParrot": "Disable Chrome QUIC imitation if an Ed25519 certificate causes handshake failure.",
     "spoofMethod": "Requires elevated privileges; unsupported on ARM64. Decoy SNI must differ from real SNI.",
-    "tlsEngine": "Applies only on the matching platform; omitted on other platforms.",
     "tlsFragment": "Try only for reset handshakes; adds latency and may be rejected by some servers.",
     "meshRoutes": "One forced-route subnet per line; leave empty to disable.",
     "extraJson": "Enter a protocol-native JSON object. For matching keys, the dedicated form fields take precedence. Leave blank if no extra fields are needed.",

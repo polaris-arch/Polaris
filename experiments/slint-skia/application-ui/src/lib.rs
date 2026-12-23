@@ -1,5 +1,6 @@
 //! Shared Rust presentation boundary. Does not own a second config, Core,
 //! subscription, session registry or persistent store. No renderer or OS deps.
+pub mod core_management_panel;
 pub mod desktop_cli;
 pub mod home_adaptive;
 pub mod mobile_chrome;

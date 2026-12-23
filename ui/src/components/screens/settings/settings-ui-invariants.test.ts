@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { IS_TEST_ONLY_MODULE } from '@/contracts/test-only-modules';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -17,7 +18,7 @@ const stripComments = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 const settingScreens = readdirSync(here)
-  .filter((name) => /^Settings.+\.tsx$/.test(name))
+  .filter((name) => /^Settings.+\.tsx$/.test(name) && !IS_TEST_ONLY_MODULE.test(name))
   .map((name) => ({ name, source: stripComments(read(`./${name}`)) }));
 
 describe('Settings UI 使用统一组件与语义分组', () => {

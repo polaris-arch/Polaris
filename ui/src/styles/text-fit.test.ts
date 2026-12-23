@@ -1121,7 +1121,7 @@ const optTail = (loc: Locale) =>
 const optTailPx = (loc: Locale) => textPx(` ${optTail(loc)}`, { fontSize: fldOptFont });
 
 /** S11 的一个测点：某个 i18n 键渲染在哪个槽里（同一个键跨协议复用时只留一份）。 */
-type FldSlot = 'LABEL' | 'SWT_LABEL' | 'TIP' | 'SELECT_OPTION';
+type FldSlot = 'LABEL' | 'SWT_LABEL' | 'TIP' | 'SELECT_OPTION' | 'INLINE_WARNING';
 interface FldPoint {
   key: string;
   slot: FldSlot;
@@ -1164,6 +1164,8 @@ function nodeFieldPoints(): FldPoint[] {
     }
     if (field.hint) put(field.hint, 'TIP', section, false);
     if (field.t === 'select') {
+      // FieldRenderer keeps an unsupported saved engine visible with a separate warning.
+      if (field.k === 'engine') put('node.field.tlsEngineSavedUnavailable', 'INLINE_WARNING', section, false);
       normalizeSelectOptions(field.options, undefined, (key) => {
         put(key, 'SELECT_OPTION', section, false);
         return key;
@@ -1199,6 +1201,7 @@ const FLD_MAX_LINES: Record<FldSlot, number> = {
   SWT_LABEL: 2,
   TIP: 12,
   SELECT_OPTION: 1,
+  INLINE_WARNING: 2,
 };
 
 // ── 溢出计算 ────────────────────────────────────────────────────────────────────────────
@@ -1791,13 +1794,18 @@ describe('⑥ 更新弹窗（380px 独立窗，五语种，`.row` 可换行）',
  */
 describe('⑧ 节点弹窗表单字段（统一 540px 录入宽度，五语种，标签 + 统一信息提示）', () => {
   const labelWrap = wraps(FLD_LABEL_SELS);
+  const labelBreakAnywhere = breaksAnywhere(FLD_LABEL_SELS);
+  const selectAvail = FLD_AVAIL - padX(decl('./prototype.css', '.csel-trigger', 'padding'))
+    - px(decl('./prototype.css', '.csel-trigger', 'border-left-width'))
+    - px(decl('./prototype.css', '.csel-trigger', 'border-right-width'));
+  const selectFont = px(decl('./prototype.css', '.csel-trigger', 'font-size'));
   const BOXES: Record<FldSlot, (section: 'cred' | 'adv') => Box> = {
     LABEL: (section) => ({
       where: `S11 ${section} 字段标签`,
       avail: FLD_AVAIL,
       type: { fontSize: fldLabelFont },
       wrap: labelWrap,
-      breakAnywhere: breaksAnywhere(FLD_LABEL_SELS),
+      breakAnywhere: labelBreakAnywhere,
       maxLines: labelWrap ? FLD_MAX_LINES.LABEL : 1,
     }),
     SWT_LABEL: (section) => ({
@@ -1805,7 +1813,7 @@ describe('⑧ 节点弹窗表单字段（统一 540px 录入宽度，五语种�
       avail: swtTextAvail(FLD_AVAIL),
       type: { fontSize: swtLabelFont },
       wrap: labelWrap,
-      breakAnywhere: breaksAnywhere(FLD_LABEL_SELS),
+      breakAnywhere: labelBreakAnywhere,
       maxLines: labelWrap ? FLD_MAX_LINES.SWT_LABEL : 1,
     }),
     TIP: (section) => ({
@@ -1816,12 +1824,18 @@ describe('⑧ 节点弹窗表单字段（统一 540px 录入宽度，五语种�
       breakAnywhere: false,
       maxLines: FLD_MAX_LINES.TIP,
     }),
+    INLINE_WARNING: (section) => ({
+      where: `S11 ${section} 行内提示`,
+      avail: FLD_AVAIL - padX(dupAgreed('.warn-line', 'padding')),
+      type: { fontSize: px(dupAgreed('.warn-line', 'font-size')) },
+      wrap: true,
+      breakAnywhere: false,
+      maxLines: FLD_MAX_LINES.INLINE_WARNING,
+    }),
     SELECT_OPTION: (section) => ({
       where: `S11 ${section} 下拉选中项`,
-      avail: FLD_AVAIL - padX(decl('./prototype.css', '.csel-trigger', 'padding'))
-        - px(decl('./prototype.css', '.csel-trigger', 'border-left-width'))
-        - px(decl('./prototype.css', '.csel-trigger', 'border-right-width')),
-      type: { fontSize: px(decl('./prototype.css', '.csel-trigger', 'font-size')) },
+      avail: selectAvail,
+      type: { fontSize: selectFont },
       wrap: false,
       breakAnywhere: false,
       maxLines: FLD_MAX_LINES.SELECT_OPTION,

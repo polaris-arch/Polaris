@@ -8,10 +8,11 @@ use std::{
 };
 
 /// Renderer-neutral UIKit sources staged at their existing SwiftPM paths.
-pub(crate) const SHARED_UI_SOURCES: [&str; 4] = [
+pub(crate) const SHARED_UI_SOURCES: [&str; 5] = [
     "DuoSheetPlacement.swift",
     "SceneAppearanceObservation.swift",
     "SceneNotifications.swift",
+    "TurnCover.swift",
     "ViewportGeometry.swift",
 ];
 

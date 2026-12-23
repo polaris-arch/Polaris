@@ -49,6 +49,49 @@ describe('one ready-registered per-WebView feed with fresh tail barriers', () =>
     expect(native.get).toHaveBeenCalledTimes(1);
   });
 
+  it('exposes only the current settled main publication to the privacy policy reader', async () => {
+    expect(store.getSettledMainConfigPublication()).toBeNull();
+    const release = acquire();
+    const first = store.refreshConfig();
+    await started(1);
+    expect(store.getSettledMainConfigPublication()).toBeNull();
+    const saved = { ...cfg('saved'), autoPrivacyMode: true };
+    reads[0].resolve(saved);
+    const one = await first;
+    expect(store.getSettledMainConfigPublication()).toMatchObject(one);
+    expect(store.getSettledMainConfigPublication()?.config).toBe(saved);
+
+    const failure = Error('privacy configuration refresh failed');
+    const refreshing = store.refreshConfig({ fresh: true }).catch((error) => error);
+    await started(2);
+    expect(store.getSettledMainConfigPublication()).toBeNull();
+    reads[1].reject(failure);
+    expect(await refreshing).toBe(failure);
+    expect(store.useAppStore.getState().config).toBe(saved);
+    expect(store.getSettledMainConfigPublication()).toBeNull();
+
+    const recovered = store.refreshConfig({ fresh: true });
+    await started(3);
+    const replacement = { ...cfg('replacement'), autoPrivacyMode: false };
+    reads[2].resolve(replacement);
+    const two = await recovered;
+    expect(store.getSettledMainConfigPublication()).toMatchObject(two);
+    expect(store.getSettledMainConfigPublication()?.config).toBe(replacement);
+    release();
+    expect(store.getSettledMainConfigPublication()).toBeNull();
+  });
+
+  it('cannot use a settled tray publication for the main document privacy policy', async () => {
+    const release = store.acquireConfigSync({ scope: 'tray' });
+    releases.push(release);
+    const load = store.refreshConfig();
+    await started(1);
+    const saved = { ...cfg('tray'), autoPrivacyMode: false };
+    reads[0].resolve(saved);
+    expect((await load).config).toBe(saved);
+    expect(store.getSettledMainConfigPublication()).toBeNull();
+  });
+
   it('coalesces many signals into one tail, then follows a signal during that tail', async () => {
     acquire(); const waiting = store.refreshConfig(); await started(1);
     signal(); signal(); signal(); reads[0].resolve(cfg('obsolete'));

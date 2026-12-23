@@ -90,6 +90,7 @@ describe('i18n 文案只有 locale 一个真值源', () => {
       'dns.example.com', 'https://cdn.example/ · cdn.example',
       '[Interface]\nPrivateKey = wOE...=\nAddress = 10.0.0.2/32\n\n[Peer]\nPublicKey = HIg...=\nEndpoint = 203.0.113.7:51820\nAllowedIPs = 0.0.0.0/0, ::/0',
       '••••••••', '172.16.0.0/12', '100.64.0.0/10', '00:11:22:33:44:55',
+      '192.168.1.0/24, fd12:3456::/64',
       // Tailscale 官方控制面地址：登录弹窗 controlUrl 输入框的占位示例。
       // 与 `TsSettingsDialog` 的 FieldSpec `ph` 同一个值，属技术示例而非文案。
       'https://controlplane.tailscale.com',

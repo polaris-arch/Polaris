@@ -90,6 +90,7 @@ const ENTRY_MODULE = 'src/mobile/MobileMain.tsx';
 const ALLOWED_CSS = [
   // Desktop settings and mobile BackupPage render the same credential warning.
   'src/shared/backup-sensitive-warning.css',
+  'src/shared/peer-badges.css',
   'src/mobile/connections/connections.css',
   'src/mobile/connections/connections-redesign.css',
   'src/mobile/connections/log-actions.css',
@@ -155,13 +156,28 @@ const specifiersOf = (src: string, file: string): string[] => {
 };
 
 /** `@/x` → `ui/src/x`；`./x` `../x` → 相对 importer；其余（react 等裸包）返回 null = 不入图。 */
+const BRAND_LOGO = resolvePath(REPO_ROOT, 'assets/branding/polaris-logo.svg');
+const EXTERNAL_ASSET_URL = '?url&no-inline';
+
 const resolveSpec = (spec: string, importerAbs: string): string | null => {
-  const base = spec.startsWith('@/')
-    ? resolvePath(UI_ROOT, 'src', spec.slice(2))
-    : spec.startsWith('.')
-      ? resolvePath(dirname(importerAbs), spec)
+  const modifier = spec.search(/[?#]/);
+  const pathname = modifier === -1 ? spec : spec.slice(0, modifier);
+  const base = pathname.startsWith('@/')
+    ? resolvePath(UI_ROOT, 'src', pathname.slice(2))
+    : pathname.startsWith('.')
+      ? resolvePath(dirname(importerAbs), pathname)
       : null;
   if (base === null) return null;
+
+  // Vite emits the canonical branding SVG as a URL, not executable source.
+  // Unknown transforms must fail instead of being stripped from a module edge.
+  if (modifier !== -1) {
+    if (spec.slice(modifier) !== EXTERNAL_ASSET_URL || base !== BRAND_LOGO
+      || !existsSync(base) || !statSync(base).isFile()) {
+      throw new Error(`不支持的静态资产导入 \`${spec}\`（由 ${rel(importerAbs)} 引入）`);
+    }
+    return base;
+  }
   for (const cand of [
     base,
     `${base}.ts`,
@@ -184,7 +200,7 @@ function moduleGraph(): string[] {
     const cur = queue.shift() as string;
     if (seen.has(cur)) continue;
     seen.add(cur);
-    // 只有源码与 CSS 会再引出边；`.json`（语言包）是叶子，按 TS 解析它只会读出噪声。
+    // 只有源码与 CSS 会再引出边；语言包和已解析的 SVG 资产是叶子。
     if (!/\.(?:tsx?|css)$/.test(cur)) continue;
     for (const spec of specifiersOf(readFileSync(cur, 'utf8'), cur)) {
       const next = resolveSpec(spec, cur);
@@ -271,6 +287,20 @@ describe('③ 契约 A1：入口链路上只许有移动端那一份 CSS', () =>
     ]);
   });
 
+
+  it('真实品牌 SVG 仅按已知 Vite URL 转换成为图的叶子', () => {
+    const importer = abs('src/mobile/settings/AboutPage.tsx');
+    const logo = '../../../../assets/branding/polaris-logo.svg';
+    const actual = logo + EXTERNAL_ASSET_URL;
+    expect(specifiersOf(`import logo from '${actual}'; const fake = "import './not-a-module.css'";`, 'fixture.tsx'))
+      .toEqual([actual]);
+    expect(resolveSpec(actual, importer)).toBe(BRAND_LOGO);
+    expect(GRAPH).toContain(rel(BRAND_LOGO));
+    for (const invalid of [logo + '?raw', logo + '?url', logo + '?url&no-inline&raw',
+      '../MobileApp.tsx' + EXTERNAL_ASSET_URL, './missing.svg' + EXTERNAL_ASSET_URL]) {
+      expect(() => resolveSpec(invalid, importer)).toThrow(/不支持的静态资产导入/);
+    }
+  });
 
   it('模块图里的 CSS 集合恰等于允许集（多一份少一份都红）', () => {
     expect(GRAPH_CSS.sort()).toEqual([...ALLOWED_CSS].sort());
@@ -436,12 +466,17 @@ describe('⑧ Android 把系统字号缩放送进了 web 层（`--font-scale` �
   const PUBLISH = member('publishFontScale');
   const SCRIPT = member('fontScaleScript');
 
-  it('取值面是 `Configuration.fontScale`（读别的等于没读系统字号）', () => {
-    expect(
-      PUBLISH,
-      '`publishFontScale` 里没有 `resources.configuration.fontScale` —— ' +
-        '系统字号的真值只有它给得出，前端拿不到任何等价物',
-    ).toContain('resources.configuration.fontScale');
+  it('取值面从 Activity 的真实 Configuration 经共享读取进入同一次脚本生成', () => {
+    const environment = strip(readFileSync(
+      resolvePath(REPO_ROOT, 'src-tauri/gen/android/app/src/main/java/com/polaris2/app/AndroidUiEnvironment.kt'),
+      'utf8',
+    ));
+    expect(PUBLISH, '字号脚本必须由当前 Activity 的 Configuration 驱动').toMatch(
+      /^\s*val js = fontScaleScript\(AndroidUiEnvironment\.fontScale\(resources\.configuration\)\)\s*$/m,
+    );
+    expect(environment, '共享读取必须返回同一个 Configuration 的系统字号').toMatch(
+      /^\s*fun fontScale\(config: Configuration\): Float = config\.fontScale\s*$/m,
+    );
   });
 
   /**
