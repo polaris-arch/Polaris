@@ -18,14 +18,14 @@
         "generated": true,
         "generationReason": null,
         "engagedReason": "alwaysRouteSubnets",
-        "configuredCidrs": [],
+        "configuredCidrs": ["10.20.1.0/24"],
         "observedHosts": ["10.20.0.5"],
         "referencedFile": {
-          "cidrs": ["10.20.0.0/16"],
+          "cidrs": ["10.20.0.5/32", "10.20.0.8/32"],
           "readError": null,
           "sampledAtMs": 1
         },
-        "matchCidrs": [{ "cidr": "10.20.0.0/16", "source": "retained" }],
+        "matchCidrs": [{ "cidr": "10.20.1.0/24", "source": "declared" }, { "cidr": "10.20.0.5/32", "source": "observed" }, { "cidr": "10.20.0.8/32", "source": "retained" }],
         "unknownReasons": []
       },
       {
@@ -61,8 +61,8 @@
   "results": [
     {
       "serverId": "a",
-      "requested": [{ "cidr": "10.20.0.0/16", "source": "retained" }],
-      "effective": ["10.20.0.0/16"],
+      "requested": [{ "cidr": "10.20.1.0/24", "source": "declared" }, { "cidr": "10.20.0.5/32", "source": "observed" }, { "cidr": "10.20.0.8/32", "source": "retained" }],
+      "effective": ["10.20.0.5/32", "10.20.0.8/32", "10.20.1.0/24"],
       "blockedBy": [],
       "coverage": "full",
       "invalid": [],
@@ -76,7 +76,7 @@
       "blockedBy": [{
         "serverId": "a",
         "cidr": "10.20.1.0/24",
-        "relation": "requestedWithinEarlier",
+        "relation": "equal",
         "confirmed": true
       }],
       "coverage": "none",

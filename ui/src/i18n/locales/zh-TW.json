@@ -1247,7 +1247,7 @@
       "forceRoutePreferredByNote": "這條規則由核心在執行期依目標比對；宣告網段不是已分配網段清單。",
       "meshEvidence": {
         "title": "組網路由證據",
-        "hint": "顯示設定快照中的網段比對，不證明實際流量歸屬或連線狀態。",
+        "hint": "組網優先比對範圍較小的網段，相同網段依節點設定順序比對。此快照無法證明實際流量歸屬或連線狀態。",
         "loading": "正在重新整理路由證據…",
         "unavailable": "暫時無法取得路由證據。",
         "scope": {
@@ -2618,7 +2618,7 @@
     "shadowed": "網段被覆蓋",
     "shadowedHint": "{{cidrs}} 已被「{{by}}」先宣告——同一網段只能指向一個出站，本節點上的這些網段不會生效。請去重、調整節點順序，或用自訂規則明確覆蓋。",
     "meshRouteBlocked": "本層網段重疊",
-    "meshRouteBlockedHint": "報告顯示 {{cidrs}} 與「{{by}}」的先行網段重疊；這僅是強制路由層的證據，不證明連線或穩定歸屬。",
+    "meshRouteBlockedHint": "組網規則優先將 {{cidrs}} 分配給「{{by}}」。範圍較小的網段優先，相同網段依節點設定順序比對。",
     "meshRouteIncomplete": "其他網段仍有未知部分。",
     "meshRouteUnknown": "路由證據未知",
     "meshRouteUnknownHint": "目前沒有可確認的完整執行路由證據，不能據此判斷此節點沒有網段衝突。",
@@ -3418,7 +3418,7 @@
       "loadFailed": "載入失敗，網段歸屬未知。",
       "unknown": "沒有可用的載入證據。"
     },
-    "layerBoundary": "僅報告組網強制路由層，並非連通測試，也不證明每條連線的最終出口。",
+    "layerBoundary": "組網優先比對範圍較小的網段，相同網段依節點設定順序比對。此快照無法證明實際流量歸屬或連線狀態。",
     "singleDns": "目前僅設定一個 Tailscale DNS 承接者；其他 tailnet 的名稱不保證可解析。",
     "precedingExceptions": "自訂流量規則與應用規則先於本組網層。",
     "customRule": "自訂流量規則可能改寫這些網段的出口。",
@@ -3427,7 +3427,7 @@
     "noResults": "本報告沒有節點網段結果。",
     "coverage": {
       "full": "本層未見重疊；連通性未測試。",
-      "partial": "部分目標網段與較早候選重疊。",
+      "partial": "部分位址優先比對到其他節點。",
       "none": "本層沒有留給此節點的目標網段。",
       "unknown": "無法確定剩餘目標網段。"
     },
@@ -3450,9 +3450,9 @@
     "possibleRuleOverlapUnknown": "組網網段報告不完整或尚未載入；此 IP 規則先執行，無法排除它覆蓋組網目的。",
     "possibleRuleOverlapPrevious": "上次報告的目標網段與此 IP 規則相交；目前連線路徑仍待確認。",
     "catchAllExcluded": "公網兜底段不計入此子網報告：{{cidrs}}。",
-    "blockedTitle": "重疊範圍與較早候選",
-    "blockedConfirmed": "本層已證實的先行歸屬：「{{node}}」",
-    "blockedCandidate": "較早候選「{{node}}」，歸屬未確認",
+    "blockedTitle": "重疊網段與優先比對的節點",
+    "blockedConfirmed": "本層優先比對到「{{node}}」",
+    "blockedCandidate": "預計優先比對到「{{node}}」，尚未確認",
     "sourceDetails": "來源與載入明細",
     "engaged": {
       "alwaysRouteSubnets": "已啟用自動子網路由",
@@ -3463,7 +3463,7 @@
     "configured": "設定網段",
     "observed": "觀測位址",
     "noRanges": "沒有記錄網段。",
-    "noObservation": "沒有位址觀測；預設池重疊不能證明帳號重複。",
+    "noObservation": "尚無成員位址。",
     "fileReadFailed": "引用的網段檔案讀取失敗。",
     "fileSampled": "引用檔案取樣：{{time}}",
     "timeUnknown": "時間未知",

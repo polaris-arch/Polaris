@@ -4,9 +4,7 @@
 //! roster can withdraw addresses learned by the same writer. File writes do not attest
 //! core reload or reconfigure the already-applied physical TUN.
 
-use std::collections::BTreeMap;
-#[cfg(any(target_os = "android", target_os = "ios", test))]
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::path::PathBuf;
 #[cfg(any(target_os = "android", target_os = "ios", test))]
@@ -15,7 +13,7 @@ use std::sync::PoisonError;
 
 use polaris_config_engine::builder::endpoint_routes::{
     tailnet_rule_file_base, tailscale_forced_route_cidrs, ObservedTailnetAddresses,
-    TAILNET_RULES_DIR_NAME,
+    TAILNET_MAGICDNS_V4, TAILNET_MAGICDNS_V6, TAILNET_RULES_DIR_NAME,
 };
 pub(super) use polaris_config_engine::builder::endpoint_routes::{
     tailnet_rule_file_json, MAX_TAILNET_RULE_BYTES,
@@ -111,9 +109,7 @@ fn is_rewritable_tailnet_source(content: &str) -> bool {
 
 /// 主机位 CIDR（`/32` / `/128`）→ 裸地址；其余（`100.64.0.0/10` 这类段）→ `None`。
 ///
-/// 这是 [`polaris_config_engine::builder::helpers::host_to_exclude_cidr`] 的逆向，只用于把盘上文件读回成观测面。**只认主机位**：
-/// MagicDNS 和用户声明的 `routes` 由 [`tailscale_forced_route_cidrs`] 每次重算，
-/// 把它们也读回观测面会让用户删掉的 `routes` 永远删不掉。
+/// 仅供恢复历史主机地址。MagicDNS 和显式声明由各自的生成路径恢复。
 #[must_use]
 pub(super) fn bare_addr_of_host_cidr(cidr: &str) -> Option<&str> {
     let (addr, mask) = cidr.trim().rsplit_once('/')?;
@@ -222,7 +218,7 @@ pub(super) fn tailnet_generation_identity(
 
 #[derive(Clone)]
 pub(super) struct TailnetRouteBinding {
-    server: ServerConfig,
+    id: String,
     tag: String,
     locator: Option<String>,
     descriptor: polaris_config_engine::singbox::Endpoint,
@@ -245,8 +241,6 @@ impl TailnetRouteBinding {
             && self.locator == other.locator
             && self.descriptor == other.descriptor
             && self.identity.compatible(&other.identity)
-            && self.server.tailscale_settings.as_ref().map(|s| &s.routes)
-                == other.server.tailscale_settings.as_ref().map(|s| &s.routes)
     }
 }
 
@@ -461,12 +455,9 @@ impl TailnetRouteState {
     }
 }
 
-pub(super) fn canonical_content(server: &ServerConfig, hosts: &[String]) -> Result<String, String> {
-    let explicit = server
-        .tailscale_settings
-        .as_ref()
-        .map_or(&[][..], |settings| settings.routes.as_slice());
-    let content = tailnet_rule_file_json(&tailscale_forced_route_cidrs(hosts, explicit));
+// 成员文件的整条匹配规则按主机优先级挂载，不能混入用户声明的子网。
+pub(super) fn canonical_content(hosts: &[String]) -> Result<String, String> {
+    let content = tailnet_rule_file_json(&tailscale_forced_route_cidrs(hosts, &[]));
     if content.len() > MAX_TAILNET_RULE_BYTES {
         return Err("tailnet source exceeds functional byte limit".into());
     }
@@ -569,7 +560,7 @@ impl ProxyRuntime {
             bindings.insert(
                 server.id.clone(),
                 TailnetRouteBinding {
-                    server: server.clone(),
+                    id: server.id.clone(),
                     tag,
                     locator: endpoint.state_directory.clone(),
                     descriptor,
@@ -860,7 +851,7 @@ impl ProxyRuntime {
                 .compatible_history(id, &binding.identity)
                 .map(|history| history.hosts.as_slice())
                 .unwrap_or_default();
-            canonical_content(&binding.server, hosts).is_ok()
+            canonical_content(hosts).is_ok()
         })
     }
     pub(super) fn tailnet_routes_limited(&self) -> bool {
@@ -1139,11 +1130,25 @@ impl ProxyRuntime {
                             .and_then(|path| read_tailnet_file(&path))
                             .and_then(|text| parse_tailnet_rule_file_cidrs(&text))
                         {
+                            // 旧文件的显式主机路由不能作为成员保留到用户删除声明之后。
+                            let mut excluded: BTreeSet<_> = server
+                                .tailscale_settings
+                                .iter()
+                                .flat_map(|settings| &settings.routes)
+                                .filter_map(|cidr| normalize_cidr(cidr))
+                                .collect();
+                            excluded.extend([
+                                TAILNET_MAGICDNS_V4.to_owned(),
+                                TAILNET_MAGICDNS_V6.to_owned(),
+                            ]);
                             let hosts = valid_hosts(
                                 cidrs
                                     .iter()
-                                    .filter_map(|cidr| bare_addr_of_host_cidr(cidr))
-                                    .map(str::to_owned),
+                                    .filter_map(|cidr| normalize_cidr(cidr))
+                                    .filter(|cidr| !excluded.contains(cidr))
+                                    .filter_map(|cidr| {
+                                        bare_addr_of_host_cidr(&cidr).map(str::to_owned)
+                                    }),
                             );
                             if !hosts.is_empty() {
                                 let last_binding_identity = next
@@ -1167,10 +1172,8 @@ impl ProxyRuntime {
                         .get(&server.id)
                         .map(|history| history.hosts.as_slice())
                         .unwrap_or_default();
-                    // Retired/incompatible history is never re-imported. Rebuild the
-                    // existing cold/default + explicit declarations instead of leaving
-                    // an old JSON for builder's actual exists-based registration.
-                    let content = match canonical_content(server, hosts) {
+                    // 老文件可能混有手填子网，挂载前必须换成成员地址。
+                    let content = match canonical_content(hosts) {
                         Ok(content) => content,
                         Err(error) => {
                             state.reject_sources();
@@ -1179,12 +1182,12 @@ impl ProxyRuntime {
                         }
                     };
                     if read_tailnet_file(&path).as_deref() != Some(content.as_str()) {
-                        writes.push((path, content, incompatible));
+                        writes.push((path, content));
                     }
                 }
                 // All sources fit before any file or retained-history commit.
                 if private_stage {
-                    for (path, content, _) in writes {
+                    for (path, content) in writes {
                         super::startup::write_private_runtime_config(&path, &content)?;
                     }
                     next.limited = false;
@@ -1192,22 +1195,19 @@ impl ProxyRuntime {
                     return Ok(());
                 }
                 if std::fs::create_dir_all(directory).is_err() {
-                    if writes
-                        .iter()
-                        .any(|(path, _, incompatible)| *incompatible && path.exists())
-                    {
-                        return Err("cannot replace retired tailnet source".into());
+                    if writes.iter().any(|(path, _)| path.exists()) {
+                        return Err("cannot replace stale tailnet source".into());
                     }
                     next.limited = false;
                     *state = next;
                     return Ok(()); // original missing-file inline fallback.
                 }
-                for (path, content, incompatible) in writes {
+                for (path, content) in writes {
                     if let Err(error) = self.write_tailnet_file_with_epoch(&path, &content, true) {
                         log::warn!("tailnet preparation failed: {} ({error})", path.display());
-                        if incompatible && path.exists() {
+                        if path.exists() {
                             return Err(
-                                "retired tailnet source could not be replaced or removed".into()
+                                "stale tailnet source could not be replaced or removed".into()
                             );
                         }
                     }
@@ -1234,7 +1234,7 @@ impl ProxyRuntime {
         hosts: &[String],
         generation: u64,
     ) -> Result<Option<(PathBuf, String)>, String> {
-        let content = canonical_content(&binding.server, hosts)?;
+        let content = canonical_content(hosts)?;
         #[cfg(target_os = "android")]
         let Some((_, directory)) = self.live_rule_directories(generation) else {
             return Ok(None);
@@ -1244,10 +1244,7 @@ impl ProxyRuntime {
             let _ = generation;
             self.tailnet_rules_dir()
         };
-        let path = directory.join(format!(
-            "{}.json",
-            tailnet_rule_file_base(&binding.server.id)
-        ));
+        let path = directory.join(format!("{}.json", tailnet_rule_file_base(&binding.id)));
         let Some(current) = read_tailnet_file(&path) else {
             return Ok(None);
         };

@@ -39,9 +39,11 @@ fn snapshot(candidates: Vec<MeshRouteCandidate>) -> MeshRouteSnapshot {
     }
 }
 
-// 独立 oracle：逐地址按原始规则顺序 first-match，不调用 CIDR 差集/包含实现。
-fn first_match_v4(candidates: &[MeshRouteCandidate], addr: Ipv4Addr) -> Option<&str> {
+// 独立 oracle：逐地址按最长匹配，等长保持原顺序，不调用 CIDR 差集/包含实现。
+fn longest_match_v4(candidates: &[MeshRouteCandidate], addr: Ipv4Addr) -> Option<&str> {
     let ip = u32::from(addr);
+    let mut best = None;
+    let mut longest = 0;
     for candidate in candidates {
         if !candidate.generated {
             continue;
@@ -55,18 +57,23 @@ fn first_match_v4(candidates: &[MeshRouteCandidate], addr: Ipv4Addr) -> Option<&
             } else {
                 u32::MAX << (32 - bits)
             };
-            if ip & mask == network & mask {
-                return Some(&candidate.server_id);
+            if bits > longest && ip & mask == network & mask {
+                longest = bits;
+                best = Some(candidate.server_id.as_str());
             }
         }
     }
-    None
+    best
 }
 
 #[test]
-fn nested_and_partial_overlap_match_independent_first_match() {
+fn nested_and_partial_overlap_match_independent_longest_prefix() {
     let candidates = vec![
-        claim("a", ForceRouteLeg::ExternalRuleSet, Some(&["10.20.0.1/16"])),
+        claim(
+            "a",
+            ForceRouteLeg::ExternalRuleSet,
+            Some(&["10.20.0.1/16", "10.20.1.3/30"]),
+        ),
         claim(
             "b",
             ForceRouteLeg::Inline,
@@ -75,16 +82,22 @@ fn nested_and_partial_overlap_match_independent_first_match() {
     ];
     let report = resolve_mesh_route_snapshot(snapshot(candidates.clone()));
     assert_eq!(report.results[0].requested[0].cidr, "10.20.0.0/16");
+    assert_eq!(report.results[0].coverage, MeshRouteCoverage::Partial);
     assert_eq!(report.results[1].coverage, MeshRouteCoverage::Partial);
-    assert_eq!(
-        report.results[1].effective,
-        Some(vec!["10.21.0.0/16".into()])
-    );
     assert_eq!(report.results[1].blocked_by[0].server_id, "a");
-    assert_eq!(report.results[1].blocked_by[0].cidr, "10.20.1.0/24");
-    for (ip, expected) in [("10.20.1.5", "a"), ("10.20.9.1", "a"), ("10.21.1.1", "b")] {
+    assert_eq!(report.results[1].blocked_by[0].cidr, "10.20.1.0/30");
+    assert!(report.results[0]
+        .blocked_by
+        .iter()
+        .all(|block| block.server_id == "b"));
+    for (ip, expected) in [
+        ("10.20.1.2", "a"),
+        ("10.20.1.5", "b"),
+        ("10.20.9.1", "a"),
+        ("10.21.1.1", "b"),
+    ] {
         let ip = ip.parse().unwrap();
-        assert_eq!(first_match_v4(&candidates, ip), Some(expected));
+        assert_eq!(longest_match_v4(&candidates, ip), Some(expected));
         let resolved_owner = report.results.iter().find(|r| {
             r.effective.as_ref().is_some_and(|xs| {
                 xs.iter().any(|x| {
@@ -117,10 +130,14 @@ fn external_and_inline_have_identical_conflict_semantics() {
             claim("a", legs[0], Some(&["fd7a:115c:a1e0:0::1/64"])),
             claim("b", legs[1], Some(&["fd7a:115c:a1e0::2/128"])),
         ]));
-        assert_eq!(report.results[1].coverage, MeshRouteCoverage::None);
-        assert_eq!(report.results[1].effective, Some(vec![]));
+        assert_eq!(report.results[0].coverage, MeshRouteCoverage::Partial);
+        assert_eq!(report.results[1].coverage, MeshRouteCoverage::Full);
         assert_eq!(
-            report.results[1].blocked_by[0].cidr,
+            report.results[1].effective,
+            Some(vec!["fd7a:115c:a1e0::2/128".into()])
+        );
+        assert_eq!(
+            report.results[0].blocked_by[0].cidr,
             "fd7a:115c:a1e0::2/128"
         );
     }
@@ -143,7 +160,7 @@ fn narrower_first_carves_later_wider_range_and_matches_every_small_address() {
         for fourth in 0..=255_u8 {
             let ip = Ipv4Addr::new(10, 20, third, fourth);
             let expected = if third == 1 { "a" } else { "b" };
-            assert_eq!(first_match_v4(&candidates, ip), Some(expected));
+            assert_eq!(longest_match_v4(&candidates, ip), Some(expected));
             let resolved = report.results.iter().find(|result| {
                 result.effective.as_ref().is_some_and(|ranges| {
                     ranges.iter().any(|range| {

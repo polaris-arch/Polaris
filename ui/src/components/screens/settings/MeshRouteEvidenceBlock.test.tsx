@@ -123,7 +123,7 @@ describe('P1 route evidence is a bounded report, not a live ownership claim', ()
     expect(markup).toContain('引用网段文件采样时间');
     expect(markup).toContain('节点声明的网段（不是已分配网段）');
     expect(markup).toContain('仅在这份报告中证实');
-    expect(markup).toContain('本网段包含于先行节点的网段');
+    expect(markup).toContain('与先行节点网段相同');
     expect(markup).toContain('始终路由所声明的子网');
     expect(markup).toContain('已选为出口节点');
     expect(markup).toContain('被规则指定');

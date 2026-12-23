@@ -1247,7 +1247,7 @@
       "forceRoutePreferredByNote": "这条规则由内核在运行期按目标匹配；声明网段不是已分配网段列表。",
       "meshEvidence": {
         "title": "组网路由证据",
-        "hint": "显示配置快照中的网段匹配，不证明实际流量归属或连通性。",
+        "hint": "组网优先匹配更具体的网段，相同网段按节点配置顺序匹配。此快照不证明实际流量归属或连通性。",
         "loading": "正在刷新路由证据…",
         "unavailable": "暂时无法取得路由证据。",
         "scope": {
@@ -2618,7 +2618,7 @@
     "shadowed": "网段被覆盖",
     "shadowedHint": "{{cidrs}} 已被「{{by}}」先声明——同一网段只能指向一个出站，本节点上的这些段不会生效。请去重、调整节点顺序，或用自定义规则显式覆盖。",
     "meshRouteBlocked": "本层网段重叠",
-    "meshRouteBlockedHint": "报告显示 {{cidrs}} 与「{{by}}」的先行网段重叠；这仅是强制路由层的证据，不证明连通或稳定归属。",
+    "meshRouteBlockedHint": "组网规则优先将 {{cidrs}} 分配给「{{by}}」。更具体的网段优先，相同网段按节点配置顺序匹配。",
     "meshRouteIncomplete": "其它网段仍有未知部分。",
     "meshRouteUnknown": "路由证据未知",
     "meshRouteUnknownHint": "当前没有可确认的完整运行路由证据，不能据此判断该节点没有网段冲突。",
@@ -3418,7 +3418,7 @@
       "loadFailed": "加载失败，网段归属未知。",
       "unknown": "没有可用的加载证据。"
     },
-    "layerBoundary": "只报告组网强制路由层，不是连通测试，也不证明每条连接的最终出口。",
+    "layerBoundary": "组网优先匹配更具体的网段，相同网段按节点配置顺序匹配。此快照不证明实际流量归属或连通性。",
     "singleDns": "当前只配置一个 Tailscale DNS 承接者；其他 tailnet 的名称不保证可解析。",
     "precedingExceptions": "自定义流量规则与应用规则先于本组网层。",
     "customRule": "自定义流量规则可能改写这些网段的出口。",
@@ -3427,7 +3427,7 @@
     "noResults": "本报告没有节点网段结果。",
     "coverage": {
       "full": "本层未见重叠；连通性未测试。",
-      "partial": "部分目标网段与更早候选重叠。",
+      "partial": "部分地址优先匹配其他节点。",
       "none": "本层没有留给此节点的目标网段。",
       "unknown": "无法确定剩余目标网段。"
     },
@@ -3450,9 +3450,9 @@
     "possibleRuleOverlapUnknown": "组网网段报告不完整或尚未加载；此 IP 规则先执行，无法排除它覆盖组网目的。",
     "possibleRuleOverlapPrevious": "上次报告的目标网段与此 IP 规则相交；当前连接路径仍待确认。",
     "catchAllExcluded": "公网兜底段不计入此子网报告：{{cidrs}}。",
-    "blockedTitle": "重叠范围与更早候选",
-    "blockedConfirmed": "本层已证实的先行归属：「{{node}}」",
-    "blockedCandidate": "更早候选「{{node}}」，归属未确认",
+    "blockedTitle": "重叠网段与优先匹配的节点",
+    "blockedConfirmed": "本层优先匹配「{{node}}」",
+    "blockedCandidate": "预计优先匹配「{{node}}」，尚未确认",
     "sourceDetails": "来源与加载明细",
     "engaged": {
       "alwaysRouteSubnets": "已启用自动子网路由",
@@ -3463,7 +3463,7 @@
     "configured": "配置网段",
     "observed": "观测地址",
     "noRanges": "没有记录网段。",
-    "noObservation": "没有地址观测；默认池重叠不能证明账号重复。",
+    "noObservation": "暂无成员地址。",
     "fileReadFailed": "引用的网段文件读取失败。",
     "fileSampled": "引用文件采样：{{time}}",
     "timeUnknown": "时间未知",

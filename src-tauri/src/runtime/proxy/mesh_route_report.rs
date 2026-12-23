@@ -8,11 +8,11 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use polaris_config_engine::builder::endpoint_routes::{
-    resolve_mesh_route_snapshot, ForceRouteLeg, MeshRouteCandidate, MeshRouteConfigSource,
-    MeshRouteEmissionCandidate, MeshRouteFileSnapshot, MeshRouteLoadEvidence, MeshRouteScope,
-    MeshRouteSnapshot, MeshRouteSource, MeshRouteUnknownReason, SourcedCidr,
-    MAX_MESH_ROUTE_REPORT_CANDIDATES, MAX_MESH_ROUTE_REPORT_CIDRS,
-    MAX_MESH_ROUTE_REPORT_EVIDENCE_BYTES,
+    resolve_mesh_route_snapshot, strip_catch_all, ForceRouteLeg, MeshRouteCandidate,
+    MeshRouteConfigSource, MeshRouteEmissionCandidate, MeshRouteFileSnapshot,
+    MeshRouteLoadEvidence, MeshRouteScope, MeshRouteSnapshot, MeshRouteSource,
+    MeshRouteUnknownReason, SourcedCidr, MAX_MESH_ROUTE_REPORT_CANDIDATES,
+    MAX_MESH_ROUTE_REPORT_CIDRS, MAX_MESH_ROUTE_REPORT_EVIDENCE_BYTES,
 };
 use polaris_config_engine::builder::InvalidNode;
 use polaris_config_engine::singbox::{OneOrMany, SingBoxConfig};
@@ -145,19 +145,44 @@ fn source_for_file_cidr(
     }
 }
 
-fn source_sets(candidate: &MeshRouteCandidate) -> (BTreeSet<String>, BTreeSet<String>) {
-    (
-        candidate
-            .configured_cidrs
-            .iter()
-            .filter_map(|cidr| normalize_cidr(cidr))
-            .collect(),
-        candidate
-            .observed_hosts
-            .iter()
-            .filter_map(|host| normalize_cidr(host))
-            .collect(),
-    )
+/// 读回文件只替换动态成员。声明中的同段落选项也要保留，才能说明由谁接管。
+fn record_tailnet_source(
+    candidate: &mut MeshRouteCandidate,
+    cidrs: Vec<String>,
+    sampled_at_ms: u64,
+) {
+    let declared = strip_catch_all(&candidate.configured_cidrs);
+    let configured = declared
+        .iter()
+        .filter_map(|cidr| normalize_cidr(cidr))
+        .collect();
+    let observed = candidate
+        .observed_hosts
+        .iter()
+        .filter_map(|host| normalize_cidr(host))
+        .collect();
+    let mut matches: Vec<_> = declared
+        .into_iter()
+        .map(|cidr| SourcedCidr {
+            cidr,
+            source: MeshRouteSource::Declared,
+        })
+        .collect();
+    matches.extend(cidrs.iter().map(|cidr| SourcedCidr {
+        cidr: cidr.clone(),
+        source: source_for_file_cidr(
+            &configured,
+            &observed,
+            !candidate.observed_hosts.is_empty(),
+            cidr,
+        ),
+    }));
+    candidate.match_cidrs = Some(matches);
+    candidate.referenced_file = Some(MeshRouteFileSnapshot {
+        cidrs: Some(cidrs),
+        read_error: None,
+        sampled_at_ms: Some(sampled_at_ms),
+    });
 }
 
 fn rule_set_tag<'a>(config: &'a SingBoxConfig, path: &str) -> Option<&'a str> {
@@ -232,12 +257,25 @@ fn actual_rule_present(config: &SingBoxConfig, emitted: &MeshRouteEmissionCandid
         return false;
     };
     let candidate = &emitted.candidate;
+    // 同一节点的主机和宽网段可能分列在其他节点规则的两侧。
+    if !emitted.emitted_inline.is_empty() {
+        let actual: BTreeSet<_> = route
+            .rules
+            .iter()
+            .filter(|rule| rule.outbound.as_deref() == Some(candidate.tag.as_str()))
+            .filter_map(|rule| rule.ip_cidr.as_ref())
+            .flatten()
+            .collect();
+        if !emitted
+            .emitted_inline
+            .iter()
+            .all(|cidr| actual.contains(cidr))
+        {
+            return false;
+        }
+    }
     match candidate.leg {
-        ForceRouteLeg::Inline if emitted.emitted_inline.is_empty() => true,
-        ForceRouteLeg::Inline => route.rules.iter().any(|rule| {
-            rule.outbound.as_deref() == Some(candidate.tag.as_str())
-                && rule.ip_cidr.as_deref() == Some(emitted.emitted_inline.as_slice())
-        }),
+        ForceRouteLeg::Inline => true,
         ForceRouteLeg::PreferredBy => route.rules.iter().any(|rule| {
             rule.outbound.as_deref() == Some(candidate.tag.as_str())
                 && rule.preferred_by.as_deref() == Some(std::slice::from_ref(&candidate.tag))
@@ -390,36 +428,16 @@ impl ProxyRuntime {
                 }) {
                     Ok((content, cidrs)) => {
                         remaining_file_bytes -= content.len();
-                        let mut actual = emitted.candidate.clone();
-                        actual.observed_hosts = self
+                        emitted.candidate.observed_hosts = self
                             .fresh_tailnet_snapshot(run_generation)
-                            .get(&actual.server_id)
+                            .get(&emitted.candidate.server_id)
                             .into_iter()
                             .flatten()
                             .filter_map(|host| {
                                 polaris_config_engine::builder::helpers::host_to_exclude_cidr(host)
                             })
                             .collect();
-                        let (configured, observed) = source_sets(&actual);
-                        emitted.candidate.referenced_file = Some(MeshRouteFileSnapshot {
-                            cidrs: Some(cidrs.clone()),
-                            read_error: None,
-                            sampled_at_ms: Some(now_ms()),
-                        });
-                        emitted.candidate.match_cidrs = Some(
-                            cidrs
-                                .iter()
-                                .map(|cidr| SourcedCidr {
-                                    cidr: cidr.clone(),
-                                    source: source_for_file_cidr(
-                                        &configured,
-                                        &observed,
-                                        !actual.observed_hosts.is_empty(),
-                                        cidr,
-                                    ),
-                                })
-                                .collect(),
-                        );
+                        record_tailnet_source(&mut emitted.candidate, cidrs, now_ms());
                         file_baselines.insert(path.to_owned(), content);
                     }
                     Err(reason) => {
@@ -932,29 +950,10 @@ impl ProxyRuntime {
             }) {
                 Ok((content, cidrs)) => {
                     remaining_file_bytes -= content.len();
-                    let (configured, observed) = source_sets(&item.candidate);
                     if evidence.file_baselines.get(path) != Some(&content) {
                         file_changed = true;
                     }
-                    item.candidate.referenced_file = Some(MeshRouteFileSnapshot {
-                        cidrs: Some(cidrs.clone()),
-                        read_error: None,
-                        sampled_at_ms: Some(snapshot.sampled_at_ms),
-                    });
-                    item.candidate.match_cidrs = Some(
-                        cidrs
-                            .iter()
-                            .map(|cidr| SourcedCidr {
-                                cidr: cidr.clone(),
-                                source: source_for_file_cidr(
-                                    &configured,
-                                    &observed,
-                                    !item.candidate.observed_hosts.is_empty(),
-                                    cidr,
-                                ),
-                            })
-                            .collect(),
-                    );
+                    record_tailnet_source(&mut item.candidate, cidrs, snapshot.sampled_at_ms);
                 }
                 Err(reason) => {
                     file_failed = true;

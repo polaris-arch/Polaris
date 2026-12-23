@@ -1,8 +1,8 @@
 //! P1 诊断：按已经生成的 force-route 顺序解释 mesh 层 CIDR 覆盖。
 //! 输入由宿主拍快照；本模块不读配置、磁盘或运行状态，也不改变现有发射逻辑。
 
-use super::ForceRouteLeg;
-use crate::user_config::cidr::{cidr_contains, cidrs_overlap, normalize_cidr, subtract_cidrs};
+use super::{mesh_route_host_bits, ForceRouteLeg};
+use crate::user_config::cidr::{cidr_contains, normalize_cidr, subtract_cidrs_bounded};
 
 pub const MAX_MESH_ROUTE_REPORT_CANDIDATES: usize = 256;
 pub const MAX_MESH_ROUTE_REPORT_EVIDENCE_BYTES: usize = 2048;
@@ -121,7 +121,7 @@ pub struct MeshRouteSnapshot {
     pub dns_owner_server_id: Option<String>,
     /// 这里仅解释 mesh force-route 层；前置 custom/app 等规则以例外摘要单列。
     pub preceding_exceptions: Vec<String>,
-    /// 必须是本轮实际发射顺序；resolver 不重排。
+    /// 节点按配置顺序，节点内可以有多个不同优先级的前缀。
     pub candidates: Vec<MeshRouteCandidate>,
 }
 
@@ -177,51 +177,72 @@ pub struct MeshRouteReport {
     pub total_candidate_count: usize,
 }
 
-fn subtract_limited(
-    mut pieces: Vec<String>,
-    carves: &[String],
-    work_left: &mut usize,
-) -> Option<Vec<String>> {
-    for carve in carves {
-        let mut next = Vec::new();
-        for piece in pieces {
-            if *work_left == 0 {
-                return None;
-            }
-            *work_left -= 1;
-            // 一次只让现有差集引擎处理一条 base 与一条 carve，避免全量调用的中间峰值。
-            let split = subtract_cidrs(&[piece], std::slice::from_ref(carve));
-            if next.len().saturating_add(split.len()) > MAX_REPORT_CIDRS {
-                return None;
-            }
-            next.extend(split);
-        }
-        pieces = next;
-        if pieces.is_empty() {
-            break;
-        }
-    }
-    Some(pieces)
-}
+/// 按发射端相同的优先级逐段归属，保留按节点展示的顺序。已分配的区间互不重叠，
+/// 因此一个节点即使同时声明了 /16 和 /28，也不会让两者之间的 /24 被整段误报。
+fn resolve_prefixes(results: &mut [MeshRouteResolution]) -> Option<()> {
+    let mut claims: Vec<_> = results
+        .iter()
+        .enumerate()
+        .filter(|(_, result)| result.unknown_reasons.is_empty())
+        .flat_map(|(index, result)| {
+            result
+                .requested
+                .iter()
+                .map(move |entry| (index, entry.cidr.clone()))
+        })
+        .collect();
+    claims.sort_by_key(|(_, cidr)| mesh_route_host_bits(cidr));
 
-/// 已知 CIDR 两两相交时，交集是更具体的一条；两族不相交。
-fn intersection(requested: &str, earlier: &str) -> Option<(String, MeshRouteRelation)> {
-    if !cidrs_overlap(requested, earlier) {
-        return None;
+    let mut owned: Vec<(usize, String)> = Vec::new();
+    let mut work_left = MAX_REPORT_WORK;
+    let mut output_left = MAX_REPORT_CIDRS;
+    for (index, cidr) in claims {
+        work_left = work_left.checked_sub(owned.len())?;
+        let mut carves = Vec::new();
+        for (owner, earlier) in &owned {
+            if !cidr_contains(&cidr, earlier) {
+                continue;
+            }
+            carves.push(earlier.clone());
+            if *owner == index {
+                continue;
+            }
+            let hit = MeshRouteBlockedBy {
+                server_id: results[*owner].server_id.clone(),
+                cidr: earlier.clone(),
+                relation: if cidr == *earlier {
+                    MeshRouteRelation::Equal
+                } else {
+                    MeshRouteRelation::EarlierWithinRequested
+                },
+                confirmed: true,
+            };
+            if !results[index].blocked_by.contains(&hit) {
+                output_left = output_left.checked_sub(1)?;
+                results[index].blocked_by.push(hit);
+            }
+        }
+        let pieces = subtract_cidrs_bounded(&[cidr], &carves, output_left)?;
+        output_left -= pieces.len();
+        owned.extend(pieces.into_iter().map(|piece| (index, piece)));
     }
-    if requested == earlier {
-        Some((requested.to_owned(), MeshRouteRelation::Equal))
-    } else if cidr_contains(earlier, requested) {
-        Some((
-            requested.to_owned(),
-            MeshRouteRelation::RequestedWithinEarlier,
-        ))
-    } else {
-        Some((
-            earlier.to_owned(),
-            MeshRouteRelation::EarlierWithinRequested,
-        ))
+
+    for (owner, piece) in owned {
+        results[owner]
+            .effective
+            .get_or_insert_with(Vec::new)
+            .push(piece);
     }
+    for result in results.iter_mut().filter(|r| r.unknown_reasons.is_empty()) {
+        result.coverage = if result.effective.get_or_insert_with(Vec::new).is_empty() {
+            MeshRouteCoverage::None
+        } else if result.blocked_by.is_empty() {
+            MeshRouteCoverage::Full
+        } else {
+            MeshRouteCoverage::Partial
+        };
+    }
+    Some(())
 }
 
 /// 纯 resolver：只解释已提供的实际候选，不重新推断文件值、候选顺序或内核运行状态。
@@ -259,11 +280,8 @@ pub fn resolve_mesh_route_snapshot(mut snapshot: MeshRouteSnapshot) -> MeshRoute
     let unacknowledged = snapshot.scope == MeshRouteScope::PersistedUnknown;
 
     let mut results = Vec::with_capacity(snapshot.candidates.len());
-    let mut confirmed_owners: Vec<(String, Vec<String>)> = Vec::new();
     let mut opaque_predecessor = false;
     let mut input_count = 0usize;
-    let mut output_count = 0usize;
-    let mut work_left = MAX_REPORT_WORK;
     for candidate in &snapshot.candidates {
         let mut result = MeshRouteResolution {
             server_id: candidate.server_id.clone(),
@@ -334,83 +352,17 @@ pub fn resolve_mesh_route_snapshot(mut snapshot: MeshRouteSnapshot) -> MeshRoute
                 .push(MeshRouteUnknownReason::EarlierOpaqueMatchSet);
         }
 
-        // 已证明的冲突只来自第一个 opaque 前驱之前的 owner；后续未知 owner 不冒名确权。
-        'blocked: for requested in &result.requested {
-            for (server_id, owned) in &confirmed_owners {
-                for earlier in owned {
-                    if work_left == 0 || output_count >= MAX_REPORT_CIDRS {
-                        result.blocked_by.clear();
-                        result
-                            .unknown_reasons
-                            .push(MeshRouteUnknownReason::ResourceLimitExceeded);
-                        break 'blocked;
-                    }
-                    work_left -= 1;
-                    if let Some((cidr, relation)) = intersection(&requested.cidr, earlier) {
-                        let blocked = MeshRouteBlockedBy {
-                            server_id: server_id.clone(),
-                            cidr,
-                            relation,
-                            confirmed: true,
-                        };
-                        if !result.blocked_by.contains(&blocked) {
-                            result.blocked_by.push(blocked);
-                            output_count += 1;
-                        }
-                    }
-                }
-            }
-        }
-        if !result.unknown_reasons.is_empty() {
-            opaque_predecessor = true;
-            results.push(result);
-            continue;
-        }
-
-        let mut effective = Vec::new();
-        let mut limit_exceeded = false;
-        for requested in &result.requested {
-            let mut pieces = vec![requested.cidr.clone()];
-            for (_, owned) in &confirmed_owners {
-                let Some(next) =
-                    subtract_limited(std::mem::take(&mut pieces), owned, &mut work_left)
-                else {
-                    limit_exceeded = true;
-                    break;
-                };
-                pieces = next;
-            }
-            if limit_exceeded {
-                break;
-            }
-            let Some(next) = subtract_limited(pieces, &effective, &mut work_left) else {
-                limit_exceeded = true;
-                break;
-            };
-            effective.extend(next);
-            if output_count.saturating_add(effective.len()) > MAX_REPORT_CIDRS {
-                limit_exceeded = true;
-                break;
-            }
-        }
-        if limit_exceeded {
+        opaque_predecessor |= !result.unknown_reasons.is_empty();
+        results.push(result);
+    }
+    if resolve_prefixes(&mut results).is_none() {
+        // 只处理了一部分前缀时，不能把部分结果当成整个节点的归属。
+        for result in results.iter_mut().filter(|r| r.unknown_reasons.is_empty()) {
             result
                 .unknown_reasons
                 .push(MeshRouteUnknownReason::ResourceLimitExceeded);
-            opaque_predecessor = true;
-        } else {
-            result.coverage = if effective.is_empty() {
-                MeshRouteCoverage::None
-            } else if result.blocked_by.is_empty() {
-                MeshRouteCoverage::Full
-            } else {
-                MeshRouteCoverage::Partial
-            };
-            result.effective = Some(effective.clone());
-            output_count += effective.len();
-            confirmed_owners.push((candidate.server_id.clone(), effective));
+            result.blocked_by.clear();
         }
-        results.push(result);
     }
     MeshRouteReport {
         schema_version: 1,

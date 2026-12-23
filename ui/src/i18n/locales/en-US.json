@@ -1247,7 +1247,7 @@
       "forceRoutePreferredByNote": "The core matches destinations at runtime for this rule. Declared ranges are not a list of allocated ranges.",
       "meshEvidence": {
         "title": "Mesh Route Evidence",
-        "hint": "Shows range matching in a configuration snapshot, not actual traffic ownership or connectivity.",
+        "hint": "The most specific mesh prefix wins. Identical prefixes follow the configured node order. This snapshot does not confirm traffic paths or connectivity.",
         "loading": "Refreshing route evidence…",
         "unavailable": "Route evidence is unavailable.",
         "scope": {
@@ -2618,7 +2618,7 @@
     "shadowed": "Subnet shadowed",
     "shadowedHint": "{{cidrs}} is already claimed by \"{{by}}\" — a subnet can only point at one outbound, so these ranges have no effect on this node. Remove the duplicate, reorder the nodes, or override it explicitly with a custom rule.",
     "meshRouteBlocked": "Mesh ranges overlap",
-    "meshRouteBlockedHint": "The report shows {{cidrs}} overlapping earlier ranges from {{by}} in the force-route layer. This does not prove connectivity or stable ownership.",
+    "meshRouteBlockedHint": "Mesh routing prefers {{by}} for {{cidrs}}. The most specific prefix wins, with ties settled by the configured node order.",
     "meshRouteIncomplete": "Other ranges remain unknown.",
     "meshRouteUnknown": "Route evidence unknown",
     "meshRouteUnknownHint": "A complete applied route result is unavailable for this node. This does not prove that its ranges have no conflicts.",
@@ -3418,7 +3418,7 @@
       "loadFailed": "Loading failed; range ownership is unknown.",
       "unknown": "No loading evidence is available."
     },
-    "layerBoundary": "This report covers the mesh force-route layer; it does not test connectivity or prove the final path of every connection.",
+    "layerBoundary": "The most specific mesh prefix wins. Identical prefixes follow the configured node order. This snapshot does not confirm traffic paths or connectivity.",
     "singleDns": "Only one Tailscale DNS owner is configured; other tailnet names are not guaranteed to resolve.",
     "precedingExceptions": "Custom traffic and app rules run before this mesh layer.",
     "customRule": "A custom traffic rule may override these ranges.",
@@ -3427,7 +3427,7 @@
     "noResults": "No node has a range result in this report.",
     "coverage": {
       "full": "No overlap was found within this layer; connectivity is untested.",
-      "partial": "Some requested ranges overlap an earlier candidate.",
+      "partial": "Some addresses match other nodes first.",
       "none": "No requested range remains for this node in this layer.",
       "unknown": "The remaining range cannot be determined."
     },
@@ -3450,9 +3450,9 @@
     "possibleRuleOverlapUnknown": "The mesh range report is incomplete or not loaded. This IP rule runs first, so overlap cannot be ruled out.",
     "possibleRuleOverlapPrevious": "This IP rule intersects a requested range in the previous report; the current connection path remains unconfirmed.",
     "catchAllExcluded": "Internet catch-all ranges are excluded from this subnet report: {{cidrs}}.",
-    "blockedTitle": "Overlapping Range and Earlier Candidate",
-    "blockedConfirmed": "Earlier owner in this layer: {{node}}",
-    "blockedCandidate": "Earlier candidate, ownership unconfirmed: {{node}}",
+    "blockedTitle": "Overlapping ranges and preferred nodes",
+    "blockedConfirmed": "Preferred mesh node: {{node}}",
+    "blockedCandidate": "Expected node: {{node}} (unconfirmed)",
     "sourceDetails": "Source and Loading Details",
     "engaged": {
       "alwaysRouteSubnets": "Auto subnet routing enabled",
@@ -3463,7 +3463,7 @@
     "configured": "Configured Ranges",
     "observed": "Observed Addresses",
     "noRanges": "No ranges recorded.",
-    "noObservation": "No address observation; a default pool does not prove duplicate accounts.",
+    "noObservation": "No member addresses observed.",
     "fileReadFailed": "Referenced range file could not be read.",
     "fileSampled": "Referenced range file sampled: {{time}}",
     "timeUnknown": "time unknown",

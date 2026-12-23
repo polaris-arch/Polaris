@@ -4568,10 +4568,25 @@ fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation()
             .unwrap()
             .unwrap()
         };
+        let check_route = |config: &UserConfig, subnet: &str| {
+            let file: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&source).unwrap()).unwrap();
+            assert_eq!(file, serde_json::json!({"version":1,"rules":[]}));
+            let graph = generate_running_candidate(config, &deps, &BTreeMap::new(), &initial, None)
+                .unwrap()
+                .config;
+            let routes: Vec<_> = graph
+                .route
+                .unwrap()
+                .rules
+                .into_iter()
+                .filter(|rule| rule.outbound.as_ref() == Some(endpoint_tag))
+                .flat_map(|rule| rule.ip_cidr.unwrap_or_default())
+                .collect();
+            assert_eq!(routes, [subnet]);
+        };
         let declined = prepare(&changed, true);
-        assert!(std::fs::read_to_string(&source)
-            .unwrap()
-            .contains("192.0.2.0/24"));
+        check_route(&changed, "192.0.2.0/24");
         drop(declined);
         changed.servers[0]
             .tailscale_settings
@@ -4579,9 +4594,7 @@ fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation()
             .unwrap()
             .routes = vec!["198.51.100.0/24".into()];
         let aborted = prepare(&changed, true);
-        assert!(std::fs::read_to_string(&source)
-            .unwrap()
-            .contains("198.51.100.0/24"));
+        check_route(&changed, "198.51.100.0/24");
         aborted.submitted();
         aborted.remove_unapplied();
         assert!(!source.exists());

@@ -150,7 +150,6 @@ impl IosTailnetRouteIntent {
 pub struct BoundTailnet {
     pub id: String,
     pub identity: TailnetIdentity,
-    pub explicit_routes: Vec<String>,
     pub participates: bool,
 }
 
@@ -343,7 +342,7 @@ impl IosTailnetPlanner {
             }
             let bytes = tailnet_rule_file_json(&tailscale_forced_route_cidrs(
                 after.map_or(&[], Vec::as_slice),
-                &binding.explicit_routes,
+                &[],
             ));
             total += bytes.len();
             if total > MAX_TAILNET_RULE_BYTES

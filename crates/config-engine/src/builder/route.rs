@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::builder::custom_rule_files::uses_fake_ip;
 use crate::builder::custom_rules::{build_custom_rules, CustomRulesDeps};
 use crate::builder::endpoint_routes::{
-    collect_targeted_mixed, engaged_mesh_forced_route_cidrs, force_route_emission_order_key,
-    force_route_leg, mesh_node_carries_full_tunnel, settle_force_route_claims,
+    collect_targeted_mixed, engaged_mesh_forced_route_cidrs, force_route_leg,
+    mesh_node_carries_full_tunnel, mesh_route_host_bits, settle_force_route_claims,
     settled_force_route_cidrs, should_force_route_subnets, tailnet_rule_file_base, ForceRouteLeg,
     MeshRouteCandidate, MeshRouteEmissionCandidate, MeshRouteSource, ObservedTailnetAddresses,
     SourcedCidr, MAX_MESH_ROUTE_REPORT_CANDIDATES, MAX_MESH_ROUTE_REPORT_CIDRS,
@@ -964,39 +964,8 @@ pub fn build_route_config_with_report(
             ) {
                 continue;
             }
-            // ── tailnet rule-set 腿（Tailscale 专属，**文件存在才走**）────────────────────
-            //
-            // 形态照搬 `builder::custom_rules` 的 L3 外化腿（:470-520）：`RuleSet{type:"local",
-            // format:"source", path}` + 一条固化的 `{rule_set:<tag>}` 规则。值变了只要原子替换
-            // 文件，sing-box fswatch 热重载，不必重启核 —— 这正是 tailnet 地址需要的：它随控制面
-            // 分配而变，而 `ip_cidr` 字面量固化在 config 里、改一次就得重启。
-            //
-            // **存在性检查是硬门，不是优化**：`NewLocalRuleSet` 在起核时首次 `reloadFile` 失败即
-            // 返回 error、整个核起不来。故与 custom_rules 同款——文件不在就一个字节都不注册，
-            // 回落下面的 inline 腿（无声明/host 的冷 TS 不发 CIDR 规则）。
-            //
-            // 存在性用 `ext_rule_file_exists`（真 `existsSync` 等价）而不是 `deps.is_valid_srs_fn`：
-            // 这是 headless **JSON source**、不含 `SRS` 魔数，用魔数判会让本腿 100% 不可达
-            // （`custom_rule_files::ext_rule_file_exists` 的文档记的就是这个坑）。直接取该函数、
-            // 不经 deps 注入，与本文件给 `CustomRulesDeps.exists_fn` 的写法同源（route 侧 FS 单一真值）。
-            //
-            // **跨节点去重对本腿不适用**（`ForceRouteLeg::ExternalRuleSet` 在结算侧既不消耗也不
-            // 贡献 claim）：文件里装的是该 tailnet **自己的**主机地址，而结算的判据是 CIDR
-            // **字面量**，看不见文件内容，想参与也参与不了。对 `absorbed_count` 的影响：走本腿的
-            // 节点不会多计（不拿别人的段去撞）也不会少计（它没有段被别人吸收），取材面仍是
-            // 「仍走 inline 腿的节点之间的字面量重复」⇒ 门③（silent absorption）的 warn 无假读数。
-            //
-            // ⚠️ **本腿仍是一个已知盲区，不是「没有冲突」**：文件内容由落盘侧按
-            // `endpoint_forced_route_cidrs` 重算，结算侧看不见文件里装了什么，故两个走本腿的
-            // 节点之间真相交了也报不出来。
-            //
-            // strict-all 冷态可能生成真正空规则集；已有文件仍按外化腿引用，供后续原子更新。
-            // 外化内容的真实 equal/containment 诊断由宿主 readback resolver 处理，
-            // 这里既不臆测文件内容，也不据 canonical 为空撤掉其引用。
-            //
-            // 文件未落盘 → 回落 inline。**缺席是常态不是故障**（A-0b 的观测/落盘腿没跑、
-            // 节点还没连上控制面都会缺），故此处不置降级标记、不 warn，与 custom_rules 的
-            // ext 腿「文件未落盘 → 回落 inline」同款静默。
+            // 文件只跟踪成员地址。手填网段在文件存在时也必须单独按前缀排序。
+            // 空文件仍保留引用，尚未创建文件时用本次已知地址。
             let tailnet_path = (s.protocol == Protocol::Tailscale).then(|| {
                 format!(
                     "{}/{}.json",
@@ -1015,22 +984,6 @@ pub fn build_route_config_with_report(
             });
         }
 
-        // ── 第一步半：排成发射顺序（有观测的节点整体在前）──────────────────────────
-        //
-        // **这条顺序是必需的，不是整洁**：sing-box 的 `route.rules` 按规则顺序 first-match，
-        // 不做最长前缀匹配。有 host 输入的节点可发 `/32`，另一节点可显式声明 `/10` —— 两者字面
-        // 不同 ⇒ 下面那次跨节点去重一条都拦不下，两条规则都会发出去。此时 `/10` 若排在前面，
-        // 它把 `/32` 那条的流量整个吃掉，而产物里那条 `/32` 明明还在、逐条看一切正常。
-        //
-        // 排在**结算之前**：结算按本序决定「谁先占」、发射按本序输出、只读报告
-        // （`endpoint_force_route_report`）用**同一个 key** 排 —— 三者同序是一个不变量。
-        // 各排各的不会红在任何单侧断言上，只会让报告说的「谁抢走了谁的段」与内核实际匹配到的
-        // 那一条反过来。`sort_by_key` 是稳定排序 ⇒ 组内保持 `config.servers` 的声明顺序。
-        claimants.sort_by_key(|c| {
-            force_route_emission_order_key(c.server, &deps.observed_tailnet_addresses)
-        });
-
-        // ── 第二步：一次结算（跨节点「首声明者占有」）───────────────────────────────
         let settled = settle_force_route_claims(
             &claimants
                 .iter()
@@ -1069,11 +1022,9 @@ pub fn build_route_config_with_report(
                     .get(&c.server.id)
                     .map(Vec::as_slice)
                     .unwrap_or_default();
-                let desired_len = match c.leg {
-                    ForceRouteLeg::Inline => entry.emitted.len() + entry.absorbed.len(),
-                    ForceRouteLeg::ExternalRuleSet => entry.external_rule_set_cidrs.len(),
-                    ForceRouteLeg::PreferredBy => 0,
-                };
+                let desired_len = entry.emitted.len()
+                    + entry.absorbed.len()
+                    + entry.external_rule_set_cidrs.len();
                 let item_count = desired_len
                     .saturating_add(configured_ref.len())
                     .saturating_add(observed_ref.len())
@@ -1116,20 +1067,12 @@ pub fn build_route_config_with_report(
                 }
                 remaining_cidrs -= item_count;
                 remaining_bytes -= item_bytes;
-                let desired: Vec<&str> = match c.leg {
-                    ForceRouteLeg::Inline => entry
-                        .emitted
-                        .iter()
-                        .map(String::as_str)
-                        .chain(entry.absorbed.iter().map(|a| a.cidr.as_str()))
-                        .collect(),
-                    ForceRouteLeg::ExternalRuleSet => entry
-                        .external_rule_set_cidrs
-                        .iter()
-                        .map(String::as_str)
-                        .collect(),
-                    ForceRouteLeg::PreferredBy => Vec::new(),
-                };
+                let desired = entry
+                    .emitted
+                    .iter()
+                    .chain(entry.absorbed.iter().map(|a| &a.cidr))
+                    .chain(&entry.external_rule_set_cidrs)
+                    .map(String::as_str);
                 let configured_cidrs = configured_ref.to_vec();
                 let observed_hosts = observed_ref.to_vec();
                 let configured_normalized: BTreeSet<String> = configured_ref
@@ -1144,32 +1087,27 @@ pub fn build_route_config_with_report(
                     c.server,
                     &deps.observed_tailnet_addresses,
                 );
-                let match_cidrs = if c.leg == ForceRouteLeg::PreferredBy {
-                    None
-                } else {
-                    Some(
-                        desired
-                            .into_iter()
-                            .map(|cidr| {
-                                let source = if configured_normalized.contains(cidr) {
-                                    MeshRouteSource::Declared
-                                } else if observed_normalized.contains(cidr) {
-                                    MeshRouteSource::Observed
-                                } else if !has_observation
-                                    && (cidr == TAILNET_CGNAT || cidr == TAILNET_ULA_V6)
-                                {
-                                    MeshRouteSource::Bootstrap
-                                } else {
-                                    MeshRouteSource::Declared
-                                };
-                                SourcedCidr {
-                                    cidr: cidr.to_owned(),
-                                    source,
-                                }
-                            })
-                            .collect(),
-                    )
-                };
+                let match_cidrs = Some(
+                    desired
+                        .map(|cidr| {
+                            let source = if configured_normalized.contains(cidr) {
+                                MeshRouteSource::Declared
+                            } else if observed_normalized.contains(cidr) {
+                                MeshRouteSource::Observed
+                            } else if !has_observation
+                                && (cidr == TAILNET_CGNAT || cidr == TAILNET_ULA_V6)
+                            {
+                                MeshRouteSource::Bootstrap
+                            } else {
+                                MeshRouteSource::Declared
+                            };
+                            SourcedCidr {
+                                cidr: cidr.to_owned(),
+                                source,
+                            }
+                        })
+                        .collect(),
+                );
                 let engaged_reason =
                     if crate::builder::endpoint_routes::mesh_always_routes_subnets(c.server) {
                         "alwaysRouteSubnets"
@@ -1203,56 +1141,63 @@ pub fn build_route_config_with_report(
         }
         mesh_route_candidates = audit;
 
-        // ── 第三步：按结算结果发射（顺序 = claimant 顺序，与结算逐项一一对应）──────────
-        for (c, entry) in claimants.iter().zip(settled.servers.iter()) {
-            match c.leg {
-                // preferred_by 适用：非全隧道 +（WG 恒 | TS 试点开）。段由内核按 endpoint 自身
-                // 路由表归位，不产 ip_cidr 字面量 ⇒ 不参与跨节点去重（结算侧同口径）。
-                ForceRouteLeg::PreferredBy => rules.push(RouteRule {
-                    preferred_by: Some(vec![c.tag.clone()]),
-                    action: Some("route".to_string()),
-                    outbound: Some(c.tag.clone()),
-                    ..empty_matcher()
-                }),
-                ForceRouteLeg::ExternalRuleSet => {
-                    let Some(path) = c.tailnet_path.clone() else {
-                        continue; // 结构上不可达：ExternalRuleSet 只由 TS + 路径存在派生。
-                    };
-                    let base = tailnet_rule_file_base(&c.server.id);
-                    let rs = route_config.rule_set.get_or_insert_with(Vec::new);
-                    if !rs.iter().any(|e| e.tag == base) {
-                        rs.push(RuleSet {
-                            tag: base.clone(),
-                            type_field: "local".into(),
-                            format: "source".into(),
-                            path: Some(path),
-                            url: None,
-                            http_client: None,
-                            update_interval: None,
-                            rules: None,
-                        });
-                    }
-                    rules.push(RouteRule {
-                        rule_set: Some(OneOrMany::One(base)),
-                        action: Some("route".to_string()),
-                        outbound: Some(c.tag.clone()),
-                        ..empty_matcher()
-                    });
-                }
-                // 全隧道节点 / TS 试点未开：手动 ip_cidr force-route。`entry.emitted` 已是
-                // 「去 0/0 + 跨节点 first-match 去重」之后的那一份（结算侧算的，此处不复算）。
-                ForceRouteLeg::Inline => {
-                    if !entry.emitted.is_empty() {
-                        rules.push(RouteRule {
-                            ip_cidr: Some(entry.emitted.clone()),
-                            action: Some("route".to_string()),
-                            outbound: Some(c.tag.clone()),
-                            ..empty_matcher()
-                        });
-                    }
-                }
+        // 只在自动组网块内按主机位数从小到大排序。每个桶按配置顺序追加，
+        // 因此同一节点的主机和宽网段之间可以插入另一个节点的更具体路由。
+        let mut by_host_bits = BTreeMap::<u8, Vec<_>>::new();
+        for (index, entry) in settled.servers.into_iter().enumerate() {
+            if entry.leg == ForceRouteLeg::ExternalRuleSet {
+                by_host_bits.entry(0).or_default().push((index, None));
+            }
+            for cidr in entry.emitted {
+                by_host_bits
+                    .entry(mesh_route_host_bits(&cidr))
+                    .or_default()
+                    .push((index, Some(cidr)));
             }
         }
+        let mut automatic: Vec<RouteRule> = Vec::new();
+        for (index, cidr) in by_host_bits.into_values().flatten() {
+            let c = &claimants[index];
+            if let Some(cidr) = cidr {
+                // 没有其他节点插在中间的相邻网段共用一条规则。
+                if let Some(previous) = automatic
+                    .last_mut()
+                    .filter(|rule| rule.outbound.as_deref() == Some(c.tag.as_str()))
+                    .and_then(|rule| rule.ip_cidr.as_mut())
+                {
+                    previous.push(cidr);
+                    continue;
+                }
+                automatic.push(RouteRule {
+                    ip_cidr: Some(vec![cidr]),
+                    action: Some("route".into()),
+                    outbound: Some(c.tag.clone()),
+                    ..empty_matcher()
+                });
+            } else if let Some(path) = &c.tailnet_path {
+                let base = tailnet_rule_file_base(&c.server.id);
+                let rs = route_config.rule_set.get_or_insert_with(Vec::new);
+                if !rs.iter().any(|e| e.tag == base) {
+                    rs.push(RuleSet {
+                        tag: base.clone(),
+                        type_field: "local".into(),
+                        format: "source".into(),
+                        path: Some(path.clone()),
+                        url: None,
+                        http_client: None,
+                        update_interval: None,
+                        rules: None,
+                    });
+                }
+                automatic.push(RouteRule {
+                    rule_set: Some(OneOrMany::One(base)),
+                    action: Some("route".into()),
+                    outbound: Some(c.tag.clone()),
+                    ..empty_matcher()
+                });
+            }
+        }
+        rules.extend(automatic);
 
         if settled.absorbed_count > 0 {
             (deps.log)(

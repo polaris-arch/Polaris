@@ -176,7 +176,7 @@ impl AndroidRuleAssets {
             .get(&server.id)
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let content = super::tailnet_rules::canonical_content(server, hosts)?;
+        let content = super::tailnet_rules::canonical_content(hosts)?;
         let mkdir = fs::DirBuilder::new();
         let mut open = fs::OpenOptions::new();
         #[cfg(unix)]
