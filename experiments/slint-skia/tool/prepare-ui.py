@@ -31,6 +31,8 @@ keys = {
     "traffic-no-samples": ("mobileHome", "noSamples"),
     "traffic-chart": ("mobileHome", "trafficChart"),
     "traffic-window": ("mobileHome", "trafficWindow"),
+    "traffic-download": ("mobileHome", "trafficDownload"),
+    "traffic-upload": ("mobileHome", "trafficUpload"),
     "unavailable": ("home", "statusProxyUnavailable"),
     "helper-registration": ("helper", "actionError", "registrationFailedCompact"),
     "stopped": ("home", "statusDisconnected"),
