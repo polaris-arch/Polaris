@@ -30,9 +30,6 @@ export function tsMainSpec(
     { t: 'text', k: 'hostname', label: 'ts.hostname', ph: hostnamePlaceholder, hint: 'ts.hostnameHint', opt: true },
     { t: 'select', k: 'exitNode', label: 'ts.exitNode', options: exitOpts },
     { t: 'text', k: 'exitNodeCustom', label: 'ts.exitNodeCustom', ph: '100.x.y.z / hostname', mono: true, when: (v) => v.exitNode === EXIT_CUSTOM },
-    // 接入模式（上游 `AccessModeField`，同绑 reverseMesh）：上游 归常显的「接入与出口」段，故**不入高级折叠**——
-    // 共用字段保存用户选择；桌面表单按当前接管方式提供可用性说明，后端决定实际接口。
-    { t: 'switch', k: 'reverseMesh', label: 'ts.reverseMesh', hint: 'ts.reverseMeshHint' },
     { t: 'switch', k: 'alwaysRouteSubnets', label: 'ts.alwaysRoute', hint: 'ts.alwaysRouteHint' },
     { t: 'switch', k: 'acceptRoutes', label: 'ts.acceptRoutes', hint: 'ts.acceptRoutesHint' },
     // routes ≠ advertiseRoutes（两个相反方向，上游 同样分列两处、绝不合并）：

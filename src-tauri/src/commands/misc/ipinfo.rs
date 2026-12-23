@@ -15,7 +15,9 @@ use crate::runtime::AppRuntime;
 use polaris_config_engine::user_config::dns_constants::is_sentinel_selection;
 #[cfg(test)]
 use polaris_config_engine::user_config::dns_constants::{BLOCK_SERVER_ID, DIRECT_SERVER_ID};
-use polaris_net_stack::safe_redirect::{safe_redirect_fetch, HttpClient, SafeRedirectFetchOptions};
+use polaris_net_stack::safe_redirect::{
+    safe_redirect_fetch, FetchInit, HttpClient, SafeFetchRejectReason, SafeRedirectFetchOptions,
+};
 use polaris_singbox_grpc::ExitIpProbeError;
 
 use crate::commands::manual_network::{GuardedHttp, ManualBindingGuard, ManualCheckFailure};
@@ -89,9 +91,6 @@ struct IpinfoState {
     revision: u64,
     /// 延迟排程的归属。手动探测不取消它；更新的起停/热切事件会替换它。
     pending_seq: Option<u64>,
-    /// A real network event waiting on native readback for this Core.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    deferred_network_recovery: Option<u64>,
     /// Latest route-driven schedule or blocked verdict. A manual request does not revoke it.
     automatic_revocation: watch::Sender<u64>,
 }
@@ -103,32 +102,12 @@ impl Default for IpinfoState {
             visible: empty_ipinfo_snapshot(),
             revision: 0,
             pending_seq: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            deferred_network_recovery: None,
             automatic_revocation: watch::channel(0).0,
         }
     }
 }
 
 impl IpinfoState {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn scoped_recovery_for_schedule(
-        &mut self,
-        generation: u64,
-        delayed: bool,
-        recovery: bool,
-        route_pending: bool,
-    ) -> Option<bool> {
-        if delayed && route_pending {
-            if recovery {
-                self.deferred_network_recovery = Some(generation);
-            }
-            return None;
-        }
-        let deferred = self.deferred_network_recovery.take() == Some(generation);
-        Some(recovery || (delayed && deferred))
-    }
-
     fn publish(&mut self, mut snapshot: Value, cache: bool) -> Value {
         self.revision = self
             .revision
@@ -136,6 +115,15 @@ impl IpinfoState {
             .expect("ipinfo revision exhausted");
         snapshot["revision"] = json!(self.revision);
         if cache {
+            // 自动复查成功会覆盖当前帧。只在失败原因改变时保留一条脱敏记录。
+            if let Some(summary) = snapshot["exitProbe"].as_str() {
+                if (snapshot.get("error").is_some()
+                    || snapshot["proxyReachability"] == "unreachable")
+                    && self.visible["exitProbe"] != summary
+                {
+                    log::info!("exit probe: {summary}");
+                }
+            }
             self.cache = Some(snapshot.clone());
         }
         self.visible = snapshot.clone();
@@ -235,6 +223,7 @@ fn declare_scheduled_refresh(delay_ms: u64) -> (u64, Value) {
             obj.remove("error");
             obj.remove("proxyBlocked");
             obj.remove("dohBlocked");
+            obj.remove("exitProbe");
         }
         state.publish(stopped, true)
     };
@@ -305,8 +294,7 @@ fn finish_scheduled_probe(ticket: u64, rejected_partial: Option<u64>) -> Option<
 }
 
 /// 开探那一刻的排程线快照（与领世代、读 status/config 同一时点取）。
-#[cfg(test)]
-fn current_ipinfo_schedule_seq() -> u64 {
+pub(super) fn current_ipinfo_schedule_seq() -> u64 {
     IPINFO_SCHEDULE_SEQ.load(Ordering::SeqCst)
 }
 
@@ -441,22 +429,23 @@ async fn bound_ipinfo_round<G, D, DFut, P, PFut>(
 where
     G: ManualBindingGuard,
     D: FnMut() -> DFut,
-    DFut: std::future::Future<Output = Result<Value, String>>,
+    DFut: std::future::Future<Output = ProbeResult>,
     P: FnMut() -> PFut,
-    PFut: std::future::Future<Output = Result<Value, String>>,
+    PFut: std::future::Future<Output = ProbeResult>,
 {
     guard.check()?;
-    let direct = with_ipinfo_retry(direct, IPINFO_DIRECT_ATTEMPTS, IPINFO_DIRECT_RETRY_MS).await;
+    let direct =
+        with_ipinfo_retry(direct, IPINFO_DIRECT_ATTEMPTS, IPINFO_DIRECT_RETRY_MS, None).await;
     guard.check()?;
-    let proxy = with_ipinfo_retry(proxy, IPINFO_PROXY_ATTEMPTS, IPINFO_PROXY_RETRY_MS).await;
+    let proxy = with_ipinfo_retry(proxy, IPINFO_PROXY_ATTEMPTS, IPINFO_PROXY_RETRY_MS, None).await;
     guard.check()?;
     let proxy_failed = proxy.is_err();
     let direct_failed = direct.is_err();
-    let mut snapshot = json!({
-        "direct": direct.unwrap_or(Value::Null),
-        "proxy": proxy.unwrap_or(Value::Null),
-        "proxyReachability": if proxy_failed { "unreachable" } else { "reachable" },
-        "updatedAt": u64::try_from(now_epoch_ms()).unwrap_or(u64::MAX),
+    let mut snapshot = probe_snapshot(Some(direct), proxy);
+    snapshot["proxyReachability"] = json!(if proxy_failed {
+        "unreachable"
+    } else {
+        "reachable"
     });
     if direct_failed || proxy_failed {
         snapshot["error"] = json!("ipInfoFailed");
@@ -607,6 +596,7 @@ fn fold_proxy_blocked(cached: Option<Value>, reason: &str) -> Value {
         obj.insert("loading".to_string(), json!(false));
         obj.insert("proxyReachability".to_string(), json!("blocked"));
         obj.remove("error");
+        obj.remove("exitProbe");
         obj.insert("proxyBlocked".to_string(), json!(reason));
     }
     snap
@@ -696,36 +686,73 @@ fn fresh_cached_snapshot() -> Option<Value> {
     }
 }
 
-/// 经指定 HTTP client 拉 Cloudflare `cdn-cgi/trace` → `{ ip, countryCode? }`（渲染端 `IpInfo`）。
-///
-/// **SSRF**：走 [`safe_redirect_fetch`]（逐跳 `assert_host_allowed`）——URL 为固定常量 `EGRESS_TRACE_URL`
-/// （cloudflare.com，解析为公网 IP），既非用户可控、又逐跳复检，绝不可被诱导打 127/169.254 控制面 / 元数据。
-async fn fetch_trace_ipinfo<H: HttpClient>(client: &H) -> Result<Value, String> {
-    let resp = safe_redirect_fetch(SafeRedirectFetchOptions {
-        fetch_impl: client,
-        url: polaris_unlock::endpoints::EGRESS_TRACE_URL,
+// 诊断只记录可枚举的失败阶段和 HTTP 状态，不保留传输层原文、解析出的地址或响应体。
+#[derive(Debug, PartialEq, Eq)]
+enum ProbeFailure {
+    Dns,
+    AddressRejected,
+    Connect,
+    ProxyAuth,
+    ProxyTunnel,
+    Tls,
+    Timeout,
+    BodyRead,
+    Http(u16),
+    Redirect,
+    TooLarge,
+    Parse,
+    Transport,
+    NotReady,
+    Unconfirmed,
+}
+
+type ProbeResult = Result<Value, ProbeFailure>;
+
+impl ProbeFailure {
+    fn transport(message: &str) -> Self {
+        // HttpRuntime 的脱敏错误分类。未知文本（包括会话取消原因）不进入报告。
+        match message {
+            "dns resolution failed" => Self::Dns,
+            "tls handshake failed" => Self::Tls,
+            "proxy authentication required" => Self::ProxyAuth,
+            "proxy tunnel failed" => Self::ProxyTunnel,
+            "connection failed" | "connection refused or unreachable" => Self::Connect,
+            text if text.starts_with("response body read failed: ") => Self::BodyRead,
+            "request timeout" | "request timeout while reading response body" => Self::Timeout,
+            text if text.starts_with("response body too large") => Self::TooLarge,
+            _ => Self::Transport,
+        }
+    }
+}
+
+/// 与能力检测一样，由已绑定的本机代理解析固定 HTTPS 目标。只允许这一跳，
+/// 不消费 Location。用户可配置的 URL 和直连查询仍逐跳校验地址。
+async fn fetch_trace_ipinfo<H: HttpClient>(client: &H) -> ProbeResult {
+    let init = FetchInit {
         user_agent: app_user_agent(),
-        headers: None,
-        exempt_fake_ip: false,
-        max_redirects: Some(2),
         timeout_ms: Some(IPINFO_TIMEOUT_MS),
         max_body_bytes: Some(IPINFO_MAX_BODY),
-        lookup: &SystemDnsLookup,
-    })
+        ..Default::default()
+    };
+    let resp = tokio::time::timeout(
+        Duration::from_millis(IPINFO_TIMEOUT_MS),
+        client.fetch(polaris_unlock::endpoints::EGRESS_TRACE_URL, &init),
+    )
     .await
-    .map_err(|e| e.message)?;
-    if !(200..300).contains(&resp.status) {
-        return Err(format!("ipinfo trace HTTP {}", resp.status));
+    .map_err(|_| ProbeFailure::Timeout)?
+    .map_err(|error| ProbeFailure::transport(&error))?;
+    if resp.status != 200 {
+        return Err(ProbeFailure::Http(resp.status));
     }
     trace_ipinfo(&resp.body)
 }
 
-fn trace_ipinfo(bytes: &[u8]) -> Result<Value, String> {
+fn trace_ipinfo(bytes: &[u8]) -> ProbeResult {
     if bytes.len() > IPINFO_MAX_BODY {
-        return Err("ipinfo: trace 响应超出上限".into());
+        return Err(ProbeFailure::TooLarge);
     }
     let body = String::from_utf8_lossy(bytes);
-    let info = polaris_unlock::parse_trace(&body).ok_or_else(|| "trace 解析失败".to_string())?;
+    let info = polaris_unlock::parse_trace(&body).ok_or(ProbeFailure::Parse)?;
     let mut out = json!({ "ip": info.ip });
     if let Some(cc) = info.country_code {
         out["countryCode"] = json!(cc);
@@ -742,7 +769,7 @@ fn trace_ipinfo(bytes: &[u8]) -> Result<Value, String> {
 ///
 /// **SSRF**：走 [`safe_redirect_fetch`]（逐跳 `assert_host_allowed`）——URL 为固定常量 `DIRECT_IPINFO_URL`
 /// （myip.ipip.net，解析为公网 IP），既非用户可控、又逐跳复检，绝不可被诱导打 127/169.254 控制面 / 元数据。
-async fn fetch_ipip_ipinfo<H: HttpClient>(client: &H) -> Result<Value, String> {
+async fn fetch_ipip_ipinfo<H: HttpClient>(client: &H) -> ProbeResult {
     let resp = safe_redirect_fetch(SafeRedirectFetchOptions {
         fetch_impl: client,
         url: polaris_unlock::endpoints::DIRECT_IPINFO_URL,
@@ -755,12 +782,20 @@ async fn fetch_ipip_ipinfo<H: HttpClient>(client: &H) -> Result<Value, String> {
         lookup: &SystemDnsLookup,
     })
     .await
-    .map_err(|e| e.message)?;
+    .map_err(|e| match e.reason {
+        SafeFetchRejectReason::Dns => ProbeFailure::Dns,
+        SafeFetchRejectReason::Ssrf => ProbeFailure::AddressRejected,
+        SafeFetchRejectReason::RedirectProtocol | SafeFetchRejectReason::TooManyRedirects => {
+            ProbeFailure::Redirect
+        }
+        SafeFetchRejectReason::Timeout => ProbeFailure::Timeout,
+        SafeFetchRejectReason::Network => ProbeFailure::transport(&e.message),
+    })?;
     if !(200..300).contains(&resp.status) {
-        return Err(format!("ipinfo ipip HTTP {}", resp.status));
+        return Err(ProbeFailure::Http(resp.status));
     }
     let body = String::from_utf8_lossy(&resp.body);
-    let info = polaris_unlock::parse_ipip(&body).ok_or_else(|| "ipip 解析失败".to_string())?;
+    let info = polaris_unlock::parse_ipip(&body).ok_or(ProbeFailure::Parse)?;
     let mut out = json!({ "ip": info.ip });
     if let Some(c) = info.country {
         out["country"] = json!(c);
@@ -776,34 +811,34 @@ async fn fetch_ipip_ipinfo<H: HttpClient>(client: &H) -> Result<Value, String> {
 /// 语义：至多 `attempts` 次，失败之间隔 `retry_delay_ms`（**定间隔，无指数退避** —— 上游 同），
 /// 整体由 [`IPINFO_PROBE_BUDGET_MS`] 封顶。返回**最后一次**的错误（诊断时要看最终态，不是首次抖动）。
 ///
-/// 参数化在「尝试动作」上而非 client 上：`fetch_trace_ipinfo` 经 `safe_redirect_fetch` 走真 DNS，
-/// 单测碰不得（禁触碰宿主网络）；收在闭包外则重试逻辑本身可被纯逻辑直测（见 `tests` 三条）。
+/// 预算内已无法再发起请求时保留实际失败，不让等待重试把 HTTP 等错误改写为超时。
 async fn with_ipinfo_retry<F, Fut>(
     mut attempt: F,
     attempts: u32,
     retry_delay_ms: u64,
-) -> Result<Value, String>
+    cutoff: Option<Instant>,
+) -> ProbeResult
 where
     F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Result<Value, String>>,
+    Fut: std::future::Future<Output = ProbeResult>,
 {
-    let budget = Duration::from_millis(IPINFO_PROBE_BUDGET_MS);
-    tokio::time::timeout(budget, async move {
-        let mut last = Err("ipinfo: 未发起任何尝试".to_string());
-        for i in 0..attempts {
-            last = attempt().await;
-            if last.is_ok() {
-                return last;
-            }
-            // 末次失败后不再睡：那一觉纯粹是把预算烧掉，调用方还得多等一个间隔才拿到失败。
-            if i + 1 < attempts {
-                tokio::time::sleep(Duration::from_millis(retry_delay_ms)).await;
-            }
+    let deadline =
+        cutoff.unwrap_or_else(|| Instant::now() + Duration::from_millis(IPINFO_PROBE_BUDGET_MS));
+    let mut last = Err(ProbeFailure::NotReady);
+    for i in 0..attempts {
+        if Instant::now() >= deadline {
+            break;
         }
-        last
-    })
-    .await
-    .unwrap_or_else(|_| Err(format!("ipinfo: 探测预算 {IPINFO_PROBE_BUDGET_MS}ms 耗尽")))
+        last = tokio::time::timeout_at(deadline, attempt())
+            .await
+            .map_err(|_| ProbeFailure::Timeout)?;
+        let next = Instant::now() + Duration::from_millis(retry_delay_ms);
+        if last.is_ok() || i + 1 == attempts || next >= deadline {
+            break;
+        }
+        tokio::time::sleep_until(next).await;
+    }
+    last
 }
 
 #[derive(Clone, Copy)]
@@ -831,40 +866,38 @@ async fn probe_post_connect_ipinfo<D, P, PFut>(
     proxy: P,
     first: FirstProxyAttempt,
     on_early_proxy: impl FnOnce(&Value),
-) -> (Result<Value, String>, Value)
+) -> (ProbeResult, ProbeResult)
 where
-    D: std::future::Future<Output = Result<Value, String>>,
+    D: std::future::Future<Output = ProbeResult>,
     P: FnOnce(u32, Instant) -> PFut,
-    PFut: std::future::Future<Output = Result<Value, String>>,
+    PFut: std::future::Future<Output = ProbeResult>,
 {
     let attempts = match first {
         FirstProxyAttempt::NotAttempted => IPINFO_PROXY_POST_CONNECT_ATTEMPTS,
         FirstProxyAttempt::Completed(_) => IPINFO_PROXY_POST_CONNECT_ATTEMPTS - 1,
         // A canceled RPC can retain a native connection after its caller exits.
         // This ticket finishes direct-only unless Core confirmed the drain.
-        FirstProxyAttempt::Unconfirmed => return (direct.await, Value::Null),
+        FirstProxyAttempt::Unconfirmed => return (direct.await, Err(ProbeFailure::Unconfirmed)),
     };
     // Route admission and all requests consume the same proxy leg budget.
     let cutoff = Instant::now() + Duration::from_millis(IPINFO_PROBE_BUDGET_MS);
     let proxy = async {
         tokio::time::timeout_at(cutoff, proxy(attempts, cutoff))
             .await
-            .ok()
-            .and_then(Result::ok)
+            .unwrap_or(Err(ProbeFailure::Timeout))
     };
     // Keep the same proxy future running even when the direct leg finishes first.
     tokio::pin!(direct, proxy);
-    let (direct, proxy) = tokio::select! {
+    tokio::select! {
         biased;
         direct = &mut direct => (direct, proxy.await),
         proxy = &mut proxy => {
-            if let Some(value) = &proxy {
+            if let Ok(value) = &proxy {
                 on_early_proxy(value);
             }
             (direct.await, proxy)
         },
-    };
-    (direct, proxy.unwrap_or(Value::Null))
+    }
 }
 
 /// 构造出口 IP 快照：direct（经直连传输层单点）+ proxy（经专用探针入口，核未运行 → null）。
@@ -887,7 +920,7 @@ where
 /// **非对称风险下取宽**。真要区分，前置是给 [`schedule_ipinfo_refresh`] 传节点类型，不是改这里。
 async fn build_ipinfo_snapshot(
     inputs: &IpinfoProbeInputs,
-    direct: impl std::future::Future<Output = Result<Value, String>>,
+    direct: impl std::future::Future<Output = ProbeResult>,
     tested_route: &OnceLock<(ExitIpHttpRoute, Option<Value>)>,
     prepare_proxy: impl std::future::Future<Output = Option<PreparedHttpProbe>>,
     probe_kind: &ProxyProbe<'_>,
@@ -899,12 +932,10 @@ async fn build_ipinfo_snapshot(
             runtime,
             route,
             config,
-        } = prepare_proxy
-            .await
-            .ok_or_else(|| "ipinfo: 代理探针入口未就绪".to_string())?;
+        } = prepare_proxy.await.ok_or(ProbeFailure::NotReady)?;
         let lp = &route.proxy;
         let client = HttpRuntime::via_local_proxy(lp.port, lp.auth.as_ref())
-            .map_err(|err| err.to_string())?;
+            .map_err(|_| ProbeFailure::NotReady)?;
         let mut first_request = Some((route, config));
         with_ipinfo_retry(
             || {
@@ -921,13 +952,8 @@ async fn build_ipinfo_snapshot(
                 };
                 let client = &client;
                 async move {
-                    if cutoff.is_some_and(|cutoff| Instant::now() >= cutoff)
-                        || !ipinfo_probe_is_current(probe.0, probe.1)
-                    {
-                        return Err("ipinfo: 探测预算耗尽或已被更新操作取代".to_string());
-                    }
-                    if !confirmed {
-                        return Err("ipinfo: 代理探针路由已变更或待确认".to_string());
+                    if !confirmed || !ipinfo_probe_is_current(probe.0, probe.1) {
+                        return Err(ProbeFailure::NotReady);
                     }
                     if let Some(route) = first_request {
                         let _ = tested_route.set(route);
@@ -952,14 +978,15 @@ async fn build_ipinfo_snapshot(
             },
             attempts,
             retry_delay_ms,
+            cutoff,
         )
         .await
     };
     let (direct, proxy) = if let ProxyProbe::Verified { trace, .. } = probe_kind {
         publish_early(trace);
-        (direct.await, trace.clone())
+        (direct.await, Ok(trace.clone()))
     } else if !inputs.status.running {
-        (direct.await, Value::Null)
+        (direct.await, Ok(Value::Null))
     } else if let ProxyProbe::PostConnect(first) = probe_kind {
         probe_post_connect_ipinfo(
             direct,
@@ -972,9 +999,7 @@ async fn build_ipinfo_snapshot(
         .await
     } else {
         let direct = direct.await;
-        let proxy = proxy_request(IPINFO_PROXY_ATTEMPTS, IPINFO_PROXY_RETRY_MS, None)
-            .await
-            .unwrap_or(Value::Null);
+        let proxy = proxy_request(IPINFO_PROXY_ATTEMPTS, IPINFO_PROXY_RETRY_MS, None).await;
         (direct, proxy)
     };
     let tested_proxy = tested_route.get().map(|(route, _)| &route.proxy);
@@ -987,26 +1012,52 @@ async fn build_ipinfo_snapshot(
     )
 }
 
+fn probe_snapshot(direct: Option<ProbeResult>, proxy: ProbeResult) -> Value {
+    fn outcome(result: Option<&ProbeResult>) -> String {
+        match result {
+            Some(Err(stage)) => format!("{stage:?}"),
+            Some(Ok(value)) if !value.is_null() => "ok".into(),
+            _ => "not_sampled".into(),
+        }
+    }
+    let summary = format!(
+        "direct={} proxy={}",
+        outcome(direct.as_ref()),
+        outcome(Some(&proxy))
+    );
+    json!({
+        "direct": direct.and_then(Result::ok),
+        "proxy": proxy.ok(),
+        "exitProbe": summary,
+        "updatedAt": u64::try_from(now_epoch_ms()).unwrap_or(u64::MAX),
+    })
+}
+
+/// 只读上一次真正发布的探测结果。导出不发请求，不复制 IP、节点名或传输错误正文。
+pub(super) fn diagnostic_exit_probe(seq: u64, observed_epoch: Option<&str>) -> Option<String> {
+    let state = ipinfo_state().lock().ok()?;
+    if seq != current_ipinfo_schedule_seq()
+        || state.visible["iosMeasurementEpoch"].as_str() != observed_epoch
+    {
+        return None;
+    }
+    let summary = state.visible.get("exitProbe")?.as_str()?;
+    let at = polaris_stats_engine::created_at_to_rfc3339(state.visible["updatedAt"].as_i64()?)?;
+    Some(format!("{at} {summary}"))
+}
+
 fn ipinfo_snapshot(
     status: &ProxyStatus,
     local_proxy: Option<&LocalHttpProxy>,
     doh_blocked: Option<&'static str>,
-    direct: Option<Result<Value, String>>,
-    proxy: Value,
+    direct: Option<ProbeResult>,
+    proxy: ProbeResult,
 ) -> Value {
-    let (direct, direct_err) = match direct {
-        Some(Ok(value)) => (value, None),
-        Some(Err(error)) => (Value::Null, Some(error)),
-        None => (Value::Null, None),
-    };
-    let mut snap = json!({
-        "direct": direct,
-        "proxy": proxy,
-        "proxyReachability": proxy_reachability(status, local_proxy, &proxy),
-        "updatedAt": u64::try_from(now_epoch_ms()).unwrap_or(u64::MAX),
-    });
-    if let Some(e) = direct_err {
-        snap["error"] = json!(e);
+    let direct_failed = direct.as_ref().is_some_and(Result::is_err);
+    let mut snap = probe_snapshot(direct, proxy);
+    snap["proxyReachability"] = json!(proxy_reachability(status, local_proxy, &snap["proxy"]));
+    if direct_failed {
+        snap["error"] = json!("ipInfoFailed");
     }
     // Bootstrap DoH 阻断（起核前探得）：有 dns-lan 回退 → fallback，没有 → unprotected。
     if let Some(notice) = doh_blocked.filter(|_| status.running) {
@@ -1214,15 +1265,7 @@ async fn probe_publish_ipinfo(
                         .with_exit_ip_http_route(route, commit)
                         .flatten()
                 }),
-                None if snap["proxy"].is_null()
-                    && !app.try_state::<AppRuntime>().is_some_and(|state| {
-                        state
-                            .proxy()
-                            .exit_ip_probe_deferred(inputs.status.main_generation)
-                    }) =>
-                {
-                    commit()
-                }
+                None if snap["proxy"].is_null() => commit(),
                 None => None,
             },
         };
@@ -1274,6 +1317,7 @@ async fn probe_publish_ipinfo(
             || fetch_ipip_ipinfo(inputs.http.as_ref()),
             IPINFO_DIRECT_ATTEMPTS,
             IPINFO_DIRECT_RETRY_MS,
+            None,
         ),
         &tested_route,
         prepare_proxy,
@@ -1286,7 +1330,7 @@ async fn probe_publish_ipinfo(
                 local_route().map(|route| &route.proxy),
                 inputs.doh_blocked,
                 None,
-                proxy.clone(),
+                Ok(proxy.clone()),
             );
             early["loading"] = json!(true);
             let (early, committed) = publish(early, true);
@@ -1630,31 +1674,7 @@ async fn try_first_proxy_probe(
     (committed, FirstProxyAttempt::Completed(partial))
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn defer_exit_ip_refresh(app: &AppHandle) {
-    let (_, frame) = declare_scheduled_refresh(IPINFO_SETTLE_DELAY_MS);
-    crate::events::broadcast(app, crate::events::channel::EVENT_IP_INFO_UPDATED, frame);
-}
-
 fn schedule_ipinfo_refresh_inner(app: &AppHandle, delay_ms: u64, recheck_unlock_on_recovery: bool) {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let recheck_unlock_on_recovery = if let Some(runtime) = app.try_state::<AppRuntime>() {
-        // Hold the schedule lock across the decision. A route that clears
-        // concurrently must then consume any recovery intent on its new ticket.
-        let mut state = ipinfo_state().lock().unwrap();
-        let generation = runtime.proxy().core_generation();
-        let Some(recovery) = state.scoped_recovery_for_schedule(
-            generation,
-            delay_ms > 0,
-            recheck_unlock_on_recovery,
-            runtime.proxy().scoped_exit_pending(generation),
-        ) else {
-            return;
-        };
-        recovery
-    } else {
-        recheck_unlock_on_recovery
-    };
     // 宣告与可见帧落地同步完成：停核调用返回前，任何 peek 都已看不到旧代理出口。
     // 广播携带同一份 revision；若事件晚于下一帧抵达，渲染端可按 revision 丢弃。
     let previous_snapshot = if recheck_unlock_on_recovery {

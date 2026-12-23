@@ -85,6 +85,7 @@ import type { TaildropInbox, TaildropTaskSnapshot } from '@/contracts/taildrop';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { relativeTimeText } from '@/lib/relative-time';
 import { receivingPercent, taildropAvailability, taildropErrorKey } from '@/domain/taildrop';
+import { useTaildropRecipient } from '@/hooks/use-ts-node-status';
 import { iosObservedTailscaleByServer, observedTailscaleForNode, useAppStore, useEffectiveServers } from '@/store/app-store';
 import { useTaildropTaskStore, visibleTaildropTasks } from '@/store/use-taildrop-task-store';
 import { FormSheet } from './FormSheet';
@@ -124,7 +125,7 @@ export function TaildropPanel({
   const observedStatus = useAppStore((s) =>
     observedTailscaleForNode(iosObservedTailscaleByServer(s.iosObservedTailscaleStatuses, s), s.servers, visibleNode));
   const observedVpn = useAppStore((s) => !s.proxyStatus?.running && s.proxyStatus?.iosSystemVpn !== undefined);
-  const status = useAppStore((s) => observedVpn ? undefined : s.tailscaleStatuses[serverId]);
+  const { status, peerOptions, selectedPeer, peerStableId, setPeerStableId } = useTaildropRecipient(serverId);
   const availability = taildropAvailability(status);
 
   const [inbox, setInbox] = useState<TaildropInbox>(EMPTY);
@@ -139,38 +140,7 @@ export function TaildropPanel({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [peerStableId, setPeerStableId] = useState('');
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
-
-  /**
-   * 可选的收件方。**离线 / 没开收文件的 peer 留在列表里但禁用**，并在标签上写出原因 ——
-   * 直接过滤掉会让用户以为「那台设备不在我的 tailnet 里」，那是另一回事。
-   */
-  const peerOptions = useMemo(
-    () =>
-      (status?.peers ?? [])
-        .filter((peer) => Boolean(peer.stableID))
-        .map((peer) => {
-          const canReceive = peer.details?.canReceiveFiles === true;
-          const why = !peer.online
-            ? t('taildrop.peerOffline')
-            : !canReceive
-              ? t('taildrop.peerCannotReceive')
-              : '';
-          return {
-            value: peer.stableID as string,
-            label: why ? `${peer.hostName} · ${why}` : peer.hostName,
-            disabled: !peer.online || !canReceive,
-          };
-        }),
-    [status?.peers, t],
-  );
-
-  /* 选中的那个变得不可用（对端下线 / 关掉了收文件）⇒ 自动挪到第一个还能收的。 */
-  useEffect(() => {
-    if (peerOptions.some((p) => p.value === peerStableId && !p.disabled)) return;
-    setPeerStableId(peerOptions.find((p) => !p.disabled)?.value ?? '');
-  }, [peerOptions, peerStableId]);
 
   const refresh = useCallback(async (): Promise<void> => {
     if (availability !== 'ready') return;
@@ -362,14 +332,14 @@ export function TaildropPanel({
           <MobileSelect
             id="mtd-peer"
             className="m-form-select"
-            value={peerStableId}
+            value={selectedPeer}
             disabled={sending || peerOptions.length === 0}
             onChange={(e) => setPeerStableId(e.target.value)}
           >
-            {peerOptions.length === 0 && <option value="">{t('taildrop.peerPlaceholder')}</option>}
+            {!selectedPeer && <option value="" disabled>{t('taildrop.peerPlaceholder')}</option>}
             {peerOptions.map((p) => (
-              <option key={p.value} value={p.value} disabled={p.disabled}>
-                {p.label}
+              <option key={p.value} value={p.value} disabled={p.disabled} data-online={p.online} data-capability={p.capability}>
+                {[p.label, p.description].filter(Boolean).join(' · ')}
               </option>
             ))}
           </MobileSelect>

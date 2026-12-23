@@ -17,16 +17,14 @@ use crate::builder::helpers::{
     PROBE_POOL_SELECTOR_TAG_PREFIX,
 };
 use crate::builder::outbound::{build_proxy_outbound, custom_passthrough_parts, protocol_str};
-use crate::builder::system_interfaces::managed_system_interfaces;
+use crate::builder::system_interfaces::ensure_userspace_endpoints;
 use crate::singbox::{DomainResolver, Endpoint, Outbound};
 use crate::user_config::app_config::UserConfig;
 use crate::user_config::dns_constants::{
     is_block_selection, is_direct_selection, DIRECT_TAG, PROXY_SELECTOR_TAG,
 };
 use crate::user_config::log_level::LogLevel;
-use crate::user_config::server_config::{
-    is_mesh_node, lands_in_endpoints, Protocol, ServerConfig, ALL_PROTOCOLS,
-};
+use crate::user_config::server_config::{is_mesh_node, lands_in_endpoints, Protocol, ServerConfig};
 use polaris_helper_proto::Platform;
 
 /// 「detour 级联剔除」的 reason 判别符（`InvalidNodeInfo.reason` 的稳定机器 token）。
@@ -98,7 +96,6 @@ pub struct OutboundsDeps {
     /// `detour-cascade`。加入 `control_url` gate 后成因不止一种，reason 必须**随剔除点一起记**，
     /// 否则用户会在 tooltip 里看到与真实成因无关的那一个。
     pub gate_invalid_nodes: std::collections::BTreeMap<String, &'static str>,
-    pub system_interface_available: bool,
     pub probe_pool_ports: Vec<u16>,
     /// Tailscale state 目录前缀（生产 UserData/tailscale，对拍固定假路径）。
     pub tailscale_state_dir_prefix: String,
@@ -243,6 +240,7 @@ fn apply_on_demand(endpoint: &mut Endpoint, server: &ServerConfig) {
 pub(super) fn masque_defaults_to_on_demand(server: &ServerConfig) -> bool {
     server.protocol == Protocol::MasqueClient
         && !is_mesh_node(server)
+        && super::mesh_inbound::forwarded_subnets(server).is_empty()
         && !server
             .masque_client_settings
             .as_ref()
@@ -475,28 +473,16 @@ pub fn build_outbounds_with_runtime_bindings(
         };
         let server = effective.as_ref();
 
-        let downgrade_mesh = crate::builder::endpoint_routes::mesh_uses_system_interface(server)
-            && !deps.system_interface_available;
-
         // WireGuard endpoint。
         if server.protocol == Protocol::Wireguard {
             if crate::builder::endpoint_routes::is_mesh_node_unroutable(server) {
                 continue;
             }
             // 前置代理（对 上游的有意偏离，见 `singbox/endpoint.rs` 的 `Endpoint::detour`）。
-            // WARP 也走这条腿（WARP = reverseMesh 的 WireGuard 节点），故三种 endpoint 里两种在此发射。
             let detour_tag = resolve_detour_tag(server, config, &id_to_tag);
-            if let Ok(mut ep) = build_wireguard_endpoint(
-                server,
-                &tag,
-                Some(&dial_resolver),
-                &deps.platform,
-                detour_tag.as_deref(),
-            ) {
-                if downgrade_mesh {
-                    ep.system = Some(false);
-                    ep.name = None;
-                }
+            if let Ok(mut ep) =
+                build_wireguard_endpoint(server, &tag, Some(&dial_resolver), detour_tag.as_deref())
+            {
                 apply_bind_interface(&mut ep.extra, bind_interface.as_deref());
                 apply_on_demand(&mut ep, server);
                 pending_endpoints.push(ep);
@@ -542,12 +528,9 @@ pub fn build_outbounds_with_runtime_bindings(
                 &tag,
                 &state_dir,
                 &deps.platform,
+                &dial_resolver,
                 detour_tag.as_deref(),
             );
-            if downgrade_mesh {
-                ep.system_interface = Some(false);
-                ep.system_interface_name = None;
-            }
             apply_bind_interface(&mut ep.extra, bind_interface.as_deref());
             apply_on_demand(&mut ep, server);
             pending_endpoints.push(ep);
@@ -594,12 +577,7 @@ pub fn build_outbounds_with_runtime_bindings(
                     );
             }
             // dial 级解析器**必须给**：server 是域名时 1.14 initialize 会硬失败。
-            let mut endpoint = build_vpn_client_endpoint(
-                server,
-                &tag,
-                Some(&dial_resolver),
-                managed_system_interfaces(config.proxy_mode_type, Platform::parse(&deps.platform)),
-            )?;
+            let mut endpoint = build_vpn_client_endpoint(server, &tag, Some(&dial_resolver))?;
             // VPN 端点同样拥有 dial detour；统一解析本地节点 id 并沿用环/失效目标守卫。
             endpoint.detour = resolve_detour_tag(server, config, &id_to_tag);
             apply_bind_interface(&mut endpoint.extra, bind_interface.as_deref());
@@ -680,15 +658,12 @@ pub fn build_outbounds_with_runtime_bindings(
                 // 自定义 endpoint：raw JSON 逐键原样进 `endpoints[]`（`Endpoint::extra` flatten 回顶层）。
                 // 这条腿是 `openvpn-client` / `openconnect` 一族的**唯一**通路——实测把它们塞进
                 // `outbounds[]` 是 `unknown outbound type`，它们只在 `$defs/Endpoint/oneOf` 里。
-                Some((type_field, extra)) if is_custom_endpoint => {
+                Some((type_field, mut extra)) if is_custom_endpoint => {
+                    crate::builder::endpoints::strip_vpn_interface_fields(&mut extra);
                     let detour = resolve_detour_tag(server, config, &id_to_tag);
                     if detour.is_some() {
                         // The bundled Core's modeled endpoint clients use dialer options.
-                        let protocol = ALL_PROTOCOLS
-                            .iter()
-                            .copied()
-                            .filter(|p| lands_in_endpoints(*p))
-                            .find(|p| protocol_str(*p) == type_field);
+                        let protocol = super::endpoints::endpoint_protocol(server);
                         let wireguard_listens = protocol == Some(Protocol::Wireguard)
                             && extra
                                 .get("listen_port")
@@ -1049,7 +1024,7 @@ pub fn build_outbounds_with_runtime_bindings(
         config,
     )?;
     reject_duplicate_generated_tags(&outbounds, &pending_endpoints)?;
-    reject_duplicate_system_mesh_interfaces(&pending_endpoints)?;
+    ensure_userspace_endpoints(&pending_endpoints)?;
     for group in outbounds.iter().filter(|o| {
         o.tag
             .starts_with(crate::user_config::auto_select::TAG_PREFIX)
@@ -1085,44 +1060,6 @@ fn reject_duplicate_generated_tags(
     {
         if !tags.insert(tag) {
             return Err("OUTBOUND_TAG_DUPLICATE".into());
-        }
-    }
-    Ok(())
-}
-
-/// System 模式的接口名由内核固定生成。多个同协议 endpoint 同时发射会抢同一接口；
-/// 这里只检查最终实际下发的 System endpoint，不删除用户节点、不限制 userspace 节点。
-fn reject_duplicate_system_mesh_interfaces(endpoints: &[Endpoint]) -> Result<(), String> {
-    type SystemProtocol = (&'static str, &'static str, fn(&Endpoint) -> bool);
-    let system_protocols: [SystemProtocol; 2] = [
-        (
-            "tailscale",
-            crate::builder::endpoint_routes::TS_SYSTEM_INTERFACE_NAME,
-            |ep: &Endpoint| {
-                ep.system_interface == Some(true)
-                    || ep.extra.get("system_interface") == Some(&serde_json::Value::Bool(true))
-            },
-        ),
-        (
-            "wireguard",
-            crate::builder::endpoint_routes::WG_SYSTEM_INTERFACE_NAME,
-            |ep: &Endpoint| {
-                ep.system == Some(true)
-                    || ep.extra.get("system") == Some(&serde_json::Value::Bool(true))
-            },
-        ),
-    ];
-    for (protocol, interface, uses_system) in system_protocols {
-        let tags: Vec<&str> = endpoints
-            .iter()
-            .filter(|ep| ep.type_field == protocol && uses_system(ep))
-            .map(|ep| ep.tag.as_str())
-            .collect();
-        if tags.len() > 1 {
-            return Err(format!(
-                "{protocol} System 接口「{interface}」一次只能运行一个节点；当前有：{}。请将多余节点改为 userspace 模式",
-                tags.join("、")
-            ));
         }
     }
     Ok(())

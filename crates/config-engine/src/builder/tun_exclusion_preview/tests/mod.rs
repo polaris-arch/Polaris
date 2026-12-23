@@ -210,7 +210,6 @@ fn ios_exclusion_handoff(epoch: Option<&str>) {
                     stable_id: Some("self".into()),
                     retired: false,
                 },
-                explicit_routes: vec!["10.1.0.0/16".into()],
                 participates: true,
             },
         )]

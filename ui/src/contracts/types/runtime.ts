@@ -106,8 +106,7 @@ export enum ProxyErrorCode {
   RULE_RESOURCES_MISSING = 'RULE_RESOURCES_MISSING', // 核在跑但本地 .srs 缺失/损坏 → 引用它的分流规则被 fail-closed 剪枝（分流降级、未命中规则兜底走代理而非静默直连，非终态；见 runtime/proxy::warn_pruned_rule_resources 与 App.tsx 能力降级腿注释的两个例外）
   BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED = 'BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED',
   NETWORK_PROFILE_RULES_PRUNED = 'NETWORK_PROFILE_RULES_PRUNED', // Core 仍在运行，部分规则因 Wi-Fi 场景无效或 DNS 解析器不可用而未生成
-  SYSTEM_INTERFACE_REQUIRES_HELPER = 'SYSTEM_INTERFACE_REQUIRES_HELPER', // System endpoints require the managed desktop TUN helper path
-  MESH_INBOUND_SYSTEM_INTERFACE = 'MESH_INBOUND_SYSTEM_INTERFACE', // Explicit userspace ingress policy cannot cover an effective System interface
+  SYSTEM_INTERFACE_UNSUPPORTED = 'SYSTEM_INTERFACE_UNSUPPORTED', // Custom endpoints cannot create a system interface
   OUTBOUND_INTERFACE_UNAVAILABLE = 'OUTBOUND_INTERFACE_UNAVAILABLE', // 配置绑定的物理出口不存在或 down：起核 fail-closed；热切换保留旧运行配置并进入待应用态，绝不静默回落到系统默认出口
   BINARY_NOT_EXECUTABLE = 'BINARY_NOT_EXECUTABLE', // 退出码 126
   CORE_NOT_EXECUTABLE = 'CORE_NOT_EXECUTABLE', // 随包内核文件缺少可执行权限：起核前即拒绝（终态，核没有起来）→ 引导重新安装应用

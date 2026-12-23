@@ -15,12 +15,7 @@
  *  - ①跨语言类型镜像：`WarpWireGuardDraft`（`registerWarp` invoke 返回，对应 Rust `WarpWireGuardDraft`）；
  *  - ③同步渲染路径的即时门控谓词：`findWarpNode` / `warpSlotTaken`（单例闸，Rust 侧无对应物，
  *    输入均已在前端 store，漂移后果止于 UI）。
- *  - ④**双侧谓词**：`isWarpServer` —— 曾按 ③ 归类（「Rust 无对应物、后果止于 UI」），**那个前提是错的**：
- *    它同时是 `meshUsesSystemInterface` 的否决判据，而 `system:true` 的唯一发射方是 config-engine，
- *    落盘的 `servers[]` 又有导入配置 / 手改 `config.json` / 上游 迁移三条**不经渲染端**的入口 ⇒
- *    漂移后果是 `Connect: resource busy` **FATAL**，不止于 UI。Rust 对应物见
- *    `crates/config-engine/src/warp.rs` 的 `is_warp_server`（`WARP_ENDPOINT_DOMAIN` / `WARP_MTU` 的 Rust
- *    真值也在那儿，前端镜像由 `src/contracts/warp-veto-parity.test.ts` 守）。
+ *  - ④跨语言谓词：`isWarpServer` 及其端点域名和 MTU 参见 `crates/config-engine/src/warp.rs`。
  *
  * DESIGN-REVIEW(warp-singleton-subscription-path-uncovered)：单例闸门覆盖的是**渲染端造节点的每条腿**
  * （`meshSingletonConflict`，接线于 NodeDialog / WgDialog / ImportDialog / WarpDialog 注册 / 节点克隆）。
@@ -42,9 +37,7 @@ export const WARP_MTU = 1280;
 
 /**
  * 判定 WireGuard 节点是否为 Cloudflare WARP。**鲁棒**：新节点带自删凭据 `warpDevice`，但**旧/导入的 WARP 节点无此标记**
- * → 必须同时按端点域名（`*.cloudflareclient.com`）兜底，否则旧 WARP 漏判（真机实证：旧 WARP 节点 `warpDevice` 缺失，
- * 致接入模式/子网路由该隐藏未隐藏、且 system 误判可触发 `Connect: resource busy`）。供 builder 接入模式否决
- * （meshUsesSystemInterface）、WG 表单只读/隐藏组网、列表角标共用单一真值。
+ * → 同时按端点域名（`*.cloudflareclient.com`）兜底。组网表单、路由和列表角标共用此判定。
  */
 export function isWarpServer(server: {
   protocol?: string;

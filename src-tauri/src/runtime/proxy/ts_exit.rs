@@ -574,7 +574,7 @@ impl ProxyRuntime {
                 self.invalidate_unlock_cache(running, true);
                 self.mark_exit_blocked(reason);
             }
-            None if running && (prev.is_some() || self.scoped_exit_pending(my_gen)) => {
+            None if running && prev.is_some() => {
                 log::info!("TS 出口待恢复（{prev:?}）→ 热重设 exit_node + 确认路由后重探");
                 self.invalidate_unlock_cache(true, false);
                 self.spawn_ts_exit_recovery();
@@ -640,7 +640,7 @@ impl ProxyRuntime {
                 me.ts_exit_recover_pending.store(false, Ordering::SeqCst);
                 me.ts_exit_recover_once(my_gen).await;
                 // 世代守卫：本轮跑完发现已被停核/换核/新 start 接管 → 整腿退场，别拿旧世代再跑补跑轮
-                // （补跑轮的三步同样是对着「当时那个核」的动作）。留下的 pending 由 Drop 按当前世代裁定。
+                // 留下的 pending 由 Drop 按当前世代裁定。
                 if me.gate.generation() != my_gen {
                     log::debug!(
                         "TS 出口恢复腿世代变（{my_gen}→{}）→ 退场",
@@ -659,34 +659,9 @@ impl ProxyRuntime {
         });
     }
 
-    /// **R2 恢复腿单轮**（上游 `recoverTsExit` 的循环体）。三步**顺序不可换**：
-    ///
-    /// 1. [`reapply_ts_exit_node`](Self::reapply_ts_exit_node)：re-advertise 后运行中的 sing-box **不随
-    ///    netmap 重解析 exit_node**（上游 watchState 缺陷）⇒ 不热重设的话，出口在 tailnet 侧已恢复、
-    ///    核内部却还指着「已失效」的解析结果，后面两步全白做；
-    /// 2. `reconcile_emitted_exit_route_then_probe`：先确认本世代所需的 System 出口路由；
-    /// 3. 路由确认成功且出口仍可用才重探，避免探到恢复前的出口。
-    ///
-    /// 全程 best-effort、绝不抛：恢复属增益路径，任一步失败都不该污染 STATUS 帧处理或阻断后续轮。
-    ///
-    /// # 世代守卫：**每步之前**都要比对，不是只在入口判一次
-    ///
-    /// 本腿跑在 `spawn` 出去的 `'static` 任务里，可以活过停核 / 换核 / 新 start，而三步全是「对着**当前**
-    /// 核」的动作。三条坏后果各自独立（缺任一道守卫就漏一条）：
-    ///
-    /// 1. `reconcile_emitted_exit_route` 持 `mesh.exit_route` 的 tokio Mutex，macOS 下 `find_tailnet_iface` 最长
-    ///    轮询 ~18s（`mesh.rs` `MACOS_RESOLVE_ATTEMPTS × MACOS_RESOLVE_DELAY`）—— 停核腿的
-    ///    `exit_route_clear` 也排在它后面 ⇒
-    ///    **点停止最长卡 18s**。守卫挡住的是「已被接管的旧腿还去**开启**一轮新的 18s 轮询」；
-    /// 2. 快速 stop→start 后的 stale 腿会看到 `installed=None`（停核已清）+ 新核 utun 已现，于是按
-    ///    **旧会话**的 `current_config`（停核**不**清它）重装出口路由，与新会话的 reconcile 争路；
-    /// 3. 收尾的 `schedule_exit_ip_refresh(true)` 是「代理在跑」语义：停核后落地会去重探一个已死的核，
-    ///    并可能**后发覆盖** `stop_inner` 那次 `schedule_exit_ip_refresh(false)`。
-    ///
-    /// 三步之间隔着 gRPC 往返与最长 18s 的路由手术，世代随时可能变 —— 只在入口判一次等于没判。
+    /// Reapply the selected Tailscale exit and refresh its observation only
+    /// while this generation still owns the running Core.
     pub(super) async fn ts_exit_recover_once(&self, my_gen: u64) {
-        // Serialize the native route recovery with switch and Apply so it
-        // cannot race the publication of a new exit in the same generation.
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let _serial = self.switch_serial.lock().await;
         if self.gate.generation() != my_gen {
@@ -697,12 +672,13 @@ impl ProxyRuntime {
             "TS 出口恢复腿：热重设 exit_node {}",
             if reapplied { "已下发" } else { "跳过" }
         );
-        // ② 之前：别拿旧会话的 current_config 去给新会话（或已停的核）装出口路由，也别再开一轮 18s 轮询。
-        if self.gate.generation() != my_gen {
-            return;
+        let _publication = self.gate.lock_generation_publication();
+        if self.gate.generation() == my_gen
+            && self.status().running
+            && self.selected_ts_exit_block().is_none()
+        {
+            self.schedule_exit_ip_refresh(true);
         }
-        self.reconcile_emitted_exit_route_then_probe(my_gen, true)
-            .await;
     }
 
     /// **R1 热重设选中 TS 出口的 `exit_node`**（gRPC `SetTailscaleExitNode` → `EditPrefs{ExitNodeID}`，
@@ -711,7 +687,7 @@ impl ProxyRuntime {
     /// 守卫链（任一不满足 → 跳过返 `false`，**绝不猜**）：核 running → 选中节点存在且协议为 tailscale →
     /// 配了非空 `exitNode` → STATUS 末帧 `peers` 里能按 `ip` / `hostName` 双口径匹配到该 peer →
     /// 该 peer 带 `stableID`（旧核不发 → None）。切走出口 / 未配出口的场景被守卫天然跳过（此时恢复腿
-    /// 仍会走 reassert + 重探，不受影响）。
+    /// 仍会重探）。
     ///
     /// `endpoint_tag` 取**运行核快照**的 `id_to_tag`（`build_id_to_tag_map` 产物，含撞名去重后缀）而非
     /// 裸 `server.name`：核发的 endpointTag 恒是它启动时的 tag，撞名节点用裸 name 会打到错的端点上。

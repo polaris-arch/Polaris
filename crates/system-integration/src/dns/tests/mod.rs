@@ -101,10 +101,12 @@ fn extract_ipv4s_dedup() {
 }
 
 #[test]
-fn pick_lan_resolver_skips_controlled_and_public() {
+fn pick_lan_resolver_skips_controlled_public_and_magicdns() {
     let cands = vec![
         "8.8.8.8".to_string(),
         "1.1.1.1".to_string(),
+        "100.100.100.100".to_string(),
+        "fd7a:115c:a1e0::53".to_string(),
         "192.168.1.1".to_string(),
     ];
     assert_eq!(

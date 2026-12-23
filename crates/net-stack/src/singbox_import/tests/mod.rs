@@ -852,10 +852,10 @@ fn wireguard_endpoint_full_mapping() {
     assert_eq!(wg.persistent_keepalive, Some(25));
     assert_eq!(wg.mtu, Some(1408));
     assert_eq!(wg.reserved, vec![1, 2, 3]);
-    assert_eq!(
-        wg.reverse_mesh, None,
-        "`system:true` 刻意不映射 reverseMesh —— 外部文件不该能翻抢内核 utun 的开关"
-    );
+    assert!(serde_json::to_value(wg)
+        .unwrap()
+        .get("reverseMesh")
+        .is_none());
 }
 
 #[test]
@@ -1015,13 +1015,11 @@ fn tailscale_safe_remote_subset_and_local_managed_paths() {
         ImportOrigin::LocalFile,
     );
     assert_eq!(local.servers.len(), 1, "{:?}", local.warnings);
+    let normalized = serde_json::to_value(&local.servers[0]).unwrap();
+    assert!(normalized["tailscaleSettings"].get("reverseMesh").is_none());
     assert_eq!(
-        local.servers[0]
-            .tailscale_settings
-            .as_deref()
-            .unwrap()
-            .reverse_mesh,
-        Some(true)
+        normalized["tailscaleSettings"]["advertiseRoutes"],
+        json!(["10.10.0.0/16"])
     );
     assert_eq!(
         local.servers[0]

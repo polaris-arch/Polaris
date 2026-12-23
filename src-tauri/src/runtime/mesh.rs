@@ -1,20 +1,10 @@
-//! mesh 运行时：`polaris-mesh` 装配（WARP / Tailscale / exit-route）。
-//!
-//! Polaris 锚点：
-//! - `main/services/WarpService.ts` → `polaris_mesh::warp_http::WarpService`（匿名设备注册 → WG 草稿）
-//! - `main/services/tailscale-state.ts` → `polaris_mesh::tailscale_state`（TS 节点 state 目录管理）
-//! - `MeshExitRouteManager` → `polaris_mesh::exit_route`（mesh 出口路由接管 / 让位）
-//!
-//! 纯逻辑纪律：mesh crate 的 HTTP/FS/keypair 经 trait 抽象（`UnlockHttp` / `TailscaleStateFs` /
-//! `ExitRouteOp`），本层注入真实实现。注册 WARP 需真实 HTTP + keypair 生成（Curve25519），
-//! 属系统交互批次；本层提供 tailscale state（纯文件操作，注入 [`StdTailscaleFs`]）+ 命令入口。
+//! Tailscale and VPN status, Tailscale login state, and WARP registration.
 
 #![forbid(unsafe_code)]
 
+#[cfg(any(target_os = "macos", test))]
 use std::collections::BTreeMap;
-use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -29,13 +19,7 @@ use polaris_mesh::warp::{
 use polaris_mesh::warp_http::{
     WarpHttp, WarpHttpRequest, WarpHttpResponse, WarpKeypair, WarpLog, WarpService,
 };
-use polaris_mesh::{
-    ExitRouteCancel, ExitRouteLog, ExitRouteOp, MacosScopedRoutes, MacosUtunSocket,
-    MeshExitRouteManager, Platform,
-};
-use tokio::sync::Mutex as AsyncMutex;
 
-use crate::runtime::helper::HelperRuntime;
 use crate::runtime::http::HttpRuntime;
 use crate::runtime::tailscale_login_core::{
     AppHandleEmitter, LoginCoreRegistry, StartLoginOutcome,
@@ -43,8 +27,6 @@ use crate::runtime::tailscale_login_core::{
 use crate::runtime::tailscale_status::{TailscaleStatusEvent, TailscaleStatusSnapshot};
 use crate::runtime::vpn_status::{OpenConnectStatusEvent, OpenVpnStatusEvent, VpnStatusSnapshot};
 use crate::runtime::x25519;
-#[cfg(any(target_os = "macos", test))]
-use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::server_config::ServerConfig;
 use tauri::AppHandle;
 
@@ -137,27 +119,13 @@ pub struct MeshRuntime {
     warp_queue_changed: tokio::sync::Notify,
     /// Tailscale 瞬态登录核生命周期注册表（与 `ProxyRuntime` 常驻代理核隔离）。
     login_registry: LoginCoreRegistry,
-    /// C5 mesh 出口路由托管状态机（`MeshExitRouteManager`，1:1 移植自 上游 `MeshExitRouteManager`）。
-    /// async `Mutex`：其 `reconcile`/`clear`/`reassert` 是 `&mut self` async（macOS apply 轮询接口可达
-    /// 跨 await），须异步锁串行化独占访问。**OS 路由真操作经 [`HelperExitRouteOp`]**：`MeshRuntime::new`
-    /// （测试/未接线默认）注入 `enabled=false` 的诚实 no-op op（`installed` 恒 None，绝不碰宿主网络）；
-    /// `MeshRuntime::new_with_helper`（生产 `AppRuntime::new`）注入 `enabled=true` op（真三平台 route 手术，真机门）。
-    exit_route: AsyncMutex<MeshExitRouteManager<HelperExitRouteOp, LogExitRouteLog>>,
-    /// 出口路由在飞作业的取消令牌（**锁外**句柄，与状态机内那份是同一个 `Arc`）。
-    ///
-    /// 存在的唯一理由是「取消必须在拿到锁之前就能发出」：macOS 反查轮询持锁最长 18s，若取消信号
-    /// 也要先拿锁才发得出去，它就得排在那 18s 后面 = 什么都没解决。见 [`polaris_mesh::ExitRouteCancel`]。
-    exit_route_cancel: Arc<ExitRouteCancel>,
-    /// 出口路由 op 的调用计数（供接线单测断言「生命周期腿真触达状态机」；生产侧仅原子自增，可忽略）。
-    #[cfg(test)]
-    exit_route_stats: Arc<ExitRouteOpStats>,
     /// A3：Tailscale STATUS 流末帧缓存（各在册 TS 节点的解码事件）。
     ///
     /// `None` = 尚无帧（核未起 / 起后尚未收到首帧 / 停核已清）。relay（`runtime/proxy::spawn_tailscale_status_relay`）
     /// 每收一帧全量端点快照即整体替换（`update_ts_status`），停核清空（`clear_ts_status`）；
     /// `tailscale_get_status` 命令读它（配合核 running 态给出 `connected`）。
     /// `RwLock`：relay 单写、命令多读，无跨 await 持锁。
-    ts_status: Arc<RwLock<Option<Vec<TailscaleStatusEvent>>>>,
+    ts_status: RwLock<Option<Vec<TailscaleStatusEvent>>>,
     /// OpenConnect/OpenVPN 原生状态末帧缓存。两条流各自是全量快照，故独立整体替换；停核/崩溃同刻清空。
     openconnect_status: RwLock<Option<Vec<OpenConnectStatusEvent>>>,
     openvpn_status: RwLock<Option<Vec<OpenVpnStatusEvent>>>,
@@ -174,49 +142,9 @@ impl MeshRuntime {
         self.login_registry.shutdown_for_exit().await
     }
 
-    /// 测试/未接线默认构造：出口路由 op **禁用**（`enabled=false`，helper=None）——诚实 no-op，绝不 shell
-    /// 任何 `ip`/`route` 命令、绝不碰宿主网络。生产装配走 [`Self::new_with_helper`]（注入 helper + 启用真手术）。
-    #[cfg(test)]
     #[must_use]
     pub fn new(config_dir: PathBuf) -> Self {
-        let stats = Arc::new(ExitRouteOpStats::default());
-        let op = HelperExitRouteOp {
-            helper: None,
-            platform: Platform::current(),
-            enabled: false,
-            stats: stats.clone(),
-            ts_status: Arc::default(),
-        };
-        Self::from_parts(config_dir, op, stats)
-    }
-
-    /// 生产构造（`AppRuntime::new`）：注入就绪 helper → 出口路由 op **启用**（`enabled=true`）。
-    /// 此后 `exit_route_reconcile`/`exit_route_clear` 会真做三平台 route 手术（mac/win 经 helper `route -ifscope`、
-    /// Linux app 自身 `ip route` 独立表 7732）——属**真机门**（本机开发/单测路径永不经此构造）。
-    #[must_use]
-    pub fn new_with_helper(config_dir: PathBuf, helper: Arc<HelperRuntime>) -> Self {
-        let stats = Arc::new(ExitRouteOpStats::default());
-        let op = HelperExitRouteOp {
-            helper: Some(helper),
-            platform: Platform::current(),
-            enabled: true,
-            stats: stats.clone(),
-            ts_status: Arc::default(),
-        };
-        Self::from_parts(config_dir, op, stats)
-    }
-
-    /// 两构造共用装配（仅出口路由 op 不同）。
-    fn from_parts(
-        config_dir: PathBuf,
-        op: HelperExitRouteOp,
-        _exit_route_stats: Arc<ExitRouteOpStats>,
-    ) -> Self {
         let warp_queue_path = config_dir.join("warp-deregister-queue.json");
-        let ts_status = Arc::clone(&op.ts_status);
-        let manager = MeshExitRouteManager::new(op, LogExitRouteLog, Platform::current());
-        // 取消令牌由状态机自持，此处取同一个 Arc 的锁外句柄（不是第二份状态）。
-        let exit_route_cancel = manager.cancel_handle();
         // A login core left by a killed host process still writes its node's state directory.
         let login_registry = LoginCoreRegistry::production().with_stale_login_sweeper(Arc::new(
             crate::runtime::tailscale_login_core::ProcessStaleLoginSweeper::new(config_dir.clone()),
@@ -227,11 +155,7 @@ impl MeshRuntime {
             warp_queue_lock: Mutex::new(()),
             warp_queue_changed: tokio::sync::Notify::new(),
             login_registry,
-            exit_route: AsyncMutex::new(manager),
-            exit_route_cancel,
-            #[cfg(test)]
-            exit_route_stats: _exit_route_stats,
-            ts_status,
+            ts_status: RwLock::new(None),
             openconnect_status: RwLock::new(None),
             openvpn_status: RwLock::new(None),
         }
@@ -1321,97 +1245,6 @@ impl MeshRuntime {
         runtime.login_registry = registry;
         runtime
     }
-
-    // ── C5 mesh 出口路由生命周期腿（ProxyRuntime 核生命周期接线）───────────────────────────────
-    //
-    // 契约 special #37「绝不抢 sing-box 路由」的让位语义**在 crate 内建**（`plan_mesh_exit_route` 仅当
-    // 选中的全局出口 = TS System + 承载全隧道时才装单条 ifscope default，其余一律 None=让位）——本层只做
-    // 生命周期接线，不改让位判定。**OS 路由真操作经 [`HelperExitRouteOp`]，已全链接线**：生产构造
-    // （[`Self::new_with_helper`]）下 macOS 经 helper，Linux 经受管 Core。
-
-    /// 对齐出口路由到目标配置（起核就绪 / 切节点 / 切模式后调用，fire-and-forget，绝不抛）。
-    /// 生产（`enabled`）下真做 route 手术（真机门）；测试/未接线（`enabled=false`）下诚实 no-op（`installed` 恒 None）。
-    ///
-    /// **不 cancel、只带凭据**：本腿与在飞那轮属**同一个核会话**，目标接口也是同一张 —— 打断它再从头
-    /// 轮询一遍，总时长不变、只多一次 churn。故这里只做「排队期间是否被停核/复位抢占」的判定
-    /// （凭据须在**排队之前**快照，见 [`polaris_mesh::ExitRouteCancel::token`]）。
-    ///
-    /// 同一份 `token` 还要**传进状态机**：拿锁后的这次判定只覆盖「排队期间」，而锁内还有
-    /// `clear_inner` 的真实 await —— 那段窗口里发生的 cancel 只有靠这份凭据一路传到 `apply` 才认得出
-    /// （状态机内部二次快照 = 把取消吞掉，见 `ExitRouteCancel::token` 文档）。
-    #[cfg(any(target_os = "macos", test))]
-    pub async fn exit_route_reconcile(
-        &self,
-        config: &UserConfig,
-        enable_ipv6: bool,
-        core_pid: Option<u32>,
-        generation_current: impl FnOnce() -> bool,
-    ) -> bool {
-        let token = self.exit_route_cancel.token();
-        let mut mgr = self.exit_route.lock().await;
-        if !generation_current() || self.exit_route_cancel.is_cancelled(token) {
-            log::debug!("mesh 出口路由 reconcile：排队期间已被停核/复位抢占 → 放弃本轮");
-            return false;
-        }
-        mgr.set_macos_core_pid(core_pid);
-        let outcome = mgr.reassert(config, enable_ipv6, token).await;
-        if outcome.changed {
-            log::debug!("mesh 出口路由 reconcile：状态机判定有变更");
-        }
-        outcome.confirmed && !self.exit_route_cancel.is_cancelled(token)
-    }
-
-    /// 停核 / teardown：清理已装出口路由（未装成 / 禁用 op 下 `installed` 恒 None → clear_inner 早退 = 纯 no-op）。
-    ///
-    /// **先 cancel 再排队**：这正是「点停止最长卡 18s」的修法 —— 取消信号必须走锁外通道发出去，
-    /// 在飞的 macOS 反查轮询在一个周期（1.5s）内收手，本方法随即拿到锁。
-    #[cfg(any(not(target_os = "linux"), test))]
-    pub async fn exit_route_clear(&self) -> bool {
-        self.exit_route_cancel.cancel();
-        self.exit_route.lock().await.clear().await
-    }
-
-    /// 崩溃 / 非正常拆除：撤销 installed 断言但保留待核清理身份。
-    /// 后续 clear/reconcile 核验路由与策略规则；进程消失不等于清理完成。
-    pub async fn exit_route_reset_state(&self) {
-        // 崩溃拆除同样是「在飞那轮已作废」：不抢占的话，这条同步复位要排在 18s 轮询后面，
-        // 而崩溃恢复腿正等着它把内存态清干净才敢重起核。
-        self.exit_route_cancel.cancel();
-        self.exit_route.lock().await.reset_state();
-    }
-
-    /// 出口路由当前内存态（**仅测试**观测：接线单测断言占位 op 恒不装路由）。
-    #[cfg(test)]
-    async fn exit_route_installed(&self) -> Option<polaris_mesh::InstalledRoute> {
-        self.exit_route.lock().await.installed().cloned()
-    }
-
-    #[cfg(all(test, target_os = "macos"))]
-    pub(crate) fn legacy_exit_route_lookups(&self) -> u64 {
-        self.exit_route_stats.iface_lookups.load(Ordering::SeqCst)
-    }
-
-    /// 非 Linux 停核测试：占住 `exit_route` 锁直到被通知放手，给 `ProxyRuntime::stop_inner`
-    /// 的换代守卫造一个确定的 await 窗口。
-    ///
-    /// `stop_inner` 的拆除段里 [`exit_route_clear`](Self::exit_route_clear) 是第一个必然让出执行权的
-    /// 点（`lock().await` 拿不到就一定挂起）⇒ 本方法持着锁时停核腿**不可能**越过它，于是测试可以在
-    /// 那之后不慌不忙地制造一次换代，再放锁看它是否让位。没有这个窗口就只能靠 sleep 赌时序 ——
-    /// 那种测试的绿是没有信息量的。
-    ///
-    /// 用「占位任务 + 两个 [`Notify`](tokio::sync::Notify)」而不是把 `MutexGuard` 返回给调用方：
-    /// 后者要在签名里写出 `MeshExitRouteManager<HelperExitRouteOp, LogExitRouteLog>`，等于为了一条测试
-    /// 把两个私有装配类型提成 `pub(crate)`。
-    #[cfg(all(test, not(target_os = "linux")))]
-    pub(crate) async fn occupy_exit_route_lock_for_test(
-        &self,
-        acquired: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-    ) {
-        let _guard = self.exit_route.lock().await;
-        acquired.notify_one();
-        release.notified().await;
-    }
 }
 
 // ── WARP 服务装配（注入真实 HTTP + keypair + 日志，供 warp_register/warp_apply_license 命令）─────
@@ -1585,209 +1418,15 @@ fn retain_unresolved(
         .collect()
 }
 
-// ── C5 出口路由生产 OS 手术（三平台 route 装/卸 + macOS utun 反查）──────────────────────────────
-
-/// 出口路由 op 的调用计数（接线单测用；生产侧仅原子自增，成本可忽略）。
-#[derive(Default)]
-struct ExitRouteOpStats {
-    /// `run_route`（装/删路由）被调次数。
-    route_calls: AtomicU64,
-    /// `find_tailnet_iface`（反查内核接口）被调次数。
-    iface_lookups: AtomicU64,
+// Readback for a legacy Core retiring its own scoped routes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(any(target_os = "macos", test))]
+struct MacosUtunSocket {
+    pid: u32,
+    generation: u64,
 }
 
-/// macOS 反查 TS 内核接口的轮询预算（核连上 tailnet 后 utun 才出现，起核后数秒）。上游 `resolveIface`：12×1.5s≈18s。
-const MACOS_RESOLVE_ATTEMPTS: u32 = 12;
-const MACOS_RESOLVE_DELAY: Duration = Duration::from_millis(1500);
-
-/// 生产 [`ExitRouteOp`]：mesh 出口路由真 OS 手术（1:1 移植 上游 `MeshExitRouteManager.runRoute` /
-/// `listUtuns` / `probeMacosTailnetIface`）。
-///
-/// 平台分派（**真机门**：真改宿主路由/查接口）：
-/// - **macOS**：当前 Core 的控制 socket 与 TS 端点自有地址反查 utun→ helper(root)
-///   `route add/del -ifscope`。utun 名动态，故轮询等待接口出现（[`MACOS_RESOLVE_ATTEMPTS`]）。
-/// - **Linux**：由受管 Core 持有，App 只做停核后的系统路由读回。
-/// - **Windows**：`MeshExitRouteManager` 入口已 no-op（禁 System），本 op 不到达该分派。
-///
-/// **`enabled` 闸门**：`false`（`MeshRuntime::new` 测试/未接线默认，`helper=None`）→ 三方法诚实 no-op
-/// （`run_route`→false / `find_tailnet_iface`→None），**绝不 spawn 任何进程**（本机 Linux
-/// 开发/单测安全，杜绝改宿主网络）。`true`（`MeshRuntime::new_with_helper` 生产）→ 真 OS 手术。
-struct HelperExitRouteOp {
-    /// mac/win route 手术经此 helper（root/SYSTEM `route -ifscope`）。Linux 由 Core 持有；禁用态 = None。
-    helper: Option<Arc<HelperRuntime>>,
-    platform: Platform,
-    /// 生产接线闸门（见类型注释）。
-    enabled: bool,
-    stats: Arc<ExitRouteOpStats>,
-    ts_status: Arc<RwLock<Option<Vec<TailscaleStatusEvent>>>>,
-}
-
-#[async_trait]
-impl ExitRouteOp for HelperExitRouteOp {
-    async fn run_route(
-        &self,
-        op: &str,
-        iface: &str,
-        socket: Option<MacosUtunSocket>,
-        cidrs: &[String],
-    ) -> bool {
-        self.stats.route_calls.fetch_add(1, Ordering::SeqCst);
-        if !self.enabled {
-            log::debug!("出口路由 OS 操作未接线(禁用闸门)：route-{op} iface={iface} → no-op");
-            return false;
-        }
-        match self.platform {
-            // The privileged Core owns Linux scoped routes.
-            Platform::Linux => false,
-            // `Other`（未知平台）：与 Android 同答 false，**不 spawn**（2026-09-05 从 Linux 臂里摘出）。
-            //
-            // 原先它并在 Linux 那条上，写作「Linux/其它类 unix」—— 那是一句没有依据的推定：`Other`
-            // 的定义是「本仓没有为这个平台答过题」，其中既不含「它是类 unix」，也不含「它有 iproute2」，
-            // 更不含「应用在它上面拿得到 `CAP_NET_ADMIN`」。推定错了的代价与 Android 臂那条逐字相同：
-            // 一次注定失败的子进程 + 一条把「本平台不支持」写成「路由装失败」的误导性 warn。
-            //
-            // 上一层已经关掉了这条腿（`mesh_system_supported_on_platform(Other) == false`，2026-09-05
-            // 同批），故本臂与 Android 臂一样是**不可达的纵深防御**。仍要写对，理由也同 Android 臂：
-            // 「上层关掉了所以下层写什么都行」正是两扇门之间的那道缝。
-            Platform::Other => {
-                log::debug!(
-                    "出口路由 OS 操作在未知平台上不适用（本仓未为该平台验证过路由手术能力）：route-{op} iface={iface} → no-op"
-                );
-                false
-            }
-            // iOS：**不 spawn 任何东西**，直接诚实返 false。独立成臂而不是并进 Android 或 Other：
-            // 并进 Android 会断言「同一个理由」，而两者的理由不同 —— Android 是 `/system/bin/ip`
-            // **存在**但调用会被拒（注定失败的子进程），iOS 是**连子进程这个概念都没有**
-            // （应用与扩展沙箱里不能 fork/exec 任意可执行文件）。并进 `Other` 则更糟：`Other`
-            // 的语义是「没答过题」，而 iOS 这一格答过了。
-            // 上一层同样已关掉（`mesh_system_supported_on_platform(Ios) == false`），本臂是
-            // 不可达的纵深防御 —— 「上层关掉了所以下层写什么都行」正是两扇门之间的那道缝。
-            Platform::Ios => {
-                log::debug!(
-                    "出口路由 OS 操作在 iOS 上不适用（沙箱内无法 exec 路由工具，路由由系统持有）：route-{op} iface={iface} → no-op"
-                );
-                false
-            }
-            // Android：**不 spawn `ip`**，直接诚实返 false。
-            //
-            // 上一层已经把这条腿关掉了（`mesh_system_supported_on_platform(Android) == false` ⇒
-            // `MeshExitRouteManager` 的 reconcile/reassert/clear 三个入口全早退），本臂是不可达的
-            // 纵深防御。写成独立臂而不是并进 Linux 那条，是因为并进去会**真的去 spawn**：
-            // `/system/bin/ip` 在 Android 上存在，非 root 应用调 `ip rule add` 得到的是
-            // "Operation not permitted"，即一次注定失败的子进程 + 一条误导性的 warn 日志。
-            // 「上层关掉了所以下层写什么都行」正是两扇门之间的那道缝。
-            Platform::Android => {
-                log::debug!(
-                    "出口路由 OS 操作在 Android 上不适用（无 CAP_NET_ADMIN，策略路由由系统持有）：route-{op} iface={iface} → no-op"
-                );
-                false
-            }
-            Platform::Mac => {
-                let Some(socket) = socket else { return true };
-                let Some(helper) = self.helper.clone() else {
-                    return true;
-                };
-                let (op, iface, cidrs) = (op.to_owned(), iface.to_owned(), cidrs.to_vec());
-                let runtime = tokio::runtime::Handle::current();
-                tokio::task::spawn_blocking(move || {
-                    if runtime.block_on(read_macos_utun_socket(&iface, socket)) != Some(true) {
-                        return true; // No request was sent.
-                    }
-                    helper.route_op_settled(&op, &iface, &cidrs)
-                })
-                .await
-                .unwrap_or(false)
-            }
-            // Windows does not generate a System Tailscale endpoint.
-            Platform::Win => false,
-        }
-    }
-
-    async fn macos_scoped_routes(
-        &self,
-        iface: &str,
-        socket: MacosUtunSocket,
-        cidrs: &[String],
-    ) -> Option<MacosScopedRoutes> {
-        if !self.enabled || self.platform != Platform::Mac {
-            return None;
-        }
-        if !read_macos_utun_socket(iface, socket).await? {
-            return Some(MacosScopedRoutes::Retired);
-        }
-        let present = read_macos_scoped_exit_routes(iface, cidrs).await;
-        match read_macos_utun_socket(iface, socket).await? {
-            true => present.map(MacosScopedRoutes::Present),
-            false => Some(MacosScopedRoutes::Retired),
-        }
-    }
-
-    async fn find_tailnet_iface(
-        &self,
-        server_id: &str,
-        core_pid: Option<u32>,
-        cancelled: &(dyn Fn() -> bool + Send + Sync),
-    ) -> Option<(String, MacosUtunSocket)> {
-        self.stats.iface_lookups.fetch_add(1, Ordering::SeqCst);
-        if !self.enabled || self.platform != Platform::Mac {
-            return None;
-        }
-        let pid = core_pid.filter(|pid| *pid != 0)?;
-        poll_for_tailnet_iface(
-            MACOS_RESOLVE_ATTEMPTS,
-            MACOS_RESOLVE_DELAY,
-            cancelled,
-            || async {
-                let addresses = {
-                    let statuses = self.ts_status.read().ok()?;
-                    let status = statuses
-                        .as_ref()?
-                        .iter()
-                        .find(|status| status.server_id == server_id && status.exit_ready())?;
-                    status
-                        .tailscale_ips
-                        .iter()
-                        .map(|ip| ip.parse::<IpAddr>())
-                        .collect::<Result<Vec<_>, _>>()
-                        .ok()?
-                };
-                let sockets = read_macos_utun_sockets().await?;
-                let output = run_command_stdout("/sbin/ifconfig", &["-a"]).await?;
-                pick_tailnet_iface(&parse_ifconfig_ifaces(&output), &sockets, pid, &addresses)
-            },
-        )
-        .await
-    }
-}
-
-async fn read_macos_scoped_exit_routes(iface: &str, cidrs: &[String]) -> Option<Vec<String>> {
-    use polaris_system_integration::route_probe::{
-        parse_macos_scoped_interface_defaults, IpFamily,
-    };
-
-    let read = async {
-        let mut present = Vec::new();
-        for cidr in cidrs {
-            let (family, family_arg) = match cidr.as_str() {
-                "0.0.0.0/0" => (IpFamily::V4, "inet"),
-                "::/0" => (IpFamily::V6, "inet6"),
-                _ => return None,
-            };
-            let output =
-                run_command_stdout("/usr/sbin/netstat", &["-rn", "-f", family_arg]).await?;
-            let routes = parse_macos_scoped_interface_defaults(&output, family).ok()?;
-            if routes.iter().any(|route| route.interface == iface) {
-                present.push(cidr.clone());
-            }
-        }
-        Some(present)
-    };
-    tokio::time::timeout(Duration::from_secs(2), read)
-        .await
-        .ok()
-        .flatten()
-}
-
+#[cfg(target_os = "macos")]
 async fn read_macos_utun_sockets() -> Option<BTreeMap<String, MacosUtunSocket>> {
     let output = run_command_stdout("/usr/sbin/netstat", &["-anv", "-f", "system"]).await?;
     parse_macos_utun_sockets(&output)
@@ -1802,20 +1441,7 @@ pub(super) async fn verify_macos_utun_retired(pid: u32) -> bool {
         .is_some_and(|sockets| sockets.values().all(|socket| socket.pid != pid))
 }
 
-/// A new socket on the same unit confirms replacement. A name without a
-/// readable socket may still be detaching, so wait for the interface to go.
-async fn read_macos_utun_socket(iface: &str, socket: MacosUtunSocket) -> Option<bool> {
-    if let Some(current) = read_macos_utun_sockets().await?.get(iface) {
-        return if current.generation != socket.generation {
-            Some(false)
-        } else {
-            (current.pid == socket.pid).then_some(true)
-        };
-    }
-    let output = run_command_stdout("/sbin/ifconfig", &["-l"]).await?;
-    (!output.split_whitespace().any(|name| name == iface)).then_some(false)
-}
-
+#[cfg(any(target_os = "macos", test))]
 fn parse_macos_utun_sockets(stdout: &str) -> Option<BTreeMap<String, MacosUtunSocket>> {
     let mut lines = stdout
         .lines()
@@ -1854,84 +1480,6 @@ fn parse_macos_utun_sockets(stdout: &str) -> Option<BTreeMap<String, MacosUtunSo
         }
     }
     Some(sockets)
-}
-
-/// macOS TS 内核接口反查的**轮询编排**（注入式：`probe` 单次探测、`cancelled` 取消判据）。
-///
-/// 每一轮的顺序是「查取消 → 探测 → sleep」：取消判据放在**探测之前**，故 `cancel()` 之后最多再
-/// 睡一个 `delay` 就退出（收手窗口 ≤ 一个周期）。这正是 [`ExitRouteCancel`] 要求实现方守的契约 ——
-/// 不守就是「点停止最长卡 `attempts × delay`（生产 12×1.5s≈18s）」。
-///
-/// 取消时返回 `None` 与「探测不到」同码：调用方（`polaris_mesh` 的 `apply`）自己再查一次凭据来区分
-/// 日志措辞，且两条腿都**不装路由** ⇒ `installed` 保持 `None`，状态自洽。
-async fn poll_for_tailnet_iface<F, Fut, T>(
-    attempts: u32,
-    delay: Duration,
-    cancelled: &(dyn Fn() -> bool + Send + Sync),
-    mut probe: F,
-) -> Option<T>
-where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Option<T>>,
-{
-    for _ in 0..attempts {
-        if cancelled() {
-            log::debug!("出口路由:TS 接口反查被取消(停核/复位/新起核) → 提前退出轮询");
-            return None;
-        }
-        if let Some(found) = probe().await {
-            return Some(found);
-        }
-        tokio::time::sleep(delay).await;
-    }
-    None
-}
-
-fn parse_ifconfig_ifaces(stdout: &str) -> Vec<(String, Vec<IpAddr>)> {
-    let mut interfaces: Vec<(String, Vec<IpAddr>)> = Vec::new();
-    let mut active = None;
-    for line in stdout.lines() {
-        if !line.is_empty() && !line.starts_with(char::is_whitespace) {
-            active = line.split_once(':').and_then(|(name, _)| {
-                let unit = name.strip_prefix("utun")?;
-                if unit.is_empty() || !unit.bytes().all(|value| value.is_ascii_digit()) {
-                    return None;
-                }
-                interfaces.push((name.to_owned(), Vec::new()));
-                Some(interfaces.len() - 1)
-            });
-        } else if let Some(index) = active {
-            let mut fields = line.split_whitespace();
-            if matches!(fields.next(), Some("inet" | "inet6")) {
-                if let Some(ip) = fields
-                    .next()
-                    .and_then(|ip| ip.split('%').next())
-                    .and_then(|ip| ip.parse().ok())
-                {
-                    interfaces[index].1.push(ip);
-                }
-            }
-        }
-    }
-    interfaces
-}
-
-fn pick_tailnet_iface(
-    interfaces: &[(String, Vec<IpAddr>)],
-    sockets: &BTreeMap<String, MacosUtunSocket>,
-    core_pid: u32,
-    self_addresses: &[IpAddr],
-) -> Option<(String, MacosUtunSocket)> {
-    if self_addresses.is_empty() {
-        return None;
-    }
-    let mut owned = interfaces.iter().filter_map(|(name, addresses)| {
-        let socket = sockets.get(name)?;
-        (socket.pid == core_pid && self_addresses.iter().all(|ip| addresses.contains(ip)))
-            .then_some((name, socket))
-    });
-    let (name, socket) = owned.next()?;
-    owned.next().is_none().then(|| (name.clone(), *socket))
 }
 
 // Parse only successful, structured inventories. Unknown shapes remain cleanup debt.
@@ -2046,16 +1594,38 @@ async fn read_linux_exit_route_inventory(
     result.ok().flatten()
 }
 
+// The previous generated file survives a cold host or orphan sweep. Its
+// legacy Tailscale endpoint only authorizes readback of the reserved table.
+#[cfg(target_os = "linux")]
+pub(super) fn legacy_linux_exit_may_remain(config_path: &Path) -> bool {
+    use std::io::Read;
+
+    let Ok(file) = std::fs::File::open(config_path) else {
+        return false;
+    };
+    let mut bytes = Vec::new();
+    if file
+        .take(4 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.len() > 4 * 1024 * 1024
+    {
+        return false;
+    }
+    serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|config| {
+        config.get("endpoints").and_then(serde_json::Value::as_array).is_some_and(|endpoints| {
+            endpoints.iter().any(|endpoint| {
+                endpoint.get("type").and_then(serde_json::Value::as_str) == Some("tailscale")
+                    && polaris_config_engine::builder::system_interfaces::raw_endpoint_requests_system_interface(endpoint)
+            })
+        })
+    })
+}
+
 #[cfg(target_os = "linux")]
 pub(super) async fn verify_linux_exit_route_absent() -> bool {
-    use polaris_config_engine::builder::endpoint_routes::TS_SYSTEM_INTERFACE_NAME;
-    use polaris_mesh::exit_route::{EXIT_DEFAULT_V4, EXIT_DEFAULT_V6};
-
-    let defaults = EXIT_DEFAULT_V4
-        .iter()
-        .chain(EXIT_DEFAULT_V6)
-        .map(|route| (*route).to_owned())
-        .collect::<Vec<_>>();
+    // These names and prefixes identify the routes of the retired implementation.
+    let defaults = ["0.0.0.0/0", "::/0"].map(str::to_owned);
     for family in ["-4", "-6"] {
         let mut inventories = Vec::new();
         for args in linux_exit_route_inventory_args(family) {
@@ -2069,7 +1639,7 @@ pub(super) async fn verify_linux_exit_route_absent() -> bool {
         if !linux_exit_route_inventory_absent(
             &inventories[0],
             &inventories[1],
-            TS_SYSTEM_INTERFACE_NAME,
+            "polaris-ts",
             &defaults,
         ) {
             return false;
@@ -2078,7 +1648,7 @@ pub(super) async fn verify_linux_exit_route_absent() -> bool {
     true
 }
 
-/// 运行命令取 stdout（失败 → None）。macOS `ifconfig` 反查用。**真机门**。
+#[cfg(target_os = "macos")]
 async fn run_command_stdout(program: &str, args: &[&str]) -> Option<String> {
     let mut command = tokio::process::Command::new(program);
     let out = command
@@ -2094,26 +1664,6 @@ async fn run_command_stdout(program: &str, args: &[&str]) -> Option<String> {
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
-
-/// 出口路由日志：转发到 `log` crate（对齐 [`LogWarpLog`] 的 info/warn/error 最小面）。
-struct LogExitRouteLog;
-impl ExitRouteLog for LogExitRouteLog {
-    fn log(&self, level: &str, message: &str) {
-        match level {
-            "error" => log::error!("[MeshExitRoute] {message}"),
-            "warn" => log::warn!("[MeshExitRoute] {message}"),
-            _ => log::info!("[MeshExitRoute] {message}"),
-        }
-    }
-}
-
-// 本机运行平台 → `Platform`：直接用 [`Platform::current`]，本模块**不再自留一份**。
-//
-// 原先这里有一个 `current_platform()`，逐字重复了 `Platform::current()` 的三分 `cfg!` 链 + `else
-// { Other }`。它是一个**影子产地**：给 `Platform` 加变体时，穷举 `match` 会在全仓报缺臂，而这个
-// `else` 分支照样编译通过、把新平台静默吞进 `Other` —— 加变体这件事想守的东西，正好被它绕开。
-// 2026-09-04 K10 删除。删掉不改任何行为：两份实现在 mac/win/linux 上逐值相同，且
-// `Platform::current()` 现在多认一个 `target_os = "android"`（那正是要修的那条）。
 
 #[cfg(test)]
 mod tests;

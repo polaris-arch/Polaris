@@ -37,7 +37,7 @@ pub const WARP_DEFAULT_ENDPOINT_PORT: u16 = 2408;
 /// WARP 端点域名锚点：注册响应给出的 endpoint 均属此域。上游 `WARP_ENDPOINT_DOMAIN`。
 ///
 /// **定义在 `polaris-config-engine`**（`crate::warp`），这里只再导出：该域名同时是 config-engine
-/// 侧 `is_warp_server` 的判据 —— `system:true` 否决要用它，而 config-engine 不能反向依赖本 crate
+/// 侧 `is_warp_server` 的判据。config-engine 不能反向依赖本 crate
 /// （会成环）。写第二份字面量 = 把「两侧各自判定」的漂移面复制进 Rust 内部。
 pub use polaris_config_engine::warp::WARP_ENDPOINT_DOMAIN;
 

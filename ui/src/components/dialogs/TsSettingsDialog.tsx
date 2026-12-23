@@ -31,14 +31,13 @@ import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
-import { tsLoginErrorReason } from './ts-login-server';
+import { readTsLoginHints, tsLoginErrorReason } from './ts-login-server';
 import { loginFailureReasonKey } from '@/domain/tailscale-login-progress';
 import { useAppStore, useEffectiveServers } from '@/store/app-store';
-import { desktopTakeoverMode } from '@/domain/endpoint-routes';
 import { api } from '@/ipc';
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import type { TailscaleSettings } from '@/contracts/types';
-import type { TailscaleStatusPeer } from '@/contracts/tailscale-status';
+import { useTsNodeStatus } from '@/hooks/use-ts-node-status';
 import { Modal } from './Modal';
 import {
   FormTabs,
@@ -53,7 +52,6 @@ import {
   initTsDraft,
   invalidTsCidrs,
   invalidControlUrl,
-  peersForTsNode,
   tsCredentialClearIntent,
   tsCredentialSource,
   tsCredentialSaveErrorKey,
@@ -69,8 +67,7 @@ import { useDialogStore } from './dialog-store';
 import { confirmStopThenTsLogout } from './ts-logout-confirm';
 import { isMainCoreLogoutError } from './ts-logout-flow';
 import { INVALID_NODE_REASON_KEY } from '@/domain/invalid-node-reason';
-import { desktopMeshFields, desktopSystemInterfaceRequested, groupTsFields } from './mesh-form-layout';
-import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
+import { groupTsFields } from './mesh-form-layout';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
 import { hasTsAuthKey, hasTsRetainedAuthKey } from '@/domain/tailscale-conn-state';
 import { useConfirmTwice } from '@/lib/confirm-twice';
@@ -98,7 +95,6 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   const closeInstance = useDialogStore((state) => state.closeInstance);
   const close = useCallback(() => closeInstance(instanceId), [closeInstance, instanceId]);
   const loadConfig = useAppStore((s) => s.loadConfig);
-  const proxyModeType = useAppStore((s) => desktopTakeoverMode(s.proxyStatus, s.config?.proxyModeType));
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
   const stagedEntries = useStagedConfigStore((s) => s.entries);
@@ -111,8 +107,7 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   );
   const interfaces = useNetworkInterfaces();
 
-  const [peers, setPeers] = useState<TailscaleStatusPeer[]>([]);
-  const [connected, setConnected] = useState<boolean | null>(null);
+  const { status, connected, snapshot } = useTsNodeStatus(node?.id);
   const [hasLoginState, setHasLoginState] = useState<boolean | null>(null);
   const [draft, setDraft] = useState<FormValues>(() => ({
     ...initTsDraft(node),
@@ -137,56 +132,26 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   const [credentialClearIntent, setCredentialClearIntent] = useState(node?.tailscaleCredentialIntent);
   const { armed, confirmTwice } = useConfirmTwice();
 
-  // 出口候选：拉状态快照（核未跑 / 无节点时为空）。connected=false 时静态提示手动填写。
-  // **原样收下当前节点的全部 peer**，不在这里筛 `exitNodeOption` —— 「没广告出口」与「不在 tailnet 里」
-  // 此前在界面上是同一种表现（都不在列表里），用户无从知道该去哪台机器上开那个开关。
-  // 筛/排/去重/禁用/注记一律下沉 `exitNodeOptions`（纯函数，有单测）。
-  useEffect(() => {
-    let cancelled = false;
-    setPeers([]);
-    setConnected(null);
-    api.server
-      .tailscaleGetStatus()
-      .then((snap) => {
-        if (cancelled) return;
-        setConnected(snap.connected);
-        setPeers(peersForTsNode(snap, node?.id));
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setPeers([]); // 非 Tauri / 失败 → 空候选，走手动填写降级。
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [node?.id]);
-
   useEffect(() => {
     const id = node?.id;
-    if (!id) return;
-    let alive = true;
-    let revision = 0;
-    const readState = (): void => {
-      const request = ++revision;
+    if (!id || !snapshot) {
       setHasLoginState(null);
-      void api.server.tailscaleStateExists([id], true).then(
-        (states) => { if (alive && request === revision) setHasLoginState(typeof states[id] === 'boolean' ? states[id] : null); },
-        () => { if (alive && request === revision) setHasLoginState(null); },
-      );
-    };
-    readState();
-    window.addEventListener('focus', readState);
-    return () => { alive = false; window.removeEventListener('focus', readState); };
-  }, [node?.id]);
+      return;
+    }
+    let alive = true;
+    void readTsLoginHints([id], useAppStore.getState().proxyStatus, snapshot).then((states) => {
+      if (alive) setHasLoginState(states[id] ?? null);
+    }).catch(() => { if (alive) setHasLoginState(null); });
+    return () => { alive = false; };
+  }, [node?.id, snapshot]);
 
+  const peers = connected ? status?.peers ?? [] : [];
   // 判据取**已保存值**而非草稿值（禁用豁免须在整个弹窗生命期内稳定，见 exitNodeOptions 头注）。
   const savedExit = node?.tailscaleSettings?.exitNode ?? '';
   const exitOpts = exitNodeOptions(peers, savedExit, {
     none: t('ts.exitNone'),
     custom: t('common.customEllipsis'),
     inUse: t('ts.exitInUse'),
-    offline: t('ts.exitOffline'),
-    notAdvertised: t('ts.exitNotAdvertised'),
   });
   // 前置代理候选：排除自身与 endpoint 类节点（判据对齐生成侧，见 `detour-options.ts`）。
   const detourOpts = endpointDetourOptions(
@@ -206,16 +171,14 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   ).map(({ value, label, disabled }) => [value, label, disabled]);
   // 桌面名称随表单草稿保存；移动端已有独立名称输入，其他字段共用 ts-spec。
   const spec: FieldSpec[] = [
-    { t: 'text', k: 'name', label: 'ts.nodeName' },
+    { t: 'text', k: 'name', label: 'ts.nodeName', hint: node ? 'ts.userspaceCoexistenceHint' : undefined },
     ...tsMainSpec(exitOpts, detourOpts, interfaceOpts, t('ts.hostnamePlaceholder')),
   ];
   const setField = (k: string, v: FormValue) => {
     setDraft((d) => ({ ...d, [k]: v }));
     setDirty(true);
   };
-  const groups = groupTsFields(desktopMeshFields(
-    [...spec, ...TS_ADV_SPEC], shellPlatformFromDataOs(), proxyModeType, node?.tailscaleSettings?.reverseMesh === true
-  ));
+  const groups = groupTsFields([...spec, ...TS_ADV_SPEC]);
 
   const requestClose = () => {
     if (!dirty) {
@@ -473,13 +436,6 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
         </div>
       )}
 
-      {node && (
-        <div className="card-sub form-inline-note" data-ts-coexistence>
-          <span>{t('ts.systemInstanceBoundary')}</span>{' '}
-          <InfoIcon tip={t('ts.userspaceCoexistenceHint')} />
-        </div>
-      )}
-
       <FormTabs
         id="ts-settings-form"
         ariaLabel={t('node.formGroup.aria')}
@@ -501,11 +457,10 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
             children: node && <>
               <MeshInboundPolicyEditor
                 idPrefix="ts"
+                protocol="tailscale"
                 value={meshPolicy}
-                systemInterfaceRequested={desktopSystemInterfaceRequested(groups.routing, proxyModeType, draft.reverseMesh === true)}
                 onChange={(next) => { setMeshPolicy(next); setDirty(true); }}
               />
-              <div className="card-sub form-inline-note">{t('meshInbound.tsBoundary')}</div>
             </> },
           { id: 'advanced', label: t('node.formGroup.advanced'), fields: groups.advanced },
         ]}

@@ -172,10 +172,7 @@ const O_FP_OPT = NODE_UTLS_OPTIONS;
  * 其余（含 `"go"`、`None`）一律**不下发该键** ⇒ 空串与显式 `go` 逐字节同结果，故只给空串一档，
  * 不给一个写进磁盘却永远不生效的 `go`（上游 `http-form.tsx:97` 也是 `!== 'go'` 才写）。
  *
- * **与 上游的一处刻意分歧**：上游 `tls-fields.tsx:TlsEngineField` 按 `window.electron.platform`
- * 隐藏非本平台的两档；Polaris 的 `ND_SPEC` 是**模块级常量**，求值发生在任何 platform 探测之前
- * （`AppShell` 的 `plugin:os|platform` 是 effect 里的异步 invoke），拿不到同步平台值 ⇒ 三档全给。
- * 安全性不依赖这道 UI 门：跨平台选错档时后端**不下发**，不会造出会 FATAL 的配置。
+ * 两端渲染器用 `tlsEngineSelectOptions` 按运行平台过滤，并保留已保存的异平台值。
  * 取值集与随包核 beta.7 schema 的 `OutboundTLSOptions.engine` enum（go/apple/windows）一致。
  */
 const O_TLS_ENGINE: readonly (readonly [string, string])[] = [
@@ -882,7 +879,6 @@ export const ND_SPEC: Record<NodeProto, NodeSpec> = {
         id: 'routing',
         fields: [
           { t: 'textarea', k: 'meshRoutes', label: 'node.field.meshRoutes', hint: 'node.field.meshRoutesHint', mono: true, rows: 3, opt: true, ph: '10.10.0.0/16' },
-          { t: 'switch', k: 'sysIface', label: 'node.field.sysIface', hint: 'node.field.sysIfaceHint' },
         ],
       },
       {
@@ -922,7 +918,6 @@ export const ND_SPEC: Record<NodeProto, NodeSpec> = {
         fields: [
           { t: 'textarea', k: 'meshRoutes', label: 'node.field.meshRoutes', hint: 'node.field.meshRoutesHint', mono: true, rows: 3, opt: true, ph: '10.10.0.0/16' },
           { t: 'switch', k: 'redirectGw', label: 'node.field.redirectGw', hint: 'node.field.redirectGwHint' },
-          { t: 'switch', k: 'sysIface', label: 'node.field.sysIface', hint: 'node.field.sysIfaceHint' },
         ],
       },
       {

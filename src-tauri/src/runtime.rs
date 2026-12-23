@@ -139,11 +139,7 @@ impl AppRuntime {
     pub fn new(config_dir: std::path::PathBuf) -> Result<Self, String> {
         let config = Arc::new(ConfigManager::new(config_dir.clone()));
         let helper = Arc::new(HelperRuntime::new(config_dir.clone()));
-        // 生产装配：注入 helper → mesh 出口路由 op 启用（真三平台 route 手术）。测试路径用 `MeshRuntime::new`（禁用 op）。
-        let mesh = Arc::new(MeshRuntime::new_with_helper(
-            config_dir.clone(),
-            helper.clone(),
-        ));
+        let mesh = Arc::new(MeshRuntime::new(config_dir.clone()));
         let stats = Arc::new(StatsRelay::default());
         let updater = Arc::new(UpdaterRuntime::new(config_dir.clone()));
         let http = Arc::new(HttpRuntime::new()?);

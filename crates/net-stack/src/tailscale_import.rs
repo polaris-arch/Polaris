@@ -187,7 +187,8 @@ pub fn parse_singbox_tailscale(
         return Err("advertise_exit_node".into());
     }
     let mut warnings = Vec::new();
-    if string(obj, "system_interface_name")?.is_some() {
+    let has_interface_name = string(obj, "system_interface_name")?.is_some();
+    if has_interface_name {
         if origin == ImportOrigin::RemoteSubscription {
             return Err("system_interface_name".into());
         }
@@ -206,6 +207,12 @@ pub fn parse_singbox_tailscale(
     let advertise_routes = cidr_array(obj, "advertise_routes")?;
     let advertise_tags = strings(obj, "advertise_tags")?;
     let system_interface = boolean(obj, "system_interface")?;
+    if system_interface == Some(true)
+        && !has_interface_name
+        && origin != ImportOrigin::RemoteSubscription
+    {
+        warnings.push(Notice::TailscaleInterface.with("system_interface"));
+    }
     let ssh_server = ssh_server(obj)?;
     let relay_server_port = port(obj, "relay_server_port")?;
     // Core treats a present zero as "enable relay on a random port"; Polaris currently omits zero.
@@ -251,7 +258,6 @@ pub fn parse_singbox_tailscale(
         ephemeral: boolean(obj, "ephemeral")?,
         advertise_routes,
         advertise_tags,
-        reverse_mesh: system_interface,
         ssh_server,
         relay_server_port,
         listen_port,

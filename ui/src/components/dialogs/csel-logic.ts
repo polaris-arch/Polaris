@@ -12,6 +12,7 @@
  */
 
 import type { ReactNode } from 'react';
+import type { NormalizedSelectOption } from './field-spec';
 import { intersectOverlayBoxes, placeAnchoredMenu, type OverlayBox } from '@/lib/overlay-position';
 
 /** 触发器/菜单矩形（视口坐标，取自 getBoundingClientRect）。 */
@@ -138,10 +139,7 @@ export function computeCselPosition(
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** 单个选项（结构类型，与 Csel.tsx 的 CselOption 结构兼容；此处定义避免 csel-logic ↔ Csel 循环依赖）。 */
-export interface CselOptionLike {
-  value: string;
-  label: string;
-  disabled?: boolean;
+export interface CselOptionLike extends NormalizedSelectOption {
   /** 下拉行第二层说明；只在菜单中显示，触发器继续保持紧凑主标签。 */
   description?: string;
   /**

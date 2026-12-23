@@ -7,12 +7,12 @@
  * 本文件锁两件事：
  *  1. 集合是**全量节点**（不是当前节点、不是当前订阅、不是可见列表）；
  *  2. 过滤口径是 `isSpeedTestable`（**不是**无脑全测）—— 结构性测不出真值的节点必须排除，
- *     否则会产出假数值（reverseMesh 走 OS default 测出直连假好值、TS-mesh-only 是公网黑洞必假超时）。
+ *     否则会产出假数值（TS-mesh-only 是公网黑洞必假超时）。
  */
 
 import { describe, it, expect } from 'vitest';
 
-import { desktopSpeedTestCaps, manualSpeedTestCaps, speedTestableIds, speedTestSystemInterfaceBlock } from './endpoint-routes';
+import { desktopSpeedTestCaps, manualSpeedTestCaps, speedTestableIds } from './endpoint-routes';
 import type { ServerConfig } from '@/contracts/types';
 
 const srv = (id: string, extra: Partial<ServerConfig> = {}): ServerConfig =>
@@ -30,29 +30,9 @@ describe('speedTestableIds：全量而非单节点', () => {
 });
 
 describe('speedTestableIds：过滤口径 = isSpeedTestable（不产假数值）', () => {
-  it('reverseMesh（system 内核接口）排除 —— 否则 dial 走 OS default 测出直连假好值', () => {
-    const servers = [srv('ok'), srv('rev', { protocol: 'wireguard', wireguardSettings: { reverseMesh: true } } as Partial<ServerConfig>)];
-    expect(speedTestableIds(servers)).toEqual(['ok']);
-  });
-
   it('custom endpoint 排除（raw-JSON 无 gate 真值）', () => {
     const servers = [srv('ok'), srv('cus', { protocol: 'custom', customSettings: { isEndpoint: true } } as Partial<ServerConfig>)];
     expect(speedTestableIds(servers)).toEqual(['ok']);
-  });
-
-  it('uses the applied takeover while running and never starts a second Tailscale', () => {
-    const servers = [
-      srv('wg', { protocol: 'wireguard', wireguardSettings: { reverseMesh: true } } as Partial<ServerConfig>),
-      srv('ts', { protocol: 'tailscale', tailscaleSettings: { reverseMesh: true, exitNode: 'exit' } } as Partial<ServerConfig>),
-    ];
-    const tun = { running: true, appliedProxyModeType: 'tun' } as const;
-    const systemProxy = { running: true, appliedProxyModeType: 'systemProxy' } as const;
-    expect(speedTestableIds(servers, desktopSpeedTestCaps(tun, 'systemProxy', 'lin'))).toEqual([]);
-    expect(speedTestableIds(servers, desktopSpeedTestCaps(systemProxy, 'tun', 'mac'))).toEqual(['wg', 'ts']);
-    expect(speedTestableIds(servers, desktopSpeedTestCaps(tun, 'tun', 'win'))).toEqual(['wg', 'ts']);
-    expect(speedTestableIds(servers, desktopSpeedTestCaps({ running: false }, 'manual', 'lin'))).toEqual(['wg']);
-    expect(speedTestableIds(servers, desktopSpeedTestCaps({ running: false }, undefined, 'lin'))).toEqual(['wg']);
-    expect(speedTestableIds(servers, manualSpeedTestCaps(true, 'android'))).toEqual(['wg', 'ts']);
   });
 
   it('TS-exit 是 **path-aware**：主核池不可用（代理没跑）时排除，可用时纳入', () => {
@@ -64,24 +44,22 @@ describe('speedTestableIds：过滤口径 = isSpeedTestable（不产假数值）
     expect(speedTestableIds(servers, { mainCorePool: true })).toEqual(['ok', 'ts']);
   });
 
-  it('uses a running managed TUN core for VPN system interfaces and permits userspace probes in other modes', () => {
+  it('legacy system preferences do not block userspace tests', () => {
+    const wg = { privateKey: '', localAddress: [], peerPublicKey: '', reverseMesh: true };
+    const ts = { reverseMesh: true, exitNode: 'exit' };
+    const userspaceIds = ['wg', 'oc', 'ovpn'];
     const servers = [
+      srv('wg', { protocol: 'wireguard', wireguardSettings: wg }),
       srv('oc', { protocol: 'openconnect', openconnectSettings: { system: true } }),
       srv('ovpn', { protocol: 'openvpn-client', openvpnClientSettings: { system: true } }),
+      srv('ts', { protocol: 'tailscale', tailscaleSettings: ts }),
     ];
-    const ids = ['oc', 'ovpn'];
-    for (const platform of ['mac', 'lin', 'win'] as const) {
-      const stoppedTun = desktopSpeedTestCaps({ running: false }, 'tun', platform);
-      expect(speedTestableIds(servers, stoppedTun)).toEqual([]);
-      for (const server of servers) {
-        expect(speedTestSystemInterfaceBlock(server, stoppedTun)).toBe('system-interface-requires-helper');
-      }
-      expect(speedTestableIds(servers, desktopSpeedTestCaps(
-        { running: true, appliedProxyModeType: 'tun' }, 'manual', platform,
-      ))).toEqual(ids);
-      expect(speedTestableIds(servers, desktopSpeedTestCaps({ running: false }, 'systemProxy', platform))).toEqual(ids);
+    expect(speedTestableIds(servers, desktopSpeedTestCaps({ running: false }))).toEqual(userspaceIds);
+    for (const appliedProxyModeType of ['tun', 'systemProxy', 'manual'] as const) {
+      const status = { running: true, appliedProxyModeType };
+      expect(speedTestableIds(servers, desktopSpeedTestCaps(status))).toEqual([...userspaceIds, 'ts']);
     }
-    expect(speedTestableIds(servers, manualSpeedTestCaps(false, 'android'))).toEqual(ids);
+    expect(speedTestableIds(servers, manualSpeedTestCaps(false, 'android'))).toEqual(userspaceIds);
   });
 
   it('iOS explicit stopped actions may prepare normal main; PC and Android retain independent eligibility', () => {

@@ -638,7 +638,6 @@ fn selector_fallback_tracks_wireguard_buildability() {
 fn custom_endpoint_carries_traffic_detects_keys() {
     use serde_json::json;
     // system 键命中
-    assert!(custom_endpoint_carries_traffic(&json!({"system": true})));
     // allowed_ips 嵌套命中
     assert!(custom_endpoint_carries_traffic(&json!({
         "peers": [{"allowed_ips": ["0.0.0.0/0"]}]
@@ -691,63 +690,10 @@ fn openvpn_full_tunnel_counts_as_carrying_traffic() {
     // 不过度纳入：纯拨号型 openvpn-client（无任何路由语义键）仍判 false，
     // 否则「过度纳入只多一次重启」会退化成「每个 OpenVPN 节点必重启」。
     assert!(!custom_endpoint_carries_traffic(&ovpn(json!({}))));
-    // openconnect 的路由语义键只有 system —— 原表已覆盖，这条钉住别在补键时把它漏掉。
-    assert!(custom_endpoint_carries_traffic(&json!({
-        "type": "openconnect", "server": "vpn.example.com:443",
-        "username": "u", "password": "p", "flavor": "anyconnect", "system": true
-    })));
     assert!(!custom_endpoint_carries_traffic(&json!({
         "type": "openconnect", "server": "vpn.example.com:443",
         "username": "u", "password": "p", "flavor": "anyconnect"
     })));
-}
-
-/// WG `reverseMesh:true` 的三态：普通 WG 放行 / WARP（带凭据）否决 / WARP（仅域名）否决。
-///
-/// 一个测试里放三条是**故意**的：把「否决」和「不过度否决」钉在同一处，
-/// 免得后人只看到 WARP 那两条 assert 就把整条 WG 腿改成恒 false —— 那会让正常 WG 的
-/// System 接入模式（子网路由 / 反向可达）整体失效，是个只有真机才暴露的静默回归。
-#[test]
-fn wg_reverse_mesh_system_vetoed_only_for_warp() {
-    fn wg_reverse_mesh(address: &str, warp_device: bool) -> ServerConfig {
-        ServerConfig {
-            id: "w".into(),
-            name: "w".into(),
-            protocol: Protocol::Wireguard,
-            address: address.into(),
-            port: 2408,
-            wireguard_settings: Some(Box::new(WireGuardSettings {
-                reverse_mesh: Some(true),
-                warp_device: warp_device.then(|| {
-                    crate::user_config::protocol_settings::WarpDevice {
-                        device_id: "d".into(),
-                        token: "t".into(),
-                    }
-                }),
-                ..Default::default()
-            })),
-            ..Default::default()
-        }
-    }
-
-    // 反向对照（**先写**）：普通 WG 的 System 接入模式必须照旧生效，否决不得收得过宽。
-    assert!(
-        mesh_uses_system_interface(&wg_reverse_mesh("vpn.example.com", false)),
-        "非 WARP 的 WG reverseMesh:true 必须仍返 true —— 收宽了就是把 System 接入模式整体废掉"
-    );
-
-    // 新注册的 WARP：带自删凭据，address 是注册响应给的裸 IP。
-    assert!(
-        !mesh_uses_system_interface(&wg_reverse_mesh("162.159.192.1", true)),
-        "WARP（warpDevice 标记）reverseMesh:true 必须被否决 —— 抢 utun ⇒ resource busy FATAL"
-    );
-
-    // 旧 / 导入 / 上游 迁移来的 WARP：无 warpDevice，只能靠端点域名兜底。
-    // 这三条腿都不经渲染端，前端的否决在此无效 —— 本用例守的就是那道口子。
-    assert!(
-        !mesh_uses_system_interface(&wg_reverse_mesh("engage.cloudflareclient.com", false)),
-        "无 warpDevice 标记的旧 WARP 必须按域名兜底否决（导入/手改/迁移绕过前端）"
-    );
 }
 
 /// 线格式必须是 camelCase —— 前端 `contracts/endpoint-force-route-report.ts` 按这几个键读。

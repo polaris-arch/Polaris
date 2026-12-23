@@ -87,8 +87,7 @@ export interface UpdateProgressManifest extends Omit<UpdateInfo, 'releaseNotes' 
  * 安装前必须告知用户的事项（后端 `update_install::InstallAdvisory` 的 key）。
  *
  * 前三者都是「OS 会拦一道，用户需要知道怎么点」——**应用内消不掉的必须提前讲清楚**：
- *  - `macosGatekeeper`：ad-hoc 签名 → 安装脚本会自动清 quarantine；万一失败需右键「打开」
- *  - `windowsSmartScreen`：无 Authenticode → 「更多信息 → 仍要运行」
+ *  - `macosGatekeeper` / `windowsSmartScreen`：提醒用户核对安装来源。
  *  - `debElevation`：即将弹 polkit 提权框（取消即真 no-op，不会留下「代理被停但没更新」的坏态）
  *
  * 第四个不是 OS 拦截，而是「这条腿没有安装程序」：

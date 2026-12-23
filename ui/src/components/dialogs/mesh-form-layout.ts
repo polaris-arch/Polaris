@@ -1,8 +1,6 @@
 import type { FieldSpec, FormValues } from './field-spec';
 import { parseNumberField } from './field-spec';
 import { defaultPortPlaceholder, type NodeProto } from './node-spec';
-import type { ProxyModeType } from '@/contracts/types';
-import type { ShellPlatform } from '@/components/screens/settings/settings-logic';
 
 /** IKEv2's blank port follows the selected transport. Other node forms keep their existing behavior. */
 export function nodeFormPort(proto: NodeProto, input: string, draft: FormValues): number | undefined {
@@ -12,43 +10,11 @@ export function nodeFormPort(proto: NodeProto, input: string, draft: FormValues)
   return port !== undefined && Number.isInteger(port) && port >= 1 && port <= 65535 ? port : undefined;
 }
 
-/** Affects availability of the switch only. The draft keeps the saved interface preference. */
-export function desktopMeshFields(
-  fields: FieldSpec[],
-  platform: ShellPlatform | undefined,
-  mode: ProxyModeType | undefined,
-  savedEnabled: boolean,
-  fieldKey: 'reverseMesh' | 'sysIface' = 'reverseMesh'
-): FieldSpec[] {
-  const unsupported = platform === 'win' && fieldKey === 'reverseMesh';
-  if (unsupported && !savedEnabled) return fields.filter((field) => field.k !== fieldKey);
-  if (!unsupported && (mode === undefined || mode === 'tun')) return fields;
-  const reason = unsupported
-    ? 'meshInbound.systemInterfaceSavedWindows'
-    : !savedEnabled
-      ? 'meshInbound.systemInterfaceTunOnly'
-      : mode === 'systemProxy' ? 'meshInbound.systemInterfaceSavedProxy' : 'meshInbound.systemInterfaceSavedManual';
-  return fields.map((field) => field.t === 'switch' && field.k === fieldKey && !field.disabled
-    ? { ...field, disabled: true, disabledHint: reason }
-    : field);
-}
-
-/** Use the same platform and protocol availability as the displayed switch. */
-export function desktopSystemInterfaceRequested(
-  fields: readonly FieldSpec[],
-  mode: ProxyModeType | undefined,
-  enabled: boolean,
-  fieldKey: 'reverseMesh' | 'sysIface' = 'reverseMesh',
-): boolean {
-  return mode === 'tun' && enabled
-    && fields.some(field => field.k === fieldKey && field.t === 'switch' && !field.disabled);
-}
-
 export type WgFormGroup = 'basic' | 'routing' | 'advanced';
 
 export const WG_FORM_GROUP_KEYS: Record<WgFormGroup, readonly string[]> = {
   basic: ['address', 'port', 'privateKey', 'localAddress', 'peerPublicKey', 'preSharedKey'],
-  routing: ['allowedIPs', 'reverseMesh', 'allowInternet', 'alwaysRouteSubnets'],
+  routing: ['allowedIPs', 'allowInternet', 'alwaysRouteSubnets'],
   advanced: ['persistentKeepalive', 'mtu', 'workers', 'reserved', 'detour', 'bindInterface', 'onDemand'],
 };
 
@@ -67,7 +33,6 @@ export type TsFormGroup = 'basic' | 'routing' | 'advanced';
 export const TS_FORM_GROUP_KEYS: Record<TsFormGroup, readonly string[]> = {
   basic: ['name', 'hostname', 'exitNode', 'exitNodeCustom'],
   routing: [
-    'reverseMesh',
     'alwaysRouteSubnets',
     'acceptRoutes',
     'routes',

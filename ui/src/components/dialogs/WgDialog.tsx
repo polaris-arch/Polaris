@@ -15,7 +15,6 @@ import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
 import { useAppStore, useEffectiveServers } from '@/store/app-store';
-import { desktopTakeoverMode } from '@/domain/endpoint-routes';
 import { api } from '@/ipc';
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import { Modal } from './Modal';
@@ -43,8 +42,7 @@ import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { editRoute } from '@/lib/staged-config';
 import { useDialogStore, type NodeAdded } from './dialog-store';
-import { desktopMeshFields, desktopSystemInterfaceRequested, groupWgFields } from './mesh-form-layout';
-import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
+import { groupWgFields } from './mesh-form-layout';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
 import { MeshInboundPolicyEditor, applyMeshInboundPolicy, meshInboundPolicyError, normalizeMeshInboundPolicy } from './MeshInboundPolicyEditor';
 
@@ -91,7 +89,6 @@ function WgForm({ instanceId, base, onAdded }: { instanceId: string; base?: Serv
   const closeInstance = useDialogStore((state) => state.closeInstance);
   const close = useCallback(() => closeInstance(instanceId), [closeInstance, instanceId]);
   const loadConfig = useAppStore((s) => s.loadConfig);
-  const proxyModeType = useAppStore((s) => desktopTakeoverMode(s.proxyStatus, s.config?.proxyModeType));
   // 展示面：组网单例槽判据必须含暂存节点，否则暂存了一个 WARP/TS 还能再建第二个。
   const servers = useEffectiveServers();
   const stagingEnabled = useStagingActive();
@@ -128,9 +125,7 @@ function WgForm({ instanceId, base, onAdded }: { instanceId: string; base?: Serv
       down: t('settings.network.interfaceDown'),
     },
   ).map(({ value, label, disabled }) => [value, label, disabled]);
-  const fields = desktopMeshFields(
-    wgSpec(draft, base, detourOpts, interfaceOpts), shellPlatformFromDataOs(), proxyModeType, base?.wireguardSettings?.reverseMesh === true
-  );
+  const fields = wgSpec(detourOpts, interfaceOpts);
 
   const onParse = () => {
     const d = parseConfToDraft(confText);
@@ -355,9 +350,8 @@ function WgForm({ instanceId, base, onAdded }: { instanceId: string; base?: Serv
               { id: 'connection', label: t('node.formGroup.connection'), fields: groups.basic },
               { id: 'routing', label: t('node.formGroup.routing'), fields: groups.routing,
                 children: !isWarpDraft(draft, base) && <MeshInboundPolicyEditor
-                  idPrefix="wg"
+                  idPrefix="wg" protocol="wireguard"
                   value={meshPolicy}
-                  systemInterfaceRequested={desktopSystemInterfaceRequested(groups.routing, proxyModeType, draft.reverseMesh === true)}
                   onChange={(next) => { setMeshPolicy(next); setDirty(true); }}
                 /> },
               { id: 'advanced', label: t('node.formGroup.advanced'), fields: groups.advanced },

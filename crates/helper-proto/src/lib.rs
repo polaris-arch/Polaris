@@ -544,15 +544,7 @@ pub enum Platform {
     /// iOS：`NEPacketTunnelProvider` + **扩展进程内** libbox（`.xcframework`）。无 helper、
     /// 无核子进程、无提权命令面；tun fd 由系统在 NE 沙箱内授予，路由/DNS 由核在 fd 内自理。
     ///
-    /// 与 [`Android`](Platform::Android) 的区别不是「同一条腿的第二个名字」：两者在**多数**
-    /// 分派点上答案确实相同（都没有 helper、都没有可指的本地端口、都没有系统代理承载物），
-    /// 但**理由不同**，且至少两处理由不同到答案的依据也不同（见 `ProxyModeType::effective_on`
-    /// 与 `mesh::mesh_system_supported_on_platform` 各自的 `Ios` 臂）。合并成一条 `Android | Ios`
-    /// 臂就是在断言「同一个理由」——那个断言在下一个人改 Android 臂时会连带把 iOS 改错。
-    ///
-    /// 与 [`Other`](Platform::Other) 的区别同 Android：`Other` 是「不知道」，`Ios` 是
-    /// 「知道，且答案写在各分派点的 Ios 臂里」——**哪怕本仓今天一个 iOS 产物都构不出来**。
-    /// 具名的意义正在于此：等到构得出的那天，答题已经发生过了，而不是靠 `Other` 顺带兜住。
+    /// 运行时按真实平台分派，见 `ProxyModeType::effective_on`，不使用桌面的 `Other` 兜底。
     Ios,
     /// 未知平台兜底（freebsd/openbsd/…）。无对应 helper 实现，按 Linux 语义保守处理
     /// （无 token 行、走 Unix 路径），避免对未鉴权对端误发 token 行。

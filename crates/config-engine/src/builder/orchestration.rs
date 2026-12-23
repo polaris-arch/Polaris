@@ -40,7 +40,24 @@ pub fn server_fingerprint(server: &crate::user_config::server_config::ServerConf
         obj.remove("updatedAt");
         obj.remove("createdAt");
         obj.remove("providerName");
-        use crate::user_config::server_config::Protocol;
+        use crate::user_config::server_config::{MeshInboundPolicy, Protocol};
+        // 关闭后保留的转发网段是编辑偏好，不得让未启用的清单制造待应用差异。
+        if matches!(&server.mesh_inbound_policy, Some(MeshInboundPolicy::Services(s)) if !s.forward)
+        {
+            obj.remove("meshInboundPolicy");
+        }
+        // 自定义端点的原 JSON 仍保留，已退役的网卡参数不产生待应用差异。
+        if server.protocol == Protocol::Custom
+            && server.custom_settings.as_ref().and_then(|s| s.is_endpoint) == Some(true)
+        {
+            if let Some(settings) = obj
+                .get_mut("customSettings")
+                .and_then(|s| s.get_mut("outbound"))
+                .and_then(|v| v.as_object_mut())
+            {
+                super::endpoints::strip_vpn_interface_fields(settings);
+            }
+        }
         if server.protocol == Protocol::Tailscale && server.on_demand == Some(false) {
             obj.remove("onDemand");
         } else if server.protocol == Protocol::MasqueClient {

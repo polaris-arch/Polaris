@@ -25,12 +25,14 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Fold } from '@/components/Fold';
 import { InfoIcon } from '@/components/InfoIcon';
+import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
 import { Csel, type CselOption } from './Csel';
 /* 规格与草稿的纯数据层住在 `./field-spec`（零 import，两个客户端共用；拆分理由见那份文件头注）。
    本文件把它**原样再导出**，故既有的 `from './FieldSpec'` 调用点一个字都不用改。 */
 import {
   normalizeSelectOptions,
   parseNumberField,
+  tlsEngineSelectOptions,
   type FieldSpec,
   type FormValue,
   type FormValues,
@@ -126,8 +128,13 @@ export function FieldRenderer({ spec, value, onChange, reality = false, tlsEngin
   const selectLabelEl = <div className="fld-l fld-l-info">{labelContents}</div>;
 
   if (spec.t === 'select') {
+    const engineOptions = spec.k === 'engine' ? tlsEngineSelectOptions(spec.options, value, shellPlatformFromDataOs()) : undefined;
+    if (engineOptions?.length === 1) return null;
+    const unavailableEngine = engineOptions?.some(([optionValue, , disabled]) => optionValue === value && disabled);
     // 传 value：当前值落在选项集外时并入选项，避免「一碰下拉就被迫改值」（见 toCselOptions 注释）。
-    const opts = toCselOptions(isUtlsField(spec.k) ? nodeUtlsOptions(spec.k === 'stlsFp', tlsFingerprints, reality, typeof value === 'string' ? value : undefined, tlsEngine) : spec.options, value, t);
+    const opts = toCselOptions(engineOptions ?? (isUtlsField(spec.k)
+      ? nodeUtlsOptions(spec.k === 'stlsFp', tlsFingerprints, reality, typeof value === 'string' ? value : undefined, tlsEngine)
+      : spec.options), value, t);
     return (
       <div className="fld">
         {selectLabelEl}
@@ -138,6 +145,7 @@ export function FieldRenderer({ spec, value, onChange, reality = false, tlsEngin
           onChange={(v) => onChange(v)}
           options={opts}
         />
+        {unavailableEngine && <p className="warn-line">{t('node.field.tlsEngineSavedUnavailable')}</p>}
         {spec.k === 'fp' && nativeUtlsUnsupported(tlsEngine, tlsFingerprints, reality) && <p className="fld-hint">{t('node.utls.engineUnsupported')}</p>}
         {isUtlsField(spec.k) && isSavedUtlsSelection(value) && <p className="fld-hint">{t('node.utls.savedHint')}</p>}
         {isUtlsField(spec.k) && <p className="fld-hint" role="status">{tlsFingerprintStatus(tlsFingerprints, t)}</p>}

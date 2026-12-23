@@ -34,7 +34,7 @@
  *
  *  1. **只走内网**：`isMeshNode(s) && !meshAllowsInternet(s)`，直接复用 `endpoint-routes.ts` 的
  *     现成谓词。**不得自造 `allowInternet === false`** —— 本仓已为那条弱判定记过一次过
- *     （`components/screens/nodes/nodes-logic.ts` 头注 #3：漏 reverseMesh 的 WG 与整条 TS 腿）。
+ *     （`components/screens/nodes/nodes-logic.ts` 头注 #3：漏掉无公网出口的 Tailscale）。
  *  2. **新鲜度**：`!proxyRunning ⇒ none`。核没跑时手里的都是缓存末帧，据陈旧快照报「隧道挂了」
  *     是误报。口径与 `tailscale-exit-warning.ts:80` 一致。
  *

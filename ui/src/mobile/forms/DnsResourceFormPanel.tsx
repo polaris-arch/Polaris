@@ -1,5 +1,6 @@
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { MobileSelect as MobileSelect } from '../MobileSelect';
+import { MobileInfo } from '../MobileInfo';
 /**
  * 移动端 **DNS 服务器 / 服务器组** 表单（新建 + 编辑，两张表一个文件，同桌面 `DnsResourceDialog.tsx`）。
  *
@@ -338,7 +339,13 @@ export function DnsServerFormPanel({
 
       {network && (
         <>
-          <div className="m-form-row">
+          {bootstrap ? (
+            <div className="m-form-row">
+              <span className="m-form-label">{tr('settings.dns.serverOutbound')}</span>
+              <span>{tr('settings.dns.outboundDirect')}</span>
+              <p className="m-form-hint">{tr('settings.dns.bootstrapDirectOnly')}</p>
+            </div>
+          ) : <div className="m-form-row">
             <label className="m-form-label" htmlFor="mdsf-outbound">
               {tr('settings.dns.serverOutbound')}
               <span className="m-form-req" aria-hidden>
@@ -348,28 +355,21 @@ export function DnsServerFormPanel({
             <MobileSelect
               id="mdsf-outbound"
               className="m-form-select"
-              value={bootstrap ? 'direct' : outbound}
-              disabled={bootstrap}
+              value={outbound}
               onChange={(e) => {
                 setOutbound(e.target.value);
                 touch();
               }}
             >
               <option value="direct">{tr('settings.dns.outboundDirect')}</option>
-              {!bootstrap && (
-                <option value="currentExit">{tr('settings.dns.outboundCurrentExit')}</option>
-              )}
-              {!bootstrap
-                && (config?.servers ?? []).map((node) => (
-                  <option key={node.id} value={`node:${node.id}`}>
-                    {tr('settings.dns.outboundNode', { name: node.name })}
-                  </option>
-                ))}
+              <option value="currentExit">{tr('settings.dns.outboundCurrentExit')}</option>
+              {(config?.servers ?? []).map((node) => (
+                <option key={node.id} value={`node:${node.id}`}>
+                  {tr('settings.dns.outboundNode', { name: node.name })}
+                </option>
+              ))}
             </MobileSelect>
-            {/* 引导服务器只能直连 —— 它要在隧道建立**之前**解析出口域名。桌面把这句挂在
-                下拉的 `data-tip` 上；触屏没有 hover ⇒ 常驻一行（§4.12）。 */}
-            {bootstrap && <p className="m-form-hint">{tr('settings.dns.bootstrapDirectOnly')}</p>}
-          </div>
+          </div>}
 
           <div className="m-form-row">
             <label className="m-form-label" htmlFor="mdsf-host">
@@ -548,9 +548,7 @@ export function DnsGroupFormPanel({
    * race 模式要至少两个**可用**成员才谈得上竞速。少于两个时它退化成单上游，
    * 而界面仍显示「竞速」—— 这句提醒就是那条退化的可见通道。
    */
-  const usableMembers = members.filter(
-    (id) => dnsServers.find((server) => server.id === id)?.enabled !== false,
-  );
+  const usableMembers = dnsServers.filter((server) => server.enabled && members.includes(server.id));
   const raceDegraded = mode === 'race' && members.length > 0 && usableMembers.length < 2;
 
   const requestClose = (): void => {
@@ -646,12 +644,13 @@ export function DnsGroupFormPanel({
       </div>
 
       <div className="m-form-row">
-        <label className="m-form-label" htmlFor="mdgf-mode">
-          {tr('settings.dns.groupMode')}
-          <span className="m-form-req" aria-hidden>
-            *
-          </span>
-        </label>
+        <MobileInfo title={tr('settings.dns.groupMode')}
+          summary={<label className="m-form-label" htmlFor="mdgf-mode">
+            {tr('settings.dns.groupMode')}
+            <span className="m-form-req" aria-hidden>*</span>
+          </label>}
+          details={tr(mode === 'race' ? 'settings.dns.groupRaceDesc' : 'settings.dns.groupFallbackDesc')}
+        />
         <MobileSelect
           id="mdgf-mode"
           className="m-form-select"
@@ -664,10 +663,7 @@ export function DnsGroupFormPanel({
           <option value="race">{tr('settings.dns.groupRace')}</option>
           <option value="fallback">{tr('settings.dns.groupFallback')}</option>
         </MobileSelect>
-        <p className="m-form-hint">
-          {tr(mode === 'race' ? 'settings.dns.groupRaceDesc' : 'settings.dns.groupFallbackDesc')}
-        </p>
-        {raceDegraded && <p className="m-form-err">{tr('settings.dns.groupRaceDegraded')}</p>}
+        {raceDegraded && <p className="m-form-hint" role="status" style={{ color: 'hsl(var(--warn))' }}>{tr('settings.dns.groupRaceDegraded')}</p>}
       </div>
 
       <div className="m-form-row">

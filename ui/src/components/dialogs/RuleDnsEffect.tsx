@@ -7,6 +7,7 @@
  */
 
 import type { TFunction } from 'i18next';
+import { InfoIcon } from '@/components/InfoIcon';
 import { BUILTIN_NETENV_DHCP_ID, probeReasonKey } from '@/domain/network-profile';
 import { Csel } from './Csel';
 import { dnsEffectLinkage, useRuleDnsEffect, type UseRuleDnsEffect } from './rule-effect-state';
@@ -43,8 +44,10 @@ export function RuleDnsEffectFields({
 }: RuleDnsEffectFieldsProps) {
   return (
     <div className="fld">
-      <div className="fld-l">{t('rules.dnsEffect')}</div>
-      <div className="card-sub">{t('rules.dnsEffectHint')}</div>
+      <div className="fld-l">
+        {t('rules.dnsEffect')}
+        <InfoIcon tip={t('rules.dnsEffectHint')} triggerLabel={t('common.viewDetails', { title: t('rules.dnsEffect') })} />
+      </div>
       <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
         <Csel
           id="rule-dns-action"

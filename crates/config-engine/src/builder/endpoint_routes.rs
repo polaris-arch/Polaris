@@ -6,19 +6,18 @@
 
 #![forbid(unsafe_code)]
 
-use polaris_helper_proto::Platform;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::builder::custom_rule_files::rule_file_base_with_prefix;
 use crate::builder::helpers::host_to_exclude_cidr;
 use crate::user_config::app_config::UserConfig;
+use crate::user_config::cidr::normalize_cidr;
 use crate::user_config::collections::{dedupe, dedupe_trim};
 use crate::user_config::dns_constants::is_sentinel_selection;
 use crate::user_config::rule::{Rule, RuleAction};
 use crate::user_config::server_config::{
     declares_mesh_routes, is_mesh_node, lands_in_endpoints, Protocol, ServerConfig,
 };
-use crate::user_config::ProxyModeType;
 
 mod mesh_route_report;
 pub use mesh_route_report::{
@@ -115,7 +114,7 @@ pub fn tailscale_forced_route_cidrs(hosts: &[String], routes: &[String]) -> Vec<
 }
 
 /// 输入表中该 TS 节点是否有至少一个合法 host（解析后判定，全非法与空值同属无 host）。
-/// 本谓词只服务规划/排序，不把 weak LastKnown 升级为 fresh Observed 或成员证明。
+/// 本谓词只服务规划和诊断，不把 weak LastKnown 升级为 fresh Observed 或成员证明。
 /// 非 TS 恒 false，即便其 id 与输入 key 相同，也不能把 TS 地址混入 WG cryptokey 路由。
 #[must_use]
 pub fn has_observed_tailnet_cidrs(
@@ -127,36 +126,20 @@ pub fn has_observed_tailnet_cidrs(
             .is_empty()
 }
 
-/// force-route **发射顺序**排序键：有观测的节点排前（`0`），无观测的排后（`1`）。
-///
-/// # 为什么必须有这个顺序
-///
-/// sing-box 的 `route.rules` 是**按规则顺序 first-match**，不是最长前缀匹配。有观测的节点发
-/// `/32`、另一节点可能显式声明 `100.64.0.0/10` —— 两者**字面不同** ⇒ 跨节点去重（`claimed_cidrs`）
-/// 一条都拦不下，两条规则都会发出去。此时 `/10` 若排在前面，它把 `/32` 那条的流量整个吃掉，
-/// 而产物里那条 `/32` 明明还在、逐条看一切正常。
-///
-/// # 为什么发射端与只读报告共用这一个 key
-///
-/// 块 0c（`builder::route`）与 [`endpoint_force_route_report`] 两处各写一次 `!has_…` 就有漏一个
-/// `!` 的机会，而漏了**不会红在任何单侧断言上** —— 报告与产物各自自洽，只是顺序相反，
-/// 于是报告说的「谁抢走了谁的段」与内核 first-match 的实际结果对不上。
-#[must_use]
-pub fn force_route_emission_order_key(
-    server: &ServerConfig,
-    observed: &ObservedTailnetAddresses,
-) -> u8 {
-    u8::from(!has_observed_tailnet_cidrs(server, observed))
+/// sing-box 按规则顺序匹配。主机位越少越优先，IPv4 /32、IPv6 /128 与热更新的
+/// 成员文件同为 0；同优先级保留配置顺序。输入已归一化。
+pub(super) fn mesh_route_host_bits(cidr: &str) -> u8 {
+    let Some((ip, prefix)) = cidr.split_once('/') else {
+        return 0;
+    };
+    let width: u8 = if ip.contains(':') { 128 } else { 32 };
+    width.saturating_sub(prefix.parse().unwrap_or_default())
 }
 
-/// System 模式内核接口固定名（TS）。原 上游 `polaris-ts`，改名 `polaris-ts`（§D.2 品牌改名）。
-pub const TS_SYSTEM_INTERFACE_NAME: &str = "polaris-ts";
-
-/// System 模式内核接口固定名（WG）。原 上游 `polaris-wg`，改名 `polaris-wg`。
-pub const WG_SYSTEM_INTERFACE_NAME: &str = "polaris-wg";
-
 fn is_catch_all(c: &str) -> bool {
-    FULL_TUNNEL_CIDRS.contains(&c.trim())
+    c.trim()
+        .split_once('/')
+        .is_some_and(|(_, mask)| mask.parse::<u8>() == Ok(0))
 }
 
 /// 剥离全网段（catch-all），仅留具体段。上游 `stripCatchAll`。
@@ -173,14 +156,13 @@ pub fn has_catch_all(cidrs: &[String]) -> bool {
 ///
 /// 三个来源，都是**配置期已知**的段（这正是 `is_mesh_protocol` / `is_mesh_node` 的判据）：
 ///  - WireGuard：`allowedIPs` 去 catch-all；WARP 没有子网广播能力，恒为空；
-///  - Tailscale：**有观测 ⇒ 观测段（`/32`、`/128`）；无观测 ⇒ tailnet 两族默认段**，再 ∪ `routes`
-///    去 catch-all。取代而非并集的完整理由见 [`ObservedTailnetAddresses`] 的「# 语义」一节；
-///  - openconnect / openvpn-client：用户在 `meshRoutes` 里显式声明的段（这两个协议的段本由服务端
-///    运行期 push、配置期不可知，故只认用户手填的那份）。
+///  - Tailscale：观测到的主机地址、MagicDNS 服务地址及显式 `routes`，不推断整段网段。
+///    见 [`ObservedTailnetAddresses`]；
+///  - 其余支持 `meshRoutes` 的协议只认用户显式声明的网段，去掉全隧道段。
 ///
 /// 非组网协议 → `[]`。
 ///
-/// `observed` 为调用方过滤后的 host 规划输入；空/全非法输入只保留显式 routes。
+/// `observed` 为调用方过滤后的 host 规划输入。
 pub fn endpoint_forced_route_cidrs(
     server: &ServerConfig,
     observed: &ObservedTailnetAddresses,
@@ -263,34 +245,6 @@ pub fn mesh_always_routes_subnets(server: &ServerConfig) -> bool {
     }
 }
 
-/// 组网节点是否启用 system 内核接口（reverseMesh）。上游 `meshUsesSystemInterface`。
-/// WG：reverseMesh（WARP 否决）；TS：reverseMesh。
-pub fn mesh_uses_system_interface(server: &ServerConfig) -> bool {
-    match server.protocol {
-        Protocol::Wireguard => {
-            // WARP 恒否决：它是 anycast 出口、不是子网路由器，不可被反向访问，system 对它无意义；
-            // 而 `system:true` 会与主 TUN / 另一 System 接口抢内核 utun →
-            // `post-start endpoint/wireguard[Cloudflare WARP]: Connect: resource busy` **FATAL**。
-            // 判据与前端 `isWarpServer` 同源（见 crate::warp）——导入配置 / 手改 config.json /
-            // 上游 迁移这三条腿不经渲染端，前端那道否决在这里挡不住。
-            if crate::warp::is_warp_server(server) {
-                return false;
-            }
-            server
-                .wireguard_settings
-                .as_ref()
-                .and_then(|w| w.reverse_mesh)
-                .unwrap_or(false)
-        }
-        Protocol::Tailscale => server
-            .tailscale_settings
-            .as_ref()
-            .and_then(|t| t.reverse_mesh)
-            .unwrap_or(false),
-        _ => false,
-    }
-}
-
 /// 组网节点是否承载全隧道默认出口（= 允许外网）。上游 `meshNodeCarriesFullTunnel`。
 pub fn mesh_node_carries_full_tunnel(server: &ServerConfig) -> bool {
     mesh_allows_internet(server)
@@ -326,43 +280,6 @@ pub fn is_mesh_node_unroutable(server: &ServerConfig) -> bool {
     } else {
         false
     }
-}
-
-/// 平台是否支持组网 System 内核接口（**允许清单**：只有 mac / linux 支持）。
-/// 上游 `meshSystemSupportedOnPlatform`。
-///
-/// **本函数与 `polaris_mesh::mesh_system_supported_on_platform` 是同一条判据的两份实现**（入参一个
-/// 是 `std::env::consts::OS` 直传串、一个是 `Platform` 枚举），两份必须同答，否则会出现「config
-/// 生成侧认为 System 可用、出口路由状态机认为不可用」这种半开状态。2026-09-04 K10 给 Android 补
-/// 禁令时两份一起改，理由（无 `CAP_NET_ADMIN`、只有一个由 `VpnService` 授予的 tun fd）见枚举版
-/// 的函数文档，此处不复述。**两份同答由 `crates/mesh/src/exit_route/tests/mod.rs` 的
-/// `mesh_system_support_agrees_with_the_platform_string_form` 逐名对拍钉死**，不再靠人记。
-///
-/// # 为什么从「禁止清单」改成「允许清单」（2026-09-05）
-///
-/// 旧写法是 `!= "win32" && != "android"` —— 一条禁止清单，于是**任何没被点名的串都得到 `true`**。
-/// 那是枚举版 `Platform::Other => true` 在字符串轴上的同一个缺陷：不认识的平台默认被当成支持，
-/// 而这条路在 Android 上导致过整个内核起不来。取舍与代价不对称的完整论证见枚举版函数文档，
-/// 此处只记两条本轴独有的事实：
-///
-/// 1. **禁止清单在这里还多一个别名洞**：本函数收的是 上游 `process.platform` 风格串
-///    （`win32` / `darwin` / `linux`），而 `std::env::consts::OS` 的原值是 `windows` / `macos`。
-///    生产入参全部经 `runtime/proxy/platform_contracts.rs::platform_tag()` 映射过（故线上未触发），
-///    但只要有一处忘了映射直传 `"windows"`，旧写法就会对 **Windows** 答 `true` —— 而 Windows 正是
-///    它想禁的那个平台。允许清单没有这个形态的洞：漏映射的结果是 `false`（安全侧）。
-/// 2. 允许清单里同时收 `"darwin"` 与 `"macos"`（以及不收 `"windows"`）不是冗余，是与
-///    [`Platform::parse`](polaris_helper_proto::Platform::parse) 的别名表对齐 —— 上面那条对拍门
-///    正是按 `parse` 的全部字面量逐名比对两份实现的。
-pub fn mesh_system_supported_on_platform(platform: &str) -> bool {
-    matches!(
-        platform.to_ascii_lowercase().as_str(),
-        "darwin" | "macos" | "linux"
-    )
-}
-
-pub fn mesh_system_interface_available(mode: ProxyModeType, platform: &str) -> bool {
-    mode.effective_on(Platform::parse(platform)).is_tun()
-        && mesh_system_supported_on_platform(platform)
 }
 
 /// 该组网节点的 force-route 段本轮是否应发射。上游 `shouldForceRouteSubnets`。
@@ -482,13 +399,6 @@ pub fn engaged_rule_targeted_server_ids(config: &UserConfig) -> BTreeSet<String>
     collect_targeted_mixed(&custom_eff, &app_eff)
 }
 
-/// Tailscale `preferred_by` 试点开关。原为 `builder::route` 的私有常量，上移为单一真值。
-///
-/// sing-box 源码确证 TS 的 `routePrefixes` 运行时动态 + 就绪窗口 nil → 组网段不归位，
-/// 故 TS 必走 `ip_cidr` 静态腿。发射端（块 0c）与只读报告都按它选腿；两处各持一份，
-/// 就会出现「报告说走 A 腿、内核吃的是 B 腿」。
-pub const TS_PREFERRED_BY_TRIAL: bool = false;
-
 /// tailnet rule-set 文件所在的目录名（`<configDir>/tailnet-rules`）。
 ///
 /// 落盘侧（`src-tauri` 的 `ProxyRuntime::tailnet_rules_dir`）今天仍各拼一次字面量 —— 已登记为
@@ -500,26 +410,17 @@ pub const TAILNET_RULES_DIR_NAME: &str = "tailnet-rules";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ForceRouteLeg {
-    /// `preferred_by`：非全隧道 WG（+ TS 试点开时）。段由内核按 endpoint 自身路由表归位，
-    /// 不产出 `ip_cidr` 字面量 ⇒ **不参与**跨节点去重。
+    /// 旧快照中的动态匹配，不能由声明推断其实际范围。
     PreferredBy,
-    /// 外化 tailnet rule-set（TS 且文件已落盘）：段值住在文件里、改了热重载 ⇒ 同样不产 `ip_cidr`。
+    /// 动态成员来自文件，手填网段仍参与统一的 inline 选路。
     ExternalRuleSet,
-    /// inline `ip_cidr` —— 唯一参与跨节点「首声明者占有」的腿。
     Inline,
 }
 
-/// 选腿。`tailnet_rule_file_exists` 由调用方做真实 `existsSync`（发射端与报告端必须问同一个目录）。
-///
-/// 顺序逐字节镜像块 0c：先 `preferred_by`，再 tailnet 文件，最后 inline。
+/// WireGuard 使用与 peer 相同的具体 allowed_ips。不能让运行中的端点是否就绪
+/// 决定同一地址发给哪个网络。
 #[must_use]
 pub fn force_route_leg(server: &ServerConfig, tailnet_rule_file_exists: bool) -> ForceRouteLeg {
-    let preferred_by = !mesh_node_carries_full_tunnel(server)
-        && (server.protocol == Protocol::Wireguard
-            || (server.protocol == Protocol::Tailscale && TS_PREFERRED_BY_TRIAL));
-    if preferred_by {
-        return ForceRouteLeg::PreferredBy;
-    }
     if server.protocol == Protocol::Tailscale && tailnet_rule_file_exists {
         return ForceRouteLeg::ExternalRuleSet;
     }
@@ -559,55 +460,18 @@ pub enum ForceRouteCoverage {
 pub struct ServerForceRoute {
     pub server_id: String,
     pub leg: ForceRouteLeg,
-    /// 本轮该节点**有没有可用的运行期观测段**（取 [`has_observed_tailnet_cidrs`]，与发射端块 0c
-    /// 的排序键同一个谓词，不是第二份判断）。
-    ///
-    /// 输入 host 可与显式 routes 同时存在；false 时仅剩声明（也可为空）。
-    /// 两个未知节点不再必然冲突，实际相同声明/host 仍按既有 first-match 语义解释。
-    /// 此位是既有规划/排序投影，不证明 freshness 或 Bound/Ready。
+    /// 有观测不改变手填网段优先级，也不证明连接已经就绪。
     pub has_observation: bool,
-    /// 本节点**实际发射**的具体段（只有 [`ForceRouteLeg::Inline`] 腿非空）。
+    /// 实际发射的 inline 段，包含挂载了成员文件的节点的手填段。
     pub emitted: Vec<String>,
-    /// 本节点走 [`ForceRouteLeg::ExternalRuleSet`] 腿时、**会写进 tailnet rule-set 文件**的那份段
-    /// （其余两条腿恒空）。
-    ///
-    /// # 为什么 `emitted` 一个字段不够
-    ///
-    /// `emitted` 的语义是「产物 `route.rules` 里那条规则自带的 `ip_cidr`」，而本腿的规则里
-    /// **根本没有 `ip_cidr`** —— 段值住在文件里、产物只剩一个路径。于是任何「本轮哪些段走组网
-    /// 节点」的消费方若只读 `emitted`，看到的恒是空集，而**自建 tailnet 的观测地址恰恰只走本腿**
-    /// （文件热重载，`ip_cidr` 字面量要重启核才能改）。这正是「覆盖组网」角标此前对自建 tailnet
-    /// 结构性不亮的成因。
-    ///
-    /// 值取 [`endpoint_forced_route_cidrs`]（= 落盘侧写文件时用的同一个函数），**不参与**跨节点
-    /// 结算：本腿既不消耗也不贡献 `claimed`（理由见 [`settle_force_route_claims`]），故「想发什么」
-    /// 与「会落盘什么」在本腿上是同一件事，不存在 `emitted` 那种「被更早声明者吸收掉一部分」的差。
+    /// 对应动态成员文件的地址，成员变化时仍由宿主热更新。
     pub external_rule_set_cidrs: Vec<String>,
     /// 被更早声明者吸收掉的段（含抢占者 id）。
     pub absorbed: Vec<AbsorbedCidr>,
     pub coverage: ForceRouteCoverage,
 }
 
-/// 本轮块 0c **实际让哪些段走组网节点**的完整并集（去重，保发射顺序）。
-///
-/// # 取材面：结算**之后**，且两条产段的腿都在内
-///
-/// - [`ForceRouteLeg::Inline`] 取 [`ServerForceRoute::emitted`] —— 结算之后真发出去的那一份。
-///   取结算**之前**的 [`endpoint_forced_route_cidrs`]（或 [`mesh_forced_route_cidrs`]）是错的：
-///   被 [`settle_force_route_claims`] 吸收掉的段本轮**没有发射**，把它算进并集，消费方（如块 1 的
-///   bypass carve）就会对一个既不走组网、也不再直连的段动手，产生真实行为变化。
-/// - [`ForceRouteLeg::ExternalRuleSet`] 取 [`ServerForceRoute::external_rule_set_cidrs`] ——
-///   段在文件里，产物读不回来，而自建 tailnet 的运行期观测地址只走这条腿。
-///
-/// # [`ForceRouteLeg::PreferredBy`] **不在**并集内（如实登记，不是遗漏）
-///
-/// 那条腿产出的是 `{preferred_by:[tag]}`，段由内核按 endpoint 自身路由表在**运行期**归位 ——
-/// 配置期这边没有一份「它到底接管了哪些段」的真值，只有「它声明了哪些段」。拿后者冒充前者
-/// 会让消费方按一个内核可能并不认的清单动手。需要覆盖这条腿的消费方得先有运行期的归位事实，
-/// 那不是本函数能给的。
-///
-/// `report` 必须来自**本轮**的结算（块 0c 的 [`settle_force_route_claims`]，或只读入口
-/// [`endpoint_force_route_report`]），不是另算一份 —— 这个函数的全部价值就在于与块 0c 同源。
+/// 实际用于组网的静态网段和成员地址。LAN 旁路与路由使用同一份规划。
 #[must_use]
 pub fn settled_force_route_cidrs(report: &EndpointForceRouteReport) -> Vec<String> {
     dedupe(report.servers.iter().flat_map(|s| {
@@ -625,10 +489,7 @@ pub fn settled_force_route_cidrs(report: &EndpointForceRouteReport) -> Vec<Strin
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EndpointForceRouteReport {
-    /// 逐节点结算，顺序 = **发射顺序** = 「谁先占」的顺序：有观测的节点整体在前，组内保持
-    /// `config.servers` 的声明顺序（见 [`force_route_emission_order_key`]）。与产物
-    /// `route.rules` 里那几条 force-route 规则的相对顺序逐项一致 —— 两者分叉，报告说的
-    /// 「谁抢走了谁的段」就与内核 first-match 的实际结果对不上。
+    /// 节点按配置顺序排列，只有前缀相同才以此顺序决定归属。
     pub servers: Vec<ServerForceRoute>,
     /// 覆盖面被吸收干净的节点 id（`coverage == AbsorbedEmpty`）。**空数组是有意义的结果**：
     /// 「本轮没有任何节点被吃干净」，不是「没算出来」。
@@ -639,11 +500,8 @@ pub struct EndpointForceRouteReport {
 
 /// 跨节点「首声明者占有」的**一次**结算。发射端（块 0c）与只读报告共用这一份实现。
 ///
-/// `claimants` 必须已按**发射顺序**排好（本函数不排序），且只含本轮真会发射 force-route 的节点。
-/// 发射顺序由 [`force_route_emission_order_key`] 定（有观测在前、组内保持声明顺序），两个调用方
-/// —— 块 0c 与 [`endpoint_force_route_report`] —— 用的是同一个 key；
-/// 每项带它的 [`ForceRouteLeg`] —— 非 `Inline` 腿既不消耗也不贡献 `claimed`
-/// （它本就不产出 inline cidr ⇒ 不会拿别人的段去撞，也不会有段被别人吸收）。
+/// 只合并归一化后相同的静态前缀。不同长度留给发射端按最长前缀排序。
+/// 成员文件独立更新，不能因一次观测就永久删掉另一个节点的静态主机路由。
 #[must_use]
 pub fn settle_force_route_claims(
     claimants: &[(&ServerConfig, ForceRouteLeg)],
@@ -655,34 +513,42 @@ pub fn settle_force_route_claims(
     let mut absorbed_count: u32 = 0;
 
     for (s, leg) in claimants {
-        let desired = endpoint_forced_route_cidrs(s, observed);
-        let mut emitted: Vec<String> = Vec::new();
-        let mut absorbed: Vec<AbsorbedCidr> = Vec::new();
-        if *leg == ForceRouteLeg::Inline {
-            for c in &desired {
-                if let Some(owner) = claimed_by.get(c) {
-                    absorbed.push(AbsorbedCidr {
-                        cidr: c.clone(),
-                        by_server_id: owner.clone(),
-                    });
-                    absorbed_count += 1;
+        let (desired, external_rule_set_cidrs) = if *leg == ForceRouteLeg::ExternalRuleSet {
+            let hosts = observed.get(&s.id).map_or(&[][..], Vec::as_slice);
+            (
+                endpoint_forced_route_cidrs(s, &ObservedTailnetAddresses::new()),
+                tailscale_forced_route_cidrs(hosts, &[]),
+            )
+        } else {
+            (endpoint_forced_route_cidrs(s, observed), Vec::new())
+        };
+        let mut emitted = Vec::new();
+        let mut absorbed = Vec::new();
+        if *leg != ForceRouteLeg::PreferredBy {
+            let normalized = desired
+                .iter()
+                .map(|raw| normalize_cidr(raw).unwrap_or_else(|| raw.clone()));
+            for cidr in dedupe(normalized) {
+                if let Some(owner) = claimed_by.get(&cidr) {
+                    if *owner != s.id {
+                        absorbed.push(AbsorbedCidr {
+                            cidr,
+                            by_server_id: owner.clone(),
+                        });
+                        absorbed_count += 1;
+                    }
                 } else {
-                    claimed_by.insert(c.clone(), s.id.clone());
-                    emitted.push(c.clone());
+                    claimed_by.insert(cidr.clone(), s.id.clone());
+                    emitted.push(cidr);
                 }
             }
         }
-        // 本腿的段写文件、不进产物 `ip_cidr` ⇒ `emitted` 恒空，而它恰是自建 tailnet 观测地址
-        // 走的那一条。单独记一份，让「本轮哪些段走组网节点」的消费方看得见它
-        // （理由见 [`ServerForceRoute::external_rule_set_cidrs`]）。
-        let external_rule_set_cidrs = if *leg == ForceRouteLeg::ExternalRuleSet {
-            desired.clone()
-        } else {
-            Vec::new()
-        };
-        let coverage = if desired.is_empty() {
+        let coverage = if desired.is_empty() && external_rule_set_cidrs.is_empty() {
             ForceRouteCoverage::NothingToRoute
-        } else if *leg != ForceRouteLeg::Inline || !emitted.is_empty() {
+        } else if !emitted.is_empty()
+            || !external_rule_set_cidrs.is_empty()
+            || *leg == ForceRouteLeg::PreferredBy
+        {
             ForceRouteCoverage::Covered
         } else {
             ForceRouteCoverage::AbsorbedEmpty
@@ -729,7 +595,7 @@ pub fn endpoint_force_route_report(
     tailnet_rules_dir: &str,
 ) -> EndpointForceRouteReport {
     let rule_targeted = engaged_rule_targeted_server_ids(config);
-    let mut claimants: Vec<(&ServerConfig, ForceRouteLeg)> = config
+    let claimants: Vec<(&ServerConfig, ForceRouteLeg)> = config
         .servers
         .iter()
         .filter(|s| is_mesh_node(s))
@@ -746,10 +612,6 @@ pub fn endpoint_force_route_report(
             (s, force_route_leg(s, file_exists))
         })
         .collect();
-    // 排成发射顺序（有观测在前）。`sort_by_key` 是**稳定**排序 ⇒ 组内保持 `config.servers` 的
-    // 声明顺序。与块 0c 用的是同一个 key，不是第二份顺序判断 —— 两处分家不会红在任何单侧断言上，
-    // 只会让报告说的「谁抢走了谁的段」与内核 first-match 的实际结果反过来。
-    claimants.sort_by_key(|(s, _)| force_route_emission_order_key(s, observed));
     settle_force_route_claims(&claimants, observed)
 }
 
@@ -775,23 +637,8 @@ fn custom_endpoint_carries_traffic(raw: &serde_json::Value) -> bool {
     }
 }
 
-/// custom-endpoint 承载流量的语义键集合。上游 `CARRY_TRAFFIC_KEYS`。
-///
-/// ⚠️ **这个集合的覆盖面由「内核支持哪些端点类型」决定，不由「写它时手边有哪些类型」决定。**
-/// 2026-08-11 补 OpenVPN 三键前，全表都是 WireGuard / Tailscale 的词汇 —— 而随包核
-/// （1.14.0-beta.12，tags 含 `with_openvpn` / `with_openconnect`）的 `$defs/Endpoint` 有 5 支：
-/// wireguard / tailscale / openconnect / openvpn-client / openvpn-server。逐支对过：
-///   · openconnect —— 路由类键只有 `system`，**原表已覆盖**；
-///   · openvpn-client —— 另有 `redirect_gateway`（OpenVPN 的全隧道开关，等价 WG 的
-///     `allowed_ips: 0.0.0.0/0`）、`redirect_private`、`route_no_pull`，**原表一个都不认**。
-///
-/// 补进来**不要求**先证明「`redirect_gateway:true` 且 `system:false` 时内核是否真独立导流」：
-/// 本判据的既定安全方向是「过度纳入只多一次重启、绝不错跳」，而漏纳入的后果写在调用点
-/// （`can_skip_restart_for_added_unreferenced` 那段）—— 走 defer 腿不重启、核继续用旧参数出网
-/// 且无任何提示。不确定时按方向站队，不是按证据强弱站队。
+/// 自定义用户态端点中影响选路的选项。
 const CARRY_TRAFFIC_KEYS: &[&str] = &[
-    "system",
-    "system_interface",
     "allowed_ips",
     "routes",
     "route_address",
@@ -835,7 +682,7 @@ fn selected_server_precludes_selector_fallback(s: &ServerConfig) -> bool {
     match s.protocol {
         Protocol::Naive => true,
         Protocol::Wireguard => {
-            crate::builder::endpoints::build_wireguard_endpoint(s, "", None, "", None).is_ok()
+            crate::builder::endpoints::build_wireguard_endpoint(s, "", None, None).is_ok()
         }
         Protocol::Tailscale => s
             .tailscale_settings

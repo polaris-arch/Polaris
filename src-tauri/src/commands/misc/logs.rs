@@ -850,6 +850,7 @@ pub async fn diagnostic_export(
     let helper_log_tail = helper_log_tail(&state, locale).await;
 
     let status = state.proxy().status();
+    let probe_seq = super::ipinfo::current_ipinfo_schedule_seq();
     // 报告里这一格必须是**核实际在跑的级别**，不是盘上写的那个。
     //
     // 直接报 `config.logLevel` 会在两种常见情形下说谎：隐私锁开着时生成侧把 info/debug 抬到了
@@ -943,6 +944,14 @@ pub async fn diagnostic_export(
             .ok()
             .and_then(|file| serde_json::from_reader(std::io::BufReader::new(file)).ok())
             .unwrap_or_default();
+    }
+    // App 的历史采样独立于 Core 管理回执。iOS 重附只有只读观察权，也能保留同代探测。
+    if state.proxy().core_generation() == status.main_generation {
+        let observed = state.proxy().ios_measurement_display_context();
+        source.exit_probe = super::ipinfo::diagnostic_exit_probe(
+            probe_seq,
+            observed.as_ref().map(|(_, epoch, ..)| epoch.as_str()),
+        );
     }
     let markdown = polaris_stats_engine::assemble_diagnostic_report_in(&source, locale);
 

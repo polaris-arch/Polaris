@@ -422,12 +422,7 @@ pub mod code {
     pub const RUNTIME_SELECTION_REJECTED: &str = "RUNTIME_SELECTION_REJECTED";
     /// This invocation was rejected by Android's permanent process metadata budget.
     pub const ANDROID_NATIVE_LEDGER_CAPACITY_CLOSED: &str = "ANDROID_NATIVE_LEDGER_CAPACITY_CLOSED";
-    /// 显式用户态入站策略遇到最终 System endpoint；OS 路径需外部防火墙。
-    pub const MESH_INBOUND_SYSTEM_INTERFACE: &str = "MESH_INBOUND_SYSTEM_INTERFACE";
-    /// Final generated endpoints request system interfaces without the managed helper runtime.
-    #[cfg(any(not(target_os = "android"), test))]
-    pub const SYSTEM_INTERFACE_REQUIRES_HELPER: &str = "SYSTEM_INTERFACE_REQUIRES_HELPER";
-    /// Android's in-process VPN core cannot own a second endpoint system interface.
+    /// Polaris runs endpoints in userspace on every platform.
     pub const SYSTEM_INTERFACE_UNSUPPORTED: &str = "SYSTEM_INTERFACE_UNSUPPORTED";
     /// 起核腿失败（就绪门判定核已死 / 就绪超时）——「启动失败」轴。
     pub const VISION_TRANSPORT_UNSUPPORTED: &str = "VISION_TRANSPORT_UNSUPPORTED";
@@ -829,9 +824,6 @@ pub trait ProxyErrorEmitter: Send + Sync {
     /// `AppHandleProxyErrorEmitter` 已持 `AppHandle`、已在 `lib.rs` setup 一次接线，扩方法**无需动 lib.rs**。
     fn schedule_exit_ip_refresh(&self, running: bool);
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn defer_exit_ip_refresh(&self);
-
     /// OS 网络变化后的恢复探测：先跑出口探测，成功后再由 command 层按旧快照/能力置信度决定是否补跑
     /// 解锁检测。与起停/热切的普通出口刷新分开，避免所有出口刷新都被误读成「网络恢复」。
     #[cfg(any(desktop, test))]
@@ -1142,11 +1134,6 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
             &self.app,
             exit_ip_refresh_delay_ms(running),
         );
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn defer_exit_ip_refresh(&self) {
-        crate::commands::misc::defer_exit_ip_refresh(&self.app);
     }
 
     #[cfg(any(desktop, test))]
@@ -1608,13 +1595,10 @@ pub struct ProxyRuntime {
     config: Arc<ConfigManager>,
     /// 提权 helper（C6-5 接线）：TUN 模式经它起停 root/SYSTEM 受管核（见 [`should_start_via_helper`](startup::should_start_via_helper)）。
     helper: Arc<HelperRuntime>,
-    /// Mesh state and macOS scoped exit routes.
     mesh: Arc<MeshRuntime>,
-    /// Keep the physical writer for this Core generation and any cleanup debt.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    scoped_exit: AsyncMutex<Option<mesh_route_report::ScopedExitAttempt>>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    scoped_exit_unconfirmed: Mutex<Option<u64>>,
+    /// A retired legacy Tailscale System Core whose routes still need readback.
+    #[cfg(any(target_os = "linux", target_os = "macos", test))]
+    legacy_mesh_exit_retirement: AsyncMutex<Option<u32>>,
     status: RwLock<ProxyStatus>,
     builtin_rule_repairs: RwLock<Vec<String>>,
     /// 运行核启动时的配置快照（待应用差集基准，上游 ProxyManager.startupSnapshot）。
@@ -2042,10 +2026,8 @@ impl ProxyRuntime {
             config,
             helper,
             mesh,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            scoped_exit: AsyncMutex::new(None),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            scoped_exit_unconfirmed: Mutex::new(None),
+            #[cfg(any(target_os = "linux", target_os = "macos", test))]
+            legacy_mesh_exit_retirement: AsyncMutex::new(None),
             status: RwLock::new(ProxyStatus::default()),
             builtin_rule_repairs: RwLock::default(),
             startup_snapshot: RwLock::new(None),

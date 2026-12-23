@@ -953,6 +953,8 @@ export const useAppStore = create<AppState>((set, get) => ({
           p.hostName === n.hostName &&
           p.ip === n.ip &&
           p.online === n.online &&
+          p.stableID === n.stableID &&
+          p.details?.canReceiveFiles === n.details?.canReceiveFiles &&
           p.exitNode === n.exitNode &&
           p.exitNodeOption === n.exitNodeOption
         );

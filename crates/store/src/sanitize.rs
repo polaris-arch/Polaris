@@ -336,7 +336,7 @@ fn object_or_remove(obj: &mut Map<String, Value>, key: &str) {
 ///
 /// Polaris 锚点 validateConfig servers 段：缺 id/name/未知协议/缺 address/port/协议必填缺失 → 剔除该节点；
 /// endpoint（WG/Tailscale）allowedIPs/routes/localAddress 非法 CIDR 丢弃保留合法；
-/// allowInternet 非 bool 删除；多个合法 Tailscale 节点均保留，System 接口冲突由生成侧判定。
+/// allowInternet 非 bool 删除；多个合法 Tailscale 节点均保留，退役旧的组网网卡字段。
 fn sanitize_servers(obj: &mut Map<String, Value>) {
     let Some(Value::Array(servers)) = obj.get_mut("servers") else {
         return;
@@ -360,7 +360,7 @@ fn sanitize_servers(obj: &mut Map<String, Value>) {
         }
         // **无地址协议** / custom 豁免 address/port；其余必须有合法 address + port∈1..=65535。
         //
-        // TS/Tor/Tailcat 的对端由协议设置定位；System TS/WG 同名接口的运行约束不属于存储清洗。
+        // TS/Tor/Tailcat 的对端由协议设置定位。
         let addressless = matches!(proto_lower.as_str(), "tailscale" | "tor" | "tailcat");
         let is_custom = proto_lower == "custom";
         if !addressless && !is_custom {
@@ -392,6 +392,19 @@ fn sanitize_servers(obj: &mut Map<String, Value>) {
             sanitize_cidr_list(map, "routes");
             sanitize_cidr_list(map, "advertiseRoutes");
             bool_or_remove(map, "allowInternet");
+        }
+        // 仅退役组网独立网卡选项，保留主 TUN、节点出站网卡和其它协议参数。
+        for key in [
+            "tailscaleSettings",
+            "wireguardSettings",
+            "openconnectSettings",
+            "openvpnClientSettings",
+            "ikev2ClientSettings",
+            "masqueClientSettings",
+        ] {
+            if let Some(Value::Object(settings)) = server.get_mut(key) {
+                polaris_config_engine::builder::endpoints::strip_vpn_interface_fields(settings);
+            }
         }
         // 缺席=存量行为；显式坏策略必须降为 block，绝不可清掉后放开入站。
         if server.get("meshInboundPolicy").is_some() {

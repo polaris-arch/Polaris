@@ -29,8 +29,6 @@
  * 规格函数的返回值（本体）× 面板渲染出来的 HTML（生产在用它）。
  */
 
-// Register the oracle's actual-close/join hook while Vitest collects this file.
-import { cssChain, measure } from '@/styles/css-oracle.test-support';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
@@ -199,7 +197,7 @@ describe('② 真渲染：三张表的字段在移动端画得出来', () => {
   });
 
   it('②-a WireGuard：`wgSpec` 的基础组字段逐个画出来了（含私钥与对端公钥）', () => {
-    const spec = wgSpec({}, undefined, [], []);
+    const spec = wgSpec([], []);
     const basicKeys = groupWgFields(spec).basic.map((f) => f.k);
     // 本体自检：分组非空且含那几个承重字段（空表会让下面的循环恒真）。
     expect(basicKeys, 'wgSpec 的基础组里没有私钥').toContain('privateKey');
@@ -283,7 +281,7 @@ describe('② 真渲染：三张表的字段在移动端画得出来', () => {
   it('②-c 编辑态的回填：存量值经生产的规格 + 生产的渲染器真的画进了输入框', () => {
     const node = wgNode();
     const draft = draftFromServer(node);
-    const fields = wgSpec(draft, node, [], []);
+    const fields = wgSpec([], []);
     const out = html(<MobileFields fields={groupWgFields(fields).basic} values={draft} onChange={() => {}} t={(k) => i18n.t(k)} />);
     expect(out, '编辑态没回填对端地址').toContain('value="203.0.113.7"');
     expect(out, '编辑态没回填端口').toContain('value="51820"');
@@ -291,7 +289,7 @@ describe('② 真渲染：三张表的字段在移动端画得出来', () => {
     expect(out, '编辑态没回填对端公钥').toContain('value="PEER-PUB="');
     // 反向对照：空草稿下这些值不该出现（否则上一条可能只是「串在规格的 placeholder 里」）。
     const empty = html(
-      <MobileFields fields={groupWgFields(wgSpec({}, undefined, [], [])).basic} values={{}} onChange={() => {}} t={(k) => i18n.t(k)} />,
+      <MobileFields fields={groupWgFields(wgSpec([], [])).basic} values={{}} onChange={() => {}} t={(k) => i18n.t(k)} />,
     );
     expect(empty, '空草稿凭空带出了存量值').not.toContain('value="203.0.113.7"');
 
@@ -309,7 +307,7 @@ describe('② 真渲染：三张表的字段在移动端画得出来', () => {
   });
 
   it('②-d 私钥那一格渲染成 `type="password"` —— 喂的是**生产那张表**，不是自造夹具', () => {
-    const spec = wgSpec({}, undefined, [], []);
+    const spec = wgSpec([], []);
     const secretKeys = spec.filter((f) => f.t === 'text' && f.secret === true).map((f) => f.k);
     expect(secretKeys, '`wgSpec` 里私钥不再是 secret —— 输入框会明文回显').toContain('privateKey');
     expect(secretKeys, '`wgSpec` 里预共享密钥不再是 secret').toContain('preSharedKey');
@@ -434,18 +432,16 @@ describe('② 真渲染：三张表的字段在移动端画得出来', () => {
     expect(html(<TsSettingsPanel instanceId="i3" serverId="ts-1" />), '空 store 下没画空态').toContain(
       tr('ts.noNode'),
     );
-    expect(html(<TsSettingsPanel instanceId="i3" serverId="ts-1" />)).not.toContain('data-ts-coexistence');
+    expect(html(<TsSettingsPanel instanceId="i3" serverId="ts-1" />)).not.toContain('mts-settings-name');
   });
 
-  it('TS coexistence guidance stays visible with routing and help closed, without mixing two accounts', async () => {
-    const css = (await cssChain('mobile')).map(item => item.css);
+  it('TS mobile editing keeps accounts separate and never offers a System interface', () => {
     const first = tsNode();
     const second = { ...tsNode(), id: 'ts-2', name: 'Second tailnet', tailscaleSettings: {
       hostname: 'second-tailnet', reverseMesh: true, authKey: 'SECOND-ACCOUNT-DO-NOT-LEAK',
     } };
-    useAppStore.setState({ servers: [{ ...first, tailscaleSettings: {
-      ...first.tailscaleSettings, reverseMesh: true,
-    } }, second] });
+    const legacy = { ...first.tailscaleSettings, reverseMesh: true };
+    useAppStore.setState({ servers: [{ ...first, tailscaleSettings: legacy }, second] });
     mirrorLiveStateIntoSsrSnapshot();
     const markup = html(<TsSettingsPanel instanceId="i3" serverId="ts-2" />);
     expect(markup).toContain('value="second-tailnet"');
@@ -453,18 +449,12 @@ describe('② 真渲染：三张表的字段在移动端画得出来', () => {
     expect(markup).not.toContain('AUTH-KEY-DO-NOT-LEAK');
     expect(markup).not.toContain('SECOND-ACCOUNT-DO-NOT-LEAK');
     expect(markup).not.toMatch(/class="m-form-btn primary"[^>]*disabled/);
-    const boundary = '[data-ts-coexistence] .m-info-summary';
-    const help = '[data-ts-coexistence] button[aria-haspopup="dialog"][aria-expanded="false"]';
-    const actual = await measure({ css, html: markup, viewport: { width: 390, height: 844 } }, [
-      { select: boundary, props: ['display', 'visibility'] },
-      { select: help, props: ['display', 'visibility'] },
-    ]);
-    expect(actual.count(boundary)).toBe(1);
-    expect(actual.get(boundary, 'visibility')).toBe('visible');
-    expect(actual.rect(boundary).height).toBeGreaterThan(0);
-    expect(actual.count(help)).toBe(1);
-    expect(actual.rect(help).height).toBeGreaterThan(0);
-  }, 30_000);
+    expect(markup).toContain('mts-settings-name');
+    const route = groupTsFields(tsMainSpec([], [], [])).routing;
+    const controls = html(<MobileFields fields={route} values={{ reverseMesh: true }} onChange={() => {}} t={tr} />);
+    expect(controls).toContain(tr('ts.acceptRoutes'));
+    expect(route.map((field) => field.k)).not.toContain('reverseMesh');
+  });
 
 });
 
@@ -730,10 +720,8 @@ describe('⑤ 喂参数那一跳：调用点交给函数的就是那条真腿', 
       none: tr('ts.exitNone'),
       custom: tr('common.customEllipsis'),
       inUse: tr('ts.exitInUse'),
-      offline: tr('ts.exitOffline'),
-      notAdvertised: tr('ts.exitNotAdvertised'),
     });
-    expect(opts.map((o) => o[0]), '出口候选里没有那台 peer —— 下面那条会在空气上跑').toContain('gate-router');
+    expect(opts.map((o) => o[0]), '出口候选里没有那台 peer —— 下面那条会在空气上跑').toContain(peers[0].ip);
     const tsHtml = html(
       <MobileFields
         fields={groupTsFields([...tsMainSpec(opts, [], []), ...TS_ADV_SPEC]).basic}
@@ -743,6 +731,8 @@ describe('⑤ 喂参数那一跳：调用点交给函数的就是那条真腿', 
       />,
     );
     expect(tsHtml, 'peer 没有被画成出口候选').toContain('gate-router');
+    expect(tsHtml).toContain('data-online="true"');
+    expect(tsHtml).toContain('data-capability="exit"');
     // 反向对照：空 peers 时画不出它（证明上一条量的是候选而不是别处的串）。
     const emptyTs = html(
       <MobileFields
@@ -750,8 +740,6 @@ describe('⑤ 喂参数那一跳：调用点交给函数的就是那条真腿', 
           none: tr('ts.exitNone'),
           custom: tr('common.customEllipsis'),
           inUse: tr('ts.exitInUse'),
-          offline: tr('ts.exitOffline'),
-          notAdvertised: tr('ts.exitNotAdvertised'),
         }), [], []), ...TS_ADV_SPEC]).basic}
         values={initTsDraft(tsNode())}
         onChange={() => {}}

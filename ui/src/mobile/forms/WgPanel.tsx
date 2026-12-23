@@ -135,7 +135,7 @@ export function WgPanel({
       down: t('settings.network.interfaceDown'),
     },
   ).map(({ value, label, disabled }) => [value, label, disabled] as SelectOption);
-  const groups = groupWgFields(wgSpec(draft, base, detourOpts, interfaceOpts));
+  const groups = groupWgFields(wgSpec(detourOpts, interfaceOpts));
 
   const onParse = (): void => {
     const parsed = parseConfToDraft(confText);

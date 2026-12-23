@@ -135,7 +135,7 @@ fn route_change_rule_sets(
         };
         let tag = tailnet_rule_file_base(&owner.endpoint);
         if let std::collections::btree_map::Entry::Vacant(entry) = rule_sets.entry(tag) {
-            let source = canonical_content(&binding.server, &history.hosts)?;
+            let source = canonical_content(&history.hosts)?;
             entry.insert(polaris_updater::sha256_hex(source.as_bytes()));
         }
     }
@@ -948,33 +948,16 @@ impl ProxyRuntime {
                 }) {
                     return None;
                 }
-                let content = canonical_content(&binding.server, initial_hosts.get(id)?).ok()?;
+                let content = canonical_content(initial_hosts.get(id)?).ok()?;
                 if read_tailnet_file(&path).as_deref() != Some(&content) {
                     return None;
                 }
                 digests.insert(tag, polaris_updater::sha256_hex(content.as_bytes()));
-                let explicit_routes = binding
-                    .server
-                    .tailscale_settings
-                    .as_ref()
-                    .map(|settings| {
-                        settings
-                            .routes
-                            .iter()
-                            .filter(|route| {
-                                polaris_config_engine::user_config::cidr::normalize_cidr(route)
-                                    .is_some()
-                            })
-                            .cloned()
-                            .collect()
-                    })
-                    .unwrap_or_default();
                 endpoints.insert(
                     binding.tag.clone(),
                     BoundTailnet {
                         id: id.clone(),
                         identity: binding.identity.clone(),
-                        explicit_routes,
                         participates: participates(&baseline.generated, mode, id, binding),
                     },
                 );

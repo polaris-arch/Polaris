@@ -42,9 +42,6 @@ use std::time::Duration;
 use polaris_config_engine::builder::custom_rule_files::build_custom_rule_files;
 #[cfg(any(not(target_os = "android"), test))]
 use polaris_config_engine::builder::custom_rule_files::is_custom_rule_orphan_file;
-use polaris_config_engine::builder::endpoint_routes::{
-    mesh_system_supported_on_platform, mesh_uses_system_interface,
-};
 use polaris_config_engine::builder::generate::dashboard_enabled_on;
 use polaris_config_engine::builder::helpers::ServerLike;
 use polaris_config_engine::builder::inbounds::{
@@ -56,16 +53,7 @@ use polaris_config_engine::builder::network_env::{
     NetworkCanaryPlan, ProbeFacts, PrunedEnvRule, ResolvedProbe,
 };
 use polaris_config_engine::builder::outbounds::required_bind_interfaces;
-use polaris_config_engine::builder::system_interfaces::endpoint_requests_system_interface;
-#[cfg(target_os = "android")]
-use polaris_config_engine::builder::system_interfaces::{
-    ensure_android_supported_endpoints, INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM,
-};
-#[cfg(not(target_os = "android"))]
-use polaris_config_engine::builder::system_interfaces::{
-    ensure_managed_system_interfaces, managed_system_interfaces,
-    INVALID_REASON_SYSTEM_INTERFACE_REQUIRES_HELPER,
-};
+use polaris_config_engine::builder::system_interfaces::INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM;
 use polaris_config_engine::builder::{
     build_id_to_tag_map, generate_sing_box_config_with_report_and_runtime_bindings,
     GenerateConfigDeps, GenerateOutcome, InvalidNode,
@@ -805,6 +793,7 @@ pub(super) fn ios_ikev2_check_configs(
     saved: &UserConfig,
     id_to_tag: &BTreeMap<String, String>,
 ) -> Vec<SingBoxConfig> {
+    use polaris_config_engine::builder::system_interfaces::endpoint_requests_system_interface;
     use polaris_config_engine::user_config::{
         auto_select,
         server_config::{is_mesh_node, Protocol},
@@ -1986,26 +1975,14 @@ impl ProxyRuntime {
         let via_helper = self.helper_execution_for_start(user_config.proxy_mode_type);
 
         // ── #159/#176 起核外层重试预算（移植 上游 `runStartWithRetry`，:859）──
-        // 起核期未就绪/退出（wintun 适配器未释放 / 双 utun 抢占 / 管理口慢绑）→ 单次即终态太脆。按预算
+        // 起核期未就绪/退出（wintun 适配器未释放 / 管理口慢绑）→ 单次即终态太脆。按预算
         // 重试：**每次尝试重解析空闲端口 + 重生成配置 = 端口重分配自愈**（osascript 授权窗口/竞态被抢占 →
         // 换口重写盘，对齐 上游 onRetry allocateProbePorts）；退避给内核留足异步回收适配器的时间。
-        // system_interface（reverseMesh）节点建第二张内核 TUN → 双 TUN 释放慢，预算放宽（见 resolve_start_retry_budget）。
         //
         // DESIGN-REVIEW(fx-proxy-a-runstart-retry-partial)：**不含** 上游 onRetry 的两条增强腿——(a) run 阶段
         //   `dependency[X] not found` 的 pruneTagsClosure 幽灵引用修正（需 config-engine gate-invalid-node 内部机制，
         //   属 config-engine 只读禁区）；(b) libcronet 缺库 strong-heal 重拷闭环（需 resourceManager.ensureCronetHealthy
         //   子系统）。二者靠现有「generate 期 invalid-node 剔除 + has_cronet 生成期报错」部分覆盖；完整移植列 review-queue。
-        // 接管方式取**本平台生效值**（[`ProxyModeType::effective_on`]）。Android 上零行为差：
-        // 合取项 `mesh_system_supported_on_platform` 是 mac/linux 允许清单，Android 不在其中 ⇒
-        // 两条腿都落默认预算。接上是为了不留需要人工复核的例外。
-        let budget = resolve_start_retry_budget(
-            user_config
-                .proxy_mode_type
-                .effective_on(self.helper.platform())
-                .is_tun(),
-            &user_config.servers,
-            platform_tag(),
-        );
         let mut attempt: u32 = 0;
         let mut retired_endpoint_retries: u32 = 0;
         // 内核闸门累计剥掉的节点 id。**必须在重试循环之外**：内核对某个节点的拒收是确定性的
@@ -2245,10 +2222,10 @@ impl ProxyRuntime {
                         return Err(StartError::coded(e, code::VISION_TRANSPORT_UNSUPPORTED));
                     }
                     if e.strip_prefix("sing-box 配置生成失败: ")
-                        == Some(polaris_config_engine::builder::mesh_inbound::SYSTEM_INTERFACE_POLICY_ERROR)
+                        == Some(INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM)
                     {
-                        self.set_error(&e, code::MESH_INBOUND_SYSTEM_INTERFACE);
-                        return Err(StartError::coded(e, code::MESH_INBOUND_SYSTEM_INTERFACE));
+                        self.set_error(&e, code::SYSTEM_INTERFACE_UNSUPPORTED);
+                        return Err(StartError::coded(e, code::SYSTEM_INTERFACE_UNSUPPORTED));
                     }
                     if e == code::LAN_GATEWAY_FORWARDING_UNCONFIRMED {
                         self.set_error(&e, code::LAN_GATEWAY_FORWARDING_UNCONFIRMED);
@@ -2284,8 +2261,8 @@ impl ProxyRuntime {
                 pruned_rule_set_tags,
                 pruned_env_rules,
                 network_canary,
-                invalid_nodes,
                 checks_run,
+                ..
             } = self.consume_gate_outcome(
                 gate,
                 &user_config,
@@ -2322,55 +2299,6 @@ impl ProxyRuntime {
                         continue;
                     }
                 }
-            }
-
-            // Check the final post-gate endpoints before any mesh ownership or core spawn. An
-            // invalid-node report alone must never turn this into a silently running direct exit.
-            #[cfg(target_os = "android")]
-            let system_guard = ensure_android_supported_endpoints(
-                singbox_config.endpoints.as_deref().unwrap_or_default(),
-            )
-            .map_err(str::to_owned);
-            #[cfg(not(target_os = "android"))]
-            let system_guard = ensure_managed_system_interfaces(
-                singbox_config.endpoints.as_deref().unwrap_or_default(),
-                managed_system_interfaces(user_config.proxy_mode_type, self.helper.platform()),
-            );
-            #[cfg(target_os = "android")]
-            let (system_code, system_reason) = (
-                code::SYSTEM_INTERFACE_UNSUPPORTED,
-                INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM,
-            );
-            #[cfg(not(target_os = "android"))]
-            let (system_code, system_reason) = (
-                code::SYSTEM_INTERFACE_REQUIRES_HELPER,
-                INVALID_REASON_SYSTEM_INTERFACE_REQUIRES_HELPER,
-            );
-            if let Err(msg) = system_guard {
-                let wrappers: Vec<ServerLikeRef<'_>> = effective_user_config
-                    .servers
-                    .iter()
-                    .map(ServerLikeRef)
-                    .collect();
-                let tags = build_id_to_tag_map(&wrappers);
-                let mut invalid_nodes = invalid_nodes;
-                for endpoint in singbox_config
-                    .endpoints
-                    .iter()
-                    .flatten()
-                    .filter(|e| endpoint_requests_system_interface(e))
-                {
-                    if let Some((id, _)) = tags.iter().find(|(_, tag)| **tag == endpoint.tag) {
-                        invalid_nodes.push(InvalidNode {
-                            id: id.clone(),
-                            tag: endpoint.tag.clone(),
-                            reason: system_reason,
-                        });
-                    }
-                }
-                self.emit_invalid_nodes(&invalid_nodes);
-                self.set_error(&msg, system_code);
-                return Err(StartError::coded(msg, system_code));
             }
 
             // Android 上 `core_binary_for_start()` **恒 Err**：核是进程内 `.so`，盘上根本没有可执行
@@ -3016,14 +2944,13 @@ impl ProxyRuntime {
                         let msg = error.message;
                         // Spawn failure releases the child lock before any
                         // retry sleep. No Child was installed on this path.
-                        if attempt <= budget.max_retries && is_retryable_start_error(&msg) {
+                        if attempt <= START_MAX_RETRIES && is_retryable_start_error(&msg) {
                             log::warn!(
                                 "sing-box spawn 失败（第 {attempt} 次，可重试）→ 预算内自动重试：{msg}"
                             );
                             // 退避期被接管 → 让位（本腿 spawn 就没成，无核可孤；不 set_error、不重试）。
                             let t_backoff = std::time::Instant::now();
-                            let superseded =
-                                self.sleep_start_backoff(&budget, attempt, my_gen).await;
+                            let superseded = self.sleep_start_backoff(attempt, my_gen).await;
                             retry_backoff_ms += t_backoff.elapsed().as_millis();
                             if superseded {
                                 return Ok(self.status());
@@ -3117,7 +3044,7 @@ impl ProxyRuntime {
                         observation,
                         tun_adapter_ever_seen,
                         attempt,
-                        budget.max_retries,
+                        START_MAX_RETRIES,
                     );
                     if verdict == TunAdapterVerdict::Proceed {
                         break (
@@ -3152,7 +3079,7 @@ impl ProxyRuntime {
                         );
                         // 同 Dead/Timeout 腿：已 `kill_core()` → 取消腿无孤儿。
                         let t_backoff = std::time::Instant::now();
-                        let superseded = self.sleep_start_backoff(&budget, attempt, my_gen).await;
+                        let superseded = self.sleep_start_backoff(attempt, my_gen).await;
                         retry_backoff_ms += t_backoff.elapsed().as_millis();
                         if superseded {
                             return Ok(self.status());
@@ -3221,13 +3148,13 @@ impl ProxyRuntime {
                         continue;
                     }
                     // #159/#176：起核期退出（CoreStartRetryError 等价，恒可重试）→ 预算内静默重起（届时
-                    // wintun 适配器/双 utun 已释放，新尝试重解析端口+重生成盘）。上面已 kill_core → 无孤儿核。
-                    if attempt <= budget.max_retries {
+                    // wintun 适配器已释放，新尝试重解析端口+重生成盘）。上面已 kill_core → 无孤儿核。
+                    if attempt <= START_MAX_RETRIES {
                         log::warn!("sing-box 起核期退出（第 {attempt} 次）→ 预算内自动重试");
                         // 退避期被接管 → 让位。**此处已 `kill_core()`**（上一行）⇒ 取消腿落的是干净终态：
                         // 无残留进程、无半启动状态（status 仍是上一稳定值，由接管方的 stop 清）。
                         let t_backoff = std::time::Instant::now();
-                        let superseded = self.sleep_start_backoff(&budget, attempt, my_gen).await;
+                        let superseded = self.sleep_start_backoff(attempt, my_gen).await;
                         retry_backoff_ms += t_backoff.elapsed().as_millis();
                         if superseded {
                             return Ok(self.status());
@@ -3272,11 +3199,11 @@ impl ProxyRuntime {
                         attempt = attempt.saturating_sub(1);
                         continue;
                     }
-                    if attempt <= budget.max_retries {
+                    if attempt <= START_MAX_RETRIES {
                         log::warn!("sing-box 起核超时（第 {attempt} 次）→ 预算内自动重试");
                         // 同 Dead 腿：已 `kill_core()` → 取消腿无孤儿。
                         let t_backoff = std::time::Instant::now();
-                        let superseded = self.sleep_start_backoff(&budget, attempt, my_gen).await;
+                        let superseded = self.sleep_start_backoff(attempt, my_gen).await;
                         retry_backoff_ms += t_backoff.elapsed().as_millis();
                         if superseded {
                             return Ok(self.status());
@@ -3571,12 +3498,6 @@ impl ProxyRuntime {
             tunnel_conflict_criteria,
             own_tunnel_interfaces,
         );
-        // Reconcile the emitted System Tailscale exit after binding the
-        // management channel to this Core generation.
-        let t_mesh_route = std::time::Instant::now();
-        self.reconcile_emitted_exit_route(my_gen).await;
-        let mesh_route_ms = t_mesh_route.elapsed().as_millis();
-        log::info!("起核耗时：mesh路由接线={mesh_route_ms}ms");
         // C7：TUN 起核尾接管系统 DNS（mac networksetup；Linux helper→resolved；Windows no-op）。
         // 门 = **TUN 模式 且 用户未关 `dnsConfig.takeoverSystemDns`**（1:1 上游 `ProxyManager.ts:1103`
         // `proxyModeType === 'tun' && config.dnsConfig?.takeoverSystemDns !== false`）。
@@ -3738,7 +3659,6 @@ impl ProxyRuntime {
             + retry_backoff_ms
             + tun_route_ms
             + system_proxy_ms
-            + mesh_route_ms
             + dns_ms;
         let total_ms = t_total.elapsed().as_millis();
         let unattributed_ms = total_ms.saturating_sub(segments_ms);
@@ -3750,7 +3670,7 @@ impl ProxyRuntime {
              spawn累计={spawn_ms}ms 就绪等待累计={ready_ms}ms \
              TUN适配器累计={tun_adapter_ms}ms 重试退避累计={retry_backoff_ms}ms \
              TUN路由校验={tun_route_ms}ms 系统代理设置={system_proxy_ms}ms \
-             mesh路由接线={mesh_route_ms}ms DNS接管={dns_ms}ms）"
+             DNS接管={dns_ms}ms）"
         );
         self.capture_ready_main(
             my_gen,
@@ -4795,27 +4715,15 @@ impl ProxyRuntime {
     }
 
     /// 起核重试退避 sleep（第 `attempt` 次失败后、下一次尝试前）。**可被取消中断**。
-    /// 指数：`delay * 2^(attempt-1)`；恒定：`delay`（对齐 上游 retry util `delay * 2^attempt`，其 attempt 0-based）。
+    /// 指数：`delay * 2^(attempt-1)`（对齐上游 retry，attempt 从 1 开始）。
     ///
     /// 返回 `true` = 退避期内被接管（用户点停止 / 更新的 start），调用方**必须立即走让位腿、不得
     /// `continue`**：再起一次核就是在接管方的核之上叠第二个进程。返回 `false` = 睡满，照常重试。
     ///
     /// 走 [`sleep_unless_superseded`](Self::sleep_unless_superseded) 而非裸 `tokio::time::sleep`：
     /// 退避是这条腿上**最长的单次阻塞**（TUN 预算下 2s→4s），裸 sleep 会把取消延迟抬到一个退避周期。
-    async fn sleep_start_backoff(
-        &self,
-        budget: &StartRetryBudget,
-        attempt: u32,
-        my_gen: u64,
-    ) -> bool {
-        let delay = if budget.exponential_backoff {
-            // attempt 1-based → 移位 attempt-1（clamp 上限防溢出，实际预算远不达）。
-            budget
-                .delay_ms
-                .saturating_mul(1u64 << (attempt.saturating_sub(1)).min(16))
-        } else {
-            budget.delay_ms
-        };
+    async fn sleep_start_backoff(&self, attempt: u32, my_gen: u64) -> bool {
+        let delay = 2_000u64.saturating_mul(1u64 << (attempt.saturating_sub(1)).min(16));
         log::info!("起核失败，将在 {delay}ms 后进行第 {} 次尝试", attempt + 1);
         if self
             .sleep_unless_superseded(my_gen, Duration::from_millis(delay))
@@ -5663,6 +5571,7 @@ impl ProxyRuntime {
             pruned_rule_set_tags,
             pruned_env_rules,
             network_canary,
+            #[cfg(any(target_os = "ios", test))]
             invalid_nodes: gate.invalid_nodes,
             checks_run: gate.checks_run,
         })
@@ -5957,6 +5866,7 @@ pub(super) struct GateRun {
     pruned_rule_set_tags: Vec<String>,
     pruned_env_rules: Vec<PrunedEnvRule>,
     network_canary: Option<NetworkCanaryPlan>,
+    #[cfg(any(target_os = "ios", test))]
     invalid_nodes: Vec<InvalidNode>,
     checks_run: u32,
 }
@@ -6240,45 +6150,7 @@ pub(super) fn cronet_lib_exists_beside_core(core: &Path, os: &str) -> bool {
     crate::runtime::core_paths::core_sidecar_path_for(core, os).is_some_and(|p| p.is_file())
 }
 
-/// 起核重试预算（上游 start-retry-policy.ts `resolveStartRetryBudget`）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct StartRetryBudget {
-    /// retry 次数（总尝试 = max_retries + 1）。
-    pub(super) max_retries: u32,
-    /// 基础退避（ms）。
-    pub(super) delay_ms: u64,
-    /// 指数退避 vs 恒定间隔。
-    pub(super) exponential_backoff: bool,
-}
-
-/// 起核重试预算（移植 上游 `resolveStartRetryBudget`，start-retry-policy.ts:26）。
-///
-/// system_interface（reverseMesh）节点在 TUN 下建第二张内核 TUN，双 TUN 同时 stop→start 时旧接口内核侧
-/// 释放慢 → 起核撞「TUN 初始化未完成」退出（macOS 双 utun 抢占）。默认 2 次+指数退避（~6s）打不过释放 →
-/// 放宽为 10 次+恒定 3s（给内核留足异步回收双 utun/适配器的时间）。Windows 禁 System（`mesh_system_
-/// supported_on_platform` false）→ reverseMesh 强制 gVisor 不建第二张 TUN、无竞态 → 沿用默认。
-pub(super) fn resolve_start_retry_budget(
-    is_tun: bool,
-    servers: &[ServerConfig],
-    platform: &str,
-) -> StartRetryBudget {
-    let has_system_interface_node = is_tun
-        && mesh_system_supported_on_platform(platform)
-        && servers.iter().any(mesh_uses_system_interface);
-    if has_system_interface_node {
-        StartRetryBudget {
-            max_retries: 10,
-            delay_ms: 3000,
-            exponential_backoff: false,
-        }
-    } else {
-        StartRetryBudget {
-            max_retries: 2,
-            delay_ms: 2000,
-            exponential_backoff: true,
-        }
-    }
-}
+const START_MAX_RETRIES: u32 = 2;
 
 /// 起核 spawn **launch** 失败是否可重试（移植 上游 retry `shouldRetry` 的 `nonRetryableErrors` 反面，:882）。
 ///

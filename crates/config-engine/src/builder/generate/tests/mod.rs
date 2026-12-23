@@ -1,5 +1,4 @@
 use super::*;
-use crate::builder::endpoint_routes::mesh_system_supported_on_platform;
 use crate::builder::outbounds::INVALID_REASON_DETOUR_CASCADE;
 use crate::user_config::dns_policy::{DnsPolicyAction, DnsServerGroup, DnsServerGroupMode};
 use crate::user_config::proxy_mode::{ProxyMode, ProxyModeType};
@@ -91,6 +90,22 @@ fn tun_ipv6_answer_preference_only_changes_the_dns_policy() {
         config.enable_ipv6 = Some(true);
         let on = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
         assert_eq!(off, on, "{platform}");
+    }
+}
+
+#[test]
+fn windows_tun_does_not_promote_magicdns_to_a_lan_resolver_or_bootstrap_exception() {
+    let mut config = base_config();
+    config.proxy_mode_type = ProxyModeType::Tun;
+    let mut deps = deps_default();
+    deps.platform = "win32".into();
+    let baseline = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
+    for address in ["100.100.100.100", "FD7A:115C:A1E0:0:0:0:0:53"] {
+        deps.lan_resolver_for_dns = Some(address.into());
+        let actual = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
+        assert_eq!(actual.dns, baseline.dns);
+        assert_eq!(actual.route, baseline.route);
+        assert_eq!(actual.outbounds, baseline.outbounds);
     }
 }
 
@@ -1798,20 +1813,38 @@ fn legacy_userspace_mesh_local_mapping_is_inbound_scoped_and_independent_of_lan_
                 generate_sing_box_config(&cfg, &BTreeMap::new(), &deps_default()).unwrap(),
             )
             .unwrap();
+            assert!(output["route"].get("local_endpoint_inbound").is_none());
             let endpoints = output["endpoints"].as_array().expect("emitted endpoints");
             assert_eq!(endpoints.len(), 1, "{protocol:?}, bypass_lan={bypass_lan}");
             let tag = endpoints[0]["tag"].as_str().unwrap();
             let route = output["route"]["rules"].as_array().unwrap();
-            assert_eq!(route[0]["action"], "sniff");
+            assert_eq!(route[0]["action"], "reject");
+            assert_eq!(route[0]["rules"][0]["inbound"], serde_json::json!([tag]));
+            assert_eq!(route[0]["rules"][1]["invert"], true);
+            assert_eq!(
+                route[0]["rules"][1]["ip_cidr"],
+                serde_json::json!(["127.0.0.1/32", "::1/128"])
+            );
             let hijack = route
                 .iter()
                 .position(|rule| {
                     rule["action"] == "hijack-dns" && rule["port"] == serde_json::json!([53])
                 })
                 .expect("generic DNS hijack must remain before legacy local route");
+            let dns_service = route
+                .iter()
+                .position(|rule| {
+                    rule["inbound"] == serde_json::json!([tag])
+                        && rule["port"] == serde_json::json!([53])
+                        && rule["outbound"] == "direct"
+                })
+                .unwrap();
+            assert!(dns_service < hijack);
             let local_index = route
                 .iter()
-                .position(|rule| rule["inbound"] == serde_json::json!([tag]))
+                .position(|rule| {
+                    rule["inbound"] == serde_json::json!([tag]) && rule.get("port").is_none()
+                })
                 .expect("legacy local fallback must be emitted for this endpoint");
             assert!(
                 hijack < local_index,
@@ -1831,8 +1864,8 @@ fn legacy_userspace_mesh_local_mapping_is_inbound_scoped_and_independent_of_lan_
                     .iter()
                     .filter(|rule| rule["inbound"] == serde_json::json!([tag]))
                     .count(),
-                1,
-                "{protocol:?}: local mapping must not turn into a broad fallback"
+                2,
+                "{protocol:?}: only DNS and local-service delivery apply"
             );
             assert!(
                 output["dns"]["rules"]
@@ -1884,7 +1917,7 @@ fn legacy_mesh_local_fallback_preserves_user_destination_reject_precedence() {
         .expect("user ::1 reject must be generated");
     let local = route
         .iter()
-        .position(|rule| rule["inbound"] == serde_json::json!([tag]))
+        .position(|rule| rule["inbound"] == serde_json::json!([tag]) && rule.get("port").is_none())
         .expect("legacy endpoint fallback must be generated");
     assert!(
         hijack < deny && deny < local,
@@ -1898,27 +1931,7 @@ fn legacy_mesh_local_fallback_preserves_user_destination_reject_precedence() {
 }
 
 #[test]
-fn legacy_mesh_local_mapping_is_absent_for_system_warp_and_unemitted_endpoints() {
-    // system 接口由 OS 承流，不可把它误判为 userspace 入站。
-    let mut system = mesh_policy_config();
-    system.proxy_mode_type = ProxyModeType::Tun;
-    system.servers[0]
-        .wireguard_settings
-        .as_mut()
-        .unwrap()
-        .reverse_mesh = Some(true);
-    let system = serde_json::to_value(
-        generate_sing_box_config(&system, &BTreeMap::new(), &deps_default()).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(system["endpoints"][0]["system"], true);
-    let system_tag = system["endpoints"][0]["tag"].as_str().unwrap();
-    assert!(system["route"]["rules"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|rule| { rule["inbound"] != serde_json::json!([system_tag]) }));
-
+fn legacy_mesh_local_mapping_is_absent_for_warp_and_unemitted_endpoints() {
     // WARP 虽同为 WG endpoint，却是全隧道出口，不是可反向访问的 mesh 节点。
     let mut warp = mesh_policy_config();
     warp.servers[0].address = "engage.cloudflareclient.com".into();
@@ -1960,9 +1973,156 @@ fn legacy_mesh_local_mapping_is_absent_for_system_warp_and_unemitted_endpoints()
 }
 
 #[test]
+fn mesh_advertised_subnets_reach_services_before_dns_and_exit_rules() {
+    use crate::user_config::server_config::{MeshInboundPolicy, TailscaleSettings};
+    let mut cfg = base_config();
+    cfg.proxy_mode_type = ProxyModeType::Tun;
+    cfg.servers.push(ServerConfig {
+        id: "router".into(),
+        name: "Subnet".into(),
+        protocol: Protocol::Tailscale,
+        tailscale_settings: Some(Box::new(TailscaleSettings {
+            advertise_routes: vec![
+                "10.20.0.0/24".into(),
+                "fd12::/64".into(),
+                "10.10.10.10/0".into(),
+                "0:0:0:0:0:0:0:0/0".into(),
+                "0.0.0.0/0".into(),
+                "::/0".into(),
+            ],
+            routes: vec!["10.30.0.0/24".into()],
+            ..Default::default()
+        })),
+        ..Default::default()
+    });
+    let mut deps = deps_default();
+    for platform in ["linux", "darwin", "win32", "ios", "android"] {
+        deps.platform = platform.into();
+        let built = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps).unwrap();
+        let route = built.route.unwrap();
+        let tag = &built.endpoints.as_ref().unwrap()[0].tag;
+        let native_host = matches!(platform, "darwin" | "ios");
+        if native_host {
+            assert!(route.local_endpoint_inbound.is_empty(), "{platform}");
+        } else {
+            assert_eq!(route.local_endpoint_inbound, [tag.as_str()]);
+        }
+        let hosts: Vec<_> = route
+            .rules
+            .iter()
+            .filter(|r| r.inbound == Some(crate::singbox::OneOrMany::Many(vec![tag.clone()])))
+            .filter_map(|r| r.override_address.as_deref())
+            .collect();
+        if native_host {
+            assert!(hosts.is_empty(), "{platform}");
+        } else {
+            assert_eq!(hosts, ["172.19.0.1", "fdfe:dcba:9876::1"], "{platform}");
+        }
+        assert_eq!(
+            serde_json::to_value(&route.rules[0]).unwrap(),
+            serde_json::json!({"inbound":[tag], "ip_cidr":["10.20.0.0/24", "fd12::/64"],
+                "network":["tcp","udp"],"action":"route","outbound":"direct"}),
+            "{platform}"
+        );
+    }
+    for (kind, routes) in [
+        ("tailscale", serde_json::json!(["10.20.0.0/24", "::/0"])),
+        ("masque-client", serde_json::json!("10.20.0.0/24")),
+    ] {
+        let mut custom = cfg.clone();
+        *custom.servers.last_mut().unwrap() = serde_json::from_value(serde_json::json!({
+            "id":"router", "name":"Subnet", "protocol":"custom",
+            "customSettings":{"isEndpoint":true, "outbound":{
+                "type":kind, "advertise_routes":routes, "system":true
+            }}
+        }))
+        .unwrap();
+        let built = generate_sing_box_config(&custom, &BTreeMap::new(), &deps).unwrap();
+        assert_eq!(
+            built.route.unwrap().rules[0].ip_cidr.as_deref().unwrap(),
+            ["10.20.0.0/24"]
+        );
+        let node = &built.endpoints.as_ref().unwrap()[0];
+        assert_eq!(node.extra["advertise_routes"], routes);
+        assert!(!node.extra.contains_key("system"));
+    }
+    cfg.servers.last_mut().unwrap().mesh_inbound_policy = Some(MeshInboundPolicy::Block);
+    let built = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps).unwrap();
+    assert_eq!(
+        built.route.unwrap().rules[0].action.as_deref(),
+        Some("reject")
+    );
+}
+
+#[test]
+fn mesh_forward_switch_only_changes_the_requested_subnets() {
+    let mut cfg = mesh_policy_config();
+    let project = |config: &UserConfig| {
+        generate_sing_box_config(config, &BTreeMap::new(), &deps_default())
+            .unwrap()
+            .route
+            .unwrap()
+            .rules
+    };
+    let original = project(&cfg);
+    let fingerprint = crate::builder::orchestration::server_fingerprint;
+    let initial = fingerprint(&cfg.servers[0]);
+    let targets = ["10.20.0.0/24", "fd12::/64"];
+    for forward in [true, false] {
+        let stored = serde_json::json!({"mode":"services","forward":forward,"targetCidrs":targets});
+        cfg.servers[0].mesh_inbound_policy = Some(serde_json::from_value(stored.clone()).unwrap());
+        assert_eq!(fingerprint(&cfg.servers[0]) != initial, forward);
+        let mut rules = project(&cfg);
+        if forward {
+            let rule = rules.remove(0);
+            assert_eq!(rule.outbound.as_deref(), Some("direct"));
+            assert_eq!(rule.ip_cidr.unwrap(), targets);
+        }
+        assert_eq!(
+            serde_json::to_value(rules).unwrap(),
+            serde_json::to_value(&original).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(&cfg.servers[0]).unwrap()["meshInboundPolicy"],
+            stored
+        );
+        let mut mq = cfg.clone();
+        mq.servers[0].protocol = Protocol::MasqueClient;
+        mq.servers[0].wireguard_settings = None;
+        let node = generate_sing_box_config(&mq, &BTreeMap::new(), &deps_default())
+            .unwrap()
+            .endpoints
+            .unwrap()
+            .remove(0);
+        assert_eq!(node.advertise_routes.is_some(), forward);
+        assert_eq!(node.on_demand.unwrap_or_default(), !forward);
+    }
+
+    // A restrictive MASQUE grant also needs a route advertisement, but not a default route.
+    cfg.servers[0].protocol = Protocol::MasqueClient;
+    cfg.servers[0].wireguard_settings = None;
+    cfg.servers[0].mesh_inbound_policy = Some(
+        serde_json::from_value(serde_json::json!({
+            "mode":"allowlist","rules":[{"sourceCidrs":["10.42.0.1/32"],"network":"udp",
+            "ports":["53"],"target":"forward","targetCidrs":["10.20.0.0/24","::/0"]}]
+        }))
+        .unwrap(),
+    );
+    let narrowed = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps_default()).unwrap();
+    assert_eq!(
+        narrowed.endpoints.unwrap()[0]
+            .advertise_routes
+            .as_deref()
+            .unwrap(),
+        ["10.20.0.0/24"]
+    );
+}
+
+#[test]
 fn mesh_policy_heads_generated_route_and_dns_with_scope_separation() {
     use crate::user_config::server_config::MeshInboundPolicy;
     let mut cfg = mesh_policy_config();
+    cfg.proxy_mode_type = ProxyModeType::Tun;
     cfg.servers[0].mesh_inbound_policy = Some(
         serde_json::from_value(serde_json::json!({
             "mode":"allowlist", "rules":[
@@ -1975,6 +2135,10 @@ fn mesh_policy_heads_generated_route_and_dns_with_scope_separation() {
     let built = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps_default()).unwrap();
     let output = serde_json::to_value(built).unwrap();
     let tag = output["endpoints"][0]["tag"].as_str().unwrap();
+    assert_eq!(
+        output["route"]["local_endpoint_inbound"],
+        serde_json::json!([tag])
+    );
     let route = output["route"]["rules"].as_array().unwrap();
     assert_eq!(route[0]["inbound"][0], tag);
     assert_eq!(route[0]["action"], "route");
@@ -2026,6 +2190,10 @@ fn mesh_policy_heads_generated_route_and_dns_with_scope_separation() {
     assert!(blocked["route"]["rules"][0].get("ip_cidr").is_none());
     let blocked_tag = blocked["endpoints"][0]["tag"].as_str().unwrap();
     assert_eq!(
+        blocked["route"]["local_endpoint_inbound"],
+        serde_json::json!([blocked_tag])
+    );
+    assert_eq!(
         blocked["route"]["rules"]
             .as_array()
             .unwrap()
@@ -2038,21 +2206,41 @@ fn mesh_policy_heads_generated_route_and_dns_with_scope_separation() {
 }
 
 #[test]
-fn mesh_policy_rejects_emitted_system_endpoint_instead_of_silent_fallback() {
+fn mesh_legacy_settings_use_userspace_and_keep_inbound_restrictions() {
     let mut cfg = mesh_policy_config();
     cfg.proxy_mode_type = ProxyModeType::Tun;
-    cfg.servers[0].mesh_inbound_policy =
-        Some(crate::user_config::server_config::MeshInboundPolicy::Block);
-    cfg.servers[0]
-        .wireguard_settings
-        .as_mut()
-        .unwrap()
-        .reverse_mesh = Some(true);
-    let err = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps_default()).unwrap_err();
+    let mut old = serde_json::to_value(&cfg.servers[0]).unwrap();
+    old["wireguardSettings"]["reverseMesh"] = serde_json::json!(true);
+    old["meshInboundPolicy"] = serde_json::json!({"mode":"block"});
+    cfg.servers[0] = serde_json::from_value(old).unwrap();
+    for id in ["ts1", "ts2"] {
+        cfg.servers.push(
+            serde_json::from_value(serde_json::json!({
+                "id":id, "name":id, "protocol":"tailscale",
+                "tailscaleSettings":{"reverseMesh":true}
+            }))
+            .unwrap(),
+        );
+    }
+    let built = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps_default()).unwrap();
+    let endpoints = built.endpoints.unwrap();
+    assert_eq!(endpoints.len(), 3);
+    for ep in &endpoints {
+        let wire = serde_json::to_value(ep).unwrap();
+        assert_ne!(wire.get("system"), Some(&serde_json::Value::Bool(true)));
+        for key in ["system_interface", "system_interface_name", "name"] {
+            assert!(wire.get(key).is_none(), "{key}");
+        }
+    }
+    let route = built.route.unwrap();
     assert_eq!(
-        err,
-        crate::builder::mesh_inbound::SYSTEM_INTERFACE_POLICY_ERROR
+        route.local_endpoint_inbound,
+        endpoints
+            .iter()
+            .map(|ep| ep.tag.as_str())
+            .collect::<Vec<_>>()
     );
+    assert_eq!(route.rules[0].action.as_deref(), Some("reject"));
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -2107,8 +2295,6 @@ fn config_with_three_endpoint_detours() -> UserConfig {
         ..Default::default()
     };
     // WARP：判据是端点域名（`domain/warp.ts` / `crate::warp::is_warp_server`），不是名字。
-    // 它同走 `build_wireguard_endpoint`，但会额外过 `downgrade_mesh` 那段后处理——
-    // 这条门顺带钉住「后处理不得把 detour 抹掉」。
     let warp = ServerConfig {
         id: "warp1".into(),
         name: "WARP".into(),
@@ -2121,7 +2307,6 @@ fn config_with_three_endpoint_detours() -> UserConfig {
             peer_public_key: Some("pub".into()),
             local_address: vec!["172.16.0.2/32".into()],
             allow_internet: Some(true),
-            reverse_mesh: Some(true),
             ..Default::default()
         })),
         ..Default::default()
@@ -2515,32 +2700,7 @@ fn mobile_dashboard_opt_in_is_ignored_while_management_api_is_available() {
 }
 
 #[test]
-fn mesh_system_unavailable_on_win32_tun() {
-    // win32 + tun → system_interface_available=false（Windows 禁 system）。
-    // TS endpoint 仍发射（gVisor 用户态），system_interface 降级（无 FATAL）。
-    let mut cfg = base_config();
-    cfg.proxy_mode_type = ProxyModeType::Tun;
-    cfg.servers[0] = ServerConfig {
-        id: "ts1".into(),
-        name: "TS".into(),
-        protocol: Protocol::Tailscale,
-        address: "".into(),
-        port: 0,
-        tailscale_settings: Some(Box::new(
-            crate::user_config::server_config::TailscaleSettings::default(),
-        )),
-        ..Default::default()
-    };
-    cfg.selected_server_id = Some("ts1".into());
-    let mut deps = deps_default();
-    deps.platform = "win32".into();
-    let result = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps).unwrap();
-    // endpoints 非空（TS endpoint 发射，win32 不阻断生成）。
-    assert!(result.endpoints.is_some(), "win32 TS endpoint 仍发射");
-}
-
-#[test]
-fn vpn_client_system_interfaces_follow_platform_and_takeover_mode() {
+fn vpn_clients_always_use_userspace_without_changing_other_options() {
     let mut cfg = base_config();
     cfg.servers = serde_json::from_value(serde_json::json!([
         {
@@ -2560,15 +2720,15 @@ fn vpn_client_system_interfaces_follow_platform_and_takeover_mode() {
     .unwrap();
     cfg.selected_server_id = Some("oc".into());
     let saved = cfg.servers.clone();
-    for (platform, mode, native) in [
-        ("linux", ProxyModeType::SystemProxy, false),
-        ("darwin", ProxyModeType::Manual, false),
-        ("win32", ProxyModeType::SystemProxy, false),
-        ("android", ProxyModeType::Tun, false),
-        ("ios", ProxyModeType::Tun, false),
-        ("linux", ProxyModeType::Tun, true),
-        ("darwin", ProxyModeType::Tun, true),
-        ("win32", ProxyModeType::Tun, true),
+    for (platform, mode) in [
+        ("linux", ProxyModeType::SystemProxy),
+        ("darwin", ProxyModeType::Manual),
+        ("win32", ProxyModeType::SystemProxy),
+        ("android", ProxyModeType::Tun),
+        ("ios", ProxyModeType::Tun),
+        ("linux", ProxyModeType::Tun),
+        ("darwin", ProxyModeType::Tun),
+        ("win32", ProxyModeType::Tun),
     ] {
         cfg.proxy_mode_type = mode;
         let mut deps = deps_default();
@@ -2576,68 +2736,18 @@ fn vpn_client_system_interfaces_follow_platform_and_takeover_mode() {
         let result = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps).unwrap();
         let endpoints = result.endpoints.unwrap();
         assert_eq!(endpoints.len(), 2);
-        for (endpoint, (kind, name, server)) in endpoints.iter().zip([
-            ("openconnect", "oc-test", "vpn.example:443"),
-            ("openvpn-client", "ov-test", "vpn.example"),
+        for (endpoint, (kind, server)) in endpoints.iter().zip([
+            ("openconnect", "vpn.example:443"),
+            ("openvpn-client", "vpn.example"),
         ]) {
             let wire = serde_json::to_value(endpoint).unwrap();
             assert_eq!(wire["type"], kind);
             assert_eq!(wire["server"], server);
-            assert_eq!(
-                wire["system"].as_bool(),
-                Some(native),
-                "{platform} {mode:?}"
-            );
-            assert_eq!(wire["name"].as_str(), native.then_some(name));
+            assert!(wire.get("system").is_none(), "{platform} {mode:?}");
+            assert!(wire.get("name").is_none());
         }
         assert_eq!(cfg.servers, saved);
     }
-}
-
-#[test]
-fn duplicate_system_tailscale_rejected_only_when_generator_can_emit_system_interfaces() {
-    let mut cfg = base_config();
-    cfg.proxy_mode_type = ProxyModeType::Tun;
-    cfg.servers = ["ts1", "ts2"]
-        .map(|id| ServerConfig {
-            id: id.into(),
-            name: id.into(),
-            protocol: Protocol::Tailscale,
-            tailscale_settings: Some(Box::new(
-                crate::user_config::server_config::TailscaleSettings {
-                    reverse_mesh: Some(true),
-                    ..Default::default()
-                },
-            )),
-            ..Default::default()
-        })
-        .into();
-    cfg.selected_server_id = Some("ts1".into());
-
-    let error = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps_default()).unwrap_err();
-    assert!(error.contains("polaris-ts"), "{error}");
-
-    cfg.proxy_mode_type = ProxyModeType::Manual;
-    let manual = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps_default()).unwrap();
-    assert_eq!(manual.endpoints.as_ref().unwrap().len(), 2);
-    assert!(manual
-        .endpoints
-        .as_ref()
-        .unwrap()
-        .iter()
-        .all(|ep| ep.system_interface != Some(true)));
-
-    cfg.proxy_mode_type = ProxyModeType::Tun;
-    let mut win = deps_default();
-    win.platform = "win32".into();
-    let windows = generate_sing_box_config(&cfg, &BTreeMap::new(), &win).unwrap();
-    assert_eq!(windows.endpoints.as_ref().unwrap().len(), 2);
-    assert!(windows
-        .endpoints
-        .as_ref()
-        .unwrap()
-        .iter()
-        .all(|ep| ep.system_interface != Some(true)));
 }
 
 #[test]
@@ -2680,33 +2790,6 @@ fn generation_preserves_saved_node_dns_preferences() {
         serde_json::to_value(&before).unwrap()
     );
     assert_eq!(result.dns.unwrap().optimistic, Some(true));
-}
-
-#[test]
-fn mesh_system_supported_excludes_win32() {
-    assert!(!mesh_system_supported_on_platform("win32"));
-    assert!(mesh_system_supported_on_platform("darwin"));
-    assert!(mesh_system_supported_on_platform("linux"));
-    assert!(!mesh_system_supported_on_platform("WIN32")); // 大小写不敏感
-                                                          // Android 禁（2026-09-04 K10）：与枚举版 `polaris_mesh::mesh_system_supported_on_platform`
-                                                          // 是同一条判据的两份实现，必须同答 —— 一边禁一边准会造出「config 生成认为 System 可用、
-                                                          // 出口路由状态机认为不可用」的半开状态。入参是 `std::env::consts::OS` 直传值。
-    assert!(!mesh_system_supported_on_platform("android"));
-    assert!(!mesh_system_supported_on_platform("ANDROID")); // 大小写不敏感，与 win32 同口径
-
-    // 2026-09-05：禁止清单 → 允许清单。未知串一律 false（枚举版 `Platform::Other` 同批改）。
-    assert!(
-        !mesh_system_supported_on_platform("freebsd"),
-        "未知平台串不得默认支持：那是枚举版 `Platform::Other => true` 在字符串轴上的同一个缺陷"
-    );
-    assert!(!mesh_system_supported_on_platform(""), "空串同属未知");
-    // 别名洞的正面钉子：`std::env::consts::OS` 的原值是 `windows`/`macos`，而本函数收的是
-    // 上游 `process.platform` 风格串。旧的禁止清单只点名 `win32`，对漏映射直传的 `"windows"`
-    // 答 true —— 那正是它想禁的平台。允许清单把这个形态一并封死。
-    assert!(!mesh_system_supported_on_platform("windows"));
-    // 与 `Platform::parse` 的别名表对齐：`macos` 与 `darwin` 同指 macOS，两个都得支持。
-    assert!(mesh_system_supported_on_platform("macos"));
-    assert!(mesh_system_supported_on_platform("DARWIN"));
 }
 
 // ══════════════════════════════════════════════════════════════════════════

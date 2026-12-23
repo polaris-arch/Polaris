@@ -101,7 +101,7 @@ async fn failed_pinned_proxy_never_falls_back_to_the_direct_result() {
     let result = bound_ipinfo_round(
         &guard,
         || async { Ok(json!({"ip":"1.1.1.1"})) },
-        || async { Err("private proxy diagnostic".into()) },
+        || async { Err(ProbeFailure::transport("private proxy diagnostic")) },
     )
     .await;
     let result = result.unwrap();
@@ -109,6 +109,51 @@ async fn failed_pinned_proxy_never_falls_back_to_the_direct_result() {
     assert!(result["proxy"].is_null());
     assert_eq!(result["proxyReachability"], "unreachable");
     assert_eq!(result["error"], "ipInfoFailed");
+    assert_eq!(result["exitProbe"], "direct=ok proxy=Transport");
+}
+
+#[tokio::test(start_paused = true)]
+async fn local_dns_failure_does_not_block_the_bound_proxy_trace() {
+    use polaris_net_stack::safe_redirect::{GuardedTarget, MinimalResponse};
+    struct Trace(u16);
+    impl HttpClient for Trace {
+        async fn fetch(&self, url: &str, init: &FetchInit) -> Result<MinimalResponse, String> {
+            assert_eq!(url, polaris_unlock::endpoints::EGRESS_TRACE_URL);
+            assert_eq!(init.max_body_bytes, Some(IPINFO_MAX_BODY));
+            Ok(MinimalResponse {
+                status: self.0,
+                location: Some("https://127.0.0.1/private".into()),
+                body: b"ip=192.0.2.8\nloc=US\n".to_vec(),
+                ..Default::default()
+            })
+        }
+
+        async fn fetch_guarded(
+            &self,
+            _: &str,
+            _: &FetchInit,
+            _: &GuardedTarget,
+        ) -> Result<MinimalResponse, String> {
+            panic!("the fixed proxy trace must not use a local DNS result")
+        }
+    }
+
+    let guard = BoundIpTestGuard(std::sync::Mutex::new(None));
+    let result = bound_ipinfo_round(
+        &guard,
+        || async { Err(ProbeFailure::Dns) },
+        || fetch_trace_ipinfo(&Trace(200)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result["proxyReachability"], "reachable");
+    assert_eq!(result["proxy"]["ip"], "192.0.2.8");
+    assert_eq!(result["exitProbe"], "direct=Dns proxy=ok");
+    assert_eq!(
+        fetch_trace_ipinfo(&Trace(302)).await,
+        Err(ProbeFailure::Http(302))
+    );
+    assert_eq!(trace_ipinfo(b"portal"), Err(ProbeFailure::Parse));
 }
 
 #[tokio::test(start_paused = true)]
@@ -207,7 +252,7 @@ async fn post_connect_proxy_request_and_retries_do_not_wait_for_direct() {
             },
             {
                 let starts = &mut starts;
-                move |attempts, _| {
+                move |attempts, cutoff| {
                     with_ipinfo_retry(
                         move || {
                             let first = starts.is_empty();
@@ -216,7 +261,7 @@ async fn post_connect_proxy_request_and_retries_do_not_wait_for_direct() {
                                 if first {
                                     tokio::time::sleep(Duration::from_secs(first_delay)).await;
                                     if !first_success {
-                                        return Err("tunnel still warming".to_string());
+                                        return Err(ProbeFailure::Connect);
                                     }
                                 }
                                 Ok(json!({ "ip": "192.0.2.2" }))
@@ -224,6 +269,7 @@ async fn post_connect_proxy_request_and_retries_do_not_wait_for_direct() {
                         },
                         attempts,
                         IPINFO_PROXY_POST_CONNECT_RETRY_MS,
+                        Some(cutoff),
                     )
                 }
             },
@@ -233,18 +279,19 @@ async fn post_connect_proxy_request_and_retries_do_not_wait_for_direct() {
         .await;
         assert_eq!(direct.unwrap()["ip"], "192.0.2.1");
         if expected_starts.is_empty() {
-            assert!(
-                proxy.is_null(),
+            assert_eq!(
+                proxy,
+                Err(ProbeFailure::Unconfirmed),
                 "uncertain native drain cannot start a legacy proxy"
             );
         } else {
-            assert_eq!(proxy["ip"], "192.0.2.2");
+            assert_eq!(proxy.as_ref().unwrap()["ip"], "192.0.2.2");
         }
         assert_eq!(starts, expected_starts);
         assert_eq!(
             published,
             expected_early
-                .map(|seconds| (Duration::from_secs(seconds), proxy))
+                .map(|seconds| (Duration::from_secs(seconds), proxy.unwrap()))
                 .into_iter()
                 .collect::<Vec<_>>()
         );
@@ -271,7 +318,7 @@ async fn post_connect_route_wait_uses_the_existing_proxy_budget() {
     )
     .await;
     assert!(direct.is_ok());
-    assert!(proxy.is_null());
+    assert_eq!(proxy, Err(ProbeFailure::Timeout));
     assert_eq!(
         started.elapsed(),
         Duration::from_millis(IPINFO_PROBE_BUDGET_MS)
@@ -361,6 +408,7 @@ fn cached_frame_with_error() -> Value {
         "proxy": { "ip": "1.1.1.1", "countryCode": "HK" },
         "updatedAt": 1,
         "error": "上一轮探测超时",
+        "exitProbe": "direct=ok proxy=Timeout",
     })
 }
 
@@ -373,6 +421,7 @@ fn cached_frame_with_error() -> Value {
 fn fold_proxy_blocked_clears_proxy_but_keeps_direct() {
     let out = fold_proxy_blocked(Some(cached_frame_with_error()), "ts-exit-device-offline");
     assert!(out["proxy"].is_null(), "已知无效的代理出口必须清空");
+    assert!(out.get("exitProbe").is_none());
     assert_eq!(
         out["direct"]["ip"],
         json!("9.9.9.9"),
@@ -567,50 +616,6 @@ fn ipinfo_retry_requires_a_real_selected_node() {
     assert!(!ipinfo_config_has_real_exit(&config(Some("missing-node"))));
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[test]
-fn ipinfo_carries_network_recovery_only_across_the_scoped_route_wait() {
-    let mut state = IpinfoState::default();
-    assert_eq!(
-        state.scoped_recovery_for_schedule(7, true, false, true),
-        None
-    );
-    assert_eq!(
-        state.scoped_recovery_for_schedule(7, true, false, false),
-        Some(false)
-    );
-
-    assert_eq!(
-        state.scoped_recovery_for_schedule(7, true, true, true),
-        None
-    );
-    assert_eq!(
-        state.scoped_recovery_for_schedule(7, true, false, true),
-        None
-    );
-    assert_eq!(
-        state.scoped_recovery_for_schedule(7, true, false, false),
-        Some(true)
-    );
-    assert_eq!(
-        state.scoped_recovery_for_schedule(7, true, false, false),
-        Some(false)
-    );
-
-    assert_eq!(
-        state.scoped_recovery_for_schedule(7, true, true, true),
-        None
-    );
-    assert_eq!(
-        state.scoped_recovery_for_schedule(8, false, false, false),
-        Some(false)
-    );
-    assert_eq!(
-        state.scoped_recovery_for_schedule(8, true, false, false),
-        Some(false)
-    );
-}
-
 #[test]
 fn exit_recovery_unlock_gate_requires_a_reachable_current_exit() {
     let unreachable = json!({
@@ -696,12 +701,12 @@ type Calls = std::rc::Rc<std::cell::Cell<usize>>;
 fn flaky_attempt(
     calls: Calls,
     fail_times: usize,
-) -> impl FnMut() -> std::future::Ready<Result<Value, String>> {
+) -> impl FnMut() -> std::future::Ready<ProbeResult> {
     move || {
         let n = calls.get();
         calls.set(n + 1);
         std::future::ready(if n < fail_times {
-            Err(format!("第 {} 次失败", n + 1))
+            Err(ProbeFailure::Http(501 + u16::try_from(n).unwrap()))
         } else {
             Ok(json!({ "ip": "203.0.113.1" }))
         })
@@ -716,6 +721,7 @@ async fn retry_stops_at_first_success() {
         flaky_attempt(calls.clone(), 0),
         IPINFO_DIRECT_ATTEMPTS,
         IPINFO_DIRECT_RETRY_MS,
+        None,
     )
     .await;
     assert!(out.is_ok(), "首次成功却回了失败");
@@ -736,6 +742,7 @@ async fn retry_recovers_from_transient_failure() {
         flaky_attempt(calls.clone(), 2),
         IPINFO_DIRECT_ATTEMPTS,
         IPINFO_DIRECT_RETRY_MS,
+        None,
     )
     .await;
     assert!(
@@ -754,11 +761,12 @@ async fn retry_exhausts_budget_and_reports_last_error() {
         flaky_attempt(calls.clone(), usize::MAX),
         IPINFO_PROXY_ATTEMPTS,
         IPINFO_PROXY_RETRY_MS,
+        None,
     )
     .await;
     assert_eq!(
         out.unwrap_err(),
-        "第 2 次失败",
+        ProbeFailure::Http(502),
         "应冒泡**最后**一次的错误（回首次错会把「一直没好」误报成「一开始没好」）"
     );
     assert_eq!(
@@ -782,10 +790,11 @@ async fn retry_is_capped_by_the_total_budget() {
         flaky_attempt(calls.clone(), usize::MAX),
         IPINFO_PROXY_POST_CONNECT_ATTEMPTS,
         IPINFO_PROXY_POST_CONNECT_RETRY_MS,
+        Some(started + Duration::from_millis(IPINFO_PROBE_BUDGET_MS)),
     )
     .await;
     let elapsed = started.elapsed();
-    assert!(out.is_err(), "全程失败却回了成功");
+    assert_eq!(out, Err(ProbeFailure::Http(503)));
     assert!(
         elapsed <= Duration::from_millis(IPINFO_PROBE_BUDGET_MS),
         "跑过了总预算（{elapsed:?}）⇒ 在飞窗口无界拉长，peek 型消费方（托盘/水合腿）跟着空更久"
@@ -1094,7 +1103,13 @@ async fn stale_probe_leg_must_not_overwrite_newer_leg() {
         inbound: crate::runtime::proxy::LocalInbound::ProbeProxy,
     };
     let proxy = json!({ "ip": "7.7.7.7", "countryCode": "SG" });
-    let mut early = ipinfo_snapshot(&status, Some(&local), Some("fallback"), None, proxy.clone());
+    let mut early = ipinfo_snapshot(
+        &status,
+        Some(&local),
+        Some("fallback"),
+        None,
+        Ok(proxy.clone()),
+    );
     early["loading"] = json!(true);
     let early_frame = commit_ipinfo_snapshot(landed, landed_seq, &early).unwrap();
     assert!(early_frame["revision"].as_u64() > manual_frame["revision"].as_u64());
@@ -1111,12 +1126,17 @@ async fn stale_probe_leg_must_not_overwrite_newer_leg() {
         Some(&local),
         Some("fallback"),
         Some(Ok(json!({ "ip": "9.9.9.9", "countryCode": "CN" }))),
-        proxy,
+        Ok(proxy),
     );
     let final_frame = commit_ipinfo_snapshot(landed, landed_seq, &complete).unwrap();
     assert!(final_frame["revision"].as_u64() > early_frame["revision"].as_u64());
     assert_eq!(final_frame["proxy"], early_frame["proxy"]);
     assert_eq!(final_frame["direct"]["ip"], "9.9.9.9");
+    let report = diagnostic_exit_probe(landed_seq, None).unwrap();
+    assert!(diagnostic_exit_probe(landed_seq - 1, None).is_none());
+    assert!(diagnostic_exit_probe(landed_seq, Some("other")).is_none());
+    assert!(report.ends_with("Z direct=ok proxy=ok"));
+    assert!(!report.contains("9.9.9.9"));
     assert_eq!(
         final_frame,
         peek_ipinfo_snapshot(),
@@ -1124,9 +1144,19 @@ async fn stale_probe_leg_must_not_overwrite_newer_leg() {
     );
     assert!(finish_scheduled_probe(new_ticket, None).is_none());
 
+    let mut observed = complete.clone();
+    observed["iosMeasurementEpoch"] = json!("observed");
+    commit_ipinfo_snapshot(landed, landed_seq, &observed).unwrap();
+    assert_eq!(
+        diagnostic_exit_probe(landed_seq, Some("observed")),
+        Some(report)
+    );
+    assert!(diagnostic_exit_probe(landed_seq, None).is_none());
+
     // 停核同步清代理并写缓存，旧在飞探测不能在新版后落地。
     let (stop_ticket, stopped) = declare_scheduled_refresh(0);
     assert!(stopped["proxy"].is_null());
+    assert!(diagnostic_exit_probe(stop_ticket, Some("observed")).is_none());
     assert_eq!(stopped, peek_ipinfo_snapshot());
     assert_eq!(stopped, cached_snapshot());
     assert!(stopped["revision"].as_u64() > final_frame["revision"].as_u64());
@@ -1207,10 +1237,11 @@ async fn stale_probe_leg_must_not_overwrite_newer_leg() {
             let _ = with_ipinfo_retry(
                 || async {
                     attempts.set(attempts.get() + 1);
-                    Err("test response".to_owned())
+                    Err(ProbeFailure::Transport)
                 },
                 IPINFO_PROXY_POST_CONNECT_ATTEMPTS,
                 IPINFO_PROXY_POST_CONNECT_RETRY_MS,
+                None,
             )
             .await;
             panic!("a superseded task completed its retry budget");

@@ -66,6 +66,7 @@ import {
   isMeshTunnelNodeProtocol,
   meshTunnelNodeProtocols,
   nodeFieldGroup,
+  nodeFormGroups,
   protosInGroup,
   type NodeFieldGroupId,
   type NodeProto,
@@ -89,7 +90,7 @@ import { FormGroup } from './FormGroup';
 import { FormSheet } from './FormSheet';
 import { useMobileFormStore } from './form-store';
 import type { NodeAdded } from '@/components/dialogs/dialog-store';
-import { expandedNodeFormGroups, initialNodeFormGroups, mobileNodeFormGroups } from './node-form-visibility';
+import { expandedNodeFormGroups, initialNodeFormGroups } from './node-form-visibility';
 
 const NODE_PROTOS = new Set<string>(PROTO_OPTIONS.map(([p]) => p));
 function isNodeProto(p: string): p is NodeProto {
@@ -276,7 +277,7 @@ export function NodeFormPanel({
     }
   };
 
-  const groups = useMemo(() => mobileNodeFormGroups(proto), [proto]);
+  const groups = useMemo(() => nodeFormGroups(proto), [proto]);
 
   /* 协议下拉的分组。组网隧道入口只列隧道那两个 —— 两套入口互斥，编辑时也沿用节点所属入口
      （同桌面：不把 OpenConnect/OpenVPN 混回普通协议分类）。 */
@@ -479,10 +480,10 @@ export function NodeFormPanel({
       if (codecGroup !== null) revealGroup(codecGroup);
       const detail =
         e instanceof ProtoCodecError
-          ? t(`node.codecError.${e.code}`, e.code === 'customJsonInvalid' ? {} : { detail: e.detail ?? '' })
-          : e instanceof IpcError
-            ? t('errors.operationFailed')
-            : t('errors.operationFailed');
+          ? e.code === 'systemInterfaceUnsupported'
+            ? t('errors.systemInterfaceUnsupported')
+            : t(`node.codecError.${e.code}`, e.code === 'customJsonInvalid' ? {} : { detail: e.detail ?? '' })
+          : t('errors.operationFailed');
       setNotice({ tone: 'err', text: `${t('common.saveFailed')}${t('common.colon')}${detail}` });
     } finally {
       if (hasInstance(instanceId)) setSubmitting(false);

@@ -31,6 +31,7 @@ import { useId, useState, type ReactElement } from 'react';
 import {
   normalizeSelectOptions,
   parseNumberField,
+  tlsEngineSelectOptions,
   type FieldSpec,
   type FormValue,
   type FormValues,
@@ -51,7 +52,6 @@ export const MOBILE_FIELD_HINT_SUMMARIES: Readonly<Record<string, string>> = {
   'node.field.certPinHint': 'mobileHelp.certPin',
   'node.field.noParrotHint': 'mobileHelp.noParrot',
   'node.field.spoofMethodHint': 'mobileHelp.spoofMethod',
-  'node.field.tlsEngineHint': 'mobileHelp.tlsEngine',
   'node.field.tlsFragmentHint': 'mobileHelp.tlsFragment',
   'node.field.meshRoutesHint': 'mobileHelp.meshRoutes',
   'node.field.extraJsonHint': 'mobileHelp.extraJson',
@@ -63,9 +63,7 @@ export const MOBILE_FIELD_HINT_SUMMARIES: Readonly<Record<string, string>> = {
   'node.field.derpServersHint': 'mobileHelp.derpServers',
   'node.onDemandHint': 'mobileHelp.onDemand',
   'wg.detourHint': 'mobileHelp.wgDetour',
-  'wg.reverseMeshHint': 'mobileHelp.reverseMesh',
   'ts.detourHint': 'mobileHelp.tsDetour',
-  'ts.reverseMeshHint': 'mobileHelp.reverseMesh',
   'ts.listenPortHint': 'mobileHelp.tsListenPort',
   'ts.resolveByNameHint': 'mobileHelp.tsResolveByName',
 };
@@ -89,7 +87,7 @@ const VISIBLE_FIELD_HINTS = new Set([
 ]);
 
 /** 一个字段。`switch` 以 `never` 兜底 —— 描述符加一支而这里没补 case ⇒ 编译不过。 */
-export function MobileField({ spec, value, onChange, t, reality = false, tlsEngine }: MobileFieldProps): ReactElement {
+export function MobileField({ spec, value, onChange, t, reality = false, tlsEngine }: MobileFieldProps): ReactElement | null {
   const fid = useId();
   const [secretVisible, setSecretVisible] = useState(false);
   const tlsFingerprints = useTlsFingerprints(isUtlsField(spec.k));
@@ -140,24 +138,29 @@ export function MobileField({ spec, value, onChange, t, reality = false, tlsEngi
       );
     }
     case 'select': {
+      const engineOptions = spec.k === 'engine' ? tlsEngineSelectOptions(spec.options, value) : undefined;
+      if (engineOptions?.length === 1) return null;
+      const unavailableEngine = engineOptions?.some(([optionValue, , disabled]) => optionValue === value && disabled);
+      const options = normalizeSelectOptions(engineOptions ?? (isUtlsField(spec.k)
+        ? nodeUtlsOptions(spec.k === 'stlsFp', tlsFingerprints, reality, typeof value === 'string' ? value : undefined, tlsEngine)
+        : spec.options), value, t);
       return (
         <div className="m-form-row">
           {fieldLabel}
-          {/* 「点分键才翻译」与「未知当前值并入首位」两条判据走**共用**的
-              `normalizeSelectOptions`（`@/components/dialogs/field-spec`），不在这里再抄一份 ——
-              抄一份等于让同一张 `ND_SPEC` 在两个客户端上有两种标签，而那类分叉没有任何门守。 */}
           <MobileSelect
             id={fid}
             className="m-form-select"
             value={typeof value === 'string' ? value : ''}
+            aria-describedby={unavailableEngine ? `${fid}-reason` : undefined}
             onChange={(e) => onChange(e.target.value)}
           >
-            {normalizeSelectOptions(isUtlsField(spec.k) ? nodeUtlsOptions(spec.k === 'stlsFp', tlsFingerprints, reality, typeof value === 'string' ? value : undefined, tlsEngine) : spec.options, value, t).map((o) => (
-              <option key={o.value} value={o.value} disabled={o.disabled === true}>
+            {options.map((o) => (
+              <option key={o.value} value={o.value} disabled={o.disabled === true} data-online={o.online} data-capability={o.capability}>
                 {o.label}
               </option>
             ))}
           </MobileSelect>
+          {unavailableEngine && <p className="m-form-hint" id={`${fid}-reason`}>{t('node.field.tlsEngineSavedUnavailable')}</p>}
           {spec.k === 'fp' && nativeUtlsUnsupported(tlsEngine, tlsFingerprints, reality) && <p className="m-form-hint">{t('node.utls.engineUnsupported')}</p>}
           {isUtlsField(spec.k) && isSavedUtlsSelection(value) && <p className="m-form-hint">{t('node.utls.savedHint')}</p>}
           {isUtlsField(spec.k) && <p className="m-form-hint" role="status">{tlsFingerprintStatus(tlsFingerprints, t)}</p>}
@@ -254,7 +257,7 @@ export function MobileFields({ fields, values, onChange, t }: MobileFieldsProps)
   return (
     <>
       {fields
-        .filter((f) => f.when === undefined || f.when(values))
+        .filter((f) => !f.when || f.when(values))
         .map((f) => (
           <MobileField
             key={f.k}

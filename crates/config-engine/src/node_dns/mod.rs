@@ -3,7 +3,9 @@
 pub mod decoy;
 pub mod upstream;
 
-use crate::singbox::{DnsConfig, DnsRule, DnsServer, DomainResolver, DomainStrategy, OneOrMany};
+use crate::singbox::{
+    DnsConfig, DnsRule, DnsServer, DomainResolver, DomainStrategy, Endpoint, OneOrMany,
+};
 use crate::user_config::{LogLevel, UserConfig};
 use polaris_helper_proto::Platform;
 use upstream::{plan_upstreams, ResolveUpstream, UpstreamKind};
@@ -28,6 +30,42 @@ pub fn resolver() -> DomainResolver {
         strategy: DomainStrategy::PreferIpv4,
         timeout: LOOKUP_TIMEOUT.into(),
     }
+}
+
+/// Only the endpoint serving MagicDNS needs a separate lookup scope. Its
+/// control and DERP hosts must remain resolvable while that endpoint is down.
+pub(crate) fn isolate_tailscale_control(dns: &mut DnsConfig, endpoints: &mut [Endpoint]) {
+    let Some(transport) = dns.servers.iter().find(|s| s.tag == "dns-tailscale") else {
+        return;
+    };
+    let Some(endpoint) = endpoints
+        .iter_mut()
+        .find(|e| transport.endpoint.as_ref() == Some(&e.tag))
+    else {
+        return;
+    };
+    let Some(DomainResolver::Rules { policy, .. }) = endpoint.domain_resolver.as_mut() else {
+        return;
+    };
+    let Some(rules) = dns.rules.as_mut() else {
+        return;
+    };
+    // Share the upstreams, LAN protections, time budget and response checks.
+    // The core scopes evaluate tags to their policy.
+    *policy = "tailscale-bootstrap".into();
+    let control: Vec<_> = rules
+        .iter()
+        .filter(|r| {
+            r.resolver_policy.as_deref() == Some(POLICY)
+                && r.server.as_ref() != Some(&transport.tag)
+        })
+        .cloned()
+        .map(|mut rule| {
+            rule.resolver_policy = Some(policy.clone());
+            rule
+        })
+        .collect();
+    rules.extend(control);
 }
 
 /// Rebuild just the explicit private/managed protection prefix. Called again

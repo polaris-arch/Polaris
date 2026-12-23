@@ -259,7 +259,6 @@ export function useAppUpdate(includePrerelease: boolean) {
       if (result.needConfirm && result.advisory) {
         // Windows 便携版：没有安装程序，这一步不弹确认框，而是落到 `manual` 卡 —— 说明要留在屏上
         // 供用户对照着做，卡上的按钮才带 `confirmed` 重调（后端此时才停核、打开文件夹并退出）。
-        // 必须排在通用确认框之前：那一支会按 advisory 名去取一组本条没有的标题/正文键。
         if (result.advisory === 'portableManualReplace') {
           settleInstall(
             'manual',
@@ -276,8 +275,8 @@ export function useAppUpdate(includePrerelease: boolean) {
         openDialog({
           kind: 'confirm',
           payload: {
-            title: (t) => t(`settings.update.advisory.${advisory}.title`),
-            message: (t) => t(`settings.update.advisory.${advisory}.message`),
+            title: (t) => t('settings.update.advisory.title', { version: subj.info?.version ?? '' }).trim(),
+            message: (t) => [t('settings.update.advisory.disconnect'), t(`settings.update.advisory.${advisory}`)].join('\n'),
             confirmLabel: (t) => t('settings.update.advisory.continue'),
             onConfirm: async () => {
               closeDialog();

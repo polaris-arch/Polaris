@@ -21,8 +21,10 @@ import type { ServerConfig } from '@/contracts/types';
 vi.mock('./Csel', async () => {
   const { createElement: h } = await import('react');
   return {
-    Csel: (props: { options: readonly { value: string }[] }) =>
-      h('div', { 'data-opts': props.options.map((o) => o.value).join('|') }),
+    Csel: (props: { options: readonly { value: string; disabled?: boolean }[] }) => h('div', {
+      'data-opts': props.options.map((o) => o.value).join('|'),
+      'data-disabled-opts': props.options.filter((o) => o.disabled).map((o) => o.value).join('|'),
+    }),
   };
 });
 import { protoCodec, ProtoCodecError } from './proto-codec';
@@ -203,7 +205,7 @@ const SAMPLES: Record<NodeProto, ServerConfig> = {
     protocol: 'openconnect',
     openconnectSettings: {
       server: 'vpn.example.com:443', username: 'u', password: 'p',
-      flavor: 'anyconnect', auth_group: 'grp', mtu: 1400, no_udp: true, system: true,
+      flavor: 'anyconnect', auth_group: 'grp', mtu: 1400, no_udp: true,
     },
   },
   // OpenVPN：证书类字段落盘是 PEM 逐行数组（内核要的形态），表单里是多行文本。
@@ -407,7 +409,7 @@ const KEY_ASSERTS: Record<NodeProto, (out: ServerConfig) => void> = {
     expect(o.openconnectSettings?.auth_group).toBe('grp');
     expect(o.openconnectSettings?.mtu).toBe(1400);
     expect(o.openconnectSettings?.no_udp).toBe(true);
-    expect(o.openconnectSettings?.system).toBe(true);
+    expect(o.openconnectSettings).not.toHaveProperty('system');
   },
   'openvpn-client': (o) => {
     expect(o.openvpnClientSettings?.username).toBe('u');
@@ -2058,6 +2060,30 @@ describe('custom：JSON 校验（镜像后端 store/validate.rs#protocol_require
     );
   });
 
+  it.each(['system', 'system_interface', 'System'])('rejects custom endpoints that enable %s', (key) => {
+    const raw = { type: 'wireguard', [key]: true, name: 'old0', mtu: 1310, bind_interface: 'en0' };
+    const saved = { ...base, customSettings: { isEndpoint: true, outbound: raw } };
+    const draft = protoCodec.custom.fromConfig(saved);
+    expect(JSON.parse(String(draft.outbound))).toEqual({ type: 'wireguard', mtu: 1310, bind_interface: 'en0' });
+    expect(raw[key]).toBe(true);
+    expect(protoCodec.custom.toConfig(draft, { ...saved, name: 'New' }).customSettings?.outbound).toEqual(raw);
+    draft.outbound = JSON.stringify({ type: 'wireguard', mtu: 1350 });
+    expect(protoCodec.custom.toConfig(draft, saved).customSettings?.outbound).toEqual({ type: 'wireguard', mtu: 1350 });
+    draft.outbound = JSON.stringify({ type: 'wireguard', [key]: true });
+    expect(() => protoCodec.custom.toConfig(draft, base)).toThrow(
+      expect.objectContaining<Partial<ProtoCodecError>>({ code: 'systemInterfaceUnsupported', field: 'outbound' }),
+    );
+  });
+
+  it('preserves unrelated custom outbound options and permits userspace endpoints', () => {
+    const draft = protoCodec.custom.fromConfig(base);
+    draft.outbound = '{"type":"direct","domain_resolver":{"server":"local"},"system":true}';
+    expect(protoCodec.custom.toConfig(draft, base).customSettings?.outbound).toEqual(JSON.parse(draft.outbound));
+    draft.isEndpoint = true;
+    draft.outbound = '{"type":"wireguard","system":false,"name":"metadata"}';
+    expect(protoCodec.custom.toConfig(draft, base).customSettings?.outbound).toEqual(JSON.parse(draft.outbound));
+  });
+
   it('合法 JSON → 正常提交', () => {
     const draft = protoCodec.custom.fromConfig(base);
     draft.outbound = '{"type":"shadowtls","server":"a.com"}';
@@ -2084,6 +2110,30 @@ describe('parseNumberField（R2：清空归 undefined 非 0）', () => {
 });
 
 describe('toCselOptions（FieldSpec select → Csel 选项）', () => {
+  it('offers only local TLS engines and keeps a foreign saved choice disabled', () => {
+    const spec = allFields('trojan').find((f) => f.k === 'engine');
+    if (!spec) throw new Error('TLS engine field is missing');
+    let platform = 'win';
+    vi.stubGlobal('document', { documentElement: { getAttribute: () => platform } });
+    const renderEngine = (value: string) => renderToStaticMarkup(
+      createElement(FieldRenderer, { spec, value, onChange: () => {} }),
+    );
+    try {
+      expect(renderEngine('')).toContain('data-opts="|windows"');
+      expect(renderEngine('go')).toContain('data-opts="go|windows"');
+      platform = 'mac';
+      expect(renderEngine('')).toContain('data-opts="|apple"');
+      const foreign = renderEngine('windows');
+      expect(foreign).toContain('data-opts="|apple|windows"');
+      expect(foreign).toContain('data-disabled-opts="windows"');
+      expect(foreign).toContain('class="warn-line"');
+      platform = 'lin';
+      expect(renderEngine('')).toBe('');
+      expect(renderEngine('apple')).toContain('data-opts="|apple"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('点分选项标签经翻译器解析，技术字面量保持原样', () => {
     const t = (key: string) => ({ 'common.default': 'Default' })[key] ?? key;
     expect(toCselOptions([['', 'common.default'], ['tcp', 'TCP']], undefined, t)).toEqual([
@@ -3175,6 +3225,28 @@ describe('Tailcat 表单编解码', () => {
   });
 });
 
+describe('retired interface options in managed mesh client JSON', () => {
+  it.each([
+    ['openconnect', 'openconnectSettings'],
+    ['openvpn-client', 'openvpnClientSettings'],
+    ['ikev2-client', 'ikev2ClientSettings'],
+    ['masque-client', 'masqueClientSettings'],
+  ] as const)('discards system interface settings for %s without discarding other options', (protocol, key) => {
+    const sample = SAMPLES[protocol];
+    const legacy = { system: true, System: true, name: 'old-tun', system_interface: true, system_interface_name: 'old-tun' };
+    const from = { ...sample, [key]: { ...sample[key], ...legacy } };
+    const codec = protoCodec[protocol];
+    const draft = codec.fromConfig(from);
+    const advanced = JSON.parse(String(draft.extraJson || '{}'));
+    for (const retired of Object.keys(legacy)) expect(advanced).not.toHaveProperty(retired);
+
+    draft.extraJson = JSON.stringify({ ...advanced, ...legacy, example_interval: '30s' });
+    const saved = codec.toConfig(draft, from)[key];
+    for (const retired of Object.keys(legacy)) expect(saved).not.toHaveProperty(retired);
+    expect(saved).toHaveProperty('example_interval', '30s');
+  });
+});
+
 describe('透传袋删键不复活：openconnect / openvpn-client / hysteria / tor 设置块不以 base 起底', () => {
   // 缺陷原型：toConfig 先展开 `...base.xxxSettings` 再叠袋 ⇒ 用户在「原样 JSON」里删掉的键从旧配置复活，
   // 清空袋也删不掉。参照物是 masque-client / tailcat（设置块 = 具名字段 + 当前袋）。
@@ -3197,7 +3269,7 @@ describe('透传袋删键不复活：openconnect / openvpn-client / hysteria / t
           drop_me: 'd', keep_me: 'k', network: 'tcp',
         },
       },
-      named: { username: 'u', flavor: 'anyconnect', auth_group: 'grp', mtu: 1400, no_udp: true, system: true },
+      named: { username: 'u', flavor: 'anyconnect', auth_group: 'grp', mtu: 1400, no_udp: true },
       hidden: { network: 'tcp' },
     },
     'openvpn-client': {

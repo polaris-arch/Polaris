@@ -324,10 +324,6 @@ pub struct OpenconnectSettings {
     pub user_agent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reported_os: Option<String>,
-    /// 绑内核接口 —— 与 WG 的 `system:true` 同义，属「独立承载流量」语义键
-    /// （已在 `CARRY_TRAFFIC_KEYS` 里）。
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub system: Option<bool>,
     /// **透传袋**：本结构未建模的键原样存放，生成时合并回下发内容。
     ///
     /// 表单是**精选子集**（内核这支有几十个键，多数是调优旋钮，铺成控件收益递减且有两类不该给：
@@ -367,8 +363,6 @@ pub struct OpenvpnClientSettings {
     /// 已在 `CARRY_TRAFFIC_KEYS` 里 —— 见 `builder/endpoint_routes.rs`。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub redirect_gateway: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub system: Option<bool>,
     /// TLS 材料。**必填**，见结构头注。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tls: Option<OpenvpnTlsSettings>,

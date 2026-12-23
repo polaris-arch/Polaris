@@ -10626,6 +10626,26 @@
           "route": {
             "rules": [
               {
+                "type": "logical",
+                "mode": "and",
+                "rules": [
+                  {
+                    "inbound": [
+                      "WG-US"
+                    ]
+                  },
+                  {
+                    "ip_cidr": [
+                      "127.0.0.1/32",
+                      "::1/128"
+                    ],
+                    "invert": true
+                  }
+                ],
+                "action": "reject",
+                "no_drop": true
+              },
+              {
                 "action": "sniff"
               },
               {
@@ -10648,6 +10668,20 @@
                 "port": [
                   53,
                   443
+                ],
+                "action": "route",
+                "outbound": "direct"
+              },
+              {
+                "inbound": [
+                  "WG-US"
+                ],
+                "ip_cidr": [
+                  "127.0.0.1/32",
+                  "::1/128"
+                ],
+                "port": [
+                  53
                 ],
                 "action": "route",
                 "outbound": "direct"

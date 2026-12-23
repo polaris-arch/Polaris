@@ -148,12 +148,12 @@ if (uiLayoutFixture) {
   (window as unknown as { __uiLayoutHarness: typeof controls }).__uiLayoutHarness = controls;
 }
 
-const meshIngressFixture = new URLSearchParams(window.location.search).has('mesh-inbound-fixture');
+const meshIngressFixture = new URLSearchParams(window.location.search).get('mesh-inbound-fixture');
 const meshIngressStorageKey = 'polaris-harness-mesh-inbound';
 if (meshIngressFixture) {
   const stored = window.sessionStorage.getItem(meshIngressStorageKey);
   if (stored) demoConfig = JSON.parse(stored) as typeof DEMO_CONFIG;
-  else demoConfig.servers.push({
+  else if (meshIngressFixture !== 'wg') demoConfig.servers.push({
     id: 'mesh-ingress-ts', name: 'Mesh ingress test', protocol: 'tailscale',
     address: '', port: 0, tailscaleSettings: {},
   });
@@ -327,7 +327,9 @@ void i18nReady.then(async () => {
       import('./src/components/dialogs/dialog-store'),
     ]);
     await useAppStore.getState().loadConfig(true);
-    useDialogStore.getState().open({ kind: 'ts-settings', serverId: 'mesh-ingress-ts' });
+    useDialogStore.getState().open(meshIngressFixture === 'wg'
+      ? { kind: 'wg', serverId: demoConfig.servers.find((server) => server.name === 'WireGuard ingress test')?.id }
+      : { kind: 'ts-settings', serverId: 'mesh-ingress-ts' });
     ReactDOM.createRoot(document.getElementById('root')!).render(
       <HarnessPrivacyRoot><DialogHost /></HarnessPrivacyRoot>,
     );

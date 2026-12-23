@@ -4,7 +4,6 @@ use crate::runtime::proxy::startup::{
     ios_preflight_keeps_other_endpoints, ios_preflight_rejections, ios_rule_check_configs,
     kernel_gate_cache_record, rejected_builtin_source, IosRebind,
 };
-use polaris_config_engine::builder::system_interfaces::managed_system_interfaces;
 use polaris_config_engine::singbox::RouteRule;
 use polaris_config_engine::user_config::dns_constants::{BLOCK_SERVER_ID, BLOCK_TAG};
 use polaris_core_supervisor::{PortAllocator, PortExclusions};
@@ -711,121 +710,41 @@ fn should_start_via_helper_truth_table() {
 }
 
 #[test]
-fn system_interface_ownership_preserves_desktop_tun_helper_for_vpn_clients() {
-    use polaris_config_engine::builder::endpoints::build_vpn_client_endpoint;
-    use polaris_config_engine::builder::system_interfaces::ensure_managed_system_interfaces;
-    for (protocol, settings_key, settings) in [
-        (
-            "openconnect",
-            "openconnectSettings",
-            serde_json::json!({"server":"vpn.example:443", "system":true}),
-        ),
-        (
-            "openvpn-client",
-            "openvpnClientSettings",
-            serde_json::json!({"server":"vpn.example", "server_port":1194, "tls":{}, "system":true}),
-        ),
-    ] {
-        let server: ServerConfig = serde_json::from_value(serde_json::json!({
-            "id":"vpn", "name":"VPN", "protocol":protocol, settings_key:settings
-        }))
-        .unwrap();
-        let endpoint = build_vpn_client_endpoint(&server, "VPN", None, true).unwrap();
-        for platform in [
-            Platform::Mac,
-            Platform::Win,
-            Platform::Linux,
-            Platform::Other,
-        ] {
-            for mode in [
-                ProxyModeType::Manual,
-                ProxyModeType::SystemProxy,
-                ProxyModeType::Tun,
-            ] {
-                let managed = managed_system_interfaces(mode, platform);
-                assert_eq!(
-                    ensure_managed_system_interfaces(std::slice::from_ref(&endpoint), managed)
-                        .is_ok(),
-                    mode == ProxyModeType::Tun && platform != Platform::Other,
-                    "{protocol}: {mode:?}@{platform:?}"
-                );
-            }
-        }
-    }
-}
-
-#[tokio::test]
-async fn main_start_rejects_final_system_endpoints_with_node_diagnostics() {
-    for mode in ["manual", "systemProxy"] {
-        // Saved OpenConnect/OpenVPN system flags are projected off outside TUN (config-engine
-        // `vpn_client_system_interfaces_follow_platform_and_takeover_mode`); raw custom
-        // endpoints still reach the final config as system interfaces.
-        for (protocol, settings_key, settings) in [(
-            "custom",
-            "customSettings",
-            serde_json::json!({"isEndpoint":true,"outbound":{"type":"tailscale","system_interface":true}}),
-        )] {
-            let clearer: Box<dyn SystemProxyClearer> = Box::new(RecordingClearer {
-                calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            });
-            let (rt, _dir, frames, _residual) = test_runtime_recording_full(clearer);
-            rt.stale_sweep_disabled.store(true, Ordering::SeqCst);
-            // Test runtimes deny resolving a real binary, so a missing guard cannot spawn either.
-            // The ownership code and node report prove this guard, rather than binary denial, fired.
-            let config = serde_json::json!({"servers":[{"id":"vpn", "name":"System VPN", "protocol":protocol,
-                settings_key:settings}], "selectedServerId":"vpn", "proxyMode":"global", "proxyModeType":mode,
-                "clashApiSecret":FIXTURE_MANAGEMENT_SECRET});
-            let error = rt.start(config).await.unwrap_err();
-            assert_eq!(error.code, Some(code::SYSTEM_INTERFACE_REQUIRES_HELPER));
-            assert!(error.message.contains("System VPN"));
-            assert!(!rt.status().running);
-            assert_eq!(rt.status().pid, 0);
-            assert_eq!(
-                rt.status().error_code.as_deref(),
-                Some(code::SYSTEM_INTERFACE_REQUIRES_HELPER)
-            );
-            assert!(frames
-                .lock()
+fn main_config_projects_custom_system_endpoints_without_changing_the_selected_node() {
+    for mode in ["manual", "systemProxy", "tun"] {
+        for (kind, field) in [("tailscale", "system_interface"), ("wireguard", "system")] {
+            let config: UserConfig = serde_json::from_value(serde_json::json!({
+                "servers":[{"id":"vpn", "name":"Legacy VPN", "protocol":"custom",
+                "customSettings":{"isEndpoint":true,"outbound":{"type":kind, (field):true,
+                    "system_interface_name":"old0", "mtu":1310}}}],
+                "selectedServerId":"vpn", "proxyMode":"global", "proxyModeType":mode,
+            }))
+            .unwrap();
+            let report = polaris_config_engine::builder::generate_sing_box_config_with_report(
+                &config,
+                &BTreeMap::new(),
+                &probe_pool_generate_deps(0),
+            )
+            .unwrap();
+            let generated = serde_json::to_value(report.config).unwrap();
+            let endpoint = &generated["endpoints"][0];
+            assert!(report.invalid_nodes.is_empty());
+            assert_eq!(endpoint["type"], kind);
+            assert_eq!(endpoint["mtu"], 1310);
+            assert!(generated["route"]["rules"]
+                .as_array()
                 .unwrap()
                 .iter()
-                .flatten()
-                .any(|node| node.id == "vpn" && node.reason == "system-interface-requires-helper"));
-        }
-    }
-}
-
-#[tokio::test]
-async fn main_system_guard_does_not_block_pruned_or_userspace_endpoints() {
-    for system in [true, false] {
-        let clearer: Box<dyn SystemProxyClearer> = Box::new(RecordingClearer {
-            calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-        });
-        let (rt, _dir, frames, _residual) = test_runtime_recording_full(clearer);
-        rt.stale_sweep_disabled.store(true, Ordering::SeqCst);
-        let unselected = if system {
-            // Malformed custom endpoint is rejected by the generator before the runtime guard.
-            serde_json::json!({"id":"unselected", "name":"Unselected VPN", "protocol":"custom",
-                "customSettings":{"isEndpoint":true, "outbound":{"system":true}}})
-        } else {
-            serde_json::json!({"id":"unselected", "name":"Unselected VPN", "protocol":"openconnect",
-                "openconnectSettings":{"server":"vpn.example:443", "system":false}})
-        };
-        let config = serde_json::json!({
-            "servers":[
-                {"id":"user", "name":"User VPN", "protocol":"openconnect", "openconnectSettings":{"server":"vpn.example:443","system":false}},
-                unselected
-            ], "selectedServerId":"user", "proxyMode":"global", "proxyModeType":"manual"
-        });
-        let error = rt.start(config).await.unwrap_err();
-        assert_ne!(error.code, Some(code::SYSTEM_INTERFACE_REQUIRES_HELPER));
-        assert!(!error.message.contains("System interface requested"));
-        if system {
-            assert!(frames
-                .lock()
+                .any(|rule| rule["inbound"][0] == endpoint["tag"]
+                    && rule["outbound"] == "direct"
+                    && rule["ip_cidr"][0] == "127.0.0.1/32"));
+            assert!(endpoint.get(field).is_none());
+            assert!(endpoint.get("system_interface_name").is_none());
+            assert!(generated["outbounds"]
+                .as_array()
                 .unwrap()
                 .iter()
-                .flatten()
-                .any(|node| node.id == "unselected" && node.reason == "custom-outbound-malformed"));
+                .any(|out| out["tag"] == "proxy-selector" && out["default"] == endpoint["tag"]));
         }
     }
 }
@@ -1922,51 +1841,6 @@ async fn start_yields_without_spawning_when_superseded_before_spawn() {
 }
 
 // ── Fix 3：起核外层重试预算 ──
-
-fn server_json(v: serde_json::Value) -> ServerConfig {
-    serde_json::from_value(v).expect("server fixture")
-}
-
-#[test]
-fn resolve_start_retry_budget_widens_only_for_system_interface_node_on_supported_platform() {
-    let plain = server_json(serde_json::json!({
-        "id":"p","name":"p","protocol":"shadowsocks","address":"1.1.1.1","port":443
-    }));
-    let ts_system = server_json(serde_json::json!({
-        "id":"t","name":"t","protocol":"tailscale","address":"","port":0,
-        "tailscaleSettings": { "reverseMesh": true }
-    }));
-    let widened = StartRetryBudget {
-        max_retries: 10,
-        delay_ms: 3000,
-        exponential_backoff: false,
-    };
-    let default = StartRetryBudget {
-        max_retries: 2,
-        delay_ms: 2000,
-        exponential_backoff: true,
-    };
-    // TUN + darwin + 含 system_interface 节点 → 放宽。
-    assert_eq!(
-        resolve_start_retry_budget(true, &[plain.clone(), ts_system.clone()], "darwin"),
-        widened
-    );
-    // Windows 禁 System（无双 TUN 竞态）→ 默认。
-    assert_eq!(
-        resolve_start_retry_budget(true, std::slice::from_ref(&ts_system), "win32"),
-        default
-    );
-    // 非 TUN → 默认。
-    assert_eq!(
-        resolve_start_retry_budget(false, &[ts_system], "darwin"),
-        default
-    );
-    // 无 system 节点 → 默认。
-    assert_eq!(
-        resolve_start_retry_budget(true, &[plain], "darwin"),
-        default
-    );
-}
 
 // ── Fix 5：config-gen I/O 落盘交接（写盘 + 孤儿清扫 + sync 只改不删）──
 
@@ -4694,10 +4568,25 @@ fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation()
             .unwrap()
             .unwrap()
         };
+        let check_route = |config: &UserConfig, subnet: &str| {
+            let file: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&source).unwrap()).unwrap();
+            assert_eq!(file, serde_json::json!({"version":1,"rules":[]}));
+            let graph = generate_running_candidate(config, &deps, &BTreeMap::new(), &initial, None)
+                .unwrap()
+                .config;
+            let routes: Vec<_> = graph
+                .route
+                .unwrap()
+                .rules
+                .into_iter()
+                .filter(|rule| rule.outbound.as_ref() == Some(endpoint_tag))
+                .flat_map(|rule| rule.ip_cidr.unwrap_or_default())
+                .collect();
+            assert_eq!(routes, [subnet]);
+        };
         let declined = prepare(&changed, true);
-        assert!(std::fs::read_to_string(&source)
-            .unwrap()
-            .contains("192.0.2.0/24"));
+        check_route(&changed, "192.0.2.0/24");
         drop(declined);
         changed.servers[0]
             .tailscale_settings
@@ -4705,9 +4594,7 @@ fn first_android_hot_tailnet_add_uses_a_local_source_in_the_running_generation()
             .unwrap()
             .routes = vec!["198.51.100.0/24".into()];
         let aborted = prepare(&changed, true);
-        assert!(std::fs::read_to_string(&source)
-            .unwrap()
-            .contains("198.51.100.0/24"));
+        check_route(&changed, "198.51.100.0/24");
         aborted.submitted();
         aborted.remove_unapplied();
         assert!(!source.exists());
@@ -5948,11 +5835,6 @@ fn manual_runs_directly_without_network_takeover() {
             ProxyModeType::Manual.effective_on(platform),
             ProxyModeType::Manual
         );
-        assert!(!managed_system_interfaces(ProxyModeType::Manual, platform));
-        assert!(!managed_system_interfaces(
-            ProxyModeType::SystemProxy,
-            platform
-        ));
     }
 }
 

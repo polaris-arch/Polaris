@@ -149,8 +149,7 @@
  *     · `.unlock-field .unlock-row{flex:1}`、`.top-bar-row/.ut-prog/.res-prog 的 .bar{flex:1}`、
  *       `#s-home > .topo{flex:1 1 auto}` —— 纵向 flex 容器 / 进度条 / SVG，无 nowrap 文本。
  *     · `.field-lbl`（S9 的同排兄弟，静态 i18n）—— **没有 nowrap**，超宽只会折行不会画到框外；
- *       且同行挂着运行期条件元素 `ReverseRoutingBadge`（reverseMesh 开时才出现），要进门就得给
- *       运行期状态建模，属 a./b. 之外。实测余量：最窄容器下可用 191.7px，最长项 ru
+ *       实测余量：最窄容器下可用 191.7px，最长项 ru
  *       「Маршрутизация」11.5px 下 135.6px，余 56px。
  *
  * # 读不到就报错，不跳过

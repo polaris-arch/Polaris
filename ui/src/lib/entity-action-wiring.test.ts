@@ -88,7 +88,7 @@ const RENDERS_EFFECTIVE = /useEffectiveServers|useEffectiveRules|use-node-deleti
  *  use-node-deletion/use-node-subscription-actions/use-node-speed-test 是既有三家；
  *  use-node-actions.ts（5B）、rule-submit.ts（5C）与移动窗口 use-mobile-speed-test（2026-09-27）同样接 caller 的实体投影，同一条判据。 */
 const EXTRACTED_OWNER_PATH =
-  /components[\\/](?:screens[\\/]nodes[\\/]use-node-(?:deletion|subscription-actions|speed-test|actions)|dialogs[\\/](?:rule-submit|ts-login-server))\.ts$|mobile[\\/]use-mobile-speed-test\.ts$/;
+  /components[\\/](?:screens[\\/]nodes[\\/]use-node-(?:deletion|subscription-actions|speed-test|actions)|dialogs[\\/](?:rule-submit|ts-login-server))\.ts$|mobile[\\/]use-mobile-speed-test\.ts$|hooks[\\/]use-ts-node-status\.ts$/;
 
 interface Call {
   readonly file: string;
@@ -128,10 +128,8 @@ interface ActionSite {
 }
 
 const SITES: readonly ActionSite[] = [
-  { file: 'components/dialogs/MeshJoinDialog.tsx', callee: 'api.server.tailscaleStateExists', 
-    route: 'read-only', why: '按节点 id 只读本机 TS state 目录存在性；staged-only id 只会得到无目录，不执行登出' },
-  { file: 'components/dialogs/TsSettingsDialog.tsx', callee: 'api.server.tailscaleStateExists', 
-    route: 'read-only', why: '按节点 id 只读本机 TS state 目录存在性；结果只决定按钮可见性，不执行登出' },
+  { file: 'components/dialogs/ts-login-server.ts', callee: 'api.server.tailscaleStateExists',
+    route: 'read-only', why: '仅在未运行或主核确认未持有时，按 id 查询保存的登录状态。' },
   { file: 'mobile/forms/TsSettingsPanel.tsx', callee: 'api.server.tailscaleStateExists', 
     route: 'read-only', why: '按节点 id 只读本机 TS state 目录存在性；staged-only id 不会触发写操作' },
   { file: 'mobile/forms/TaildropPanel.tsx', callee: 'api.server.taildropList', 
@@ -244,7 +242,7 @@ const SITES: readonly ActionSite[] = [
     why: 'staged 分流后不可达',
   },
   {
-    file: 'components/dialogs/TsSettingsDialog.tsx',
+    file: 'components/dialogs/ts-login-server.ts',
     callee: 'api.server.tailscaleGetStatus',
     route: 'no-staged-only-id',
     why: '不传实体 id（无参调用，拉的是整机 TS 状态快照）',
@@ -383,10 +381,10 @@ const SITES: readonly ActionSite[] = [
     why: 'staged 分流后不可达（同一 save 里 editRoute 命中即 stage + return）',
   },
   {
-    file: 'mobile/forms/TsExitPanel.tsx',
+    file: 'hooks/use-ts-node-status.ts',
     callee: 'api.server.tailscaleGetStatus',
     route: 'no-staged-only-id',
-    why: '不传实体 id（无参调用，拉的是整机 TS 状态快照，同 TsSettingsDialog）',
+    why: '无参读取状态快照，按节点筛选对端。',
   },
   {
     file: 'mobile/nodes/MobileNodesScreen.tsx',
@@ -588,7 +586,7 @@ const SITES: readonly ActionSite[] = [
     file: 'mobile/forms/TsSettingsPanel.tsx',
     callee: 'api.server.tailscaleGetStatus',
     route: 'no-staged-only-id',
-    why: '两处都不传实体 id（无参调用，拉的是整机 TS 状态快照，同 TsSettingsDialog）：出口候选拉取，以及登出前判断运行中的代理是否持有该节点',
+    why: '两处都无参读取状态快照，按节点筛选对端。：出口候选拉取，以及登出前判断运行中的代理是否持有该节点',
   },
   {
     file: 'mobile/forms/TsLoginPanel.tsx',

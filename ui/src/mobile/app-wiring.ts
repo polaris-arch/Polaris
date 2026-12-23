@@ -92,6 +92,7 @@ import { matchesObservedSession } from '@/domain/actual-exit';
 import { unlockApi } from '@/ipc';
 import {
   getEffectiveConfig, getSettledMainConfigPublication, iosObservedTailscaleGeneration,
+  isTailscaleMainStopped,
   startPendingChangesSync, useAppStore, useEffectiveConfig,
 } from '@/store/app-store';
 import { useLatencyStore } from '@/store/use-latency-store';
@@ -190,7 +191,9 @@ export function hydrateTailscaleStates(serverIds: readonly string[]): void {
   if (serverIds.length === 0) return;
   void api.server
     .tailscaleStateExists([...serverIds], true)
-    .then((states) => useAppStore.getState().applyTailscaleStateExists(states))
+    .then((states) => {
+      if (isTailscaleMainStopped(useAppStore.getState())) useAppStore.getState().applyTailscaleStateExists(states);
+    })
     .catch((err: unknown) => console.error('[mobile] tailscaleStateExists failed:', err));
 }
 
@@ -663,11 +666,13 @@ export function useMobileAppWiring(): void {
     };
   }, [autoPrivacyMode]);
 
-  /* TS 登录态的挂载兜底。跟着节点集走：新增一个 TS 节点后也要查一次。 */
+  // 停核时才读持久状态。运行中由主核 STATUS 或系统隧道回执提供登录态。
+  const tsStopped = useAppStore(isTailscaleMainStopped);
   const servers = useAppStore((s) => s.servers);
   useEffect(() => {
+    if (!tsStopped) return;
     hydrateTailscaleStates(
       servers.filter((s) => s.protocol?.toLowerCase() === 'tailscale').map((s) => s.id),
     );
-  }, [servers]);
+  }, [servers, tsStopped]);
 }

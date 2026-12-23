@@ -39,7 +39,8 @@ import { revealElement, useRevealAfterCommit } from '@/components/reveal';
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
-import type { TailscaleStatusEvent, TailscaleStatusPeer } from '@/contracts/tailscale-status';
+import { useTsNodeStatus } from '@/hooks/use-ts-node-status';
+import type { TailscaleStatusEvent } from '@/contracts/tailscale-status';
 import type { FormValue, FormValues, SelectOption } from '@/components/dialogs/field-spec';
 import { TS_ADV_SPEC, tsMainSpec } from '@/components/dialogs/ts-spec';
 import { groupTsFields, type TsFormGroup } from '@/components/dialogs/mesh-form-layout';
@@ -50,7 +51,6 @@ import {
   initTsDraft,
   invalidControlUrl,
   invalidTsCidrs,
-  peersForTsNode,
   tsCredentialClearIntent,
   tsCredentialSource,
   tsCredentialSaveErrorKey,
@@ -98,9 +98,7 @@ export function TsSettingsPanel({
   const servers = useEffectiveServers();
   const diskServers = useAppStore((s) => s.servers);
   const loadConfig = useAppStore((s) => s.loadConfig);
-  const managedGeneration = useAppStore((s) => s.proxyStatus?.running
-    ? s.proxyStatus.mainGeneration ?? 0 : undefined);
-  const managedStatus = useAppStore((s) => s.tailscaleStatuses[serverId]);
+  const managed = useAppStore((s) => s.proxyStatus?.running);
   const stopped = useAppStore(isTailscaleMainStopped);
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
@@ -118,8 +116,7 @@ export function TsSettingsPanel({
   const [credentialClearIntent, setCredentialClearIntent] = useState<ServerConfig['tailscaleCredentialIntent']>(node?.tailscaleCredentialIntent);
   const { armed, confirmTwice } = useConfirmTwice();
 
-  const [managedPeers, setPeers] = useState<readonly TailscaleStatusPeer[]>([]);
-  const [connected, setConnected] = useState<boolean | null>(null);
+  const { status: managedStatus, connected } = useTsNodeStatus(managed ? serverId : undefined);
   // A saved node can exist after logout. Only native state existence may offer Logout.
   const [hasLoginState, setHasLoginState] = useState<boolean | null>(null);
   const stateReadRevision = useRef(0);
@@ -147,28 +144,6 @@ export function TsSettingsPanel({
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
   /* 「本次提交之后再露出」：点的那一刻字段还没渲染，当场量到的是旧 DOM。 */
   const scheduleReveal = useRevealAfterCommit();
-
-  /* 出口候选：拉状态快照（核未跑 / 无节点时为空 ⇒ 降级成手填，不是报错；同桌面那条 effect）。 */
-  useEffect(() => {
-    let cancelled = false;
-    setPeers([]);
-    setConnected(null);
-    if (managedGeneration === undefined) return;
-    api.server
-      .tailscaleGetStatus()
-      .then((snap) => {
-        if (cancelled) return;
-        setConnected(snap.connected && snap.statuses.some((status) => status.serverId === serverId));
-        setPeers(peersForTsNode(snap, serverId));
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setPeers([]); // 非 Tauri / 核未跑 / 失败 → 手动填写降级。
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [serverId, managedGeneration]);
 
   // Re-read when this sheet becomes visible again after a login sheet closes, and when
   // Android returns from system UI. A failed read is unknown, never proof of a session.
@@ -205,16 +180,14 @@ export function TsSettingsPanel({
   /* Taildrop 未读角标。判据与桌面同一函数（`domain/taildrop#taildropBadgeCount`）：
      取 `unreadFileCount` 而非 `waitingFileCount`（读过但没删的文件仍在 waiting 里，
      拿它当角标会让角标永远消不掉），且不可用时恒 0。 */
-  const unread = taildropBadgeCount(observedStatus ?? (managedGeneration !== undefined ? managedStatus : undefined));
+  const unread = taildropBadgeCount(observedStatus ?? managedStatus);
 
   /* 判据取**已保存值**而非草稿值（禁用豁免须在整个面板生命期内稳定，见 exitNodeOptions 头注）。 */
-  const peers = observedStatus?.peers ?? (managedGeneration !== undefined ? managedPeers : []);
+  const peers = observedStatus?.peers ?? (connected ? managedStatus?.peers ?? [] : []);
   const exitOpts = exitNodeOptions(peers, savedExit, {
     none: t('ts.exitNone'),
     custom: t('common.customEllipsis'),
     inUse: t('ts.exitInUse'),
-    offline: t('ts.exitOffline'),
-    notAdvertised: t('ts.exitNotAdvertised'),
   });
   const detourOpts = endpointDetourOptions(servers, node?.id, t('node.detourDirect'), node?.detour);
   const interfaceOpts: SelectOption[] = buildNetworkInterfaceChoices(
@@ -473,22 +446,19 @@ export function TsSettingsPanel({
         <p className="m-form-hint">{t('ts.noNode')}</p>
       ) : (
         <>
-          <div className="m-form-hint" data-ts-coexistence>
-            <MobileInfo title={t('ts.settingsTitle')}
-              summary={t('ts.systemInstanceBoundary')}
-              details={t('ts.userspaceCoexistenceHint')} />
-          </div>
           <div className="m-form-row">
-            <label className="m-form-label" htmlFor="mts-settings-name">
-              {t('ts.nodeName')}<span className="m-form-req" aria-hidden>*</span>
-            </label>
+            <MobileInfo title={t('ts.nodeName')} details={t('ts.userspaceCoexistenceHint')} summary={
+              <label className="m-form-label" htmlFor="mts-settings-name">
+                {t('ts.nodeName')}<span className="m-form-req" aria-hidden>*</span>
+              </label>
+            } />
             <input id="mts-settings-name" className="m-form-input" value={name} disabled={busy}
               onChange={(e) => { setName(e.target.value); setErrName(false); setDirty(true); }} />
             {errName && <p className="m-form-err">{t('ts.errName')}</p>}
           </div>
 
           {/* 核没跑 ⇒ 出口候选恒空，只剩「无 / 自定义…」。如实说明而不是留一个空下拉让人猜。 */}
-          {!observedStatus && (stopped || connected === false) && <p className="m-form-hint">{t('ts.exitEmptyHint')}</p>}
+          {!observedStatus && (stopped || connected === false || (connected && !managedStatus)) && <p className="m-form-hint">{t('ts.exitEmptyHint')}</p>}
 
           {TS_GROUPS.map(([id, titleKey]) => (
             <FormGroup
@@ -516,10 +486,10 @@ export function TsSettingsPanel({
             onChange={(next) => { setMeshPolicy(next); setMeshPolicyError(null); setDirty(true); }} />
 
           <div className="m-form-row">
-            <span className="m-form-label">{t('ts.authKey')}</span>
+            <MobileInfo title={t('ts.authKey')} details={t('ts.authKeyClearHint')}
+              summary={<span className="m-form-label">{t('ts.authKey')}</span>} />
             <p className="m-form-hint" role="status">{t(credentialClearIntent ? 'ts.authKeyClearPending'
               : authKeyStored ? 'ts.authKeySaved' : retainedAuthKeyStored ? 'ts.authKeyRetained' : 'ts.authKeyNone')}</p>
-            <p className="m-form-hint">{t('ts.authKeyClearHint')}</p>
             {(authKeyStored || retainedAuthKeyStored) && !credentialClearIntent && (
               <button type="button" className={`m-form-btn danger${armed === 'ts-authkey-clear' ? ' confirming' : ''}`}
                 disabled={busy || !tsCredentialClearIntent(credentialNode)}

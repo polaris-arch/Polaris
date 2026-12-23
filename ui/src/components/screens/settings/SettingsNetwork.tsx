@@ -237,8 +237,13 @@ export default function SettingsNetwork({ config, update }: SettingsNetworkProps
     if (next === null || next === savedConcurrency) return;
     void update({ speedTestConcurrency: next });
   }
-  // WebRTC 防泄露仅 TUN 模式生效（原型 .webrtc-row.disabled，纯 CSS 靠 disabled 类门控）
   const webrtcDisabled = config.proxyModeType !== 'tun';
+  const webrtcValue = config.webrtcLeakProtection ?? 'off';
+  const webrtcLabels = {
+    off: t('settings.network.webrtcLeakOff'),
+    proxy: t('settings.network.webrtcLeakProxy'),
+    block: t('settings.network.webrtcLeakBlock'),
+  } satisfies Record<WebRTC, string>;
   // 绕过局域网总开关显示态 + 清单是否渲染（缺省为开，与后端 effective_bypass_lan 同口径）
   const bypassLan = bypassLanState(config);
 
@@ -474,24 +479,31 @@ export default function SettingsNetwork({ config, update }: SettingsNetworkProps
           tip={t('settings.network.webrtcLeakDesc')}
           desc={
             webrtcDisabled ? (
-              <div className="webrtc-note" id="webrtc-note">
+              <span className="webrtc-note" id="webrtc-note">
                 {t('settings.network.webrtcTunOnlyNote')}
-              </div>
+              </span>
             ) : undefined
           }
         >
-          <Segmented<WebRTC>
-            id="webrtc-seg"
-            disabled={webrtcDisabled}
-            ariaLabel={t('settings.network.webrtcLeakProtection')}
-            value={config.webrtcLeakProtection ?? 'off'}
-            onChange={(v) => { if (!webrtcDisabled) void update({ webrtcLeakProtection: v }); }}
-            options={[
-              { value: 'off', label: t('settings.network.webrtcLeakOff') },
-              { value: 'proxy', label: t('settings.network.webrtcLeakProxy') },
-              { value: 'block', label: t('settings.network.webrtcLeakBlock') },
-            ]}
-          />
+          {webrtcDisabled ? (
+            <span className="card-sub">
+              {config.webrtcLeakProtection === undefined
+                ? webrtcLabels.off
+                : t('common.savedValue', { value: webrtcLabels[webrtcValue] })}
+            </span>
+          ) : (
+            <Segmented<WebRTC>
+              id="webrtc-seg"
+              ariaLabel={t('settings.network.webrtcLeakProtection')}
+              value={webrtcValue}
+              onChange={(v) => void update({ webrtcLeakProtection: v })}
+              options={[
+                { value: 'off', label: webrtcLabels.off },
+                { value: 'proxy', label: webrtcLabels.proxy },
+                { value: 'block', label: webrtcLabels.block },
+              ]}
+            />
+          )}
         </SetRow>
         <SetRow label={t('settings.utls.label')} tip={t('settings.utls.description')} desc={[isSavedUtlsSelection(config.utlsPolicy) ? t('node.utls.savedHint') : null, tlsFingerprintStatus(tlsFingerprints, t)].filter(Boolean).join(' ')}>
           <Select

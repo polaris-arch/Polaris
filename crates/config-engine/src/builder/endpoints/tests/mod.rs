@@ -19,7 +19,7 @@ fn wg_endpoint_basic() {
         ..Default::default()
     }));
     let dial = crate::builder::helpers::get_node_dial_domain_resolver("dns-bootstrap", false);
-    let ep = build_wireguard_endpoint(&s, "tag-w1", Some(&dial), "linux", None).unwrap();
+    let ep = build_wireguard_endpoint(&s, "tag-w1", Some(&dial), None).unwrap();
     assert_eq!(ep.type_field, "wireguard");
     assert_eq!(ep.mtu, Some(1408));
     assert_eq!(ep.peers.as_ref().unwrap()[0].address, "1.2.3.4");
@@ -47,7 +47,7 @@ fn wg_unroutable_errors() {
         allowed_ips: vec![],         // 无具体段
         ..Default::default()
     }));
-    assert!(build_wireguard_endpoint(&s, "tag", None, "linux", None).is_err());
+    assert!(build_wireguard_endpoint(&s, "tag", None, None).is_err());
 }
 
 #[test]
@@ -64,7 +64,14 @@ fn ts_endpoint_exit_node_when_full_tunnel() {
             ..Default::default()
         },
     ));
-    let ep = build_tailscale_endpoint(&s, "tag-t1", "/fake/ts/t1", "linux", None);
+    let ep = build_tailscale_endpoint(
+        &s,
+        "tag-t1",
+        "/fake/ts/t1",
+        "linux",
+        &crate::node_dns::resolver(),
+        None,
+    );
     // exit_node 设 → mesh_allows_internet=true → exit_node 下发。
     assert_eq!(ep.exit_node.as_deref(), Some("exit-peer"));
 }
@@ -84,7 +91,14 @@ fn ts_endpoint_always_pins_taildrop_directory_under_state_dir() {
     };
     // 用户一个 tailscale 设置都没填的最小形态：本字段仍须下发。
     s.tailscale_settings = Some(Default::default());
-    let ep = build_tailscale_endpoint(&s, "tag-t1", "/fake/ts/t1", "linux", None);
+    let ep = build_tailscale_endpoint(
+        &s,
+        "tag-t1",
+        "/fake/ts/t1",
+        "linux",
+        &crate::node_dns::resolver(),
+        None,
+    );
     let dir = ep
         .taildrop_directory
         .as_deref()
@@ -123,7 +137,14 @@ fn ts_endpoint_emits_listen_port_only_when_set_nonzero() {
                 ..Default::default()
             },
         ));
-        build_tailscale_endpoint(&s, "tag-t1", "/fake/ts/t1", "linux", None)
+        build_tailscale_endpoint(
+            &s,
+            "tag-t1",
+            "/fake/ts/t1",
+            "linux",
+            &crate::node_dns::resolver(),
+            None,
+        )
     }
     assert_eq!(ep_with(Some(41641)).listen_port, Some(41641));
     // 0 = 内核的「自动选端口」，等价未设 ⇒ 不写进配置。
@@ -148,15 +169,10 @@ fn wg_endpoint_never_sets_taildrop_directory() {
         })),
         ..Default::default()
     };
-    let ep = build_wireguard_endpoint(&s, "tag-w1", None, "linux", None).unwrap();
+    let ep = build_wireguard_endpoint(&s, "tag-w1", None, None).unwrap();
     assert_eq!(ep.taildrop_directory, None);
 }
 
-/// 落盘态直达生成器：`reverseMesh:true` 的 WARP 节点**不得**发出 `system:true` / 接口名。
-///
-/// 谓词单测（`endpoint_routes.rs`）只钉判据；这条钉的是**发射面** —— 判据与 `ep.system`
-/// 之间的接线断了（比如有人把 `ep.system = Some(uses_system)` 改成 `Some(reverse_mesh)`），
-/// 谓词测试照绿，而磁盘上的 WARP 节点照样 FATAL。
 #[test]
 fn warp_endpoint_policy_differs_from_plain_wireguard() {
     fn wg(address: &str) -> ServerConfig {
@@ -170,31 +186,22 @@ fn warp_endpoint_policy_differs_from_plain_wireguard() {
                 private_key: Some("priv".into()),
                 peer_public_key: Some("pub".into()),
                 local_address: vec!["172.16.0.2/32".into()],
-                reverse_mesh: Some(true),
                 ..Default::default()
             })),
             ..Default::default()
         }
     }
 
-    // 非 darwin 才会下发接口名 → 用 linux 让「接口名也没漏出去」这条断言有意义。
-    let warp = build_wireguard_endpoint(
-        &wg("engage.cloudflareclient.com"),
-        "tag",
-        None,
-        "linux",
-        None,
-    )
-    .expect("WARP endpoint 应能构建");
-    assert_eq!(warp.system, Some(false), "WARP 不得发 system:true");
+    let warp = build_wireguard_endpoint(&wg("engage.cloudflareclient.com"), "tag", None, None)
+        .expect("WARP endpoint 应能构建");
+    assert_eq!(warp.system, Some(false));
     assert_eq!(warp.name, None, "WARP 不得占用内核接口名");
     assert_eq!(warp.mtu, Some(crate::warp::WARP_MTU));
 
-    // 反向对照：同样的 reverseMesh:true，普通 WG 仍应发 system:true + 接口名。
-    let plain = build_wireguard_endpoint(&wg("vpn.example.com"), "tag", None, "linux", None)
+    let plain = build_wireguard_endpoint(&wg("vpn.example.com"), "tag", None, None)
         .expect("普通 WG endpoint 应能构建");
-    assert_eq!(plain.system, Some(true));
-    assert_eq!(plain.name.as_deref(), Some(WG_SYSTEM_INTERFACE_NAME));
+    assert_eq!(plain.system, Some(false));
+    assert!(plain.name.is_none());
     assert_eq!(plain.mtu, Some(1408));
 
     // 用户显式设置始终优先于协议缺省值。
@@ -202,7 +209,7 @@ fn warp_endpoint_policy_differs_from_plain_wireguard() {
     let settings = custom.wireguard_settings.as_mut().unwrap();
     settings.mtu = Some(1360);
     settings.persistent_keepalive = Some(0);
-    let custom = build_wireguard_endpoint(&custom, "tag", None, "linux", None)
+    let custom = build_wireguard_endpoint(&custom, "tag", None, None)
         .expect("显式 MTU 的 WARP endpoint 应能构建");
     assert_eq!(custom.mtu, Some(1360));
     assert_eq!(
@@ -302,13 +309,22 @@ fn masque_strips_forbidden_keys_but_keeps_the_rest_of_the_bag() {
         "system": true,
         "name": "mq0",
         "advertise_routes": ["10.0.0.0/8"],
+        "Advertise_Routes": ["10.20.0.0/16"],
+        "System": true,
         "udp_timeout": "5m",
         "server": "evil.example.com",
         "tls": {"enabled": false},
         "detour": "ghost",
     }))));
     let ep = masque_ep(&s);
-    for k in ["system", "name", "advertise_routes", "detour"] {
+    for k in [
+        "system",
+        "System",
+        "name",
+        "advertise_routes",
+        "Advertise_Routes",
+        "detour",
+    ] {
         assert!(ep.get(k).is_none(), "`{k}` 从透传袋漏进了产物：{ep}");
     }
     assert_eq!(ep["udp_timeout"], "5m", "无害袋键必须原样下发");
@@ -552,7 +568,14 @@ fn parked_tailscale_credentials_are_not_main_or_transient_endpoint_input() {
         }
     })).unwrap();
     for platform in ["linux", "darwin", "ios", "android"] {
-        let main = build_tailscale_endpoint(&server, "tag", "/fake/ts/parked", platform, None);
+        let main = build_tailscale_endpoint(
+            &server,
+            "tag",
+            "/fake/ts/parked",
+            platform,
+            &crate::node_dns::resolver(),
+            None,
+        );
         assert!(main.auth_key.is_none());
         let emitted = serde_json::to_string(&main).unwrap();
         assert!(!emitted.contains("builder-retained-secret"));

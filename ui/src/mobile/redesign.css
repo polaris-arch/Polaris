@@ -561,6 +561,7 @@
 .m-select-panel button:disabled, .mr-sel-opt:disabled, .mr-sheet-item:disabled, .mn-sheet-btn:disabled { opacity: 1; color: hsl(var(--fg-dim)); }
 /* Unavailable picker options keep the same surface; only the text is muted. */
 .m-select-panel [role='option']:disabled { color: hsl(var(--fg-disabled)); filter: grayscale(1); }
+.m-select-panel [role='option'][data-online]:disabled { color: hsl(var(--fg-faint)); filter: none; }
 /* Bundled/downloaded catalog entries are status, not an available command. */
 .m-resource-catalog-list > .mr-sel-opt:disabled {
   color: hsl(var(--fg-disabled));

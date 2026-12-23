@@ -6,18 +6,6 @@
  * 「某协议的设置字段在 Rust 侧活着、config-engine 会消费、磁盘上存得下，但 UI 既不显示也不让改」
  * 是一个**全绿的缺陷**：类型检查过、build 过、所有既有测试过，只有用户会撞上。
  *
- * 实证（本门落地时的存量）：`TailscaleSettings` 17 个字段里 `routes` / `reverseMesh` /
- * `relayServerPort` / `resolveByName` 四个从未进过 `TsSettingsDialog`。其中
- *  - `reverseMesh` 决定 `meshUsesSystemInterface` ⇒ 该节点是否参与测速（`domain/endpoint-routes.ts`）；
- *  - `resolveByName` 是 `acceptDefaultResolvers` 生效的前提（`builder/dns.rs` 选节点的谓词就是它）
- *    ⇒ 它缺席时，弹窗里那个「接受 DNS」开关**恒无效**——一个拨了不生效的控件。
- * 两条都不是「少几个框」，是不可见的活状态。
- *
- * 对照组同样说话：`WireGuardSettings` 的 `reverseMesh` 当时也没有编辑入口（`wg-logic.ts` 只在**注释**
- * 里提了它，靠 `...base` 起底原样带过）。所以这不是「Tailscale 特殊」，是**这条不变式全仓没有门**——
- * 覆盖全不全，全凭移植当时认不认真。**该缺口已补**（WG 接入模式开关，`WgDialog.tsx` 的 `wgSpec`），
- * 对应的 `EXEMPT.WireGuardSettings.reverseMesh` 已按锁 3 的要求删除。
- *
  * # 门的形态（六把锁）
  *
  *  1. **Rust ↔ 前端类型双向锁**（全部 18 个结构体）：JSON 键集必须逐键相等。管住「加了字段只改一侧」
@@ -81,13 +69,11 @@
  *
  * 第一版用 `\bkey\b` 扫全文，跑变异时**两条阳性对照没转红**：
  *  - 把 `routes` 的接线全删、只留 `const routes = [];` —— 局部变量名撞上了键名，门照绿；
- *  - 把 `reverseMesh` 的接线全删、只留 i18n 键字符串 `'ts.reverseMesh'` —— `.` 是词边界，门照绿。
  * 于是判据收紧为「**结构性出现**」三选一（先做一趟扫描：剔注释 + 把字符串字面量抽出来另存）：
  *  1. 某个字符串字面量**整体等于**该键（`{ k: 'routes' }` 这类数据表写法）；
  *  2. 代码里有属性访问 `.key`（`ts?.routes` / `base.routes` / `draft.routes`）；
  *  3. 代码里有对象字面量键 `key:`。
- * 关键在于 1 要求**整串相等**：`'ts.reverseMesh'` 不算，局部变量 `const routes =` 也不算（既非 `.routes`
- * 也非 `routes:`）。两条变异随即转红。
+ * 局部变量 `const routes =` 和带前缀的翻译键 `'ts.routes'` 都不能覆盖 `routes`。
  *
  * # 这道门抓不到什么（如实记，别当它是全能的）
  *
@@ -113,9 +99,9 @@
  *    `WireGuardSettings` 挂着两个编辑器，只要**任一份**结构性提到某键就算覆盖 ⇒ 「该键在它真正的
  *    归属弹窗里没有控件」这件事本门看不见。实证：`reserved` 长期只有 `WarpDialog` 有控件，普通 WG
  *    节点在 UI 上改不了（`wg-logic.ts` 靠 `...base` 原样带过），而本门一直是绿的。
- *    **要根治得再加一张「键 → 归属编辑器」的表**（`reserved`/`preSharedKey`/`reverseMesh` 归
+ *    **要根治得再加一张「键 → 归属编辑器」的表**（`reserved`/`preSharedKey` 归
  *    `WgDialog`、`warpDevice` 归 `WarpDialog`…），而不是要求每个编辑器覆盖全部键 —— 后者会逼
- *    `WarpDialog` 去「覆盖」它本就不该有的 `preSharedKey`/`reverseMesh`（WARP 不用 PSK、且恒 gVisor）。
+ *    `WarpDialog` 去「覆盖」它本就不该有的 `preSharedKey`（WARP 不用 PSK）。
  *    没有当场加，是因为归属表要逐键写理由、且它与「哪些文件算编辑器」这一层的取舍纠缠；
  *    **当下这条边界没有活的实例**：补上 WG 侧的 Reserved 控件后，仅被单份编辑器覆盖的只剩
  *    `warpDevice`（机器写入的设备凭据 blob，本就不该有任何控件）。它再咬人时，归属表是那时的修法。
@@ -147,12 +133,7 @@ const RUST_OUTBOUND = read('../../../crates/config-engine/src/builder/outbound.r
 const RUST_OUTBOUND_HELPERS = read('../../../crates/config-engine/src/builder/outbound_helpers.rs');
 const RUST_TLS_SPOOF = read('../../../crates/config-engine/src/user_config/tls_spoof.rs');
 
-/**
- * 行注释剔除。**这一步是承重的**，不是整洁癖：`wg-logic.ts` 的注释里写着
- * `reverseMesh / warpDevice / reserved`，不剔注释的话 WG 的真实缺口会被注释「盖绿」——
- * 门会报「全覆盖」，而那三个键里 `reverseMesh` 确实没有编辑入口。Rust 侧同理（doc 注释里
- * 出现 `rename = "..."` 或 `pub foo:` 会解析出幽灵字段）。
- */
+/** Ignore field names mentioned only in comments. */
 function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 }
@@ -341,11 +322,7 @@ const MESH_TARGETS = [
     struct: 'WireGuardSettings',
     rust: RUST_SERVER_CONFIG,
     /**
-     * **有意不列 `wg-logic.ts`**，同上面 TS 侧不列 `ts-settings-logic.ts` 的理由：那里有读写接线不等于
-     * 用户有控件。此前它在列表里，WG 侧的锁 2 就比 TS 侧松一档——变异实测：把 `wgSpec` 里
-     * `k: 'reverseMesh'` 那一行整行删掉、`wg-logic.ts` 的读写原样保留，门**照绿**（`draft.reverseMesh`
-     * 命中「属性访问」判据）。摘掉它之后同一变异转红，判据这才真的落在「FieldSpec 表里有没有这一项」。
-     * 全部 12 个键的落点：11 个在 `wgSpec`、`reserved` / `warpDevice` 在 `WarpDialog.tsx` 的注册腿。
+     * **有意不列 `wg-logic.ts`**，同上面 TS 侧不列 `ts-settings-logic.ts` 的理由：那里有读写接线不等于用户有控件。
      *
      * 🔴 **2026-09-06：`WgDialog.tsx` 换成了 `wg-spec.ts`**（`wgSpec` 搬了家，理由见那份文件头注）。
      * **是换不是加**，理由与 TS 侧那条逐字相同：留着 `WgDialog.tsx` 会让它里面的
@@ -374,7 +351,6 @@ const EXEMPT: Record<string, Record<string, string>> = {
       'exit_node 非空判定，前者注释写明「存量 tailscaleSettings.allowInternet 字段谓词层忽略（向后兼容、不迁移）」。' +
       '给它做开关 = 一个拨了不生效的假控件 + 第二个默认值真值源。改法是改 exitNode，不是加控件。',
   },
-  // WireGuardSettings：本表曾登记 `reverseMesh` 为「未移植的真实缺口」，接入模式开关补上后按锁 3 删除。
 };
 
 /**

@@ -1718,7 +1718,6 @@ fn preserve_tailscale_local_settings(new: &mut Value, old: &Value) {
         "allowInternet",
         "alwaysRouteSubnets",
         "routes",
-        "reverseMesh",
         "resolveByName",
         "acceptDefaultResolvers",
         "advertiseRoutes",

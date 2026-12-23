@@ -61,7 +61,6 @@ use serde_json::{json, Value};
 
 mod diagnostic;
 
-use polaris_config_engine::builder::endpoint_routes::mesh_system_interface_available;
 use polaris_config_engine::builder::endpoints::{
     build_ikev2_endpoint, build_masque_endpoint, build_vpn_client_endpoint,
     build_wireguard_endpoint,
@@ -70,8 +69,7 @@ use polaris_config_engine::builder::helpers::probe_pool_inbound_tag;
 use polaris_config_engine::builder::outbound::build_proxy_outbound;
 use polaris_config_engine::builder::outbounds::build_shadow_tls_outbound;
 use polaris_config_engine::builder::system_interfaces::{
-    managed_system_interfaces, raw_endpoint_requests_system_interface,
-    system_interface_ownership_error,
+    raw_endpoint_requests_system_interface, INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM,
 };
 #[cfg(any(target_os = "android", test))]
 use polaris_config_engine::singbox::inbound::InboundUser;
@@ -79,7 +77,6 @@ use polaris_config_engine::singbox::DomainResolver;
 use polaris_config_engine::user_config::dns_constants::DIRECT_TAG;
 use polaris_config_engine::user_config::protocol_settings::tailcat_emit_check;
 use polaris_config_engine::user_config::server_config::{Protocol, ServerConfig};
-use polaris_config_engine::user_config::ProxyModeType;
 use polaris_core_supervisor::port_bookkeeping::TokioPortProvider;
 #[cfg(any(not(target_os = "android"), test))]
 use polaris_core_supervisor::SpawnRequest;
@@ -88,7 +85,6 @@ use polaris_core_supervisor::{
     PortExclusions, SpawnError, WaitForCoreReadyOptions, CORE_READY_SAFETY_FACTOR,
     CORE_STARTUP_BASELINE_FIXED_MS, CORE_STARTUP_PER_NAIVE_MS, CORE_STARTUP_PER_NODE_US,
 };
-use polaris_helper_proto::Platform;
 
 use crate::commands::speedtest::{
     Binding, FailKind, Measured, MeasurementEvents, NodeResult, RoundResults, SpeedTestCancel,
@@ -1253,8 +1249,6 @@ pub enum UnusableReason {
 pub struct TempCorePlan {
     /// 进临时核真测的节点。
     pub testable: Vec<TempNode>,
-    /// System endpoints require a managed main core; never merge these into restart-to-join hints.
-    pub system_interface_blocked: Vec<String>,
     /// 因协议是 tailscale 而缺席（回报进响应的 `tsNotReady`，对齐 上游 L-2 `:248-250`）。
     pub tailscale: Vec<String>,
     /// 因 naive 缺 cronet / 构造失败而缺席（回报进响应的 `notInPool`：对用户同样是「本轮没测」），
@@ -1317,7 +1311,6 @@ pub fn plan_temp_core_with_utls_policy(
     env: &CoreBuildEnv,
     bind_interfaces: &BTreeMap<String, String>,
     utls_policy: Option<&str>,
-    proxy_mode_type: ProxyModeType,
 ) -> TempCorePlan {
     let mut out = TempCorePlan::default();
     let mut seen_tags: BTreeSet<String> = BTreeSet::new();
@@ -1339,11 +1332,15 @@ pub fn plan_temp_core_with_utls_policy(
         // Custom endpoints can carry a raw tailscale type even when the typed
         // protocol is Custom. Reject before constructing a node: constructing
         // a second tsnet identity could initialize its state_directory.
-        let raw_tailscale = s.protocol == Protocol::Custom
-            && s.custom_settings.as_ref().is_some_and(|custom| {
+        let custom = s
+            .custom_settings
+            .as_ref()
+            .filter(|_| s.protocol == Protocol::Custom);
+        if s.protocol == Protocol::Tailscale
+            || custom.is_some_and(|custom| {
                 custom.outbound.get("type").and_then(Value::as_str) == Some("tailscale")
-            });
-        if s.protocol == Protocol::Tailscale || raw_tailscale {
+            })
+        {
             out.tailscale.push(s.id.clone());
             continue;
         }
@@ -1354,16 +1351,7 @@ pub fn plan_temp_core_with_utls_policy(
         }
         let tag = unique_temp_core_tag(&s.id, &seen_tags);
         seen_tags.insert(tag.clone());
-        match build_temp_node(
-            s,
-            &tag,
-            env,
-            bind_interfaces.get(&s.id).map(String::as_str),
-            proxy_mode_type,
-        ) {
-            Ok(node) if node.is_endpoint && raw_endpoint_requests_system_interface(&node.node) => {
-                out.system_interface_blocked.push(s.id.clone());
-            }
+        match build_temp_node(s, &tag, env, bind_interfaces.get(&s.id).map(String::as_str)) {
             Ok(node) => out.testable.push(node),
             Err(step) => {
                 // tag 已占坑但节点没建成 → 归还，免得后一个真能建成的同 tag 节点被误判成碰撞。
@@ -1418,7 +1406,6 @@ fn build_temp_node(
     tag: &str,
     env: &CoreBuildEnv,
     bind_interface: Option<&str>,
-    proxy_mode_type: ProxyModeType,
 ) -> Result<TempNode, &'static str> {
     let is_custom_endpoint = s.protocol == Protocol::Custom
         && s.custom_settings
@@ -1437,18 +1424,13 @@ fn build_temp_node(
         // `temp_core_dns_never_sets_a_legacy_or_top_level_strategy` 断言 1.16 DNS 旧形态为空，
         // 且 `dns.strategy` 必须缺席）
         // ⇒ 这份配置里没有可覆盖的顶层策略，下发结构化形态属无据的行为变更。
-        let mut ep = build_wireguard_endpoint(
+        let ep = build_wireguard_endpoint(
             s,
             tag,
             Some(&DomainResolver::Tag(DIRECT_DNS_TAG.to_string())),
-            &env.platform,
             None,
         )
         .map_err(|_| "wireguard 端点构造")?;
-        if !mesh_system_interface_available(proxy_mode_type, &env.platform) {
-            ep.system = Some(false);
-            ep.name = None;
-        }
         let allow_aaaa = s
             .wireguard_settings
             .as_ref()
@@ -1478,7 +1460,6 @@ fn build_temp_node(
             s,
             tag,
             Some(&DomainResolver::Tag(DIRECT_DNS_TAG.to_string())),
-            managed_system_interfaces(proxy_mode_type, Platform::parse(&env.platform)),
         )
         .map_err(|_| "vpn-client 端点构造")?;
         let mut node = serde_json::to_value(endpoint).map_err(|_| "vpn-client 端点序列化")?;
@@ -1522,7 +1503,7 @@ fn build_temp_node(
     }
 
     if is_custom_endpoint {
-        // 自定义 endpoint：原样透传用户 JSON，仅覆盖 tag、剥内层 detour（对齐 config-engine
+        // 自定义 endpoint：与主核同样只在副本上去除独立网卡配置、覆盖 tag、剥内层 detour（对齐 config-engine
         // `build_outbounds` 的自定义 endpoint 腿；detour 在临时核里指向不存在的 tag 会 FATAL）。
         let mut val = s
             .custom_settings
@@ -1531,6 +1512,11 @@ fn build_temp_node(
             .outbound
             .clone();
         let obj = val.as_object_mut().ok_or("自定义 endpoint JSON 非对象")?;
+        polaris_config_engine::builder::endpoints::strip_vpn_interface_fields(obj);
+        // 临时核不承接组网入站，子网只由主核发布。
+        if obj.get("type").and_then(Value::as_str) == Some("masque-client") {
+            obj.remove("advertise_routes");
+        }
         obj.remove("detour");
         obj.insert("tag".into(), Value::from(tag));
         set_bind_interface(&mut val, bind_interface).ok_or("自定义 endpoint 网卡绑定")?;
@@ -2514,7 +2500,7 @@ impl TempCoreDeps {
 pub enum TempCoreOutcome {
     AndroidCapacityClosed(crate::runtime::proxy::android_capacity::CapacityClosed),
     /// A caller bypassed planning and supplied a system endpoint to the unmanaged temporary core.
-    SystemInterfaceRequired(String),
+    SystemInterfaceUnsupported(String),
     /// 跑完了（可能部分节点 `-1` = 真实不可测）。`outcome` 同主核路径语义。
     Ran {
         results: RoundResults,
@@ -2552,7 +2538,7 @@ pub enum TempCoreOutcome {
 #[derive(Debug)]
 enum BatchOutcome {
     AndroidCapacityClosed(crate::runtime::proxy::android_capacity::CapacityClosed),
-    SystemInterfaceRequired(String),
+    SystemInterfaceUnsupported(String),
     /// 走到了测量阶段。载荷是**本批**的结果（可能部分节点真实 `-1`，也可能中途被中断 ——
     /// 成因已记进 [`RoundProgress`]，不在这里重复）。
     Ran(RoundResults),
@@ -2698,8 +2684,8 @@ impl TempCoreSession {
                 BatchOutcome::AndroidCapacityClosed(error) => {
                     return TempCoreOutcome::AndroidCapacityClosed(error);
                 }
-                BatchOutcome::SystemInterfaceRequired(detail) => {
-                    return TempCoreOutcome::SystemInterfaceRequired(detail);
+                BatchOutcome::SystemInterfaceUnsupported(detail) => {
+                    return TempCoreOutcome::SystemInterfaceUnsupported(detail);
                 }
                 BatchOutcome::Ran(batch_results) => {
                     measured_any_batch = true;
@@ -2967,24 +2953,16 @@ impl TempCoreSession {
             };
         }
         // Defense at the actual final config boundary, even for callers that bypass the planner.
-        let system_tags: Vec<String> = cfg
+        if cfg
             .get("endpoints")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .filter(|endpoint| raw_endpoint_requests_system_interface(endpoint))
-            .map(|endpoint| {
-                endpoint
-                    .get("tag")
-                    .and_then(Value::as_str)
-                    .unwrap_or("<untagged>")
-                    .to_owned()
-            })
-            .collect();
-        if !system_tags.is_empty() {
-            return BatchOutcome::SystemInterfaceRequired(system_interface_ownership_error(
-                &system_tags,
-            ));
+            .any(raw_endpoint_requests_system_interface)
+        {
+            return BatchOutcome::SystemInterfaceUnsupported(
+                INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM.into(),
+            );
         }
         let bytes = match serde_json::to_vec_pretty(&cfg) {
             Ok(b) => b,

@@ -34,12 +34,8 @@
 //! 变成 `absorbed == []`。**锚点保留、只换方向**：写死空向量而不是删掉这条断言，是为了让
 //! 「哪天有人把默认段并回来」当场红在同一个位置。
 //!
-//! # 顺序也是判据（本批新增的一半）
-//!
-//! sing-box 的 `route.rules` 按规则顺序 **first-match**，不做最长前缀匹配。有观测的节点发 `/32`、
-//! 无观测的节点发 `100.64.0.0/10` —— 两者字面不同 ⇒ 跨节点去重一条都拦不下，两条规则都会发出去。
-//! 于是「谁排前面」直接决定 `/32` 那条是不是死规则。本门的 `observed_nodes_are_emitted_before_…`
-//! 断言**下标**，不断言「两条都在」。
+//! 自动路由先发更具体的段，再按节点顺序处理相同前缀。
+//! 这里核对真实发射下标，避免两条规则都在、但主机被广段误覆盖。
 
 mod support;
 
@@ -301,19 +297,9 @@ fn two_disjoint_tailnets_each_keep_their_own_coverage() {
     }
 }
 
-/// 🔴 **判据 3：混合场景的发射顺序**——有观测的节点的规则，下标必须**严格小于**无观测节点的。
-///
-/// 这是本批最容易被漏掉的一半：`ts-bootstrap` 没有观测 ⇒ 发 `100.64.0.0/10`；`ts-live` 有观测
-/// ⇒ 发 `100.64.5.5/32`。两条**字面不同** ⇒ 跨节点去重（`claimed_cidrs`）一条都拦不下，
-/// `absorbed_count` 恒 0、两个节点都 `Covered` —— 报告层面看一切正常。但 sing-box 的
-/// `route.rules` 是 first-match：`/10` 若排在前面，`100.64.5.5` 的流量全被它吃走，`ts-live` 那条
-/// `/32` 是死规则。
-///
-/// 故断言**下标**，不断言「两条都在」：后者在顺序反了的世界里照样绿。
-/// 声明顺序刻意把无观测的 `ts-bootstrap` 放在**前面** —— 若发射端没排序（照 `config.servers`
-/// 原序发），本条当场红。
+/// 后一个节点的主机地址应先于前一个节点的广段匹配。
 #[test]
-fn observed_nodes_keep_existing_priority_before_explicit_broad_declarations() {
+fn member_hosts_precede_broad_routes_without_reordering_their_nodes() {
     let mut declared = ts_node("ts-bootstrap");
     declared.tailscale_settings.as_mut().unwrap().routes =
         vec![TAILNET_CGNAT.into(), "fd7a:115c:a1e0::/48".into()];
@@ -361,25 +347,13 @@ fn observed_nodes_keep_existing_priority_before_explicit_broad_declarations() {
         i_boot
     );
 
-    // 报告与产物必须同序（两处各排各的不会红在任何单侧断言上）。
+    // 报告按节点配置顺序展示，成员主机路由则按前缀先发。
     let report = endpoint_force_route_report(&config, &obs, NO_TAILNET_DIR);
-    let pos = |id: &str| {
-        report
-            .servers
-            .iter()
-            .position(|s| s.server_id == id)
-            .expect("报告里没有该节点")
-    };
-    assert!(
-        pos("ts-live") < pos("ts-bootstrap"),
-        "报告的节点顺序与产物的规则顺序反了 —— 报告说的「谁先占」与内核 first-match 的实际结果对不上"
-    );
+    assert_eq!(report.servers[0].server_id, "ts-bootstrap");
     assert!(entry(&report, "ts-live").has_observation);
     assert!(!entry(&report, "ts-bootstrap").has_observation);
 
-    // MagicDNS 的两条精确地址骑在**有观测那一批**里（排序键只看节点有无观测、不看段的形态），
-    // 于是它们排在 ts-bootstrap 那条 `100.64.0.0/10` 之前 —— 正是精确地址该在的位置。
-    // 少了这条，「quad100 恒发」与「发射顺序」这两件事各自绿、合起来仍可能把 quad100 埋在 `/10` 后面。
+    // 精确 MagicDNS 地址优先于其他节点的广段。
     for keep in [TAILNET_MAGICDNS_V4, TAILNET_MAGICDNS_V6] {
         assert!(
             rules[i_live]
@@ -541,60 +515,46 @@ fn warp_has_nothing_to_route_and_is_never_flagged() {
     assert!(report.zero_coverage_server_ids.is_empty());
 }
 
-/// 外化 tailnet rule-set 腿：段值住在文件里、块 0c 发的是 `{rule_set}` 而非 `ip_cidr` ⇒
-/// 该节点既不消耗也不贡献 claim，且**不得**被读成「被吸收干净」（门③的同型回归）。
+/// 有成员文件的节点仍参与静态同段去重，成员更新不影响同段的归属。
 #[test]
-fn external_tailnet_rule_set_leg_is_covered_and_absorbs_nothing() {
-    let tmp = tempfile::TempDir::new().expect("建临时目录");
-    let dir = tmp.path().join("tailnet-rules");
-    std::fs::create_dir_all(&dir).expect("建目录");
-    let file = dir.join(format!("{}.json", tailnet_rule_file_base("ts2")));
-    std::fs::write(
-        &file,
-        r#"{"version":1,"rules":[{"ip_cidr":["100.64.0.0/10"]}]}"#,
-    )
-    .expect("写 tailnet rule-set");
-
-    // Both legs explicitly request the same prefix; no cold default supplies it.
+fn external_members_and_inline_subnet_have_independent_coverage() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let file = tmp
+        .path()
+        .join(format!("{}.json", tailnet_rule_file_base("ts2")));
     let mut servers = vec![ts_node("ts1"), ts_node("ts2")];
     for server in &mut servers {
         server.tailscale_settings.as_mut().unwrap().routes = vec![TAILNET_CGNAT.to_string()];
     }
     let config = config_with(servers);
-    let actual: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&file).expect("read actual rule-set")).unwrap();
-    assert_eq!(actual["version"], 1);
-    assert_eq!(
-        actual["rules"][0]["ip_cidr"],
-        serde_json::json!(
-            config.servers[1]
-                .tailscale_settings
-                .as_ref()
-                .unwrap()
-                .routes
+    for (hosts, covered) in [(vec![], false), (vec!["100.64.0.5".into()], true)] {
+        let members = polaris_config_engine::builder::endpoint_routes::tailscale_forced_route_cidrs(
+            &hosts,
+            &[],
+        );
+        std::fs::write(
+            &file,
+            polaris_config_engine::builder::endpoint_routes::tailnet_rule_file_json(&members),
         )
-    );
-    let obs = ObservedTailnetAddresses::new();
-    let report = endpoint_force_route_report(&config, &obs, &dir.display().to_string());
-
-    let ts2 = entry(&report, "ts2");
-    assert_eq!(
-        entry(&report, "ts1").emitted,
-        vec![TAILNET_CGNAT.to_string()]
-    );
-    assert_eq!(ts2.external_rule_set_cidrs, vec![TAILNET_CGNAT.to_string()]);
-    assert_eq!(ts2.leg, ForceRouteLeg::ExternalRuleSet);
-    assert_eq!(
-        ts2.coverage,
-        ForceRouteCoverage::Covered,
-        "走外化 rule-set 的节点被误判成「被吸收干净」—— 判据看不见另一条发射腿"
-    );
-    assert!(ts2.absorbed.is_empty());
-    assert_eq!(
-        report.absorbed_count, 0,
-        "外化腿的节点不参与字面量去重，计数不该被它撑起来"
-    );
-    assert!(report.zero_coverage_server_ids.is_empty());
+        .unwrap();
+        let obs = ObservedTailnetAddresses::from([("ts2".into(), hosts)]);
+        let report = endpoint_force_route_report(&config, &obs, tmp.path().to_str().unwrap());
+        let second = entry(&report, "ts2");
+        assert_eq!(entry(&report, "ts1").emitted, [TAILNET_CGNAT]);
+        assert_eq!(second.leg, ForceRouteLeg::ExternalRuleSet);
+        assert_eq!(second.external_rule_set_cidrs, members);
+        assert_eq!(second.absorbed[0].by_server_id, "ts1");
+        assert_eq!(
+            second.coverage,
+            if covered {
+                ForceRouteCoverage::Covered
+            } else {
+                ForceRouteCoverage::AbsorbedEmpty
+            }
+        );
+        assert_eq!(report.absorbed_count, 1);
+        assert_eq!(report.zero_coverage_server_ids.is_empty(), covered);
+    }
 }
 
 /// 报告的三态必须与「从真实生成产物读回来」的三态逐节点相等。

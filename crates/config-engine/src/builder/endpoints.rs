@@ -2,19 +2,53 @@
 
 #![forbid(unsafe_code)]
 
-use crate::builder::endpoint_routes::{
-    mesh_node_carries_full_tunnel, mesh_uses_system_interface, wireguard_peer_allowed_ips,
-    TS_SYSTEM_INTERFACE_NAME, WG_SYSTEM_INTERFACE_NAME,
-};
+use crate::builder::endpoint_routes::{mesh_node_carries_full_tunnel, wireguard_peer_allowed_ips};
 use crate::singbox::{DomainResolver, Endpoint, OneOrMany, WireGuardPeer};
 use crate::user_config::ip::is_ip_literal;
-use crate::user_config::protocol_settings::{Ikev2CertificateSettings, Ikev2ClientSettings};
-use crate::user_config::server_config::{Protocol, ServerConfig};
+use crate::user_config::protocol_settings::{
+    custom_outbound_type, Ikev2CertificateSettings, Ikev2ClientSettings,
+};
+use crate::user_config::server_config::{
+    lands_in_endpoints, Protocol, ServerConfig, ALL_PROTOCOLS,
+};
 
 /// Taildrop 收件目录相对 `state_dir` 的子目录名。取与内核默认值相同的字面量（`"Taildrop"`），
 /// 差别只在**我们把它锚成绝对路径**、不让它跟着 CWD 漂 —— 见
 /// [`crate::singbox::Endpoint::taildrop_directory`]。
 pub const TAILDROP_SUBDIR: &str = "Taildrop";
+
+/// 自定义端点与表单节点共享相同的协议判定。未知类型不推断其入站能力。
+pub(super) fn endpoint_protocol(server: &ServerConfig) -> Option<Protocol> {
+    if server.protocol != Protocol::Custom {
+        return lands_in_endpoints(server.protocol).then_some(server.protocol);
+    }
+    let settings = server
+        .custom_settings
+        .as_ref()
+        .filter(|s| s.is_endpoint == Some(true))?;
+    let kind = custom_outbound_type(&settings.outbound)?;
+    ALL_PROTOCOLS
+        .iter()
+        .copied()
+        .filter(|p| lands_in_endpoints(*p))
+        .find(|p| crate::builder::outbound::protocol_str(*p) == kind)
+}
+
+/// Older client profiles may still carry native interface options in flattened settings.
+pub fn strip_vpn_interface_fields(settings: &mut serde_json::Map<String, serde_json::Value>) {
+    settings.retain(|key, _| {
+        ![
+            "reverseMesh",
+            "system",
+            "name",
+            "system_interface",
+            "system_interface_name",
+            "system_interface_mtu",
+        ]
+        .iter()
+        .any(|retired| key.eq_ignore_ascii_case(retired))
+    });
+}
 
 /// OpenConnect / OpenVPN 客户端 endpoint 的共享构造器。
 /// 两者的设置结构 serde 名就是 sing-box wire 键，因此整体 flatten 到 `extra`；主核与临时测速核
@@ -23,7 +57,6 @@ pub fn build_vpn_client_endpoint(
     server: &ServerConfig,
     tag: &str,
     domain_resolver: Option<&DomainResolver>,
-    system_interface_available: bool,
 ) -> Result<Endpoint, String> {
     let payload = match server.protocol {
         Protocol::Openconnect => server
@@ -40,10 +73,7 @@ pub fn build_vpn_client_endpoint(
         Some(serde_json::Value::Object(extra)) => extra,
         _ => serde_json::Map::new(),
     };
-    if !system_interface_available && extra.get("system") == Some(&serde_json::Value::Bool(true)) {
-        extra.insert("system".into(), serde_json::Value::Bool(false));
-        extra.remove("name");
-    }
+    strip_vpn_interface_fields(&mut extra);
     Ok(Endpoint {
         type_field: crate::builder::outbound::protocol_str(server.protocol),
         tag: tag.to_owned(),
@@ -174,11 +204,10 @@ pub fn build_ikev2_endpoint(
     else {
         return Err(INVALID_REASON_IKEV2_SETTINGS_INVALID);
     };
+    strip_vpn_interface_fields(&mut extra);
     for key in [
         "type",
         "tag",
-        "system",
-        "name",
         "server",
         "server_port",
         "detour",
@@ -271,15 +300,10 @@ pub fn validate_masque_client(server: &ServerConfig) -> Result<(), &'static str>
 
 /// 生成侧恒不下发、透传袋里出现也剥掉的键。
 ///
-/// - `system` / `name`：系统网卡模式与 Polaris 自己的 TUN（默认路由归它）、helper 提权模型
-///   （系统代理与测速临时核都不提权起核）冲突，且内核这支不装路由、没有流量会主动进那块网卡；
-///   固定走内部栈（未设置 = 内核缺省 false）。
-/// - `advertise_routes`：请服务端把这些前缀打进本机当入站处理，而本仓 route 规则不按 endpoint 入站
-///   区分 ⇒ 平白多出一条入站暴露面；它还在 `CARRY_TRAFFIC_KEYS` 里，会改变承流判定。
+/// - `system` / `name`：与其它组网客户端共用用户态约束。
+/// - `advertise_routes`：不从透传参数隐式发布子网。
 /// - 其余是生成侧自己写的键（顶层字段 / endpoint 具名字段）：袋里再留一份会与具名值重复或打架。
 const MASQUE_STRIPPED_KEYS: &[&str] = &[
-    "system",
-    "name",
     "advertise_routes",
     "type",
     "tag",
@@ -337,9 +361,12 @@ pub fn build_masque_endpoint(
         Ok(serde_json::Value::Object(m)) => m,
         _ => serde_json::Map::new(),
     };
-    for k in MASQUE_STRIPPED_KEYS {
-        extra.remove(*k);
-    }
+    strip_vpn_interface_fields(&mut extra);
+    extra.retain(|key, _| {
+        !MASQUE_STRIPPED_KEYS
+            .iter()
+            .any(|k| key.eq_ignore_ascii_case(k))
+    });
     let dropped: Vec<&str> = masque_incompatible_keys(version)
         .into_iter()
         .filter(|k| extra.remove(*k).is_some())
@@ -421,7 +448,6 @@ pub fn build_wireguard_endpoint(
     server: &ServerConfig,
     tag: &str,
     domain_resolver: Option<&DomainResolver>,
-    platform: &str,
     detour_tag: Option<&str>,
 ) -> Result<Endpoint, String> {
     let s = server
@@ -437,13 +463,11 @@ pub fn build_wireguard_endpoint(
         return Err("WireGuard 缺少 localAddress".into());
     }
 
-    let allowed_ips = wireguard_peer_allowed_ips(server).ok_or_else(|| {
-        "WireGuard 节点无可路由网段（关外网或 system 内核接口且无具体段）：空 allowed_ips 致 FATAL".to_string()
-    })?;
+    let allowed_ips = wireguard_peer_allowed_ips(server)
+        .ok_or_else(|| "WireGuard 节点关闭了外网访问，且未指定可路由的网段".to_string())?;
 
     // 域名 server 才需 domain_resolver（IP 直拨无需）。
     let needs_resolver = domain_resolver.is_some() && !is_ip_literal(&server.address);
-    let uses_system = mesh_uses_system_interface(server);
 
     let mut ep = Endpoint {
         type_field: "wireguard".into(),
@@ -454,7 +478,7 @@ pub fn build_wireguard_endpoint(
         // 不在各 endpoint 构造器里各读一次 `server.on_demand`（四条腿各读一次 = 四个可遗漏点）。
         on_demand: None,
         extra: serde_json::Map::new(),
-        system: None,
+        system: Some(false),
         mtu: None,
         address: None,
         private_key: None,
@@ -482,10 +506,6 @@ pub fn build_wireguard_endpoint(
 
     if needs_resolver {
         ep.domain_resolver = domain_resolver.cloned();
-    }
-    ep.system = Some(uses_system);
-    if uses_system && platform != "darwin" {
-        ep.name = Some(WG_SYSTEM_INTERFACE_NAME.to_string());
     }
     let default_mtu = if crate::warp::is_warp_server(server) {
         crate::warp::WARP_MTU
@@ -525,6 +545,7 @@ pub fn build_tailscale_endpoint(
     tag: &str,
     state_dir: &str,
     platform: &str,
+    domain_resolver: &DomainResolver,
     detour_tag: Option<&str>,
 ) -> Endpoint {
     // 只读，故借而不拷（与 `builder/outbound.rs` 的 snell 那处同型、同修法）。
@@ -542,9 +563,7 @@ pub fn build_tailscale_endpoint(
     let mut ep = Endpoint {
         type_field: "tailscale".into(),
         tag: tag.to_string(),
-        // Control/DERP bootstrap must not re-enter this endpoint's own
-        // preferred_by / MagicDNS policy while Tailscale is starting.
-        domain_resolver: Some(DomainResolver::Tag("dns-bootstrap".into())),
+        domain_resolver: Some(domain_resolver.clone()),
         detour: detour_tag.map(String::from),
         // 线格式占位：按需连接的**策略**由 `builder::outbounds::apply_on_demand` 在 push 前统一注入，
         // 不在各 endpoint 构造器里各读一次 `server.on_demand`（四条腿各读一次 = 四个可遗漏点）。
@@ -659,14 +678,6 @@ pub fn build_tailscale_endpoint(
             ep.listen_port = Some(p);
         }
     }
-    // Phase 2 reverseMesh → system_interface。
-    if mesh_uses_system_interface(server) {
-        ep.system_interface = Some(true);
-        if platform != "darwin" {
-            ep.system_interface_name = Some(TS_SYSTEM_INTERFACE_NAME.to_string());
-        }
-    }
-
     ep
 }
 

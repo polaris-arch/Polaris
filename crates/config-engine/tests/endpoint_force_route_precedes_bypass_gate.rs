@@ -21,19 +21,7 @@
 //! （`endpoint_routes::settled_force_route_cidrs`：Inline 腿结算后的 `emitted` ∪ ExternalRuleSet
 //! 腿会落盘的那份）从旁路直连表里算术挖掉。于是两张表**不再相交**，first-match 谁在前都一样。
 //!
-//! 本门的命题因此从「顺序正确」升级成「不相交」，三条腿的处置随之分家：
-//!
-//! | 腿 | 块 1 是否 carve | 本门断言 |
-//! |---|---|---|
-//! | `Inline` | ✅（`emitted`） | 产物里再没有任何段与它相交；且把旁路规则**移到它前面**也仍然不相交 |
-//! | `ExternalRuleSet` | ✅（会落盘的那份） | 同上 |
-//! | `PreferredBy` | ❌ | 仍只能断言**顺序**（见下） |
-//!
-//! `PreferredBy` 腿不 carve 是**有意登记的边界**，不是漏掉：那条腿产出的是 `{preferred_by:[tag]}`，
-//! 段由内核按 endpoint 自身路由表在运行期归位 —— 配置期没有「它到底接管了哪些段」的真值，
-//! 只有「它声明了哪些段」。拿后者去 carve 一张真会影响直连的表，等于按一份内核可能并不认的清单
-//! 开洞。故它的可达性**仍然依赖顺序**，本门对它保留原来的顺序断言
-//! （[`preferred_by_leg_force_route_precedes_every_wider_segment`]）。
+//! WireGuard 与手填子网采用 inline，成员文件只承载主机地址。两种规则都要从旁路中扣除。
 //!
 //! 判据本体（`Verdict` 四态、方向性 `cidr_contains`、逆序探测）一个字节没动 —— 它现在的用途是
 //! **证明 carve 真的发生了**：同一份配置去掉组网节点，旁路表两族各有吃家；加回组网节点，吃家
@@ -85,7 +73,6 @@
 //! |---|---|---|---|
 //! | `ForceRouteLeg::Inline` | `{ip_cidr:[…], outbound:<tag>}` | `outbound == <tag>` | **规则自带的 `ip_cidr`**（= 结算后真发出去的那一份） |
 //! | `ForceRouteLeg::ExternalRuleSet` | `{rule_set:"tailnet-<id>", outbound:<tag>}` | `outbound == <tag>` | [`endpoint_forced_route_cidrs`]（段值在文件里，产物里只剩路径） |
-//! | `ForceRouteLeg::PreferredBy` | `{preferred_by:[<tag>], outbound:<tag>}` | `outbound == <tag>` | [`endpoint_forced_route_cidrs`]（段由内核按 endpoint 路由表归位，无字面量） |
 //!
 //! 定位**一律**靠 `outbound == <tag>`，不靠「读它自己的 cidr」：后两条腿的规则里根本没有
 //! `ip_cidr`，靠 cidr 定位会让它们整体落在门外（而 rule-set 腿恰是真机 E2E 里实际走的那一条）。
@@ -205,8 +192,7 @@ fn force_route_rule_index(rules: &[RouteRule], tag: &str) -> Option<usize> {
 /// 该 endpoint 本轮要保护的段集。
 ///
 /// 优先取**产物里那条规则自带的 `ip_cidr`**（Inline 腿：那是跨节点结算之后真发出去的一份）；
-/// 缺席则回落 [`endpoint_forced_route_cidrs`]（rule-set 腿的段值住在文件里、`preferred_by` 腿
-/// 压根没有字面量，产物里都读不回来）。理由见本文件头「三条发射腿」一节。
+/// 成员文件的地址由测试提供的观测输入还原。
 fn protected_cidrs(
     server: &ServerConfig,
     rule: &RouteRule,
@@ -439,9 +425,7 @@ fn ts_node(id: &str) -> ServerConfig {
     }
 }
 
-/// 「只走内网段」的 WireGuard 节点：`allowInternet=false` + 具体 `allowedIPs`
-/// ⇒ 非全隧道 ⇒ [`force_route_leg`](polaris_config_engine::builder::endpoint_routes::force_route_leg)
-/// 选 `PreferredBy` 腿（规则里既没有 `ip_cidr` 也没有 `rule_set`）。
+/// 只走内网的 WireGuard，与其他协议的手填网段共同参与排序。
 fn wg_lan_node(id: &str, allowed: &[&str]) -> ServerConfig {
     ServerConfig {
         id: id.into(),
@@ -514,34 +498,27 @@ fn inline_leg_segments_are_carved_out_of_the_bypass_table_in_both_families() {
     assert_disjoint_from_every_other_rule(&ip_cidr_entries(&rules), idx, &protected, "Inline 腿");
 }
 
-/// 🔴 **rule-set 腿 · 两族都被 carve 出旁路表**（真机 E2E 实际走的那一条）。
-///
-/// tailnet rule-set 文件落盘 ⇒ 块 0c 发的是 `{rule_set:"tailnet-<id>", outbound:<tag>}`，
-/// 规则里**没有 `ip_cidr`**。故定位只能靠 `outbound == tag`、段集只能取
-/// [`endpoint_forced_route_cidrs`]。这正是真机 `#7` 的形态。
-///
-/// 本腿是 carve 的**主射程**：自建 tailnet 的运行期观测地址只走它（文件热重载，`ip_cidr` 字面量
-/// 改一次要重启核）。若块 1 的减数只取 `emitted`，这一腿的段一条都不会被 carve —— 而产物里
-/// 看不出任何异常（规则在、路径在），正是本用例要拦的那个形态。
+/// 主机匹配只存在于热更新文件时，IPv4 和 IPv6 也不能被旁路覆盖。
 #[test]
 fn rule_set_leg_segments_are_carved_out_of_the_bypass_table_in_both_families() {
     let tmp = tempfile::TempDir::new().expect("建临时目录");
     let dir = tmp.path().join("tailnet-rules");
     std::fs::create_dir_all(&dir).expect("建 tailnet-rules 目录");
-    // 块 0c 的存在性检查是真 `existsSync` 等价 ⇒ 文件必须真落盘。
-    std::fs::write(
-        dir.join(format!(
-            "{}.json",
-            polaris_config_engine::builder::endpoint_routes::tailnet_rule_file_base("ts-file")
-        )),
-        r#"{"version":1,"rules":[{"ip_cidr":["100.64.0.0/10","fd7a:115c:a1e0::/48"]}]}"#,
-    )
-    .expect("写 tailnet rule-set");
-
-    let node = ts_node("ts-file");
-    let input = config_with(vec![node.clone()]);
+    let mut node = ts_node("ts-file");
+    node.tailscale_settings.as_mut().unwrap().routes.clear();
+    let input = config_with(vec![node]);
+    let hosts = vec!["100.64.1.5".into(), "fd7a:115c:a1e0::7".into()];
     let mut deps = outbound_deps_for(&default_platform());
     deps.tailnet_rules_dir = dir.display().to_string();
+    deps.observed_tailnet_addresses
+        .insert("ts-file".into(), hosts);
+    let node = input.servers[0].clone();
+    let members = endpoint_forced_route_cidrs(&node, &deps.observed_tailnet_addresses);
+    std::fs::write(
+        dir.join("tailnet-ts-file.json"),
+        polaris_config_engine::builder::endpoint_routes::tailnet_rule_file_json(&members),
+    )
+    .unwrap();
     let rules = rules_of(&generate(&input, &deps));
 
     // 前提①：真的走 rule-set 腿 —— 有 rule_set、且**没有** ip_cidr（故判据不能靠读它自己的段定位）。
@@ -654,34 +631,42 @@ fn bypass_table_is_byte_identical_when_no_mesh_node_is_engaged() {
     }
 }
 
-/// 🔴 **preferred_by 腿**（v4）。
-///
-/// 第三条腿：规则里既没有 `ip_cidr` 也没有 `rule_set`，只有 `preferred_by` —— 段由内核按
-/// endpoint 自身路由表归位。它同样是 `route.rules` 里的一条普通规则，同样被 first-match 管，
-/// 故一条排在它前面的 `192.168.0.0/16 → direct` 照样能把 `192.168.50.0/24` 整个吃掉。
-///
-/// 本腿天生只有 v4 样本（夹具给的是一段 v4 内网）；两族的覆盖由上面两个用例负责。
+/// WireGuard 端点尚未就绪时，不能让同一地址落到另一个组网节点或 LAN 旁路。
 #[test]
-fn preferred_by_leg_force_route_precedes_every_wider_segment() {
-    let node = wg_lan_node("wg-lan", &["192.168.50.0/24"]);
-    let input = config_with(vec![node.clone()]);
+fn split_wireguard_keeps_static_ownership_across_protocols() {
+    let node = wg_lan_node("wg-lan", &["192.168.50.12/24", "fd42::7/64"]);
+    let mut ts = ts_node("ts");
+    ts.tailscale_settings.as_mut().unwrap().routes = vec![
+        "192.168.0.0/16".into(),
+        "192.168.50.0/24".into(),
+        "fd42::/64".into(),
+        "192.168.50.1/32".into(),
+    ];
     let deps = outbound_deps_for(&default_platform());
-    let rules = rules_of(&generate(&input, &deps));
-
-    let idx =
-        force_route_rule_index(&rules, "wg-lan").expect("产物里没有 wg-lan 的 force-route 规则");
-    assert!(
-        rules[idx].preferred_by.is_some()
-            && rules[idx].ip_cidr.is_none()
-            && rules[idx].rule_set.is_none(),
-        "前提没建立：wg-lan 这条规则不是 preferred_by 腿的形态。规则：{:#?}",
-        rules[idx]
-    );
-
-    let verdict =
-        force_route_order_verdict(&node, "wg-lan", &rules, &deps.observed_tailnet_addresses);
-    let covering = expect_ordered(&verdict, "preferred_by 腿");
-    assert_family_sample(&covering, false, "preferred_by 腿");
+    for (servers, winner) in [
+        (vec![node.clone(), ts.clone()], "wg-lan"),
+        (vec![ts, node], "ts"),
+    ] {
+        let rules = rules_of(&generate(&config_with(servers), &deps));
+        let owner = |ip: &str| {
+            rules
+                .iter()
+                .find(|rule| {
+                    rule.ip_cidr
+                        .as_ref()
+                        .is_some_and(|cidrs| cidrs.iter().any(|cidr| cidr_contains(cidr, ip)))
+                })
+                .and_then(|rule| rule.outbound.as_deref())
+        };
+        assert_eq!(owner("192.168.50.1"), Some("ts"));
+        assert_eq!(owner("192.168.50.2"), Some(winner));
+        assert_eq!(owner("fd42::12"), Some(winner));
+        assert_eq!(owner("192.168.51.1"), Some("ts"));
+        assert!(rules.iter().all(|rule| rule.preferred_by.is_none()));
+        let bypass = bypass_rule_cidrs(&rules).unwrap();
+        assert!(!cidr_overlaps_any("192.168.50.0/24", &bypass));
+        assert!(!cidr_overlaps_any("fd42::/64", &bypass));
+    }
 }
 
 /// 🟡 **「无覆盖者」有两条不同的成因，本用例把它们分开，并证明 carve 是外科式的。**
@@ -800,6 +785,8 @@ fn detector_flags_the_reversed_order_on_synthetic_rules_in_both_families() {
         &force_route_order_verdict(&node, "ts-inline", &ordered, &no_observation),
         "合成正序",
     );
+    assert_family_sample(&covering, false, "IPv4");
+    assert_family_sample(&covering, true, "IPv6");
     assert_eq!(
         covering.len(),
         2,

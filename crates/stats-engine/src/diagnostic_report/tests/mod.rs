@@ -54,6 +54,7 @@ fn 报告头声明脱敏() {
 #[test]
 fn 可选行取不到就不渲染() {
     let md = build_diagnostic_report(&input());
+    assert!(!md.contains("最近出口探测"));
     assert!(!md.contains("Polaris 提权助手状态"));
     assert!(!md.contains("系统代理实际值"));
     assert!(!md.contains("节点域名解析档位"));
@@ -62,12 +63,18 @@ fn 可选行取不到就不渲染() {
 #[test]
 fn 可选行有值则渲染() {
     let mut i = input();
+    i.exit_probe = Some("2026-12-22T08:56:30Z direct=Dns proxy=ok".into());
     i.runtime.helper_status = Some("installed".into());
     i.runtime.system_proxy = Some("127.0.0.1:7890".into());
     i.runtime.effective_dns = Some("223.5.5.5".into());
     i.runtime.node_domain_resolver = Some("auto".into());
     i.runtime.started_via_helper = Some(true);
     let md = build_diagnostic_report(&i);
+    assert!(md
+        .split_once("## 运行态")
+        .unwrap()
+        .0
+        .contains("2026-12-22T08:56:30Z direct=Dns proxy=ok"));
     assert!(md.contains("- Polaris 提权助手状态：installed"));
     assert!(md.contains("- 系统代理实际值：127.0.0.1:7890"));
     assert!(md.contains("- 生效系统 DNS：223.5.5.5"));
@@ -246,6 +253,7 @@ fn 红线_端到端_报告不含任何明文密钥() {
         singbox_log_tail: "lookup custom.example.com SERVFAIL\npeer 1.2.3.4 handshake".into(),
         helper_log_tail: String::new(),
         node_identifiers: collect_node_identifiers(&user_config, &[]),
+        exit_probe: None,
         hint: None,
     };
     let md = build_diagnostic_report(&i);
@@ -377,6 +385,7 @@ fn 全协议族_source() -> DiagnosticReportSource {
             runtime: RuntimeSection { proxy_mode: "rule".into(), proxy_mode_type: "tun".into(),
                                       proxy_running: true, log_level: "info".into(), ..Default::default() },
             user_config: 全协议族_原始配置(),
+            exit_probe: None,
             running_secret_keys: Default::default(),
             runtime_omission: None,
             singbox_config: 全协议族_生成配置(),
@@ -538,6 +547,11 @@ fn 组合面_singbox_配置取不到也能出报告() {
     let md = assemble_diagnostic_report(&src);
     assert!(md.contains("生成失败: 缺 libcronet"));
     assert!(!md.contains("LEAK_"), "降级路径同样不得泄漏");
+    src.runtime_omission = Some(RuntimeOmission::NoReceipt);
+    src.exit_probe = Some("2026-12-22T08:56:30Z direct=ok proxy=ProxyAuth".into());
+    let md = assemble_diagnostic_report(&src);
+    assert!(md.contains("2026-12-22T08:56:30Z direct=ok proxy=ProxyAuth"));
+    assert!(!md.contains("缺 libcronet"));
 }
 
 #[test]

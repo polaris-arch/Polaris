@@ -24,17 +24,17 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * 顺手抹掉一堆别的配置，且用户看不见。
  */
 
-import { useEffect, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
-import type { TailscaleStatusEvent, TailscaleStatusPeer } from '@/contracts/tailscale-status';
+import { useTsNodeStatus } from '@/hooks/use-ts-node-status';
+import type { TailscaleStatusEvent } from '@/contracts/tailscale-status';
 import type { FormValues } from '@/components/dialogs/field-spec';
 import {
   EXIT_CUSTOM,
   buildTsSettings,
   exitNodeOptions,
   initTsDraft,
-  peersForTsNode,
 } from '@/components/dialogs/ts-settings-logic';
 import { editRoute } from '@/lib/staged-config';
 import { iosObservedTailscaleByServer, isTailscaleMainStopped, observedTailscaleForNode, useAppStore, useEffectiveServers } from '@/store/app-store';
@@ -54,8 +54,7 @@ export function TsExitPanel({
   const closeInstance = useMobileFormStore((s) => s.closeInstance);
   const hasInstance = useMobileFormStore((s) => s.hasInstance);
   const servers = useEffectiveServers();
-  const managedGeneration = useAppStore((s) => s.proxyStatus?.running
-    ? s.proxyStatus.mainGeneration ?? 0 : undefined);
+  const managed = useAppStore((s) => s.proxyStatus?.running);
   const stopped = useAppStore(isTailscaleMainStopped);
   const loadConfig = useAppStore((s) => s.loadConfig);
   const stagingEnabled = useStagingActive();
@@ -66,8 +65,7 @@ export function TsExitPanel({
     observedTailscaleForNode(iosObservedTailscaleByServer(s.iosObservedTailscaleStatuses, s), s.servers, node));
   const savedExit = node?.tailscaleSettings?.exitNode ?? '';
 
-  const [managedPeers, setPeers] = useState<readonly TailscaleStatusPeer[]>([]);
-  const [connected, setConnected] = useState<boolean | null>(null);
+  const { status: managedStatus, connected } = useTsNodeStatus(managed ? serverId : undefined);
   const [exit, setExit] = useState(savedExit);
   const [observedExit, setObservedExit] = useState<TailscaleStatusEvent>();
   const currentExit = observedExit && observedExit !== observedStatus ? savedExit : exit;
@@ -75,34 +73,11 @@ export function TsExitPanel({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
 
-  useEffect(() => {
-    let cancelled = false;
-    setPeers([]);
-    setConnected(null);
-    if (managedGeneration === undefined) return;
-    api.server
-      .tailscaleGetStatus()
-      .then((snap) => {
-        if (cancelled) return;
-        setConnected(snap.connected && snap.statuses.some((status) => status.serverId === serverId));
-        setPeers(peersForTsNode(snap, serverId));
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setPeers([]); // 非 Tauri / 核未跑 / 失败 → 手动填写降级。
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [serverId, managedGeneration]);
-
-  const peers = observedStatus?.peers ?? (managedGeneration !== undefined ? managedPeers : []);
+  const peers = observedStatus?.peers ?? (connected ? managedStatus?.peers ?? [] : []);
   const options = exitNodeOptions(peers, savedExit, {
     none: t('ts.exitNone'),
     custom: t('common.customEllipsis'),
     inUse: t('ts.exitInUse'),
-    offline: t('ts.exitOffline'),
-    notAdvertised: t('ts.exitNotAdvertised'),
   });
 
   const save = async (): Promise<void> => {
@@ -165,14 +140,14 @@ export function TsExitPanel({
                 setExit(next);
               }}
             >
-              {options.map(([value, label, disabled]) => (
-                <option key={value} value={value} disabled={disabled === true}>
+              {options.map(([value, label, disabled, online, capability]) => (
+                <option key={value} value={value} disabled={disabled === true} data-online={online} data-capability={capability}>
                   {label}
                 </option>
               ))}
             </MobileSelect>
             {/* 核没跑 ⇒ 候选恒空，只剩「无 / 自定义…」。如实说明而不是留一个空下拉让人猜。 */}
-            {!observedStatus && (stopped || connected === false) && <p className="m-form-hint">{t('ts.exitEmptyHint')}</p>}
+            {!observedStatus && (stopped || connected === false || (connected && !managedStatus)) && <p className="m-form-hint">{t('ts.exitEmptyHint')}</p>}
           </div>
           {currentExit === EXIT_CUSTOM && (
             <div className="m-form-row">

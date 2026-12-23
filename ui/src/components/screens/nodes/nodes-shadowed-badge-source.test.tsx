@@ -107,6 +107,14 @@ it('桌面 Tailscale 卡保留协议标签，空传输摘要不留下占位 span
   expect(html).not.toContain('mesh · wg');
 });
 
+it('未配置公网出口的 Tailscale 卡只标局域网，已选中的卡保留选择状态', async () => {
+  const html = await firstFrame();
+  expect(occurrences(html, 'class="nd-cap lan"')).toBe(2);
+  expect(html).toContain('class="nd-cur">nodes.selectedChoice');
+  expect(html).not.toContain('nodes.exitCapableBadge');
+  expect(html).not.toContain('nodes.currentExit');
+});
+
 const NAMES: ReadonlyMap<string, string> = new Map(SERVERS.map((s) => [s.id, s.name]));
 
 const leg = (over: Partial<ServerForceRoute> & { serverId: string }): ServerForceRoute => ({

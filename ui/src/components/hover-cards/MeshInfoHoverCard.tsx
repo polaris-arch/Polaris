@@ -27,23 +27,17 @@
  * 状态流、连接流与出站选择，**没有 WireGuard 的 peer / 握手 / 最近握手时间**。于是 WG/WARP 卡
  * 只有「配置」一段，不摆一个恒为「—」的「上次握手」位。同理 `peers` 为空的那一帧不画对端行。
  *
- * # 数据怎么来
- *
- * 卡片挂载时（= 用户已 hover 满 500ms）拉一次 `TAILSCALE_GET_STATUS` 缓存末帧 + 新鲜度（`connected`）。
- * **刻意不订阅事件流、也不进 store**：本卡的生命周期以秒计，一次本地 invoke（读后端一个已有的缓存）
- * 比常驻订阅 + store 字段便宜得多，也免去与并行改动 `tailscale_status.rs` / TS 认证态那一批的接触面。
- * 拉不到（非 Tauri / 后端未就绪）→ 无运行期段，配置段照常渲染。
+ * 卡片先读缓存，打开期间复用应用现有的状态流。
  *
  * 挂载/定位/延迟由调用方（`NodeCard.tsx`）用 `useHoverCard()` + `<HoverCardPanel>` 组装，同本目录另三卡。
  */
-import { useEffect, useState } from 'react';
+import { useTsNodeStatus } from '@/hooks/use-ts-node-status';
 import { useTranslation } from 'react-i18next';
 import type { ServerConfig } from '@/contracts/types';
-import type { TailscaleStatusEvent, TailscaleStatusSnapshot } from '@/contracts/tailscale-status';
+import type { TailscaleStatusEvent } from '@/contracts/tailscale-status';
 import { dedupeTrim } from '@/domain/collections';
 import { declaresMeshRoutes, endpointForcedRouteCidrs, isAccountBasedProtocol, isMeshNode, stripCatchAll } from '@/domain/endpoint-routes';
 import { meshInfoRowText, meshRuntimeRows, type MeshInfoRow } from '@/domain/mesh-route-evidence';
-import { api } from '@/ipc/api-client';
 import { cn } from '@/lib/utils';
 
 /** 配置行 —— 三协议都有（用户填的值，恒可得）。非组网节点返回空数组。 */
@@ -131,29 +125,6 @@ export function MeshInfoRows({
 
 /** 带取数的卡片内容 —— `<HoverCardPanel>` 的 children。 */
 export function MeshInfoHoverCardContent({ server }: { server: ServerConfig }) {
-  const [snap, setSnap] = useState<TailscaleStatusSnapshot | null>(null);
-  // 只有 Tailscale 有运行期源；WG/WARP 连这次 invoke 都不发。
-  const wantsRuntime = isAccountBasedProtocol(server.protocol);
-  useEffect(() => {
-    if (!wantsRuntime) return;
-    let cancelled = false;
-    api.server
-      .tailscaleGetStatus()
-      .then((s) => {
-        if (!cancelled) setSnap(s);
-      })
-      .catch(() => {
-        /* 非 Tauri / 后端未就绪 → 无运行期段，配置段照常。不弹错：这是信息面，不是操作。 */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [wantsRuntime]);
-  return (
-    <MeshInfoRows
-      server={server}
-      status={snap?.statuses.find((s) => s.serverId === server.id)}
-      live={snap?.connected}
-    />
-  );
+  const { status, connected } = useTsNodeStatus(isAccountBasedProtocol(server.protocol) ? server.id : undefined);
+  return <MeshInfoRows server={server} status={status} live={connected} />;
 }

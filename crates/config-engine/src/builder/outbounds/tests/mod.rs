@@ -6,7 +6,6 @@ fn deps_default() -> OutboundsDeps {
         platform: "linux".into(),
         arch: "x64".into(),
         gate_invalid_nodes: std::collections::BTreeMap::new(),
-        system_interface_available: false,
         probe_pool_ports: vec![],
         tailscale_state_dir_prefix: "/fake/ts".into(),
         has_cronet_lib: true,
@@ -1040,6 +1039,7 @@ fn config_with_proxy_and_wg() -> UserConfig {
 fn dial_domain_resolver_is_structured_when_ipv6_off() {
     let mut config = config_with_proxy_and_wg();
     config.enable_ipv6 = Some(false);
+    config.servers.push(mesh_node("mesh", Protocol::Tailscale));
     let result = build_outbounds(&config, &mut deps_default()).unwrap();
 
     // 缺省开启原生策略，节点地址始终 prefer_ipv4。
@@ -1058,6 +1058,26 @@ fn dial_domain_resolver_is_structured_when_ipv6_off() {
         .find(|e| e.type_field == "wireguard")
         .expect("wireguard endpoint 应存在");
     assert_eq!(ep.domain_resolver.as_ref(), Some(&expected));
+
+    let ts = result
+        .pending_endpoints
+        .iter()
+        .find(|e| e.type_field == "tailscale")
+        .unwrap();
+    assert_eq!(ts.domain_resolver.as_ref(), Some(&expected));
+    let dns = config.dns_config.get_or_insert_with(Default::default);
+    dns.resolve_node_domains_ahead = Some(false);
+    dns.node_resolver_single = Some("system".into());
+    let single = build_outbounds(&config, &mut deps_default()).unwrap();
+    let ts = single
+        .pending_endpoints
+        .iter()
+        .find(|e| e.type_field == "tailscale")
+        .unwrap();
+    assert_eq!(
+        ts.domain_resolver,
+        Some(get_node_dial_domain_resolver("dns-local", false))
+    );
 
     // direct 拨的是目标站点，**刻意**保持纯 tag（#57 的 AAAA 抑制在那条腿上是收益不是 bug）。
     let direct = result
@@ -1241,7 +1261,7 @@ fn vpn_client_endpoints_reject_missing_self_cyclic_and_endpoint_detours() {
                 }
                 "endpoint" => {
                     vpn.detour = Some("other-endpoint".into());
-                    other.push(mesh_node("other-endpoint", Protocol::Tailscale, false));
+                    other.push(mesh_node("other-endpoint", Protocol::Tailscale));
                 }
                 _ => unreachable!(),
             }
@@ -1258,93 +1278,56 @@ fn vpn_client_endpoints_reject_missing_self_cyclic_and_endpoint_detours() {
     }
 }
 
-fn mesh_node(id: &str, protocol: Protocol, system: bool) -> ServerConfig {
+fn mesh_node(id: &str, protocol: Protocol) -> ServerConfig {
     let mut node = endpoint_node_for(protocol, None);
     node.id = id.into();
     node.name = id.into();
-    match protocol {
-        Protocol::Tailscale => {
-            node.tailscale_settings = Some(Box::new(
-                crate::user_config::server_config::TailscaleSettings {
-                    reverse_mesh: Some(system),
-                    ..Default::default()
-                },
-            ));
-        }
-        Protocol::Wireguard => {
-            node.wireguard_settings.as_mut().unwrap().reverse_mesh = Some(system);
-        }
-        _ => unreachable!(),
-    }
     node
 }
 
 #[test]
-fn system_mesh_interface_conflict_rejects_only_duplicate_active_system_type() {
-    for (protocol, interface) in [
-        (Protocol::Tailscale, "polaris-ts"),
-        (Protocol::Wireguard, "polaris-wg"),
+fn custom_system_endpoints_keep_identity_and_userspace_options() {
+    for (kind, flag) in [
+        ("tailscale", "system_interface"),
+        ("wireguard", "system"),
+        ("openvpn-client", "system"),
+        ("openconnect", "System"),
+        ("masque-client", "system"),
+        ("ikev2-client", "system"),
     ] {
+        let raw = serde_json::json!({
+            "type":kind, (flag):true, "system_interface_name":"old0", "name":"old0",
+            "mtu":1310
+        });
+        let mut node = custom_node("custom", raw.clone(), true);
+        node.bind_interface = Some("en0".into());
         let config = UserConfig {
-            selected_server_id: Some("a".into()),
-            servers: vec![
-                mesh_node("a", protocol, true),
-                mesh_node("b", protocol, true),
-            ],
+            selected_server_id: Some("custom".into()),
+            servers: vec![node],
             ..Default::default()
         };
         let mut deps = deps_default();
-        deps.system_interface_available = true;
-        let error = build_outbounds(&config, &mut deps).unwrap_err();
-        assert!(error.contains(interface), "{error}");
-        assert!(error.contains('a') && error.contains('b'), "{error}");
-
-        let mut userspace = config.clone();
-        userspace.servers[1] = mesh_node("b", protocol, false);
-        let result = build_outbounds(&userspace, &mut deps).unwrap();
-        assert_eq!(result.pending_endpoints.len(), 2);
-
-        userspace.servers[0] = mesh_node("a", protocol, false);
-        let result = build_outbounds(&userspace, &mut deps).unwrap();
-        assert_eq!(result.pending_endpoints.len(), 2);
-
-        let mut unavailable = deps_default();
-        let result = build_outbounds(&config, &mut unavailable).unwrap();
-        assert_eq!(result.pending_endpoints.len(), 2);
-        assert!(result
-            .pending_endpoints
-            .iter()
-            .all(|ep| { ep.system != Some(true) && ep.system_interface != Some(true) }));
+        let result = build_outbounds(&config, &mut deps).unwrap();
+        let endpoint = serde_json::to_value(&result.pending_endpoints[0]).unwrap();
+        assert_eq!(
+            endpoint,
+            serde_json::json!({
+                "type":kind, "tag":"custom", "bind_interface":"en0","mtu":1310
+            })
+        );
+        assert_eq!(
+            config.servers[0].custom_settings.as_ref().unwrap().outbound,
+            raw
+        );
+        let fingerprint = crate::builder::orchestration::server_fingerprint;
+        let mut clean = config.servers[0].clone();
+        clean.custom_settings.as_mut().unwrap().outbound =
+            serde_json::json!({"type":kind, "mtu":1310});
+        assert_eq!(fingerprint(&config.servers[0]), fingerprint(&clean));
+        clean.bind_interface = None;
+        assert_ne!(fingerprint(&config.servers[0]), fingerprint(&clean));
+        assert!(deps.gate_invalid_nodes.is_empty());
     }
-
-    let config = UserConfig {
-        selected_server_id: Some("ts".into()),
-        servers: vec![
-            mesh_node("ts", Protocol::Tailscale, true),
-            mesh_node("wg", Protocol::Wireguard, true),
-        ],
-        ..Default::default()
-    };
-    let mut deps = deps_default();
-    deps.system_interface_available = true;
-    let result = build_outbounds(&config, &mut deps).unwrap();
-    assert_eq!(result.pending_endpoints.len(), 2);
-
-    // custom endpoint 透传袋也会成为真正的 System 接口，不能绕过同名冲突守卫。
-    let config = UserConfig {
-        selected_server_id: Some("ts".into()),
-        servers: vec![
-            mesh_node("ts", Protocol::Tailscale, true),
-            custom_node(
-                "custom-ts",
-                serde_json::json!({ "type": "tailscale", "system_interface": true }),
-                true,
-            ),
-        ],
-        ..Default::default()
-    };
-    let error = build_outbounds(&config, &mut deps).unwrap_err();
-    assert!(error.contains("polaris-ts"), "{error}");
 }
 
 #[test]

@@ -90,6 +90,17 @@ export function ipCidrIdentity(value: string): string | undefined {
   return v6 ? `v6:${v6[0].join(':')}/${v6[1]}` : undefined;
 }
 
+/** A subnet announcement must include a prefix with every host bit clear. */
+export function isSubnetPrefix(cidr: string): boolean {
+  const [address, bits] = cidr.split('/');
+  if (!bits || !/^[1-9]\d*$/.test(bits)) return false;
+  const v4 = parseIpv4Cidr(cidr);
+  if (v4) return v4[0] === parseIpv4Cidr(address)?.[0];
+  const v6 = parseIpv6Cidr(cidr);
+  const groups = ipv6Groups(address);
+  return !!v6 && !!groups && v6[0].every((group, i) => group === groups[i]);
+}
+
 /** 两个 IPv6 CIDR 是否相交（按较短前缀比对网络地址）。任一非 IPv6 CIDR → false。 */
 export function ipv6CidrsOverlap(a: string, b: string): boolean {
   const pa = parseIpv6Cidr(a);

@@ -553,7 +553,7 @@ impl ProxyRuntime {
         }
         if before != status.actual_server_id && status.actual_server_id.is_some() {
             let _publication = self.gate.lock_generation_publication();
-            if self.gate.generation() == generation && !self.exit_ip_probe_deferred(generation) {
+            if self.gate.generation() == generation {
                 self.schedule_exit_ip_refresh(true);
             }
         }
@@ -627,8 +627,6 @@ impl ProxyRuntime {
             if let Ok(groups) = self.native_read_groups(&api).await {
                 self.publish_native_groups(generation, revision, groups);
             }
-            self.reconcile_emitted_exit_route_then_probe(generation, false)
-                .await;
         }
     }
 
@@ -915,12 +913,6 @@ impl ProxyRuntime {
             };
             if !needs_restart {
                 self.selector_reconcile.clear_required();
-                if !self
-                    .reconcile_emitted_exit_route_then_probe(generation, false)
-                    .await
-                {
-                    apply_outcome = "pending";
-                }
             }
         }
         if apply_outcome == "applied"
@@ -1248,7 +1240,6 @@ impl ProxyRuntime {
                 ));
             }
         };
-        let mut apply_outcome = None;
         if let Some(projected) = projected.as_ref().filter(|_| started_running) {
             if attested {
                 if !self.with_native_projection_claim(started_generation, generation, || {
@@ -1289,21 +1280,13 @@ impl ProxyRuntime {
                     self.finish_logical_exit_disconnect(captured, started_generation, generation)
                         .await;
                 }
-                if !self
-                    .reconcile_emitted_exit_route_then_probe(started_generation, false)
-                    .await
-                {
-                    apply_outcome = Some("pending");
-                }
             } else {
                 // New reference adds native outbounds; request only explicit Apply.
                 self.defer_selected_projection(projected, started_generation, generation);
             }
             let _ = &serial;
         }
-        let mut status = self.native_auto_status().await;
-        status.apply_outcome = apply_outcome;
-        Ok(status)
+        Ok(self.native_auto_status().await)
     }
     /// Pin a clean existing node through the existing hot-switch executor.
     /// Auto and a concrete node are different logical exits, including equal TCP leaves.
@@ -1377,8 +1360,6 @@ impl ProxyRuntime {
                 });
             }
             self.selector_reconcile.mark_required();
-            self.reconcile_emitted_exit_route_then_probe(generation, false)
-                .await;
             return Some(SwitchOutcome::Pending);
         }
         let revision = self.native_observation_revision();
@@ -1414,16 +1395,10 @@ impl ProxyRuntime {
         }
         self.finish_logical_exit_disconnect(captured, generation, intent)
             .await;
-        Some(
-            if self
-                .reconcile_emitted_exit_route_then_probe(generation, false)
-                .await
-            {
-                SwitchOutcome::HotSwitched
-            } else {
-                SwitchOutcome::Pending
-            },
-        )
+        if !self.selector_operation_is_current(generation, intent) {
+            return Some(SwitchOutcome::Pending);
+        }
+        Some(SwitchOutcome::HotSwitched)
     }
 
     /// Existing daemon URLTest is asynchronous: acknowledgement is not a winner

@@ -31,10 +31,10 @@ import { relativeTimeText } from '@/lib/relative-time';
 import { taildropAvailability, taildropErrorKey, receivingPercent } from '@/domain/taildrop';
 import { useConfirmTwice } from '@/lib/confirm-twice';
 import { cn } from '@/lib/utils';
-import { useAppStore } from '@/store/app-store';
+import { useTaildropRecipient } from '@/hooks/use-ts-node-status';
 import { useTaildropTaskStore, visibleTaildropTasks } from '@/store/use-taildrop-task-store';
 import { Modal } from './Modal';
-import { Csel, type CselOption } from './Csel';
+import { Csel } from './Csel';
 import { useDialogStore } from './dialog-store';
 
 const EMPTY: TaildropInbox = { files: [], receiving: [] };
@@ -48,7 +48,7 @@ export function TaildropDialog({ serverId }: { serverId: string }) {
   // 删除走**原地二次点击**而不是嵌套 confirm 弹窗 —— 本仓破坏性操作的统一交互
   // （`lib/confirm-twice.ts` 是全仓唯一实现，`destructive-confirm-wiring.test.ts` 守着「别处不许再长一套」）。
   const { armed, confirmTwice } = useConfirmTwice();
-  const status = useAppStore((s) => s.tailscaleStatuses[serverId]);
+  const { status, peerOptions, selectedPeer, peerStableId, setPeerStableId } = useTaildropRecipient(serverId);
   const availability = taildropAvailability(status);
   const taskMap = useTaildropTaskStore((s) => s.tasks);
   const applyTaskSnapshot = useTaildropTaskStore((s) => s.applySnapshot);
@@ -59,35 +59,8 @@ export function TaildropDialog({ serverId }: { serverId: string }) {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [peerStableId, setPeerStableId] = useState('');
   const refreshGeneration = useRef(0);
   const markedReadServer = useRef<string | null>(null);
-
-  const peerOptions: CselOption[] = useMemo(
-    () =>
-      (status?.peers ?? [])
-        .filter((peer) => !!peer.stableID)
-        .map((peer) => {
-          const canReceive = peer.details?.canReceiveFiles === true;
-          const unavailable = !peer.online
-            ? t('taildrop.peerOffline')
-            : !canReceive
-              ? t('taildrop.peerCannotReceive')
-              : '';
-          return {
-            value: peer.stableID!,
-            label: peer.hostName,
-            description: [peer.ip, unavailable].filter(Boolean).join(' · '),
-            disabled: !peer.online || !canReceive,
-          };
-        }),
-    [status?.peers, t]
-  );
-
-  useEffect(() => {
-    if (peerOptions.some((peer) => peer.value === peerStableId && !peer.disabled)) return;
-    setPeerStableId(peerOptions.find((peer) => !peer.disabled)?.value ?? '');
-  }, [peerOptions, peerStableId]);
 
   /** 后端失败 → 按 code 查 i18n 键。**绝不把 `error` 里的英文诊断直接显示给用户**（那是给日志的）。 */
   const reportError = useCallback(
@@ -282,7 +255,7 @@ export function TaildropDialog({ serverId }: { serverId: string }) {
         <div className="field-lbl">{t('taildrop.send')}</div>
         <div className="tdrop-send-row">
           <Csel
-            value={peerStableId}
+            value={selectedPeer}
             onChange={setPeerStableId}
             options={peerOptions}
             placeholder={t('taildrop.peerPlaceholder')}

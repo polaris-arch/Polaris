@@ -268,13 +268,12 @@ export function CondRow({
             options={typeGroups(c.t)}
           />
         </div>
-        {/* 逐类型填写提示 —— locale 里那张 `rules.typeHints.*` 表（五语齐全）此前**零消费点**，
-            15 条提示一条都没显示过。放在勾选区之上：geosite/geoip 那两句写着「或从下方候选中
-            勾选」，指的就是紧接其下的那块勾选区（旧词是 上游 遗留的「常用标签」，引用了一个
-            当时不存在的控件，本批随控件落地一并改词，五语同改）。 */}
+        {/* 输入格式与当前接管限制都供编辑时直接查看。 */}
         <div className="card-sub" id={hintId}>
           {t(ruleTypeHintKey(c.t))}
-          {shouldNoteProcessScope(c.t, takeoverMode) && ` ${t('rules.processScopeNote')}`}
+          {shouldNoteProcessScope(c.t, takeoverMode) && (
+            <span className="warn-line">{t('rules.processScopeNote')}</span>
+          )}
         </div>
         {/* 勾选区。**与下面的文本区并存**，不是二选一（`allowFreeInput`：候选面只列本地已有
             / 当前在跑的，三条不同的理由见描述符注释）。两者共用同一份 `c.v` ⇒ 勾选态与

@@ -29,8 +29,11 @@ use polaris_config_engine::builder::outbounds::INVALID_REASON_VISION_TRANSPORT;
 use polaris_config_engine::builder::route::{
     mesh_selected_exit_falls_back_to_direct, subscription_update_route_uses_proxy,
 };
+use polaris_config_engine::builder::system_interfaces::{
+    ensure_userspace_endpoints, INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM,
+};
 use polaris_config_engine::builder::GenerateConfigDeps;
-use polaris_config_engine::singbox::{Endpoint as SingBoxEndpoint, Outbound, SingBoxConfig};
+use polaris_config_engine::singbox::{Outbound, SingBoxConfig};
 use polaris_config_engine::user_config::auto_select::referenced_targets;
 use polaris_config_engine::user_config::builtin_geo_rulesets::{
     builtin_geo_rulesets, find_builtin, resolve_builtin_rule_set_ref_meta,
@@ -524,30 +527,6 @@ fn ios_tailscale_endpoint_manageable(
             == taildrop.as_os_str()
 }
 
-fn system_tailscale(config: &SingBoxConfig) -> Option<&SingBoxEndpoint> {
-    config
-        .endpoints
-        .as_deref()?
-        .iter()
-        .find(|ep| ep.type_field == "tailscale" && ep.system_interface == Some(true))
-}
-
-fn system_tailscale_changed(accepted: &SingBoxConfig, candidate: &SingBoxConfig) -> bool {
-    let before = system_tailscale(accepted);
-    let after = system_tailscale(candidate);
-    let changed = match (before, after) {
-        (Some(before), Some(after)) => {
-            before.tag != after.tag
-                || before.state_directory != after.state_directory
-                || before.taildrop_directory != after.taildrop_directory
-                || before.system_interface_name != after.system_interface_name
-        }
-        (None, None) => false,
-        _ => true,
-    };
-    DESKTOP_TAILSCALE_HOT && changed
-}
-
 /// Desktop direct and helper births own every Tailscale writer of their
 /// process. Windows additionally needs the running Core's directory capability.
 const DESKTOP_TAILSCALE_HOT: bool = cfg!(any(target_os = "linux", target_os = "macos", windows));
@@ -686,10 +665,7 @@ impl ProxyRuntime {
         let mut ids = Vec::with_capacity(added.len() + removed.len());
         for endpoint in &added {
             match tailscale_node_id(endpoint) {
-                Some(id)
-                    if (DESKTOP_TAILSCALE_HOT || endpoint.system_interface != Some(true))
-                        && !removed.contains(&id) =>
-                {
+                Some(id) if !removed.contains(&id) => {
                     ids.push(id);
                 }
                 _ => return Err(TailscaleAdmission::Restart(RESTART)),
@@ -751,9 +727,6 @@ impl ProxyRuntime {
             Err(ClaimError::Busy(reason)) => Err(TailscaleAdmission::Decline(Box::new(
                 tailscale_deferred(reason, &ids),
             ))),
-            Err(ClaimError::InterfaceRetirementPending(owner)) => Err(TailscaleAdmission::Decline(
-                Box::new(tailscale_deferred(BusyReason::RetirementPending, &[owner])),
-            )),
             Err(ClaimError::RetirementUnknown) => {
                 Err(TailscaleAdmission::Restart("tailscaleRetirementUnknown"))
             }
@@ -1144,8 +1117,9 @@ fn observe_rule_resources(paths: &BTreeSet<PathBuf>) -> ObservedRuleResources {
 #[derive(Clone, Copy)]
 enum RuleSourceRecovery<'a> {
     Disabled,
+    WindowsTailnet,
     Observed(&'a ObservedRuleResources),
-    BuiltinRepair(&'a ObservedRuleResources),
+    BuiltinRepair(&'a ObservedRuleResources, &'a [String]),
     Retry(
         &'a ObservedRuleResources,
         &'a [RejectedRuleSource],
@@ -1514,6 +1488,14 @@ pub(crate) struct RuntimeApplyResult {
     pub restart_required: bool,
 }
 impl RuntimeApplyResult {
+    fn plan_precondition_rejected(&self) -> bool {
+        self.status == "rejected"
+            && self
+                .reasons
+                .iter()
+                .any(|reason| reason.code == PLAN_PRECONDITION_CHANGED)
+    }
+
     pub(crate) fn awaits_app_durability(&self) -> bool {
         self.status == "hotDurabilityPending"
             && self.persistence_mode.as_deref() == Some("app_authoritative_regeneration")
@@ -1829,32 +1811,10 @@ impl ProxyRuntime {
         .ok()?
     }
 
-    /// Core can publish a new graph before App receives its commit. Keep exit
-    /// observations stalled during that window and until native route readback.
-    pub(crate) fn exit_ip_probe_deferred(&self, generation: u64) -> bool {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.scoped_exit_pending(generation)
-                || self.runtime_config_apply.try_lock().is_ok_and(|state| {
-                    state.pending.as_ref().is_some_and(|pending| {
-                        pending.generation == generation
-                            && !pending.published
-                            && pending.scoped_exit_changed
-                    })
-                })
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = generation;
-            false
-        }
-    }
-
     fn snapshot_exit_ip_http_route(&self, generation: u64, intent: u64) -> Option<ExitIpHttpRoute> {
         if !self.core_running()
             || self.selector_reconcile.is_required()
             || self.login_fallback_engaged()
-            || self.scoped_exit_pending(generation)
             || !self.exit_ip_graph_is_published(generation)
         {
             return None;
@@ -2029,7 +1989,6 @@ impl ProxyRuntime {
                 || self.gate.try_idle_generation() != Some(route.generation)
                 || !self.core_running()
                 || self.selector_reconcile.is_required()
-                || self.scoped_exit_pending(route.generation)
                 || !self.exit_ip_graph_is_published(route.generation)
                 || route.api_epoch.is_closed()
                 || !route.control.captured_transport_live()
@@ -2319,10 +2278,6 @@ struct PendingOperation {
     tailnet_suspended_token: Option<u64>,
     tailnet_bindings: BTreeMap<String, super::tailnet_rules::TailnetRouteBinding>,
     tailscale_claim: Option<TailscaleRuntimeClaim>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    system_tailscale_changed: bool,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    scoped_exit_changed: bool,
     tailscale_replay: Option<u64>,
     /// Selector-first exit from mesh-direct; restored if Core proves the old graph unapplied.
     left_mesh_direct: Option<polaris_config_engine::builder::hotswitch::HotSwitchPlan>,
@@ -3331,6 +3286,7 @@ impl ProxyRuntime {
         let mut initial_reconcile = !accepted.is_empty();
         let mut unsettled = None::<(String, _)>;
         let mut rejected_builtin = None::<ObservedRuleResources>;
+        let mut tailnet_epoch = 0;
         let owner = Arc::downgrade(self);
         tokio::spawn(async move {
             loop {
@@ -3341,6 +3297,13 @@ impl ProxyRuntime {
                 let Some(paths) = runtime.watched_rule_resource_paths(generation) else {
                     break;
                 };
+                if runtime.helper.platform() == Platform::Win
+                    && runtime
+                        .reconcile_windows_tailnet(generation, &mut tailnet_epoch)
+                        .await
+                {
+                    continue; // publication replaced the baseline and its watched paths
+                }
                 let observed = observe_rule_resources(&paths);
                 if rejected_builtin.as_ref() == Some(&observed) {
                     continue;
@@ -3413,7 +3376,7 @@ impl ProxyRuntime {
                     continue;
                 }
                 let Some(receipt) = runtime
-                    .reconcile_running_config(generation, Some(&changed), &[])
+                    .reconcile_running_config(generation, RuleSourceRecovery::Observed(&changed))
                     .await
                 else {
                     continue;
@@ -3439,15 +3402,35 @@ impl ProxyRuntime {
         });
     }
 
-    /// Rebuild the accepted running policy against current facts and hot apply
-    /// it. `observed` names the rule files that changed and limits the plan to
-    /// rule-source impacts; `None` is a host fact change (forwarding) that Core
-    /// plans like any other running policy rebuild.
+    // Core watches the tailnet file, but Windows can still exclude these hosts
+    // before they reach Core. Coalesce writes and retry on the next observation
+    // if a concurrent publication moved the graph during Plan or Apply.
+    async fn reconcile_windows_tailnet(self: &Arc<Self>, generation: u64, seen: &mut u64) -> bool {
+        let epoch = self.tailnet_file_write_epoch.load(Ordering::SeqCst);
+        if epoch == *seen || !epoch.is_multiple_of(2) {
+            return false;
+        }
+        let Ok(_serial) = self.switch_serial.try_lock() else {
+            return false;
+        };
+        let Some(receipt) = self
+            .reconcile_running_config(generation, RuleSourceRecovery::WindowsTailnet)
+            .await
+        else {
+            return false;
+        };
+        if receipt.status != "conflict" && !receipt.plan_precondition_rejected() {
+            *seen = epoch;
+        }
+        receipt.status == "hotApplied"
+    }
+
+    /// Rebuild only the accepted running policy. A rule file repair is limited
+    /// to rule-source impacts. Forwarding and tailnet changes also affect TUN.
     async fn reconcile_running_config(
         self: &Arc<Self>,
         generation: u64,
-        observed: Option<&ObservedRuleResources>,
-        repaired_tags: &[String],
+        rule_source_recovery: RuleSourceRecovery<'_>,
     ) -> Option<RuntimeApplyResult> {
         if self.gate.try_idle_generation() != Some(generation)
             || !self.core_running()
@@ -3475,15 +3458,10 @@ impl ProxyRuntime {
         else {
             return None;
         };
-        let rule_source_recovery = match observed {
-            None => RuleSourceRecovery::Disabled,
-            Some(observed) if repaired_tags.is_empty() => RuleSourceRecovery::Observed(observed),
-            Some(observed) => {
-                crate::runtime::geo_seed::clear_builtin_geo_metadata(&mut running, repaired_tags);
-                RuleSourceRecovery::BuiltinRepair(observed)
-            }
-        };
-        // A file or forwarding change can rebuild the accepted policy, never
+        if let RuleSourceRecovery::BuiltinRepair(_, tags) = rule_source_recovery {
+            crate::runtime::geo_seed::clear_builtin_geo_metadata(&mut running, tags);
+        }
+        // A file or host change can rebuild the accepted policy, never
         // the saved listener ports still waiting for confirmation.
         let (client, pending) = match Box::pin(self.prepare_runtime_candidate(
             running,
@@ -3500,7 +3478,10 @@ impl ProxyRuntime {
             Err(result) => return Some(*result),
         };
         if pending.generation != generation
-            || observed.is_some() && !rule_source_impacts_only(&pending.plan)
+            || matches!(
+                rule_source_recovery,
+                RuleSourceRecovery::Observed(_) | RuleSourceRecovery::BuiltinRepair(..)
+            ) && !rule_source_impacts_only(&pending.plan)
             || pending
                 .host_plan
                 .as_ref()
@@ -3525,12 +3506,13 @@ impl ProxyRuntime {
         paths: &BTreeSet<PathBuf>,
         repaired_tags: &[String],
     ) -> Option<RuntimeApplyResult> {
-        self.reconcile_running_config(
-            generation,
-            Some(&observe_rule_resources(paths)),
-            repaired_tags,
-        )
-        .await
+        let files = observe_rule_resources(paths);
+        let source = if repaired_tags.is_empty() {
+            RuleSourceRecovery::Observed(&files)
+        } else {
+            RuleSourceRecovery::BuiltinRepair(&files, repaired_tags)
+        };
+        self.reconcile_running_config(generation, source).await
     }
 
     /// Host forwarding moved the selected TUN between local-only and full. Core
@@ -3542,7 +3524,8 @@ impl ProxyRuntime {
         generation: u64,
     ) -> Option<RuntimeApplyResult> {
         let _serial = self.switch_serial.lock().await;
-        self.reconcile_running_config(generation, None, &[]).await
+        self.reconcile_running_config(generation, RuleSourceRecovery::Disabled)
+            .await
     }
 
     #[cfg(target_os = "android")]
@@ -3678,29 +3661,6 @@ impl ProxyRuntime {
         annotate_native_retirement_debts(result, self.native_retirement_debts());
     }
 
-    fn annotate_scoped_exit_result(&self, result: &mut RuntimeApplyResult) {
-        let generation = self.core_generation();
-        const CODE: &str = "TAILSCALE_SCOPED_EXIT_UNCONFIRMED";
-        if result
-            .runtime_generation
-            .is_none_or(|owner| owner == generation)
-            && self.scoped_exit_pending(generation)
-            && matches!(
-                result.status,
-                "hotApplied" | "hotDurabilityPending" | "unconfirmed"
-            )
-            && !result.reasons.iter().any(|reason| reason.code == CODE)
-        {
-            result.ok = false;
-            result.status = "unconfirmed";
-            result.pending_apply = true;
-            result.reasons.push(RuntimeApplyReason {
-                code: CODE,
-                path: "endpoints.tailscale.scoped_exit".into(),
-            });
-        }
-    }
-
     fn runtime_native_result(&self, mut result: RuntimeApplyResult) -> RuntimeApplyResult {
         self.annotate_runtime_native_result(&mut result);
         result
@@ -3718,9 +3678,6 @@ impl ProxyRuntime {
         {
             self.restart_deferred.store(true, Ordering::SeqCst);
         }
-        // Keep the cached Core and host receipts independent of the scoped
-        // route so a later route acknowledgement clears only this work.
-        self.annotate_scoped_exit_result(&mut result);
         self.push_pending_changes();
         result
     }
@@ -4111,6 +4068,8 @@ impl ProxyRuntime {
             // Only the subscription reconciler owns membership, validators and
             // the fallback selection when a refresh removes the selected node.
             HotEditSource::Subscription => &["servers", "subscriptions", "selectedServerId"],
+            // Ordinary node edits and route changes to existing mesh endpoints
+            // use the live listener ports and still need Core admission.
             HotEditSource::Editor
                 if changed("servers")
                     && crate::commands::server::is_manual_server_edit(before, after) =>
@@ -5632,11 +5591,19 @@ impl ProxyRuntime {
             }
         }
 
+        let refresh_tailnet = matches!(rule_source_recovery, RuleSourceRecovery::WindowsTailnet);
         deps.observed_tailnet_addresses = self.accepted_tailnet_for_config(
             &previous_raw,
             &candidate,
             &baseline.deps.observed_tailnet_addresses,
+            refresh_tailnet.then_some(generation),
         );
+        if refresh_tailnet
+            && (!typed.proxy_mode_type.is_tun()
+                || deps.observed_tailnet_addresses == baseline.deps.observed_tailnet_addresses)
+        {
+            return decline(RuntimeApplyResult::status("skipped"));
+        }
         let (log_level, disable_log_file) = super::core_log::log_axes_from_config(&candidate);
         deps.log_level = log_level;
         deps.disable_log_file = disable_log_file;
@@ -5764,6 +5731,12 @@ impl ProxyRuntime {
                 Ok(outcome) => outcome,
                 Err(error) => {
                     let result = match error.split_once(':') {
+                        _ if error == INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM => {
+                            RuntimeApplyResult::rejected(
+                                super::code::SYSTEM_INTERFACE_UNSUPPORTED,
+                                "endpoints",
+                            )
+                        }
                         Some((super::code::NODE_RESOLVER_UNSUPPORTED, _)) => {
                             RuntimeApplyResult::rejected(
                                 super::code::NODE_RESOLVER_UNSUPPORTED,
@@ -5905,18 +5878,13 @@ impl ProxyRuntime {
         }
         // All connected writers reserve before Plan. Early returns drop an
         // unarmed reservation; only the original receipt can settle an Apply.
-        let system_tailscale_changed =
-            system_tailscale_changed(&baseline.generated, &outcome.config);
-        if system_tailscale_changed
-            && !capabilities
-                .tailscale_hot_features
-                .iter()
-                .any(|feature| feature == "ts-system-interface-v1")
+        if ensure_userspace_endpoints(baseline.generated.endpoints.as_deref().unwrap_or_default())
+            .is_err()
         {
             return decline(restart_choice(
                 &candidate,
-                "tailscaleStateScopeRequiresRestart",
-                vec!["endpoints.tailscale.system_interface".into()],
+                "structuralChange",
+                vec!["endpoints".into()],
                 generation,
                 intent,
             ));
@@ -6261,7 +6229,7 @@ impl ProxyRuntime {
             previous_raw.get("selectedServerId") != candidate.get("selectedServerId");
         let builtin_repair_is_current = || {
             selector_intents.is_empty()
-                && matches!(rule_source_recovery, RuleSourceRecovery::BuiltinRepair(files)
+                && matches!(rule_source_recovery, RuleSourceRecovery::BuiltinRepair(files, _)
                 if !files.is_empty() && files.iter().all(|(path, stamp)| {
                     stamp.is_some() && RuleResourceStamp::read(path) == *stamp
                 }))
@@ -6294,6 +6262,9 @@ impl ProxyRuntime {
             }
             Err(_) => false,
         };
+        if stale_plan && refresh_tailnet {
+            return decline(RuntimeApplyResult::status("conflict"));
+        }
         if stale_plan
             && !prospective
             && replan_owner_is_current()
@@ -6324,7 +6295,7 @@ impl ProxyRuntime {
                 plan = client
                     .plan_runtime_config(plan_request(&capabilities, config_content))
                     .await;
-                if matches!(rule_source_recovery, RuleSourceRecovery::BuiltinRepair(_))
+                if matches!(rule_source_recovery, RuleSourceRecovery::BuiltinRepair(..))
                     && !builtin_repair_is_current()
                 {
                     return decline(RuntimeApplyResult::status("conflict"));
@@ -6419,7 +6390,7 @@ impl ProxyRuntime {
             }
             // A resource rejection can precede Core's endpoint impact checks.
             // A recursive resource Plan must not reacquire this candidate's writer.
-            let reserved_tailscale_owner = tailscale_claim.is_some() || system_tailscale_changed;
+            let reserved_tailscale_owner = tailscale_claim.is_some();
             #[cfg(target_os = "android")]
             let reserved_tailscale_owner = reserved_tailscale_owner
                 || android_runtime_writer
@@ -6622,26 +6593,6 @@ impl ProxyRuntime {
             }
             Err(result) => return decline(*result),
         };
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let scoped_exit_changed = {
-            let old_endpoint = system_tailscale(&baseline.generated);
-            let new_endpoint = system_tailscale(&generated);
-            let before = old_endpoint.and_then(|endpoint| {
-                let (_, tag) = self.emitted_exit_route_config()?;
-                tag.filter(|tag| tag == &endpoint.tag)
-            });
-            let after = new_endpoint.and_then(|endpoint| {
-                let (_, tag) = Self::project_scoped_exit_config(typed.clone(), &targets);
-                tag.filter(|tag| tag == &endpoint.tag)
-            });
-            before != after
-                || (before.is_some()
-                    && (system_tailscale_changed
-                        || Self::tun_carries_ipv6(&baseline.generated)
-                            != Self::tun_carries_ipv6(&generated)
-                        || old_endpoint.and_then(|ep| ep.exit_node.as_ref())
-                            != new_endpoint.and_then(|ep| ep.exit_node.as_ref())))
-        };
         let pending = PendingOperation {
             host_plan: Some(host_plan),
             api_handoff,
@@ -6660,10 +6611,6 @@ impl ProxyRuntime {
             #[cfg(target_os = "android")]
             android_runtime_writer,
             tailscale_claim,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            system_tailscale_changed,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            scoped_exit_changed,
             tailscale_replay: None,
             left_mesh_direct: left.as_ref().map(|(plan, _)| plan.clone()),
             generation,
@@ -7159,11 +7106,7 @@ impl ProxyRuntime {
             intent,
             revision: admitted_saved_revision,
         };
-        let precondition_rejected = result.status == "rejected"
-            && result
-                .reasons
-                .iter()
-                .any(|reason| reason.code == PLAN_PRECONDITION_CHANGED);
+        let precondition_rejected = result.plan_precondition_rejected();
         if replans_left > 0 && precondition_rejected && owner.is_current(self) {
             // Retry this saved edit with a fresh plan, never resend its Apply.
             // Keep intermediate rejections out of the pending-change UI.
@@ -7611,12 +7554,6 @@ impl ProxyRuntime {
                     return false;
                 }
                 host_execution = Some(execution);
-            }
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            if transaction_id.is_some() && pending.scoped_exit_changed {
-                // This receipt owns the next native route. Retire the previous
-                // exit observation before releasing the publication fence.
-                self.defer_scoped_exit_probe(pending.generation);
             }
             self.coex
                 .commit_config(&mut current, pending.candidate.clone());
@@ -8218,27 +8155,8 @@ impl ProxyRuntime {
             self.spawn_runtime_host_effects(execution);
         }
         if !pending.published {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            if pending.scoped_exit_changed {
-                self.push_pending_changes();
-            }
             if tailnet_context_changed {
                 self.restart_tailnet_relay_if_active(pending.generation);
-            }
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            if system_tailscale(&pending.generated).is_some()
-                || pending.system_tailscale_changed
-                || self.scoped_exit_pending(pending.generation)
-            {
-                self.reconcile_emitted_exit_route_then_probe(pending.generation, false)
-                    .await;
-                if self.core_generation() != pending.generation {
-                    return self.committed_runtime_without_publication(
-                        pending,
-                        &operation,
-                        "RUNTIME_PUBLICATION_UNCONFIRMED",
-                    );
-                }
             }
             #[cfg(any(target_os = "android", target_os = "ios"))]
             self.schedule_mobile_tailnet_routes(pending.generation);
@@ -8478,16 +8396,6 @@ impl ProxyRuntime {
         if rearm_canary {
             self.rearm_published_network_canary(&pending);
         }
-        if self.scoped_exit_pending(pending.generation) {
-            // A NoOp Plan can still have unfinished native route work. Use
-            // the just-published projection, so a retry cannot reselect an old exit.
-            self.reconcile_emitted_exit_route_then_probe(pending.generation, false)
-                .await;
-            #[cfg(target_os = "macos")]
-            if self.core_generation() != pending.generation {
-                return RuntimeApplyResult::status("conflict");
-            }
-        }
         let mut result = RuntimeApplyResult::status("hotApplied");
         result.core_state = Some("unchanged");
         result.configuration_durable = Some(true);
@@ -8624,22 +8532,6 @@ impl ProxyRuntime {
                     return;
                 }
                 if retirement == "DRAINED" {
-                    #[cfg(any(target_os = "linux", target_os = "macos"))]
-                    if me.scoped_exit_pending(generation) {
-                        // Reconcile current demand after the original endpoint
-                        // retires. The old edit no longer owns selection.
-                        let _serial = me.switch_serial.lock().await;
-                        if me.core_generation() == generation
-                            && me.scoped_exit_pending(generation)
-                            && (cfg!(target_os = "macos")
-                                || me
-                                    .emitted_exit_route_config()
-                                    .is_some_and(|(_, tag)| tag.is_none()))
-                        {
-                            me.reconcile_emitted_exit_route_then_probe(generation, false)
-                                .await;
-                        }
-                    }
                     if scope.is_empty() {
                         return;
                     }
@@ -9120,6 +9012,8 @@ impl ProxyRuntime {
         {
             result.scheduled_restart_generation = Some(choice.generation);
         }
+        result.runtime_generation = Some(choice.generation);
+        result.selection_intent_generation = Some(choice.intent);
         self.runtime_native_result(result)
     }
 
@@ -9347,7 +9241,6 @@ impl ProxyRuntime {
             .await;
         result.transaction_id = Some(transaction_id);
         self.annotate_runtime_host_result(&mut result);
-        self.annotate_scoped_exit_result(&mut result);
         result
     }
 

@@ -26,7 +26,6 @@ use crate::builder::dns::{
     build_dns_config, default_region_dns_geo_tags, node_domains, DnsConfigDeps,
     NODE_DOMAINS_RULE_SET_TAG,
 };
-use crate::builder::endpoint_routes::mesh_system_interface_available;
 use crate::builder::helpers::{build_id_to_tag_map, ServerLike};
 use crate::builder::inbounds::{build_inbounds, InboundsDeps};
 use crate::builder::log::{build_log_config, LogBuildDeps, LogConfigInput};
@@ -166,7 +165,7 @@ pub struct GenerateConfigDeps {
     /// Runtime selected Linux Helper execution as the resolved owner. False for
     /// exported configs and non-Helper paths; not a successful takeover receipt.
     pub linux_resolved_external: bool,
-    /// process.platform（neighbor match / mesh system 门控 / log output 谓词）。
+    /// process.platform（neighbor match / log output 谓词）。
     pub platform: String,
     /// 编译目标 arch（outbound tls_spoof 门控）。
     pub arch: String,
@@ -604,15 +603,10 @@ fn generate_base_config(
 
     // ── 4. buildOutbounds（L3501-3515，先行）────────────────────────────────────
     // 产 pendingEndpoints / pendingRuleSelectors，供 route/dns 消费。
-    // 接管方式取**本平台生效值**（[`ProxyModeType::effective_on`]）。
-    //
-    let system_interface_available =
-        mesh_system_interface_available(config.proxy_mode_type, &deps.platform);
     let mut outbounds_deps = OutboundsDeps {
         platform: deps.platform.clone(),
         arch: deps.arch.clone(),
         gate_invalid_nodes: std::collections::BTreeMap::new(),
-        system_interface_available,
         probe_pool_ports: deps.probe_pool_ports.clone(),
         tailscale_state_dir_prefix: deps.tailscale_state_dir_prefix.clone(),
         has_cronet_lib: deps.has_cronet,
@@ -685,7 +679,8 @@ fn generate_base_config(
         netenv_dhcp_suppressed: deps.netenv_dhcp_suppressed,
     };
     let mut dns = build_dns_config(config, &id_to_tag_map, &dns_deps);
-    let pending_endpoints = dns_deps.pending_endpoints;
+    let mut pending_endpoints = dns_deps.pending_endpoints;
+    crate::node_dns::isolate_tailscale_control(&mut dns, &mut pending_endpoints);
     // The configuration graph can be valid while platform gates remove a node used
     // by a DNS transport. Validate actual emitted dependencies before any missing
     // policy action can disappear into the domestic default.
@@ -779,14 +774,23 @@ fn generate_base_config(
     }
 
     // ── 8. buildRouteConfig（L3543-3557）────────────────────────────────────────
+    // 直连例外和解析回退只跟随实际生成的 dns-lan，不带回已排除的系统解析器。
+    let has_lan_dns = dns_tags.contains("dns-lan");
+    // Darwin 拒绝 direct 回拨自己的 utun 地址。本机服务留在 Core 的原生 HostPort；
+    // 具有明确阻止/允许列表的端点仍经入站规则处理。
+    let native_host = matches!(log_platform, Platform::Mac | Platform::Ios);
     let route_deps = RouteConfigDeps {
         probe_direct_port: deps.probe_direct_port,
         probe_proxy_port: deps.probe_proxy_port,
         update_in_port: deps.update_in_port,
         subscription_update_in_port: deps.subscription_update_in_port,
         probe_pool_ports: deps.probe_pool_ports.clone(),
-        lan_resolver_for_dns: deps.lan_resolver_for_dns.clone(),
+        lan_resolver_for_dns: dns_deps.lan_resolver_for_dns.filter(|_| has_lan_dns),
         pending_endpoints: &pending_endpoints,
+        tun_addresses: inbounds
+            .iter()
+            .find(|inbound| inbound.type_field == "tun" && !native_host)
+            .and_then(|tun| tun.address.as_deref()),
         log: deps.log,
         on_degraded: deps.on_degraded,
         runtime_rules_dir: deps.runtime_rules_dir.clone(),
@@ -832,11 +836,7 @@ fn generate_base_config(
         services: None,
     };
     // dns-lan 存在时 direct 拨号解析改走 DNS builder 生成的回退 policy（dns-domestic → dns-lan）。
-    if let Some(dns) = singbox
-        .dns
-        .as_ref()
-        .filter(|dns| dns.servers.iter().any(|server| server.tag == "dns-lan"))
-    {
+    if let Some(dns) = singbox.dns.as_ref().filter(|_| has_lan_dns) {
         if let Some(direct) = singbox
             .outbounds
             .iter_mut()
@@ -914,6 +914,7 @@ fn generate_base_config(
         config,
         &id_to_tag_map,
         &mut singbox,
+        native_host,
     )?;
     let mesh_route_dns_owner_server_id = singbox
         .dns

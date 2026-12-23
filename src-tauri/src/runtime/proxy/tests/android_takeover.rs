@@ -196,8 +196,6 @@ struct TakeoverDecisions {
     tun_route_gate: bool,
     /// 是否做 wintun 适配器存在性探测。
     probe_wintun: bool,
-    /// 起核重试预算（双 TUN 竞态放宽腿由接管方式参与判定）。
-    retry_budget: StartRetryBudget,
     /// 本会话由 Polaris 管理的 TUN 接口身份。
     managed_tun: Option<ExitInterfaceId>,
     /// 逐目的绑定规划要不要覆盖当前活跃物理根。
@@ -210,11 +208,6 @@ fn takeover_decisions(mode: ProxyModeType, platform: Platform, tag: &str) -> Tak
         via_helper: should_start_via_helper(mode, platform),
         tun_route_gate: tun_route_gate_applies(mode, platform),
         probe_wintun: should_probe_wintun_adapter(mode, tag),
-        retry_budget: resolve_start_retry_budget(
-            mode.effective_on(platform).is_tun(),
-            &config.servers,
-            tag,
-        ),
         managed_tun: managed_tun_interface_for_session(&config, platform, None),
         binding_roots: crate::runtime::route_binding::automatic_runtime_binding_root_ids(&config),
     }

@@ -289,6 +289,22 @@ describe('SettingsNetwork 终端代理段（真渲染）', () => {
 // 2b. 端口输入：草稿 + onBlur 提交（不再每键落盘）
 // ---------------------------------------------------------------------------
 
+describe('WebRTC 防泄露的接管范围', () => {
+  it.each(['systemProxy', 'manual'] as const)('在 %s 保留已保存策略与说明，收起无效选项', (proxyModeType) => {
+    const html = render({ proxyModeType, webrtcLeakProtection: 'block' }, SettingsNetwork);
+    expect(html).toContain('>settings.network.webrtcTunOnlyNote</span>');
+    expect(html).toContain('>common.savedValue#settings.network.webrtcLeakBlock</span>');
+    expect(html).not.toContain('id="webrtc-seg"');
+  });
+
+  it('在 TUN 显示原有策略选择与选中项', () => {
+    const html = render({ proxyModeType: 'tun', webrtcLeakProtection: 'block' }, SettingsNetwork);
+    expect(html).not.toContain('id="webrtc-note"');
+    expect(html).toMatch(/id="webrtc-seg"[^>]*role="radiogroup"/);
+    expect(html).toMatch(/role="radio" aria-checked="true"[^>]*>settings.network.webrtcLeakBlock/);
+  });
+});
+
 describe('端口输入不再逐键落盘（结构 + 渲染）', () => {
   it('渲染：混合端口输入取真实配置值，Enter 触发提交', () => {
     dataOs.value = 'mac';

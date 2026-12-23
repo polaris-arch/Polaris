@@ -118,7 +118,7 @@ describe('A5：托盘测速 = 全量，且与首页/节点页同一条过滤线'
   it('把 Core 回执和已保存的接管方式交给共享测速判定', () => {
     // 平台和接管方式的行为用例在 domain/speed-testable-ids.test.ts。
     expect(MENU).toMatch(
-      /speedTestableIds\(servers,\s*desktopSpeedTestCaps\(proxyStatus,\s*config\?\.proxyModeType\)\)/,
+      /speedTestableIds\(servers,\s*desktopSpeedTestCaps\(proxyStatus\)\)/,
     );
   });
 

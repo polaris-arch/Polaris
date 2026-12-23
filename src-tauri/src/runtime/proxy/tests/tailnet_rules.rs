@@ -756,14 +756,14 @@ async fn relay_frame_wiring_drives_the_hot_update() {
     assert!(!after.contains("100.64.0.30/32") && !after.contains("fd7a:115c:a1e0::30/128"));
     assert!(after.contains("100.64.0.31/32") && after.contains("fd7a:115c:a1e0::31/128"));
     assert!(after.contains(&format!("{OBSERVED_PEER_V4}/32")));
-    assert!(after.contains("198.51.100.0/24"));
+    assert!(!after.contains("198.51.100.0/24"));
 
     update.endpoints[0].user_groups.clear();
     admit(&update);
     let only_self = read_source();
     assert!(!only_self.contains(OBSERVED_PEER_V4) && !only_self.contains("100.64.0.31"));
     assert!(
-        only_self.contains(&format!("{OBSERVED_V4}/32")) && only_self.contains("198.51.100.0/24")
+        only_self.contains(&format!("{OBSERVED_V4}/32")) && !only_self.contains("198.51.100.0/24")
     );
 }
 
@@ -830,7 +830,7 @@ fn rule_file_parse_reads_every_rule_and_rejects_garbage() {
 // V01/V05: implicit provenance retires; explicit identical broad declarations
 // survive, and removing a declaration cannot resurrect it from current file bytes.
 #[tokio::test]
-async fn canonical_hot_recompute_preserves_only_current_explicit_broad() {
+async fn editing_static_subnets_keeps_the_live_member_writer_and_file() {
     let (rt, _dir) = test_runtime();
     let mut raw = ts_config_json();
     raw["servers"][0]["tailscaleSettings"]["routes"] =
@@ -840,7 +840,26 @@ async fn canonical_hot_recompute_preserves_only_current_explicit_broad() {
     sync_fixture(&rt, &[frame("ts1", &[OBSERVED_V4], vec![])]);
     let path = tailnet_file(&rt, "ts1");
     let cidrs = parse_tailnet_rule_file_cidrs(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    assert!(cidrs.contains(&TAILNET_CGNAT.into()) && cidrs.contains(&TAILNET_ULA_V6.into()));
+    assert!(!cidrs.contains(&TAILNET_CGNAT.into()) && !cidrs.contains(&TAILNET_ULA_V6.into()));
+    let declarations = |built: &polaris_config_engine::singbox::SingBoxConfig| {
+        let tag = &built.endpoints.as_ref().unwrap()[0].tag;
+        built
+            .route
+            .as_ref()
+            .unwrap()
+            .rules
+            .iter()
+            .filter(|rule| rule.outbound.as_ref() == Some(tag))
+            .filter_map(|rule| rule.ip_cidr.as_ref())
+            .flatten()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let deps = rt.generate_deps(9090, 0, 0, None, &[], &raw);
+    let routes = declarations(&generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap());
+    for cidr in [TAILNET_CGNAT, TAILNET_ULA_V6, "10.8.0.0/24"] {
+        assert!(routes.iter().any(|route| route == cidr));
+    }
     let before = rt.tailnet_context().unwrap();
     raw["servers"][0]["tailscaleSettings"]["routes"] = serde_json::json!([]);
     let typed = serde_json::from_value(raw.clone()).unwrap();
@@ -849,11 +868,12 @@ async fn canonical_hot_recompute_preserves_only_current_explicit_broad() {
     {
         let _publication = rt.gate.lock_generation_publication();
         assert!(
-            rt.activate_tailnet_context(before.generation, rt.tailnet_bindings(&raw, &generated))
+            !rt.activate_tailnet_context(before.generation, rt.tailnet_bindings(&raw, &generated))
         );
     }
+    assert!(declarations(&generated).is_empty());
     let after = rt.tailnet_context().unwrap();
-    assert_ne!(before.token, after.token);
+    assert_eq!(before.token, after.token);
     let cidrs = parse_tailnet_rule_file_cidrs(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert!(!cidrs.contains(&TAILNET_CGNAT.into()) && !cidrs.contains(&TAILNET_ULA_V6.into()));
     assert!(!cidrs.contains(&"10.8.0.0/24".into()));
@@ -1146,7 +1166,13 @@ async fn functional_routes_above_report_cap_roundtrip_with_full_canonical_overhe
             &config.servers[0],
             &rt.observed_tailnet_snapshot(),
         );
-        assert_eq!(expected.len(), count + 4); // MagicDNS + explicit v4/v6 routes.
+        assert_eq!(expected.len(), count + 4); // 主机、MagicDNS 和两条手填路由。
+        let expected =
+            polaris_config_engine::builder::endpoint_routes::tailscale_forced_route_cidrs(
+                &rt.observed_tailnet_snapshot()["ts1"],
+                &[],
+            );
+        assert_eq!(expected.len(), count + 2);
         let content = std::fs::read_to_string(tailnet_file(&rt, "ts1")).unwrap();
         assert_eq!(
             content,
@@ -1223,43 +1249,37 @@ async fn functional_overflow_rejects_complete_frame_before_any_sink_advances() {
     assert!(!rt.tailnet_routes_limited());
 }
 
+// 紧凑的旧文件可读，补齐 MagicDNS 并标准化后的成员文件超过上限。
+pub(super) fn packed_host_source() -> String {
+    let hosts: Vec<_> = (0..45000)
+        .map(|n| format!("172.19.{}.{}/32", n >> 8, n & 255))
+        .collect();
+    let raw = serde_json::json!({"version":1,"rules":[{"ip_cidr":hosts}]}).to_string();
+    assert!(raw.len() < super::super::tailnet_rules::MAX_TAILNET_RULE_BYTES);
+    raw
+}
+
 #[tokio::test]
-async fn declaration_and_magicdns_byte_overflow_refuses_startup_before_import_or_write() {
+async fn expanded_member_file_overflow_refuses_startup_before_import_or_write() {
     use super::super::tailnet_rules::MAX_TAILNET_RULE_BYTES;
     let (rt, _dir) = test_runtime();
-    prepare_tailnet_fixture(&rt, &ts_user_config()).await;
-    sync_fixture(&rt, &[frame("ts1", &[OBSERVED_V4], vec![])]);
-    let hosts = rt.observed_tailnet_snapshot();
-    let bytes = std::fs::read(tailnet_file(&rt, "ts1")).unwrap();
+    let path = tailnet_file(&rt, "ts1");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let legacy = packed_host_source();
+    std::fs::write(&path, &legacy).unwrap();
     let epoch = rt.tailnet_file_write_epoch.load(Ordering::SeqCst);
-    let mut raw = ts_config_json();
-    raw["servers"][0]["tailscaleSettings"]["routes"] = serde_json::json!((0..60000)
-        .map(|n| format!("172.{}.{}.{}/32", (n >> 16) & 255, (n >> 8) & 255, n & 255))
-        .collect::<Vec<_>>());
-    let config: UserConfig = serde_json::from_value(raw.clone()).unwrap();
     let result = rt
-        .write_tailnet_rule_files_for_generation(&config, &raw, rt.gate.generation())
+        .write_tailnet_rule_files_for_generation(
+            &ts_user_config(),
+            &ts_config_json(),
+            rt.gate.generation(),
+        )
         .await;
     assert!(result.unwrap_err().contains("functional byte limit"));
-    assert_eq!(rt.observed_tailnet_snapshot(), hosts);
-    assert_eq!(std::fs::read(tailnet_file(&rt, "ts1")).unwrap(), bytes);
-    assert_eq!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), epoch);
-    let generated = generate_sing_box_config(
-        &config,
-        &BTreeMap::new(),
-        &rt.generate_deps(9090, 0, 0, None, &[], &raw),
-    )
-    .unwrap();
-    let bindings = rt.tailnet_bindings(&raw, &generated);
-    assert!(!rt.tailnet_bindings_within_limit(&bindings));
-    {
-        let _publication = rt.gate.lock_generation_publication();
-        rt.activate_tailnet_context(rt.gate.generation(), bindings);
-    }
+    assert!(rt.observed_tailnet_snapshot().is_empty());
     assert!(rt.tailnet_context().is_none());
     assert!(rt.tailnet_routes_limited());
-    assert_eq!(rt.observed_tailnet_snapshot(), hosts);
-    assert_eq!(std::fs::read(tailnet_file(&rt, "ts1")).unwrap(), bytes);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), legacy);
     assert_eq!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), epoch);
     let oversized = " ".repeat(MAX_TAILNET_RULE_BYTES + 1);
     assert!(parse_tailnet_rule_file_cidrs(&oversized).is_none());
@@ -1587,33 +1607,39 @@ async fn cold_empty_production_write_is_match_none_without_freshness_or_ready() 
 }
 
 #[tokio::test]
-async fn explicit_nonempty_production_write_keeps_legacy_canonical_bytes() {
+async fn legacy_static_routes_move_out_of_the_hot_member_file() {
     let (rt, _dir) = test_runtime();
     let mut raw = ts_config_json();
-    let cidrs = vec![
-        TAILNET_CGNAT.to_string(),
-        TAILNET_ULA_V6.to_string(),
+    let mut legacy = vec![
+        TAILNET_CGNAT.to_owned(),
+        TAILNET_ULA_V6.to_owned(),
         "10.8.0.0/24".into(),
+        "10.9.0.2/32".into(),
     ];
-    raw["servers"][0]["tailscaleSettings"]["routes"] = serde_json::json!(cidrs);
+    raw["servers"][0]["tailscaleSettings"]["routes"] = serde_json::json!(legacy);
     let config: UserConfig = serde_json::from_value(raw.clone()).unwrap();
+    let path = tailnet_file(&rt, "ts1");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    legacy.push(format!("{OBSERVED_V4}/32"));
+    std::fs::write(
+        &path,
+        super::super::tailnet_rules::tailnet_rule_file_json(&legacy),
+    )
+    .unwrap();
     rt.write_tailnet_rule_files_for_generation(&config, &raw, rt.gate.generation())
         .await
         .unwrap();
-    // Exact pre-change nonempty format, including key/array order and whitespace.
-    let legacy = serde_json::to_string_pretty(&serde_json::json!({
-        "version": 1,
-        "rules": [{ "ip_cidr": cidrs }],
-    }))
-    .unwrap();
-    let bytes = std::fs::read(tailnet_file(&rt, "ts1")).unwrap();
-    assert_eq!(bytes.as_slice(), legacy.as_bytes());
-    assert_eq!(parse_tailnet_rule_file_cidrs(&legacy), Some(cidrs));
+    let bytes = std::fs::read_to_string(&path).unwrap();
+    let expected = polaris_config_engine::builder::endpoint_routes::tailscale_forced_route_cidrs(
+        &[OBSERVED_V4.into()],
+        &[],
+    );
+    assert_eq!(parse_tailnet_rule_file_cidrs(&bytes), Some(expected));
     assert!(rt.fresh_tailnet_snapshot(rt.gate.generation()).is_empty());
 }
 
 #[tokio::test]
-async fn production_generation_writes_empty_nonempty_empty_without_stale_publication() {
+async fn production_generation_keeps_empty_member_file_when_only_declarations_change() {
     let (rt, _dir) = test_runtime();
     let empty_raw = ts_config_json();
     let empty_config: UserConfig = serde_json::from_value(empty_raw.clone()).unwrap();
@@ -1637,19 +1663,15 @@ async fn production_generation_writes_empty_nonempty_empty_without_stale_publica
     rt.write_tailnet_rule_files_for_generation(&nonempty_config, &nonempty_raw, second_generation)
         .await
         .unwrap();
-    let nonempty_bytes = std::fs::read(&path).unwrap();
-    assert_eq!(
-        parse_tailnet_rule_file_cidrs(std::str::from_utf8(&nonempty_bytes).unwrap()),
-        Some(vec!["10.8.0.0/24".into()])
-    );
-    assert_ne!(nonempty_bytes, empty_bytes);
+    assert_eq!(std::fs::read(&path).unwrap(), empty_bytes);
+    assert_eq!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), epoch);
     rt.bump_generation();
     let third_generation = rt.gate.generation();
     let epoch = rt.tailnet_file_write_epoch.load(Ordering::SeqCst);
     rt.write_tailnet_rule_files_for_generation(&empty_config, &empty_raw, second_generation)
         .await
         .unwrap();
-    assert_eq!(std::fs::read(&path).unwrap(), nonempty_bytes);
+    assert_eq!(std::fs::read(&path).unwrap(), empty_bytes);
     assert_eq!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), epoch);
     rt.write_tailnet_rule_files_for_generation(&empty_config, &empty_raw, third_generation)
         .await

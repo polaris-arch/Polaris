@@ -25,6 +25,7 @@ fn deps_default<'a>(pending: &'a [Endpoint]) -> RouteConfigDeps<'a> {
         probe_pool_ports: vec![],
         lan_resolver_for_dns: None,
         pending_endpoints: pending,
+        tun_addresses: None,
         log: noop_log,
         on_degraded: noop_degraded,
 

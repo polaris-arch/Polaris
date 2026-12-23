@@ -281,8 +281,8 @@ export function HomeScreen() {
   const topologyDisconnected = proxyStatus?.running === false;
   const waitingForNetwork = connected && proxyStatus?.networkOffline === true;
   const speedTestCaps = useMemo(
-    () => desktopSpeedTestCaps(proxyStatus, diskConfig?.proxyModeType),
-    [proxyStatus, diskConfig?.proxyModeType]
+    () => desktopSpeedTestCaps(proxyStatus),
+    [proxyStatus]
   );
   const unlockCooldown = useUnlockCooldown(connected ? unlock.lastRunAt : null);
   /** 系统代理**活态**（地面真相）：读**共享 store**，轮询驱动唯一挂在 App.tsx 顶层。
@@ -626,7 +626,7 @@ export function HomeScreen() {
    * 此时不出声 = 与「按钮失灵」无从区分，故三条边界各给一句话：
    *  ① **哨兵出口（直连 / 阻断）**：`currentServer` 恒 null 但**仍是有效出口**（不是「没选」）。
    *     没有节点承载 ⇒ 结构上无延迟可测。跳过延迟腿并说明，不冒充成错误。
-   *  ② **出口节点存在但结构上不可测**（reverseMesh / mesh-only / custom endpoint / TS 主核未就绪）：
+   *  ② **出口节点存在但结构上不可测**（mesh-only / custom endpoint / TS 主核未就绪）：
    *     走 `speedTestBlockReason` 拿原因码 → `speedTestBlockedMessage` 出与节点页灰 ⚡ tooltip
    *     **逐字相同**的那句话。硬测只会产生 `-1`，而 `-1` 在 UI 上读作「真实超时」= 伪造数值。
    *  ③ **selectedServerId 指向已不存在的节点**：复用后端同条件的 `nodes.speedTestNoActiveExit`。
@@ -727,7 +727,7 @@ export function HomeScreen() {
    *     返 `CODE_IN_FLIGHT` + 弹错误 toast。用户看见的是「测速失败」，实际只是自己撞了自己。
    *     反向同理，故入口共用同步在飞守卫。
    *  ② 共用 `speedTestableIds` 口径 —— 菜单给的是「当前可见（含搜索过滤）」的全部 id，其中可能含
-   *     **结构上不可测**的节点（reverseMesh 走 OS default / custom endpoint 无 gate 真值 /
+   *     **结构上不可测**的节点（custom endpoint 无 gate 真值 /
    *     TS-mesh-only 是公网黑洞）。它们必返 `-1`，而 `-1` 在 UI 上读作「真实超时」而非「未测」
    *     ⇒ 伪造数值。故先过 `isSpeedTestable` 再请求，与圆钮同口径（否则同一句「全部测速」两处不同义）。
    * 过滤后为空 → 提示而非空跑（同 `onSpeedTest`）。 */

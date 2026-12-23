@@ -97,7 +97,8 @@ const ROW_LABEL: Record<MeshInfoRowId, string> = {
  *  - `peers` 由构造保证非空（0 对端时整行不画）⇒ 该条永不被取用，留着只为让 Record 穷举生效。
  */
 const ROW_EMPTY_TEXT: Record<MeshInfoRowId, string> = {
-  intranetIp: 'nodes.meshInfoNotAssigned',
+  // An empty status frame says nothing about addresses allocated by the control server.
+  intranetIp: 'nodes.meshInfoIpUnavailable',
   activeExit: 'nodes.meshInfoNone',
   peers: 'nodes.meshInfoNone',
   localAddress: 'nodes.meshInfoNone',

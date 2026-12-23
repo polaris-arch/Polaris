@@ -20,6 +20,7 @@ use crate::singbox::DnsRule;
 use crate::singbox::DnsServer;
 use crate::singbox::OneOrMany;
 use crate::user_config::app_config::UserConfig;
+use crate::user_config::cidr::cidr_contains;
 use crate::user_config::collections::dedupe;
 use crate::user_config::dns_spec::{parse_dns_server_spec, DnsServerType, ParsedDnsServer};
 use crate::user_config::fakeip_filter::{
@@ -45,6 +46,7 @@ use crate::user_config::{
 use polaris_helper_proto::Platform;
 
 use super::custom_rule_files::{custom_rule_file_base, plan_custom_rule, uses_fake_ip, RulePlan};
+use super::endpoint_routes::{TAILNET_MAGICDNS_V4, TAILNET_MAGICDNS_V6};
 use super::helpers::{
     effective_custom_rules, get_domestic_resolver_tag, get_node_resolver_tag, is_ipv4_host,
     is_ipv6_host, normalize_dns_suffix, NodeResolverCtx, DOMESTIC_BANK_AND_STOCK_DOMAINS,
@@ -141,13 +143,18 @@ pub(crate) fn node_domains(config: &UserConfig) -> Vec<String> {
 /// 内网与反向解析命名空间；裸后缀同时匹配 apex 和子域名。
 const INTERNAL_DNS_SUFFIXES: &[&str] = &["arpa", "lan", "home.arpa", "home", "internal"];
 
-/// LAN DNS 只能是非公网单播地址；生成边界复验，避免坏注入恢复公网兜底。
+/// 自动选取非公网 LAN DNS 时跳过 Tailscale 的专用地址，避免将 MagicDNS 用作通用兜底。
 pub fn is_lan_dns_ip(value: &str) -> bool {
     match value.parse::<std::net::IpAddr>() {
         Ok(std::net::IpAddr::V4(ip)) => {
-            ip.is_private() || (ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1]))
+            ip.is_private()
+                || (ip.octets()[0] == 100
+                    && (64..=127).contains(&ip.octets()[1])
+                    && !cidr_contains(TAILNET_MAGICDNS_V4, value))
         }
-        Ok(std::net::IpAddr::V6(ip)) => ip.is_unique_local(),
+        Ok(std::net::IpAddr::V6(ip)) => {
+            ip.is_unique_local() && !cidr_contains(TAILNET_MAGICDNS_V6, value)
+        }
         Err(_) => false,
     }
 }

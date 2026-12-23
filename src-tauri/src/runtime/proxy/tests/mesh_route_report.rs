@@ -1003,36 +1003,40 @@ fn hot_receipt_proves_runtime_without_claiming_old_disk_artifact() {
     );
 }
 
-// V02/V14: read real external bytes and reuse the existing equal/containment
-// resolver. A cold broad A still shadows warm B: file writing cannot reorder R.
+// 成员文件可与另一个节点的显式声明交叠。无论文件归哪个节点，主机段都优先。
 #[test]
-fn external_file_order_equal_and_both_containment_directions_remain_honest() {
+fn member_file_and_static_ranges_follow_longest_prefix_then_config_order() {
     use polaris_config_engine::builder::endpoint_routes::MeshRouteRelation;
-    for (earlier, later, relation) in [
-        ("10.1.0.0/24", "10.1.0.0/24", MeshRouteRelation::Equal),
+    for (earlier, later, loser, relation) in [
+        ("10.1.0.0/24", "10.1.0.0/24", 1, MeshRouteRelation::Equal),
         (
             "10.1.0.0/16",
             "10.1.2.0/24",
-            MeshRouteRelation::RequestedWithinEarlier,
+            0,
+            MeshRouteRelation::EarlierWithinRequested,
         ),
         (
             "10.1.2.0/24",
             "10.1.0.0/16",
+            1,
             MeshRouteRelation::EarlierWithinRequested,
         ),
         (
             "fd7a:115c:a1e0::/48",
             "fd7a:115c:a1e0:1::/64",
-            MeshRouteRelation::RequestedWithinEarlier,
+            0,
+            MeshRouteRelation::EarlierWithinRequested,
         ),
         (
             "100.64.0.0/10",
             "100.100.0.8/32",
-            MeshRouteRelation::RequestedWithinEarlier,
+            0,
+            MeshRouteRelation::EarlierWithinRequested,
         ),
         (
             "100.100.100.100/32",
             "100.100.100.100/32",
+            1,
             MeshRouteRelation::Equal,
         ),
     ] {
@@ -1041,15 +1045,29 @@ fn external_file_order_equal_and_both_containment_directions_remain_honest() {
         let a = dir.join("a.json");
         let b = dir.join("b.json");
         std::fs::write(&core, "{}").unwrap();
-        let first = super::super::tailnet_rules::tailnet_rule_file_json(&[earlier.into()]);
-        let second = super::super::tailnet_rules::tailnet_rule_file_json(&[later.into()]);
+        let split = |cidr: &str| {
+            let mut declared = vec![];
+            let mut members = vec![];
+            if super::super::tailnet_rules::bare_addr_of_host_cidr(cidr).is_some() {
+                members.push(cidr.to_owned());
+            } else {
+                declared.push(cidr.to_owned());
+            }
+            (
+                declared,
+                super::super::tailnet_rules::tailnet_rule_file_json(&members),
+            )
+        };
+        let (first_static, first) = split(earlier);
+        let (second_static, second) = split(later);
         std::fs::write(&a, &first).unwrap();
         std::fs::write(&b, &second).unwrap();
         let mut evidence = ready_evidence(&rt, &core, &a, &first);
+        evidence.candidates[0].candidate.configured_cidrs = first_static;
         let mut candidate = candidate(&b);
         candidate.candidate.server_id = "ts-b".into();
         candidate.candidate.tag = "endpoint-ts-b".into();
-        candidate.candidate.configured_cidrs.clear();
+        candidate.candidate.configured_cidrs = second_static;
         evidence.candidates.push(candidate);
         evidence.total_candidate_count = 2;
         evidence
@@ -1076,10 +1094,11 @@ fn external_file_order_equal_and_both_containment_directions_remain_honest() {
         }
         assert_eq!(report.snapshot.scope, MeshRouteScope::Applied);
         assert!(
-            report.results[1]
+            report.results[loser]
                 .blocked_by
                 .iter()
-                .any(|block| block.relation == relation),
+                .any(|block| block.relation == relation
+                    && block.server_id == report.results[1 - loser].server_id),
             "{earlier} before {later}"
         );
         assert!(report.results[1]
@@ -1342,95 +1361,63 @@ async fn overflow_same_bytes_recovery_revokes_ack_without_poll_and_preserves_new
 }
 
 #[tokio::test]
-async fn preparation_and_defensive_activation_overflow_revoke_stored_ack_immediately() {
+async fn preparation_overflow_revokes_stored_ack_immediately() {
     use polaris_config_engine::builder::endpoint_routes::tailnet_rule_file_base;
-    for activation in [false, true] {
-        let (rt, dir) = test_runtime();
-        let (raw, config) = ts_config(&["ts-a"], false);
-        super::tailnet_rules::prepare_tailnet_fixture(&rt, &config).await;
-        let context = rt.tailnet_context().unwrap();
-        let path = rt
-            .tailnet_rules_dir()
-            .join(format!("{}.json", tailnet_rule_file_base("ts-a")));
-        let original = std::fs::read_to_string(&path).unwrap();
-        let epoch = rt.tailnet_file_write_epoch.load(Ordering::SeqCst);
-        let core = dir.join("config.json");
-        std::fs::write(&core, "{}").unwrap();
-        rt.publish_mesh_route_run(ready_evidence(&rt, &core, &path, &original), 7, false);
-        *rt.status.write().unwrap() = ProxyStatus {
-            running: true,
-            start_time: Some(7),
-            ..Default::default()
-        };
-        assert_eq!(
-            rt.mesh_route_report(None).report.snapshot.scope,
-            MeshRouteScope::Applied
-        );
-        let mut oversized = raw.clone();
-        oversized["servers"][0]["tailscaleSettings"]["routes"] = serde_json::json!((0..60000)
-            .map(|n| format!("172.{}.{}.{}/32", (n >> 16) & 255, (n >> 8) & 255, n & 255))
-            .collect::<Vec<_>>());
-        let typed: UserConfig = serde_json::from_value(oversized.clone()).unwrap();
-        if activation {
-            let deps = rt.generate_deps(9090, 0, 0, None, &[], &oversized);
-            let generated = polaris_config_engine::builder::generate_sing_box_config(
-                &typed,
-                &BTreeMap::new(),
-                &deps,
-            )
-            .unwrap();
-            let _publication = rt.gate.lock_generation_publication();
-            rt.activate_tailnet_context(
-                context.generation,
-                rt.tailnet_bindings(&oversized, &generated),
-            );
-            assert!(rt.tailnet_context().is_none());
-        } else {
-            assert!(rt
-                .write_tailnet_rule_files_for_generation(&typed, &oversized, context.generation)
-                .await
-                .is_err());
-        }
-        {
-            let slot = rt.mesh_route_run.read().unwrap();
-            let stored = slot.as_ref().unwrap();
-            assert_eq!(stored.load_evidence, MeshRouteLoadEvidence::Unknown);
-            assert!(!stored.eligible_for_ack);
-        }
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
-        assert_eq!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), epoch);
-        let mut receipt = ready_evidence(&rt, &core, &path, &original);
-        receipt.core_config_path = None;
-        rt.publish_mesh_route_runtime_receipt(receipt);
-        {
-            let slot = rt.mesh_route_run.read().unwrap();
-            let stored = slot.as_ref().unwrap();
-            assert_eq!(stored.load_evidence, MeshRouteLoadEvidence::Unknown);
-            assert!(!stored.eligible_for_ack);
-        }
-        // Recover the same bytes without any report poll in between. Ordinary
-        // preparation retains its token; revoked activation needs a new writer.
-        super::tailnet_rules::prepare_tailnet_fixture(&rt, &config).await;
-        if !activation {
-            assert_eq!(rt.tailnet_context().unwrap().token, context.token);
-        }
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
-        assert_eq!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), epoch);
-        let recovered = rt.mesh_route_report(None).report;
-        assert_ne!(
-            recovered.snapshot.load_evidence,
-            MeshRouteLoadEvidence::StartupReady
-        );
-        assert_ne!(
-            recovered.snapshot.load_evidence,
-            MeshRouteLoadEvidence::RuntimeCommitted
-        );
-        if !activation {
-            assert_eq!(
-                recovered.snapshot.load_evidence,
-                MeshRouteLoadEvidence::Unknown
-            );
-        }
-        assert_eq!(recovered.snapshot.scope, MeshRouteScope::PersistedUnknown);
+    let (rt, dir) = test_runtime();
+    let (_, config) = ts_config(&["ts-a"], false);
+    super::tailnet_rules::prepare_tailnet_fixture(&rt, &config).await;
+    let context = rt.tailnet_context().unwrap();
+    let path = rt
+        .tailnet_rules_dir()
+        .join(format!("{}.json", tailnet_rule_file_base("ts-a")));
+    let original = std::fs::read_to_string(&path).unwrap();
+    let epoch = rt.tailnet_file_write_epoch.load(Ordering::SeqCst);
+    let core = dir.join("config.json");
+    std::fs::write(&core, "{}").unwrap();
+    rt.publish_mesh_route_run(ready_evidence(&rt, &core, &path, &original), 7, false);
+    *rt.status.write().unwrap() = ProxyStatus {
+        running: true,
+        start_time: Some(7),
+        ..Default::default()
+    };
+    assert_eq!(
+        rt.mesh_route_report(None).report.snapshot.scope,
+        MeshRouteScope::Applied
+    );
+    let (oversized, typed) = ts_config(&["ts-a", "ts-b"], false);
+    let staged = rt
+        .tailnet_rules_dir()
+        .join(format!("{}.json", tailnet_rule_file_base("ts-b")));
+    std::fs::write(&staged, super::tailnet_rules::packed_host_source()).unwrap();
+    assert!(rt
+        .write_tailnet_rule_files_for_generation(&typed, &oversized, context.generation)
+        .await
+        .is_err());
+    {
+        let slot = rt.mesh_route_run.read().unwrap();
+        let stored = slot.as_ref().unwrap();
+        assert_eq!(stored.load_evidence, MeshRouteLoadEvidence::Unknown);
+        assert!(!stored.eligible_for_ack);
     }
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    assert_eq!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), epoch);
+    let mut receipt = ready_evidence(&rt, &core, &path, &original);
+    receipt.core_config_path = None;
+    rt.publish_mesh_route_runtime_receipt(receipt);
+    {
+        let slot = rt.mesh_route_run.read().unwrap();
+        let stored = slot.as_ref().unwrap();
+        assert_eq!(stored.load_evidence, MeshRouteLoadEvidence::Unknown);
+        assert!(!stored.eligible_for_ack);
+    }
+    super::tailnet_rules::prepare_tailnet_fixture(&rt, &config).await;
+    assert_eq!(rt.tailnet_context().unwrap().token, context.token);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    assert_eq!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), epoch);
+    let recovered = rt.mesh_route_report(None).report;
+    assert_eq!(
+        recovered.snapshot.load_evidence,
+        MeshRouteLoadEvidence::Unknown
+    );
+    assert_eq!(recovered.snapshot.scope, MeshRouteScope::PersistedUnknown);
 }

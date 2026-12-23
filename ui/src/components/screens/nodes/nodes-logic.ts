@@ -22,7 +22,6 @@ import {
   isMeshNode,
   isSpeedTestable,
   meshAllowsInternet,
-  speedTestSystemInterfaceBlock,
   speedTestableIds,
   type SpeedTestCaps,
 } from '@/domain/endpoint-routes';
@@ -34,10 +33,6 @@ import {
  * 四者的**候选集**不同（全量 / 可见 / 可见∩已选 / 单节点），但**过滤口径必须只有一条**：
  * `isSpeedTestable`（domain 单一真值，首页两条腿已消费）。
  *
- * 曾经的形态：节点屏零消费该谓词，自造 `lanOnly = allowInternet===false` 弱判定 —— reverseMesh
- * 的 WG（dial 走 OS default，测出**直连的假好值**挂在组网节点名下）与无 exitNode 的 Tailscale
- * （公网黑洞必假超时）照样显 ⚡ 可点；页头「全部测速」还不传 id 集（后端全量），
- * 同一句「全部测速」在首页与节点页**不同义**。
  * ──────────────────────────────────────────────────────────────────────────── */
 
 /**
@@ -76,7 +71,7 @@ export function latencySortSelector(
  *    （`visibleServers.filter(s => selectedIds.has(s.id))`）同口径。
  *    原实现更粗：批选条的「测速」直接复用整组全测，选了 2 个却测 48 个（原型 :4134 `batch-test`
  *    明写 `batchSelected(c=>nodeCardTest(c))`，只测选中卡片）。
- *  - **`speedTestableIds`**：勾中的节点里可能混着结构上测不出真值的（reverseMesh / mesh-only /
+ *  - **`speedTestableIds`**：勾中的节点里可能混着结构上测不出真值的（mesh-only /
  *    custom endpoint / 主核未跑的 TS-exit），它们必返 `-1`，而 `-1` 在 UI 上读作「真实超时」
  *    而非「未测」⇒ 伪造数值。与首页/页头/工具栏同一条过滤线。
  */
@@ -120,13 +115,10 @@ export function selectedVisibleIds(
  * `null ⟺ isSpeedTestable` 是本函数的不变量（单测钉死），调用方据此单点判定，不再另起判据。
  *
  * 存在的理由：置灰不给理由等于没说话。⚡ 灰着而用户不知道是「Tailscale 没设出口节点」还是
- * 「代理没跑」还是「这个节点绑了 System 内核接口」，就只会去点第二次、第三次。
+ * 「代理没跑」，就只会去点第二次、第三次。
  * 分支顺序与 `isSpeedTestable` 的判定顺序严格镜像，否则会给出与置灰理由不符的解释。
  */
 export type SpeedTestBlockReason =
-  /** reverseMesh：绑了 System 内核接口，dial 走 OS default → 会测出直连的假好值。 */
-  | 'system-interface'
-  | 'system-interface-requires-helper'
   /** Tailscale 未设出口节点（exit node）→ 无公网出口，探测进黑洞必假超时。 */
   | 'ts-no-exit'
   /** WireGuard / WARP 关了「允许访问外网」→ 只承载具体网段，公网探测被 cryptokey routing 丢弃。 */
@@ -153,8 +145,6 @@ export function speedTestBlockReason(
   if (stagedOnly) return 'staged-only';
   if (isSpeedTestable(server, caps)) return null;
   const p = server.protocol?.toLowerCase();
-  const systemInterfaceBlock = speedTestSystemInterfaceBlock(server, caps);
-  if (systemInterfaceBlock) return systemInterfaceBlock;
   if (isMeshNode(server) && !meshAllowsInternet(server)) {
     return p === 'tailscale' ? 'ts-no-exit' : 'lan-only';
   }

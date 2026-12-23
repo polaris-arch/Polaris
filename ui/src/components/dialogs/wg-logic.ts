@@ -8,17 +8,7 @@
  * 全隧道语义（原型 :4943）：peer.AllowedIPs 里的 `0.0.0.0/0` / `::/0` 归 `allowInternet`（全隧道开关），
  * 表单的「路由网段」只显示**具体网段**（滤掉 catch-all）；提交时 catch-all 由 allowInternet 在生成侧接管。
  *
- * # 缺省即默认（`reverseMesh` / `reserved` 这一批的纪律，同 `ts-settings-logic.ts` 文件头）
- *
- * 键的**缺席**有确定语义，回显必须显示那个真实缺省，提交必须**不把默认值写成显式值**：写 `false`
- * 与「键不存在」对后端等价，却会把当下的默认值复制一份到磁盘上——日后改默认，存量配置不跟随，
- * 磁盘就成了第二个默认值真值源。故 `reverseMesh` 用户没开就**删键**，不写 `false`。
- *
- * 缺省口径逐条对齐**消费侧谓词**，不在这里另立一套：
- *  - `reverseMesh` 缺省 **false**：`meshUsesSystemInterface`（domain/endpoint-routes.ts:279）取
- *    `=== true`，Rust `mesh_uses_system_interface`（builder/endpoint_routes.rs:115-121）是
- *    `unwrap_or(false)`。
- *  - `reserved` 缺省 **不下发**：Rust 侧是 `Vec<u32>` + `skip_serializing_if = "Vec::is_empty"`
+ * `reserved` 缺省 **不下发**：Rust 侧是 `Vec<u32>` + `skip_serializing_if = "Vec::is_empty"`
  *    （server_config.rs:138-139），消费侧 `builder/endpoints.rs:106` 的谓词是
  *    **`s.reserved.len() == 3`** —— 不满足就压根不写进 sing-box peer。故「不足/超过 3 项」与
  *    「键不存在」对后端**逐字等价**，提交侧按同一条谓词删键（见 [`parseReserved`]），
@@ -34,11 +24,11 @@ import type { WireGuardSettings } from '@/contracts/types';
 import type { FormValues } from './field-spec';
 import { parseNumberField } from './field-spec';
 import { parseWgQuickConf, type ParsedWgQuick } from '@/domain/wg-quick';
+import { hasCatchAll, stripCatchAll, withoutMeshSystemOptions } from '@/domain/endpoint-routes';
 import { isWarpServer } from '@/domain/warp';
 import { applyDetour, detourDraftValue, DETOUR_NONE } from './detour-options';
 import { applyOnDemand, onDemandDraftValue } from './on-demand-field';
 
-const CATCH_ALL = new Set(['0.0.0.0/0', '::/0']);
 
 /** 逗号分隔字符串 → 去空 trim 列表。 */
 export function splitCsv(v: unknown): string[] {
@@ -105,7 +95,6 @@ export interface WgDraft extends FormValues {
   mtu: number | undefined;
   workers: number | undefined;
   reserved: string;
-  reverseMesh: boolean;
   allowInternet: boolean;
   alwaysRouteSubnets: boolean;
   /** 前置代理 —— 节点 id 或 `DETOUR_NONE` 哨兵（`detour-options.ts`）。对 上游的有意偏离。 */
@@ -119,17 +108,6 @@ export interface WgDraft extends FormValues {
 /**
  * 该草稿指向的是不是 Cloudflare WARP —— 判据同 `domain/warp.ts#isWarpServer`（`warpDevice` 标记 +
  * 端点域名兜底），不另立一套。
- *
- * WARP 恒 gVisor：内核接口对它无意义（不是子网路由器、不可被反向访问），且 WARP 的 `system:true`
- * 会与主 TUN / 另一 System 接口抢内核 utun → `Connect: resource busy` FATAL（`domain/warp.ts:39` 记的
- * 真机实证）。两侧现均已否决：渲染端 `meshUsesSystemInterface`（domain/endpoint-routes.ts）与
- * Rust `mesh_uses_system_interface`（`builder/endpoint_routes.rs:120` 调 `crate::warp::is_warp_server`），
- * 同源不漂移由 `contracts/warp-veto-parity.test.ts` 守。
- *
- * **但那两道守的是「读」，不是「写」**：它们让一个 `reverseMesh:true` 的 WARP 节点不发 `system:true`，
- * 却不阻止这个自相矛盾的值躺在磁盘上（导入配置 / 手改 config.json / 从 上游 迁移都能造出来）。
- * 控件禁用也挡不住它 —— 提交时 `...base` 会把存量值原样带过。故**提交侧必须再否决一次**：
- * WG 走 [`buildWgServer`]，WARP 走 [`buildWarpSettings`]。
  */
 export function isWarpDraft(draft: FormValues, base?: ServerConfig): boolean {
   return isWarpServer({
@@ -153,7 +131,6 @@ export function emptyWgDraft(): WgDraft {
     mtu: 1408,
     workers: undefined,
     reserved: '', // 缺省即默认（见文件头）：不填 = 不下发 reserved
-    reverseMesh: false, // 缺省即默认（见文件头）：gVisor 用户态，零提权
     allowInternet: true,
     alwaysRouteSubnets: true,
     detour: DETOUR_NONE, // 缺省即默认：不串联 ⇒ 提交时删键，不写字面量
@@ -168,8 +145,7 @@ export function emptyWgDraft(): WgDraft {
  */
 export function draftFromParsed(p: ParsedWgQuick): WgDraft {
   const all = p.settings.allowedIPs ?? [];
-  const hasCatchAll = all.some((a) => CATCH_ALL.has(a));
-  const specific = all.filter((a) => !CATCH_ALL.has(a));
+  const specific = stripCatchAll(all);
   return {
     address: p.address,
     port: p.port,
@@ -185,8 +161,7 @@ export function draftFromParsed(p: ParsedWgQuick): WgDraft {
     // 故 `domain/wg-quick.ts` 的解析结果里也没有这一项）→ 恒缺省，由用户在表单里补。
     reserved: '',
     // wg-quick .conf 没有「接入模式」这个概念（它是 Polaris 的 Phase 2 语义，不是 WG 协议字段）→ 恒缺省。
-    reverseMesh: false,
-    allowInternet: hasCatchAll,
+    allowInternet: hasCatchAll(all),
     alwaysRouteSubnets: true,
     // wg-quick .conf 同样没有「前置代理」这个概念（sing-box 的 Dial Field，不是 WG 协议字段）→ 恒缺省。
     detour: DETOUR_NONE,
@@ -212,15 +187,13 @@ export function draftFromServer(server: ServerConfig): WgDraft {
     localAddress: (s?.localAddress ?? []).join(', '),
     peerPublicKey: s?.peerPublicKey ?? '',
     preSharedKey: s?.preSharedKey ?? '',
-    allowedIPs: all.filter((a) => !CATCH_ALL.has(a)).join(', '),
+    allowedIPs: stripCatchAll(all).join(', '),
     persistentKeepalive: s?.persistentKeepalive ?? 25,
     mtu: s?.mtu ?? 1408,
     workers: s?.workers,
     // 缺席回显空串（= 真实缺省「不下发」）。回显**照盘上原样**而不套 [`parseReserved`]：盘上若躺着
     // 一个不满足谓词的残值（如 `[1,2]`），用户得先看见它才谈得上改；提交时它会按同一条谓词被删掉。
     reserved: (s?.reserved ?? []).join(', '),
-    // 缺席回显真实缺省 false，判据与消费侧 `meshUsesSystemInterface` 的 `=== true` 逐字对齐（见文件头）。
-    reverseMesh: s?.reverseMesh === true,
     allowInternet: s?.allowInternet !== false,
     alwaysRouteSubnets: s?.alwaysRouteSubnets !== false,
     // detour 在 ServerConfig **顶层**（不在 wireguardSettings 里），故取 `server` 而非 `s`。
@@ -254,7 +227,7 @@ export function buildWgServer(
   base?: ServerConfig,
 ): ServerConfig {
   const settings: WireGuardSettings = {
-    // 编辑态起底非表单字段（reverseMesh / warpDevice / reserved…）；新增态干净起。
+    // 编辑态起底非表单字段（warpDevice / reserved…）；新增态干净起。
     ...(base?.wireguardSettings ?? {}),
     privateKey: str(draft.privateKey).trim(),
     localAddress: splitCsv(draft.localAddress),
@@ -269,10 +242,11 @@ export function buildWgServer(
   if (allowed.length) settings.allowedIPs = allowed;
   else delete settings.allowedIPs;
   const keep = parseNumberField(String(draft.persistentKeepalive ?? ''));
-  if (keep !== undefined) settings.persistentKeepalive = keep;
+  // Keep inherited defaults implicit when editing an existing node's routing.
+  if (keep !== undefined && !(base && base.wireguardSettings?.persistentKeepalive === undefined && keep === 25)) settings.persistentKeepalive = keep;
   else delete settings.persistentKeepalive;
   const mtu = parseNumberField(String(draft.mtu ?? ''));
-  if (mtu !== undefined) settings.mtu = mtu;
+  if (mtu !== undefined && !(base && base.wireguardSettings?.mtu === undefined && mtu === 1408)) settings.mtu = mtu;
   else delete settings.mtu;
   const workers = parseNumberField(String(draft.workers ?? ''));
   if (workers !== undefined && workers > 0 && !workersInputInvalid(workers)) settings.workers = workers;
@@ -284,11 +258,7 @@ export function buildWgServer(
   if (rsv) settings.reserved = rsv;
   else delete settings.reserved;
 
-  // 接入模式（reverseMesh）—— **缺省即默认**：没开就删键而不是写 false（见文件头）。
-  // `delete` 不是多余的：上面 `...base?.wireguardSettings` 起底了存量值，不删就关不掉。
-  // WARP 否决见 [`isWarpDraft`]：控件已禁用，但存量/手输值仍可能带着 true 走到这里。
-  if (draft.reverseMesh === true && !isWarpDraft(draft, base)) settings.reverseMesh = true;
-  else delete settings.reverseMesh;
+  withoutMeshSystemOptions(settings);
 
   const server: ServerConfig = {
     id: base?.id ?? '',
@@ -324,14 +294,6 @@ export function buildWgServer(
  * `wg-logic.test.ts` 能直接给那道否决上牙（闭包只能靠源码 grep 守，是弱得多的门）。
  * 覆盖门（`contracts/protocol-settings-coverage.test.ts`）不受影响：它刻意不把本文件算作「编辑器」，
  * WARP 的 Reserved / Allowed IPs 不再是控件：前者由 Cloudflare 注册结果下发，后者固定为全隧道 peer。
- *
- * # `reverseMesh` 恒删键（本函数的承重行）
- *
- * WARP 结构上永远不能走 System 内核接口（理由见 [`isWarpDraft`]）。UI 不展示这个不适用的控件，
- * 但盘上原有的 `reverseMesh:true`（导入 / 手改 config.json / 上游 迁移三条不经渲染端的入口）
- * 仍会经上面的 `...base` 幸存下来，被原样写回。
- * 故此处无条件 `delete`：本弹窗产出的节点**恒是 WARP**（单例槽 + `registerWarp`／编辑现有 WARP），
- * 没有「有时该保留」的分支。删键而非写 `false` 是「缺省即默认」（见文件头）。
  */
 export function buildWarpSettings(
   base: Partial<WireGuardSettings>,
@@ -353,7 +315,5 @@ export function buildWarpSettings(
   delete s.allowedIPs;
   delete s.allowInternet;
   delete s.alwaysRouteSubnets;
-  // ── WARP 恒否决 System 接入模式（见函数头「承重行」）。表单不展示也挡不住旧值。
-  delete s.reverseMesh;
-  return s;
+  return withoutMeshSystemOptions(s);
 }

@@ -32,7 +32,8 @@ export type FormValue = string | number | boolean | undefined;
  * （实测 `tsc --noEmit` 全绿），要禁用的那一处多写一位即可。改成对象则要么全量改写、
  * 要么两种形状并存。
  */
-export type SelectOption = readonly [value: string, label: string, disabled?: boolean];
+export type PeerCapability = 'exit' | 'nonExit' | 'receive' | 'noReceive';
+export type SelectOption = readonly [value: string, label: string, disabled?: boolean, online?: boolean, capability?: PeerCapability];
 
 /** 表单草稿：键（FieldSpec.k）→ 值。协议特定字段的扁平袋，protoCodec 在此与 ServerConfig 往返。 */
 export type FormValues = Record<string, FormValue>;
@@ -140,6 +141,8 @@ export interface NormalizedSelectOption {
   value: string;
   label: string;
   disabled?: boolean;
+  online?: boolean;
+  capability?: PeerCapability;
 }
 
 /**
@@ -170,13 +173,32 @@ export function normalizeSelectOptions(
   current?: FormValue,
   translate: (key: string) => string = (key) => key,
 ): NormalizedSelectOption[] {
-  const opts = options.map(([value, label, disabled]) => ({
+  const opts: NormalizedSelectOption[] = options.map(([value, label, disabled, online, capability]) => ({
     value,
-    label: /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(label) ? translate(label) : label,
+    label: online === undefined && /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(label) ? translate(label) : label,
     disabled,
+    online,
+    capability,
   }));
   if (typeof current === 'string' && current !== '' && !opts.some((o) => o.value === current)) {
     opts.unshift({ value: current, label: current, disabled: undefined });
   }
   return opts;
+}
+
+/** Keep an imported engine visible without offering it for new selections on another platform. */
+export function tlsEngineSelectOptions(
+  options: readonly SelectOption[],
+  current: FormValue,
+  platform?: 'mac' | 'win' | 'lin',
+): readonly SelectOption[] {
+  // Mirrors builder/outbound_helpers.rs::should_emit_tls_engine. Mobile uses Go.
+  const nativeEngine = platform === 'win' ? 'windows' : platform === 'mac' ? 'apple' : undefined;
+  const available = options.filter(([value]) => value === '' || value === nativeEngine)
+    .map((option): SelectOption => option[0] === '' && current === 'go' ? ['go', option[1]] : option);
+  if (typeof current !== 'string' || current === '' || available.some(([value]) => value === current)) {
+    return available;
+  }
+  const savedLabel = options.find(([value]) => value === current)?.[1] ?? current;
+  return [...available, [current, savedLabel, true]];
 }

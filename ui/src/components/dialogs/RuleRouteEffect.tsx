@@ -7,6 +7,7 @@ import type { RuleRouteEffect, ServerConfig, SubscriptionConfig } from '@/contra
 import { groupServersBySubscription, defaultOpenGroupIds } from '@/domain/server-grouping';
 import { flagCodeForName } from '@/components/screens/nodes/NdFlag';
 import { FlagImg } from '@/components/FlagImg';
+import { InfoIcon } from '@/components/InfoIcon';
 import { Csel, type CselGroup } from './Csel';
 import { ruleRouteTargetChoice } from './rule-effect-state';
 
@@ -139,8 +140,10 @@ export function RuleRouteEffectFields({
 }: RuleRouteEffectFieldsProps) {
   return (
     <div className="fld">
-      <div className="fld-l">{t('rules.routeEffect')}</div>
-      <div className="card-sub">{t('rules.routeEffectHint')}</div>
+      <div className="fld-l">
+        {t('rules.routeEffect')}
+        <InfoIcon tip={t('rules.routeEffectHint')} triggerLabel={t('common.viewDetails', { title: t('rules.routeEffect') })} />
+      </div>
       <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
         <Csel
           id="rule-target"

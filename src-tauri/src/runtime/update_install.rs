@@ -377,18 +377,11 @@ pub fn decide_install_plan(
 /// 安装前必须告知用户的事项（**纯函数判定**，见模块文档「代码签名：ad-hoc 的后果」）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallAdvisory {
-    /// Linux deb：即将弹 polkit 提权框（= 上游 `confirmDebElevation`）。
-    ///
-    /// **必须在停代理之前弹**：用户取消即真 no-op，不留「代理被停但没更新」坏态
-    /// （上游 `UpdateService.ts:306-315` 明确注释）。
+    /// 安装前告知需要系统授权。用户在应用内取消时不停止代理。
     DebElevation,
-    /// Windows：无 Authenticode 证书 → SmartScreen「未知发布者」。
-    ///
-    /// **应用内无法消除**（唯一解是买证书或攒 reputation）⇒ 只能提前把「更多信息 → 仍要运行」讲清楚。
+    /// 告知 Windows 可能显示「未知发布者」。
     WindowsSmartScreen,
-    /// macOS：ad-hoc 签名 → 下载件带 quarantine。
-    ///
-    /// 脚本会自动 `xattr -dr com.apple.quarantine` 清除；**万一失败**要告诉用户「右键 → 打开」。
+    /// 告知 macOS 可能无法验证开发者。
     MacosGatekeeper,
     /// Windows 便携：没有安装程序，更新要用户自己把压缩包覆盖解压到程序目录。
     ///
@@ -404,15 +397,6 @@ pub enum InstallAdvisory {
 pub fn install_advisory(plan: &InstallPlan) -> Option<InstallAdvisory> {
     match plan.platform {
         InstallPlatform::LinuxDeb => Some(InstallAdvisory::DebElevation),
-        // 🔮 **前瞻登记（当前不成立，改 `installMode: perMachine` 时必须一并处理）**：
-        // `WindowsSetup` 这条腿跑的是 NSIS setup。当前形态 `currentUser` 下模板发
-        // `RequestExecutionLevel user` ⇒ 装 app 本身不弹 UAC，`windowsSmartScreen` 这条文案是完整的。
-        // 若改成 per-machine，模板改发 `RequestExecutionLevel admin` ⇒ 用户点「继续安装」之后会
-        // **先弹一次 UAC**，而该文案只讲了 SmartScreen、一个字没提管理员授权
-        // （`ui/src/i18n/locales/*.json` 的 `settings.update.advisory.windowsSmartScreen.message`
-        // 是该承诺的真值源）。取消 UAC 时安装不会发生，而此时代理已被停掉 —— 与 `DebElevation`
-        // 那条注释指出的是同一个坏态，deb 腿靠「先弹告知再停代理」规避。
-        // 届时改法是五语文案（新增一条 advisory 或扩写现有 message）+ 跑 ui 门。
         InstallPlatform::WindowsSetup => Some(InstallAdvisory::WindowsSmartScreen),
         InstallPlatform::WindowsPortable => Some(InstallAdvisory::PortableManualReplace),
         InstallPlatform::Macos => Some(InstallAdvisory::MacosGatekeeper),

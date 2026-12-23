@@ -87,10 +87,6 @@ const PENDING_MODE_LABELS: Readonly<Record<string, string>> = {
 export function pendingConfigDetails(pending: PendingNodeChanges, t: TFunction): { heading?: string; rows: string[] } {
   const rows = new Set<string>();
   for (const change of pending.configChanges ?? []) {
-    if (change.kind === 'scopedExitRoute') {
-      rows.add(t('home.pendingScopedExitRoute'));
-      continue;
-    }
     if (change.kind === 'exit') {
       const exit = (value: typeof change.before) => {
         switch (value.kind) {
@@ -154,8 +150,7 @@ export interface ApplyOutcome {
  * **`applied` 不再报「已应用」**（spec §2.5 Q8 的第三行）：C-8 —— `apply_pending` 的返回值只表达
  * **排程结果**，`applied` 仅意味着 `schedule_restart()` 已排程，重启到底成没成走的是另一条通道
  * （带 applyId 的 `event:proxyLifecycle`）。此前直接报 success 的写法会在「排程了但核没起来」时
- * 说谎，而那正是最需要如实说的一格。故 applied/deferred 一律进 `applying` 态、**不弹 toast**：
- * 条本身持续显示「应用中…」，而 toast 2.2s 就消失，用它表达一个还在进行中的过程只会误导。
+ * 说谎。applied 跟随 applyId 等待重连结果，deferred 留给后端重试，按实际差集显示。
  *
  * `skipped`（核未运行）不是失败，也不进 applying —— 没有重启在飞，下次起核自然纳入，给一次 info 即可。
  * `null`/`undefined`（IPC 失败或未知态）→ 失败态 + error toast，绝不静默吞（点了「立即应用」没反应
@@ -191,8 +186,11 @@ export function runtimeApplyRejectedKey(reasons?: PendingApplyResult['reasons'])
 export function applyOutcome(status: ApplyStatus | null | undefined, reasons?: PendingApplyResult['reasons']): ApplyOutcome {
   switch (status) {
     case 'applied':
-    case 'deferred':
       return { phase: 'applying', toast: null };
+    case 'deferred':
+      // Native retry owns the saved edit. Keep displaying the authoritative
+      // pending snapshot until it settles.
+      return { phase: 'idle', toast: null };
     case 'hotApplied':
       // The manual receipt settles the bar. Exact Save receipts supply their
       // own operation summary through the shared reconciliation hook.
@@ -211,9 +209,6 @@ export function applyOutcome(status: ApplyStatus | null | undefined, reasons?: P
     case 'rejected':
       return { phase: 'failed', toast: { kind: 'error', key: runtimeApplyRejectedKey(reasons) } };
     case 'unconfirmed':
-      if (reasons?.some(reason => reason.code === 'TAILSCALE_SCOPED_EXIT_UNCONFIRMED')) {
-        return { phase: 'failed', toast: { kind: 'error', key: 'home.pendingScopedExitRoute' } };
-      }
       return { phase: 'failed', toast: { kind: 'error', key:
         reasons?.some(reason => reason.code === 'CORE_BUNDLE_MISMATCH' && reason.path === 'runtime.protocol')
           ? 'errors.coreBundleMismatch' : tunRollbackKey(reasons) ?? 'home.pendingHotUnconfirmed' } };
@@ -488,6 +483,7 @@ export interface BarView {
 export interface BarInput {
   stagedPhase: StagedPhase;
   pendingPhase: PendingPhase;
+  reconnectScheduled?: boolean;
   /** staged 条目数（= stagedDiff 大小，Q5：不需要后端算）。 */
   stagedCount: number;
   /** 待应用节点差集计数。0 而 `pendingPhase==='pending'` ⇒ 只有 `restartDeferred` 那笔欠账。 */
@@ -659,7 +655,7 @@ export function composeBarView(input: BarInput): BarView {
         return {
           visible: true,
           err: false,
-          titleKey: 'home.pendingApplying',
+          titleKey: input.reconnectScheduled ? 'home.pendingReconnectScheduled' : 'home.pendingApplying',
           titleVars: {},
           detailKey: 'home.pendingDetailTip',
           actions: gateApply([act('apply', true)]),
@@ -705,7 +701,7 @@ export function composeBarView(input: BarInput): BarView {
       return {
         visible: true,
         err: false,
-        titleKey: 'home.pendingApplyingWithStaged',
+        titleKey: input.reconnectScheduled ? 'home.pendingReconnectScheduledWithStaged' : 'home.pendingApplyingWithStaged',
         titleVars: { count: stagedCount },
         detailKey: 'home.pendingDetailTipStaged',
         // 「立即应用」禁用：在飞的重启被第二次 force-restart 打断没有意义（后端 `gate.is_busy()`

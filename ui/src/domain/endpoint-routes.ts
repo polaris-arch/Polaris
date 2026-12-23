@@ -2,6 +2,15 @@ import type { ServerConfig, Protocol, ProxyModeType, ProxyStatus, UserConfig } f
 import { dedupe, dedupeTrim } from './collections';
 import { isWarpServer, warpSlotTaken } from './warp';
 
+/** Only call on an editor copy. Old profiles may carry obsolete interface fields. */
+export function withoutMeshSystemOptions<T extends object>(settings: T): T {
+  const bag = settings as Record<string, unknown>;
+  for (const key of Object.keys(bag)) {
+    if (/^(reversemesh|system|name|system_interface(_name|_mtu)?)$/i.test(key)) delete bag[key];
+  }
+  return settings;
+}
+
 /**
  * 组网协议 —— 判据是**配置期就能声明可达网段**（⇒ 生成侧能为它发 force-route 规则）：
  * WireGuard 填 `allowedIPs`，Tailscale 有协议固定的 tailnet 两族段 + `routes`。
@@ -89,8 +98,7 @@ export type MeshSlotServer = Parameters<typeof isWarpServer>[0] & { id?: string 
  * `crates/config-engine/src/builder/endpoint_routes.rs::endpoint_force_route_report`，
  * 经只读 command `endpoint_force_route_report` 暴露。
  *
- * **WARP 那一支没跟着放宽**，理由完全不同且仍然成立：第二个 WARP 会与主 TUN 抢内核 utun →
- * `Connect: resource busy` FATAL（真机实证）。那是内核资源争用，不是地址空间问题。 */
+ * **WARP 那一支没跟着放宽**，理由完全不同且仍然成立：WARP 仍使用单例槽。 */
 
 /**
  * 全局至多一个实例的组网协议槽。
@@ -113,11 +121,11 @@ export type MeshSingletonSlot = 'warp';
  * 而 WgDialog（粘贴 Cloudflare `.conf` → 端点域名兜底判定即 WARP）、ImportDialog（批量入库）、
  * NodeDialog、克隆 都能绕过接入区直调 `server:add` / `server:addBulk`，后端两命令均无守卫
  * （见 `src-tauri/src/commands/server.rs` 的 DESIGN-REVIEW(mesh-singleton-guard-renderer-only)）。
- * 第二个 WARP 会与主 TUN 抢内核 utun → `Connect: resource busy` FATAL（真机实证，见 meshUsesSystemInterface）。
+ * WARP 仍限制为单实例。
  *
  * **只剩 WARP 一个槽**（2026-09-11）：Tailscale 那一支已撤，理由与撤法见本文件
  * `tailscaleSlotTaken` 的墓碑注释 —— 一句话是「冲突的真值是网段相交，而相交在创建时判不了」。
- * WARP 这一支**寸步不让**：它守的是内核 utun 资源争用，与地址空间无关，放宽会造出真 FATAL。
+ * WARP 这一支**寸步不让**：它独立于 Tailscale 的网段相交检查。
  *
  * editingId 排除自身：编辑现有 WARP 节点不算「再加一个」，必须放行（与 warpSlotTaken 同义）。
  * 纯函数：三个弹窗 + 克隆 + 批量导入共用同一真值，可离线单测。
@@ -164,16 +172,16 @@ export function admitMeshSingletons<T extends MeshSlotServer>(
 /** 全网段（catch-all / 全隧道）：IPv4 0.0.0.0/0 + IPv6 ::/0。单一真值——force-route 剥离、allowInternet=on
  * 注入 peer.allowed_ips、表单显示/录入剥离 均复用此清单，杜绝多处字面量漂移。 */
 export const FULL_TUNNEL_CIDRS = ['0.0.0.0/0', '::/0'] as const;
-const CATCH_ALL = new Set<string>(FULL_TUNNEL_CIDRS);
+const isCatchAll = (cidr: string): boolean => /\/0+$/.test(cidr.trim());
 
 /** 从 CIDR 列表剥离全网段（catch-all），仅留具体段；逐项 trim 比对。allowedIPs 显示/force-route 共用。 */
 export function stripCatchAll(cidrs: string[] | undefined): string[] {
-  return (cidrs || []).filter((c) => !CATCH_ALL.has(c.trim()));
+  return (cidrs || []).filter((c) => !isCatchAll(c));
 }
 
 /** CIDR 列表是否含任一全网段（catch-all）= 全隧道意图。wg-quick 导入据此推断 allowInternet。 */
 export function hasCatchAll(cidrs: string[] | undefined): boolean {
-  return (cidrs || []).some((c) => CATCH_ALL.has(c.trim()));
+  return (cidrs || []).some(isCatchAll);
 }
 
 /** Tailscale tailnet 自身段（CGNAT）。tailnet peer 的 IP 都在此；不在 bypass-LAN 私网表，故必须 force-route。 */
@@ -185,12 +193,6 @@ export const TAILNET_CGNAT = '100.64.0.0/10';
  * 流量去 exit 而非走 tailnet（缺此段的原 bug）。FakeIP 假 v6 段 `2001:2::/48` 在 benchmarking 保留段、不占 ULA，与此零相交。
  */
 export const TAILNET_ULA_V6 = 'fd7a:115c:a1e0::/48';
-
-// System 模式内核接口固定名（下发 sing-box system_interface_name）。出口托管 MeshExitRouteManager
-// 按此名在内核接口装/清 exit 拆半默认路由 + 精确定位（见 mesh-exit-route.ts）。WG 端点名选项待证，
-// 取不到则按隧道 IP 反查（uncertainties #1）。
-export const TS_SYSTEM_INTERFACE_NAME = 'polaris-ts';
-export const WG_SYSTEM_INTERFACE_NAME = 'polaris-wg';
 
 /**
  * 该 endpoint 节点应被「强制路由到自身 tag」的具体 CIDR（userspace；优先于 bypass-LAN、独立于全局选中）。
@@ -336,84 +338,11 @@ export function meshForceRoutedServers(
   );
 }
 
-/**
- * Phase 2：组网节点是否启用 system 内核接口（reverseMesh=反向可达/被访问，WG `system:true` /
- * Tailscale `system_interface:true`）。缺省 false=userspace gVisor 栈（Phase 1）。**纯用户意图**：
- * 「reverseMesh ⟹ helper 提权已就位」由上层校验/连接闸门 + ProxyManager emit 门控强制（见 server-completeness
- * 与 buildOutbounds 的 allowSystemInterface），故本函数在 config 构建期可等同 effective system 态。
- */
-export function meshUsesSystemInterface(server: ServerConfig): boolean {
-  const p = server.protocol?.toLowerCase();
-  if (p === 'wireguard') {
-    // WARP（Cloudflare anycast 出口）不支持组网/反向可达，恒 gVisor——内核接口对它无意义：它不是子网路由器、
-    // 不可被反向访问。且 WARP system:true 会与主 TUN / 另一 System 接口抢内核 utun 资源 →
-    // `post-start endpoint/wireguard[Cloudflare WARP]: Connect: resource busy` FATAL（真机实证，多网卡时必现）。
-    // 用 isWarpServer 鲁棒判定（含旧/导入的无 warpDevice 标记 WARP，按端点域名兜底）→ 无论 reverseMesh 一律否决。
-    if (isWarpServer(server)) return false;
-    return server.wireguardSettings?.reverseMesh === true;
-  }
-  if (p === 'tailscale') return server.tailscaleSettings?.reverseMesh === true;
-  return false;
-}
-
-/**
- * 平台是否支持组网 System 内核接口模式（reverseMesh）。**Windows / Android 禁 System**：Windows 上 sing-box 的 tsnet 给
- * polaris-ts 自装 exit 0/0 metric=0、抢直连/bootstrap DNS 致全网瘫，且无 macOS 的 ifscope 作用域可隔离 → System
- * 不可靠；故 Windows 一律强制 gVisor（userspace 栈零提权、不建内核接口、出口经 tsnet 内部转发不依赖 OS 路由）。
- * macOS/Linux 支持 System。接受 process.platform / window.electron.platform 取值，是「Windows 禁 System」的**单一
- * 真值谓词**——ProxyManager.systemInterfaceAvailable、start-retry 预算、UI AccessModeField、MeshExitRouteManager
- * 共用，避免散落多处平台判断漂移（同 neighbor.ts 的能力谓词模式）。
- *
- * **Android 禁 System**（2026-09-04 K10）：应用进程无 `CAP_NET_ADMIN`，唯一的 tun fd 由
- * `VpnService.establish()` 授予且已被主 TUN 占用 → 第二张内核接口无来源，`system:true` 会让起核
- * FATAL。判据与 Rust 侧两份实现（`polaris_mesh::mesh_system_supported_on_platform` /
- * `config-engine::builder::endpoint_routes::mesh_system_supported_on_platform`）逐值同口径。
- *
- * 🔴 本函数当前在 `ui/src/` 内**零调用点**（2026-09-06 复测 grep：全仓唯一命中就是本定义处），
- * 是移植自上游但尚未接线的谓词。仍然一起改：移动端各屏正在接线中，接入模式（AccessModeField）
- * 一旦上移动端就会读它，届时用户会在一个建不出内核接口的平台上看到「System」可选 ——
- * 那时它就不再是死代码，而是一个开关。
- *
- * # 2026-09-06：从**禁止清单**改成**允许清单**（真缺陷，不是风格）
- *
- * 旧实现是 `p !== 'win32' && p !== 'android'` —— 任何没被点名的平台默认得到 `true`。
- * Rust 侧两份实现在 2026-09-05 已经因为同一个理由改掉了（枚举版是穷举 `match`，字符串版
- * `config-engine::builder::endpoint_routes` 改成了 `matches!(…, "darwin" | "macos" | "linux")`），
- * **只剩这一份是旧形态**，于是三份在新平台上不同答：
- *
- * | 平台串 | Rust 枚举版 | Rust 字符串版 | 本函数（改前） |
- * |---|---|---|---|
- * | `ios` | false | false | **true** ← 方向错、静默 |
- * | `windows`（未经 `platform_tag()` 映射的原值） | false | false | **true** ← 别名洞，禁的正是它 |
- *
- * iOS 与 Android 在这一格的物理约束同构：应用进程没有 `CAP_NET_ADMIN` 等价能力，唯一的 tun fd
- * 由 `NEPacketTunnelProvider` 在扩展沙箱内授予且已被主 TUN 占用 ⇒ 第二张内核接口无来源。
- * 判错成 `true` 的代价是**起核 FATAL**，判错成 `false` 只是退 gVisor（功能在）—— 代价不对称，
- * 没有证据的那一格只能选后者（完整论证见 `crates/mesh/src/exit_route.rs` 的代价表）。
- *
- * 改动**零行为差**：今天零调用点。改的是「等它被接上时答的是不是对的」。
- *
- * 三份实现的一致性此前只写在注释里（Rust 两份由 `crates/mesh/src/exit_route/tests/mod.rs` 的
- * `mesh_system_support_agrees_with_the_platform_string_form` 逐名对拍，**TS 这份不在射程内**）。
- * 本次补上跨语言那一道：`./endpoint-routes-mesh-parity.test.ts`。
- */
-export function meshSystemSupportedOnPlatform(
-  platform: NodeJS.Platform | string | undefined
-): boolean {
-  const p = (platform || '').toLowerCase();
-  // 允许清单，逐名与 Rust 字符串版对齐（含 darwin/macos 双别名；不收 windows）。
-  return p === 'darwin' || p === 'macos' || p === 'linux';
-}
-
 /** 测速可行性能力位（path-aware）：主核 probe 池是否可用（=代理运行且池就绪）。 */
 export interface SpeedTestCaps {
   mainCorePool?: boolean;
   /** This explicit user action is prepared by the backend normal-main producer. */
   normalMainRequired?: boolean;
-  /** False only when the measurement path can use userspace for the saved mesh preference. */
-  meshSystemAvailable?: boolean;
-  /** OpenConnect/OpenVPN support system interfaces on all three managed desktop TUN paths. */
-  vpnSystemAvailable?: boolean;
 }
 
 export function manualSpeedTestCaps(mainCorePool: boolean, mobileOs = typeof document === 'undefined'
@@ -421,7 +350,6 @@ export function manualSpeedTestCaps(mainCorePool: boolean, mobileOs = typeof doc
   return {
     mainCorePool,
     normalMainRequired: mobileOs === 'ios',
-    meshSystemAvailable: mobileOs === 'ios' || mobileOs === 'android' ? false : undefined,
   };
 }
 
@@ -433,36 +361,12 @@ export function desktopTakeoverMode(
   return status?.running ? status.appliedProxyModeType : (savedMode ?? 'systemProxy');
 }
 
-export function desktopSpeedTestCaps(
-  status: ProxyStatus | null | undefined,
-  savedMode: ProxyModeType | undefined,
-  shellOs = typeof document === 'undefined' ? undefined : document.documentElement.dataset.os,
-): SpeedTestCaps {
-  const mode = desktopTakeoverMode(status, savedMode);
-  return {
-    mainCorePool: status?.running === true,
-    meshSystemAvailable: shellOs === 'win' || (mode !== undefined && mode !== 'tun') ? false : undefined,
-    vpnSystemAvailable: mode === 'tun',
-  };
-}
-
-export function speedTestSystemInterfaceBlock(
-  server: ServerConfig,
-  caps?: SpeedTestCaps,
-): 'system-interface' | 'system-interface-requires-helper' | undefined {
-  if (caps?.vpnSystemAvailable && !caps.mainCorePool) {
-    const protocol = server.protocol?.toLowerCase();
-    if (
-      (protocol === 'openconnect' && server.openconnectSettings?.system === true)
-      || (protocol === 'openvpn-client' && server.openvpnClientSettings?.system === true)
-    ) return 'system-interface-requires-helper';
-  }
-  if (caps?.meshSystemAvailable !== false && meshUsesSystemInterface(server)) return 'system-interface';
+export function desktopSpeedTestCaps(status: ProxyStatus | null | undefined): SpeedTestCaps {
+  return { mainCorePool: status?.running === true };
 }
 
 /**
  * 节点是否参与测速（path-aware，§16.1）。
- *  - 实际使用 system 内核接口时，非选中探针可能走 OS 默认路由，不能作为该节点的延迟。
  *  - **组网 mesh-only（`meshAllowsInternet=false`）：无公网出口 = 探测必进黑洞、必假超时 → 恒排除。**
  *    两族对称（此前只对 Tailscale 判、WireGuard 漏判）：TS 是「无 exitNode」，WG/WARP 是
  *    「allowInternet=off」——后者 peer.allowed_ips 只含具体段（见 wireguardPeerAllowedIps），
@@ -472,11 +376,10 @@ export function speedTestSystemInterfaceBlock(
  *    TS tag 已是 probe-selector 成员；临时核路径建不出第二 tsnet 实例，维持排除。
  *  - custom endpoint：raw-JSON 无 gate 真值 → 恒排除。
  * 缺省 caps（不传/临时核口径）：TS 一律不可测——与 ProxyManager.buildSpeedTestOutbound 的 null 分支同口径。
- * WireGuard（非 reverseMesh 且允许外网）仍可测。
+ * 允许外网的 WireGuard仍可测。
  */
 export function isSpeedTestable(server: ServerConfig, caps?: SpeedTestCaps): boolean {
   const p = server.protocol?.toLowerCase();
-  if (speedTestSystemInterfaceBlock(server, caps)) return false;
   // ⟺ TS 的 !!exitNode / WG·WARP 的 allowInternet !== false（本文件 meshAllowsInternet）。
   if (isMeshNode(server) && !meshAllowsInternet(server)) return false;
   if (p === 'tailscale') return caps?.mainCorePool === true || caps?.normalMainRequired === true;
@@ -509,12 +412,7 @@ export function speedTestableIds(
 }
 
 /**
- * 该组网节点是否承载「全隧道默认出口」（全部出网流量经它）= 允许外网（**与接入模式正交**）。
- *  - WireGuard/WARP：gVisor 用裸 {0/0,::/0}；**system WG 用预折半 {0/1,128/1,::/1,8000::/1}**（见
- *    wireguardPeerAllowedIps）——cryptokey 覆盖等同 0/0，但 sing-box 装的是折半 ifscope 路由（像主 TUN 的
- *    BuildAutoRouteRanges 产物）、不装裸 default → 不触发删 macOS 全局 default（裸 0/0 会删、停核断网，monitor 实证）。
- *  - Tailscale：exit_node ≠ 0/0，出口由 MeshExitRouteManager 以 ifscope 托管、不碰全局 default。
- * 单一真值：Layer A(allowed_ips) / D4/D7 选中兜底 / TS exit_node 门控 / UI「可作出口」共用。
+ * 用户态组网节点是否可作全隧道默认出口，由允许外网决定。
  */
 export function meshNodeCarriesFullTunnel(server: ServerConfig): boolean {
   return meshAllowsInternet(server);
@@ -529,10 +427,6 @@ export function meshNodeCarriesFullTunnel(server: ServerConfig): boolean {
  */
 export function wireguardPeerAllowedIps(server: ServerConfig): string[] | null {
   const specific = endpointForcedRouteCidrs(server);
-  // 全隧道意图 → specific ∪ {0/0,::/0}。system WG 也用裸 0/0（cryptokey 需要）——预折半已证伪：sing-tun 落内核前
-  // 把 0/1+128/1 合并回裸 0/0（netstat 实证），照样撞 en0 default 的 EEXIST、被 setRoutes 善后删掉（tun_darwin.go
-  // :451），且 unsetRoutes 停核不回填 → 断网。该断网由 ProxyManager 的「全局 default 存/停核补回」安全网兜底。
-  // off/空 → specific（空则 null，空 allowed_ips=FATAL，调用方据 null 跳过发射）。
   if (meshNodeCarriesFullTunnel(server)) {
     return dedupe([...specific, ...FULL_TUNNEL_CIDRS]);
   }
@@ -552,9 +446,7 @@ export function isMeshNodeUnroutable(server: ServerConfig): boolean {
 }
 
 /**
- * D4/D7（+Phase2）：选中「不承载全隧道的组网节点」(WG/Tailscale，allowInternet=off **或** system:true 内核接口
- * 恒 specific-only，见 meshNodeCarriesFullTunnel) 为**主节点**时，「→代理」的用户出口
- * （global 的 route.final；smart 的 geosite-!cn / google 关键词 / final）应整体兜底回 'direct'，而非
+ * 选中不承载公网流量的组网节点时，公网流量不应交给
  * proxy-selector——proxy-selector.default = 该 off-mesh 节点，非具体段/海外流量进其用户态栈被 cryptokey
  * routing 丢弃（allowed_ips 不含 0/0）→ 黑洞断网。具体段仍由 force-route（排在这些规则之前）经组网节点；
  * 用户其余流量直连保上网。**global 与 smart 同此兜底**（D7 修复：原仅 global 留下 smart 海外黑洞）；direct 模式

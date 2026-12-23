@@ -45,6 +45,7 @@ import type { FormValue, FormValues } from './field-spec';
 import { utlsDraftValue, utlsPatch } from '@/domain/utls';
 import { ikev2AuthConfigured } from '@/domain/server-completeness';
 import { isValidIpCidr } from '@/domain/rules';
+import { withoutMeshSystemOptions } from '@/domain/endpoint-routes';
 import { applyOnDemand, onDemandDraftValue } from './on-demand-field';
 import { draftFromSpecs } from './field-spec';
 import {
@@ -66,6 +67,7 @@ export type ProtoCodecErrorCode =
   | 'customJsonInvalid'
   | 'customJsonObject'
   | 'customJsonTypeRequired'
+  | 'systemInterfaceUnsupported'
   | 'certPinInvalid'
   | 'derpServerInvalid'
   | 'extraJsonInvalid'
@@ -492,6 +494,14 @@ export interface ProtoCodec {
 /** 该协议草稿默认（select 首项 / switch false / number undefined / text ''）。 */
 function base0(proto: NodeProto): FormValues {
   return draftFromSpecs(allFields(proto));
+}
+
+function customJsonText(settings: ServerConfig['customSettings']): string {
+  const saved = settings?.outbound ?? {};
+  return JSON.stringify(
+    settings?.isEndpoint && !Array.isArray(saved) && typeof saved === 'object'
+      ? withoutMeshSystemOptions({ ...saved }) : saved, null, 2,
+  );
 }
 
 /** torrc map ⇄ 原生语法文本（每行 `Key Value`）。 */
@@ -939,16 +949,15 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
       d.insecureCrypto = cfg.openconnectSettings?.allow_insecure_crypto === true;
       d.userAgent = cfg.openconnectSettings?.user_agent ?? '';
       d.reportedOs = cfg.openconnectSettings?.reported_os ?? '';
-      d.sysIface = cfg.openconnectSettings?.system === true;
       d.meshRoutes = (cfg.meshRoutes ?? []).join('\n');
       d.extraJson = bagToText({
-        ...bagOf(cfg.openconnectSettings),
+        ...withoutMeshSystemOptions(bagOf(cfg.openconnectSettings)),
         ...(ocToken && typeof ocToken === 'object' ? { token: ocToken } : {}),
       });
       return d;
     },
     toConfig(draft, base) {
-      const extra = textToBag(draft.extraJson, 'extraJson');
+      const extra = withoutMeshSystemOptions(textToBag(draft.extraJson, 'extraJson'));
       const objectToken = extra.token && typeof extra.token === 'object' && !Array.isArray(extra.token)
         ? extra.token as OpenconnectSettings['token']
         : undefined;
@@ -957,7 +966,7 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
         // 顶层字段：**不进 openconnectSettings** —— 那个块整体 flatten 下发给内核，塞个内核不认的键会硬报错。
         meshRoutes: cidrLines(draft.meshRoutes),
         openconnectSettings: {
-          ...modeledOf(base.openconnectSettings),
+          ...withoutMeshSystemOptions(modeledOf(base.openconnectSettings)),
           ...extra,
           server: openconnectServer(base),
           username: str(draft.user),
@@ -971,7 +980,6 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
           allow_insecure_crypto: draft.insecureCrypto === true ? true : undefined,
           user_agent: str(draft.userAgent),
           reported_os: str(draft.reportedOs),
-          system: draft.sysIface === true ? true : undefined,
         },
       };
     },
@@ -993,9 +1001,8 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
       d.ovpnAuth = cfg.openvpnClientSettings?.auth ?? '';
       d.mtu = cfg.openvpnClientSettings?.mtu;
       d.redirectGw = cfg.openvpnClientSettings?.redirect_gateway !== false;
-      d.sysIface = cfg.openvpnClientSettings?.system === true;
       d.meshRoutes = (cfg.meshRoutes ?? []).join('\n');
-      d.extraJson = bagToText(bagOf(cfg.openvpnClientSettings, [...MODELED_SETTING_KEYS, ...OPENVPN_CIPHER_KEYS]));
+      d.extraJson = bagToText(withoutMeshSystemOptions(bagOf(cfg.openvpnClientSettings, [...MODELED_SETTING_KEYS, ...OPENVPN_CIPHER_KEYS])));
       d.ovpnTlsExtraJson = bagToText(openvpnTlsBagOf(cfg.openvpnClientSettings?.tls));
       return d;
     },
@@ -1004,7 +1011,7 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
         const t = str(v);
         return t ? t.split(/\r?\n/).map((x) => x.trim()).filter(Boolean) : undefined;
       };
-      const extra = textToBag(draft.extraJson, 'extraJson');
+      const extra = withoutMeshSystemOptions(textToBag(draft.extraJson, 'extraJson'));
       const cipher = draft.cipher === undefined ? base.openvpnClientSettings?.cipher : str(draft.cipher);
       if (extra.mode !== 'static_key' && (cipher !== undefined || (extra.cipher !== undefined && extra.cipher !== ''))) {
         throw new ProtoCodecError('openvpnTlsCipher', undefined, extra.cipher !== undefined ? 'extraJson' : 'cipher');
@@ -1013,7 +1020,7 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
         ...base,
         meshRoutes: cidrLines(draft.meshRoutes),
         openvpnClientSettings: {
-          ...modeledOf(base.openvpnClientSettings),
+          ...withoutMeshSystemOptions(modeledOf(base.openvpnClientSettings)),
           ...extra,
           server: base.address || undefined,
           server_port: base.port || undefined,
@@ -1032,7 +1039,6 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
             ? (base.openvpnClientSettings && base.openvpnClientSettings.redirect_gateway === undefined
               ? undefined : true)
             : false,
-          system: draft.sysIface === true ? true : undefined,
           tls: extra.mode === 'static_key' ? undefined : {
             ...textToBag(draft.ovpnTlsExtraJson, 'ovpnTlsExtraJson'),
             certificate: lines(draft.ovpnCa),
@@ -1069,14 +1075,14 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
       d.ikeTcpPort = s?.tcp_fallback_port || undefined;
       d.meshRoutes = (cfg.meshRoutes ?? []).join('\n');
       d.onDemand = onDemandDraftValue(cfg);
-      const extra = bagOf(s, IKEV2_MODELED_KEYS);
+      const extra = withoutMeshSystemOptions(bagOf(s, IKEV2_MODELED_KEYS));
       const eapExtra = bagOf(s?.eap_tls, IKEV2_EAP_MODELED_KEYS);
       if (Object.keys(eapExtra).length > 0) extra.eap_tls = eapExtra;
       d.extraJson = bagToText(extra);
       return d;
     },
     toConfig(draft, base) {
-      const extra = textToBag(draft.extraJson, 'extraJson') ?? {};
+      const extra = withoutMeshSystemOptions(textToBag(draft.extraJson, 'extraJson'));
       const original = base.ikev2ClientSettings;
       const certAuth = draft.ikeAuth === 'cert';
       const passwordAuth = draft.ikeAuth === 'password';
@@ -1140,7 +1146,7 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
       d.mtu = m?.mtu;
       certPinDraft(cfg, d);
       d.meshRoutes = (cfg.meshRoutes ?? []).join('\n');
-      d.extraJson = bagToText(bagOf(m, MASQUE_MODELED_KEYS));
+      d.extraJson = bagToText(withoutMeshSystemOptions(bagOf(m, MASQUE_MODELED_KEYS)));
       return d;
     },
     toConfig(draft, base) {
@@ -1160,7 +1166,7 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
           ...certPinPatch(draft),
         }),
         masqueClientSettings: mergeBlock<MasqueClientSettings>(
-          textToBag(draft.extraJson, 'extraJson') as MasqueClientSettings,
+          withoutMeshSystemOptions(textToBag(draft.extraJson, 'extraJson')),
           {
             address,
             protocol: str(draft.masqueProtocol),
@@ -1618,8 +1624,8 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
   custom: {
     fromConfig(cfg) {
       const d = base0('custom');
-      d.outbound = JSON.stringify(cfg.customSettings?.outbound ?? {}, null, 2);
       d.isEndpoint = cfg.customSettings?.isEndpoint === true;
+      d.outbound = customJsonText(cfg.customSettings);
       d.secretKeys = cfg.customSettings?.secretKeys?.join(',') ?? '';
       return d;
     },
@@ -1643,12 +1649,19 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
       if (typeof typeVal !== 'string' || typeVal.trim() === '') {
         throw new ProtoCodecError('customJsonTypeRequired');
       }
+      const isEndpoint = draft.isEndpoint === true;
+      if (isEndpoint && Object.entries(outbound).some(([key, value]) =>
+        value === true && /^(system|system_interface)$/i.test(key))) {
+        throw new ProtoCodecError('systemInterfaceUnsupported', undefined, 'outbound');
+      }
       const secretKeys = str(draft.secretKeys);
       return {
         ...base,
         customSettings: {
-          outbound,
-          isEndpoint: draft.isEndpoint === true ? true : undefined,
+          // 只改节点名称等外层信息时，不重写存量 JSON。
+          outbound: isEndpoint && base.customSettings?.isEndpoint && raw === customJsonText(base.customSettings)
+            ? base.customSettings.outbound : outbound,
+          isEndpoint: isEndpoint || undefined,
           secretKeys: secretKeys ? secretKeys.split(',').map((s) => s.trim()).filter(Boolean) : undefined,
         },
       };

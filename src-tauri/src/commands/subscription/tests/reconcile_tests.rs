@@ -44,7 +44,7 @@ fn tailscale_source_identity_preserves_local_authorization_only_on_exact_control
         matched["tailscaleSettings"]["authKey"],
         "tskey-local-secret"
     );
-    assert_eq!(matched["tailscaleSettings"]["reverseMesh"], true);
+    assert!(matched["tailscaleSettings"].get("reverseMesh").is_none());
     assert_eq!(
         matched["tailscaleSettings"]["advertiseTags"],
         json!(["tag:router"])
@@ -155,6 +155,7 @@ fn local_tailscale_import_survives_real_config_store_save_load() {
         "ts-a",
         "/managed/tailscale/ts-1",
         "linux",
+        &polaris_config_engine::node_dns::resolver(),
         None,
     );
     let second = polaris_config_engine::builder::endpoints::build_tailscale_endpoint(
@@ -162,6 +163,7 @@ fn local_tailscale_import_survives_real_config_store_save_load() {
         "ts-b",
         "/managed/tailscale/ts-2",
         "linux",
+        &polaris_config_engine::node_dns::resolver(),
         None,
     );
     assert_eq!(

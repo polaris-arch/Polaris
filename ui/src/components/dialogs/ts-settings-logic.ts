@@ -19,7 +19,6 @@
  * 缺省口径逐条对齐**消费侧谓词**，不在这里另立一套：
  *  - `alwaysRouteSubnets` 缺省 **true**：`meshAlwaysRoutesSubnets`（domain/endpoint-routes.ts:162）与
  *    Rust `mesh_always_routes_subnets` 都是 `unwrap_or(true)`；
- *  - `reverseMesh` 缺省 **false**：`meshUsesSystemInterface` / `mesh_uses_system_interface` 均 `unwrap_or(false)`；
  *  - `resolveByName` 缺省 **false**，且后端取的是 `== Some(true)`（builder/dns.rs:1214）；
  *  - `relayServerPort` 缺席 = 未设 → `undefined`（R2：number 空绝不塞 0）。
  *
@@ -32,22 +31,19 @@
  */
 
 import type { ServerConfig, TailscaleSettings } from '@/contracts/types';
-import type { TailscaleStatusPeer, TailscaleStatusSnapshot } from '@/contracts/tailscale-status';
+import type { TailscaleStatusPeer } from '@/contracts/tailscale-status';
+import { sortedPeers } from '@/domain/tailscale-conn-state';
 import type { FormValues, SelectOption } from './field-spec';
 import { splitCsv } from './wg-logic';
 import { detourDraftValue } from './detour-options';
 import { isValidIpCidr } from '@/domain/rules';
+import { isSubnetPrefix } from '@/domain/ip-cidr';
 import { controlUrlReject, type ControlUrlReject } from '@/domain/control-url';
+import { withoutMeshSystemOptions } from '@/domain/endpoint-routes';
 import { stripTsCredentialMetadata } from './ts-login-server';
 
 /** 「自定义…」哨兵（与 `TsSettingsDialog` 的 `when` 谓词、`buildTsSettings` 的分支同一常量）。 */
 export const EXIT_CUSTOM = '__custom__';
-
-/** Exit candidates belong only to the current TS node's tailnet. */
-export function peersForTsNode(snapshot: TailscaleStatusSnapshot, serverId: string | undefined): TailscaleStatusPeer[] {
-  if (!serverId) return [];
-  return snapshot.statuses.find((status) => status.serverId === serverId)?.peers ?? [];
-}
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
@@ -60,7 +56,6 @@ export function initTsDraft(node?: ServerConfig): FormValues {
     hostname: ts?.hostname ?? '',
     exitNode: ts?.exitNode ?? '',
     exitNodeCustom: '',
-    reverseMesh: ts?.reverseMesh === true,
     alwaysRouteSubnets: ts?.alwaysRouteSubnets !== false,
     acceptRoutes: !!ts?.acceptRoutes,
     routes: (ts?.routes ?? []).join(', '),
@@ -80,20 +75,12 @@ export function initTsDraft(node?: ServerConfig): FormValues {
   };
 }
 
-/**
- * 提交前的 CIDR 校验：返回**非法项**（全合法 → 空数组）。
- *
- * 口径与后端 `crates/store/src/sanitize.rs:303` 的 `sanitize_cidr_list` 对齐（那里同样只作用于
- * `routes` / `advertiseRoutes`），判据同源用 `domain/rules.ts` 的 `isValidIpCidr` —— 它就是 Rust
- * `rule_validate.rs:107` `is_valid_ip_cidr` 的前端孪生。
- *
- * 为什么必须前端拦：后端对非法项是**静默丢弃**（保留合法的、丢掉坏的，不报错）。前端不拦，用户就会
- * 遇到「界面收下了、盘上没有」——既没有报错也没有回显，无从得知自己填错了。
- */
+/** 本机路由允许裸 IP。Core 对外宣告只接受网络前缀，默认路由另由出口节点处理。 */
 export function invalidTsCidrs(draft: FormValues): string[] {
-  return [...splitCsv(draft.routes), ...splitCsv(draft.advertiseRoutes)].filter(
-    (c) => !isValidIpCidr(c)
-  );
+  return [
+    ...splitCsv(draft.routes).filter((route) => !isValidIpCidr(route)),
+    ...splitCsv(draft.advertiseRoutes).filter((route) => !isSubnetPrefix(route)),
+  ];
 }
 
 /**
@@ -153,6 +140,7 @@ export function buildTsSettings(
 ): TailscaleSettings {
   const next: TailscaleSettings = { ...(base ?? {}) };
   stripTsCredentialMetadata(next);
+  withoutMeshSystemOptions(next);
   // 删键而不是写空串：空串同样会被 `hasTsAuthKey` 判成「没有」，但它会在磁盘上留下一个
   // `"authKey": ""`——日后任何一次「这个键在不在」的判断都得多带一层空串语义。
   if (clearAuthKey) delete next.authKey;
@@ -174,13 +162,11 @@ export function buildTsSettings(
   next.ephemeral = !!draft.ephemeral;
   next.sshServer = !!draft.sshServer;
 
-  // ── 以下四项：缺省即默认，用户没开就**删键**而不是写 false/0/[]（见文件头）。
+  // ── 以下各项：缺省即默认，用户没开就**删键**而不是写 false/0/[]（见文件头）。
   // 上面那批既有字段沿用原写法（无条件写显式值），本轮不动：改它们会改到既有节点的落盘形状，
   // 属独立一批，且值与默认等价、无行为差。
   if (routes.length) next.routes = routes;
   else delete next.routes;
-  if (draft.reverseMesh === true) next.reverseMesh = true;
-  else delete next.reverseMesh;
   if (draft.resolveByName === true) next.resolveByName = true;
   else delete next.resolveByName;
   // acceptDefaultResolvers 只在 resolveByName 为真的分支里被后端读到（builder/dns.rs:1069）。
@@ -223,70 +209,18 @@ export interface ExitNodeLabels {
   none: string;
   custom: string;
   inUse: string;
-  offline: string;
-  notAdvertised: string;
 }
 
-/** 配置值命中该 peer 吗 —— ip 或 hostName 双匹配：sing-box `exit_node` 两种写法都合法。 */
-function peerMatches(peer: TailscaleStatusPeer, saved: string): boolean {
-  if (!saved) return false; // 空值不许命中「ip 也为空」的 peer（否则那台会被白白豁免掉禁用）
-  return peer.ip === saved || peer.hostName === saved;
-}
-
-/**
- * 是否禁用：**非广告出口 且 非当前已配置项**。当前配置项恒豁免 —— 保证已配置行始终可见可选，
- * 不因对端一时未广告出口（离线 / 刚重启 / 临时关了 `--advertise-exit-node`）就无法回显与重选。
- * 判据用**已保存值**而非草稿值：草稿值会随用户点选变动，用它的话「选走了就再也选不回来」。
- */
-function peerDisabled(peer: TailscaleStatusPeer, savedExit: string): boolean {
-  return !peer.exitNodeOption && !peerMatches(peer, savedExit);
-}
-
-/**
- * 行文案：`hostName · ip · [使用中] · [离线] · [未广告出口]`。
- *
- * 三个状态**独立叠加**不是互斥分支 —— 一台机器可以同时「离线 · 未广告出口」。
- * `Csel` 的 `CselOption` 没有 `note` 字段，而本仓本来就把 `hostName · ip` 拼进 label，
- * 状态顺着同一条 label 走即可，不必为此给原语加字段。
- */
+/** 在线状态与是否可作出口无关。灰显只表示这行不可选。 */
 function peerLabel(peer: TailscaleStatusPeer, labels: ExitNodeLabels): string {
   const parts = [peer.hostName, peer.ip].filter(Boolean);
   if (peer.exitNode) parts.push(labels.inUse);
-  if (!peer.online) parts.push(labels.offline);
-  if (!peer.exitNodeOption) parts.push(labels.notAdvertised);
   return parts.join(' · ');
 }
 
-/** 排序：可作出口优先 → 在线优先 → 名称。不排的话可用出口会被埋在一堆禁用行中间。 */
-function compareExitPeers(a: TailscaleStatusPeer, b: TailscaleStatusPeer): number {
-  if (a.exitNodeOption !== b.exitNodeOption) return a.exitNodeOption ? -1 : 1;
-  if (a.online !== b.online) return a.online ? -1 : 1;
-  return (a.hostName || a.ip).localeCompare(b.hostName || b.ip);
-}
-
 /**
- * tailnet peers → 出口下拉候选 `[无, ...设备, (已保存值), 自定义…]`。
- *
- * # 列全部 peer，不再过滤
- *
- * 此前只留 `exitNodeOption` 的 peer，于是「对端就在 tailnet 里、只是没开 `--advertise-exit-node`」
- * 与「对端根本不存在」在界面上**长得一模一样**（都是不在列表里），用户无从判断该去哪台机器上开开关。
- * 现在全部列出，不可用的**显示但禁用**并注明原因 —— 与 上游 `exit-node-field-logic.ts` 同口径。
- *
- * # 去重按「选项值」，不按 hostName
- *
- * `Csel` 的选中态、键盘索引、回填✓ 全靠 `value` 唯一（`Csel.tsx:129` 的 `findIndex`）——
- * 重复值会让第二行永远选不中且两行同时打勾。故去重的判据必须**就是选项值本身**：
- * 先排序再逐个取值，撞了就丢后来的 ⇒ 同名多台时留下的是「可作出口 / 在线」那一台（排序已保证），
- * 而不是 `flatMap` 顺序里碰巧排前面的那台。
- * （选项值取 `hostName || ip`：写盘的是它，沿用既有口径不改磁盘形状；hostName 缺失才退到 ip，
- * 两者皆空的 peer 无法寻址 ⇒ 只能丢，否则它会造出一个 `value===''` 的行与「无」撞车。）
- *
- * # 已保存值恒可寻址
- *
- * 已保存值命中某个 peer（ip 或 hostName）⇒ 该行的选项值直接取已保存值，回显✓ 落在设备行上、
- * 不另生一行重复项。一个都命不中（核没跑 ⇒ peers 全空 / 该机已退出 tailnet / 手填了个 IP）
- * ⇒ 末尾补一行原样值 —— 禁用豁免只能救「在列表里的行」，救不了**空列表**，两者覆盖的是不同情形。
+ * 新选择按组网 IP 寻址，同名设备上线或离线时，草稿仍指向原设备。
+ * 已保存的主机名在唯一时原样回显，重名时独立显示，不替用户指定其中一台。
  */
 export function exitNodeOptions(
   peers: readonly TailscaleStatusPeer[],
@@ -294,18 +228,23 @@ export function exitNodeOptions(
   labels: ExitNodeLabels
 ): SelectOption[] {
   const saved = savedExit === EXIT_CUSTOM ? '' : savedExit;
+  const addresses = new Map<string, string | null>();
+  for (const peer of peers) {
+    const ip = addresses.get(peer.hostName);
+    addresses.set(peer.hostName, ip === undefined || ip === peer.ip ? peer.ip : null);
+  }
   const seen = new Set<string>();
   const rows: SelectOption[] = [];
-  for (const p of [...peers].sort(compareExitPeers)) {
-    const value = peerMatches(p, saved) ? saved : p.hostName || p.ip;
+  for (const p of sortedPeers(peers, (peer) => peer.exitNodeOption)) {
+    const name = addresses.get(p.hostName) === null ? '' : p.hostName;
+    const value = name && name === saved ? name : p.ip || name;
     if (!value || seen.has(value)) continue;
     seen.add(value);
-    rows.push([value, peerLabel(p, labels), peerDisabled(p, saved)]);
+    const disabled = !p.exitNodeOption && value !== saved;
+    rows.push([value, peerLabel(p, labels), disabled, p.online, p.exitNodeOption ? 'exit' : 'nonExit']);
   }
-  return [
-    ['', labels.none],
-    ...rows,
-    ...(saved && !seen.has(saved) ? ([[saved, saved]] as SelectOption[]) : []),
-    [EXIT_CUSTOM, labels.custom],
-  ];
+  if (saved && !seen.has(saved)) {
+    rows.push(addresses.get(saved) === null ? [saved, saved, true] : [saved, saved]);
+  }
+  return [['', labels.none], ...rows, [EXIT_CUSTOM, labels.custom]];
 }

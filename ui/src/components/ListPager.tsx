@@ -12,7 +12,12 @@ export interface PageWindow {
 /**
  * 把完整结果集投影成一个有界页面。数据仍由调用方完整持有；这里只限制实际挂载的 DOM。
  */
-export function pageWindow(total: number, requestedPage: number, pageSize: number): PageWindow {
+export function pageWindow(
+  total: number,
+  requestedPage: number,
+  pageSize: number,
+  anchor: 'start' | 'end' = 'start',
+): PageWindow {
   if (!Number.isInteger(pageSize) || pageSize <= 0) {
     throw new RangeError();
   }
@@ -20,11 +25,13 @@ export function pageWindow(total: number, requestedPage: number, pageSize: numbe
   const pageCount = Math.max(1, Math.ceil(safeTotal / pageSize));
   const candidate = Number.isFinite(requestedPage) ? Math.trunc(requestedPage) : 0;
   const page = Math.min(pageCount - 1, Math.max(0, candidate));
-  const start = page * pageSize;
+  // 实时日志从最新一条向前分页，余数留在最早一页，相邻页不重复。
+  const firstPageOffset = anchor === 'end' ? pageCount * pageSize - safeTotal : 0;
+  const start = page * pageSize - firstPageOffset;
   return {
     page,
     pageCount,
-    start,
+    start: Math.max(0, start),
     end: Math.min(safeTotal, start + pageSize),
   };
 }

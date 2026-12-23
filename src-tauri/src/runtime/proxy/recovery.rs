@@ -389,8 +389,7 @@ impl ProxyRuntime {
         direct_run_identity: Option<&RunIdentity>,
     ) -> Option<CrashEvent> {
         // Start/Stop take this gate before changing the physical run and the
-        // shared TS state. Hold it through the route reset's await (including
-        // its eager cancel) and every synchronous cleanup below.
+        // shared TS state. Hold it through the synchronous cleanup below.
         let _state_gate = self.mesh.tailscale_state_gate().await;
         // A replacement may land after try_wait released the child lock and
         // before this gate is acquired. A failed Stop claim, however, leaves
@@ -410,7 +409,6 @@ impl ProxyRuntime {
         // is replayed; reading it then would turn B's exit into C's request.
         let config = self.current_config.read().ok().and_then(|g| g.clone());
         self.coex.terminal(my_gen, true);
-        self.mesh.exit_route_reset_state().await;
         self.stop_network_watcher();
         self.disarm_network_canary();
         if let Ok(mut state) = self.runtime_binding_state.lock() {

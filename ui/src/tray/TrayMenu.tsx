@@ -695,7 +695,7 @@ export default function TrayMenu() {
    *
    * 集合口径与主窗共用 `speedTestableIds` 和接管方式判定：
    *  - 与 `HomeScreen.onSpeedTest` / `nodes-logic` 逐字节同一条过滤线（domain 单一真值），
-   *    排除结构性测不出真值的节点（reverseMesh 走 OS default 会测出直连假好值 / custom endpoint 无
+   *    排除结构性测不出真值的节点（custom endpoint 无
    *    gate 真值 / TS-mesh-only 是公网黑洞）—— 测了只会产生假数值；
    *  - `mainCorePool: running` 是 path-aware 位：TS-exit 仅在主核池可用（=代理在跑）时可测。
    *
@@ -707,7 +707,7 @@ export default function TrayMenu() {
    * 后 finally 复位。 */
   const onSpeedTest = async () => {
     if (testing) return;
-    const ids = speedTestableIds(servers, desktopSpeedTestCaps(proxyStatus, config?.proxyModeType));
+    const ids = speedTestableIds(servers, desktopSpeedTestCaps(proxyStatus));
     const life = trayLifecycle.current, operation = interactionEpoch.current;
     const current = () => mounted.current && interactionActive.current && life === trayLifecycle.current && operation === interactionEpoch.current;
     if (ids.length === 0) {

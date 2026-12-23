@@ -846,11 +846,18 @@ describe('③ Tailscale：原始帧整帧落 store，折叠登录态过判决门
   });
 
   it('挂载兜底：只查 state 目录，空节点集不打 IPC', async () => {
+    useAppStore.getState().setProxyStatus({ running: false });
     hydrateTailscaleStates([]);
     expect(tailscaleStateExistsMock).not.toHaveBeenCalled();
 
     tailscaleStateExistsMock.mockResolvedValueOnce({ 'ts-9': true });
     hydrateTailscaleStates(['ts-9']);
+    await settle();
+    expect(useAppStore.getState().tailscaleLoginStates['ts-9']).toBe(true);
+
+    tailscaleStateExistsMock.mockResolvedValueOnce({ 'ts-9': false });
+    hydrateTailscaleStates(['ts-9']);
+    useAppStore.getState().setProxyStatus({ running: true });
     await settle();
     expect(useAppStore.getState().tailscaleLoginStates['ts-9']).toBe(true);
   });
@@ -1192,13 +1199,14 @@ describe('⑨ 配置对账：删掉的实体，其派生缓存跟着走', () => 
  */
 describe('⑪ 挂载面：hook / 组件体里的 effect 真的建起那条订阅', () => {
   /** 渲染一次，跑掉这次渲染记下的全部 effect，返回它们交回的 cleanup。 */
-  const runEffects = (element: ReactElement): Array<() => void> => {
+  const runEffects = (element: ReactElement, cleanups: Array<() => void> = []): Array<() => void> => {
     effects.length = 0;
     renderToStaticMarkup(element);
-    return effects
-      .splice(0)
-      .map((effect) => effect())
-      .filter((cleanup): cleanup is () => void => typeof cleanup === 'function');
+    for (const effect of effects.splice(0)) {
+      const cleanup = effect();
+      if (typeof cleanup === 'function') cleanups.push(cleanup);
+    }
+    return cleanups;
   };
 
   it('`useMobileAppWiring` 的 effect 挂上 app 级订阅与通知开关，并把退订交回去', async () => {
@@ -1207,23 +1215,37 @@ describe('⑪ 挂载面：hook / 组件体里的 effect 真的建起那条订阅
       useMobileAppWiring();
       return null;
     }
-    const cleanups = runEffects(<Probe />);
-    await settle();
-    expect(setEnabledMock, '通知总开关没人同步 —— 设置页那个开关写进 config 后没有消费方').toHaveBeenCalled();
+    // React runs effects only in a browser; this node suite runs them manually.
+    const windowStub: Pick<Window, '__polarisReadPrivacyPolicyReady'> = {};
+    const cleanups: Array<() => void> = [];
+    vi.stubGlobal('window', windowStub);
+    try {
+      runEffects(<Probe />, cleanups);
+      await settle();
+      expect(windowStub.__polarisReadPrivacyPolicyReady).toEqual(expect.any(Function));
+      expect(setEnabledMock, '通知总开关没人同步 —— 设置页那个开关写进 config 后没有消费方').toHaveBeenCalled();
 
-    proxyStatus = { running: true, pid: 7 } as ProxyStatus;
-    emit('started', undefined);
-    await settle();
-    expect(
-      useAppStore.getState().proxyStatus?.pid,
-      'hook 的 effect 没有挂上 `startMobileAppWiring` —— 按下连接、后端真起了核，首页恒「未连接」',
-    ).toBe(7);
+      proxyStatus = { running: true, pid: 7 } as ProxyStatus;
+      emit('started', undefined);
+      await settle();
+      expect(
+        useAppStore.getState().proxyStatus?.pid,
+        'hook 的 effect 没有挂上 `startMobileAppWiring` —— 按下连接、后端真起了核，首页恒「未连接」',
+      ).toBe(7);
 
-    for (const cleanup of cleanups) cleanup();
-    proxyStatus = { running: true, pid: 8 } as ProxyStatus;
-    emit('started', undefined);
-    await settle();
-    expect(useAppStore.getState().proxyStatus?.pid, 'effect 没有把退订闭包交回去').toBe(7);
+      for (const cleanup of cleanups.splice(0)) cleanup();
+      expect(windowStub.__polarisReadPrivacyPolicyReady).toBeUndefined();
+      proxyStatus = { running: true, pid: 8 } as ProxyStatus;
+      emit('started', undefined);
+      await settle();
+      expect(useAppStore.getState().proxyStatus?.pid, 'effect 没有把退订闭包交回去').toBe(7);
+    } finally {
+      try {
+        for (const cleanup of cleanups) cleanup();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
   });
 
   it('`MobileToaster` 的 effect 把 toast 门面接到宿主上，并把恢复腿交回去', async () => {

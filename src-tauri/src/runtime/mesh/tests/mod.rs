@@ -1,5 +1,4 @@
 mod exit_route_pure_tests;
-mod exit_route_wiring_tests;
 mod ts_status_cache_tests;
 mod warp_drain_tests;
 mod warp_tests;

@@ -530,13 +530,7 @@ fn missing_tailnet_file_keeps_the_same_empty_cold_result() {
     );
 }
 
-/// 外化腿：文件存在 ⇒ 注册 `type:"local"` 定义 + 发 `{rule_set}` 规则，且**不再**发 inline 规则。
-///
-/// 同时钉两件事：
-///  · 是 **per-node** 决定，不是全局开关（ts2 没有文件 ⇒ 照走 inline）；
-///  · 走外化腿的节点**不参与** `claimed_cidrs` 跨节点去重 ⇒ ts2 仍拿到其完整的两条显式声明。
-///    这是预期（不同 tailnet 的地址空间本就不相交），也说明 `force_route_conflicts` 计数
-///    不会因为本腿出现而多计/少计。
+/// 文件只承载动态主机。静态子网即使与成员来自不同节点也仍按前缀选路。
 #[test]
 fn existing_tailnet_file_switches_to_local_rule_set() {
     let temp = TempDir::new().expect("建临时目录");
@@ -606,7 +600,7 @@ fn existing_tailnet_file_switches_to_local_rule_set() {
     assert_eq!(
         ts2_inline.ip_cidr.as_ref().unwrap(),
         &vec![TAILNET_CGNAT.to_string(), TAILNET_ULA_V6.to_string()],
-        "走外化腿的 ts1 不该参与 claimed_cidrs 去重，ts2 应仍拿到完整两段"
+        "ts1 只包含主机，ts2 应仍拿到两条广段"
     );
 }
 

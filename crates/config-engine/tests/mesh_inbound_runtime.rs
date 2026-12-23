@@ -746,7 +746,7 @@ fn runtime_config(
     temp: &TempDir,
     own_port: Option<u16>,
     probes: &[Probe],
-    upstream: Option<u16>,
+    dns_ports: Option<(u16, u16)>,
 ) -> Value {
     let case = SnapshotCase {
         name: "mesh-inbound-runtime".into(),
@@ -802,7 +802,21 @@ fn runtime_config(
             },
         );
     }
-    if let Some(port) = upstream {
+    if let Some((port, echo_port)) = dns_ports {
+        if !has_policy {
+            // The query must arrive at a listener, not be answered from Core's
+            // warm DNS cache. Redirect only the destination port to our echo
+            // socket so the test never contacts a real system resolver.
+            let service = route
+                .iter_mut()
+                .find(|r| {
+                    r["inbound"] == json!([endpoint])
+                        && r["port"] == json!([53])
+                        && r["outbound"] == "direct"
+                })
+                .expect("missing local service rule");
+            service["override_port"] = json!(echo_port);
+        }
         value["dns"]["servers"].as_array_mut().unwrap().push(json!({
             "tag":"mesh-test-upstream","type":"udp","server":"127.0.0.1","server_port":port,
             "detour":"direct"
@@ -1161,7 +1175,7 @@ fn wireguard_family(core: &Path, ipv6: bool) {
                 &a_temp,
                 Some(a_wg),
                 &a_probes,
-                Some(upstream.port),
+                Some((upstream.port, a_udp.port)),
             );
             let a_path = write_config(&a_temp, &a);
             let mut a_core = match try_run(
@@ -1285,8 +1299,8 @@ fn wireguard_family(core: &Path, ipv6: bool) {
                     );
                 } else {
                     assert!(
-                        protected.as_deref().is_some_and(|p| dns_answers(p) > 0),
-                        "legacy endpoint did not return cached DNS answer: {}",
+                        protected == Some(dns_query()),
+                        "endpoint did not deliver port 53 to the test service: {}",
                         a_core.log()
                     );
                 }
@@ -1597,7 +1611,7 @@ fn masque_family(core: &Path, ipv6: bool) {
             &a_temp,
             None,
             &a_probes,
-            Some(upstream.port),
+            Some((upstream.port, a_udp.port)),
         );
         if ipv6 {
             a["log"]["level"] = json!("debug");
@@ -1706,8 +1720,8 @@ fn masque_family(core: &Path, ipv6: bool) {
                 );
             } else {
                 assert!(
-                    protected.as_deref().is_some_and(|p| dns_answers(p) > 0),
-                    "legacy MASQUE endpoint did not return cached DNS answer: {}",
+                    protected == Some(dns_query()),
+                    "MASQUE endpoint did not deliver port 53 to the test service: {}",
                     a_core.log()
                 );
             }

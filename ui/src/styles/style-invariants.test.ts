@@ -265,6 +265,10 @@ describe('pending-bar docked 全局位（P2）：搬家后必然踩的四个坑'
   /** docked 补丁落在覆盖层（index.css:417 纪律：components.css / prototype.css 是禁区）。 */
   const overrideCss = stripComments(read('./index.css'));
 
+  const dockSelector = '.win > .shell > .main > .pending-bar.show';
+  const overrideRule = (selector: string) => flat(overrideCss).find((rule) => rule.sel === selector)?.body ?? '';
+  const dock = overrideRule(dockSelector);
+
   it('坑1 位置：条在 `.main-scroll` 之后、`<StatusBar />` 之前（U-6 排布，且不得回到滚动区内）', () => {
     const scroll = shell.indexOf('main-scroll');
     const pending = shell.indexOf('<PendingChangesBar />');
@@ -285,22 +289,22 @@ describe('pending-bar docked 全局位（P2）：搬家后必然踩的四个坑'
   });
 
   it('仅桌面 dock 复用正文内边距和普通卡片圆角，不覆盖 Home 页内警示', () => {
-    const dock = overrideCss.match(/\.win > \.shell > \.main > \.pending-bar\.show\s*\{([^}]+)\}/)?.[1] ?? '';
     expect(dock).toMatch(/margin-inline:\s*var\(--sp-6\)/);
+    expect(dock).toMatch(/min-height:\s*36px/);
     expect(dock).toMatch(/border-radius:\s*var\(--r\)/);
-    expect(overrideCss).toMatch(/--pending-status-gap:\s*var\(--sp-2\)/);
-    expect(dock).toMatch(/margin-block-end:\s*var\(--pending-status-gap\)/);
-    expect(dock).not.toMatch(/(?:backdrop-filter|filter|background|opacity|margin-block|height):/);
-    expect(overrideCss).toMatch(/\.win > \.shell > \.main > \.pending-bar\.show\.err\s*\{[^}]+border-color:\s*hsl\(var\(--err\)/);
+    expect(overrideCss).toMatch(/--pending-bar-gap:\s*var\(--sp-2\)/);
+    expect(dock).toMatch(/margin-block-end:\s*var\(--pending-bar-gap\)/);
+    expect(dock).not.toMatch(/(?:backdrop-filter|filter|background|opacity|margin-block):/);
+    expect(overrideRule(dockSelector + '.err')).toMatch(/border-color:\s*hsl\(var\(--err\)/);
   });
 
   it('仅桌面待应用条内使用紧凑等高动作，保留形态和清晰可见的焦点环', () => {
-    const prefix = '.win > .shell > .main > .pending-bar.show .pb-acts > .btn.sm';
-    const action = overrideCss.split(prefix + '{')[1]?.split('}')[0] ?? '';
+    const prefix = dockSelector + ' .pb-acts > .btn.sm';
+    const action = overrideRule(prefix);
     expect(action).toMatch(/min-block-size:\s*28px/);
     expect(action).toMatch(/border-radius:\s*var\(--r-xs\)/);
     expect(action).not.toMatch(/(?:background|color|outline):/);
-    const focus = overrideCss.split(prefix + ':focus-visible{')[1]?.split('}')[0] ?? '';
+    const focus = overrideRule(prefix + ':focus-visible');
     expect(focus).toMatch(/outline-offset:\s*1px/);
     expect(focus).not.toMatch(/outline:/);
   });
@@ -308,9 +312,7 @@ describe('pending-bar docked 全局位（P2）：搬家后必然踩的四个坑'
   it('坑3 popover 不被裁：展开态放开 overflow + `.pd-pop` 自封顶', () => {
     // `.pending-bar{overflow:hidden}` 会把 absolute 子元素 `.pd-pop` 整块裁掉 = 点了没反应。
     // 变异对照：删掉 `.pending-bar.show{overflow:visible}` → 转红。
-    expect(overrideCss, '.pd-pop 会被 .pending-bar 的 overflow:hidden 整块裁掉').toMatch(
-      /\.pending-bar\.show\{[^}]*overflow:\s*visible/
-    );
+    expect(dock, '.pd-pop 会被 .pending-bar 的 overflow:hidden 整块裁掉').toMatch(/overflow:\s*visible/);
     // `.main` 是 overflow:hidden（叠加 container:mainc 的 layout containment ⇒ 裁切与层叠都收在 .main 内），
     // 向上弹的 popover 长过可用高度就顶穿上沿被裁且无法滚动。
     // 变异对照：删掉 max-height 或 overflow-y → 转红。
@@ -319,10 +321,10 @@ describe('pending-bar docked 全局位（P2）：搬家后必然踩的四个坑'
     expect(capped![0], '封顶了却不给滚 = 超出部分永远看不到').toMatch(/overflow-y:\s*auto/);
   });
 
-  it('坑4 向上弹：popover 用 `bottom` 锚定，不得再用 `top: calc(100% + …)`', () => {
-    // 条 docked 在窗口底部贴状态栏 → 向下弹整块出屏（原型 :3308 同样是向上算的）。
-    // 变异对照：把 bottom 改回 top → 转红。
-    expect(bar, 'popover 又向下弹了（docked 位下会出屏）').not.toMatch(/top:\s*'calc\(100% \+/);
+  it('坑4 明细向上展开并随阅读方向对齐', () => {
+    expect(overrideCss).toMatch(
+      /\.pd-pop\{[^}]*inset-inline-start:\s*0;[^}]*inset-block-end:\s*calc\(100% \+/
+    );
   });
 
   it('`.err` 不再是死态：由合成视图的 `err` 点亮，组件不另判一套', () => {
@@ -362,28 +364,16 @@ describe('pending-bar docked 全局位（P2）：搬家后必然踩的四个坑'
     );
   });
 
-  it('坑6 toast 让位：条展开时 bottom 必须再加一项条高，且与条的真实高度同源', () => {
-    /**
-     * 条 docked 后占据 statusbar 上方 36px，而 `#toast-stack` 的 bottom 只算了状态栏
-     * ⇒ 结构上必然重叠（48px vs 条占 32–68px，压 20px）。内联时代不存在此问题，因为条被
-     * `#s-home` override 成页内卡片、根本不在这个位置。
-     *
-     * 钉的是**关系**不是像素：条高必须由 `--pending-bar-h` 派生（写死 36 就是又造一笔死账 ——
-     * 正是 `--statusbar-h` 那次修掉的同款坑），toast 的让位量必须引用同一个 var。
-     */
-    // ① var 存在且条的高度真的消费它（否则又是个没人用的孤儿常数）。
-    expect(overrideCss, '--pending-bar-h 没定义').toMatch(/--pending-bar-h\s*:/);
-    expect(overrideCss, '条高没走 --pending-bar-h —— 与 toast 的让位量会分叉').toMatch(
-      /\.pending-bar\.show\{[^}]*height:\s*var\(\s*--pending-bar-h\s*\)/
+  it('坑6 toast 给待应用条的真实高度和边距留空', () => {
+    expect(dock, '条应按文案和操作内容增长').toMatch(/(?:^|;)\s*height:\s*auto(?:\s*;|\s*$)/);
+    expect(bar, '条高应从可换行的真实边框盒获取').toMatch(
+      /setProperty\('--pending-bar-h',[^;]*bar\.getBoundingClientRect\(\)\.height/
     );
-    // ② 让位规则存在，且只在条展开时生效（恒加 = 条不在时 toast 平白多浮 36px，就是原缺陷的镜像）。
-    const yieldRule = overrideCss.match(/body:has\([^)]*\.pending-bar\.show[^)]*\)\s*#toast-stack\{([^}]*)\}/);
-    expect(yieldRule, 'toast 没有给条让位 —— 二者必然重叠 20px').not.toBeNull();
-    // ③ 让位量由两个 var 推导，且不含裸数值（写死即死账复发）。
+    const yieldRule = overrideCss.match(/\.win:has\(\.main > \.pending-bar\.show\)\s*#toast-stack\{([^}]*)\}/);
+    expect(yieldRule, 'toast 应给停靠的待应用条留空').not.toBeNull();
     expect(yieldRule![1]).toMatch(/var\(\s*--statusbar-h\s*\)/);
     expect(yieldRule![1]).toMatch(/var\(\s*--pending-bar-h\s*\)/);
-    expect(yieldRule![1]).toMatch(/var\(\s*--pending-status-gap\s*\)/);
-    expect(yieldRule![1], '让位量写死了像素').not.toMatch(/bottom\s*:\s*\d/);
+    expect(yieldRule![1]).toMatch(/var\(\s*--pending-bar-gap\s*\)/);
   });
 });
 

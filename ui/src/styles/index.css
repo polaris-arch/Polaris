@@ -1126,39 +1126,20 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 .toast-close:hover{ opacity:1; background:hsl(var(--surface)/0.12); }
 .toast-close:focus-visible{ outline:2px solid currentColor; outline-offset:1px; }
 
-/* ── pending-bar docked 形态（P2：条迁到 AppShell `<main>` 底，贴 statusbar）─────────────────────
- *
- * 本段全部属**端口侧改动**，故按 index.css:417 的纪律落在覆盖层，而不是改 `components.css`
- * （它与 `prototype.css` 同属禁区：改了会让原型对拍失效）。特指度均 ≥ 被覆盖者，且本文件位于
- * `@import` 之后，两条保障任取其一即够。
- *
- * ① 展开态放开 overflow：基线 `.pending-bar{overflow:hidden}` 是折叠动画（height:0→36px）用的，
- *    代价是把 `.pd-pop` 这个 absolute 子元素**整块裁掉** = 点明细没反应。内联时代靠
- *    `#s-home > .pending-bar{overflow:visible}` 顺手绕过，搬出 `#s-home` 后那条不再命中。
- *    条只在差集非空时挂载（`n===0 → return null`）⇒ 恒等于 `.show` 态，折叠语义不受影响。
- * ② 高度改由 `--pending-bar-h` 派生 —— 与 `--statusbar-h` 同一手法，理由也同一条：下面 toast 的
- *    bottom 要在条出现时抬高，**必须与条的真实高度同源**。写死 36 就是又造一笔死账（正是
- *    `--statusbar-h` 那次修掉的坑）。`components.css:898` 的 `height:36px` 刻意不改，本层恒胜。
- * ③ `.pd-pop` 封顶自滚：popover 向上弹（组件内联 `bottom:calc(100% + 6px)`），而 `.main` 是
- *    `overflow:hidden` + `container:mainc` 的 layout containment ⇒ 裁切与层叠都收在 `.main` 内。
- *    差集可以很长（订阅一次刷新几十个节点），不封顶就顶穿上沿被裁且无法滚动查看。
- * ④ 条内 spinner 收到 13px：36px 的条里按钮是 `.btn.sm`，默认 15px 会把行高顶起来。
- * ⑤ `.pd-eff`（P4 新增，原型无此元素）：staged 明细逐条的生效类别角标（FR-9）。`flex:none` +
- *    `white-space:nowrap` —— 它是这一行里**不可被挤掉**的那部分（`.pd-l` 有 `flex:1` 会先让位），
- *    否则长节点名会把「需重启生效」压没，而那正是这一行存在的理由。 */
-:root{ --pending-bar-h:36px; --pending-status-gap:var(--sp-2); }
-.pending-bar.show{ height:var(--pending-bar-h); overflow:visible; }
-/* The desktop dock shares the content-column inset and ordinary card corner.
-   Keep the orange/red surfaces solid; do not style the inline Home warning or mobile. */
+/* Docked notices use the same inline inset and radius as the status bar. */
+:root{ --pending-bar-h:36px; }
+.win{ --pending-bar-gap:var(--sp-2); }
 .win > .shell > .main > .pending-bar.show {
+  height:auto; min-height:36px; overflow:visible;
   margin-inline:var(--sp-6);
-  margin-block-end:var(--pending-status-gap);
+  margin-block-end:var(--pending-bar-gap);
+  /* The border counts toward the approved 4px single-line action inset. */
+  padding-block:calc(var(--sp-1) - 1px);
   border:1px solid hsl(var(--warn)/0.4);
   border-radius:var(--r);
 }
 .win > .shell > .main > .pending-bar.show.err { border-color:hsl(var(--err)/0.45); }
-/* Keep the 36px notice distinct from its actions. This is desktop-only and
-   deliberately leaves button colors, text, and disabled states to .btn. */
+/* Desktop-only compact actions; leave colors and disabled states to .btn. */
 .win > .shell > .main > .pending-bar.show .pb-acts > .btn.sm{
   min-block-size:28px;
   padding-block:2px;
@@ -1169,21 +1150,50 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 .win > .shell > .main > .pending-bar.show .pb-acts > .btn.sm:focus-visible{
   outline-offset:1px;
 }
-.pd-pop{ max-height:min(320px, 60vh); overflow-y:auto; }
+.main > .app-update-banner{
+  flex-wrap:wrap;
+  box-shadow:var(--desktop-card-shadow);
+}
+.main > .app-update-banner > .aub-tx{
+  flex-basis:min(100%, 12rem);
+  overflow-wrap:anywhere;
+}
+.main > .app-update-banner > .btn:not(.aub-dismiss){
+  max-width:100%; white-space:normal; overflow-wrap:anywhere;
+}
+
+/* The home banners share the text/actions, while remaining in the scrolling page. */
+:is(.main > .pending-bar.show, #s-home > .pending-bar){
+  flex-wrap:wrap; gap:var(--sp-1) var(--sp-2);
+}
+:is(.main > .pending-bar.show, #s-home > .pending-bar) .pb-tx{
+  flex:1 1 12rem; flex-wrap:wrap; gap:0 var(--sp-2); overflow:visible;
+}
+:is(.main > .pending-bar.show, #s-home > .pending-bar) .pb-tx :is(b,div){
+  white-space:normal; overflow-wrap:anywhere;
+}
+.main > .pending-bar.show button.pb-tx{ border-radius:var(--r-xs); }
+:is(.main > .pending-bar.show, #s-home > .pending-bar) .pb-acts{
+  flex:0 1 auto; flex-wrap:wrap; justify-content:flex-end;
+  min-width:0; max-width:100%; margin:0; margin-inline-start:auto;
+}
+:is(.main > .pending-bar.show, #s-home > .pending-bar) .pb-acts .btn{
+  max-width:100%; white-space:normal; overflow-wrap:anywhere;
+}
 .pending-bar .pb-acts .spinner{ width:13px; height:13px; }
+.pd-pop{
+  inset-inline-start:0; inset-block-end:calc(100% + var(--pending-bar-gap));
+  width:min(360px, 100%); max-height:min(320px, 60vh); overflow-y:auto;
+}
 .pd-row .pd-eff{ flex:none; white-space:nowrap; font-size:10.5px; color:hsl(var(--fg-faint)); }
 
-/* toast 让位：条 docked 后占据 statusbar 上方 36px，而 toast 的 bottom 只算了状态栏 ⇒ 二者**结构上
- * 必然重叠**（48px 的 bottom vs 条占 32–68px，压 20px）。此前无此问题是因为条被 `#s-home` override
- * 成页内卡片、根本不在这个位置。
- *
- * 修法与 `--statusbar-h` 同源：bottom 再加条高与状态栏间距，**只在桌面条真的展开时**加。用 `:has()` 而非在 JS 里
- * 改内联样式，是因为 `style-invariants` 已钉死「`Toaster.tsx` 不得再设 bottom」（内联优先级会压掉整条推导链）。
- *
- * 降级行为如实记账：`:has()` 在旧 WebKitGTK（<2.34）不支持 ⇒ 该规则整条被丢弃 ⇒ 退回今天的重叠，
- * **不会更坏**，也不会影响上面那条基线。Windows WebView2 / macOS WKWebView(12.3+) 均支持。 */
-body:has(.win > .shell > .main > .pending-bar.show) #toast-stack{
-  bottom:calc(var(--statusbar-h) + var(--statusbar-inset, 0px) + var(--pending-bar-h) + var(--pending-status-gap) + var(--toast-gap));
+/* PendingChangesBar measures its border box so multiline notices lift the toast. */
+.win:has(.main > .pending-bar.show) #toast-stack{
+  bottom:calc(var(--statusbar-h) + var(--statusbar-inset, 0px) + var(--pending-bar-gap) + var(--pending-bar-h) + var(--toast-gap));
+}
+/* On LTR pages the launcher and the lower-right toast share the dock edge. */
+:root:not([dir='rtl']) .win:has(.main > .pending-bar.show):has(.main > .floating-action-dock .floating-actions-trigger) > #toast-stack{
+  margin-right:calc(var(--sp-7) + var(--sp-2));
 }
 
 /* The topology card owns the surface. When stopped, keep its chart-sized
@@ -1756,6 +1766,12 @@ body:has(.win > .shell > .main > .pending-bar.show) #toast-stack{
 .csel-menu .csel-opt > .csel-lbl{ flex:1; min-width:0; overflow-wrap:anywhere; white-space:normal; }
 .csel-menu .csel-opt > .csel-lbl.has-description{ display:flex; flex-direction:column; gap:2px; white-space:normal; }
 .csel-menu .csel-primary{ min-width:0; white-space:normal; overflow-wrap:anywhere; }
+/* 在线与能否选中是两件事，禁用时也要看得清设备状态。 */
+.csel-menu .csel-opt[data-online] > .csel-lbl:not(.has-description){
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 10px;
+}
+.csel-menu .csel-lbl:not(.has-description) > .peer-badges{ margin-block-start:0; }
+.csel-menu .csel-opt[data-online].disabled{ opacity:1; color:hsl(var(--fg-faint)); }
 .np-saved-wifi.csel{ justify-self:stretch; min-inline-size:0; }
 .np-saved-wifi .csel-primary{ white-space:pre-wrap; unicode-bidi:plaintext; }
 .csel-menu .csel-description{ min-width:0; white-space:normal; overflow-wrap:anywhere; color:hsl(var(--fg-dim)); font-size:10.5px; font-weight:450; }

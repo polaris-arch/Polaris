@@ -47,7 +47,7 @@ export interface NodeCardProps {
   /** 当前出口（选中节点）。 */
   isCurrent?: boolean;
   autoSelected?: boolean;
-  /** 组网出口节点（显示「出口」标记）。 */
+  /** 组网节点。能否显示「出口」还取决于 lanOnly。 */
   isExit?: boolean;
   /** 仅局域网组网节点（`meshAllowsInternet=false`：WG/WARP 关了「允许访问外网」、TS 没设出口节点）。 */
   lanOnly?: boolean;
@@ -160,8 +160,7 @@ function NodeCardView({
      内容与「配置值 vs 运行期值怎么分」见 MeshInfoHoverCard.tsx 的文件头。 */
   const meshInfo = useHoverCard<HTMLButtonElement>();
   const hasMeshInfo = isMeshNode(server);
-  // 延迟位与 ⚡ 都跟着**同一个**可测性判定走（此前跟的是 lanOnly 这条弱判定：reverseMesh 的 WG
-  // 与无出口的 TS 照样显 ⚡ + 显数值，而它们要么测出直连假好值、要么必假超时）。
+  // 延迟和测速按钮使用同一个可测性判定。
   const testable = speedTestable !== false;
   const level = testable ? latLevel(latencyMs) : 'none';
   const latText = !testable
@@ -261,8 +260,8 @@ function NodeCardView({
             {t('home.stagedOnlyBadge')}
           </span>
         )}
-        {isCurrent && <span className="nd-cur">{t('nodes.currentExit')}</span>}
-        {isExit && !isCurrent && (
+        {isCurrent && <span className="nd-cur">{t(lanOnly ? 'nodes.selectedChoice' : 'nodes.currentExit')}</span>}
+        {isExit && !lanOnly && !isCurrent && (
           <span className="nd-cap exit">{t('nodes.exitCapableBadge')}</span>
         )}
         {/* 角标带上解释：「仅局域网」= 该组网节点没有公网出口（WG/WARP 关了「允许访问外网」/
