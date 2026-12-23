@@ -1,6 +1,6 @@
 //! Select only the two saved keys rendered by the native read surface.
 use crate::i18n::{resolve_host_language, Lang, UiLanguageChoice};
-use crate::window_theme::SavedWindowTheme as SlintTheme;
+use polaris_application_ui::window_theme::SavedWindowTheme as SlintTheme;
 use serde_json::Value;
 
 /// Saved preferences are distinct from the effective UI appearance.

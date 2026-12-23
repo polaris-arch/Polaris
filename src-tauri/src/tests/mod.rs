@@ -170,8 +170,14 @@ fn linux_main_window_reuses_the_published_owner_for_theme_and_creation() {
         .unwrap();
     assert!(blocked < borrow && borrow < theme && theme < built && built < mark);
     assert_eq!(body.matches("let window_runtime = app").count(), 1);
-    assert!(body.contains("#[cfg(not(target_os = \"linux\"))]\n    let apply_effects = {"));
-    assert!(body[theme..built].contains("SavedWindowTheme::from_saved(saved.map(str::trim))"));
+    assert!(body.contains(
+        "#[cfg(not(any(target_os = \"linux\", target_os = \"android\")))]\n    let apply_effects = {"
+    ));
+    assert!(body.contains(
+        "#[cfg(any(target_os = \"macos\", target_os = \"windows\"))]\n    if apply_effects {"
+    ));
+    assert!(body[theme..built].contains("config.get(\"uiTheme\").and_then(serde_json::Value::as_str)"));
+    assert!(body[theme..built].contains("SavedWindowTheme::from_saved_trimmed(saved)"));
 }
 
 // ── 托盘汇流点幂等闸门（30s 轮询 × 全程 = 每 30s 一次磁盘写 + indicator 重载）────────

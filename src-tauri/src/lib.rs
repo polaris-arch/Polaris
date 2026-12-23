@@ -73,8 +73,6 @@ mod tray;
 mod ui_read;
 mod webview_read_retirement;
 mod window_health;
-#[cfg(any(target_os = "linux", all(desktop, feature = "slint-desktop-host")))]
-mod window_theme;
 #[cfg(windows)]
 mod windows_file_id;
 #[cfg(windows)]
@@ -385,10 +383,10 @@ fn create_main_window(
     let native_theme = window_runtime
         .config()
         .with_current(|config| {
-            use window_theme::SavedWindowTheme;
+            use polaris_application_ui::window_theme::SavedWindowTheme;
             // Preserve the existing Linux adapter's legacy whitespace support.
             let saved = config.get("uiTheme").and_then(serde_json::Value::as_str);
-            match SavedWindowTheme::from_saved(saved.map(str::trim)) {
+            match SavedWindowTheme::from_saved_trimmed(saved) {
                 SavedWindowTheme::Light => Some(tauri::Theme::Light),
                 SavedWindowTheme::Dark => Some(tauri::Theme::Dark),
                 SavedWindowTheme::System => None,
@@ -398,7 +396,7 @@ fn create_main_window(
         .flatten();
     #[cfg(target_os = "ios")]
     let native_theme = {
-        use window_theme::SavedWindowTheme;
+        use polaris_application_ui::window_theme::SavedWindowTheme;
         let saved = app
             .try_state::<AppRuntime>()
             .map(|runtime| {

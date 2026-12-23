@@ -20,7 +20,7 @@ mod observation;
 use observation::{project_current_home_snapshot, DesktopStatusReceipt};
 use crate::runtime::config::ConfigPublicationRead;
 pub use crate::startup::desktop_cli_version_line;
-pub use crate::window_theme::SavedWindowTheme as SlintTheme;
+pub use polaris_application_ui::window_theme::SavedWindowTheme as SlintTheme;
 pub use appearance::SlintAppearance;
 pub use crate::i18n::Lang as SlintLocale;
 pub use nodes::{

@@ -61,7 +61,7 @@ fn native_theme_override_is_the_single_explicit_theme_parser() {
         &crate_code("tray/model.rs"),
         "pub fn native_theme_override(",
     );
-    assert!(adapter.contains("SavedWindowTheme::from_saved(ui_theme.map(str::trim))"));
+    assert!(adapter.contains("SavedWindowTheme::from_saved_trimmed(ui_theme)"));
     assert!(!adapter.contains("Some(\"dark\")") && !adapter.contains("Some(\"light\")"));
     assert!(
         !model.contains("Some(\"dark\")") && !model.contains("Some(\"light\")"),

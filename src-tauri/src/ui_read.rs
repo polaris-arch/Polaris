@@ -4,6 +4,8 @@
 
 mod system_proxy;
 
+#[cfg(any(target_os = "ios", test))]
+use polaris_application_ui::window_theme::SavedWindowTheme;
 use polaris_unlock::{detector::unix_millis, UnlockSnapshot};
 use serde_json::Value;
 
@@ -39,11 +41,10 @@ impl<'a> UiReadDispatch<'a> {
     /// First-window preference only. System theme comes from the UIKit scene
     /// once it exists; this read never asks another renderer or window.
     #[cfg(target_os = "ios")]
-    pub(crate) fn ios_startup_window_theme(&self) -> crate::window_theme::SavedWindowTheme {
-        use crate::window_theme::SavedWindowTheme;
+    pub(crate) fn ios_startup_window_theme(&self) -> SavedWindowTheme {
         self.owner
             .config()
-            .with_current(crate::window_theme::ios_startup_window_theme)
+            .with_current(project_ios_startup_window_theme)
             .unwrap_or(SavedWindowTheme::System)
     }
 
@@ -178,6 +179,13 @@ impl<'a> UiReadDispatch<'a> {
     }
 }
 
+/// Retain the existing iOS saved-value rules without resolving system color.
+#[cfg(any(target_os = "ios", test))]
+fn project_ios_startup_window_theme(config: &Value) -> SavedWindowTheme {
+    let saved = config.get("uiTheme").and_then(Value::as_str);
+    SavedWindowTheme::from_saved_trimmed(saved)
+}
+
 /// Keep the owner's cache result only if this read witnessed no Core or
 /// detector invalidation. Neither stamp grants provenance to a cached result;
 /// the existing detector writer and consumer session checks remain authoritative.
@@ -205,8 +213,27 @@ pub(crate) fn proxy_status_response(proxy: &ProxyRuntime) -> ApiResponse<ProxySt
 
 #[cfg(test)]
 mod tests {
-    use super::read_still_current_detection;
+    use super::{project_ios_startup_window_theme, read_still_current_detection, SavedWindowTheme};
     use std::cell::Cell;
+
+    #[test]
+    fn ios_first_window_projects_only_the_existing_mobile_theme_vocabulary() {
+        use serde_json::json;
+        for (value, expected) in [
+            (json!({}), SavedWindowTheme::System),
+            (json!({"uiTheme":null}), SavedWindowTheme::System),
+            (json!({"uiTheme":42}), SavedWindowTheme::System),
+            (json!({"uiTheme":" dark "}), SavedWindowTheme::Dark),
+            (json!({"uiTheme":"light"}), SavedWindowTheme::Light),
+            (
+                json!({"uiTheme":"system","unrelated":true}),
+                SavedWindowTheme::System,
+            ),
+            (json!({"uiTheme":" Dark "}), SavedWindowTheme::System),
+        ] {
+            assert_eq!(project_ios_startup_window_theme(&value), expected);
+        }
+    }
 
     #[test]
     fn detection_hydration_keeps_exact_owner_snapshot_or_missing() {

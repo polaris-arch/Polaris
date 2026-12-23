@@ -423,9 +423,19 @@ def verify(root, overrides=None):
             and ordered(runtime_read, "let config = self.owner.config();",
                         "let proxy = self.owner.proxy();", "proxy.refresh_native_auto_observation().await;"),
             "UI dispatcher only borrows one existing owner")
+    proxy_reads = compact("src-tauri/src/commands/proxy.rs")
+    status = proxy_reads.partition("pubasyncfnproxy_get_status(")[2].partition(
+        "pub(crate)usecrate::ui_read::proxy_status_response;")[0]
+    read_binding = "letread=crate::ui_read::UiReadDispatch::from_owner(state.inner());"
+    android_read = 'let_=app;letresponse=read.runtime_snapshot().await;'
     require("UiReadDispatch::from_owner(state.inner()).config_snapshot()" in compact("src-tauri/src/commands/config.rs")
-            and "UiReadDispatch::from_owner(state.inner()).runtime_snapshot().await" in compact("src-tauri/src/commands/proxy.rs")
-            and "UiReadDispatch::from_owner(state.inner()).pending_summary()" in compact("src-tauri/src/commands/proxy.rs"),
+            and status.startswith("app:AppHandle,state:State<'_,AppRuntime>,)->Result<ApiResponse<ProxyStatus>,()>{"
+                                  + read_binding + '#[cfg(target_os="ios")]{')
+            and status.count("UiReadDispatch::from_owner(") == 1
+            and status.count(".runtime_snapshot().await") == 1
+            and status.partition('#[cfg(not(target_os="ios"))]{')[2].startswith(android_read)
+            and ordered(status, read_binding, android_read, "state.proxy.adopt_system_core().await")
+            and "UiReadDispatch::from_owner(state.inner()).pending_summary()" in proxy_reads,
             "current UI reads dispatch from managed AppRuntime")
     require(ordered(ui_reads, "fn config_snapshot(&self)", "run_startup_maintenance_once(config)",
                     "self.with_loaded_config(", "apply_frontend_view(&mut cfg)")
@@ -450,9 +460,8 @@ def verify(root, overrides=None):
             "existing Slint proof uses the same single-owner query seam")
     # The mounted view may retry a busy published status, not refresh Core or
     # fetch management status. Keep the ordinary product/status query above.
-    passive_home = re.sub(r"\s+", "", ui_reads).partition(
-        "asyncfnpublished_desktop_home_status(&self)->ApiResponse<ProxyStatus>{")[2].partition(
-            "pub(crate)asyncfnruntime_snapshot(")[0]
+    passive_home = re.split(r"#\[cfg\(|pub\(crate\)asyncfn", re.sub(r"\s+", "", ui_reads).partition(
+        "asyncfnpublished_desktop_home_status(&self)->ApiResponse<ProxyStatus>{")[2], maxsplit=1)[0]
     require(re.fullmatch(
                 r'letproxy=self\.owner\.proxy\(\);letmutresponse=proxy_status_response\(proxy\);'
                 r'for_in0\.\.\d+\{ifresponse\.code\.as_deref\(\)!=Some\("PROXY_STATUS_WRITER_BUSY"\)'
@@ -551,8 +560,16 @@ def negative_tests(root):
         ("src-tauri/src/ui_read.rs", "let proxy = self.owner.proxy();\n        proxy.refresh_native_auto_observation().await;",
          "let proxy = other_profile.proxy();\n        proxy.refresh_native_auto_observation().await;",
          "UI dispatcher only borrows one existing owner"),
-        ("src-tauri/src/commands/proxy.rs", "UiReadDispatch::from_owner(state.inner())\n            .runtime_snapshot()",
-         "UiReadDispatch::from_owner(other_profile())\n            .runtime_snapshot()", "current UI reads dispatch from managed AppRuntime"),
+        ("src-tauri/src/commands/proxy.rs", "let read = crate::ui_read::UiReadDispatch::from_owner(state.inner());",
+         "let read = crate::ui_read::UiReadDispatch::from_owner(other_profile());",
+         "current UI reads dispatch from managed AppRuntime"),
+        ("src-tauri/src/commands/proxy.rs", "let response = read.runtime_snapshot().await;",
+         "let response = other_read.runtime_snapshot().await;",
+         "current UI reads dispatch from managed AppRuntime"),
+        ("src-tauri/src/commands/proxy.rs", "let response = read.runtime_snapshot().await;",
+         "let other = crate::ui_read::UiReadDispatch::from_owner(other_profile());"
+         "\n        let response = other.runtime_snapshot().await;",
+         "current UI reads dispatch from managed AppRuntime"),
         ("src-tauri/src/commands/proxy.rs", "UiReadDispatch::from_owner(state.inner()).pending_summary()",
          "UiReadDispatch::from_owner(other_profile()).pending_summary()", "current UI reads dispatch from managed AppRuntime"),
         (SLINT_DESKTOP, "UiReadDispatch::from_owner(&self.0.runtime)\n                .runtime_snapshot()",
