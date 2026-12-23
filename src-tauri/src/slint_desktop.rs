@@ -136,7 +136,7 @@ impl SlintDesktopHost {
     /// consult an installed Core, or touch update handoff state.
     #[must_use]
     pub fn bundled_core_version(&self) -> Option<&str> {
-        let baseline = self.0.runtime.updater().bundled_core_version();
+        let baseline = UiReadDispatch::from_owner(&self.0.runtime).bundled_core_display_version();
         (!baseline.is_empty() && baseline != "unknown").then_some(baseline)
     }
 

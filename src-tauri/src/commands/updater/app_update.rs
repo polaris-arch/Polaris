@@ -13,6 +13,7 @@ use crate::response::{ok_void, ApiResponse};
 use crate::runtime::update_popup::show_update_popup;
 use crate::runtime::updater::{PassivePopupDismissal, UpdaterRuntime};
 use crate::runtime::{update_install, AppRuntime};
+use crate::ui_read::UiReadDispatch;
 use polaris_updater::github::{
     check_app_update, check_app_update_release_only, resolve_current_app_release, strip_v,
     AppUpdateCheck, AssetArch, AssetPlatform, APP_UPDATE_REPO,
@@ -347,11 +348,13 @@ pub fn update_clear_portable_handoff(state: State<'_, AppRuntime>) -> ApiRespons
 pub fn version_get_info(app: AppHandle, state: State<'_, AppRuntime>) -> ApiResponse<Value> {
     let u = state.updater();
     let app_version = app.package_info().version.to_string();
+    let reads = UiReadDispatch::from_owner(&state);
+    let display = reads.version_display(&app_version);
     let mut body = json!({
-        "appVersion": app_version,
-        "coreVersion": u.read_core_version(),
-        "coreBaseline": u.bundled_core_version(),
-        "debugReportAvailable": cfg!(all(target_os = "android", debug_assertions)),
+        "appVersion": display.app_version,
+        "coreVersion": display.core_version,
+        "coreBaseline": display.core_baseline,
+        "debugReportAvailable": display.debug_report_available,
     });
     // 恢复手动交接记录；同版本修复不能从版本号证明完成，必须给出未确认语义。
     if let Some(pending) = u.state().pending_portable_update {

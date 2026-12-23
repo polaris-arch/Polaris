@@ -3,6 +3,7 @@
 //! remain with the caller; this code never starts a Core.
 
 mod system_proxy;
+mod version_display;
 
 #[cfg(any(target_os = "ios", test))]
 use polaris_application_ui::window_theme::SavedWindowTheme;
