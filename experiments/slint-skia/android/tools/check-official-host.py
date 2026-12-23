@@ -353,12 +353,25 @@ def verify(root, overrides=None):
         "launch brand needs drawable state from the current Android renderer",
     )
     fold_owner = code(KT + "FoldViewport.kt")
+    fold_wire = code(KT + "AndroidFoldWebViewport.kt")
+    fold_edge = code(KT + "AndroidUiEnvironment.kt")
     require(
         ordered(activity, "private fun publishFoldViewport(webView: WebView)",
                 "webView !== webViewTarget || !webView.isAttachedToWindow", "currentFoldWindow()",
                 "webView.getLocationInWindow(origin)", "foldViewport.frameFor(current, view, isInMultiWindowMode) ?: return",
-                "for (feature in frame.regions)", "frame.windowAspectRatio", "foldViewport.markReported(frame.window)",
-                "val sequence = ++foldViewportSequence", "webView.evaluateJavascript(js, null)")
+                "val geometry = AndroidFoldWebViewport.geometry(frame)", "foldViewport.markReported(frame.window)",
+                "val side = AndroidUiEnvironment.portraitBottomSide(frame.window, resources.configuration.orientation)",
+                "val sequence = ++foldViewportSequence", "AndroidFoldWebViewport.script(geometry, side, sequence)",
+                "webView.evaluateJavascript(js, null)", "foldViewportScript?.remove()",
+                'foldViewportScript = WebViewCompat.addDocumentStartJavaScript(webView, js, setOf("*"))')
+        and ordered(fold_wire, "for (feature in frame.regions)", "frame.windowAspectRatio",
+                    'window.__polarisAndroidViewport?.sequence > sequence',
+                    "window.__polarisAndroidViewport = {value, sequence};",
+                    "window.dispatchEvent(new Event('polaris-android-viewport-change'));")
+        and ordered(fold_edge, "fun portraitBottomSide(window: FoldWindow, orientation: Int)",
+                    "if (orientation != Configuration.ORIENTATION_LANDSCAPE) return null", "when (window.rotation)",
+                    "Surface.ROTATION_90 -> AndroidPortraitBottomSide.Right",
+                    "Surface.ROTATION_270 -> AndroidPortraitBottomSide.Left", "else -> null")
         and ordered(fold_owner, "fun frameFor(", "if (surface.width <= 0 || surface.height <= 0) return null",
                     "FoldSurfaceFrame(current, surface, regionsFor(current, surface), multiWindow)")
         and ordered(activity, "ViewCompat.setOnApplyWindowInsetsListener(host)", "val bars = ContentSafeInsets.read(insets)",
@@ -456,7 +469,8 @@ def verify(root, overrides=None):
             and slint_reads.count(".published_desktop_home_status().await") == 1
             and ".refresh_native_auto_observation(" not in slint_home
             and slint_reads.count(slint_owner + ".pending_banner_if_changed(cursor)") == 1
-            and slint_reads.count("UiReadDispatch::from_owner(") == 4,
+            and slint_reads.count(slint_owner + ".bundled_core_display_version()") == 1
+            and slint_reads.count("UiReadDispatch::from_owner(") == 5,
             "existing Slint proof uses the same single-owner query seam")
     # The mounted view may retry a busy published status, not refresh Core or
     # fetch management status. Keep the ordinary product/status query above.
@@ -539,6 +553,15 @@ def negative_tests(root):
          "launch brand needs drawable state from the current Android renderer"),
         (KT + "FoldViewport.kt", "FoldSurfaceFrame(current, surface, regionsFor(current, surface), multiWindow)",
          "FoldSurfaceFrame(current, surface, emptyList(), multiWindow)", "Fold projection must come from the current attached surface"),
+        (KT + "MainActivity.kt", "AndroidUiEnvironment.portraitBottomSide(frame.window, resources.configuration.orientation)",
+         "AndroidUiEnvironment.portraitBottomSide(previousWindow, resources.configuration.orientation)",
+         "Fold projection must come from the current attached surface"),
+        (KT + "AndroidUiEnvironment.kt", "Surface.ROTATION_90 -> AndroidPortraitBottomSide.Right",
+         "Surface.ROTATION_90 -> AndroidPortraitBottomSide.Left",
+         "Fold projection must come from the current attached surface"),
+        (KT + "AndroidFoldWebViewport.kt", "window.__polarisAndroidViewport?.sequence > sequence",
+         "window.__polarisAndroidViewport?.sequence < sequence",
+         "Fold projection must come from the current attached surface"),
         (CONTENT_SAFE_INSETS, "systemBars() | WindowInsetsCompat.Type.displayCutout()",
          "systemBars()", "Android shared content safe insets"),
         (CONTENT_SAFE_INSETS, "systemBars() | WindowInsetsCompat.Type.displayCutout()",
@@ -592,6 +615,13 @@ def negative_tests(root):
          "mounted Slint Home reads only the published status from the existing owner"),
         (SLINT_DESKTOP, "UiReadDispatch::from_owner(&self.0.runtime).pending_banner_if_changed(cursor)",
          "UiReadDispatch::from_owner(other_profile()).pending_banner_if_changed(cursor)",
+         "existing Slint proof uses the same single-owner query seam"),
+        (SLINT_DESKTOP, "UiReadDispatch::from_owner(&self.0.runtime).bundled_core_display_version()",
+         "UiReadDispatch::from_owner(other_profile()).bundled_core_display_version()",
+         "existing Slint proof uses the same single-owner query seam"),
+        (SLINT_DESKTOP, "let baseline = UiReadDispatch::from_owner(&self.0.runtime).bundled_core_display_version();",
+         "let baseline = UiReadDispatch::from_owner(&self.0.runtime).bundled_core_display_version();"
+         "\n        let _duplicate = UiReadDispatch::from_owner(&self.0.runtime).bundled_core_display_version();",
          "existing Slint proof uses the same single-owner query seam"),
         ("src-tauri/src/ui_read.rs", "if let Err(error) = run_startup_maintenance_once(config)",
          "if let Err(error) = skip_maintenance(config)", "retain product maintenance before shared startup projection"),

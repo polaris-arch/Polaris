@@ -14,7 +14,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
-import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -48,8 +47,6 @@ import io.polarisarch.platform.geometry.ContentSafeInsets
 import java.util.Locale
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
 
 private fun Rect.foldBounds() = FoldBounds(left, top, right, bottom)
 
@@ -993,37 +990,11 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     webView.getLocationInWindow(origin)
     val view = FoldBounds(origin[0], origin[1], origin[0] + webView.width, origin[1] + webView.height)
     val frame = foldViewport.frameFor(current, view, isInMultiWindowMode) ?: return
-    val regions = JSONArray()
-    for (feature in frame.regions) {
-      val bounds = feature.bounds
-      val region = JSONObject().put("kind", feature.kind).put("x", bounds.left).put("y", bounds.top)
-        .put("orientation", feature.orientation.wireValue)
-        .put("isSeparating", feature.isSeparating).put("occlusionType", feature.occlusionType)
-        .put("width", bounds.width).put("height", bounds.height)
-      if (feature.isFlatHinge) region.put("isFlatHinge", true)
-      regions.put(region)
-    }
-    val value = JSONObject().put("width", frame.surface.width).put("height", frame.surface.height)
-      .put("reservedRegions", regions)
-      .put("multiWindow", frame.multiWindow)
-    frame.windowAspectRatio?.let { value.put("windowAspectRatio", it) }
+    val geometry = AndroidFoldWebViewport.geometry(frame)
     foldViewport.markReported(frame.window)
-    if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-      // Display rotation compensates the physical turn: 90 is a left turn.
-      when (frame.window.rotation) {
-        Surface.ROTATION_90 -> value.put("portraitBottomSide", "right")
-        Surface.ROTATION_270 -> value.put("portraitBottomSide", "left")
-      }
-    }
+    val side = AndroidUiEnvironment.portraitBottomSide(frame.window, resources.configuration.orientation)
     val sequence = ++foldViewportSequence
-    val js = """
-      (() => {
-        const value = $value, sequence = $sequence;
-        if (window.__polarisAndroidViewport?.sequence > sequence) return;
-        window.__polarisAndroidViewport = {value, sequence};
-        window.dispatchEvent(new Event('polaris-android-viewport-change'));
-      })();
-    """.trimIndent()
+    val js = AndroidFoldWebViewport.script(geometry, side, sequence)
     webView.evaluateJavascript(js, null)
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
       foldViewportScript?.remove()
