@@ -1733,7 +1733,9 @@ a14SelfCheck();
     request?.reply?.invoke(granted)
   }`);
   const destroy = compact(kotlinFnBody(main, 'onDestroy') ?? '');
-  if (!destroy.startsWith('{wifiScenePermissionResult.finish(false)') || !destroy.endsWith('super.onDestroy()}')) {
+  // Revoke the launch curtain before the pending reply can call back during teardown.
+  if (!destroy.startsWith('{launchCurtain.revoke()wifiScenePermissionResult.finish(false)quickConnect.close()') ||
+      destroy.split('wifiScenePermissionResult.finish(false)').length !== 2 || !destroy.endsWith('super.onDestroy()}')) {
     fail('A16 Wi-Fi scene changed: destroying the current host must clear its pending reply');
   }
   // Local-network onboarding owns a visibility flag, not the Wi-Fi reply.
@@ -1748,8 +1750,25 @@ a14SelfCheck();
       localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
     }
     webViewTarget?.evaluateJavascript("window.dispatchEvent(new Event('$LOCAL_NETWORK_EVENT'))", null)`);
-  contains('home notices stay hidden while the local-network prompt is open', kotlinFnBody(main, 'installLocalNetworkBridge') ?? '', `
-    replyProxy.postMessage(if (show && !localNetworkAsking) LOCAL_NETWORK_SHOW else "hide")`);
+  const localNetwork = load('LocalNetworkPermission.kt');
+  contains('permission uses the Android SDK gate from the current Activity', main, `
+    private fun localNetworkNeeded(): Boolean = LocalNetworkPermission.needsPermission(
+      Build.VERSION.SDK_INT,
+      ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED,
+    )`);
+  contains('the local-network permission threshold is owned outside the Web bridge', localNetwork, `
+    fun needsPermission(sdkInt: Int, granted: Boolean): Boolean =
+        sdkInt >= Build.VERSION_CODES.CINNAMON_BUN && !granted`);
+  contains('the bridge saves dismissal before replying with the current prompt flag', kotlinFnBody(main, 'installLocalNetworkBridge') ?? '', `
+    val notice = LocalNetworkPermission.notice(
+      localNetworkNeeded(),
+      appearancePreferences.getBoolean("localNetworkNoticeDismissed", false),
+      payload == LOCAL_NETWORK_DISMISS,
+    )
+    appearancePreferences.edit().putBoolean("localNetworkNoticeDismissed", notice.dismissed).apply()
+    replyProxy.postMessage(if (notice.isVisible(localNetworkAsking)) LOCAL_NETWORK_SHOW else "hide")`);
+  contains('home notices stay hidden while the local-network prompt is open', localNetwork, `
+    fun isVisible(promptInFlight: Boolean): Boolean = showWhenIdle && !promptInFlight`);
   if ((main.match(/\blocalNetworkAsking\s*=/g) ?? []).length !== 3) {
     fail('A16 local-network prompt flag must stay local to its Activity and its own result');
   }

@@ -1,23 +1,49 @@
 package com.polaris2.app.vpn
 
-import org.junit.Assert.*
+import com.polaris2.app.LocalNetworkPermission
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalNetworkPermissionTest {
     @Test fun requestsOnlyOnAndroid17AndAboveWhenNotGranted() {
-        assertTrue(needsLocalNetworkPermission(37, false))
-        assertTrue(needsLocalNetworkPermission(38, false))
-        assertFalse(needsLocalNetworkPermission(36, false))
-        assertFalse(needsLocalNetworkPermission(37, true))
+        for (sdk in 26..40) {
+            assertEquals("SDK $sdk without grant", sdk >= 37, LocalNetworkPermission.needsPermission(sdk, false))
+            assertFalse("SDK $sdk with grant", LocalNetworkPermission.needsPermission(sdk, true))
+        }
     }
 
-    @Test fun noticeStaysDismissedUntilGrantedThenReturnsWhenRevoked() {
-        // Denied: shown until the user taps 「知道了」, then hidden on later asks.
-        assertEquals(false to true, localNetworkNotice(needed = true, dismissed = false, dismissing = false))
-        assertEquals(true to false, localNetworkNotice(needed = true, dismissed = false, dismissing = true))
-        assertEquals(true to false, localNetworkNotice(needed = true, dismissed = true, dismissing = false))
-        // Granted: hidden and the dismissal is cleared, so a later revocation shows it again.
-        assertEquals(false to false, localNetworkNotice(needed = false, dismissed = true, dismissing = false))
-        assertEquals(false to true, localNetworkNotice(needed = true, dismissed = false, dismissing = false))
+    @Test fun persistsTheFormerDismissalAndVisibilityForEveryInput() {
+        for (needed in listOf(false, true)) {
+            for (dismissed in listOf(false, true)) {
+                for (dismissing in listOf(false, true)) {
+                    val oldDismissed = needed && (dismissed || dismissing)
+                    val oldShow = needed && !oldDismissed
+                    val notice = LocalNetworkPermission.notice(needed, dismissed, dismissing)
+                    assertEquals(oldDismissed, notice.dismissed)
+                    for (asking in listOf(false, true)) {
+                        assertEquals(oldShow && !asking, notice.isVisible(asking))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun dismissGrantAndRevokeDoNotCreateAnotherStateOwner() {
+        val first = LocalNetworkPermission.notice(needed = true, dismissed = false, dismissing = false)
+        assertFalse(first.isVisible(promptInFlight = true))
+        assertTrue(first.isVisible(promptInFlight = false))
+
+        val dismissed = LocalNetworkPermission.notice(needed = true, dismissed = first.dismissed, dismissing = true)
+        assertTrue(dismissed.dismissed)
+        assertFalse(dismissed.isVisible(promptInFlight = false))
+
+        val granted = LocalNetworkPermission.notice(needed = false, dismissed = dismissed.dismissed, dismissing = false)
+        assertFalse(granted.dismissed)
+        assertFalse(granted.isVisible(promptInFlight = false))
+
+        val revoked = LocalNetworkPermission.notice(needed = true, dismissed = granted.dismissed, dismissing = false)
+        assertTrue(revoked.isVisible(promptInFlight = false))
     }
 }

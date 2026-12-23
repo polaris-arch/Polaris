@@ -59,7 +59,7 @@ use polaris_singbox_grpc::{daemon, ReconnectConfig, ReconnectingStream};
 use polaris_singbox_grpc::{ConnectionEventFrame, ConnectionEventFrames, SingBoxApiClient};
 #[cfg(target_os = "ios")]
 use tauri_plugin_polaris_ios::{
-    IosTrafficHistory, IosTrafficHistoryCursor, IosTrafficHistoryOwner, IosTrafficHistorySample,
+    IosTrafficHistory, IosTrafficHistoryCursor, IosTrafficHistoryOwner,
 };
 
 use crate::runtime::config::ConfigManager;
@@ -379,56 +379,45 @@ impl TrafficSample {
     }
 }
 
+/// Convert the existing validated transport receipt at the renderer boundary.
+/// The stats relay still owns its only cursor and all publication checks.
 #[cfg(target_os = "ios")]
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct IosTrafficHistoryUpdate {
-    traffic_history: IosTrafficWindow,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    active_connections: Option<u32>,
-}
-
-#[cfg(target_os = "ios")]
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct IosTrafficWindow {
+pub(super) fn project_ios_traffic_read(
     generation: u64,
-    source_epoch: String,
-    now_monotonic_ms: u64,
-    samples: Vec<IosTrafficHistorySample>,
-}
+    history: IosTrafficHistory,
+    cursor: Option<&IosTrafficHistoryCursor>,
+) -> (
+    polaris_stats_engine::ios_traffic_presentation::IosTrafficChartUpdate,
+    IosTrafficHistoryCursor,
+) {
+    use polaris_stats_engine::ios_traffic_presentation::{
+        IosTrafficChartPoint, IosTrafficChartUpdate,
+    };
 
-#[cfg(target_os = "ios")]
-impl IosTrafficHistoryUpdate {
-    pub(super) fn from_read(
-        generation: u64,
-        history: IosTrafficHistory,
-        cursor: Option<&IosTrafficHistoryCursor>,
-    ) -> (Self, IosTrafficHistoryCursor) {
-        let last = history.samples.last();
-        let active_connections = last.map(|sample| sample.active_connections);
-        let sequence = last.map(|sample| sample.sequence).unwrap_or_else(|| {
-            cursor
-                .filter(|cursor| cursor.source_epoch == history.source_epoch)
-                .map_or(0, |cursor| cursor.sequence)
-        });
-        let next = IosTrafficHistoryCursor {
-            source_epoch: history.source_epoch.clone(),
-            sequence,
-        };
-        (
-            Self {
-                traffic_history: IosTrafficWindow {
-                    generation,
-                    source_epoch: history.source_epoch,
-                    now_monotonic_ms: history.now_monotonic_ms,
-                    samples: history.samples,
-                },
-                active_connections,
-            },
-            next,
-        )
-    }
+    let (update, sequence) = IosTrafficChartUpdate::project(
+        generation,
+        history.source_epoch,
+        history.now_monotonic_ms,
+        history
+            .samples
+            .into_iter()
+            .map(|sample| IosTrafficChartPoint {
+                sequence: sample.sequence,
+                monotonic_ms: sample.monotonic_ms,
+                observed_at_ms: sample.observed_at_ms,
+                total_upload: sample.total_upload,
+                total_download: sample.total_download,
+                active_connections: sample.active_connections,
+                reprime: sample.reprime,
+            })
+            .collect(),
+        cursor.map(|cursor| (cursor.source_epoch.as_str(), cursor.sequence)),
+    );
+    let next = IosTrafficHistoryCursor {
+        source_epoch: update.traffic_history.source_epoch.clone(),
+        sequence,
+    };
+    (update, next)
 }
 
 #[cfg(any(not(target_os = "ios"), test))]

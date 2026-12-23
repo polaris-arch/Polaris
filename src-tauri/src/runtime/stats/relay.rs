@@ -1321,7 +1321,7 @@ pub(super) async fn run_ios_stats_history(
                 // even if it has already returned to the foreground. The next read uses the same cursor.
                 if let Ok(history) = read_traffic_history(&owner, cursor.as_ref()).await {
                     if gate.topic_open(Topic::Stats) {
-                        let (update, next) = source::IosTrafficHistoryUpdate::from_read(
+                        let (update, next) = source::project_ios_traffic_read(
                             target.generation,
                             history,
                             cursor.as_ref(),

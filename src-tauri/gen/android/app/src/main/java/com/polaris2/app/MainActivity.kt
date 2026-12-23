@@ -44,8 +44,6 @@ import com.polaris2.app.vpn.AssociatedWifi
 import com.polaris2.app.vpn.NativeApkInstallPermissionHost
 import com.polaris2.app.vpn.QuickControls
 import com.polaris2.app.vpn.hasPreciseWifiPermission
-import com.polaris2.app.vpn.localNetworkNotice
-import com.polaris2.app.vpn.needsLocalNetworkPermission
 import io.polarisarch.platform.geometry.ContentSafeInsets
 import java.util.Locale
 import kotlinx.coroutines.flow.collect
@@ -733,7 +731,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     super.onActivityResult(requestCode, resultCode, data)
   }
 
-  private fun localNetworkNeeded(): Boolean = needsLocalNetworkPermission(
+  private fun localNetworkNeeded(): Boolean = LocalNetworkPermission.needsPermission(
     Build.VERSION.SDK_INT,
     ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED,
   )
@@ -899,13 +897,13 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
           )
         }.onFailure { Log.w(TAG, "打不开应用详情页", it) }
       }
-      val (dismissed, show) = localNetworkNotice(
+      val notice = LocalNetworkPermission.notice(
         localNetworkNeeded(),
         appearancePreferences.getBoolean("localNetworkNoticeDismissed", false),
         payload == LOCAL_NETWORK_DISMISS,
       )
-      appearancePreferences.edit().putBoolean("localNetworkNoticeDismissed", dismissed).apply()
-      replyProxy.postMessage(if (show && !localNetworkAsking) LOCAL_NETWORK_SHOW else "hide")
+      appearancePreferences.edit().putBoolean("localNetworkNoticeDismissed", notice.dismissed).apply()
+      replyProxy.postMessage(if (notice.isVisible(localNetworkAsking)) LOCAL_NETWORK_SHOW else "hide")
     }
   }
 

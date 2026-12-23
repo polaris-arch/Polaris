@@ -30,6 +30,7 @@ pub mod aggregator;
 pub mod diagnostic;
 pub mod diagnostic_report;
 pub mod emit_gate;
+pub mod ios_traffic_presentation;
 pub mod log_presentation;
 pub mod redact;
 pub mod resubscribe;

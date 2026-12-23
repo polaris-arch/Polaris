@@ -250,19 +250,6 @@ class PollArgs {
     var after: Long = 0
 }
 
-/** Android 17 起，targetSdk 37 的应用访问局域网要 ACCESS_LOCAL_NETWORK；更早的系统无此权限。 */
-internal fun needsLocalNetworkPermission(sdkInt: Int, granted: Boolean): Boolean =
-    sdkInt >= Build.VERSION_CODES.CINNAMON_BUN && !granted
-
-/**
- * 首页局域网提醒的一次问答（`MainActivity` 的收信口）。[dismissed] 是存着的「知道了」，[dismissing] 是用户这次点了它。
- * 返回（要存的「知道了」，是否显示）。不再需要授权时清掉「知道了」，日后权限被撤销，提醒会重新出现。
- */
-internal fun localNetworkNotice(needed: Boolean, dismissed: Boolean, dismissing: Boolean): Pair<Boolean, Boolean> {
-    val kept = needed && (dismissed || dismissing)
-    return kept to (needed && !kept)
-}
-
 /**
  * Rust ↔ Kotlin/libbox 起停核桥的 Kotlin 半边。
  *
