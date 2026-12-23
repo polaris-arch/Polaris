@@ -7,9 +7,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// These same sources are compiled directly by the alternative UIKit host.
-pub(crate) const SHARED_UI_SOURCES: [&str; 3] = [
+/// Renderer-neutral UIKit sources staged at their existing SwiftPM paths.
+pub(crate) const SHARED_UI_SOURCES: [&str; 4] = [
     "DuoSheetPlacement.swift",
+    "SceneAppearanceObservation.swift",
     "SceneNotifications.swift",
     "ViewportGeometry.swift",
 ];
