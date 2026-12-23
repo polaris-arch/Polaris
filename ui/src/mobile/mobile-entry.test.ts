@@ -90,6 +90,7 @@ const ENTRY_MODULE = 'src/mobile/MobileMain.tsx';
 const ALLOWED_CSS = [
   // Desktop settings and mobile BackupPage render the same credential warning.
   'src/shared/backup-sensitive-warning.css',
+  'src/shared/peer-badges.css',
   'src/mobile/connections/connections.css',
   'src/mobile/connections/connections-redesign.css',
   'src/mobile/connections/log-actions.css',

@@ -118,7 +118,10 @@ body {
   flex: none;
   width: 26px;
   height: 26px;
-  background: url('/polaris-logo.svg') center / contain no-repeat;
+  background-image: url('/polaris-logo.svg');
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
 }
 
 .title + .sub {
