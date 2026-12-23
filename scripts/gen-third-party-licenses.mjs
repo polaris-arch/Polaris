@@ -30,9 +30,13 @@
  *
  *   node scripts/gen-third-party-licenses.mjs           # 写 THIRD-PARTY-LICENSES.md
  *   node scripts/gen-third-party-licenses.mjs --check    # 只校验已生成的是否最新（CI 用）
+ *   node scripts/gen-third-party-licenses.mjs --audit-reuse <crate-dir> # 候选正文，JSON 到 stdout，不选许可/不生成清单
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync,
+  readdirSync, realpathSync, writeFileSync,
+} from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -41,9 +45,59 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'THIRD-PARTY-LICENSES.md');
 const CHECK = process.argv.includes('--check');
 
+const TOP_LEVEL_LICENSE = /^(LICEN[CS]E|COPYING|NOTICE|UNLICENSE)/i;
+const REUSE_LICENSE_NAME = /^[A-Za-z0-9][A-Za-z0-9.-]*\.(?:txt|md)$/;
+const normalizedLicense = (text) => text.replace(/\r\n?/g, '\n')
+  .replace(/[^\S\n]+$/gm, '')
+  .trim();
+
+// Audit explicit, already-resolved crate directories without accepting a
+// symlink to a different root. LICENSES is the only subdirectory considered.
+function auditLicenseTexts(dir) {
+  const root = resolve(dir);
+  const seen = new Set();
+  const texts = [];
+  for (const [folder, prefix, namePattern] of [
+    [root, '', TOP_LEVEL_LICENSE],
+    [join(root, 'LICENSES'), 'LICENSES/', REUSE_LICENSE_NAME],
+  ]) {
+    let entries;
+    try {
+      if (realpathSync(folder) !== folder || !lstatSync(folder).isDirectory()) continue;
+      entries = readdirSync(folder, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const names = entries.filter((entry) => entry.isFile() && namePattern.test(entry.name))
+      .map((entry) => entry.name).sort();
+    for (const name of names) {
+      let fd;
+      try {
+        const path = join(folder, name);
+        const before = lstatSync(path);
+        if (!before.isFile() || realpathSync(path) !== path) continue;
+        fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        const opened = fstatSync(fd);
+        if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino
+            || realpathSync(path) !== path) continue;
+        const text = normalizedLicense(readFileSync(fd, 'utf8'));
+        if (!text || seen.has(text)) continue;
+        seen.add(text);
+        texts.push({ name: prefix + name, text });
+      } catch {
+        // Missing, unreadable, or linked candidates are not license evidence.
+      } finally {
+        if (fd !== undefined) closeSync(fd);
+      }
+    }
+  }
+  return texts;
+}
+
 /** 目录里像许可文件的那些（大小写与后缀都不统一，故按前缀匹配）。 */
-function licenseTexts(dir) {
+export function licenseTexts(dir, { reuseAudit = false } = {}) {
   if (!dir || !existsSync(dir)) return [];
+  if (reuseAudit) return auditLicenseTexts(dir);
   let names;
   try {
     names = readdirSync(dir);
@@ -51,7 +105,7 @@ function licenseTexts(dir) {
     return [];
   }
   return names
-    .filter((n) => /^(LICEN[CS]E|COPYING|NOTICE|UNLICENSE)/i.test(n))
+    .filter((n) => TOP_LEVEL_LICENSE.test(n))
     .filter((n) => {
       try {
         return readFileSync(join(dir, n), 'utf8').length > 0;
@@ -65,10 +119,7 @@ function licenseTexts(dir) {
     // 空白没有语义，统一剥离后再参与哈希和渲染，使产出跨平台且可提交。
     .map((n) => ({
       name: n,
-      text: readFileSync(join(dir, n), 'utf8')
-        .replace(/\r\n?/g, '\n')
-        .replace(/[^\S\n]+$/gm, '')
-        .trim(),
+      text: normalizedLicense(readFileSync(join(dir, n), 'utf8')),
     }));
 }
 
@@ -283,6 +334,15 @@ export function render(pkgs) {
 }
 
 function main() {
+const args = process.argv.slice(2);
+if (args.includes('--audit-reuse')) {
+  if (args.length !== 2 || args[0] !== '--audit-reuse' || !args[1] || args[1].startsWith('-')) {
+    throw new Error('Usage: node scripts/gen-third-party-licenses.mjs --audit-reuse <crate-dir>');
+  }
+  // A read-only candidate inventory, independent of the shipped graph/markdown.
+  console.log(JSON.stringify(licenseTexts(args[1], { reuseAudit: true }), null, 2));
+  return;
+}
 const content = render([...rustDeps(), ...jsDeps(), ...vendoredAssets()]);
 
 if (CHECK) {
