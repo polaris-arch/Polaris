@@ -37,6 +37,8 @@
 //! Polaris 的 push 通道仍保留（[`PopupSession::send_state`]）用于**后续**状态流转（progress 百分比等），
 //! 语义与上游一致：先写 `last_state`、再推 renderer（对齐 `UpdateService.ts:637` 的「写在 destroyed 检查之前」）。
 
+pub mod invitation;
+
 use crate::state::PopupPhase;
 use std::sync::{
     atomic::{AtomicBool, Ordering},

@@ -14,8 +14,7 @@ use std::sync::Arc;
 use polaris_system_integration::tray_overlay::main_window::{
     TrayMainRequest, TrayMainTarget, TrayMainWindowHost,
 };
-use polaris_updater::popup::UpdatePopupState;
-use serde_json::Value;
+use polaris_updater::popup::{invitation::PopupInvitation, UpdatePopupState};
 use tauri::{AppHandle, Manager};
 
 use crate::i18n::{app_lang, key, t};
@@ -275,19 +274,19 @@ where
         );
         return Err(TrayUpdateCheckFailure::CheckFailed);
     }
-    let data = resp.data.unwrap_or(Value::Null);
-    if data.get("hasUpdate").and_then(Value::as_bool) != Some(true) {
-        return Ok(TrayUpdateCheckReceipt::NoUpdate);
-    }
-    let Some(version) = data
-        .pointer("/updateInfo/version")
-        .and_then(Value::as_str)
-        .map(str::to_string)
-    else {
-        log::warn!("托盘检查更新：hasUpdate 为真但缺 updateInfo.version，跳过弹窗");
-        return Err(TrayUpdateCheckFailure::IncompleteUpdateInfo);
+    let invitation = match PopupInvitation::from_successful_check(
+        resp.data.as_ref(),
+        current,
+        include_prerelease,
+    ) {
+        Ok(Some(invitation)) => invitation,
+        Ok(None) => return Ok(TrayUpdateCheckReceipt::NoUpdate),
+        Err(_) => {
+            log::warn!("托盘检查更新：hasUpdate 为真但缺 updateInfo.version，跳过弹窗");
+            return Err(TrayUpdateCheckFailure::IncompleteUpdateInfo);
+        }
     };
-    let popup = UpdatePopupState::remind_with_channel(version, current, include_prerelease);
+    let popup = invitation.into_state();
     match present_popup(Arc::clone(&state.updater), popup).await {
         Ok(()) => Ok(TrayUpdateCheckReceipt::PopupPresented),
         Err(error) => {

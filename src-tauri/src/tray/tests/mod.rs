@@ -332,7 +332,10 @@ fn actual_web_tray_check_invokes_the_typed_workflow_before_encoding() {
         "pub(crate) async fn check_for_tray_update<F>(",
     );
     assert!(!runner.contains("app.") && !runner.contains("update_popup_show("));
-    assert!(runner.contains("UpdatePopupState::remind_with_channel(version, current, include_prerelease)"));
+    let invitation = runner.find("PopupInvitation::from_successful_check(").unwrap();
+    let state = runner.find("invitation.into_state()").unwrap();
+    let present = runner.find("present_popup(Arc::clone(&state.updater), popup).await").unwrap();
+    assert!(invitation < state && state < present);
     assert!(runner.contains("present_popup(Arc::clone(&state.updater), popup).await"));
 }
 

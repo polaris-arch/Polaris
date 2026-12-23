@@ -19,6 +19,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use polaris_updater::popup::invitation::PopupInvitation;
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
@@ -221,29 +222,24 @@ fn spawn_auto_check_update(app: AppHandle) {
             return;
         }
         let data = resp.data.unwrap_or(Value::Null);
-        if data.get("hasUpdate").and_then(Value::as_bool) != Some(true) {
-            log::info!("自动检查应用更新：当前渠道暂无可用更新");
-            return;
-        }
-        let Some(version) = data
-            .pointer("/updateInfo/version")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-        else {
-            // hasUpdate:true 却无 updateInfo.version = 后端契约破损，宁可不弹也不弹个空版本号。
-            log::warn!("自动检查更新：hasUpdate 为真但缺 updateInfo.version，跳过弹窗");
-            return;
-        };
-        log::info!("发现新版本: {version}");
+        let invitation =
+            match PopupInvitation::from_successful_check(Some(&data), current, include_prerelease) {
+                Ok(Some(invitation)) => invitation,
+                Ok(None) => {
+                    log::info!("自动检查应用更新：当前渠道暂无可用更新");
+                    return;
+                }
+                Err(_) => {
+                    log::warn!("自动检查更新：hasUpdate 为真但缺 updateInfo.version，跳过弹窗");
+                    return;
+                }
+            };
+        log::info!("发现新版本: {}", invitation.version());
         // Mobile uses its existing inline update entry; Tauri mobile has no secondary windows.
         // Checking and optional background downloading remain enabled on every platform.
         #[cfg(desktop)]
         {
-            let popup = polaris_updater::popup::UpdatePopupState::remind_with_channel(
-                version,
-                current,
-                include_prerelease,
-            );
+            let popup = invitation.into_state();
             if let Err(error) = crate::runtime::update_popup::show_update_popup(
                 &app,
                 &state.updater,

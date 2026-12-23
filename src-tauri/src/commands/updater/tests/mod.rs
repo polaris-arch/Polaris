@@ -1056,8 +1056,9 @@ fn every_internal_update_check_preserves_channel_and_disables_current_version_re
     let args = call_args(&body, at + "run_app_update_check".len());
     assert_eq!(args, ["&state", "request"], "{file}");
     let success = body.find("if !resp.success").unwrap();
-    let version = body.find(".pointer(\"/updateInfo/version\")").unwrap();
-    let invite = body.find("UpdatePopupState::remind_with_channel(").unwrap();
+    let version = body.find("PopupInvitation::from_successful_check(").unwrap();
+    assert!(compact.contains("PopupInvitation::from_successful_check(Some(&data),current,include_prerelease)"), "{file}");
+    let invite = body.find("invitation.into_state()").unwrap();
     let presenter = "crate::runtime::update_popup::show_update_popup(";
     let popup = body.find(presenter).unwrap();
     assert_eq!(body.matches(presenter).count(), 1, "{file}");
@@ -1082,8 +1083,9 @@ fn every_internal_update_check_preserves_channel_and_disables_current_version_re
     let args = call_args(&tray, at + "run_app_update_check".len());
     assert_eq!(args, ["state", "request"]);
     let success = tray.find("if !resp.success").unwrap();
-    let version = tray.find(".pointer(\"/updateInfo/version\")").unwrap();
-    let initial = tray.find("UpdatePopupState::remind_with_channel(version, current, include_prerelease)").unwrap();
+    let version = tray.find("PopupInvitation::from_successful_check(").unwrap();
+    assert!(compact.contains("PopupInvitation::from_successful_check(resp.data.as_ref(),current,include_prerelease,)"));
+    let initial = tray.find("invitation.into_state()").unwrap();
     let callback = "present_popup(Arc::clone(&state.updater), popup).await";
     assert_eq!(tray.matches(callback).count(), 1);
     let popup = tray.find(callback).unwrap();
