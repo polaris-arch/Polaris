@@ -145,6 +145,19 @@ impl ExitCleanupState {
         .await
         .map_err(|_| "等待本地内核关闭超时".to_string())?
     }
+
+    /// Execute normal Quit on one already-selected owner. The post-commit
+    /// effects run only after all owners have drained and the fresh identity
+    /// still matches the private Ready receipt.
+    async fn request_quit_with(
+        &self,
+        ports: &impl ExitPorts,
+        budget: Duration,
+        on_committed: impl FnOnce(),
+    ) -> Result<(), String> {
+        let ready = self.prepare(ports, budget).await?;
+        ready.commit(ports.identity(), on_committed)
+    }
 }
 
 #[cfg(desktop)]
@@ -261,13 +274,25 @@ pub(crate) fn commit_desktop_runtime_exit(
 ) -> Result<(), String> {
     let identity = DesktopExitPorts::from_runtime(runtime).identity();
     ready.commit(identity, || {
-        on_commit_started();
-        runtime.subscription_create().shutdown_begin();
-        runtime.subscription_parse().shutdown();
-        runtime.subscription_create().shutdown_wait();
-        crate::clean_exit::mark_unless_restarting(runtime.config.dir(), kind.restarting());
-        on_committed();
+        finish_committed_desktop_exit(runtime, kind, on_commit_started, on_committed)
     })
+}
+
+/// Only callable from a committed Ready receipt. Normal Quit, restart, and
+/// final teardown use the same subscriptions and clean-marker order.
+#[cfg(desktop)]
+fn finish_committed_desktop_exit(
+    runtime: &AppRuntime,
+    kind: ExitKind,
+    on_commit_started: impl FnOnce(),
+    on_committed: impl FnOnce(),
+) {
+    on_commit_started();
+    runtime.subscription_create().shutdown_begin();
+    runtime.subscription_parse().shutdown();
+    runtime.subscription_create().shutdown_wait();
+    crate::clean_exit::mark_unless_restarting(runtime.config.dir(), kind.restarting());
+    on_committed();
 }
 
 /// Resolve the existing host-managed owner pair. A missing owner is not a
@@ -366,14 +391,12 @@ pub(crate) async fn request_desktop_runtime_quit(
     on_commit_started: impl FnOnce(),
     on_committed: impl FnOnce(),
 ) -> Result<(), String> {
-    let ready = prepare_desktop_runtime_exit(runtime, state).await?;
-    commit_desktop_runtime_exit(
-        runtime,
-        ready,
-        ExitKind::Quit,
-        on_commit_started,
-        on_committed,
-    )
+    let ports = DesktopExitPorts::from_runtime(runtime);
+    state
+        .request_quit_with(&ports, EXIT_PREPARE_BUDGET, || {
+            finish_committed_desktop_exit(runtime, ExitKind::Quit, on_commit_started, on_committed)
+        })
+        .await
 }
 
 pub(crate) async fn request_quit(app: &tauri::AppHandle) -> Result<(), String> {

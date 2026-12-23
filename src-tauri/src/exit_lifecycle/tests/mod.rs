@@ -3,7 +3,7 @@ use crate::test_support::{crate_code, crate_root_code};
 
 #[test]
 fn exit_requested_preserves_c16_then_vetoes_unprepared_exit_without_business_shutdown() {
-    let main = top_level_fn_body(&crate_root_code(), "pub fn run() {");
+    let main = top_level_fn_body(&crate_root_code(), "fn run_legacy_host(");
     let start = main
         .find("tauri::RunEvent::ExitRequested { api, .. } => {")
         .unwrap();
@@ -60,22 +60,24 @@ fn only_ready_commit_owns_irreversible_shutdown_marker_and_restart_request() {
         .find("DesktopExitPorts::from_runtime(runtime).identity()")
         .unwrap();
     let ready = facade.find("ready.commit(identity, || {").unwrap();
-    let started = facade.find("on_commit_started()").unwrap();
-    let begin = facade
+    assert_eq!(source.matches("finish_committed_desktop_exit(").count(), 3);
+    let effects = top_level_fn_body(&source, "fn finish_committed_desktop_exit(");
+    let finish = facade.find("finish_committed_desktop_exit(").unwrap();
+    let started = effects.find("on_commit_started()").unwrap();
+    let begin = effects
         .find("subscription_create().shutdown_begin()")
         .unwrap();
-    let parser = facade.find("subscription_parse().shutdown()").unwrap();
-    let wait = facade
+    let parser = effects.find("subscription_parse().shutdown()").unwrap();
+    let wait = effects
         .find("subscription_create().shutdown_wait()")
         .unwrap();
-    let mark = facade
+    let mark = effects
         .find("crate::clean_exit::mark_unless_restarting(runtime.config.dir(), kind.restarting());")
         .unwrap();
-    let finalized = facade.find("on_committed()").unwrap();
+    let finalized = effects.find("on_committed()").unwrap();
+    assert!(identity < ready && ready < finish);
     assert!(
-        identity < ready
-            && ready < started
-            && started < begin
+        started < begin
             && begin < parser
             && parser < wait
             && wait < mark
@@ -121,18 +123,25 @@ fn restart_and_all_quit_entrypoints_consume_the_shared_prepare_gate() {
     );
     assert!(request.contains("|| app.state::<QuitState>().0.store(true, Ordering::SeqCst)"));
     assert!(request.contains("|| app.exit(0)"));
-    let shared = top_level_fn_body(
-        &crate_code("exit_lifecycle.rs"),
-        "pub(crate) async fn request_desktop_runtime_quit(",
-    );
-    assert!(
-        shared
-            .find("prepare_desktop_runtime_exit(runtime, state).await?")
-            .unwrap()
-            < shared.find("commit_desktop_runtime_exit(").unwrap()
-    );
-    assert!(shared.contains("ExitKind::Quit"));
+    let exit = crate_code("exit_lifecycle.rs");
+    let shared = top_level_fn_body(&exit, "pub(crate) async fn request_desktop_runtime_quit(");
+    let bound = shared.find("DesktopExitPorts::from_runtime(runtime)").unwrap();
+    let admit = shared
+        .find(".request_quit_with(&ports, EXIT_PREPARE_BUDGET, || {")
+        .unwrap();
+    let finish = shared
+        .find("finish_committed_desktop_exit(runtime, ExitKind::Quit, on_commit_started, on_committed)")
+        .unwrap();
+    assert!(bound < admit && admit < finish);
     assert!(!shared.contains("AppHandle") && !shared.contains("app.exit("));
+    let actual = crate::commands::guard_scan::impl_method_body(
+        &exit, "    async fn request_quit_with(",
+    );
+    let prepare = actual.find("self.prepare(ports, budget).await?").unwrap();
+    let commit = actual
+        .find("ready.commit(ports.identity(), on_committed)")
+        .unwrap();
+    assert!(prepare < commit);
     let tray = top_level_fn_body(&crate_code("tray/commands.rs"), "pub async fn tray_quit(");
     assert!(tray.contains("request_quit(&app).await") && !tray.contains("app.exit("));
     let menu = top_level_fn_body(&crate_code("app_tray.rs"), "pub(crate) fn run_menu_action(");
@@ -290,6 +299,9 @@ mod desktop {
     }
 
     struct FakePorts {
+        identity: AtomicUsize,
+        change_identity_after_drain: AtomicBool,
+        fail_fence: AtomicBool,
         admission_closed: [AtomicBool; 4],
         custody: [AtomicUsize; 4],
         results: StdMutex<[Result<(), String>; 4]>,
@@ -300,6 +312,9 @@ mod desktop {
     impl FakePorts {
         fn new() -> Self {
             Self {
+                identity: AtomicUsize::new(1),
+                change_identity_after_drain: AtomicBool::new(false),
+                fail_fence: AtomicBool::new(false),
                 admission_closed: std::array::from_fn(|_| AtomicBool::new(false)),
                 custody: std::array::from_fn(|_| AtomicUsize::new(1)),
                 results: StdMutex::new(std::array::from_fn(|_| Ok(()))),
@@ -311,6 +326,9 @@ mod desktop {
         fn fence(&self, index: usize, event: &'static str) -> Result<(), String> {
             self.admission_closed[index].store(true, Ordering::SeqCst);
             self.trace.lock().unwrap().push(event);
+            if index == 0 && self.fail_fence.load(Ordering::SeqCst) {
+                return Err("synthetic main admission fence denied".into());
+            }
             Ok(())
         }
 
@@ -320,12 +338,16 @@ mod desktop {
                 .iter()
                 .all(|a| a.load(Ordering::SeqCst)));
             self.trace.lock().unwrap().push(event);
+            tokio::task::yield_now().await;
             if self.pending.load(Ordering::SeqCst) {
                 std::future::pending::<()>().await;
             }
             let result = self.results.lock().unwrap()[index].clone();
             if result.is_ok() {
                 self.custody[index].store(0, Ordering::SeqCst);
+                if index == 3 && self.change_identity_after_drain.swap(false, Ordering::SeqCst) {
+                    self.identity.store(7, Ordering::SeqCst);
+                }
             }
             result
         }
@@ -334,7 +356,7 @@ mod desktop {
     #[async_trait]
     impl ExitPorts for FakePorts {
         fn identity(&self) -> RuntimeIdentity {
-            [1, 2, 3]
+            [self.identity.load(Ordering::SeqCst), 2, 3]
         }
 
         fn fence_main(&self) -> Result<(), String> {
@@ -474,6 +496,112 @@ mod desktop {
         let (first, second) = tokio::join!(request(), request());
         assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
         assert_eq!(effects.load(Ordering::SeqCst), 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn normal_quit_drains_once_and_publishes_the_paired_commit_before_late_recall() {
+        let state = ExitCleanupState::default();
+        let read = state.linux_commit_read();
+        let unrelated = ExitCleanupState::default().linux_commit_read();
+        let owner = Arc::new(FakePorts::new());
+        let terminal = AtomicUsize::new(0);
+        let retained = StdMutex::new(Some(owner.clone()));
+        let window_effects = AtomicUsize::new(0);
+        let late_recall = || {
+            if !read.is_committed() {
+                window_effects.fetch_add(1, Ordering::SeqCst);
+            }
+        };
+        assert!(!read.is_committed());
+        assert!(!unrelated.is_committed());
+        late_recall();
+        assert_eq!(window_effects.load(Ordering::SeqCst), 1);
+        let request = || state.request_quit_with(&*owner, Duration::from_secs(1), || {
+            // Mirrors the installed late-recall read at the commit callback,
+            // without dispatching a window event or invoking an AppRuntime.
+            assert!(read.is_committed());
+            assert!(!unrelated.is_committed());
+            assert_eq!(
+                owner.trace.lock().unwrap().iter().filter(|&&e| e == "main-fence").count(),
+                2,
+                "the second request reached the coordinator before this commit",
+            );
+            late_recall();
+            let released = retained.lock().unwrap().take().expect("one retained owner");
+            assert!(Arc::ptr_eq(&released, &owner));
+            terminal.fetch_add(1, Ordering::SeqCst);
+        });
+        let (first, second) = tokio::join!(request(), request());
+        assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
+        assert!(request().await.unwrap_err().contains("已提交"));
+        late_recall();
+        assert_eq!(window_effects.load(Ordering::SeqCst), 1);
+        assert_eq!(terminal.load(Ordering::SeqCst), 1);
+        assert!(retained.lock().unwrap().is_none());
+        assert!(owner.custody.iter().all(|c| c.load(Ordering::SeqCst) == 0));
+        let trace = owner.trace.lock().unwrap();
+        for name in ["main-drain", "login-drain", "temp-drain", "check-drain"] {
+            assert_eq!(trace.iter().filter(|&&event| event == name).count(), 1, "{name}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn normal_quit_never_commits_after_fence_drain_or_owner_failure() {
+        let state = ExitCleanupState::default();
+        let ports = FakePorts::new();
+        let effects = AtomicUsize::new(0);
+        let request = || state.request_quit_with(&ports, Duration::from_millis(1), || {
+            effects.fetch_add(1, Ordering::SeqCst);
+        });
+
+        ports.fail_fence.store(true, Ordering::SeqCst);
+        assert!(request().await.unwrap_err().contains("fence denied"));
+        assert_eq!(
+            &*ports.trace.lock().unwrap(),
+            &["main-fence", "login-fence", "temp-fence", "check-fence"],
+        );
+        assert!(ports.custody.iter().all(|c| c.load(Ordering::SeqCst) == 1));
+
+        ports.fail_fence.store(false, Ordering::SeqCst);
+        ports.results.lock().unwrap()[0] = Err("synthetic main drain unknown".into());
+        assert!(request().await.unwrap_err().contains("drain unknown"));
+        assert!(matches!(*state.phase.lock().await, ExitPhase::Pending));
+        assert_eq!(ports.custody[0].load(Ordering::SeqCst), 1);
+        assert_eq!(effects.load(Ordering::SeqCst), 0);
+
+        ports.results.lock().unwrap()[0] = Ok(());
+        ports.change_identity_after_drain.store(true, Ordering::SeqCst);
+        assert!(request().await.unwrap_err().contains("凭据失效"));
+        assert!(!state.committed.load(Ordering::SeqCst));
+        assert_eq!(effects.load(Ordering::SeqCst), 0);
+
+        // Ready belongs to the old identity; a different owner cannot retry
+        // it. Only reacquiring the same owner can finish without a re-drain.
+        assert!(request().await.unwrap_err().contains("运行时不匹配"));
+        ports.identity.store(1, Ordering::SeqCst);
+        let before = ports.trace.lock().unwrap().len();
+        request().await.unwrap();
+        assert_eq!(ports.trace.lock().unwrap().len(), before + 4);
+        assert!(state.committed.load(Ordering::SeqCst));
+        assert_eq!(effects.load(Ordering::SeqCst), 1);
+    }
+
+
+    #[tokio::test(start_paused = true)]
+    async fn normal_quit_timeout_never_emits_a_terminal_effect() {
+        let state = ExitCleanupState::default();
+        let ports = FakePorts::new();
+        ports.pending.store(true, Ordering::SeqCst);
+        let result = state
+            .request_quit_with(&ports, Duration::from_millis(1), || {
+                panic!("timeout is not Ready");
+            })
+            .await;
+        assert!(result.unwrap_err().contains("超时"));
+        assert!(ports.custody.iter().all(|c| c.load(Ordering::SeqCst) == 1));
+        assert!(matches!(*state.phase.lock().await, ExitPhase::Pending));
+        assert!(!state.committed.load(Ordering::SeqCst));
     }
 
     /// Main drain is the real ProxyRuntime path; only the unrelated owners and OS
