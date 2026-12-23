@@ -1765,7 +1765,6 @@ fn run_legacy_host(arg_hidden: bool) {
             // 调用 → 不删，保留注册。
             update_open_releases,
             update_popup_action,
-            update_popup_show,
             core_get_version_info,
             app_uninstall_all,
             // ── 窗口控制（window:* + app + renderer/fatal）──

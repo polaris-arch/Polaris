@@ -82,14 +82,14 @@ struct BuildSite {
 /// 里给它配一条入口线程纪律断言**。
 const REGISTRY: [BuildSite; 4] = [
     BuildSite {
-        // 移动端分支把入口从 `main.rs::main` 搬进了 `lib.rs::run`（`main.rs` 只剩一行转调）。
+        // `run` 先做进程预检；建窗仍归 `run_legacy_host` 的现有 Tauri setup。
         file: "lib.rs",
         needle: "WebviewWindowBuilder::from_config(",
         enclosing: "fn create_main_window(",
         callers: &[
             "fn reopen_main_window(",
+            "fn run_legacy_host(",
             "fn show_main_window_on_main_thread(",
-            "pub fn run(",
         ],
         discipline: "首建在 setup；重建由 `show_main_window` 先 spawn 脱帧再 run_on_main_thread（W18，\
                      守卫 `tests::main_window_rebuild_is_dispatched_to_main_thread`）；`reopen_main_window` 是 Android \
@@ -263,9 +263,12 @@ fn every_registered_build_site_keeps_its_entry_discipline() {
     assert!(task.contains("reconcile_dashboard_window("));
     // ── 更新弹窗：`show_update_popup` 的每个调用点在 async fn 内或 spawn 内 ──
     let popup_calls = call_sites(&files, "show_update_popup");
-    assert!(
-        !popup_calls.is_empty(),
-        "生产面上找不到 `show_update_popup` 的调用点 —— 选择器失效，下面的循环会零次执行"
+    let mut popup_paths: Vec<_> = popup_calls.iter().map(|(path, _, _)| *path).collect();
+    popup_paths.sort_unstable();
+    assert_eq!(
+        popup_paths,
+        ["runtime/startup_tasks.rs", "tray/commands.rs"],
+        "只有启动检查和托盘检查可调用正式弹窗 presenter，不保留额外 IPC 开窗入口"
     );
     for (path, at, sig) in &popup_calls {
         let code = code_of(path);

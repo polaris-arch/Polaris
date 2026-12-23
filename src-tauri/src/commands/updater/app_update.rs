@@ -10,7 +10,6 @@ use tauri_plugin_opener::OpenerExt;
 
 use super::{fetch_releases_json, updater_downloader};
 use crate::response::{ok_void, ApiResponse};
-use crate::runtime::update_popup::show_update_popup;
 use crate::runtime::updater::{PassivePopupDismissal, UpdaterRuntime};
 use crate::runtime::{update_install, AppRuntime};
 use crate::ui_read::UiReadDispatch;
@@ -240,7 +239,7 @@ pub async fn update_get_progress(state: State<'_, AppRuntime>) -> Result<ApiResp
 /// 同一份清单，两屏不可能各说各话；「未知 status」也不再是一种可达输入 —— 故本函数不再返
 /// `Option`，弹窗态是**总**有的。
 ///
-/// `remind` / `noupdate` 不在此映射内：前者由 `update_popup_show` 产出，后者由
+/// `remind` / `noupdate` 不在此映射内：前者由现有检查入口的提醒回执产出，后者由
 /// [`update_popup_action`] 产出，都不是进度事件的产物。
 ///
 /// **逐字段解构、不用 `..`**：给变体加字段时这里必须显式表态（同 [`progress_payload`] 的理由）。
@@ -2317,39 +2316,4 @@ fn schedule_popup_auto_close(updater: &Arc<UpdaterRuntime>, receipt: Option<Popu
     };
     let web_executor = tauri::async_runtime::handle();
     updater.schedule_terminal_popup_dismissal(web_executor.inner(), receipt);
-}
-
-/// 开 mini 更新弹窗（主动唤起入口；供检查到新版本后调用）。
-///
-/// ✅ **已接线**：建窗路径的初始态随文档注入 —— #300/#301 的「建窗但从未下发初始态」在此**结构性不可达**
-/// （见 `updater::popup` 模块文档）。
-///
-/// **`async fn` 是入口线程纪律，不是风格**：它会建 WebView 窗（`show_update_popup` →
-/// `build_popup_window`）。同步 command 在 Windows 上跑在 WebView2 回调帧内，帧内建窗 = 嵌套消息循环
-/// 等一个不可重入的完成回调 ⇒ 死锁（W18 同族，issue #2 的面板窗即此形态；tauri
-/// `WebviewWindowBuilder::new` 的 Known issues 明写要用 async command）。前端今天没有这条 IPC 通道，
-/// 两个 Rust 调用方也都已在 async 上下文，这里是把「谁都能从回调帧里同步调它」这条路结构性关掉。
-/// 不持 `State` 参数的理由同 `open_singbox_dashboard`（带借用参数的 async command 必须返回 `Result`）。
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Tauri IPC command owns its deserialized payload across the call"
-)]
-#[tauri::command]
-pub async fn update_popup_show(
-    app: AppHandle,
-    version: String,
-    current_version: String,
-    include_prerelease: Option<bool>,
-) -> ApiResponse<()> {
-    let state = app.state::<AppRuntime>();
-    let u = &state.updater;
-    let st = UpdatePopupState::remind_with_channel(
-        version,
-        current_version,
-        include_prerelease.unwrap_or(false),
-    );
-    match show_update_popup(&app, u, st) {
-        Ok(()) => ok_void(),
-        Err(e) => ApiResponse::err(e),
-    }
 }

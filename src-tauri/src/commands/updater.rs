@@ -3,7 +3,7 @@
 //! | command | 说明 |
 //! |---|---|
 //! | `version_get_info` / `update_check` / `update_download` / `update_get_progress` / `update_install` / `update_skip` / `update_open_releases` | 应用自更新 |
-//! | `update_popup_*` | mini 更新弹窗 |
+//! | `update_popup_action` | mini 更新弹窗现有动作 |
 //! | `core_get_version_info` | 内核信息（只读：随包内核自报版本、清单声明版本、补丁集标识） |
 //! | `app_uninstall_all` | 卸载编排，见 [`crate::runtime::uninstall`] |
 //!
@@ -37,7 +37,7 @@ mod uninstall_command;
 pub use app_update::{
     update_check, update_clear_portable_handoff, update_download, update_get_progress,
     update_install, update_ios_source, update_open_releases, update_popup_action,
-    update_popup_show, update_request_install_permission, update_skip, version_get_info,
+    update_request_install_permission, update_skip, version_get_info,
 };
 pub use core_info::core_get_version_info;
 pub use uninstall_command::app_uninstall_all;

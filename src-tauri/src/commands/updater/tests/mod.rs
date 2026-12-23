@@ -2195,13 +2195,13 @@ fn popup_runtime_erases_only_its_transport_and_closes_the_bound_window() {
     let show = top_level_fn_body(&host, "pub fn show_update_popup(");
     let seed = show.find("RuntimePopupSession::new(transport.clone())").unwrap();
     let bind = show.find("transport.attach_window(win.clone())").unwrap();
-    let owner = show.find(".try_state::<AppRuntime>()").unwrap();
+    let owner_lookup = show.find(".try_state::<AppRuntime>()").unwrap();
     let no_owner = show.find(".ok_or_else(").unwrap();
     let mismatch = show.find("if !Arc::ptr_eq(&owner.updater, updater) {").unwrap();
     let reject = show[mismatch..].find("return Err(").unwrap() + mismatch;
     let present = show.find("updater.present_popup(state, |state|").unwrap();
     let orphan = show.find("app.get_webview_window(POPUP_LABEL)").unwrap();
-    assert!(owner < no_owner && no_owner < mismatch && mismatch < reject);
+    assert!(owner_lookup < no_owner && no_owner < mismatch && mismatch < reject);
     assert!(reject < present && present < orphan && orphan < seed);
     let show_window = show.find("win.show()").unwrap();
     let prepared = show.find("Ok(session)").unwrap();
@@ -2224,8 +2224,13 @@ fn popup_runtime_erases_only_its_transport_and_closes_the_bound_window() {
     assert!(lock < present);
     assert!(!open.contains("get_webview_window"));
     let ingress = crate::test_support::crate_code("commands/updater/app_update.rs");
-    assert!(top_level_fn_body(&ingress, "pub async fn update_popup_show(")
-        .contains("show_update_popup(&app, u, st)"));
+    let facade = crate::test_support::crate_code("commands/updater.rs");
+    let registration = crate::test_support::crate_root_code();
+    for source in [&ingress, &facade, &registration] {
+        assert!(!source.contains("update_popup_show"), "retired popup-open IPC resurfaced");
+    }
+    assert!(registration.contains("update_popup_action,"));
+    top_level_fn_body(&ingress, "pub async fn update_popup_action(");
     let attach = impl_method_body(&host, "    fn attach_window(");
     assert!(attach.contains("TrackedPopupWindow::track(window, |window, witness|"));
     assert!(attach.contains("window.on_window_event("));

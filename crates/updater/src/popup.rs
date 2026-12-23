@@ -750,8 +750,8 @@ impl<T: PopupTransport> PopupSession<T> {
     /// remind 之外无任何消费者，而 remind 恒自带两者。为对称而继承是给未来的猜测付税。
     ///
     /// 继承只在 `version.is_none()` 时发生 ⇒ [`UpdatePopupState::remind`] 恒显式带版本，覆盖关系
-    /// 明确（新邀请永远压过旧记忆）。[`Self::open`] 不需要这一层：它只被 `update_popup_show` 以
-    /// remind 态调用，且那时会话刚 `new` 出来、`last_state` 为空。
+    /// 明确（新邀请永远压过旧记忆）。[`Self::open`] 不需要这一层：开启邀请时会话
+    /// 刚 `new` 出来、`last_state` 为空。
     pub fn send_state(&mut self, mut state: UpdatePopupState) -> Result<(), String> {
         if state.version.is_none() {
             state.version = self.last_state.as_ref().and_then(|s| s.version.clone());
