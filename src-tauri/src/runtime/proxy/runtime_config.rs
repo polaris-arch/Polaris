@@ -59,7 +59,11 @@ pub(crate) mod api_handoff;
 pub(crate) mod host_effects;
 mod impact_confirmation;
 use api_handoff::{ApiChannelHandoff, ApiEndpoint, ApiRelayEpoch};
-use impact_confirmation::{PreparedImpactChoice, RuntimeImpactPreview};
+use impact_confirmation::PreparedImpactChoice;
+#[cfg(not(test))]
+use impact_confirmation::RuntimeImpactPreview;
+#[cfg(test)]
+pub(super) use impact_confirmation::RuntimeImpactPreview;
 
 const CLIENT_IMPACT_POLICY_VERSION: u32 = 1;
 // Pinned Core box_runtime_plan.go runtimePlanLimit. Reserve before every Apply,

@@ -30,9 +30,12 @@ impl VerifiedDashboardEndpoint {
         &self.epoch
     }
 
-    // The acceptance-only carrier checks the published serving state without
+    // The shared acceptance fixture checks the published serving state without
     // constructing the credential-bearing launch document.
-    #[cfg(all(desktop, feature = "native-production-verification", debug_assertions))]
+    #[cfg(any(
+        test,
+        all(desktop, feature = "native-production-verification", debug_assertions)
+    ))]
     pub(crate) fn enabled_for_native_verification(&self) -> bool {
         self.enabled
     }

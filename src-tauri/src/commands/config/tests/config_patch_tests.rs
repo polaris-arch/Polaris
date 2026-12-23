@@ -397,23 +397,24 @@ fn takeover_commit_compares_the_prompt_revision_before_editing() {
     manager.save_full(&original).unwrap();
 
     let corrected = std::cell::Cell::new(false);
-    assert!(
-        config_takeover_edit_if(&manager, ProxyModeType::Tun, &corrected, || {
-            manager.saved_revision() == preview_revision
-        })
-        .unwrap()
-        .is_none()
-    );
+    // Exercise the same saved-revision transaction as confirmed takeover,
+    // without constructing an AppRuntime or invoking the host effects.
+    let commit_at_revision = |expected_revision| {
+        config_edit_with_revision(
+            &manager,
+            || manager.saved_revision() == expected_revision,
+            |next| {
+                corrected.set(write_takeover_config(next, ProxyModeType::Tun));
+                true
+            },
+        )
+    };
+    assert!(commit_at_revision(preview_revision).unwrap().is_none());
     assert!(!corrected.get());
     assert_eq!(manager.current().unwrap(), original);
 
     let confirmed_revision = manager.saved_revision();
-    let (_, saved, changed, revision) =
-        config_takeover_edit_if(&manager, ProxyModeType::Tun, &corrected, || {
-            manager.saved_revision() == confirmed_revision
-        })
-        .unwrap()
-        .unwrap();
+    let (_, saved, changed, revision) = commit_at_revision(confirmed_revision).unwrap().unwrap();
     assert!(changed && corrected.get());
     assert!(revision > confirmed_revision);
     assert_eq!(revision, manager.saved_revision());

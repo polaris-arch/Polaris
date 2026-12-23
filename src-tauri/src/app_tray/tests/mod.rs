@@ -275,7 +275,7 @@ fn tray_reconcile_reads_config_by_projection_not_full_clone() {
     let i18n = crate_code("i18n.rs");
     let read = top_level_fn_body(&tray, "pub(crate) fn read_native_tray_menu_model(");
     let read_lang = top_level_fn_body(&i18n, "pub(crate) fn runtime_lang(");
-    for source in [read, read_lang] {
+    for source in [&read, &read_lang] {
         assert!(!source.contains(".current()"));
         assert!(source.contains(".with_current("));
     }

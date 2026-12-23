@@ -1446,7 +1446,7 @@ pub(crate) struct AutoSelectPlacement {
     server_id: String,
     /// 与手动选节点的回执同一套取值（`applied` / `pending` / `notRunning` /
     /// `deferred` / `superseded`），另加 `failed`：出口已落盘，运行侧没有换成。
-    status: &'static str,
+    status: Value,
     /// `deferred` 时的原因；`failed` 时是稳定码 `AUTO_SELECT_SWITCH_FAILED`。
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<&'static str>,
@@ -1488,7 +1488,7 @@ pub(crate) async fn finish_placement_core(
                 ),
                 placement.intent_generation,
             );
-            if placement.exit_changed && receipt.status == "applied" {
+            if placement.exit_changed && receipt.status == ServerSwitchStatus::Applied {
                 proxy.auto_select_record(SwitchRecord {
                     at: now_ms(),
                     leg: Leg::Select,
@@ -1507,7 +1507,7 @@ pub(crate) async fn finish_placement_core(
             }
             AutoSelectPlacement {
                 server_id,
-                status: receipt.status,
+                status: json!(receipt.status),
                 reason: receipt.reason,
                 error: None,
             }
@@ -1516,7 +1516,7 @@ pub(crate) async fn finish_placement_core(
             log::warn!("自动选择：落点 {server_id} 已落盘，运行侧没有换成：{error}");
             AutoSelectPlacement {
                 server_id,
-                status: "failed",
+                status: json!("failed"),
                 reason: Some(CODE_AUTO_SELECT_SWITCH_FAILED),
                 error: Some(error),
             }
