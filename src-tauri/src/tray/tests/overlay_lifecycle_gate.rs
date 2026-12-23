@@ -539,11 +539,8 @@ fn main_window_destroy_is_a_transactional_lifecycle_boundary() {
         .find("mark_main_window_destroying()")
         .expect("destroy 前必须先关闭主窗口生命周期门");
     let destroy = body
-        .find("let result = win.destroy();")
-        .expect("轻量态必须真正销毁主 WebView");
-    let owner_rollback = body
-        .find("rollback_owned_exit_guard(")
-        .expect("destroy 失败必须交 shared owner-aware helper 回滚退出守卫");
+        .find("let result = destroy_webview_preserving_tray_residency(&app, &win);")
+        .expect("轻量态必须通过托盘驻留共用入口销毁主 WebView");
     let success = body
         .split_once("match result {")
         .and_then(|(_, arms)| arms.split_once("Ok(()) => {"))
@@ -567,8 +564,8 @@ fn main_window_destroy_is_a_transactional_lifecycle_boundary() {
     );
     assert!(destroying < destroy, "生命周期门必须先于平台 destroy 关闭");
     assert!(
-        destroy < owner_rollback,
-        "owner-aware rollback 只能在 destroy 返回失败结果后决定，不能预先清状态"
+        destroy < body.find("match result {").unwrap(),
+        "共享销毁入口的结果必须先于提交或回滚主窗状态"
     );
     assert!(
         !body[..destroy].contains("retire_main_webview_reads("),
@@ -589,11 +586,7 @@ fn main_window_destroy_is_a_transactional_lifecycle_boundary() {
             && failure.contains("rt.stats().refresh_window_visible(&app)"),
         "destroy 失败必须恢复窗口生命周期并刷新可见性"
     );
-    assert!(
-        body[owner_rollback..].contains("result.is_err(),")
-            && body[owner_rollback..].contains("armed,"),
-        "destroy 失败时必须把本调用者所有权交给 owner-aware rollback helper"
-    );
+    assert!(!already_absent.contains("destroy_webview_preserving_tray_residency("));
 }
 
 #[test]
@@ -757,63 +750,67 @@ fn owned_exit_guard_rollback_truth_table_preserves_other_callers_state() {
 }
 
 #[test]
-fn last_webview_destroys_delegate_owner_rollback_to_the_shared_helper() {
-    let tray_rs = tray_rs();
-    let main = crate::commands::guard_scan::top_level_fn_body(
-        &tray_rs,
+fn last_webview_destroys_share_one_cas_destroy_and_owner_rollback() {
+    use crate::commands::guard_scan::top_level_fn_body;
+    let lifecycle = crate_code("tray/lifecycle.rs");
+    let shared = top_level_fn_body(
+        &lifecycle,
+        "pub(super) fn destroy_webview_preserving_tray_residency(",
+    );
+    let armed = shared.find("should_arm_last_webview_exit_guard(").unwrap();
+    let cas = shared
+        .find(".compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)")
+        .unwrap();
+    let destroy = shared.find("let result = win.destroy();").unwrap();
+    let rollback = shared.find("rollback_owned_exit_guard(").unwrap();
+    assert!(armed < cas && cas < destroy && destroy < rollback);
+    let compact = shared.split_whitespace().collect::<String>();
+    assert!(compact.contains(concat!(
+        "letarmed=should_arm_last_webview_exit_guard(app.webview_windows().len(),",
+        "crate::tray::tray_present(app),)&&app.state::<crate::LightweightState>()",
+        ".0.compare_exchange(false,true,Ordering::SeqCst,Ordering::SeqCst).is_ok();"
+    )));
+    assert!(compact.contains(concat!(
+        "rollback_owned_exit_guard(&app.state::<crate::LightweightState>().0,",
+        "result.is_err(),armed,);result"
+    )));
+    for needle in [
+        "should_arm_last_webview_exit_guard(",
+        ".compare_exchange(",
+        "win.destroy()",
+        "rollback_owned_exit_guard(",
+    ] {
+        assert_eq!(shared.matches(needle).count(), 1, "{needle}");
+    }
+    assert!(!shared.contains(".store("));
+
+    let main = top_level_fn_body(
+        &crate_code("tray/transition.rs"),
         "pub(crate) fn enter_lightweight_transition(",
     );
-    let overlay = crate::commands::guard_scan::top_level_fn_body(
-        &crate_code("tray/window.rs"),
-        "fn destroy_overlay_preserving_tray_residency(",
-    );
-
-    for (name, body) in [("主窗", main.as_str()), ("浮层", overlay.as_str())] {
-        assert_eq!(
-            body.matches("rollback_owned_exit_guard(").count(),
-            1,
-            "{name} destroy 必须恰好委托一次 owner-aware rollback helper"
-        );
-        assert!(
-            !body.contains(".store(false, Ordering::SeqCst)"),
-            "{name} 不得绕过 shared helper 自己回滚 LightweightState"
-        );
-        let compact = body.split_whitespace().collect::<String>();
-        assert!(
-            compact.contains("result.is_err(),armed,"),
-            "{name} 必须把本次 destroy 失败与本调用者的 armed 所有权原样交给 helper"
-        );
-    }
-
-    let armed = main
-        .find("should_arm_last_webview_exit_guard(")
-        .expect("主窗 destroy 前必须复用末 WebView 判据");
-    let destroy = main
-        .find("let result = win.destroy();")
-        .expect("轻量转场必须仍以 destroy 成功为提交点");
-    assert!(armed < destroy, "退出守卫必须在 destroy 前武装");
-    let pre_destroy = &main[..destroy];
-    for required in [
-        "app.webview_windows().len()",
-        "crate::tray::tray_present(",
-        ".compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)",
+    let window = crate_code("tray/window.rs");
+    let overlay = top_level_fn_body(&window, "fn destroy_overlay(");
+    let setup = top_level_fn_body(&window, "fn build_overlay(");
+    for (body, call) in [
+        (&main, "destroy_webview_preserving_tray_residency(&app, &win)"),
+        (&overlay, "destroy_webview_preserving_tray_residency(app, &win)"),
+        (&setup, "destroy_webview_preserving_tray_residency(app, &win)"),
     ] {
-        assert!(
-            pre_destroy.contains(required),
-            "主窗 guard 缺少 `{required}`"
-        );
+        assert_eq!(body.matches(call).count(), 1);
+        assert!(!body.contains(".destroy()"));
+        assert!(!body.contains(".compare_exchange("));
+        assert!(!body.contains("rollback_owned_exit_guard("));
     }
-    assert_eq!(
-        main.matches("should_arm_last_webview_exit_guard(").count(),
-        1,
-        "主窗转场只能有一个按末窗判据的武装点"
-    );
-    let no_main = main
-        .split_once("} else {")
-        .map(|(_, rest)| rest)
-        .expect("无 main 的幂等分支消失");
-    assert!(
-        !no_main.contains("compare_exchange"),
-        "无 main 的幂等清账不得武装退出守卫"
-    );
+    let main_lookup = main
+        .find("if let Some(win) = app.get_webview_window(\"main\")")
+        .unwrap();
+    assert!(main_lookup < main.find("destroy_webview_preserving_tray_residency(").unwrap());
+    let (_, no_main) = main.split_once("} else {").expect("missing-main idempotent branch");
+    assert!(!no_main.contains("destroy_webview_preserving_tray_residency("));
+    assert!(!no_main.contains("LightweightState"));
+    let overlay_call = overlay.find("destroy_webview_preserving_tray_residency(").unwrap();
+    assert!(overlay.find("invalidate_overlay_reclaim(app)").unwrap() < overlay_call);
+    assert!(overlay.find("remove_mouse_monitor(app)").unwrap() < overlay_call);
+    assert!(overlay_call < overlay.find("if destroyed {").unwrap());
+    assert!(overlay.find("if destroyed {").unwrap() < overlay.find("lifecycle.reset()").unwrap());
 }

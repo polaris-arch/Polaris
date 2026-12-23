@@ -5,13 +5,11 @@
 //! 窗口驻留巡检的 idle 腿、`CloseRequested` 的延后腿）共用同一段四步事务，其顺序被 3 条 Rust 守卫
 //! 与 1 条 TS 守卫按方法体切片钉死，必须整段留在一处。
 
-use std::sync::atomic::Ordering;
-
 use tauri::{AppHandle, Manager};
 
 use crate::webview_read_retirement::retire_main_webview_reads;
 
-use super::lifecycle::{rollback_owned_exit_guard, should_arm_last_webview_exit_guard};
+use super::lifecycle::destroy_webview_preserving_tray_residency;
 use super::window::hide_overlay;
 
 /// 轻量转场本体：**销毁主窗 webview 释放内存，保托盘 + 核活**（≠ 关窗到托盘的 `hide()`——那只隐藏、
@@ -41,22 +39,7 @@ pub(crate) fn enter_lightweight_transition(app: AppHandle) {
         rt.stats().mark_main_window_destroying();
     }
     if let Some(win) = app.get_webview_window("main") {
-        // 只有销毁最后一个 WebView 才可能触发 ExitRequested；浮层仍在或还有其它窗口时置位会留下
-        // 陈旧守卫。CAS 成功才归本调用者所有，失败回滚也只能撤销自己亲手武装的那一位。
-        let armed = should_arm_last_webview_exit_guard(
-            app.webview_windows().len(),
-            crate::tray::tray_present(&app),
-        ) && app
-            .state::<crate::LightweightState>()
-            .0
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok();
-        let result = win.destroy();
-        rollback_owned_exit_guard(
-            &app.state::<crate::LightweightState>().0,
-            result.is_err(),
-            armed,
-        );
+        let result = destroy_webview_preserving_tray_residency(&app, &win);
         match result {
             Ok(()) => {
                 let owner = app.try_state::<crate::runtime::AppRuntime>();

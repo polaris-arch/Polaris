@@ -17,9 +17,7 @@ use tauri::{AppHandle, Manager};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
-use super::lifecycle::{
-    rollback_owned_exit_guard, should_arm_last_webview_exit_guard,
-};
+use super::lifecycle::destroy_webview_preserving_tray_residency;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use super::lifecycle::{
     overlay_retention_action, OverlayOpenAction, OverlayOpenProbe, OverlayRetentionAction,
@@ -315,7 +313,7 @@ fn build_overlay(app: &AppHandle, generation: u64) -> Option<tauri::WebviewWindo
     #[cfg(target_os = "macos")]
     if let Err(e) = configure_nonactivating_overlay(&win) {
         log::warn!("托盘浮层 non-activating 宿主配置失败，本代窗口不展示：{e}");
-        if let Err(destroy_err) = destroy_overlay_preserving_tray_residency(app, &win) {
+        if let Err(destroy_err) = destroy_webview_preserving_tray_residency(app, &win) {
             log::warn!("托盘浮层宿主配置失败后的回收也失败：{destroy_err}");
         }
         return None;
@@ -682,38 +680,6 @@ fn schedule_overlay_reclaim(app: &AppHandle) {
     });
 }
 
-/// 销毁托盘浮层前，若它已是**最后一个原生窗口**且托盘仍在，则武装一次 C16 退出守卫。
-///
-/// Tauri 会把末窗 `destroy()` 折成一次 `RunEvent::ExitRequested`。主窗已进入轻量态后，托盘浮层的
-/// 2 分钟空闲回收正好会成为「销毁末窗」：若只在主窗销毁前武装 [`crate::LightweightState`]，那次守卫
-/// 早已被消费，浮层回收便会把整个应用（连同托盘/代理）一起退出。这里把**每一次有意的末窗回收**都接到
-/// 同一条一次性守卫上；显式退出仍先置 `QuitState`，不会被它拦住。
-///
-/// Polaris 的窗口宿主全部由 `WebviewWindowBuilder` 创建，故按 `webview_windows()` 计数；若还有主窗、更新
-/// 提示或仪表盘，本次销毁不会触发退出，提前置位会留下陈旧守卫，可能误拦后续 OS 退出。
-fn destroy_overlay_preserving_tray_residency(
-    app: &AppHandle,
-    win: &tauri::WebviewWindow,
-) -> tauri::Result<()> {
-    let armed = should_arm_last_webview_exit_guard(
-        app.webview_windows().len(),
-        crate::tray::tray_present(app),
-    ) && app
-        .state::<crate::LightweightState>()
-        .0
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_ok();
-
-    let result = win.destroy();
-    // destroy 失败不会产生 ExitRequested；只撤销本函数亲自置的那一位，不能误清别的轻量转场。
-    rollback_owned_exit_guard(
-        &app.state::<crate::LightweightState>().0,
-        result.is_err(),
-        armed,
-    );
-    result
-}
-
 /// 立即销毁浮层。仅 renderer-ready 超时与关闭 warm 后的隐藏超时调用；主窗口轻量转场不得调用，
 /// 否则 `keepTrayMenuWarm=true` 会被另一个无关开关静默覆盖。
 fn destroy_overlay(app: &AppHandle) -> bool {
@@ -721,7 +687,7 @@ fn destroy_overlay(app: &AppHandle) -> bool {
     #[cfg(target_os = "macos")]
     remove_mouse_monitor(app);
     let destroyed = if let Some(win) = app.get_webview_window(TRAY_LABEL) {
-        match destroy_overlay_preserving_tray_residency(app, &win) {
+        match destroy_webview_preserving_tray_residency(app, &win) {
             Ok(()) => true,
             Err(e) => {
                 log::warn!("托盘浮层 WebView 提前回收失败：{e}");

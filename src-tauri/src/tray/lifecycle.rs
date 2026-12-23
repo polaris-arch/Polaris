@@ -3,6 +3,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::time::Instant;
 
+use tauri::{AppHandle, Manager, WebviewWindow};
+
 pub(super) use polaris_system_integration::tray_overlay::OverlayLifecycle;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) use polaris_system_integration::tray_overlay::OverlayReveal;
@@ -69,4 +71,32 @@ pub(super) fn rollback_owned_exit_guard(
     if destroy_failed && armed_by_this_caller {
         exit_guard.store(false, Ordering::SeqCst);
     }
+}
+
+/// Withdraw a legacy WebView without treating the last-window destroy as Quit.
+/// This is the same one-shot Tauri residency guard for main-window memory
+/// release, overlay reclaim, and failed overlay setup. Call on the UI lane;
+/// after this returns, each caller still owns its separate lifecycle effects.
+/// A successful destroy submission is not a physical native-close receipt.
+pub(super) fn destroy_webview_preserving_tray_residency(
+    app: &AppHandle,
+    win: &WebviewWindow,
+) -> tauri::Result<()> {
+    let armed = should_arm_last_webview_exit_guard(
+        app.webview_windows().len(),
+        crate::tray::tray_present(app),
+    ) && app
+        .state::<crate::LightweightState>()
+        .0
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok();
+
+    let result = win.destroy();
+    // destroy 失败不会产生 ExitRequested；只撤销本函数亲自置的那一位，不能误清别的轻量转场。
+    rollback_owned_exit_guard(
+        &app.state::<crate::LightweightState>().0,
+        result.is_err(),
+        armed,
+    );
+    result
 }
