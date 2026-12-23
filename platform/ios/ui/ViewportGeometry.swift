@@ -34,15 +34,24 @@ struct ActiveReservedViewportRegion: Equatable {
     #if canImport(UIKit)
     @MainActor static func capture(in view: UIView) -> [Self] {
         guard #available(iOS 27.1, *) else { return [] }
-        let kinds: [(UIView.ReservedRegion.Kind, Kind)] = [
-            (.division, .division), (.occlusion, .occlusion),
-        ]
-        return kinds.flatMap { (nativeKind, kind) in
-            view.reservedRegions(kind: nativeKind).compactMap { region in
+        return [Kind.division, .occlusion].flatMap { kind in
+            readUIKitRegions(in: view, kind: kind).compactMap { region in
                 guard region.isActive else { return nil }
                 return Self(kind: kind, frame: region.frame)
             }
         }
+    }
+
+    /// Read exactly one kind in the supplied view's own coordinates. The
+    /// consumer still decides which active frames it uses and when it reads
+    /// them; a sheet's fold-only layout need not observe any occlusion region.
+    @available(iOS 27.1, *)
+    @MainActor static func readUIKitRegions(in view: UIView, kind: Kind) -> [UIView.ReservedRegion] {
+        let nativeKind: UIView.ReservedRegion.Kind = switch kind {
+        case .division: .division
+        case .occlusion: .occlusion
+        }
+        return view.reservedRegions(kind: nativeKind)
     }
     #endif
 }

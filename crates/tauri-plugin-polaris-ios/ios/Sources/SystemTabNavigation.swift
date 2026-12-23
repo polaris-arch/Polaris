@@ -519,7 +519,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     /// The page's area, and the fold across it.
     private var posture: [CGRect] {
         guard #available(iOS 27.1, *), let view = controller.viewIfLoaded else { return [controller.contentArea] }
-        return [controller.contentArea] + view.reservedRegions(kind: .division).filter(\.isActive).map(\.frame)
+        return [controller.contentArea] + ActiveReservedViewportRegion.readUIKitRegions(in: view, kind: .division)
+            .filter(\.isActive).map(\.frame)
     }
 
     /// The fold of a device that stands half open on its lower half.
