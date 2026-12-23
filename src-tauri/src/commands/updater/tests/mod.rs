@@ -1330,13 +1330,22 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     assert!(!worker.contains("AppHandle"));
     assert!(worker.contains("popup,"));
     let owned = top_level_fn_body(src(), "pub(crate) async fn dispatch_popup_input(");
-    let reserve = owned.find("updater.begin_popup_operation(admitted)").unwrap();
+    let runtime = crate::test_support::crate_code("runtime/updater.rs");
+    let prepare = crate::commands::guard_scan::impl_method_body(
+        &runtime,
+        "    pub(crate) async fn prepare_popup_intent<T, F>(",
+    );
+    let reserve = prepare.find("self.begin_popup_operation(admitted)").unwrap();
+    let recheck = prepare.find("recheck(&popup).await").unwrap();
+    assert!(reserve < recheck);
+    assert_eq!(prepare.matches("recheck(&popup).await").count(), 1);
+    let delegate = owned.find(".prepare_popup_intent(input, |popup|").unwrap();
     let await_check = owned.find("super::run_app_update_check(").unwrap();
-    assert!(reserve < await_check);
+    assert!(delegate < await_check);
     assert!(owned.contains("update_download_inner(app, state, info, Some(operation)).await"));
     assert!(!owned[await_check..].contains("popup_state()"));
     assert_eq!(owned.matches("u.dismiss_popup_action(admitted, popup.action)").count(), 1);
-    assert!(owned.contains("state.updater().dismiss_passive_popup_input(input)"));
+    assert!(prepare.contains("self.dismiss_passive_popup_input(input)"));
     let plain = top_level_fn_body(src(), "pub async fn update_download(");
     assert!(plain.contains("update_download_inner(app, state, update_info, None).await"));
     let host = top_level_fn_body(src(), "async fn update_download_inner(");
@@ -1358,7 +1367,6 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     assert!(emit.contains("updater.publish_popup_operation(operation, popup_state_for(info, stage))"));
     assert_eq!(owned.matches("updater.publish_popup_operation(").count(), 4);
     assert!(owned.contains("let updater = &state.updater;"));
-    let runtime = crate::test_support::crate_code("runtime/updater.rs");
     let begin = crate::commands::guard_scan::impl_method_body(
         &runtime,
         "    pub(crate) fn begin_popup_operation(",
@@ -2020,16 +2028,25 @@ fn popup_effect_executor_rechecks_the_input_at_the_live_owner() {
     let owner = executor
         .find("owner_app.try_state::<AppRuntime>()")
         .expect("executor must use the registered live runtime");
-    let admit = executor
-        .find("let (popup, admitted) = match state.updater().popup_action(input)")
-        .expect("executor must admit the original input with its frame stamp");
-    let effects = executor.find("match popup.action").expect("dispatch admitted effects");
-    let passive = executor
-        .find("state.updater().dismiss_passive_popup_input(input)")
-        .expect("passive presentation intents use the host-free atomic owner");
-    assert!(same_app < owner && owner < passive && passive < admit && admit < effects);
-    assert!(executor[passive..admit].contains("reason.wire()"));
-    assert!(executor[admit..effects].contains("reason.wire()"));
+    let delegate = executor
+        .find(".prepare_popup_intent(input, |popup|")
+        .expect("executor must send the original stamped input to the live owner");
+    let effects = executor.find("match prepared").expect("dispatch prepared effects");
+    assert!(same_app < owner && owner < delegate && delegate < effects);
+    assert_eq!(executor.matches(".prepare_popup_intent(").count(), 1);
+    assert!(!executor.contains(".popup_action("));
+    assert_eq!(executor[effects..].matches("reason.wire()").count(), 2);
+
+    let prepare = impl_method_body(
+        &runtime,
+        "    pub(crate) async fn prepare_popup_intent<T, F>(",
+    );
+    let passive = prepare.find("self.dismiss_passive_popup_input(input)").unwrap();
+    let admit = prepare.find("self.popup_action(input)").unwrap();
+    let route = prepare.find("match popup.action").unwrap();
+    let reserve = prepare.find("self.begin_popup_operation(admitted)").unwrap();
+    let recheck = prepare.find("recheck(&popup).await").unwrap();
+    assert!(passive < admit && admit < route && route < reserve && reserve < recheck);
     assert!(
         !executor.contains("LegacyUnstamped"),
         "don't erase native frame identity"
@@ -2085,8 +2102,8 @@ fn the_no_download_path_never_claims_a_download() {
     );
     let arm = crate::commands::guard_scan::match_arm_body(
         &body,
-        "PopupAction::Update | PopupAction::Retry =>",
-        "PopupAction::",
+        "PreparedPopupIntent::Rechecked(popup, operation, checked) =>",
+        "PreparedPopupIntent::",
     );
 
     // ── 区间的两个端点：先证明它们各自唯一，否则「落在区间内」可以被第二处锚点重新划定 ──

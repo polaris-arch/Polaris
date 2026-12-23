@@ -49,6 +49,17 @@ pub(crate) enum PassivePopupDismissal {
     Rejected(PopupActionRejection),
 }
 
+/// Result of admitting a stamped intent on the existing popup owner. Only
+/// an Update/Retry that owns the progress publication can carry a recheck.
+pub(crate) enum PreparedPopupIntent<T> {
+    Passive(Result<PassivePopupDismissal, String>),
+    Rejected(PopupActionRejection),
+    ViewLog(AcceptedPopupAction),
+    Skip(AcceptedPopupAction, PopupActionReceipt),
+    Rechecked(AcceptedPopupAction, PopupOperationReceipt, T),
+    ManualDownload(AcceptedPopupAction),
+}
+
 /// `core-manifest.json` 的编译期嵌入。
 ///
 /// 清单是**构建期生成**的常量（随包内核的版本与来源），故编译期嵌入语义正确，
@@ -361,6 +372,45 @@ impl UpdaterRuntime {
             log::debug!("弹窗初始进度发送失败: {error}");
         }
         Ok(receipt)
+    }
+
+    /// Resolve the original input, then reserve exactly one recheck before
+    /// awaiting it. The transport keeps passive dismissal atomic; the host
+    /// still supplies the recheck and owns every later effect.
+    pub(crate) async fn prepare_popup_intent<T, F>(
+        &self,
+        input: PopupActionInput,
+        recheck: impl FnOnce(&AcceptedPopupAction) -> F,
+    ) -> PreparedPopupIntent<T>
+    where
+        F: std::future::Future<Output = T>,
+    {
+        use PreparedPopupIntent::*;
+
+        if let Some(result) = self.dismiss_passive_popup_input(input) {
+            return Passive(result);
+        }
+        let (popup, admitted) = match self.popup_action(input) {
+            Ok(action) => action,
+            Err(reason) => return Rejected(reason),
+        };
+        match popup.action {
+            PopupAction::ViewLog => ViewLog(popup),
+            PopupAction::Skip => Skip(popup, admitted),
+            PopupAction::Update | PopupAction::Retry => {
+                let operation = match self.begin_popup_operation(admitted) {
+                    Ok(operation) => operation,
+                    Err(reason) => return Rejected(reason),
+                };
+                let checked = recheck(&popup).await;
+                Rechecked(popup, operation, checked)
+            }
+            PopupAction::ManualDownload => ManualDownload(popup),
+            PopupAction::Later | PopupAction::Close | PopupAction::Cancel => {
+                // Already dispatched above; do not add a second execution path.
+                Rejected(PopupActionRejection::StalePublication)
+            }
+        }
     }
 
     /// Publish through the same slot that admitted the popup operation.

@@ -88,6 +88,140 @@ fn updater_terminal_popup_close_refusal_keeps_the_exact_publication() {
     assert_eq!(probe.attempts.load(Relaxed), 2);
 }
 
+/// Tests the same async entrance used by the legacy AppHandle adapter.
+fn settle_prepared<T>(future: impl std::future::Future<Output = T>) -> T {
+    use std::task::{Context, Poll, Waker};
+    let mut cx = Context::from_waker(Waker::noop());
+    match std::pin::pin!(future).as_mut().poll(&mut cx) {
+        Poll::Ready(value) => value,
+        Poll::Pending => panic!("fixture unexpectedly requested another poll"),
+    }
+}
+
+#[test]
+fn prepared_popup_recheck_keeps_the_original_invitation_for_update_and_retry() {
+    use polaris_updater::{popup::UpdateErrCode, state::PopupPhase};
+    use std::cell::Cell;
+    use std::future::ready;
+
+    let tmp = TestDir::new("polaris-popup-prepared-");
+    let runtime = rt(tmp.path());
+    let probe = Arc::new(PopupCloseProbe::default());
+    let mut session = RuntimePopupSession::new(probe.clone());
+    let _ = session.seed(UpdatePopupState::remind_with_channel("v2.1-beta.1", "v2.0", true));
+    let mut frame = session.view().unwrap().action_receipt();
+    *runtime.popup.lock().unwrap() = Some(session);
+    let visits = Cell::new(0);
+    for action in [PopupAction::Update, PopupAction::Retry] {
+        let request = frame.request(action);
+        let prepared = settle_prepared(runtime.prepare_popup_intent(request, |accepted| {
+            assert_eq!(accepted.action, action);
+            assert_eq!(accepted.version.as_deref(), Some("v2.1-beta.1"));
+            assert_eq!(accepted.include_prerelease, Some(true));
+            let slot = runtime.popup.lock().unwrap();
+            let state = slot.as_ref().unwrap().last_state().unwrap();
+            assert_eq!(state.phase, PopupPhase::Progress, "reserve before any recheck");
+            visits.set(visits.get() + 1);
+            ready(visits.get())
+        }));
+        let PreparedPopupIntent::Rechecked(accepted, operation, ordinal) = prepared else {
+            panic!("real owner never processed {action:?}");
+        };
+        assert_eq!(accepted.version.as_deref(), Some("v2.1-beta.1"));
+        assert_eq!(accepted.include_prerelease, Some(true));
+        assert_eq!(ordinal, visits.get());
+        assert!(matches!(
+            settle_prepared(runtime.prepare_popup_intent(request, |_| -> std::future::Ready<()> {
+                panic!("duplicate must not start a second recheck")
+            })),
+            PreparedPopupIntent::Rejected(PopupActionRejection::StalePublication)
+        ));
+        let _ = runtime.publish_popup_operation(
+            operation,
+            UpdatePopupState::error(UpdateErrCode::RecheckFailed, "fixture"),
+        );
+        frame = runtime.popup.lock().unwrap().as_ref().unwrap().view().unwrap().action_receipt();
+    }
+    assert_eq!(visits.get(), 2);
+    assert_eq!(probe.attempts.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn prepared_popup_cancel_only_dismisses_ui_and_refusal_preserves_the_slot() {
+    use std::cell::Cell;
+    use std::future::{poll_fn, Future, Ready};
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::task::{Context, Poll, Waker};
+
+    let tmp = TestDir::new("polaris-popup-prepared-");
+    let runtime = rt(tmp.path());
+    let probe = Arc::new(PopupCloseProbe::default());
+    let mut session = RuntimePopupSession::new(probe.clone());
+    let _ = session.seed(UpdatePopupState::remind("v2", "v1"));
+    let input = session.view().unwrap().action_receipt().request(PopupAction::Update);
+    *runtime.popup.lock().unwrap() = Some(session);
+    let polls = Cell::new(0);
+    let mut rechecking = std::pin::pin!(runtime.prepare_popup_intent(input, |_| {
+        poll_fn(|_| {
+            polls.set(polls.get() + 1);
+            if polls.get() == 1 { Poll::Pending } else { Poll::Ready("finished") }
+        })
+    }));
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(rechecking.as_mut().poll(&mut cx).is_pending());
+    let progress = runtime.popup.lock().unwrap().as_ref().unwrap().view().unwrap().action_receipt();
+    let cancel = progress.request(PopupAction::Cancel);
+    let no_recheck = |_: &AcceptedPopupAction| -> Ready<()> { panic!("Cancel cannot use the recheck adapter") };
+
+    probe.refuses_close.store(true, Relaxed);
+    assert!(matches!(
+        settle_prepared(runtime.prepare_popup_intent(cancel, no_recheck)),
+        PreparedPopupIntent::Passive(Err(error)) if error == "fixture refused close"
+    ));
+    assert_eq!(runtime.popup.lock().unwrap().as_ref().unwrap().view().unwrap().action_receipt(), progress);
+    assert_eq!(polls.get(), 1);
+
+    probe.refuses_close.store(false, Relaxed);
+    assert!(matches!(
+        settle_prepared(runtime.prepare_popup_intent(cancel, |_| -> Ready<()> { panic!("Cancel cannot recheck") })),
+        PreparedPopupIntent::Passive(Ok(PassivePopupDismissal::Dismissed))
+    ));
+    assert!(runtime.popup.lock().unwrap().is_none());
+    assert_eq!(probe.attempts.load(Relaxed), 2);
+    let Poll::Ready(PreparedPopupIntent::Rechecked(_, operation, "finished")) =
+        rechecking.as_mut().poll(&mut cx) else { panic!("Cancel must not cancel recheck work") };
+    assert_eq!(polls.get(), 2);
+    assert!(runtime.publish_popup_operation(operation, UpdatePopupState::no_update(None)).is_none());
+}
+
+#[test]
+fn prepared_popup_terminal_receipt_cannot_close_a_replaced_generation() {
+    use std::future::ready;
+    use std::sync::atomic::Ordering::Relaxed;
+
+    let tmp = TestDir::new("polaris-popup-prepared-");
+    let runtime = rt(tmp.path());
+    let original = Arc::new(PopupCloseProbe::default());
+    let mut session = RuntimePopupSession::new(original.clone());
+    let _ = session.seed(UpdatePopupState::remind("v2", "v1"));
+    let input = session.view().unwrap().action_receipt().request(PopupAction::Update);
+    *runtime.popup.lock().unwrap() = Some(session);
+    let PreparedPopupIntent::Rechecked(_, operation, ()) =
+        settle_prepared(runtime.prepare_popup_intent(input, |_| ready(())))
+        else { panic!("expected original owner") };
+    let terminal = runtime.publish_popup_operation(operation, UpdatePopupState::no_update(None)).unwrap();
+
+    let next = Arc::new(PopupCloseProbe::default());
+    let mut replacement = RuntimePopupSession::new(next.clone());
+    let _ = replacement.seed(UpdatePopupState::remind("v3", "v1"));
+    let new_frame = replacement.view().unwrap().action_receipt();
+    *runtime.popup.lock().unwrap() = Some(replacement);
+    assert_eq!(runtime.dismiss_terminal_popup(terminal), Ok(false));
+    assert_eq!(original.attempts.load(Relaxed), 0);
+    assert_eq!(next.attempts.load(Relaxed), 0);
+    assert_eq!(runtime.popup.lock().unwrap().as_ref().unwrap().view().unwrap().action_receipt(), new_frame);
+}
+
 #[test]
 fn popup_replay_keeps_the_current_receipt_and_ignores_the_replaced_generation() {
     use std::sync::atomic::Ordering::Relaxed;

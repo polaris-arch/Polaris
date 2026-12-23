@@ -10,7 +10,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use super::{fetch_releases_json, updater_downloader};
 use crate::response::{ok_void, ApiResponse};
-use crate::runtime::updater::{PassivePopupDismissal, UpdaterRuntime};
+use crate::runtime::updater::{PassivePopupDismissal, PreparedPopupIntent, UpdaterRuntime};
 use crate::runtime::{update_install, AppRuntime};
 use crate::ui_read::UiReadDispatch;
 use polaris_updater::github::{
@@ -2111,32 +2111,38 @@ pub(crate) async fn dispatch_popup_input(
             json!({ "handled": false, "reason": "popup-closed" }),
         ));
     };
-    if let Some(result) = state.updater().dismiss_passive_popup_input(input) {
-        return Ok(match result {
+    let prepared = state
+        .updater()
+        .prepare_popup_intent(input, |popup| {
+            // Recheck the selected channel from this invitation, not later config.
+            super::run_app_update_check(
+                &state,
+                super::AppUpdateCheckRequest::newer(
+                    app.package_info().version.to_string(),
+                    popup.include_prerelease,
+                ),
+            )
+        })
+        .await;
+    match prepared {
+        PreparedPopupIntent::Passive(result) => Ok(match result {
             Ok(PassivePopupDismissal::Dismissed) => ApiResponse::ok(json!({ "handled": true })),
             Ok(PassivePopupDismissal::Rejected(reason)) => {
                 ApiResponse::ok(json!({ "handled": false, "reason": reason.wire() }))
             }
             Err(error) => ApiResponse::err(error),
-        });
-    }
-    let (popup, admitted) = match state.updater().popup_action(input) {
-        Ok(action) => action,
-        Err(reason) => {
-            return Ok(ApiResponse::ok(
-                json!({ "handled": false, "reason": reason.wire() }),
-            ));
-        }
-    };
-    match popup.action {
+        }),
+        PreparedPopupIntent::Rejected(reason) => Ok(ApiResponse::ok(
+            json!({ "handled": false, "reason": reason.wire() }),
+        )),
         // viewLog 不结束等待（弹窗停在 remind）。
-        PopupAction::ViewLog => {
+        PreparedPopupIntent::ViewLog(popup) => {
             let _ = update_open_releases(app, popup.version.clone());
             Ok(ApiResponse::ok(
                 json!({ "handled": true, "resolving": false }),
             ))
         }
-        PopupAction::Skip => {
+        PreparedPopupIntent::Skip(popup, admitted) => {
             let u = state.updater();
             // W8：popup.version 是原始 tag（AppUpdateInfo.version 含 `v`），与比较侧
             // strip_v 后的口径不同 ⇒ 存前必须过同一个归一化点（stored_skip_version）。
@@ -2157,33 +2163,8 @@ pub(crate) async fn dispatch_popup_input(
                 Err(e) => ApiResponse::err(e),
             })
         }
-        PopupAction::Later | PopupAction::Close | PopupAction::Cancel => {
-            // Already dispatched above; do not add a second execution path.
-            Ok(ApiResponse::ok(
-                json!({ "handled": false, "reason": "stale-publication" }),
-            ))
-        }
-        // 真下载（**不再假装未接线，也不假装已开始**：下面这条路径确实会把包下下来）。
-        PopupAction::Update | PopupAction::Retry => {
+        PreparedPopupIntent::Rechecked(popup, operation, checked) => {
             let updater = &state.updater;
-            // 复查期没有进度事件（可达 15s）→ 先把弹窗推进 progress，否则窗内零反馈。
-            let operation = match updater.begin_popup_operation(admitted) {
-                Ok(operation) => operation,
-                Err(reason) => {
-                    return Ok(ApiResponse::ok(
-                        json!({ "handled": false, "reason": reason.wire() }),
-                    ))
-                }
-            };
-            // 候选口径取自本次邀请的弹窗会话，而不是重新读取可能已被用户改动的配置。
-            let checked = super::run_app_update_check(
-                &state,
-                super::AppUpdateCheckRequest::newer(
-                    app.package_info().version.to_string(),
-                    popup.include_prerelease,
-                ),
-            )
-            .await;
             let Some(data) = checked.data.filter(|_| checked.success) else {
                 // 复查请求本身失败（网络 / 超时 / 非 2xx）。**只推弹窗，不广播** —— 与下面
                 // 「已是最新」那档同一条理由：这条路径一个字节都没下，而 `emit_progress` 会把
@@ -2297,7 +2278,7 @@ pub(crate) async fn dispatch_popup_input(
             // 下载腿内部经 emit_progress 推 downloading(n%) / downloaded(100%) / error。
             update_download_inner(app, state, info, Some(operation)).await
         }
-        PopupAction::ManualDownload => {
+        PreparedPopupIntent::ManualDownload(popup) => {
             let _ = update_open_releases(app, popup.version.clone());
             Ok(ApiResponse::ok(json!({ "handled": true })))
         }
