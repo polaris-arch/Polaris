@@ -8,7 +8,7 @@
  *   - platforms: 必须实际构建安装包的平台腿；
  *   - preflight: 是否需要静态打包/内核预检；
  *   - hasPackage: 是否存在安装包构建腿；
- *   - localesOnly: 只有五语主词表或辅助词表变化；
+ *   - localesOnly: 只有五语词表及其生成的 Slint 标签变化；
  *   - android: 改动是否涉及 Android 打包输入或共享代码，未知影响仍全选；
  *   - unregisteredScopes: 落在登记根内、却在两张登记表里都查不到的 scope（fail-closed 的自曝面）。
  *
@@ -452,6 +452,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   'app/src/desktop_runtime_init.rs': DESKTOP_PACKAGE('正式桌面进程的 AppRuntime 初始化。'),
   'app/src/slint_desktop.rs': DESKTOP_PACKAGE('正式桌面 Slint 宿主及运行状态投影。'),
   'app/src/slint_extras.rs': DESKTOP_PACKAGE('桌面原生更新窗口、托盘及 Dashboard。'),
+  'scripts/fetch-dashboard.mjs': DESKTOP_PACKAGE('随四个桌面包分发的 Core 面板。'),
   'scripts/package.json': DESKTOP_PACKAGE('桌面内核归档读取与成品校验的 Node 依赖。'),
   'scripts/pnpm-lock.yaml': DESKTOP_PACKAGE('桌面内核归档读取与成品校验的冻结依赖。'),
   'scripts/pnpm-workspace.yaml': DESKTOP_PACKAGE('桌面内核归档读取与成品校验的依赖解析策略。'),
@@ -594,13 +595,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   'src-tauri/icons/': {
     kernel: false,
     platforms: ALL,
-    why: '迁移前的图标路径用于识别历史差异。',
-  },
-  'src-tauri/linux/': {
-    kernel: false,
-    platforms: Object.freeze(['linux']),
-    android: false,
-    why: 'Linux AppStream、Polkit 和 Debian 控制脚本迁移前的历史 diff 路径，仍只选 Linux。',
+    why: '打包入口禁止重新引入已退役的品牌和托盘图源。',
   },
   'app/src/deb_removal.rs': {
     kernel: false,
@@ -613,12 +608,6 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: Object.freeze(['windows']),
     android: false,
     why: 'NSIS 安装/卸载钩子，Windows 安装器源码和 confs 现役读入。',
-  },
-  'src-tauri/nsis-hooks.nsh': {
-    kernel: false,
-    platforms: Object.freeze(['windows']),
-    android: false,
-    why: 'NSIS 钩子迁移前的历史 diff 路径，仍只选 Windows 安装器。',
   },
   'packaging/desktop-icons/32x32.png': {
     kernel: false,
@@ -642,12 +631,6 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     android: false,
     why: 'Common Controls v6 manifest，Cargo 同时嵌入 Windows MSVC 正式 App 和测试可执行文件。',
   },
-  'src-tauri/windows-test-manifest.xml': {
-    kernel: false,
-    platforms: Object.freeze(['windows']),
-    android: false,
-    why: 'Windows MSVC manifest 迁移前的历史 diff 路径。',
-  },
   'packaging/windows/': {
     kernel: false, platforms: Object.freeze(['windows']), android: false,
     why: 'Windows 原生安装、升级和卸载行为。',
@@ -656,7 +639,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     kernel: false,
     platforms: Object.freeze(['windows']),
     android: false,
-    why: '已退役的 NSIS 旧占位路径；历史删除差集仍只选 Windows，不读取该文件。',
+    why: 'Windows 安装器预检禁止旧脚手架重新入库。',
   },
   'packaging/nsis-languages/Farsi.nsh': {
     kernel: false,
@@ -664,29 +647,11 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     android: false,
     why: 'NSIS 波斯语语言源，Windows bundler 和 confs 按 customLanguageFiles 读取。',
   },
-  'src-tauri/nsis-languages/': {
-    kernel: false,
-    platforms: Object.freeze(['windows']),
-    android: false,
-    why: 'NSIS 波斯语源迁出前的历史 diff 路径，仍只选 Windows。',
-  },
   'app/Info.plist': {
     kernel: false,
     platforms: MACOS,
     android: false,
     why: 'macOS bundle 的 Info.plist，只进两条 mac 腿。',
-  },
-  'src-tauri/Info.macos.plist': {
-    kernel: false,
-    platforms: MACOS,
-    android: false,
-    why: 'macOS bundle 的 Wi-Fi 权限说明。',
-  },
-  'src-tauri/macos-localizations/': {
-    kernel: false,
-    platforms: MACOS,
-    android: false,
-    why: 'macOS 权限说明译文迁移前的历史 diff 路径，仍只选两条 Mac 腿。',
   },
   // ── resources/：随包资源载荷树（2026-08-30 纳入登记根）──
   'resources/.release-receipts/': {
@@ -708,6 +673,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   },
   'resources/dashboard/': {
     kernel: false,
+    android: false,
     platforms: ALL,
     why:
       '随包 sing-box 面板静态站，四份 conf 都 bundle 它。目录被 .gitignore（`/resources/*`），CI 由 '
@@ -747,6 +713,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
 
 /** 已确认不影响桌面安装包或 Android APK 的范围，保留对应原因。 */
 export const NO_PACKAGE_IMPACT_SCOPES = Object.freeze({
+  'ui/slint/design-system/labels.slint': '只含生成的五语文案，由 UI 工作流对照词表检查。',
   'app/src/ios_product.rs': 'iOS 正式进程初始化，由本机 Xcode 构建验证。',
   'app/src/ios_startup_profile.rs': 'iOS 启动配置，仅 iOS 正式目标和测试编译。',
   'app/src/slint_ios.rs': 'iOS Slint 宿主，仅 iOS 正式打包使用。',
@@ -840,7 +807,6 @@ const SHARED_PACKAGE_PATHS = new Set([
   'THIRD-PARTY-LICENSES.md',
   'scripts/classify-ci-impact.mjs',
   'scripts/gate-node-test.mjs',
-  'scripts/fetch-dashboard.mjs',
   // package.yml 的 `Install protoc` 步骤真跑它（钉扎常量与版本依据的唯一真值）；
   // 它挂了整条打包链就编不出 singbox-grpc。2026-08-30 前它不在任何表里 = 同一 fail-open。
   'scripts/fetch-protoc.mjs',
@@ -996,6 +962,7 @@ export function classifyImpact(rawPaths, { forceFull = false } = {}) {
     preflight: kernel || orderedPlatforms.length > 0,
     hasPackage: orderedPlatforms.length > 0,
     localesOnly: !forceFull && paths.length > 0 && paths.every((path) =>
+      path === 'ui/slint/design-system/labels.slint' ||
       /^ui\/src\/i18n\/locales\/(?:auxiliary\/)?(?:zh-CN|zh-TW|en-US|ru|fa)\.json$/.test(path)),
     android,
     unregisteredScopes: [...unregistered].sort(),

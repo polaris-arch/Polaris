@@ -27,5 +27,4 @@ test('formal and local Windows inherit one ICO for both executable and NSIS with
   assert.equal(impact.android, false);
   assert.equal(impact.preflight, true);
   assert.deepEqual(impact.unregisteredScopes, []);
-  assert.ok(classifyImpact(['src-tauri/icons/icon.ico']).platforms.includes('windows'));
 });

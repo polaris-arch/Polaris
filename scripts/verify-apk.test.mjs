@@ -47,7 +47,7 @@ test('hosted Android outputs reject a multiline path before writing', () => {
   const environment = join(fixture.path, 'github-env');
   const env = { GITHUB_ENV: environment };
   const paths = Object.fromEntries(['go', 'gomobile', 'gobind', 'ndk', 'jdk', 'sdk', 'source',
-    'work', 'cache', 'consume', 'verify', 'carrier'].map(name => [name, join(fixture.path, name)]));
+    'work', 'cache', 'consume', 'carrier'].map(name => [name, join(fixture.path, name)]));
   writeFileSync(environment, 'retained\n');
   assert.throws(() => emitAndroidInputs(env, { ...paths, work: '/work\nINJECT=1' }, 'libbox.aar'), /line controls/);
   assert.equal(readFileSync(environment, 'utf8'), 'retained\n');

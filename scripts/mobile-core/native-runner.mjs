@@ -19,7 +19,7 @@ const phases = new Set([
   'component-build-or-revalidate', 'component-link-input',
   'rust-target-build', 'host-swift-controls', 'app-extension-archive',
   'final-carrier-inspection', 'carrier-command',
-  'tool-prepare', 'frontend-dashboard', 'frontend-build',
+  'tool-prepare',
 ]);
 const slots = new Set(['device-arm64', 'sim-arm64']);
 const decoder = () => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });

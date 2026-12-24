@@ -139,7 +139,7 @@ test('Linux carrier metadata keeps its installed path and distribution scope aft
     const stat = lstatSync(join(root, canonical));
     assert.ok(stat.isFile() && stat.size > 0);
     if (process.platform !== 'win32') assert.equal(stat.mode & 0o111, 0);
-    linuxInputs.push(canonical, 'src-tauri/linux/' + file);
+    linuxInputs.push(canonical);
   }
   for (const path of linuxInputs) {
     const impact = classifyImpact([path]);

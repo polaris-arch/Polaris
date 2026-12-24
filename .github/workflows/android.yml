@@ -137,9 +137,7 @@ jobs:
   #    （configuration.txt / seeds.txt）；签名有效性由下面 `release-apk` 的 apksigner 步负责，
   #    两条腿的判据不能互相冒充。
   #
-  # ── 前置步骤与 `release-apk` job 逐字相同 ──
-  # GitHub Actions 没有 job 内的 step 复用，只能复制；两份须同步修改
-  # （范围：`- uses: actions/checkout@v7` 起，到 `libbox.aar 必须在位` 步止）。
+  # 两个构建共用相同的组件交接。materialize-android 已核对原件、回执与落盘字节。
   #
   # ── 构建权重：发行构型 vs 风险门轻量构型（2026-10-08）──
   #
@@ -189,6 +187,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       # Node runs the Android build and artifact verification scripts.
       - uses: actions/setup-node@v7
@@ -345,16 +345,6 @@ jobs:
             --work "$POLARIS_ANDROID_CONSUME" --cache "$POLARIS_ANDROID_CACHE" \
             --go "$POLARIS_ANDROID_GO" --javap "$POLARIS_ANDROID_JDK/bin/javap" --readelf "$POLARIS_ANDROID_READELF"
 
-      - name: libbox.aar 必须在位
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -s app/mobile/android/app/libs/libbox.aar
-          node scripts/mobile-core/mobile-consumption.mjs verify-android \
-            --component "$POLARIS_ANDROID_COMPONENT" --receipt "$POLARIS_ANDROID_RECEIPT" \
-            --work "$POLARIS_ANDROID_VERIFY" --cache "$POLARIS_ANDROID_CACHE" \
-            --go "$POLARIS_ANDROID_GO" --javap "$POLARIS_ANDROID_JDK/bin/javap" --readelf "$POLARIS_ANDROID_READELF"
-
       # 本腿使用正式 Gradle 构建图，只产出未分发的未签名验证包。
       - name: Build unsigned release-profile validation APK
         shell: bash
@@ -368,11 +358,11 @@ jobs:
           cargo clean -p polaris --target aarch64-linux-android --release
           marker="$RUNNER_TEMP/release-stage1-start"
           touch "$marker"
+          stage1_log="$RUNNER_TEMP/release-stage1.log"
           bash app/mobile/android/gradlew --project-dir app/mobile/android \
             :app:rustBuildArm64Release -PtargetList=aarch64 -ParchList=arm64 -PabiList=arm64-v8a \
-            --max-workers=2 --no-daemon
-          stage1_log="$RUNNER_TEMP/release-stage1.log"
-          if node scripts/build-android-apk.mjs --apk --split-per-abi --target aarch64 --ci >"$stage1_log" 2>&1; then
+            --max-workers=2 --no-daemon 2>&1 | tee "$stage1_log"
+          if node scripts/build-android-apk.mjs --apk --split-per-abi --target aarch64 --ci >>"$stage1_log" 2>&1; then
             echo '::error::unsigned release validation stage1 unexpectedly bypassed the signing guard'
             exit 1
           fi
@@ -667,15 +657,6 @@ jobs:
             --work "$POLARIS_ANDROID_CONSUME" --cache "$POLARIS_ANDROID_CACHE" \
             --go "$POLARIS_ANDROID_GO" --javap "$POLARIS_ANDROID_JDK/bin/javap" --readelf "$POLARIS_ANDROID_READELF"
 
-      - name: libbox.aar 必须在位
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -s app/mobile/android/app/libs/libbox.aar
-          node scripts/mobile-core/mobile-consumption.mjs verify-android \
-            --component "$POLARIS_ANDROID_COMPONENT" --receipt "$POLARIS_ANDROID_RECEIPT" \
-            --work "$POLARIS_ANDROID_VERIFY" --cache "$POLARIS_ANDROID_CACHE" \
-            --go "$POLARIS_ANDROID_GO" --javap "$POLARIS_ANDROID_JDK/bin/javap" --readelf "$POLARIS_ANDROID_READELF"
       # ── 签名凭据：从 secret 落到 runner 的临时路径，用后即删 ──
       #
       # 🔴 缺任何一件**当场失败**，不许继续：gradle 那侧缺凭据时会走 `signingBlockers` 大声失败，

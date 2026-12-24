@@ -5,7 +5,7 @@ name: CI
 # 职责 = 「改动是否正确」，快速反馈。打包（出安装包）拆到 package.yml（B10 发布工程批补）。
 #
 # ── 并行拓扑（2026-10-07）：一条串行链拆成三个并行 job ──
-#   · `lint`  （矩阵）fmt + clippy；Linux 腿另跑 rustdoc
+#   · `cheap_format` 统一检查两个工作区的格式，`lint` 矩阵跑 clippy，Linux 另跑 rustdoc
 #   · `cross` （仅 ubuntu）四个交叉 target 的 clippy
 #   · `test`  （矩阵）build + test
 # 拆之前 ubuntu 单腿实测（run 37642138266）：缓存 52s、clippy 66s、rustdoc 105s、Build 150s、
@@ -184,7 +184,9 @@ jobs:
           rustc -Vv
           cargo fmt --version
       - name: Check workspace formatting before native compilation
-        run: cargo fmt --all -- --check
+        run: |
+          cargo fmt --all -- --check
+          cargo fmt --manifest-path ui/slint/Cargo.toml --all -- --check
 
   native_dns_candidate_gates:
     needs: cheap_format
@@ -286,19 +288,18 @@ jobs:
       # 显式导出 `CARGO_HOME`（不设时 rust-cache 自己回落到同一个 ~/.cargo）、
       # 「rustup 缺失就下载安装」（三镜像都自带；真缺了应该红，不该静默补装掩盖镜像变更）。
       #
-      # 失效自曝：components 没装上时下面两条 `--version` 直接非零退出，不会拖到 fmt/clippy 才发现。
+      # 格式检查已在 cheap_format 完成。平台矩阵仅需 Clippy。
       - name: Install Rust toolchain (preinstalled rustup)
         shell: bash
         run: |
           set -euo pipefail
           toolchain="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)"
           rustup toolchain install "$toolchain" --profile minimal \
-            --component rustfmt --component clippy --no-self-update
+            --component clippy --no-self-update
           rustup default "$toolchain"
           [ -n "${CARGO_INCREMENTAL+set}" ] || echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
           [ -n "${CARGO_TERM_COLOR+set}" ] || echo 'CARGO_TERM_COLOR=always' >> "$GITHUB_ENV"
           rustc -Vv
-          cargo fmt --version
           cargo clippy --version
 
       # lint 与 test 的缓存键各自独立（`key` 追加在 rust-cache 的默认键之后），互不恢复、互不覆盖：
@@ -489,6 +490,7 @@ jobs:
           esac
           echo "NDK 版本：${rev:-未知}"
           {
+            echo "ANDROID_NDK=$ndk"
             echo "ANDROID_NDK_HOME=$ndk"
             echo "NDK_HOME=$ndk"
             echo "ANDROID_NDK_ROOT=$ndk"

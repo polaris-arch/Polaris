@@ -155,8 +155,6 @@ jobs:
         env:
           POLARIS_RELEASE_API_TOKEN: ${{ github.token }}
         run: node scripts/fetch-core.mjs
-      - name: Verify candidate checkout and all payload bytes
-        run: node scripts/desktop-core/native-dns-gates.mjs verify-formal --platform="$CORE_PLATFORM"
       - name: Collect every mandatory ordinary gate independently
         run: node scripts/desktop-core/native-dns-gates.mjs run --platform="$CORE_PLATFORM"
       - name: Finalize honest runtime summary

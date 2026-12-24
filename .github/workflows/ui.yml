@@ -60,15 +60,16 @@ jobs:
             echo "only=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check generated Slint labels
+        run: python3 ui/slint/tool/prepare-ui.py --check
+
       - name: Read native translation catalogs
         if: steps.copy.outputs.only == 'true'
         run: |
-          for file in ui/src/i18n/locales/{,auxiliary/}{zh-CN,zh-TW,en-US,ru,fa}.json; do
-            [ -f "$file" ] || { echo "::error::Missing translation catalog: $file"; exit 1; }
-          done
-          for file in ui/src/i18n/locales/{,auxiliary/}*.json; do
-            jq -e 'type == "object"' "$file" > /dev/null
-          done
+          jq -se 'all(.[]; (.native | type == "object" and length > 0 and
+            all(.[]; type == "string" and test("\\S")))) and
+            (map(.native | keys) | unique | length == 1)' \
+            ui/src/i18n/locales/auxiliary/{zh-CN,zh-TW,en-US,ru,fa}.json > /dev/null
 
       - name: Install the repository Rust toolchain
         if: steps.copy.outputs.only != 'true'

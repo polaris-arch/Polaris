@@ -25,11 +25,9 @@ test('Linux package and non-Windows default icon keep both authored PNGs in thei
     assert.equal(image.subarray(12, 16).toString('ascii'), 'IHDR');
     assert.equal(image.readUInt32BE(16), size);
     assert.equal(image.readUInt32BE(20), size);
-    const { paths: oldPaths, ...oldImpact } = classifyImpact([`src-tauri/${old}`]);
-    const { paths: newPaths, ...newImpact } = classifyImpact([pngs[i].slice(3)]);
-    assert.deepEqual(newImpact, oldImpact);
-    assert.deepEqual(newImpact.platforms, ALL_PACKAGE_PLATFORMS);
-    assert.equal(newImpact.preflight, true);
-    assert.deepEqual(newImpact.unregisteredScopes, []);
+    const impact = classifyImpact([pngs[i].slice(3)]);
+    assert.deepEqual(impact.platforms, ALL_PACKAGE_PLATFORMS);
+    assert.equal(impact.preflight, true);
+    assert.deepEqual(impact.unregisteredScopes, []);
   }
 });

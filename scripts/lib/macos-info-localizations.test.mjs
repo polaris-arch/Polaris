@@ -25,7 +25,7 @@ test('macOS localized InfoPlist bindings match all reviewed producer inputs and 
   }
 });
 
-test('each former Mac source path is not a producer input but still selects both Mac legs in historical diffs', () => {
+test('Mac localization inputs select both Mac builds and reject stale source paths', () => {
   for (const { destination, resource, source } of macosInfoLocalizationRows) {
     const old = `macos-localizations/${resource}`;
     const cfg = config();
@@ -33,14 +33,12 @@ test('each former Mac source path is not a producer input but still selects both
     const violations = macosInfoLocalizationViolations(cfg);
     assert.equal(violations.length, 1);
     assert.ok(violations[0].includes(destination));
-    for (const path of [source.slice(3), `src-tauri/${old}`]) {
-      const impact = classifyImpact([path]);
-      assert.deepEqual(impact.platforms, ['macos-arm64', 'macos-x64']);
-      assert.equal(impact.kernel, false);
-      assert.equal(impact.android, false);
-      assert.equal(impact.preflight, true);
-      assert.deepEqual(impact.unregisteredScopes, []);
-    }
+    const impact = classifyImpact([source.slice(3)]);
+    assert.deepEqual(impact.platforms, ['macos-arm64', 'macos-x64']);
+    assert.equal(impact.kernel, false);
+    assert.equal(impact.android, false);
+    assert.equal(impact.preflight, true);
+    assert.deepEqual(impact.unregisteredScopes, []);
   }
 });
 
@@ -71,14 +69,12 @@ test('both macOS producers inherit the relocated metadata override without losin
   assert.ok(stat.isFile());
   if (process.platform !== 'win32') assert.equal(stat.mode & 0o111, 0);
   assert.match(readFileSync(override, 'utf8'), /<key>NSLocationUsageDescription<\/key>\s*<string>[^<]+<\/string>/);
-  for (const path of [`src-tauri/${old}`, macosInfoOverrideSource.slice(3)]) {
-    const impact = classifyImpact([path]);
-    assert.deepEqual(impact.platforms, ['macos-arm64', 'macos-x64']);
-    assert.equal(impact.android, false);
-    assert.equal(impact.kernel, false);
-    assert.equal(impact.preflight, true);
-    assert.deepEqual(impact.unregisteredScopes, []);
-  }
+  const impact = classifyImpact([macosInfoOverrideSource.slice(3)]);
+  assert.deepEqual(impact.platforms, ['macos-arm64', 'macos-x64']);
+  assert.equal(impact.android, false);
+  assert.equal(impact.kernel, false);
+  assert.equal(impact.preflight, true);
+  assert.deepEqual(impact.unregisteredScopes, []);
   for (const infoPlist of [old, null, 'Info.plist']) {
     cfg.bundle.macOS.infoPlist = infoPlist;
     assert.equal(macosInfoOverrideViolations(cfg).length, 1);

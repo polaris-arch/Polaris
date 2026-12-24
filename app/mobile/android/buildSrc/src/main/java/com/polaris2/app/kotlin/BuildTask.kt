@@ -114,6 +114,7 @@ internal abstract class BuildTask : DefaultTask() {
                 }
                 environment("AR_$envTarget", ar)
                 ndkEnvironment.forEach { environment(it, ndk) }
+                environment("ANDROID_NDK", ndk) // skia-bindings reads this name directly.
                 val bindgenKey = "BINDGEN_EXTRA_CLANG_ARGS_$envTarget"
                 environment(bindgenKey, buildEnvironment.environmentVariable(bindgenKey).getOrElse("--target=$target$minSdk"))
                 standardOutput = log

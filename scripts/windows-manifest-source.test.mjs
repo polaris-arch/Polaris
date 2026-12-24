@@ -23,12 +23,10 @@ test('Windows MSVC still embeds the Windows-owned Common Controls manifest for A
   if (process.platform !== 'win32') assert.equal(info.mode & 0o111, 0);
   const xml = readFileSync(url, 'utf8');
   assert.match(xml, /name="Microsoft\.Windows\.Common-Controls"\s+version="6\.0\.0\.0"/u);
-  for (const path of [rel, 'src-tauri/windows-test-manifest.xml']) {
-    const impact = classifyImpact([path]);
-    assert.deepEqual(impact.platforms, ['windows']);
-    assert.equal(impact.android, false);
-    assert.equal(impact.kernel, false);
-    assert.equal(impact.preflight, true);
-    assert.deepEqual(impact.unregisteredScopes, []);
-  }
+  const impact = classifyImpact([rel]);
+  assert.deepEqual(impact.platforms, ['windows']);
+  assert.equal(impact.android, false);
+  assert.equal(impact.kernel, false);
+  assert.equal(impact.preflight, true);
+  assert.deepEqual(impact.unregisteredScopes, []);
 });

@@ -18,7 +18,6 @@ export function emitAndroidInputs(env, paths, artifactName) {
     POLARIS_ANDROID_WORK: paths.work,
     POLARIS_ANDROID_CACHE: paths.cache,
     POLARIS_ANDROID_CONSUME: paths.consume,
-    POLARIS_ANDROID_VERIFY: paths.verify,
     POLARIS_ANDROID_CARRIER: paths.carrier,
     POLARIS_ANDROID_COMPONENT: join(paths.work, artifactName),
     POLARIS_ANDROID_RECEIPT: join(paths.work, 'component-receipt.json'),
@@ -66,7 +65,7 @@ export async function prepareAndroid({
   const paths = { go, gomobile: join(tools, 'gomobile'), gobind: join(tools, 'gobind'), ndk, jdk, sdk,
     work: privateDir(join(root, 'android-work')), cache: privateDir(join(root, 'android-cache')),
     source: join(root, 'fork-source'), consume: privateDir(join(root, 'consume-work')),
-    verify: privateDir(join(root, 'verify-work')), carrier: privateDir(join(root, 'final-carrier-work')) };
+    carrier: privateDir(join(root, 'final-carrier-work')) };
   await prepare(paths.source, source);
   emitAndroidInputs(env, paths, source.android.outputName);
   console.log('Formal Android source/tool slots prepared without binding the component');

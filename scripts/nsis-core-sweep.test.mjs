@@ -29,24 +29,21 @@ test('the NSIS Farsi source keeps its staged basename and Windows-only scope', (
   const config = JSON.parse(source('app/product.json'));
   const { customLanguageFiles, languages } = config.bundle.windows.nsis;
   const canonical = 'packaging/nsis-languages/Farsi.nsh';
-  const historical = 'src-tauri/nsis-languages/Farsi.nsh';
   assert.equal(customLanguageFiles.Farsi, '../' + canonical);
   assert.equal(languages.filter(lang => lang === 'Farsi').length, 1);
-  assert.equal(win32.basename(customLanguageFiles.Farsi), win32.basename(historical));
+  assert.equal(win32.basename(customLanguageFiles.Farsi), 'Farsi.nsh');
   const info = lstatSync(root + canonical);
   assert.ok(info.isFile() && info.size > 0);
   // A restrictive checkout umask may make the readable source owner-only.
   if (process.platform !== 'win32') assert.equal(info.mode & 0o111, 0);
   assert.match(source(canonical), /^LangString uninstallBeforeInstalling \$\{LANG_FARSI\} "/mu);
   assert.doesNotMatch(source(canonical), /^LangString (?:installingWebview2|webview2)/mu);
-  for (const path of [canonical, historical]) {
-    const impact = classifyImpact([path]);
-    assert.deepEqual(impact.platforms, ['windows']);
-    assert.equal(impact.kernel, false);
-    assert.equal(impact.android, false);
-    assert.equal(impact.preflight, true);
-    assert.deepEqual(impact.unregisteredScopes, []);
-  }
+  const impact = classifyImpact([canonical]);
+  assert.deepEqual(impact.platforms, ['windows']);
+  assert.equal(impact.kernel, false);
+  assert.equal(impact.android, false);
+  assert.equal(impact.preflight, true);
+  assert.deepEqual(impact.unregisteredScopes, []);
 });
 
 test('actual Windows packaging confs rejects only the retired installer scaffold leaf', () => {
