@@ -38,6 +38,7 @@ use slint::{
 use crate::commands::config::{project_unlocked_ui_view, with_log_view_privacy};
 use crate::commands::vpn::VpnChallengeKey;
 use crate::i18n::{self, Lang};
+use crate::runtime::management_api::{SelectorWriteFence, SELECTOR_WRITE_FENCE};
 use crate::runtime::proxy::runtime_config::api_handoff::ApiRelayEpoch;
 use crate::runtime::proxy::ProxyRuntime;
 use crate::runtime::{
@@ -3443,6 +3444,20 @@ async fn save_displayed_logs(
     .unwrap_or(Some(false))
 }
 
+async fn write_egress_action(
+    fence: Option<&SelectorWriteFence>,
+    current: impl Fn() -> bool,
+    write: impl Future<Output = Result<(), ()>>,
+) -> bool {
+    let _write = match fence {
+        Some(fence) if current() => Some(fence.begin().await),
+        Some(_) => return false,
+        None => None,
+    };
+    // The local writer can wait for a forced-proxy fetch to release its lease.
+    current() && write.await.is_ok()
+}
+
 async fn run_action(
     runtime: &AppRuntime,
     authority: &ConnectionAuthority,
@@ -3459,6 +3474,7 @@ async fn run_action(
         return None;
     }
     let client = authority.source.client(runtime)?;
+    let local_egress_fence = authority.source.is_local().then_some(&SELECTOR_WRITE_FENCE);
     let accepted = match action {
         DashboardAction::CloseConnection(id) => {
             current() && client.close_connection(id.clone()).await.is_ok()
@@ -3508,11 +3524,12 @@ async fn run_action(
                     })
                 });
             selectable
-                && current()
-                && client
-                    .select_outbound(group.clone(), member.clone())
-                    .await
-                    .is_ok()
+                && write_egress_action(
+                    local_egress_fence,
+                    &current,
+                    client.select_outbound(group.clone(), member.clone()),
+                )
+                .await
                 && client
                     .first_groups_snapshot()
                     .await
@@ -3530,8 +3547,12 @@ async fn run_action(
                 .ok()
                 .is_some_and(|status| status.mode_list.contains(mode));
             offered
-                && current()
-                && client.set_clash_mode(mode.clone()).await.is_ok()
+                && write_egress_action(
+                    local_egress_fence,
+                    &current,
+                    client.set_clash_mode(mode.clone()),
+                )
+                .await
                 && client
                     .get_clash_mode_status()
                     .await
@@ -4014,7 +4035,33 @@ mod log_filter_tests {
 
 #[cfg(test)]
 mod presentation_tests {
-    use super::Presentation;
+    use super::{write_egress_action, Presentation, SelectorWriteFence};
+
+    #[tokio::test(start_paused = true)]
+    async fn local_egress_write_rechecks_authority_after_revoking_forced_fetch() {
+        use std::time::Duration;
+
+        let fence = SelectorWriteFence::new();
+        let epoch = fence.stable_epoch().unwrap();
+        let lease = fence.forced_fetch();
+        let authority = Presentation::new();
+        let local = write_egress_action(Some(&fence), || authority.is_current(), async {
+            panic!("revoked authority must not send a local write");
+        });
+        let revoke = async {
+            fence.changed_since(epoch).await;
+            assert!(write_egress_action(None, || true, async { Ok(()) }).await);
+            authority.revoke();
+            drop(lease);
+        };
+        let (written, ()) = tokio::time::timeout(Duration::from_secs(1), async {
+            tokio::join!(local, revoke)
+        })
+        .await
+        .expect("the local writer must announce the write before the fetch releases its lease");
+        assert!(!written);
+        assert!(fence.stable_epoch().is_some());
+    }
 
     #[tokio::test]
     async fn returning_to_the_same_page_does_not_reopen_an_old_presentation() {

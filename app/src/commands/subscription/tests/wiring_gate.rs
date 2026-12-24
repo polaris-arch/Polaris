@@ -1,4 +1,4 @@
-use crate::commands::guard_scan::top_level_fn_body;
+use crate::commands::guard_scan::{match_arm_body, top_level_fn_body};
 use crate::test_support::{crate_code, literal_face, method_body, module_files};
 
 /// **只扫生产正文的剥注释面**。
@@ -236,7 +236,8 @@ fn every_egress_write_passes_the_selector_write_fence() {
     // auto_switch.rs — trait object, probe-graph `proxy-selector` fenced; runtime_config.rs —
     // direct client and graph publication, both fenced; proxy.rs / prerequisite.rs — only the
     // `probe-selector-k` slots; startup.rs — startup self-check before `running`; ts_exit.rs —
-    // restores the configured exit node; proxy_carrier.rs — debug + feature verification carrier.
+    // restores the configured exit node; proxy_carrier.rs — debug + feature verification carrier;
+    // Slint dashboard — only local writes enter the fence, on the verified captured transport.
     const WRITES: [&str; 5] = [
         ".select_outbound(",
         ".set_clash_mode(",
@@ -315,6 +316,18 @@ fn every_egress_write_passes_the_selector_write_fence() {
             "runtime/proxy/ts_exit.rs",
             ".set_tailscale_exit_node(",
             "match client",
+        ),
+        ("slint_extras/dashboard.rs", ".select_outbound(", "client"),
+        ("slint_extras/dashboard.rs", ".set_clash_mode(", "client"),
+        (
+            "slint_extras/dashboard/management.rs",
+            ".select_outbound(",
+            "client",
+        ),
+        (
+            "slint_extras/dashboard/management.rs",
+            ".set_clash_mode(",
+            "client",
         ),
     ];
     // `SingBoxApiClient::connect*` builds a client that can issue any write above. The existing
@@ -406,6 +419,31 @@ fn every_egress_write_passes_the_selector_write_fence() {
     let api = code_of("runtime/management_api.rs");
     assert!(fenced(api, "client.set_clash_mode(mode)"));
     assert!(fenced(api, "client\n                .select_outbound("));
+
+    // The blocking/authority behavior is tested in the dashboard. These two dispatch arms
+    // must use that guard with the fence selected for the local origin only.
+    let dashboard = code_of("slint_extras/dashboard.rs");
+    let action = top_level_fn_body(dashboard, "async fn run_action(");
+    let compact: String = action.split_whitespace().collect();
+    assert!(compact.contains(
+        "letlocal_egress_fence=authority.source.is_local().then_some(&SELECTOR_WRITE_FENCE);"
+    ));
+    for (arm, rpc) in [
+        (
+            "DashboardAction::SelectGroup(group, member) =>",
+            "select_outbound(group.clone(),member.clone())",
+        ),
+        (
+            "DashboardAction::SelectMode(mode) =>",
+            "set_clash_mode(mode.clone())",
+        ),
+    ] {
+        let arm = match_arm_body(&action, arm, "DashboardAction::");
+        let compact: String = arm.split_whitespace().collect();
+        assert!(compact.contains(&format!(
+            "write_egress_action(local_egress_fence,&current,client.{rpc}"
+        )));
+    }
 
     let auto = code_of("runtime/proxy/auto_switch.rs");
     for call in [
