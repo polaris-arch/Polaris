@@ -10,7 +10,7 @@ import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyPackagedRelease } from './desktop-core/release-consumer.mjs';
-import { verifyRetiredBrandSource } from './retired-brand-source.mjs';
+import { verifyBrandSource } from './brand-source.mjs';
 import { readDesktopAppVersion, verifyDesktopAppVersion } from './lib/desktop-app-version.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -87,7 +87,7 @@ async function main() {
   if (process.argv.length !== 3 || leg?.host !== process.platform) {
     throw Error('Usage: --platform=linux|win on a Linux host, --platform=mac-arm64 on a macOS host');
   }
-  verifyRetiredBrandSource(root);
+  verifyBrandSource(root);
   const bundleConfig = JSON.parse(readFileSync(join(root, 'app/product.json'), 'utf8'));
   verifyDesktopAppVersion(readDesktopAppVersion(root), bundleConfig);
   const env = { ...process.env, CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16' };

@@ -159,11 +159,13 @@ export function verifyAppImageMembers(artifact, expected, unsquashfs = 'unsquash
   const retired = members
     .filter(line => /^squashfs-root\/usr\/lib(?:64|exec)?\//.test(line))
     .find(line => line.split('/').some(isRetiredWebComponent));
-  if (retired) throw Error('AppImage contains a retired WebKit or media component: ' + retired);
+  if (retired) throw Error('AppImage contains a WebKit component: ' + retired);
   const work = mkdtempSync(join(tmpdir(), 'polaris-appimage-payload-'));
   try {
     const extracted = join(work, 'payload');
-    const run = spawnSync(unsquashfs, [
+    // Read the archive modes literally inside this private mkdtemp directory.
+    // Keep the caller's umask and pass all paths as arguments, never as shell text.
+    const run = spawnSync('/bin/sh', ['-c', 'umask 000; exec "$@"', 'sh', unsquashfs,
       '-no-progress', '-processors', '1', '-no-wildcards', '-offset', String(offsets[0]),
       '-d', extracted, artifact, ...Object.keys(expected),
     ], { encoding: 'utf8', maxBuffer: 1024 * 1024 });
@@ -181,7 +183,7 @@ export function verifyAppImageMembers(artifact, expected, unsquashfs = 'unsquash
 }
 
 function isRetiredWebComponent(name) {
-  return linuxWebKitLibrary(name) || ['libgsttauriasset.so', 'webkit2gtk-4.1', 'WebKitNetworkProcess', 'WebKitWebProcess',
+  return linuxWebKitLibrary(name) || ['webkit2gtk-4.1', 'WebKitNetworkProcess', 'WebKitWebProcess',
     'libwebkit2gtkinjectedbundle.so'].includes(name);
 }
 

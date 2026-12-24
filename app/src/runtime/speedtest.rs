@@ -1812,7 +1812,7 @@ pub const fn is_temp_core_superseded(
     gen_now != gen0 || running || starting
 }
 
-/// **临时核测量编排核**（测量 / 事件发射 / 让位三个 I/O 面**全部注入** ⇒ 无 `AppHandle`、无进程、
+/// **临时核测量编排核**（测量 / 事件发射 / 让位三个 I/O 面**全部注入** ⇒ 无进程、
 /// 不碰宿主网络、可单测）。
 ///
 /// # 调度形态：**滑动窗口**（≤`concurrency` 在飞，回来一个补一个）
@@ -2584,7 +2584,7 @@ impl TempCoreSession {
     /// - `nodes`：[`plan_temp_core_with_utls_policy`] 裁出的可测节点（保序）；空 → 调用方不该进来（此处防御性返 `Ran` 空）。
     /// - `superseded`：让位判据（生产 = [`is_temp_core_superseded`] 闭包，见模块文档）。
     /// - `measure`：按端口量 warm-TTFB（命令层注入，复用与主核路径**同一个**测量口径 ⇒ 两条腿的数值可比）。
-    /// - `emit`：逐节点事件 + 心跳 + 终态（命令层注入 `AppHandle::emit`）。
+    /// - `emit`：逐节点事件 + 心跳 + 终态。
     ///
     /// # 为什么要分批（T1-R1 的本体）
     ///

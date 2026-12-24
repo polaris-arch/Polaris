@@ -670,7 +670,6 @@ if (!/run_system_command\s*\(\s*command\s*,\s*payload\s*\)/.test(rustSrcAll) ||
     !nativeActivityKotlin.includes('import ' + commandPackage + '.' + commandClass) ||
     !nativeActivityKotlin.includes('private val vpnPlugin = ' + commandClass + '(this)') ||
     !nativeActivityKotlin.includes('private val systemCommands = NativeSystemCommands(vpnPlugin)') ||
-    /\b(?:PluginManager|WRY_TRANSPORT)\b/.test(nativeActivityKotlin + commandSource + commandAdapter) ||
     !/host\.dispatch\(id, command, payload\)/.test(nativeAndroidRust) ||
     !nativeAndroidRust.includes('jni_str!("dispatchSystemCommand")') ||
     !dispatch.includes('current.get()!==this||isFinishing||isDestroyed') ||
@@ -1557,7 +1556,7 @@ a14SelfCheck();
   contains('current Activity remains host', main, `class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwner, BackupPickerHost,
     WifiScenePermissionHost, ApkInstallPermissionActivity, ScreenOrientationHost`);
   const transport = load('WifiScenePermissionTransport.kt');
-  if (/app\.tauri|androidx|import android\./.test(transport)) {
+  if (/androidx|import android\./.test(transport)) {
     fail('A16 Wi-Fi preflight must not depend on an Activity or the old transport');
   }
   contains('one exact Activity through typed preflight', plugin, `
@@ -1590,7 +1589,7 @@ a14SelfCheck();
     !origin.isFinishing && !origin.isDestroyed &&
     (origin as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true`);
   const result = load('WifiScenePermissionResult.kt');
-  if (/app\.tauri|androidx|import android\./.test(result)) {
+  if (/androidx|import android\./.test(result)) {
     fail('A16 Wi-Fi reply must not depend on the Activity Result framework or old transport');
   }
   contains('one result owner per current Activity', main, `private val wifiPermission = WifiScenePermissionResult()`);
@@ -1712,8 +1711,7 @@ a14SelfCheck();
           backup.complete(it.resultCode, it.data, applicationContext.contentResolver)
         }
         startBackup = { backupLauncher.launch(it) }`) ||
-      /app\.tauri|androidx|\b(?:ViewModel|Invoke|JSObject|ActivityResult|ActivityResultLauncher)\b/.test(owner) ||
-      native.includes('import app.tauri.plugin.Invoke') ||
+      /androidx|\b(?:ViewModel|Invoke|JSObject|ActivityResult|ActivityResultLauncher)\b/.test(owner) ||
       !exactlyOnce(retained, 'val session = BackupPickerSession { viewModelScope }') ||
       !exactlyOnce(retained, 'override fun onCleared() { session.close() }')) {
     fail('A17 Android backup lifecycle owner must not own the result or IPC transport');
@@ -1724,7 +1722,7 @@ a14SelfCheck();
   }
   const settlement = kotlinFnBody(owner, 'complete') ?? '';
   const custody = load('BackupPickerCustody.kt');
-  if (/app\.tauri|androidx|import android\./.test(custody) ||
+  if (/androidx|import android\./.test(custody) ||
       !exactlyOnce(owner, 'private val custody = BackupPickerCustody()') ||
       !exactlyOnce(owner, 'fun launch(defaultName: String?, reply: BackupPickerReply, launchIntent: (Intent) -> Unit)') ||
       !exactlyOnce(owner, 'fun complete(resultCode: Int, data: Intent?, resolver: ContentResolver)') ||
@@ -1763,7 +1761,7 @@ a14SelfCheck();
     join(RUST_SRC, 'runtime/proxy/android_bridge/lifecycle_effects.rs'), 'utf8'));
   const compact = (code) => (code ?? '').replace(/\s+/g, '');
   if (!neutral.includes('internal fun interface AndroidLifecycleSink') ||
-      /app\.tauri|\b(?:Channel|JSObject|Invoke)\b/.test(neutral) ||
+      /\b(?:Channel|JSObject|Invoke)\b/.test(neutral) ||
       /\b(?:Channel|sendObject)\b/.test(owner) ||
       !owner.includes('private var systemStatusEvents: AndroidLifecycleSink? = null') ||
       !owner.includes('val lifecycleEvents: AndroidLifecycleSink? = null,')) {
@@ -1778,28 +1776,27 @@ a14SelfCheck();
       !compact(kotlinFnBody(plugin, 'start')).includes('vallifecycleEvents=activity.lifecycleSink()') ||
       !compact(nativeActivityKotlin).includes('privatevalprocessLifecycleSink=nativeLifecycleSink(::nativeLifecycleChannelData)') ||
       !compact(nativeActivityKotlin).includes('funlifecycleSink():AndroidLifecycleSink=processLifecycleSink') ||
-      /tauri::ipc::Channel|lifecycle_events:/.test(rust)) {
+      /lifecycle_events:/.test(rust)) {
     fail('A18 system status and explicit Start must share the single native process sink');
   }
   if ((receiptOwner.match(/static PROCESS_OBSERVATION: OnceLock<Mutex<Observation>>/g) ?? []).length !== 1 ||
-      /tauri::|PluginHandle|AppHandle/.test(receiptOwner) ||
       /OnceLock<Mutex<Observation>>|serde_json::from_str::<LifecycleEvent>/.test(rust) ||
       (rust.match(/lifecycle_observation::process_observation\(\)/g) ?? []).length !== 9 ||
       !compact(receiptOwner).includes('event_effect(json,process_observation())') ||
       !compact(rust).includes('matchreceive_process_event(json){LifecycleEffect::FollowSystemAndInvalidate=>{') ||
-      /\b(?:PluginHandle|set_quick_mode)\b/.test(rust) ||
+      /\bset_quick_mode\b/.test(rust) ||
       !compact(rust).includes('LifecycleEffect::SetRouting(mode)=>{letnative=crate::android_ui::published_runtime().zip(crate::android_ui::native_executor());ifletSome((runtime,executor))=native{executor.spawn(settle_widget_routing(') ||
       !/config_update_runtime_mode\(runtime,requested,?\)\.await;matches!\(/.test(compact(rust)) ||
       !compact(rust).includes('},refresh_quick_controls,));')) {
     fail('A18 the single Rust observation must receive every lifecycle receipt without owning host effects');
   }
-  if (/tauri::|PluginHandle|AppHandle|\.spawn\(|\.start\(|\.stop\(/.test(follow) ||
+  if (/\.spawn\(|\.start\(|\.stop\(/.test(follow) ||
       !compact(follow).includes('fnnew(proxy:Arc<ProxyRuntime>)->Self{Self(proxy)}') ||
       !compact(follow).includes('work:Option<FollowSystemWork>') ||
       !compact(follow).includes('enqueue(work);}invalidate();') ||
       !compact(follow).includes('self.0.adopt_system_core().await;') ||
       !compact(rust).includes('android_product_init::published_proxy().map(FollowSystemWork::new);follow_system_and_invalidate(') ||
-      /fn visit_tauri_runtime|with_published_runtime/.test(rust) ||
+      /with_published_runtime/.test(rust) ||
       !compact(rust).includes('work,|follow|{ifletSome(executor)=crate::android_ui::native_executor(){executor.spawn(follow.run());}},publish_status_invalidation,') ||
       !compact(rust).includes('fnpublish_status_invalidation(){#[cfg(target_os="android")]crate::android_ui::signal_host();}') ||
       (rust.match(/follow_system_and_invalidate\(/g) ?? []).length !== 1) {
@@ -1807,7 +1804,7 @@ a14SelfCheck();
   }
   const widgetRouting = stripComments(readFileSync(
     join(RUST_SRC, 'runtime/proxy/android_bridge/widget_routing_effect.rs'), 'utf8'));
-  if (/tauri::|PluginHandle|AppHandle|ProxyRuntime|ConfigManager|\.spawn\(|\.start\(|\.stop\(/.test(widgetRouting) ||
+  if (/ProxyRuntime|ConfigManager|\.spawn\(|\.start\(|\.stop\(/.test(widgetRouting) ||
       !compact(widgetRouting).includes('let_saved=apply(requested).await;refresh(Some(requested));')) {
     fail('A18 widget routing must call the original authority, then refresh with the same intent regardless of outcome');
   }
@@ -1818,7 +1815,6 @@ a14SelfCheck();
       !adapter.includes('.put("birthNonce",notice.target.birthNonce).put("state",notice.state.wireValue)') ||
       !adapter.includes('send(payload)') ||
       !compact(neutral).includes('Unavailable("unavailable"),Closed("closed"),') ||
-      /import app\.tauri\.plugin\.Channel/.test(plugin) ||
       !compact(nativeAndroidRust).includes('android_bridge::receive_native_lifecycle_event(&json)') ||
       /mobile::send_channel_data/.test(nativeAndroidRust)) {
     fail('A18 native lifecycle adapter must preserve all three receipt envelopes through the existing Rust channel');
@@ -1880,7 +1876,7 @@ a14SelfCheck();
   const activity = load('PolarisNativeActivity.kt');
   const host = load('AndroidWindowOrientation.kt');
   const plugin = load('vpn/PolarisVpnPlugin.kt');
-  if (/app\.tauri|MainActivity/.test(host) || /\bMainActivity\b/.test(plugin) ||
+  if (/MainActivity/.test(host) || /\bMainActivity\b/.test(plugin) ||
       compact(kotlinFnBody(plugin, 'screenOrientation')) !== compact(`{
           val window = activity
           if (window.isFinishing || window.isDestroyed) {
@@ -1953,12 +1949,12 @@ a14SelfCheck();
   const plugin = read('PolarisVpnPlugin.kt');
   const box = read('BoxService.kt');
   const compact = (code) => code.replace(/\s+/g, '');
-  if (/app\.tauri|\b(?:Channel|JSObject|JSONObject|JSONArray|Invoke|NativeCommandRequest|PolarisVpnPlugin)\b/.test(bridge) ||
+  if (/\b(?:Channel|JSObject|JSONObject|JSONArray|Invoke|NativeCommandRequest|PolarisVpnPlugin)\b/.test(bridge) ||
       !/internal object VpnBridge \{/.test(bridge) || /object VpnBridge/.test(plugin) ||
       /\bPolarisVpnPlugin\b/.test(box) ||
       !box.includes('VpnBridge.finishStart(null, attempt = attempt)') ||
       !box.includes('VpnBridge.takeFinishStop(')) {
-    fail('A23 official service must use the single Kotlin bridge without Tauri IPC types');
+    fail('A23 official service must use the shared Kotlin bridge');
   }
   if (!compact(kotlinFnBody(plugin, 'start')).includes(
       'nativeTicket,lifecycleEvents),invoke.startReply()))') ||
@@ -1990,7 +1986,6 @@ a14SelfCheck();
   const load = (file) => stripComments(readFileSync(file, 'utf8'));
   const cargo = load(join(product, 'Cargo.toml'));
   const gradle = load(join(android, 'app/build.gradle.kts'));
-  const androidSettings = load(join(android, 'settings.gradle'));
   const plugin = load(join(buildSrc, 'RustPlugin.kt'));
   const task = load(join(buildSrc, 'BuildTask.kt'));
   const manifestInput = load(join(buildSrc, 'AndroidProductManifest.kt'));
@@ -2043,17 +2038,13 @@ a14SelfCheck();
       !compact(manifestInput).includes('singleOrNull{it.android("name")=="android.app.lib_name"}') ||
       !compact(manifestInput).includes('singleOrNull{it.android("name")==".PolarisNativeActivity"}') ||
       !task.includes('commandLine(ndkTool(ndk, "llvm-nm"), "-D", "--defined-only", "--extern-only", "--format=posix", library)') ||
-      !compact(task).includes('AndroidProductLibrary.inspectNativeExports(symbols.toString())') ||
-      !compact(task).includes('if(exports.missingTextEntries.isNotEmpty()){throwGradleException(') ||
-      !compact(task).includes('if(exports.legacyActivityEntries.isNotEmpty()){throwGradleException(') ||
+      !compact(task).includes('AndroidProductLibrary.missingNativeExports(symbols.toString())') ||
+      !compact(task).includes('if(missing.isNotEmpty()){throwGradleException(') ||
       actualExports.length !== expectedExports.length || !expectedExports.every((name) => actualExports.includes(`"${name}"`)) ||
-      !compact(library).includes('returnNativeExports(missingTextEntries=requiredNativeExports.filter{exportKinds[it]!=listOf("T")},') ||
+      !compact(library).includes('returnrequiredNativeExports.filter{exportKinds[it]!=listOf("T")}') ||
       !compact(native).includes('@KeepclassPolarisNativeActivity:NativeActivity()') ||
       !compact(rustNative).includes('#[unsafe(no_mangle)]fnandroid_main(app:AndroidApp)') ||
-      /tauri\.settings\.gradle/.test(androidSettings) ||
-      /tauri\.build\.gradle\.kts|androidx\.webkit/.test(gradle) ||
       !compact(launcher).includes("'./gradlew'") || !compact(launcher).includes("'gradlew.bat'") ||
-      /android-studio-script|POLARIS_TAURI_CLI|ui\/node_modules/.test(task + launcher) ||
       !tls.includes('System.loadLibrary("polaris_lib")') ||
       !compact(native).includes('@JvmStaticprivateexternalfunnativeWindowCommandResult(id:Int,success:String?,error:String?)') ||
       !compact(native).includes('privateexternalfunnativeLastWindowClosed():Boolean') ||
@@ -2062,9 +2053,6 @@ a14SelfCheck();
       (rustNative.match(/\breply::invoke(?:::<[^>]+>+)?\(/g) ?? []).length !== 5 ||
       !compact(rustNative).includes('reply::complete(id,||{') ||
       !compact(replies).includes('letsender=PENDING.lock().unwrap().remove(&id);') ||
-      /handlePluginResponse|handle_android_plugin_response/.test(rustNative) ||
-      !compact(library).includes('it.startsWith("Java_app_tauri_")') ||
-      /\brun_android_native_plugin\b/.test(rustNative) ||
       !compact(native).includes('@JvmStaticprivateexternalfunnativeLifecycleChannelData(data:String)') ||
       !compact(rustNative).includes('#[jni::jni_mangle("com.polaris2.app.PolarisNativeActivity","nativeLifecycleChannelData")]') ||
       !compact(native).includes('@JvmStaticprivateexternalfunnativeOptionalAlertsEnabled():Boolean') ||

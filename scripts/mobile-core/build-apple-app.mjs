@@ -11,7 +11,7 @@ import { appleLink, inspectAppleCarrier, materializeAppleResources, TAILNET_POLI
 import { createNativeRunner, nativeCapacity, nativeEnvironment, privateDir, progressWrite } from './native-runner.mjs';
 import { resolveAppleDeveloper } from './producer.mjs';
 import { pinned } from './source-admission.mjs';
-import { verifyRetiredBrandSource } from '../retired-brand-source.mjs';
+import { verifyBrandSource } from '../brand-source.mjs';
 import { observeTLS, writeReceipt } from './apple-admission.mjs';
 
 const SCRIPT_ROOT = join(ROOT, 'scripts/mobile-core');
@@ -155,7 +155,7 @@ async function main() {
     simulator: { type: 'boolean' },
   } });
   demand(REQUIRED.every(name => args[name]), 'explicit source, tools, work and cache are required');
-  verifyRetiredBrandSource(ROOT);
+  verifyBrandSource(ROOT);
   demand(process.platform === 'darwin', 'Apple App producer requires the selected Mac host');
   demand(args['simulator-arch'] === undefined || args['simulator-arch'] === 'arm64', 'unsupported simulator architecture');
   const slot = args.simulator ? 'sim-arm64' : 'device-arm64';

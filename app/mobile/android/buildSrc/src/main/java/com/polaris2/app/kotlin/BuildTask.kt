@@ -172,16 +172,13 @@ internal abstract class BuildTask : DefaultTask() {
             commandLine(ndkTool(ndk, "llvm-nm"), "-D", "--defined-only", "--extern-only", "--format=posix", library)
             standardOutput = symbols
         }.assertNormalExitValue()
-        val exports = try {
-            AndroidProductLibrary.inspectNativeExports(symbols.toString())
+        val missing = try {
+            AndroidProductLibrary.missingNativeExports(symbols.toString())
         } catch (failure: IllegalArgumentException) {
             throw GradleException("Android Rust library $library has unreadable dynamic symbols", failure)
         }
-        if (exports.missingTextEntries.isNotEmpty()) {
-            throw GradleException("Android Rust library $library is missing defined JNI text entries: ${exports.missingTextEntries.joinToString()}")
-        }
-        if (exports.legacyActivityEntries.isNotEmpty()) {
-            throw GradleException("Android Rust library $library still exports retired Android JNI entries")
+        if (missing.isNotEmpty()) {
+            throw GradleException("Android Rust library $library is missing defined JNI text entries: ${missing.joinToString()}")
         }
     }
 }

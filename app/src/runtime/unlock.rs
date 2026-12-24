@@ -269,7 +269,7 @@ pub trait UnlockEventSink {
     /// [`UnlockRuntime::self_run_token_current`] 复核：token 已被后续 invalidate 顶掉 → 让位（不跑），
     /// 只有最后一次 invalidate 排的那一轮真正开跑。这就是「短时间内多次 invalidate 只跑一轮」。
     ///
-    /// 默认实现 no-op：单测用的记录型 sink 无需真跑网络（也拿不到 `AppHandle`）。
+    /// 默认实现 no-op：单测用的记录型 sink 无需真跑网络。
     fn schedule_self_run(&self, token: u64) {
         let _ = token;
     }

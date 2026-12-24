@@ -621,8 +621,7 @@ test('Windows package native producer binds only the first Cargo compilation', (
   const state = { cargo: { target } }, argv = [...build, '--target', target];
   releaseArguments(state, argv);
   for (const args of [build, argv.slice(0, -1), [...argv, '--release'], [...argv, '--target', target], [...argv, '--frozen'],
-    ['build', '--locked', '--offline', '--bins', '--release', '--message-format=json',
-      '--features', 'tauri/custom-protocol', '--target', target], ['bundle', '--target', target]]) {
+    [...argv, '--all-features'], ['bundle', '--target', target]]) {
     assert.throws(() => releaseArguments(state, args), /foreign native Cargo release arguments/);
   }
 });

@@ -131,7 +131,7 @@ export function paxRecords(fields) {
 export function copyPackagingSource(original, root) {
   mkdirSync(join(root, 'scripts'), { recursive: true });
   for (const dir of ['desktop-core', 'lib']) cpSync(join(original, 'scripts', dir), join(root, 'scripts', dir), { recursive: true, filter: p => !p.includes('__pycache__') && !p.includes('node_modules') });
-  for (const name of ['verify-packaging.mjs', 'postprocess-appimage.mjs', 'release-assets.mjs', 'retired-brand-source.mjs']) {
+  for (const name of ['verify-packaging.mjs', 'postprocess-appimage.mjs', 'release-assets.mjs', 'brand-source.mjs']) {
     copyFileSync(join(original, 'scripts', name), join(root, 'scripts', name));
   }
   mkdirSync(join(root, 'packaging'), { recursive: true });

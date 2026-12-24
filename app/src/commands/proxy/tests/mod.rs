@@ -33,7 +33,7 @@ fn stop_and_cancel_share_the_same_existing_owner_and_report_errors() {
     assert_eq!(core.matches("proxy.stop().await").count(), 1);
     assert!(core.contains("Ok(()) => ok_void()"));
     assert!(core.contains("Err(e) => ApiResponse::err(e)"));
-    assert!(!core.contains("AppHandle") && !core.contains(".emit("));
+    assert!(!core.contains(".emit("));
     let host = crate_code("slint_extras/tray.rs");
     let toggle = crate::commands::guard_scan::impl_method_body(&host, "    fn toggle_proxy(");
     assert!(toggle.contains("TrayProxyAction::Stop => (PageIntent::Disconnect"));

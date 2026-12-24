@@ -1666,8 +1666,6 @@ fn confirm_request_carries_the_program_dir_only_for_the_portable_leg() {
 /// 内核若还在跑，被占用的文件会被跳过，目录里就是新旧混装。故次序是
 /// 「告知 → 退出准备门（停核）→ 打开 → 提交退出」，这里按调用点位置钉住。
 ///
-/// 控制流位置在单测里构造不出两端（`AppHandle` / `State`），故扫源码。
-///
 /// 变异：把 `open_portable_update(` 那次调用挪到 `prepare_desktop_exit` 之前 ⇒ 本条红。
 #[cfg(target_os = "linux")]
 #[test]

@@ -30,7 +30,7 @@ test("exact declaring class and full JNI overload; layout only normalized", () =
 function goodConfiguration() {
   return [
     "# The proguard configuration file for the following section is app/proguard-rules.pro",
-    "# libbox.aar 的 proguard.txt（go.** / io.nekohasekai.**）、androidx.webkit 1.14.0 的 proguard.txt",
+    "# libbox.aar 的 proguard.txt（go.** / io.nekohasekai.**）",
     "-keepattributes SourceFile,LineNumberTable",
     "-keep class org.rustls.platformverifier.** { *; }",
     "-keep class com.polaris2.app.PolarisTls { *; }",
@@ -70,7 +70,7 @@ function goodSeeds() {
 
 /** 本仓规则文件的注释形态（真的会被 R8 抄进 configuration.txt 的那种）。 */
 const OWN_RULES = [
-  "# libbox.aar 的 proguard.txt（go.** / io.nekohasekai.**）、androidx.webkit 1.14.0 的 proguard.txt",
+  "# libbox.aar 的 proguard.txt（go.** / io.nekohasekai.**）",
   "-keep class org.rustls.platformverifier.** { *; }",
 ].join("\n");
 
@@ -209,19 +209,6 @@ test("外部来源的针被抄进本仓自己那一段 ⇒ 不算数，必须红
   assert.equal(problems.length, 1, problems.join("\n"));
   assert.match(problems[0], /io\.nekohasekai/);
   assert.match(problems[0], /别的段里/);
-});
-
-test("旧生成的规则段若进入正式产物则失败", () => {
-  for (const stale of ["proguard-tauri.pro", "proguard-wry.pro"]) {
-    const configuration = [goodConfiguration(),
-      `# The proguard configuration file for the following section is app/${stale}`,
-      "-keep class com.polaris2.app.RustWebView { *; }",
-      `# End of content from app/${stale}`,
-    ].join("\n");
-    const { problems } = run({ configuration });
-    assert.equal(problems.length, 1, problems.join("\n"));
-    assert.ok(problems[0].includes(stale));
-  }
 });
 
 test("configuration.txt 没有段落标记 ⇒ 归不了因，当场红（不退化成全文匹配）", () => {

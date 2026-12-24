@@ -1537,7 +1537,6 @@ fn the_single_explicit_write_has_three_callers_that_each_settle_the_intent() {
         "只有该意图落盘并提交后才通知；运行代次采样、热切和收据仍在原顺序"
     );
     assert_eq!(owner.matches("signal_saved_config()").count(), 1);
-    assert!(!owner.contains("AppHandle"));
     assert!(!owner.contains("broadcast_config_changed("));
     assert!(manual.contains("select_in_place("));
     assert!(

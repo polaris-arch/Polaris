@@ -60,8 +60,7 @@ async fn actual_bound_unlock_sink_publishes_under_main_fence_without_reentry() {
         epoch: unlock.epoch(),
     };
     let enqueued = EnqueueSink::default();
-    // The real production wrapper and its with_current_commit implementation, with only
-    // the final broadcast enqueue substituted: no AppHandle/native runtime is needed.
+    // Keep the production commit guard and capture the final broadcast.
     let sink = BoundUnlockSink {
         sink: &enqueued,
         guard: &guard,

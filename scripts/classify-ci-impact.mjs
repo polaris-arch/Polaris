@@ -592,11 +592,6 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: '窗口和托盘使用的原生 PNG 图标。',
   },
-  'src-tauri/icons/': {
-    kernel: false,
-    platforms: ALL,
-    why: '打包入口禁止重新引入已退役的品牌和托盘图源。',
-  },
   'app/src/deb_removal.rs': {
     kernel: false,
     platforms: Object.freeze(['linux']),
@@ -634,12 +629,6 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
   'packaging/windows/': {
     kernel: false, platforms: Object.freeze(['windows']), android: false,
     why: 'Windows 原生安装、升级和卸载行为。',
-  },
-  'src-tauri/nsis-installer.nsi': {
-    kernel: false,
-    platforms: Object.freeze(['windows']),
-    android: false,
-    why: 'Windows 安装器预检禁止旧脚手架重新入库。',
   },
   'packaging/nsis-languages/Farsi.nsh': {
     kernel: false,
@@ -812,9 +801,8 @@ const SHARED_PACKAGE_PATHS = new Set([
   // 它挂了整条打包链就编不出 singbox-grpc。2026-08-30 前它不在任何表里 = 同一 fail-open。
   'scripts/fetch-protoc.mjs',
   'scripts/verify-packaging.mjs',
-  // Shared R01 source gate; ui/public/ is deliberately not broadly classified.
-  'scripts/retired-brand-source.mjs',
-  'ui/public/polaris-logo.svg',
+  // Shared brand source and its package inputs.
+  'scripts/brand-source.mjs',
   'assets/branding/polaris-logo.svg',
   'assets/branding/space-grotesk/space-grotesk-var.ttf',
   // Both manifests are compiled into the native node display.
@@ -941,7 +929,7 @@ export function classifyImpact(rawPaths, { forceFull = false } = {}) {
       addAll();
       continue;
     }
-    if (SHARED_PACKAGE_PATHS.has(path) || /^assets\/branding\/apps\/[^/]+\.svg$/.test(path)) {
+    if (SHARED_PACKAGE_PATHS.has(path) || /^assets\/branding\/(?:apps|tray)\/[^/]+\.svg$/.test(path)) {
       addAll();
       continue;
     }

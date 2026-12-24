@@ -38,22 +38,15 @@ internal object AndroidProductLibrary {
         "Java_com_polaris2_app_PolarisTls_initPlatformVerifier",
     )
 
-    data class NativeExports(val missingTextEntries: List<String>, val legacyActivityEntries: List<String>)
-
     private val posixSymbol = Regex("""^(\S+)\s+([A-Za-z?])(?:\s+[0-9A-Fa-f]+){1,2}$""")
 
     /** Inspect the exact defined, external dynamic symbols of the reused library. */
-    fun inspectNativeExports(definedSymbols: String): NativeExports {
+    fun missingNativeExports(definedSymbols: String): List<String> {
         val exportKinds = definedSymbols.lineSequence().map(String::trim).filter(String::isNotEmpty)
             .map { row ->
                 val fields = requireNotNull(posixSymbol.matchEntire(row)) { "Malformed POSIX dynamic symbol row" }
                 fields.groupValues[1] to fields.groupValues[2]
             }.groupBy({ it.first }, { it.second })
-        return NativeExports(
-            missingTextEntries = requiredNativeExports.filter { exportKinds[it] != listOf("T") },
-            legacyActivityEntries = exportKinds.keys.filter {
-                it.startsWith("Java_com_polaris2_app_Rust_on") || it.startsWith("Java_app_tauri_")
-            },
-        )
+        return requiredNativeExports.filter { exportKinds[it] != listOf("T") }
     }
 }

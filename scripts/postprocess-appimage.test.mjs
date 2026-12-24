@@ -38,13 +38,12 @@ test('AppImage readback accepts native libraries and refuses each retired web me
   for (const file of [
     'usr/lib/libwebkit2gtk-4.1.so.0.14', 'usr/lib/libjavascriptcoregtk-4.1.so.0',
     'usr/libexec/WebKitWebProcess', 'usr/lib64/WebKitNetworkProcess',
-    'usr/lib/Polaris/gstreamer-1.0/libgsttauriasset.so',
   ]) {
     const path = join(appDir, file);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, file);
     assert.throws(() => verifyAppImageMembers(packFixture(work, appDir), expected),
-      { message: 'AppImage contains a retired WebKit or media component: squashfs-root/' + file });
+      { message: 'AppImage contains a WebKit component: squashfs-root/' + file });
     rmSync(path);
   }
 });
@@ -371,7 +370,8 @@ function seedCoreFixture(root, appDir) {
   const target = join(appDir, APPIMAGE_CORE_MEMBER);
   mkdirSync(dirname(source), { recursive: true });
   mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(source, 'verified-core-seed', { mode: 0o755 });
+  writeFileSync(source, 'verified-core-seed');
+  chmodSync(source, 0o755);
   writeFileSync(target, 'linuxdeploy-changed-core', { mode: 0o700 });
   const cronet = cronetFixture('linux');
   writeFileSync(join(dirname(source), 'libcronet.so'), cronet, { mode: 0o755 });

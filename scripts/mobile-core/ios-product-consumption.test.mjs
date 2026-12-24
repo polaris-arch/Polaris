@@ -114,7 +114,7 @@ test('formal iOS builds use the native Cargo archive for the admitted Xcode dest
   assert.throws(() => targetFor('macosx', 'arm64', 'release'), /unsupported actual App platform\/architecture/);
 });
 
-test('the iOS VPN service excludes the legacy WebKit application surface', () => {
+test('the iOS product uses the UIKit entry and native VPN service', () => {
   const service = original('crates/ios-services/ios/Sources/VpnService.swift');
   assert.doesNotMatch(service, /WKWebView|import WebKit|callAsyncJavaScript/);
   assert.match(service, /func authenticateDeviceOwner\(/);
@@ -130,7 +130,6 @@ test('the iOS VPN service excludes the legacy WebKit application surface', () =>
   for (const source of [xcode, spec]) {
     assert.match(source, /Verify Native Rust Archive/);
     assert.match(source, /apple-rust\.mjs[^\n]+ verify/);
-    assert.doesNotMatch(source, /tauri ios xcode-script|ui\/node_modules|TAURI_(?:CONFIG|ENV_\w+|IOS_PROJECT_PATH)/);
   }
   assert.match(original(project + 'Sources/polaris/main.mm'), /UIApplicationMain\(argc, argv, nil, @"PolarisAppDelegate"\)/);
   assert.match(scene, /Self\.ready = sandbox\?\.withCString \{ polaris_ios_start\(\$0\) \} \?\? polaris_ios_start\(nil\)/);

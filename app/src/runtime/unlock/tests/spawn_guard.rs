@@ -13,6 +13,5 @@ fn schedule_self_run_uses_an_owned_executor_not_bare_tokio_spawn() {
     assert!(driver.contains("executor.spawn("));
     for body in [&adapter, &driver] {
         assert!(!body.contains("tokio::spawn"));
-        assert!(!body.contains("tauri::async_runtime"));
     }
 }

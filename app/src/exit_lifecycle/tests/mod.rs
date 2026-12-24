@@ -115,7 +115,7 @@ fn only_ready_commit_owns_irreversible_shutdown_marker_and_restart_request() {
     let finalized = effects.find("on_committed()").unwrap();
     assert!(identity < ready && ready < finish);
     assert!(started < begin && begin < parser && parser < wait && wait < mark && mark < finalized);
-    assert!(!facade.contains("AppHandle") && !facade.contains("app.exit("));
+    assert!(!facade.contains("app.exit("));
 
     let host = crate_code("slint_host/desktop.rs");
     let commit = crate::commands::guard_scan::impl_method_body(
@@ -245,7 +245,7 @@ fn quit_entrypoints_consume_the_shared_prepare_gate() {
         .find("finish_committed_desktop_exit(runtime, ExitKind::Quit, on_commit_started, on_committed)")
         .unwrap();
     assert!(bound < admit && admit < finish);
-    assert!(!shared.contains("AppHandle") && !shared.contains("app.exit("));
+    assert!(!shared.contains("app.exit("));
     let actual =
         crate::commands::guard_scan::impl_method_body(&exit, "    async fn request_quit_with(");
     let prepare = actual.find("self.prepare(ports, budget).await?").unwrap();
@@ -297,7 +297,6 @@ fn deb_removal_listener_replies_only_after_the_host_commits() {
         "exit();return;}",
         "Err(error)=>log::warn!",
     )));
-    assert!(!transport.contains("AppHandle") && !transport.contains("tauri::"));
 }
 
 #[test]

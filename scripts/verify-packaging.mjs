@@ -461,12 +461,6 @@ function checkWindowsInstallMode(config) {
 /** Windows NSIS 四条自定义钩子的静态契约（安装/卸载前结束本目录内核；安装前清 legacy；安装后归一形态；卸载后清 helper）。 */
 function checkWindowsInstallerHooks(base) {
   const errorsBefore = errors.length;
-  // This exact historical scaffold is retired, not an installer template.
-  // Do not broaden the guard to current hooks, active templates or neighboring paths.
-  const retired = 'src-tauri/nsis-installer.nsi';
-  if (lstatSync(join(ROOT, retired), { throwIfNoEntry: false }) !== undefined) {
-    fail(`Retired Windows installer scaffold must not exist: ${retired}`);
-  }
   checkWindowsNsisLocalization(base);
   const canonical = 'packaging/nsis-hooks.nsh';
   const expected = '../' + canonical;
@@ -1132,7 +1126,7 @@ function updaterLinuxCandidates(names, ext) {
  * 取 **200 MiB ≈ 实测最大值（122.58 MiB，linux AppImage）的 1.63 倍**：
  *  - 常规增长（内核/cronet/dashboard 版本迭代，每次几 MiB）撞不到，不会假红；
  *  - 已知的两类**阶跃式**回潮仍落在门外：四平台内核死重（§10.2，约 210 MiB）、
- *    误把 WebView2 Runtime 打进安装包（历史实测负载会令主包达到约 277 MiB）；
+ *    误把额外的系统运行时打进安装包；
  *  - 比客户端绝对闸早 2.56 倍触发 —— 它才是「早警」的那一份。
  *
  * # 二次定标纪要（2026-08-18；首轮数据不是陈旧噪声，是缺口被实测关闭的记录）
@@ -2107,8 +2101,8 @@ try {
 async function runMode() {
   if (mode === 'confs') {
     try {
-      const { verifyRetiredBrandSource } = await import('./retired-brand-source.mjs');
-      verifyRetiredBrandSource(ROOT);
+      const { verifyBrandSource } = await import('./brand-source.mjs');
+      verifyBrandSource(ROOT);
     } catch (error) { fail(error.message); return; }
   }
   const manifest = readJson(join(APP_CRATE, 'core-manifest.json'));

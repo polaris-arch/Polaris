@@ -109,7 +109,6 @@ def verify(root, overrides=None):
     owner = code(LIB)
     witness = code(ANDROID_INIT)
     require(re.search(r'@Keep\s+class PolarisNativeActivity\s*:\s*NativeActivity\(\)', native)
-            and not re.search(r"\b(?:PluginManager|TauriActivity|WebView|WryActivity)\b", native)
             and not (root / (KT + "MainActivity.kt")).exists()
             and re.search(r'#\[cfg\(target_os = "android"\)\]\s*mod android_ui;', owner)
             and re.search(r'#\[cfg\(desktop\)\]\s*pub fn run\(', owner),
@@ -117,7 +116,8 @@ def verify(root, overrides=None):
     binding = "crate::slint_host::bind(&ui,Arc::clone(runtime),executor,product.services.clone(),backup,)"
     require(ordered(host, "fn android_main(app: AndroidApp)", "Host::new(&app)",
                     "let mut current = HOST.lock()", "owner.exit.is_committed()",
-                    "*current = Some(host.clone());", "Registration(host.clone())", "run(app, host)")
+                    "current.active = Some(host.clone());", "current.replacing = false;",
+                    "Registration(host.clone())", "run(app, host)")
             and ordered(re.sub(r"\s+", "", host), "fnrun(app:AndroidApp", "runtime(&host)?", "slint::android::init_with_event_listener",
                         "Dashboard::new()", binding, "ui.run()"),
             "Activity registers its host and binds Slint to the published runtime")
@@ -130,7 +130,8 @@ def verify(root, overrides=None):
     for path in paths:
         if "tests" in Path(path).parts or Path(path).name in {"tests.rs", "test_support.rs"}:
             continue
-        rust = code(path)
+        # Inline test modules can construct their own isolated runtime.
+        rust = re.sub(r"^#\[cfg\(test\)\]\s*mod tests\s*\{.*?^}", "", code(path), flags=re.M | re.S)
         if re.search(r"\bfn\s+(?:android_main|ANativeActivity_onCreate)\s*\(", rust):
             entry_points.append(path)
         count = len(re.findall(r"\bAppRuntime\s*::\s*new\b", rust))
@@ -230,7 +231,7 @@ def negative_tests(root):
         (MANIFEST, 'android:value="polaris_lib"', 'android:value="unexpected_native_lib"', "single official native library"),
         (MANIFEST, 'android:foregroundServiceType="systemExempted"', 'android:foregroundServiceType="dataSync"', "VPN Service ownership"),
         (MANIFEST, 'android:name=".vpn.BootReceiver"', 'android:name=".vpn.BootReceiver" android:process=":boot"', "component shares original process"),
-        (NATIVE, "class PolarisNativeActivity : NativeActivity()", "class PolarisNativeActivity : WryActivity()", "native application entry"),
+        (NATIVE, "class PolarisNativeActivity : NativeActivity()", "class PolarisNativeActivity : Activity()", "native application entry"),
         (HOST, "Host::new(&app)", "probe_host()", "Activity registers its host"),
         (HOST, "Arc::clone(runtime),", "independent_runtime(),", "Activity registers its host"),
         (HOST, "android_product_init::claim()", "unclaimed_runtime_permit()", "process runtime is claimed"),

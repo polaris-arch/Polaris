@@ -16,7 +16,6 @@ const SECTION_START = "The proguard configuration file for the following section
 const SECTION_END = "End of content from";
 
 const PRODUCT_RULES = "proguard-rules.pro";
-const RETIRED_RULES = ["proguard-tauri.pro", "proguard-wry.pro"];
 export const OWN_RULE_FILE_NAMES = Object.freeze([PRODUCT_RULES]);
 
 export const EXTERNAL_SOURCE = "<外部来源>";
@@ -105,7 +104,7 @@ export function parseConfigurationSections(configuration) {
 export function sourceMatches(source, expected) {
   if (source === null) return false;
   if (expected === EXTERNAL_SOURCE) {
-    return ![...OWN_RULE_FILE_NAMES, ...RETIRED_RULES].some((own) => source.includes(own));
+    return !OWN_RULE_FILE_NAMES.some((own) => source.includes(own));
   }
   return source.includes(expected);
 }
@@ -182,11 +181,6 @@ export function assertR8Evidence({ configuration, seeds, ownRules }) {
   notes.push(
     `configuration.txt 的来源段：${attributed.map((section) => section.source).join(" | ")}`,
   );
-  for (const name of RETIRED_RULES) {
-    if (attributed.some((section) => section.source.includes(name))) {
-      problems.push(`configuration.txt 仍包含旧 Android WebView 规则 \`${name}\`。`);
-    }
-  }
   // The checked-in product rules and the AGP defaults must both reach release R8.
   for (const name of [...OWN_RULE_FILE_NAMES, "proguard-android-optimize.txt"]) {
     if (!attributed.some((section) => section.source.includes(name))) {

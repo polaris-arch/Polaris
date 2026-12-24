@@ -1,7 +1,7 @@
 use super::super::*;
 use std::sync::Mutex;
 
-/// 记录器落点：单测无 `AppHandle`，靠它把「发了哪几帧」变成可断言的数据。
+/// 记录订阅进度事件，供测试核对发送顺序和内容。
 #[derive(Default)]
 struct RecordingSink(Mutex<Vec<Value>>);
 

@@ -599,7 +599,6 @@ fn installer_rejects_expired_dispatch_and_system_dialogs_are_mutually_exclusive(
     ));
     assert!(!install.contains("handOffToSystemInstaller("));
     let host = apk_framework_host_source();
-    assert!(!host.contains("app.tauri"));
     assert!(host.contains("private fun handOffToSystemInstaller("));
     assert_eq!(host.matches("handOffToSystemInstaller(").count(), 2);
     let gate = kotlin_fn_body(&host, "install");

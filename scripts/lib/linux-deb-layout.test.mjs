@@ -104,7 +104,7 @@ test('standalone Debian fixture retains installed paths, control and payload mod
     const digest = createHash('md5').update(readFileSync(join(data, member))).digest('hex');
     assert.ok(readFileSync(join(control, 'md5sums'), 'utf8').includes(digest + '  ' + member + '\n'), member);
   }
-  assert.doesNotMatch(payload, /webkit|node_modules|other\.exe|libgsttauriasset|DEBIAN\//i);
+  assert.doesNotMatch(payload, /webkit|node_modules|other\.exe|DEBIAN\//i);
   assert.deepEqual(readFileSync(join(data, 'usr/bin/polaris')), readFileSync(app));
   const inspected = await inspectFormalArtifact(packagePath, { requireInstalledDebApp: true });
   for (const [member, role] of [['usr/bin/polaris', 'app'], [resourceRoot + '/linux/polaris-helper', 'helper']]) {

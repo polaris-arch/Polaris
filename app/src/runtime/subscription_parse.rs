@@ -3,8 +3,8 @@
 //! Parsing remote YAML/JSON is synchronous CPU work.  Running it inside a Tokio future prevents
 //! that worker from polling cancellation and can make real-exit wait forever.  This executor uses
 //! two detached `std::thread` workers and a bounded queue.  Jobs are pure closures: they may own
-//! input text and parse parameters, but must never capture `AppRuntime`, `ConfigManager`, an
-//! `AppHandle`, or any commit capability.
+//! input text and parse parameters, but must never capture `AppRuntime`, `ConfigManager`,
+//! or any commit capability.
 //!
 //! Cancellation is deliberately logical, not physical.  A queued cancelled job is skipped; a job
 //! already inside serde continues on one of the two bounded workers and its result is discarded.

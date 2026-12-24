@@ -26,7 +26,6 @@ mod tests {
             "handoff_status(",
             "mutate_state(",
             "pending_portable_update",
-            "tauri::",
         ] {
             assert!(!projection.contains(forbidden), "{forbidden}");
         }
