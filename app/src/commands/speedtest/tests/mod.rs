@@ -2761,104 +2761,65 @@ fn temp_core_leg_reuses_the_shared_warm_ttfb_measurement() {
     );
 }
 
-/// 🔵 **调用点守卫**：波前预筛第二腿必须**真接线到池路径**（测方法体 ≠ 测接线）。
-///
-/// # 为什么必须是源码扫描
-///
-/// 上面那批 `partition_pool` / `partition_ts_not_ready` / `ts_node_ready` 单测全是**注入式**的：
-/// 它们喂现成的 `ts_pending` 集合与 `ready` 闭包。把命令层那句 `partition_ts_not_ready(...)` 删掉、
-/// 改传 `&BTreeSet::new()`，**那批测试一条都不会红** —— 预筛整个死掉，TS 未就绪节点照旧被测出直连
-/// 数值，而 gate 全绿。这正是本仓「假绿」的经典形态，故补这条结构守卫。
-///
-/// 牙：删掉 `partition_ts_not_ready(` 调用 / 把 `&ts_pending` 换成空集字面量 / 把预筛挪到
-/// `run_pool_speed_test` 之后 → 转红。
-#[test]
-fn pool_leg_wires_ts_prefilter_before_running_the_pool() {
+// 从实际池调用前取准备阶段，避免把事件接收方或其他无关实参的名称当作接线契约。
+fn manual_pool_setup() -> String {
     let body = crate::commands::guard_scan::top_level_fn_body(
         &crate_code("commands/speedtest.rs"),
         "async fn run_manual_speed_test(",
     );
     let compact: String = body.chars().filter(|ch| !ch.is_whitespace()).collect();
+    let (setup, call) = compact
+        .split_once("run_pool_speed_test(")
+        .expect("手动测速必须接入测量池");
+    let (args, _) = call.split_once(").await").expect("等待本轮池测量完成");
+    assert!(
+        args.contains("&proxy,&targets,&requested,&url,configured_concurrency(&config,Platform::current()),&prefilter,run_id"),
+        "池测量必须使用本轮请求、平台并发设置和预筛结果"
+    );
+    setup.to_owned()
+}
 
-    let prefilter = compact
-        .find("partition_ts_not_ready(&requested,&tailscale_ids,")
-        .expect("池路径必须**现场**算 TS 未就绪集（取材面=本次请求集×config 里的 tailscale 节点）");
-    let ready_probe = compact
-        .find("ts_node_ready(ts_event(id).as_ref())")
-        .expect("就绪判据必须读 TS 状态**活态**，而非任何静态/缓存假设");
+#[test]
+fn pool_leg_wires_ts_prefilter_before_running_the_pool() {
+    let setup = manual_pool_setup();
+    let (before_probe, _) = setup
+        .split_once("ts_node_ready(ts_event(id).as_ref())")
+        .expect("就绪判据必须读取当前 TS 状态");
     for source in [
         "None=>state.mesh().ts_status_event(id)",
         "Some(proxy.tailscale_status_snapshot().await.statuses)",
     ] {
         assert!(
-            compact.find(source).is_some_and(|at| at < ready_probe),
-            "本进程起的核读 mesh 末帧，接管的会话读运行中的核：{source}"
+            before_probe.contains(source),
+            "本进程启动的内核读 mesh 末帧，接管的会话读运行中的内核，缺少 {source}"
         );
     }
-    let run = compact
-        .find(
-            "run_pool_speed_test(app,&proxy,&targets,&requested,&url,\
-             configured_concurrency(&config,Platform::current()),&prefilter,run_id",
-        )
-        .expect("预筛结果必须作为入参传进池编排——不传等于算了不用");
     assert!(
-        prefilter < run && ready_probe < run,
-        "预筛必须在**起测之前**完成：发出去再筛，节点早就被 select+measure 过了"
+        before_probe.contains("letts_pending=partition_ts_not_ready(&requested,&tailscale_ids,")
     );
+    assert!(setup.contains("ts_pending:&ts_pending,"));
 }
 
-/// 🔵 **调用点守卫**：波前预筛**第三腿（dirty）**必须真接线到池路径（测方法体 ≠ 测接线）。
-///
-/// # 为什么必须是源码扫描
-///
-/// 上面那批 `partition_dirty` 单测是**注入式**的：喂现成的两张连接摘要表。
-/// 把命令层那句 `partition_dirty(...)` 删掉、`prefilter.dirty` 改传 `&BTreeSet::new()`，
-/// **那批测试一条都不会红** —— 预筛整个死掉，已编辑未生效的节点照旧被测出旧参数出口的失真值，而
-/// gate 全绿。同 TS 腿那条守卫的形态。
-///
-/// 牙：① 删掉 `partition_dirty(` 调用 ② 把「新」一侧从 `connection_fingerprints`（ConfigManager
-/// 最新 config 的完整连接摘要）换成运行核镜像 ③ 把「旧」一侧的已加载完整连接摘要换成别的
-/// ④ 把预筛挪到 `run_pool_speed_test` 之后 —— 均转红。
 #[test]
 fn pool_leg_wires_dirty_prefilter_before_running_the_pool() {
-    let body = crate::commands::guard_scan::top_level_fn_body(
-        &crate_code("commands/speedtest.rs"),
-        "async fn run_manual_speed_test(",
+    let setup = manual_pool_setup();
+    assert!(setup.contains("letsaved=matchstate.config().current(){"));
+    assert!(setup.contains("letconfig=matchstate.config().current(){"));
+    assert!(
+        setup.contains("letconnection_fingerprints=crate::runtime::node_fingerprints::measurement_table_json(&config);"),
+        "当前连接摘要必须来自最新配置"
     );
-    let compact: String = body.chars().filter(|ch| !ch.is_whitespace()).collect();
-
     assert!(
-            compact.contains("letconnection_fingerprints=crate::runtime::node_fingerprints::measurement_table_json(&config);"),
-            "「新」一侧必须取自 ConfigManager 最新 config（运行核 config 镜像在订阅自动刷新路径上滞后 ⇒ 漏判 dirty）"
-        );
-    assert!(compact.contains("letsaved=matchstate.config().current(){"));
-    assert!(compact.contains("letconfig=matchstate.config().current(){"));
-    assert!(
-        compact.contains(
+        setup.contains(
             "letrunning_fingerprints=ifobserved{connection_fingerprints.clone()}\
              else{proxy.speed_measurement_fingerprints()};"
         ),
-        "只有接管的 iOS 会话没有起核摘要；其余一律与起核完整连接摘要比对"
+        "只有接管的 iOS 会话没有起核摘要，其余与起核完整连接摘要比对"
     );
-    let prefilter = compact
-        .find("partition_dirty(&requested,&running_fingerprints,&connection_fingerprints)")
-        .expect(
-            "池路径必须现场算 dirty 集：「旧」= 起核完整连接摘要，「新」= 当前配置完整连接摘要",
-        );
-    let run = compact
-        .find(
-            "run_pool_speed_test(app,&proxy,&targets,&requested,&url,\
-             configured_concurrency(&config,Platform::current()),&prefilter,run_id",
-        )
-        .expect("预筛结果必须作为入参传进池编排——不传等于算了不用");
-    assert!(
-        prefilter < run,
-        "预筛必须在**起测之前**完成：发出去再筛，节点早就被 select+measure 过了"
-    );
-    assert!(
-        body.contains("dirty: &dirty_pending,"),
-        "算出来的 dirty 集必须真的装进 PoolPrefilter（装空集 = 预筛死掉但单测全绿）"
-    );
+    assert!(setup.contains(
+        "letdirty_pending=partition_dirty(&requested,&running_fingerprints,&connection_fingerprints)"
+    ));
+    assert!(setup.contains("dirty:&dirty_pending,"));
 }
 
 /// 🔵 **调用点守卫**：分区函数必须真的**消费**注入的两个预筛集，且缺席节点如实回报。

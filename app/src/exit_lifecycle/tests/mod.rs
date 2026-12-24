@@ -140,17 +140,21 @@ fn android_last_window_commits_only_after_native_teardown_and_idle_admission() {
         .find("current.get() === this && !isChangingConfigurations")
         .unwrap();
     let closed_ui = destroy.find("super.onDestroy()").unwrap();
-    let socket_owner = destroy
-        .find("!PolarisVpnService.hasSocketProtector()")
+    let no_window_or_socket_owner = destroy
+        .find("if (lastWindow && current.get() == null && !PolarisVpnService.hasSocketProtector())")
         .unwrap();
     let kotlin_fence = destroy
         .find("AndroidNativeAdmissionGate.ledger.admitIdleProcessExit(::nativeLastWindowClosed)")
         .unwrap();
-    assert!(candidates < closed_ui && closed_ui < socket_owner && socket_owner < kotlin_fence);
+    assert!(candidates < closed_ui && closed_ui < no_window_or_socket_owner);
+    assert!(no_window_or_socket_owner < kotlin_fence);
 
     let host = crate_code("android_ui.rs");
     let closed = top_level_fn_body(&host, "pub fn native_last_window_closed(");
-    let replacement = closed.find("host.is_some()").unwrap();
+    let host_lock = closed.find("HOST.lock()").unwrap();
+    let replacement = closed
+        .find("if host.active.is_some() || host.replacing {")
+        .unwrap();
     let ready = closed
         .find("product.exit.admit_android_idle_exit(&product.runtime)")
         .unwrap();
@@ -159,28 +163,22 @@ fn android_last_window_commits_only_after_native_teardown_and_idle_admission() {
         .find("finish_android_idle_exit(ready, executor.handle())")
         .unwrap();
     let exit = closed.find("std::process::exit(0)").unwrap();
-    assert!(replacement < ready && ready < spawn && spawn < cleanup && cleanup < exit);
+    assert!(host_lock < replacement && replacement < ready);
+    assert!(ready < spawn && spawn < cleanup && cleanup < exit);
 
     let source = crate_code("exit_lifecycle.rs");
     let admitted = impl_method_body(&source, "    pub(crate) fn admit_android_idle_exit<'a>(");
-    assert!(
-        admitted.find("self.is_committed()").unwrap()
-            < admitted
-                .find("runtime.proxy.fence_android_idle_exit()")
-                .unwrap()
-    );
-    assert!(
-        admitted
-            .find("runtime.proxy.fence_android_idle_exit()")
-            .unwrap()
-            < admitted.find("self.progress.store(FINISHED,").unwrap()
-    );
+    let fence = admitted
+        .find("if self.is_committed() || !runtime.proxy.fence_android_idle_exit() {")
+        .unwrap();
+    let commit = admitted.find("self.progress.store(FINISHED,").unwrap();
+    assert!(fence < commit);
 
     let proxy = crate_code("runtime/proxy/lifecycle.rs");
     let fence = impl_method_body(&proxy, "    pub(crate) fn fence_android_idle_exit(");
     let lock = fence.find("self.android_main_token.lock()").unwrap();
     let idle = fence
-        .find("custody.is_some() || !self.android_core_idle_without_custody()")
+        .find("if *closing || custody.is_some() || !self.android_core_idle_without_custody() {")
         .unwrap();
     let sealed = fence.find("*closing = true").unwrap();
     let generation = fence

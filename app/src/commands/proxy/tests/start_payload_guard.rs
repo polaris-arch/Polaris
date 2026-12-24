@@ -87,12 +87,8 @@ fn start_reads_the_config_from_disk_not_from_the_caller() {
 #[test]
 fn status_reads_the_exit_after_adopting_the_running_core() {
     let src = crate_code("slint_host/mobile_home.rs");
-    // The two target-specific status readers return different evidence.
-    // Their order in the source file is not a runtime relationship.
-    let ios = top_level_fn_body(
-        &src,
-        "async fn read_status(current: &AppRuntime) -> Option<ProxyStatus>",
-    );
+    // Scope each host entry by its platform so the receipt type can evolve.
+    let ios = top_level_fn_body(&src, "#[cfg(target_os = \"ios\")]\nasync fn read_status(");
     let ios_owner = ios.find("UiReadDispatch::from_owner(current)").unwrap();
     let delegate = ios.find(".ios_runtime_snapshot(|generation|").unwrap();
     let activate = ios
@@ -103,14 +99,14 @@ fn status_reads_the_exit_after_adopting_the_running_core() {
 
     let android = top_level_fn_body(
         &src,
-        "async fn read_status(current: &AppRuntime) -> Option<(ProxyStatus, bool)>",
+        "#[cfg(target_os = \"android\")]\nasync fn read_status(",
     );
     let steps = [
         "UiReadDispatch::from_owner(current)",
         ".runtime_snapshot()",
-        "current.proxy.adopt_system_core().await",
+        "if phase == Some(AndroidSystemVpnPhase::Ready) && current.proxy.adopt_system_core().await {",
         "refresh_native_auto_observation().await",
-        "proxy_status_response(current.proxy())",
+        "return proxy_status_response(current.proxy())",
     ]
     .map(|step| {
         android

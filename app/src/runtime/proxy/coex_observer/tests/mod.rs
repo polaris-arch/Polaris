@@ -462,15 +462,23 @@ fn synchronous_refresh_without_tokio_context_runs_and_releases_driver() {
     };
     use polaris_core_supervisor::LifecycleKind;
     assert!(tokio::runtime::Handle::try_current().is_err());
+    let executor = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_time()
+        .build()
+        .unwrap();
     let dir = std::env::temp_dir().join(format!("polaris-coex-sync-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    let (o, _, calls) = fixture();
+    let (mut o, _, calls) = fixture();
     let mut rt = ProxyRuntime::new(
         Arc::new(ConfigManager::new(dir.clone())),
         Arc::new(HelperRuntime::never_installed_for_tests(dir.clone())),
         Arc::new(MeshRuntime::new(dir.clone())),
         Box::new(NoSystemProxy),
     );
+    // Keep the fixture collector on the executor bound at product admission.
+    rt.bind_task_executor(executor.handle()).unwrap();
+    Arc::get_mut(&mut o).unwrap().task_executor = Arc::clone(&rt.task_executor);
     rt.coex = o.clone();
     let gen = rt.claim_generation(None, LifecycleKind::Start).unwrap();
     rt.commit_coex_current_config(json!({"synchronousFixture":true}));

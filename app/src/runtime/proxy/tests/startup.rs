@@ -1614,22 +1614,88 @@ async fn upgrade_prompt_is_silent_without_emitter() {
 /// The startup mocks do not exercise the native modal or its installer.
 #[test]
 fn native_helper_dialogs_keep_their_blocking_boundary_and_install_mode() {
-    let src = crate::test_support::crate_code("runtime/proxy/startup.rs");
-    let leg = method_body(&src, "    async fn maybe_prompt_helper_upgrade(");
-    let (_, blocking) = leg
-        .split_once("tokio::task::spawn_blocking(move || {")
-        .expect("the native upgrade dialog must run on the blocking pool");
-    let (blocking, _) = blocking.split_once("})").unwrap();
-    assert!(blocking.contains("prompt_helper_upgrade("));
+    use crate::commands::guard_scan::top_level_fn_body;
+    use crate::test_support::crate_code;
 
-    let emitter = crate::test_support::crate_code("runtime/proxy.rs");
-    let gate = method_body(
-        &emitter,
-        "    fn prompt_helper_gate(&self, status: &HelperStatusSnapshot) -> HelperGateDecision {",
+    let src = crate_code("runtime/proxy/startup.rs");
+    for (method, prompt) in [
+        (
+            "    async fn prompt_missing_helper_core(",
+            "prompt_helper_gate(",
+        ),
+        (
+            "    async fn maybe_prompt_helper_upgrade(",
+            "prompt_helper_upgrade(",
+        ),
+    ] {
+        let leg = method_body(&src, method);
+        let (_, blocking) = leg
+            .split_once("tokio::task::spawn_blocking(move || {")
+            .expect("the native prompt must run on the blocking pool");
+        let (blocking, _) = blocking.split_once("})").unwrap();
+        assert!(blocking.contains(prompt));
+    }
+
+    let emitter = crate_code("slint_host/desktop_proxy.rs");
+    for (method, decline) in [
+        (
+            "    fn prompt_helper_gate(",
+            "returnHelperGateDecision::Abort;",
+        ),
+        ("    fn prompt_helper_upgrade(", "returnfalse;"),
+    ] {
+        let leg = method_body(&emitter, method);
+        let compact: String = leg.split_whitespace().collect();
+        let (before_install, _) = compact.split_once("self.install_approved(kind)").unwrap();
+        assert!(
+            before_install.ends_with(&format!("if(self.confirm)(kind)!=Some(true){{{decline}}}"))
+        );
+    }
+    let installer = method_body(&emitter, "    fn install_approved(");
+    assert!(installer.contains(
+        "install_after_helper_confirmation(runtime.as_deref().map(AppRuntime::helper), kind)"
+    ));
+
+    let notifications = crate_code("slint_host/notifications.rs");
+    let confirm = method_body(
+        &notifications,
+        "    fn confirm(&self, prompt: HelperPromptKind)",
     );
-    let (before_dialog, after_dialog) = gate.split_once(".blocking_show()").unwrap();
-    assert!(before_dialog.contains("HelperInstallMode::Upgrade"));
-    assert!(after_dialog.contains("rt.helper().install_with_mode(install_mode)"));
+    let (dispatch, _) = confirm
+        .split_once("receive.recv()")
+        .expect("the installer must await the user's response");
+    assert!(dispatch.contains("slint::invoke_from_event_loop("));
+
+    let runtime = crate_code("runtime/proxy.rs");
+    assert!(
+        top_level_fn_body(&runtime, "pub(crate) fn install_after_helper_confirmation(")
+            .contains("helper.install_with_mode(prompt.install_mode())")
+    );
+
+    #[cfg(desktop)]
+    {
+        use crate::runtime::proxy::HelperPromptKind;
+        for (prompt, expected) in [
+            (
+                HelperPromptKind::required(&Default::default()),
+                HelperInstallMode::Ordinary,
+            ),
+            (
+                HelperPromptKind::required(&installed_helper_status(false)),
+                HelperInstallMode::Ordinary,
+            ),
+            (
+                HelperPromptKind::required(&installed_helper_status(true)),
+                HelperInstallMode::Upgrade,
+            ),
+            (
+                HelperPromptKind::UpgradeOptional,
+                HelperInstallMode::Upgrade,
+            ),
+        ] {
+            assert_eq!(prompt.install_mode(), expected);
+        }
+    }
 }
 
 /// Linux helper 起核路径：无 daemon → 起核失败；通信错误统一保留
@@ -5479,41 +5545,35 @@ fn the_management_secret_has_a_single_reader() {
             })
             .count()
     }
-    // module_files includes both the module root file and its descendant directory.
-    fn belongs_to_module(path: &str, dir: &str) -> bool {
-        (path == format!("{dir}.rs") || path.starts_with(format!("{dir}/").as_str()))
-            && !path.starts_with(format!("{dir}/{dir}/").as_str())
-    }
-    for dir in ["runtime", "commands"] {
-        assert!(belongs_to_module(&format!("{dir}.rs"), dir));
-        assert!(belongs_to_module(&format!("{dir}/nested/reader.rs"), dir));
-        assert!(!belongs_to_module(&format!("{dir}/{dir}/reader.rs"), dir));
-        assert!(!belongs_to_module(&format!("{dir}_other/reader.rs"), dir));
-        assert!(!belongs_to_module("other/reader.rs", dir));
-    }
-    let mut found: Vec<(String, usize, usize)> = ["runtime", "commands"]
-        .into_iter()
-        .flat_map(|dir| {
-            crate::test_support::module_files(dir)
-                .into_iter()
-                .inspect(move |(path, _)| {
-                    assert!(
-                        belongs_to_module(path, dir),
-                        "unexpected module path: {path}"
-                    );
+    // The shared production scan excludes trailing test modules such as the staged-settings
+    // fixture that writes a dummy credential to prove drafts reject credential rotation.
+    let files: Vec<_> =
+        polaris_source_probe::repo_rust_sources_in(env!("CARGO_MANIFEST_DIR"), "app/src")
+            .into_iter()
+            .filter_map(|(path, source)| {
+                let path = path.strip_prefix("app/src/").unwrap();
+                (matches!(path, "runtime.rs" | "commands.rs")
+                    || path.starts_with("runtime/")
+                    || path.starts_with("commands/"))
+                .then(|| {
+                    (
+                        path.to_owned(),
+                        polaris_source_probe::mask_comments(&source),
+                    )
                 })
-        })
+            })
+            .collect();
+    let found: Vec<_> = files
+        .iter()
         .filter_map(|(path, source)| {
-            let code = polaris_source_probe::mask_comments(&source);
-            let literals = code.matches("\"clashApiSecret\"").count();
-            let fields = field_reads(&code);
-            (literals + fields > 0).then_some((path, literals, fields))
+            let literals = source.matches("\"clashApiSecret\"").count();
+            let fields = field_reads(source);
+            (literals + fields > 0).then_some((path.as_str(), literals, fields))
         })
         .collect();
-    found.sort();
-    let registered: Vec<(String, usize, usize)> = READERS
+    let registered: Vec<_> = READERS
         .iter()
-        .map(|(path, literals, fields, _)| ((*path).to_string(), *literals, *fields))
+        .map(|(path, literals, fields, _)| (*path, *literals, *fields))
         .collect();
     assert_eq!(found, registered, "管理 API secret 的读取点与登记不符");
 
@@ -5527,27 +5587,12 @@ fn the_management_secret_has_a_single_reader() {
     assert_eq!(field_reads("x.clash_api_secret_in(saved)"), 0);
 
     // 端点取法的单点：命令层不再自己拼端点。
-    let endpoints: Vec<String> = ["runtime", "commands"]
-        .into_iter()
-        .flat_map(|dir| {
-            crate::test_support::module_files(dir)
-                .into_iter()
-                .inspect(move |(path, _)| {
-                    assert!(
-                        belongs_to_module(path, dir),
-                        "unexpected module path: {path}"
-                    );
-                })
-        })
-        .filter(|(_, source)| {
-            polaris_source_probe::mask_comments(source).contains("fn management_endpoint(")
-        })
-        .map(|(path, _)| path)
+    let endpoints: Vec<_> = files
+        .iter()
+        .filter(|(_, source)| source.contains("fn management_endpoint("))
+        .map(|(path, _)| path.as_str())
         .collect();
-    assert_eq!(
-        endpoints,
-        vec!["runtime/proxy/management_api.rs".to_string()]
-    );
+    assert_eq!(endpoints, ["runtime/proxy/management_api.rs"]);
 }
 
 #[test]

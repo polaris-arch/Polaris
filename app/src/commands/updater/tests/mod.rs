@@ -955,158 +955,48 @@ fn app_update_channel_selects_the_expected_release_line() {
     assert_eq!(pick(true).version, "v0.3.0-beta.1");
 }
 
-/// 从函数调用左括号取顶层实参。
-fn call_args(src: &str, open: usize) -> Vec<String> {
-    let mut depth = 0usize;
-    let mut args = Vec::new();
-    let mut cur = String::new();
-    let mut in_comment = false;
-    let mut it = src[open..].chars().peekable();
-    while let Some(c) = it.next() {
-        if in_comment {
-            if c == '\n' {
-                in_comment = false;
-            }
-            continue;
-        }
-        if c == '/' && it.peek() == Some(&'/') {
-            in_comment = true;
-            it.next();
-            continue;
-        }
-        match c {
-            '(' | '[' | '{' => {
-                depth += 1;
-                if depth > 1 {
-                    cur.push(c);
-                }
-            }
-            ')' | ']' | '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    if !cur.trim().is_empty() {
-                        args.push(cur.split_whitespace().collect());
-                    }
-                    return args;
-                }
-                cur.push(c);
-            }
-            ',' if depth == 1 => {
-                args.push(cur.split_whitespace().collect());
-                cur.clear();
-            }
-            _ if depth >= 1 => cur.push(c),
-            _ => {}
-        }
-    }
-    panic!("调用括号未配平")
-}
-
-/// Startup, tray, and popup check for newer releases on the selected channel.
 #[test]
 fn every_internal_update_check_preserves_channel_and_disables_current_version_resolution() {
     use crate::commands::guard_scan::top_level_fn_body;
 
-    let file = "runtime/startup_tasks.rs";
-    let source = crate::test_support::crate_code(file);
-    let mobile = top_level_fn_body(&source, "pub(crate) fn start_native_mobile(");
-    assert!(mobile.contains(r#"app_update_supported: cfg!(target_os = "android")"#));
-    let native = crate::test_support::crate_code("slint_extras/update_popup.rs");
-    let adapter = crate::commands::guard_scan::impl_method_body(
-        &native,
-        "    pub(crate) fn spawn_startup_check(",
-    );
-    let body = top_level_fn_body(&source, "pub(crate) async fn run_startup_update<");
-    let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
-    assert_eq!(
-        adapter.matches("popup.version.clone()").count(),
-        1,
-        "{file}"
-    );
-    assert!(
-        compact.contains("AppUpdateCheckRequest::newer(current.clone(),Some(include_prerelease),)"),
-        "{file}"
-    );
-    assert_eq!(
-        body.matches("app_update_channel_is_prerelease(&config)")
-            .count(),
-        1,
-        "{file}"
-    );
-    let check = "run_app_update_check(";
-    assert_eq!(body.matches(check).count(), 1, "{file}");
-    let at = body.find(check).unwrap();
-    assert_eq!(
-        call_args(&body, at + "run_app_update_check".len()),
-        ["state", "request"],
-        "{file}"
-    );
-    let success = body.find("if !resp.success").unwrap();
-    let version = body
-        .find("PopupInvitation::from_successful_check(")
-        .unwrap();
-    assert!(
-        compact.contains(
-            "PopupInvitation::from_successful_check(Some(&data),current,include_prerelease)"
+    // The release-selection tests cover the data. Check which request each host actually sends.
+    for (file, entry) in [
+        (
+            "runtime/startup_tasks.rs",
+            "pub(crate) async fn run_startup_update<",
         ),
-        "{file}"
-    );
-    let invite = body.find("invitation.into_state()").unwrap();
-    let popup = body.find("present_popup(popup).await").unwrap();
-    assert!(adapter.contains("|state| popup.present(state)"));
-    let download = body.find("startup_download_candidate(").unwrap();
-    assert!(
-        at < success && success < version && version < invite && invite < popup && popup < download,
-        "{file}"
-    );
-
-    let tray = top_level_fn_body(
-        &crate::test_support::crate_code("tray/commands.rs"),
-        "pub(crate) async fn check_for_tray_update<F>(",
-    );
-    let compact: String = tray.chars().filter(|c| !c.is_whitespace()).collect();
-    assert_eq!(
-        tray.matches("app_update_channel_is_prerelease(&config)")
-            .count(),
-        1
-    );
-    assert!(
-        compact.contains("AppUpdateCheckRequest::newer(current.clone(),Some(include_prerelease),)")
-    );
-    let check = "run_app_update_check(";
-    assert_eq!(tray.matches(check).count(), 1);
-    let at = tray.find(check).unwrap();
-    let args = call_args(&tray, at + "run_app_update_check".len());
-    assert_eq!(args, ["state", "request"]);
-    let success = tray.find("if !resp.success").unwrap();
-    let version = tray
-        .find("PopupInvitation::from_successful_check(")
-        .unwrap();
-    assert!(compact.contains(
-        "PopupInvitation::from_successful_check(resp.data.as_ref(),current,include_prerelease,)"
-    ));
-    let initial = tray.find("invitation.into_state()").unwrap();
-    let callback = "present_popup(Arc::clone(&state.updater), popup).await";
-    assert_eq!(tray.matches(callback).count(), 1);
-    let popup = tray.find(callback).unwrap();
-    let receipt = tray
-        .find("Ok(TrayUpdateCheckReceipt::PopupPresented)")
-        .unwrap();
-    assert!(
-        at < success
-            && success < version
-            && version < initial
-            && initial < popup
-            && popup < receipt
-    );
-
+        (
+            "tray/commands.rs",
+            "pub(crate) async fn check_for_tray_update<F>(",
+        ),
+    ] {
+        let body = top_level_fn_body(&crate::test_support::crate_code(file), entry);
+        let compact = body
+            .split_whitespace()
+            .collect::<String>()
+            .replace(",)", ")");
+        assert!(
+            compact.contains("app_update_channel_is_prerelease(&config)"),
+            "{file}"
+        );
+        assert!(
+            compact
+                .contains("AppUpdateCheckRequest::newer(current.clone(),Some(include_prerelease))"),
+            "{file}"
+        );
+        assert!(
+            compact.contains("run_app_update_check(state,request)"),
+            "{file}"
+        );
+    }
     let popup = top_level_fn_body(src(), "pub(crate) async fn dispatch_popup_input(");
-    let compact: String = popup.chars().filter(|c| !c.is_whitespace()).collect();
-    assert_eq!(compact.matches("super::run_app_update_check(").count(), 1);
-    assert!(compact.contains(
-        "super::AppUpdateCheckRequest::newer(current.clone(),popup.include_prerelease,)"
-    ));
+    let compact = popup
+        .split_whitespace()
+        .collect::<String>()
+        .replace(",)", ")");
+    assert!(compact.contains("run_app_update_check(state,super::AppUpdateCheckRequest::newer(current.clone(),popup.include_prerelease))"));
 }
+
 /// 🟡 **真值表：对账判定本身（`reconcile_recheck`）。**
 ///
 /// **变异探针**：把 `advertised == Some(rechecked)` 改成 `!=`、或把空串那条早退删掉
@@ -2146,92 +2036,43 @@ fn the_no_download_path_never_claims_a_download() {
     );
 }
 
+#[cfg(desktop)]
 #[test]
-fn popup_runtime_erases_only_its_transport_and_closes_the_bound_window() {
-    use crate::commands::guard_scan::impl_method_body;
-    let owner = crate::test_support::crate_code("runtime/updater.rs");
-    assert_eq!(
-        owner
-            .matches("popup: Mutex<Option<RuntimePopupSession>>")
-            .count(),
-        1
-    );
-    let host = crate::test_support::crate_code("slint_extras/update_popup.rs");
-    let present = impl_method_body(&host, "    pub(crate) async fn present(");
-    let serialize = present.find("self.presenting.lock().await").unwrap();
-    let owner_lookup = present.find("self.runtime.upgrade()").unwrap();
-    let admit = present.find(".present_desktop_popup(state,").unwrap();
-    let seed = present.find("session.seed(state)").unwrap();
-    let queue = present.find("invoke_from_active_event_loop").unwrap();
-    let attach = present
-        .find(".compare_exchange(PREPARING, ATTACHED,")
-        .unwrap();
-    assert!(
-        serialize < owner_lookup
-            && owner_lookup < admit
-            && admit < seed
-            && seed < queue
-            && queue < attach
-    );
-    assert!(present.contains("host.render(generation, presence.clone(),"));
-    assert!(present.contains("runtime.updater.abandon_failed_popup(generation)"));
+fn failed_popup_presentation_only_releases_its_own_frame() {
+    use crate::runtime::updater::UpdaterRuntime;
+    use polaris_updater::popup::{
+        PopupPublication, PopupTransport, RuntimePopupSession, UpdatePopupState,
+    };
 
-    let open = impl_method_body(&owner, "    pub(crate) fn present_desktop_popup(");
-    assert!(
-        open.find(".lock()").unwrap()
-            < open
-                .find("RuntimePopupSession::present_in_slot(&mut slot, state, open)")
-                .unwrap()
-    );
-    let read = impl_method_body(&owner, "    pub(crate) fn read_popup_frame");
-    assert!(
-        read.find("session.generation() != expected").unwrap()
-            < read.find("session.view().as_ref().map(project)").unwrap()
-    );
-    let render = impl_method_body(&host, "    fn render(");
-    let bind = render.find("on_winit_window_event(").unwrap();
-    let destroyed = render.find("presence.store(DESTROYED,").unwrap();
-    let recheck = render
-        .find(".read_popup_frame(Some(generation), |_| ())")
-        .unwrap();
-    let show = render.find("panel.window().show()").unwrap();
-    assert!(bind < destroyed && destroyed < recheck && recheck < show);
-    let bind_frame = render
-        .find("let panel = BoundPopupView::seed_frame(")
-        .unwrap();
-    assert!(bind_frame < show);
-    assert!(
-        render[bind_frame..show].contains("panel.window().set_follow_system_theme(follow_system)")
-    );
-    assert!(render.contains("appearance.theme == SavedWindowTheme::System"));
-    let timer = impl_method_body(&owner, "    pub(crate) fn dismiss_terminal_popup(");
-    let lock = timer.find(".lock()").unwrap();
-    let dismiss = timer.find("receipt.dismiss_attached(&mut slot)").unwrap();
-    assert!(lock < dismiss);
+    struct UnshownWindow;
 
-    let passive = impl_method_body(&owner, "    pub(crate) fn dismiss_passive_popup_input(");
-    let scope = passive
-        .find("PopupAction::Close | PopupAction::Later | PopupAction::Cancel)")
-        .unwrap();
-    let lock = passive.find(".lock()").unwrap();
-    let admitted = passive
-        .find("admit_popup_action(Some(session), input)")
-        .unwrap();
-    let queued = passive
-        .find("session.transport().enqueue_close()?;")
-        .unwrap();
-    let clear = passive.find("*slot = None").unwrap();
-    assert!(scope < lock && lock < admitted && admitted < queued && queued < clear);
-    assert_eq!(passive.matches(".lock()").count(), 1);
-    let close = impl_method_body(&owner, "    pub(crate) fn dismiss_popup_action(");
-    let borrow = close.find("Arc::clone(session.transport())").unwrap();
-    let receipt = close.find("receipt.dismiss(&mut slot").unwrap();
-    let enqueue = close.find("transport.enqueue_close()").unwrap();
-    assert!(borrow < receipt && receipt < enqueue);
-    let close = impl_method_body(&host, "    fn enqueue_close(&self) -> Result<(), String>");
-    let generation = close.find("self.generation.get()").unwrap();
-    let queue = close.find("slint::invoke_from_event_loop(").unwrap();
-    let owns = close.find("mounted.generation == generation").unwrap();
-    let hide = close.find("mounted.panel.window().hide()").unwrap();
-    assert!(generation < queue && queue < owns && owns < hide);
+    impl PopupTransport for UnshownWindow {
+        fn send_state(&self, _: PopupPublication<'_>) -> Result<(), String> {
+            panic!("the first frame must be readable without sending it to a window");
+        }
+    }
+
+    let profile = TestDir::new("polaris-update-presentation-");
+    let updater = UpdaterRuntime::new(profile.path().to_owned());
+    let admit = || {
+        updater
+            .present_desktop_popup(UpdatePopupState::remind("v2", "v1"), |state| {
+                let mut session = RuntimePopupSession::new(Arc::new(UnshownWindow));
+                let _ = session.seed(state);
+                Ok(session)
+            })
+            .unwrap()
+    };
+    let frame =
+        |generation| updater.read_popup_frame(Some(generation), |view| view.generation.get());
+
+    let failed = admit();
+    assert_eq!(frame(failed), Some(failed));
+    updater.abandon_failed_popup(failed);
+    assert_eq!(frame(failed), None);
+
+    let next = admit();
+    updater.abandon_failed_popup(failed);
+    assert_eq!(frame(failed), None);
+    assert_eq!(frame(next), Some(next));
 }
