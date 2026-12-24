@@ -67,8 +67,7 @@ fn native_vpn_log_redaction_preserves_non_secret_network_facts() {
 // ════════════════════════════════════════════════════════════════════
 // 红线穷举：各类密钥 / 凭据逐个证明不泄漏
 //
-// 每条对应一个真实协议表面（字段名取自 config-engine::user_config::protocol_settings
-// 与 ui/src/shared/types/protocol-settings.ts）。新增协议密钥键 → 必须在此加一条。
+// 新增协议密钥字段时，同步核对 `config_engine` 的协议配置和脱敏结果。
 // ════════════════════════════════════════════════════════════════════
 
 #[test]

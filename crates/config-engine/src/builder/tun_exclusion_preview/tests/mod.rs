@@ -586,11 +586,7 @@ fn notes_do_not_leak_between_calls() {
     );
 }
 
-/// 线格式必须是 camelCase —— 与 `ui/src/contracts/tun-exclusion-preview.ts` 对位。
-///
-/// 这条不是形式主义：漏了 `rename_all` 只会让前端读到 `undefined`，而 `undefined` 是假值，
-/// UI 会把"TUN 正在跑"渲染成"当前不是 TUN 模式"。tsc 查不出（类型说有、运行期没有），
-/// 两侧单测也各自绿。只有把键名当断言写下来才拦得住。
+/// 保持 TUN 排除项预览的 camelCase 字段名，避免漏读运行状态。
 #[test]
 fn wire_shape_is_camel_case() {
     let preview =

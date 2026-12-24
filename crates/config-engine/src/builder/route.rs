@@ -1816,7 +1816,6 @@ pub(super) fn local_geo_rule_set_source(
 }
 
 /// D4/D7：选中的组网节点是否「关外网」→ 整体用户出口回退 direct。
-/// 上游 `meshSelectedExitFallsBackToDirect`（`ui/src/domain/endpoint-routes.ts:447-453`）。
 ///
 /// 判据 = 选中节点具备组网资格（[`is_mesh_node`]）且不承载全隧道（[`mesh_node_carries_full_tunnel`]）。
 /// 2026-09 前这里是 `Wireguard | Tailscale` 协议字面量白名单，效果是「只走内网」这个语义在协议间不一致：

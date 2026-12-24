@@ -9,14 +9,8 @@
 //!
 //! # 数据链
 //!
-//! `SubscribeTailscaleStatus` 流每帧 = **全量端点快照**（所有 tailscale endpoint）。本模块把它逐端点投影成
-//! [`TailscaleStatusEvent`]（前端 `contracts/tailscale-status.ts` 的 1:1 镜像，serde 字段名对齐 camelCase）：
-//! - `endpointTag → serverId`：经 `tag_to_id`（`build_id_to_tag_map` 的逆，仅当前运行配置在册的 tailscale 节点）。
-//!   **不在册的端点（幽灵/历史）直接丢弃**（前端契约「幽灵条目已过滤」）。
-//! - `loggedIn = (backendState ∈ {Running, Starting}) 且 self 未过期`（1.14 登录成功信号，对齐前端契约）。
-//! - `peers`：摊平 `userGroups[].peers[]` + 按 hostName 去重，投影成 UI lean 形态。
-//!
-//! 契约唯一真值 = `ui/src/contracts/tailscale-status.ts`（跨层三方共享）。改字段先改那份。
+//! 每帧状态包含全量端点。仅保留当前配置可识别的节点，按端点标签找回节点 ID。
+//! 对端优先按 stableID 去重，仅在缺少 ID 时使用主机名。
 
 #![forbid(unsafe_code)]
 

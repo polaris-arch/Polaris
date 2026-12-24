@@ -32,12 +32,7 @@ use polaris_helper_proto::Platform;
 /// **为什么是 token 而非人话**：reason 要进渲染端 tooltip（系统设计 §F.3「无效节点原因悬浮」），
 /// 文案须按用户语言 i18n → 后端给稳定判别符、UI 端查表，绝不从后端下发已定死语言的句子。
 ///
-/// **为什么当前只有这一个**：前端契约（`ui/src/contracts/types/runtime.ts`）声明 reason 区分
-/// 「直接被 check 标中」/「detour 级联剔除」两腿，但本仓**只实现了后者**——主代理起核路径没有
-/// 「跑 `sing-box check` → 解析输出标出坏节点」的 gate（`sing-box check` 在本仓仅用于
-/// `tailscale_login_core.rs` 的登录配置形状校验，二值 pass/fail，不逐节点归因）。
-/// 那一腿缺的是**gate 本身**，不是 emit：没有节点被它剔除 → 没有可诚实上报的内容。
-/// 补齐 check gate 时在此加同级 const，勿把两种成因塞进同一个 token。
+/// 此原因仅表示依赖的出站已被剔除。不能据此判断节点本身是否能通过独立检查。
 pub const INVALID_REASON_DETOUR_CASCADE: &str = "detour-cascade";
 
 /// 自定义（custom）逃生舱的 outbound JSON **形状非法**的 reason token。
@@ -51,10 +46,6 @@ pub const INVALID_REASON_DETOUR_CASCADE: &str = "detour-cascade";
 /// custom` ⇒ **整份配置**起不来，而用户拿到的信息只有「启动失败」）。两种都属「产生了真值却没人
 /// 交出去」，故并入 detour 级联那条既有上报通道（`gate_invalid_nodes` → `generate.rs` 的
 /// `InvalidNode` → `EVENT_PROXY_INVALID_NODES` → 节点卡标灰 + tooltip）。
-///
-/// 渲染端 `ui/src/domain/invalid-node-reason.ts` 未登记本 token 时**只渲染通用句**（「节点配置无效，
-/// 已在启动时跳过」），绝不把 token 原样拼给用户——那张表的回落语义就是为这种情况留的。补人话文案
-/// 需要动 `ui/src/i18n/locales/*.json`，不在本批射程内。
 pub const INVALID_REASON_REALITY_UTLS_DISABLED: &str = "reality-utls-disabled";
 
 pub const INVALID_REASON_VISION_TRANSPORT: &str = "vision-transport-unsupported";

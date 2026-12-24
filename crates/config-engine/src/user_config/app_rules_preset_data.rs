@@ -1,8 +1,6 @@
 // 内置应用分流预设表 —— **单一真值（SoT）**。16 条，行是维护单元。
 //
-// 曾经的形态（已终结）：本表自称「来源 = src/shared/app-rules-preset.ts（1:1 提取）」，即 TS 是真源、
-// 本表是手抄投影 —— 同一份数据两处维护，必然漂移。现在反过来：**本表是唯一数据源**，前端经
-// `app_presets_list` command 一次 invoke 拉取（`ui/src/shared/app-rules-preset.ts` 已无表）。
+// 配置生成与应用选择共用这里的预设数据。
 //
 // 为何 UI 列（labelKey/emoji/iconUrl）也在这里 —— 不违背「UI 层不进 config-engine」：
 //   ① 它们是**表内数据**不是 UI 逻辑（先例：`category` 早已在此，且注释自认「后端不消费」）。

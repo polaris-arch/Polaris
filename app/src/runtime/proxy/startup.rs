@@ -3410,10 +3410,7 @@ impl ProxyRuntime {
         // = 表现「选直连也没启动」。放在**核已就绪之后**：核未就绪就设代理会把流量导向尚未服务的端口。
         // 与下方 residual 提示互斥（前者只在 systemProxy 生效、后者只在 tun 生效，见各自门控）。
         //
-        // **必须早于 ready 生命周期 PUSH**：`App.tsx` 收到 ready 会立即重拉 `running:true`，继而触发
-        // `system_proxy_get_status` 活态查询。若先 PUSH 再 await Windows `reg`，渲染端会在这段真实的启动事务
-        // 中读到旧注册表、误报「系统代理未生效」，且把误报保留到 15s 后的下一拍。这里等待的是既有系统
-        // 代理写入本身，不加延时；失败腿也会先落 `SYSTEM_PROXY_FAILED`，随后 ready 刷到的是诚实降级态。
+        // 在发布就绪事件前等待系统代理写入结束。否则查询可能读到旧值，误报接管失败。
         let t_system_proxy = std::time::Instant::now();
         self.maybe_enable_system_proxy(&user_config, mixed_port)
             .await;

@@ -156,10 +156,6 @@ const DEFAULT_SPEED_TEST_URL: &str = "http://www.gstatic.com/generate_204";
 ///
 /// 代价与退路同前：真实冷建链耗时落在 6s 之外的节点判 -1（这类节点即便出值也不可用）；
 /// 要放宽只改这两个常量，结构由 [`measure_warm_ttfb`] 的两段 timeout 保证，单测锁死。
-///
-/// ⚠️ **改这两个值必须同步前端的 `SPEEDTEST_IDLE_TIMEOUT_MS`**（`ui/src/lib/speedtest-progress-toast.ts`）
-/// —— 它按 `2 ×（本值 + [`SPEED_TEST_REUSE_TIMEOUT_MS`]）` 推导。该文件的
-/// `speedtest-progress-toast.test.ts` 里有一条门**直接读本文件的这两行**做算术校验，失配即转红。
 const SPEED_TEST_COLD_TIMEOUT_MS: u64 = 6_000;
 
 /// **第二阶段（复用请求）预算**：GET2 —— 也就是**上报的那个 measured 值**本身。
@@ -2316,11 +2312,7 @@ const CODE_TEMP_CORE_NONE_TESTABLE: &str = "SPEEDTEST_TEMP_CORE_NONE_TESTABLE";
 const CODE_TEMP_CORE_FAILED: &str = "SPEEDTEST_TEMP_CORE_FAILED";
 /// 结构化错误码（**临时核路径**）：本批规模越过单核上限 → **起核前**拒绝
 /// （[`TempCoreOutcome::Oversized`]）。
-///
-/// 与 [`CODE_TEMP_CORE_FAILED`] 分开是本码存在的**全部理由**：前端把后者无条件映射成
-/// `nodes.speedTestInterrupted`（zh-CN「测速中断」），与「核起不来 / 未就绪超时」逐字相同 ⇒
-/// 用户会朝网络/端口方向排查，而真因是本轮 naive 节点太多、少选一些当场就能测。
-/// 用户可见的分流由 `ui/src/components/screens/shared/speedtest-feedback.ts` 的同名 case 承接。
+/// 单独报告临时内核规模超限，调用方可提示减少本次测速的节点数。
 const CODE_TEMP_CORE_OVERSIZED: &str = "SPEEDTEST_TEMP_CORE_OVERSIZED";
 
 /// 临时核零可测的用户文案（纯逻辑，可单测）。

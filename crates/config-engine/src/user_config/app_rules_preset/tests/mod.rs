@@ -32,20 +32,7 @@ fn get_custom_preset() {
     assert!(p.geosite_tags.contains(&"foo".to_string()));
     assert!(p.process_names.contains(&"FooApp".to_string()));
 
-    // 🔴 **2026-09-13（批 16）：缺口棘轮在这里被换成了正面断言。**
-    //
-    // 它此前钉的是「自定义预设**恒不贡献包名**」（`assert!(p.package_names.is_empty())`）——
-    // 一条如实的缺口记账：Android 侧 `addDisallowedApplication` 认 applicationId，而
-    // `processNames`（用户按桌面语义填的 "Netflix" / "chrome.exe"）对它一条都命不中，
-    // 于是「自定义应用设成直连」在 Android 上**静默不生效**。
-    //
-    // 本批把 `CustomAppPreset.packageNames`（配置 schema）与挑包名的那张表单
-    // （`ui/src/mobile/forms/AppAddPanel.tsx`，数据源 `system_list_installed_apps`）一起接上，
-    // 那条棘轮当场红了。按它自己留的话，接上的人要回来确认消费点拿到的是不是真的 applicationId
-    // —— 下面这三条就是那次确认，且**量的是产物不是字段**：
-    // 「`p.package_names` 非空」只证明本函数的转发，证明不了那些串走完
-    // `android_exclude_packages` 之后真的落进了 `tun-in.exclude_package`
-    // （门控、action 过滤、去重三跳里任何一跳把它吃掉，字段仍然非空）。
+    // 直接断言 `tun-in.exclude_package`，覆盖平台过滤、动作和包名去重。
     assert_eq!(
         android_exclude_packages_of(&custom),
         vec!["com.example.foo".to_string()],

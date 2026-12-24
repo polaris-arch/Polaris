@@ -256,11 +256,7 @@ impl AutoSwitchMachine {
 /// 此时心跳探的**不是用户在走的那条路**：探针经 `probe-proxy-in` **恒钉死**到 `proxy-selector`
 /// （`config-engine/src/builder/route.rs` 的 A2 探针钉死路由），而用户流量的 `user_exit_tag` 已被
 /// 兜底成 `direct`。探针结论与用户体验无关 ⇒ 拿它切节点是用假信号做真动作。
-///
-/// 仓内**完全同构的先例**：`ui/src/domain/endpoint-routes.ts` 的 `isSpeedTestable` 用
-/// `isMeshNode(s) && !meshAllowsInternet(s)` 恒排除测速，理由是「无公网出口 = 探测必进黑洞、必假
-/// 超时」。本函数是同一条推理在**心跳**上的对称补齐：测速与心跳都是「经公网探一下」，被排除的
-/// 节点集合必须一致，否则同一个节点会「不给测速、却照样被心跳判死并切走」。
+/// 测速和心跳都需要公网出口，避免把仅承载组网的节点误判为故障。
 ///
 /// # 曾经有第二条判据，是方向性错误（撤回登记）
 ///

@@ -164,10 +164,7 @@ pub enum UnlockBlockedReason {
 /// 对应 上游 `UnlockSnapshot`。`results` 用 BTreeMap 以获得稳定序列化顺序（按 ServiceId 字面量排序），
 /// 与 Polaris 的对象顺序行为等价（前端不依赖具体 key 顺序）。
 ///
-/// **`rename_all = "camelCase"` 是前端契约的硬要求**：前端 `ui/src/shared/unlock-detection.ts`
-/// 的 `UnlockSnapshot` 读 `checkedAt`/`blockedReason`/`notReady`/`lowConfidence`（camelCase）。
-/// 若缺此属性，serde 默认发 snake_case（`checked_at` …）→ 前端 `snap.checkedAt` 恒 undefined，
-/// UI 时间戳/受限提示全失效（B7 接线时实证，与 §O3 serde 键漂移同族）。
+/// 保留快照中的 `checkedAt`、`blockedReason`、`notReady` 和 `lowConfidence` 字段。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnlockSnapshot {

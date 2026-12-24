@@ -189,11 +189,7 @@ pub enum ExpectedCoreStopResult {
 ///
 /// # 为什么载荷里**没有** pid / 起始时刻
 ///
-/// 那两个的单一真值是 [`ProxyStatus`]（`proxy:getStatus`）。塞进事件载荷等于再造一份镜像，
-/// 而这类镜像的失效方式恰恰是**静默**的（同 `ProxyErrorEmitter::privacy_mode` 头注那段因果）。
-/// 故本载荷只带「结局」这一位判据，pid / 已运行时长由订阅方照既有范式回拉一次
-/// （`App.tsx` 收到即 `refreshProxyStatus()`，与它对 `proxyStarted` 的做法逐字一致）。
-/// 代价是每次跃迁多一次**本机** IPC。
+/// 事件只携带操作结果，订阅方从 `ProxyStatus` 读取进程身份和运行时长。
 ///
 /// `error_code` / `message` 仅 `failed` 腿非空，且与 [`ProxyRuntime::set_error`] 落的码**同源**
 /// （都取自 [`StartError`]）—— 同一次失败对 `event:proxyError` 与本通道必须是同一个分类。
@@ -2771,11 +2767,7 @@ impl ProxyRuntime {
     /// 留的口子：要「冒给用户」，但不许把活核标成死核。
     ///
     /// 状态未落值（锁中毒）或事件发不出（emitter 未接线）都**不打断调用方** —— 诊断通道不该反噬被诊断者。
-    ///
-    /// **消费端**：`App.tsx` 的 `api.proxy.onError` 订阅按错误码白名单放行，当前已含
-    /// `SYSTEM_PROXY_FAILED` / `EXIT_MISMATCH` / `RULE_RESOURCES_MISSING`（本方法发的三个码）。
-    /// 新增码时**必须同步前端白名单**，否则后端这半条链（落状态 + 发事件 + 单测锁死）齐备、
-    /// 用户端仍是静默丢弃——那正是本方法早先的状态。
+    /// 记录已运行会话中的错误，保持当前运行状态。
     pub(super) fn set_nonfatal_error(&self, msg: &str, error_code: &str) {
         log::error!("{msg}");
         if let Ok(mut g) = self.status.write() {

@@ -12,10 +12,7 @@
 //! | `builder/endpoint_routes.rs`（`engaged_rule_targeted_server_ids`） | 返回集含应用规则的目标节点 |
 //! | `builder/endpoint_routes.rs`（`referenced_server_ids` 的播种） | 返回集含应用规则的目标节点 |
 //!
-//! 旧口径是 `== Some(true)`：存量配置没写过这个键时，引擎整块关掉应用分流，而两端界面
-//! （`AppPolicyScreen.tsx` / `mobile/screens/rules/RulesScreen.tsx`，都是 `!== false`）显示它开着，
-//! 存储层 `store::sanitize` 的头注也写着「读取侧 `!== false` 视为开」。现口径 `!= Some(false)`
-//! 与这两侧同侧。全新安装不受影响：`store::default_config()` 显式写 `false`。
+//! 旧配置缺少应用分流开关时按已启用读取。全新安装显式写入 false。
 //!
 //! # 判据形态
 //!

@@ -51,8 +51,7 @@ pub(crate) fn app_owner_leg(platform: Platform, mode: ProxyModeType) -> AppOwner
     }
 }
 
-/// 内置预设全列 DTO —— `app_presets_list` command 的载荷，对齐前端 `AppPreset` interface
-/// （`ui/src/shared/app-rules-preset.ts`）逐字段。
+/// 应用分流预设，包含展示信息和匹配条件。
 ///
 /// **键名契约**：`rename_all = "camelCase"` 产出 `labelKey`/`iconUrl`/`geositeTags`/`geoipTags`/
 /// `processNames` / `packageNames` —— 与 TS interface 一致。改键名 = 破坏前端渲染，且 **tsc 抓不到**（invoke 返回值
@@ -103,9 +102,7 @@ pub fn get_app_preset(app_id: &str, custom_presets: &[CustomAppPreset]) -> Optio
             // 于是「自定义应用设成直连」在 Android 上**静默不生效**）。两者是同一件事的两个
             // 平台形态，不是同一个值的两种写法 —— 混用就是把这条腿重新变哑。
             //
-            // 表单那一半：`ui/src/mobile/forms/AppAddPanel.tsx` 从 `system_list_installed_apps`
-            // （⇄ Kotlin `PolarisVpnPlugin.listInstalledApps`，回包带 `packageName`）拉已装应用清单，
-            // 用户勾选，落盘进 `CustomAppPreset.packageNames`。
+            // Android 从系统已安装应用中选择包名，结果存入 `CustomAppPreset.packageNames`。
             //
             // 空表仍然合法（用户没挑，或配置来自桌面）⇒ 那条预设退回 geosite/geoip 腿，
             // 与接通之前逐字相同。

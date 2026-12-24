@@ -1645,10 +1645,7 @@ impl ProxyRuntime {
 
 /// **C7 用户开关**：原始 config JSON 的 `dnsConfig.takeoverSystemDns` 三态读取（纯函数）。
 ///
-/// **为何从裸 JSON 读**：该字段不在 config-engine 的 `DnsConfig` 结构体里（前端契约
-/// `ui/src/contracts/types.ts:324` 有、Rust 侧无建模），与 `restartOnNodeChange` / `autoSwitchNode` /
-/// `meshLoginFallbackDirect` 同法 —— 不为一个纯运行期开关去改共享的配置结构体（那会波及 norm/生成/快照
-/// 四条链）。宿主接管效果由独立的有效意图比较进入待应用，不伪装成 Core DNS 字段。
+/// 该开关控制宿主如何接管 DNS，直接从配置读取。宿主意图独立比较，不写入内核 DNS 配置。
 ///
 /// 返回**三态**而非 bool：调用方一律按 上游的 `!== false` 口径判（`Some(false)` 才算关），
 /// 缺省与非布尔都等价于「未显式关」。若在此折成 bool，`None`（缺省=开）与 `Some(true)` 的区别就没了，

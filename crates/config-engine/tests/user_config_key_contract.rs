@@ -48,7 +48,7 @@ fn openconnect_token_object_survives_user_config_round_trip() {
     );
 }
 
-/// 真实 config.json 的最小形态（键名取自 `ui/src/shared/types/rules.ts` + `store/src/sanitize.rs`）。
+/// 按实际序列化字段构造最小 `config.json`。
 fn real_config_json() -> serde_json::Value {
     json!({
         "servers": [],

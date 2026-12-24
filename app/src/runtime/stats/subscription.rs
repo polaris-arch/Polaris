@@ -1158,8 +1158,7 @@ pub(super) async fn run_exclusive_worker(
 ///   ensure 分属两把锁、中间无守卫，故存在：T1 subscribe 插入（count=1）→ T2 unsubscribe 跑完
 ///   （count=0；此刻 slot 仍 None → stop 是 no-op）→ T1 才 ensure → 起一条**零订阅者的 relay**。
 ///   此后无人再触发 stop（退订路径已走完）→ 上游流永久开着 + 无人消费的 emit。
-///   前端实况触发器：`ConnectionsScreen` 的订阅 effect 依赖 `[paused]`，暂停切换即快速退订+重订；
-///   React StrictMode 的双挂载同理。
+/// 暂停后立即恢复会快速退订和重订。启动转发前仍需核对订阅数。
 pub(super) fn should_spawn_poller(slot_occupied: bool, subscriber_count: usize) -> bool {
     !slot_occupied && subscriber_count > 0
 }

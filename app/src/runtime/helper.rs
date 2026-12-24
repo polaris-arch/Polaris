@@ -115,11 +115,7 @@ const HELPER_MAC_PROXY_TIMEOUT: Duration = Duration::from_secs(5);
 /// 一次 resolved 接管含 5 次写入、3 次读回与失败回滚；helper 内每个子命令各有 5s 上限。
 const HELPER_LINUX_RESOLVED_TIMEOUT: Duration = Duration::from_secs(45);
 
-/// helper 状态快照（上游 `HelperStatus` 镜像，序列化形与前端 `contracts/types/runtime.ts` 一致）。
-///
-/// 字段与前端 `HelperStatus` 逐字对齐（`SettingsHelper.tsx` 的 `deriveState` 消费 supported / upgradeable /
-/// backgroundDisabled / needsRepair / ready / installed / version）。`loaded` / `backgroundDisabled` /
-/// `pathMismatch` / `installedSingboxPath` 是 macOS 真机门（BTM/plist 烧录路径对比），本机不可判 → 惰值。
+/// 提权助手状态。macOS 另记录系统服务与安装路径的核对结果。
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HelperStatusSnapshot {

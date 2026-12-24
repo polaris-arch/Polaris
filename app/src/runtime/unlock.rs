@@ -129,7 +129,7 @@ pub const SELF_RUN_DEBOUNCE_MS: u64 = 1_500;
 /// 漂移丢弃腿调 [`UnlockRuntime::invalidate`]，而 invalidate 会排一轮 [`SELF_RUN_DEBOUNCE_MS`] 后的自跑；
 /// 那一轮重新探测、再次漂移、再次丢弃 —— **永不收敛**。每次迭代都是一整个 [`TOTAL_DETECTION_BUDGET_MS`]
 /// 预算的真实网络流量（6 个解锁端点 + 2 次 CF trace），且每次 invalidate 广播 `{running:true}` →
-/// 前端 `App.tsx` 调 `beginUnlockCheck()` ⇒ **UI 永久钉在「检测中」**。
+/// 界面会一直停留在检测中。
 ///
 /// 触发条件不是边角：任何负载均衡 / urltest / WARP / 多 IP 出口，只要出口 IP 轮换快过一轮检测即可。
 /// 迁移时曾按「与 上游 同构、不加熔断」放行，本轮据上述具体机制推翻——上游 同构不等于 上游 没这个洞。

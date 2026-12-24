@@ -238,11 +238,7 @@ fn network_scene_save_preserves_the_lan_bypass_list_when_disabled() {
     }
 }
 
-/// **跨语言值锁**：同一组 fixture，Rust `config_content_hash` 与前端 `configBaseVersion`
-/// 必须算出同一个短 hash（fixture 里写死的 `expected` 是双侧共同真值）。
-///
-/// 前端那一半在 `ui/src/contracts/config-version.test.ts`，读的是同一个文件。
-///
+/// 固定配置内容版本的字节级结果，保持与旧配置的乐观并发校验兼容。
 /// 牙：把 `encode_utf16()` 换成 `bytes()` → `nonAscii` 用例转红；把 `wrapping_mul` 换成
 /// 饱和/普通乘 → 全部转红；把 `stable_stringify` 换成 `to_string` → `nestedKeysShuffled` 转红。
 #[test]

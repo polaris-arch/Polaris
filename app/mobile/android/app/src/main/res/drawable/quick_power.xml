@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 与 ui/src/mobile/mobile-power.tsx 的连接图标同一条路径和线宽。磁贴也用它，那里由系统重新着色。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"

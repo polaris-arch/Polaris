@@ -1,4 +1,4 @@
-//! Cloudflare WARP 节点身份判定（`ui/src/domain/warp.ts` 的 Rust 对应物）。
+//! Cloudflare WARP 节点身份判定。
 //!
 //! 与 UI 共用判据。早期 WARP 节点没有 warpDevice，仍需用地址识别正确的 MTU 和出口行为。
 //!
@@ -13,13 +13,12 @@
 use crate::user_config::server_config::{Protocol, ServerConfig};
 
 /// WARP 端点域名锚点：注册响应给出的 endpoint 均属此域（engage / 162.159.x 走 `*.cloudflareclient.com`）。
-/// 前端同名常量在 `ui/src/domain/warp.ts`。
 pub const WARP_ENDPOINT_DOMAIN: &str = "cloudflareclient.com";
 
 /// WARP 接口的缺省 MTU。显式配置仍优先；普通 WireGuard 使用 sing-box 的 1408 缺省值。
 pub const WARP_MTU: u32 = 1280;
 
-/// 判定 WireGuard 节点是否为 Cloudflare WARP。前端 `isWarpServer`（`ui/src/domain/warp.ts`）的逐字对应物。
+/// 判定 WireGuard 节点是否为 Cloudflare WARP。
 ///
 /// **鲁棒**：新节点带自删凭据 `warpDevice`，但旧 / 导入 / 从 上游 迁移的 WARP 节点无此标记
 /// → 必须同时按端点域名兜底。

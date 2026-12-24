@@ -1,8 +1,6 @@
 //! 规则资源库（catalog）内置精选清单 —— **Rust 是单一真值（SoT）**。
 //!
-//! 前端曾持有同一张表（`ui/src/shared/rule-resource-catalog.ts` 的 `RULE_RESOURCE_CATALOG`），
-//! 现经 `rule_resources_get_catalog` command 下发（常量表 → Rust SoT + 一次 invoke 拉取，
-//! 判据见 ~/docs/polaris/design/polaris-dialog-layer-and-governance.md §3.1 Q3）。
+//! 资源列表与配置生成共用这里的内置目录。
 //!
 //! **本表不再是独立表，而是 `builtin_geo_rulesets()` 的投影**。
 //!
@@ -33,7 +31,7 @@ pub fn mrd_raw_url(path: &str) -> String {
     format!("{MRD_RAW_BASE}{path}")
 }
 
-/// 资源库条目。上游 `RuleResourceCatalogItem`（`ui/src/shared/types/rules.ts`）。
+/// 内置资源目录条目。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RuleResourceCatalogItem {
     pub id: String,

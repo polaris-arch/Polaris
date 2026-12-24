@@ -616,10 +616,7 @@ async fn catalog_json_falls_back_when_mirror_returns_json_that_is_not_a_tree() {
     );
 }
 
-/// **现状登记（不是期望）**：trees API 的 `api.github.com` 不在 `GH_PROXY_HOSTS` 5 域表里，
-/// 故清单刷新实际拿不到加速 —— 与 上游（`shared/gh-proxy.ts:58`）和本仓前端
-/// （`ui/src/domain/gh-proxy.ts:56`）明写的口径一致。该表补上 `api.github.com` 之日，本用例转红，
-/// 提醒把这条注释和文档一起更新（届时刷新腿无需改代码即自动吃上加速）。
+/// 当前镜像主机表不包含 `api.github.com`，因此资源树清单请求直接使用原地址。
 #[test]
 fn api_github_is_not_mirrored_by_current_host_table() {
     assert_eq!(

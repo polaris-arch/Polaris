@@ -1376,10 +1376,8 @@ fn parse_singbox_endpoints_unresolved(
 /// | `mtu` | `mtu`（>0 才写） |
 /// | `on_demand` / `bind_interface` | 顶层 `onDemand` / `bindInterface`（[`ENDPOINT_TOP_LEVEL_KEYS`]，同 MASQUE） |
 ///
-/// `allowed_ips` 的拆分口径与粘贴 wg-quick `.conf` 那条腿逐字同源
-/// （`ui/src/components/dialogs/wg-logic.ts#draftFromParsed`）：全网段是「全隧道意图」、由
-/// `allowInternet` 承载，`allowedIPs` 只留具体段 —— 生成侧 `wireguard_peer_allowed_ips` 会按
-/// `allowInternet` 把 0/0 加回去，不这样拆就会双份。
+/// 与 wg-quick 导入保持一致。默认路由由 `allowInternet` 表示，`allowedIPs` 仅保存具体网段。
+/// 生成端再按 `allowInternet` 补回默认路由，避免重复。
 ///
 /// # 刻意不映射（非遗漏）
 ///

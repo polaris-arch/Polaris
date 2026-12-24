@@ -521,7 +521,6 @@ fn ts_peer(
 /// `TsExitWarning` → 前端 `ProxyExitBlock` 值域的**逐条**投影（四个字符串是跨层契约，拼错 = 前端读不到）。
 ///
 /// **变异锁**：任一分支改串 / 合并两个分支 / 把 `None` 也映成某个原因 → 对应断言转红。
-/// 这四个值必须与 `ui/src/contracts/types/runtime.ts` 的 `ProxyExitBlock` 联合类型逐字一致。
 #[test]
 fn ts_exit_block_reason_projects_the_frontend_contract_values() {
     assert_eq!(

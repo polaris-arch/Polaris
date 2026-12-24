@@ -1356,8 +1356,7 @@ fn build_info_serializes_camel_case() {
 
 #[test]
 fn backup_categories_order_matches_frontend() {
-    // 顺序是契约：ui/src/shared/backup-categories.ts 的 BACKUP_CATEGORIES 同序；
-    // SettingsBackup.tsx 按此序渲染勾选行、detect_categories 按此序返回。
+    // 备份勾选和 `detect_categories` 应使用同一分类顺序。
     let names: Vec<&str> = BACKUP_CATEGORIES.iter().map(|c| c.as_str()).collect();
     assert_eq!(
         names,

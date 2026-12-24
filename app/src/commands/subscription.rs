@@ -575,29 +575,7 @@ fn proxy_policy_is_forced(cfg: &Value) -> bool {
     cfg.get("subscriptionProxyPolicy").and_then(Value::as_str) == Some("proxy")
 }
 
-/// 本次拉取的订阅 UA（三级优先级，**契约单一真值**）：
-/// `subscription.userAgent` → 全局 `config.subscriptionUserAgent` → `None`（交
-/// [`fetch_parse_resolve`] 落 `default_subscription_user_agent`）。
-///
-/// 契约声明见 `ui/src/contracts/types.ts`（per-sub 字段注释 + `subscriptionUserAgent` 字段）；
-/// 上游 两条路径同式（`subscription-handlers.ts` 手动更新 + `SubscriptionScheduler` 自动更新，
-/// 均为 `sub.userAgent ?? config.subscriptionUserAgent`）。
-///
-/// 此前后端**只读 per-sub**、全局键零消费 → 全局 UA 是死键：机场按 UA 下发不同格式（clash/sing-box/
-/// base64），用户设了全局 UA 却不生效 → 拿到错格式或 0 节点。
-///
-/// # 与 TS `??` 的**已知差异**（登记，不是「对齐」）
-///
-/// 契约注释与 上游 写的都是 `sub.userAgent ?? config.subscriptionUserAgent`——**nullish** 合并：
-/// 显式 `""` 是非 nullish 值，会**胜出**并把空 UA 发出去。本实现用的是 `trim().is_empty()` 过滤
-/// = **falsy** 语义：空串/纯空白一律视同未设，继续向下一级回落。
-///
-/// 差异只在「per-sub 显式存了空串」这一格，且本实现的行为更可取：把 `User-Agent: ` 空值真发出去，
-/// 机场侧多半按未知客户端处理 → 拿到错格式或 0 节点，而用户在对话框里清空输入框的意图显然是
-/// 「不要 per-sub 覆盖」而非「发一个空 UA」。前端 `SubDialog` 也确实把空输入折成 `undefined`
-/// （`ua.trim() || undefined`），故这一格在真实链路上几乎不可达 —— 但**导入的配置/手改的 json
-/// 可以造出它**，所以行为差异必须写在这里，而不是自称「对齐 TS falsy 语义」（TS 那边是 `??`，
-/// 不是 `||`，原注释名不副实）。差异已同步登记在 `ui/src/contracts/types.ts` 的 `userAgent` 字段注释。
+/// 订阅请求依次使用订阅自己的 UA、全局 UA、默认 UA。空串和纯空白表示未设置。
 fn resolve_subscription_ua(cfg: &Value, sub: &Value) -> Option<String> {
     pick_ua(sub.get("userAgent")).or_else(|| pick_ua(cfg.get(SUBSCRIPTION_USER_AGENT_KEY)))
 }
@@ -2337,8 +2315,7 @@ pub(crate) async fn preview_core<L: DnsLookup>(
 
 /// 上游 `SUBSCRIPTION_PREVIEW`：新增订阅前预检（拉取+解析 URL，不写 config）。
 ///
-/// **已接线**（2026-07-16）：注入 `runtime/http.rs` 传输层单点 → `preview_core` → 拉取+解析。
-/// 返回形态对齐前端 `SubscriptionPreviewResult`（`ui/src/shared/subscription-preview.ts`）。
+/// 预览使用同一套订阅传输、获取和解析逻辑。
 ///
 /// renderer 的 `via_proxy` 只表示新订阅在 `follow` 档的偏好；全局 `proxy/direct` 覆盖与专用
 /// **subscription-update-in** 后端路由是否真的经节点，都由后端配置判定。强制代理档不可用时
@@ -2416,13 +2393,7 @@ pub(crate) async fn preview_native_subscription(
 
 /// 上游 `LOCAL_IMPORT_PARSE`：本地导入解析（文件/文本 → 节点预览，不联网）。
 ///
-/// 接 net-stack [`polaris_net_stack::subscription::parse_subscription_bundle_limited`]
-/// （纯逻辑，无 I/O）：Clash YAML / base64 / url-list 三路分发。产出对齐前端
-/// `ImportParseResult`（`ui/src/shared/types.ts:254`）。
-///
-/// **本地导入的节点是「自建」节点** → 不带 `subscriptionId`（前端契约注释明示）：故 subscription_id
-/// 传空串后剥离该字段。`subscriptions[]` 仅来自 Clash proxy-providers（不联网拉取），当前 net-stack
-/// 的 provider 编排属拉取层 → 恒空，见下方注释。
+/// 本地导入只解析内容，不发起提供商请求。自建节点不保留订阅 ID。
 ///
 /// 体积闸（10 MB，与 上游 `MAX_BODY_BYTES` 同口径）：防超大文件 / YAML 锚点炸弹经 IPC 进主进程 OOM。
 pub(crate) async fn parse_native_local_import(
@@ -2516,11 +2487,7 @@ fn parse_local_import_owned(lang: Lang, text: String) -> ApiResponse<Value> {
     };
     let format = bundle.format;
     let parsed = bundle.parsed;
-    // 「不支持协议 → 透传为 custom」的条数。**由产物派生而非解析器另报一个计数**：契约
-    // （`ui/src/contracts/types.ts` `ImportParseResult.stats.unsupported`）的定义就是
-    // 「imported 里已透传为 custom 的数量」，派生使二者恒等而非靠两处各自加对；且解析管线里
-    // 只有 sing-box 这条腿会产出 `Protocol::Custom`（clash / xray / share-link 三个解析器
-    // grep 零命中）。
+    // 按最终导入的自定义节点数统计透传条目，避免与解析结果分叉。
     let unsupported = parsed
         .servers
         .iter()
@@ -2585,10 +2552,7 @@ fn parse_local_import_owned(lang: Lang, text: String) -> ApiResponse<Value> {
     }))
 }
 
-/// net-stack 格式探测 → 前端 `ImportFormat`（`ui/src/shared/types.ts:248`）。
-///
-/// 前端联合类型是 `'singbox'|'xray'|'clash'|'links'|'unknown'`：base64 与 url-list 在前端
-/// 同属 `links`（两者只是编码差异，节点级语义一致）；`xray` 走 xray JSON 导入（C17 已移植）。
+/// base64 与 URL 列表的节点语义相同，统一报告为 `links`。
 fn import_format_label(f: polaris_net_stack::subscription::SubscriptionFormat) -> &'static str {
     use polaris_net_stack::subscription::SubscriptionFormat as F;
     match f {

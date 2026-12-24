@@ -216,11 +216,7 @@ pub struct UserConfig {
     pub singbox_dashboard: Option<bool>,
     // ── 日志两轴：只为 norm 可见性入列，值的解释权不在这里 ──────────────────────────────
     //
-    // **为什么必须在册**：两键被 `runtime/proxy::log_axes_from_config` 从裸 JSON 读走喂 sing-box
-    // `log.*` —— 改了要重启内核才生效。不在册则 `config_generation_norm` 恒相等 ⇒ 落 NoOp 腿 ⇒
-    // 永不进 pending 差集：核在跑时关「关闭日志写盘」，sing-box 照旧写盘且全程无提示
-    // （`ui/src/domain/app-restart-keys.ts` 记的「第四类重启」）。上游的同名排除表**不含**这两键，
-    // 即那边本就会进重启判定 —— 本仓此前的行为是一处迁移回归，不是取舍。
+    // 日志选项由运行时解释。两个键必须进入配置归一化，否则保存后会被误判为无变化。
     //
     // **为什么是 `Value` 而不是 `LogLevel` / `bool`**：`UserConfig` 的解析是全有全无的
     // （`from_value::<UserConfig>` 一旦 `Err`，起核腿整个放弃），而 `logLevel` 的取值域不由本仓独占
@@ -362,24 +358,8 @@ impl UserConfig {
         Self::ordered_rules(self.effective_dns_rules(), &self.dns_rule_order)
     }
 
-    /// `UserConfig` 的**序列化键集**（= `config_generation_norm` 投影面），按声明序。
-    ///
-    /// # 这是干什么用的
-    ///
-    /// 渲染端「配置暂存」的豁免谓词是一行：`豁免(key) := key ∉ UserConfigFieldSet`。
-    /// 判据**不是**查 `builder/orchestration.rs` 的排除表——`config_generation_norm` 的入参就是
-    /// `&UserConfig`，投影里只可能出现本结构声明的键，排除一个本就不存在的键是空操作。该表
-    /// 2026-07-29 前有 15 项、其中 14 项正是这种死键（随 上游 逐行对拍判据退役已删，现只剩
-    /// `selectedServerId`）。真正决定「改了这个键核会不会重新生成配置」的，就是「它在不在本结构里」。
-    ///
-    /// 于是本常量是那条谓词的**唯一真值源**，导出给渲染端
-    /// （`ui/src/contracts/user-config-fields.ts`，双向锁见同名 `.test.ts`）。
-    ///
-    /// # 增删字段时必须同步这里
-    ///
-    /// 下方 `fully_populated()` 用**穷尽结构字面量**构造实例：给 `UserConfig` 加字段而不改它 → E0063
-    /// 编译失败；改了它却忘了本表 → `field_names_equals_serde_projection` 转红。两道门合起来，
-    /// 「Rust 加了字段而字段表没跟上」在本 crate 内就被拦住，不必等前端那条跨语言锁。
+    /// `UserConfig` 的序列化键，按声明顺序列出。暂存判断使用这份集合。
+    /// 增删字段时同步更新此表，`field_names_equals_serde_projection` 核对实际序列化结果。
     pub const FIELD_NAMES: &'static [&'static str] = &[
         "configSchemaVersion",
         "servers",

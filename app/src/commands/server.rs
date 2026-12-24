@@ -44,12 +44,10 @@ use crate::runtime::tailscale_login_core::{StartLoginOutcome, DEFAULT_LOGIN_TIME
 use crate::runtime::unlock::selected_exit_changed;
 use crate::runtime::AppRuntime;
 
-/// Polaris 直接选择哨兵（`shared/direct-selection.ts DIRECT_SERVER_ID`）。
+/// 节点选择器中的直连标识。
 const DIRECT_SERVER_ID: &str = "__direct__";
 
-/// 编辑 revision 由整份配置共用，geo 元数据、订阅与规则集调度、TS 凭据等后台写入都会推进它。冲突时在最新配置上
-/// 重跑一次编辑，与暂存保存的冲突重试（`staged-config-store.ts` 的 `retryOnConflict`）对齐。不复用
-/// `RUNTIME_APPLY_REPLANS`：那是同一份候选对 Core 源刷新的重新 Plan，不重读配置。
+/// 编辑时遇到并发写入，使用最新配置重试一次。重新规划运行配置不计入此次数。
 const SERVER_EDIT_CONFLICT_RETRIES: u8 = 1;
 
 /// Supply an ID for new nodes before normalization.
@@ -671,9 +669,7 @@ pub(crate) use manual_edit::{
     NODE_EDIT_PENDING,
 };
 
-/// 最近连接节点入队（托盘「节点·最近」MRU，原型 `pickNode`：
-/// `st.mru = [name, ...st.mru.filter(x=>x!==name)].slice(0,3)` 同款语义）：去重后插入队首，上限 3
-/// （与原型的 `.slice(0,3)` 对齐，前端再叠加「当前节点置顶」渲染，见 TrayMenu.tsx recentItems）。
+/// 托盘最近使用的节点按选择顺序去重，最新的排在前面，最多保留三个。
 ///
 /// 只在用户选真实节点时调用。选直连、阻断同样经共用切换事务（界面与托盘选任何出口都只走
 /// 这一条命令），只是哨兵不进这份历史 —— 与原型 `pickDirectExit` 不碰 `st.mru` 对齐。自动选择的

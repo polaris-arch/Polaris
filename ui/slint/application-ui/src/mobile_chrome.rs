@@ -188,8 +188,7 @@ pub fn navigation(input: NavigationInput) -> Result<NavigationPlan, GeometryErro
         if !dock.contains(*rect) {
             return Err(GeometryError::TabOutsideDock);
         }
-        // BottomNavigation.tsx uses the smallest actual tap box, not the
-        // whole window or intrinsic size of a translated icon.
+        // A shared glyph size must fit the smallest actual tap box.
         let glyph = (rect.width.min(rect.height) / 2.0)
             .floor()
             .clamp(14.0, 26.0) as u8;

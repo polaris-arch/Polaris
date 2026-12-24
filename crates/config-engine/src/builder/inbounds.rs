@@ -509,10 +509,7 @@ fn build_tun_inbound(
         // **未验证，待真机实测**：NE 是否拒收回环排除；若实测为「接受」，这一条仍应保持空集
         // （理由是上一段的「买不到任何东西」），只是可以把风险那半划掉。
         //
-        // 「绕过局域网」与 Android 同做（2026-09-25）：移动端 UI 是两端共用的一份
-        // （`ui/src/mobile/settings/TunPage.tsx`），开关在 iOS 上若不发射就是一颗按下去什么都不
-        // 发生的开关；而本仓没有任何「NE 拒收 RFC1918 排除段」的平台事实。回环段同样剔掉
-        // （理由见上段），NE 上的实际接受情况**未验证**，待有 iOS 产物时实测。
+        // iOS 和 Android 都将「绕过局域网」转换成 TUN 排除网段，回环地址沿用单独的处理。
         if should_bypass_lan {
             mobile_bypass_lan_exclude(
                 config,
@@ -604,12 +601,7 @@ fn build_tun_inbound(
         // 🔴 移动端：基地址为回环的前缀**不发**（生成侧收口，2026-09-06 新增，射程与依据见
         // [`drop_mobile_loopback_excludes`]）。
         //
-        // 这条腿此前没有 UI，本批（移动端 `settings/TunPage.tsx` 的「连入来源排除」）第一次让用户
-        // 填得进来 ⇒ 也是第一次能把 `127.0.0.0/8` 这枚**仓里已经点过名**的毒输入送到 Android 上：
-        // `VpnService.Builder.excludeRoute` 对回环前缀抛 `Bad address`，Builder 的语义是一条被拒
-        // 整个 `establish()` 失败（依据同上面 android 基线那段的模拟器实测）。
-        // 在此之前挡住它的唯一一件事是承载侧 `PolarisVpnService.kt:150 excludeRouteTolerantly`
-        // 的逐条 `runCatching`，而那段头注自己写着「真正该修的是生成侧」——这里就是那个收口。
+        // Android VpnService 会拒绝回环前缀。在生成用户排除项时先剔除这些地址。
         //
         // **只剔回环，不剔别的**：AOSP `VpnService.Builder.check()` 判的就是
         // `prefix.getAddress().isLoopbackAddress()` 这一条（v4 首字节 127 / v6 `::1`），

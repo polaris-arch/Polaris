@@ -28,9 +28,6 @@ pub enum ControlUrlReject {
 }
 
 /// [`ControlUrlReject`] → 稳定机器 token。
-///
-/// 前端按 token 查 i18n 文案（`ui/src/domain/invalid-node-reason.ts`），**不渲染 token 本身**；
-/// `ui/src/contracts/invalid-node-reason-coverage.test.ts` 双向对账本函数与前端映射表。
 pub fn reject_token(reject: ControlUrlReject) -> &'static str {
     match reject {
         ControlUrlReject::IpLiteral => "control-url-ip",

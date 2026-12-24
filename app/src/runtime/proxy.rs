@@ -367,7 +367,7 @@ pub struct ProxyStatus {
     ///
     /// **为什么必须暴露给渲染端**：托盘浮层是独立窗口、不共享主窗 store，只能从本快照得知「此刻正在
     /// 启动」。缺了它，托盘在起核期看到的是 `running:false` ⇒ 点击走 start 分支 ⇒ 在已有起核腿之上
-    /// **再叠一次启动**（TrayMenu.tsx 原 :219-236 的缺陷）。
+    /// 再次发起启动。
     #[serde(default, skip_serializing_if = "is_false")]
     pub starting: bool,
     /// The public status snapshot projects the Core lifecycle gate, including Stop and Restart.
@@ -458,7 +458,7 @@ pub enum AndroidSystemVpnPhase {
     Unavailable,
 }
 
-/// 代理错误码（前端 `ui/src/contracts/types/runtime.ts` 的 `ProxyErrorCode` string enum 子集镜像）。
+/// 由运行时向调用方报告的代理错误码。
 ///
 /// **只收录本层能从控制流位置诚实断言的成员**：本仓无「核 stderr / 退出码 → 错误码」分类器，
 /// 只收录可由控制流直接证明的分类；未收录的类别需先建立判据，不能靠 message 关键字补全。
@@ -934,9 +934,7 @@ pub trait ProxyErrorEmitter: Send + Sync {
     /// 「出口无效」终态并广播 —— 探测在这种形态下必然打空转（重试预算 20s 全耗尽后仍是 null），
     /// 用户看到的是「一直在检测」而不是「出口无效」。
     ///
-    /// `reason` = `ui/src/contracts/types/runtime.ts` 的 `ProxyExitBlock` 值域
-    /// （`ts-needs-auth` / `ts-no-exit-device` / `ts-exit-device-offline` / `ts-exit-not-advertised`），由
-    /// [`ts_exit_block_reason`](ProxyRuntime::ts_exit_block_reason) 从纯谓词 `TsExitWarning` 投影而来（值域单一真值，不在此处重复拼串）。
+    /// `reason` 由 [`ts_exit_block_reason`](ProxyRuntime::ts_exit_block_reason) 从 `TsExitWarning` 转换。
     ///
     /// **与 [`schedule_exit_ip_refresh`](Self::schedule_exit_ip_refresh) 是同一物理事实的两条互斥出口**：
     /// 出口换了 ⇒ 要么「重探」（出口有效，值待测），要么「落无效终态」（出口已知无效，不必测）。

@@ -207,9 +207,7 @@ fn validate_rule_rejects_when_one_condition_bad() {
     assert!(res.errors.iter().any(|e| e.contains("port")));
 }
 
-/// `domain_keyword` 是对**域名**做子串匹配，DNS 名里不可能出现 `:` ⇒ 含冒号的关键词恒不命中，
-/// 且内核不报错 —— 用户填 IPv6 字面量进去得到的是一条静默失效的死规则。前端同源门在
-/// `ui/src/domain/rules.test.ts` 的 `domainKeyword 拒含冒号值`，两侧必须同时改。
+/// 域名不含冒号。把 IPv6 地址误填为域名关键词会导致规则永远不匹配。
 #[test]
 fn domain_keyword_rejects_ipv6_literals() {
     for v in [

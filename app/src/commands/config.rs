@@ -130,27 +130,9 @@ pub(crate) async fn read_runtime_mesh_route_report(state: &AppRuntime) -> SavedM
     bound
 }
 
-/// 配置的**内容版本**（spec §2.3.3）：渲染端投影经 `stable_stringify` 后取 FNV-1a 32 位短 hash。
-///
-/// 不用 mtime（同秒两次写可能相等），不用自增计数（进程重启即失忆）。
-///
-/// # 与前端 `configBaseVersion` 的逐字节等价（`ui/src/lib/staged-config.ts`）
-///
-/// 两侧各算、不走 IPC 往返，故实现必须逐位对齐，三处易错点：
-///
-///  1. **哈希单元是 UTF-16 code unit**，不是 UTF-8 字节 —— JS 侧是 `text.charCodeAt(i)`。
-///     故此处走 `encode_utf16()`；写成 `bytes()` 会在任何非 ASCII 字符串（节点名、备注）上分叉。
-///  2. **乘法回绕**：JS 侧 `Math.imul` 是 32 位有符号回绕乘 ⇒ 此处 `wrapping_mul`。
-///  3. **序列化必须同源**：`stable_stringify` 键序无关、数组保序，与前端 `stableStringify` 同规。
-///
-/// 由 `ui/src/contracts/config-version.fixture.json` 的双侧固定 fixture 锁住（值一致性，非表一致性）。
-///
-/// # 已知边界（不在本轮射程）
-///
-/// serde_json 把「JSON 字面量带小数点的整数」（`5000.0`）序列化回 `5000.0`，而 JS `JSON.stringify`
-/// 输出 `5000` ⇒ 该形态下两侧分叉。config 里唯一的浮点字段是 `dnsConfig.dnsTimeoutMs`，其写入路径
-/// （前端提交 / `sanitize_dns_config` 取整成 i64）都产出整数字面量，故只有**手改 config.json 写成
-/// `5000.0`** 才够得着。后果是保存恒返 conflict（不丢数据、不误写），不是静默错值。
+/// 配置版本取自调用方可见的配置投影，不依赖修改时间或进程内计数。
+/// 保持既有版本格式。对象键稳定排序，数组保序，按 UTF-16 单元做 32 位回绕运算。
+/// `ui/src/contracts/config-version.fixture.json` 记录固定输入及版本，覆盖非 ASCII 文本。
 pub(crate) fn config_version(cfg: &Value) -> String {
     let mut view = cfg.clone();
     apply_frontend_view(&mut view);
@@ -1055,7 +1037,7 @@ fn project_at_unlocked_epoch<T, E>(
 /// 即上锁（P-D1）。用 `SystemTime` 不用 `Instant`：后者在设备休眠时停表。
 pub(crate) static LAST_ACTIVE_MS: AtomicU64 = AtomicU64::new(0);
 
-/// 闲置上锁阈值，与 `ui/src/domain/privacy.ts` 的 `IDLE_PRIVACY_LOCK_MS` 同值，改一处须同步另一处。
+/// 隐私锁的闲置阈值，单位为毫秒。
 const PRIVACY_IDLE_LOCK_MS: u64 = 10 * 60 * 1000;
 
 #[cfg(target_os = "android")]
@@ -1216,17 +1198,13 @@ fn preserve_server_owned_secrets_from(current: &Value, incoming: &mut Value) {
 
 /// 「后端权威」配置字段：**前端零写入权**（UI 只读或全仓零引用），真值只由后端写路径产生。
 ///
-/// # 判准是「前端零写入权」，不是「后端写过」
-///
-/// `clashApiSecret` 后端也写（[`backfill_secret_and_privacy`] 回填），但前端**有**写入权——
-/// 设置·网络页有「重新生成」按钮（`ui/src/components/screens/settings/SettingsNetwork.tsx` 的
-/// `update({ clashApiSecret: generateSecret() })`）⇒ **不得**收录，否则该按钮会被静默废掉
-/// （点了没反应，比现在的 bug 更隐蔽）。收录前必须逐字段实证「ui/ 全仓零写入」，宁缺勿滥。
+/// 仅将普通编辑流程无权覆盖的字段列为后端专属。
+/// `clashApiSecret` 可由系统补齐，也允许用户更新，不能用磁盘旧值覆盖编辑结果。
 ///
 /// `appRulesSeeded` 同样**不收**：它在 `polaris_store::backup` 的 `DATA_FIELDS` 里，随 appRules 类
 /// 被备份导入合法写入 ⇒ 所有权有争议，不满足「零写入权」。
 const BACKEND_AUTHORITATIVE_KEYS: [&str; 7] = [
-    // 托盘「节点·最近」MRU。只由 `server_switch` 写；ui 全仓仅 TrayMenu 读。
+    // 托盘最近选择的节点由切换操作写入。
     "recentServerIds",
     // 内置 geo 元数据（随包）。只由 geo seed 写；ui 全仓零读零写。
     "builtinGeoMeta",

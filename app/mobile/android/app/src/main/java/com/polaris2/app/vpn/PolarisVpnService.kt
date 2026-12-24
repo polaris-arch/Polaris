@@ -252,7 +252,7 @@ class PolarisVpnService :
      *  · 平台基线：`builder/inbounds.rs` 的 android 臂基线为空集（回环排除在 Android 上本就无意义，
      *    系统从不把回环交给 VPN）；开着「绕过局域网」时加上清单网段子集（2026-09-25），其中的
      *    `127.0.0.0/8` 同样在生成侧剔掉（`mobile_bypass_lan_exclude`）；
-     *  · 用户声明段（`tunConfig.inboundExcludeCidrs`，移动端 `settings/TunPage.tsx` 那一块）：
+     *  · 用户填写的排除网段由 tunConfig.inboundExcludeCidrs 提供。
      *    `builder/inbounds.rs` 的 `drop_mobile_loopback_excludes` 按
      *    `IpAddr::is_loopback()`（= AOSP `Builder.check()` 的同一条判据）逐条剔掉并 warn。
      *    门在 `crates/config-engine/tests/golden_tun_inbound_exclude.rs` 的

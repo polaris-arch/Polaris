@@ -1,26 +1,8 @@
 //! 规则资源引用枚举（**反向**：资源 → 引用它的规则）—— `rule_resources_list` 的 `referencedBy`
 //! 与 `rule_resources_delete` 的 `referencingRules` 的单一真值。
 //!
-//! # 为什么在 Rust 而不是前端
-//!
-//! 前端 `ui/src/shared/rule-resource-refs.ts` 有同一份逻辑。审计 §B 判它「前端展示派生，合理」——
-//! 那是在**消费方未定**时的判断。现在消费方定了：`referencedBy` / `referencingRules` 是
-//! **command 返回的 DTO 字段**（`RuleResourceListItem` / `RuleResourceDeleteResult`），由后端算完下发。
-//! 依 ~/docs/polaris/design/polaris-dialog-layer-and-governance.md §3.1 Q2：
-//! 「**Rust 预计算派生字段随 DTO 下发（零漂移）> 前端谓词（有漂移敞口）**」→ 反向枚举归 Rust。
-//!
-//! 前端保留的是**正向**判定（`availableResourceTagSet` / `ruleHasMissingResource` /
-//! `missingResourceRuleIds` / `missingResourceAppIds`）—— 那些是渲染期就地角标（③类即时门控谓词），
-//! 输入已在 store、错了只是角标瑕疵，且不进 config。两者互补，不是重复。
-//!
-//! # 已登记缺口：`kind: "system"` 未实现
-//!
-//! `RuleResourceRef.kind` 的 TS 定义含 `'system'`，注释称「智能分流 geo 基线层对内置默认
-//! (geosite-cn/geoip-cn/geolocation-!cn) 的隐式引用（**纳入 referencedBy 计数**）」。
-//! **但 TS 侧 `enumerateResourceRefs` 从未 emit 过 system** —— 类型宣称的能力实现里没有。
-//! 本移植保持 1:1（route + app 两类），**不擅自新增行为**：`smart_baseline_geo_tags()` 就在手边
-//! （`region_routing.rs:94`），但要不要把基线算作引用、算了之后 geosite-cn 是否就删不掉，
-//! 是产品判断，且当前无消费方（资源库弹窗未实现）。留待弹窗批与 UI 一起定。
+//! `referencedBy` 和 `referencingRules` 统一从流量规则和应用分流反查。
+//! 地区分流基线的隐式引用不在此统计范围。
 
 #![forbid(unsafe_code)]
 
@@ -31,7 +13,7 @@ use crate::user_config::builtin_geo_rulesets::BUILTIN_ID_PREFIX;
 use crate::user_config::rule::{AppRule, CustomAppPreset, Rule, RuleType};
 use crate::user_config::rules::rule_conditions;
 
-/// 引用记录。上游 `RuleResourceRef`（`ui/src/shared/types/rules.ts:137`）。
+/// 引用资源的规则记录。
 ///
 /// `label`：route = 备注，无备注则首条件摘要；app = 内置 `labelKey`(i18n key) 或自定义 `name`
 /// —— **渲染端据 `appBuiltin` 决定要不要过 i18n**，故这两者必须同时下发。

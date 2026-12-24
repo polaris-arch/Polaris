@@ -40,8 +40,7 @@ pub fn is_direct_selection(selected_server_id: Option<&str>) -> bool {
 /// 由此三种模式下的观感差异是出口语义的正确外延，不是缺陷：
 ///   - `smart`：国内照常直连、只断「本该走代理」的境外流量（≈ 反向 proxifier）；
 ///   - `global`：断几乎全部，仅剩上面那批豁免；
-///   - `direct`：`route.final` 恒 = `direct`、无流量经过 selector ⇒ **本哨兵无效**，故 UI 在该模式下禁用该选项
-///     （不留静默 no-op，见 `HomeScreen.tsx` blockDisabledReason）。
+///   - 直连模式不经过 selector，阻断选择不适用。
 ///
 /// 「全流量 kill switch」是另一个功能（要连 LAN/DNS/管理面一起掐），不走出口选单，本哨兵不承担。
 pub const BLOCK_SERVER_ID: &str = "__block__";

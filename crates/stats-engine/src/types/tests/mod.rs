@@ -1,7 +1,6 @@
 use super::*;
 
-/// 出 IPC 的 JSON 键名必须逐字等于 TS 契约 `ConnectionEntry.metadata`
-/// （`ui/src/contracts/types/runtime.ts`）。
+/// 校验连接元数据在 `ConnectionEntry.metadata` 中的序列化键名。
 ///
 /// 这条门存在的理由是它抓到过的那次回归：整个结构漏了 serde 重命名，八个字段只有
 /// `host`/`network` 送达，前端「目标」「进程」两列恒 `—`。**没有任何既有门会红** ——
@@ -44,8 +43,7 @@ fn connection_metadata_json_keys_match_ts_contract() {
     assert_eq!(got, want, "metadata 的 JSON 键名与 TS 契约不一致");
 }
 
-/// 🔴 出 IPC 的 JSON 键名必须逐字等于 TS 契约 `TrafficStats`
-/// （`ui/src/contracts/types/runtime.ts:257`）。
+/// 校验 `TrafficStats` 的序列化键名。
 ///
 /// 与 `connection_metadata_json_keys_match_ts_contract` 同一类风险，只是这条更晚才成立：
 /// 本结构此前从不出 IPC（`runtime/stats.rs` 手拼 `json!` 逐个写 camelCase 键），改成直接

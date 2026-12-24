@@ -454,7 +454,7 @@ fn html_masking_strips_comments_and_keeps_attribute_values() {
            多行注释，里面提到 <script> 与 needle_in_multiline\n\
            还提到 needle_second_line\n\
          -->\n\
-         <script type=\"module\" src=\"/src/main.tsx\"></script>\n\
+         <script type=\"module\" src=\"/fixture.js\"></script>\n\
          <!-- 第三段注释 needle_third -->\n\
          </head>\n"
     );
@@ -487,7 +487,7 @@ fn html_masking_strips_comments_and_keeps_attribute_values() {
         "CSP 属性值被改动了 —— 判据的对象已经不完整"
     );
     assert!(
-        masked.contains("<script type=\"module\" src=\"/src/main.tsx\">"),
+        masked.contains("<script type=\"module\" src=\"/fixture.js\">"),
         "真元素被误剥了。实际：{masked}"
     );
 }

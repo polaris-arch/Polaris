@@ -700,12 +700,7 @@ fn android_tun_route_exclude_carries_lan_but_never_loopback() {
 /// ⇒ 内核侧一条防绕行规则都没装；正对照是同一时刻 `ip rule` **+14 条**（Android netd 为
 /// `VpnService` 装的 uidrange 规则）⇒ 观测手段确实看得见「规则被装上」，前一条的相等不是量错了。
 ///
-/// # 为什么金样对拍不够，非要单列一条（同 [`android_tun_route_exclude_carries_lan_but_never_loopback`]）
-///
-/// 金样是**可再生成**的：谁按「实得」刷一遍 `inbounds-android.json`，`strict_route: true` 重新长
-/// 回来也照样绿。而这条的症状**根本不在配置里** —— 它是一句写在配置里的假话：任何读配置排查
-/// 问题的人（包括未来的我们）都会以为防绕行是开着的，而 UI 侧已经按同一条判据把开关撤掉了
-/// （`ui/src/mobile/settings/TunPage.tsx`）。刷金样刷不掉本条。
+/// 单独断言 Android 的配置中没有无效的 `strict_route`，避免更新金样时掩盖回归。
 ///
 /// # 反向对照写在同一个测里
 ///
@@ -853,10 +848,7 @@ fn mobile_policy_picks_reach_exclude_package_exactly_for_direct() {
 ///
 /// # 裁定
 ///
-/// 引擎五处读点（`inbounds.rs` 的 `effective_app_rules_proxy` / `route.rs` / `outbounds.rs` /
-/// `endpoint_routes.rs` 两处）由 `== Some(true)` 改为 `!= Some(false)`，与两端界面
-/// （`AppPolicyScreen.tsx` / `mobile/screens/rules/RulesScreen.tsx` 都是 `!== false`）及
-/// `store::sanitize`（非 boolean 删键、不回填，头注写明「读取侧 `!== false` 视为开」）同侧。
+/// 只在明确为 false 时关闭应用分流。路由、出站和入站必须一致读取这个设置。
 ///
 /// # 触发面是「键缺席」，**不是**「从没动过总开关」
 ///

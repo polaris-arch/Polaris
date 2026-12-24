@@ -210,7 +210,7 @@ const SWEEP_PROTOCOLS: &[(&str, &str)] = &[
     ("ssh", r#""username":"u","password":"pw""#),
 ];
 
-/// `O_NET` 里除 `tcp` 外的全部传输档（`ui/src/components/dialogs/node-spec.ts`）。
+/// 覆盖除 `tcp` 之外的其余传输类型。
 const SWEEP_NETWORKS: &[&str] = &["ws", "grpc", "httpupgrade", "http"];
 
 /// 🔴 **12 协议 × 4 种非 tcp 传输的全交叉，decode 阶段必须干净。**

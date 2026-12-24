@@ -2,10 +2,7 @@
 //!
 //! # 背景
 //!
-//! `ui/src/domain/endpoint-routes.ts` 的 `tailscaleSlotTaken` 单例槽目前禁止两个 Tailscale 节点
-//! 同时存在，所以「两个 TS 都 engaged」这个形态现在从前端构造不出来。但后续批次要放宽那个槽，
-//! 本门是放宽前的后端不变式闸门：**不依赖前端限制**，直接用两个 Tailscale `ServerConfig` 调真实
-//! `generate_sing_box_config`，钉住「不会撞出死规则」这件事。
+//! 直接用两个 Tailscale 节点生成配置，验证相同网段不会产生不可达的重复规则。
 //!
 //! 两个 Tailscale 节点的 tailnet 段（`TAILNET_CGNAT` / `TAILNET_ULA_V6`，见
 //! `builder::endpoint_routes`）是**硬编码常量**，与节点身份无关 —— 若各自的 force-route 规则各发

@@ -304,8 +304,7 @@ impl Rule {
 
 /// 已下载规则资源（.srs）。上游 `RuleResource`。
 ///
-/// **逐字段 rename 不可省**（本结构无 `rename_all`）：config.json 侧是 camelCase
-/// （`sourceUrl`/`fileName`/`downloadedAt`，见 `ui/src/shared/types/rules.ts:105`）。
+/// 配置文件的字段为 `sourceUrl`、`fileName` 和 `downloadedAt`，需逐字段指定序列化名称。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleResource {
     pub id: String,

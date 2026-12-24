@@ -79,9 +79,7 @@ pub(crate) enum TunnelConflictSnapshot {
 /// - **不在探测层**（`route_probe`）：那一层的职责是如实读回路由表，`netstat -rn` 打印的这些
 ///   条目确实是那个 utun 宣告的路由。过滤是解释，解释不该混进事实。该层只提供
 ///   [`is_link_local_or_multicast`] 这条判据，一处都不调用它。
-/// - **不在渲染层**（`TunnelConflictBlock.tsx`）：那样一来噪声仍会跨过 IPC，命令的**每个**
-///   消费方都得各自再滤一遍；且 TS 侧只有 `cidrsOverlap`、没有 `cidrContains`，收在那里等于
-///   逼出第二份 CIDR 包含算术 —— 而「两份判据迟早会漂」正是这一整条链最要防的东西。
+/// - 在投影时统一过滤，避免展示层重复判断 CIDR 包含关系。
 /// - **在这里**：`to_wire` 本就是事实 → 展示的那一步（同一函数已经在按「哪些键该缺」做展示决策），
 ///   过滤只发生一次，`conflicts` 与内存里的快照仍握着未经过滤的全量事实。
 ///
@@ -91,14 +89,7 @@ pub(crate) enum TunnelConflictSnapshot {
 /// 的话，界面上「探过了」与「压根没探」重新变得同形 —— 而那正是 `TunnelConflictSnapshot`
 /// 分四支要防的事。把摘掉的条数一并下发，「这次真的读了一张路由表」才仍然看得见，
 /// 顺带让过滤本身可审计（收了多少，用户看得见），而不是一次静默的消失。
-///
-/// # 为什么是两个函数而不是一个返回二元组的
-///
-/// `to_wire` 的每一支必须写成 `=> json!({…})` 的**直接字面量**：跨语言线格式门
-/// （`ui/src/contracts/report-wire-parity.test.ts` 的 `toWireArms`）就是照这个形状取材的，
-/// 中间插一个 `let` 会让 `probed` 这一支整个从它的取材面上消失（该门会因「四支不齐」转红，
-/// 不是静默失效）。两个函数共用同一条判据、取相反的一半，按构造互补 ——
-/// 由 `display_face_partitions_the_probe_fact` 钉住。
+/// 可展示路由和被过滤条目共用同一判据，二者合计应等于探测总数。
 fn announced_routes(foreign: &[ForeignTunnelRoute]) -> Vec<&ForeignTunnelRoute> {
     foreign
         .iter()

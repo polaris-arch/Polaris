@@ -66,7 +66,7 @@ pub(super) const STATS_LIBBOX_COMMAND: &str = "CommandStatus";
 #[cfg(test)]
 pub(super) const CONNECTIONS_LIBBOX_COMMAND: &str = "CommandConnections";
 
-/// 前端五条 topic（`ui/src/domain/ipc-channels.ts` 的 `STATS_TOPIC_EVENT`）→ 供数通道。
+/// 五类统计订阅与 libbox 供数通道的对应关系。
 ///
 /// **少一条 = 某个屏在 Android 上没有数据源**，而那件事今天没有任何编译期证据：
 /// 五条 topic 的 emit 都在共享的 relay 里，Android 侧只要少订一个 libbox 通道，

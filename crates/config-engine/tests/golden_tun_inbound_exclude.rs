@@ -176,10 +176,7 @@ fn all_dropped_leaves_platform_baseline_untouched() {
 ///
 /// # 这条门补的是哪条缝
 ///
-/// `golden_inbounds_android.rs` 那份夹具（`fixtures/inbounds-android.json`）里一条
-/// `inboundExcludeCidrs` 都没有（`command grep -c` = 0），而本文件此前只跑 darwin/win32/linux ⇒
-/// **Android × 连入来源排除**这个组合在全仓零门。2026-09-06 移动端
-/// `settings/TunPage.tsx` 给这条腿接上 UI 之后，它第一次成为用户可达路径。
+/// Android 的基础入站金样没有来源排除段，这里单独覆盖该输入。
 ///
 /// # 两半都要
 ///

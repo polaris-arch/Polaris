@@ -487,9 +487,6 @@ fn declared_file_size_is_enforced_as_an_equality_criterion() {
 /// 每格还反向断言「白名单之外不得夹带」——两个方向合起来是**逐变体的集合相等**，
 /// 而不是「至少有这几个键」这种只挡得住删除的弱判据。
 ///
-/// 跨语言那一半（Rust 键集 ↔ TS `UpdateProgress` 字段集）由
-/// `ui/src/contracts/update-progress-payload.test.ts` 双向对拍，与本门正交。
-///
 /// **变异探针**：删掉 `payload["filePath"] = …` ⇒ Downloaded 那格转红；把
 /// `"updateInfo": info` 换成 `Value::Null` ⇒ 三格同时转红；把 `Downloaded` 的百分比从
 /// 100 改成别的 ⇒ 转红；多写一个键 ⇒ 「夹带」那条转红。

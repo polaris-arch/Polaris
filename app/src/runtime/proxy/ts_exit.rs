@@ -450,11 +450,7 @@ impl ProxyRuntime {
     // `exit_blocked`），本段补的是推侧**：拉侧只在用户点检测那一刻求值，出口从无效恢复成有效后
     // 没有任何东西会来重检 —— 拉侧越准，推侧缺失就越显形（用户看到的是「出口无效」一直挂着）。
 
-    /// `TsExitWarning` → 前端契约 `ProxyExitBlock` 值域（`ui/src/contracts/types/runtime.ts`）。
-    ///
-    /// 纯投影，与 上游 `selectedTsExitBlock` 的三条 map 逐条对齐。**值域单一真值**：三个字符串只在这里
-    /// 出现一次，别处（emitter / 日志）一律传本函数的产物，杜绝「后端发 `ts-exit-not-advertised`、
-    /// 前端判 `ts-not-advertised`」这类拼串漂移。
+    /// 将 Tailscale 出口不可用的原因转换为事件与日志共用的稳定标识。
     #[must_use]
     pub(super) fn ts_exit_block_reason(w: TsExitWarning) -> Option<&'static str> {
         match w {

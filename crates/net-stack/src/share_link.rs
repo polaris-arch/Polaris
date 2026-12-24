@@ -40,12 +40,7 @@ use polaris_config_engine::user_config::server_config::{Protocol, SecurityMode, 
 use polaris_config_engine::user_config::tls_pin::{keep_valid_cert_pins, preserve_cert_pins};
 use url::Url;
 
-/// 分享链接支持的 scheme 白名单。**与前端 `ui/src/shared/protocol-url-schemes.ts` 同源**
-/// （`scheme_whitelist_matches_frontend` 测试逐条对差，漂移即红）。
-///
-/// 前后端各持一份白名单曾撞 issue #191（`naive://` 仅后端支持、前端漏列 → 导入语境不一致）。
-/// Rust 侧无法直接 import TS 常量，故以「常量 + 跨语言一致性测试」保证同源：漂移在 `cargo test`
-/// 转红，而不是等用户粘贴链接才发现。
+/// 导入入口和逐行解析器共用支持的链接协议，避免预检通过后解析时跳过。
 pub const SUPPORTED_URL_SCHEMES: &[&str] = &[
     "vless",
     "vmess",
@@ -76,7 +71,6 @@ pub const SUPPORTED_URL_SCHEMES: &[&str] = &[
 /// **scheme 大小写不敏感**（RFC 3986 §3.1）。此前按小写字面量比对，`HTTP://` / `Http://` 在订阅
 /// 腿里的表现是**零告警静默跳过**——[`parse_url_list`] 对不匹配的行直接 `continue`，既不计
 /// `failed` 也不 push warning，用户只看到「导入 N 个」，看不到丢了什么（issue #1）。
-/// 前端 `ui/src/domain/protocol-url-schemes.ts` 的 `isSupportedShareUrl` 同步按同口径判定。
 pub fn is_supported_share_url(url: &str) -> bool {
     SUPPORTED_URL_SCHEMES.iter().any(|s| {
         url.len() > s.len() + 3

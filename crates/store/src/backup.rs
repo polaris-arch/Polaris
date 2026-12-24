@@ -27,9 +27,7 @@
 //!
 //! ## 单一真值
 //!
-//! 前端 `ui/src/domain/backup-categories.ts` 只保留 `BackupCategory` 类型 + `BACKUP_CATEGORIES` 有序清单
-//! （跨语言边界的枚举对应物，UI 勾选列表 + IPC 类型用）；分类/计数/合并**逻辑只此一份**，前端经
-//! `backup:importPick` 拿后端算好的 available/counts，不在渲染端重算 → 结构上不存在漂移面。
+//! 备份选择与预览复用 `BACKUP_CATEGORIES` 的顺序、分类和计数。
 //! 顺序不变式由 `tests::backup_categories_order_matches_frontend` 锁住。
 
 #![forbid(unsafe_code)]
@@ -69,7 +67,7 @@ pub enum BackupCategory {
 
 /// 有序类别清单（UI 展示顺序 + 全选基准）。上游 `BACKUP_CATEGORIES`。
 ///
-/// **顺序是契约**：`detect_categories` 按此序返回，前端 `SettingsBackup.tsx` 按同序渲染勾选行。
+/// 备份勾选和 `detect_categories` 使用同一分类顺序。
 pub const BACKUP_CATEGORIES: [BackupCategory; 9] = [
     BackupCategory::ManualNodes,
     BackupCategory::MeshNodes,
@@ -1311,7 +1309,7 @@ pub fn sanitize_unavailable_interface_bindings(
     cleared
 }
 
-/// 配置摘要（上游 `BackupInfo`，`ui/src/ipc/api-client.ts` 1:1 镜像）。
+/// 用于备份预览的配置摘要。
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupInfo {

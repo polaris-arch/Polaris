@@ -8369,10 +8369,7 @@ fn selected_server_present_truth_table() {
 //
 // 淬火不变式 #14 原文预言过一次**风险方向反转**，本仓已实证发生：
 // - 上游侧 norm 是「全量哈希 + 排除表」⇒ 漏加**排除**项 = 多重启一次（吵，但看得见）；
-// - 本仓 norm 是「白名单入投影」（`UserConfig::FIELD_NAMES`）⇒ 漏加**白名单**项 =
-//   `config_generation_norm` 恒相等 → 落 NoOp 腿 → **永不进 pending 差集**：改了要重启内核，
-//   而 pending-bar 不出现、U-7 弹窗也不出现，全程零提示（`ui/src/domain/app-restart-keys.ts`
-//   称之为「第四类重启」）。少提示是静默的，比多提示危险得多。
+// - 影响内核运行的字段必须参与配置归一化，否则保存时可能误判为无变化，漏掉待应用提示。
 //
 // 方向反了，守卫也必须反过来写：不是「排除表别漏」（那条由 config-engine 的
 // `exclusion_table_live_entries_are_pinned` 钉着），而是**「生成侧消费的键别漏进 FIELD_NAMES」**。
