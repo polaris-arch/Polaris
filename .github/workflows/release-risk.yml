@@ -52,7 +52,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version-file: .nvmrc
 
       - name: Classify changed paths
         id: impact
@@ -148,7 +148,7 @@ jobs:
     steps:
       - name: Set absolute release-consumer job deadline
         shell: bash
-        run: node -e 'require("node:fs").appendFileSync(process.env.GITHUB_ENV, "POLARIS_RELEASE_JOB_DEADLINE_MS=" + (Date.now() + 119 * 60000) + "\n")'
+        run: echo "POLARIS_RELEASE_JOB_DEADLINE_MS=$(( ($(date +%s) + 119 * 60) * 1000 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:
@@ -157,7 +157,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version-file: .nvmrc
 
       - name: Install locked archive reader for Core acquisition
         shell: bash

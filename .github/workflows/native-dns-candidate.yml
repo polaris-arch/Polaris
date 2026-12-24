@@ -20,27 +20,7 @@ env:
   CORE_CANDIDATE: ${{ inputs.candidate }}
 
 jobs:
-  admit:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    steps:
-      - name: Reject any other repository, branch, event or candidate
-        run: |
-          node - <<'NODE'
-          const e = process.env;
-          // Formal reuse retains the ordinary CI caller's event.
-          if (e.GITHUB_ACTIONS !== 'true'
-            || !['push', 'pull_request', 'merge_group', 'workflow_dispatch'].includes(e.GITHUB_EVENT_NAME)
-            || e.GITHUB_REPOSITORY !== 'polaris-arch/Polaris' || e.GITHUB_REPOSITORY_ID !== '1347028220'
-            || !/^refs\/(heads|tags|pull)\/.+/.test(e.GITHUB_REF ?? '')
-            || !/^[a-f0-9]{40}$/.test(e.CORE_CANDIDATE ?? '') || e.CORE_CANDIDATE !== e.GITHUB_SHA
-            || !['ci.yml', 'package.yml'].some((name) => e.GITHUB_WORKFLOW_REF === `polaris-arch/Polaris/.github/workflows/${name}@${e.GITHUB_REF}`)
-            || !/^[1-9][0-9]*$/.test(e.GITHUB_RUN_ID ?? '') || !/^[1-9][0-9]*$/.test(e.GITHUB_RUN_ATTEMPT ?? '')
-            || e.POLARIS_NO_KERNEL_RUN === '1')
-            throw Error('Exact native DNS formal context required');
-          NODE
   validate:
-    needs: admit
     name: Candidate gates (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
@@ -59,21 +39,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
-      - name: Install locked archive reader for Core acquisition
-        shell: bash
-        run: |
-          set -euo pipefail
-          npx --yes "$(node -p "require('./scripts/package.json').packageManager")" --dir scripts install --frozen-lockfile --ignore-scripts
+          node-version-file: .nvmrc
       - name: Verify exact formal context
         run: |
           set -euo pipefail
-          [[ "$CORE_CANDIDATE" =~ ^[a-f0-9]{40}$ ]]
-          [ "$(git rev-parse HEAD)" = "$CORE_CANDIDATE" ]
+          [[ "$CORE_CANDIDATE" == "$GITHUB_SHA" ]]
           node --input-type=module - <<'NODE'
           import {appendFileSync} from 'node:fs';
           import {formalGateContext} from './scripts/desktop-core/native-dns-gates.mjs';
@@ -83,6 +57,11 @@ jobs:
           formalGateContext(process.cwd(), e);
           appendFileSync(e.GITHUB_ENV, 'POLARIS_NATIVE_DNS_FORMAL=1\n');
           NODE
+      - name: Install locked archive reader for Core acquisition
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes "$(node -p "require('./scripts/package.json').packageManager")" --dir scripts install --frozen-lockfile --ignore-scripts
       - name: Read verified candidate Go version
         id: go-pin
         run: |

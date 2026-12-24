@@ -15,7 +15,7 @@ Build and packaging guide for maintainers. See the [README](../README.en.md) for
 | Tool | Version | Purpose |
 |---|---|---|
 | Rust | 1.100.1 ([toolchain configuration](../rust-toolchain.toml)) | Build the native App and Rust workspace |
-| Node.js | 26 ([repository version](../.nvmrc)) | Packaging, resource downloads, mobile component builds and receipt verification |
+| Node.js | [Repository pin](../.nvmrc) | Packaging, resource downloads, mobile component builds and receipt verification |
 | pnpm | 12.30.1 (`scripts/package.json`) | Locked desktop packaging and archive verification dependencies |
 | Go | `goVersion` in the source manifest for the selected build path | Source builds and binary build-information inspection for desktop and mobile |
 | `dpkg-deb` | 1.19 or later (with `--root-owner-group` support) | Linux DEB packaging using the Cargo-built App |
@@ -246,17 +246,17 @@ On Windows, `payload` and `inventory` check the Cargo staging tree. The formal w
 
 Develop on `dev` and promote the accepted commit to `polaris-main`. Create release tags from accepted `polaris-main` commits.
 
-- **`ci.yml`** — the Rust gate; its job is "is the change correct". Three parallel jobs:
-  - `fmt + clippy (<os>)`: formatting and clippy (`-D warnings`); the Linux job also runs rustdoc and resolves the Cronet sources.
+- **`ci.yml`** checks formatting in both the root and Slint workspaces before running these checks in parallel.
+  - `clippy (<os>)` runs with `-D warnings`. The Linux job also runs rustdoc and resolves the Cronet sources.
   - `cross-target clippy + android face` (Linux only): clippy for the four cross targets (Windows / macOS / Android / iOS), plus an NDK check of the Android application library and tests (`-p polaris --lib --tests`). Packages with C dependencies are exempt on some targets (see `scripts/cross-target-exempt.json`), so this job does not replace native tests.
   - `build + test (<os>)`: `cargo build` and `cargo test`. The macOS job also runs the iOS Swift host tests for VPN lifecycle, monitor sessions and QuickConnect receipts.
 
   Triggers and platforms:
-  - Pushes to `dev` and `polaris-main` run Linux native lint and tests plus the cross-target clippy. The separate native DNS workflow still runs on its existing hosts when the commit selects a formal Core. Documentation-only pushes do not trigger CI.
+  - Pushes to `dev` and `polaris-main` run Linux native lint and tests plus the cross-target clippy. The native DNS checks use the same App commit for development and released Core inputs. Translation-only pushes run formatting and language checks. Documentation-only pushes do not trigger CI.
   - Pushes to `work/**`, pull requests targeting `polaris-main`, merge queue checks, and releases run the full three-platform matrix. The release calls this workflow through `package.yml` and requires all three platforms to pass.
   - To verify native changes on a candidate already on `dev`, use `gh workflow run ci.yml --ref dev`. Add `-f os=windows-2025` or `-f os=macos-26` for a targeted check. Reuse completed verification on the same commit.
 
-  Setting `fmt + clippy (<os>)` and `build + test (<os>)` for the three platforms, plus `cross-target clippy + android face`, as required checks is recommended.
+  Setting `clippy (<os>)` and `build + test (<os>)` for the three platforms, plus `cross-target clippy + android face`, as required checks is recommended.
 - **`ui.yml`** checks shared brand artwork and third-party licenses, then tests the presentation
   models, desktop surface, update window and component interactions. Translation-only branch pushes check the native translation catalogs.
   The workflow runs on branch pushes, pull requests, merge queue checks, and manual runs. Package can also call it.

@@ -150,7 +150,7 @@ jobs:
       - uses: actions/setup-node@v7
         if: startsWith(github.ref, 'refs/tags/v')
         with:
-          node-version: '26'
+          node-version-file: .nvmrc
 
       # ══════════════════════════════════════════════════════════════════════════════
       # ↓↓↓ 以下整段原在 jobs.package.strategy.matrix.include 上方，随**数据本体**原样搬来。
@@ -355,7 +355,7 @@ jobs:
     steps:
       - name: Set absolute release-consumer job deadline
         shell: bash
-        run: node -e 'require("node:fs").appendFileSync(process.env.GITHUB_ENV, "POLARIS_RELEASE_JOB_DEADLINE_MS=" + (Date.now() + 179 * 60000) + "\n")'
+        run: echo "POLARIS_RELEASE_JOB_DEADLINE_MS=$(( ($(date +%s) + 179 * 60) * 1000 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         id: checkout
@@ -377,7 +377,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version-file: .nvmrc
 
       - name: Install locked archive reader for Core and desktop packages
         shell: bash
@@ -1493,7 +1493,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version-file: .nvmrc
 
       - name: Install locked archive reader for desktop asset verification
         run: |
@@ -1863,7 +1863,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version-file: .nvmrc
 
       - name: Install locked archive reader for combined asset verification
         run: |

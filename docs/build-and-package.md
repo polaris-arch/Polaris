@@ -15,7 +15,7 @@
 | 工具 | 版本 | 用途 |
 |---|---|---|
 | Rust | 1.100.1（[工具链配置](../rust-toolchain.toml)） | 编译原生应用和 Rust 工作区 |
-| Node.js | 26（[仓库版本](../.nvmrc)） | 打包、资源下载、移动组件构建和收据核验 |
+| Node.js | [仓库指定版本](../.nvmrc) | 打包、资源下载、移动组件构建和收据核验 |
 | pnpm | 12.30.1（`scripts/package.json`） | 桌面安装包与归档校验使用的锁定依赖 |
 | Go | 所选构建路径源码清单的 `goVersion` | 源码构建与二进制构建信息检查；桌面、移动端输入分开维护 |
 | `dpkg-deb` | 1.19 或更高版本（需支持 `--root-owner-group`） | 用 Cargo 成品制作 Linux DEB |
@@ -235,8 +235,8 @@ linuxdeploy 附带的系统库不在此检查范围内。Windows 的 `payload` �
 
 后续开发在 `dev` 进行，候选验收通过后合入 `polaris-main`。发行标签从已验收并合入主线的提交创建。
 
-- **`ci.yml`** — Rust 门禁，职责 = 「改动是否正确」。三个并行 job：
-  - `fmt + clippy (<os>)`：格式与 clippy（`-D warnings`）；Linux 任务还运行 rustdoc 与 Cronet 来源解析。
+- **`ci.yml`** 先检查根工作区和 Slint 工作区的格式。通过后，以下检查并行执行。
+  - `clippy (<os>)` 使用 `-D warnings`，Linux 任务还运行 rustdoc 与 Cronet 来源解析。
   - `cross-target clippy + android face`（只在 Linux）：对 Windows / macOS / Android / iOS 四个交叉目标跑
     clippy，并用 Android NDK 检查应用库和测试目标（`-p polaris --lib --tests`）。
     带 C 依赖的包在部分目标上被豁免（见 `scripts/cross-target-exempt.json`），它不能代替原生平台测试。
@@ -244,13 +244,13 @@ linuxdeploy 附带的系统库不在此检查范围内。Windows 的 `payload` �
 
   触发与平台：
   - 推送 `dev` 或 `polaris-main` 时跑 Linux 原生 lint、测试及交叉 clippy（纯文档改动不触发）。
-    提交选用正式 Core 时，独立的原生 DNS 检查仍按现有主机矩阵运行。
+    锁定开发构建或正式 Core 时，原生 DNS 检查使用同一 App 提交。纯翻译推送只核对格式和翻译。
   - 推送 `work/**`、提交目标为 `polaris-main` 的 PR、进入合并队列或发布时跑完整三平台矩阵。
     发布经 `package.yml` 调用，三平台通过后才可发布。
   - 如需验证 `dev` 候选的平台改动，使用 `gh workflow run ci.yml --ref dev`；只确认一个平台时加
     `-f os=windows-2025` 或 `-f os=macos-26`。同一提交已有相应验证时沿用回执。
 
-  建议把三平台的 `fmt + clippy (<os>)`、`build + test (<os>)` 与
+  建议把三平台的 `clippy (<os>)`、`build + test (<os>)` 与
   `cross-target clippy + android face` 设为 required checks。
 - **`ui.yml`** — 检查共用品牌素材与第三方许可，并运行展示模型、桌面主窗、更新窗和 Slint 交互测试。
   仅改翻译的分支推送检查原生翻译目录。工作流支持分支推送、PR、合并队列和手动运行，并供 Package 调用。

@@ -129,7 +129,7 @@ jobs:
       - name: Setup candidate admission Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version-file: .nvmrc
       - name: Identify translation-only branch pushes
         id: copy
         if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/polaris-main')
@@ -198,18 +198,18 @@ jobs:
     with:
       candidate: ${{ needs.cheap_format.outputs.native_dns_formal_app }}
 
-  # ══ 检查类之一：fmt + clippy（矩阵）；Linux 腿另跑 rustdoc 与 Cronet 来源解析 ══
+  # ══ 检查类之一：clippy（矩阵）；Linux 腿另跑 rustdoc 与 Cronet 来源解析 ══
   lint:
     needs: cheap_format
     if: needs.cheap_format.outputs.locales_only != 'true'
-    name: fmt + clippy (${{ matrix.os }})
+    name: clippy (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       # 为什么不改成 fail-fast: true 缩短失败反馈（2026-07-31 复核，**这条别优化掉**）：
       # true 的收益只来自「取消**在途**的 job」，所以只在「快腿先挂、慢腿还在跑」时才兑现。
       # 2026-07-28 run 30328102467 是反例：挂的是 windows（墙钟 23min），而 ubuntu(7)/macos(4)
       # 那时早已各自跑完 —— 没有任何在途 job 可取消，true 省下的是 0 分钟。
-      # 会先挂的那类失败（fmt/clippy）多半平台无关，取消掉的另外两腿信息量本就低；而三平台矩阵
+      # 会先挂的那类失败（clippy）多半平台无关，取消掉的另外两腿信息量本就低；而三平台矩阵
       # 存在的理由（平台特定失败）恰恰浮现在最慢的那条腿上，true 帮不到。
       # 代价一侧则是确定的：true 之后看不到「只有 win 挂」还是「三平台全挂」，为补这个信息还要
       # 再跑一次整份矩阵。故维持 false。
@@ -243,12 +243,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # 仓库脚本的最低运行时是 Node 24；CI 与 UI/Package 的实际构建口径统一钉在 Node 26。
+      # 仓库脚本的最低运行时是 Node 24；CI 与 UI/Package 的实际构建口径使用 .nvmrc。
       # 显式安装后，三平台不再依赖 runner 镜像里随时可能漂移的预装 node。
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version-file: .nvmrc
 
       - name: Native macOS disk-image sealing regression
         id: native_macos_seal
@@ -326,7 +326,7 @@ jobs:
       # 版本选择、描述集对照、sha256 来源和被替掉的 arduino/setup-protoc@v3
       # 两个外部失效点 —— 全部在脚本头注，改版本先读它。sha 校验走 node createHash、解压走
       # lib/extract-zip.mjs（三平台 CI 已绿），与 shell 是 bash 还是 pwsh 彻底解耦。
-      # （node 依赖：前置 Setup Node 已在三平台统一钉 26；不再借 runner 镜像的浮动预装版本。）
+      # （node 依赖：前置 Setup Node 已在三平台使用 .nvmrc；不再借 runner 镜像的浮动预装版本。）
       - name: Install protoc (pinned URL + sha256)
         run: node scripts/fetch-protoc.mjs
 
@@ -414,11 +414,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # 与 lint job 同口径钉 Node 26；本 job 要跑 `scripts/fetch-protoc.mjs`。
+      # 与 lint job 共用 .nvmrc；本 job 要跑 `scripts/fetch-protoc.mjs`。
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version-file: .nvmrc
 
       # 判据与逐条理由见 lint job 同名步上方那段。本 job 只要 clippy 这一个组件（不跑 fmt）。
       - name: Install Rust toolchain (preinstalled rustup)
@@ -591,15 +591,15 @@ jobs:
     steps:
       - name: Set absolute release-consumer job deadline
         shell: bash
-        run: node -e 'require("node:fs").appendFileSync(process.env.GITHUB_ENV, "POLARIS_RELEASE_JOB_DEADLINE_MS=" + (Date.now() + 119 * 60000) + "\n")'
+        run: echo "POLARIS_RELEASE_JOB_DEADLINE_MS=$(( ($(date +%s) + 119 * 60) * 1000 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
 
-      # 与 lint job 同口径钉 Node 26（测试会读仓库脚本；不借 runner 镜像的浮动预装版本）。
+      # 与 lint job 共用 .nvmrc（测试会读仓库脚本；不借 runner 镜像的浮动预装版本）。
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version-file: .nvmrc
 
       - name: Test iOS lifecycle, monitor and QuickConnect receipts on macOS
         if: runner.os == 'macOS'

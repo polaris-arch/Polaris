@@ -791,6 +791,7 @@ const CORE_PATH_PREFIXES = ['scripts/lib/', 'scripts/desktop-core/'];
 
 const SHARED_PACKAGE_PATHS = new Set([
   '.cargo/config.toml',
+  '.nvmrc',
   'rust-toolchain.toml',
   '.github/workflows/package.yml',
   '.github/workflows/release-risk.yml',

@@ -193,7 +193,7 @@ jobs:
       # Node runs the Android build and artifact verification scripts.
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version-file: .nvmrc
 
       - name: Install Rust stable + android target
         shell: bash
@@ -505,7 +505,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version-file: .nvmrc
 
       - name: Install Rust stable + android target
         shell: bash
