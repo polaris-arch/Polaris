@@ -1509,11 +1509,6 @@ pub fn build_route_config_with_report(
         let _ = all_tags;
     }
 
-    // 【代理向 QUIC 兜底】：放在所有直连/分流规则之后，拦截"会落到 final(代理)"的剩余 QUIC(udp443)。
-    if block_proxy_quic {
-        rules.push(udp443_reject_rule(empty_matcher()));
-    }
-
     // rule_set 按 tag 去重（保留首次=本地 .srs 优先于远程）。
     if let Some(rs) = route_config.rule_set.as_mut() {
         if !rs.is_empty() {
@@ -1660,6 +1655,11 @@ pub fn build_route_config_with_report(
         // 指 direct 而不是 proxy-selector：万一将来有人把兜底那条删了，退化方向是「直连」而不是
         // 「静默走代理」—— 后者与用户选阻断的意图正相反。
         route_config.final_outbound = Some("direct".to_string());
+    }
+
+    // 规则集剪枝可能改变默认出口。只拦截最终落到代理的剩余 UDP/443。
+    if block_proxy_quic && route_config.final_outbound.as_deref() == Some(PROXY_SELECTOR_TAG) {
+        rules.push(udp443_reject_rule(empty_matcher()));
     }
 
     // 回填最终 rules 到 route_config。

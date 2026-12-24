@@ -695,16 +695,24 @@ fn block_quic_emits_fallback_reject() {
     id_map.insert("s1".to_string(), "HK".to_string());
     let deps = deps_default(&[]);
     let rc = build_route_config(&config, &id_map, &deps);
-    // blockProxyQuic 兜底：末尾应有裸 udp443 reject（无 matcher）。
-    let bare_udp443 = rc.rules.iter().any(|r| {
-        r.action.as_deref() == Some("reject")
-            && r.network.as_deref() == Some(["udp".to_string()].as_slice())
-            && r.port.as_ref().map(|p| match p {
-                OneOrMany::One(p) => *p == 443,
-                OneOrMany::Many(p) => p.as_slice() == [443],
-            }) == Some(true)
-    });
-    assert!(bare_udp443);
+    let fallback = RouteRule {
+        action: Some("reject".into()),
+        network: Some(vec!["udp".into()]),
+        port: Some(OneOrMany::Many(vec![443])),
+        ..empty_matcher()
+    };
+    assert!(rc.rules.contains(&fallback));
+
+    // 回国模式的默认出口是直连。资源缺失后实际回退到代理时，才需要兜底。
+    let mut reverse = reverse_cn_config();
+    reverse.servers = config.servers.clone();
+    reverse.block_quic = Some(true);
+    let missing = build_route_config(&reverse, &id_map, &deps);
+    assert!(missing.rules.contains(&fallback));
+    let mut complete = deps_default(&[]);
+    complete.is_valid_srs_fn = |_| true;
+    let direct = build_route_config(&reverse, &id_map, &complete);
+    assert!(!direct.rules.contains(&fallback));
 
     // 同层 port 与单条规则集的 port 会取并集，阻断必须是独立的交集。
     config.proxy_mode = ProxyMode::Smart;
