@@ -1,13 +1,4 @@
-// assert-r8-evidence.test.mjs —— 把 release 冒烟腿的产物级判据钉住。
-//
-// 这些用例的承重面是**回放 2026-09-05 验收实测出来的三条真缺陷**：
-//   · B07：`io.nekohasekai` 那根针命中的是本仓 proguard-rules.pro 注释里的同一句话，
-//          于是 libbox 的 consumer 规则一条没进 R8 时判据照样绿；
-//   · B05/M04：keep 规则指向一个不存在的类时，`configuration.txt` 里那行文本照样在，
-//          而 `CertificateVerifier` 已被 R8 整包剪掉 —— 判据必须问 `seeds.txt`；
-//   · A11：第 5 根针钉的是类名 `com.polaris2.app.RustWebView`，而 Tauri 生成的
-//          proguard-wry.pro 里本来就有一条同名 keep ⇒ 本批那个 keep 块整块删掉针照样命中。
-// 新判据写完先回放老缺陷：不红就是没写完。
+// Release R8 evidence requires both the owning rule source and exact JNI members.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -24,18 +15,18 @@ import {
 } from "./assert-r8-evidence.mjs";
 
 test("exact declaring class and full JNI overload; layout only normalized", () => {
-  const owner = "com.polaris2.app.RustWebView";
-  const expected = [owner, "java.lang.String getCookies(java.lang.String)"];
-  assert.equal(seedMatches(`${owner}: java.lang.String getCookies( java.lang.String );`, expected), true);
+  const owner = "com.polaris2.app.PolarisNativeActivity";
+  const expected = [owner, "void nativeLifecycleChannelData(java.lang.String)"];
+  assert.equal(seedMatches(`${owner}: void nativeLifecycleChannelData( java.lang.String );`, expected), true);
   for (const row of [
-    `${owner}$Nested: java.lang.String getCookies(java.lang.String)`,
-    `prefix.${owner}: java.lang.String getCookies(java.lang.String)`,
-    `${owner}: java.lang.String getCookies()`,
-    `${owner}: void getCookies(java.lang.String)`,
+    `${owner}$Nested: void nativeLifecycleChannelData(java.lang.String)`,
+    `prefix.${owner}: void nativeLifecycleChannelData(java.lang.String)`,
+    `${owner}: void nativeLifecycleChannelData()`,
+    `${owner}: boolean nativeLifecycleChannelData(java.lang.String)`,
   ]) assert.equal(seedMatches(row, expected), false);
 });
 
-/** 一份「什么都对」的 configuration.txt：五根针各以**规则行**形态出现。 */
+/** 一份「什么都对」的 configuration.txt：正式规则各以**规则行**形态出现。 */
 function goodConfiguration() {
   return [
     "# The proguard configuration file for the following section is app/proguard-rules.pro",
@@ -43,9 +34,12 @@ function goodConfiguration() {
     "-keepattributes SourceFile,LineNumberTable",
     "-keep class org.rustls.platformverifier.** { *; }",
     "-keep class com.polaris2.app.PolarisTls { *; }",
-    "-keep class com.polaris2.app.RustWebView {",
-    "  void clearAllBrowsingData();",
-    "  java.lang.String getCookies(java.lang.String);",
+    "-keep class com.polaris2.app.PolarisNativeActivity {",
+    "  void nativeWindowCommandResult(int, java.lang.String, java.lang.String);",
+    "  void nativeLifecycleChannelData(java.lang.String);",
+    "}",
+    "-keepclassmembers class com.polaris2.app.vpn.PolarisVpnPlugin {",
+    "  @com.polaris2.app.vpn.Command void *(com.polaris2.app.vpn.NativeCommandRequest);",
     "}",
     "-dontwarn java.beans.ConstructorProperties",
     "-dontwarn java.beans.Transient",
@@ -53,17 +47,6 @@ function goodConfiguration() {
     "# The proguard configuration file for the following section is libbox.aar!proguard.txt",
     "-keep class io.nekohasekai.** { *; }",
     "-keep class go.** { *; }",
-    "# The proguard configuration file for the following section is tauri-android consumer rules",
-    "-keep @app.tauri.annotation.TauriPlugin public class * {",
-    "  @app.tauri.annotation.Command public <methods>;",
-    "}",
-    "# The proguard configuration file for the following section is app/proguard-tauri.pro",
-    "-keep class com.polaris2.app.MainActivity { *; }",
-    "# End of content from app/proguard-tauri.pro",
-    "# The proguard configuration file for the following section is " +
-      "app/src/main/java/com/polaris2/app/generated/proguard-wry.pro",
-    "-keep class com.polaris2.app.Ipc { *; }",
-    "# End of content from app/src/main/java/com/polaris2/app/generated/proguard-wry.pro",
     "# The proguard configuration file for the following section is " +
       "app/build/intermediates/default_proguard_files/global/proguard-android-optimize.txt-8.11.0",
     "-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }",
@@ -78,8 +61,10 @@ function goodSeeds() {
     "org.rustls.platformverifier.VerificationResult",
     "com.polaris2.app.PolarisTls",
     "com.polaris2.app.PolarisTls: void initPlatformVerifier(android.content.Context)",
-    "com.polaris2.app.RustWebView: void clearAllBrowsingData()",
-    "com.polaris2.app.RustWebView: java.lang.String getCookies(java.lang.String)",
+    "com.polaris2.app.PolarisNativeActivity: void dispatchSystemCommand(int, java.lang.String, java.lang.String)",
+    "com.polaris2.app.PolarisNativeActivity: void nativeWindowCommandResult(int, java.lang.String, java.lang.String)",
+    "com.polaris2.app.PolarisNativeActivity: void nativeLifecycleChannelData(java.lang.String)",
+    "com.polaris2.app.PolarisNativeActivity: int[] readViewport()",
   ].join("\n");
 }
 
@@ -137,14 +122,14 @@ test("B05 / M04 回放：keep 指向不存在的类 ⇒ configuration 照样有�
   assert.match(problems[0], /CertificateVerifier/);
 });
 
-test("wry 的两个成员一个没保住也要红", () => {
+test("NativeActivity 的实际回执成员必须保住", () => {
   const seeds = goodSeeds()
     .split("\n")
-    .filter((line) => !line.includes("clearAllBrowsingData"))
+    .filter((line) => !line.includes("nativeWindowCommandResult"))
     .join("\n");
   const { problems } = run({ seeds });
   assert.equal(problems.length, 1, problems.join("\n"));
-  assert.match(problems[0], /clearAllBrowsingData/);
+  assert.match(problems[0], /nativeWindowCommandResult/);
 });
 
 test("剥注释确实发生了：本仓注释原文被抄进来时也不该有 problem，且留下一条记录", () => {
@@ -167,7 +152,7 @@ test("configuration 全是注释 ⇒ 判定面塌了，当场红", () => {
   assert.match(problems[0], /取材面塌了/);
 });
 
-test("五根 configuration 针每一根都真的有牙（逐条删除对照）", () => {
+test("每一项 configuration 核对都能识别缺失规则（逐条删除对照）", () => {
   for (const [needle] of CONFIGURATION_NEEDLES) {
     const stripped = goodConfiguration()
       .split("\n")
@@ -190,46 +175,22 @@ test("commentOnlyLines 只取注释行，且短注释不入对照面", () => {
 
 // ══ A11：针必须分得清规则来自**哪一份**规则文件 ══════════════════════════════════
 
-/** 把本批那个 keep 块从本仓段里摘掉，改成由 Tauri 生成的 proguard-wry.pro 段提供同名类。 */
-function wryFedConfiguration() {
-  return goodConfiguration()
-    .split("\n")
-    .filter(
-      (line) =>
-        !line.includes("-keep class com.polaris2.app.RustWebView {") &&
-        !line.includes("void clearAllBrowsingData();") &&
-        !line.includes("java.lang.String getCookies(java.lang.String);"),
-    )
+test("仅由外部规则段提供同名 JNI 成员时，归属核对失败", () => {
+  const needle = "void nativeLifecycleChannelData(java.lang.String);";
+  const configuration = goodConfiguration().split("\n")
+    .filter((line) => !line.includes(needle))
     .concat([
-      "# The proguard configuration file for the following section is " +
-        "app/src/main/java/com/polaris2/app/generated/proguard-wry.pro",
-      "-keep class com.polaris2.app.RustWebView {",
-      "  public <init>(...);",
-      "  void loadUrlMainThread(...);",
-      "  void evalScript(...);",
+      "# The proguard configuration file for the following section is unexpected.aar!proguard.txt",
+      "-keep class com.polaris2.app.PolarisNativeActivity {",
+      `  ${needle}`,
       "}",
-      "# End of content from app/src/main/java/com/polaris2/app/generated/proguard-wry.pro",
-    ])
-    .join("\n");
-}
-
-test("A11 回放：本批的 keep 块没了、只剩 proguard-wry.pro 里的同名类 ⇒ 必须红", () => {
-  const { problems } = run({ configuration: wryFedConfiguration() });
+      "# End of content from unexpected.aar!proguard.txt",
+    ]).join("\n");
+  assert.ok(stripHashComments(configuration).includes(needle));
+  const { problems } = run({ configuration });
   assert.equal(problems.length, 1, problems.join("\n"));
-  assert.match(problems[0], /clearAllBrowsingData/);
-  assert.match(problems[0], /proguard-rules\.pro/);
-});
-
-test("A11 的反面：只按类名、不按来源判的话同一份输入是绿的（证明这条用例有牙）", () => {
-  const polluted = wryFedConfiguration();
-  assert.ok(
-    stripHashComments(polluted).includes("com.polaris2.app.RustWebView"),
-    "上一版那根针（类名）在这份输入上照样命中 —— 这正是 A11",
-  );
-  assert.ok(
-    !stripHashComments(polluted).includes("clearAllBrowsingData"),
-    "本批那个块确实已经不在了",
-  );
+  assert.match(problems[0], /nativeLifecycleChannelData/);
+  assert.match(problems[0], /别的段里/);
 });
 
 test("外部来源的针被抄进本仓自己那一段 ⇒ 不算数，必须红", () => {
@@ -250,14 +211,17 @@ test("外部来源的针被抄进本仓自己那一段 ⇒ 不算数，必须红
   assert.match(problems[0], /别的段里/);
 });
 
-test("configuration.txt 缺少 proguard-tauri.pro 来源段 ⇒ 红", () => {
-  const missing = goodConfiguration()
-    .split("\n")
-    .filter((line) => !line.includes("proguard-tauri.pro"))
-    .join("\n");
-  const { problems } = run({ configuration: missing });
-  assert.equal(problems.length, 1, problems.join("\n"));
-  assert.match(problems[0], /proguard-tauri\.pro/);
+test("旧生成的规则段若进入正式产物则失败", () => {
+  for (const stale of ["proguard-tauri.pro", "proguard-wry.pro"]) {
+    const configuration = [goodConfiguration(),
+      `# The proguard configuration file for the following section is app/${stale}`,
+      "-keep class com.polaris2.app.RustWebView { *; }",
+      `# End of content from app/${stale}`,
+    ].join("\n");
+    const { problems } = run({ configuration });
+    assert.equal(problems.length, 1, problems.join("\n"));
+    assert.ok(problems[0].includes(stale));
+  }
 });
 
 test("configuration.txt 没有段落标记 ⇒ 归不了因，当场红（不退化成全文匹配）", () => {
@@ -291,7 +255,7 @@ test("段落切分自检：来源取得到，End of content 之后的内容不�
   // 段内注释同样被剥掉：注释里那句 `-keep class A` 不许给 b/two.pro 那一段作证。
   assert.ok(!sections[2].body.includes("-keep class A"));
   assert.ok(sections[2].body.includes("-keep class B"));
-  // 来源判定：本仓自己那三份不算「外部来源」。
+  // 来源判定：本仓规则不算「外部来源」。
   assert.ok(sourceMatches("app/proguard-rules.pro", "proguard-rules.pro"));
   assert.ok(!sourceMatches("app/proguard-rules.pro", EXTERNAL_SOURCE));
   assert.ok(sourceMatches("libbox.aar!proguard.txt", EXTERNAL_SOURCE));

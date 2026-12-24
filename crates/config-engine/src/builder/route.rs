@@ -342,12 +342,12 @@ pub fn build_route_config_with_report(
         }
     };
 
-    // WebRTC 防泄露：off=不注入；proxy=STUN 经代理；block=reject STUN。
-    let webrtc_leak = config
-        .webrtc_leak_protection
-        .as_deref()
-        .unwrap_or("off")
-        .to_string();
+    // Keep the saved policy, but emit STUN handling only for effective TUN takeover.
+    let webrtc_leak = if tun {
+        config.webrtc_leak_protection.as_deref().unwrap_or("off")
+    } else {
+        "off"
+    };
 
     // Dedicated CONNECT probes already carry their target. Routing them before
     // sniff lets the Core report dial admission before the client sends TLS.

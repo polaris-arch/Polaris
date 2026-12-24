@@ -1,0 +1,153 @@
+import { Action } from "application-pages.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export enum CoexReportAction { refresh, section, previous, next }
+
+export struct CoexReportTable {
+    title: string,
+    lines: [string],
+    previous: bool,
+    next: bool,
+}
+
+export struct CoexReportSection {
+    title: string,
+    expanded: bool,
+    facts: [string],
+    tables: [CoexReportTable],
+}
+
+export struct CoexReportModel {
+    title: string,
+    hint: string,
+    status: string,
+    stale: bool,
+    refresh: string,
+    can-refresh: bool,
+    previous: string,
+    next: string,
+    summary: [string],
+    sections: [CoexReportSection],
+}
+
+component ReportText inherits Text {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    color: root.ink.fg-dim;
+    font-size: 13px * root.text-scale;
+    horizontal-alignment: root.rtl ? right : left;
+    wrap: word-wrap;
+}
+
+export component CoexReport inherits SurfaceCard {
+    in property <CoexReportModel> data;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback requested(CoexReportAction, int, int);
+    preferred-height: content.preferred-height;
+
+    content := VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        ReportText {
+            text: root.data.title;
+            color: root.ink.fg;
+            font-size: 15px * root.text-scale;
+            ink: root.ink;
+            rtl: root.rtl;
+            text-scale: root.text-scale;
+        }
+        ReportText {
+            text: root.data.hint;
+            ink: root.ink;
+            rtl: root.rtl;
+            text-scale: root.text-scale;
+        }
+        HorizontalLayout {
+            alignment: root.rtl ? end : start;
+            Action {
+                label: root.data.refresh;
+                enabled: root.data.can-refresh;
+                ink: root.ink;
+                text-scale: root.text-scale;
+                activated => { root.requested(CoexReportAction.refresh, -1, -1); }
+            }
+        }
+        ReportText {
+            text: root.data.status;
+            color: root.data.stale ? root.ink.warn : root.ink.fg;
+            ink: root.ink;
+            rtl: root.rtl;
+            text-scale: root.text-scale;
+        }
+        for fact in root.data.summary: ReportText {
+            text: fact;
+            ink: root.ink;
+            rtl: root.rtl;
+            text-scale: root.text-scale;
+        }
+        for section[i] in root.data.sections: VerticalLayout {
+            spacing: SharedDesign.sp-2;
+            HorizontalLayout {
+                alignment: root.rtl ? end : start;
+                Action {
+                    label: section.title;
+                    ink: root.ink;
+                    text-scale: root.text-scale;
+                    elide: true;
+                    accessible-expanded: section.expanded;
+                    activated => { root.requested(CoexReportAction.section, i, -1); }
+                }
+            }
+            if section.expanded: VerticalLayout {
+                spacing: SharedDesign.sp-2;
+                for fact in section.facts: ReportText {
+                    text: fact;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                }
+                for table[j] in section.tables: VerticalLayout {
+                    spacing: SharedDesign.sp-2;
+                    ReportText {
+                        text: table.title;
+                        color: root.ink.fg;
+                        ink: root.ink;
+                        rtl: root.rtl;
+                        text-scale: root.text-scale;
+                    }
+                    for line in table.lines: ReportText {
+                        text: line;
+                        ink: root.ink;
+                        rtl: root.rtl;
+                        text-scale: root.text-scale;
+                    }
+                    if table.previous || table.next: VerticalLayout {
+                        HorizontalLayout {
+                            alignment: root.rtl ? end : start;
+                            Action {
+                                label: root.data.previous;
+                                enabled: table.previous;
+                                ink: root.ink;
+                                text-scale: root.text-scale;
+                                activated => { root.requested(CoexReportAction.previous, i, j); }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: root.rtl ? end : start;
+                            Action {
+                                label: root.data.next;
+                                enabled: table.next;
+                                ink: root.ink;
+                                text-scale: root.text-scale;
+                                activated => { root.requested(CoexReportAction.next, i, j); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

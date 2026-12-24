@@ -1,14 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nsisHelperCleanupViolations, HELPER_CLEANUP_LINES } from './lib/nsis-helper-cleanup.mjs';
+import { renderWindowsNsis } from './build-windows-nsis.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const hook = readFileSync(`${root}src-tauri/nsis-hooks.nsh`, 'utf8');
+const hook = readFileSync(`${root}packaging/nsis-hooks.nsh`, 'utf8');
 const worker = readFileSync(`${root}crates/windows-cleaner/src/windows.rs`, 'utf8');
 const compact = worker.replace(/\s+/g, '');
 const policy = readFileSync(`${root}crates/windows-cleaner/src/lib.rs`, 'utf8');
@@ -100,50 +101,34 @@ test('service absent plus an inaccessible protected tree still reaches native cl
   assert.deepEqual(failures(hook), []);
 });
 
-test('maintain Tauri in-place and child-removal setup paths without patching unrelated code', (t) => {
+test('native installer and uninstaller bind only the frozen App and cleaner inputs', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'polaris-nsis-reinstall-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  mkdirSync(join(directory, 'pages'));
-  const include = join(directory, 'pages/reinstall.nsh');
-  const previousCommand = '      ${IfThen} $UpdateMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /UPDATE" ${|} ; append /UPDATE';
-  const original = [
-    '\uFEFF; Tauri 2.13.0 maintenance branches',
-    '    StrCpy $ReinstallSecondOptionText "$(uninstallApp)"',
-    '  ${If} $VersionCompareResult = 0  ; Same version, proceed',
-    '    ${If} $ReinstallSelection = 1  ; User chose to add/reinstall',
-    '      Goto reinst_done',
-    '      ExecWait \'$UninstallCommand\' $UninstallExitCode', // WiX branch
-    '    ${Else}',
-    previousCommand,
-    '      ${IfThen} $PassiveMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /P" ${|}',
-    '      StrCpy $UninstallCommand "$UninstallCommand _?=$PreviousInstallDir"',
-    '',
-  ].join('\r\n');
-  const patch = () => spawnSync(process.execPath, [`${root}scripts/patch-nsis-reinstall.mjs`], { cwd: directory, encoding: 'utf8' });
-  writeFileSync(include, original);
-  const first = patch();
-  assert.equal(first.status, 0, first.stderr);
-  const updated = readFileSync(include, 'utf8');
-  assert.match(updated, /StrCpy \$ReinstallSecondOptionText "\$\(uninstallBeforeInstalling\)"/);
-  assert.match(updated, /\$PassiveMode = 1\r\n    \$\{AndIf\} \$CmdLineInstallDir == ""\r\n      Goto reinst_done/);
-  assert.match(updated, /\$UninstallExitCode\r\n    \$\{Else\}\r\n      StrCpy \$UninstallCommand "\$UninstallCommand \/UPDATE"/);
-  assert.ok(updated.includes('StrCpy $UninstallCommand "$UninstallCommand _?=$PreviousInstallDir"'));
-  assert.ok(updated.startsWith('\uFEFF'));
-  const second = patch();
-  assert.equal(second.status, 0, second.stderr);
-  assert.equal(readFileSync(include, 'utf8'), updated);
-
-  const unexpected = original.replace(previousCommand, '      ; upstream changed the command');
-  writeFileSync(include, unexpected);
-  assert.notEqual(patch().status, 0);
-  assert.equal(readFileSync(include, 'utf8'), unexpected);
+  const app = join(directory, 'polaris.exe');
+  const installer = join(directory, 'never-produced.exe');
+  const manifest = join(directory, 'selected.json');
+  const cleaner = join(directory, 'frozen-cleaner.exe');
+  for (const path of [app, manifest, cleaner]) writeFileSync(path, 'fixture');
+  const resources = {
+    'core-manifest.json': manifest,
+    '_up_/resources/win/polaris-helper-setup.exe': cleaner,
+  };
+  const script = renderWindowsNsis(app, installer, resources);
+  assert.ok(script.includes('!define POLARIS_NATIVE_CLEANER_PAYLOAD "' + cleaner + '"'));
+  assert.ok(script.includes('!define MAINBINARYSRCPATH "' + app + '"'));
+  assert.ok(script.includes('File /a "/oname=_up_\\resources\\win\\polaris-helper-setup.exe" "' + cleaner + '"'));
+  assert.ok(script.includes('ExecWait \'"$PreviousInstallDir\\uninstall.exe" /UPDATE$0 _?=$PreviousInstallDir\''));
+  assert.throws(() => renderWindowsNsis(app, installer, { 'core-manifest.json': manifest }), /Missing required/);
+  assert.throws(() => renderWindowsNsis(app, installer, {
+    ...resources, '_up_/resources/win/POLARIS-HELPER-SETUP.EXE': app,
+  }), /Invalid NSIS resource member/);
 });
 
 test('actual configuration verifier accepts the native hook without an unprivileged absence gate', () => {
   const result = spawnSync(process.execPath, [`${root}scripts/verify-packaging.mjs`, 'confs'], { cwd: root, encoding: 'utf8' });
   assert.ifError(result.error);
   assert.ok(result.status === 0 || result.status === 1, result.stderr);
-  // Missing resource fixtures/mac_arch_tag remain real separate failures.
+  // Missing resource fixtures/core_dir remain real separate failures.
   // No source-only hook matcher can substitute for running this CLI.
   const output = result.stdout + result.stderr;
   assert.ok(!/✗[^\n]*nsis-hooks\.nsh/.test(output), output);

@@ -18,7 +18,7 @@ import { appImageFilesystems } from '../postprocess-appimage.mjs';
 import { readZipEntries, zipName } from './zip-archive.mjs';
 import { now, streamChild, withHolds } from './windows-package-custody.mjs';
 
-const require = createRequire(new URL('../../ui/package.json', import.meta.url));
+const require = createRequire(import.meta.url);
 const MAX_FILE = 512 * 1024 ** 2;
 const MAX_TOTAL = 2 * 1024 ** 3;
 const MAX_MEMBERS = 10000;
@@ -381,7 +381,19 @@ function tarName(entry) {
   return (entry.extended?.path ?? entry.globalExtended?.path ?? entry.header.path).replace(/^\.\//, '').replace(/\/+$/, '');
 }
 
-async function scanDeb(retained, temporary, remaining, suffix, charge) {
+// The installed DEB removal hook invokes /usr/bin/polaris itself. A basename
+// match elsewhere in the archive cannot provide that native product entry.
+const DEB_PRODUCT_EXECUTABLE = 'usr/bin/polaris';
+
+export function assertDebProductExecutable(records) {
+  const app = records.get(DEB_PRODUCT_EXECUTABLE);
+  demand(app, 'formal DEB missing /' + DEB_PRODUCT_EXECUTABLE + ' required by native removal');
+  demand(app.kind === 'file', 'formal DEB /' + DEB_PRODUCT_EXECUTABLE + ' must not be an archive link');
+  demand(Number.isSafeInteger(app.mode) && (app.mode & 0o111) !== 0 && app.bytes > 0,
+    'formal DEB /' + DEB_PRODUCT_EXECUTABLE + ' must be non-empty and executable');
+}
+
+async function scanDeb(retained, temporary, remaining, suffix, charge, requireInstalledDebApp) {
   const archive = join(temporary, 'data.tar');
   await putFile(archive, write => readChild('dpkg-deb', ['--fsys-tarfile', retained], MAX_TOTAL, remaining, write));
   const records = new Map();
@@ -401,8 +413,9 @@ async function scanDeb(retained, temporary, remaining, suffix, charge) {
       const parent = posix.dirname(name);
       target = (parent === '.' ? '' : '../'.repeat(parent.split('/').length)) + target;
     }
-    insertRecord(records, name, { kind, bytes: entry.header.size, target });
+    insertRecord(records, name, { kind, bytes: entry.header.size, mode: entry.header.mode, target });
   });
+  if (requireInstalledDebApp) assertDebProductExecutable(records);
   const selected = selectedMembers(records, suffix, true);
   const targets = new Map();
   for (const row of selected) {
@@ -707,6 +720,7 @@ export async function inspectFormalArtifact(input, {
   retainedPath = fd => `/proc/${process.pid}/fd/${fd}`,
   readFrom = readSource,
   openedStat = fd => fstatSync(fd, statOptions),
+  requireInstalledDebApp = false,
 } = {}) {
   const deadline = clock() + DEADLINE_MS;
   const controller = new AbortController();
@@ -744,7 +758,9 @@ export async function inspectFormalArtifact(input, {
     };
     let checkedExecutables;
     if (suffix === '.zip' || suffix === '.apk') checkedExecutables = await scanZip(read, length, suffix, charge, controller.signal);
-    else if (suffix === '.deb') checkedExecutables = await scanDeb(retained, temporary, remaining, suffix, charge);
+    else if (suffix === '.deb') {
+      checkedExecutables = await scanDeb(retained, temporary, remaining, suffix, charge, requireInstalledDebApp);
+    }
     else if (suffix === '.AppImage') checkedExecutables = await scanSquashfs(retained, length, remaining, suffix, charge);
     else if (suffix === '.exe' || suffix === '.dmg') {
       checkedExecutables = await scanSevenZip(await sevenZip(remaining), retained, temporary, remaining, suffix, charge);

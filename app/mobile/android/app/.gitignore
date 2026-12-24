@@ -1,0 +1,8 @@
+/src/main/jniLibs/**/*.so
+
+# Ignore stale assets from older checkouts. The product variant stages its own assets.
+/src/main/assets/_up_/
+
+# libbox.aar 112 MiB，不入库。它由 `node scripts/mobile-core/producer.mjs android` 按
+# `scripts/mobile-core/source-contract.json` 现场构建（见 scripts/mobile-core/README.md）。
+/libs/

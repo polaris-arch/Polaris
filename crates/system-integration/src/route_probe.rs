@@ -1181,7 +1181,7 @@ pub const IF_TYPE_TUNNEL: u32 = 131;
 ///  - **假阳性便宜**：一个非隧道的虚拟适配器被当成隧道，后果只是它宣告的网段进了**考察面**。
 ///    冲突判定在 `polaris_config_engine::builder::tunnel_conflict::detect_tunnel_conflicts`
 ///    里只认 FakeIP / Mesh / TUN 地址三类**网段相交**，不会凭空多出一条冲突；展示面还会先摘掉
-///    link-local 与组播（`src-tauri` 的 `runtime::proxy::tunnel_conflict::announced_routes`）。
+///    link-local 与组播（`app` 的 `runtime::proxy::tunnel_conflict::announced_routes`）。
 ///    剩下的代价是「设置页多列一条网段」——**吵，但不瞎**。
 ///  - **假阴性致命**：漏掉 wintun = 用户装着 Tailscale、Polaris 说「无冲突」。这一整条链存在
 ///    的理由就是不让那句话出现，而旧判据正是这么失败的。
@@ -1531,7 +1531,7 @@ pub const LINK_LOCAL_AND_MULTICAST_BLOCKS: [&str; 5] = [
 /// 过滤属于解释。判据住在这里只是为了让「谁算噪声」**全仓只有一份**——此前它已经有过两份口径
 /// （本模块覆盖测试里的 `starts_with("fe80:")`），而两份口径迟早会漂。
 ///
-/// `src-tauri` 的隧道冲突展示和默认出口就绪判断共用此范围。冲突判定面
+/// `app` 的隧道冲突展示和默认出口就绪判断共用此范围。冲突判定面
 /// （`config-engine` 的 `builder::tunnel_conflict`）**不用它**，那张表只认 FakeIP / Mesh / TUN
 /// 三类真冲突，喂给它的永远是未经过滤的全量事实。
 #[must_use]
@@ -1697,7 +1697,7 @@ pub struct ForeignTunnelProbeImpl<R: CommandRunner> {
     powershell_exe: String,
     /// Windows 进程内取材源（[`netinfo`]）。`Some` ⇒ Windows 腿走三次系统调用，一个进程都不起。
     ///
-    /// 做成 `Option` 而不是把命令腿直接删掉：注入发生在 `src-tauri`（FFI 住 `polaris-helper`，
+    /// 做成 `Option` 而不是把命令腿直接删掉：注入发生在 `app`（FFI 住 `polaris-helper`，
     /// 本 crate 不能反向依赖它，见 [`netinfo`] 头注），而本 crate 自己的调用方 / 单测仍要能构造
     /// 一个不带注入的 probe —— 那时它的行为**逐字**就是本批之前的现状（六条命令），
     /// 于是「注入没接上」的失败形态是「退回旧腿」，不是「Windows 腿整条消失」。
@@ -1993,7 +1993,7 @@ pub fn assemble_linux_probe(
 ///    2026-09-12 真机实测（p101 / macOS 26.6.2 / Tailscale 断开）：本函数在那份抓取上返回
 ///    **36 条 foreign，全部**是这两族（10 个 utun 各 4 条），业务网段零条 —— 即「任何一台有
 ///    utun 的 mac 的常态」。谁算这两族由 [`is_link_local_or_multicast`] 单点判定，**应用**它
-///    的是 `src-tauri` 的展示面，不是这里。
+///    的是 `app` 的展示面，不是这里。
 ///
 /// # Errors
 ///

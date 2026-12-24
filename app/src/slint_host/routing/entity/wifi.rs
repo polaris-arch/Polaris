@@ -1,0 +1,359 @@
+//! System Wi-Fi choices for the current scene editor.
+
+use std::sync::{
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    Arc,
+};
+
+use polaris_config_engine::user_config::network_profile::is_valid_wifi_ssid;
+use polaris_slint_desktop_surface::{
+    ApplicationPage, Dashboard, RoutingEntityKind, RoutingWifiAction, RoutingWifiModel,
+};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use tokio::runtime::Handle;
+
+use crate::{
+    commands::rules::{
+        open_scene_wifi_settings, read_scene_wifi_choices, scene_wifi_permission,
+        SceneWifiPermission, WifiChoices, WifiReadIssue,
+    },
+    i18n::{runtime_lang, Lang},
+    slint_host::{locale_catalog, view::Owner, words},
+};
+
+enum Reply {
+    Names {
+        result: Result<WifiChoices, String>,
+        permission: SceneWifiPermission,
+    },
+    Settings(Result<(), &'static str>),
+}
+
+pub(in crate::slint_host) fn attach(ui: &Dashboard, owner: Owner, executor: Handle) {
+    let serial = Arc::new(AtomicU64::new(0));
+    let refresh_after_reply = Arc::new(AtomicBool::new(false));
+    let weak = ui.as_weak();
+    let visibility_serial = Arc::clone(&serial);
+    let visibility_refresh = Arc::clone(&refresh_after_reply);
+    ui.on_routing_wifi_visibility_changed(move || {
+        if let Some(ui) = weak.upgrade() {
+            refresh_editor(&ui, &visibility_serial, &visibility_refresh);
+        }
+    });
+    let weak = ui.as_weak();
+    ui.on_routing_wifi_requested(move |action| {
+        let Some(ui) = weak.upgrade().filter(is_editing) else {
+            return;
+        };
+        let previous = ui.get_routing_wifi();
+        if previous.busy
+            || action == RoutingWifiAction::Permission && previous.permission_label.is_empty()
+            || action == RoutingWifiAction::Settings && previous.settings_label.is_empty()
+        {
+            return;
+        }
+        let draft = ui.get_routing_entity_draft();
+        let (id, version) = (draft.id.to_string(), draft.saved_version.to_string());
+        let report_id = serial.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        let lang = runtime_lang(Some(&owner));
+        ui.set_routing_wifi(RoutingWifiModel {
+            busy: true,
+            messages: if action == RoutingWifiAction::Settings {
+                previous.messages.clone()
+            } else {
+                model([words(lang, "common", "loading")])
+            },
+            ..previous
+        });
+        let weak = weak.clone();
+        let serial = serial.clone();
+        let refresh_after_reply = refresh_after_reply.clone();
+        executor.spawn(async move {
+            let reply = if action == RoutingWifiAction::Settings {
+                Reply::Settings(open_scene_wifi_settings().await)
+            } else {
+                read(action == RoutingWifiAction::Permission).await
+            };
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                if serial.load(Ordering::Relaxed) != report_id || !is_editing(&ui) {
+                    return;
+                }
+                let current = ui.get_routing_entity_draft();
+                if current.id.as_str() != id || current.saved_version.as_str() != version {
+                    return;
+                }
+                // A permission request already reads Wi-Fi after the system returns.
+                // Keep an explicit failure to open Settings visible for the user.
+                let refresh = refresh_after_reply.swap(false, Ordering::Relaxed)
+                    && action != RoutingWifiAction::Permission
+                    && !matches!(&reply, Reply::Settings(Err(_)));
+                match reply {
+                    Reply::Names { result, permission } => {
+                        ui.set_routing_wifi(project(result, permission, lang));
+                    }
+                    Reply::Settings(result) => {
+                        let mut next = ui.get_routing_wifi();
+                        next.busy = false;
+                        if let Err(message) = result {
+                            next.messages = model([label(lang, message)]);
+                        }
+                        ui.set_routing_wifi(next);
+                    }
+                }
+                if refresh {
+                    ui.invoke_routing_wifi_requested(RoutingWifiAction::Read);
+                }
+            });
+        });
+    });
+
+    let weak = ui.as_weak();
+    ui.on_routing_wifi_selected(move |name| {
+        let Some(ui) = weak.upgrade().filter(is_editing) else {
+            return;
+        };
+        let wifi = ui.get_routing_wifi();
+        if ui.get_routing_edit_busy()
+            || wifi.busy
+            || !wifi
+                .connected
+                .iter()
+                .skip(1)
+                .chain(wifi.saved.iter().skip(1))
+                .any(|ssid| ssid == name)
+        {
+            return;
+        }
+        let mut draft = ui.get_routing_entity_draft();
+        let ssid_field = draft
+            .fields
+            .iter()
+            .enumerate()
+            .find(|(_, field)| field.id == "ssids");
+        if let Some((index, mut field)) = ssid_field {
+            if let Some(text) = append_ssid(&field.text, &name) {
+                field.text = text.into();
+                draft.fields.set_row_data(index, field);
+                if !draft.dirty {
+                    draft.dirty = true;
+                    ui.set_routing_entity_draft(draft);
+                }
+            }
+        }
+    });
+}
+
+fn refresh_editor(ui: &Dashboard, serial: &AtomicU64, refresh_after_reply: &AtomicBool) {
+    if !is_editing(ui) {
+        serial.fetch_add(1, Ordering::Relaxed);
+        refresh_after_reply.store(false, Ordering::Relaxed);
+        ui.set_routing_wifi(Default::default());
+    } else if ui.get_routing_wifi().busy {
+        refresh_after_reply.store(true, Ordering::Relaxed);
+    } else {
+        ui.invoke_routing_wifi_requested(RoutingWifiAction::Read);
+    }
+}
+
+fn is_editing(ui: &Dashboard) -> bool {
+    let draft = ui.get_routing_entity_draft();
+    ui.get_routing_wifi_visible()
+        && ui.get_page() == ApplicationPage::Routing
+        && !ui.get_privacy_covered()
+        && draft.open
+        && draft.kind == RoutingEntityKind::Network
+}
+
+async fn read(request: bool) -> Reply {
+    let mut permission = SceneWifiPermission::default();
+    if request || cfg!(target_os = "macos") {
+        permission = scene_wifi_permission(&WifiChoices::default(), request).await;
+    }
+    let result = read_scene_wifi_choices().await;
+    if !request && cfg!(target_os = "android") {
+        if let Ok(choices) = &result {
+            permission = scene_wifi_permission(choices, false).await;
+        }
+    }
+    Reply::Names { result, permission }
+}
+
+fn project(
+    result: Result<WifiChoices, String>,
+    permission: SceneWifiPermission,
+    lang: Lang,
+) -> RoutingWifiModel {
+    let failed = result.is_err();
+    let choices = result.unwrap_or_default();
+
+    let connected_label = label(lang, "wifiConnected");
+    let saved_label = label(lang, "wifiSaved");
+    let mut messages = Vec::new();
+    if failed {
+        messages.push(label(lang, "wifiReadFailed").into());
+    }
+    if !permission.message.is_empty() {
+        messages.push(label(lang, permission.message).into());
+    } else if let Some(issue) = choices.connected_issue {
+        messages.push(format!("{connected_label} · {}", issue_label(lang, issue)).into());
+    }
+    if let Some(issue) = choices.saved_issue {
+        messages.push(format!("{saved_label} · {}", issue_label(lang, issue)).into());
+    }
+    if !messages.is_empty() {
+        messages.push(label(lang, "wifiManualEntry").into());
+    } else if choices.connected.is_empty() && choices.saved.is_empty() {
+        messages.push(label(lang, "wifiNoChoices").into());
+    }
+    let saved = choices
+        .saved
+        .iter()
+        .filter(|name| representable(name) && !choices.connected.contains(name));
+    RoutingWifiModel {
+        connected: model(
+            std::iter::once(connected_label).chain(
+                choices
+                    .connected
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|ssid| representable(ssid)),
+            ),
+        ),
+        saved: model(std::iter::once(saved_label).chain(saved.map(String::as_str))),
+        connected_label: connected_label.into(),
+        saved_label: saved_label.into(),
+        messages: ModelRc::new(VecModel::from(messages)),
+        refresh_label: words(lang, "common", "refresh").into(),
+        permission_label: if permission.may_request {
+            label(lang, "wifiPermission")
+        } else {
+            Default::default()
+        }
+        .into(),
+        settings_label: label(lang, permission.settings_label).into(),
+        busy: false,
+    }
+}
+
+fn issue_label(lang: Lang, issue: WifiReadIssue) -> &'static str {
+    label(
+        lang,
+        match issue {
+            WifiReadIssue::ReadFailed => "wifiReadFailed",
+            WifiReadIssue::ServiceUnavailable => "wifiServiceUnavailable",
+            WifiReadIssue::AccessDenied => "wifiAccessDenied",
+            WifiReadIssue::LocationDisabled => "wifiLocationDisabled",
+        },
+    )
+}
+
+fn label(lang: Lang, key: &str) -> &'static str {
+    locale_catalog(lang)["rules"]["networkProfile"][key]
+        .as_str()
+        .unwrap_or_default()
+}
+
+fn model<'a>(items: impl IntoIterator<Item = &'a str>) -> ModelRc<SharedString> {
+    ModelRc::new(VecModel::from(
+        items
+            .into_iter()
+            .map(SharedString::from)
+            .collect::<Vec<_>>(),
+    ))
+}
+
+fn append_ssid(list: &str, name: &str) -> Option<String> {
+    if !representable(name) || list.lines().any(|ssid| ssid == name) {
+        return None;
+    }
+    let sep = if list.is_empty() || list.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    Some(format!("{list}{sep}{name}"))
+}
+
+fn representable(name: &str) -> bool {
+    is_valid_wifi_ssid(name) && !name.contains(['\r', '\n'])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::append_ssid;
+
+    #[test]
+    fn selected_names_keep_exact_spelling_and_existing_draft_lines() {
+        assert_eq!(append_ssid("Lab\n", " Lab "), Some("Lab\n Lab ".into()));
+        assert_eq!(append_ssid("Lab", "LAB"), Some("Lab\nLAB".into()));
+        assert_eq!(append_ssid(" Lab \r\nOffice", " Lab "), None);
+        assert_eq!(append_ssid("Lab", "bad\nname"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn returning_to_an_open_editor_only_reads_wifi_and_keeps_the_draft() {
+        use super::*;
+        use polaris_slint_desktop_surface::{RoutingEntityDraft, RoutingEntityField};
+        use std::{cell::Cell, rc::Rc};
+
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = Dashboard::new().unwrap();
+        let advance = || i_slint_backend_testing::mock_elapsed_time(std::time::Duration::ZERO);
+        let read_count = Rc::new(Cell::new(0));
+        let reads = read_count.clone();
+        ui.on_routing_wifi_requested(move |action| {
+            assert_eq!(action, RoutingWifiAction::Read);
+            reads.set(reads.get() + 1);
+        });
+        let weak = ui.as_weak();
+        let refresh_after_reply = Rc::new(AtomicBool::new(false));
+        let context_refresh = refresh_after_reply.clone();
+        let serial = AtomicU64::new(0);
+        ui.on_routing_wifi_visibility_changed(move || {
+            if let Some(ui) = weak.upgrade() {
+                refresh_editor(&ui, &serial, &context_refresh);
+            }
+        });
+
+        ui.set_page(ApplicationPage::Routing);
+        ui.set_routing_wifi_visible(true);
+        ui.set_routing_scene_wifi_resume(1);
+        advance();
+        assert_eq!(read_count.get(), 0);
+
+        ui.set_routing_entity_draft(RoutingEntityDraft {
+            open: true,
+            dirty: true,
+            kind: RoutingEntityKind::Network,
+            fields: ModelRc::new(VecModel::from(vec![RoutingEntityField {
+                id: "ssids".into(),
+                text: "Keep this network".into(),
+                ..Default::default()
+            }])),
+            ..Default::default()
+        });
+        ui.set_routing_scene_wifi_resume(2);
+        advance();
+        assert_eq!(read_count.get(), 1);
+
+        ui.set_routing_scene_wifi_resume(3);
+        advance();
+        assert_eq!(read_count.get(), 2);
+        let draft = ui.get_routing_entity_draft();
+        assert!(draft.dirty);
+        assert_eq!(draft.fields.row_data(0).unwrap().text, "Keep this network");
+
+        ui.set_routing_wifi(RoutingWifiModel {
+            busy: true,
+            ..Default::default()
+        });
+        ui.set_routing_scene_wifi_resume(4);
+        advance();
+        assert_eq!(read_count.get(), 2);
+        assert!(refresh_after_reply.load(Ordering::Relaxed));
+        ui.set_page(ApplicationPage::Home);
+        advance();
+        assert!(!refresh_after_reply.load(Ordering::Relaxed));
+    }
+}

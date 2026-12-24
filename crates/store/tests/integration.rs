@@ -28,7 +28,7 @@ fn mesh_inbound_save_rejects_raw_bad_policy_before_sanitize() {
         serde_json::json!({"mode":"allowlist","rules":[
             {"sourceCidrs":[],"network":"tcp","ports":["443"],"target":"local"}]}),
         serde_json::json!({"mode":"allowlist","rules":[
-            {"sourceCidrs":["10.0.0.2/32"],"network":"both","ports":["50-60"],"target":"local"}]}),
+            {"sourceCidrs":["10.0.0.2/32"],"network":"both","ports":["60-50"],"target":"local"}]}),
         serde_json::json!({"mode":"block","unexpected":true}),
     ] {
         assert!(
@@ -64,7 +64,7 @@ fn mesh_inbound_valid_policy_save_load_edit_and_remove_round_trip() {
     let dir = TempDir::new().unwrap();
     let path = cfg_path(&dir);
     let allow = serde_json::json!({"mode":"allowlist","rules":[
-        {"sourceCidrs":["10.0.0.2/32"],"network":"tcp","ports":["8080"],"target":"local"}
+        {"sourceCidrs":["10.0.0.2/32"],"network":"both","ports":["50-60"],"target":"local"}
     ]});
     ConfigStore::save(&StdFs, &path, &mesh_config(allow.clone()), "111111111111").unwrap();
     let mut loaded = ConfigStore::load(&StdFs, &path).config;

@@ -1,7 +1,7 @@
 //! 下载错误类型 + FS trait 抽象（不在本 crate 触碰宿主网络/FS）。
 //!
 //! - [`DownloadError`]：下载失败的统一形状。下载本身由宿主实现
-//!   （`src-tauri/src/runtime/http.rs` 的 `CoreDownloader`），本 crate 只定义错误类型。
+//!   （`app/src/runtime/http.rs` 的 `CoreDownloader`），本 crate 只定义错误类型。
 //! - [`UpdateFs`]：下载目录的文件读写 + 原子 rename。生产实现包 std::fs；测试注入 `MockFs`。
 
 use std::path::{Path, PathBuf};

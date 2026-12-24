@@ -10,7 +10,7 @@ use std::sync::Arc;
 use super::endpoint_routes::MAX_TAILNET_RULE_BYTES;
 use crate::user_config::collections::dedupe_trim;
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct TailnetIdentity {
     pub authority: String,
     pub epoch: Option<String>,

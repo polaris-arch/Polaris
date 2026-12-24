@@ -1,6 +1,6 @@
 // Shared inert fixtures. Linux/ZIP containers are real; 7-Zip-only formats use
 // an explicit controlled backend, never native package/signature evidence.
-import { cpSync, mkdirSync, copyFileSync, writeFileSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, copyFileSync, writeFileSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -97,7 +97,7 @@ export function fixtureZip(entries) {
   return Buffer.concat([...localEntries, central, eocd]);
 }
 export function fixtureTar(entries) {
-  const { Header, Pax } = createRequire(new URL('../../ui/package.json', import.meta.url))('tar');
+  const { Header, Pax } = createRequire(import.meta.url)('tar');
   const blocks = [];
   for (const { name, data = '', mode = 0o644, type = 'File', linkpath = '', pax, globalPax } of entries) {
     const payload = Buffer.from(data);
@@ -131,17 +131,23 @@ export function paxRecords(fields) {
 export function copyPackagingSource(original, root) {
   mkdirSync(join(root, 'scripts'), { recursive: true });
   for (const dir of ['desktop-core', 'lib']) cpSync(join(original, 'scripts', dir), join(root, 'scripts', dir), { recursive: true, filter: p => !p.includes('__pycache__') && !p.includes('node_modules') });
-  for (const name of ['verify-packaging.mjs', 'postprocess-appimage.mjs', 'release-assets.mjs']) {
+  for (const name of ['verify-packaging.mjs', 'postprocess-appimage.mjs', 'release-assets.mjs', 'retired-brand-source.mjs']) {
     copyFileSync(join(original, 'scripts', name), join(root, 'scripts', name));
   }
+  mkdirSync(join(root, 'packaging'), { recursive: true });
+  copyFileSync(join(original, 'packaging/desktop-product-identifier.txt'), join(root, 'packaging/desktop-product-identifier.txt'));
+  mkdirSync(join(root, 'assets/branding'), { recursive: true });
+  copyFileSync(join(original, 'assets/branding/polaris-logo.svg'), join(root, 'assets/branding/polaris-logo.svg'));
+  cpSync(join(original, 'assets/branding/tray'), join(root, 'assets/branding/tray'), { recursive: true });
   if (process.platform === 'linux') {
-    const require = createRequire(join(original, 'ui/package.json'));
-    const modules = join(root, 'ui/node_modules');
+    const require = createRequire(join(original, 'scripts/package.json'));
+    const modules = join(root, 'scripts/node_modules');
     mkdirSync(modules, { recursive: true });
     symlinkSync(dirname(require.resolve('tar/package.json')), join(modules, 'tar'), 'dir');
   }
-  mkdirSync(join(root,'src-tauri'),{recursive:true});
-  for (const name of ['core-manifest.json','build.rs','tauri.conf.json','tauri.linux.conf.json','tauri.windows.conf.json','tauri.macos-x64.conf.json','tauri.macos-arm64.conf.json']) copyFileSync(join(original,'src-tauri',name),join(root,'src-tauri',name));
+  mkdirSync(join(root,'app'),{recursive:true});
+  copyFileSync(join(original, 'Cargo.toml'), join(root, 'Cargo.toml'));
+  for (const name of ['Cargo.toml','core-manifest.json','build.rs','product.json']) copyFileSync(join(original,'app',name),join(root,'app',name));
 }
 export function writeLinuxFixture(stage, path) {
   if (path.endsWith('.deb')) {
@@ -174,6 +180,7 @@ export function writeFormalAssets(directory, names) {
           const path = join(stage, name);
           mkdirSync(dirname(path), { recursive: true });
           writeFileSync(path, data);
+          if (name === 'usr/bin/polaris') chmodSync(path, 0o755);
         }
         writeLinuxFixture(stage, path);
       } finally {

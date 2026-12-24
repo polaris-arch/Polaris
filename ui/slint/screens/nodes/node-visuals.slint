@@ -1,0 +1,15 @@
+// Colors used by node cards.
+import { SharedDesign } from "../../design-system/tokens.slint";
+
+export struct NodePaint {
+    card-face: color,
+    surface-3: color,
+    flow-hi: color,
+    ok-weak: color,
+    err: color,
+    err-weak: color,
+}
+export global NodeVisuals {
+    out property <NodePaint> light: { card-face: SharedDesign.light.material-card, surface-3: #d9e0e9, flow-hi: #005297, ok-weak: #e2f6e7, err: #940f29, err-weak: #ffebea };
+    out property <NodePaint> dark: { card-face: SharedDesign.dark.material-card, surface-3: #28323c, flow-hi: #99c9ff, ok-weak: #152f1e, err: #fdb0b0, err-weak: #3c1f1f };
+}

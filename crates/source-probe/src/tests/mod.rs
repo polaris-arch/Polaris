@@ -3,8 +3,8 @@
 //! 全部用合成临时目录（`Scratch`），不碰工作树：验证必须独立于被验证对象，
 //! 且「新增子模块自动进取材面」这条只能在**可写的副本**上造。
 //!
-//! 真实仓库布局上的对照（`crate_source` 真读到 `src-tauri/src/tray.rs`、
-//! 跨 crate 的 `env!("CARGO_MANIFEST_DIR")` 确实是**调用方**的目录）在 src-tauri 侧的
+//! 真实仓库布局上的对照（`crate_source` 真读到 `app/src/tray.rs`、
+//! 跨 crate 的 `env!("CARGO_MANIFEST_DIR")` 确实是**调用方**的目录）在 app 侧的
 //! `test_support` 里——那里才是跨 crate 的调用点，本 crate 内证不了。
 
 use super::*;
@@ -610,7 +610,7 @@ fn an_empty_repo_dir_surface_is_an_error_not_a_pass() {
 // ── ⑤ 宏形态：`env!` 求值在调用点所在 crate ───────────────────────────────
 
 /// 宏在本 crate 内展开 ⇒ `env!("CARGO_MANIFEST_DIR")` = `crates/source-probe`。
-/// （跨 crate 的那一半由 src-tauri 侧的 `test_support` 对照，见本文件头。）
+/// （跨 crate 的那一半由 app 侧的 `test_support` 对照，见本文件头。）
 #[test]
 fn the_macro_anchors_on_the_calling_crate() {
     let blob = crate::crate_source!("lib.rs");
@@ -764,7 +764,7 @@ fn masking_preserves_byte_length_and_newlines_on_the_real_corpus() {
     assert!(!files.is_empty(), "取材面是空的");
     for (rel, source) in &files {
         // 两个面共用同一份扫描，故长度/行号守恒对**两个**面都是前提；只测一个面，
-        // 另一个面的守恒就没有判据（而它已经被 src-tauri 与 system-integration 的门消费）。
+        // 另一个面的守恒就没有判据（而它已经被 app 与 system-integration 的门消费）。
         for (face, masked) in [
             ("符号面", mask_comments_and_strings(source)),
             ("字面量面", mask_comments(source)),
@@ -861,7 +861,7 @@ fn downloaded_core_legal_boundary_is_exact_and_keeps_app_resources_in_scope() {
         "resources/unknown/core-release/licenses",
         "resources/android/core-release/licenses",
         "resources/core-release/licenses",
-        "src-tauri/src/resources/win/core-release/licenses",
+        "app/src/resources/win/core-release/licenses",
         "resources/win/core-release/licenses/../src",
         "resources/win/core-release/licenses/",
         "Resources/win/core-release/licenses",

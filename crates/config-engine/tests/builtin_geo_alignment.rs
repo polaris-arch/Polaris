@@ -5,7 +5,7 @@
 //!
 //! - **内置清单 ≡ 随包表**：`rule_resource_catalog()` 已改成随包表的投影，恒等由结构保证
 //!   （`rule_resource_catalog::catalog_is_exactly_the_bundled_table`），本文件不再重复。
-//! - **随包表 ≡ 盘上 .srs**：`src-tauri/src/runtime/geo_seed.rs` 的出厂副本门 + `build.rs` 的
+//! - **随包表 ≡ 盘上 .srs**：`app/src/runtime/geo_seed.rs` 的出厂副本门 + `build.rs` 的
 //!   `EXPECTED_SRS_COUNT`，各自在自己的 crate 里守。
 //! - **随包表 ≡ 消费面**：本文件。允许具名例外（`BUNDLED_FOR_USER_RULES_ONLY`）——
 //!   价值在用户面、判据看不见的 tag 走这条，且自带保质期门。

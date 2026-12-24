@@ -13,8 +13,7 @@
 //! 2. **wire drift 收益不依赖 prost**：类型化枚举 + 编译期单一定义点已经消灭 drift（core/helper 引用同一
 //!    `Request::Stop` 而非各自手写字符串）。
 //! 3. **最小依赖 + 审计友好**：line-based 协议仅靠 std 即可编解码，符合 Polaris helper「仅依赖标准库便于审计」
-//!    的设计纪律（`helper.go:18`）。serde 用于把 [`Request`]/[`Response`] 暴露给 core 侧的 IPC 层
-//!    （Tauri command 经 serde_json 序列化到 renderer），与 wire 形态解耦。
+//!    的设计纪律（`helper.go:18`）。[`Request`] 和 [`Response`] 的 serde 表示与线上报文格式分开。
 //!
 //! ## protoVersion：共享协议基线与按平台的必要行为升级
 //!

@@ -8,7 +8,7 @@
 //! SETTINGS / 伪头序都是**真 Chrome 形态**，Cloudflare 压根不对它出挑战；Polaris 走 `reqwest + rustls`，
 //! ClientHello 是 rustls 默认形态，在 WAF 侧高度可识别 → 1020/403。
 //!
-//! **同仓已有实证**：`src-tauri/src/runtime/http.rs` 的 `warp_client` 文档记录过同一类问题 ——
+//! **同仓已有实证**：`app/src/runtime/http.rs` 的 `warp_client` 文档记录过同一类问题 ——
 //! 共享 rustls client 被 `api.cloudflareclient.com` 按 TLS 指纹判「自动化」。WARP 那条腿靠降级
 //! TLS1.2+HTTP/1.1 绕过；解锁检测面对的是通用 CF 边缘，同招不管用，只能上真指纹伪装。
 //!
@@ -18,10 +18,10 @@
 //! （调研 §5 已校正：上游 也不执行 JS，它是「没被出挑战」而非「解开了挑战」）。故本 crate 达成的是
 //! **与 上游 严格对齐，不多不少**。
 //!
-//! # 为什么单独一个 crate（而不是塞进 `src-tauri/src/runtime/http.rs`）
+//! # 为什么单独一个 crate（而不是塞进 `app/src/runtime/http.rs`）
 //!
 //! 任务硬要求：**指纹客户端不得泄漏到其它 HTTP 路径**（订阅拉取 / 内核下载 / 更新 / WARP 注册都不需要
-//! 伪装，也不该承担这个依赖的风险）。放进 `src-tauri` 只能靠**约定**守边界 —— 任何模块都能
+//! 伪装，也不该承担这个依赖的风险）。放进 `app` 只能靠**约定**守边界 —— 任何模块都能
 //! `use wreq`。独立 crate 把它变成**结构性**约束：`wreq` 只是本 crate 的依赖，
 //! 其它 crate 想用必须先改 Cargo.toml（review 时看得见）。
 //!
@@ -35,12 +35,11 @@
 //! | `rquest` | **已弃**。crates.io `max_version = 0.0.0`（全撤），最后真实版本 5.2.0 停在 2025-07-11；上游仓已归档为 `rquest-deprecated`。**不可用**。 |
 //! | `wreq` **0.16.5** | 上游 2026-08-18 发完 6.0.0-rc.31 后停发 RC，改发正式版线 0.16.x（同一维护者、同一仓库，重置版本基线）。相对 rc.31 公开 API 只删了本 crate 未用的 `ClientBuilder::timer/executor`。 |
 //! | `wreq-util` **0.2.1** | 浏览器指纹模板，其 `wreq` 约束是 `^0.16.0` ⇒ **与上面绑定升**。Chrome 模板覆盖 100~**149**（TLS/H2 模板与 3.0.0-rc.14 逐字一致），本 crate 按 [`CHROME_MAJOR`] const 派生选用（与 [`UA`](polaris_unlock::endpoints::UA) **精确同版**）。 |
-//! | Tauri WebView | **不选**。mac/Linux 是 WebKit 非 Chromium → 配 Chrome UA 反成**更强** bot 信号（比现状更糟）；另有 macOS 14+ / `macos-proxy` 门槛与远程源 IPC 安全面。 |
 //! | cronet | **不选**。仓内 `libcronet.*` 只是随 sing-box 内核分发的 so/dylib，**无任何 Rust 绑定**；复用成本 = 从零写 FFI，换来的能力与 `wreq` 同级（指纹，无 JS）。严格劣于 `wreq`。 |
 //!
 //! **爆炸半径已封死**：`wreq`/`wreq-util` 只被本 crate 依赖（由
 //! `wreq_is_declared_only_by_this_crate` 门守）；主代理数据面是 sing-box 外部进程 + hyper/tonic gRPC 控制面，
-//! 其余 HTTP（订阅拉取 / 更新检查 / 规则资源）走 `src-tauri` 的 reqwest+rustls。**都不经过 `wreq`**
+//! 其余 HTTP（订阅拉取 / 更新检查 / 规则资源）走 `app` 的 reqwest+rustls。**都不经过 `wreq`**
 //! ⇒ 指纹引擎出问题的后果是「解锁徽章不准」，不是「代理不通」。
 //!
 //! **构建链代价（三平台 CI 必读）**：`wreq` 6 的 TLS 后端从 `boring2`/`boring-sys2`/`tokio-boring2`
@@ -184,7 +183,7 @@ fn base_builder() -> wreq::ClientBuilder {
         // 「首请求无 cookie → 拿到 `Set-Cookie` → 跟随跳转时带上」，我们与之的差别是一条**独立于指纹**的信号。
         //
         // 为什么这里加是安全的（不会引入跨轮/跨出口污染）：`UnlockClient` 在
-        // `src-tauri/src/commands/unlock.rs` 里**每轮检测新建**（warm 补测也各建一个），
+        // `app/src/commands/unlock.rs` 里**每轮检测新建**（warm 补测也各建一个），
         // jar 随 client 一起丢弃 ⇒ 不存在「上一轮 / 上一个出口的 cookie 影响这一轮判定」。
         // 轮内 6 个 checker 并发打不同域，cookie 按域隔离，互不串。
         //

@@ -65,7 +65,7 @@ pub use log_level::LogLevel;
 pub use neighbor::{
     is_source_device_match_supported, is_tun_mac_filter_supported, is_valid_mac_address,
     is_valid_neighbor_domain, is_valid_source_hostname, normalize_neighbor_domain,
-    TunMacFilterMode,
+    supports_source_device_match, TunMacFilterMode,
 };
 pub use network_profile::{
     is_valid_wifi_ssid, NetworkProfile, NetworkProfileCriteria, BUILTIN_NETENV_DHCP_ID,

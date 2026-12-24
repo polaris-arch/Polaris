@@ -1,0 +1,166 @@
+[
+  [
+    "management api 127.0.0.1:9090",
+    "management api •••:9090"
+  ],
+  [
+    "egress 203.0.113.42",
+    "egress •••"
+  ],
+  [
+    "connection opened → example.com",
+    "connection opened → •••"
+  ],
+  [
+    "dns resolve api.example.test",
+    "dns resolve •••"
+  ],
+  [
+    "proxy example.com via 10.0.0.1",
+    "proxy ••• via •••"
+  ],
+  [
+    "peer 2001:0db8:85a3:0000:0000:8a2e:0370:7334 up",
+    "peer ••• up"
+  ],
+  [
+    "started at 02:53:39 ok",
+    "started at 02:53:39 ok"
+  ],
+  [
+    "sing-box 1.14.0-alpha.43 ready",
+    "sing-box 1.14.0-alpha.43 ready"
+  ],
+  [
+    "hot-switch selector → 東京 03",
+    "hot-switch selector → 東京 03"
+  ],
+  [
+    "helper connected v3",
+    "helper connected v3"
+  ],
+  [
+    "peer [2001:db8::1234]:443",
+    "peer [•••]:443"
+  ],
+  [
+    "peer 2001:db8::1234 up",
+    "peer ••• up"
+  ],
+  [
+    "peer [::ffff:192.0.2.1]:443",
+    "peer [•••]:443"
+  ],
+  [
+    "peer ::ffff:192.0.2.1 up",
+    "peer ••• up"
+  ],
+  [
+    "peer [fe80::abcd%en0]:443",
+    "peer [•••]:443"
+  ],
+  [
+    "peer fe80::abcd%en0 up",
+    "peer ••• up"
+  ],
+  [
+    "peer [::]:443",
+    "peer [•••]:443"
+  ],
+  [
+    "peer :: up",
+    "peer ••• up"
+  ],
+  [
+    "peer [::1]:443",
+    "peer [•••]:443"
+  ],
+  [
+    "peer ::1 up",
+    "peer ••• up"
+  ],
+  [
+    "12:34:56 abc:def:123 2001:db8::5.",
+    "12:34:56 abc:def:123 •••."
+  ],
+  [
+    "peer:2001:db8::1234",
+    "peer:•••"
+  ],
+  [
+    "key:::1",
+    "key:•••"
+  ],
+  [
+    "key:::ffff:192.0.2.1",
+    "key:•••"
+  ],
+  [
+    "peer:fe80::abcd%en0",
+    "peer:•••"
+  ],
+  [
+    "peer:2001:db8:1:2:3:4:5:6.",
+    "peer:•••."
+  ],
+  [
+    "time:12:34:56 version:1.14.0-alpha.43 key:abc:def:123",
+    "time:12:34:56 version:1.14.0-alpha.43 key:abc:def:123"
+  ],
+  [
+    "中文example.test中文 目标192.0.2.1通畅",
+    "中文•••中文 目标•••通畅"
+  ],
+  [
+    "Faß.example.test/甲",
+    "Faß.•••/甲"
+  ],
+  [
+    "0.999.0.200, ::ffff:0.999.0.200",
+    "•••, ::ffff:•••"
+  ],
+  [
+    "peer [::ffff:000.002.001.123]:443",
+    "peer [•••]:443"
+  ],
+  [
+    "row 192.0.2.1.4",
+    "row •••.4"
+  ],
+  [
+    "a-b.test. config.json",
+    "•••. •••"
+  ],
+  [
+    "domain A--B.NEWS; host_a.example.test",
+    "domain •••; host_a.•••"
+  ],
+  [
+    "a:b:::::::1:2:3:4:5:6:7::..",
+    "a:b:::::::•••.."
+  ],
+  [
+    "::::::1:2:3:4:5:6:7::",
+    "::::::•••"
+  ],
+  [
+    "host ::::",
+    "host ::•••"
+  ],
+  [
+    "😀example.test 🔍 fe80::2%eth0~..",
+    "😀••• 🔍 •••.."
+  ],
+  [
+    ":2001:db8::1\n诊断 example.test。",
+    ":•••\n诊断 •••。"
+  ],
+  [
+    "08:09:10 09:10:11",
+    "08:09:10 09:10:11"
+  ],
+  [
+    "=1:2:3:4:5:6:7:8",
+    "=•••"
+  ]
+]

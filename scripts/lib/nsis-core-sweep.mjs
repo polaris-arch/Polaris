@@ -1,7 +1,7 @@
 // Native producer contract for both NSIS PRE consumers. JS is the offline
 // path oracle; actual Windows predicates/handles execute in the Rust fixture.
 import { win32 } from 'node:path';
-export const NSIS_APP_CHECK = '!insertmacro CheckIfAppIsRunning "$INSTDIR\\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"';
+export const NSIS_APP_CHECK = '!insertmacro CheckIfAppIsRunning "$INSTDIR\\${MAINBINARYNAME}.exe"';
 export const NSIS_SWEEP_MACRO = 'PolarisStopInstalledCores';
 export const NSIS_SWEEP_CALL = `!insertmacro ${NSIS_SWEEP_MACRO}`;
 export const NSIS_SWEEP_HOOKS = ['NSIS_HOOK_PREINSTALL', 'NSIS_HOOK_PREUNINSTALL'];
@@ -102,7 +102,7 @@ export function nsisCoreSweepViolations(source) {
     if(/powershell|EncodedCommand|ExecutionPolicy|FileWrite|FileOpen|Abort|Quit|MessageBox|--worker|--launch/i.test(line))failures.push('forbidden sweep operation');
   }
   const all=nsisCodeLines(source.split('\n'));
-  if(all.some(line=>/taskkill|Stop-Process|nsis_tauri_utils::Kill|TerminateProcess/i.test(line)))failures.push('alternate termination site');
+  if(all.some(line=>/taskkill|Stop-Process|::KillProcess|TerminateProcess/i.test(line)))failures.push('alternate termination site');
   for(const name of NSIS_SWEEP_HOOKS){const hook=nsisMacroLines(source,name);if(!hook){failures.push(`missing ${name}`);continue;}
     const lines=nsisCodeLines(hook),app=lines.indexOf(NSIS_APP_CHECK),sweep=lines.indexOf(NSIS_SWEEP_CALL);
     if(app<0||sweep<0||app>sweep)failures.push(`${name}: app check must precede native sweep`);

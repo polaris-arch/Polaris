@@ -14,33 +14,29 @@
 
 | 工具 | 版本 | 用途 |
 |---|---|---|
-| Rust | 1.100.1（[工具链配置](../rust-toolchain.toml)） | 编译后端和 Rust 工作区 |
-| Node.js | 24 或更高版本（CI 使用 Node.js 26） | 前端构建、下载脚本、移动组件构建与收据核验 |
-| pnpm | 12.26.0（见 `ui/package.json`） | 前端包管理（`ui/`）。`tauri build` 的 `beforeBuildCommand` 直接调用 `pnpm`，须在 PATH 上 |
+| Rust | 1.100.1（[工具链配置](../rust-toolchain.toml)） | 编译原生应用和 Rust 工作区 |
+| Node.js | 26（[仓库版本](../.nvmrc)） | 打包、资源下载、移动组件构建和收据核验 |
+| pnpm | 12.30.1（`scripts/package.json`） | 桌面安装包与归档校验使用的锁定依赖 |
 | Go | 所选构建路径源码清单的 `goVersion` | 源码构建与二进制构建信息检查；桌面、移动端输入分开维护 |
-| [Tauri CLI 2](https://v2.tauri.app/) | 见 `scripts/tauri-cli.version` | 全局 CLI 执行 `tauri build` 打包 |
-
-在仓库根安装全局 CLI。桌面和 Android CI 使用同一版本。
-
-```bash
-npm install -g "@tauri-apps/cli@$(cat scripts/tauri-cli.version)"
-tauri --version
-```
+| `dpkg-deb` | 1.19 或更高版本（需支持 `--root-owner-group`） | 用 Cargo 成品制作 Linux DEB |
 
 ### 系统依赖
 
-**Linux**（Tauri 2 WebKitGTK 4.1 栈，Debian/Ubuntu）：
+**Linux** 使用 GTK 原生文件选择器和托盘。Debian/Ubuntu 的开发依赖如下。
 
 ```bash
-sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-  librsvg2-dev libglib2.0-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+sudo apt install libgtk-3-dev libayatana-appindicator3-dev \
+  librsvg2-dev libglib2.0-dev \
   libdbus-1-dev pkg-config
 ```
 
-**macOS**：13.0+（Ventura，BTM「允许后台」三级探测需要），Xcode Command Line Tools。
-**Windows**：MSVC Build Tools（Visual Studio Build Tools 2022 + Windows 10/11 SDK），并准备 CMake 与 NASM（CI 固定 NASM 3.02，来源与摘要见 `.github/workflows/ci.yml`）。
+正式 AppImage 打包使用 `package.yml` 固定的上游 linuxdeploy、GTK 和输出插件、AppRun 以及 AppImage 运行时。GTK 插件使用打包主机的 GIRepository typelib，产物检查使用 `squashfs-tools`。
 
-原生 Rust 构建还需要 `protoc`（`crates/singbox-grpc/build.rs`）。运行 `node scripts/fetch-protoc.mjs` 获取脚本固定版本与摘要的工具；本地执行只打印 `bin` 目录，不会自动修改当前 shell 的 PATH。把打印出的目录加入 PATH，再用 `protoc --version` 核对（当前 `libprotoc 36.2`）。此步骤应在 `cargo` / `tauri` 构建前完成。
+**macOS**：13.0+（Ventura，BTM「允许后台」三级探测需要），Xcode Command Line Tools。
+**Windows** 使用 Visual Studio Build Tools 2022（MSVC 和 Windows 10/11 SDK）、CMake 和 [固定的 NASM 3.02](../.github/actions/install-windows-nasm/action.yml)。
+正式安装器使用 `package.yml` 固定的 NSIS 3.13。检查安装包需使用带 NSIS 读取器的 7-Zip 24 或更高版本。
+
+原生 Rust 构建还需要 `protoc`（`crates/singbox-grpc/build.rs`）。运行 `node scripts/fetch-protoc.mjs` 获取脚本固定版本与摘要的工具；本地执行只打印 `bin` 目录，不会自动修改当前 shell 的 PATH。把打印出的目录加入 PATH，再用 `protoc --version` 核对（当前 `libprotoc 37.1`）。此步骤应在 Cargo 编译前完成。
 
 ### Rust workspace（开发门禁）
 
@@ -54,26 +50,26 @@ cargo fmt --all -- --check     # 格式
 本机测试跳过启动随包 Core 的用例，这些用例由 CI 执行。完整检查与交叉编译参数见
 [Rust CI](../.github/workflows/ci.yml)。
 
-### 前端工具链与 AST 测试
+### 原生界面
 
-前端当前使用 React 19、TypeScript 7、Vite 8、Vitest 4 与 Tailwind CSS 4。安装、构建和测试统一使用
-`ui/package.json` 的 `packageManager` 字段指定的 pnpm 12.26.0：
+五个平台都使用 [Slint 界面和 Skia 渲染器](../ui/slint/README.md)。翻译和旗帜来自 `ui/src/`，颜色与间距来自 [Slint 设计系统](../ui/slint/design-system/README.md)。Node.js 和 pnpm 用于构建及打包工具。桌面构建下载的浏览器面板由 Core 单独提供，应用内 Dashboard 由 Slint 绘制。
+
+从仓库根目录检查生成的翻译和无窗口组件交互。安装和系统集成按目标平台另验。
 
 ```bash
-cd ui
-npx pnpm@12.26.0 install --frozen-lockfile
-npx pnpm@12.26.0 run build
-npx pnpm@12.26.0 test
+python3 ui/slint/tool/prepare-ui.py --check
+cargo test --locked --manifest-path ui/slint/Cargo.toml --workspace --lib --jobs 1 -- --test-threads=1
 ```
-
-TypeScript 7 不再沿用旧的 `createSourceFile(..., ScriptTarget, ..., ScriptKind)` 测试入口。
-仓库的结构化源码门统一经 `ui/src/test/ts-compiler.ts` 使用原生
-`typescript/unstable/sync`、`typescript/unstable/fs` 与 `typescript/unstable/ast`；调用方只使用
-`parseSourceFile(fileName, text)`。新增 AST 门不得重新引入旧编译器调用形态或直接维护另一套兼容层。
 
 ### 资源拉取（sing-box 核 / cronet / 面板）
 
-桌面打包从 `src-tauri/core-manifest.json` 读取 `desktopRelease`，对应 `scripts/desktop-core/release-contract.json`。移动端使用 `scripts/mobile-core/source-contract.json`。两者分别固定 [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) 的源码提交和源码树。
+桌面打包从 `app/core-manifest.json` 读取 `desktopRelease`，对应 `scripts/desktop-core/release-contract.json`。移动端使用 `scripts/mobile-core/source-contract.json`。两者分别固定 [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) 的源码提交和源码树。
+
+首次读取桌面归档或验包前，从仓库根安装锁定的归档读取器。冷启动的本地打包也使用它。
+
+```bash
+npx --yes "$(node -p "require('./scripts/package.json').packageManager")" --dir scripts install --frozen-lockfile --ignore-scripts
+```
 
 开发联调用带 `.dev.N` 后缀的版本，无需创建标签或 Release。维护者用有权读取 Core 构建产物的 `gh` 登录后，在 App 仓库执行以下命令。
 
@@ -95,14 +91,14 @@ node scripts/fetch-dashboard.mjs
 `fetch-core` 验证固定输入后放入 `resources/<平台>/`；Linux / Windows 的 Cronet 动态库随同一发布归档取得，
 并须符合合同摘要；macOS 为静态链接。`fetch-dashboard` 从固定 commit 获取 sing-box 面板，验证归档字节数与 SHA256，
 并在复用或落盘前核对清理后的完整文件清单摘要。
-资源不入库；Tauri 打包配置引用的文件必须事先准备好，不能把获取资源视作运行期在线换核功能。
+这些下载资源不入库。先准备原生打包器引用的资源，再编译和打包。
 
 #### 发布打包
 
 `package.yml` 的各平台构建任务直接运行 `node scripts/fetch-core.mjs`（默认四平台），在 macOS 宿主上同时观测发布核的
 codesign 并记入收据；不能用本机仅下载一个平台的结果替代发布验收。
 
-`tauri.conf.json` 没有 `build.beforeBundleCommand`；`tauri build` 不会代替手动准备上述资源。
+桌面工作流在将原生应用装入安装包之前准备上述资源。
 CI 在 fetch 后通过 `node scripts/verify-packaging.mjs confs` 检查资源存在且非空，
 产物仍须通过后续 payload / assets 与原生验收。下载成功、摘要正确和运行验收是不同检查。
 
@@ -112,54 +108,13 @@ CI 在 fetch 后通过 `node scripts/verify-packaging.mjs confs` 检查资源存
 
 以下文件名为打包约定；可下载文件以 [GitHub Releases](https://github.com/polaris-arch/Polaris/releases) 为准。
 
-以下为单平台本地完整准备顺序，须在对应操作系统、干净且已提交的源码 checkout 根目录执行，并先满足上文工具链与系统依赖。`platform` 只选当前目标，macOS 可显式选择 Intel 目标；Windows 使用已具备 MSVC 环境的 Git Bash。
-
-```bash
-# Bash; on Windows use Git Bash with the MSVC build environment available.
-set -euo pipefail
-platform=linux  # linux | win | mac-arm64 | mac-x64
-case "$platform" in
-  linux) target=x86_64-unknown-linux-gnu; conf=linux; helper=polaris-helper ;;
-  win) target=x86_64-pc-windows-msvc; conf=windows; helper=polaris-helper.exe ;;
-  mac-arm64) target=aarch64-apple-darwin; conf=macos-arm64; helper=polaris-helper ;;
-  mac-x64) target=x86_64-apple-darwin; conf=macos-x64; helper=polaris-helper ;;
-  *) echo "Unsupported platform" >&2; exit 1 ;;
-esac
-npm install -g "@tauri-apps/cli@$(cat scripts/tauri-cli.version)"
-pnpm --dir ui install --frozen-lockfile
-# protoc must already be on PATH as described under system dependencies.
-protoc --version
-export POLARIS_BUILD_ID="$(git rev-parse HEAD)"
-node scripts/fetch-core.mjs --platform="$platform"
-node scripts/fetch-dashboard.mjs
-args=(--target "$target")
-out="target/$target/release"
-case "$platform" in
-  linux|win)
-    test "$(rustc -vV | sed -n 's/^host: //p')" = "$target"
-    args=(); out=target/release ;;
-  mac-*) rustup target add "$target" ;;
-esac
-cargo build --release -p polaris-helper --bin polaris-helper "${args[@]}"
-mkdir -p "resources/$platform"
-cp "$out/$helper" "resources/$platform/$helper"
-case "$platform" in
-  mac-*)
-    if ! codesign --verify --strict "resources/$platform/$helper"; then
-      codesign --force --sign - --timestamp=none "resources/$platform/$helper"
-    fi
-    codesign --verify --strict "resources/$platform/$helper" ;;
-  win)
-    cargo build --release -p polaris-windows-cleaner --bin polaris-helper-setup
-    cp "$out/polaris-helper-setup.exe" resources/win/polaris-helper-setup.exe ;;
-esac
-node scripts/prepare-core-identity.mjs --platform="$platform"
-export POLARIS_CORE_IDENTITY_FILE="$PWD/resources/$platform/core-manifest.json"
-tauri build --config "src-tauri/tauri.$conf.conf.json" "${args[@]}"
-node scripts/prepare-core-identity.mjs --platform="$platform" --mode=verify
-```
-
-helper、Windows cleaner 和 App 必须共享同一 `POLARIS_BUILD_ID`。macOS 的 helper 先做 ad-hoc 密封，再生成安装身份；这不是 Developer ID 签名或公证。`prepare-core-identity.mjs` 冻结实际随包字节，App 编译消费同一清单；后续改动 helper/内核字节必须重新准备并重编 App，不能只替换文件。缺少身份输入时分析构建可能产生不可用占位，不应把编译通过当作可安装运行的完整包。正式发布还需同一候选的原生验收包、payload/assets/inventory、签名与完整发布 DAG；本地步骤不替代这些门禁。`verify-packaging.mjs confs` 会检查四个平台的资源目录，需要全部四套资源准备齐全；它不是此单平台构建步骤的一部分。
+[`package.yml`](../.github/workflows/package.yml) 冻结 Core 与 Helper 输入，再用 Cargo 编译原生应用。
+工作流核对独立暂存区的应用副本与 Cargo 产物逐字节一致。
+`scripts/build-linux-deb.mjs` 通过 `dpkg-deb` 生成 DEB，`scripts/build-linux-appimage.mjs` 通过 linuxdeploy 生成 AppImage。
+`scripts/build-macos-app.mjs` 组装 macOS `.app`，工作流随后生成、密封并挂载检查 DMG。
+Windows 工作流经 `scripts/windows-package-integrity.mjs` 使用 `scripts/build-windows-nsis.mjs` 生成 NSIS 安装器。
+应用、Helper 和 Windows 安装清理工具使用同一个 `POLARIS_BUILD_ID`。若 Helper 或 Core 发生变化，
+须重新生成安装身份并编译应用。Intel Mac 和正式 Windows 安装包使用工作流中对应的平台任务。
 
 #### 本地快速验收包
 
@@ -171,24 +126,27 @@ node scripts/local-package.mjs --platform=win        # Linux 宿主，经 cargo-
 node scripts/local-package.mjs --platform=mac-arm64  # Apple 芯片 macOS 宿主，出已 ad-hoc 密封的 .app
 ```
 
-脚本按上面的顺序准备资源、helper 与安装身份，并补做 Windows 静态 CRT 检查与 macOS bundle 密封。已有资源能通过离线收据与固定字节校验时跳过 `fetch-core`，以免消耗每小时 60 次的匿名 GitHub API 额度。它使用轻量构型（`lto=off`、`codegen-units=16`），产物只供测试机安装，不得分发，也不替代 CI 与正式发布门禁。Windows 交叉编译另需 `cargo-xwin`、`nsis`、`lld`、`llvm` 与 `ninja`，首次运行会下载微软 CRT/SDK（即接受其许可）；Tauri 官方把这条路径列为后备方案，Windows 专属的输入冻结与首编证据仍只在 CI 上做。
+Apple 芯片 Mac 上，本地脚本使用 `scripts/build-macos-app.mjs` 组装 `.app`。默认执行嵌套代码检查和 ad-hoc 密封。提供 Apple 签名身份或证书时，由同一脚本签名并校验。
 
-产物保存在**仓库根**的 `target/release/bundle/`（本仓是 cargo workspace，workspace 根在仓库根，
-故**不是** `src-tauri/target/`）；传了 `--target <triple>` 时再下沉一层：`target/<triple>/release/bundle/`。
+脚本准备资源、Helper 与安装身份，并做 Windows 静态 CRT 检查与 macOS bundle 密封。已有资源能通过离线收据与固定字节校验时跳过 `fetch-core`。它使用轻量构型（`lto=off`、`codegen-units=16`），产物只供测试机验收。
+Windows 交叉编译另需 `cargo-xwin`、LLVM/LLD、Ninja 和 `makensis`。首次运行会下载微软 CRT/SDK（即接受其许可）。
+Linux 默认从 `PATH` 查找 `makensis`，也可将 `NSIS_PATH` 设为其所在目录的绝对路径。Windows 正式工作流另行冻结输入并核对首份 Cargo 产物。
+
+在默认 Cargo 输出目录下，本地脚本将 Linux DEB 放在 `target/release/bundle/deb/`，Windows 安装器放在
+`target/x86_64-pc-windows-msvc/release/bundle/nsis/`，macOS 应用放在
+`target/aarch64-apple-darwin/release/bundle/macos/Polaris.app`。
 
 | 平台 | 产物 | 形态 |
 |---|---|---|
 | Linux | `Polaris_<版本>_amd64-linux.deb` / `Polaris_<版本>_amd64-linux.AppImage` | deb 包 + AppImage（单文件免装） |
 | macOS | `Polaris_<版本>_aarch64-mac.dmg` / `Polaris_<版本>_x64-mac.dmg` | 按架构分别打包；表中为发布文件名 |
-| Windows | `Polaris_<版本>_x64-win-setup.exe` | NSIS 安装器（WebView2 downloadBootstrapper，不内嵌 Runtime） |
+| Windows | `Polaris_<版本>_x64-win-setup.exe` | 原生应用的 NSIS 安装器 |
 | Windows | `Polaris_<版本>_x64-win-Portable.zip` | 便携版（解压即用，自带 `resources/` + `portable.marker` 形态标记） |
 
-portable 由 `package.yml` 在 Windows 构建任务中从 `target/release/polaris.exe` + `resources/` 额外打 zip，
-本地单跑上面那条 `tauri build` 不会有。
+`package.yml` 的 Windows 构建任务还会用 Cargo 产出的可执行文件和 `resources/` 生成便携 ZIP。
 
 正式发布文件名统一为 `Polaris_<版本>_<架构>-<平台>[-<形态>].<扩展名>`。
-`package.yml` 在产物校验前规范化 macOS、Linux 与 Windows 的文件名；本地单跑 `tauri build`
-仍得到 Tauri 默认文件名。版本来自 `src-tauri/tauri.conf.json`，不使用 CI 运行标签代替版本。
+`package.yml` 在产物校验前规范化 macOS、Linux 与 Windows 的文件名。本地安装包沿用打包器默认文件名。Cargo 工作区版本与 [`app/product.json`](../app/product.json) 的 `version` 必须一致。
 桌面草稿先核六份资产；最终发布必须包含六份桌面资产、下列三份 Android APK 与 `SHA256SUMS`。
 `scripts/release-assets.mjs` 定义命名及集合，`verify-packaging.mjs assets --label release-all`
 核对完整集合、版本、体积与逐项摘要，旧名副本与额外文件均拒绝。
@@ -198,9 +156,9 @@ portable 由 `package.yml` 在 Windows 构建任务中从 `target/release/polari
 
 从已核验的草稿取包验收，将 Package 摘要中的标签对象、App SHA、草稿 ID 和 `SHA256SUMS` 的 SHA-256 记入验收记录。通过后用 `gh` 复核远端标签对象及指向的提交、同一草稿 ID、清单摘要，以及完整资产集合和逐项摘要。确认一致后用 `gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=false` 公开原草稿，沿用已验原件。
 
-每次发布移动端新包时，Android 的 `bundle.android.versionCode` 与 iOS 的 `CFBundleVersion`
-须分别高于同一应用身份已分发的最高值。Android 在 `src-tauri/tauri.android.conf.json` 设置，
-iOS 在 `src-tauri/tauri.ios.conf.json`、XcodeGen 的 `project.yml`、主 App 和 PacketTunnel 的 Info.plist 保持一致。
+每次发布移动端新包时，Android 的 `versionCode` 与 iOS 的 `CFBundleVersion`
+须分别高于同一应用身份已分发的最高值。Android 修改 `app/mobile/android/app/build.gradle.kts` 中的 `sourceVersionCode`，
+iOS 在 XcodeGen 的 `project.yml`、主 App、PacketTunnel 和 QuickControls 的 Info.plist 保持一致。
 发布标签、APK 名称和 iOS 显示版本仍使用公开版本。
 
 ### 桌面端配置迁移
@@ -232,7 +190,7 @@ Android 和 iOS 的正式包使用 `com.polarisarch.polaris`，调试包使用 `
 
 ### Android 当前源码签名发布构建
 
-调试 APK 沿用 `node scripts/build-android-apk.mjs --debug --apk --target aarch64`。交互调试可运行 `POLARIS_TAURI_CLI="$(command -v tauri)" tauri android dev --open`，让 Gradle 使用已安装的固定版本 CLI，再从 Android Studio 部署。Tauri CLI 的直接部署会按 Kotlin/JNI 命名空间推算包名，Android Studio 按 Gradle 生成的实际安装标识部署。
+调试 APK 沿用 `node scripts/build-android-apk.mjs --debug --apk --target aarch64`。交互调试可运行 `node scripts/build-android-apk.mjs --open`，或直接在 Android Studio 打开 `app/mobile/android` 并选对应 ABI 的 debug 变体。Gradle 调用固定 NDK 下的 Cargo 来编译原生库，并按应用标识 `com.polarisarch.polaris.debug` 部署。
 
 | ABI | 当前源码打包名（非已发布清单） |
 |---|---|
@@ -246,8 +204,8 @@ Android 和 iOS 的正式包使用 `com.polarisarch.polaris`，调试包使用 `
 ORG_GRADLE_PROJECT_polarisSplitApks=true node scripts/build-android-apk.mjs --apk --target aarch64 armv7 --ci
 ```
 
-Tauri 在启动 Gradle 前编译首个架构。Gradle 复用本次生成的库并检查 JNI 入口，只编译其余架构。
-`arm64Release`、`armRelease` 和 `universalRelease` 共用这两份 ARM 库。Android Studio 独立构建仍由 Tauri 编译所选架构。
+Gradle 使用固定 NDK 和 Cargo 编译所选架构，核对 JNI 入口后将原生库交给打包任务。
+`arm64Release`、`armRelease` 和 `universalRelease` 共用这两份 ARM 库。Android Studio 使用同一组 Gradle 任务。
 三份包都使用完整 release 构型、R8、资源裁剪和原生库压缩，仅对复制后的库剥符号。
 两个分包各含一个 ARM ABI，通用包同时包含 `arm64-v8a` 和 `armeabi-v7a`。调试包保留模拟器 ABI。
 三个包逐一核 manifest 版本/应用 ID、真实 ABI 集合、每份 ELF 的架构/符号/压缩方式、R8 证据、
@@ -255,34 +213,23 @@ Tauri 在启动 Gradle 前编译首个架构。Gradle 复用本次生成的库�
 最终清单使用从草稿回读且与 Android job 固定已验签 SHA 对拍的字节，公开紧前再核完整远端 digest。
 GitHub Releases 不分发 iOS 安装包。
 
-#### 按平台筛内核（`--config` 不可省）
+#### 按平台选取资源与验包
 
-`src-tauri/tauri.conf.json` 的 `bundle.resources` **不含任何平台内核目录**，四个平台内核分别由
-`tauri.{linux,windows,macos-arm64,macos-x64}.conf.json` 指定。理由与纪律：
+[产品配置](../app/product.json) 的 `bundle.resources` 登记公共资源。原生打包器根据目标平台追加对应的
+`resources/<平台>/`，每个安装包只带目标平台的内核。准备齐四个平台资源后，`node scripts/verify-packaging.mjs confs`
+检查产品配置、打包矩阵、资源映射及源文件。
 
-- 每个安装包只包含目标平台的内核，避免携带其他平台的二进制文件。
-- 合并按 RFC 7396，**数组整体替换不合并** ⇒ 往 base 加公共资源必须同步到四份，否则四个包全部静默丢失。
-- **不要依赖 Tauri 隐式加载平台配置**：隐式只认固定文件名，文件一改名就静默停止合并，
-  打包工具可能生成缺少内核的安装包，仅在应用运行时 `resolve_core_binary → Err` 才暴露。显式
-  `--config` 下同样的改名会得到 `failed to read configuration file` 报错。
-  （macOS 那份原名 `tauri.macos.conf.json` 会被隐式合并，实为 arm64 专用 ⇒ 在 Intel Mac 上裸
-  `tauri build` 会打进 arm64 内核；已改名为 `tauri.macos-arm64.conf.json` 消除该隐式默认。）
-
-这些不变量由 `node scripts/verify-packaging.mjs confs` 自动检查（CI 每次打包前跑；本机须先准备全部四个平台资源再复现）；
-构建后再由 `payload` / `assets` 两个模式断言产物里恰好一份本平台内核、且产物名满足更新器选包契约。
-
-上面这些问的都是「**该在**的东西在不在」。反方向由第四个模式 `inventory` 守 ——
-**包内容白名单**：对照白名单检查包内资源文件，**发现未登记文件即失败**，
-且每条登记都要写明「为什么它该在包里」（登记表见 `verify-packaging.mjs` 的 `payloadAllowRules()`）。
+`payload` 验证相应资源树里的内核，`assets` 核对发布文件名和产物规则。
+`inventory` 按白名单清点资源树，拒绝未登记的文件。登记理由见 `verify-packaging.mjs` 的 `payloadAllowRules()`。
 
 ```bash
-node scripts/verify-packaging.mjs inventory --label linux --static                 # 无需产物：conf × 工作树静态推导
-node scripts/verify-packaging.mjs inventory --label linux --root target/release/bundle   # 从构建产物检查
+node scripts/verify-packaging.mjs inventory --label linux --static                      # 从产品清单和工作树推导
+node scripts/verify-packaging.mjs inventory --label linux --root target/release/bundle  # 检查 DEB 暂存树与 AppDir
 ```
 
-配置检查会拒绝未登记的资源条目；清单检查会拒绝未登记的实际文件。规则集说明放在 `docs/`，不要放进整目录打包的 `resources/data/`。
-
-`inventory` 只检查 `bundle.resources` 管理的内容，不检查打包工具或 linuxdeploy 带入的 ELF 文件和系统共享库。Windows 的 NSIS 不保留中间包目录，因此这里只检查 Cargo 暂存目录，不验证安装包。
+规则集说明放在 `docs/`，打包用的规则集放在 `resources/data/`。Linux 和 macOS 的清单检查覆盖各自的资源载荷树，
+linuxdeploy 附带的系统库不在此检查范围内。Windows 的 `payload` 和 `inventory` 检查 Cargo 暂存树。
+正式工作流另用 `windows-package-integrity.mjs assemble` 静态复核最终 NSIS 安装器和便携 ZIP 的文件清单与摘要。
 
 ## 持续集成
 
@@ -291,9 +238,9 @@ node scripts/verify-packaging.mjs inventory --label linux --root target/release/
 - **`ci.yml`** — Rust 门禁，职责 = 「改动是否正确」。三个并行 job：
   - `fmt + clippy (<os>)`：格式与 clippy（`-D warnings`）；Linux 任务还运行 rustdoc 与 Cronet 来源解析。
   - `cross-target clippy + android face`（只在 Linux）：对 Windows / macOS / Android / iOS 四个交叉目标跑
-    clippy，并对 Android 目标 `cargo check -p polaris`。
+    clippy，并用 Android NDK 检查应用库和测试目标（`-p polaris --lib --tests`）。
     带 C 依赖的包在部分目标上被豁免（见 `scripts/cross-target-exempt.json`），它不能代替原生平台测试。
-  - `build + test (<os>)`：`cargo build` 与 `cargo test`。macOS 任务也运行两组 iOS Swift 宿主测试，覆盖 VPN 生命周期、监控会话与回执逻辑。
+  - `build + test (<os>)`：`cargo build` 与 `cargo test`。macOS 任务还核对 iOS 的 VPN 生命周期、监控会话和快捷连接回执。
 
   触发与平台：
   - 推送 `dev` 或 `polaris-main` 时跑 Linux 原生 lint、测试及交叉 clippy（纯文档改动不触发）。
@@ -305,14 +252,15 @@ node scripts/verify-packaging.mjs inventory --label linux --root target/release/
 
   建议把三平台的 `fmt + clippy (<os>)`、`build + test (<os>)` 与
   `cross-target clippy + android face` 设为 required checks。
-- **`ui.yml`** — 前端门禁：`pnpm run build`（tsc + vite build）、vitest、Playwright；推送 `dev` 或 `polaris-main`、目标为 `polaris-main` 的 PR、进入合并队列时触发。
+- **`ui.yml`** — 检查共用品牌素材与第三方许可，并运行展示模型、桌面主窗、更新窗和 Slint 交互测试。
+  仅改翻译的分支推送检查原生翻译目录。工作流支持分支推送、PR、合并队列和手动运行，并供 Package 调用。
 - **`release-risk.yml`** — 发布风险门：目标为 `polaris-main` 的 PR、进入合并队列或推送 `polaris-main` 时触发，在 job 内按改动路径分类，
   只对受影响的面调用 `package.yml` 和 `android.yml`。常规桌面与 Android 风险检查使用轻量构型，安装包 / APK 不上传、不可分发。
   手动风险检查比较所选分支与 `polaris-main` 的差异，可独立于打包运行。定位桌面打包问题时，可以用 Package 的 `platform` 选择目标平台。
   CI、Package 和 Release Risk 可在同一提交上并行运行。
   需要受控 Core 生命周期回执时，使用直接手动触发的 CI。
   需要保留手动运行时传 `preserve_run`。
-- **`package.yml`** — 发布工程：Linux / Windows / macOS arm64 / macOS x64 分别获取资源、运行 `tauri build` 并校验产物。
+- **`package.yml`** — 发布工程：Linux / Windows / macOS arm64 / macOS x64 分别获取资源、使用 Cargo 编译、打包原生应用并校验产物。
   可由标签（`v*`）、手动操作或 `release-risk.yml` 触发。内置 CI 只在标签与 `polaris-main` 上运行。
   发行构型生成可分发安装包，轻量构型只验证打包流程。标签发布时并行构建桌面包与 Android 包，
   依次上传桌面安装件与签名 APK。全量对账后按标签决定是否保留草稿验收。
@@ -320,15 +268,9 @@ node scripts/verify-packaging.mjs inventory --label linux --root target/release/
 
 iOS / iPadOS 的 App、PacketTunnel 和 Libbox 组件均由本机 Mac 构建。设备与模拟器的构建及签名入口见 [iOS 源码构建](ios-source-build.md)。
 
-## Windows 安装器与 WebView2
+## Windows 安装版与便携版
 
-Tauri 2 依赖 WebView2 Runtime。Windows 只发布一个 **`Polaris_<版本>_x64-win-setup.exe`**，使用
-`tauri.conf.json` 的 `downloadBootstrapper`：普通 Win10/11 通常已预装，缺失时安装器联网获取微软
-Runtime。Polaris 不内嵌、不镜像 WebView2 Runtime，也不维护第二套 Windows 安装包。
-
-精简版 / LTSC 或便携版用户若缺少 Runtime，需要先从微软官方下载并安装
-[Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。设备若完全
-离线，也无法下载 Polaris 或获取订阅，因此发行链不再为该场景维护第二套安装包与校验工作流。
+NSIS 安装版和便携 ZIP 都启动原生应用。
 
 命名不是随意的：更新器（`crates/updater/src/github.rs`）Windows 侧**按运行形态分成两条互不相交的
 选包规则**：

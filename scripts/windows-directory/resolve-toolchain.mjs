@@ -25,7 +25,7 @@ try {
   const { 'kernel-root': kernelRoot, mode, source, 'actual-go': actualGo, 'github-output': output } = values;
   requireGraph(kernelRoot && mode === 'formal' && /^[0-9a-f]{40}$/.test(source),
     'explicit mode, kernel root and exact source required');
-  const manifest = JSON.parse(readFileSync(join(root, 'src-tauri/core-manifest.json')));
+  const manifest = JSON.parse(readFileSync(join(root, 'app/core-manifest.json')));
   const contract = loadReleaseContract(root, manifest);
   const row = contract.platforms.win;
   requireGraph(contract.sourceCommit === source && row.sourceCommit === source, 'formal source differs');

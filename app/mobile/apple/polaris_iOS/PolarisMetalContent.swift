@@ -1,0 +1,825 @@
+import UIKit
+
+private func releaseRenderView(_ address: UInt) {
+    MainActor.assumeIsolated {
+        Unmanaged<UIView>.fromOpaque(UnsafeRawPointer(bitPattern: address)!).release()
+    }
+}
+
+private func queueOnUIKit(_ context: UInt, _ run: @escaping @convention(c) (UInt) -> Void) {
+    DispatchQueue.main.async { run(context) }
+}
+
+private func copyToUIKitPasteboard(_ bytes: UnsafePointer<UInt8>, _ count: Int) {
+    MainActor.assumeIsolated {
+        guard UIApplication.shared.applicationState == .active,
+              let text = String(bytes: UnsafeBufferPointer(start: bytes, count: count), encoding: .utf8) else { return }
+        UIPasteboard.general.string = text
+    }
+}
+
+@MainActor
+private final class PolarisAccessibleElement: UIAccessibilityElement {
+    enum Flag {
+        static let enabled: UInt8 = 1
+        static let selected: UInt8 = 2
+        static let focused: UInt8 = 4
+        static let activate: UInt8 = 8
+        static let increment: UInt8 = 16
+        static let decrement: UInt8 = 32
+    }
+
+    weak var owner: PolarisMetalContent?
+    var id: UInt64 = 0
+    var epoch: UInt64 = 0
+    var flags: UInt8 = 0
+
+    func invalidate() {
+        owner = nil
+        flags = 0
+        accessibilityLabel = nil
+        accessibilityValue = nil
+        isAccessibilityElement = false
+    }
+
+    override func accessibilityActivate() -> Bool {
+        flags & Flag.activate != 0 && owner?.performAccessibility(id: id, epoch: epoch, action: 0) == true
+    }
+
+    override func accessibilityIncrement() {
+        if flags & Flag.increment != 0 { _ = owner?.performAccessibility(id: id, epoch: epoch, action: 1) }
+    }
+
+    override func accessibilityDecrement() {
+        if flags & Flag.decrement != 0 { _ = owner?.performAccessibility(id: id, epoch: epoch, action: 2) }
+    }
+}
+
+private enum PolarisAccessibilityRole: UInt8 {
+    case text = 1, button, choice, input, image, adjustable, progress
+}
+
+private struct PolarisAccessibilityRecord: Sendable {
+    let id: UInt64
+    let frame: CGRect
+    let role: UInt8
+    let flags: UInt8
+    let label: String
+    let value: String
+}
+
+@MainActor
+private final class PolarisAccessibilitySnapshot {
+    var records: [PolarisAccessibilityRecord] = []
+
+    nonisolated static let receive: @convention(c) (UInt, PolarisSlintElement) -> Void = { context, record in
+        let received = PolarisAccessibilityRecord(
+            id: record.id,
+            frame: CGRect(x: CGFloat(record.frame.x), y: CGFloat(record.frame.y),
+                          width: CGFloat(record.frame.width), height: CGFloat(record.frame.height)),
+            role: record.role, flags: record.flags,
+            label: String(decoding: UnsafeBufferPointer(start: record.label, count: record.label_len), as: UTF8.self),
+            value: String(decoding: UnsafeBufferPointer(start: record.value, count: record.value_len), as: UTF8.self)
+        )
+        MainActor.assumeIsolated {
+            let snapshot = Unmanaged<PolarisAccessibilitySnapshot>
+                .fromOpaque(UnsafeRawPointer(bitPattern: context)!).takeUnretainedValue()
+            snapshot.records.append(received)
+        }
+    }
+}
+
+/// Native text storage gives UIKit the real selection, dictation, marked text,
+/// keyboard traits and undo manager. Slint remains the displayed field and
+/// the committed text authority.
+@MainActor
+private final class PolarisTextInput: NSObject, UITextViewDelegate, @MainActor UIEditMenuInteractionDelegate, UIGestureRecognizerDelegate {
+    private final class Editor: UITextView {
+        weak var owner: PolarisTextInput?
+
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            // UIKit owns keyboard interaction; app content gestures go to Slint.
+            false
+        }
+
+        override func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
+            super.setMarkedText(markedText, selectedRange: selectedRange)
+            owner?.queueChange()
+        }
+
+        override func unmarkText() {
+            super.unmarkText()
+            owner?.queueChange()
+        }
+
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            let unhandled = presses.filter { press in
+                guard let key = press.key else { return true }
+                return owner?.forwardFieldNavigation(key) != true
+            }
+            if !unhandled.isEmpty { super.pressesBegan(Set(unhandled), with: event) }
+        }
+    }
+
+    private let editor = Editor()
+    private lazy var editMenu = UIEditMenuInteraction(delegate: self)
+    private var attachment: UInt64 = 0
+    private var revision: UInt64 = 0
+    private var focus: UInt64 = 0
+    private var queued: UInt64?
+    private var synchronizing = false
+    private var repair = false
+    private var singleLine = false
+    private var authority = ""
+    private var submittedText: String?
+
+    override init() {
+        super.init()
+        editor.owner = self
+        editor.delegate = self
+        editor.backgroundColor = .clear
+        editor.textColor = .clear
+        editor.tintColor = .clear
+        editor.isScrollEnabled = false
+        editor.textContainerInset = .zero
+        editor.clipsToBounds = true
+        editor.accessibilityElementsHidden = true
+        editor.isAccessibilityElement = false
+    }
+
+    var isEditing: Bool { editor.isFirstResponder }
+    var navigateField: ((UIKey) -> Bool)?
+
+    private func forwardFieldNavigation(_ key: UIKey) -> Bool {
+        switch key.keyCode {
+        case .keyboardEscape:
+            // Leave Escape to UIKit while an IME composition is active.
+            guard key.modifierFlags.isEmpty, editor.markedTextRange == nil else { return false }
+        case .keyboardTab:
+            guard singleLine,
+                  key.modifierFlags.intersection([.alternate, .command, .control]).isEmpty else { return false }
+        default:
+            return false
+        }
+        finishComposition()
+        return navigateField?(key) == true
+    }
+
+    func install(in view: UIView) {
+        view.addSubview(editor)
+        view.addInteraction(editMenu)
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(presentEditMenu))
+        hold.delegate = self
+        view.addGestureRecognizer(hold)
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let view = gestureRecognizer.view, focus != 0, editor.isFirstResponder else { return false }
+        // Do not consume long presses on other controls when a field was
+        // previously focused. The menu belongs to the current visible caret.
+        return editor.frame.insetBy(dx: -22, dy: -8).contains(gestureRecognizer.location(in: view))
+    }
+
+    @objc private func presentEditMenu(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began, let view = gesture.view, focus != 0, editor.isFirstResponder else { return }
+        let point = gesture.location(in: view)
+        finishComposition()
+        editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: NSNumber(value: focus), sourcePoint: point))
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction,
+                             menuFor configuration: UIEditMenuConfiguration,
+                             suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard focus != 0, editor.isFirstResponder,
+              let host = editor.superview,
+              let token = configuration.identifier as? NSNumber,
+              token.uint64Value == focus, host.window?.windowScene?.activationState == .foregroundActive else {
+            return UIMenu(children: [])
+        }
+        // UIKit's own target resolves Cut/Copy/Paste to the TextKit responder.
+        // The host does not read UIPasteboard or reconstruct native selection.
+        return nil
+    }
+
+    func poll(attachment: UInt64) {
+        self.attachment = attachment
+        let context = UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque())
+        polaris_ios_ime_poll(attachment, revision, context, Self.receive)
+    }
+
+    private nonisolated static let receive: @convention(c) (UInt, PolarisImeSnapshot) -> Void = { context, snapshot in
+        MainActor.assumeIsolated {
+            let owner = Unmanaged<PolarisTextInput>.fromOpaque(UnsafeRawPointer(bitPattern: context)!).takeUnretainedValue()
+            owner.apply(snapshot)
+        }
+    }
+
+    private func apply(_ snapshot: PolarisImeSnapshot) {
+        revision = snapshot.revision
+        guard snapshot.focus != 0 else { close(); return }
+        let newFocus = focus != snapshot.focus
+        if newFocus { close() }
+        focus = snapshot.focus
+        let text = String(decoding: UnsafeBufferPointer(start: snapshot.text, count: snapshot.length), as: UTF8.self)
+        let caret = snapshot.caret
+        if [caret.x, caret.y, caret.width, caret.height].allSatisfy({ $0.isFinite }) {
+            editor.frame = CGRect(x: CGFloat(caret.x), y: CGFloat(caret.y),
+                                  width: max(1, CGFloat(caret.width)), height: max(1, CGFloat(caret.height)))
+        }
+
+        synchronizing = true
+        defer { synchronizing = false }
+        if newFocus {
+            singleLine = snapshot.single_line
+            editor.isSecureTextEntry = snapshot.kind == 1
+            editor.textContentType = snapshot.kind == 1 ? .password : nil
+            editor.keyboardType = switch snapshot.kind {
+            case 2: .numberPad
+            case 3: .numbersAndPunctuation
+            case 4: .webSearch
+            default: .default
+            }
+            editor.returnKeyType = snapshot.kind == 4 ? .search : .default
+        }
+
+        // A caret or layout receipt can arrive before UIKit's queued edit.
+        // The previous value and the last submitted value are both compatible
+        // with that edit. A different value is a new Slint-side decision.
+        let acknowledgesSubmission = submittedText.map { sameText(text, $0) } ?? false
+        let hasUIKitEdit = queued == focus || editor.markedTextRange != nil
+        let preserveUIKit = !newFocus && !repair && hasUIKitEdit
+            && (sameText(text, authority) || acknowledgesSubmission)
+        if !preserveUIKit {
+            queued = nil
+            if editor.markedTextRange != nil { editor.unmarkText() }
+            if !sameText(editor.text ?? "", text) { editor.text = text }
+            if let start = editor.position(from: editor.beginningOfDocument, offset: snapshot.start),
+               let end = editor.position(from: editor.beginningOfDocument, offset: snapshot.end),
+               let range = editor.textRange(from: start, to: end) {
+                let existing = editor.selectedTextRange.flatMap { offsets($0) }
+                // Preserve TextKit's selection direction and movement state.
+                if existing != (snapshot.start..<snapshot.end) {
+                    editor.selectedTextRange = range
+                }
+            }
+        }
+        if !preserveUIKit || acknowledgesSubmission { submittedText = nil }
+        authority = text
+        repair = false
+        if newFocus && !editor.becomeFirstResponder() {
+            close()
+            // UIKit declined focus. Let the next admitted poll read the same receipt.
+            revision = 0
+        }
+    }
+
+    func close() {
+        editMenu.dismissMenu()
+        focus = 0
+        queued = nil
+        repair = false
+        authority = ""
+        submittedText = nil
+        synchronizing = true
+        if editor.isFirstResponder { editor.resignFirstResponder() }
+        editor.text = nil
+        synchronizing = false
+    }
+
+    func invalidate() {
+        close()
+        revision = 0
+        attachment = 0
+    }
+
+    func finishComposition() {
+        guard focus != 0 else { return }
+        let hasMarkedText = editor.markedTextRange != nil
+        if hasMarkedText { editor.unmarkText() }
+        if hasMarkedText || queued != nil {
+            queued = nil
+            publish()
+        }
+    }
+
+    func queueChange() {
+        guard !synchronizing, focus != 0, queued != focus else { return }
+        let current = focus
+        queued = current
+        DispatchQueue.main.async { [weak self] in
+            guard let self, queued == current, focus == current else { return }
+            queued = nil
+            publish()
+        }
+    }
+
+    private func publish(ending: Bool = false) {
+        guard focus != 0, editor.isFirstResponder || ending else { return }
+        let selection = editor.selectedTextRange.flatMap(offsets) ?? (ending ? endedSelection() : nil)
+        guard let selection else { return }
+        let marking = editor.markedTextRange
+        let marked = marking.flatMap { offsets($0) }
+        guard marking == nil || marked != nil else { return }
+        var text = editor.text ?? ""
+        let accepted = text.withUTF8 { bytes in
+            polaris_ios_ime_edit(attachment, focus,
+                PolarisImeEdit(text: bytes.baseAddress, length: bytes.count,
+                    start: selection.lowerBound, end: selection.upperBound,
+                    marked_start: marked?.lowerBound ?? 0, marked_end: marked?.upperBound ?? 0,
+                    marked: marked != nil))
+        }
+        if accepted {
+            if marking == nil { submittedText = text }
+        } else {
+            repair = true
+            revision = 0
+        }
+    }
+
+    private func endedSelection() -> Range<Int>? {
+        let selected = editor.selectedRange
+        let length = editor.text?.utf16.count ?? 0
+        guard selected.location >= 0, selected.location <= length,
+              selected.length >= 0, selected.length <= length - selected.location else { return nil }
+        return selected.location..<(selected.location + selected.length)
+    }
+
+    private func offsets(_ range: UITextRange) -> Range<Int>? {
+        let start = editor.offset(from: editor.beginningOfDocument, to: range.start)
+        let end = editor.offset(from: editor.beginningOfDocument, to: range.end)
+        guard start >= 0, end >= start else { return nil }
+        return start..<end
+    }
+
+    private func sameText(_ left: String, _ right: String) -> Bool {
+        // Swift's normal string equality is canonical rather than byte-wise.
+        // Slint's caret protocol must retain the exact UTF-8 sequence.
+        left.utf8.elementsEqual(right.utf8)
+    }
+
+    func textViewDidChange(_ textView: UITextView) { queueChange() }
+    func textViewDidChangeSelection(_ textView: UITextView) { queueChange() }
+
+    func textViewDidEndEditing(_ textView: UITextView) {
+        guard !synchronizing, focus != 0 else { return }
+        let endingFocus = focus
+        if queued == endingFocus, textView.markedTextRange == nil,
+           textView.window?.windowScene?.activationState == .foregroundActive {
+            queued = nil
+            publish(ending: true)
+        }
+        polaris_ios_ime_dismiss(attachment, endingFocus)
+        close()
+    }
+
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        guard singleLine, text == "\n", textView.markedTextRange == nil else { return true }
+        publish()
+        polaris_ios_ime_return(attachment, focus)
+        return false
+    }
+}
+
+@MainActor
+final class PolarisMetalContent: UIView {
+    private final class TouchView: UIView {
+        weak var owner: PolarisMetalContent?
+        private var primary: UITouch?
+        private var lastPoint: CGPoint?
+
+        func cancel() {
+            primary = nil
+            lastPoint = nil
+        }
+
+        func cancel(under rect: CGRect) {
+            guard let lastPoint, rect.contains(lastPoint) else { return }
+            cancelOnSurface()
+        }
+
+        func cancelOnSurface() {
+            guard let lastPoint else { return }
+            cancel()
+            _ = owner?.sendTouch(3, lastPoint)
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard primary == nil, let touch = touches.first, let owner else { return }
+            let point = touch.location(in: self)
+            guard owner.beginTouch(at: point) else { return }
+            primary = touch
+            lastPoint = point
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            owner?.updateKeyboardOcclusion()
+            guard let primary, touches.contains(primary) else { return }
+            let point = primary.location(in: self)
+            if owner?.sendTouch(1, point) == true {
+                lastPoint = point
+            } else {
+                cancel()
+            }
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            owner?.updateKeyboardOcclusion()
+            guard let primary, touches.contains(primary) else { return }
+            cancel()
+            _ = owner?.sendTouch(2, primary.location(in: self))
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let primary, touches.contains(primary) else { return }
+            cancel()
+            _ = owner?.sendTouch(3, primary.location(in: self))
+        }
+    }
+
+    @MainActor
+    private final class Clock: NSObject {
+        weak var content: PolarisMetalContent?
+        @objc func tick(_ link: CADisplayLink) { content?.paint() }
+    }
+
+    private struct Geometry: Equatable {
+        let window: ObjectIdentifier
+        let frame: CGRect
+        let body: CGRect
+        let book: [CGRect]
+        let networkCard: CGRect
+        let blocked: [CGRect]
+        let leftToRight: Bool
+        let scale: CGFloat
+        let textScale: CGFloat
+        let folded: Bool
+        let tabletop: Bool
+    }
+
+    private enum PostureLayout: Equatable { case current, awaitingScene, awaitingContent }
+
+    private let renderView = UIView()
+    private let touchView = TouchView()
+    private let textInput = PolarisTextInput()
+    private var windowFocused = false
+    private var keyboardOcclusion = CGRect.zero
+    private var clock: CADisplayLink?
+    private var active = false
+    private var epoch: UInt64 = 0
+    private var geometry: Geometry?
+    private var postureLayout: PostureLayout = .current
+    private var presented = false
+    private var accessibleItems: [UInt64: PolarisAccessibleElement] = [:]
+
+    private(set) var attachment: UInt64 = 0
+    private(set) var needsRecovery = false
+    var onFirstFrame: (() -> Void)?
+    var onFrame: (() -> Void)?
+    var onFailure: (() -> Void)?
+    var canReceiveInput = false { didSet { updateWindowFocus() } }
+    var contentAdmission: (() -> Bool)?
+
+    init() {
+        super.init(frame: .zero)
+        clipsToBounds = true
+        renderView.isUserInteractionEnabled = false
+        touchView.owner = self
+        addSubview(renderView)
+        addSubview(touchView)
+        textInput.install(in: self)
+        textInput.navigateField = { [weak self] key in self?.sendHardwareKey(key) ?? false }
+        keyboardLayoutGuide.followsUndockedKeyboard = true
+        keyboardLayoutGuide.usesBottomSafeArea = false
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (content: PolarisMetalContent, _) in
+            content.invalidateGeometry()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func connect() -> Bool {
+        guard attachment == 0 else { return true }
+        let view = UInt(bitPattern: Unmanaged.passRetained(renderView).toOpaque())
+        attachment = polaris_ios_surface_create(view, releaseRenderView, queueOnUIKit, copyToUIKitPasteboard)
+        return attachment != 0
+    }
+
+    func disconnect() {
+        setActive(false)
+        guard attachment != 0 else { return }
+        polaris_ios_surface_destroy(attachment)
+        attachment = 0
+    }
+
+    func waitForNextFrame() { presented = false }
+
+    func retryAfterFailure() {
+        needsRecovery = false
+        reconcileGeometry()
+    }
+
+    func invalidateGeometry() { setNeedsLayout() }
+
+    func systemPostureDidChange() {
+        postureLayout = .awaitingScene
+        touchView.cancelOnSurface()
+    }
+
+    func sceneDidLayout() {
+        if postureLayout == .awaitingScene { postureLayout = .awaitingContent }
+        invalidateGeometry()
+    }
+
+    func finishComposition() { textInput.finishComposition() }
+
+    func forwardHardwareKey(_ key: UIKey) -> Bool {
+        guard !textInput.isEditing else { return false }
+        return sendHardwareKey(key)
+    }
+
+    override var accessibilityElements: [Any]? {
+        get { collectAccessibility() }
+        set {}
+    }
+
+    private var canUseContent: Bool {
+        postureLayout == .current && windowFocused && presented && geometry != nil
+            && contentAdmission?() == true
+    }
+
+    private func collectAccessibility() -> [PolarisAccessibleElement] {
+        guard canUseContent else {
+            invalidateAccessibility()
+            return []
+        }
+        let snapshot = PolarisAccessibilitySnapshot()
+        let pointer = UInt(bitPattern: Unmanaged.passUnretained(snapshot).toOpaque())
+        polaris_ios_surface_accessible_elements(attachment, epoch, pointer, PolarisAccessibilitySnapshot.receive)
+        var current: [UInt64: PolarisAccessibleElement] = [:]
+        let ordered = snapshot.records.map { record in
+            let item = accessibleItems[record.id] ?? PolarisAccessibleElement(accessibilityContainer: self)
+            item.owner = self
+            item.id = record.id
+            item.epoch = epoch
+            item.flags = record.flags
+            item.isAccessibilityElement = true
+            item.accessibilityLabel = record.label
+            item.accessibilityValue = record.value.isEmpty ? nil : record.value
+            item.accessibilityFrameInContainerSpace = renderView.convert(record.frame, to: self)
+            let role: UIAccessibilityTraits
+            switch PolarisAccessibilityRole(rawValue: record.role) ?? .text {
+            case .button, .choice, .input: role = .button
+            case .image: role = .image
+            case .adjustable where record.flags & (PolarisAccessibleElement.Flag.increment | PolarisAccessibleElement.Flag.decrement) != 0:
+                role = .adjustable
+            default: role = .staticText
+            }
+            item.accessibilityTraits = role
+            if record.flags & PolarisAccessibleElement.Flag.enabled == 0 {
+                item.accessibilityTraits.insert(.notEnabled)
+            }
+            if record.flags & PolarisAccessibleElement.Flag.selected != 0 {
+                item.accessibilityTraits.insert(.selected)
+            }
+            current[record.id] = item
+            return item
+        }
+        for (id, item) in accessibleItems where current[id] == nil { item.invalidate() }
+        accessibleItems = current
+        return ordered
+    }
+
+    private func invalidateAccessibility() {
+        for item in accessibleItems.values { item.invalidate() }
+        accessibleItems.removeAll()
+    }
+
+    fileprivate func performAccessibility(id: UInt64, epoch: UInt64, action: UInt8) -> Bool {
+        guard self.epoch == epoch, canUseContent, accessibleItems[id] != nil else { return false }
+        return polaris_ios_surface_accessible_action(attachment, epoch, id, action)
+    }
+
+    private func sendHardwareKey(_ key: UIKey) -> Bool {
+        guard canUseContent,
+              key.modifierFlags.intersection([.alternate, .command, .control]).isEmpty else { return false }
+        let shifted = key.modifierFlags.contains(.shift)
+        guard !shifted || key.keyCode == .keyboardTab else { return false }
+        let code: UInt8
+        switch key.keyCode {
+        case .keyboardTab: code = shifted ? 1 : 0
+        case .keyboardLeftArrow: code = 2
+        case .keyboardRightArrow: code = 3
+        case .keyboardUpArrow: code = 4
+        case .keyboardDownArrow: code = 5
+        case .keyboardReturnOrEnter, .keypadEnter: code = 6
+        case .keyboardSpacebar: code = 7
+        case .keyboardEscape: code = 8
+        default: return false
+        }
+        let handled = polaris_ios_surface_hardware_key(attachment, epoch, code)
+        if handled && code <= 5 && UIAccessibility.isVoiceOverRunning,
+           let focused = collectAccessibility().first(where: { $0.flags & PolarisAccessibleElement.Flag.focused != 0 }) {
+            UIAccessibility.post(notification: .layoutChanged, argument: focused)
+        }
+        return handled
+    }
+
+    var detailBackEpoch: UInt64? {
+        canUseContent && !textInput.isEditing && keyboardOcclusion.isEmpty ? epoch : nil
+    }
+
+    func detailBackStartEpoch(at location: CGPoint) -> UInt64? {
+        updateKeyboardOcclusion()
+        let point = touchView.convert(location, from: self)
+        return touchView.bounds.contains(point) && !isBlocked(point) ? detailBackEpoch : nil
+    }
+
+    func setActive(_ active: Bool) {
+        self.active = active
+        updateWindowFocus()
+        if active {
+            reconcileGeometry()
+        } else {
+            retire()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // The child may already be queued for layout when the posture changes.
+        // Wait for the scene to update its content guide first.
+        guard postureLayout != .awaitingScene else { return }
+        reconcileGeometry()
+        if postureLayout == .awaitingContent { postureLayout = .current }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updateWindowFocus()
+        reconcileGeometry()
+    }
+
+    private func sampleGeometry() -> Geometry? {
+        guard active, attachment != 0,
+              let window, let viewport = AttachedViewportInputs.capture(in: self, expecting: window),
+              let scene = viewport.scene, scene.activationState == .foregroundActive,
+              !viewport.bounds.isEmpty else { return nil }
+
+        // The parent has already applied UIKit safe area and keyboard constraints.
+        // A reserved system division can still cross that content rect.
+        let frame = viewport.bounds
+        let regions = ActiveReservedViewportRegion.capture(in: self).filter { !$0.frame.intersection(frame).isNull }
+        let divisions = regions.filter { $0.kind == .division }
+        let horizontalFold = DuoSheetPlacement.horizontalFold(in: divisions.map(\.frame)[...])
+        let leftToRight = effectiveUserInterfaceLayoutDirection != .rightToLeft
+        let layout = ViewportGeometry.contentPanes(in: frame, avoiding: regions, leftToRight: leftToRight)
+        guard let body = layout.reading else { return nil }
+        let bookPanes = layout.verticalDivision && horizontalFold == nil && layout.panes.count == 2 ? layout.panes : []
+        var networkCard = CGRect.zero
+        if #available(iOS 27.1, *), !divisions.isEmpty {
+            switch DuoSheetPlacement.resolve(divisions: divisions.map(\.frame)[...], bookAnchor: {
+                let edge = traitCollection.verticalBarEdge
+                if edge == .leading { return .besideBar(leading: true) }
+                if edge == .trailing { return .besideBar(leading: false) }
+                return nil
+            }) {
+            case .leading: networkCard = bookPanes.first ?? .zero
+            case .trailing: networkCard = bookPanes.last ?? .zero
+            case .automatic:
+                if let fold = horizontalFold {
+                    let below = CGRect(x: frame.minX, y: fold.maxY, width: frame.width,
+                                       height: max(0, frame.maxY - fold.maxY))
+                    if !regions.contains(where: { !$0.frame.intersection(below).isEmpty }) { networkCard = below }
+                } else if !bookPanes.isEmpty {
+                    networkCard = body
+                }
+            case .center: break
+            }
+            if networkCard.width < 245 || networkCard.height < 3 * 48 { networkCard = .zero }
+        }
+        return Geometry(window: ObjectIdentifier(window), frame: frame, body: body, book: bookPanes,
+                        networkCard: networkCard,
+                        blocked: regions.map(\.frame), leftToRight: leftToRight, scale: scene.screen.scale,
+                        textScale: UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traitCollection) / 17,
+                        folded: !divisions.isEmpty, tabletop: horizontalFold != nil)
+    }
+
+    private func reconcileGeometry() {
+        guard !needsRecovery else { return }
+        let wanted = sampleGeometry()
+        guard wanted != geometry else { return }
+        retire()
+        guard let wanted else { return }
+        // Retire the previous drawable and pointer before publishing a new frame.
+        renderView.frame = wanted.frame
+        touchView.frame = wanted.frame
+        epoch &+= 1
+        let size = wanted.frame.size
+        func logical(_ rect: CGRect) -> PolarisSlintRect {
+            PolarisSlintRect(x: Float(rect.minX - wanted.frame.minX), y: Float(rect.minY - wanted.frame.minY),
+                             width: Float(rect.width), height: Float(rect.height))
+        }
+        let viewport = PolarisSlintViewport(width: Float(size.width), height: Float(size.height),
+            scale: Float(wanted.scale), text_scale: Float(wanted.textScale), body: logical(wanted.body),
+            book_first: logical(wanted.book.first ?? .zero), book_second: logical(wanted.book.last ?? .zero),
+            network_card: logical(wanted.networkCard),
+            folded: wanted.folded, tabletop: wanted.tabletop, left_to_right: wanted.leftToRight)
+        guard polaris_ios_surface_mount(attachment, epoch, viewport) else {
+            NSLog("Polaris could not attach the Metal content surface")
+            failSurface()
+            return
+        }
+        geometry = wanted
+        let target = Clock()
+        target.content = self
+        let link = CADisplayLink(target: target, selector: #selector(Clock.tick(_:)))
+        link.add(to: .main, forMode: .common)
+        clock = link
+    }
+
+    private func retire() {
+        clock?.invalidate()
+        clock = nil
+        touchView.cancel()
+        if geometry != nil { polaris_ios_surface_retire(attachment, epoch) }
+        geometry = nil
+        presented = false
+    }
+
+    private func failSurface() {
+        needsRecovery = true
+        retire()
+        onFailure?()
+    }
+
+    private func paint() {
+        guard let geometry, let window, geometry.window == ObjectIdentifier(window),
+              window.windowScene?.activationState == .foregroundActive else {
+            retire()
+            return
+        }
+        updateKeyboardOcclusion()
+        switch polaris_ios_surface_frame(attachment, epoch) {
+        case 1:
+            if !presented {
+                presented = true
+                onFirstFrame?()
+            }
+            onFrame?()
+        case 0, 5:
+            failSurface()
+        default:
+            break
+        }
+        if canUseContent {
+            textInput.poll(attachment: attachment)
+        }
+    }
+
+    private func updateWindowFocus() {
+        let focused = attachment != 0 && active && canReceiveInput
+            && window?.windowScene?.activationState == .foregroundActive
+        guard focused != windowFocused else { return }
+        windowFocused = focused
+        if !focused {
+            touchView.cancel()
+            invalidateAccessibility()
+            textInput.invalidate()
+        }
+        polaris_ios_surface_focus(attachment, focused)
+    }
+
+    private func updateKeyboardOcclusion() {
+        // Its docked part has already resized the page via the parent guide.
+        // Only a keyboard frame overlapping this view reaches Slint.
+        let overlap = touchView.frame.intersection(keyboardLayoutGuide.layoutFrame)
+        let rect = overlap.isEmpty ? .zero : touchView.convert(overlap, from: self)
+        guard rect != keyboardOcclusion else { return }
+        keyboardOcclusion = rect
+        polaris_ios_surface_keyboard(attachment, PolarisSlintRect(
+            x: Float(rect.minX), y: Float(rect.minY), width: Float(rect.width), height: Float(rect.height)))
+        touchView.cancel(under: rect)
+    }
+
+    private func beginTouch(at point: CGPoint) -> Bool {
+        updateKeyboardOcclusion()
+        guard canUseContent, !isBlocked(point) else { return false }
+        textInput.finishComposition()
+        return sendTouch(0, point)
+    }
+
+    private func isBlocked(_ point: CGPoint) -> Bool {
+        keyboardOcclusion.contains(point) || geometry?.blocked.contains { $0.contains(point) } == true
+    }
+
+    private func sendTouch(_ phase: UInt8, _ point: CGPoint) -> Bool {
+        guard windowFocused, presented, let geometry, let window, geometry.window == ObjectIdentifier(window),
+              window.windowScene?.activationState == .foregroundActive else { return false }
+        if phase != 3 && (contentAdmission?() != true || isBlocked(point)) {
+            if phase != 0 { _ = polaris_ios_surface_touch(attachment, epoch, 3, Float(point.x), Float(point.y)) }
+            return false
+        }
+        return polaris_ios_surface_touch(attachment, epoch, phase, Float(point.x), Float(point.y))
+    }
+}

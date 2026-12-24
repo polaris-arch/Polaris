@@ -1000,7 +1000,7 @@ pub fn parse_subscription_bundle(
 }
 
 /// Production parser entry with fail-closed resource limits. Pure and deterministic; callers run
-/// it on [`SubscriptionParseExecutor`](../../src-tauri/src/runtime/subscription_parse.rs).
+/// it on [`SubscriptionParseExecutor`](../../app/src/runtime/subscription_parse.rs).
 pub fn parse_subscription_bundle_limited(
     trimmed: &str,
     subscription_id: &str,

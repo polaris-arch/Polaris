@@ -24,14 +24,13 @@ next to this file as LICENSE.
   - cronet-go               — https://github.com/SagerNet/cronet-go     （NaiveProxy 核心，libcronet 动态库）
   - sing-box-dashboard      — https://github.com/SagerNet/sing-box-dashboard（面板 UI，桌面专属）
   - meta-rules-dat          — https://github.com/MetaCubeX/meta-rules-dat（规则集 / 地理数据 .srs）
-  - tauri-gstreamer-plugin  — https://github.com/tauri-apps/tauri-gstreamer-plugin（Apache-2.0；Linux deb 内由 Tauri 打包器附带的 asset:// 媒体插件 libgsttauriasset.so，Polaris 不使用）
 
-桌面内核选择记录在 `src-tauri/core-manifest.json` 的 `desktopRelease`（合同路径与 SHA-256），
+桌面内核选择记录在 `app/core-manifest.json` 的 `desktopRelease`（合同路径与 SHA-256），
 正式消费合同为 `scripts/desktop-core/release-contract.json`；四平台保持原公开包的完整身份与字节。
 上方内核条目与下方「对应源码」段由 `scripts/desktop-core/import-release.mjs` 从合同生成；
 移动端源码输入见 `scripts/mobile-core/source-contract.json`。
 
-**链进产物的源码级依赖**（Tauri / React / 数百个 Rust crate 等）不属 mere aggregation，
+**链进产物的源码级依赖**（Slint、Skia 绑定等 Rust 组件）不属 mere aggregation，
 其许可与版权声明随二进制分发，逐包登记在 `THIRD-PARTY-LICENSES.md`
 （由 `scripts/gen-third-party-licenses.mjs` 生成，依赖一变 CI 即要求重生成）。
 
@@ -68,7 +67,7 @@ Android 上不存在「独立子进程」这个选项：sing-box 的 tun 入站�
 **因此 mere-aggregation 在 Android 上不成立，而这一条与桌面那条不同 —— 它不是一个有争议的
 立场，是同进程链接的直接结果。** 不要把上面那段「未经检验」的措辞套用到本节。
 
-此外，本仓 Android 侧的 Kotlin 实现（`src-tauri/gen/android/app/src/main/java/com/polaris2/app/vpn/`）
+此外，本仓 Android 侧的 Kotlin 实现（`app/mobile/android/app/src/main/java/com/polaris2/app/vpn/`）
 移植自 GPLv3 的 sing-box-for-android，逐文件在首行标注了上游路径：
 
     BoxService.kt · LocalResolver.kt · PlatformInterfaceWrapper.kt · PolarisVpnService.kt

@@ -110,7 +110,7 @@ impl<'a> CoreReadyDeps<'a> {
 // 提权起核，测速临时核什么都不加载 ⇒ 两者差一个数量级）、下限、以及越界策略（临时核越界当场拒绝
 // 不起核；主核**不许有拒绝腿** —— 连接被拒 = 不让用户上网，只能延长等待）。
 //
-// 「一份」这件事一度**不成立**：测速临时核那一侧曾在 `src-tauri/src/runtime/speedtest.rs` 里有一组
+// 「一份」这件事一度**不成立**：测速临时核那一侧曾在 `app/src/runtime/speedtest.rs` 里有一组
 // 逐值相同的 `TEMP_CORE_*` 副本（主核就绪门落地时该文件正在另一支上重构，两批不能同时改它），
 // 靠一道双向防漂移门 `temp_core_coefficients_stay_pinned_to_the_supervisor_single_source` 顶着。
 // 2026-09-03 副本被收口进本模块，那道门连同它的正向对照一并退场（判词留在 `speedtest.rs` 收口处的

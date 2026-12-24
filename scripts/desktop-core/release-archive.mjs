@@ -9,7 +9,7 @@ import { regularPath } from './release-consumer.mjs';
 import { safeNativePath } from './upstream-release.mjs';
 import { digest as sha256, requireGraph as demand } from './source-graph.mjs';
 
-const require = createRequire(new URL('../../ui/package.json', import.meta.url));
+const require = createRequire(import.meta.url);
 
 export async function extractNativeArchive(archive, destination, record, root, target) {
   demand(Number.isSafeInteger(record.bytes) && record.bytes > 0 && record.bytes <= 512 * 1024 ** 2

@@ -204,7 +204,7 @@ async fn times_out_and_kills_the_child() {
 ///
 /// 与 [`times_out_and_kills_the_child`] 的分工：那一条走包装层 `run_config_check_within`，验的是
 /// 起核闸门这条腿；这一条直接钉共用的那一层。两条都要，因为 `run_check_raw` 现在是**跨 crate 的
-/// 公开边界** —— `src-tauri` 的 `SingBoxConfigChecker`（瞬态登录核 / 测速临时核起核前自检）与
+/// 公开边界** —— `app` 的 `SingBoxConfigChecker`（瞬态登录核 / 测速临时核起核前自检）与
 /// `run_probe_check`（「测试内核兼容性」按钮）都直接调它，绕过包装层。把超时或 持久 Child custody/native wait
 /// 挪到包装层里去，那两个调用点会悄悄退回折叠之前的状态（一个没超时、一个漏杀子进程），
 /// 而只测包装层的门对此全绿。

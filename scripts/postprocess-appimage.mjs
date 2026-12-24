@@ -1,22 +1,7 @@
-#!/usr/bin/env node
 /**
- * 修正 Tauri 2.11 AppImage 图形栈兼容性、恢复已验证核心种子的原字节，再用官方输出插件重封。
- *
- * 根因（Ubuntu 26.04 + Mesa 25 真机复现）：linuxdeploy 把构建机的 libwayland-* 一并塞进 AppImage，
- * 运行时却加载宿主 Mesa/EGL；新 Mesa 与旧 Wayland ABI 混用后 WebKitWebProcess 以 EGL_BAD_PARAMETER
- * 退出。与此同时 GTK hook 只设置 GIO_EXTRA_MODULES，GLib 仍会加载宿主 GVfs module，旧 bundled
- * GLib 遇到新 GVfs 符号会报 undefined symbol。
- *
- * 最小修复：只让四个 Wayland 基础库回到宿主版本，并把 GIO module 搜索根锁在 AppDir 内。
- * bundled WebKitGTK/GTK/GLib 其余部分全部保留；不把 AppImage 退化成依赖宿主 WebKitGTK 的第二份 deb。
- * linuxdeploy 加工后的核心可能既改变字节又没有 GNU Build ID；重封前恢复 fetch-core 原种子，
- * 重封后仅用宿主 unsquashfs 读取实际核心/Cronet 成员并校验 SHA/权限，不执行 AppImage 或内核。
- *
- * 用法：
- *   node scripts/postprocess-appimage.mjs \
- *     --root target/release/bundle/appimage \
- *     --tool "$HOME/.cache/tauri/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" \
- *     --arch x86_64
+ * Finalize the native AppDir after linuxdeploy. Use the host Wayland libraries
+ * alongside host Mesa/EGL and keep GIO modules with bundled GLib.
+ * Restore the verified Core payload and inspect the final filesystem before publication.
  */
 
 import {
@@ -33,7 +18,6 @@ import {
   rmSync,
   statSync,
   unlinkSync,
-  writeFileSync,
 } from 'fs';
 import { spawnSync } from 'child_process';
 import { createHash } from 'crypto';
@@ -41,6 +25,7 @@ import { tmpdir } from 'os';
 import { basename, dirname, join, relative, resolve, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { verifyCronetPayload } from './lib/cronet-payload.mjs';
+import { assertNativeLinuxApp, linuxBundleResourceRoot, linuxWebKitLibrary } from './lib/linux-deb-layout.mjs';
 import { loadReleaseContract } from './desktop-core/release-consumer.mjs';
 
 export const APPIMAGE_HOST_WAYLAND_LIBS = Object.freeze([
@@ -53,10 +38,12 @@ export const APPIMAGE_HOST_WAYLAND_LIBS = Object.freeze([
 const GIO_EXTRA_PREFIX = 'export GIO_EXTRA_MODULES=';
 const GIO_DIR_PREFIX = 'export GIO_MODULE_DIR=';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const APPIMAGE_CORE_MEMBER = 'usr/lib/Polaris/_up_/resources/linux/sing-box';
-const CRONET_MEMBER = 'usr/lib/Polaris/_up_/resources/linux/libcronet.so';
-export const APPIMAGE_HELPER_MEMBER = 'usr/lib/Polaris/_up_/resources/linux/polaris-helper';
-const INSTALL_MANIFEST_MEMBER = 'usr/lib/Polaris/_up_/resources/linux/core-manifest.json';
+function appImageMembers(sourceRoot) {
+  const config = JSON.parse(readFileSync(regularMember(sourceRoot, 'app/product.json'), 'utf8'));
+  const root = `${linuxBundleResourceRoot(config)}/linux`;
+  return { core: `${root}/sing-box`, cronet: `${root}/libcronet.so`,
+    helper: `${root}/polaris-helper`, manifest: `${root}/core-manifest.json` };
+}
 
 function regularMember(root, member) {
   let path = resolve(root);
@@ -82,15 +69,19 @@ function identity(path) {
 // Validate all inputs before replacement and bind final SquashFS bytes to these
 // source identities, never to a processed AppDir or an unchanged GNU Build ID.
 export function restoreCoreSeed(appDir, sourceRoot = ROOT) {
+  return restoreCoreSeedAt(appDir, sourceRoot, appImageMembers(sourceRoot));
+}
+
+function restoreCoreSeedAt(appDir, sourceRoot, { core, cronet, helper, manifest: installed }) {
   const source = regularMember(sourceRoot, 'resources/linux/sing-box');
-  const target = regularMember(appDir, APPIMAGE_CORE_MEMBER);
+  const target = regularMember(appDir, core);
   const cronetSource = regularMember(sourceRoot, 'resources/linux/libcronet.so');
-  const cronetTarget = regularMember(appDir, CRONET_MEMBER);
+  const cronetTarget = regularMember(appDir, cronet);
   const helperSource = regularMember(sourceRoot, 'resources/linux/polaris-helper');
-  const helperTarget = regularMember(appDir, APPIMAGE_HELPER_MEMBER);
+  const helperTarget = regularMember(appDir, helper);
   const installationSource = regularMember(sourceRoot, 'resources/linux/core-manifest.json');
-  const installationTarget = regularMember(appDir, INSTALL_MANIFEST_MEMBER);
-  const manifest = JSON.parse(readFileSync(regularMember(sourceRoot, 'src-tauri/core-manifest.json'), 'utf8'));
+  const installationTarget = regularMember(appDir, installed);
+  const manifest = JSON.parse(readFileSync(regularMember(sourceRoot, 'app/core-manifest.json'), 'utf8'));
   const contract = loadReleaseContract(sourceRoot, manifest);
   const verifiedCronet = verifyCronetPayload(cronetSource, cronetSource, 'linux', contract);
   const matches = new Map([['sing-box', []], ['libcronet.so', []], ['polaris-helper', []]]);
@@ -130,8 +121,7 @@ export function restoreCoreSeed(appDir, sourceRoot = ROOT) {
     rmSync(staging, { recursive: true, force: true });
   }
   verifyCronetPayload(cronetSource, cronetTarget, 'linux', contract);
-  return { [APPIMAGE_CORE_MEMBER]: expected, [CRONET_MEMBER]: cronetIdentity,
-    [APPIMAGE_HELPER_MEMBER]: helperIdentity, [INSTALL_MANIFEST_MEMBER]: installationIdentity };
+  return { [core]: expected, [cronet]: cronetIdentity, [helper]: helperIdentity, [installed]: installationIdentity };
 }
 
 // A magic occurrence alone is not proof. Use overlapping blocks so readers
@@ -158,6 +148,18 @@ export function verifyAppImageMembers(artifact, expected, unsquashfs = 'unsquash
     return probe.status === 0;
   });
   if (offsets.length !== 1) throw new Error(`AppImage 应恰有一个有效 SquashFS，实为 ${offsets.length}`);
+  const listing = spawnSync(unsquashfs, ['-l', '-offset', String(offsets[0]), artifact], {
+    encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
+  });
+  if (listing.error) throw listing.error;
+  const members = listing.stdout.split(/\r?\n/);
+  if (listing.status !== 0 || !members.includes('squashfs-root')) {
+    throw Error('Could not read the final AppImage inventory');
+  }
+  const retired = members
+    .filter(line => /^squashfs-root\/usr\/lib(?:64|exec)?\//.test(line))
+    .find(line => line.split('/').some(isRetiredWebComponent));
+  if (retired) throw Error('AppImage contains a retired WebKit or media component: ' + retired);
   const work = mkdtempSync(join(tmpdir(), 'polaris-appimage-payload-'));
   try {
     const extracted = join(work, 'payload');
@@ -178,20 +180,9 @@ export function verifyAppImageMembers(artifact, expected, unsquashfs = 'unsquash
   }
 }
 
-function argOf(flag) {
-  const index = process.argv.indexOf(flag);
-  return index >= 0 && index + 1 < process.argv.length ? process.argv[index + 1] : null;
-}
-
-function oneEntry(root, suffix, kind) {
-  const matches = readdirSync(root, { withFileTypes: true }).filter((entry) => {
-    if (!entry.name.endsWith(suffix)) return false;
-    return kind === 'dir' ? entry.isDirectory() : entry.isFile();
-  });
-  if (matches.length !== 1) {
-    throw new Error(`${root} 中应恰有 1 个 ${suffix} ${kind === 'dir' ? '目录' : '文件'}，实为 ${matches.length} 个：${matches.map((e) => e.name).join(', ')}`);
-  }
-  return join(root, matches[0].name);
+function isRetiredWebComponent(name) {
+  return linuxWebKitLibrary(name) || ['libgsttauriasset.so', 'webkit2gtk-4.1', 'WebKitNetworkProcess', 'WebKitWebProcess',
+    'libwebkit2gtkinjectedbundle.so'].includes(name);
 }
 
 function exportLines(source, prefix) {
@@ -221,10 +212,11 @@ export function appImageRuntimeViolations(appDir) {
   return violations.concat(gtkHookViolations(appDir, readFileSync(hook, 'utf8')));
 }
 
-// Tauri's current GTK hook sets MODULE_DIR directly. Legacy hooks only set EXTRA;
-// once upgraded, EXTRA remains optional but must agree if present.
 function gtkHookViolations(appDir, source) {
   const violations = [];
+  if (exportLines(source, 'export GDK_BACKEND=').length > 0) {
+    violations.push('GTK hook 覆盖了宿主 GDK_BACKEND');
+  }
   const extra = exportLines(source, GIO_EXTRA_PREFIX);
   const moduleDir = exportLines(source, GIO_DIR_PREFIX);
   if (extra.length > 1) violations.push(`GIO_EXTRA_MODULES export 应至多有 1 条，实为 ${extra.length} 条`);
@@ -258,33 +250,6 @@ function gtkHookViolations(appDir, source) {
   return violations;
 }
 
-export function patchGtkHook(appDir) {
-  const hook = join(appDir, 'apprun-hooks', 'linuxdeploy-plugin-gtk.sh');
-  if (!existsSync(hook)) throw new Error(`缺 GTK AppRun hook：${hook}`);
-  const source = readFileSync(hook, 'utf8');
-  const extra = exportLines(source, GIO_EXTRA_PREFIX);
-  const current = exportLines(source, GIO_DIR_PREFIX);
-  if (current.length === 1) {
-    const violations = gtkHookViolations(appDir, source);
-    if (violations.length > 0) throw new Error(`无法安全修补 GTK hook：${violations.join(' | ')}`);
-    return false;
-  }
-  if (current.length !== 0 || extra.length !== 1) {
-    throw new Error(`无法安全修补 GTK hook：GIO_MODULE_DIR export ${current.length} 条，legacy GIO_EXTRA_MODULES export ${extra.length} 条（需唯一可修补声明）`);
-  }
-  const desired = `${GIO_DIR_PREFIX}${extra[0].slice(GIO_EXTRA_PREFIX.length)}`;
-  const marker = extra[0];
-  const occurrences = source.split(marker).length - 1;
-  if (occurrences !== 1) {
-    throw new Error(`无法安全修补 GTK hook：目标行出现 ${occurrences} 次（期望 1）`);
-  }
-  const patched = source.replace(marker, `${marker}\n${desired}`);
-  const violations = gtkHookViolations(appDir, patched);
-  if (violations.length > 0) throw new Error(`无法安全修补 GTK hook：${violations.join(' | ')}`);
-  writeFileSync(hook, patched);
-  return true;
-}
-
 // On merged-/usr builds linuxdeploy can miss the dpkg owner of a /lib alias.
 // Use the build host's notices only for libraries actually kept in this AppDir.
 function copyMissingLibraryNotices(appDir) {
@@ -304,22 +269,19 @@ function copyMissingLibraryNotices(appDir) {
   }
 }
 
-function main() {
-  const rootArg = argOf('--root');
-  const toolArg = argOf('--tool');
-  const arch = argOf('--arch');
-  if (!rootArg || !toolArg || !arch) {
-    console.error('用法: node scripts/postprocess-appimage.mjs --root <bundle/appimage> --tool <linuxdeploy-plugin-appimage.AppImage> --arch <x86_64>');
-    process.exit(2);
-  }
-
-  const root = resolve(rootArg);
-  const tool = resolve(toolArg);
-  if (!existsSync(root) || !statSync(root).isDirectory()) throw new Error(`AppImage 产物目录不存在：${root}`);
-  if (!existsSync(tool) || !lstatSync(tool).isFile()) throw new Error(`Tauri AppImage 输出插件不存在：${tool}`);
-
-  const appDir = oneEntry(root, '.AppDir', 'dir');
-  const artifact = oneEntry(root, '.AppImage', 'file');
+// Finalize the staged AppDir and publish only the verified output. The file at
+// artifact is a destination, so this also works before any image has been emitted.
+export function finalizeAppImage({ appDir, artifact, tool, arch }, sourceRoot = ROOT) {
+  if (!existsSync(tool) || !lstatSync(tool).isFile()) throw new Error(`AppImage 输出插件不存在：${tool}`);
+  const runtime = join(dirname(tool), `runtime-${arch}`);
+  if (!lstatSync(runtime).isFile()) throw new Error(`AppImage runtime 必须是普通文件：${runtime}`);
+  // Use the same installed resource root as the App.
+  const paths = appImageMembers(sourceRoot);
+  // Reject an inconsistent staged resource layout before patching it or invoking a tool.
+  for (const member of Object.values(paths)) regularMember(appDir, member);
+  const appMember = 'usr/bin/polaris';
+  const app = regularMember(appDir, appMember);
+  assertNativeLinuxApp(app);
   // appimagetool locates AppStream metadata by the root link's basename. Keep
   // the actual launcher under usr/share/applications and its desktop ID intact.
   const launcher = join(appDir, 'Polaris.desktop');
@@ -334,15 +296,12 @@ function main() {
     }
   }
   copyMissingLibraryNotices(appDir);
-  const hookChanged = patchGtkHook(appDir);
-  console.log(`GTK hook: ${hookChanged ? '已补 GIO_MODULE_DIR' : '已有正确 GIO_MODULE_DIR'}`);
-  const gtkHook = readFileSync(join(appDir, 'apprun-hooks', 'linuxdeploy-plugin-gtk.sh'), 'utf8');
-  console.log(`GTK hook exports: GIO_MODULE_DIR=${exportLines(gtkHook, GIO_DIR_PREFIX).length}, GIO_EXTRA_MODULES=${exportLines(gtkHook, GIO_EXTRA_PREFIX).length}`);
 
   const violations = appImageRuntimeViolations(appDir);
   if (violations.length > 0) throw new Error(`AppDir 兼容契约未成立：\n  - ${violations.join('\n  - ')}`);
-  const members = restoreCoreSeed(appDir);
-  console.log(`AppDir canonical seeds: core SHA256=${members[APPIMAGE_CORE_MEMBER].sha256}; Cronet SHA256=${members[CRONET_MEMBER].sha256}; policy=original-bytes`);
+  const members = restoreCoreSeedAt(appDir, sourceRoot, paths);
+  members[appMember] = identity(app);
+  console.log(`AppDir canonical seeds: core SHA256=${members[paths.core].sha256}; Cronet SHA256=${members[paths.cronet].sha256}; policy=original-bytes`);
 
   const temporary = join(dirname(artifact), `.${basename(artifact)}.postprocess.AppImage`);
   if (existsSync(temporary)) throw new Error(`拒绝覆盖上次失败残件：${temporary}`);
@@ -353,6 +312,7 @@ function main() {
         APPIMAGE_EXTRACT_AND_RUN: '1',
         ARCH: arch,
         LDAI_OUTPUT: temporary,
+        LDAI_RUNTIME_FILE: runtime,
       },
       stdio: 'inherit',
     });
@@ -362,13 +322,10 @@ function main() {
       throw new Error(`AppImage 重封结果缺失或异常小：${temporary}`);
     }
     verifyAppImageMembers(temporary, members);
-    console.log('AppImage payload: actual sing-box SHA/mode and adjacent Cronet SHA/mode verified');
+    console.log('AppImage payload: App, Core, Cronet, Helper and installation manifest verified');
     renameSync(temporary, artifact);
   } finally {
     if (existsSync(temporary)) unlinkSync(temporary);
   }
   console.log(`ok: AppImage host graphics compatibility → ${artifact} (${statSync(artifact).size} bytes)`);
 }
-
-const invoked = process.argv[1] ? resolve(process.argv[1]) : '';
-if (invoked === fileURLToPath(import.meta.url)) main();

@@ -2,9 +2,7 @@
 //!
 //! 移植自 上游 `UnlockDetectionService.doRun` 的**检测核心**，剥离 Electron/状态机壳：
 //! - **保留**：egress trace（probe_egress）+ 全 checker 并发齐射（detect_all）+ 结果聚合为快照（detect）。
-//! - **不移植**（属 B7 应用层）：session pin/proxy（electron Session）、缓存 TTL/egressIp key、epoch 失效、
-//!   就绪门退避、settle-retry、partial-timeout warm 补测、F-B 出口归属 bracket、force 硬下限、IPC 事件广播。
-//!   这些都是与宿主网络/进程状态强耦合的编排策略，留给 B7 Tauri 应用层基于本纯逻辑层重建。
+//! - 代理会话、缓存有效期、出口归属、失效、重试和通知由应用运行时管理。
 //!
 //! 这样本 crate 的 gate = 纯函数测试（mock HTTP -> 判定），不触碰宿主网络。
 
@@ -75,8 +73,7 @@ pub async fn detect_all<H: UnlockHttp + ?Sized>(http: &H) -> BTreeMap<String, Un
 
 /// 并发跑**指定服务子集**的 checker，**逐 settle 回调** `on_settle`，返回 serviceId -> UnlockResult。
 ///
-/// 与 [`detect_all`] 的差别：① 可只跑子集（warm 补测只重打 timeout 项）；② 提供逐完成回调
-/// （B7 应用层据此 emit `EVENT_UNLOCK_PROGRESS` 逐个点亮 badge，而非全 settle 后一次性）。
+/// 与 [`detect_all`] 的差别：可只跑子集，并在每个 checker 完成时调用回调。
 /// 并发语义同 `detect_all`（`FuturesUnordered` 并发齐射 + 错误隔离，单服务失败不波及他者）。
 ///
 /// `ids` 为空 → 空 map（无 checker，`on_settle` 不触发）。顺序 = settle 顺序（非 `ids` 顺序）。

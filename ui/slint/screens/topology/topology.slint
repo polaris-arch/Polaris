@@ -1,0 +1,200 @@
+import { StudyLabels, StudyHost, StudyPhase } from "types.slint";
+import { Palette } from "../../design-system/tokens.slint";
+
+component HostRow inherits Rectangle {
+    in property <StudyHost> model;
+    in property <bool> rtl;
+    in property <Palette> ink;
+    in property <StudyLabels> labels;
+    in property <int> max-host;
+    property <string> display: root.model.aggregate ? root.labels.others : root.model.name;
+    height: 34px;
+    Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: root.ink.line;
+        opacity: 0.56;
+    }
+    head := Rectangle {
+        x: 0px;
+        y: 0px;
+        height: 32px;
+        property <string> spoken: root.model.recent ? "\{root.display} · \{root.model.count} · \{root.labels.recent}" : "\{root.display} · \{root.model.count}";
+        property <length> rail: 30px;
+        Text {
+            x: root.rtl ? head.rail : 0px;
+            y: 0px;
+            width: max(0px, parent.width * 0.58 - 8px);
+            height: 28px;
+            text: root.display;
+            color: root.ink.fg;
+            horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
+            font-size: 12px;
+            overflow: elide;
+            accessible-role: none;
+        }
+        Text {
+            x: root.rtl ? 0px : parent.width - head.rail + 6px;
+            width: 24px;
+            height: 28px;
+            text: "\{root.model.count}";
+            color: root.ink.fg-dim;
+            horizontal-alignment: root.rtl ? left : right;
+            vertical-alignment: center;
+            font-size: 12px;
+            accessible-role: none;
+        }
+        Rectangle {
+            accessible-role: text;
+            accessible-label: head.spoken;
+        }
+    }
+    // The narrow chart shows relative connection counts inline.
+    bar := Rectangle {
+        x: root.rtl ? 30px : root.width * 0.58;
+        y: 12px;
+        width: max(0px, root.width * 0.42 - 30px);
+        height: 4px;
+        border-radius: 2px;
+        background: root.ink.surface-2;
+        Rectangle {
+            width: parent.width * (root.model.count / root.max-host);
+            x: root.rtl ? parent.width - self.width : 0px;
+            height: parent.height;
+            border-radius: 2px;
+            background: root.ink.aurora;
+        }
+    }
+}
+
+// A read-only view of the current bounded connection projection.
+export component CompactTopology inherits Rectangle {
+    in property <Palette> ink;
+    in property <StudyLabels> labels;
+    in property <[StudyHost]> hosts;
+    in property <int> total;
+    in property <int> max-host: 1;
+    in property <length> radius: 11px;
+    in property <bool> rtl: false;
+    in property <bool> headline: true;
+    in property <StudyPhase> phase: StudyPhase.loading;
+    card := Rectangle {
+        background: root.ink.surface;
+        border-width: 1px;
+        border-color: root.ink.line;
+        border-radius: root.radius;
+        clip: true;
+        // Production topology card header occupies one line. Counts never use
+        // old host data while a projection is absent.
+        if root.headline: Text {
+            x: root.rtl ? 106px : 12px;
+            y: 12px;
+            width: max(0px, parent.width - 118px);
+            height: 22px;
+            text: root.labels.title;
+            color: root.ink.fg;
+            font-weight: 650;
+            font-size: 15px;
+            horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.headline: Text {
+            x: root.rtl ? 12px : parent.width - 106px;
+            y: 12px;
+            width: 94px;
+            height: 22px;
+            text: "\{root.labels.connections}: \{root.phase == StudyPhase.live ? root.total : root.phase == StudyPhase.stopped || root.phase == StudyPhase.empty || root.phase == StudyPhase.no-match ? 0 : "—"}";
+            font-size: 11px;
+            color: root.ink.fg-faint;
+            horizontal-alignment: root.rtl ? left : right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.phase == StudyPhase.live : Flickable {
+            x: 12px;
+            y: 40px;
+            width: parent.width - 24px;
+            height: max(0px, parent.height - 52px);
+            content-width: self.width;
+            content-height: max(self.height, list.preferred-height);
+            list := VerticalLayout {
+                width: parent.width;
+                alignment: start;
+                spacing: 2px;
+                for host in root.hosts : HostRow {
+                    model: host;
+                    rtl: root.rtl;
+                    ink: root.ink;
+                    labels: root.labels;
+                    max-host: max(1, root.max-host);
+                }
+            }
+        }
+        if root.phase == StudyPhase.stopped : Rectangle {
+            x: 12px;
+            y: 60px;
+            width: parent.width - 24px;
+            height: parent.height - 72px;
+            border-width: 1px;
+            border-color: root.ink.hair;
+            border-radius: root.radius;
+            Path {
+                x: parent.width / 2 - 15px;
+                y: max(6px, parent.height / 2 - 54px);
+                width: 30px;
+                height: 28px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                stroke: root.ink.fg-faint;
+                stroke-width: 1.8px;
+                commands: "M3 12h4l3 7 4-14 3 7h4";
+            }
+            Text {
+                x: 10px;
+                y: parent.height / 2 - 17px;
+                width: parent.width - 20px;
+                height: 24px;
+                text: root.labels.stopped;
+                accessible-role: text;
+                accessible-label: root.labels.stopped;
+                color: root.ink.fg-dim;
+                font-size: 14px;
+                font-weight: 640;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Text {
+                x: 10px;
+                y: parent.height / 2 + 11px;
+                width: parent.width - 20px;
+                height: 42px;
+                text: root.labels.stopped-detail;
+                color: root.ink.fg-faint;
+                font-size: 12px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        if root.phase != StudyPhase.live && root.phase != StudyPhase.stopped && root.phase != StudyPhase.hidden : Text {
+            x: 12px;
+            y: 60px;
+            width: parent.width - 24px;
+            height: parent.height - 72px;
+            text: root.phase == StudyPhase.loading ? root.labels.loading :
+                root.phase == StudyPhase.unavailable ? root.labels.unavailable :
+                root.phase == StudyPhase.too-large ? root.labels.too-large :
+                root.phase == StudyPhase.no-match ? root.labels.no-match : root.labels.empty;
+            color: root.ink.fg-faint;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+    }
+}

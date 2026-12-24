@@ -1,0 +1,310 @@
+import { Action } from "application-pages.slint";
+import { FormLabel } from "routing-editor.slint";
+import { SharedDesign, Palette } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export enum TaildropAction {
+    open, close, inbox, outgoing, select-peer, send, refresh,
+    save, delete, cancel-receive, cancel-send, cancel-save, confirm-drop, cancel-drop,
+    delete-all, confirm-delete-all, cancel-delete-all,
+}
+
+export struct TaildropRow {
+    id: string,
+    name: string,
+    detail: string,
+    secondary-id: string,
+    enabled: bool,
+    progress: int,
+}
+
+export struct TaildropModel {
+    title: string,
+    send-tab: string,
+    inbox-tab: string,
+    peer-label: string,
+    waiting: string,
+    receiving: string,
+    tasks-label: string,
+    choose: string,
+    close: string,
+    refresh: string,
+    save: string,
+    delete: string,
+    confirm-delete: string,
+    delete-all: string,
+    delete-all-review: string,
+    confirm-delete-all: string,
+    delete-all-files: [string],
+    cancel-receive: string,
+    cancel-send: string,
+    selected-peer: string,
+    confirm-id: string,
+    availability: string,
+    feedback: string,
+    status: string,
+    busy: bool,
+    ready: bool,
+    show-inbox: bool,
+    can-send: bool,
+    drop-recipient: string,
+    drop-files: [string],
+    drop-can-send: bool,
+    drop-confirm: string,
+    drop-cancel: string,
+    peers: [TaildropRow],
+    files: [TaildropRow],
+    inbound: [TaildropRow],
+    tasks: [TaildropRow],
+}
+
+component TaildropLabel inherits FormLabel {
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component TaildropItem inherits SurfaceCard {
+    in property <TaildropRow> item-data;
+    in property <bool> rtl;
+    in property <float> scale: 1;
+    in property <bool> busy;
+    in property <string> action-label;
+    in property <string> secondary-label;
+    callback action();
+    callback secondary-action();
+    min-height: item.preferred-height;
+    background: root.ink.surface-2;
+    item := VerticalLayout {
+        padding: SharedDesign.sp-2;
+        spacing: 4px;
+        FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.scale; text: root.item-data.name; }
+        if root.item-data.detail != "": FormLabel {
+            ink: root.ink; rtl: root.rtl; text-scale: root.scale;
+            color: root.ink.fg-dim; text: root.item-data.detail;
+        }
+        if root.item-data.progress >= 0: Rectangle {
+            height: 4px;
+            border-radius: 2px;
+            background: root.ink.line;
+            Rectangle {
+                width: parent.width * root.item-data.progress / 100;
+                x: root.rtl ? parent.width - self.width : 0px;
+                height: parent.height;
+                border-radius: 2px;
+                background: root.ink.flow;
+            }
+        }
+        if root.action-label != "" || root.secondary-label != "": VerticalLayout {
+            spacing: 4px;
+            if root.action-label != "": Action {
+                ink: root.ink; label: root.action-label; text-scale: root.scale;
+                enabled: root.item-data.enabled && !root.busy; activated => { root.action(); }
+            }
+            if root.secondary-label != "": Action {
+                ink: root.ink; label: root.secondary-label; text-scale: root.scale;
+                enabled: root.item-data.enabled && !root.busy; activated => { root.secondary-action(); }
+            }
+        }
+    }
+}
+
+export component TaildropPanel inherits SurfaceCard {
+    in property <TaildropModel> model;
+    in property <float> text-scale: 1;
+    in property <bool> rtl;
+    in property <bool> outgoing-supported: true;
+    in property <bool> close-while-busy: false;
+    in property <string> cancel-save-label;
+    in property <bool> inbox-refresh: true;
+    callback requested(TaildropAction, string, string);
+    private property <bool> reviewing-delete: root.model.delete-all-files.length > 0;
+    private property <bool> return-to-delete;
+    function cancel-delete-review() {
+        root.return-to-delete = true;
+        root.requested(TaildropAction.cancel-delete-all, "", "");
+    }
+    min-width: 0px;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: root.model.title;
+    VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            TaildropLabel {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                font-size: 17px * root.text-scale;
+                horizontal-stretch: 1;
+                text: root.model.title;
+            }
+            if root.cancel-save-label != "": Action {
+                ink: root.ink; label: root.cancel-save-label; text-scale: root.text-scale;
+                activated => { root.requested(TaildropAction.cancel-save, "", ""); }
+            }
+            Action {
+                ink: root.ink; label: root.model.close; text-scale: root.text-scale;
+                enabled: root.close-while-busy || !root.model.busy;
+                activated => { root.requested(TaildropAction.close, "", ""); }
+            }
+        }
+        if root.outgoing-supported: HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            Action {
+                ink: root.ink; label: root.model.inbox-tab; text-scale: root.text-scale;
+                primary: root.model.show-inbox; enabled: !root.model.busy;
+                activated => { root.requested(TaildropAction.inbox, "", ""); }
+            }
+            Action {
+                ink: root.ink; label: root.model.send-tab; text-scale: root.text-scale;
+                primary: !root.model.show-inbox; enabled: !root.model.busy;
+                activated => { root.requested(TaildropAction.outgoing, "", ""); }
+            }
+        }
+        if root.model.feedback != "": FormLabel {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            color: root.ink.warn; text: root.model.feedback;
+        }
+        if root.model.availability != "": FormLabel {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            text: root.model.availability;
+        }
+        Flickable {
+            vertical-stretch: 1;
+            content-width: self.width;
+            content-height: max(self.height, panel.preferred-height);
+            interactive: self.content-height > self.height;
+            panel := VerticalLayout {
+                width: parent.width;
+                spacing: SharedDesign.sp-2;
+                alignment: start;
+                if root.model.show-inbox && root.model.ready: VerticalLayout {
+                    spacing: SharedDesign.sp-2;
+                    if !root.reviewing-delete: VerticalLayout {
+                        spacing: SharedDesign.sp-2;
+                        if root.inbox-refresh: Action {
+                            ink: root.ink; label: root.model.refresh; text-scale: root.text-scale;
+                            enabled: !root.model.busy; activated => { root.requested(TaildropAction.refresh, "", ""); }
+                        }
+                        if root.model.status != "": FormLabel {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.model.status;
+                        }
+                        if root.model.inbound.length > 0: FormLabel {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.model.receiving;
+                        }
+                        for row in root.model.inbound: TaildropItem {
+                            ink: root.ink; rtl: root.rtl; scale: root.text-scale; busy: root.model.busy;
+                            item-data: row; action-label: root.model.cancel-receive;
+                            action => { root.requested(TaildropAction.cancel-receive, row.id, row.secondary-id); }
+                        }
+                        if root.model.files.length > 0: FormLabel {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.model.waiting;
+                        }
+                        if root.model.files.length > 0 && root.model.delete-all != "": Action {
+                            ink: root.ink; label: root.model.delete-all; text-scale: root.text-scale;
+                            enabled: !root.model.busy;
+                            init => {
+                                if root.return-to-delete {
+                                    root.return-to-delete = false;
+                                    self.focus();
+                                }
+                            }
+                            activated => { root.requested(TaildropAction.delete-all, "", ""); }
+                        }
+                        for row in root.model.files: TaildropItem {
+                            ink: root.ink; rtl: root.rtl; scale: root.text-scale; busy: root.model.busy;
+                            item-data: row; action-label: root.model.save;
+                            secondary-label: root.model.confirm-id == row.id ? root.model.confirm-delete : root.model.delete;
+                            action => { root.requested(TaildropAction.save, row.id, ""); }
+                            secondary-action => { root.requested(TaildropAction.delete, row.id, ""); }
+                        }
+                    }
+                    if root.reviewing-delete: VerticalLayout {
+                        spacing: SharedDesign.sp-2;
+                        FormLabel {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            color: root.ink.warn; text: root.model.delete-all-review;
+                        }
+                        for name in root.model.delete-all-files: FormLabel {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            text: name; wrap: char-wrap;
+                        }
+                        Action {
+                            ink: root.ink; label: root.model.drop-cancel; text-scale: root.text-scale;
+                            enabled: !root.model.busy;
+                            init => { self.focus(); }
+                            handle-escape: true;
+                            activated => { root.cancel-delete-review(); }
+                            escape-requested => { root.cancel-delete-review(); }
+                        }
+                        Action {
+                            ink: root.ink; label: root.model.confirm-delete-all; text-scale: root.text-scale;
+                            enabled: !root.model.busy;
+                            handle-escape: true;
+                            activated => { root.requested(TaildropAction.confirm-delete-all, "", ""); }
+                            escape-requested => { root.cancel-delete-review(); }
+                        }
+                    }
+                }
+                if !root.model.show-inbox: VerticalLayout {
+                    spacing: SharedDesign.sp-2;
+                    if root.model.ready && root.model.drop-recipient != "": VerticalLayout {
+                        spacing: SharedDesign.sp-2;
+                        FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.model.drop-recipient; }
+                        for name in root.model.drop-files: FormLabel {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: name;
+                            wrap: char-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: SharedDesign.sp-2;
+                            Action {
+                                ink: root.ink; label: root.model.drop-cancel; text-scale: root.text-scale;
+                                enabled: !root.model.busy;
+                                activated => { root.requested(TaildropAction.cancel-drop, "", ""); }
+                            }
+                            Action {
+                                ink: root.ink; label: root.model.drop-confirm; text-scale: root.text-scale;
+                                enabled: root.model.drop-can-send && root.model.can-send && !root.model.busy;
+                                primary: true;
+                                activated => { root.requested(TaildropAction.confirm-drop, root.model.selected-peer, ""); }
+                            }
+                        }
+                    }
+                    if root.model.ready && root.model.drop-recipient == "": VerticalLayout {
+                        spacing: SharedDesign.sp-2;
+                        FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.model.peer-label; }
+                        for row in root.model.peers: VerticalLayout {
+                            spacing: 2px;
+                            Action {
+                                ink: root.ink; label: row.name; text-scale: root.text-scale; elide: true;
+                                primary: row.id == root.model.selected-peer;
+                                enabled: row.enabled && !root.model.busy;
+                                activated => { root.requested(TaildropAction.select-peer, row.id, ""); }
+                            }
+                            if row.detail != "": FormLabel {
+                                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                color: root.ink.fg-dim; text: row.detail;
+                            }
+                        }
+                        Action {
+                            ink: root.ink; label: root.model.choose; text-scale: root.text-scale;
+                            enabled: root.model.can-send && !root.model.busy;
+                            activated => { root.requested(TaildropAction.send, root.model.selected-peer, ""); }
+                        }
+                        if root.model.status != "": FormLabel {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.model.status;
+                        }
+                    }
+                    if root.model.tasks.length > 0: FormLabel {
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.model.tasks-label;
+                    }
+                    for row in root.model.tasks: TaildropItem {
+                        ink: root.ink; rtl: root.rtl; scale: root.text-scale; busy: root.model.busy;
+                        item-data: row; action-label: row.enabled ? root.model.cancel-send : "";
+                        action => { root.requested(TaildropAction.cancel-send, row.id, ""); }
+                    }
+                }
+            }
+        }
+    }
+}

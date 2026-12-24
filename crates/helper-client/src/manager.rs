@@ -475,14 +475,14 @@ pub const WIN_CORE_DIR_NAME: &str = "core";
 /// helper token 文件名（`<support>\helper.token` / `$SUPPORT/helper.token`）。
 ///
 /// 与 helper 侧的 `polaris_helper::token::TOKEN_FILENAME` 是两份同值字面量（本 crate 不依赖
-/// helper），由 `src-tauri` 的等值门 `helper_token_filename_agrees_across_crates` 钉住：
+/// helper），由 `app` 的等值门 `helper_token_filename_agrees_across_crates` 钉住：
 /// 漂移后安装脚本写一个名字、daemon 读另一个 ⇒ helper 恒回 `ERR auth`，而安装本身「成功」。
 pub const HELPER_TOKEN_FILENAME: &str = "helper.token";
 /// win 受保护核目录里的核文件名。
 ///
 /// 与 helper 侧的 `polaris_helper_proto::core_payload::WIN_CORE_FILENAME` 和 app 侧的
 /// `core_paths::core_filename_for("windows")` 是三份同值字面量 —— 本 crate 既看不见 helper
-/// 也看不见 app，故不在 crate 间新开真值源，改由 `src-tauri` 的等值门把三者钉在一起
+/// 也看不见 app，故不在 crate 间新开真值源，改由 `app` 的等值门把三者钉在一起
 /// （`runtime/proxy/platform_contracts` 的 `win_core_binary_names_agree_across_crates`）。
 pub const WIN_CORE_BIN_NAME: &str = "sing-box.exe";
 /// win 受保护核目录里的 NaiveProxy 配套 DLL 名（同上，由等值门钉住）。
@@ -571,7 +571,7 @@ pub struct MaintenanceUtility {
     pub helper_sha256: String,
 }
 
-/// 安装参数（路径由调用方解析 —— HelperManager 不知道 Tauri 资源布局，对齐「决策+委托」）。
+/// 助手安装参数由宿主按当前平台的资源布局填入。
 ///
 /// 各平台按需取用，无关字段忽略（移植锚点见各字段）。
 #[derive(Debug, Clone)]
@@ -1213,7 +1213,7 @@ fn write_secure_script(dir: &Path, name: &str, content: &str) -> io::Result<Path
         // 永远可能含中文），那条才是主因，与装机形态无关。
         // 先写下来，是因为「前提没了但结论仍成立」最容易在下一次重构时被误读成「这段可以删了」。
         //
-        // 同仓姊妹腿早就踩过并修好了，只是没推广到这一条：`src-tauri/src/runtime/update_install.rs`
+        // 同仓姊妹腿早就踩过并修好了，只是没推广到这一条：`app/src/runtime/update_install.rs`
         // 的 `utf16le_with_bom` —— 那里的文档逐字写着 `wscript.exe` 按系统代码页解释无 BOM 脚本、
         // 中文用户名路径会让 `fso.CopyFile` 找不到文件。同一根因，两条腿只修了一条。
         //
@@ -1347,7 +1347,7 @@ mod uninstall_unix;
 
 /// `sc.exe <args>`，**带 `CREATE_NO_WINDOW`**（winbase.h `0x0800_0000`）。
 ///
-/// 本 crate 是库，跑在宿主 GUI 进程里（`src-tauri/src/main.rs` 的 `windows_subsystem = "windows"`
+/// 本 crate 是库，跑在宿主 GUI 进程里（`app/src/main.rs` 的 `windows_subsystem = "windows"`
 /// ⇒ 进程自身无控制台）。无控制台的父进程起 console 子系统程序时，`CreateProcess` 会**新分配一个
 /// 控制台窗口** —— 装/卸/启停/探活 helper 服务每次都在用户桌面上闪一个黑框。
 /// std **没有**任何隐含抑制，必须显式给这个标志（同款先例：`helper/src/platform/windows/winproc/win.rs`）。

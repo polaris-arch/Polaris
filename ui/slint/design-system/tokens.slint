@@ -1,0 +1,43 @@
+// Polaris theme colors, type and dimensions.
+import { Labels, LocalizedLabels } from "labels.slint";
+export { Labels } from "labels.slint";
+
+export struct Palette {
+    bg: color,
+    surface: color,
+    surface-2: color,
+    line: color,
+    fg: color,
+    fg-dim: color,
+    flow: color,
+    flow-weak: color,
+    ok: color,
+    warn: color,
+    warn-weak: color,
+    dn: color,
+    up: color,
+    aurora: color,
+    fg-faint: color,
+    hair: color,
+    material-card: color,
+    card-surface-edge: color,
+    desktop-card-edge: color,
+    material-card-rim: color,
+    material-card-shadow: color,
+    desktop-card-rim: color,
+    desktop-card-shadow: color,
+}
+export global SharedDesign {
+    out property <string> display-font: "Space Grotesk";
+    out property <Palette> light: { bg: #f2f5f9, surface: #fcfdff, surface-2: #e7ecf2, line: #c7d0da, fg: #18212b, fg-dim: #3d4854, flow: #0062b2, flow-weak: #e2efff, ok: #006030, warn: #6c4700, warn-weak: #fceedb, dn: #00646a, up: #733f98, aurora: #006f5c, fg-faint: #4c5865, hair: #b2bcc6, material-card: #ffffff, card-surface-edge: #d9e0e8, desktop-card-edge: #c7d0da8c, material-card-rim: transparent, material-card-shadow: #141e2814, desktop-card-rim: transparent, desktop-card-shadow: #141e2817 };
+    out property <Palette> dark: { bg: #0a1017, surface: #131a22, surface-2: #1d252d, line: #38414b, fg: #eef1f5, fg-dim: #c4cbd4, flow: #7ebbff, flow-weak: #172c42, ok: #90dca6, warn: #f0bd76, warn-weak: #35250c, dn: #65d2da, up: #d6b1f4, aurora: #64b9a3, fg-faint: #b0b7c0, hair: #454f5a, material-card: #19232e, card-surface-edge: #354557, desktop-card-edge: #38414bc7, material-card-rim: #ffffff0a, material-card-shadow: transparent, desktop-card-rim: #ffffff0e, desktop-card-shadow: #02040833 };
+    out property <length> r: 11px;
+    out property <length> r-sm: 8px;
+    out property <length> r-md: 10px;
+    out property <length> r-lg: 14px;
+    out property <length> sp-2: 8px;
+    out property <length> sp-3: 12px;
+    out property <length> sp-4: 16px;
+    out property <length> sp-6: 24px;
+    out property <[Labels]> labels: LocalizedLabels.labels;
+}

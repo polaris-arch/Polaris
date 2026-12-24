@@ -1,0 +1,160 @@
+import { SavedChoice } from "application-pages.slint";
+import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export enum AppearanceTheme { system, light, dark }
+
+export struct AppearanceModel {
+    available: bool,
+    saved-language: string,
+    theme: AppearanceTheme,
+}
+
+component SavedRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    height: 36px * root.text-scale;
+    accessible-role: text;
+    accessible-label: root.label + ": " + root.value;
+    HorizontalLayout {
+        spacing: SharedDesign.sp-2;
+        if root.rtl: Text {
+            text: root.value;
+            color: root.ink.fg;
+            vertical-alignment: center;
+            font-size: 13px * root.text-scale;
+            overflow: elide;
+        }
+        Text {
+            text: root.label;
+            color: root.ink.fg-dim;
+            horizontal-stretch: 1;
+            horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
+            font-size: 13px * root.text-scale;
+            wrap: word-wrap;
+        }
+        if !root.rtl: Text {
+            text: root.value;
+            color: root.ink.fg;
+            vertical-alignment: center;
+            font-size: 13px * root.text-scale;
+            overflow: elide;
+        }
+    }
+}
+
+component ChoiceRow inherits Rectangle {
+    in property <string> label;
+    in property <[string]> choices;
+    in property <int> selection;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    callback selected(int);
+    height: 36px * root.text-scale;
+    Text {
+        x: root.rtl ? picker.width + SharedDesign.sp-2 : 0px;
+        width: max(0px, root.width - picker.width - SharedDesign.sp-2);
+        height: root.height;
+        text: root.label;
+        color: root.ink.fg-dim;
+        horizontal-alignment: root.rtl ? right : left;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        font-size: 13px * root.text-scale;
+    }
+    picker := SavedChoice {
+        x: root.rtl ? 0px : root.width - self.width;
+        width: min(180px, root.width * 0.55);
+        accessible-label: root.label;
+        model: root.choices;
+        saved: root.selection;
+        requested(index) => { root.selected(index); }
+    }
+}
+
+export component DisplaySettings inherits VerticalLayout {
+    in property <Labels> labels;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    in property <AppearanceModel> saved;
+    in property <bool> editable;
+    callback language-requested(int);
+    callback theme-requested(AppearanceTheme);
+    private property <[string]> language-options: [
+        root.labels.appearance-system, "简体中文", "繁體中文", "English", "Русский", "فارسی",
+    ];
+    private property <[int]> language-ids: [-1, 0, 2, 1, 3, 4];
+    private property <int> language-index: root.saved.saved-language == "简体中文" ? 1 :
+        root.saved.saved-language == "繁體中文" ? 2 : root.saved.saved-language == "English" ? 3 :
+        root.saved.saved-language == "Русский" ? 4 : root.saved.saved-language == "فارسی" ? 5 : 0;
+    spacing: SharedDesign.sp-3;
+    alignment: start;
+    SurfaceCard {
+        ink: root.ink;
+        height: max(128px, content.preferred-height);
+        content := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: 4px;
+            Text {
+                height: max(18px * root.text-scale, self.preferred-height);
+                text: root.labels.appearance;
+                color: root.ink.fg;
+                horizontal-alignment: root.rtl ? right : left;
+                accessible-role: text;
+                accessible-label: self.text;
+                font-size: 15px * root.text-scale;
+            }
+            if root.editable && root.saved.available: ChoiceRow {
+                label: root.labels.appearance-language;
+                ink: root.ink;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+                choices: root.language-options;
+                selection: root.language-index;
+                selected(index) => {
+                    if index >= 0 && index < root.language-ids.length {
+                        root.language-requested(root.language-ids[index]);
+                    }
+                }
+            }
+            if !root.editable || !root.saved.available: SavedRow {
+                label: root.labels.appearance-language;
+                value: !root.saved.available ? "—"
+                    : root.saved.saved-language != "" ? root.saved.saved-language : root.labels.appearance-system;
+                ink: root.ink;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+            }
+            Rectangle { height: 1px; background: root.ink.hair; }
+            if root.editable && root.saved.available: ChoiceRow {
+                label: root.labels.appearance-theme;
+                ink: root.ink;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+                choices: [root.labels.appearance-system, root.labels.appearance-dark, root.labels.appearance-light];
+                selection: root.saved.theme == AppearanceTheme.dark ? 1 : root.saved.theme == AppearanceTheme.light ? 2 : 0;
+                selected(index) => {
+                    if index >= 0 && index < 3 {
+                        root.theme-requested(index == 1 ? AppearanceTheme.dark :
+                            index == 2 ? AppearanceTheme.light : AppearanceTheme.system);
+                    }
+                }
+            }
+            if !root.editable || !root.saved.available: SavedRow {
+                label: root.labels.appearance-theme;
+                value: !root.saved.available ? "—"
+                    : root.saved.theme == AppearanceTheme.light ? root.labels.appearance-light
+                    : root.saved.theme == AppearanceTheme.dark ? root.labels.appearance-dark : root.labels.appearance-system;
+                ink: root.ink;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+            }
+        }
+    }
+}

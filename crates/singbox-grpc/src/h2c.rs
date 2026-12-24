@@ -19,7 +19,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tonic::transport::Channel;
 use tower_service::Service;
-// 与 `reconnect.rs` 同一理由换 `log` 门面：本仓只给 `log` 接了 sink（`src-tauri/src/logging.rs`），
+// 与 `reconnect.rs` 同一理由换 `log` 门面：本仓只给 `log` 接了 sink（`app/src/logging.rs`），
 // `tracing` 无 subscriber ⇒ 恒为 no-op。同 crate 内不留两套门面，否则「这条日志到底会不会落盘」
 // 又要逐文件确认一次。
 use log::debug;

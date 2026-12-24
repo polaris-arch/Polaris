@@ -1,0 +1,52 @@
+import { SurfaceCard } from "../design-system/surface-card.slint";
+import { SharedDesign } from "../design-system/tokens.slint";
+import { Action } from "application-pages.slint";
+import { FormLabel } from "routing-editor.slint";
+
+export struct BuiltinRepairPromptData {
+    open: bool,
+    busy: bool,
+    title: string,
+    body: string,
+    confirm-label: string,
+    dismiss-label: string,
+}
+
+export component BuiltinRepairPrompt inherits SurfaceCard {
+    in property <BuiltinRepairPromptData> data;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback confirm();
+    callback dismiss();
+    accessible-role: groupbox;
+    accessible-label: root.data.title;
+    border-color: root.ink.warn;
+
+    VerticalLayout {
+        padding: SharedDesign.sp-2;
+        spacing: SharedDesign.sp-2;
+        FormLabel {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            text: root.data.title;
+            font-weight: 600;
+        }
+        FormLabel {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            text: root.data.body;
+        }
+        HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            alignment: root.rtl ? start : end;
+            for position in 2: Action {
+                property <bool> primary-action: (root.rtl ? 1 - position : position) == 1;
+                ink: root.ink; text-scale: root.text-scale; elide: true;
+                label: self.primary-action ? root.data.confirm-label : root.data.dismiss-label;
+                primary: self.primary-action;
+                enabled: !root.data.busy;
+                activated => {
+                    if self.primary-action { root.confirm(); } else { root.dismiss(); }
+                }
+            }
+        }
+    }
+}

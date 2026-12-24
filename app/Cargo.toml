@@ -1,0 +1,226 @@
+[package]
+name = "polaris"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# ── lib target：桌面 bin 与移动端 cdylib 共用的同一份装配（见 src/lib.rs 模块文档）──
+#
+# The executable and mobile library have different names so their MSVC debug symbols cannot collide.
+[lib]
+name = "polaris_lib"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[build-dependencies]
+embed-resource = "3.0.12"
+serde_json = { workspace = true }
+
+# Host-side validation uses the same framed identity as app/helper; both packages
+# already exist in the lock. No second parser or hash contract in build.rs.
+polaris-helper-proto = { path = "../crates/helper-proto" }
+sha2 = "0.11"
+
+[dependencies]
+regex = { workspace = true }
+flate2 = "1.1"
+getrandom = "0.4"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { version = "1", features = ["full"] }
+# log/env_logger = 运行期结构化日志（对齐 Polaris LogManager 最小面，event:* 不强依赖）
+log = "0.4"
+# An opaque per-Child run reference must survive journal serialization without
+# inheriting PID reuse or request-generation identity. uuid is already in lock.
+uuid = { version = "1", features = ["v4"] }
+
+sys-locale = "0.3.2"
+
+# ── domain crates（18 crate 装配）──
+# 纯逻辑/trait crate；app 在 runtime/ 注入真实实现（tokio runtime / std::fs / 真 socket）。
+polaris-application-ui     = { path = "../ui/slint/application-ui" }
+polaris-slint-desktop-surface = { path = "../ui/slint/desktop-surface" }
+polaris-config-engine      = { path = "../crates/config-engine" }
+polaris-store              = { path = "../crates/store" }
+polaris-core-supervisor    = { path = "../crates/core-supervisor", default-features = false }
+polaris-net-stack          = { path = "../crates/net-stack" }
+# E2②：平台网络事件解析的纯逻辑下沉。无 C 依赖 ⇒ 落进 ci.yml 的跨目标 check 射程；
+# 跨 crate 的 pub 项不触发 dead_code ⇒ 删掉一批只为压 warning 的 `#[cfg(any(macos, linux, test))]`。
+polaris-platform-events    = { path = "../crates/platform-events" }
+polaris-switch-engine      = { path = "../crates/switch-engine", default-features = false }
+polaris-stats-engine       = { path = "../crates/stats-engine" }
+polaris-system-integration = { path = "../crates/system-integration" }
+polaris-helper-client      = { path = "../crates/helper-client" }
+polaris-mesh               = { path = "../crates/mesh" }
+polaris-unlock             = { path = "../crates/unlock" }
+polaris-updater            = { path = "../crates/updater" }
+polaris-singbox-grpc       = { path = "../crates/singbox-grpc" }
+polaris-helper-proto       = { path = "../crates/helper-proto" }
+polaris-log-budget         = { path = "../crates/log-budget" }
+# 平台 helper（单 crate，内部按 target_os cfg 隔离三平台；B3 接线前仅挂名未 use）
+polaris-helper             = { package = "polaris-helper", path = "../crates/helper", default-features = false }
+# reqwest 的 "socks" feature：SOCKS5 代理支持，`HttpRuntime::via_local_socks_proxy` 打本机 sing-box
+# 的 **`update-in`**（`type:"socks"` 入站）必需 —— 只有它是 socks；`mixed-in` / `probe-*-in` 由
+# http 构造器 `via_local_proxy` 消费，不经本 feature。reqwest 0.13 里 `socks = []` —— 实现内置于
+# connect.rs，**零新依赖**（Cargo.lock 无任何 socks crate 新增）。不开则 `Proxy::all("socks5h://…")`
+# 直接 Err「unknown proxy scheme」→「经代理更新订阅」整条链断（见 runtime/http.rs 该函数文档）。
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "socks"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# CONNECT measurement HTTPS uses the same platform identity verification as reqwest.
+# Already present in polaris's Cargo.lock dependency list; no new package/version.
+# 0.7.1 起 Android 组件（rustls-platform-verifier-android 0.2.0）能抓 CRL，Let's Encrypt 这类不带
+# OCSP 地址的证书才不会被误判为已吊销；Gradle 侧 aar 版本跟它走（mobile/android/app/build.gradle.kts）。
+rustls-platform-verifier = { version = "0.7.1", default-features = false }
+async-trait.workspace = true
+# futures = async 组合子。消费点之一：测速用 `FuturesUnordered` 并发热切与归还各探测槽；
+# 另有逐条关闭连接的 `buffer_unordered` 有界并发。已在 workspace 依赖表里（unlock crate 用它齐射
+# checker），此处只是从 dev-dependencies 提到 dependencies —— Cargo.lock 零新增。
+futures.workspace = true
+polaris-unlock-transport = { version = "1.0.0", path = "../crates/unlock-transport" }
+# 已有 `rustls` 的 tokio 适配层（**不是**新 HTTP 客户端：只把 rustls 的同步状态机包成 AsyncRead/Write）。
+# **唯一**消费点：测速 CONNECT 隧道对 https 目标在隧道上做 TLS 握手（`runtime/speedtest_tunnel.rs`）。
+# 为什么复用不掉既有依赖：隧道是一条**已建立**的裸 `TcpStream`，reqwest / wreq 的接口都是「给我 URL
+# 我自己去连」，接不进来；裸 `rustls` 则只有同步 `ClientConnection`，套到 tokio 上要手写异步泵。
+# **Cargo.lock 零新增包**——reqwest 早已把 tokio-rustls 0.26.4 拉进依赖图，此处只是把这条边显式化。
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
+open = "5.4.5"
+qrcode = { version = "0.15.0", default-features = false }
+vt100 = "0.18.1"
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+rfd = { version = "0.18", default-features = false, features = ["gtk3", "common-controls-v6"] }
+auto-launch = "0.6.1"
+# Winit supplies the OS context menu for Slint text fields on Windows and macOS.
+# AppKit replaces the default Mac menu bar only.
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-skia", "accessibility", "unstable-winit-030"] }
+polaris-slint-desktop-update-window = { path = "../ui/slint/desktop-update-window" }
+# Reuse the existing platform config directory, including macOS Application Support.
+dirs = "=7.0.0"
+sha2 = "0.11"
+tempfile = "3"
+
+[target."cfg(unix)".dependencies]
+nix = { version = "0.32", features = ["fs", "net", "process", "signal", "user"] }
+
+# Directory lease and fd-relative deletion are required on every Unix target.
+rustix = { version = "1.1.4", features = ["fs"] }
+
+# Android's existing platform-verifier initialization still needs jni 0.22:
+# its Env/JObject types must match rustls-platform-verifier 0.7's Android API.
+# The verifier dependency is now shared above; no lockfile change is needed.
+[target.'cfg(target_os = "android")'.dependencies]
+thiserror = "2"
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06", "renderer-skia"] }
+i-slint-core = { version = "=1.19.1", default-features = false }
+android_system_properties = "0.1.5"
+jni = { version = "0.22.4", default-features = false }
+ndk-context = "0.1.1"
+nix = { version = "0.32", features = ["time"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+tempfile = "3"
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2"] }
+i-slint-core = "=1.19.1"
+i-slint-renderer-skia = "=1.19.1"
+raw-window-handle = "0.6.2"
+polaris-ios-services = { path = "../crates/ios-services" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+polaris-linux-instance = { path = "../crates/polaris-linux-instance" }
+gtk = "0.19"
+# 隐私锁系统认证调 polkit（P-D2），托盘和系统通知访问会话 D-Bus。
+zbus = "6"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Keep the same NSUserNotificationCenter backend and sender identity.
+mac-notification-sys = "0.6.16"
+# Direct access to the bundled Winit builder lets NativeSession own the AppKit menu.
+i-slint-backend-winit = { version = "=1.19.1", default-features = false }
+dispatch2 = "0.3"
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSAlert", "NSEvent", "NSResponder", "NSStatusItem", "NSWindow", "block2"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "objc2-core-foundation"] }
+objc2-core-location = { version = "0.3", default-features = false, features = ["std", "CLLocationManager", "CLLocationManagerDelegate"] }
+# Foundation supports language preferences and native system Wi-Fi choices.
+#
+# **Cargo.lock 零新增包**——objc2-app-kit 早已把 objc2-foundation 0.3.2 拉进依赖图，此处只是把这条边
+# 显式化（同 tokio-rustls / futures 的处理），lock 里只多一行「polaris 依赖它」，无任何 [[package]] 新增。
+#
+# 为什么值得显式化而不是继续用裸 `msg_send!`（`objc2` 已是直接依赖，本可零声明）：**失败方向**。
+# 裸消息的选择器拼错编译期抓不到，而这段代码的全部失败形态本就是「悄悄没生效」——再叠一层不可见风险
+# 不划算。实测（x86_64-apple-darwin 交叉 check）：standardUserDefaults / setObject:forKey: /
+# removeObjectForKey: 三个方法名各拼错一次，裸 msg_send 版**全部编译通过**（exit 0），
+# 类型化绑定版**全部编译失败**（exit 101）。收益就是这个差值。
+#
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSUserDefaults", "NSString", "NSArray", "NSDictionary", "NSData", "NSObject", "NSError"] }
+# 同一原生认证上下文读取登录凭据可用性和 Touch ID 类型。
+objc2-local-authentication = { version = "0.3", default-features = false, features = ["LAContext", "LAError", "LABiometryType", "block2"] }
+
+# W13 托盘图标明暗真值：直读注册表 Personalize（SystemUsesLightTheme）。复用工作区既有 crate
+# （helper 的 win FFI 同源，版本一致、features 并集不新增 lock 包）；仅 cfg(windows) 参与，
+# Linux/mac 编译不拉入（与 helper 同款做法）。Registry + Foundation 供主题探测；
+# WindowsAndMessaging 复用同一依赖，让无装饰托盘窗绕过 TAO `set_inner_size` 的 +20px 正反馈。
+[target.'cfg(windows)'.dependencies]
+windows-version = "=0.101.0"
+raw-window-handle = "0.6.2"
+quick-xml = { version = "0.43", features = ["serialize"] }
+windows = { version = "0.101", features = ["Data_Xml_Dom", "Networking_Connectivity", "Security_Credentials_UI", "UI_Notifications", "Win32_Foundation", "Win32_System_WinRT"] }
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Credentials",
+    "Win32_System_IO",
+    "Win32_System_WindowsProgramming",
+    "Win32_Storage_FileSystem",
+    "Win32_Networking_WinInet",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WiFi",
+    "Win32_Networking_WinSock",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Shutdown",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_DataExchange",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+# Reuse the workspace's existing protobuf codec for the real loopback readback
+# peer. No new package/version or production dependency is introduced.
+tonic-prost = "0.14"
+# test-utils = 取 polaris-updater 的跨 crate 测试替身（MockFs / MockFailOp）。
+# 只在 dev-dependency 上开：resolver = "2" 下 `cargo build --workspace` / 打包不会带上它。
+polaris-updater = { path = "../crates/updater", features = ["test-utils"] }
+# test-utils = 取 polaris-helper-client 的 MockStream（runtime/helper.rs 的 cfg(test) 用）。
+polaris-helper-client = { path = "../crates/helper-client", features = ["test-utils"] }
+tokio = { version = "1", features = ["test-util"] }
+# 源码级门的取材锚点（`test_support::{crate_source, module_source, ...}` 的实现）。dev-only：
+# 不进 lib/bin 依赖图，不进包。零第三方依赖（只用 std）⇒ Cargo.lock 与 THIRD-PARTY 均无新增。
+polaris-source-probe = { version = "1.0.0", path = "../crates/source-probe" }
+
+[target.'cfg(target_os = "android")'.dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
+
+[[bin]]
+name = "native-admission-verifier"
+path = "src/bin/native-admission-verifier.rs"
+required-features = ["native-production-verification"]
+
+[features]
+native-production-verification = []
+default = ["formal-selection"]
+formal-selection = ["polaris-core-supervisor/formal-selection", "polaris-helper/formal-selection", "polaris-switch-engine/formal-selection"]
+local-development-selection = ["installed-development-selection", "polaris-core-supervisor/local-development-selection", "polaris-helper/local-development-selection", "polaris-switch-engine/local-development-selection"]
+installed-development-selection = ["polaris-core-supervisor/installed-development-selection"]

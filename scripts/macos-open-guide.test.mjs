@@ -24,7 +24,7 @@ function guideStep(name) {
   assert.ok(step, `missing workflow step: ${name}`);
   return step.split('        run: |\n')[1].split('\n').filter((line) => line.startsWith('          ') || line === '')
     .map((line) => line.slice(10)).join('\n')
-    .replaceAll('${{ matrix.rust_target }}', 'fixture-target').replaceAll('${{ matrix.mac_arch_tag }}', 'mac-arm64');
+    .replaceAll('${{ matrix.rust_target }}', 'fixture-target').replaceAll('${{ matrix.core_dir }}', 'mac-arm64');
 }
 
 function assertOwnedGuideScript(name, script) {
@@ -61,8 +61,18 @@ test('both Finder scripts create their own viewer and validate the same ID/targe
 // Finder, hdiutil or codesign process runs: all native commands below are functions.
 const posix = process.platform !== 'win32';
 const stubCommands = String.raw`
+staged_source=''
 hdiutil() {
   case "$1" in
+    create)
+      [ "$2" = -srcfolder ] || return 26
+      staged_source="$3"
+      [ -x "$staged_source/Polaris.app/Contents/MacOS/polaris" ] || return 26
+      [ -L "$staged_source/Applications" ] && [ "$(readlink "$staged_source/Applications")" = /Applications ] || return 26
+      cmp -s packaging/macos-dmg-open-guide.txt "$staged_source/README First.txt" || return 26
+      printf 'create:UDRW\n' >> "$STUB_LOG"
+      while [ "$1" != -o ]; do shift; done
+      shift; : > "$1" ;;
     convert)
       printf 'convert:%s\n' "$4" >> "$STUB_LOG"
       while [ "$#" -gt 0 ]; do
@@ -75,17 +85,28 @@ hdiutil() {
       while [ "$1" != -mountpoint ]; do shift; done
       shift
       printf 'attach:%s\n' "$1" >> "$STUB_LOG"
-      mkdir -p "$1/Polaris.app"
-      cp packaging/macos-dmg-open-guide.txt "$1/README First.txt"
+      if [ -n "$staged_source" ]; then
+        cp -Rp "$staged_source/." "$1/"
+      else
+        cp -Rp "$FIXTURE_APP" "$1/Polaris.app"
+        ln -s "$STUB_APPLICATIONS_TARGET" "$1/Applications"
+        cp packaging/macos-dmg-open-guide.txt "$1/README First.txt"
+      fi
       [ "$STUB_BAD_GUIDE" = 0 ] || printf corrupted > "$1/README First.txt" ;;
     detach)
       printf 'detach:%s\n' "$2" >> "$STUB_LOG"
       if [ "$STUB_DETACH_FAIL" != 0 ] || { [ "$STUB_DETACH_FAIL_ONCE" = 1 ] && [ "$(grep -c '^detach:' "$STUB_LOG")" = 1 ]; }; then
         echo 'hdiutil stub: detach failed (22)' >&2
         return 22
-      fi ;;
+      fi
+      rm -rf "$2/Polaris.app" "$2/Applications" "$2/README First.txt" ;;
     *) return 23 ;;
   esac
+}
+ditto() { cp -Rp "$1" "$2"; }
+lipo() {
+  [ "$1" = -archs ] && [ -f "$2" ] || return 27
+  printf '%s\n' "$STUB_ARCH"
 }
 osascript() {
   cat > "$STUB_APPLESCRIPT"
@@ -113,7 +134,13 @@ function runGuideStep(name, options = {}) {
   try {
     const bundle = join(root, 'target/fixture-target/release/bundle/dmg');
     mkdirSync(bundle, { recursive: true });
-    for (let n = 0; n < (options.images ?? 1); n++) writeFileSync(join(bundle, `${n}.dmg`), 'fixture');
+    const app = join(bundle, '../macos/Polaris.app');
+    mkdirSync(join(app, 'Contents/MacOS'), { recursive: true });
+    writeFileSync(join(app, 'Contents/MacOS/polaris'), 'first Cargo App', { mode: 0o755 });
+    const images = options.images ?? (name === guideSteps[0] ? 0 : 1);
+    for (let n = 0; n < images; n++) writeFileSync(join(bundle, `${n}.dmg`), 'fixture');
+    mkdirSync(join(root, 'app'));
+    writeFileSync(join(root, 'app/product.json'), read('app/product.json'));
     mkdirSync(join(root, 'packaging'));
     writeFileSync(join(root, 'packaging/macos-dmg-open-guide.txt'), guide);
     mkdirSync(join(root, 'scripts'));
@@ -127,8 +154,9 @@ function runGuideStep(name, options = {}) {
     const result = spawnSync('bash', ['-c', `${stubCommands}\n${guideStep(name)}`], {
       cwd: root, encoding: 'utf8', env: { ...process.env, TMPDIR: `${root}/`, STUB_LOG: log,
         STUB_ATTACH_FAIL: '0', STUB_BAD_GUIDE: '0', STUB_DETACH_FAIL: '0', STUB_DETACH_FAIL_ONCE: '0', STUB_SCRIPT_FAIL_ON: '0', STUB_CODESIGN_FAIL: '0',
-        STUB_IMAGE_BYTES: '41943057',
-        STUB_APPLESCRIPT: join(root, 'script.applescript'), STUB_LAYOUT: name === guideSteps[0] ? '330,330' : '330,330;500', ...options.env },
+        STUB_IMAGE_BYTES: '41943057', STUB_ARCH: 'arm64', STUB_APPLICATIONS_TARGET: '/Applications', FIXTURE_APP: app,
+        STUB_APPLESCRIPT: join(root, 'script.applescript'),
+        STUB_LAYOUT: name === guideSteps[0] ? '330,330;180,170;480,170' : '330,330;500;180,170;480,170', ...options.env },
     });
     assert.ifError(result.error);
     return { ...result, calls: readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) };
@@ -146,7 +174,8 @@ function assertOwnMountCleanup(result) {
 
 test('guide shell failures stop the pipeline and clean only the current owned mount, including the second image', { skip: !posix }, () => {
   for (const name of guideSteps) {
-    const result = runGuideStep(name, { images: 2, env: { STUB_SCRIPT_FAIL_ON: '2' } });
+    const secondImage = name === guideSteps[1];
+    const result = runGuideStep(name, { images: secondImage ? 2 : 0, env: { STUB_SCRIPT_FAIL_ON: secondImage ? '2' : '1' } });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /Finder stub: close event failed \(-1708\)/);
     assertOwnMountCleanup(result);
@@ -166,6 +195,7 @@ test('successful guide shell steps keep positioning, seal/strict verification an
     if (name === guideSteps[0]) {
       const seal = result.calls.findIndex((line) => line.startsWith('codesign:--force --deep --sign'));
       assert.ok(nested < seal && seal < strict);
+      assert.deepEqual(result.calls.filter((line) => /^(create|convert):/.test(line)), ['create:UDRW', 'convert:UDZO']);
       assert.equal(result.calls.at(-1), 'convert:UDZO');
     } else {
       assert.ok(strict < nested);
@@ -294,7 +324,8 @@ test('native x64 seal needs rewrite space and preserves frozen resources with de
 test('layout, nested-code, signature and full-guide failures retain their gates and owned-mount cleanup', { skip: !posix }, () => {
   for (const name of guideSteps) {
     for (const env of [{ STUB_LAYOUT: '1,2;499' }, { STUB_NESTED_FAIL: '1' }, { STUB_CODESIGN_FAIL: '1' },
-      ...(name === guideSteps[1] ? [{ STUB_LAYOUT: '330,330;499' }, { STUB_BAD_GUIDE: '1' }] : [])]) {
+      ...(name === guideSteps[1] ? [{ STUB_LAYOUT: '330,330;499;180,170;480,170' }, { STUB_BAD_GUIDE: '1' },
+        { STUB_APPLICATIONS_TARGET: '/wrong' }] : [])]) {
       const result = runGuideStep(name, { env });
       assert.notEqual(result.status, 0, JSON.stringify(env));
       assertOwnMountCleanup(result);
@@ -303,6 +334,14 @@ test('layout, nested-code, signature and full-guide failures retain their gates 
     const attachFailure = runGuideStep(name, { env: { STUB_ATTACH_FAIL: '1' } });
     assert.notEqual(attachFailure.status, 0);
     assert.equal(attachFailure.calls.filter((line) => line.startsWith('detach:')).length, 0);
+  }
+});
+
+test('the image producer and readonly verifier reject the wrong App slice', { skip: !posix }, () => {
+  for (const name of guideSteps) {
+    const result = runGuideStep(name, { env: { STUB_ARCH: 'x86_64' } });
+    assert.notEqual(result.status, 0);
+    assert.ok(!result.calls.some((line) => /^(create|convert|codesign):/.test(line)));
   }
 });
 

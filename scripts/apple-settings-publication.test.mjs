@@ -9,6 +9,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildInfo, container } from './apple-carrier.mjs';
 import { nativeTunCompilerResponse, sdkHeaderContracts } from './mobile-core/apple-admission.mjs';
+import { verifyAppleExecutableTarget } from './mobile-core/mobile-consumption.mjs';
 
 function appleMachHeader(filetype, commands) {
   const header = Buffer.alloc(32);
@@ -149,7 +150,36 @@ test('Apple raw executable receipts pin opaque signature bytes only inside the o
   assert.throws(() => container(executable), /code signature outside unique __LINKEDIT segment/);
 });
 
-test('only the arm64 iOS device host may weak-link the exact system MarketplaceKit framework', () => {
+test('QuickControls Mach-O matches the selected device or simulator and its own deployment version', () => {
+  const widgetMinimum = 19 << 16;
+  const appMinimum = (18 << 16) | (5 << 8);
+  const sdk = (27 << 16) | (2 << 8);
+  for (const [platform, bundlePlatform] of [[2, 'iPhoneOS'], [7, 'iPhoneSimulator']]) {
+    const version = Buffer.alloc(24);
+    for (const [index, word] of [0x32, version.length, platform, widgetMinimum, sdk].entries()) {
+      version.writeUInt32LE(word, index * 4);
+    }
+    const executable = Buffer.concat([appleMachHeader(2, [version]), version]);
+    const info = { UIDeviceFamily: [1, 2], CFBundleSupportedPlatforms: [bundlePlatform], MinimumOSVersion: '19.0' };
+    const expected = { cpu: 0x100000c, platform, sdk, bundlePlatform };
+    const verify = (raw, bundle = info) => verifyAppleExecutableTarget('quickControls', bundle, container(raw), expected);
+    assert.doesNotThrow(() => verify(executable));
+    assert.throws(() => verify(executable, { ...info, MinimumOSVersion: '18.5' }), /native platform\/deployment\/SDK differs/);
+    assert.throws(() => verifyAppleExecutableTarget('app', info, container(executable), { ...expected, minimum: appMinimum }),
+      /device carrier scope differs/);
+    for (const [offset, value] of [[40, platform === 2 ? 7 : 2], [48, sdk - 1]]) {
+      const wrong = Buffer.from(executable);
+      wrong.writeUInt32LE(value, offset);
+      assert.throws(() => verify(wrong), /native platform\/deployment\/SDK differs/);
+    }
+    const intel = Buffer.from(executable);
+    intel.writeUInt32LE(0x1000007, 4);
+    intel.writeUInt32LE(3, 8);
+    assert.throws(() => verify(intel), /selected thin MH_EXECUTE/);
+  }
+});
+
+test('Apple weak framework links match the system path and the consuming target', () => {
   const marketplaceKit = '/System/Library/Frameworks/MarketplaceKit.framework/MarketplaceKit';
   const weakLoad = 0x80000018;
   const executable = ({ name = marketplaceKit, command = weakLoad, platform = 2, filetype = 2 } = {}) => {
@@ -167,6 +197,11 @@ test('only the arm64 iOS device host may weak-link the exact system MarketplaceK
   };
   const host = { iosDeviceHost: true };
   const parse = (raw, options) => container(raw, undefined, options);
+  const uiKit = '/System/Library/Frameworks/UIKit.framework/UIKit';
+  const quick = { iosQuickControls: true };
+  assert.equal(parse(executable({ name: uiKit, platform: 7 }), quick).loadCommands[0].weak, true);
+  assert.throws(() => parse(executable({ name: uiKit }), host), /observed system Swift library/);
+  assert.throws(() => parse(executable({ name: '@rpath/UIKit.framework/UIKit' }), quick), /observed system Swift library/);
   const [observed] = parse(executable(), host).loadCommands;
   assert.equal(observed.name, marketplaceKit);
   assert.equal(observed.weak, true);
@@ -397,7 +432,7 @@ test('Apple SDK header command admits exact original observations and fails clos
 });
 
 
-const read = name => readFileSync(new URL(`../src-tauri/gen/apple/PacketTunnel/${name}.swift`, import.meta.url), 'utf8');
+const read = name => readFileSync(new URL(`../app/mobile/apple/PacketTunnel/${name}.swift`, import.meta.url), 'utf8');
 const platform = read('TunnelPlatform');
 const lifecycle = read('TunnelLifecycle');
 const provider = read('PacketTunnelProvider');
@@ -583,8 +618,8 @@ test('native bridge retains real NE callbacks and PacketTunnel consumes the comp
   assert.match(platform, /Darwin\.close\(custody\)/);
   assert.doesNotMatch(platform, /Darwin\.close\(original\)/);
 
-  const project = readFileSync(new URL('../src-tauri/gen/apple/project.yml', import.meta.url), 'utf8');
-  const pbx = readFileSync(new URL('../src-tauri/gen/apple/polaris.xcodeproj/project.pbxproj', import.meta.url), 'utf8');
+  const project = readFileSync(new URL('../app/mobile/apple/project.yml', import.meta.url), 'utf8');
+  const pbx = readFileSync(new URL('../app/mobile/apple/polaris.xcodeproj/project.pbxproj', import.meta.url), 'utf8');
   for (const text of [project, pbx]) {
     assert.match(text, /OTHER_SWIFT_FLAGS/);
     assert.ok(text.includes('@$(DERIVED_FILE_DIR)/PolarisNativeTunCompiler.args'));

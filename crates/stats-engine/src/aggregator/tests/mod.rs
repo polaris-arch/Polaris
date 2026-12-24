@@ -435,6 +435,35 @@ fn signature_does_not_mutate_input_order() {
 
 // ── StatsAggregator 状态机 ──
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[test]
+fn desktop_connection_detail_is_bounded_shared_and_absent_from_legacy_json() {
+    let raw = SingBoxConnection {
+        id: "native-1".into(),
+        inbound: "界".repeat(300),
+        outbound: "selected".into(),
+        network: "udp".into(),
+        protocol: "dns".into(),
+        ip_version: 6,
+        ..Default::default()
+    };
+    let entry = trim_connection(&raw);
+    let cloned = entry.clone();
+    let detail = entry.native_detail.as_ref().unwrap();
+    assert!(Arc::ptr_eq(detail, cloned.native_detail.as_ref().unwrap()));
+    assert!(detail.inbound.as_ref().unwrap().len() <= CONNECTION_KIND_MAX_BYTES);
+    assert_eq!(detail.protocol.as_deref(), Some("dns"));
+    assert_eq!(detail.outbound.as_deref(), Some("selected"));
+    assert_eq!(detail.ip_version, Some(6));
+    let json = serde_json::to_value(&entry).unwrap();
+    assert_eq!(json["metadata"]["network"], "udp");
+    assert!(!json.to_string().contains("selected"));
+    assert!(serde_json::from_value::<ConnectionEntry>(json)
+        .unwrap()
+        .native_detail
+        .is_none());
+}
+
 fn raw_conn(id: &str, created_at: i64, up: i64, down: i64, chain: &str) -> SingBoxConnection {
     SingBoxConnection {
         id: id.to_string(),
@@ -606,6 +635,36 @@ fn new_event_adds_to_conn_map() {
     assert_eq!(agg.entries().len(), 1);
     assert_eq!(agg.entries()[0].id, "c1");
     assert_eq!(agg.entries()[0].upload, Some(10));
+}
+
+#[test]
+fn recent_entries_respect_budget_and_follow_the_current_census() {
+    let mut agg = StatsAggregator::new();
+    agg.on_connection_events(
+        &SingBoxConnectionEvents {
+            reset: true,
+            events: vec![new_ev("first"), new_ev("second"), new_ev("third")],
+        },
+        0,
+    );
+    let ids = |entries: Vec<ConnectionEntry>| {
+        entries
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(agg.recent_entries(2)), ["third", "second"]);
+    assert!(agg.recent_entries(0).is_empty());
+    assert_eq!(ids(agg.entries()), ["first", "second", "third"]);
+
+    agg.on_connection_events(
+        &SingBoxConnectionEvents {
+            reset: true,
+            events: vec![new_ev("replacement")],
+        },
+        0,
+    );
+    assert_eq!(ids(agg.recent_entries(2)), ["replacement"]);
 }
 
 #[test]

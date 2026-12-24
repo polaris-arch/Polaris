@@ -18,15 +18,9 @@ fn restricted_serializes_lowercase() {
     assert_eq!(back, UnlockStatus::Restricted);
 }
 
-/// 顺序契约：上线集必须**逐一等于**前端 `ENABLED_SERVICE_IDS` 全序列
-/// （= `SERVICE_IDS` 去掉 `PENDING_CALIBRATION_SERVICE_IDS`）。
-///
-/// **射程边界（务必读）**：下面的期望值是前端数组的**硬编码副本**，故本测只锁「改了 Rust 忘了改
-/// 前端」这一个方向。反方向（只改前端、Rust 不动）本测**看不见** —— 由
-/// `ui/src/contracts/unlock-detection.test.ts` 锁住：那条 vitest 直接读本文件源码解析 `ALL` /
-/// `PENDING_CALIBRATION` 再与前端三个数组比对。两条合起来才是双向锁；删掉任一条就有一个方向裸奔。
+/// 固定上线服务的探测顺序及范围。
 #[test]
-fn service_ids_order_matches_frontend() {
+fn enabled_service_ids_keep_the_probe_order() {
     let got: Vec<&str> = ServiceId::ALL.iter().map(|s| s.as_str()).collect();
     assert_eq!(
         got,
@@ -34,14 +28,13 @@ fn service_ids_order_matches_frontend() {
     );
 }
 
-/// 上线集 ⊎ 停飞集 == 前端 `SERVICE_IDS` 全集（无重叠、无遗漏）。
+/// 已实现的服务恰好出现在上线或待标定集合之一。
 ///
 /// 守的是「服务被**静默**弄丢」：某个 id 既不在 `ALL` 也不在 `PENDING_CALIBRATION`，
 /// 就成了有 checker 有单测、却谁也不知道它没上线的孤儿。
 #[test]
-fn shipped_plus_pending_covers_frontend_service_ids() {
-    // ui/src/contracts/unlock-detection.ts::SERVICE_IDS（已实现全集，含停飞项）
-    const FRONTEND: &[&str] = &[
+fn enabled_and_pending_cover_implemented_service_ids() {
+    const IMPLEMENTED: &[&str] = &[
         "chatgpt", "claude", "gemini", "grok", "netflix", "disney", "tiktok", "spotify",
     ];
     for pending in ServiceId::PENDING_CALIBRATION {
@@ -57,9 +50,9 @@ fn shipped_plus_pending_covers_frontend_service_ids() {
         .map(|s| s.as_str())
         .collect();
     got.sort_unstable();
-    let mut want = FRONTEND.to_vec();
+    let mut want = IMPLEMENTED.to_vec();
     want.sort_unstable();
-    assert_eq!(got, want, "上线集+停飞集 必须等于前端 SERVICE_IDS 全集");
+    assert_eq!(got, want, "上线集和待标定集应覆盖全部已实现服务");
 }
 
 /// `Grok`/`Tiktok` 字面量契约：前端是 `'grok'` / `'tiktok'`（非 `'xai'` / `'tikTok'`）——
@@ -77,34 +70,15 @@ fn grok_and_tiktok_serialize_lowercase() {
     assert_eq!(ServiceId::Tiktok.as_str(), "tiktok");
 }
 
-/// 后端上线集必须是前端 `SERVICE_IDS` 的**子序列**（顺序一致、无多余项）——防未来加服务时序漂移；
-/// 停飞集摘出后仍成立（子序列 ≠ 全等，正是「少几项但不许乱序」这条约束）。
-#[test]
-fn service_ids_are_subsequence_of_frontend() {
-    const FRONTEND: &[&str] = &[
-        "chatgpt", "claude", "gemini", "grok", "netflix", "disney", "tiktok", "spotify",
-    ];
-    let mut fe = FRONTEND.iter();
-    for id in ServiceId::ALL {
-        assert!(
-            fe.any(|f| *f == id.as_str()),
-            "{} 不在前端 SERVICE_IDS 中或顺序错乱",
-            id.as_str()
-        );
-    }
-}
-
 #[test]
 fn result_skip_none_region() {
     let json = serde_json::to_string(&UnlockResult::timeout()).unwrap();
     assert_eq!(json, "{\"status\":\"timeout\"}");
 }
 
-/// 前端契约门：快照/进度序列化**必须**是 camelCase（前端读 `checkedAt`/`notReady`/
-/// `lowConfidence`/`serviceId`）。删掉 `#[serde(rename_all="camelCase")]` → 本测试转红。
-/// 这是「接了就亮」的地基：键不对前端拿到 undefined，UI 静默不显（比报错更隐蔽）。
+/// 快照保留既有的 camelCase JSON 字段。
 #[test]
-fn snapshot_and_progress_serialize_camel_case_for_frontend_contract() {
+fn snapshot_serializes_camel_case() {
     let mut snap = UnlockSnapshot::all_timeout();
     snap.checked_at = Some(42);
     snap.low_confidence = Some(true);
@@ -123,21 +97,7 @@ fn snapshot_and_progress_serialize_camel_case_for_frontend_contract() {
         bv.get("blockedReason").and_then(|x| x.as_str()),
         Some("proxy-not-running")
     );
-    assert!(bv.get("notReady").is_some(), "前端读 notReady");
-
-    let prog = UnlockProgress {
-        service_id: "chatgpt".into(),
-        result: UnlockResult::new(UnlockStatus::Ok),
-    };
-    let pv: serde_json::Value = serde_json::to_value(&prog).unwrap();
-    assert_eq!(
-        pv.get("serviceId").and_then(|x| x.as_str()),
-        Some("chatgpt")
-    );
-    assert!(
-        pv.get("service_id").is_none(),
-        "进度键须 serviceId（非 service_id）"
-    );
+    assert!(bv.get("notReady").is_some(), "快照使用 notReady");
 }
 
 #[test]

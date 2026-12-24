@@ -1,0 +1,11 @@
+[package]
+name = "polaris-slint-core-smoke"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+polaris-singbox-grpc = { path = "../../../crates/singbox-grpc" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net", "io-util"] }

@@ -181,9 +181,9 @@ where
 /// - client 的 `read_until_timeout` 逐字节吐出预置响应。
 ///
 /// 不开真 socket —— 满足「不触碰宿主」纪律。
-// 跨 crate 测试替身：`#[cfg(test)]` 不跨 crate 传播（src-tauri 编译本 crate 时 `test` 恒为 off），
+// 跨 crate 测试替身：`#[cfg(test)]` 不跨 crate 传播（app 编译本 crate 时 `test` 恒为 off），
 // 故走 `test-utils` feature —— 消费方在 [dev-dependencies] 里开它。生产构建两条件皆假 ⇒ 不进产物。
-// 消费点：src-tauri/src/runtime/helper.rs 的 stop_test_client（cfg(test)）。
+// 消费点：app/src/runtime/helper.rs 的 stop_test_client（cfg(test)）。
 #[cfg(any(test, feature = "test-utils"))]
 #[derive(Debug, Default)]
 pub struct MockStream {

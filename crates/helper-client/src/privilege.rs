@@ -10,27 +10,12 @@
 //! - **Linux**：`pkexec /bin/bash <script>`（弹一次 polkit 密码框）。
 //!   （`PlatformPrivilegeService.ts:162`）
 //!
-//! ### Linux：deb 包必须声明 pkexec 依赖（2026-08-05 补）
-//!
-//! `pkexec` 不是基础系统组件，精简发行版 / server 镜像上可能没有 —— 缺了它这条提权腿直接失败，
-//! 用户看到的是「提权助手安装失败」而不是「缺依赖」。`tauri.conf.json` 的
-//! `bundle.linux.deb.recommends` 已加 `"pkexec | policykit-1"`。
-//!
-//! [用 `recommends` 不用 `depends`：没有 pkexec 时应用仍可用（系统代理 / 手动代理模式照常），
-//! 只是 TUN 与 helper 装不了；`depends` 会让这类用户**装都装不上**，比降级更糟。apt 默认安装
-//! Recommends，正常桌面用户拿到的效果与 depends 一致。与 上游 `electron-builder.json` 的
-//! `deb.recommends: policykit-1` 同强度]
-//!
-//! [写成 `pkexec | policykit-1` 而非单一包名：Debian 12 / Ubuntu 23.04 起 `policykit-1` 已拆成
-//! `polkitd` + `pkexec`，只写 `policykit-1` 在新发行版上会指向一个可能不存在的过渡包；只写
-//! `pkexec` 又在 Ubuntu 22.04（本仓的构建基线）上不存在。`|` 是 Debian 控制字段的择一依赖语法，
-//! Tauri 的 deb bundler 只做字符串拼接，原样透传]
+//! Linux 的 DEB 在 `app/product.json` 中建议安装 `pkexec | policykit-1`，兼顾拆包前后的发行版。
+//! 没有 pkexec 时无法通过此路径安装助手，系统代理和手动代理仍可使用。
 //!
 //! ## 纯逻辑决策
 //!
-//! 本模块**只决定用哪种机制 + 构造命令 argv**，**不执行**（执行需 spawn / 权限，属宿主操作）。
-//! 决策结果 [`Escalation`] 是 argv + 用户取消判定 —— 上层（Tauri 主进程 / 测试）拿 argv 自行 spawn，
-//! 或注入 [`Executor`](crate::privilege) trait mock。这样本模块零宿主依赖、可在 Linux 上测 macOS 决策。
+//! [`Escalation`] 给出命令参数和用户取消的判定。调用方负责执行，测试可以注入 `Executor`。
 //!
 //! ## 移植纪律
 //!

@@ -18,7 +18,7 @@ export const TESTS = Object.freeze([
 ]);
 
 const CONTRACT_MANIFESTS = Object.freeze({
-  'polaris': 'src-tauri/Cargo.toml',
+  'polaris': 'app/Cargo.toml',
 });
 
 const demand = (ok, message) => { if (!ok) throw Error(message); };
@@ -68,11 +68,11 @@ export function selectExecutable(messages, metadata, root, packageName = 'polari
 }
 
 export function selectNativeExecutable(messages, metadata, root) {
-  const packages=metadata.packages.filter((p)=>p.name==='polaris' && resolve(p.manifest_path)===join(root,'src-tauri/Cargo.toml'));
+  const packages=metadata.packages.filter((p)=>p.name==='polaris' && resolve(p.manifest_path)===join(root,'app/Cargo.toml'));
   demand(packages.length===1,'Expected current App package');
   const pkg=packages[0];
   const targets=pkg.targets.filter((t)=>t.name==='native-admission-verifier' && t.kind.length===1 && t.kind[0]==='bin'
-    && resolve(t.src_path)===join(root,'src-tauri/src/bin/native-admission-verifier.rs'));
+    && resolve(t.src_path)===join(root,'app/src/bin/native-admission-verifier.rs'));
   demand(targets.length===1,'Expected reviewed production verification binary');
   const rows=messages.filter((m)=>m.reason==='compiler-artifact' && m.package_id===pkg.id && m.profile?.test===false && m.profile?.debug_assertions===true
     && m.target?.name===targets[0].name && JSON.stringify(m.target.kind)===JSON.stringify(targets[0].kind)

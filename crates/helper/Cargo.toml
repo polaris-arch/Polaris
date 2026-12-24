@@ -46,7 +46,7 @@ polaris-log-budget = { path = "../log-budget" }
 # 仅 platform::macos 的 #[cfg(target_os = "macos")] 门内代码使用 —— 编 linux/windows 时不参与解析。
 [target.'cfg(target_os = "macos")'.dependencies]
 # Strict migration plist parsing reuses already locked workspace packages.
-plist = "=1.10.5"
+plist = "=1.11.0"
 serde.workspace = true
 serde_json.workspace = true
 nix = { version = "0.32", features = ["dir", "fs", "poll", "process", "signal", "socket", "user"] }
@@ -110,7 +110,7 @@ windows-sys = { version = "0.101", features = [
 polaris-system-integration = { path = "../system-integration" }
 
 [dev-dependencies]
-plist = "=1.10.5"
+plist = "=1.11.0"
 serde.workspace = true
 serde_json.workspace = true
 polaris-helper-client = { path = "../helper-client", features = ["test-utils"] }

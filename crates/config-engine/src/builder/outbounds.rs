@@ -541,7 +541,7 @@ pub fn build_outbounds_with_runtime_bindings(
         // ── 自定义协议（逃生舱）：两条腿共用一条形状判据 ────────────────────────────────
         //
         // 判据 = `custom_outbound_type`，与 C10「测试内核兼容性」按钮
-        // （`src-tauri/src/commands/proxy.rs::validate_probe_outbound`）**同一个谓词**：按钮把用户
+        // （`app/src/commands/proxy.rs::validate_probe_outbound`）**同一个谓词**：按钮把用户
         // JSON 原样送 `sing-box check`，生成路径把同一份 JSON 原样下发；判据分叉 = 按钮报 ok 而真
         // 起核时那份配置根本不是同一个东西。
         //

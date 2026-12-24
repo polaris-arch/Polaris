@@ -6,7 +6,7 @@
 
 [![release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris%2Freleases%2Flatest&query=%24.tag_name&style=flat-square&color=0E98A4&label=release)](https://github.com/polaris-arch/Polaris/releases/latest)
 [![sing-box](https://img.shields.io/badge/sing--box-1.15-0E98A4?style=flat-square)](https://github.com/polaris-arch/sing-box-polaris)
-[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android-0E98A4?style=flat-square)](#安装)
+[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS-0E98A4?style=flat-square)](ui/slint/README.md)
 [![license](https://img.shields.io/badge/license-MIT-0E98A4?style=flat-square)](LICENSE)
 [![stars](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris&query=%24.stargazers_count&style=flat-square&color=0E98A4&label=stars)](https://github.com/polaris-arch/Polaris/stargazers)
 
@@ -15,6 +15,8 @@
 **Polaris（北极星）** 是一款基于 [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) 的跨平台代理客户端。管理节点和订阅，按规则分流，并查看连接、出口和实时流量。
 
 [发布与下载](https://github.com/polaris-arch/Polaris/releases) · [桌面与 Android 构建](docs/build-and-package.md) · [iOS / iPadOS 自行签名](docs/ios-source-build.md) · [使用排障](docs/troubleshooting.md)
+
+> **当前源码**采用 [Slint 和 Skia](ui/slint/README.md) 构建 Windows、macOS、Linux、Android 和 iOS 界面。各平台正分项验证。已发布版本的界面和功能以对应的发布说明和安装包为准。
 
 ## 获取 Polaris
 
@@ -28,58 +30,6 @@
 | Android | ARM64、ARMv7 或通用 APK（两种 ARM 架构，不含 x86） |
 | iOS / iPadOS | 自行构建和签名；不提供公开 IPA |
 
-## 界面预览
-
-### 桌面端
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/home.webp">
-  <img src="docs/screenshots/zh-CN/light/home.webp" alt="桌面首页">
-</picture>
-
-<details>
-<summary>更多桌面界面</summary>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/nodes.webp">
-  <img src="docs/screenshots/zh-CN/light/nodes.webp" width="46%" alt="节点管理">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/rules.webp">
-  <img src="docs/screenshots/zh-CN/light/rules.webp" width="46%" alt="分流规则">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/connections.webp">
-  <img src="docs/screenshots/zh-CN/light/connections.webp" width="46%" alt="实时连接">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/settings.webp">
-  <img src="docs/screenshots/zh-CN/light/settings.webp" width="46%" alt="设置">
-</picture>
-
-</details>
-
-### 移动端
-
-**Android 竖屏**
-
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/mobile-home.webp">
-  <img src="docs/screenshots/zh-CN/light/mobile-home.webp" width="30%" alt="移动首页">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/mobile-nodes.webp">
-  <img src="docs/screenshots/zh-CN/light/mobile-nodes.webp" width="30%" alt="节点与订阅">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/mobile-rules.webp">
-  <img src="docs/screenshots/zh-CN/light/mobile-rules.webp" width="30%" alt="分流规则">
-</picture>
-</p>
-
-截图由 Polaris 开发版前端使用示例数据渲染，随 GitHub 外观切换浅色或深色。
-
 ## 功能
 
 - **接管与分流**：TUN 接管；桌面支持系统代理和本地端口。提供智能、全局、直连模式和自定义分流规则。
@@ -88,7 +38,7 @@
 - **DNS 与配置**：支持 FakeIP、DoH / DoT、配置备份与恢复。
 
 <details>
-<summary>完整能力与协议</summary>
+<summary>功能与协议概览</summary>
 
 | 领域 | 能力 |
 |---|---|
@@ -101,7 +51,7 @@
 | 诊断 | 连接拓扑 · 实时日志 · 节点测速与进度 · 规则命中展示 · 流媒体与 AI 解锁检测 |
 | 运维 | 订阅管理 · 配置备份恢复与确认 · 隐私锁 · 桌面托盘驻留 |
 | 应用更新 | 正式版 / 测试版通道 · 可重新下载当前版本 · 安装包摘要校验与缺失提示 |
-| 桌面内存优化 | 启用自动轻量模式后，主窗口连续隐藏或最小化 10 分钟会释放主 WebView；统计、连接与日志按需订阅 |
+| 桌面内存优化 | 启用自动轻量模式且托盘可用时，主窗口连续隐藏或最小化约 10 分钟后释放界面内存。托盘和代理继续运行。 |
 
 <a id="tor-note"></a>
 
@@ -119,7 +69,7 @@
 
 ## 安装
 
-下载时如有 `SHA256SUMS`，请核对文件摘要。Windows 如缺少 WebView2，请安装[微软官方 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+下载时如有 `SHA256SUMS`，请核对文件摘要。
 
 ### macOS 首次安装
 
@@ -146,25 +96,30 @@ macOS 可能提示应用「已损坏」或「无法验证开发者」。未签�
 
 ### Windows 首次安装
 
-SmartScreen 提示时选择「更多信息」→「仍要运行」。
+遇到 SmartScreen 提示时，先按[安装排障说明](docs/troubleshooting.md)核对安装包的来源和完整性。
 
 ## 构建
 
 完整构建步骤、依赖与打包约定见[桌面与 Android](docs/build-and-package.md)、[iOS / iPadOS](docs/ios-source-build.md)及[移动内核与工具链](scripts/mobile-core/README.md)。iOS 自签需要具备 Network Extension 能力的 Apple Developer Program 账号和匹配的签名配置；免费 Personal Team 不适用。
 
+Android 版最低支持 API 26，iOS 和 iPadOS 版最低支持 18.5。
+
 ## 架构
 
+Rust 的 `AppRuntime` 管理配置、连接和运行状态。Slint 显示数据并接收操作，Skia 负责绘制。
+
 ```
-ui/          React + Zustand + Vite + Tailwind
-src-tauri/   Tauri 2 主进程
-crates/      domain crates（config-engine / core-supervisor / helper / updater / …）
-resources/   sing-box 内核 + libcronet（构建期拉取，不入库）
+ui/slint/                  Slint 界面、共享组件和交互测试
+ui/src/                    翻译、旗帜及契约测试数据
+app/                       Rust AppRuntime 与原生宿主
+crates/                    domain crates（config-engine / core-supervisor / helper / updater / …）
+resources/                 sing-box 内核 + libcronet（构建期拉取，不入库）
 ```
 
 桌面端（Windows / macOS / Linux）内核以 sidecar 子进程运行，经 gRPC 管理面通信。需要特权的 TUN 起核与系统接管委托三平台
 Rust helper；无需 helper 的 System Proxy 路径由应用侧 `system-integration` 直接管理并负责回滚。
 
-Android 将 libbox 载入应用进程，采用移动端 VPN 集成，不使用上述桌面 sidecar/helper 路径。
+Android 通过 `VpnService` 运行 libbox。iOS 由 UIKit 管理场景和系统控件，PacketTunnel 扩展运行 libbox，QuickControls 提供快捷操作。
 
 ## 文档
 
@@ -172,7 +127,7 @@ Android 将 libbox 载入应用进程，采用移动端 VPN 集成，不使用�
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | 当前分层、运行事务、DNS/路由、特权边界与大文件判定准则 |
 | [docs/build-and-package.md](docs/build-and-package.md) | 构建、持续集成、打包检查和更新包选择 |
-| [docs/troubleshooting.md](docs/troubleshooting.md) | MASQUE 兼容限制、首次安装提示、白屏 / 花屏 / GPU 崩溃排障 |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | MASQUE 兼容限制、首次安装提示、桌面显示排障 |
 
 ## 上游
 
@@ -180,13 +135,13 @@ Android 将 libbox 载入应用进程，采用移动端 VPN 集成，不使用�
 |---|---|
 | [sing-box-polaris（实际使用的 fork）](https://github.com/polaris-arch/sing-box-polaris) | 实际使用的内核 fork；冻结源码、版本及 sing-box-polaris 资产以所选构建清单为准 |
 | [sing-box（原始上游）](https://github.com/SagerNet/sing-box) | 原始上游项目与技术来源；保留致谢 |
-| [Tauri 2](https://github.com/tauri-apps/tauri) | 桌面运行时 |
+| [Slint](https://github.com/slint-ui/slint) · [Skia](https://skia.org/) | 原生应用界面 |
 | [cronet-go](https://github.com/SagerNet/cronet-go) | NaiveProxy 的 libcronet |
-| [sing-box-dashboard](https://github.com/SagerNet/sing-box-dashboard) | 内置面板 |
+| [sing-box-dashboard](https://github.com/SagerNet/sing-box-dashboard) | Core 提供的浏览器面板 |
 | [meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) | 规则集与地理数据（`.srs`） |
 
 各组件版权归其作者。以子进程 / 二进制形式集成的组件见 `NOTICE`；链进产物的源码级依赖
-（Tauri / React / 数百个 Rust crate）逐包登记在 `THIRD-PARTY-LICENSES.md`。
+（Slint / Skia / 数百个 Rust crate）逐包登记在 `THIRD-PARTY-LICENSES.md`。
 
 ## 适用范围与免责声明
 

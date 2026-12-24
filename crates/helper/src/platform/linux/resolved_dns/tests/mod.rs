@@ -421,7 +421,7 @@ fn resolvectl_runner_drains_output_larger_than_the_pipe_buffer() {
 /// 后来新增的同名调用。今天它仍然红得对，纯粹是因为定义恰好写在被守函数的下面——判据靠的是书写
 /// 顺序，把两个函数换个位置就静默失效。
 ///
-/// 形态与仓内既有的配平切块一致（`src-tauri/tests/windows_proxy_registry_write_order.rs` 的
+/// 形态与仓内既有的配平切块一致（`app/tests/windows_proxy_registry_write_order.rs` 的
 /// `unique_braced_scope`、`helper-client/src/connector/tests/set_read_timeout_gate.rs` 的 impl 块切片）。
 /// 在**净化过**的面上数花括号是词法安全的：注释与字符串字面量已整段抹成空格，会骗过计数器的那几类
 /// 花括号在这个面上根本不存在。
@@ -462,7 +462,7 @@ fn braced_block<'a>(masked: &'a str, anchor: &str) -> &'a str {
 ///
 /// 上一条行为门只有在输出真的越过管道容量时才红。把排空挪回 `try_wait` 之后、而调用的命令输出仍然
 /// 很小的改动它抓不住——那恰恰是本腿修复前的样子（靠「每次只回一行」侥幸不发作）。故再钉一条源码级
-/// 次序断言，让形态本身不能退回去。全仓同类站点由 `src-tauri/tests/subprocess_stdio_discipline.rs`
+/// 次序断言，让形态本身不能退回去。全仓同类站点由 `app/tests/subprocess_stdio_discipline.rs`
 /// 统一守，这一条让 helper crate 单独跑测时也带着判据。
 ///
 /// 取材先过 `mask_comments_and_strings`：本文件与被测文件的注释里都写着 `try_wait` 与 `drain`，

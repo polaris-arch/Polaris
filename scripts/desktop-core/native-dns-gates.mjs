@@ -24,7 +24,7 @@ const requireGate = (ok, message) => { if (!ok) throw Error(message); };
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 
 // A strict formal contract is selected only by committed manifest bytes.
-export function loadFormalGateSelection(root, manifest = JSON.parse(readFileSync(join(root, 'src-tauri/core-manifest.json')))) {
+export function loadFormalGateSelection(root, manifest = JSON.parse(readFileSync(join(root, 'app/core-manifest.json')))) {
   return loadReleaseContract(root, manifest);
 }
 
@@ -47,7 +47,7 @@ export function formalWorkflowContext(candidate, env = process.env) {
     workflowRef: env.GITHUB_WORKFLOW_REF, ref: env.GITHUB_REF };
 }
 export function formalGateContext(root, env = process.env, run = execFileSync) {
-  const manifest = JSON.parse(readFileSync(join(root, 'src-tauri/core-manifest.json')));
+  const manifest = JSON.parse(readFileSync(join(root, 'app/core-manifest.json')));
   const contract = loadFormalGateSelection(root, manifest);
   requireGate(contract, 'Committed strict upstream formal release required');
   const context = formalWorkflowContext(env.GITHUB_SHA, env);
@@ -60,7 +60,7 @@ export function formalGateContext(root, env = process.env, run = execFileSync) {
   'Formal App checkout differs or tracked source is dirty');
   const tree = String(run('git', ['rev-parse', 'HEAD^{tree}'], options)).trim();
   requireGate(/^[a-f0-9]{40}$/.test(tree), 'Actual formal App tree required');
-  for (const path of ['src-tauri/core-manifest.json', manifest.desktopRelease.contractPath])
+  for (const path of ['app/core-manifest.json', manifest.desktopRelease.contractPath])
     requireGate(String(run('git', ['show', `HEAD:${path}`], options)) === readFileSync(join(root, path), 'utf8'),
       'Formal source selection is not the committed checkout');
   return { ...context, tree, contractSha256: manifest.desktopRelease.contractSha256,
@@ -73,7 +73,7 @@ export function formalGateContext(root, env = process.env, run = execFileSync) {
 // run/finalize plan, not a subset of this before/after payload proof.
 export function verifyFormalGatePayloads(root, env = process.env) {
   const context = formalGateContext(root, env);
-  const manifest = JSON.parse(readFileSync(join(root, 'src-tauri/core-manifest.json')));
+  const manifest = JSON.parse(readFileSync(join(root, 'app/core-manifest.json')));
   const contract = loadReleaseContract(root, manifest), payloads = {};
   for (const [platform, item] of Object.entries(TARGETS)) {
     const receipt = verifyPackagedRelease(root, manifest, platform, join(root, item.core));

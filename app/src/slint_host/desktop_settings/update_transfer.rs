@@ -1,0 +1,433 @@
+//! Project existing update progress and admit explicit installation gestures.
+
+use std::cell::RefCell;
+use std::sync::{Arc, Mutex};
+
+use polaris_slint_desktop_surface::{Dashboard, DesktopSettingsAction, DesktopUpdateTransfer};
+use polaris_updater::popup::projection::PopupBody;
+use serde_json::Value;
+use tokio::runtime::Handle;
+
+use crate::i18n::Lang;
+use crate::response::ApiResponse;
+use crate::runtime::AppRuntime;
+use crate::slint_extras::{
+    update_install::{CurrentDownload, InstallOffer, Transfer},
+    update_popup::PopupHost,
+};
+use crate::tray::TrayUpdateCheckReceipt;
+
+use super::{core_info::CoreInfoView, locale_text, open, AboutLink, HelperView};
+
+#[derive(Clone)]
+struct Confirmation {
+    offer: InstallOffer,
+    advisory: String,
+    program_dir: String,
+}
+
+#[derive(Clone, Default)]
+enum Outcome {
+    #[default]
+    Empty,
+    Confirm(Confirmation),
+    ManualOpened,
+    Message(&'static str),
+}
+
+#[derive(Default)]
+struct State {
+    active: bool,
+    busy: bool,
+    progress_hidden: bool,
+    outcome: Outcome,
+}
+
+pub(super) struct UpdateView {
+    popup: Arc<PopupHost>,
+    executor: Handle,
+    state: Arc<Mutex<State>>,
+    shown: RefCell<Option<Transfer>>,
+    core: CoreInfoView,
+    helper: HelperView,
+}
+
+impl UpdateView {
+    pub(super) fn new(
+        popup: Arc<PopupHost>,
+        owner: Arc<AppRuntime>,
+        executor: Handle,
+        helper: HelperView,
+    ) -> Self {
+        Self {
+            popup,
+            core: CoreInfoView::new(owner, executor.clone()),
+            executor,
+            helper,
+            state: Default::default(),
+            shown: RefCell::default(),
+        }
+    }
+
+    pub(super) fn project(&self, ui: &Dashboard, active: bool, lang: Lang) {
+        self.core.sync(active.then(|| self.helper.core_revision()));
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        let changed = state.active != active;
+        state.active = active;
+        if !active {
+            if changed {
+                state.progress_hidden = false;
+                if matches!(state.outcome, Outcome::Confirm(_)) {
+                    state.outcome = Outcome::Empty;
+                }
+                self.shown.replace(None);
+                ui.set_desktop_update_transfer(Default::default());
+            }
+            return;
+        }
+        let transfer = self.popup.read_transfer();
+        let updated_package = self
+            .shown
+            .borrow()
+            .as_ref()
+            .is_some_and(|last| Some(last) != transfer.as_ref());
+        if updated_package
+            && !state.busy
+            && matches!(transfer, Some(Transfer::Downloading { .. }))
+            && matches!(state.outcome, Outcome::ManualOpened | Outcome::Message(_))
+        {
+            state.outcome = Outcome::Empty;
+        }
+        let mut model = project_model(lang, transfer.as_ref(), state.busy, &state.outcome);
+        let check_enabled = ui.get_update_check_enabled();
+        let checking = !model.visible && !check_enabled;
+        if checking {
+            model.visible = true;
+            model.status = locale_text(lang, "settings.about.checkingUpdate").into();
+        }
+        if checking || (model.download_active && matches!(state.outcome, Outcome::Empty)) {
+            model.progress_toggle = locale_text(
+                lang,
+                if state.progress_hidden {
+                    "settings.update.showProgress"
+                } else {
+                    "settings.update.hideProgress"
+                },
+            )
+            .into();
+            if state.progress_hidden {
+                model.status = locale_text(lang, "settings.update.backgroundProgress").into();
+                model.detail = Default::default();
+                model.percentage = -1;
+            }
+        } else {
+            state.progress_hidden = false;
+        }
+        model.core = self.core.model(lang);
+        drop(state);
+        let previous = ui.get_desktop_update_transfer();
+        if let (true, Some(runtime)) = (check_enabled, self.popup.runtime.upgrade()) {
+            let updater = runtime.updater();
+            let _ = updater.read_popup_frame(None, |frame| {
+                let PopupBody::Remind {
+                    version: Some(version),
+                    ..
+                } = frame.body
+                else {
+                    return;
+                };
+                let Some(notes) = updater.custody.read_release_notes(version, |body| {
+                    if previous.release_notes.as_str() == body {
+                        previous.release_notes.clone()
+                    } else {
+                        body.into()
+                    }
+                }) else {
+                    return;
+                };
+                if !model.visible {
+                    model.visible = true;
+                    model.status = locale_text(lang, "settings.update.foundNew").into();
+                }
+                let label = locale_text(lang, "settings.update.releaseNotes");
+                model.release_notes_label = format!("{label} · {version}").into();
+                model.release_notes = notes;
+            });
+        }
+        self.shown.replace(transfer);
+        if previous != model {
+            ui.set_desktop_update_transfer(model);
+        }
+    }
+
+    pub(super) fn intent(&self, action: DesktopSettingsAction) {
+        use DesktopSettingsAction::*;
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        if !state.active {
+            return;
+        }
+        if action == ToggleUpdateProgress {
+            state.progress_hidden = !state.progress_hidden;
+            return;
+        }
+        if action == CopyCoreDiagnostics {
+            self.core.copy_diagnostics(self.helper.core_revision());
+            return;
+        }
+        if state.busy {
+            return;
+        }
+        let operation = match action {
+            InstallUpdate => match self.shown.borrow().as_ref() {
+                Some(Transfer::Downloaded {
+                    offer: Some(offer), ..
+                }) => Operation::Install(offer.clone(), false),
+                _ => return,
+            },
+            ConfirmInstall => match &state.outcome {
+                Outcome::Confirm(confirmed) => Operation::Install(confirmed.offer.clone(), true),
+                _ => return,
+            },
+            CancelInstall if matches!(state.outcome, Outcome::Confirm(_)) => {
+                state.outcome = Outcome::Empty;
+                return;
+            }
+            ClearManualHandoff
+                if matches!(
+                    self.shown.borrow().as_ref(),
+                    Some(Transfer::ManualPending { .. })
+                ) =>
+            {
+                Operation::ClearManual
+            }
+            UpdateReleases => Operation::OpenReleases,
+            RedownloadCurrent
+                if !matches!(
+                    self.shown.borrow().as_ref(),
+                    Some(Transfer::Downloading { .. })
+                ) =>
+            {
+                Operation::Redownload
+            }
+            _ => return,
+        };
+        state.busy = true;
+        state.outcome = Outcome::Empty;
+        drop(state);
+        let popup = self.popup.clone();
+        let state = self.state.clone();
+        drop(self.executor.spawn(async move {
+            let outcome = run(&popup, operation).await;
+            if let Ok(mut state) = state.lock() {
+                state.busy = false;
+                if state.active || !matches!(outcome, Outcome::Confirm(_)) {
+                    state.outcome = outcome;
+                }
+            }
+        }));
+    }
+}
+
+enum Operation {
+    Install(InstallOffer, bool),
+    ClearManual,
+    OpenReleases,
+    Redownload,
+}
+
+async fn run(host: &Arc<PopupHost>, operation: Operation) -> Outcome {
+    match operation {
+        Operation::Install(offer, confirmed) => {
+            install_outcome(host.install_offer(offer.clone(), confirmed).await, offer)
+        }
+        Operation::ClearManual => {
+            if let Err(error) = host.clear_manual_handoff() {
+                log::warn!("desktop updater could not clear the portable handoff: {error}");
+                return Outcome::Message("settings.update.portableReminderClearFailed");
+            }
+            match host.check_for_update().await {
+                Ok(TrayUpdateCheckReceipt::PopupPresented) => Outcome::Empty,
+                Ok(TrayUpdateCheckReceipt::NoUpdate) => {
+                    Outcome::Message("settings.update.noUpdateAvailable")
+                }
+                Err(_) => Outcome::Message("settings.update.failed"),
+            }
+        }
+        Operation::Redownload => match host.redownload_current().await {
+            CurrentDownload::Downloaded => Outcome::Empty,
+            CurrentDownload::Unavailable => {
+                Outcome::Message("settings.update.reinstallUnavailable")
+            }
+            CurrentDownload::Failed => Outcome::Message("settings.update.failed"),
+        },
+        Operation::OpenReleases => {
+            match tokio::task::spawn_blocking(|| open(AboutLink::Releases)).await {
+                Ok(Ok(())) => Outcome::Empty,
+                _ => Outcome::Message("settings.about.openExternalFail"),
+            }
+        }
+    }
+}
+
+fn install_outcome(response: ApiResponse<Value>, offer: InstallOffer) -> Outcome {
+    if !response.success {
+        if let Some(error) = response.error {
+            log::warn!("desktop update not handed off: {error}");
+        }
+        return Outcome::Message(match response.code.as_deref() {
+            Some("installRestartRequired") => "settings.update.installRestartRequired",
+            Some("updateTrustRequired") => "settings.update.updateTrustRequired",
+            _ => "settings.update.failed",
+        });
+    }
+    let value = response.data.unwrap_or(Value::Null);
+    if value["requiresRedownload"] == true {
+        return Outcome::Message("settings.update.updateTrustRequired");
+    }
+    if value["awaitingManualInstall"] == true {
+        return Outcome::ManualOpened;
+    }
+    if value["needConfirm"] == true {
+        if let Some(
+            advisory @ ("debElevation"
+            | "windowsSmartScreen"
+            | "macosGatekeeper"
+            | "portableManualReplace"),
+        ) = value["advisory"].as_str()
+        {
+            return Outcome::Confirm(Confirmation {
+                offer,
+                advisory: advisory.into(),
+                program_dir: value["programDir"].as_str().unwrap_or_default().into(),
+            });
+        }
+    }
+    if value["ok"] == true {
+        Outcome::Empty
+    } else {
+        Outcome::Message("settings.update.failed")
+    }
+}
+
+fn project_model(
+    lang: Lang,
+    transfer: Option<&Transfer>,
+    busy: bool,
+    outcome: &Outcome,
+) -> DesktopUpdateTransfer {
+    let text = |key: &str| -> slint::SharedString { locale_text(lang, key).into() };
+    let mut model = DesktopUpdateTransfer {
+        percentage: -1,
+        busy,
+        ..Default::default()
+    };
+    if let Some(transfer) = transfer {
+        model.visible = true;
+        match transfer {
+            Transfer::Downloading {
+                version,
+                percentage,
+            } => {
+                model.status = text("settings.update.downloadingApp");
+                model.download_active = true;
+                if let Some(value) = percentage {
+                    model.percentage = i32::from(*value);
+                    model.detail = format!("{version}  {value}%").into();
+                } else {
+                    model.detail = version.as_str().into();
+                }
+            }
+            Transfer::Downloaded { version, offer } => {
+                model.status = text("settings.update.downloadDone");
+                model.detail = version.as_str().into();
+                if offer.is_some() {
+                    model.install = text("settings.update.restartAndInstall");
+                } else {
+                    model.detail = text("settings.update.updateTrustRequired");
+                    model.releases = text("mobileSettings.update.openReleases");
+                }
+            }
+            Transfer::ManualPending {
+                completion_unverified,
+                archive,
+                program_dir,
+            } => {
+                model.status = text(if *completion_unverified {
+                    "settings.update.portableCompletionUnknown"
+                } else {
+                    "settings.update.downloadedManual"
+                });
+                let steps = locale_text(lang, "settings.update.portableManualReplace")
+                    .replace("{{path}}", archive)
+                    .replace("{{dir}}", program_dir);
+                // The installer was already handed off. The first line is
+                // the explanation for opening folders from the earlier card.
+                let paths_and_steps = steps
+                    .split_once('\n')
+                    .map_or(steps.as_str(), |(_, rest)| rest);
+                model.detail = if *completion_unverified {
+                    let reminder =
+                        locale_text(lang, "settings.update.portableCompletionUnverified");
+                    format!("{reminder}\n{paths_and_steps}").into()
+                } else {
+                    paths_and_steps.into()
+                };
+                model.clear_handoff = text("settings.update.portableClearAndCheck");
+            }
+            Transfer::Failed => {
+                model.status = text("settings.update.downloadInterrupted");
+                model.releases = text("mobileSettings.update.openReleases");
+            }
+        }
+    }
+    match outcome {
+        Outcome::Empty => {}
+        Outcome::Confirm(confirmation) => {
+            let advisory = &confirmation.advisory;
+            model.visible = true;
+            model.install = Default::default();
+            if advisory == "portableManualReplace" {
+                model.status = text("settings.update.downloadedManual");
+                model.detail = locale_text(lang, "settings.update.portableManualReplace")
+                    .replace("{{path}}", confirmation.offer.archive_name())
+                    .replace("{{dir}}", &confirmation.program_dir)
+                    .into();
+                model.confirm = text("settings.update.portableQuitAndOpen");
+            } else {
+                let title = locale_text(lang, "settings.update.advisory.title")
+                    .replace("{{version}}", confirmation.offer.version());
+                let disconnect = locale_text(lang, "settings.update.advisory.disconnect");
+                let platform = locale_text(lang, &format!("settings.update.advisory.{advisory}"));
+                model.status = title.trim().into();
+                model.detail = format!("{disconnect}\n{platform}").into();
+                model.confirm = text("settings.update.advisory.continue");
+            }
+            model.cancel = text("common.cancel");
+        }
+        Outcome::ManualOpened => {
+            model.visible = true;
+            model.status = text("settings.update.manualInstallPending");
+            model.detail = text("settings.update.manualInstallerOpened");
+            model.install = Default::default();
+        }
+        Outcome::Message(key) => {
+            model.visible = true;
+            if model.status.is_empty() {
+                model.status = text(key);
+            } else {
+                model.detail = text(key);
+            }
+            if matches!(
+                *key,
+                "settings.update.updateTrustRequired" | "settings.update.installRestartRequired"
+            ) {
+                model.install = Default::default();
+            }
+        }
+    }
+    model
+}

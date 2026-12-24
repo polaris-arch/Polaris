@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标的固定白色背景，与 assets/branding/polaris-logo.svg 的磁贴对应。 -->
+<resources>
+    <color name="ic_launcher_background">#FFFFFF</color>
+</resources>

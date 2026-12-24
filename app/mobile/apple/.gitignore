@@ -1,0 +1,7 @@
+xcuserdata/
+build/
+Externals/
+Frameworks/
+
+# Native iOS resources materialized before formal link-input freeze.
+assets/

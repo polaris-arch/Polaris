@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { consumeRelease, recoverRelease, releasePlatforms } from './desktop-core/release-consumer.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const manifest = JSON.parse(readFileSync(join(ROOT, 'src-tauri/core-manifest.json'), 'utf8'));
+const manifest = JSON.parse(readFileSync(join(ROOT, 'app/core-manifest.json'), 'utf8'));
 try {
   const argv = process.argv.slice(2);
   if (argv.length === 1 && argv[0] === '--recover-release') {

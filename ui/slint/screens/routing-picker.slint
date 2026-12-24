@@ -1,0 +1,295 @@
+import { LineEdit, ListView } from "std-widgets.slint";
+import { Action } from "application-pages.slint";
+import { FormLabel } from "routing-editor.slint";
+import { SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export enum RoutingPickerAction {
+    open-processes, open-packages, open-sets, open-icons, preview-icon, open-resources,
+    search, toggle, commit, close, builtin, external, refresh, cancel-download, update-all,
+    all-sources, selected-only, open-resource-page,
+}
+
+export enum RoutingPickerSource { all, builtin, external }
+
+export struct RoutingPickerRow {
+    id: string,
+    label: string,
+    detail: string,
+    checked: bool,
+    available: bool,
+    source: RoutingPickerSource,
+    missing: bool,
+    thumbnail: bool,
+}
+
+export struct RoutingPickerData {
+    ticket: string,
+    target: string,
+    rule-condition-type: string,
+    title: string,
+    search: string,
+    placeholder: string,
+    status: string,
+    no-match: string,
+    close-label: string,
+    commit-label: string,
+    refresh-label: string,
+    builtin-label: string,
+    external-label: string,
+    all-sources-label: string,
+    selected-only-label: string,
+    selected-only-format: string,
+    source: RoutingPickerSource,
+    selected-only: bool,
+    resources-page-label: string,
+    resources-page-link: bool,
+    missing-references: string,
+    missing-references-format: string,
+    cancel-label: string,
+    external: bool,
+    busy: bool,
+    can-cancel: bool,
+    transfer: bool,
+    progress-id: string,
+    rows: [RoutingPickerRow],
+    visible-rows: [RoutingPickerRow],
+    thumbnail-gallery: bool,
+    thumbnail-first: int,
+    thumbnail-images: [image],
+    checked-count: int,
+    commit-empty: bool,
+    single-selection: bool,
+}
+
+export component RoutingPicker inherits SurfaceCard {
+    in property <RoutingPickerData> data;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback requested(RoutingPickerAction, string);
+    callback thumbnail-window(string, int, int);
+    in property <bool> thumbnails-active;
+    in property <length> thumbnail-clip-top;
+    in property <length> thumbnail-clip-bottom;
+    accessible-role: groupbox;
+    accessible-label: root.data.title;
+    preferred-height: layout.preferred-height;
+    max-height: layout.preferred-height;
+    layout := VerticalLayout {
+        alignment: start;
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        FormLabel {
+            text: root.data.title;
+            ink: root.ink;
+            rtl: root.rtl;
+            font-size: 17px * root.text-scale;
+        }
+        if root.data.all-sources-label != "": HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            for tab in 3: Action {
+                property <int> index: root.rtl ? 2 - tab : tab;
+                property <RoutingPickerSource> source: self.index == 1 ? RoutingPickerSource.builtin :
+                    self.index == 2 ? RoutingPickerSource.external : RoutingPickerSource.all;
+                label: self.index == 1 ? root.data.builtin-label :
+                    self.index == 2 ? root.data.external-label : root.data.all-sources-label;
+                enabled: !root.data.busy;
+                primary: root.data.source == self.source;
+                accessible-checkable: true;
+                accessible-checked: self.primary;
+                ink: root.ink;
+                elide: true;
+                text-scale: root.text-scale;
+                activated => {
+                    root.requested(self.index == 1 ? RoutingPickerAction.builtin :
+                        self.index == 2 ? RoutingPickerAction.external : RoutingPickerAction.all-sources, "");
+                }
+            }
+        }
+        if root.data.builtin-label != "" && root.data.all-sources-label == "": HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            for tab in 2: Action {
+                property <bool> is-external: (root.rtl ? 1 - tab : tab) == 1;
+                label: self.is-external ? root.data.external-label : root.data.builtin-label;
+                enabled: !root.data.busy;
+                primary: self.is-external == root.data.external;
+                ink: root.ink;
+                elide: true;
+                text-scale: root.text-scale;
+                activated => { root.requested(self.is-external ? RoutingPickerAction.external : RoutingPickerAction.builtin, ""); }
+            }
+        }
+        if root.data.placeholder != "": LineEdit {
+            height: max(36px, 34px * root.text-scale);
+            text: root.data.search;
+            placeholder-text: root.data.placeholder;
+            accessible-label: root.data.placeholder;
+            font-size: 13px * root.text-scale;
+            enabled: !root.data.busy;
+            edited(value) => { root.requested(RoutingPickerAction.search, value); }
+        }
+        if root.data.selected-only-label != "": Action {
+            label: root.data.selected-only-label;
+            enabled: !root.data.busy;
+            primary: root.data.selected-only;
+            accessible-checkable: true;
+            accessible-checked: self.primary;
+            text-scale: root.text-scale;
+            ink: root.ink;
+            elide: true;
+            activated => { root.requested(RoutingPickerAction.selected-only, ""); }
+        }
+        if root.data.status != "" || root.data.visible-rows.length == 0: FormLabel {
+            text: root.data.status != "" ? root.data.status : root.data.no-match;
+            ink: root.ink;
+            rtl: root.rtl;
+            text-scale: root.text-scale;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+        if root.data.missing-references != "": FormLabel {
+            text: root.data.missing-references;
+            ink: root.ink;
+            rtl: root.rtl;
+            color: root.ink.warn;
+            text-scale: root.text-scale;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+        if root.data.resources-page-link: Action {
+            label: root.data.resources-page-label;
+            text-scale: root.text-scale;
+            ink: root.ink;
+            elide: true;
+            activated => { root.requested(RoutingPickerAction.open-resource-page, ""); }
+        }
+        if root.data.thumbnail-gallery && !root.data.busy && root.data.visible-rows.length != 0: VerticalLayout {
+            property <string> query: root.data.search;
+            changed query => { gallery.content-y = 0px; }
+            property <string> displayed-window: root.thumbnails-active && gallery.first < gallery.end ?
+                root.data.ticket + "|" + gallery.first + "|" + gallery.end + "|" + root.data.search : "";
+            changed displayed-window => {
+                root.thumbnail-window("", 0, 0);
+                if self.displayed-window != "" {
+                    request-thumbnails.start();
+                    request-thumbnails.restart();
+                } else {
+                    request-thumbnails.stop();
+                }
+            }
+            init => { if self.displayed-window != "" { request-thumbnails.start(); } }
+            request-thumbnails := Timer {
+                running: false;
+                interval: 65ms;
+                triggered => {
+                    self.stop();
+                    if root.thumbnails-active && gallery.first < gallery.end {
+                        root.thumbnail-window(root.data.ticket, gallery.first, gallery.end);
+                    }
+                }
+            }
+            gallery := ListView {
+                height: min(200px * root.text-scale, root.data.visible-rows.length * self.row-height);
+                property <length> row-height: 42px * root.text-scale;
+                property <length> offset: -self.content-y;
+                // The page or keyboard can cover part of the list's own viewport.
+                property <length> clip-start: max(0px, root.thumbnail-clip-top - self.absolute-position.y);
+                property <length> clip-end: min(self.visible-height, root.thumbnail-clip-bottom - self.absolute-position.y);
+                property <int> first: max(0, floor((self.offset + self.clip-start) / self.row-height));
+                property <int> end: self.clip-start < self.clip-end && self.width > 0px ?
+                    min(root.data.visible-rows.length, ceil((self.offset + self.clip-end) / self.row-height)) : self.first;
+                for entry[index] in root.data.visible-rows: HorizontalLayout {
+                    height: gallery.row-height;
+                    padding-bottom: SharedDesign.sp-2;
+                    spacing: SharedDesign.sp-2;
+                    for column in 2: cell := Rectangle {
+                        property <bool> preview: (root.rtl ? 1 - column : column) == 0;
+                        property <int> slot: index - root.data.thumbnail-first;
+                        min-width: self.preview ? 28px * root.text-scale : 44px;
+                        max-width: self.preview ? self.min-width : gallery.width;
+                        horizontal-stretch: self.preview ? 0 : 1;
+                        if cell.preview && entry.thumbnail && cell.slot >= 0 && cell.slot < root.data.thumbnail-images.length: Image {
+                            source: root.data.thumbnail-images[cell.slot];
+                            width: parent.width;
+                            height: parent.height;
+                            image-fit: contain;
+                            accessible-role: none;
+                        }
+                        if !cell.preview: Action {
+                            width: parent.width;
+                            height: parent.height;
+                            label: entry.checked ? "✓  " + entry.label : entry.label;
+                            primary: entry.checked;
+                            accessible-checkable: true;
+                            accessible-checked: entry.checked;
+                            enabled: entry.available;
+                            ink: root.ink;
+                            elide: true;
+                            text-scale: root.text-scale;
+                            activated => { root.requested(RoutingPickerAction.toggle, entry.id); }
+                        }
+                        if cell.preview: TouchArea {
+                            enabled: entry.available;
+                            clicked => { root.requested(RoutingPickerAction.toggle, entry.id); }
+                        }
+                    }
+                }
+            }
+        }
+        if !root.data.thumbnail-gallery && root.data.visible-rows.length != 0: ListView {
+            height: min(200px, root.data.visible-rows.length * 48px) * root.text-scale;
+            for entry in root.data.visible-rows: VerticalLayout {
+                padding-bottom: SharedDesign.sp-2;
+                Action {
+                    label: entry.checked ? "✓  " + entry.label : entry.label;
+                    primary: entry.checked;
+                    enabled: entry.available && !root.data.busy;
+                    ink: root.ink;
+                    elide: true;
+                    text-scale: root.text-scale;
+                    activated => { root.requested(RoutingPickerAction.toggle, entry.id); }
+                }
+                if entry.detail != "": FormLabel {
+                    text: entry.detail;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                    color: root.ink.fg-dim;
+                    overflow: elide;
+                    wrap: no-wrap;
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: SharedDesign.sp-2;
+            if root.data.refresh-label != "": Action {
+                label: root.data.refresh-label;
+                enabled: !root.data.busy;
+                ink: root.ink;
+                elide: true;
+                text-scale: root.text-scale;
+                activated => { root.requested(RoutingPickerAction.refresh, ""); }
+            }
+            if root.data.can-cancel: Action {
+                label: root.data.cancel-label;
+                ink: root.ink;
+                elide: true;
+                text-scale: root.text-scale;
+                activated => { root.requested(RoutingPickerAction.cancel-download, ""); }
+            }
+            HorizontalLayout {
+                spacing: SharedDesign.sp-2;
+                for button in (root.data.commit-label == "" ? 1 : 2): Action {
+                    property <bool> is-commit: root.data.commit-label != "" && (root.rtl ? 1 - button : button) == 1;
+                    label: self.is-commit ? root.data.commit-label + (root.data.checked-count == 0 ? "" : " (" + root.data.checked-count + ")") : root.data.close-label;
+                    enabled: !root.data.busy && (!self.is-commit || root.data.commit-empty || root.data.checked-count > 0);
+                    primary: self.is-commit;
+                    ink: root.ink;
+                    elide: true;
+                    text-scale: root.text-scale;
+                    activated => { root.requested(self.is-commit ? RoutingPickerAction.commit : RoutingPickerAction.close, ""); }
+                }
+            }
+        }
+    }
+}

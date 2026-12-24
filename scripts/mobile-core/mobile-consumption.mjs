@@ -9,7 +9,7 @@ import { APPLE, ROOT, appleVersionRaw, demand, equal, filePin, inspectAar, inspe
   openComponentZip, parsePlist, readPinned, readReceipt, receiptDigest, receiptPolicy, verifyNativeInputs,
   within, AppleBuildInfoBatch } from './component-admission.mjs';
 import { writeReceipt } from './apple-admission.mjs';
-import { decode, readMobileSource, sourceObservation } from './source-admission.mjs';
+import { pinned, readMobileSource, sourceObservation } from './source-admission.mjs';
 
 const sha = raw => createHash('sha256').update(raw).digest('hex');
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -89,7 +89,7 @@ export async function materializeAndroid({ component, receiptPath, tools, work, 
       'consumer must hold the actual producer cache lease');
     const receipt = await verifyOriginal({ component, receiptPath, platform: 'android', tools, scratch: ownedWork, run });
     const identity = await appIdentity({ runner, run });
-    const dest = join(ROOT, 'src-tauri/gen/android/app/libs/libbox.aar');
+    const dest = join(ROOT, 'app/mobile/android/app/libs/libbox.aar');
     protectedParents(dirname(dest));
     mkdirSync(dirname(dest), { recursive: true });
     const stage = join(ownedWork, 'app-libbox.aar');
@@ -120,27 +120,47 @@ export async function materializeAndroid({ component, receiptPath, tools, work, 
   });
 }
 
+const APPLE_GEO_SOURCE = 'resources/data';
+const APPLE_NOTICES = ['THIRD-PARTY-LICENSES.md', 'NOTICE', 'LICENSE'];
+const APPLE_PROJECT = 'app/mobile/apple';
+
+export function appleReleaseIdentity(project, generatedProject) {
+  // Narrow readers for the checked-in XcodeGen project settings and generated
+  // XCBuildConfiguration. Do not infer expected identity from the archive.
+  const release = [...project.matchAll(/^settings:\r?\n(?:(?: {2}base:| {4}[^\r\n]+)\r?\n)* {2}configs:\r?\n(?:(?: {4}debug:| {6}[^\r\n]+)\r?\n)* {4}release:\r?\n {6}POLARIS_BUNDLE_ID: ([a-z0-9]+(?:\.[a-z0-9]+)+)\r?$/gmu)];
+  const prefixes = [...project.matchAll(/^ {2}bundleIdPrefix: ([a-z0-9]+(?:\.[a-z0-9]+)+)\r?$/gmu)];
+  const generated = [...generatedProject.matchAll(/^\t{2}[A-F0-9]{24} \/\* release \*\/ = \{\r?\n([\s\S]*?)^\t{2}\};\r?$/gmu)]
+    .filter(([, body]) => /^\t{3}isa = XCBuildConfiguration;\r?$/mu.test(body) && /^\t{3}name = release;\r?$/mu.test(body))
+    .flatMap(([, body]) => [...body.matchAll(/^\t{4}POLARIS_BUNDLE_ID = ([a-z0-9]+(?:\.[a-z0-9]+)+);\r?$/gmu)]);
+  const identifier = release[0]?.[1];
+  demand(release.length === 1 && prefixes.length === 1 && identifier === prefixes[0][1]
+    && generated.length === 1 && identifier === generated[0][1], 'native iOS release product identity differs');
+  return { identifier, group: 'group.' + identifier,
+    packetTunnel: identifier + '.PacketTunnel', quickControls: identifier + '.QuickControls' };
+}
+
+export function readAppleReleaseIdentity() {
+  const read = name => utf8.decode(pinned(join(ROOT, APPLE_PROJECT, name), 1024 ** 2).bytes);
+  return appleReleaseIdentity(read('project.yml'), read('polaris.xcodeproj/project.pbxproj'));
+}
+
 export function appleResourceInputs() {
-  const config = decode(readPinned(join(ROOT, 'src-tauri/tauri.ios.conf.json')).bytes, 1024 ** 2);
-  demand(equal(config.bundle.resources, ['../resources/data/', '../THIRD-PARTY-LICENSES.md', '../NOTICE', '../LICENSE']),
-    'iOS resource contract changed');
-  const data = join(ROOT, 'resources/data');
+  const data = join(ROOT, APPLE_GEO_SOURCE);
   demand(lstatSync(data).isDirectory(), 'real geo resource directory required');
   const geo = readdirSync(data).sort();
   demand(geo.length > 0 && geo.every(name => name.endsWith('.srs')), 'geo resource inventory required');
-  const sources = [...geo.map(name => 'resources/data/' + name), 'THIRD-PARTY-LICENSES.md', 'NOTICE', 'LICENSE'];
+  const sources = [...geo.map(name => APPLE_GEO_SOURCE + '/' + name), ...APPLE_NOTICES];
   return Object.fromEntries(sources.map(source => {
     const path = join(ROOT, source);
     protectedParents(path);
     const { bytes, pin } = readPinned(path);
     if (source.endsWith('.srs')) demand(bytes.subarray(0, 3).equals(Buffer.from('SRS')), 'resource geo bytes lack SRS magic');
-    const mode = lstatSync(path).mode & 0o7777;
-    demand(mode === 0o644, 'resource source mode differs');
-    return ['_up_/' + source, { source, ...pin, mode }];
+    // Pin the installed mode independently of the checkout's umask.
+    return ['_up_/' + source, { source, ...pin, mode: 0o644 }];
   }));
 }
 
-const appleAssets = join(ROOT, 'src-tauri/gen/apple/assets');
+const appleAssets = join(ROOT, 'app/mobile/apple/assets');
 const pinFields = ({ bytes, sha256 }) => ({ bytes, sha256 });
 
 export function appleResources() {
@@ -320,7 +340,7 @@ export async function staticLinkmap(text, framework, selected, derived, inspecti
   });
 }
 
-function verifyAppleResources(archive, appRoot, expected) {
+export function verifyAppleResources(archive, appRoot, expected) {
   const prefix = appRoot + 'assets/';
   const actual = [...archive.entries.keys()]
     .filter(name => name.startsWith(prefix) && !name.endsWith('/')).map(name => name.slice(prefix.length));
@@ -332,6 +352,44 @@ function verifyAppleResources(archive, appRoot, expected) {
     demand(equal(pin, { ...pinFields(row), mode: row.mode }), 'final App resource bytes/mode differ');
     return [name, pin];
   }));
+}
+
+export function verifyAppleBundleIdentities(app, extension, quick, identity) {
+  demand(app.CFBundleIdentifier === identity.identifier && extension.CFBundleIdentifier === identity.packetTunnel &&
+    extension.NSExtension?.NSExtensionPointIdentifier === 'com.apple.networkextension.packet-tunnel' &&
+    app.PolarisAppGroup === identity.group && extension.PolarisAppGroup === identity.group,
+  'actual App/extension identities/group differ');
+  demand(quick.CFBundleIdentifier === identity.quickControls &&
+    quick.NSExtension?.NSExtensionPointIdentifier === 'com.apple.widgetkit-extension' &&
+    quick.PolarisAppGroup === identity.group,
+  'actual App/QuickControls identities/group differ');
+  for (const field of ['CFBundleVersion', 'CFBundleShortVersionString']) {
+    const version = app[field];
+    demand(typeof version === 'string' && version.trim() && extension[field] === version && quick[field] === version,
+      `actual App/PacketTunnel/QuickControls versions differ (${field})`);
+  }
+}
+
+export function verifyAppleExecutableTarget(name, info, parsed, { cpu, platform, sdk, bundlePlatform, minimum }) {
+  const bundleMinimum = appleVersionRaw(info.MinimumOSVersion);
+  demand(equal(info.UIDeviceFamily, [1, 2]) && equal(info.CFBundleSupportedPlatforms, [bundlePlatform]) &&
+    (minimum === undefined || bundleMinimum === minimum), 'actual ' + name + ' device carrier scope differs');
+  demand(parsed.kind === 'Mach-O64' && parsed.cpu === cpu && parsed.filetype === 2,
+    'actual ' + name + ' binary target must be the selected thin MH_EXECUTE');
+  const [command] = parsed.platformCommands;
+  demand(parsed.platformCommands.length === 1 && command.platform === platform && command.minOSRaw === bundleMinimum &&
+    command.sdkRaw === sdk, 'actual ' + name + ' native platform/deployment/SDK differs');
+}
+
+// Check the scene declared by the packaged App. UIKit activity and rendering
+// still require an Apple runtime to verify.
+export function verifyAppleAppSceneManifest(app) {
+  const manifest = app?.UIApplicationSceneManifest;
+  const sessions = manifest?.UISceneConfigurations?.UIWindowSceneSessionRoleApplication;
+  demand(manifest?.UIApplicationSupportsMultipleScenes === false
+    && Array.isArray(sessions) && sessions.length === 1
+    && sessions[0]?.UISceneDelegateClassName === 'PolarisSceneDelegate',
+  'actual iOS App scene declaration differs');
 }
 
 export { appleVersionRaw };
@@ -368,7 +426,7 @@ export async function inspectAppleCarrier({
   const current = await appIdentity({ runner, run });
   demand(equal(current, link.App) && equal(appleResources(), link.resources),
     'App source/resources changed after link context was frozen');
-  const { identifier } = decode(readPinned(join(ROOT, 'src-tauri/tauri.ios.conf.json')).bytes, 1024 ** 2);
+  const identity = readAppleReleaseIdentity();
   const source = readMobileSource();
   const selectedTarget = simulatorArch ? 'ios-arm64-simulator' : 'ios-arm64';
   const [cpu, platform] = APPLE[selectedTarget];
@@ -398,17 +456,9 @@ export async function inspectAppleCarrier({
       const resources = verifyAppleResources(archive, appRoot, link.resources);
       const app = await parsePlist(archive.member(apps[0]), { run, scratch });
       const extension = await parsePlist(archive.member(extensions[0]), { run, scratch });
-      demand(app.CFBundleIdentifier === identifier &&
-        extension.CFBundleIdentifier === identifier + '.PacketTunnel' &&
-        extension.NSExtension?.NSExtensionPointIdentifier === 'com.apple.networkextension.packet-tunnel' &&
-        app.PolarisAppGroup === 'group.' + identifier && app.PolarisAppGroup === extension.PolarisAppGroup,
-      'actual App/extension identities/group differ');
       const quick = await parsePlist(archive.member(quickRoot + 'Info.plist'), { run, scratch });
-      demand(quick.CFBundleIdentifier === app.CFBundleIdentifier + '.QuickControls' &&
-        quick.NSExtension?.NSExtensionPointIdentifier === 'com.apple.widgetkit-extension' &&
-        quick.PolarisAppGroup === app.PolarisAppGroup && quick.CFBundleVersion === extension.CFBundleVersion &&
-        quick.CFBundleShortVersionString === extension.CFBundleShortVersionString,
-      'actual App/QuickControls identities/group/version differ');
+      verifyAppleBundleIdentities(app, extension, quick, identity);
+      verifyAppleAppSceneManifest(app);
       const framework = appRoot + 'Frameworks/' + TAILNET_POLICY + '.framework/';
       const members = names.filter(name => name.includes('/' + TAILNET_POLICY + '.framework/') && !name.endsWith('/'));
       demand(members.every(name => [framework + 'Info.plist', framework + TAILNET_POLICY,
@@ -431,17 +481,18 @@ export async function inspectAppleCarrier({
       }
       const tailnetPolicy = { binary: memberPin(embeddedPolicy), info: memberPin(policyInfo), ...policyIdentity };
       const binaries = {};
-      for (const [name, path, info] of [['app', appRoot, app], ['extension', extensionRoot, extension]]) {
-        demand(equal(info.UIDeviceFamily, [1, 2]) &&
-          equal(info.CFBundleSupportedPlatforms, [simulatorArch ? 'iPhoneSimulator' : 'iPhoneOS']) &&
-          appleVersionRaw(info.MinimumOSVersion) === minimum, 'actual device carrier scope differs');
+      const bundlePlatform = simulatorArch ? 'iPhoneSimulator' : 'iPhoneOS';
+      for (const [name, path, info, expectedMinimum] of [
+        ['app', appRoot, app, minimum],
+        ['extension', extensionRoot, extension, minimum],
+        // The widget's load command must agree with its own bundle deployment target.
+        ['quickControls', quickRoot, quick, undefined],
+      ]) {
         const raw = archive.member(path + info.CFBundleExecutable);
-        const parsed = container(raw, batch.observe, { iosDeviceHost: name === 'app' && !simulatorArch });
-        demand(parsed.kind === 'Mach-O64' && parsed.cpu === cpu && parsed.filetype === 2,
-          'actual App binary target must be the selected thin MH_EXECUTE');
-        const [command] = parsed.platformCommands;
-        demand(parsed.platformCommands.length === 1 && command.platform === platform && command.minOSRaw === minimum &&
-          command.sdkRaw === sdk, 'actual ' + name + ' native platform/deployment/SDK differs');
+        const parsed = container(raw, batch.observe, {
+          iosDeviceHost: name === 'app' && !simulatorArch, iosQuickControls: name === 'quickControls',
+        });
+        verifyAppleExecutableTarget(name, info, parsed, { cpu, platform, sdk, bundlePlatform, minimum: expectedMinimum });
         const linkedPolicy = parsed.loadCommands.filter(command => command.command === 12
           && command.name === TAILNET_INSTALL_NAME).length;
         demand(linkedPolicy === (name === 'extension' ? 1 : 0)
@@ -474,7 +525,7 @@ export async function inspectAppleCarrier({
     selectedTarget, xcode: toolchain.xcode, sdkVersion, minimumOS: source.apple.appMinimumOS,
     resources, tailnetPolicy, linkedOriginalStaticMembers: consumed, linkmap: original.pin, AppCarrierValidated: true,
     signatureTrustValidated: false,
-    scope: 'App/PacketTunnel compile/static source and original bytes; signing permissions/device lifecycle are separate' };
+    scope: 'App/PacketTunnel compile/static source and original bytes; QuickControls native target; signing permissions/device lifecycle are separate' };
 }
 
 async function main() {

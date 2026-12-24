@@ -78,7 +78,7 @@ fn next_poll_interval(current: Duration, maximum: Duration) -> Duration {
 
 /// Windows `CREATE_NO_WINDOW`（winbase.h `0x0800_0000`）。
 ///
-/// 宿主进程是 GUI 子系统（`src-tauri/src/main.rs` 的 `windows_subsystem = "windows"`）⇒ 自身**无控制台**。
+/// 宿主进程是 GUI 子系统（`app/src/main.rs` 的 `windows_subsystem = "windows"`）⇒ 自身**无控制台**。
 /// 无控制台的父进程创建 console 子系统程序时，`CreateProcess` 会为子进程**新分配一个控制台窗口**
 /// —— 用户看到黑框闪一下。而 `reg.exe` / `netsh` / `tasklist` 这些正是 console 程序。
 ///

@@ -7,9 +7,8 @@
  * 主核桥把 Rust 配置字符串交给 libbox；临时测速桥会先在 Kotlin 做一次最终能力校验。
  * 本门主要守**命令面**：改个 Kotlin 方法名、少个 `@InvokeArg` 字段，两侧都编得过
  * （Rust 传的是 JSON、Kotlin 靠反射查方法），**只在真机运行到那一行时才炸**
- * （`InvalidPluginMethodException` / Jackson 反序列化异常）。这与 `ui/scripts/check-ipc-args.mjs`
- * 守的 `generate_handler![]` ⇄ 前端 `invoke` 面是同一类缺陷、同一个手法：
- * **两侧源码互为真值**（不维护映射表）、**只锁 crash 族**、**带 FLOOR**（判据自己塌掉时转红而不是空跑绿）。
+ * （`InvalidPluginMethodException` / Jackson 反序列化异常）。本门用实际跨语言桥的两侧源码对拍，
+ * 不维护映射表，并用最小命令数检查取材是否失效。
  *
  * # 断言总表
  *
@@ -27,14 +26,14 @@
  * | A12 | **回包元素**字段面：Kotlin 的 JSObject 工厂（函数名 ⇄ 同名 Rust 结构体，不维护映射表）的 `put(` 键集 ⇄ 该结构体 serde 字段（多发/少必填都红）+ FLOOR ≥ 1 | A10 只看回包顶层。回包里装数组时，元素的键在别处造 —— 改名两侧都编得过、A1/A3/A10 全绿，真机上「那一列整列是空的」 |
  * | A13 | **不经桥的起核**有配置来源：`startKernel` 交给内核的是「桥配置 ?: SystemStart.load(…)」；读的路径两段与 Rust 落盘逐字对拍；准入摘要住 noBackupFilesDir；四个用户断开入口都撤准入，只有磁贴和小组件的点击能恢复它；开机接收器先判准入再起服务 | 系统（always-on / 开机 / 重拉）起服务时配置为 null ⇒ 自停；A1–A12 全绿 |
  * | A14 | **系统自动备份**默认关、用户可开：manifest 挂 backupAgent + fullBackupOnly + allowBackup="true"；`onFullBackup` 在开关为关/缺失时不调 super（super 恰好一处且排在闸门后）；开关住 noBackupFilesDir；缺省 = 关；插件读写的是 agent 那一份 | 不写 allowBackup ⇒ 凭据默认随 Google 云备份上传、随换机迁移带走；A1–A13 全绿 |
- * | A11 | **插件身份**三向对拍：Rust 注册 ⇄ Kotlin `@TauriPlugin` 类的 package/类名 ⇄ 该文件路径；起停核与备份选择器的 `@Command` 各归自己的插件 | 改一侧不改另一侧 ⇒ 编译器与 CI 全绿（A1–A10 一条都不红、APK 打得出、verify-apk 六条判据全绿），**只在真机 setup 反射那一刻炸** |
+ * | A11 | Rust JNI ⇄ 正式 Activity ⇄ 单一命令接收者，独立 SAF 回执沿用当前窗口 | 断开系统动作、权限或文件回执，即使 Kotlin 仍能编译也转红 |
  *
  * 数据面（K5，连接列表 + 流量统计）：
  *
  * | # | 断言 | 抓的缺陷 |
  * |---|---|---|
  * | A6 | 每个 Rust `const <PREFIX>_LIBBOX_COMMAND = "CommandX"` ⇔ Kotlin `val <prefix>Stream` 的 `addCommand(Libbox.CommandX)`（双向、逐字） | **摘掉某条 `addCommand`**（或订错通道）⇒ 那条流的数据在 Android 上安静消失 |
- * | A6b | Rust `TOPIC_SOURCE` 的 topic 集合 == 前端 `STATS_TOPIC_EVENT` 的键集合；每个 topic 声明的通道必须真的被某条 Kotlin 流订上 | 前端加了第六条 topic 而 Android 没有数据源；或某条 topic 的来源被摘掉 ⇒ 那个屏永远空着 |
+ * | A6b | Rust `TOPIC_SOURCE` 覆盖统计引擎的 `Topic`；每个 topic 依赖的通道必须由 Kotlin 订阅 | 新需求没有对应数据源，或 Kotlin 流断开 |
  * | A7 | 已订通道对应的 `CommandClientHandler` 回调（`CommandStatus→writeStatus` / `CommandConnections→writeConnectionEvents`）必须在**那条流自己的声明块里**被 override，且方法体含 `enqueue(` | **订阅接上了、回调把数据静默扔掉** —— A6 只守订阅，守不住数据 |
  * | A8 | Kotlin 编码器 `encodeConnection` / `encodeStatus` 的顶层 `put("键")` 集合 == Rust `BridgeConnection` / `BridgeStatus` 的 serde 线上字段集 | 少发一个键 ⇒ 整条流反序列化即炸（响亮，但门更早）；多发一个 ⇒ 两侧字段面开始漂 |
  * | A9 | Rust `BridgeConnection` / `BridgeStatus` 的字段集 == 桌面 `daemon_conn_to_engine` / `daemon_status_to_engine` **映射字面量**里的键集 | 桌面加/减一个映射字段而 Android 没跟 ⇒ **同一个界面在两个平台显示不同的东西** |
@@ -58,10 +57,7 @@
  * 但 A5 的 FLOOR 会因为命令数掉到 3 以下而转红，故失效方式是**响亮**的，不是静默的。这是刻意
  * 接受的形态：把常量解引用也做进正则，会让门本身变成需要维护的第二份 Rust 解析器。
  *
- * A11 断不了 `PLUGIN_NAME`：Kotlin 侧根本没有它的对应物（全仓 `polaris-vpn` 只出现在 Rust 那个常量里，
- * Kotlin 那条 `"polaris-vpn-auth"` 是线程名、字面上的子串巧合）。插件名只走 Rust 内部，故 A11e 只判形状。
- *
- * 无新增依赖（纯 node:fs + 正则）。挂载点：`ui` 的 `pnpm run build`（同 `check-ipc-args.mjs` 的既有做法）。
+ * 可独立运行，随现有 Android 原生资产测试检查 Rust 和 Kotlin 双方接线。
  */
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
@@ -70,11 +66,11 @@ import { dirname, join, sep } from 'node:path';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(SCRIPT_DIR, '..');
-const RUST_SRC = join(ROOT, 'src-tauri', 'src');
+const RUST_SRC = join(ROOT, 'app', 'src');
 const KOTLIN_SRC = join(
   ROOT,
-  'src-tauri',
-  'gen',
+  'app',
+  'mobile',
   'android',
   'app',
   'src',
@@ -113,15 +109,13 @@ function collect(dir, ext) {
  *
  * 🔴 上一版只剥**整行**注释（`//` / `*` / `/*` 起头的行），**行尾注释喂得饱它**（2026-09-05 实测）：
  *
- *     pub(crate) fn f() {} // const PLUGIN_CLASS: &str = "Poisoned";
+ *     pub(crate) fn f() {} // const PLUGIN_NAME: &str = "poisoned";
  *
- * 行首是代码 ⇒ 整行留在取材面上。而 A11 的 `rustStrConst()` 是在**全语料拼接**上取第一处命中，
- * 排序在前的文件里塞一行这样的注释，插件身份三向对拍量的就成了注释里的假值 —— 判据被自己污染。
+ * 行尾注释里若有同名常量，A11 可能拿到注释中的值，因此也要剥掉。
  *
  * 故改成词法级：按字符扫，`//` / 块注释只在**不在字符串里**时才算注释。跨行状态三样都认：
- * 块注释（Rust 允许嵌套）、可跨行的普通字符串、raw string（`r#*"…"#*`）——本仓
- * `src-tauri/src/tray/*.rs` 与 `window_health.rs` 里的内联 JS 就是多行 raw string，
- * 按行切会把它们腰斩、连带把针一起切掉（那是**静默少取**，比假红更坏）。
+ * 块注释（Rust 允许嵌套）、可跨行的普通字符串、raw string（`r#*"…"#*`）。
+ * 按行剥除可能把字符串内部的内容误当注释。
  *
  * 这是 `crates/source-probe` 的 `mask_comments()` 的移植，两份的档位语义必须一致；哪天要合并，
  * 合并点是 source-probe。
@@ -287,19 +281,8 @@ const rustStructs = new Map();
 for (const file of rustFiles) {
   const src = stripComments(readFileSync(file, 'utf8'));
 
-  // 调用面。rustfmt 会把长调用折成多行，故 `(` 之后允许任意空白。
-  //
-  // 🔴 **两种调用形状，不是二选一**（K6b 2026-09-04）：起停核桥那三处改走
-  // `android_bridge::call_with_budget(plugin, "<cmd>", <载荷>, <预算>)` —— 它把调用交给一条分离
-  // task 持有到底，避免超时腿 drop 掉 tauri 内部的 `oneshot::Receiver`（迟到回执会在 JNI 线程
-  // `send().unwrap()` panic ⇒ 进程 abort）。数据面五处仍是裸 `run_mobile_plugin_async`。
-  // 两条都留着，**不是**用新形状替换旧的：替换会让数据面那五处静默掉出取材面，而 FLOOR 只查
-  // 总数、查不出「换了一批」。改动前后逐条对差过：命令 × 载荷类型两列完全相同（11 处调用、
-  // 9 个命令），故本次改写没有放宽判据。
-  //
-  // 🟡 turbofish 的**第一个类型实参**是**回包**类型（A10 用它）。捕获组改成具名的，是为了让「命令 /
-  // 载荷 / 回包」三列在正则里各自有名字 —— 位置组在加一列之后会静默错位。匹配的语言没变，
-  // 改写前后 (命令 × 载荷类型) 两列逐条对差过（11 处调用、9 个命令，完全相同）。
+  // 原生 Android 命令可直接调用，也可经 call_with_budget。带时限的路径由分离任务保留
+  // 请求身份，等待对应的 Activity 回执。两种写法的第一个类型实参都是回包类型（A10）。
   for (const re of [
     /run_mobile_plugin_async::<(?<resp>[^>]*)>\(\s*"(?<cmd>[A-Za-z0-9_]+)"\s*,\s*(?<payload>[A-Za-z_][A-Za-z0-9_]*)?/g,
     /call_with_budget::<(?<resp>[^,>]*)\s*,[^>]*>\(\s*[A-Za-z_][A-Za-z0-9_]*\s*,\s*"(?<cmd>[A-Za-z0-9_]+)"\s*,\s*(?<payload>[A-Za-z_][A-Za-z0-9_]*)?/g,
@@ -590,10 +573,10 @@ if (inlineResponseContracts < 2) {
 // ════════════════════════════════════════════════════════════════════════════
 // 数据面（K5）：A6 / A6b / A7 / A8 / A9
 //
-// 取材面是**两侧源码 + 前端契约**三处，一处都不维护映射表：
+// 取材面来自正式 Rust 与 Kotlin 代码：
 //   · Rust  `runtime/stats/source.rs`   —— 通道声明（`*_LIBBOX_COMMAND`）、topic→通道表、桥载荷类型
 //   · Kotlin `vpn/StatsBridge.kt`       —— 每条流订哪个通道、回调怎么落帧、帧怎么编码
-//   · 前端  `domain/ipc-channels.ts`    —— 五条 topic 的事件通道表
+//   · Rust  `stats-engine/subscription.rs` —— 现行订阅主题
 // 唯一一张常量表是 libbox 自己的 API 事实（通道 → 回调方法名），libbox 换了那张表，Kotlin 侧
 // 先编译不过。
 // ════════════════════════════════════════════════════════════════════════════
@@ -664,142 +647,46 @@ const rustSrcAll = rustFiles.map((f) => stripComments(readFileSync(f, 'utf8'))).
 const kotlinSrcAll = kotlinFiles.map((f) => stripComments(readFileSync(f, 'utf8'))).join('\n');
 
 // ════════════════════════════════════════════════════════════════════════════
-// A11：**插件身份**三向对拍（Rust 常量 ⇄ Kotlin package/类名 ⇄ 文件路径）
-//
-// `register_android_plugin(PLUGIN_IDENTIFIER, PLUGIN_CLASS)` 是**运行期反射**：Tauri 把这两个串
-// 拼成 `com/polaris2/app/vpn/PolarisVpnPlugin` 去 JVM 里找类。改一侧不改另一侧 ——
-// 两侧都编得过、A1–A10 全绿、APK 打得出、verify-apk 六条判据全绿，**只在真机 setup 那一刻炸**。
-// 本门此前对这三个常量零覆盖（全仓提到 `PolarisVpnPlugin` 的只有 Rust 那一处常量、Kotlin 两份、
-// 一句注释）。
-//
-// 判据**从 Rust 侧常量提取**，不在本文件里另写一份字面量：三处一起改名照常绿，只有不一致才红。
-// 取材面是剥过注释的源码（`android_bridge.rs` 的头注里逐字写着 `com/polaris2/app/vpn/PolarisVpnPlugin`，
-// 不剥就会拿注释当真值）。任何一个取材点找不到 ⇒ `hardFail` 自曝，绝不当成「都对得上」。
-//
-// 🔴 **PLUGIN_NAME 没有 Kotlin 侧对应物**（如实登记，别假装三向）：全仓 `polaris-vpn` 只出现在
-// Rust 那个常量里；Kotlin 侧唯一的字面命中是 `PolarisVpnPlugin.kt` 的线程名 `"polaris-vpn-auth"`
-// —— 那是**子串巧合**，拿 `kotlinSrcAll.includes(PLUGIN_NAME)` 对拍它会得到一条恒绿的假判据。
-// 插件名只走 Rust 内部（`Builder::new` 与 `plugin:<name>|<cmd>` 的 IPC 路径），故这里只断言
-// 它**被真的用上**（不是死常量）且形状合法。
-// ════════════════════════════════════════════════════════════════════════════
-
-/** 取一个 Rust 侧 `const <NAME>: &str = "…";` 的字面量；取不到就自曝。 */
-function rustStrConst(name) {
-  const m = new RegExp(`const\\s+${name}\\s*:\\s*&\\s*(?:'[A-Za-z_][A-Za-z0-9_]*\\s+)?str\\s*=\\s*"([^"]*)"`).exec(
-    rustSrcAll
-  );
-  if (!m) {
-    hardFail(
-      `A11：Rust 侧取不到 \`const ${name}: &str = "…"\` —— 判据塌了，不许当成「插件身份对得上」。` +
-        `它今天住在 src-tauri/src/runtime/proxy/android_bridge.rs；改了写法就把本条的取材一起改。`
-    );
-  }
-  return m[1];
+// A11：核对 Rust、正式 Activity、唯一白名单命令接收者和直接 SAF 入口。
+const commandFiles = new Set([...kotlinCommands.values()].map(({ file }) => file));
+if (commandFiles.size !== 1) hardFail('A11 正式 Android 命令必须由同一接收者拥有。');
+const [commandFile] = commandFiles;
+const commandSource = stripComments(readFileSync(commandFile, 'utf8'));
+const commandClass = /internal class (\w+)\(private val activity: PolarisNativeActivity\)/.exec(commandSource)?.[1];
+const commandPackage = /^package ([\w.]+)$/m.exec(commandSource)?.[1];
+if (!commandClass || !commandPackage) hardFail('A11 取不到 Android 正式命令接收者。');
+const commandFileRelative = commandFile.slice(KOTLIN_SRC.length + 1).split(sep).join('/');
+if (commandFileRelative !== commandPackage.replace(/\./g, '/') + '/' + commandClass + '.kt') {
+  fail('A11 命令接收者的 Kotlin 文件路径必须与 package 和类名一致。');
 }
-
-const PLUGIN_IDENTIFIER = rustStrConst('PLUGIN_IDENTIFIER');
-const PLUGIN_CLASS = rustStrConst('PLUGIN_CLASS');
-const PLUGIN_NAME = rustStrConst('PLUGIN_NAME');
-
-// A11a：这三个常量必须是**真的被传进去**的那三个。少了这条，把常量改个名、在调用点硬写一份
-// 字面量，本门照样绿 —— 判据就成了「某处有个常量」而不是「注册用的是它」。
-if (!new RegExp(`register_android_plugin\\s*\\(\\s*PLUGIN_IDENTIFIER\\s*,\\s*PLUGIN_CLASS\\s*\\)`).test(rustSrcAll)) {
-  hardFail(
-    'A11a：Rust 侧找不到 `register_android_plugin(PLUGIN_IDENTIFIER, PLUGIN_CLASS)` —— 要么注册点没了，' +
-      '要么改成了硬写字面量。后者会让本门的三向对拍从此量的是一对没人用的常量。'
-  );
+const nativeActivityKotlin = stripComments(readFileSync(
+  join(KOTLIN_SRC, 'com/polaris2/app/PolarisNativeActivity.kt'), 'utf8'));
+const commandAdapter = stripComments(readFileSync(join(KOTLIN_SRC, 'com/polaris2/app/vpn/NativeSystemCommands.kt'), 'utf8'));
+const nativeAndroidRust = stripComments(readFileSync(join(RUST_SRC, 'android_ui.rs'), 'utf8'));
+const commandKeep = readFileSync(join(ROOT, 'app/mobile/android/app/proguard-rules.pro'), 'utf8');
+const dispatch = (kotlinFnBody(nativeActivityKotlin, 'dispatchSystemCommand') ?? '').replace(/\s+/g, '');
+const adapter = commandAdapter.replace(/\s+/g, '');
+if (!/run_system_command\s*\(\s*command\s*,\s*payload\s*\)/.test(rustSrcAll) ||
+    !nativeActivityKotlin.includes('import ' + commandPackage + '.' + commandClass) ||
+    !nativeActivityKotlin.includes('private val vpnPlugin = ' + commandClass + '(this)') ||
+    !nativeActivityKotlin.includes('private val systemCommands = NativeSystemCommands(vpnPlugin)') ||
+    /\b(?:PluginManager|WRY_TRANSPORT)\b/.test(nativeActivityKotlin + commandSource + commandAdapter) ||
+    !/host\.dispatch\(id, command, payload\)/.test(nativeAndroidRust) ||
+    !nativeAndroidRust.includes('jni_str!("dispatchSystemCommand")') ||
+    !dispatch.includes('current.get()!==this||isFinishing||isDestroyed') ||
+    !dispatch.includes('rejectWindowCommand(id,"ORIGIN_UNAVAILABLE","TheAndroidwindowclosed")') ||
+    !dispatch.includes('systemCommands.dispatch(command,payload){success,error->nativeWindowCommandResult(id,success,error)}') ||
+    !adapter.includes('isAnnotationPresent(Command::class.java)') ||
+    !adapter.includes('method.parameterTypes.contentEquals(arrayOf(NativeCommandRequest::class.java))') ||
+    !adapter.includes('method.invoke(receiver,request)') ||
+    !commandKeep.includes('class ' + commandPackage + '.' + commandClass + ' {') ||
+    !commandKeep.includes('@' + commandPackage + '.Command void *(' + commandPackage + '.NativeCommandRequest);') ||
+    !commandKeep.includes('@' + commandPackage + '.InvokeArg class * { *; }')) {
+  fail('A11 正式 Activity 必须通过唯一白名单接收者派发，并以原 JNI 回执结束调用。');
 }
-if (!/Builder::new\s*\(\s*PLUGIN_NAME\s*\)/.test(rustSrcAll)) {
-  hardFail(
-    'A11a：Rust 侧找不到 `Builder::new(PLUGIN_NAME)` —— PLUGIN_NAME 成了死常量，或插件名改成了硬写字面量。'
-  );
-}
-
-// A11b：从注解收集全部应用插件，只允许起停核与独立的备份选择器。
-const tauriPluginClasses = [];
-for (const file of kotlinFiles) {
-  const src = stripComments(readFileSync(file, 'utf8'));
-  const annotationCount = [...src.matchAll(/@TauriPlugin\b/g)].length;
-  if (annotationCount === 0) continue;
-  const classes = [...src.matchAll(
-    /@TauriPlugin\b(?:\s*\([^)]*\))?\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:(?:public|internal|open|final|abstract)\s+)*class\s+([A-Za-z_][A-Za-z0-9_]*)/g
-  )];
-  if (classes.length !== annotationCount) {
-    hardFail(
-      `A11b：${file.slice(ROOT.length + 1)} 里有 @TauriPlugin 注解，却解析不到它标注的类名 —— 判据塌了。`
-    );
-  }
-  const pkg = /(?:^|\n)\s*package\s+([A-Za-z_][A-Za-z0-9_.]*)/.exec(src);
-  if (!pkg) {
-    hardFail(`A11b：${file.slice(ROOT.length + 1)} 解析不到 \`package\` 声明 —— 判据塌了。`);
-  }
-  for (const [, className] of classes) {
-    tauriPluginClasses.push({ file, className, pkg: pkg[1] });
-  }
-}
-const backupKtPath = join(KOTLIN_SRC, 'com/polaris2/app/BackupPickerPlugin.kt');
-const backupPlugins = tauriPluginClasses.filter(({ file }) => file === backupKtPath);
-if (tauriPluginClasses.length !== 2 || backupPlugins.length !== 1) {
-  hardFail(
-    `A11b FLOOR：Kotlin 树应恰有起停核与备份选择器两个 @TauriPlugin 类。` +
-      `（找到：${tauriPluginClasses.map((c) => `${c.pkg}.${c.className}`).join(', ') || '无'}）`
-  );
-}
-const [backupKt] = backupPlugins;
-const pluginKt = tauriPluginClasses.find((plugin) => plugin !== backupKt);
-const pluginKtRel = pluginKt.file.slice(KOTLIN_SRC.length + 1).split(sep).join('/');
-
-// A11c：类名 / package / 文件路径三样都必须与 Rust 常量逐字一致。
-if (pluginKt.className !== PLUGIN_CLASS) {
-  fail(
-    `A11 ${pluginKtRel}：Rust \`PLUGIN_CLASS = "${PLUGIN_CLASS}"\`，而 @TauriPlugin 标注的类叫 ` +
-      `\`${pluginKt.className}\` —— 两侧都编得过，真机 setup 反射时 ClassNotFound。`
-  );
-}
-if (pluginKt.pkg !== PLUGIN_IDENTIFIER) {
-  fail(
-    `A11 ${pluginKtRel}：Rust \`PLUGIN_IDENTIFIER = "${PLUGIN_IDENTIFIER}"\`，而该文件的 package 是 ` +
-      `\`${pluginKt.pkg}\` —— Tauri 把这两个串拼成 \`${PLUGIN_IDENTIFIER.replace(/\./g, '/')}/${PLUGIN_CLASS}\` ` +
-      `去 JVM 里找类，对不上就是真机启动即失败。`
-  );
-}
-const expectedKtPath = `${PLUGIN_IDENTIFIER.replace(/\./g, '/')}/${PLUGIN_CLASS}.kt`;
-if (pluginKtRel !== expectedKtPath) {
-  fail(
-    `A11 插件类的文件路径是 \`${pluginKtRel}\`，按 Rust 常量应为 \`${expectedKtPath}\`` +
-      `（相对 ${KOTLIN_SRC.slice(ROOT.length + 1)}）。Kotlin 不强制目录与 package 对齐，但 AGP 的源码集与` +
-      `本仓的既有布局都按它走 —— 路径与 package 漂开之后，下一个人按路径找类会找错文件。`
-  );
-}
-const backupRust = stripComments(readFileSync(join(RUST_SRC, 'commands/misc/backup.rs'), 'utf8'));
-if (backupKt.pkg !== 'com.polaris2.app' || backupKt.className !== 'BackupPickerPlugin' ||
-    !/register_android_plugin\s*\(\s*"com\.polaris2\.app"\s*,\s*"BackupPickerPlugin"\s*\)/.test(backupRust) ||
-    !/Builder::new\s*\(\s*"polaris-backup-picker"\s*\)/.test(backupRust) ||
-    !/\.plugin\s*\(\s*commands::misc::android_backup_picker_plugin\(\s*\)\s*\)/.test(rustSrcAll)) {
-  fail('A11 备份选择器的 Kotlin 插件身份与 Rust 注册不一致。');
-}
-
-// A11d：插件只反射自己的命令。pickFile 归备份插件，其余命令仍由起停核插件持有。
-if (kotlinCommands.get('pickFile')?.file !== backupKtPath) {
-  fail('A11 备份选择器插件缺少所属的 pickFile 命令。');
-}
-const strayCommands = [...kotlinCommands.entries()].filter(([name, kt]) =>
-  kt.file !== (name === 'pickFile' ? backupKtPath : pluginKt.file)
-);
-if (strayCommands.length > 0) {
-  fail(
-    'A11 这些 @Command 不在所属的插件类文件里：' +
-      strayCommands.map(([name, kt]) => `${name} @ ${kt.file.slice(ROOT.length + 1)}`).join('、') +
-      ' —— PluginManager 只在所属的类上查方法。'
-  );
-}
-
-// A11e：插件名走 `plugin:<name>|<cmd>` 的 IPC 路径 ⇒ 形状必须是 kebab（不含 `:` / `|` / 空白）。
-if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(PLUGIN_NAME)) {
-  fail(
-    `A11 \`PLUGIN_NAME = "${PLUGIN_NAME}"\` 不是合法的 Tauri 插件名（kebab、无 \`:\` / \`|\` / 空白）——` +
-      `它要拼进 \`plugin:<name>|<command>\` 的调用路径。`
-  );
+if (!/host\.dispatch_backup_picker\(id, default_name\)/.test(nativeAndroidRust) ||
+    !/dispatchBackupPicker\(id: Int, defaultName: String\?\)[\s\S]*?pickBackupFile\(defaultName, object : BackupPickerReply/.test(nativeActivityKotlin)) {
+  fail('A11 Android SAF 必须由正式 Activity 直接交给原选择器。');
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -839,7 +726,7 @@ function kotlinFnBody(src, name) {
   return null;
 }
 
-const pluginKtSrc = stripComments(readFileSync(pluginKt.file, 'utf8'));
+const pluginKtSrc = stripComments(readFileSync(commandFile, 'utf8'));
 let elementContracts = 0;
 for (const [structName, rust] of rustStructs) {
   const fnName = structName.charAt(0).toLowerCase() + structName.slice(1);
@@ -871,11 +758,11 @@ for (const [structName, rust] of rustStructs) {
 // in an unrelated call must never become its serde contract by name alone.
 const fenceFields = ['fenceId', 'processNonce', 'state', 'runId', 'closedRunId', 'reason'];
 const fenceResponse = rustStructs.get('AndroidLegacyDrainStatus');
-const fenceFactory = kotlinFnBody(pluginKtSrc, 'response');
+const fenceFactory = kotlinFnBody(pluginKtSrc, 'drainObservationWire');
 if (!fenceResponse || !fenceFactory || !sameSet(fenceResponse.wireFields, fenceFields) ||
     !sameSet(allPutKeys(fenceFactory), fenceFields) ||
     !rustCalls.some(call => call.command === 'legacyDrainStatus' && call.responseType === 'AndroidLegacyDrainStatus') ||
-    !(kotlinCommands.get('legacyDrainStatus')?.body ?? '').includes('invoke.resolve(LegacySystemStartFence.response(id))')) {
+    !(kotlinCommands.get('legacyDrainStatus')?.body ?? '').includes('invoke.resolve(drainObservationWire(LegacySystemStartFence.observe(id)))')) {
   fail('A12 legacyDrainStatus must consume the exact six-field fence factory through its actual typed response');
 }
 if (elementContracts < 1) {
@@ -967,7 +854,7 @@ for (const prefix of kotlinStreams.keys()) {
   }
 }
 
-// ── A6b：topic 集合 ⇄ 前端 STATS_TOPIC_EVENT ────────────────────────────────
+// ── A6b：Android 通道映射覆盖统计引擎的 Topic ─────────────────────────────────
 const topicSourceRaw = /const\s+TOPIC_SOURCE\s*:[^=]*=\s*&\[([\s\S]*?)\]\s*;/.exec(rustSrcAll);
 if (!topicSourceRaw) {
   hardFail('A6b：Rust 侧解析不到 TOPIC_SOURCE —— 判据塌了，不许当成「topic 都有来源」');
@@ -976,28 +863,21 @@ const topicSource = [...topicSourceRaw[1].matchAll(/\(\s*"([a-z]+)"\s*,\s*([A-Z]
   (m) => [m[1], m[2].replace(/_LIBBOX_COMMAND$/, '').toLowerCase()]
 );
 
-const IPC_CHANNELS_TS = join(ROOT, 'ui', 'src', 'domain', 'ipc-channels.ts');
-if (!existsSync(IPC_CHANNELS_TS)) hardFail(`A6b：前端契约文件不存在：${IPC_CHANNELS_TS}`);
-const topicEventBlock = braceBlock(
-  readFileSync(IPC_CHANNELS_TS, 'utf8'),
-  readFileSync(IPC_CHANNELS_TS, 'utf8').indexOf('const STATS_TOPIC_EVENT')
-);
-if (topicEventBlock === null) {
-  hardFail('A6b：前端 STATS_TOPIC_EVENT 的表体没解析到 —— 判据塌了');
+const statsRegistry = stripComments(readFileSync(
+  join(ROOT, 'crates', 'stats-engine', 'src', 'subscription.rs'), 'utf8',
+));
+const topicEnum = /\bpub\s+enum\s+Topic\s*\{/.exec(statsRegistry);
+const topicEnumBody = topicEnum ? braceBlock(statsRegistry, topicEnum.index) : null;
+const topicVariants = (topicEnumBody ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+if (topicVariants.some((name) => !/^[A-Z][A-Za-z0-9]*$/.test(name)) || topicVariants.length < 5) {
+  hardFail('A6b：无法解析统计引擎 Topic 的至少五个订阅主题');
 }
-const frontendTopics = [...topicEventBlock.matchAll(/(?:^|\n)\s*([a-z][A-Za-z0-9]*)\s*:/g)].map((m) => m[1]);
-if (frontendTopics.length < 5) {
-  hardFail(
-    `A6b FLOOR：前端只解析到 ${frontendTopics.length} 条 topic（下限 5：stats / aggregate / ` +
-      `topology / detail / closed）`
-  );
-}
+// Stats source tests use the same name for the Connections aggregate projection.
+const engineTopics = topicVariants.map((name) => name === 'Connections' ? 'aggregate' : name.toLowerCase());
 const declaredTopics = topicSource.map(([t]) => t);
-if (!sameSet(declaredTopics, frontendTopics)) {
+if (new Set(declaredTopics).size !== declaredTopics.length || !sameSet(declaredTopics, engineTopics)) {
   fail(
-    `A6b：Rust TOPIC_SOURCE 的 topic 集合 [${declaredTopics.join(', ')}] 与前端 ` +
-      `STATS_TOPIC_EVENT 的 [${frontendTopics.join(', ')}] 不一致。前端多出来的那条在 Android 上` +
-      `没有任何数据源（屏会一直空着且不报错）；Rust 多出来的那条没有消费者。`
+    `A6b：Android TOPIC_SOURCE [${declaredTopics.join(', ')}] 与统计引擎 Topic [${engineTopics.join(', ')}] 不一致。`
   );
 }
 for (const [topic, prefix] of topicSource) {
@@ -1087,9 +967,9 @@ for (const c of FRAME_CONTRACTS) {
 //
 //  A13a 正面：`startKernel` 交给共享 native Start 的配置变量，必须是「桥配置 ?: SystemStart.load(…)」。
 //       共享入口在同一 server 上调用 typed Start，只有找不到该方法时才调用旧入口。
-//  A13b 同一份字节：`SystemStart` 读的路径 = `context.dataDir` / <子目录> / <文件名>，两段字面量与
-//       Rust `lib.rs` 的 `app_config_dir()…join("<子目录>")`、`ProxyRuntime::runtime_config_path` 的
-//       `join("<文件名>")` 逐字相等（Tauri Android 的 app_config_dir 就是 dataDir）。
+//  A13b 同一份字节：`SystemStart` 经 AndroidRuntimePaths 读 `context.dataDir` 下的配置文件。
+//       Rust 从原生 Activity 读取同一 dataDir，并用 AndroidStartupProfile 和 runtime_config_path
+//       派生子目录和文件名。两端的子目录和文件名字面量必须相同。
 //  A13c 存放面：准入摘要住 `noBackupFilesDir`；`SystemStart.kt` 里不许出现外部存储 / 可备份目录 API。
 //  A13d 用户意图：`SystemStart.forget(` 必须出现在四个「用户要断开」的入口（插件 `stop` 命令且排在
 //       幂等早退 `beginStop` 之前、BoxService 的停机广播接收器、`onRevoke`、磁贴和小组件的 `disconnect`）；`SystemStart.persistRuntime(`
@@ -1258,18 +1138,27 @@ function a13SelfCheck(bridge) {
   // A13b
   const ktConst = (name) =>
     new RegExp(`const\\s+val\\s+${name}\\s*=\\s*"([^"]+)"`).exec(sys.noComments)?.[1] ?? null;
-  const ktSubdir = ktConst('RUST_CONFIG_SUBDIR');
+  const paths = stripComments(readFileSync(join(KOTLIN_SRC, 'com/polaris2/app/AndroidRuntimePaths.kt'), 'utf8'));
+  const ktSubdir = /const\s+val\s+RUST_CONFIG_SUBDIR\s*=\s*"([^"]+)"/.exec(paths)?.[1] ?? null;
+  if (!/fun\s+configRoot\(context:\s*Context\)\s*:\s*File\s*=\s*File\(context\.dataDir,\s*RUST_CONFIG_SUBDIR\)/.test(paths)) {
+    fail('A13b AndroidRuntimePaths 必须只派生 context.dataDir 下的正式配置根');
+  }
   const ktFile = ktConst('RUST_RUNTIME_CONFIG_FILE');
   const rustRuntimePath = (() => {
     const at = rustSrcAll.indexOf('fn runtime_config_path(');
     if (at < 0) return null;
     return /\.join\(\s*"([^"]+)"\s*\)/.exec(braceBlock(rustSrcAll, at) ?? '')?.[1] ?? null;
   })();
-  const rustSubdir =
-    /app_config_dir\(\)\s*\.map\(\s*\|\s*p\s*\|\s*p\.join\(\s*"([^"]+)"\s*\)\s*\)/.exec(rustSrcAll)?.[1] ?? null;
-  if (!ktSubdir || !ktFile) fail('A13b SystemStart.kt：抠不出 RUST_CONFIG_SUBDIR / RUST_RUNTIME_CONFIG_FILE 常量');
+  const profileSource = stripComments(readFileSync(join(RUST_SRC, 'android_product_init.rs'), 'utf8'));
+  const profile = braceBlock(profileSource, profileSource.indexOf('fn from_app_config_dir<')) ?? '';
+  const rustSubdir = /AndroidStartupProfilePath::Resolved\(directory\.join\("([^"]+)"\)\)/.exec(profile)?.[1];
+  if (!ktSubdir || !ktFile) fail('A13b 正式配置路径：抠不出 RUST_CONFIG_SUBDIR / RUST_RUNTIME_CONFIG_FILE 常量');
   if (!rustRuntimePath) fail('A13b Rust：抠不出 runtime_config_path 的 join("<文件名>") —— 判据塌了');
-  if (!rustSubdir) fail('A13b Rust：抠不出 lib.rs 里 app_config_dir().map(|p| p.join("<子目录>")) —— 判据塌了');
+  if (!rustSubdir ||
+      !/let data = host\.config_base\(\);\s*let profile = AndroidStartupProfile::from_app_config_dir\(data,/.test(nativeAndroidRust) ||
+      !/fun appConfigBase\(\): String = dataDir\.absolutePath/.test(nativeActivityKotlin)) {
+    fail('A13b 正式 Activity 与 Rust 初始化必须共同使用 dataDir 下的配置子目录');
+  }
   if (ktFile && rustRuntimePath && ktFile !== rustRuntimePath) {
     fail(`A13b 配置文件名：Kotlin 读 "${ktFile}"，Rust 写 "${rustRuntimePath}" —— 系统起核读不到 Rust 落的那一份`);
   }
@@ -1279,8 +1168,8 @@ function a13SelfCheck(bridge) {
   // 表达式体函数（`fun runtimeConfig(…): File = File(…)`）没有大括号块：取到下一个空行为止。
   const rcAt = sys.code.indexOf('fun runtimeConfig(');
   const runtimeConfigFn = rcAt < 0 ? '' : sys.code.slice(rcAt, sys.code.indexOf('\n\n', rcAt));
-  if (!/context\.dataDir/.test(runtimeConfigFn) || !/RUST_CONFIG_SUBDIR/.test(runtimeConfigFn) || !/RUST_RUNTIME_CONFIG_FILE/.test(runtimeConfigFn)) {
-    fail('A13b SystemStart.runtimeConfig 没有由 context.dataDir + 两个对拍常量拼出（Tauri Android 的 app_config_dir = dataDir）');
+  if (!/File\(AndroidRuntimePaths\.configRoot\(context\),\s*RUST_RUNTIME_CONFIG_FILE\)/.test(runtimeConfigFn)) {
+    fail('A13b SystemStart.runtimeConfig 没有从 AndroidRuntimePaths 共享正式配置根');
   }
   if (!/runtimeConfig\(/.test(kotlinFnBody(sys.code, 'load') ?? '')) {
     fail('A13b SystemStart.load 没有读 runtimeConfig(…) —— 读的不是 Rust 落的那一份');
@@ -1343,8 +1232,8 @@ function a13SelfCheck(bridge) {
   if (!(kotlinFnBody(readKt('QuickTile.kt').code, 'onClick') ?? '').includes('QuickControls.toggle(')) {
     fail('A13g 磁贴的连接不在 onClick 里');
   }
-  const quickRust = readFileSync(join(ROOT, 'src-tauri', 'src', 'runtime', 'proxy', 'quick_connect.rs'), 'utf8');
-  const configRust = readFileSync(join(ROOT, 'src-tauri', 'src', 'runtime', 'config.rs'), 'utf8');
+  const quickRust = readFileSync(join(ROOT, 'app', 'src', 'runtime', 'proxy', 'quick_connect.rs'), 'utf8');
+  const configRust = readFileSync(join(ROOT, 'app', 'src', 'runtime', 'config.rs'), 'utf8');
   for (const [name, rust] of [
     ['QUICK_CONNECT_FILE', /const QUICK_CONNECT_FILE: &str = "([^"]+)"/.exec(quickRust)?.[1]],
     ['RUST_USER_CONFIG_FILE', /let path = dir\.join\("([^"]+)"\)/.exec(configRust)?.[1]],
@@ -1382,7 +1271,7 @@ function a13SelfCheck(bridge) {
 
   // A13e
   const manifest = readFileSync(
-    join(ROOT, 'src-tauri', 'gen', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
+    join(ROOT, 'app', 'mobile', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
     'utf8'
   ).replace(/<!--[\s\S]*?-->/g, '');
   const receiverTag = /<receiver[^>]*android:name="\.vpn\.BootReceiver"[\s\S]*?<\/receiver>/.exec(manifest)?.[0] ?? '';
@@ -1459,7 +1348,7 @@ a14SelfCheck();
 
 {
   const manifestRaw = readFileSync(
-    join(ROOT, 'src-tauri', 'gen', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
+    join(ROOT, 'app', 'mobile', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
     'utf8'
   ).replace(/<!--[\s\S]*?-->/g, '');
   const appTag = /<application\b[^>]*>/.exec(manifestRaw)?.[0] ?? '';
@@ -1476,10 +1365,10 @@ a14SelfCheck();
   }
   // 开关打开后平台会带走整个数据目录。配置副本只对本机有用，两代系统的规则都要排除它。
   const copyName = /const APPLIED_CONFIG_FILE: &str = "([^"]+)"/.exec(
-    readFileSync(join(ROOT, 'src-tauri', 'src', 'runtime', 'proxy', 'quick_connect.rs'), 'utf8'))?.[1];
+    readFileSync(join(ROOT, 'app', 'src', 'runtime', 'proxy', 'quick_connect.rs'), 'utf8'))?.[1];
   for (const [name, places] of [['fullBackupContent', 1], ['dataExtractionRules', 2]]) {
     const res = /^@xml\/(\w+)$/.exec(attr(name) ?? '')?.[1];
-    const rules = res ? readFileSync(join(ROOT, 'src-tauri', 'gen', 'android', 'app', 'src', 'main', 'res', 'xml', `${res}.xml`), 'utf8') : '';
+    const rules = res ? readFileSync(join(ROOT, 'app', 'mobile', 'android', 'app', 'src', 'main', 'res', 'xml', `${res}.xml`), 'utf8') : '';
     if (!copyName || rules.split(`<exclude domain="root" path="polaris/${copyName}" />`).length - 1 !== places) {
       fail(`A14a android:${name} 没有排除 ${copyName} —— 打开系统备份后，多出的这份凭据会随备份带走`);
     }
@@ -1489,7 +1378,7 @@ a14SelfCheck();
     fail('A14a <application> 没有 android:backupAgent —— 系统备份没有运行期闸门，凭据默认随备份上云 / 随换机迁移');
   } else {
     const ns = /namespace\s*=\s*"([^"]+)"/.exec(
-      readFileSync(join(ROOT, 'src-tauri', 'gen', 'android', 'app', 'build.gradle.kts'), 'utf8')
+      readFileSync(join(ROOT, 'app', 'mobile', 'android', 'app', 'build.gradle.kts'), 'utf8')
     )?.[1];
     if (!ns) hardFail('A14a：build.gradle.kts 里抠不出 namespace —— 判据塌了');
     const fqcn = agentName.startsWith('.') ? `${ns}${agentName}` : agentName;
@@ -1542,6 +1431,412 @@ a14SelfCheck();
   }
 }
 
+// A15: Preserve explicit entry intents, quick-connect ownership and the
+// connection that published a Taildrop notification.
+{
+  const appDir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const load = (file) => stripComments(readFileSync(join(appDir, file), 'utf8'));
+  const compact = (code) => code.replace(/\s+/g, '');
+  const factory = load('PolarisUiIntents.kt');
+  const target = factory.indexOf('internal object PolarisUiIntents {');
+  const receipt = kotlinFnBody(factory, 'taildropNotification');
+  // Check the intent builders exactly. The receipt reader has its own contract below.
+  if (!/^package com\.polaris2\.app$/m.test(factory) || target < 0 || !receipt ||
+      compact(braceBlock(factory, target)?.replace(receipt, '{}') ?? '') !== compact(`
+        private val entryActivity = PolarisNativeActivity::class.java
+        private const val NOTIFICATION_RUN = "com.polaris2.app.notification.RUN"
+        private const val NOTIFICATION_BIRTH = "com.polaris2.app.notification.BIRTH"
+        private const val TAILDROP_ACTION = "taildrop?endpoint="
+        fun launcher(context: Context): Intent = Intent(Intent.ACTION_MAIN)
+          .addCategory(Intent.CATEGORY_LAUNCHER).setClass(context, entryActivity)
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        fun foreground(context: Context): Intent = Intent(context, entryActivity)
+          .setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        fun notificationView(context: Context, uri: Uri, owner: MainKernelExactTarget): Intent =
+          Intent(context, entryActivity).setAction(Intent.ACTION_VIEW).setData(uri)
+            .putExtra(NOTIFICATION_RUN, owner.runId).putExtra(NOTIFICATION_BIRTH, owner.birthNonce)
+            .setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        fun taildropNotification(intent: Intent): TaildropNotification? {}
+      `)) {
+    fail('A15 Android UI factory changed the explicit launcher target/action/category/URI/flags or added a side effect');
+  }
+
+  const quick = compact(load('vpn/QuickControls.kt'));
+  const box = compact(load('vpn/BoxService.kt'));
+  const notification = compact(load('vpn/ServiceNotification.kt'));
+  const native = load('PolarisNativeActivity.kt');
+  if (!compact(kotlinFnBody(native, 'onCreate')).includes('quickConnect.bind(this)backupSessionKey=backup.registryKeyif(savedInstanceState==null)acceptIntent(intent)') ||
+      !compact(kotlinFnBody(native, 'onNewIntent')).includes('super.onNewIntent(intent)acceptIntent(intent)nativeChanged()') ||
+      !compact(kotlinFnBody(native, 'acceptIntent')).includes('if(QuickControls.isConnectRequest(intent))quickConnect.request()') ||
+      !compact(kotlinFnBody(native, 'onDestroy')).includes('quickConnect.unbind(this)if(!isChangingConfigurations)viewModelStore.clear()') ||
+      !compact(kotlinFnBody(load('PolarisNativeActivitySession.kt'), 'onCleared')).includes('quickConnect.close()') ||
+      !compact(native).includes('privatevalsessionbylazy{ViewModelProvider(this)[PolarisNativeActivitySession::class.java]}') ||
+      !compact(native).includes('privatevalquickConnectget()=session.quickConnect') ||
+      !compact(native).includes('funtakeQuickConnect():Boolean=settingsReady()&&quickConnect.takeWhenReady(this)!=null') ||
+      !compact(native).includes('funsettingsReady():Boolean=resumed&&current.get()===this&&unlockedFrame==currentPrivacyTicket&&!localNetworkAsking')) {
+    fail('A15 native quick-connect must consume the matching request once after the unlocked window is presented and permission prompts settle');
+  }
+  const handoff = load('QuickConnectHandoff.kt');
+  if (compact(kotlinFnBody(handoff, 'takeWhenReady') ?? '') !== compact(`{
+        if (this.renderer !== renderer) return null
+        val result = pending
+        pending = null
+        return result
+      }`) ||
+      compact(kotlinFnBody(handoff, 'close') ?? '') !== compact(`{
+        closed = true
+        renderer = null
+        pending = null
+      }`)) {
+    fail('A15 quick-connect receipt belongs to the current renderer and is consumed once');
+  }
+  const pending = compact(kotlinFnBody(native, 'pendingTaildropNotification') ?? '');
+  const rust = compact(nativeAndroidRust);
+  const required = [
+    ['quick launcher', quick, `fun openApp(context: Context, connect: Boolean): Intent =
+      PolarisUiIntents.launcher(context).apply { if (connect) putExtra(EXTRA_CONNECT, connectToken) }`],
+    ['quick token key', quick, `private const val EXTRA_CONNECT = "com.polaris2.app.vpn.QUICK_CONNECT"`],
+    ['quick token binding', quick, `private val connectToken = UUID.randomUUID().toString()`],
+    ['quick authority', quick, `fun isConnectRequest(intent: Intent): Boolean =
+      intent.getStringExtra(EXTRA_CONNECT) == connectToken`],
+    ['reconnect notification', box, `PendingIntent.getActivity(service, 0,
+      PolarisUiIntents.foreground(service), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,)`],
+    ['event notification', box, `val attempt = mainAttempt
+      if (!notification.openURL.isNullOrBlank() && attempt != null) {
+        val owner = MainKernelExactTarget(attempt.runId, attempt.birthNonce)
+        builder.setContentIntent(PendingIntent.getActivity(service, owner.birthNonce.hashCode(),
+          PolarisUiIntents.notificationView(service, Uri.parse(notification.openURL), owner),
+          PendingIntent.FLAG_IMMUTABLE,),)
+      }`],
+    ['notification owner', compact(receipt ?? ''), `val run = intent.getStringExtra(NOTIFICATION_RUN) ?: return null
+      val birth = intent.getStringExtra(NOTIFICATION_BIRTH) ?: return null
+      val owner = MainKernelExactTarget(run, birth)
+      return TaildropNotification(Uri.decode(tag), owner).takeIf { owner.isValid() }`],
+    ['notification handoff', compact(kotlinFnBody(native, 'acceptIntent') ?? ''),
+      'PolarisUiIntents.taildropNotification(intent)?.let(session::offerTaildrop)'],
+    ['notification delegate', compact(load('vpn/PolarisVpnService.kt')), 'boxService.sendNotification(notification)'],
+    ['notification request', pending, 'val notification = session.pendingTaildrop() ?: return null'],
+    ['notification receipt', pending, '.put("receipt", notification.receipt)'],
+    ['notification endpoint', pending, '.put("endpointTag", notification.endpointTag)'],
+    ['notification run', pending, '.put("runId", notification.owner.runId)'],
+    ['notification birth', pending, '.put("birthNonce", notification.owner.birthNonce)'],
+    ['notification completion', compact(kotlinFnBody(native, 'completeTaildropNotification') ?? ''),
+      'session.completeTaildrop(receipt)'],
+    ['notification read JNI', rust, 'jni_str!("pendingTaildropNotification"), jni_sig!("()Ljava/lang/String;")'],
+    ['notification completion JNI', rust, 'jni_str!("completeTaildropNotification"), jni_sig!("(Ljava/lang/String;)V")'],
+    ['service notification', notification, `PendingIntent.getActivity(service, 0,
+      PolarisUiIntents.foreground(service), PendingIntent.FLAG_IMMUTABLE,)`],
+    ['service stop action', notification, `PendingIntent.getBroadcast(service, 0,
+      Intent(ServiceAction.SERVICE_STOP).setPackage(service.packageName), PendingIntent.FLAG_IMMUTABLE,)`],
+  ];
+  for (const [entry, code, shape] of required) {
+    if (code.split(compact(shape)).length !== 2) fail(`A15 Android UI intent contract changed: ${entry}`);
+  }
+  if ([quick, box, notification].some((code) => code.includes('MainActivity::class'))) {
+    fail('A15 a system UI entry bypassed the explicit factory');
+  }
+}
+
+// A16: The Wi-Fi capability changes only the receiver type. It neither admits
+// a native window nor takes over result ownership from the existing Activity.
+{
+  const appDir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const load = (file) => stripComments(readFileSync(join(appDir, file), 'utf8'));
+  const main = load('PolarisNativeActivity.kt');
+  const host = load('WifiScenePermissionHost.kt');
+  const plugin = load('vpn/PolarisVpnPlugin.kt');
+  const compact = (code) => code.replace(/\s+/g, '');
+  const same = (label, actual, expected) => {
+    if (compact(actual ?? '') !== compact(expected)) fail(`A16 Wi-Fi scene changed: ${label}`);
+  };
+  const contains = (label, code, shape) => {
+    if (compact(code).split(compact(shape)).length !== 2) fail(`A16 Wi-Fi scene changed: ${label}`);
+  };
+  same('permission-only capability', host, `package com.polaris2.app
+    internal interface WifiScenePermissionHost { fun requestWifiScenePermission(complete: (Boolean) -> Unit) }`);
+  contains('current Activity remains host', main, `class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwner, BackupPickerHost,
+    WifiScenePermissionHost, ApkInstallPermissionActivity, ScreenOrientationHost`);
+  const transport = load('WifiScenePermissionTransport.kt');
+  if (/app\.tauri|androidx|import android\./.test(transport)) {
+    fail('A16 Wi-Fi preflight must not depend on an Activity or the old transport');
+  }
+  contains('one exact Activity through typed preflight', plugin, `
+    private val wifiScenePermissionTransport = WifiScenePermissionTransport<Activity>(
+        readPermission = ::hasPreciseWifiPermission,
+        isResumed = ::isWifiPermissionWindowResumed,
+        onAlreadyGranted = { AssociatedWifi.hostPermissionChanged() },
+    )`);
+  same('one exact Activity through transport and native reply', kotlinFnBody(plugin, 'requestWifiScenePermission'), `{
+    val origin = activity
+    wifiScenePermissionTransport.request(origin) { granted ->
+      invoke.resolve(JSONObject().put("granted", granted))
+    }
+  }`);
+  same('preflight rechecks permission and never transfers a pending result', kotlinFnBody(transport, 'request'), `{
+    val host = origin as? WifiScenePermissionHost
+    if (readPermission(origin)) {
+      onAlreadyGranted()
+      reply(readPermission(origin))
+    } else if (host == null || !isResumed(origin)) {
+      reply(false)
+    } else {
+      host.requestWifiScenePermission(reply)
+    }
+  }`);
+  same('already-granted answer rereads OS state', kotlinFnBody(plugin, 'wifiScenePermission'), `{
+    invoke.resolve(JSONObject().put("granted", hasPreciseWifiPermission(activity)))
+  }`);
+  contains('exact-origin foreground gate', plugin, `private fun isWifiPermissionWindowResumed(origin: Activity): Boolean =
+    !origin.isFinishing && !origin.isDestroyed &&
+    (origin as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true`);
+  const result = load('WifiScenePermissionResult.kt');
+  if (/app\.tauri|androidx|import android\./.test(result)) {
+    fail('A16 Wi-Fi reply must not depend on the Activity Result framework or old transport');
+  }
+  contains('one result owner per current Activity', main, `private val wifiPermission = WifiScenePermissionResult()`);
+  const results = kotlinFnBody(main, 'registerResults') ?? '';
+  contains('Wi-Fi reply rereads actual Android permission', results, `
+    val wifiLauncher = results.register("$activityKey.wifi", this, ActivityResultContracts.RequestMultiplePermissions()) {
+      AssociatedWifi.hostPermissionChanged()
+      wifiPermission.finish(hasPreciseWifiPermission(this))
+    }
+    requestWifi = { wifiLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,
+      Manifest.permission.ACCESS_FINE_LOCATION)) }`);
+  same('the exact current resumed Activity owns the Wi-Fi request', kotlinFnBody(main, 'requestWifiScenePermission'), `{
+    if (!isCurrentAndResumed()) { complete(false); return }
+    wifiPermission.request(complete, { hasPreciseWifiPermission(this) }, requestWifi)
+  }`);
+  same('duplicates do not replace the original request', kotlinFnBody(result, 'request'), `{
+    if (pending != null) {
+      reply(readPermission())
+      return
+    }
+    val request = Request(reply)
+    pending = request
+    try {
+      launch()
+    } catch (_: IllegalStateException) {
+      if (pending === request) finish(false)
+    }
+  }`);
+  same('clear before notifying; late reply is ignored', kotlinFnBody(result, 'finish'), `{
+    val request = pending
+    pending = null
+    request?.reply?.invoke(granted)
+  }`);
+  const destroy = compact(kotlinFnBody(main, 'onDestroy') ?? '');
+  const settleWifi = destroy.indexOf('wifiPermission.finish(false)');
+  const destroySurface = destroy.indexOf('super.onDestroy()');
+  if (!destroy.includes('if(current.get()===this)current.clear()') ||
+      settleWifi <= destroy.indexOf('current.clear()') ||
+      destroySurface <= settleWifi ||
+      !destroy.endsWith(compact(`
+        super.onDestroy()
+        if (lastWindow && current.get() == null && !PolarisVpnService.hasSocketProtector()) {
+            AndroidNativeAdmissionGate.ledger.admitIdleProcessExit(::nativeLastWindowClosed)
+        }
+      }`))) {
+    fail('A16 destroying the native Activity must retire its identity and settle its Wi-Fi request before any idle process exit');
+  }
+  contains('LAN and Wi-Fi have different permission results', results, `
+    val lanLauncher = results.register("polaris.local-network", this, ActivityResultContracts.RequestPermission()) {
+      localNetworkAsking = false
+      vpnPlugin.finishReadyVpnPermission()
+      publishLocalNetworkNotice()
+      nativeChanged()
+    }
+    requestLocalNetwork = { lanLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }`);
+  const localNetwork = load('LocalNetworkPermission.kt');
+  contains('Android SDK and permission state come from the current Activity', main, `
+    private fun needsLocalNetworkPermission(): Boolean = LocalNetworkPermission.needsPermission(
+      Build.VERSION.SDK_INT,
+      ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED,
+    )`);
+  contains('platform permission threshold', localNetwork, `
+    fun needsPermission(sdkInt: Int, granted: Boolean): Boolean =
+        sdkInt >= Build.VERSION_CODES.CINNAMON_BUN && !granted`);
+  contains('resume requests permission before reading the notice', kotlinFnBody(main, 'onResume') ?? '',
+    'requestLocalNetworkOnce() publishLocalNetworkNotice()');
+  const requestLan = kotlinFnBody(main, 'requestLocalNetworkOnce') ?? '';
+  contains('set permission-in-flight before launch', requestLan, `
+    if (localNetworkAsking || appearance.getBoolean("localNetworkAsked", false)) return
+    localNetworkAsking = true
+    appearance.edit().putBoolean("localNetworkAsked", true).apply()
+    runCatching { requestLocalNetwork() }.onFailure {
+      localNetworkAsking = false
+      appearance.edit().remove("localNetworkAsked").apply()`);
+  const notice = kotlinFnBody(main, 'publishLocalNetworkNotice') ?? '';
+  contains('persist dismissal before publishing the notice', notice, `
+    if (dismissed != notice.dismissed) {
+      appearance.edit().putBoolean("localNetworkNoticeDismissed", notice.dismissed).apply()
+    }
+    val show = appearance.getBoolean("localNetworkAsked", false) && notice.isVisible(localNetworkAsking)
+    if (localNetworkNoticeVisible != show) {
+      localNetworkNoticeVisible = show
+      nativeChanged()
+    }`);
+  contains('home notices remain hidden during the system prompt', localNetwork, `
+    fun isVisible(promptInFlight: Boolean): Boolean = showWhenIdle && !promptInFlight`);
+}
+
+// A17: Typing the backup receiver must not change the active owner or result registry.
+{
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const load = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
+  const retained = load('BackupFilePicker.kt');
+  const owner = load('BackupPickerSession.kt');
+  const compact = (s) => (s ?? '').replace(/\s+/g, '');
+  const exactlyOnce = (source, fragment) => compact(source).split(compact(fragment)).length === 2;
+  if (compact(load('BackupPickerHost.kt')) !== compact(`package com.polaris2.app
+    interface BackupPickerReply {
+      fun resolve(file: String?, displayName: String? = null)
+      fun reject(message: String)
+    }
+    internal interface BackupPickerHost {
+      fun pickBackupFile(defaultName: String?, reply: BackupPickerReply)
+    }`)) fail('A17 backup picker host contract changed');
+  const native = load('PolarisNativeActivity.kt');
+  const nativeCreate = compact(kotlinFnBody(native, 'onCreate'));
+  const nativeBackup = compact(kotlinFnBody(native, 'pickBackupFile'));
+  if (nativeCreate.indexOf('results.onRestoreInstanceState(') < 0 ||
+      nativeCreate.indexOf('registerResults()') <= nativeCreate.indexOf('results.onRestoreInstanceState(') ||
+      nativeCreate.indexOf('handleLifecycleEvent(Lifecycle.Event.ON_CREATE)') <= nativeCreate.indexOf('registerResults()') ||
+      !compact(kotlinFnBody(native, 'registerResults')).includes('results.register(backup.registryKey,this,activityResult)') ||
+      !nativeBackup.includes('if(!isCurrentAndResumed())') ||
+      !nativeBackup.includes('backup.launch(defaultName,reply,startBackup)')) {
+    fail('A17 native backup must use the current Activity and the existing picker session');
+  }
+  if (!exactlyOnce(native, 'private val backup by lazy { ViewModelProvider(this)[BackupFilePicker::class.java].session }') ||
+      !exactlyOnce(kotlinFnBody(native, 'registerResults'), `
+        val backupLauncher = results.register(backup.registryKey, this, activityResult) {
+          backup.complete(it.resultCode, it.data, applicationContext.contentResolver)
+        }
+        startBackup = { backupLauncher.launch(it) }`) ||
+      /app\.tauri|androidx|\b(?:ViewModel|Invoke|JSObject|ActivityResult|ActivityResultLauncher)\b/.test(owner) ||
+      native.includes('import app.tauri.plugin.Invoke') ||
+      !exactlyOnce(retained, 'val session = BackupPickerSession { viewModelScope }') ||
+      !exactlyOnce(retained, 'override fun onCleared() { session.close() }')) {
+    fail('A17 Android backup lifecycle owner must not own the result or IPC transport');
+  }
+  if (!exactlyOnce(owner, 'val registryKey = "polaris.backup-file-picker.${UUID.randomUUID()}"') ||
+      /\b(?:SavedStateHandle|Bundle)\b/.test(retained + '\n' + owner)) {
+    fail('A17 backup result identity belongs to the carried session, not to a restored pending reply');
+  }
+  const settlement = kotlinFnBody(owner, 'complete') ?? '';
+  const custody = load('BackupPickerCustody.kt');
+  if (/app\.tauri|androidx|import android\./.test(custody) ||
+      !exactlyOnce(owner, 'private val custody = BackupPickerCustody()') ||
+      !exactlyOnce(owner, 'fun launch(defaultName: String?, reply: BackupPickerReply, launchIntent: (Intent) -> Unit)') ||
+      !exactlyOnce(owner, 'fun complete(resultCode: Int, data: Intent?, resolver: ContentResolver)') ||
+      !exactlyOnce(kotlinFnBody(owner, 'launch'), 'launchIntent(intent)') ||
+      !exactlyOnce(settlement, 'val request = custody.claimResult() ?: return') ||
+      !exactlyOnce(settlement, 'if (resultCode != Activity.RESULT_OK)') ||
+      !exactlyOnce(settlement, 'if (multiple != null) multiple.resolveMany(emptyList()) else request.reply.resolve(null)') ||
+      !exactlyOnce(settlement, 'retainedScope().launch') ||
+      !exactlyOnce(settlement, 'if (custody.retire(request)) request.reply.resolve(uri.toString())') ||
+      !exactlyOnce(settlement, 'if (custody.retire(request)) request.reply.resolve(uri.toString(), name)') ||
+      !exactlyOnce(owner, 'custody.abandon()?.reply?.reject("The backup picker window closed")')) {
+    fail('A17 backup picker must keep the result and delayed metadata with the same single reply');
+  }
+  if (compact(kotlinFnBody(native, 'pickBackupFile')) !== compact(`{
+    if (!isCurrentAndResumed()) {
+      reply.reject("The backup picker needs an active Polaris window")
+      return
+    }
+    backup.launch(defaultName, reply, startBackup)
+  }`)) fail('A17 backup picker must reject a stale/inactive owner before launch');
+}
+
+// A18: The two existing lifecycle registrations must keep the one Rust
+// process channel and exact Kotlin delivery owner, independent of that transport.
+{
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app/vpn');
+  const read = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
+  const plugin = read('PolarisVpnPlugin.kt');
+  const neutral = read('AndroidLifecycleSink.kt');
+  const lifecycleWire = read('NativeLifecycleWire.kt');
+  const owner = read('VpnBridge.kt');
+  const rust = stripComments(readFileSync(join(RUST_SRC, 'runtime/proxy/android_bridge.rs'), 'utf8'));
+  const receiptOwner = stripComments(readFileSync(
+    join(RUST_SRC, 'runtime/proxy/android_bridge/lifecycle_observation.rs'), 'utf8'));
+  const follow = stripComments(readFileSync(
+    join(RUST_SRC, 'runtime/proxy/android_bridge/lifecycle_effects.rs'), 'utf8'));
+  const compact = (code) => (code ?? '').replace(/\s+/g, '');
+  if (!neutral.includes('internal fun interface AndroidLifecycleSink') ||
+      /app\.tauri|\b(?:Channel|JSObject|Invoke)\b/.test(neutral) ||
+      /\b(?:Channel|sendObject)\b/.test(owner) ||
+      !owner.includes('private var systemStatusEvents: AndroidLifecycleSink? = null') ||
+      !owner.includes('val lifecycleEvents: AndroidLifecycleSink? = null,')) {
+    fail('A18 lifecycle owner must hold only a transport-neutral sink');
+  }
+  if ((plugin.match(/activity\.lifecycleSink\(\)/g) ?? []).length !== 2 ||
+      !compact(kotlinFnBody(plugin, 'start')).includes('nativeTicket,lifecycleEvents)') ||
+      !compact(kotlinFnBody(plugin, 'systemStartStatus'))
+        .includes('VpnBridge.systemStartObservationWithEvents(activity.lifecycleSink())') ||
+      compact(kotlinFnBody(owner, 'systemStartObservationWithEvents')) !==
+        '{systemStatusEvents=eventsdeliverRouting()returnsystemStartObservationLocked()}' ||
+      !compact(kotlinFnBody(plugin, 'start')).includes('vallifecycleEvents=activity.lifecycleSink()') ||
+      !compact(nativeActivityKotlin).includes('privatevalprocessLifecycleSink=nativeLifecycleSink(::nativeLifecycleChannelData)') ||
+      !compact(nativeActivityKotlin).includes('funlifecycleSink():AndroidLifecycleSink=processLifecycleSink') ||
+      /tauri::ipc::Channel|lifecycle_events:/.test(rust)) {
+    fail('A18 system status and explicit Start must share the single native process sink');
+  }
+  if ((receiptOwner.match(/static PROCESS_OBSERVATION: OnceLock<Mutex<Observation>>/g) ?? []).length !== 1 ||
+      /tauri::|PluginHandle|AppHandle/.test(receiptOwner) ||
+      /OnceLock<Mutex<Observation>>|serde_json::from_str::<LifecycleEvent>/.test(rust) ||
+      (rust.match(/lifecycle_observation::process_observation\(\)/g) ?? []).length !== 9 ||
+      !compact(receiptOwner).includes('event_effect(json,process_observation())') ||
+      !compact(rust).includes('matchreceive_process_event(json){LifecycleEffect::FollowSystemAndInvalidate=>{') ||
+      /\b(?:PluginHandle|set_quick_mode)\b/.test(rust) ||
+      !compact(rust).includes('LifecycleEffect::SetRouting(mode)=>{letnative=crate::android_ui::published_runtime().zip(crate::android_ui::native_executor());ifletSome((runtime,executor))=native{executor.spawn(settle_widget_routing(') ||
+      !/config_update_runtime_mode\(runtime,requested,?\)\.await;matches!\(/.test(compact(rust)) ||
+      !compact(rust).includes('},refresh_quick_controls,));')) {
+    fail('A18 the single Rust observation must receive every lifecycle receipt without owning host effects');
+  }
+  if (/tauri::|PluginHandle|AppHandle|\.spawn\(|\.start\(|\.stop\(/.test(follow) ||
+      !compact(follow).includes('fnnew(proxy:Arc<ProxyRuntime>)->Self{Self(proxy)}') ||
+      !compact(follow).includes('work:Option<FollowSystemWork>') ||
+      !compact(follow).includes('enqueue(work);}invalidate();') ||
+      !compact(follow).includes('self.0.adopt_system_core().await;') ||
+      !compact(rust).includes('android_product_init::published_proxy().map(FollowSystemWork::new);follow_system_and_invalidate(') ||
+      /fn visit_tauri_runtime|with_published_runtime/.test(rust) ||
+      !compact(rust).includes('work,|follow|{ifletSome(executor)=crate::android_ui::native_executor(){executor.spawn(follow.run());}},publish_status_invalidation,') ||
+      !compact(rust).includes('fnpublish_status_invalidation(){#[cfg(target_os="android")]crate::android_ui::signal_host();}') ||
+      (rust.match(/follow_system_and_invalidate\(/g) ?? []).length !== 1) {
+    fail('A18 follow must borrow the one published runtime, queue through the existing executor and invalidate immediately');
+  }
+  const widgetRouting = stripComments(readFileSync(
+    join(RUST_SRC, 'runtime/proxy/android_bridge/widget_routing_effect.rs'), 'utf8'));
+  if (/tauri::|PluginHandle|AppHandle|ProxyRuntime|ConfigManager|\.spawn\(|\.start\(|\.stop\(/.test(widgetRouting) ||
+      !compact(widgetRouting).includes('let_saved=apply(requested).await;refresh(Some(requested));')) {
+    fail('A18 widget routing must call the original authority, then refresh with the same intent regardless of outcome');
+  }
+  const adapter = compact(lifecycleWire);
+  if (!adapter.includes('SystemStartChanged->JSONObject.quote("systemStartChanged")') ||
+      !adapter.includes('SetRouting->JSONObject().put("setRouting",notice.mode).toString()') ||
+      !adapter.includes('Terminal->JSONObject().put("runId",notice.target.runId)') ||
+      !adapter.includes('.put("birthNonce",notice.target.birthNonce).put("state",notice.state.wireValue)') ||
+      !adapter.includes('send(payload)') ||
+      !compact(neutral).includes('Unavailable("unavailable"),Closed("closed"),') ||
+      /import app\.tauri\.plugin\.Channel/.test(plugin) ||
+      !compact(nativeAndroidRust).includes('android_bridge::receive_native_lifecycle_event(&json)') ||
+      /mobile::send_channel_data/.test(nativeAndroidRust)) {
+    fail('A18 native lifecycle adapter must preserve all three receipt envelopes through the existing Rust channel');
+  }
+  const terminal = compact(kotlinFnBody(owner, 'lifecycleDeliveryLocked'));
+  const system = compact(kotlinFnBody(owner, 'systemStatusDeliveryLocked'));
+  const routing = compact(kotlinFnBody(owner, 'deliverRouting'));
+  if (!terminal.includes('if(systemAttempt===attempt)systemStatusEvents') ||
+      !terminal.includes('current.runId!=attempt.runId||current.nativeTicket!=attempt.nativeTicket') ||
+      !terminal.includes('MainKernelExactTarget(attempt.runId,attempt.birthNonce)') ||
+      !terminal.includes('Handler(Looper.getMainLooper()).post{runCatching{sink.send(event)}') ||
+      !system.includes('if(attempt==null||systemAttempt!==attempt)returnnull') ||
+      !system.includes('Handler(Looper.getMainLooper()).post{runCatching{sink.send(AndroidLifecycleNotice.SystemStartChanged)}') ||
+      !routing.includes('waitingRouting=nullHandler(Looper.getMainLooper()).post{runCatching{sink.send(AndroidLifecycleNotice.SetRouting(mode))}')) {
+    fail('A18 queued lifecycle delivery must retain exact attempt, target identity, and main-looper ownership');
+  }
+}
+
 // Actual Android Start/Reload input observations and acknowledgements remain product diagnostics.
 {
   const box = stripComments(readFileSync(join(KOTLIN_SRC, 'com/polaris2/app/vpn/BoxService.kt'), 'utf8'));
@@ -1552,6 +1847,265 @@ a14SelfCheck();
   const stop = box.indexOf('state = ServiceState.Stopping');
   const seal = box.indexOf('DebugAppliedInputs.witness.seal(attempt)', stop);
   if (stop < 0 || seal < stop || seal > box.indexOf('attempt.revokeAndDetachTun()', stop)) fail('Stop must seal the exact input observer before native cleanup');
+}
+
+// A19: The native diagnostics command reads the loaded image after setup on its worker.
+{
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const load = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
+  const compact = (code) => (code ?? '').replace(/\s+/g, '');
+  const plugin = load('vpn/PolarisVpnPlugin.kt');
+  const command = compact(kotlinFnBody(plugin, 'tlsFingerprintCapabilities'));
+  const setup = compact(load('vpn/LoadedLibboxIdentity.kt'));
+  const application = compact(load('vpn/PolarisApplication.kt'));
+  if (!command.startsWith('{Thread({try{PolarisApplication.readLoadedLibbox(read={library->') ||
+      command.includes('applicationInfo.nativeLibraryDir') ||
+      !command.includes('invoke.resolve(JSONObject().put("document",document?:org.json.JSONObject.NULL).put("binarySha256",before))') ||
+      !application.includes(compact(`internal fun <T> readLoadedLibbox(read: (File) -> T): T =
+        LoadedLibboxIdentity.readAfterSetup(
+          setup = { ensureSetup() },
+          read = { read(File(application.applicationInfo.nativeLibraryDir, "libbox.so").canonicalFile) },`)) ||
+      !application.includes('super.attachBaseContext(base)instance=this') ||
+      !command.endsWith('},"polaris-tls-capabilities").start()}') ||
+      !setup.includes('setup()returnread()')) {
+    fail('A19 loaded-core diagnostics must wait for setup, verify the loaded image and reply on the existing worker');
+  }
+}
+
+// A20: The active Android window applies the shared orientation preference.
+{
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const load = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
+  const compact = (code) => (code ?? '').replace(/\s+/g, '');
+  const activity = load('PolarisNativeActivity.kt');
+  const host = load('AndroidWindowOrientation.kt');
+  const plugin = load('vpn/PolarisVpnPlugin.kt');
+  if (/app\.tauri|MainActivity/.test(host) || /\bMainActivity\b/.test(plugin) ||
+      compact(kotlinFnBody(plugin, 'screenOrientation')) !== compact(`{
+          val window = activity
+          if (window.isFinishing || window.isDestroyed) {
+              invoke.reject("The screen orientation preference needs an active Polaris window")
+              return
+          }
+          val args = invoke.parseArgs(ScreenOrientationArgs::class.java)
+          val enabled = window.screenOrientation(args.followScreenOrientation)
+          invoke.resolve(JSONObject().apply { put("followScreenOrientation", enabled) })
+      }`)) {
+    fail('A20 orientation command must use the current compatible window, keeping the original active-window gate');
+  }
+  if (!compact(activity).includes('privatevalappearancebylazy{AndroidAppearancePreferences.open(this)}') ||
+      !compact(activity).includes('privatevalorientationbylazy{AndroidWindowOrientation(this,appearance)}') ||
+      !compact(activity).includes('overridefunscreenOrientation(enabled:Boolean?)=orientation.preference(enabled)') ||
+      (activity.match(/orientation\.applyConfiguration\(/g) ?? []).length !== 3 ||
+      !compact(activity).includes('orientation.applyConfiguration(newConfig,isInMultiWindowMode)') ||
+      !compact(activity).includes('orientation.applyConfiguration(newConfig)') ||
+      !compact(host).includes('preferences.getBoolean("followScreenOrientation",true)') ||
+      !compact(host).includes('if(enabled==null||enabled==followScreenOrientation)returnfollowScreenOrientation') ||
+      !compact(host).includes('preferences.edit().putBoolean("followScreenOrientation",enabled).apply()') ||
+      !compact(host).includes('multiWindow||(Build.VERSION.SDK_INT>=Build.VERSION_CODES.BAKLAVA&&config.smallestScreenWidthDp>=600)') ||
+      !compact(host).includes('if(adaptive||followScreenOrientation)ActivityInfo.SCREEN_ORIENTATION_USERelseActivityInfo.SCREEN_ORIENTATION_LOCKED') ||
+      !compact(host).includes('if(activity.requestedOrientation!=request)activity.requestedOrientation=request')) {
+    fail('A20 orientation must preserve its preferences, three lifecycle consumers, and adaptive layout policy');
+  }
+}
+
+// A21: Keep the installed launcher alias and open exactly the original
+// preference file. No new variant or manifest component may change its name silently.
+{
+  const android = join(ROOT, 'app/mobile/android');
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const load = (file) => stripComments(readFileSync(file, 'utf8'));
+  const gradle = load(join(android, 'app/build.gradle.kts'));
+  const flavors = load(join(android, 'buildSrc/src/main/java/com/polaris2/app/kotlin/RustPlugin.kt'));
+  const manifests = collect(join(android, 'app/src'), 'AndroidManifest.xml');
+  const manifest = readFileSync(join(android, 'app/src/main/AndroidManifest.xml'), 'utf8');
+  const provider = load(join(dir, 'AndroidAppearancePreferences.kt')).replace(/\s+/g, '');
+  const activity = load(join(dir, 'PolarisNativeActivity.kt')).replace(/\s+/g, '');
+  const namespace = (gradle.match(/\bnamespace\s*=\s*"([^"]+)"/g) ?? []);
+  const id = (gradle.match(/\bapplicationId\s*=\s*"([^"]+)"/g) ?? []);
+  const suffix = (gradle.match(/\bapplicationIdSuffix\s*=\s*"([^"]+)"/g) ?? []);
+  if (namespace.length !== 1 || !/namespace\s*=\s*"com\.polaris2\.app"/.test(namespace[0]) ||
+      id.length !== 1 || !/applicationId\s*=\s*"com\.polarisarch\.polaris"/.test(id[0]) ||
+      suffix.length !== 1 || !/getByName\("debug"\)\s*\{\s*applicationIdSuffix\s*=\s*"\.debug"/.test(gradle) ||
+      /\b(?:applicationId(?:Suffix)?|namespace)\b/.test(flavors) ||
+      manifests.length !== 1 || !/<activity\s[^>]*android:name="\.PolarisNativeActivity"/.test(manifest) ||
+      /<activity\s[^>]*android:name="\.MainActivity"/.test(manifest) ||
+      !/<activity-alias\b[^>]*android:name="\.MainActivity"[^>]*android:targetActivity="\.PolarisNativeActivity"/.test(manifest)) {
+    fail('A21 recheck legacy appearance preference identity when product IDs, ABI flavors, or the Activity manifest change');
+  }
+  if (!activity.includes('privatevalappearancebylazy{AndroidAppearancePreferences.open(this)}') ||
+      activity.includes('getPreferences(') ||
+      provider !== [
+        'packagecom.polaris2.appimportandroid.content.Contextimportandroid.content.SharedPreferences',
+        'internalobjectAndroidAppearancePreferences{privateconstvalLEGACY_ACTIVITY_CLASS="com.polaris2.app.MainActivity"',
+        'funopen(context:Context):SharedPreferences=context.getSharedPreferences(legacyFileName(context.packageName),Context.MODE_PRIVATE)',
+        'funlegacyFileName(packageName:String):String=LEGACY_ACTIVITY_CLASS.removePrefix("$packageName.")}',
+      ].join('')) {
+    fail('A21 the official Activity must open only the old private appearance preference file');
+  }
+}
+
+// A23: Real service and the current UI adapter share one non-IPC start/stop owner.
+{
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app/vpn');
+  const read = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
+  const bridge = read('VpnBridge.kt');
+  const plugin = read('PolarisVpnPlugin.kt');
+  const box = read('BoxService.kt');
+  const compact = (code) => code.replace(/\s+/g, '');
+  if (/app\.tauri|\b(?:Channel|JSObject|JSONObject|JSONArray|Invoke|NativeCommandRequest|PolarisVpnPlugin)\b/.test(bridge) ||
+      !/internal object VpnBridge \{/.test(bridge) || /object VpnBridge/.test(plugin) ||
+      /\bPolarisVpnPlugin\b/.test(box) ||
+      !box.includes('VpnBridge.finishStart(null, attempt = attempt)') ||
+      !box.includes('VpnBridge.takeFinishStop(')) {
+    fail('A23 official service must use the single Kotlin bridge without Tauri IPC types');
+  }
+  if (!compact(kotlinFnBody(plugin, 'start')).includes(
+      'nativeTicket,lifecycleEvents),invoke.startReply()))') ||
+      !compact(kotlinFnBody(plugin, 'stop')).includes('VpnBridge.beginStop(invoke.stopReply())') ||
+      !compact(kotlinFnBody(plugin, 'legacyDrainStatus')).includes(
+        'invoke.resolve(drainObservationWire(LegacySystemStartFence.observe(id)))') ||
+      !bridge.includes('internal const val ANDROID_CORE_START_FAILED = "STARTUP_FAILED"') ||
+      !bridge.includes('internal const val ANDROID_CORE_ADMISSION_CLOSED = "ANDROID_NATIVE_ADMISSION_CLOSED"') ||
+      !bridge.includes('internal const val ANDROID_CORE_STOP_FAILED = "ANDROID_CORE_STOP_FAILED"') ||
+      !bridge.includes('private var pendingStart: AndroidStartReply? = null') ||
+      !bridge.includes('private var pendingStop: AndroidStopReply? = null')) {
+    fail('A23 the current command adapter must still acknowledge through the real service owner');
+  }
+  const finishStart = compact(kotlinFnBody(bridge, 'finishStart'));
+  if (!finishStart.includes('StartSettlement(pending,currentRequest,failed,systemAttempt!=null)}val(reply,startRequest,failure,wasSystemStarted)=settlement') ||
+      !finishStart.includes('reply.complete(AndroidStartOutcome.Ready(MainKernelExactTarget(attempt.runId,attempt.birthNonce),startRequest.configDigest,startRequest.claim,attempt.currentTunScope(),))') ||
+      !finishStart.includes('if(delivered.isFailure){synchronized(this){if(request===startRequest)running=false}') ||
+      !compact(bridge).includes('valstopReply=pendingStoppendingStop=nullstopping=falsevalstartReply=pendingStart') ||
+      !compact(bridge).includes('terminal.forEach{it()}runCatching{startReply?.complete(')) {
+    fail('A23 bridge must detach before delivering, preserve exact attempt identity, and fail closed when delivery fails');
+  }
+}
+
+// A22: The formal Application JNI belongs to the product Cargo cdylib.
+{
+  const product = join(ROOT, 'app');
+  const android = join(product, 'mobile/android');
+  const buildSrc = join(android, 'buildSrc/src/main/java/com/polaris2/app/kotlin');
+  const load = (file) => stripComments(readFileSync(file, 'utf8'));
+  const cargo = load(join(product, 'Cargo.toml'));
+  const gradle = load(join(android, 'app/build.gradle.kts'));
+  const androidSettings = load(join(android, 'settings.gradle'));
+  const plugin = load(join(buildSrc, 'RustPlugin.kt'));
+  const task = load(join(buildSrc, 'BuildTask.kt'));
+  const manifestInput = load(join(buildSrc, 'AndroidProductManifest.kt'));
+  const library = load(join(buildSrc, 'AndroidProductLibrary.kt'));
+  const tls = load(join(KOTLIN_SRC, 'com/polaris2/app/PolarisTls.kt'));
+  const rustTls = load(join(RUST_SRC, 'android_tls.rs'));
+  const namespace = /^[ \t]*namespace[ \t]*=[ \t]*"([^"]+)"[ \t]*$/m.exec(gradle)?.[1];
+  const packagePrefix = namespace?.replaceAll('.', '_');
+  const native = load(join(KOTLIN_SRC, 'com/polaris2/app/PolarisNativeActivity.kt'));
+  const rustNative = load(join(RUST_SRC, 'android_ui.rs'));
+  const replies = load(join(RUST_SRC, 'android_ui/reply.rs'));
+  const launcher = load(join(ROOT, 'scripts/build-android-apk.mjs'));
+  const activityEntries = [
+    'nativeChanged', 'nativeBack', 'nativeAccessibilityCurrent', 'nativeAccessibilityAction',
+    'nativeLastWindowClosed', 'nativeWindowCommandResult', 'nativeLifecycleChannelData', 'nativeOptionalAlertsEnabled',
+  ];
+  const expectedExports = [
+    'ANativeActivity_onCreate',
+    ...activityEntries.map((name) => `Java_${packagePrefix}_PolarisNativeActivity_${name}`),
+    'Java_com_polaris2_app_PolarisTls_initPlatformVerifier',
+  ];
+  const exportList = /\bprivate\s+val\s+requiredNativeExports\s*=\s*listOf\(([^)]*)\)/.exec(library)?.[1] ?? '';
+  const actualExports = exportList.split(',').map((entry) => entry.trim()).filter(Boolean);
+  const compact = (code) => code.replace(/\s+/g, '');
+  if (!/\[lib\]\s*name\s*=\s*"polaris_lib"\s*crate-type\s*=\s*\[[^\]]*"cdylib"/.test(cargo) ||
+      !gradle.includes('id("rust")') || !/rust\s*\{\s*rootDirRel = "\.\.\/\.\.\/\.\.\/"/.test(gradle) ||
+      !compact(plugin).includes(compact(`val targetArch = archList.getOrNull(targetPair.index)
+        ?: throw GradleException("Android Rust target $targetName has no flavor")
+      val variantOutput = AndroidProductLibrary.output(targetName, targetArch)
+        ?: throw GradleException("Android Rust target $targetName does not produce flavor $targetArch")`)) ||
+      !compact(plugin).includes('stage=layout.buildDirectory.dir(variantOutput.stagedJniDirectory(profile)).get().asFile') ||
+      !compact(plugin).includes('sourceSets.getByName("main").jniLibs.directories.clear()') ||
+      !compact(plugin).includes('valnativeLibraries=layout.buildDirectory.dir("generated/polarisJni/$profile").get().asFilesourceSets.getByName(profile).jniLibs.directories.add(nativeLibraries.path)') ||
+      !compact(task).includes('commandLine("cargo","build","--locked","--package","polaris","--lib","--target",target,"--message-format=json-render-diagnostics")') ||
+      !compact(task).includes('vallibrary=cargoLibrary(messages)requireNativeProductLibrary(ndk,library)stage.mkdirs()install(library,AndroidProductLibrary.FILE_NAME)install(cxx,cxx.name)') ||
+      !compact(task).includes('message["reason"]!="compiler-artifact"') ||
+      !compact(task).includes('target["name"]!="polaris_lib"') ||
+      !compact(task).includes('ndkEnvironment.forEach{environment(it,ndk)}') ||
+      !compact(plugin).includes('outputs.forEach{output->create(output.flavor){dimension="abi"ndk{abiFilters.add(output.abi)}}}') ||
+      !(compact(library).includes('Output("aarch64","arm64","arm64-v8a","aarch64-linux-android")') &&
+        compact(library).includes('Output("armv7","arm","armeabi-v7a","armv7-linux-androideabi",ndkTriple="arm-linux-androideabi",linkerTriple="armv7a-linux-androideabi")') &&
+        compact(library).includes('Output("i686","x86","x86","i686-linux-android")') &&
+        compact(library).includes('Output("x86_64","x86_64","x86_64","x86_64-linux-android")')) ||
+      !compact(library).includes('outputs.singleOrNull{it.target==target&&it.flavor==flavor}') ||
+      !library.includes('const val FILE_NAME = "libpolaris_lib.so"') ||
+      !library.includes('"generated/polarisJni/$profile/$abi"') ||
+      !plugin.includes('merge$targetArchCapitalized${profileCapitalized}JniLibFolders') ||
+      !compact(task).includes('@get:InputFilevalproductManifest:Fileget()=File(moduleDir,"src/main/AndroidManifest.xml")') ||
+      !/fun assemble\(\)\s*\{\s*try\s*\{\s*productManifest\.inputStream\(\)\.use\(AndroidProductManifest::requireNativeLauncher\)/.test(task) ||
+      !compact(manifestInput).includes('singleOrNull{it.android("name")=="android.app.lib_name"}') ||
+      !compact(manifestInput).includes('singleOrNull{it.android("name")==".PolarisNativeActivity"}') ||
+      !task.includes('commandLine(ndkTool(ndk, "llvm-nm"), "-D", "--defined-only", "--extern-only", "--format=posix", library)') ||
+      !compact(task).includes('AndroidProductLibrary.inspectNativeExports(symbols.toString())') ||
+      !compact(task).includes('if(exports.missingTextEntries.isNotEmpty()){throwGradleException(') ||
+      !compact(task).includes('if(exports.legacyActivityEntries.isNotEmpty()){throwGradleException(') ||
+      actualExports.length !== expectedExports.length || !expectedExports.every((name) => actualExports.includes(`"${name}"`)) ||
+      !compact(library).includes('returnNativeExports(missingTextEntries=requiredNativeExports.filter{exportKinds[it]!=listOf("T")},') ||
+      !compact(native).includes('@KeepclassPolarisNativeActivity:NativeActivity()') ||
+      !compact(rustNative).includes('#[unsafe(no_mangle)]fnandroid_main(app:AndroidApp)') ||
+      /tauri\.settings\.gradle/.test(androidSettings) ||
+      /tauri\.build\.gradle\.kts|androidx\.webkit/.test(gradle) ||
+      !compact(launcher).includes("'./gradlew'") || !compact(launcher).includes("'gradlew.bat'") ||
+      /android-studio-script|POLARIS_TAURI_CLI|ui\/node_modules/.test(task + launcher) ||
+      !tls.includes('System.loadLibrary("polaris_lib")') ||
+      !compact(native).includes('@JvmStaticprivateexternalfunnativeWindowCommandResult(id:Int,success:String?,error:String?)') ||
+      !compact(native).includes('privateexternalfunnativeLastWindowClosed():Boolean') ||
+      !compact(rustNative).includes('#[jni::jni_mangle("com.polaris2.app.PolarisNativeActivity","nativeLastWindowClosed")]') ||
+      !compact(rustNative).includes('#[jni::jni_mangle("com.polaris2.app.PolarisNativeActivity","nativeWindowCommandResult")]') ||
+      (rustNative.match(/\breply::invoke(?:::<[^>]+>+)?\(/g) ?? []).length !== 5 ||
+      !compact(rustNative).includes('reply::complete(id,||{') ||
+      !compact(replies).includes('letsender=PENDING.lock().unwrap().remove(&id);') ||
+      /handlePluginResponse|handle_android_plugin_response/.test(rustNative) ||
+      !compact(library).includes('it.startsWith("Java_app_tauri_")') ||
+      /\brun_android_native_plugin\b/.test(rustNative) ||
+      !compact(native).includes('@JvmStaticprivateexternalfunnativeLifecycleChannelData(data:String)') ||
+      !compact(rustNative).includes('#[jni::jni_mangle("com.polaris2.app.PolarisNativeActivity","nativeLifecycleChannelData")]') ||
+      !compact(native).includes('@JvmStaticprivateexternalfunnativeOptionalAlertsEnabled():Boolean') ||
+      !compact(rustNative).includes('#[jni::jni_mangle("com.polaris2.app.PolarisNativeActivity","nativeOptionalAlertsEnabled")]') ||
+      !compact(rustNative).includes('host.dispatch_vpn_settings(id)') ||
+      !compact(native).includes('fundispatchBrowserUrl(id:Int,url:String)') ||
+      !compact(rustNative).includes('jni_str!("dispatchBrowserUrl"),jni_sig!("(ILjava/lang/String;)V")') ||
+      !compact(rustNative).includes('jni_str!("settingsReady"),jni_sig!("()Z")') ||
+      !rustTls.includes('jni_mangle("com.polaris2.app.PolarisTls", "initPlatformVerifier")')) {
+    fail('A22 recheck the product Cargo cdylib, Gradle ABI install path, and actual Activity/Application JNI exports');
+  }
+}
+
+// A24: Confirmed native frames own system bars and privacy for the active Activity.
+{
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const read = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
+  const compact = (code) => (code ?? '').replace(/\s+/g, '');
+  const env = read('AndroidUiEnvironment.kt');
+  const main = read('PolarisNativeActivity.kt');
+  const resume = compact(kotlinFnBody(main, 'onResume'));
+  const pause = compact(kotlinFnBody(main, 'onPause'));
+  const frame = compact(kotlinFnBody(main, 'onRenderedFrame'));
+  const installer = resume.indexOf('installer?.onResume()');
+  const ticket = resume.indexOf('currentPrivacyTicket=privacyResume.begin().legacySequence.toLong()');
+  const bars = resume.indexOf('applyBarAppearance()');
+  const paused = pause.indexOf('resumed=false');
+  const invalidated = pause.indexOf('privacyResume.invalidate()');
+  const retiredTicket = pause.indexOf('currentPrivacyTicket=privacyResume.legacySequence.toLong()');
+  const installerPaused = pause.indexOf('installer?.onPause()');
+  if (installer < 0 || ticket <= installer || bars <= ticket ||
+      paused < 0 || invalidated <= paused || retiredTicket <= invalidated || installerPaused <= retiredTicket ||
+      !frame.startsWith('{runOnUiThread{if(!isCurrentAndResumed()||ticket!=currentPrivacyTicket)return@runOnUiThread') ||
+      !frame.includes('resolvedDark=darkapplyBarAppearance()') ||
+      !compact(kotlinFnBody(main, 'applyBarAppearance')).includes(
+        'AndroidUiEnvironment.applySystemBarAppearance(window,resolvedDark?:AndroidUiEnvironment.isResourceDark(resources.configuration.uiMode))') ||
+      !compact(kotlinFnBody(main, 'onConfigurationChanged')).includes('applyBarAppearance()') ||
+      compact(kotlinFnBody(env, 'applySystemBarAppearance')) !==
+        '{valcontroller=WindowCompat.getInsetsController(window,window.decorView)controller.isAppearanceLightStatusBars=!darkcontroller.isAppearanceLightNavigationBars=!dark}') {
+    fail('A24 only the current rendered theme may change system bars, with installer and privacy ordering preserved');
+  }
 }
 
 // Preserve the normal transient speedtest cleanup bound after retiring fault injection.
@@ -1569,11 +2123,10 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `✓ check-android-bridge：插件身份 ${PLUGIN_IDENTIFIER}.${PLUGIN_CLASS}（插件名 ${PLUGIN_NAME}）` +
-    `⇄ ${pluginKtRel} 三向对拍通过；` +
+  `✓ check-android-bridge：正式接收者 ${commandPackage}.${commandClass} ⇄ ${commandFileRelative} 接线校验通过；` +
     `${rustCommandNames.size} 个命令双向对拍通过 ` +
     `(${[...rustCommandNames].sort().join(', ')})；Kotlin 树内无第二份配置真值；` +
     `不经桥起核有配置来源（A13）；系统备份默认关且有运行期闸门（A14）；` +
-    `数据面 ${rustChannels.size} 条 libbox 通道 ⇄ ${frontendTopics.length} 条前端 topic 双向对拍通过 ` +
+    `数据面 ${rustChannels.size} 条 libbox 通道 ⇄ ${engineTopics.length} 条统计主题双向对拍通过 ` +
     `(${topicSource.map(([t, p]) => `${t}←${rustChannels.get(p)}`).join(', ')})`
 );

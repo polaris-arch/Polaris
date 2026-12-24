@@ -1,0 +1,1145 @@
+//! Read the shared saved routing publication on the host's existing config
+//! change turn. There is no separate config store, scheduler, or reader lease.
+
+use std::collections::HashMap;
+
+use polaris_config_engine::user_config::{
+    auto_select::{pin_from, AutoSelectPin},
+    network_profile::{is_valid_wifi_ssid, NetworkProfile},
+    rule::{Rule, RuleAction, RuleDnsAnswerMode, RuleDnsResolver},
+};
+use polaris_helper_proto::Platform;
+use polaris_slint_desktop_surface::{
+    Dashboard, PageData, PageRow, PageStatus, RoutingPages, RoutingSection, RoutingText,
+};
+use serde::Deserialize;
+use serde_json::Value;
+use slint::{Model, ModelRc, SharedString, VecModel};
+
+use crate::{
+    commands::{
+        config::{
+            check_runtime_staged_routing_edit, config_version, discard_runtime_staged_settings,
+            overlay_runtime_staged_settings, read_runtime_staged_settings,
+            stage_runtime_network_profiles_edit, stage_runtime_routing_edit,
+            stage_runtime_settings_edit,
+        },
+        rules::{
+            apply_prepared_resource_removal, configured_rules_in_order,
+            inspect_resources_for_config, refresh_resource_for_runtime, rule_toggle_state,
+            toggle_rule_in_candidate, RuleResourceListItem,
+        },
+    },
+    i18n::{runtime_lang, Lang},
+    runtime::config::{
+        Decision, PreparedConfigEdit, RoutingPlacement, StagedRoutingScope, StagedSettingsDiscard,
+        StagedSettingsError, StagedSettingsScope,
+    },
+    runtime::proxy::{
+        runtime_config::{HotConfigEditOutcome, StagedSaveOwner},
+        ProxyStatus,
+    },
+    runtime::AppRuntime,
+};
+
+mod application;
+mod editor;
+mod entity;
+mod picker;
+mod region;
+mod repair_notice;
+mod scene_status;
+pub(super) use application::attach as bind_application_catalog;
+pub(super) use editor::save_rule_conditions;
+pub(crate) use editor::{
+    begin_rule_edit, delete_rule, move_rule, preview_rule, reselect_placement, save_rule,
+    select_new_rule_scene,
+};
+pub(super) use entity::wifi::attach as bind_scene_wifi;
+pub(crate) use entity::{begin_entity_edit, create_rule_scene, delete_entity, save_entity};
+pub(crate) use picker::{handle_picker, refresh_one, save_resource_with_progress, IconThumbnails};
+pub(super) use repair_notice::RepairNotice;
+pub(super) use scene_status::SceneStatusView;
+
+const NETWORK_PROFILES: &str = "networkProfiles";
+
+pub(crate) enum WriteReceipt {
+    Runtime(Option<HotConfigEditOutcome>),
+    Staged,
+    Reverted,
+}
+
+pub(crate) type WriteResult = Result<WriteReceipt, &'static str>;
+
+fn staged_write_error(error: StagedSettingsError) -> &'static str {
+    match error {
+        StagedSettingsError::Conflict => "RULE_CONFLICT",
+        StagedSettingsError::Blocked => "CONFIG_WRITE_PENDING",
+        _ => "CONFIG_WRITE_FAILED",
+    }
+}
+
+fn scene_stage_revision(owner: &AppRuntime) -> Result<u64, &'static str> {
+    let staged = read_runtime_staged_settings(owner).map_err(staged_write_error)?;
+    if staged.legacy_pending
+        || staged
+            .fields
+            .iter()
+            .any(|field| field.path() == NETWORK_PROFILES)
+    {
+        return Err("CONFIG_WRITE_PENDING");
+    }
+    Ok(staged.revision)
+}
+
+fn effective_routing(owner: &AppRuntime, saved: &Value) -> Result<Option<Value>, &'static str> {
+    effective_routing_snapshot(owner, saved).map(|(value, _)| value)
+}
+
+pub(super) fn effective_routing_snapshot(
+    owner: &AppRuntime,
+    saved: &Value,
+) -> Result<(Option<Value>, u64), &'static str> {
+    let staged = read_runtime_staged_settings(owner).map_err(staged_write_error)?;
+    let has_routing_draft = staged.fields.iter().any(|field| {
+        let field = field
+            .path()
+            .split_once('/')
+            .map_or(field.path(), |(collection, _)| collection);
+        matches!(
+            field,
+            NETWORK_PROFILES
+                | region::PATH
+                | region::MODE_PATH
+                | "trafficRules"
+                | "dnsRules"
+                | "routeRuleOrder"
+                | "dnsRuleOrder"
+                | "appRules"
+                | "customAppPresets"
+                | "appRoutingEnabled"
+                | "ruleResources"
+                | "dnsServers"
+                | "dnsServerGroups"
+                | "dnsDefaults.unmatchedAction"
+                | "dnsDefaults.realQueryFallbackAction"
+                | "dnsConfig.enableFakeIp"
+        )
+    });
+    if !has_routing_draft {
+        return Ok((None, staged.revision));
+    }
+    let mut effective = saved.clone();
+    let applied =
+        overlay_runtime_staged_settings(owner, &mut effective).map_err(staged_write_error)?;
+    if applied.revision != staged.revision {
+        return Err("RULE_CONFLICT");
+    }
+    Ok((Some(effective), staged.revision))
+}
+
+enum EditorStage<'a> {
+    Scene(u64),
+    Settings(StagedSettingsScope, u64),
+    Routing(StagedRoutingScope),
+    RoutingFromSnapshot(StagedRoutingScope, u64),
+    RoutingDefaultFirst(StagedRoutingScope, u64),
+    ResourceRemoval(&'a str),
+}
+
+async fn apply_editor_write(
+    owner: &AppRuntime,
+    edit: &PreparedConfigEdit,
+    stage: EditorStage<'_>,
+) -> WriteResult {
+    let scope = match &stage {
+        EditorStage::Routing(scope)
+        | EditorStage::RoutingFromSnapshot(scope, _)
+        | EditorStage::RoutingDefaultFirst(scope, _) => Some(*scope),
+        EditorStage::ResourceRemoval(_) => {
+            Some(StagedRoutingScope::ResourceRemoval { force: true })
+        }
+        _ => None,
+    };
+    let placement = if matches!(stage, EditorStage::RoutingDefaultFirst(..)) {
+        RoutingPlacement::DefaultFirst
+    } else {
+        RoutingPlacement::Prepared
+    };
+    let routing_stage = scope
+        .map(|scope| check_runtime_staged_routing_edit(owner, edit, scope, placement))
+        .transpose()
+        .map_err(staged_write_error)?;
+    if let EditorStage::RoutingFromSnapshot(_, expected)
+    | EditorStage::RoutingDefaultFirst(_, expected) = &stage
+    {
+        if routing_stage != Some(*expected) {
+            return Err("RULE_CONFLICT");
+        }
+    }
+    let apply_owner = StagedSaveOwner::capture(owner.proxy(), edit.revision);
+    let outcome = match stage {
+        EditorStage::ResourceRemoval(id) => apply_prepared_resource_removal(owner, edit, id).await,
+        _ => Box::pin(owner.proxy.apply_hot_config_edit_without_restart(edit)).await,
+    }
+    .map_err(|_| "CONFIG_WRITE_FAILED")?;
+    if let HotConfigEditOutcome::NeedsManual(_) = &outcome {
+        if let EditorStage::Settings(scope, revision) = stage {
+            stage_runtime_settings_edit(owner, edit, revision, apply_owner, scope)
+                .map_err(staged_write_error)?;
+            return Ok(WriteReceipt::Staged);
+        }
+        if let EditorStage::Scene(revision) = stage {
+            stage_runtime_network_profiles_edit(owner, edit, revision, apply_owner)
+                .map_err(staged_write_error)?;
+            return Ok(WriteReceipt::Staged);
+        }
+        if let (Some(scope), Some(revision)) = (scope, routing_stage) {
+            stage_runtime_routing_edit(owner, edit, revision, apply_owner, scope, placement)
+                .map_err(staged_write_error)?;
+            return Ok(WriteReceipt::Staged);
+        }
+    }
+    Ok(WriteReceipt::Runtime(Some(outcome)))
+}
+
+fn rule_scope(section: RoutingSection) -> Option<StagedRoutingScope> {
+    match section {
+        RoutingSection::Traffic => Some(StagedRoutingScope::TrafficRules),
+        RoutingSection::Dns => Some(StagedRoutingScope::DnsRules),
+        _ => None,
+    }
+}
+
+pub(crate) fn publish(
+    ui: &Dashboard,
+    owner: &AppRuntime,
+    status: &ProxyStatus,
+    only_takeover_changed: bool,
+) {
+    let published = owner.config().published_config();
+    let platform = Platform::current();
+    let lang = runtime_lang(Some(owner));
+    let process_limited = published
+        .as_ref()
+        .is_some_and(|(saved, _)| application::process_scope_limited(status, saved, platform));
+    if only_takeover_changed && published.is_some() {
+        let catalog = ui.get_application_catalog();
+        if catalog.ready
+            && catalog.match_note.as_str()
+                == application::match_note(platform, process_limited, lang)
+        {
+            return;
+        }
+    }
+    editor::publish_copy(ui, owner);
+    entity::publish_copy(ui, owner);
+    picker::publish_copy(ui, owner);
+    let Some((saved, revision)) = published else {
+        ui.set_routing_app_badges(ModelRc::default());
+        ui.set_application_catalog(Default::default());
+        ui.set_region_routing(Default::default());
+        ui.set_traffic_mode(Default::default());
+        ui.set_routing_pages(RoutingPages::default());
+        ui.set_routing_dns_defaults(ModelRc::default());
+        return;
+    };
+    let Ok((effective, staged_revision)) = effective_routing_snapshot(owner, &saved) else {
+        return;
+    };
+    let display = effective.as_ref().unwrap_or(&saved);
+    #[cfg(desktop)]
+    editor::refresh_process_note(ui, process_limited, lang);
+    entity::publish_dns_defaults(ui, display, owner);
+    let mut pages = project(display, &Copy::read(ui), lang);
+    pages.saved_revision = revision.to_string().into();
+    pages.saved_version = config_version(&saved).into();
+    pages.staged_revision = staged_revision.to_string().into();
+    let prior = ui.get_routing_pages();
+    if prior.saved_revision == pages.saved_revision
+        && prior.saved_version == pages.saved_version
+        && prior.staged_revision == pages.staged_revision
+    {
+        pages.resources = prior.resources;
+        pages.resources_builtin = prior.resources_builtin;
+        pages.resources_external = prior.resources_external;
+    }
+    application::publish(ui, &saved, display, owner, process_limited);
+    let (applications, badges) = application::filtered(ui);
+    let category = ui.get_application_catalog_category();
+    let categories = ui.get_application_catalog().categories;
+    let index = categories
+        .ids
+        .iter()
+        .position(|id| id == category)
+        .unwrap_or(0);
+    ui.set_application_catalog_category_index(index as i32);
+    pages.applications = applications;
+    ui.set_routing_app_badges(badges);
+    region::publish(ui, display, owner);
+    region::publish_mode(
+        ui,
+        display,
+        owner,
+        &pages.saved_revision,
+        &pages.saved_version,
+        &pages.staged_revision,
+    );
+    ui.set_routing_pages(pages);
+}
+
+pub(super) fn publish_home_mode(ui: &Dashboard, owner: &AppRuntime) {
+    let Some((saved, revision)) = owner.config().published_config() else {
+        ui.set_traffic_mode(Default::default());
+        return;
+    };
+    let Ok((effective, stage)) = effective_routing_snapshot(owner, &saved) else {
+        ui.set_traffic_mode(Default::default());
+        return;
+    };
+    region::publish_mode(
+        ui,
+        effective.as_ref().unwrap_or(&saved),
+        owner,
+        &revision.to_string(),
+        &config_version(&saved),
+        &stage.to_string(),
+    );
+}
+
+struct Copy {
+    no_rules: SharedString,
+    no_networks: SharedString,
+    unnamed_network: SharedString,
+    toggle: SharedString,
+    enabled: SharedString,
+    disabled: SharedString,
+    ssid_missing: SharedString,
+    direct: SharedString,
+    proxy: SharedString,
+    block: SharedString,
+}
+
+impl Copy {
+    fn read(ui: &Dashboard) -> Self {
+        let t = |key| ui.invoke_routing_text(key);
+        Self {
+            no_rules: t(RoutingText::NoRules),
+            no_networks: t(RoutingText::NoNetworks),
+            unnamed_network: t(RoutingText::UnnamedNetwork),
+            toggle: t(RoutingText::Toggle),
+            enabled: t(RoutingText::Enabled),
+            disabled: t(RoutingText::Disabled),
+            ssid_missing: t(RoutingText::SsidMissing),
+            direct: t(RoutingText::Direct),
+            proxy: t(RoutingText::Proxy),
+            block: t(RoutingText::Block),
+        }
+    }
+
+    fn state(&self, enabled: bool) -> SharedString {
+        if enabled {
+            self.enabled.clone()
+        } else {
+            self.disabled.clone()
+        }
+    }
+
+    fn action(&self, action: RuleAction) -> SharedString {
+        match action {
+            RuleAction::Proxy => self.proxy.clone(),
+            RuleAction::Direct => self.direct.clone(),
+            RuleAction::Block => self.block.clone(),
+        }
+    }
+}
+
+fn page(rows: Option<Vec<PageRow>>, empty: &SharedString) -> PageData {
+    match rows {
+        Some(rows) => PageData {
+            status: PageStatus::Ready,
+            empty: empty.clone(),
+            rows: ModelRc::new(VecModel::from(rows)),
+            ..PageData::default()
+        },
+        None => PageData::default(),
+    }
+}
+
+fn name_by_id<'a>(config: &'a Value, collection: &str, id: &str) -> Option<&'a str> {
+    config
+        .get(collection)?
+        .as_array()?
+        .iter()
+        .find(|row| row.get("id").and_then(Value::as_str) == Some(id))?
+        .get("name")?
+        .as_str()
+}
+
+fn rules(
+    config: &Value,
+    sources: &[&Value],
+    dns: bool,
+    copy: &Copy,
+    lang: Lang,
+) -> Option<Vec<PageRow>> {
+    let plane = if dns { "dns" } else { "route" };
+    let auto_enabled = polaris_store::auto_select::enabled(config);
+    let pins = if !dns && !auto_enabled {
+        Vec::<AutoSelectPin>::deserialize(&config[polaris_store::auto_select::PINS_KEY])
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    sources
+        .iter()
+        .copied()
+        .map(|source| {
+            let rule: Rule = serde_json::from_value(source.clone()).ok()?;
+            let toggle_state = rule_toggle_state(&rule, plane);
+            let enabled = rule.enabled
+                && if dns {
+                    rule.dns_effect().is_some()
+                } else {
+                    rule.route_action().is_some()
+                };
+            let conditions = if let Some(conditions) = &rule.conditions {
+                conditions
+                    .iter()
+                    .flat_map(|condition| condition.values.iter().map(String::as_str))
+                    .collect()
+            } else {
+                rule.values.iter().map(String::as_str).collect::<Vec<_>>()
+            };
+            let (title, values) = match rule.remarks.as_deref().filter(|text| !text.is_empty()) {
+                Some(remark) => (remark.into(), conditions.join(" · ")),
+                None => (
+                    conditions
+                        .first()
+                        .copied()
+                        .unwrap_or(rule.type_field.as_id())
+                        .into(),
+                    conditions
+                        .iter()
+                        .skip(1)
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(" · "),
+                ),
+            };
+            let profile = rule.network_profile_id.as_deref().map(|id| {
+                name_by_id(config, "networkProfiles", id).unwrap_or(copy.unnamed_network.as_str())
+            });
+            let mut detail = match (values.is_empty(), profile) {
+                (true, Some(profile)) => profile.to_owned(),
+                (false, Some(profile)) => format!("{values} · {profile}"),
+                _ => values,
+            };
+            let destination = if dns {
+                dns_rule_destination(config, &rule, lang)
+            } else {
+                traffic_rule_destination(config, &rule, auto_enabled, &pins, lang)
+            };
+            if !destination.is_empty() {
+                if !detail.is_empty() {
+                    detail.push('\n');
+                }
+                detail.push_str(&destination);
+            }
+            let value = if !enabled || dns {
+                copy.state(enabled)
+            } else {
+                rule.route_action()
+                    .map(|action| copy.action(action))
+                    .unwrap_or_default()
+            };
+            Some(PageRow {
+                id: rule.id.into(),
+                title,
+                detail: detail.into(),
+                value,
+                action: if toggle_state.is_some() {
+                    copy.toggle.clone()
+                } else {
+                    SharedString::default()
+                },
+                checked: enabled,
+            })
+        })
+        .collect()
+}
+
+fn dns_rule_destination(config: &Value, rule: &Rule, lang: Lang) -> String {
+    let legacy;
+    let effect = match &rule.effects {
+        Some(effects) => effects.dns.as_ref(),
+        None => {
+            legacy = rule.dns_effect();
+            legacy.as_ref()
+        }
+    };
+    let Some(effect) = effect else {
+        return String::new();
+    };
+    if let Some(action) = &effect.action {
+        return editor::dns_action_summary(config, action, lang);
+    }
+    let key = match (effect.answer_mode, effect.resolver) {
+        (RuleDnsAnswerMode::FakeIp, _) => "dnsActionFakeIp",
+        (_, RuleDnsResolver::Direct) => "dnsResolverDirect",
+        (_, RuleDnsResolver::Proxy) => "dnsResolverProxy",
+        (_, RuleDnsResolver::Inherit) => "dnsResolverInherit",
+    };
+    super::words(lang, "rules", key).to_owned()
+}
+
+fn traffic_rule_destination(
+    config: &Value,
+    rule: &Rule,
+    auto_enabled: bool,
+    pins: &[AutoSelectPin],
+    lang: Lang,
+) -> String {
+    let (action, node, automatic) = match &rule.effects {
+        Some(effects) => {
+            let Some(effect) = effects
+                .route
+                .as_ref()
+                .filter(|effect| !effect.resolution_only)
+            else {
+                return String::new();
+            };
+            (
+                effect.action,
+                effect.target_server_id.as_deref(),
+                effect.target_auto_select.as_ref(),
+            )
+        }
+        None => (
+            rule.action,
+            rule.target_server_id.as_deref(),
+            rule.target_auto_select.as_ref(),
+        ),
+    };
+    if action != RuleAction::Proxy {
+        // Enabled rows already show their action in the row's state column.
+        if rule.enabled && rule.route_action().is_some() {
+            return String::new();
+        }
+        let key = if action == RuleAction::Direct {
+            "targetDirect"
+        } else {
+            "targetBlock"
+        };
+        return super::words(lang, "rules", key).to_owned();
+    }
+    if let Some(target) = automatic {
+        return if auto_enabled {
+            editor::auto_scope_label(config, target, lang)
+        } else {
+            pin_from(pins, target)
+                .and_then(|id| name_by_id(config, "servers", id))
+                .unwrap_or_else(|| super::words(lang, "autoSelect", "pendingNode"))
+                .to_owned()
+        };
+    }
+    if let Some(id) = node {
+        let name = name_by_id(config, "servers", id)
+            .unwrap_or_else(|| super::words(lang, "rules", "targetMissing"));
+        return format!("{} {name}", super::words(lang, "rules", "targetProxyTo"));
+    }
+    super::words(lang, "rules", "targetDefaultProxy").to_owned()
+}
+
+fn rows(
+    config: &Value,
+    key: &str,
+    project: impl Fn(&Value) -> Option<PageRow>,
+) -> Option<Vec<PageRow>> {
+    match config.get(key) {
+        None => Some(Vec::new()),
+        Some(value) => value.as_array()?.iter().map(project).collect(),
+    }
+}
+
+fn project(config: &Value, copy: &Copy, lang: Lang) -> RoutingPages {
+    let traffic = configured_rules_in_order(config, "route");
+    let dns = configured_rules_in_order(config, "dns");
+    let labels = &super::locale_catalog(lang)["rules"];
+    let mut profile_references = HashMap::<&str, [usize; 2]>::new();
+    for (plane, rules) in [traffic.as_deref(), dns.as_deref()].into_iter().enumerate() {
+        for rule in rules.into_iter().flatten() {
+            if let Some(id) = rule["networkProfileId"].as_str() {
+                profile_references.entry(id).or_default()[plane] += 1;
+            }
+        }
+    }
+    let networks = rows(config, NETWORK_PROFILES, |network| {
+        let network: NetworkProfile = serde_json::from_value(network.clone()).ok()?;
+        let ssids = network
+            .criteria
+            .ssids
+            .iter()
+            .map(String::as_str)
+            .filter(|name| is_valid_wifi_ssid(name))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let ssids = if ssids.is_empty() {
+            copy.ssid_missing.as_str()
+        } else {
+            &ssids
+        };
+        let [route, dns] = profile_references
+            .get(network.id.as_str())
+            .copied()
+            .unwrap_or_default();
+        let references = entity::text(&labels["networkProfile"]["refs"])
+            .replace("{{route}}", &route.to_string())
+            .replace("{{dns}}", &dns.to_string());
+        Some(PageRow {
+            id: network.id.into(),
+            title: network.name.into(),
+            detail: format!("{ssids}\n{references}").into(),
+            value: copy.state(network.enabled),
+            action: copy.toggle.clone(),
+            checked: network.enabled,
+        })
+    });
+    let dns_settings = &super::locale_catalog(lang)["settings"]["dns"];
+    let dns_references = entity::dns_reference_index(config);
+    let dns_entities = |key: &str, server: bool| {
+        rows(config, key, |row| {
+            let id = row["id"].as_str()?;
+            let name = if server {
+                entity::dns_server_name(config, id, lang)
+            } else {
+                row["name"].as_str()
+            }
+            .unwrap_or(id);
+            let mut detail = Vec::new();
+            if server {
+                if let Some(kind) = row["type"].as_str() {
+                    detail
+                        .push(entity::text(&dns_settings[format!("serverType_{kind}")]).to_owned());
+                }
+                if let Some(host) = row["endpoint"]["host"].as_str() {
+                    detail.push(host.to_owned());
+                }
+            } else {
+                let mode = if row["mode"] == "race" {
+                    "groupRace"
+                } else {
+                    "groupFallback"
+                };
+                detail.push(entity::text(&dns_settings[mode]).to_owned());
+                let members = row["members"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>();
+                let count = entity::text(&labels["dnsWorkspace"]["memberCount"])
+                    .replace("{{count}}", &members.len().to_string());
+                if members.is_empty() {
+                    detail.push(count);
+                } else {
+                    let names = members
+                        .iter()
+                        .take(3)
+                        .map(|id| entity::dns_server_name(config, id, lang).unwrap_or(id))
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    let more = if members.len() > 3 { " …" } else { "" };
+                    detail.push(format!("{count} · {names}{more}"));
+                }
+                if let Some(id) = row["fallbackServerId"].as_str().filter(|id| !id.is_empty()) {
+                    let name = entity::dns_server_name(config, id, lang).map_or_else(
+                        || entity::text(&labels["dnsActionMissingServer"]).replace("{{id}}", id),
+                        str::to_owned,
+                    );
+                    detail.push(format!(
+                        "{} · {name}",
+                        entity::text(&dns_settings["groupFallbackServer"])
+                    ));
+                }
+            }
+            let count = dns_references
+                .get(&(server, id))
+                .map_or(0, |refs| refs.len());
+            detail.push(
+                entity::text(&labels["dnsWorkspace"]["referenceCount"])
+                    .replace("{{count}}", &count.to_string()),
+            );
+            let enabled = row["enabled"].as_bool() != Some(false);
+            Some(PageRow {
+                id: id.into(),
+                title: name.into(),
+                detail: detail.join(" · ").into(),
+                value: copy.state(enabled),
+                action: if server && entity::protected_dns_server(id) {
+                    SharedString::default()
+                } else {
+                    copy.toggle.clone()
+                },
+                checked: enabled,
+            })
+        })
+    };
+    let resource_loading = PageData {
+        status: PageStatus::Loading,
+        ..PageData::default()
+    };
+    RoutingPages {
+        traffic: page(
+            traffic.and_then(|sources| rules(config, &sources, false, copy, lang)),
+            &copy.no_rules,
+        ),
+        dns: page(
+            dns.and_then(|sources| rules(config, &sources, true, copy, lang)),
+            &copy.no_rules,
+        ),
+        dns_servers: page(dns_entities("dnsServers", true), &copy.no_rules),
+        dns_groups: page(dns_entities("dnsServerGroups", false), &copy.no_rules),
+        networks: page(networks, &copy.no_networks),
+        resources: resource_loading.clone(),
+        resources_builtin: resource_loading.clone(),
+        resources_external: resource_loading,
+        ..RoutingPages::default()
+    }
+}
+
+/// Execute only Plan-admitted changes to the publication the user saw.
+pub(crate) async fn toggle(
+    owner: &AppRuntime,
+    section: RoutingSection,
+    id: &str,
+    expected_enabled: bool,
+    saved_revision: u64,
+    saved_version: &str,
+) -> WriteResult {
+    let rule_stage = if let Some(scope) = rule_scope(section) {
+        let plane = if section == RoutingSection::Traffic {
+            "route"
+        } else {
+            "dns"
+        };
+        let (saved, revision) = owner.config().published_config().ok_or("RULE_CONFLICT")?;
+        if revision != saved_revision || config_version(&saved) != saved_version {
+            return Err("RULE_CONFLICT");
+        }
+        let mut effective = saved.clone();
+        let staged =
+            overlay_runtime_staged_settings(owner, &mut effective).map_err(staged_write_error)?;
+        if rule_state(&effective, plane, id) != Some(expected_enabled) {
+            return Err("RULE_CONFLICT");
+        }
+        if rule_state(&saved, plane, id) != Some(expected_enabled) {
+            if !is_staged_rule_toggle(&saved, &effective, plane, id, expected_enabled) {
+                return Err("CONFIG_WRITE_PENDING");
+            }
+            let collection = if plane == "route" {
+                "trafficRules"
+            } else {
+                "dnsRules"
+            };
+            let path = format!("{collection}/{id}");
+            let field = staged
+                .fields
+                .into_iter()
+                .find(|field| field.path() == path)
+                .ok_or("RULE_CONFLICT")?;
+            if owner.config().saved_revision() != revision {
+                return Err("RULE_CONFLICT");
+            }
+            discard_runtime_staged_settings(
+                owner,
+                staged.revision,
+                StagedSettingsDiscard::Field(field),
+            )
+            .map_err(staged_write_error)?;
+            return Ok(WriteReceipt::Reverted);
+        }
+        Some(EditorStage::RoutingFromSnapshot(scope, staged.revision))
+    } else {
+        None
+    };
+    if section == RoutingSection::Applications && id == "appRoutingEnabled" {
+        let (saved, revision) = owner.config().published_config().ok_or("RULE_CONFLICT")?;
+        if revision != saved_revision || config_version(&saved) != saved_version {
+            return Err("RULE_CONFLICT");
+        }
+        let mut effective = saved.clone();
+        let staged =
+            overlay_runtime_staged_settings(owner, &mut effective).map_err(staged_write_error)?;
+        let displayed = effective[id].as_bool() != Some(false);
+        if displayed != expected_enabled {
+            return Err("RULE_CONFLICT");
+        }
+        if displayed != (saved[id].as_bool() != Some(false)) {
+            let field = staged
+                .fields
+                .into_iter()
+                .find(|field| field.path() == id)
+                .ok_or("RULE_CONFLICT")?;
+            if owner.config().saved_revision() != revision {
+                return Err("RULE_CONFLICT");
+            }
+            discard_runtime_staged_settings(
+                owner,
+                staged.revision,
+                StagedSettingsDiscard::Field(field),
+            )
+            .map_err(staged_write_error)?;
+            return Ok(WriteReceipt::Reverted);
+        }
+    }
+    let stage = match section {
+        RoutingSection::Networks => EditorStage::Scene(scene_stage_revision(owner)?),
+        RoutingSection::Applications if id == "appRoutingEnabled" => {
+            EditorStage::Routing(StagedRoutingScope::Application)
+        }
+        _ => rule_stage.ok_or("RULE_INVALID")?,
+    };
+    let config = owner.config();
+    let (result, edit) = config
+        .prepare_config_edit(|candidate| {
+            if config.saved_revision() != saved_revision
+                || config_version(candidate) != saved_version
+            {
+                return Decision::Skip(Err("RULE_CONFLICT"));
+            }
+            let result = match section {
+                RoutingSection::Traffic => {
+                    toggle_rule_in_candidate(candidate, "route", id, expected_enabled)
+                }
+                RoutingSection::Dns => {
+                    toggle_rule_in_candidate(candidate, "dns", id, expected_enabled)
+                }
+                RoutingSection::Networks => toggle_network(candidate, id, expected_enabled),
+                RoutingSection::Applications if id == "appRoutingEnabled" => {
+                    let enabled =
+                        candidate.get("appRoutingEnabled").and_then(Value::as_bool) != Some(false);
+                    if enabled == expected_enabled {
+                        candidate["appRoutingEnabled"] = Value::Bool(!enabled);
+                        Ok(())
+                    } else {
+                        Err("RULE_CONFLICT")
+                    }
+                }
+                _ => Err("RULE_INVALID"),
+            };
+            if result.is_ok() {
+                Decision::Write(result)
+            } else {
+                Decision::Skip(result)
+            }
+        })
+        .map_err(|_| "CONFIG_WRITE_FAILED")?;
+    result?;
+    let edit = edit.ok_or("RULE_CONFLICT")?;
+    apply_editor_write(owner, &edit, stage).await
+}
+
+fn configured_rule<'a>(config: &'a Value, plane: &str, id: &str) -> Option<&'a Value> {
+    configured_rules_in_order(config, plane)?
+        .into_iter()
+        .find(|rule| rule["id"] == id)
+}
+
+fn rule_state(config: &Value, plane: &str, id: &str) -> Option<bool> {
+    let rule = serde_json::from_value(configured_rule(config, plane, id)?.clone()).ok()?;
+    rule_toggle_state(&rule, plane)
+}
+
+fn is_staged_rule_toggle(
+    saved: &Value,
+    effective: &Value,
+    plane: &str,
+    id: &str,
+    shown: bool,
+) -> bool {
+    let mut toggled = saved.clone();
+    if toggle_rule_in_candidate(&mut toggled, plane, id, !shown).is_err() {
+        return false;
+    }
+    let order = if plane == "route" {
+        "routeRuleOrder"
+    } else {
+        "dnsRuleOrder"
+    };
+    let Some(next) = configured_rule(&toggled, plane, id) else {
+        return false;
+    };
+    // Discarding a draft is only an undo when that field carries the switch
+    // change alone. A pending condition, target, or placement must survive.
+    configured_rule(effective, plane, id) == Some(next) && effective[order] == toggled[order]
+}
+
+fn toggle_network(
+    config: &mut Value,
+    id: &str,
+    expected_enabled: bool,
+) -> Result<(), &'static str> {
+    let profile = config
+        .get_mut("networkProfiles")
+        .and_then(Value::as_array_mut)
+        .and_then(|profiles| {
+            profiles
+                .iter_mut()
+                .find(|candidate| candidate.get("id").and_then(Value::as_str) == Some(id))
+        })
+        .ok_or("RULE_CONFLICT")?;
+    let current: NetworkProfile =
+        serde_json::from_value(profile.clone()).map_err(|_| "RULE_INVALID")?;
+    if current.enabled != expected_enabled {
+        return Err("RULE_CONFLICT");
+    }
+    // The exact SSID array and every referencing rule remain untouched.
+    profile["enabled"] = Value::Bool(!expected_enabled);
+    Ok(())
+}
+
+/// Run this bounded, local resource read on the existing host worker. The
+/// regular resource owner supplies file usability and reference counts.
+pub(crate) struct ResourceReceipt {
+    revision: u64,
+    version: String,
+    staged_revision: u64,
+    items: Option<Vec<RuleResourceListItem>>,
+}
+
+pub(crate) fn read_resources(owner: &AppRuntime) -> Option<ResourceReceipt> {
+    let (mut config, revision) = owner.config().published_config()?;
+    let version = config_version(&config);
+    let staged = overlay_runtime_staged_settings(owner, &mut config).ok()?;
+    let items = inspect_resources_for_config(owner, config);
+    Some(ResourceReceipt {
+        revision,
+        version,
+        staged_revision: staged.revision,
+        items,
+    })
+}
+
+pub(crate) fn publish_resources(
+    ui: &Dashboard,
+    owner: &AppRuntime,
+    receipt: ResourceReceipt,
+) -> bool {
+    let Some((config, revision)) = owner.config().published_config() else {
+        return false;
+    };
+    if revision != receipt.revision
+        || config_version(&config) != receipt.version
+        || owner.config().staged_settings_revision() != Some(receipt.staged_revision)
+    {
+        return false;
+    }
+    let mut current = ui.get_routing_pages();
+    if current.saved_revision != receipt.revision.to_string()
+        || current.saved_version != receipt.version
+        || current.staged_revision != receipt.staged_revision.to_string()
+    {
+        // The resource write may have published a new configuration before
+        // the window's next config observation. One view turn owns both.
+        let Ok(effective) = effective_routing(owner, &config) else {
+            return false;
+        };
+        current = project(
+            effective.as_ref().unwrap_or(&config),
+            &Copy::read(ui),
+            runtime_lang(Some(owner)),
+        );
+        current.saved_revision = revision.to_string().into();
+        current.saved_version = receipt.version.as_str().into();
+        current.staged_revision = receipt.staged_revision.to_string().into();
+    }
+    let lang = runtime_lang(Some(owner));
+    let t = |key| ui.invoke_routing_text(key);
+    let builtin = t(RoutingText::ResourceBuiltin);
+    let external = t(RoutingText::ResourceExternal);
+    let reference_count = t(RoutingText::ResourceReferences);
+    let unavailable = t(RoutingText::ResourceUnavailable);
+    let update = t(RoutingText::ResourceUpdate);
+    let rows: Option<Vec<_>> = receipt.items.map(|items| {
+        items
+            .into_iter()
+            .map(|item| {
+                let is_builtin = item.builtin;
+                let category = if is_builtin { &builtin } else { &external };
+                let refs = reference_count
+                    .as_str()
+                    .replace("{{count}}", &item.references.len().to_string());
+                let mut detail = format!("{category} · {refs}");
+                if !item.references.is_empty() {
+                    let names = item
+                        .references
+                        .iter()
+                        .take(3)
+                        .map(|reference| entity::resource::reference_label(reference, lang))
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    detail.push('\n');
+                    detail.push_str(&names);
+                    if item.references.len() > 3 {
+                        detail.push_str(" …");
+                    }
+                }
+                let availability = if item.file_exists {
+                    format!("{} B", item.resource.size).into()
+                } else {
+                    unavailable.clone()
+                };
+                (
+                    is_builtin,
+                    PageRow {
+                        id: item.resource.id.into(),
+                        title: item.resource.name.into(),
+                        detail: detail.into(),
+                        value: availability,
+                        action: update.clone(),
+                        ..PageRow::default()
+                    },
+                )
+            })
+            .collect()
+    });
+    let empty = t(RoutingText::ResourcesEmpty);
+    let filtered = |builtin| {
+        rows.as_ref().map(|items| {
+            items
+                .iter()
+                .filter(|(is_builtin, _)| *is_builtin == builtin)
+                .map(|(_, row)| row.clone())
+                .collect()
+        })
+    };
+    current.resources_builtin = page(filtered(true), &empty);
+    current.resources_external = page(filtered(false), &empty);
+    current.resources = page(
+        rows.map(|items| items.into_iter().map(|(_, row)| row).collect()),
+        &empty,
+    );
+    if owner.config().saved_revision() != revision
+        || owner.config().staged_settings_revision() != Some(receipt.staged_revision)
+    {
+        return false;
+    }
+    ui.set_routing_pages(current);
+    true
+}
+
+pub(crate) async fn refresh_resource(
+    owner: &AppRuntime,
+    id: String,
+    saved_revision: u64,
+    saved_version: &str,
+    on_progress: &(dyn Fn(Value) + Sync),
+) -> Result<(), String> {
+    let (config, revision) = owner.config().published_config().ok_or("RULE_CONFLICT")?;
+    if revision != saved_revision || config_version(&config) != saved_version {
+        return Err("RULE_CONFLICT".to_owned());
+    }
+    let receipt = Box::pin(refresh_resource_for_runtime(
+        owner,
+        &config,
+        id,
+        on_progress,
+    ))
+    .await
+    .ok_or("RULE_RESOURCE_DOWNLOAD_FAILED")?;
+    if receipt.get("ok").and_then(Value::as_bool) == Some(true) {
+        Ok(())
+    } else {
+        Err(receipt
+            .get("errorCode")
+            .and_then(Value::as_str)
+            .unwrap_or("RULE_RESOURCE_DOWNLOAD_FAILED")
+            .to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn routing_pages_show_saved_targets_and_references() {
+        let mut config = json!({
+            "autoSelectEnabled": true,
+            "servers": [{"id": "node-east", "name": "Node East", "subscriptionId": "sub-east"}],
+            "subscriptions": [{"id": "sub-east", "name": "East subscription"}],
+            "networkProfiles": [{"id": "office", "name": "Office", "match": {"ssids": ["Office Wi-Fi"]}}],
+            "trafficRules": [
+                {"id": "node", "type": "domain", "values": ["example.org"], "enabled": true,
+                    "action": "proxy", "targetServerId": "node-east", "networkProfileId": "office"},
+                {"id": "auto", "type": "domain", "values": ["example.net"], "enabled": false,
+                    "action": "proxy", "effects": {"route": {"enabled": false, "action": "proxy",
+                        "targetAutoSelect": {"scope": "subscription", "subscriptionId": "sub-east"}}}}
+            ],
+            "dnsServers": [
+                {"id": "hosts", "name": "Overrides", "type": "hosts"},
+                {"id": "east", "name": "Resolver East", "type": "https"}
+            ],
+            "dnsServerGroups": [
+                {"id": "resolvers", "name": "Office Resolvers", "mode": "fallback",
+                    "members": ["east"], "fallbackServerId": "east"}
+            ],
+            "dnsRules": [
+                {"id": "dns-hosts", "type": "domain", "values": ["example.org"], "enabled": true,
+                    "action": "proxy", "networkProfileId": "office", "effects": {"dns": {"action": {
+                        "type": "hostsFirst", "hostsServerId": "hosts",
+                        "fallback": {"type": "group", "groupId": "resolvers"}}}}},
+                {"id": "dns-east", "type": "domain", "values": ["example.net"], "enabled": false,
+                    "action": "proxy", "networkProfileId": "office", "effects": {"dns": {
+                        "enabled": false, "action": {"type": "server", "serverId": "east"}}}}
+            ]
+        });
+        let copy = Copy {
+            no_rules: "".into(),
+            no_networks: "".into(),
+            unnamed_network: "".into(),
+            toggle: "Toggle".into(),
+            enabled: "Enabled".into(),
+            disabled: "Disabled".into(),
+            ssid_missing: "".into(),
+            direct: "Direct".into(),
+            proxy: "Proxy".into(),
+            block: "Block".into(),
+        };
+        let pages = project(&config, &copy, Lang::EnUS);
+        let node = pages.traffic.rows.row_data(0).unwrap();
+        assert!(node.detail.contains("Node East"));
+        let auto = pages.traffic.rows.row_data(1).unwrap();
+        assert!(auto.detail.contains("East subscription"));
+        assert!(!auto.checked);
+        let hosts = pages.dns.rows.row_data(0).unwrap();
+        assert!(hosts.detail.contains("Hosts First · Overrides"));
+        assert!(hosts.detail.contains("Server Group · Office Resolvers"));
+        let resolver = pages.dns.rows.row_data(1).unwrap();
+        assert!(resolver.detail.contains("Server · Resolver East"));
+        assert!(!resolver.checked);
+        let group = pages.dns_groups.rows.row_data(0).unwrap();
+        assert!(group.detail.contains("1 members · Resolver East"));
+        assert!(group
+            .detail
+            .contains("After All Members Fail · Resolver East"));
+        assert!(group.detail.contains("1 references"));
+        let east = pages.dns_servers.rows.row_data(1).unwrap();
+        // A member that also acts as the fallback refers to the resolver only once.
+        assert!(east.detail.contains("2 references"));
+        let scene = pages.networks.rows.row_data(0).unwrap();
+        assert!(scene.detail.contains("Used by 1 traffic and 2 DNS rules"));
+
+        config["autoSelectEnabled"] = json!(false);
+        config["autoSelectPins"] = json!([
+            {"target": {"scope": "subscription", "subscriptionId": "sub-east"},
+             "serverId": "node-east"}
+        ]);
+        let pages = project(&config, &copy, Lang::EnUS);
+        let auto = pages.traffic.rows.row_data(1).unwrap();
+        assert!(auto.detail.ends_with("Node East"));
+        assert!(!auto.checked);
+    }
+}

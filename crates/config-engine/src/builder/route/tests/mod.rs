@@ -739,6 +739,7 @@ fn block_quic_emits_fallback_reject() {
 #[test]
 fn webrtc_proxy_emits_stun_route() {
     let mut config = UserConfig::default();
+    config.proxy_mode_type = ProxyModeType::Tun;
     config.webrtc_leak_protection = Some("proxy".to_string());
     config.proxy_mode = ProxyMode::Global;
     config
@@ -762,16 +763,33 @@ fn webrtc_proxy_emits_stun_route() {
 }
 
 #[test]
-fn webrtc_block_emits_stun_reject() {
+fn webrtc_block_emits_stun_only_with_effective_tun() {
     let mut config = UserConfig::default();
     config.webrtc_leak_protection = Some("block".to_string());
-    let deps = deps_default(&[]);
-    let rc = build_route_config(&config, &empty_id_map(), &deps);
-    let stun = rc
-        .rules
-        .iter()
-        .find(|r| r.protocol.as_deref() == Some("stun") && r.action.as_deref() == Some("reject"));
-    assert!(stun.is_some());
+    let mut deps = deps_default(&[]);
+    for platform in ["linux", "macos", "windows", "android", "ios"] {
+        deps.platform = platform.to_owned();
+        for mode in [
+            ProxyModeType::SystemProxy,
+            ProxyModeType::Manual,
+            ProxyModeType::Tun,
+        ] {
+            config.proxy_mode_type = mode;
+            let route = build_route_config(&config, &empty_id_map(), &deps);
+            let has_reject = route.rules.iter().any(|rule| {
+                rule.protocol.as_deref() == Some("stun") && rule.action.as_deref() == Some("reject")
+            });
+            let has_sniffer = route.rules.iter().any(|rule| {
+                rule.sniffer
+                    .as_ref()
+                    .is_some_and(|sniffers| sniffers.iter().any(|kind| kind == "stun"))
+            });
+            let effective_tun = mode == ProxyModeType::Tun || matches!(platform, "android" | "ios");
+            assert_eq!(has_reject, effective_tun, "{platform} {mode:?}");
+            assert_eq!(has_sniffer, effective_tun, "{platform} {mode:?}");
+            assert_eq!(config.webrtc_leak_protection.as_deref(), Some("block"));
+        }
+    }
 }
 
 #[test]

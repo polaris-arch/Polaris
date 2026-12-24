@@ -1,0 +1,216 @@
+import { Action, SavedSwitch } from "application-pages.slint";
+import { SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export struct RegionRoutingModel {
+    available: bool,
+    enabled: bool,
+    reverse: bool,
+    region: string,
+    title: string,
+    location-label: string,
+    reverse-label: string,
+    explanation: string,
+    reverse-explanation: string,
+    choices: [string],
+    choice-labels: [string],
+}
+
+export component RegionRoutingCard inherits SurfaceCard {
+    in property <RegionRoutingModel> model;
+    in property <bool> busy;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback requested(string, string);
+    height: contents.preferred-height;
+
+    contents := VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            if root.rtl: SavedSwitch {
+                text: ""; accessible-label: root.model.title;
+                saved: root.model.enabled; enabled: !root.busy;
+                requested(value) => { root.requested("enabled", value ? "true" : "false"); }
+            }
+            Text {
+                text: root.model.title; color: root.ink.fg; font-weight: 600;
+                font-size: 14px * root.text-scale; horizontal-stretch: 1; wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+                vertical-alignment: center;
+            }
+            if !root.rtl: SavedSwitch {
+                text: ""; accessible-label: root.model.title;
+                saved: root.model.enabled; enabled: !root.busy;
+                requested(value) => { root.requested("enabled", value ? "true" : "false"); }
+            }
+        }
+        if root.model.enabled: Text {
+            text: root.model.explanation; color: root.ink.fg-dim;
+            font-size: 13px * root.text-scale; wrap: word-wrap;
+            horizontal-alignment: root.rtl ? right : left;
+        }
+        if root.model.enabled: Text {
+            text: root.model.location-label; color: root.ink.fg;
+            font-size: 13px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+        }
+        if root.model.enabled: HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            for i in root.model.choices.length: Action {
+                property <int> index: root.rtl ? root.model.choices.length - i - 1 : i;
+                property <string> id: root.model.choices[self.index];
+                label: root.model.choice-labels[self.index];
+                ink: root.ink; enabled: !root.busy; primary: self.id == root.model.region;
+                elide: true; text-scale: root.text-scale;
+                accessible-role: radio-button;
+                accessible-checkable: true;
+                accessible-checked: self.primary;
+                activated => { root.requested("region", self.id); }
+            }
+        }
+        if root.model.enabled: HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            if root.rtl: SavedSwitch {
+                text: ""; accessible-label: root.model.reverse-label;
+                accessible-description: root.model.reverse-explanation;
+                saved: root.model.reverse; enabled: !root.busy;
+                requested(value) => { root.requested("reverse", value ? "true" : "false"); }
+            }
+            Text {
+                text: root.model.reverse-label; color: root.ink.fg;
+                font-size: 13px * root.text-scale; horizontal-stretch: 1; wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+                vertical-alignment: center;
+            }
+            if !root.rtl: SavedSwitch {
+                text: ""; accessible-label: root.model.reverse-label;
+                accessible-description: root.model.reverse-explanation;
+                saved: root.model.reverse; enabled: !root.busy;
+                requested(value) => { root.requested("reverse", value ? "true" : "false"); }
+            }
+        }
+    }
+}
+
+export struct TrafficModeModel {
+    available: bool,
+    mode: string,
+    title: string,
+    labels: [string],
+    reverse-badge: string,
+    reverse-description: string,
+    rule-notice: string,
+    app-notice: string,
+    mode-note: string,
+    smart-label: string,
+    saved-revision: string,
+    saved-version: string,
+    staged-revision: string,
+}
+
+export component TrafficModeSelector inherits SurfaceCard {
+    in property <TrafficModeModel> model;
+    in property <bool> controls-visible: true;
+    in property <bool> busy;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback requested(string);
+    in property <string> settings-label;
+    callback open-settings();
+    private property <bool> details-open;
+    in property <[string]> modes: ["smart", "global", "direct"];
+
+    height: content.preferred-height;
+    accessible-role: groupbox;
+    accessible-label: root.model.title;
+    content := VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            if root.rtl && root.settings-label != "": Action {
+                label: root.settings-label;
+                preferred-width: self.label-preferred-width;
+                ink: root.ink; text-scale: root.text-scale; elide: true;
+                activated => { root.open-settings(); }
+            }
+            if root.rtl && root.model.reverse-badge != "": Action {
+                label: root.model.reverse-badge;
+                border-color: root.ink.warn;
+                accessible-description: root.model.reverse-description;
+                ink: root.ink; text-scale: root.text-scale;
+                activated => { root.details-open = !root.details-open; }
+            }
+            Text {
+                text: root.model.title; color: root.ink.fg; font-weight: 600;
+                font-size: 14px * root.text-scale; horizontal-stretch: 1; wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+                vertical-alignment: center;
+            }
+            if !root.rtl && root.model.reverse-badge != "": Action {
+                label: root.model.reverse-badge;
+                border-color: root.ink.warn;
+                accessible-description: root.model.reverse-description;
+                ink: root.ink; text-scale: root.text-scale;
+                activated => { root.details-open = !root.details-open; }
+            }
+            if !root.rtl && root.settings-label != "": Action {
+                label: root.settings-label;
+                preferred-width: self.label-preferred-width;
+                ink: root.ink; text-scale: root.text-scale; elide: true;
+                activated => { root.open-settings(); }
+            }
+        }
+        if root.model.reverse-badge != "" && root.details-open: Text {
+            text: root.model.reverse-description; color: root.ink.warn;
+            font-size: 13px * root.text-scale; wrap: word-wrap;
+            horizontal-alignment: root.rtl ? right : left;
+        }
+        if root.controls-visible: HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            for i in root.model.labels.length: Action {
+                property <int> index: root.rtl ? root.model.labels.length - i - 1 : i;
+                property <string> value: root.modes[self.index];
+                label: root.model.labels[self.index];
+                ink: root.ink; enabled: !root.busy; primary: root.model.mode == self.value;
+                elide: true; text-scale: root.text-scale;
+                accessible-role: radio-button;
+                accessible-checkable: true;
+                accessible-checked: self.primary;
+                activated => { root.requested(self.value); }
+            }
+        }
+    }
+}
+
+export component TrafficModeNotice inherits SurfaceCard {
+    in property <string> message;
+    in property <string> explanation;
+    in property <string> action-label;
+    in property <bool> busy;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback switch-to-smart;
+
+    border-color: root.ink.warn;
+    height: content.preferred-height;
+    content := VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        Text {
+            text: root.message; color: root.ink.warn; wrap: word-wrap;
+            font-size: 13px * root.text-scale; horizontal-alignment: root.rtl ? right : left;
+        }
+        HorizontalLayout {
+            alignment: root.rtl ? end : start;
+            Action {
+                label: root.action-label; ink: root.ink;
+                accessible-description: root.explanation;
+                text-scale: root.text-scale; enabled: !root.busy;
+                activated => { root.switch-to-smart(); }
+            }
+        }
+    }
+}

@@ -30,6 +30,8 @@ pub mod aggregator;
 pub mod diagnostic;
 pub mod diagnostic_report;
 pub mod emit_gate;
+pub mod ios_traffic_presentation;
+pub mod log_presentation;
 pub mod redact;
 pub mod resubscribe;
 pub mod stream;
@@ -65,7 +67,7 @@ pub use types::{
     ClosedConnectionEntry, ConnectionAggFlow, ConnectionAggHost, ConnectionAggOutbound,
     ConnectionCounters, ConnectionEntry, ConnectionEventType, ConnectionMetadata,
     ConnectionsAggregate, ConnectionsClosedSnapshot, ConnectionsClosedUpdate,
-    ConnectionsDetailUpdate, RuleIdentity, SingBoxConnection, SingBoxConnectionEvent,
-    SingBoxConnectionEvents, SingBoxProcessInfo, SingBoxStatus, TrafficStats,
-    CONNECTION_RANKING_LIMIT, TOPOLOGY_OTHERS_KEY,
+    ConnectionsDetailUpdate, NativeConnectionDetail, RuleIdentity, SingBoxConnection,
+    SingBoxConnectionEvent, SingBoxConnectionEvents, SingBoxProcessInfo, SingBoxStatus,
+    TrafficStats, CONNECTION_RANKING_LIMIT, TOPOLOGY_OTHERS_KEY,
 };

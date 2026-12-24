@@ -2,21 +2,10 @@
 /**
  * verify-packaging.mjs — 打包链不变量检查（四模式）。
  *
- * 存在理由：「每个安装包只含且恰含本平台内核」这条核心交付契约，此前**全靠四个 conf 文件名拼对，
- * 零断言**。任一 per-platform conf 被改名 / 漏建 / 键名打错，合并结果仍是合法 JSON、bundler 照常
- * 出包，装出来的 app 没有内核 —— 只在用户机器上 `resolve_core_binary` → Err 才暴露。
- * 本脚本把那条契约变成**会转红的门**。
- *
- * 四个模式（各自独立、都可在任意平台的开发机上跑）：
+ * 校验各安装包的 Core、公共资源和发布资产。四种模式均可独立执行。
  *
  *   node scripts/verify-packaging.mjs confs
- *     纯静态：只读 4 个平台 conf + core-manifest.json + `.github/workflows/*.yml`。不需要构建产物。
- *     守：公共资源不丢 / 每个 conf 恰含一个平台内核 / base 不含任何平台内核 /
- *         每个 conf 都被 workflow 显式引用（改名即红）/
- *         **per-platform conf 不得含未登记条目**（不变量 E，反向；见下）/
- *         **许可文本的整条分发链**（LICENSE / NOTICE / THIRD-PARTY-LICENSES.md 各恰 1 条、
- *         NOTICE 内核段落与发布合同生成结果一致、便携 zip 那条腿也带上；见
- *         [`checkLicenseArtifacts`]）。
+ *     从 product.json 和发布矩阵校验产品身份、各平台资源、许可文本及安装配置。
  *
  *   node scripts/verify-packaging.mjs payload --label <label> --root <bundle 根>
  *     构建后：`--root` 收 **bundle 根**（`target/release/bundle`，传了 --target 时
@@ -33,7 +22,7 @@
  *     构建后：把产物文件名喂给 `crates/updater/src/github.rs::find_suitable_update_asset`
  *     的同一套选包规则，断言本 job 产出的资产**恰好命中一个**。
  *     Windows 契约尤其脆，且**按形态分成两条互不相交的规则**：
- *       - installed → `.exe` 且名含 `win`。Tauri NSIS 默认名 `Polaris_<ver>_x64-setup.exe`
+ *       - installed → `.exe` 且名含 `win`。历史安装器名 `Polaris_<ver>_x64-setup.exe`
  *         **不含 win** ⇒ 不改名的话 Windows 用户永远收不到更新且静默。
  *       - loose（便携）→ `Polaris_<版本>_x64-win-Portable.zip`。便携产物是 zip，结构性进不了上面那条 `.exe`
  *         过滤；此前两个形态共用同一候选集 ⇒ 便携用户恒被发 NSIS 安装器（#72 形态错配本体，
@@ -58,7 +47,7 @@
  *     上面三个模式全部只问「**该在**的东西在不在」，没有一道问「**不该在**的东西在不在」——
  *     所以下面这些此前整条逃逸（2026-08-29 实证，见 [`payloadAllowRules`] 与不变量 E）。
  *       --root   产物/staging 清点：枚举资源载荷树的全部文件，逐条对账（含「该有的够不够」）。
- *       --static 静态推导清点：不需要构建产物，从 per-platform conf 的 `bundle.resources`
+ *       --static 静态推导清点：不需要构建产物，从产品资源清单的 `bundle.resources`
  *                × 工作树 `resources/` 推出「将进包的文件集合」再对账。**只判「多余」方向**
  *                （「缺失」方向此时不可判定：helper 由 CI 现编现铺，conf 检查跑在那之前），
  *                射程差额在输出里如实标注。
@@ -73,6 +62,7 @@ import { execFileSync } from 'child_process';
 import { join, dirname, resolve, basename, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { macOpenGuideViolations } from './lib/macos-open-guide.mjs';
+import { macosBundleIconViolations, macosInfoLocalizationRows, macosInfoLocalizationViolations, macosInfoOverrideViolations } from './lib/macos-info-localizations.mjs';
 import { appImageRuntimeViolations } from './postprocess-appimage.mjs';
 import { inspectFormalArtifact, rejectWindowsReparsePoints, verifyFormalArtifactBytes } from './lib/formal-package-selection.mjs';
 import { verifyCronetPayload } from './lib/cronet-payload.mjs';
@@ -80,82 +70,27 @@ import { nsisCoreSweepViolations, nativeSweepViolations } from './lib/nsis-core-
 import { nsisHelperCleanupViolations } from './lib/nsis-helper-cleanup.mjs';
 import { assetMatches, assetNames } from './release-assets.mjs';
 import { verifySelectedCoreManifest } from './lib/core-identity.mjs';
+import { readDesktopAppVersion, verifyDesktopAppVersion } from './lib/desktop-app-version.mjs';
 import { loadReleaseContract, regularPath, releasePayloadMembers, verifyPackagedRelease } from './desktop-core/release-consumer.mjs';
+import { linuxBundleResourceRoot, linuxDebBindingViolations } from './lib/linux-deb-layout.mjs';
 import { generated } from './desktop-core/import-release.mjs';
+import { desktopBundleCoreDirectory, desktopBundleReleaseRows, desktopBundleResources } from './lib/desktop-bundle-layout.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const SRC_TAURI = join(ROOT, 'src-tauri');
+const APP_CRATE = join(ROOT, 'app');
+const PRODUCT_FILE = 'product.json';
 const WORKFLOWS_DIR = join(ROOT, '.github/workflows');
 const WORKFLOW = join(WORKFLOWS_DIR, 'package.yml');
 
 /**
  * label（CI matrix）→ 平台内核目录名（resources/ 下的目录 = core-manifest 的 key）。
- * 单一真值：平台集合本身取自发布合同 release-contract.json 的 platforms 键，
- * 新增平台却忘了配 conf ⇒ confs 模式转红。
+ * confs 模式核对这份映射、发布合同和工作流矩阵。
  */
 const LABEL_TO_CORE = {
   linux: 'linux',
   windows: 'win',
   'macos-arm64': 'mac-arm64',
   'macos-x64': 'mac-x64',
-};
-
-/** 平台内核目录 → 该平台的 tauri conf 文件名（相对 src-tauri/）。 */
-const CORE_TO_CONF = {
-  linux: 'tauri.linux.conf.json',
-  win: 'tauri.windows.conf.json',
-  'mac-arm64': 'tauri.macos-arm64.conf.json',
-  'mac-x64': 'tauri.macos-x64.conf.json',
-};
-
-/**
- * **不随内核分平台**的平台专属 conf 登记表（key = 文件名，相对 `src-tauri/`）。
- *
- * `CORE_TO_CONF` 只认「一个平台 = 一份内核目录」那种 conf，方向是 **登记表 → 磁盘**
- * （遍历 core-manifest 的平台键去找文件）。移动端 conf 不产生 `resources/<平台>/` 内核目录，
- * 于是它对上面全部不变量（A/B/C/D/E）**结构性不可见**：既不会被扫红，也不会被覆盖。
- * 本表 + [`checkPlatformConfRegistry`] 补的就是**反方向**那一半 —— 见该函数的文档。
- *
- * 每项字段：
- *  - `why`        —— 这份 conf 为什么存在（登记表要能自解释，否则它只是第二份文件名清单）
- *  - `topKeys`    —— 除 `$schema` 外允许的顶层键，**集合恰等于**。`--config` 与平台自动合并
- *                    走同一条 RFC 7396 通路，键混进来就会覆盖 base（同 per-platform conf 的
- *                    顶层白名单，成因见那里的 M10 变异记录）。
- *  - `resources`  —— `bundle.resources` 的**登记表**，集合恰等于（多一条 / 少一条都红）。
- *                    「不多」守的是不变量 E 那个方向（整目录递归铺进包）；「不少」守的是
- *                    许可文本这类**正面**义务 —— 只写否定式判据会被「什么都没发生」骗过。
- */
-const NON_CORE_CONFS = {
-  'tauri.android.conf.json': {
-    why:
-      'Android 包：identifier 固定 Kotlin/JNI 命名空间，安装标识由 Gradle 按构建类型配置' +
-      ' + 按平台重筛 bundle.resources（桌面专属资源不进 APK，许可三份仍进）',
-    topKeys: ['identifier', 'bundle'],
-    resources: [
-      // 许可义务不因平台而免：APK 是「副本」，MIT 的版权声明与 NOTICE 的第三方来源指引都要随行。
-      '../LICENSE',
-      '../NOTICE',
-      '../THIRD-PARTY-LICENSES.md',
-      // geo `.srs` 出厂副本。`src-tauri/src/runtime/geo_seed.rs` 无任何 cfg 门控 ⇒ 在 android
-      // 目标里照常编译，`resolve_bundled_data_dir()` 运行期就会找这个目录。464 KB。
-      '../resources/data/',
-    ],
-  },
-  'tauri.ios.conf.json': {
-    why:
-      'iOS 包：build hook 仅生成移动端 UI（不构建桌面 dashboard）；按平台重筛 bundle.resources（桌面专属的 core-manifest.json 与 dashboard 不进 .ipa，'
-      + '许可三份仍进）；identifier 对应 iOS 正式版与 TestFlight 的主 App',
-    topKeys: ['identifier', 'build', 'bundle'],
-    resources: [
-      // 与 Android 同一条许可义务：.ipa 也是「副本」，MIT 版权声明与 NOTICE 的第三方来源指引都要随行。
-      '../LICENSE',
-      '../NOTICE',
-      '../THIRD-PARTY-LICENSES.md',
-      // geo `.srs` 出厂副本。`src-tauri/src/runtime/geo_seed.rs` 无任何 cfg 门控 ⇒ 在 ios 目标里
-      // 照常编译，`resolve_bundled_data_dir()` 运行期就会找这个目录。与 android 同形。
-      '../resources/data/',
-    ],
-  },
 };
 
 const errors = [];
@@ -191,10 +126,7 @@ function readJson(path, why) {
 /**
  * resources 条目形如 `../resources/mac-x64/` → 取出 `mac-x64`；非平台条目返回 null。
  *
- * 判据是**前缀**（`../resources/<平台>/…`）而非「整串恰为目录」：`../resources/win/sing-box.exe`
- * 这种**文件粒度**条目照样把该平台内核塞进包里，只认目录形态会让它整条逃逸——
- * 即 §10.2「四平台内核死重」的文件粒度版本（实测变异 M2b：四份 conf + base 各加一条
- * `../resources/win/sing-box.exe`，旧判据 exit 0，四个包全部夹带 Windows 内核）。
+ * 文件条目（例如 `../resources/win/sing-box.exe`）也属于平台专用资源。
  */
 function coreDirOf(entry, platforms) {
   const m = /^\.\.\/resources\/([^/]+)(?:\/|$)/.exec(String(entry).replace(/\\/g, '/'));
@@ -217,13 +149,6 @@ function stripYamlComment(line) {
     }
   }
   return line;
-}
-
-/** 去掉标量外层的成对引号。 */
-function unquoteScalar(v) {
-  const t = v.trim();
-  const paired = t.length >= 2 && ((t[0] === "'" && t.endsWith("'")) || (t[0] === '"' && t.endsWith('"')));
-  return paired ? t.slice(1, -1) : t;
 }
 
 /**
@@ -261,37 +186,7 @@ function findKeyBlock(lines, from, to, parentIndent, key) {
   return null;
 }
 
-/**
- * 解析 workflow 的平台矩阵，返回腿级平铺键值对（每条腿一个对象）。
- *
- * 🔴 **数据本体已不在 `jobs.package.strategy.matrix.include`**（2026-07-31 起）：矩阵改成运行时
- * 由 `jobs.setup` 解析（`include: ${ fromJSON(needs.setup.outputs.include) }`），JSON 数据搬进了
- * setup 那个 step 的 shell 里（`all='[...]'`）。本函数没跟着搬，于是从那天起它恒返回 null
- * ⇒ 不变量 D 恒判红 ⇒ **`Verify packaging conf invariants` 这一步拦住了所有平台的打包**
- * （它排在 `Build installers` 之前）。2026-08-05 首次跑 linux 打包腿时才暴露。
- *
- * 教训记在这里而不是 commit 里：把「数据本体」搬家时，**搬的不只是那段数据和它的注释，还有所有
- * 按路径锚定它的消费方**。那次搬家的注释写了「随数据本体原样搬来」，却没提还有一个脚本在按老路径找。
- *
- * 只覆盖本仓用到的形态（`- key: value` 的标量映射），**不是**通用 YAML 解析器——
- * 为它引一个 YAML 依赖不值得（本脚本零依赖，CI 里直接 `node scripts/verify-packaging.mjs` 跑）。
- *
- * 🔴 **必须按完整路径锚定，不能「全文件第一个 include:」**：后者靠「package 恰好是文件里第一个
- * 带 matrix 的 job」这个**位置巧合**成立。实测变异 Y2：在 `package` 之前插一个带 matrix 的诱饵
- * job（四腿 conf 全对）、同时把真 `macos-x64` 腿的 `--config` 删掉 ⇒ 旧实现 exit 0 **假绿**，
- * 整条不变量 D 被一个装饰性 job 顶替。现改为 jobs → package → strategy → matrix → include
- * 逐级下钻，认的是**那条 include**，不是「某条 include」。
- *
- * 🔴 **只收缩进恰等于腿首行键位的键**：解析器此前把任意深度的 `k: v` 平铺进当前腿。
- * 实测变异 Y1：把 `tauri_args` 下沉进腿内 `env:` 子块（YAML 上该腿根本没有腿级 `tauri_args`）
- * ⇒ 旧实现照样收进 `leg.tauri_args`，exit 0 **假绿**。现在深层键被跳过 ⇒ 该腿没有 `tauri_args`
- * ⇒ 不变量 D 判红。（锚点 Y7 / 多行块标量 Y8 本就 fail-closed，实测确认。）
- *
- * **注释必须先剥掉**：不变量 D 要断言的是「本腿真的传了自己那份 conf」这条**绑定关系**，
- * 而旧实现是对整份 YAML 文本（含注释）做 `includes` —— 注释里出现同名路径即可满足。
- *
- * 路径走不通（job 改名 / 结构变形）一律返回 null ⇒ 调用侧判红，不静默跳过不变量 D。
- */
+// Read the declared shell JSON only within jobs.setup.
 function parseMatrixInclude(text) {
   const lines = text.split('\n');
   const jobs = findKeyBlock(lines, 0, lines.length, -1, 'jobs');
@@ -302,7 +197,7 @@ function parseMatrixInclude(text) {
   if (!setup) return null;
   const block = lines.slice(setup.start, setup.end).join('\n');
   // 数据本体形如 `all='[ {...}, ... ]'`（shell 单引号串，JSON 内只有双引号，故非贪婪到第一个 `'` 即可）。
-  const m = block.match(/\ball='(\[[\s\S]*?\])'/);
+  const m = block.match(/^\s*all='(\[[\s\S]*?\])'\s*$/m);
   if (!m) return null;
   let legs;
   try {
@@ -315,33 +210,12 @@ function parseMatrixInclude(text) {
   return legs;
 }
 
-/**
- * 取出 `tauri_args` 里所有 `--config <path>` 的路径。
- *
- * 用**分词**而非 `includes(...)` 子串匹配：子串判据下 `--config src-tauri/tauri.linux.conf.json.bak`
- * （变异 Y3）与「本腿 conf 后再追加一个别平台 conf」（变异 Y4）都 exit 0。前者在 tauri 参数解析期
- * 硬失败、后者由 payload 门接住，影响有界 —— 但这条门自称断言的是「本腿真的传了**自己那份**
- * conf」，就该自己守住，不该把判定外包给下游。
- */
-function configArgsOf(tauriArgs) {
-  const toks = String(tauriArgs ?? '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  const out = [];
-  for (let i = 0; i < toks.length; i++) {
-    if (toks[i] === '--config' && i + 1 < toks.length) out.push(unquoteScalar(toks[i + 1]));
-    else if (toks[i].startsWith('--config=')) out.push(unquoteScalar(toks[i].slice('--config='.length)));
-  }
-  return out;
-}
-
 // ───────────────────────── 模式 1：静态 conf 不变量 ─────────────────────────
 /**
  * 递归找出 `abs` 下的「空内容」违规项，返回 `[仓库相对路径, 大小]`（目录为空时大小为 `null`）。
  *
  * 只看**内容**不看**名字**：不维护「哪些文件重要」的清单，任何 0 字节文件都算违规。
- * 之所以能这么严，是因为取材面被限定在 conf **显式引用**的路径上 —— 那里的每个文件都要进包。
+ * 只检查产品清单显式引用的路径。
  */
 function nonEmptyViolations(abs) {
   const out = [];
@@ -362,480 +236,130 @@ function nonEmptyViolations(abs) {
   return out;
 }
 
-function checkConfs() {
-  // 本分支自己的错误计数起点：末尾那句 note 只能在**本模式**没报错时打（同 checkAssets 的 release 分支）。
-  const errorsBefore = errors.length;
-  const manifest = readJson(
-    join(SRC_TAURI, 'core-manifest.json'),
-    '平台集合无真值来源 ⇒ conf 模式的全部不变量（A/B/C/D）都无从断言'
-  );
-  let platforms;
-  try { platforms = Object.keys(loadReleaseContract(ROOT, manifest).platforms); }
-  catch (error) { fail(`core-manifest.json: 发布合同无法载入 —— 平台集合无真值来源：${error.message}`); return; }
-
-  // 平台集合 ↔ conf 映射必须一一对应（新增平台忘了配 conf / conf 多余，都转红）。
-  for (const p of platforms) {
-    if (!CORE_TO_CONF[p]) {
-      fail(`core-manifest 有平台 '${p}'，但 verify-packaging.mjs 的 CORE_TO_CONF 未登记对应 conf`);
+function readProductConfig() {
+  const path = join(APP_CRATE, PRODUCT_FILE);
+  try {
+    rejectWindowsReparsePoints(path, 'Windows package configuration');
+    const info = regularPath(path);
+    if (info.nlink !== 1 || info.size > 512 * 1024 ** 2) {
+      throw new InputError(`${PRODUCT_FILE}: 产品配置必须是大小受限的单链接文件`);
     }
-  }
-  for (const p of Object.keys(CORE_TO_CONF)) {
-    if (!platforms.includes(p)) {
-      fail(`CORE_TO_CONF 登记了 '${p}'，但发布合同 platforms 里没有该平台`);
-    }
-  }
-
-  const base = readJson(
-    join(SRC_TAURI, 'tauri.conf.json'),
-    '不变量 A（公共资源逐条同步到四份 conf）与「base 不得含平台内核」都无从断言'
-  );
-  const baseResources = base.bundle?.resources;
-  if (!Array.isArray(baseResources)) {
-    fail('tauri.conf.json: bundle.resources 缺失或不是数组');
-    return;
-  }
-  const desktopResources = new Map([['tauri.conf.json', baseResources]]);
-
-  // 【已删除：Rust 常量 ↔ productName 对拍】Linux 运行时按 `<root>/usr/bin` 反推
-  // `<root>/usr/lib/<productName>/_up_/resources`，此前 Rust 侧存了第二份字面量
-  // （`runtime/proxy::LINUX_BUNDLE_PRODUCT_DIR`），本模式便拿正则抓它跟这里的 productName 对拍。
-  // 现在 `src-tauri/build.rs::export_product_name` 直接从本文件读 productName 并用
-  // `cargo:rustc-env` 注入，Rust 侧是 `env!(...)` —— 事实只剩一份，没有可漂移的两侧，
-  // 对拍门随之失去存在意义（它的成本是把整棵 `src-tauri/src/runtime/` 钉成打包判据面，
-  // 且正则硬锚在 proxy.rs 一个文件上，该文件一拆就失锚）。
-  // 注入链本身由 `runtime/proxy::injected_product_name_matches_tauri_conf` 守着（cargo test）。
-
-  // base 不得含任何平台内核目录：含了就等于「四平台内核全塞进每个包」的老毛病复发
-  // （§10.2：四平台内核 210MB 死重）。
-  for (const entry of baseResources) {
-    const core = coreDirOf(entry, platforms);
-    if (core) {
-      fail(`tauri.conf.json: base bundle.resources 不得含平台内核目录 '${entry}' —— 会让每个平台包都塞进它`);
-    }
-  }
-
-  const workflow = existsSync(WORKFLOW) ? readFileSync(WORKFLOW, 'utf8') : null;
-  if (workflow === null) fail(`找不到 workflow：${WORKFLOW}`);
-
-  // matrix 解析失败一律判红（前置缺失 ⇒ 失败，不静默跳过不变量 D）。
-  const legs = workflow === null ? null : parseMatrixInclude(workflow);
-  if (workflow !== null && (legs === null || legs.length === 0)) {
-    fail('.github/workflows/package.yml: 解析不到平台矩阵（jobs.setup 的 Resolve platform matrix 里那段 all=[...] JSON）—— 不变量 D（每条腿绑定自己那份 conf）无从断言');
-  }
-  const legByLabel = new Map();
-  for (const leg of legs ?? []) {
-    if (!leg.label) {
-      fail(`.github/workflows/package.yml: matrix include 有一条腿没有 label：${JSON.stringify(leg)}`);
-      continue;
-    }
-    if (!LABEL_TO_CORE[leg.label]) {
-      fail(`.github/workflows/package.yml: matrix 腿 label '${leg.label}' 未登记在 LABEL_TO_CORE`);
-      continue;
-    }
-    if (legByLabel.has(leg.label)) {
-      fail(`.github/workflows/package.yml: matrix 里 label '${leg.label}' 重复出现`);
-      continue;
-    }
-    legByLabel.set(leg.label, leg);
-  }
-
-  for (const p of platforms) {
-    const confName = CORE_TO_CONF[p];
-    if (!confName) continue;
-    const confPath = join(SRC_TAURI, confName);
-    if (!existsSync(confPath)) {
-      fail(`平台 '${p}' 的 conf 缺失：src-tauri/${confName}`);
-      continue;
-    }
-    let conf;
-    try {
-      if (p === 'win') {
-        rejectWindowsReparsePoints(confPath, 'Windows package configuration');
-        const info = regularPath(confPath);
-        if (info.nlink !== 1 || info.size > 512 * 1024 ** 2) {
-          throw new InputError(`src-tauri/${confName}: Windows 发布配置必须是大小受限的单链接文件`);
-        }
-      }
-      conf = readJson(confPath, `平台 '${p}' 的不变量 A/B/C（公共资源不丢 / 恰含本平台内核 / 路径存在）无从断言`);
-    } catch (e) {
-      fail(e.stderr?.toString().trim() || e.message);
-      continue;
-    }
-
-    // per-platform conf 的**顶层键白名单**：只准 `$schema` + `bundle`，`bundle` 下只准 `resources`。
-    //
-    // `--config` 传入的键按 RFC 7396 合并并**覆盖 base**。四份 per-platform conf 走的是同一条
-    // 通路，因此不能把 version / productName 等职责混进来：实测变异 M10
-    // （`tauri.linux.conf.json` 加 `"version": "9.9.9"` + `"productName": "Bogus"`）旧实现 exit 0。
-    const confTopKeys = Object.keys(conf).filter((k) => k !== '$schema');
-    if (confTopKeys.length !== 1 || confTopKeys[0] !== 'bundle') {
-      fail(
-        `src-tauri/${confName}: 顶层只应有 bundle（+$schema），实为 ${JSON.stringify(confTopKeys)} —— ` +
-          `\`--config\` 按 RFC 7396 合并会**覆盖 base**（version / productName / identifier 尤其危险：` +
-          `base 版本号一升，该平台包仍被打成旧版本号）`
-      );
-    }
-    const confBundleKeys = Object.keys(conf.bundle ?? {});
-    if (confBundleKeys.length !== 1 || confBundleKeys[0] !== 'resources') {
-      fail(
-        `src-tauri/${confName}: bundle 下只应有 resources，实为 ${JSON.stringify(confBundleKeys)} —— ` +
-          `本仓四份 per-platform conf 的唯一职责是按平台筛内核，其余 bundle 配置归 base 单一真值`
-      );
-    }
-
-    const res = conf.bundle?.resources;
-    if (!Array.isArray(res)) {
-      // Tauri 2 的 `bundle.resources` 另有合法的 map 形态（`{"src":"dest"}`），此处**故意**只放行数组：
-      // 本仓四份 per-platform conf 全靠「数组整体替换」这条 RFC 7396 语义来按平台筛内核，
-      // 混入 map 形态会让不变量 A/B 的判据失效。故这是**本仓房规**，不是 Tauri 的限制。
-      fail(`src-tauri/${confName}: bundle.resources 缺失或不是数组 —— 本仓只用数组形态（RFC 7396 数组整体替换是按平台筛内核的机制本身；Tauri 的 map 形态在此不受支持）`);
-      continue;
-    }
-    desktopResources.set(confName, res);
-
-    if (p === 'win') {
-      for (const entry of ['core-manifest.json', '../resources/win/', '../resources/dashboard/', '../resources/data/']) {
-        if (!res.includes(entry)) fail(`src-tauri/${confName}: Windows 发布资源缺少 '${entry}'`);
-      }
-      if (res.length !== new Set(res).size || res.some(entry => typeof entry !== 'string' || entry.includes('*') ||
-        (entry !== 'core-manifest.json' && (!entry.startsWith('../') || entry.slice(3).startsWith('../'))))) {
-        fail(`src-tauri/${confName}: Windows 发布资源必须是显式且唯一的映射`);
-        continue;
-      }
-    }
-
-    // 不变量 A：公共项必须**逐条**出现在每个平台 conf 里。
-    // 数组是整体替换不是合并 ⇒ 往 base 加新公共资源而忘了同步四份，四个包全部静默不含它。
-    for (const common of baseResources) {
-      if (!res.includes(common)) {
-        fail(`src-tauri/${confName}: 缺公共资源 '${common}'（base 有；数组整体替换 ⇒ 不同步就静默丢失）`);
-      }
-    }
-
-    // 不变量 B：恰含一个平台内核目录，且就是本平台的。
-    // 按**去重后的平台集合**判定（而非条目数）：coreDirOf 现在也认文件粒度条目，
-    // 同平台多条（`../resources/win/a` + `../resources/win/b`）是合法的，跨平台才是死重。
-    const cores = [...new Set(res.map((e) => coreDirOf(e, platforms)).filter(Boolean))];
-    if (cores.length !== 1 || cores[0] !== p) {
-      fail(
-        `src-tauri/${confName}: 平台内核应恰为 ['${p}']，实为 ${JSON.stringify(cores)}` +
-          ` —— 相关条目：${JSON.stringify(res.filter((e) => coreDirOf(e, platforms)))}`
-      );
-    }
-
-    // 不变量 E（**反向**：不得有未登记条目）。A/B/C 全是「该在的在不在」，方向只有一个 ——
-    // 于是「往 conf 里多塞一条」这类改动整条逃逸。实测（2026-08-29，隔离 worktree）：四份
-    // per-platform conf 的 `bundle.resources` 各加一条 `"../ui/src/"`，`confs` 模式仍 **rc=0**，
-    // 整份 `ui/src`（含 194 个测试文件）随四个安装包出货，全链零转红。
-    //
-    // 登记表 = base 公共资源 ∪ **本平台**内核条目。后者不写死成 `../resources/<p>/` 一种形态：
-    // 不变量 B 已明确「同平台多条 / 文件粒度条目」是合法的（`coreDirOf` 认前缀），这里必须同口径，
-    // 否则本条会把 B 认可的合法形态判红。跨平台内核条目由 B 拦，落到这里也一样红（双保险）。
-    for (const entry of res) {
-      if (baseResources.includes(entry)) continue;
-      if (coreDirOf(entry, platforms) === p) continue;
-      fail(
-        `src-tauri/${confName}: bundle.resources 含未登记条目 ${JSON.stringify(entry)} —— ` +
-          `per-platform conf 的唯一职责是「base 公共资源 + 本平台内核」，多出来的条目会被 bundler ` +
-          `**整目录递归**铺进这个平台的安装包（源码 / 测试 / 文档都能这样进包，且现有 A/B/C/D 一条都不会红）。\n` +
-          `  登记表：base 公共资源 ${JSON.stringify(baseResources)} ∪ 本平台内核（前缀 '../resources/${p}/'）\n` +
-          `  要新增公共资源：先加进 src-tauri/tauri.conf.json 的 bundle.resources（不变量 A 会要求四份 conf 同步）`
-      );
-    }
-
-    // 不变量 C：引用的目录必须真实存在（conf 写对了但目录没 fetch 也要红）。
-    for (const entry of res) {
-      const abs = resolve(SRC_TAURI, entry);
-      if (!existsSync(abs)) {
-        fail(`src-tauri/${confName}: 资源路径不存在 '${entry}' → ${abs}`);
-        continue;
-      }
-      // 不变量 C2：存在 ≠ 有内容。
-      //
-      // fetch / 解压失败的典型形态不是「目录没了」，而是**留下一个空目录或一批 0 字节文件**：
-      // 不变量 C 的 existsSync 对这两种都判绿，随后包被打出来、面板入口是 0 字节、
-      // 核回落联网下载（离线不可用）。
-      //
-      // 这条性质继承自 `scripts/verify-dashboard-resources.mjs` —— 那个脚本断言
-      // 「resources/dashboard/index.html 存在且非 0 字节」，但它挂的是 `beforeBundleCommand`，
-      // 而 `tauri.conf.json` 里根本没有这个键（两份 docs 却仍描述它在跑，是「文档说有门、
-      // 实际没门」）。孤儿脚本已删除，性质搬到这里，并从「硬编码一个文件路径」推广成
-      // 「conf 引用面上的任何 0 字节」—— 不必再维护一份「哪些文件重要」的手写清单。
-      for (const [file, size] of nonEmptyViolations(abs)) {
-        fail(
-          `src-tauri/${confName}: 资源 '${entry}' 下${size === null ? '目录为空' : '存在 0 字节文件'}：${file}\n` +
-            `  存在 ≠ 有内容。fetch / 解压失败的常见形态就是留下空目录或 0 字节文件，` +
-            `而只看 existsSync 的检查会放它进包。`
-        );
-      }
-    }
-
-    // 不变量 D：workflow 的 matrix 里，**本平台那条腿**必须在自己的 `tauri_args` 里显式传自己那份 conf。
-    //
-    // 只靠 Tauri 的「按平台名自动合并」= 文件一改名就静默失效（正是本检查要堵的失败面）；
-    // 显式 --config 时改名会得到 `failed to read configuration file` 硬失败。
-    //
-    // 🔴 这里断言的是**绑定关系**，不是「文本里出现过这个字符串」。旧写法对整份 YAML（含注释）
-    // 做 `includes`，两类真缺陷整条逃逸（均已实测 exit 0）：
-    //   - 变异 M4：从 linux 腿删掉 `--config`、把路径留在注释里 ⇒ 子串仍在，静默放行；
-    //   - 变异 M3b：两条 mac 腿的 conf **对调** ⇒ arm64 包塞 x64 核，两个字符串都还在，静默放行。
-    const label = Object.keys(LABEL_TO_CORE).find((l) => LABEL_TO_CORE[l] === p);
-    if (workflow !== null && legs !== null && legs.length > 0) {
-      const leg = legByLabel.get(label);
-      if (!leg) {
-        fail(`.github/workflows/package.yml: matrix 里没有 label '${label}' 的腿 —— 平台 '${p}' 不会被构建`);
-      } else {
-        // 断言的是 `--config` 的**集合恰为 {本腿那份}**，不是「字符串里出现过它」：
-        // 子串判据放行 `...conf.json.bak`（Y3）与「本腿 conf + 追加一个别平台 conf」（Y4）。
-        const confs = configArgsOf(leg.tauri_args);
-        if (confs.length !== 1 || confs[0] !== `src-tauri/${confName}`) {
-          fail(
-            `.github/workflows/package.yml: matrix 腿 '${label}' 的 \`--config\` 应恰为 ` +
-              `['src-tauri/${confName}']，实为 ${JSON.stringify(confs)}（tauri_args = ` +
-              `${JSON.stringify(leg.tauri_args ?? null)}）—— 少了它会退回隐式合并（改名即静默失效）；` +
-              `多一个别平台 conf 会按 RFC 7396 数组整体替换，该腿打进错误平台的内核`
-          );
-        }
-      }
-    }
-  }
-
-  // matrix 腿必须覆盖全部平台（多出来的腿在上面 LABEL_TO_CORE 校验里已拦）。
-  for (const l of Object.keys(LABEL_TO_CORE)) {
-    if (legs !== null && legs.length > 0 && !legByLabel.has(l)) {
-      fail(`.github/workflows/package.yml: matrix include 缺 label '${l}' 的腿`);
-    }
-  }
-
-  checkWindowsInstallMode(base);
-  checkPlatformConfRegistry();
-  checkWindowsInstallerHooks(base);
-  checkMacOpenGuide();
-  checkLicenseArtifacts(desktopResources);
-
-  // 失败时**不得**打这句：它字面断言「各含 1 份内核」，与紧随其后的 FAILED 并存就是
-  // 一句字面为假的 ok 断言（正是本轮反复在查的「note 声称的比它验的多」）。
-  if (errors.length === errorsBefore) {
-    note(
-      `conf 不变量：平台 ${platforms.join(', ')}，各含 1 份内核 + ${baseResources.length} 项公共资源，` +
-        `且无未登记条目（不变量 E）`
-    );
+    return readJson(path, '桌面包资源与产品身份需要产品配置');
+  } catch (error) {
+    throw new InputError(error.stderr?.toString().trim() || error.message);
   }
 }
 
-/**
- * **平台专属 conf 的反向登记检查**（磁盘 → 登记表，不是登记表 → 磁盘）。
- *
- * 存在理由（2026-09-04）：`confs` 模式的全部不变量都由 **core-manifest 的平台键 × `CORE_TO_CONF`**
- * 驱动，`package.yml` 的矩阵同源。这条链的方向只有一个 —— **从登记表出发去找文件**。
- * 对「磁盘上多出来一份没人登记的 `tauri.*.conf.json`」它结构性失明：
- * 该文件会被 Tauri **按平台名自动合并**（`tauri android build` 自动吃掉 `tauri.android.conf.json`，
- * CLI `--config` 帮助文本对此有明文），于是它能改 identifier、改 bundle.resources、
- * 改任何 base 键 —— 而 identifier、资源清单、许可文本登记**全都无人核验**，且一条门都不会红。
- * 实测：加 `src-tauri/tauri.android.conf.json` 后 `confs` 模式仍 rc=0，零输出提及它。
- *
- * 判据方向因此**必须**从磁盘起：`readdirSync(src-tauri)` 枚举全部 `tauri.<x>.conf.json`，
- * 逐个反查是否登记在 `CORE_TO_CONF`（内核平台）或 [`NON_CORE_CONFS`]（其余）里。
- * 反过来（遍历登记表查文件在不在）对「多出来一个」永远判绿 —— 那正是本函数要堵的形态。
- *
- * ⚠️ 只做到「登记了」还不够：登记表若只是第二份文件名清单，那份 conf 的**内容**依旧无人断言
- * （「门在但没牙」）。故对 `NON_CORE_CONFS` 里的每份 conf，本函数另施四条：
- * 顶层键集合恰等于登记值 / `bundle.resources` 集合恰等于登记值 / 引用路径存在且非空 /
- * 不得含任何平台内核目录。
- */
-function checkPlatformConfRegistry() {
+function checkConfs(releaseContract) {
   const errorsBefore = errors.length;
+  const platforms = Object.keys(releaseContract.platforms);
+  const expectedPlatforms = Object.values(LABEL_TO_CORE);
+  if (platforms.length !== expectedPlatforms.length || !platforms.every((p) => expectedPlatforms.includes(p))) {
+    fail(`发布合同平台与桌面打包映射不一致：${JSON.stringify(platforms)}`);
+  }
 
-  // ── ① 磁盘枚举。`tauri.conf.json`（base，只有两段）不在此列；模式要求中间那段非空。
-  const PLATFORM_CONF_RE = /^tauri\.(.+)\.conf\.json$/;
-  let onDisk;
+  const config = readProductConfig();
+  try { verifyDesktopAppVersion(readDesktopAppVersion(ROOT), config); }
+  catch (error) { fail(`Desktop App identity: ${error.message}`); }
   try {
-    onDisk = readdirSync(SRC_TAURI)
-      .filter((name) => PLATFORM_CONF_RE.test(name))
-      .sort();
-  } catch (e) {
-    fail(`读不到 src-tauri/ 目录（${e.code ?? e.message}）—— 平台 conf 的登记面无从枚举`);
+    const identifier = readFileSync(join(ROOT, 'packaging/desktop-product-identifier.txt'), 'utf8')
+      .replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/gu, '');
+    if (!/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/u.test(identifier) || config?.identifier !== identifier) {
+      throw Error('checked-in bundle identifier must match packaging/desktop-product-identifier.txt');
+    }
+  } catch (error) { fail(`Desktop App identity: ${error.message}`); }
+
+  const common = config?.bundle?.resources;
+  if (!Array.isArray(common)) {
+    fail(`${PRODUCT_FILE}: bundle.resources 缺失或不是数组`);
     return;
   }
-  if (onDisk.length === 0) {
-    // 空扫描面 = 恒绿。四份内核 conf 必然存在，一个都没扫到只可能是枚举本身塌了。
-    fail(
-      'src-tauri/ 下一份 tauri.<平台>.conf.json 都没扫到 —— 扫描面塌了，本检查退化成恒绿'
-    );
+  for (const entry of ['core-manifest.json', '../resources/dashboard/', '../resources/data/']) {
+    if (!common.includes(entry)) fail(`${PRODUCT_FILE}: 公共资源缺少 '${entry}'`);
+  }
+  if (common.some((entry) => typeof entry !== 'string' || !isBundleResourceEntry(entry)) ||
+      new Set(common.map(resourceRelpath)).size !== common.length) {
+    fail(`${PRODUCT_FILE}: bundle.resources 必须是显式且唯一的映射`);
     return;
   }
-
-  const registered = new Map(); // 文件名 → 归属说明（出错信息里要能指出它该归谁管）
-  for (const [core, confName] of Object.entries(CORE_TO_CONF)) {
-    registered.set(confName, `CORE_TO_CONF['${core}']`);
+  for (const entry of common) {
+    if (coreDirOf(entry, platforms) || entry.replace(/\/$/, '') === '../resources') {
+      fail(`${PRODUCT_FILE}: 公共 bundle.resources 不得含平台内核 '${entry}'`);
+    }
   }
-  for (const confName of Object.keys(NON_CORE_CONFS)) {
-    if (registered.has(confName)) {
-      fail(
-        `${confName} 同时登记在 CORE_TO_CONF 与 NON_CORE_CONFS —— 两张表的判据不同，` +
-          `同一份 conf 归两处管等于谁都没真管`
-      );
+
+  for (const check of [linuxDebBindingViolations, macosBundleIconViolations,
+    macosInfoOverrideViolations, macosInfoLocalizationViolations]) {
+    for (const violation of check(config)) fail(`${PRODUCT_FILE}: ${violation}`);
+  }
+
+  const legs = existsSync(WORKFLOW) ? parseMatrixInclude(readFileSync(WORKFLOW, 'utf8')) : null;
+  if (legs === null) fail('.github/workflows/package.yml: 解析不到 jobs.setup 的平台矩阵');
+  const seenLabels = new Set();
+  for (const leg of legs ?? []) {
+    if (!Object.hasOwn(LABEL_TO_CORE, leg.label) || seenLabels.has(leg.label)) {
+      fail(`.github/workflows/package.yml: 未登记或重复的平台 label ${JSON.stringify(leg.label)}`);
       continue;
     }
-    registered.set(confName, 'NON_CORE_CONFS');
-  }
-
-  // ── ② 磁盘 → 登记表（**本函数存在的理由**）。
-  for (const name of onDisk) {
-    if (registered.has(name)) continue;
-    fail(
-      `src-tauri/${name}: 磁盘上存在一份平台专属 conf，但它没有登记在 CORE_TO_CONF 或 NON_CORE_CONFS 里 ——\n` +
-        `  Tauri 会**按平台名自动合并**同名 conf（\`tauri <平台> build\` 无需 --config 即生效），` +
-        `因此它能覆盖 identifier / bundle.resources / 任何 base 键，而 confs 模式的全部不变量都是` +
-        `「登记表 → 磁盘」方向、对多出来的文件结构性失明。\n` +
-        `  要新增平台 conf：带内核的登记进 CORE_TO_CONF（连带 core-manifest 平台键与 package.yml 矩阵腿），` +
-        `不带内核的登记进 NON_CORE_CONFS（连同它的 topKeys / resources 判据）`
-    );
-  }
-
-  // ── ③ 登记表 → 磁盘（NON_CORE_CONFS 那半；CORE_TO_CONF 那半由不变量本体判红）。
-  for (const name of Object.keys(NON_CORE_CONFS)) {
-    if (!onDisk.includes(name)) {
-      fail(
-        `NON_CORE_CONFS 登记了 ${name}，但 src-tauri/ 下没有这个文件 —— ` +
-          `登记表描述的是一份不存在的 conf，它的全部判据随之空转`
-      );
+    seenLabels.add(leg.label);
+    const core = LABEL_TO_CORE[leg.label];
+    if (leg.core_dir !== core) {
+      fail(`.github/workflows/package.yml: matrix 腿 '${leg.label}' 的 core_dir 应为 '${core}'，实为 ${JSON.stringify(leg.core_dir)}`);
     }
   }
+  for (const label of Object.keys(LABEL_TO_CORE)) {
+    if (legs !== null && !seenLabels.has(label)) fail(`.github/workflows/package.yml: matrix 缺 label '${label}'`);
+  }
 
-  // ── ④ 已登记的非内核 conf：内容判据（登记 ≠ 被核验）。
-  const platformsForCore = Object.keys(CORE_TO_CONF);
-  for (const [name, spec] of Object.entries(NON_CORE_CONFS)) {
-    const confPath = join(SRC_TAURI, name);
-    if (!existsSync(confPath)) continue; // 缺失已在 ③ 判红
-    let conf;
-    try {
-      conf = readJson(confPath, `${name} 的登记判据（顶层键 / 资源清单 / 路径存在性）无从断言`);
-    } catch (e) {
-      fail(e.message);
+  const sources = new Set(common);
+  for (const core of expectedPlatforms) {
+    const resources = desktopBundleResources(config, core);
+    const coreEntry = `../resources/${core}/`;
+    if (resources.length !== common.length + 1 || resources.at(-1) !== coreEntry ||
+        common.some((entry, index) => resources[index] !== entry)) {
+      fail(`${PRODUCT_FILE}: '${core}' 的资源清单应恰含公共资源和 '${coreEntry}'`);
       continue;
     }
-
-    // ④a 顶层键集合恰等于登记值。
-    const topKeys = Object.keys(conf).filter((k) => k !== '$schema').sort();
-    const wantTop = [...spec.topKeys].sort();
-    if (topKeys.join(',') !== wantTop.join(',')) {
-      fail(
-        `src-tauri/${name}: 顶层键应恰为 ${JSON.stringify(wantTop)}（+$schema），实为 ` +
-          `${JSON.stringify(topKeys)} —— 平台 conf 按 RFC 7396 覆盖 base，多一个键就是多一处` +
-          `静默改写（version / productName / 安全策略尤其危险）`
-      );
-    }
-
-    // ④b bundle.resources 集合恰等于登记值。「不多」= 不变量 E 那个方向；
-    //     「不少」= 许可文本这类正面义务（否定式判据会被「什么都没发生」骗过）。
-    const res = conf.bundle?.resources;
-    if (!Array.isArray(res)) {
-      fail(
-        `src-tauri/${name}: bundle.resources 缺失或不是数组 —— 本仓平台 conf 只用数组形态` +
-          `（RFC 7396 的数组整体替换正是按平台筛资源的机制本身）`
-      );
+    sources.add(coreEntry);
+  }
+  for (const entry of sources) {
+    const abs = resolve(APP_CRATE, entry);
+    if (!existsSync(abs)) {
+      fail(`${PRODUCT_FILE}: 资源路径不存在 '${entry}' → ${abs}`);
       continue;
     }
-    for (const want of spec.resources) {
-      const n = res.filter((e) => e === want).length;
-      if (n !== 1) {
-        fail(
-          `src-tauri/${name}: bundle.resources 里 ${JSON.stringify(want)} 应恰 1 条，实为 ${n} 条 —— ` +
-            `登记表是这份 conf 资源清单的唯一真值；少 = 该资源根本不进包（许可文本尤其：` +
-            `0 条 = 分发义务落空，且没有任何其它门会问）`
-        );
-      }
+    for (const [file, size] of nonEmptyViolations(abs)) {
+      fail(`${PRODUCT_FILE}: 资源 '${entry}' 下${size === null ? '目录为空' : '存在 0 字节文件'}：${file}`);
     }
-    for (const entry of res) {
-      if (spec.resources.includes(entry)) continue;
-      fail(
-        `src-tauri/${name}: bundle.resources 含未登记条目 ${JSON.stringify(entry)} —— ` +
-          `bundler 会把目录条目**整目录递归**铺进包（源码 / 测试 / 桌面专属资源都能这样进），` +
-          `而本 conf 不在 A/B/C/D/E 任何一条的射程内。\n` +
-          `  登记表：${JSON.stringify(spec.resources)}（要新增先改 NON_CORE_CONFS['${name}'].resources）`
-      );
-    }
-
-    // ④c 不得含任何平台内核目录：桌面内核（x86_64 / mach-o / PE）进移动包 = 纯死重且架构不符。
-    for (const entry of res) {
-      const core = coreDirOf(entry, platformsForCore);
-      if (core) {
-        fail(
-          `src-tauri/${name}: bundle.resources 不得含平台内核目录 ${JSON.stringify(entry)}` +
-            `（属平台 '${core}'）—— 非内核平台的 conf 按定义不随内核分发`
-        );
-      }
-    }
-
-    // ④d 引用路径必须存在且非空（= 不变量 C / C2 同一条性质：存在 ≠ 有内容）。
-    for (const entry of res) {
-      const abs = resolve(SRC_TAURI, entry);
-      if (!existsSync(abs)) {
-        fail(`src-tauri/${name}: 资源路径不存在 '${entry}' → ${abs}`);
-        continue;
-      }
-      for (const [file, size] of nonEmptyViolations(abs)) {
-        fail(
-          `src-tauri/${name}: 资源 '${entry}' 下${size === null ? '目录为空' : '存在 0 字节文件'}：${file}\n` +
-            `  存在 ≠ 有内容 —— fetch / 解压失败的常见形态就是留下空目录或 0 字节文件`
-        );
-      }
-    }
-
   }
 
+  checkWindowsInstallMode(config);
+  checkWindowsInstallerHooks(config);
+  checkMacOpenGuide();
+  checkLicenseArtifacts(common);
   if (errors.length === errorsBefore) {
-    note(
-      `平台 conf 登记面：磁盘 ${onDisk.length} 份（${onDisk.join(', ')}）全部已登记；` +
-        `非内核 conf ${Object.keys(NON_CORE_CONFS).length} 份内容判据通过`
-    );
+    note(`产品资源：${expectedPlatforms.join(', ')} 各含 1 份内核与 ${common.length} 项公共资源`);
   }
+}
+
+function isBundleResourceEntry(entry) {
+  if (entry === 'core-manifest.json') return true;
+  return entry.startsWith('../') &&
+    !/[*?[\]\\\x00-\x1f]/.test(entry) &&
+    entry.slice(3).replace(/\/$/, '').split('/').every((part) => part && part !== '.' && part !== '..');
 }
 
 /** 三份分发许可文本，`../` 前缀是配置里的资源映射写法。 */
 const LICENSE_BASENAMES = ['LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.md'];
 const LICENSE_CONF_ENTRIES = LICENSE_BASENAMES.map((name) => '../' + name);
 
-/** workflow 里某个 step 的**正文**（不含 step 名那行），找不到返回 null。 */
-function workflowStepBody(workflow, stepName) {
-  const marker = `\n      - name: ${stepName}\n`;
-  const at = workflow.indexOf(marker);
-  if (at < 0) return null;
-  const from = at + marker.length;
-  const next = workflow.indexOf('\n      - name:', from);
-  return workflow.slice(from, next < 0 ? workflow.length : next);
-}
-
-/**
- * 核对各平台的许可资源声明，以及许可文本与发布合同的一致性。
- *
- * 存在理由（2026-09-04，开箱实证）：`Polaris_1.0.0_amd64.deb` 解包后，包内 license 类文件只有
- * `_up_/THIRD-PARTY-LICENSES.md` 与面板自带的 OFL —— **`LICENSE` 与 `NOTICE` 都不在包里**，
- * 而包里带着 GPLv3 的 `resources/linux/sing-box`。两条后果：
- *   ① Polaris 违反自己的 MIT（MIT 要求版权声明随所有副本分发）；
- *   ② 包里那份 GPLv3 内核没有任何来源说明（GPLv3 §6 要在二进制旁给出获取对应源码的明确指引）。
- * 当时四条腿全绿：inventory 的登记表只问「不该在的在不在」，`bundle.resources` 从没登记过这两个文件，
- * 于是「从来就没进过包」这件事没有任何一道门问过。
- *
- * 🔴 本函数刻意**不依赖不变量 A 的传递性**。A 的形状是「base 有 ⇒ 四份平台 conf 也要有」——
- * base 的 `resources` 被整个清空时 A 恒真（前件为假），四个包一份许可文本都不带，A 仍全绿。
- * 这正是「只写否定式判据会被『什么都没发生』骗过」的实例，故这里对 base 与四份平台 conf
- * **各自**做正面断言：三个条目各恰 1 条（少 = 不进包，多 = 重复铺）。
- */
-function checkLicenseArtifacts(desktopResources) {
+/** Check the common license resources and the generated notice. */
+function checkLicenseArtifacts(resources) {
   const errorsBefore = errors.length;
-  // ── ① 正面断言：五份 conf 各自都把三份许可文本登记为「恰 1 条」。
-  for (const [confName, res] of desktopResources) {
-    for (const entry of LICENSE_CONF_ENTRIES) {
-      const n = res.filter((e) => e === entry).length;
-      if (n !== 1) {
-        fail(
-          `src-tauri/${confName}: bundle.resources 里 ${JSON.stringify(entry)} 应恰 1 条，实为 ${n} 条 —— ` +
-            `随二进制分发 LICENSE（MIT 的分发条件）与 NOTICE（包内 GPLv3 内核的来源指引）不是可选项；` +
-            `v1.0.0 的 deb 就是因为这两条从未登记而整条逃逸`
-        );
-      }
+  for (const entry of LICENSE_CONF_ENTRIES) {
+    const count = resources.filter((resource) => resource === entry).length;
+    if (count !== 1) {
+      fail('product.json: bundle.resources 里 ' + JSON.stringify(entry) + ' 应恰 1 条，实为 ' + count + ' 条');
     }
   }
 
@@ -883,12 +407,8 @@ function checkLicenseArtifacts(desktopResources) {
     }
   }
 
-  if (errors.length === errorsBefore && desktopResources.size === Object.keys(CORE_TO_CONF).length + 1) {
-    note(
-      `许可文本配置：${LICENSE_BASENAMES.join(' / ')} 在 base + ${desktopResources.size - 1} 份平台 conf 里各恰 1 条；` +
-        `NOTICE 内核段落 = 发布合同生成结果，版权行与 LICENSE 逐字一致，` +
-        `mere-aggregation 作为**未经检验的立场**并附 GNU FAQ 出处`
-    );
+  if (errors.length === errorsBefore) {
+    note('许可文本：产品配置各登记 1 份，NOTICE 与发布合同及 LICENSE 版权行一致');
   }
 }
 
@@ -902,75 +422,62 @@ function nsisHookBody(source, name) {
 }
 
 const NSIS_LANGUAGES = ['English', 'SimpChinese', 'TradChinese', 'Russian', 'Farsi'];
-const FARSI_TAURI_MESSAGE_KEYS = [
-  'addOrReinstall',
-  'alreadyInstalled',
-  'alreadyInstalledLong',
-  'appRunning',
-  'appRunningOkKill',
-  'chooseMaintenanceOption',
-  'choowHowToInstall',
-  'createDesktop',
-  'dontUninstall',
-  'dontUninstallDowngrade',
-  'failedToKillApp',
-  'installingWebview2',
-  'newerVersionInstalled',
-  'older',
-  'olderOrUnknownVersionInstalled',
-  'silentDowngrades',
-  'unableToUninstall',
-  'uninstallApp',
-  'uninstallBeforeInstalling',
-  'unknown',
-  'webview2AbortError',
-  'webview2DownloadError',
-  'webview2DownloadSuccess',
-  'webview2Downloading',
-  'webview2InstallError',
-  'webview2InstallSuccess',
-  'deleteAppData',
-];
 
-/** 安装器五种语言齐全，且 Farsi 的 Tauri 自定义消息不缺键。 */
+/** 安装器五种语言齐全，且 Farsi 的 NSIS 自定义消息不缺键。 */
 function checkWindowsNsisLocalization(base) {
   const nsis = base.bundle?.windows?.nsis;
   const missingLanguages = NSIS_LANGUAGES.filter((language) => !nsis?.languages?.includes(language));
   if (missingLanguages.length) {
-    fail(`tauri.conf.json: bundle.windows.nsis.languages 缺 ${JSON.stringify(missingLanguages)}`);
+    fail(`product.json: bundle.windows.nsis.languages 缺 ${JSON.stringify(missingLanguages)}`);
   }
   const farsiFile = nsis?.customLanguageFiles?.Farsi;
-  if (!farsiFile || !existsSync(resolve(SRC_TAURI, farsiFile))) {
-    fail(`Farsi Tauri 自定义消息文件不存在：${JSON.stringify(farsiFile)}`);
+  if (!farsiFile || !existsSync(resolve(APP_CRATE, farsiFile))) {
+    fail(`Farsi NSIS 自定义消息文件不存在：${JSON.stringify(farsiFile)}`);
     return;
   }
   const keys = new Set(
-    [...readFileSync(resolve(SRC_TAURI, farsiFile), 'utf8').matchAll(/^LangString\s+(\w+)\s+\$\{LANG_FARSI\}\s+"/gm)]
+    [...readFileSync(resolve(APP_CRATE, farsiFile), 'utf8').matchAll(/^LangString\s+(\w+)\s+\$\{LANG_FARSI\}\s+"/gm)]
       .map((match) => match[1])
   );
-  const missing = FARSI_TAURI_MESSAGE_KEYS.filter((key) => !keys.has(key));
-  if (missing.length) fail(`${farsiFile}: 缺 Tauri 消息键 ${JSON.stringify(missing)}`);
+  const messages = 'packaging/windows/installer-messages.nsh';
+  const requiredKeys = existsSync(join(ROOT, messages))
+    ? [...readFileSync(join(ROOT, messages), 'utf8').matchAll(/^[ \t]*LangString\s+(\w+)\s+\$\{lang\}\s+"/gm)]
+        .map((match) => match[1])
+    : [];
+  if (!requiredKeys.length) {
+    fail(`${messages}: 未找到原生 NSIS 消息键`);
+    return;
+  }
+  const missing = requiredKeys.filter((key) => !keys.has(key));
+  if (missing.length) fail(`${farsiFile}: 缺 NSIS 消息键 ${JSON.stringify(missing)}`);
 }
 
-/** 安装形态必须显式写出：缺键时 Tauri 静默回落 currentUser，没人会发现这件事没被选过。 */
-function checkWindowsInstallMode(base) {
-  if (base.bundle?.windows?.nsis?.installMode === undefined) {
-    fail('tauri.conf.json: bundle.windows.nsis.installMode 缺失，会静默回落 Tauri 默认值 currentUser');
+function checkWindowsInstallMode(config) {
+  if (config.bundle?.windows?.nsis?.installMode === undefined) {
+    fail('product.json: bundle.windows.nsis.installMode 缺失');
   }
 }
 
 /** Windows NSIS 四条自定义钩子的静态契约（安装/卸载前结束本目录内核；安装前清 legacy；安装后归一形态；卸载后清 helper）。 */
 function checkWindowsInstallerHooks(base) {
   const errorsBefore = errors.length;
+  // This exact historical scaffold is retired, not an installer template.
+  // Do not broaden the guard to current hooks, active templates or neighboring paths.
+  const retired = 'src-tauri/nsis-installer.nsi';
+  if (lstatSync(join(ROOT, retired), { throwIfNoEntry: false }) !== undefined) {
+    fail(`Retired Windows installer scaffold must not exist: ${retired}`);
+  }
   checkWindowsNsisLocalization(base);
+  const canonical = 'packaging/nsis-hooks.nsh';
+  const expected = '../' + canonical;
   const configured = base.bundle?.windows?.nsis?.installerHooks;
-  if (configured !== 'nsis-hooks.nsh') {
+  if (configured !== expected) {
     fail(
-      `tauri.conf.json: bundle.windows.nsis.installerHooks 应为 'nsis-hooks.nsh'，实为 ${JSON.stringify(configured)}`
+      `product.json: bundle.windows.nsis.installerHooks 应为 '${expected}'，实为 ${JSON.stringify(configured)}`
     );
     return;
   }
-  const hookPath = resolve(SRC_TAURI, configured);
+  const hookPath = resolve(ROOT, canonical);
   if (!existsSync(hookPath)) {
     fail(`Windows NSIS installerHooks 文件不存在：${hookPath}`);
     return;
@@ -1179,23 +686,9 @@ function checkMacOpenGuide() {
       .map((name) => [name, readFileSync(join(ROOT, name), 'utf8')])
   );
   for (const reason of macOpenGuideViolations(texts)) fail(reason);
-  const pkg = readFileSync(WORKFLOW, 'utf8');
-  // `mac_arch_tag` 被当成 resources 下的平台目录名用 ⇒ 它必须等于该腿登记的内核目录。
-  const macLegs = (parseMatrixInclude(pkg) ?? []).filter((leg) => String(leg.label).startsWith('macos-'));
-  if (macLegs.length === 0) {
-    fail('package.yml 的平台矩阵里一条 macOS 腿都没解析到 —— 源内核路径无从核对');
-  }
-  for (const leg of macLegs) {
-    if (leg.mac_arch_tag !== LABEL_TO_CORE[leg.label]) {
-      fail(
-        `package.yml matrix 腿 '${leg.label}' 的 mac_arch_tag=${JSON.stringify(leg.mac_arch_tag)} ` +
-          `≠ 内核目录 ${JSON.stringify(LABEL_TO_CORE[leg.label])} —— 逐个判定会拿错源内核`
-      );
-    }
-  }
   // 有违反就不打这句「成立」：否则失败输出里会并存一句字面为假的 ok。
   if (errors.length === errorsBefore) {
-    note('macOS dmg：首次打开引导与 README 不含绕过系统安全的命令，内核目录与登记一致');
+    note('macOS dmg：首次打开引导与 README 不含绕过系统安全的命令');
   }
 }
 
@@ -1337,48 +830,14 @@ function layoutSample(dir, limit = 40) {
 }
 
 /**
- * label → 该 job 在 **bundle 根**下能被扫描的产物目录（bundler 真铺出来的目录树）。
- *
- * 为什么只列这几个：`.dmg` / NSIS 的 `.exe` / `.deb` / `.AppImage` 都是**压缩或编译后的单文件**，
- * `walk()` 进不去；能回答「装出来到底有没有内核」的只有 bundler 留下的目录树。
- *
- * 🔴 这份表是本模式从「staging 检查」变回「产物验证」的关键。此前 `--root` 收的是 `target/release`，
- * 而 `target/release/_up_/resources/<平台>/` 是 **cargo build script 的 staging copy**，
- * 与 bundler 有没有把内核铺进包**完全无关**（实证：本机 `target/debug/` 下同样有 `_up_/resources/`，
- * 却根本没有 `bundle/` 目录 ⇒ 那棵树纯由 `cargo build` 生成）。于是变异 P2（deb/AppImage 里零内核）
- * 与 P3（`Polaris.app` 里零内核）均 exit 0 —— 「装出来没核」这条压根没守住。
- *
- * 实证来源（tauri-cli 2.11.4 预编译二进制 `ui/node_modules/@tauri-apps/cli-linux-x64-gnu/
- * cli.linux-x64-gnu.node` 的字符串表 / 内嵌模板，`strings` 可复现）：
- *   - deb：`bundle/deb` + `crates/tauri-bundler/src/bundle/linux/debian.rs`
- *     + `Failed to copy resource files` + `Failed to tar/gzip data directory`
- *     ⇒ 先把资源铺进 `bundle/deb/<pkg>/data/…` 再打 tar，目录树留存可扫。
- *   - appimage：`bundle/appimage` + `_deb` + `.AppDir` ⇒ `bundle/appimage/<pkg>.AppDir/…` 留存可扫。
- *   - nsis：内嵌 installer.nsi 模板是 `File /a "/oname={{this.[1]}}" "{{no-escape @key}}"`，
- *     `@key` 是资源的**源路径** ⇒ NSIS 直接从 `resources/` 编进 `.exe`，
- *     **bundle 侧不存在任何副本**。故 windows 腿列空 —— 该腿只能是 staging 检查，
- *     本脚本**如实这么标注**，不冒充产物验证。
- *
- * ✅ macOS（`bundle/macos/<Product>.app/Contents/Resources/_up_/resources/mac-<arch>/`）**已实证**
- *    （2026-08-05 首次跑 macos-arm64 打包腿）。第一跑扫到的是**空目录** —— 因为
- *    `tauri.conf.json` 的 `bundle.targets` 当时只有 `dmg`，bundler 不保留 `.app`，
- *    `bundle/macos/` 自然是空的。已给 targets 补上 `app`：dmg 本就是从那个 `.app` 打出来的，
- *    保留它零成本（`Upload artifacts` 只收 `*.dmg`，`.app` 不进 artifact）。
- *
- *    **如实标注一处差额**：本门验的是 `.app`，不是 dmg 内部。要验 dmg 得 `hdiutil attach` 挂载，
- *    那条路只能在 macOS 上跑、且与「脚本三模式都可在任意平台开发机上跑」冲突。dmg 由该 `.app`
- *    打出，中间丢文件属 Tauri 内部行为，风险极低但**不是零** —— 这是本门当前的射程边界。
- *
- * ⚠️ 旧注（保留作教训）：此处曾写「未在本机实证：本机是 Linux，
- *    上面那份 CLI 二进制里 macOS bundler 被 cfg 掉，没有对应字符串，也跑不了真 mac build。
- *    它是 **fail-closed 假设**——布局若与此不符，该步是**转红**（目录不存在 / 扫不到内核），
- *    不会假绿；首次 mac CI 跑一次即可证实或证伪。
+ * Linux leaves a deb data tree and an AppDir. macOS leaves the .app used to
+ * build the DMG. Windows inventory scans the separate NSIS staging tree.
  */
 const BUNDLE_TREES = {
   linux: ['deb', 'appimage'],
   'macos-arm64': ['macos'],
   'macos-x64': ['macos'],
-  windows: [], // 空 = 无 bundle 侧副本可扫 ⇒ 退化为 staging 检查（见上方 nsis 实证）
+  windows: [],
 };
 
 function checkPayload(label, root) {
@@ -1401,7 +860,7 @@ function checkPayload(label, root) {
   if (!existsSync(rootDir)) {
     fail(
       `产物根不存在：${rootDir} —— payload 模式必须在构建之后跑。\n` +
-        `  仓库根是 cargo workspace 根，产物不在 src-tauri/target/；` +
+        `  仓库根是 cargo workspace 根，产物不在 app/target/；` +
         `且本模式的 --root 要指向 **bundle 根**（target/release/bundle，传了 --target 时 target/<triple>/release/bundle）。`
     );
     return;
@@ -1411,12 +870,12 @@ function checkPayload(label, root) {
     return;
   }
 
-  // bundler 把 `../resources/x` 铺成 `_up_/resources/x`（tauri-utils::resource_relpath：ParentDir → `_up_`）。
+  // Native packagers preserve `../resources/x` as `_up_/resources/x`.
   // 但**不把 `_up_` 写死进判据**：各平台 bundler 的中间 staging 目录布局未逐一实证过，写死会在
   // 布局不同的平台上假红。判据放宽为「路径里出现 `/resources/<manifest 里的平台名>/` 的 sing-box」——
   // 源码树的 resources/ 不在 bundle/ 下，不会被误判。日志里回打实际布局，布局变了肉眼可见。
   const platforms = Object.keys(loadReleaseContract(ROOT,
-    readJson(join(SRC_TAURI, 'core-manifest.json'), '平台目录集合无真值来源 ⇒ payload 模式无从判定产物里的内核属于哪个平台')).platforms);
+    readJson(join(APP_CRATE, 'core-manifest.json'), '平台目录集合无真值来源 ⇒ payload 模式无从判定产物里的内核属于哪个平台')).platforms);
   const srcDir = join(ROOT, 'resources', expected);
   if (!existsSync(srcDir)) {
     // 前置缺失一律判红。此前体积断言被 `existsSync(src)` 包着 ⇒ 源不在就静默跳过，
@@ -1490,10 +949,10 @@ function checkPayload(label, root) {
       // 的豁免证据（同 ⇒ 绿）；任一侧读不出 Build ID 或不同 ⇒ 红。**不把 Build ID 当普适判据**：
       // Linux sing-box 与 Cronet 是随包原字节种子（postprocess 恢复已核源），
       // 必须独立比 SHA/权限，不能用相同体积或 Build ID 豁免替代内容身份。
-      // deb / staging / mac 腿：tauri-bundler 是纯 fs::copy（fs_utils.rs），恒比体积。
+      // deb、Windows staging 和 macOS 直接复制文件，仍核对大小。
       for (const p of seen.get(expected) ?? []) {
         if (family.what === 'sing-box') {
-          try { verifyPackagedRelease(ROOT, readJson(join(SRC_TAURI, 'core-manifest.json')), expected, p); }
+          try { verifyPackagedRelease(ROOT, readJson(join(APP_CRATE, 'core-manifest.json')), expected, p); }
           catch (error) { fail(`${scope.name}: release artifact/receipt mismatch: ${error.message}`); }
         }
         if (family.what === 'polaris-helper') {
@@ -1509,7 +968,7 @@ function checkPayload(label, root) {
           try {
             const name = expected === 'linux' ? 'libcronet.so' : 'libcronet.dll';
             if (basename(p) !== name) throw new Error(`wrong Cronet filename for ${expected}: ${basename(p)}`);
-            verifyCronetPayload(src, p, expected, loadReleaseContract(ROOT, readJson(join(SRC_TAURI, 'core-manifest.json'))));
+            verifyCronetPayload(src, p, expected, loadReleaseContract(ROOT, readJson(join(APP_CRATE, 'core-manifest.json'))));
           } catch (error) {
             fail(`${scope.name}: Cronet source/final content or static ABI mismatch: ${error.message}`);
           }
@@ -1567,7 +1026,7 @@ function checkPayload(label, root) {
 
 /**
  * Linux AppImage 运行时契约：不仅「包里有 payload」，还要保证新宿主图形栈可启动，且 payload 位于
- * `usr/bin/polaris` 的共享解析函数实际会尝试的 FHS/Tauri 路径。
+ * `usr/bin/polaris` 的共享解析函数实际会尝试的 FHS 资源路径。
  */
 function checkLinuxAppImageRuntime(rootDir) {
   const appimageDir = join(rootDir, 'appimage');
@@ -1583,13 +1042,11 @@ function checkLinuxAppImageRuntime(rootDir) {
     fail(`bundle/appimage host graphics 契约：${violation}`);
   }
 
-  const base = readJson(join(SRC_TAURI, 'tauri.conf.json'), 'Linux AppImage FHS 资源路径无从取得 productName');
-  const product = base.productName;
-  if (typeof product !== 'string' || product.length === 0) {
-    fail('tauri.conf.json productName 缺失，Linux AppImage FHS 资源路径无从判定');
-    return;
-  }
-  const resources = join(appDirs[0], 'usr', 'lib', product, '_up_', 'resources');
+  const base = readProductConfig();
+  let resourceRoot;
+  try { resourceRoot = linuxBundleResourceRoot(base); }
+  catch (error) { fail(`${error.message}，Linux AppImage FHS 资源路径无从判定`); return; }
+  const resources = join(appDirs[0], resourceRoot);
   for (const relativePath of [
     join('linux', 'sing-box'),
     join('linux', 'polaris-helper'),
@@ -1653,7 +1110,7 @@ function updaterLinuxCandidates(names, ext) {
  *
  * # 为什么它不等于客户端的 `APP_UPDATE_MAX_BYTES`（512 MiB）
  *
- * 那个常量是客户端的**绝对写入闸**（`src-tauri/src/commands/updater/app_update.rs`），职责是「别让一个撒谎的
+ * 那个常量是客户端的**绝对写入闸**（`app/src/commands/updater/app_update.rs`），职责是「别让一个撒谎的
  * 服务端把用户的盘写满」，故留了一个数量级以上的余量。拿它当发布门等于**没有门**：安装包从
  * 52 MiB 涨到 300 MiB 照样全绿，而这道门的全部理由是「体积再涨在发布时自曝」——U1 那个缺陷
  * （产物 52 MiB 撞上 16 MiB 下载闸、构建 CI 一路绿、只有用户真机更新失败才暴露）正是这么长出来的。
@@ -1759,7 +1216,7 @@ function checkUpdateAssetSizes(label, targets, pathOf) {
           `  定门时的实测基线是 ${mib(MEASURED_MAX_UPDATE_ASSET_BYTES)}（linux AppImage），本次相当于它的 ` +
           `${(size / MEASURED_MAX_UPDATE_ASSET_BYTES).toFixed(2)} 倍 —— 先据此判是常规漂移还是阶跃回潮。\n` +
           `  这道门是**早警**，不是客户端能力上限：客户端绝对写入闸是 512 MiB，走到那儿才炸就等于没警。\n` +
-          `  先判定是「产物真的涨了」（查 payload：内核 / cronet / dashboard / 是否误把 WebView2 Runtime 打进主包）\n` +
+          `  先判定是「产物真的涨了」（核对内核、cronet、Dashboard 和原生渲染库的体积）\n` +
           `  还是「上限定紧了」。`
       );
     } else {
@@ -1887,7 +1344,7 @@ async function checkAssets(label, dir, namesOnly = false) {
   const pathOf = (n) => paths.find((p) => basename(p) === n);
   if (!namesOnly) for (const path of paths.filter(p => /\.(?:exe|zip|dmg|deb|AppImage|apk)$/.test(p))) {
     try {
-      const checked = await inspectFormalArtifact(path);
+      const checked = await inspectFormalArtifact(path, { requireInstalledDebApp: true });
       verifyFormalArtifactBytes(path, checked);
     } catch (error) {
       if (error.name === 'AbortError') throw error;
@@ -1895,8 +1352,11 @@ async function checkAssets(label, dir, namesOnly = false) {
     }
   }
 
-  // Pin version, spelling and inventory together; old-name copies and unregistered assets fail closed.
-  const version = JSON.parse(readFileSync(join(SRC_TAURI, 'tauri.conf.json'), 'utf8')).version;
+  // Match the same App generation that prepared the formal installation identity.
+  // The product version is checked separately in confs.
+  let version;
+  try { version = readDesktopAppVersion(ROOT); }
+  catch (error) { fail(`Desktop asset version: ${error.message}`); return; }
   const expected = assetNames(version, label);
   const published = label.startsWith('release') ? names.filter((name) => name !== SHA256SUMS_NAME)
     : names.filter((name) => /\.(?:exe|zip|dmg|deb|AppImage|apk)$/.test(name));
@@ -2132,33 +1592,11 @@ function walk2(dir, out = [], depth = 0, maxDepth = 8, ancestors = new Set()) {
 }
 
 // ─────────────────── 模式 4：包内容白名单（inventory）───────────────────
-/**
- * **射程声明（如实标注，不冒充「整棵 bundle 树」）**：本模式清点的是**资源载荷树** ——
- * bundler 铺 `bundle.resources` 的那一片，也就是**这类缺陷的全部逃逸面**。
- *
- * 为什么不是整棵 bundle 树：windows 腿的 `--root` 就是 `target/release`（NSIS 无 bundle 侧副本，
- * 见 [`BUNDLE_TREES`]），那棵树里 `deps/` 一个目录就上万个文件，对 cargo 的产物做白名单没有意义；
- * deb/AppImage 那边 linuxdeploy 拖进 AppDir 的宿主共享库同理（内容随 runner 镜像滚动）。
- * 而这些**都不由 `bundle.resources` 决定** —— 它只能往资源根里写。
- * 本门会打印射程外的文件数，让「射程有多大」这件事本身可见，而不是让人以为它验了整棵树。
- *
- * 两侧口径：
- *   - **资源根定位**：树里出现 `_up_/` 段的那一层就是资源根（`tauri-utils::resource_relpath`
- *     把 `../x` 铺成 `_up_/x`）。一个都定位不到 ⇒ **红**（布局漂移/根传错，不静默跳过）。
- *   - **artifact**（`BUNDLE_TREES[label]` 非空）：资源根就是包内的资源目录（mac 的
- *     `Contents/Resources/`、deb/AppDir 的 `usr/lib/<Product>/`），整层枚举。
- *   - **staging**（windows）：资源根是 `target/release` 本身、与 cargo 产物混在一起，
- *     故只枚举 `_up_/` 子树 + conf 里那些**非 `../` 条目**落位的具体文件（如 `core-manifest.json`），
- *     并在输出里标注这是 staging 检查而非产物验证。
- */
-
+// Inventory scans the resource tree identified by _up_, separately per delivery format.
 /** 把字符串转义成正则字面量（平台目录名进正则前必过）。 */
 const reQuote = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/**
- * 把 tauri 的 `bundle.resources` 条目映射成**资源根相对路径**。
- * 判据同 `tauri-utils::resources::resource_relpath`：`..` → `_up_`、`.` 丢弃、其余原样。
- */
+/** Map a resource declaration to its installed path. */
 function resourceRelpath(entry) {
   return String(entry)
     .replace(/\\/g, '/')
@@ -2239,7 +1677,7 @@ function blankRustCommentsAndStrings(src) {
 }
 
 /**
- * `.srs` 应有的份数 —— 真值取自 `src-tauri/build.rs` 的 `EXPECTED_SRS_COUNT`，**不在本文件再抄一遍**
+ * `.srs` 应有的份数 —— 真值取自 `app/build.rs` 的 `EXPECTED_SRS_COUNT`，**不在本文件再抄一遍**
  * （那个常量自己又被 `geo_seed::build_rs_expected_count_matches_builtin_table` 与
  * `builtin_geo_rulesets()` 对账，故这条链一路回到单一真值）。
  *
@@ -2248,7 +1686,7 @@ function blankRustCommentsAndStrings(src) {
  * 偏移算错时切片自检会当场炸，而不是安静地取到一个别处的数字。
  */
 function expectedSrsCount() {
-  const path = join(SRC_TAURI, 'build.rs');
+  const path = join(APP_CRATE, 'build.rs');
   let src;
   try {
     src = readFileSync(path, 'utf8');
@@ -2259,7 +1697,7 @@ function expectedSrsCount() {
   const hits = [...code.matchAll(/const\s+EXPECTED_SRS_COUNT\s*:\s*usize\s*=\s*(\d+)\s*;/g)];
   if (hits.length !== 1) {
     throw new InputError(
-      `src-tauri/build.rs: 剥掉注释与字符串后，\`EXPECTED_SRS_COUNT\` 的定义应恰有 1 处，实为 ${hits.length} 处 ` +
+      `app/build.rs: 剥掉注释与字符串后，\`EXPECTED_SRS_COUNT\` 的定义应恰有 1 处，实为 ${hits.length} 处 ` +
         `—— inventory 的 geo 份数断言无从成立（不猜一个默认值继续）`
     );
   }
@@ -2267,11 +1705,11 @@ function expectedSrsCount() {
   const slice = src.split('\n')[line - 1] ?? '';
   if (!slice.includes('EXPECTED_SRS_COUNT')) {
     throw new InputError(
-      `src-tauri/build.rs: 取材切片自检失败 —— 命中偏移 ${hits[0].index}（换算为第 ${line} 行）在**原文**里读回的是 ` +
+      `app/build.rs: 取材切片自检失败 —— 命中偏移 ${hits[0].index}（换算为第 ${line} 行）在**原文**里读回的是 ` +
         `${JSON.stringify(slice)}，不含 EXPECTED_SRS_COUNT。剥注释的偏移映射坏了，判据不可信。`
     );
   }
-  return { count: Number(hits[0][1]), where: `src-tauri/build.rs:${line}`, slice: slice.trim() };
+  return { count: Number(hits[0][1]), where: `app/build.rs:${line}`, slice: slice.trim() };
 }
 
 /**
@@ -2284,7 +1722,7 @@ function expectedSrsCount() {
  * 它挡的是白名单门的经典假绿：**空目录也满足「没有多余文件」**。
  */
 function payloadAllowRules(label, coreDir, srsCount, releaseContract) {
-  const core = reQuote(coreDir);
+  const core = reQuote(desktopBundleCoreDirectory(coreDir));
   const rules = [
     {
       id: 'core-manifest',
@@ -2347,25 +1785,25 @@ function payloadAllowRules(label, coreDir, srsCount, releaseContract) {
       re: /^_up_\/resources\/dashboard\/(favicon\.ico|favicon\.svg|apple-touch-icon-180x180\.png)$/,
       min: 3,
       max: 3,
-      why: 'index.html 里 <link rel="icon"> / <link rel="apple-touch-icon"> 的三个目标，webview 里就是面板页签图标；删文件不删引用就是三个 404。',
+      why: 'Core 浏览器面板的 index.html 引用这三个图标。缺少文件会在访问面板时返回 404。',
     },
     {
       id: 'core-binary',
-      re: new RegExp(`^_up_/resources/${core}/sing-box(\\.exe)?$`),
+      re: new RegExp(`^${core}/sing-box(\\.exe)?$`),
       min: 1,
       max: 1,
       why: '本平台的 sing-box 内核本体 —— 整个产品的运行前提。恰 1 份：多一份别平台的就是 §10.2 的四平台内核死重回潮。',
     },
     {
       id: 'helper-binary',
-      re: new RegExp(`^_up_/resources/${core}/polaris-helper(\\.exe)?$`),
+      re: new RegExp(`^${core}/polaris-helper(\\.exe)?$`),
       min: 1,
       max: 1,
       why: '特权 helper：缺了 resolve_helper_binary → Err ⇒ TUN / 路由 / DNS 接管整条不可用，而 app 照常启动（2026-08-10 出过三平台静默缺 helper 的货）。',
     },
     {
       id: 'installed-core-manifest',
-      re: new RegExp(`^_up_/resources/${core}/core-manifest\\.json$`),
+      re: new RegExp(`^${core}/core-manifest\\.json$`),
       min: 1,
       max: 1,
       why: 'B2b/B3 本平台安装输入：严格内容 id、完整 core/sidecar 字节和实际 helper 哈希；helper 构建/签名后、App 编译前冻结。',
@@ -2386,13 +1824,15 @@ function payloadAllowRules(label, coreDir, srsCount, releaseContract) {
     },
   ];
   if (label === 'macos-arm64' || label === 'macos-x64') {
-    rules.push({
-      id: 'macos-localized-info-plist',
-      re: /^(en|zh-Hans|zh-Hant|ru|fa)\.lproj\/InfoPlist\.strings$/,
-      min: 5,
-      max: 5,
-      why: 'macOS network profile location purpose strings mapped by bundle.macOS.files.',
-    });
+    for (const { locale, resource } of macosInfoLocalizationRows) {
+      rules.push({
+        id: `macos-localized-info-plist:${locale}`,
+        re: new RegExp(`^${reQuote(resource)}$`),
+        min: 1,
+        max: 1,
+        why: 'macOS network profile location purpose strings mapped by the producer.',
+      });
+    }
   }
   if (label === 'windows') {
     rules.push({
@@ -2405,19 +1845,10 @@ function payloadAllowRules(label, coreDir, srsCount, releaseContract) {
   }
   // Cronet 只随 linux/windows 出货（macOS 已静态集成）：mac 侧多一份 libcronet 就是纯死重，
   // 故那两个 label **不登记这条规则** ⇒ 真出现了会以「未登记」判红，而不是被一条宽规则放行。
-  if (label === 'linux') {
-    rules.push({
-      id: 'tauri-asset-gstreamer-plugin',
-      re: /^gstreamer-1\.0\/libgsttauriasset\.so$/,
-      min: 0,
-      max: 1,
-      why: 'tauri-bundler 2.11 always copies its asset:// GStreamer plugin (tauri-gstreamer-plugin v0.0.2, Apache-2.0, SHA-256 pinned by the bundler) into the deb with no opt-out. Polaris plays no media through asset://, so the file is inert; NOTICE lists it.',
-    });
-  }
   if (label === 'linux' || label === 'windows') {
     rules.push({
       id: 'cronet-sidecar',
-      re: new RegExp(`^_up_/resources/${core}/libcronet\\.(so|dll)$`),
+      re: new RegExp(`^${core}/libcronet\\.(so|dll)$`),
       min: 1,
       max: 1,
       why: 'Naive/H3 出站的 Cronet 动态库，核在 initialize 阶段就要它、且必须与核同目录；缺了那两类节点直接起不来。',
@@ -2426,40 +1857,33 @@ function payloadAllowRules(label, coreDir, srsCount, releaseContract) {
   // Legal/source/provenance bytes retain their original reviewed archive paths.
   // No directory-wide exemption for arbitrary files.
   const members = releaseContract ? releasePayloadMembers(releaseContract, coreDir) : [];
-  for (const member of members) rules.push({
-    id: `release-member:${member}`, re: new RegExp(`^${reQuote(`_up_/resources/${coreDir}/${member}`)}$`),
+  const rows = desktopBundleReleaseRows(coreDir, members);
+  for (const { id, member } of rows) rules.push({
+    id: `release-member:${id}`, re: new RegExp(`^${reQuote(member)}$`),
     min: 1, max: 1, releaseMember: true,
     why: '已验发布合同本平台 archive.members 中的许可、对应源码索引或原出处；必须按原路径随核分发。',
   });
   return rules;
 }
 
-/**
- * `--static`：从 per-platform conf 的 `bundle.resources` × 工作树 `resources/` 推出「将进包的文件集合」。
- *
- * 目录条目按 bundler 的语义**整目录递归**展开 —— 这正是 `"../ui/src/"` 那条逃逸能把 194 个测试文件
- * 带进包的机制。展开不了（路径不存在 / 是 glob）一律判红，不静默少算一条条目。
- */
-function staticPayloadItems(confName, res) {
+/** Expand the declared resources using the same paths as the native packagers. */
+function staticPayloadItems(resources) {
   const items = [];
-  for (const entry of res) {
-    if (/[*?[\]]/.test(String(entry))) {
-      fail(
-        `src-tauri/${confName}: bundle.resources 条目 ${JSON.stringify(entry)} 含 glob 通配符 —— ` +
-          `inventory --static 不展开 glob（展不开就等于少算一条条目，那是假绿）。改用目录/文件条目，或改跑 inventory --root。`
-      );
+  for (const entry of resources) {
+    if (typeof entry !== 'string' || !isBundleResourceEntry(entry)) {
+      fail('product.json: bundle.resources 条目 ' + JSON.stringify(entry) + ' 必须是显式资源路径，inventory --static 不展开 glob');
       continue;
     }
     const rel = resourceRelpath(entry);
-    const abs = resolve(SRC_TAURI, entry);
+    const abs = resolve(APP_CRATE, entry);
     if (!existsSync(abs)) {
-      fail(`src-tauri/${confName}: bundle.resources 条目 ${JSON.stringify(entry)} 的源路径不存在 → ${abs} —— 无从展开（前置缺失判红，不跳过）`);
+      fail('product.json: bundle.resources 条目 ' + JSON.stringify(entry) + ' 的源路径不存在 → ' + abs);
       continue;
     }
     if (statSync(abs).isDirectory()) {
-      for (const f of walk2(abs, [], 0, 24)) {
-        const sub = relative(abs, f).replace(/\\/g, '/');
-        items.push({ rel: `${rel}/${sub}`, abs: f, from: entry });
+      for (const path of walk2(abs, [], 0, 24)) {
+        const sub = relative(abs, path).replace(/\\/g, '/');
+        items.push({ rel: rel + '/' + sub, abs: path, from: entry });
       }
     } else {
       items.push({ rel, abs, from: entry });
@@ -2468,22 +1892,28 @@ function staticPayloadItems(confName, res) {
   return items;
 }
 
-function checkInventory(label, { root, isStatic }) {
+function inventoryResources(coreDir) {
+  const config = readProductConfig();
+  if (!Array.isArray(config?.bundle?.resources)) {
+    throw new InputError('product.json: bundle.resources 缺失或不是数组');
+  }
+  return desktopBundleResources(config, coreDir);
+}
+
+function checkInventory(label, { root, isStatic }, releaseContract) {
   const errorsBefore = errors.length;
   const coreDir = LABEL_TO_CORE[label];
   if (!coreDir) {
     fail(`inventory 模式：未知 label ${JSON.stringify(label)}，合法值：${Object.keys(LABEL_TO_CORE).join(', ')}`);
     return;
   }
-  const confName = CORE_TO_CONF[coreDir];
+  const staticTree = `product:${coreDir}`;
   const trees = BUNDLE_TREES[label];
   if (!trees) {
     fail(`label '${label}' 未登记 BUNDLE_TREES —— 新增平台必须同时声明它的 bundle 产物目录`);
     return;
   }
   const srs = expectedSrsCount(); // 读不出来会抛 InputError → 顶层转成一条可读的违反，不静默
-  const manifest = readJson(join(SRC_TAURI, 'core-manifest.json'), '包内容清单缺少内核 manifest');
-  const releaseContract = loadReleaseContract(ROOT, manifest);
   const rules = payloadAllowRules(label, coreDir, srs.count, releaseContract);
 
   /** @type {{rel:string, abs:string, from?:string}[]} */
@@ -2494,16 +1924,8 @@ function checkInventory(label, { root, isStatic }) {
 
   if (isStatic) {
     enforceCounts = false;
-    const conf = readJson(join(SRC_TAURI, confName), `平台 '${coreDir}' 的包内容清单无来源 ⇒ inventory --static 无从对账`);
-    const res = conf.bundle?.resources;
-    if (!Array.isArray(res)) {
-      fail(`src-tauri/${confName}: bundle.resources 缺失或不是数组 —— inventory --static 无从推导（不变量 A/B 也会红）`);
-      return;
-    }
-    items = staticPayloadItems(confName, res).map((it) => ({ ...it, tree: `conf:${confName}` }));
-    scopeLine =
-      `静态推导（**不是产物验证**）：src-tauri/${confName} 的 bundle.resources × 工作树 resources/，` +
-      `按 bundler 的整目录递归语义展开`;
+    items = staticPayloadItems(inventoryResources(coreDir)).map((item) => ({ ...item, tree: staticTree }));
+    scopeLine = '静态清点：product.json 的公共资源与本平台内核递归展开';
   } else {
     enforceCounts = true;
     const rootDir = resolve(ROOT, root);
@@ -2519,13 +1941,7 @@ function checkInventory(label, { root, isStatic }) {
       fail(`inventory 模式：--root 指向的不是目录：${rootDir}`);
       return;
     }
-    // 🔴 **按 bundle target 分别限定射程**，不是把整个 `--root` 一锅端（与 payload 模式同口径）。
-    // 实证（tauri-cli 2.11.4 预编译二进制的字符串表，`strings` 可复现，相邻三条字面量是
-    // `bundle/appimage` / `bundle/appimage_deb` / `.AppDir`）：AppImage 那条腿在 `bundle/` 下**另建**
-    // 一个 `appimage_deb/` 中间 staging 目录，里面是一整棵 deb 形态的数据树 —— 也含 `_up_/resources/`。
-    // 整根一锅端的话，linux 腿会扫出**三棵**资源树（deb / appimage_deb / AppDir），
-    // 而 `appimage_deb` 只是造 AppDir 的中间产物、根本不出货 ⇒ 那会是一次纯噪声的 CI 红。
-    // 收在 `bundle/deb` + `bundle/appimage` 里，射程就恰是**会被分发的那几棵**。
+    // Scan each shipped bundle format independently, excluding intermediate directories.
     const scopes =
       trees.length > 0
         ? trees.map((t) => ({ name: `bundle/${t}`, dir: join(rootDir, t), staging: false }))
@@ -2557,7 +1973,7 @@ function checkInventory(label, { root, isStatic }) {
         fail(
           `inventory 模式：${scope.name} 里的资源载荷树应恰有 1 棵（含 \`_up_/\` 段的那一层），实为 ${roots.size} 棵` +
             `${roots.size > 0 ? `：${JSON.stringify([...roots])}` : ''}。\n` +
-            `  bundler 把 \`../resources/x\` 铺成 \`_up_/resources/x\`（tauri-utils::resource_relpath）。\n` +
+            `  bundler 把 \`../resources/x\` 铺成 \`_up_/resources/x\`。\n` +
             `  0 棵 ⇒ ① --root 不是 bundle 根 ② 该 bundle target 没铺资源 ③ 布局漂移；` +
             `>1 棵 ⇒ 混进了别的树（上一轮残留 / 中间 staging），此时「验的是哪一棵」不可判定。\n` +
             `  实际布局样本（前 40 条）：\n${layoutSample(scope.dir)}`
@@ -2573,7 +1989,7 @@ function checkInventory(label, { root, isStatic }) {
         if (!rel.startsWith(prefix)) continue;
         const sub = rel.slice(prefix.length);
         // staging 口径（windows）：资源根就是 target/release 本身、与 cargo 产物混在一起 ⇒ 射程收到
-        // `_up_/` 子树 + conf 里那些非 `../` 条目落位的具体文件（紧接着单独补），其余算射程外。
+        // `_up_/` 子树 + 产品清单里的非 `../` 条目落位的具体文件（紧接着单独补），其余算射程外。
         if (scope.staging && !sub.startsWith('_up_/')) continue;
         items.push({ rel: sub, abs: p, tree: treeId });
         inScope++;
@@ -2581,11 +1997,7 @@ function checkInventory(label, { root, isStatic }) {
       if (scope.staging) {
         // 非 `../` 条目（如 `core-manifest.json`）落在资源根**同层**，上面被射程规则排除了，这里逐条补回：
         // 不补的话它们既不在射程内也没人验，而 core-manifest 缺失就是「运行期认不出随包核」。
-        const conf = readJson(
-          join(SRC_TAURI, confName),
-          `平台 '${coreDir}' 的包内容清单无来源 ⇒ staging 清点补不齐非 ../ 条目`
-        );
-        for (const entry of conf.bundle?.resources ?? []) {
+        for (const entry of inventoryResources(coreDir)) {
           const rel = resourceRelpath(entry);
           if (rel.startsWith('_up_/')) continue;
           const abs = join(scope.dir, resRoot, rel);
@@ -2593,7 +2005,7 @@ function checkInventory(label, { root, isStatic }) {
             items.push({ rel, abs, tree: treeId });
             inScope++;
           } else {
-            fail(`inventory 模式（staging）：conf 条目 ${JSON.stringify(entry)} 应落位到 ${abs}，实际不存在 —— staging 没铺全`);
+            fail(`inventory 模式（staging）：产品资源 ${JSON.stringify(entry)} 应落位到 ${abs}，实际不存在 —— staging 没铺全`);
           }
         }
       }
@@ -2611,7 +2023,7 @@ function checkInventory(label, { root, isStatic }) {
   // 🔴 份数按**每棵资源树各自**算，不是全局汇总（同 payload 模式「每个 bundle target 各自命中」）：
   // linux 一次出 deb + appimage 两棵树，汇总口径下「deb 里 2 份内核 + appimage 里 0 份」= 2 份，
   // 与「各 1 份」在数上无法区分 —— 那正是「计数不等于位置」的原型。
-  const resTrees = [...new Set([...(isStatic && releaseContract ? [`conf:${confName}`] : []), ...items.map((it) => it.tree)])].sort();
+  const resTrees = [...new Set([...(isStatic && releaseContract ? [staticTree] : []), ...items.map((it) => it.tree)])].sort();
   // 两段拼 key 用 U+001F（单元分隔符）而不是裸 NUL：源码里出现裸 NUL 字节会让 grep / ripgrep
   // 把整个文件判成 binary 而「找不到也不报错」地跳过——
   // 任何以 grep 为基础的仓库级审计会静默漏掉本文件（打包判据的单点）。
@@ -2628,12 +2040,12 @@ function checkInventory(label, { root, isStatic }) {
   if (unregistered.length > 0) {
     const lines = unregistered
       .slice(0, 60)
-      .map((it) => `      ${it.rel}${it.from ? `   ← conf 条目 ${JSON.stringify(it.from)}` : ''}   (${it.abs.replace(ROOT + '/', '')})`)
+      .map((it) => `      ${it.rel}${it.from ? `   ← 产品资源 ${JSON.stringify(it.from)}` : ''}   (${it.abs.replace(ROOT + '/', '')})`)
       .join('\n');
     fail(
       `包内容白名单：${unregistered.length} 个文件**未登记**（${scopeLine}）。\n` +
         `  白名单以外的文件一律红：包体是要分发给用户的，进去的每一个文件都得有人答得出「用户拿它干什么」。\n` +
-        `  处理方式二选一：① 让它不要进包（改 conf 条目 / 在生成它的那一步就剔掉，治本）；` +
+        `  处理方式二选一：① 修改产品资源清单或生成步骤，移除多余文件；` +
         `② 确属交付内容 ⇒ 在 verify-packaging.mjs 的 payloadAllowRules() 里登记，**并写明为什么**。\n` +
         `  未登记清单（最多列 60 条，共 ${unregistered.length} 条）：\n${lines}` +
         (unregistered.length > 60 ? `\n      …… 另有 ${unregistered.length - 60} 条未列出` : '')
@@ -2693,12 +2105,19 @@ try {
 }
 
 async function runMode() {
-  const manifest = readJson(join(SRC_TAURI, 'core-manifest.json'));
-  try { loadReleaseContract(ROOT, manifest); }
+  if (mode === 'confs') {
+    try {
+      const { verifyRetiredBrandSource } = await import('./retired-brand-source.mjs');
+      verifyRetiredBrandSource(ROOT);
+    } catch (error) { fail(error.message); return; }
+  }
+  const manifest = readJson(join(APP_CRATE, 'core-manifest.json'));
+  let releaseContract;
+  try { releaseContract = loadReleaseContract(ROOT, manifest); }
   catch (error) { fail(`Desktop release admission failed: ${error.message}`); return; }
 switch (mode) {
   case 'confs':
-    checkConfs();
+    checkConfs(releaseContract);
     break;
   case 'payload': {
     // `--root` **必填，无默认值**：旧默认 `'target'` 会把整棵 target/ 树扫进来，
@@ -2732,7 +2151,7 @@ switch (mode) {
           '  Linux:         --label linux       --root target/release/bundle\n' +
           '  macOS:         --label macos-arm64 --root target/<triple>/release/bundle\n' +
           '  Windows:       --label windows     --root target/release   （NSIS 无 bundle 侧副本 ⇒ staging 检查）\n' +
-          '  无产物的开发机: --label <label>     --static                （从 conf × 工作树静态推导）'
+          '  无产物的开发机: --label <label>     --static                （从产品资源清单静态推导）'
       );
       process.exit(2);
     }
@@ -2740,7 +2159,7 @@ switch (mode) {
       console.error('inventory 模式：--root 与 --static 互斥（一个清点产物、一个静态推导，混着传说不清验的是哪一个）');
       process.exit(2);
     }
-    checkInventory(argOf('--label'), { root, isStatic });
+    checkInventory(argOf('--label'), { root, isStatic }, releaseContract);
     break;
   }
   default:

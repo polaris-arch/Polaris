@@ -4,7 +4,7 @@
 // 用法：
 //   node scripts/macos-nested-code.mjs <Polaris.app> <源内核文件>
 //   <源内核文件> = 本次打包取用的那份 `resources/mac-<arch>/sing-box`（必填，没有缺省值）。
-//   封印整个 bundle 前和打开最终产物后各做一次只读核验。
+//   封印整个 bundle 前和打开最终产物后各做一次只读核验，包括App 元数据、入口、图标和五语资源。
 //
 // 为什么需要它：
 //   内核 `sing-box` 与 `polaris-helper` 住在 `Contents/Resources/_up_/resources/mac-<arch>/`，应用直接
@@ -47,6 +47,8 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyPackagedRelease } from './desktop-core/release-consumer.mjs';
 import { verifySelectedCoreManifest } from './lib/core-identity.mjs';
+import { desktopBundleCoreDirectory } from './lib/desktop-bundle-layout.mjs';
+import { verifyMacosAppLayout } from './build-macos-app.mjs';
 
 const fail = (message, status = 1) => { throw Object.assign(new Error(message), { status }); };
 // Unreadable bytes count as different, as `cmp -s` reports them.
@@ -67,6 +69,7 @@ export function main(argv, run = spawnSync, verifyRelease = verifyPackagedReleas
       if (result.error?.code === 'ENOENT') fail(`找不到命令 ${command}（本脚本只在带 Xcode 命令行工具的 macOS 上有意义）`, 2);
       return result;
     };
+    try { verifyMacosAppLayout(bundle, tool); } catch (error) { fail(error.message, error.status); }
     const verifySignature = (file, message) => {
       const result = tool('codesign', ['--verify', '--strict', file]);
       if (result.status !== 0) {
@@ -92,13 +95,18 @@ export function main(argv, run = spawnSync, verifyRelease = verifyPackagedReleas
       if (kind.status !== 0) fail(`file 无法判断文件类型：${rel}`);
       if (!kind.stdout.startsWith('Mach-O')) continue;
       count++;
-      switch (basename(file)) {
+      const name = basename(file);
+      // 字节和签名核验无法确认文件有执行权限。
+      if ((name === 'sing-box' || name === 'polaris-helper') && !(lstatSync(file).mode & 0o111)) {
+        fail(`包内文件缺少执行权限：${rel}`);
+      }
+      switch (name) {
         case 'sing-box': {
           if (!same(file, coreRef)) fail(`包内内核与源内核字节不同：${rel} ≠ ${coreRef} —— 打包链上有步骤改写了内核`);
           let signature;
           try {
             const root = resolve(dirname(dirname(coreRef)), '..');
-            const manifest = JSON.parse(readFileSync(join(root, 'src-tauri/core-manifest.json'), 'utf8'));
+            const manifest = JSON.parse(readFileSync(join(root, 'app/core-manifest.json'), 'utf8'));
             signature = verifyRelease(root, manifest, basename(dirname(coreRef)), file).macCodeSignature;
             // The verifier matches the actual signature to this receipt only on Darwin.
             if (host !== 'darwin' || !signature) {
@@ -132,7 +140,7 @@ export function main(argv, run = spawnSync, verifyRelease = verifyPackagedReleas
 
     // Verify the exact pre-compilation installation metadata and helper/core bytes.
     const coreKey = basename(dirname(coreRef));
-    verifySelectedCoreManifest(join(res, '_up_', 'resources', coreKey), dirname(coreRef), coreKey);
+    verifySelectedCoreManifest(join(res, desktopBundleCoreDirectory(coreKey)), dirname(coreRef), coreKey);
 
     console.log(`macos-nested-code: Contents/Resources 下 ${count} 个 Mach-O 已逐个判定；内核 ${coreSeen} 份与源内核逐字节相同（其中未签名的 x86_64 ${coreUnsigned} 份，其余签名有效），polaris-helper ${helperSeen} 份签名有效`);
     return 0;

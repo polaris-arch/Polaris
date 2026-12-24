@@ -1,0 +1,1184 @@
+import { TrafficModeModel, TrafficModeSelector } from "routing-region.slint";
+import { LineEdit, ListView } from "std-widgets.slint";
+import { NodeRowView } from "nodes/nodes.slint";
+import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+import { Action, ApplicationCopy, ConnectionAction, HomeActions, PageData, PageRows, PageStatus } from "application-pages.slint";
+
+export enum HomeStoppedFault { none, generic, helper-registration }
+
+// Rust publishes one coherent view snapshot; no raw runtime or config state.
+export struct HomeModel {
+    phase: int,
+    exit-kind: int,
+    exit-name: string,
+    saved-exit-kind: int,
+    saved-exit-name: string,
+    waiting-for-network: bool,
+    stopped-fault: HomeStoppedFault,
+    upload: string,
+    download: string,
+    pending-kind: int,
+    pending-nodes: int,
+    upload-path: string,
+    download-path: string,
+    traffic-axis-upper: string,
+}
+
+export struct HomeNodeControls {
+    picker-enabled: bool,
+    choices: [NodeRowView],
+    picker-search-label: string,
+    picker-query: string,
+    picker-empty-label: string,
+    picker-searching: bool,
+    picker-reveal: int,
+    block-reason: string,
+    ios-read-only: bool,
+    ios-measurement-notice: string,
+    current-measurable-id: string,
+    current-display-name: string,
+    current-display-latency: string,
+    current-display-protocol: string,
+    tunnel-health: string,
+    measure-all-enabled: bool,
+    measurement-busy: bool,
+    stoppable-run: string,
+    stop-label: string,
+    measure-group-label: string,
+    auto-selection-busy: bool,
+    sort-label: string,
+    sort-latency: bool,
+}
+
+export component HomeTunnelHealth inherits Text {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    color: root.ink.warn;
+    font-size: 13px * root.text-scale;
+    wrap: word-wrap;
+    horizontal-alignment: root.rtl ? right : left;
+    accessible-role: text;
+    accessible-label: self.text;
+}
+
+export component HomeCurrentExitCard inherits SurfaceCard {
+    in property <HomeModel> home;
+    in property <Labels> labels;
+    in property <bool> rtl;
+    in property <HomeNodeControls> node-details;
+    private property <bool> display-current-metadata: root.home.phase == 3 &&
+        root.home.exit-kind == 3 && root.home.exit-name == root.node-details.current-display-name;
+    private property <string> current-metadata: root.display-current-metadata ?
+        root.node-details.current-display-protocol + (root.node-details.current-display-latency == "" ? "" :
+            (root.node-details.current-display-protocol == "" ? "" : " · ") + root.node-details.current-display-latency) : "";
+    in property <string> title: root.labels.exit-node;
+    in property <ConnectionAction> connection-action;
+    in property <string> connection-label;
+    in property <bool> picker-enabled;
+    in property <bool> picker-open;
+    in property <string> picker-label;
+    callback toggle-connection();
+    callback toggle-picker();
+    private property <length> connection-slot: root.connection-action != ConnectionAction.unavailable ? 52px : 0px;
+    private property <length> text-slot: root.connection-slot + (root.picker-enabled ? 22px : 0px);
+    height: 76px;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    VerticalLayout {
+        padding: SharedDesign.sp-3;
+        padding-left: SharedDesign.sp-3 + (root.rtl ? root.text-slot : 0px);
+        padding-right: SharedDesign.sp-3 + (!root.rtl ? root.text-slot : 0px);
+        spacing: 4px;
+        Text {
+            text: root.title;
+            color: root.ink.fg-dim;
+            horizontal-alignment: root.rtl ? right : left;
+            font-size: 12px;
+            // The group already announces this visible heading once.
+            accessible-role: none;
+        }
+        HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            if root.current-metadata != "" && root.rtl: Text {
+                text: root.current-metadata;
+                color: root.ink.fg-dim;
+                font-size: 12px;
+                max-width: 132px;
+                overflow: elide;
+                horizontal-alignment: root.rtl ? left : right;
+                vertical-alignment: center;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            exit-caption := Text {
+                property <int> kind: root.home.phase == 3 ? root.home.exit-kind
+                    : root.home.phase == 1 ? root.home.saved-exit-kind : 0;
+                property <string> caption: root.home.phase == 3 ? root.home.exit-name
+                    : root.home.phase == 1 ? root.home.saved-exit-name : "";
+                text: self.kind == 1 ? (root.home.phase == 1 ? root.labels.saved-direct-exit : root.labels.direct-exit) :
+                    self.kind == 2 ? root.labels.blocked-exit :
+                    self.kind == 3 && self.caption != "" ? self.caption : "—";
+                color: root.ink.fg;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                horizontal-alignment: root.rtl ? right : left;
+                font-size: 16px;
+                overflow: elide;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            if root.current-metadata != "" && !root.rtl: Text {
+                text: root.current-metadata;
+                color: root.ink.fg-dim;
+                font-size: 12px;
+                max-width: 132px;
+                overflow: elide;
+                horizontal-alignment: root.rtl ? left : right;
+                vertical-alignment: center;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+    }
+    if root.picker-enabled: Action {
+        x: SharedDesign.sp-3 + (root.rtl ? root.connection-slot : 0px);
+        y: 0px;
+        width: max(0px, root.width - 2 * SharedDesign.sp-3 - root.connection-slot);
+        height: root.height;
+        background: transparent;
+        border-color: self.has-keyboard-focus ? root.ink.flow : transparent;
+        accessible-label: root.picker-label + " · " + exit-caption.text;
+        ink: root.ink;
+        activated => { root.toggle-picker(); }
+        Path {
+            x: root.rtl ? 4px : parent.width - 20px;
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            viewbox-width: 16;
+            viewbox-height: 16;
+            stroke: root.ink.fg-dim;
+            stroke-width: 1.5px;
+            commands: root.picker-open ? "M3 10 L8 5 L13 10" : "M3 6 L8 11 L13 6";
+        }
+    }
+    if root.connection-action != ConnectionAction.unavailable: Rectangle {
+        x: root.rtl ? SharedDesign.sp-3 : root.width - self.width - SharedDesign.sp-3;
+        y: (root.height - self.height) / 2;
+        width: 44px;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: focus.has-focus ? 2px : 1px;
+        border-color: root.connection-action == ConnectionAction.disconnect ? root.ink.ok : root.ink.flow;
+        background: root.connection-action == ConnectionAction.disconnect ? root.ink.surface : root.ink.flow-weak;
+        accessible-role: button;
+        accessible-label: root.connection-label;
+        accessible-action-default => { root.toggle-connection(); }
+        forward-focus: focus;
+        Path {
+            width: 20px;
+            height: 20px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            stroke: root.connection-action == ConnectionAction.disconnect ? root.ink.ok : root.ink.flow;
+            stroke-width: 1.8px;
+            commands: "M12 2 L12 11 M6.3 5.7 A9 9 0 1 0 17.7 5.7";
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { focus.focus(); root.toggle-connection(); }
+        }
+        focus := FocusScope {
+            width: 0px;
+            x: 0px;
+            key-pressed(event) => {
+                if (event.text == Key.Return || event.text == Key.Space) {
+                    root.toggle-connection();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+    }
+}
+
+component HomePickerMetadata inherits Text {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    overflow: elide;
+    vertical-alignment: center;
+    horizontal-alignment: root.rtl ? left : right;
+    color: root.ink.fg-dim;
+    font-size: 12px * root.text-scale;
+}
+
+component HomePickerFlag inherits Rectangle {
+    in property <image> flag;
+    width: 20px;
+    Image {
+        width: parent.width;
+        height: 14px;
+        y: (parent.height - self.height) / 2;
+        source: root.flag;
+        image-fit: contain;
+    }
+}
+
+component HomeNodeMeasurementActions inherits VerticalLayout {
+    in property <HomeNodeControls> nodes;
+    in property <ApplicationCopy> copy;
+    in property <Palette> ink;
+    in property <float> text-scale;
+    callback measure-current-requested(string);
+    callback measure-all-requested();
+    spacing: SharedDesign.sp-2;
+    if root.nodes.current-measurable-id != "": Action {
+        ink: root.ink;
+        label: root.copy.measure-current-node;
+        elide: true;
+        text-scale: root.text-scale;
+        enabled: !root.nodes.measurement-busy;
+        activated => { root.measure-current-requested(root.nodes.current-measurable-id); }
+    }
+    if root.nodes.measure-all-enabled || root.nodes.stoppable-run != "": Action {
+        ink: root.ink;
+        label: root.nodes.stoppable-run != "" ? root.nodes.stop-label : root.copy.measure-all-nodes;
+        elide: true;
+        text-scale: root.text-scale;
+        enabled: root.nodes.stoppable-run != "" || !root.nodes.measurement-busy;
+        activated => { root.measure-all-requested(); }
+    }
+}
+
+export component HomeExitPicker inherits SurfaceCard {
+    in property <HomeNodeControls> nodes;
+    in property <ApplicationCopy> copy;
+    in property <float> text-scale: 1;
+    in property <bool> rtl;
+    callback selected(string);
+    callback auto-selected(string);
+    callback measure-current-requested(string);
+    callback measure-all-requested();
+    callback sort-requested(bool);
+    callback search-edited(string);
+    callback group-toggled(string);
+    private property <int> reveal-index: root.nodes.picker-reveal - 1;
+    function reveal-current() {
+        if root.reveal-index >= 0 {
+            items.ensure-row-visible(root.reveal-index, ScrollBehavior.instant);
+        }
+    }
+    init => { root.reveal-current(); }
+    changed reveal-index => { root.reveal-current(); }
+    height: choices.preferred-height;
+    accessible-role: groupbox;
+    accessible-label: root.copy.switch-node;
+    choices := VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        if root.nodes.choices.length == 0: Text {
+            text: root.copy.node-empty;
+            color: root.ink.fg-dim;
+            font-size: 13px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+        }
+        if root.nodes.picker-search-label != "": LineEdit {
+            text: root.nodes.picker-query;
+            placeholder-text: root.nodes.picker-search-label;
+            accessible-label: root.nodes.picker-search-label;
+            horizontal-alignment: root.rtl ? right : left;
+            font-size: 13px * root.text-scale;
+            edited(query) => {
+                root.search-edited(query);
+                items.content-y = 0px;
+            }
+        }
+        if root.nodes.sort-label != "": Action {
+            ink: root.ink;
+            label: root.nodes.sort-label;
+            primary: root.nodes.sort-latency;
+            text-scale: root.text-scale;
+            elide: true;
+            accessible-checkable: true;
+            accessible-checked: root.nodes.sort-latency;
+            activated => { root.sort-requested(!root.nodes.sort-latency); }
+        }
+        items := ListView {
+            visible: root.nodes.choices.length > 0;
+            height: min(216px, root.nodes.choices.length * max(34px, 16px * root.text-scale + 14px));
+            for node in root.nodes.choices: node-detail := Rectangle {
+                height: max(34px, 16px * root.text-scale + 14px);
+                property <string> state-label: node.current-label + (node.saved-label == "" ? "" :
+                    (node.current-label == "" ? "" : " · ") + node.saved-label);
+                property <string> metadata: node.protocol + (node.status == "" ? "" :
+                    (node.protocol == "" ? "" : " · ") + node.status);
+                if node.group-heading: Action {
+                    width: parent.width;
+                    height: parent.height;
+                    label: node.name + " · " + node.status;
+                    ink: root.ink;
+                    text-scale: root.text-scale;
+                    elide: true;
+                    disclosure: true;
+                    disclosure-rtl: root.rtl;
+                    disclosure-expanded: node.group-open;
+                    accessible-expanded: node.group-open;
+                    enabled: !root.nodes.picker-searching;
+                    activated => { root.group-toggled(node.id); }
+                }
+                if !node.group-heading: Action {
+                    width: parent.width;
+                    height: parent.height;
+                    ink: root.ink;
+                    primary: node.confirmed-runtime-exit;
+                    elide: true;
+                    text-scale: root.text-scale;
+                    enabled: node.id != "" && node.invalid-reason == "" && !root.nodes.auto-selection-busy;
+                    accessible-label: node.name + (node-detail.metadata == "" ? "" : " · " + node-detail.metadata) +
+                        (node-detail.state-label == "" ? "" : " · " + node-detail.state-label);
+                    accessible-description: node.invalid-reason;
+                    accessible-checkable: true;
+                    accessible-checked: node.confirmed-runtime-exit;
+                    activated => {
+                        if node.auto-choice { root.auto-selected(node.id); }
+                        else { root.selected(node.id); }
+                    }
+                }
+                if !node.group-heading: HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    if root.rtl && node-detail.metadata != "": HomePickerMetadata {
+                        text: node-detail.metadata;
+                        ink: root.ink;
+                        rtl: root.rtl;
+                        text-scale: root.text-scale;
+                        max-width: node.auto-choice ? node-detail.width * 0.63 : node-detail.width * 0.46;
+                    }
+                    if !root.rtl && node.has-flag: HomePickerFlag {
+                        flag: node.flag;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        alignment: center;
+                        Text {
+                            text: node.name;
+                            overflow: elide;
+                            font-size: 13px * root.text-scale;
+                            color: node.invalid-reason != "" ? root.ink.fg-faint :
+                                node.confirmed-runtime-exit ? root.ink.flow : root.ink.fg;
+                            horizontal-alignment: root.rtl ? right : left;
+                        }
+                        if node-detail.state-label != "": Text {
+                            text: node-detail.state-label;
+                            overflow: elide;
+                            font-size: 10px * root.text-scale;
+                            color: root.ink.fg-dim;
+                            horizontal-alignment: root.rtl ? right : left;
+                        }
+                    }
+                    if root.rtl && node.has-flag: HomePickerFlag {
+                        flag: node.flag;
+                    }
+                    if !root.rtl && node-detail.metadata != "": HomePickerMetadata {
+                        text: node-detail.metadata;
+                        ink: root.ink;
+                        rtl: root.rtl;
+                        text-scale: root.text-scale;
+                        max-width: node.auto-choice ? node-detail.width * 0.63 : node-detail.width * 0.46;
+                    }
+                }
+            }
+        }
+        if root.nodes.picker-empty-label != "": Text {
+            text: root.nodes.picker-empty-label;
+            color: root.ink.fg-dim;
+            font-size: 13px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            accessible-role: text;
+            accessible-label: self.text;
+            wrap: word-wrap;
+        }
+        if root.nodes.block-reason != "": Text {
+            text: root.nodes.block-reason;
+            color: root.ink.warn;
+            font-size: 12px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            accessible-role: none;
+            wrap: word-wrap;
+        }
+        if root.nodes.current-measurable-id != "" || root.nodes.measure-all-enabled ||
+            root.nodes.stoppable-run != "": HomeNodeMeasurementActions {
+            ink: root.ink;
+            nodes: root.nodes;
+            copy: root.copy;
+            text-scale: root.text-scale;
+            measure-current-requested(id) => { root.measure-current-requested(id); }
+            measure-all-requested => { root.measure-all-requested(); }
+        }
+    }
+}
+
+export component HomeTrafficTrendCard inherits SurfaceCard {
+    in property <HomeModel> home;
+    in property <Labels> labels;
+    in property <bool> rtl;
+    in property <string> title: root.labels.traffic-chart;
+    vertical-stretch: 1;
+    min-height: 168px;
+    private property <bool> has-axis: root.home.traffic-axis-upper != ""
+        && (root.home.upload-path != "" || root.home.download-path != "");
+    VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        HorizontalLayout {
+            alignment: root.rtl ? end : start;
+            Text { text: root.title; color: root.ink.fg; font-size: 15px; }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: SharedDesign.sp-2;
+            if root.has-axis: VerticalLayout {
+                alignment: space-between;
+                // Keep the time scale still when the rate label changes units.
+                min-width: 62px;
+                horizontal-stretch: 0;
+                accessible-role: image;
+                accessible-label: "\{root.labels.traffic-chart} · \{root.labels.traffic-window} · 0 B/s – \{root.home.traffic-axis-upper}";
+                for label in [root.home.traffic-axis-upper, "0"]: rate-tick := Text {
+                    text: label;
+                    font-family: "monospace";
+                    font-size: 11px;
+                    color: root.ink.fg-faint;
+                    accessible-role: none;
+                }
+            }
+            plot := Rectangle {
+                horizontal-stretch: 1;
+                clip: true;
+                if root.has-axis: Rectangle {
+                    for fraction in [0.0, 0.33, 0.66, 1.0]: Rectangle {
+                        x: 0px;
+                        y: max(0px, parent.height - self.height) * fraction;
+                        height: 1px;
+                        background: root.ink.hair;
+                        opacity: 0.55;
+                    }
+                }
+                if root.home.upload-path != "": actual-upload := Path {
+                    viewbox-width: 300;
+                    viewbox-height: 100;
+                    fit: fill;
+                    stroke: root.ink.up;
+                    stroke-width: 1.5px;
+                    commands: root.home.upload-path;
+                }
+                if root.home.download-path != "": actual-download := Path {
+                    viewbox-width: 300;
+                    viewbox-height: 100;
+                    fit: fill;
+                    stroke: root.ink.dn;
+                    stroke-width: 1.5px;
+                    commands: root.home.download-path;
+                }
+                if root.home.upload-path == "" && root.home.download-path == "": flow-empty := Text {
+                    text: root.labels.traffic-no-samples;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    color: root.ink.fg-dim;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    font-size: 12px;
+                }
+            }
+        }
+        Rectangle {
+            height: 13px;
+            // Zero marks the end of the window in the native monotonic clock.
+            if root.has-axis: time-axis := Rectangle {
+                x: plot.x;
+                width: plot.width;
+                property <[string]> ticks: self.width < 144px ? ["-60s", "-30s", "0s"] :
+                    ["-60s", "-45s", "-30s", "-15s", "0s"];
+                for label[index] in time-axis.ticks: time-tick := Text {
+                    x: clamp(parent.width * index / (time-axis.ticks.length - 1) - self.width / 2, 0px, parent.width - self.width);
+                    y: 0px;
+                    text: label;
+                    font-family: "monospace";
+                    font-size: 11px;
+                    color: root.ink.fg-faint;
+                    accessible-role: none;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: SharedDesign.sp-4;
+            alignment: root.rtl ? end : start;
+            Text {
+                property <string> rate: root.home.download;
+                text: "↓ " + self.rate;
+                font-family: SharedDesign.display-font;
+                font-weight: 500;
+                color: root.ink.dn;
+                font-size: 14px;
+                accessible-role: text;
+                accessible-label: root.labels.traffic-download + " " + self.rate;
+            }
+            Text {
+                property <string> rate: root.home.upload;
+                text: "↑ " + self.rate;
+                font-family: SharedDesign.display-font;
+                font-weight: 500;
+                color: root.ink.up;
+                font-size: 14px;
+                accessible-role: text;
+                accessible-label: root.labels.traffic-upload + " " + self.rate;
+            }
+        }
+    }
+}
+
+// Lane positions are resolved from real, logical-pixel safe panes in Rust.
+// This view never derives fold posture from dimensions or claims VPN state.
+export enum HomeCard { current, unlock-detection, traffic-chart, traffic-composition, rule-hits, host-traffic-top }
+export struct HomeLaneView {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    cards: [HomeCard],
+}
+export struct HomeLayout {
+    ready: bool,
+    lanes: [HomeLaneView],
+}
+export struct HomeAnalysisCopy {
+    outbounds-more: string,
+    rules-more: string,
+    hosts-more: string,
+    search-hosts: string,
+    hosts-preview: string,
+    hosts-ranked: string,
+    close: string,
+    back: string,
+}
+export struct HomeDohNotice {
+    title: string,
+    hint: string,
+    action: string,
+}
+
+export struct HomeDetails {
+    available: bool,
+    analysis: HomeAnalysisCopy,
+    detection: PageData,
+    composition: PageData,
+    rule-hits: PageData,
+    host-traffic: PageData,
+    host-rule-generation: string,
+    doh-notice: HomeDohNotice,
+}
+
+export component HomeHealthNotice inherits SurfaceCard {
+    in property <string> title;
+    in property <string> hint;
+    in property <string> action-label;
+    in property <bool> attention: true;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback activated();
+    border-color: root.attention ? root.ink.warn : root.ink.flow;
+    height: content.preferred-height;
+    content := VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        Text {
+            text: root.title;
+            color: root.attention ? root.ink.warn : root.ink.flow;
+            font-size: 14px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.hint;
+            color: root.ink.fg-dim;
+            font-size: 13px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+        }
+        if root.action-label != "": HorizontalLayout {
+            alignment: root.rtl ? end : start;
+            Action {
+                ink: root.ink;
+                label: root.action-label;
+                text-scale: root.text-scale;
+                activated => { root.activated(); }
+            }
+        }
+    }
+}
+
+export component HomeDataCard inherits SurfaceCard {
+    in property <PageData> data;
+    in property <string> title;
+    in property <string> loading;
+    in property <string> unavailable;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    in property <string> action-label;
+    in property <bool> action-enabled: true;
+    in property <string> action-notice;
+    in property <bool> row-actions;
+    in property <bool> flat;
+    in property <int> preview-rows;
+    in property <bool> restore-action-focus;
+    callback activated();
+    callback row-requested(string);
+    height: card-body.preferred-height;
+    border-width: root.flat ? 0px : 1px;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    card-body := VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        if root.title != "" || root.action-label != "": HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            if root.action-label != "" && root.rtl: Action {
+                in property <bool> restore-focus: root.restore-action-focus;
+                changed restore-focus => { if self.restore-focus { self.focus(); } }
+                label: root.action-label;
+                ink: root.ink;
+                enabled: root.action-enabled;
+                activated => { root.activated(); }
+            }
+            Text {
+                text: root.title;
+                color: root.ink.fg;
+                font-size: 15px * root.text-scale;
+                horizontal-alignment: root.rtl ? right : left;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+                accessible-role: none;
+            }
+            if root.action-label != "" && !root.rtl: Action {
+                in property <bool> restore-focus: root.restore-action-focus;
+                changed restore-focus => { if self.restore-focus { self.focus(); } }
+                label: root.action-label;
+                ink: root.ink;
+                enabled: root.action-enabled;
+                activated => { root.activated(); }
+            }
+        }
+        if root.action-notice != "": Text {
+            text: root.action-notice;
+            color: root.ink.fg-dim;
+            font-size: 12px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+        }
+        if root.data.summary != "": Text {
+            text: root.data.summary;
+            color: root.ink.fg-dim;
+            font-size: 12px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+        }
+        if root.data.status != PageStatus.ready || root.data.rows.length == 0: Text {
+            text: root.data.status == PageStatus.loading ? root.loading :
+                root.data.status == PageStatus.unavailable ? root.unavailable : root.data.empty;
+            color: root.ink.fg-dim;
+            font-size: 13px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+        }
+        if root.data.status == PageStatus.ready: VerticalLayout {
+            for row[index] in root.data.rows: VerticalLayout {
+                if root.preview-rows <= 0 || index < root.preview-rows: Rectangle {
+                    height: details-row.preferred-height + SharedDesign.sp-2;
+                    details-row := HorizontalLayout {
+                        spacing: SharedDesign.sp-2;
+                        if root.rtl && row.value != "": Text {
+                            text: row.value;
+                            color: root.ink.fg-dim;
+                            font-size: 12px * root.text-scale;
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            Text {
+                                text: row.title;
+                                color: root.ink.fg;
+                                font-size: 13px * root.text-scale;
+                                horizontal-alignment: root.rtl ? right : left;
+                                wrap: char-wrap;
+                            }
+                            if row.detail != "": Text {
+                                text: row.detail;
+                                color: root.ink.fg-dim;
+                                font-size: 12px * root.text-scale;
+                                horizontal-alignment: root.rtl ? right : left;
+                                wrap: char-wrap;
+                            }
+                        }
+                        if !root.rtl && row.value != "": Text {
+                            text: row.value;
+                            color: root.ink.fg-dim;
+                            font-size: 12px * root.text-scale;
+                        }
+                    }
+                    if root.row-actions && row.id != "": Action {
+                        width: parent.width;
+                        height: parent.height;
+                        background: transparent;
+                        border-color: self.has-keyboard-focus ? root.ink.flow : transparent;
+                        accessible-label: row.title + (row.value == "" ? "" : " · " + row.value);
+                        ink: root.ink;
+                        activated => { root.row-requested(row.id); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export struct LocalNetworkNotice {
+    message: string,
+    settings: string,
+    dismiss: string,
+}
+
+export enum IosVpnRecoveryAction { unavailable, recover, check, remove-profile }
+export struct IosVpnRecovery {
+    action: IosVpnRecoveryAction,
+    generation: string,
+    notice: string,
+    proceed: string,
+    remove: string,
+    busy: bool,
+}
+
+component HomeBreakdown inherits FocusScope {
+    in property <HomeCard> kind;
+    in property <HomeDetails> details;
+    in property <PageData> rule-plan;
+    in property <bool> choosing-rule;
+    in property <bool> entered-from-ranking;
+    in property <string> feedback;
+    in-out property <string> query;
+    in property <bool> rule-filter-enabled;
+    in property <bool> host-rule-enabled;
+    in property <ApplicationCopy> copy;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    callback dismissed();
+    callback rule-requested(string);
+    callback host-rule-requested(string);
+    callback rule-choice-requested(string);
+    private property <string> title: root.choosing-rule && root.rule-plan.rows.length > 0 ?
+        root.rule-plan.rows[0].title : root.kind == HomeCard.traffic-composition ? root.copy.outbound-distribution :
+        root.kind == HomeCard.rule-hits ? root.copy.rule-hits : root.copy.host-traffic;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    forward-focus: close-button;
+    init => { close-button.focus(); }
+    changed choosing-rule => { close-button.focus(); }
+    key-pressed(event) => {
+        if event.text == Key.Escape { root.dismissed(); return accept; }
+        return reject;
+    }
+
+    SurfaceCard {
+        ink: root.ink;
+        VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            Rectangle {
+                height: max(title-text.preferred-height, close-button.preferred-height);
+                title-text := Text {
+                    x: root.rtl ? close-button.width + SharedDesign.sp-2 : 0px;
+                    width: max(0px, parent.width - close-button.width - SharedDesign.sp-2);
+                    height: parent.height;
+                    text: root.title;
+                    wrap: word-wrap;
+                    color: root.ink.fg;
+                    font-size: 16px * root.text-scale;
+                    horizontal-alignment: root.rtl ? right : left;
+                    vertical-alignment: center;
+                }
+                close-button := Action {
+                    x: root.rtl ? 0px : parent.width - self.width;
+                    width: min(parent.width / 2, max(56px * root.text-scale, self.min-width + 12px));
+                    y: (parent.height - self.height) / 2;
+                    label: root.choosing-rule && root.entered-from-ranking ? root.details.analysis.back : root.details.analysis.close;
+                    ink: root.ink;
+                    text-scale: root.text-scale;
+                    activated => { root.dismissed(); }
+                }
+            }
+            if !root.choosing-rule && root.kind == HomeCard.host-traffic-top: LineEdit {
+                text <=> root.query;
+                font-size: 13px * root.text-scale;
+                placeholder-text: root.details.analysis.search-hosts;
+                accessible-label: root.details.analysis.search-hosts;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            if root.choosing-rule && root.feedback != "": Text {
+                text: root.feedback;
+                color: root.ink.warn;
+                font-size: 13px * root.text-scale;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                if root.choosing-rule: PageRows {
+                    width: parent.width;
+                    height: parent.height;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    actions-enabled: true;
+                    data: root.rule-plan;
+                    text-scale: root.text-scale;
+                    loading: root.copy.loading;
+                    unavailable: root.copy.unknown;
+                    row-action(id, checked) => { root.rule-choice-requested(id); }
+                }
+                Flickable {
+                    visible: !root.choosing-rule;
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: self.width;
+                    content-height: more-data.height;
+                    interactive: self.content-height > self.height;
+                    more-data := HomeDataCard {
+                        flat: true;
+                        width: parent.width;
+                        data: root.kind == HomeCard.traffic-composition ? root.details.composition :
+                            root.kind == HomeCard.rule-hits ? root.details.rule-hits : root.details.host-traffic;
+                        action-notice: root.kind == HomeCard.host-traffic-top ? root.details.analysis.hosts-ranked : "";
+                        row-actions: (root.kind == HomeCard.rule-hits && root.rule-filter-enabled) ||
+                            (root.kind == HomeCard.host-traffic-top && root.host-rule-enabled);
+                        row-requested(id) => {
+                            if root.kind == HomeCard.host-traffic-top { root.host-rule-requested(id); }
+                            else { root.rule-requested(id); }
+                        }
+                        loading: root.copy.loading;
+                        unavailable: root.copy.unknown;
+                        ink: root.ink;
+                        rtl: root.rtl;
+                        text-scale: root.text-scale;
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component MobileHomeLane inherits Rectangle {
+    in property <int> scroll-reset;
+    changed scroll-reset => { cards-scroll.content-y = 0px; }
+    in property <string> measurement-progress;
+    in property <bool> show-network-notice;
+    in property <bool> show-ios-vpn-recovery;
+    in property <IosVpnRecovery> ios-vpn-recovery;
+    callback ios-vpn-recovery-requested(IosVpnRecoveryAction);
+    in property <LocalNetworkNotice> notice;
+    callback open-network-settings();
+    callback dismiss-network-notice();
+    in property <[HomeCard]> cards;
+    in property <HomeModel> home;
+    in property <HomeActions> actions;
+    in property <TrafficModeModel> traffic-mode;
+    in property <bool> traffic-mode-busy;
+    in property <bool> external-routing;
+    private property <bool> show-routing: root.traffic-mode.available &&
+        (!root.external-routing || root.traffic-mode.reverse-badge != "");
+    callback traffic-mode-requested(string);
+    in property <HomeDetails> details;
+    in property <HomeCard> active-breakdown;
+    in-out property <string> host-query;
+    callback open-breakdown(HomeCard);
+    callback dismiss-breakdown();
+    in property <bool> expanded-here: false;
+    in property <bool> host-rule-enabled;
+    in property <bool> choosing-rule;
+    in property <PageData> rule-plan;
+    in property <HomeCard> restore-breakdown-focus;
+    in property <HomeNodeControls> nodes;
+    in property <bool> picker-open;
+    in property <bool> network-check-enabled;
+    in property <bool> network-check-busy;
+    in property <string> network-check-notice;
+    in property <bool> rule-filter-enabled;
+    in property <string> feedback;
+    in property <bool> feedback-ok;
+    in property <Labels> labels;
+    in property <ApplicationCopy> copy;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    callback connection-requested(ConnectionAction);
+    callback toggle-picker();
+    callback selected(string);
+    callback auto-selected(string);
+    callback measure-current-requested(string);
+    callback measure-all-requested();
+    callback sort-requested(bool);
+    callback picker-search-edited(string);
+    callback picker-group-toggled(string);
+    callback network-check-requested();
+    callback rule-hit-requested(string);
+    callback host-rule-requested(string);
+    callback rule-choice-requested(string);
+    clip: true;
+    cards-scroll := Flickable {
+        visible: !root.expanded-here && !root.choosing-rule;
+        content-width: self.width;
+        content-height: max(self.height, lane.preferred-height);
+        interactive: self.content-height > self.height;
+        lane := VerticalLayout {
+            width: parent.width;
+            alignment: start;
+            spacing: SharedDesign.sp-3;
+            if root.show-network-notice: SurfaceCard {
+                ink: root.ink;
+                VerticalLayout {
+                    padding: SharedDesign.sp-3;
+                    spacing: SharedDesign.sp-2;
+                    Text {
+                        text: root.notice.message;
+                        wrap: word-wrap;
+                        color: root.ink.warn;
+                        font-size: 13px * root.text-scale;
+                        horizontal-alignment: root.rtl ? right : left;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                    }
+                    HorizontalLayout {
+                        spacing: SharedDesign.sp-2;
+                        for choice in [root.rtl, !root.rtl]: Action {
+                            ink: root.ink;
+                            label: choice ? root.notice.dismiss : root.notice.settings;
+                            primary: !choice;
+                            text-scale: root.text-scale;
+                            activated => {
+                                if choice { root.dismiss-network-notice(); }
+                                else { root.open-network-settings(); }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.show-ios-vpn-recovery: SurfaceCard {
+                ink: root.ink;
+                VerticalLayout {
+                    padding: SharedDesign.sp-3;
+                    spacing: SharedDesign.sp-2;
+                    Text {
+                        text: root.ios-vpn-recovery.notice;
+                        color: root.ink.warn;
+                        wrap: word-wrap;
+                        font-size: 13px * root.text-scale;
+                        horizontal-alignment: root.rtl ? right : left;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                    }
+                    if root.ios-vpn-recovery.action != IosVpnRecoveryAction.unavailable: Action {
+                        label: root.ios-vpn-recovery.proceed;
+                        elide: true;
+                        ink: root.ink;
+                        text-scale: root.text-scale;
+                        primary: true;
+                        enabled: !root.ios-vpn-recovery.busy;
+                        activated => { root.ios-vpn-recovery-requested(root.ios-vpn-recovery.action); }
+                    }
+                    if root.ios-vpn-recovery.action == IosVpnRecoveryAction.recover: Action {
+                        label: root.ios-vpn-recovery.remove;
+                        elide: true;
+                        ink: root.ink;
+                        text-scale: root.text-scale;
+                        enabled: !root.ios-vpn-recovery.busy;
+                        activated => { root.ios-vpn-recovery-requested(IosVpnRecoveryAction.remove-profile); }
+                    }
+                }
+            }
+            for card in root.cards: card-slot := VerticalLayout {
+                property <bool> show-reconnect: card == HomeCard.current &&
+                    root.ios-vpn-recovery.notice == "" && root.actions.connection == ConnectionAction.reconnect;
+                spacing: card == HomeCard.current && (root.show-routing || self.show-reconnect) ? SharedDesign.sp-2 : 0px;
+                if card == HomeCard.current: HomeCurrentExitCard {
+                    home-card-style: mobile;
+                    labels: root.labels;
+                    title: root.copy.current-connection;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    home: root.home;
+                    node-details: root.nodes;
+                    picker-enabled: root.nodes.picker-enabled;
+                    picker-open: root.picker-open;
+                    picker-label: root.copy.switch-node;
+                    toggle-picker => { root.toggle-picker(); }
+                    connection-action: root.ios-vpn-recovery.notice == "" &&
+                        root.actions.connection != ConnectionAction.reconnect ? root.actions.connection
+                        : ConnectionAction.unavailable;
+                    connection-label: root.actions.connection == ConnectionAction.connect ? root.copy.connect :
+                        root.actions.connection == ConnectionAction.disconnect ? root.copy.disconnect : root.copy.cancel-connect;
+                    toggle-connection => { root.connection-requested(root.actions.connection); }
+                }
+                if card-slot.show-reconnect: Action {
+                    label: root.copy.reconnect-in-app;
+                    ink: root.ink;
+                    text-scale: root.text-scale;
+                    height: max(44px, 32px * root.text-scale);
+                    primary: true;
+                    elide: true;
+                    activated => { root.connection-requested(ConnectionAction.reconnect); }
+                }
+                if card == HomeCard.current && root.home.phase == 3 && root.nodes.tunnel-health != "": HomeTunnelHealth {
+                    text: root.nodes.tunnel-health;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                }
+                if card == HomeCard.current && root.picker-open && root.nodes.picker-enabled: HomeExitPicker {
+                    ink: root.ink;
+                    nodes: root.nodes;
+                    copy: root.copy;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                    selected(id) => { root.selected(id); }
+                    auto-selected(id) => { root.auto-selected(id); }
+                    measure-current-requested(id) => { root.measure-current-requested(id); }
+                    measure-all-requested => { root.measure-all-requested(); }
+                    sort-requested(value) => { root.sort-requested(value); }
+                    search-edited(query) => { root.picker-search-edited(query); }
+                    group-toggled(id) => { root.picker-group-toggled(id); }
+                }
+                if card == HomeCard.current && root.home.phase == 3 && root.nodes.ios-read-only &&
+                    (root.nodes.current-measurable-id != "" || root.nodes.measure-all-enabled ||
+                        root.nodes.stoppable-run != "" || root.nodes.ios-measurement-notice != ""): SurfaceCard {
+                    ink: root.ink;
+                    height: read-only-measurements.preferred-height;
+                    read-only-measurements := VerticalLayout {
+                        padding: SharedDesign.sp-3;
+                        spacing: SharedDesign.sp-2;
+                        if root.nodes.ios-measurement-notice != "": Text {
+                            text: root.nodes.ios-measurement-notice;
+                            color: root.ink.fg-dim;
+                            font-size: 12px * root.text-scale;
+                            horizontal-alignment: root.rtl ? right : left;
+                            wrap: word-wrap;
+                            accessible-role: text;
+                            accessible-label: self.text;
+                        }
+                        if root.nodes.current-measurable-id != "" || root.nodes.measure-all-enabled ||
+                            root.nodes.stoppable-run != "": HomeNodeMeasurementActions {
+                            ink: root.ink;
+                            nodes: root.nodes;
+                            copy: root.copy;
+                            text-scale: root.text-scale;
+                            measure-current-requested(id) => { root.measure-current-requested(id); }
+                            measure-all-requested => { root.measure-all-requested(); }
+                        }
+                    }
+                }
+                if card == HomeCard.current && root.show-routing: TrafficModeSelector {
+                    home-card-style: mobile;
+                    model: root.traffic-mode;
+                    controls-visible: !root.external-routing;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                    busy: root.traffic-mode-busy;
+                    requested(mode) => { root.traffic-mode-requested(mode); }
+                }
+                if card == HomeCard.current && root.feedback != "": Text {
+                    text: root.feedback;
+                    color: root.feedback-ok ? root.ink.ok : root.ink.warn;
+                    font-size: 13px * root.text-scale;
+                    horizontal-alignment: root.rtl ? right : left;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                }
+                if card == HomeCard.current && root.measurement-progress != "": Text {
+                    text: root.measurement-progress;
+                    color: root.ink.fg;
+                    font-size: 13px * root.text-scale;
+                    horizontal-alignment: root.rtl ? right : left;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                }
+                if card == HomeCard.traffic-chart: HomeTrafficTrendCard {
+                    home-card-style: mobile;
+                    labels: root.labels;
+                    title: root.labels.traffic-chart;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    home: root.home;
+                    height: 168px * root.text-scale;
+                }
+                if card != HomeCard.current && card != HomeCard.traffic-chart: HomeDataCard {
+                    home-card-style: mobile;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                    title: card == HomeCard.unlock-detection ? root.copy.network-check :
+                        card == HomeCard.traffic-composition ? root.copy.outbound-distribution :
+                        card == HomeCard.rule-hits ? root.copy.rule-hits : root.copy.host-traffic;
+                    data: card == HomeCard.unlock-detection ? root.details.detection :
+                        card == HomeCard.traffic-composition ? root.details.composition :
+                        card == HomeCard.rule-hits ? root.details.rule-hits : root.details.host-traffic;
+                    loading: root.copy.loading;
+                    unavailable: root.copy.unknown;
+                    action-label: card == HomeCard.unlock-detection && root.network-check-enabled ? root.copy.check-now :
+                        card == HomeCard.traffic-composition ? root.details.analysis.outbounds-more :
+                        card == HomeCard.rule-hits ? root.details.analysis.rules-more :
+                        card == HomeCard.host-traffic-top ? root.details.analysis.hosts-more : "";
+                    action-enabled: card != HomeCard.unlock-detection || !root.network-check-busy;
+                    preview-rows: card == HomeCard.traffic-composition ? 3 : card == HomeCard.unlock-detection ? 0 : 5;
+                    restore-action-focus: card == root.restore-breakdown-focus;
+                    action-notice: card == HomeCard.unlock-detection ? root.network-check-notice :
+                        card == HomeCard.host-traffic-top ? root.details.analysis.hosts-preview : "";
+                    row-actions: (card == HomeCard.rule-hits && root.rule-filter-enabled) ||
+                        (card == HomeCard.host-traffic-top && root.host-rule-enabled);
+                    row-requested(id) => {
+                        if card == HomeCard.host-traffic-top { root.host-rule-requested(id); }
+                        else { root.rule-hit-requested(id); }
+                    }
+                    activated => {
+                        if card == HomeCard.unlock-detection { root.network-check-requested(); }
+                        else { root.open-breakdown(card); }
+                    }
+                }
+            }
+        }
+    }
+    if root.expanded-here || root.choosing-rule: HomeBreakdown {
+        width: parent.width;
+        height: parent.height;
+        kind: root.active-breakdown;
+        details: root.details;
+        choosing-rule: root.choosing-rule;
+        entered-from-ranking: root.expanded-here;
+        feedback: root.feedback;
+        rule-plan: root.rule-plan;
+        query <=> root.host-query;
+        rule-filter-enabled: root.rule-filter-enabled;
+        host-rule-enabled: root.host-rule-enabled;
+        copy: root.copy;
+        ink: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+        dismissed => { root.dismiss-breakdown(); }
+        rule-requested(id) => { root.rule-hit-requested(id); }
+        host-rule-requested(id) => { root.host-rule-requested(id); }
+        rule-choice-requested(id) => { root.rule-choice-requested(id); }
+    }
+}

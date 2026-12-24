@@ -1,0 +1,767 @@
+//! The primary Home view borrows a completed activity census and the existing
+//! network detection cache. Neither projection runs a measurement.
+
+#[cfg(desktop)]
+mod topology;
+
+use std::collections::{BTreeMap, BTreeSet};
+#[cfg(desktop)]
+use std::time::{Duration, Instant};
+
+#[cfg(desktop)]
+use crate::commands::misc::peek_home_proxy_ip;
+#[cfg(mobile)]
+use polaris_slint_desktop_surface::HomeAnalysisCopy;
+use polaris_slint_desktop_surface::{Dashboard, PageData, PageRow, PageStatus};
+#[cfg(desktop)]
+use polaris_slint_desktop_surface::{HomeDetails, HomeDohNotice};
+use polaris_stats_engine::{host_name_of, outbound_of, StatsAggregator};
+use polaris_unlock::{ServiceId, UnlockSnapshot, UnlockStatus};
+use slint::{ModelRc, VecModel};
+
+use super::{
+    activity::{observed_host_rule_seed, ActivityRuleGroup},
+    locale_catalog, words,
+};
+#[cfg(desktop)]
+use crate::{
+    commands::config::{project_unlocked_ui_view, with_log_view_privacy},
+    logging::ui_lease::LogPrivacyStamp,
+    runtime::stats::DesktopActivityLease,
+    ui_read::UiReadDispatch,
+};
+use crate::{
+    commands::misc::HomeProxyIp,
+    i18n::{runtime_lang, Lang},
+    runtime::AppRuntime,
+};
+
+#[cfg(desktop)]
+const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+
+pub(super) fn publish_check_availability(ui: &Dashboard, owner: &AppRuntime, ready: bool) {
+    let cooling = ready && manual_check_in_cooldown(owner);
+    ui.set_home_network_check_enabled(ready);
+    ui.set_home_network_check_cooling(cooling);
+    let lang = runtime_lang(Some(owner));
+    let notice = if cooling {
+        words(lang, "home", "unlockCooldown")
+    } else {
+        ""
+    };
+    ui.set_home_network_check_notice(notice.into());
+}
+
+pub(super) fn manual_check_in_cooldown(owner: &AppRuntime) -> bool {
+    owner
+        .unlock()
+        .manual_force_delay_ms(polaris_unlock::detector::unix_millis())
+        > 0
+}
+
+const HOST_RANK_LIMIT: usize = 50;
+#[cfg(mobile)]
+const HOST_PREVIEW_ROWS: usize = 5;
+
+#[cfg(desktop)]
+#[derive(Default)]
+pub(crate) struct HomeDetailsView {
+    activity: Option<DesktopActivityLease>,
+    flow: topology::FlowView,
+    last_read: Option<ReadStamp>,
+    next_read: Option<Instant>,
+}
+
+#[cfg(desktop)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ReadStamp {
+    running: bool,
+    settling: bool,
+    generation: u64,
+    detection_epoch: u64,
+    privacy: Option<LogPrivacyStamp>,
+    language: Lang,
+}
+
+#[cfg(desktop)]
+impl HomeDetailsView {
+    /// The main window releases its Connections lease before entering Home,
+    /// and refreshes Home with visible=false before entering Connections.
+    pub(crate) fn refresh(
+        &mut self,
+        ui: &Dashboard,
+        owner: &AppRuntime,
+        executor: &tokio::runtime::Handle,
+        visible: bool,
+    ) {
+        if !visible {
+            self.activity.take();
+            self.flow.hide(ui);
+            if self.last_read.take().is_some() {
+                ui.set_home_details(HomeDetails::default());
+            }
+            self.next_read = None;
+            return;
+        }
+
+        let status = owner.proxy().status();
+        let stamp = ReadStamp {
+            running: status.running,
+            settling: status.starting || status.lifecycle_busy,
+            generation: status.main_generation,
+            detection_epoch: owner.unlock().epoch(),
+            privacy: with_log_view_privacy(|stamp| stamp),
+            language: runtime_lang(Some(owner)),
+        };
+        self.flow.refresh(ui, owner, stamp);
+        let now = Instant::now();
+        if self.last_read == Some(stamp) && self.next_read.is_some_and(|next| now < next) {
+            return;
+        }
+        self.last_read = Some(stamp);
+        self.next_read = Some(now + REFRESH_INTERVAL);
+        if !stamp.running || stamp.settling {
+            self.activity.take();
+        }
+
+        let read = project_unlocked_ui_view(|| {
+            let detection = (!stamp.settling)
+                .then(|| UiReadDispatch::from_owner(owner).network_detection_snapshot())
+                .flatten();
+            let exit_ip = (stamp.running && !stamp.settling)
+                .then(|| peek_home_proxy_ip(stamp.generation, None))
+                .flatten();
+            let doh_notice = (stamp.running && !stamp.settling)
+                .then(|| owner.proxy().doh_blocked_notice())
+                .flatten();
+            let activity = self.read_activity(owner, executor, stamp);
+            Ok::<_, std::convert::Infallible>(Some((detection, exit_ip, doh_notice, activity)))
+        })
+        .unwrap();
+
+        let (mut detection, doh_notice, composition, rule_hits, host_traffic) =
+            if let Some((detection, exit_ip, doh_notice, activity)) = read {
+                let [composition, rule_hits, host_traffic] =
+                    HomeActivity::from_projection(activity, owner, stamp.generation)
+                        .pages(stamp.language);
+                (
+                    detection_page(stamp.language, detection.as_ref(), exit_ip.as_ref()),
+                    home_doh_notice(stamp.language, doh_notice),
+                    composition,
+                    rule_hits,
+                    host_traffic,
+                )
+            } else {
+                self.activity.take();
+                ui.set_home_details(HomeDetails::default());
+                return;
+            };
+        // The lease/census can become stale while labels are being formatted.
+        let current = owner.proxy().status();
+        if current.main_generation != stamp.generation
+            || current.running != stamp.running
+            || current.actual_server_id != status.actual_server_id
+            || (current.starting || current.lifecycle_busy) != stamp.settling
+            || with_log_view_privacy(|stamp| stamp) != stamp.privacy
+        {
+            ui.set_home_details(HomeDetails::default());
+            self.next_read = None;
+            return;
+        }
+        if owner.unlock().epoch() != stamp.detection_epoch {
+            detection = detection_page(stamp.language, None, None);
+            self.next_read = None;
+        }
+        ui.set_home_details(HomeDetails {
+            available: true,
+            detection,
+            doh_notice,
+            composition,
+            rule_hits,
+            host_traffic,
+            ..Default::default()
+        });
+    }
+    fn read_activity(
+        &mut self,
+        owner: &AppRuntime,
+        executor: &tokio::runtime::Handle,
+        stamp: ReadStamp,
+    ) -> Result<Option<ActivitySummary>, String> {
+        if stamp.settling {
+            return Ok(None);
+        }
+        if !stamp.running {
+            return Ok(Some(ActivitySummary::default()));
+        }
+        if self.activity.is_none() {
+            self.activity = Some(owner.stats.attach_desktop_activity(
+                executor,
+                owner.proxy.clone(),
+                owner.config.clone(),
+            )?);
+        }
+        owner
+            .stats()
+            .project_desktop_active(owner.proxy(), stamp.generation, ActivitySummary::read)
+    }
+}
+
+#[cfg(desktop)]
+fn home_doh_notice(lang: Lang, notice: Option<&str>) -> HomeDohNotice {
+    let (hint, action) = match notice {
+        Some("fallback") => ("dohBlockedFallbackHint", ""),
+        Some("unprotected") => (
+            "dohBlockedUnprotectedHint",
+            locale_catalog(lang)["settings"]["section"]["dns"]
+                .as_str()
+                .unwrap_or_default(),
+        ),
+        _ => return HomeDohNotice::default(),
+    };
+    HomeDohNotice {
+        title: words(lang, "home", "dohBlocked").into(),
+        hint: words(lang, "home", hint).into(),
+        action: action.into(),
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) enum ActivityRead<T> {
+    #[default]
+    Loading,
+    TooLarge,
+    Unavailable,
+    Ready(T),
+}
+
+pub(super) type HomeActivity = ActivityRead<ActivitySummary>;
+
+impl<T> ActivityRead<T> {
+    pub(crate) fn from_projection(
+        read: Result<Option<T>, String>,
+        owner: &AppRuntime,
+        generation: u64,
+    ) -> Self {
+        match read {
+            Ok(Some(summary)) => Self::Ready(summary),
+            Ok(None)
+                if owner
+                    .stats()
+                    .activity_snapshot_too_large(owner.proxy(), generation) =>
+            {
+                Self::TooLarge
+            }
+            Ok(None) => Self::Loading,
+            Err(_) => Self::Unavailable,
+        }
+    }
+
+    pub(crate) fn status_copy(&self, lang: Lang) -> (PageStatus, &'static str) {
+        match self {
+            Self::Ready(_) => (PageStatus::Ready, ""),
+            Self::TooLarge => (
+                PageStatus::Ready,
+                words(lang, "connections", "snapshotTooLarge"),
+            ),
+            Self::Loading => (PageStatus::Loading, ""),
+            Self::Unavailable => (PageStatus::Unavailable, ""),
+        }
+    }
+}
+
+impl ActivityRead<ActivitySummary> {
+    #[cfg(mobile)]
+    pub(super) fn analysis(&self, lang: Lang) -> HomeAnalysisCopy {
+        let mut copy = HomeAnalysisCopy {
+            close: words(lang, "common", "close").into(),
+            back: words(lang, "mobileRules", "back").into(),
+            search_hosts: words(lang, "home", "searchTopology").into(),
+            ..Default::default()
+        };
+        let Self::Ready(summary) = self else {
+            return copy;
+        };
+        let text = |key, count: usize| {
+            words(lang, "mobileHome", key).replace("{{count}}", &count.to_string())
+        };
+        let more = |count| {
+            if count == 0 {
+                String::new()
+            } else {
+                text("ruleHitsViewAll", count)
+            }
+        };
+        copy.outbounds_more = more(summary.composition.len()).into();
+        copy.rules_more = more(summary.rules.len()).into();
+        copy.hosts_more = if summary.hosts.len() <= HOST_PREVIEW_ROWS {
+            copy.search_hosts.clone()
+        } else if summary.host_count > summary.hosts.len() {
+            text("hostTrafficViewTop", summary.hosts.len()).into()
+        } else {
+            more(summary.hosts.len()).into()
+        };
+        let host_count = |shown: usize| {
+            words(lang, "mobileHome", "hostTrafficCount")
+                .replace("{{shown}}", &shown.to_string())
+                .replace("{{total}}", &summary.host_count.to_string())
+        };
+        if summary.host_count > 0 {
+            copy.hosts_preview = host_count(summary.hosts.len().min(HOST_PREVIEW_ROWS)).into();
+            copy.hosts_ranked = host_count(summary.hosts.len()).into();
+        }
+        copy
+    }
+
+    #[cfg(mobile)]
+    pub(super) fn has_host_query(&self, query: &str) -> bool {
+        matches!(self, Self::Ready(summary) if summary.host_query == query)
+    }
+
+    pub(super) fn pages(&self, lang: Lang) -> [PageData; 3] {
+        if let Self::Ready(summary) = self {
+            return summary.pages(lang);
+        }
+        let (status, message) = self.status_copy(lang);
+        std::array::from_fn(|_| PageData {
+            status,
+            empty: message.into(),
+            ..Default::default()
+        })
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(super) struct ActivitySummary {
+    composition: Vec<(String, Option<u128>)>,
+    hosts: Vec<(String, Option<u128>)>,
+    ruleable_hosts: BTreeSet<String>,
+    #[cfg(any(mobile, test))]
+    host_count: usize,
+    host_query: String,
+    rules: Vec<(ActivityRuleGroup, u64)>,
+}
+
+impl ActivitySummary {
+    #[cfg(desktop)]
+    pub(super) fn read(table: &StatsAggregator) -> Self {
+        Self::filtered(table, "")
+    }
+
+    pub(super) fn filtered(table: &StatsAggregator, query: &str) -> Self {
+        let mut composition = BTreeMap::new();
+        let mut hosts = BTreeMap::new();
+        let mut ruleable_hosts = BTreeSet::new();
+        let mut rules = BTreeMap::<ActivityRuleGroup, u64>::new();
+        for entry in table.active_entries() {
+            let bytes = entry
+                .upload
+                .zip(entry.download)
+                .map(|(upload, download)| u128::from(upload) + u128::from(download));
+            let outbound = outbound_of(entry);
+            let host = host_name_of(entry);
+            if !host.trim().is_empty()
+                && (query.is_empty()
+                    || host.to_lowercase().contains(query)
+                    || outbound.to_lowercase().contains(query))
+            {
+                if entry.metadata.as_ref().is_some_and(|metadata| {
+                    metadata.host.as_deref().is_some_and(|value| value == host)
+                        || metadata
+                            .destination_ip
+                            .as_deref()
+                            .is_some_and(|value| value == host)
+                }) && observed_host_rule_seed(&host).is_some()
+                {
+                    ruleable_hosts.insert(host.clone());
+                }
+                add_bytes(&mut hosts, host, bytes);
+            }
+            add_bytes(&mut composition, outbound, bytes);
+            let count = rules
+                .entry(ActivityRuleGroup::from_entry(entry))
+                .or_default();
+            *count = count.saturating_add(1);
+        }
+        let mut hosts = rank(hosts);
+        #[cfg(any(mobile, test))]
+        let host_count = hosts.len();
+        hosts.truncate(HOST_RANK_LIMIT);
+        let ruleable_hosts = hosts
+            .iter()
+            .map(|(host, _)| host)
+            .filter(|host| ruleable_hosts.contains(*host))
+            .cloned()
+            .collect();
+        Self {
+            composition: rank(composition),
+            hosts,
+            ruleable_hosts,
+            #[cfg(any(mobile, test))]
+            host_count,
+            host_query: query.to_owned(),
+            rules: rank(rules),
+        }
+    }
+
+    pub(super) fn pages(&self, lang: Lang) -> [PageData; 3] {
+        let group_total = self
+            .composition
+            .iter()
+            .try_fold(0u128, |total, (_, bytes)| {
+                bytes.map(|bytes| total.saturating_add(bytes))
+            });
+        let composition = page_rows(
+            lang,
+            self.composition.iter().map(|(outbound, bytes)| {
+                let label = if outbound == "Direct" {
+                    words(lang, "home", "routingDirect")
+                } else {
+                    outbound.as_str()
+                };
+                PageRow {
+                    id: outbound.as_str().into(),
+                    title: label.into(),
+                    detail: bytes.map(format_bytes).unwrap_or_else(|| "—".into()).into(),
+                    value: bytes
+                        .zip(group_total)
+                        .map(|(bytes, total)| format_share(bytes, total))
+                        .unwrap_or_else(|| "—".into())
+                        .into(),
+                    ..Default::default()
+                }
+            }),
+        );
+        let host_traffic = self.hosts.iter().map(|(host, bytes)| PageRow {
+            id: if self.ruleable_hosts.contains(host) {
+                host.as_str().into()
+            } else {
+                "".into()
+            },
+            title: host.as_str().into(),
+            value: bytes.map(format_bytes).unwrap_or_else(|| "—".into()).into(),
+            ..Default::default()
+        });
+        let mut host_traffic = page_rows(lang, host_traffic);
+        if !self.host_query.is_empty() {
+            host_traffic.empty = words(lang, "home", "searchTopologyNoMatch").into();
+        }
+        let rule_hits = PageData {
+            status: PageStatus::Ready,
+            empty: words(lang, "connections", "noActive").into(),
+            summary: words(lang, "connections", "active").into(),
+            rows: ModelRc::new(VecModel::from(
+                self.rules
+                    .iter()
+                    .map(|(rule, count)| PageRow {
+                        id: rule.key().into(),
+                        title: rule.label(lang).into(),
+                        value: count.to_string().into(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>(),
+            )),
+        };
+        [composition, rule_hits, host_traffic]
+    }
+}
+
+fn add_bytes(rows: &mut BTreeMap<String, Option<u128>>, key: String, bytes: Option<u128>) {
+    let sum = rows.entry(key).or_insert(Some(0));
+    *sum = sum.zip(bytes).map(|(sum, bytes)| sum.saturating_add(bytes));
+}
+
+fn rank<K: Ord, V: Ord>(rows: BTreeMap<K, V>) -> Vec<(K, V)> {
+    let mut rows: Vec<_> = rows.into_iter().collect();
+    rows.sort_by(|(a, av), (b, bv)| bv.cmp(av).then_with(|| a.cmp(b)));
+    rows
+}
+
+fn page_rows(lang: Lang, rows: impl Iterator<Item = PageRow>) -> PageData {
+    PageData {
+        status: PageStatus::Ready,
+        empty: words(lang, "connections", "noActive").into(),
+        rows: ModelRc::new(VecModel::from(rows.collect::<Vec<_>>())),
+        ..Default::default()
+    }
+}
+
+fn format_share(bytes: u128, total: u128) -> String {
+    let tenths = if total == 0 {
+        0
+    } else {
+        ((bytes as f64 / total as f64) * 1_000.0).round() as u32
+    };
+    if tenths % 10 == 0 {
+        format!("{}%", tenths / 10)
+    } else {
+        format!("{}.{}%", tenths / 10, tenths % 10)
+    }
+}
+
+fn format_bytes(bytes: u128) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut unit = 0;
+    let mut divisor = 1;
+    while unit + 1 < UNITS.len() && bytes / divisor >= 1024 {
+        unit += 1;
+        divisor *= 1024;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        let whole = bytes / divisor;
+        let (precision, factor) = if whole >= 100 {
+            (0, 1)
+        } else if whole >= 10 {
+            (1, 10)
+        } else {
+            (2, 100)
+        };
+        let rounded = whole * factor + ((bytes % divisor) * factor + divisor / 2) / divisor;
+        if precision == 0 {
+            format!("{} {}", rounded, UNITS[unit])
+        } else {
+            format!(
+                "{}.{:0precision$} {}",
+                rounded / factor,
+                rounded % factor,
+                UNITS[unit]
+            )
+        }
+    }
+}
+
+pub(super) fn detection_page(
+    lang: Lang,
+    snapshot: Option<&UnlockSnapshot>,
+    ip: Option<&HomeProxyIp>,
+) -> PageData {
+    let unavailable = words(lang, "mobileHome", "noSamples");
+    let mut rows = Vec::new();
+    let exit = ip
+        .map(|ip| (ip.ip.to_string(), ip.region.as_deref()))
+        .or_else(|| {
+            let egress = snapshot?
+                .egress
+                .as_ref()
+                .filter(|egress| !egress.ip.is_empty())?;
+            Some((egress.ip.clone(), egress.region.as_deref()))
+        });
+    if let Some((address, region)) = exit {
+        rows.push(PageRow {
+            id: "exit-ip".into(),
+            title: words(lang, "mobileHome", "exitIp").into(),
+            detail: address.into(),
+            value: region.unwrap_or_default().into(),
+            ..Default::default()
+        });
+    }
+    let labels = &locale_catalog(lang)["home"]["unlockStatus"];
+    for (id, name) in [
+        (ServiceId::Chatgpt, "ChatGPT"),
+        (ServiceId::Claude, "Claude"),
+        (ServiceId::Gemini, "Gemini"),
+        (ServiceId::Netflix, "Netflix"),
+        (ServiceId::Disney, "Disney+"),
+        (ServiceId::Tiktok, "TikTok"),
+        (ServiceId::Spotify, "Spotify"),
+    ] {
+        let Some(result) = snapshot.and_then(|snapshot| snapshot.results.get(id.as_str())) else {
+            continue;
+        };
+        let key = match result.status {
+            UnlockStatus::Idle => "idle",
+            UnlockStatus::Checking => "checking",
+            UnlockStatus::Ok => "ok",
+            UnlockStatus::Partial => "partial",
+            UnlockStatus::Blocked => "blocked",
+            UnlockStatus::Restricted => "restricted",
+            UnlockStatus::Timeout => "timeout",
+        };
+        rows.push(PageRow {
+            id: id.as_str().into(),
+            title: name.into(),
+            detail: result.region.as_deref().unwrap_or_default().into(),
+            value: labels[key].as_str().unwrap_or(unavailable).into(),
+            ..Default::default()
+        });
+    }
+    PageData {
+        status: PageStatus::Ready,
+        empty: if snapshot.is_some() {
+            unavailable
+        } else {
+            labels["idle"].as_str().unwrap_or(unavailable)
+        }
+        .into(),
+        rows: ModelRc::new(VecModel::from(rows)),
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slint::Model;
+
+    #[cfg(desktop)]
+    #[test]
+    fn blocked_doh_only_offers_settings_when_there_is_no_fallback() {
+        for lang in [Lang::ZhCN, Lang::ZhTW, Lang::EnUS, Lang::Ru, Lang::Fa] {
+            let absent = home_doh_notice(lang, None);
+            assert!(absent.title.is_empty());
+            let fallback = home_doh_notice(lang, Some("fallback"));
+            let unprotected = home_doh_notice(lang, Some("unprotected"));
+            assert!(!fallback.title.is_empty());
+            assert_eq!(fallback.title, unprotected.title);
+            assert!(!fallback.hint.is_empty() && !unprotected.hint.is_empty());
+            assert_ne!(fallback.hint, unprotected.hint);
+            assert!(fallback.action.is_empty());
+            assert!(!unprotected.action.is_empty());
+        }
+    }
+
+    #[test]
+    fn an_independent_ip_receipt_remains_visible_without_a_service_receipt() {
+        let ip = HomeProxyIp {
+            ip: "2001:db8::11".parse().unwrap(),
+            region: Some("TW".into()),
+        };
+        let view = detection_page(Lang::EnUS, None, Some(&ip));
+        assert_eq!(view.rows.row_count(), 1);
+        let rendered = view.rows.row_data(0).unwrap();
+        assert_eq!(rendered.detail.as_str(), "2001:db8::11");
+        assert_eq!(rendered.value.as_str(), "TW");
+    }
+
+    #[test]
+    fn outbound_share_uses_the_complete_census_and_preserves_unknown_denominators() {
+        let mut activity = ActivitySummary {
+            composition: vec![("node".into(), Some(50)), ("Direct".into(), Some(150))],
+            ..Default::default()
+        };
+        let [composition, ..] = activity.pages(Lang::EnUS);
+        let rows: Vec<_> = composition.rows.iter().collect();
+        assert_eq!(rows[0].value.as_str(), "25%");
+        assert_eq!(rows[1].value.as_str(), "75%");
+        activity.composition[1].1 = None;
+        let [composition, ..] = activity.pages(Lang::EnUS);
+        let measured = composition.rows.row_data(0).unwrap();
+        assert_eq!(measured.detail.as_str(), "50 B");
+        assert_eq!(measured.value.as_str(), "—");
+        assert!(HomeActivity::Loading
+            .pages(Lang::EnUS)
+            .iter()
+            .all(|data| data.status == PageStatus::Loading));
+        let limit = words(Lang::EnUS, "connections", "snapshotTooLarge");
+        assert!(!limit.is_empty());
+        for page in HomeActivity::TooLarge.pages(Lang::EnUS) {
+            assert_eq!(page.status, PageStatus::Ready);
+            assert_eq!(page.empty.as_str(), limit);
+            assert_eq!(page.rows.row_count(), 0);
+        }
+        assert!(HomeActivity::Ready(Default::default())
+            .pages(Lang::EnUS)
+            .iter()
+            .all(|data| data.status == PageStatus::Ready && data.rows.row_count() == 0));
+    }
+
+    #[test]
+    fn hosts_are_filtered_before_the_full_ranking_is_truncated() {
+        use polaris_stats_engine::{
+            ConnectionEventType, SingBoxConnection, SingBoxConnectionEvent, SingBoxConnectionEvents,
+        };
+        let events = (0..55)
+            .map(|index| {
+                let id = index.to_string();
+                SingBoxConnectionEvent {
+                    kind: ConnectionEventType::New,
+                    id: id.clone(),
+                    connection: Some(SingBoxConnection {
+                        id,
+                        domain: format!("host-{index}.example"),
+                        chain_list: vec![if index == 54 {
+                            "matching-outbound"
+                        } else {
+                            "other"
+                        }
+                        .into()],
+                        uplink_total: i64::from(55 - index),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }
+            })
+            .collect();
+        let mut table = StatsAggregator::new();
+        table.on_connection_events(
+            &SingBoxConnectionEvents {
+                reset: true,
+                events,
+            },
+            0,
+        );
+
+        let all = ActivitySummary::filtered(&table, "");
+        assert_eq!(all.host_count, 55);
+        assert_eq!(all.hosts.len(), HOST_RANK_LIMIT);
+        assert!(!all.hosts.iter().any(|(host, _)| host == "host-54.example"));
+        let filtered = ActivitySummary::filtered(&table, "matching-outbound");
+        assert_eq!(filtered.host_count, 1);
+        assert_eq!(filtered.hosts[0].0, "host-54.example");
+        assert_eq!(filtered.composition, all.composition);
+        assert!(filtered.rules == all.rules);
+    }
+
+    #[test]
+    fn a_rule_named_like_a_domain_cannot_mint_a_home_host_action() {
+        use polaris_stats_engine::{
+            SingBoxConnection, SingBoxConnectionEvent, SingBoxConnectionEvents,
+        };
+
+        let mut table = StatsAggregator::new();
+        table.on_connection_events(
+            &SingBoxConnectionEvents {
+                reset: true,
+                events: vec![
+                    SingBoxConnectionEvent {
+                        id: "observed".into(),
+                        connection: Some(SingBoxConnection {
+                            id: "observed".into(),
+                            domain: "real.example".into(),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                    SingBoxConnectionEvent {
+                        id: "fallback".into(),
+                        connection: Some(SingBoxConnection {
+                            id: "fallback".into(),
+                            rule: "looks-like-a-host.example".into(),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                ],
+            },
+            0,
+        );
+        let summary = ActivitySummary::filtered(&table, "");
+        assert!(summary.ruleable_hosts.contains("real.example"));
+        assert!(!summary.ruleable_hosts.contains("looks-like-a-host.example"));
+    }
+
+    #[test]
+    fn partial_byte_counters_do_not_render_as_measured_zero() {
+        let mut rows = BTreeMap::new();
+        add_bytes(&mut rows, "partial".into(), Some(42));
+        add_bytes(&mut rows, "zero".into(), Some(0));
+        add_bytes(&mut rows, "partial".into(), None);
+        add_bytes(&mut rows, "partial".into(), Some(0));
+        assert_eq!(
+            rank(rows),
+            vec![("zero".to_string(), Some(0)), ("partial".to_string(), None)]
+        );
+    }
+}

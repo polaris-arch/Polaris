@@ -18,7 +18,7 @@
 //! |---|---|---|
 //! | FFI | `polaris_helper::platform::windows::netinfo` | `GetIpForwardTable2` / `GetAdaptersAddresses` / `RasEnumConnectionsW` |
 //! | 抽象 + 判据 | **本模块** | [`netinfo::WindowsNetInfoSource`] trait（纯签名，零 `windows-sys`）+ [`netinfo::assemble_windows_netinfo_probe`] 纯组装 |
-//! | 注入 | `src-tauri` `runtime::proxy::platform_contracts` | impl trait，调 helper netinfo（先例：`enumerate_own_lan_cidrs` 的 Windows 腿已这么调） |
+//! | 注入 | `app` `runtime::proxy::platform_contracts` | impl trait，调 helper netinfo（先例：`enumerate_own_lan_cidrs` 的 Windows 腿已这么调） |
 //!
 //! 本 crate 由此保持 `windows-sys` 零依赖、`deny(unsafe_code)` 无破例。
 //!
@@ -67,7 +67,7 @@ pub struct WindowsRasConnection {
     pub all_users: bool,
 }
 
-/// Windows 进程内网络信息源（三条只读枚举）。由 `src-tauri` 注入实现。
+/// Windows 进程内网络信息源（三条只读枚举）。由 `app` 注入实现。
 ///
 /// 三条都是**只读**枚举：不改路由 / 网卡 / DNS 任何状态，且都在 app 的用户会话作用域里
 /// 免提权执行（与 helper 的 SYSTEM 身份无关 —— 住在 helper crate 只是因为 FFI 得住在

@@ -14,33 +14,29 @@ Build and packaging guide for maintainers. See the [README](../README.en.md) for
 
 | Tool | Version | Purpose |
 |---|---|---|
-| Rust | 1.100.1 ([toolchain configuration](../rust-toolchain.toml)) | Build the backend and Rust workspace |
-| Node.js | 24 or later (CI uses Node.js 26) | Frontend builds, download scripts, mobile component builds and receipt verification |
-| pnpm | 12.26.0 (pinned by `ui/package.json`) | Frontend package management (`ui/`). The `beforeBuildCommand` of `tauri build` calls `pnpm` directly, so it must be on PATH |
-| Go | `goVersion` in the source manifest for the selected build path | Source builds and binary build-information inspection; desktop and mobile inputs are separate |
-| [Tauri CLI 2](https://v2.tauri.app/) | Pinned by `scripts/tauri-cli.version` | `tauri build` packaging with the global CLI |
-
-Install the global CLI from the repository root. Desktop and Android CI install the same version.
-
-```bash
-npm install -g "@tauri-apps/cli@$(cat scripts/tauri-cli.version)"
-tauri --version
-```
+| Rust | 1.100.1 ([toolchain configuration](../rust-toolchain.toml)) | Build the native App and Rust workspace |
+| Node.js | 26 ([repository version](../.nvmrc)) | Packaging, resource downloads, mobile component builds and receipt verification |
+| pnpm | 12.30.1 (`scripts/package.json`) | Locked desktop packaging and archive verification dependencies |
+| Go | `goVersion` in the source manifest for the selected build path | Source builds and binary build-information inspection for desktop and mobile |
+| `dpkg-deb` | 1.19 or later (with `--root-owner-group` support) | Linux DEB packaging using the Cargo-built App |
 
 ### System dependencies
 
-**Linux** (Tauri 2 WebKitGTK 4.1 stack, Debian/Ubuntu):
+**Linux** uses GTK for the native file picker and tray. Install the development dependencies on Debian/Ubuntu.
 
 ```bash
-sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-  librsvg2-dev libglib2.0-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+sudo apt install libgtk-3-dev libayatana-appindicator3-dev \
+  librsvg2-dev libglib2.0-dev \
   libdbus-1-dev pkg-config
 ```
 
-**macOS**: 13.0+ (Ventura, required by the three-tier BTM "allow in background" probe), plus Xcode Command Line Tools.
-**Windows**: MSVC build tools (Visual Studio Build Tools 2022 + Windows 10/11 SDK), CMake and NASM (CI pins NASM 3.02; source and checksum are in `.github/workflows/ci.yml`).
+Release AppImage packaging uses upstream linuxdeploy, its GTK and output plugins, AppRun, and the AppImage runtime pinned in `package.yml`. The GTK plugin uses the GIRepository typelibs on the packaging host. Artifact checks use `squashfs-tools`.
 
-Native Rust builds also need `protoc` for `crates/singbox-grpc/build.rs`. Run `node scripts/fetch-protoc.mjs` to acquire the script-pinned version and checksum. Locally it only prints the `bin` directory; it does not update the current shell PATH. Add that directory to PATH and check `protoc --version` (currently `libprotoc 36.2`) before running `cargo` / `tauri` builds.
+**macOS**: 13.0+ (Ventura, required by the three-tier BTM "allow in background" probe), plus Xcode Command Line Tools.
+**Windows** uses Visual Studio Build Tools 2022 (MSVC and the Windows 10/11 SDK), CMake and [pinned NASM 3.02](../.github/actions/install-windows-nasm/action.yml).
+Release packaging uses NSIS 3.13 pinned in `package.yml`. Artifact checks use 7-Zip 24 or later with the NSIS reader.
+
+Native Rust builds also need `protoc` for `crates/singbox-grpc/build.rs`. Run `node scripts/fetch-protoc.mjs` to acquire the script-pinned version and checksum. Locally it only prints the `bin` directory; it does not update the current shell PATH. Add that directory to PATH and check `protoc --version` (currently `libprotoc 37.1`) before compiling with Cargo.
 
 ### Rust workspace (development gates)
 
@@ -54,28 +50,26 @@ cargo fmt --all -- --check     # formatting
 Local tests skip cases that start the bundled Core. CI runs those cases. See
 [Rust CI](../.github/workflows/ci.yml) for the full checks and cross-compilation flags.
 
-### Frontend toolchain and AST tests
+### Native interface
 
-The frontend currently uses React 19, TypeScript 7, Vite 8, Vitest 4, and Tailwind CSS 4.
-Install, build, and test with `pnpm@12.26.0`, as specified in `ui/package.json`:
+All five platforms use [Slint and Skia](../ui/slint/README.md). Translations and flag data come from `ui/src/`. The [Slint design system](../ui/slint/design-system/README.md) defines colors and spacing. Node.js and pnpm support the build and packaging tools. The browser dashboard downloaded during desktop packaging is served separately by Core. Slint renders the in-app Dashboard.
+
+Run these checks from the repository root to verify generated labels and headless component interactions. Check installation and OS integration on the target platform.
 
 ```bash
-cd ui
-npx pnpm@12.26.0 install --frozen-lockfile
-npx pnpm@12.26.0 run build
-npx pnpm@12.26.0 test
+python3 ui/slint/tool/prepare-ui.py --check
+cargo test --locked --manifest-path ui/slint/Cargo.toml --workspace --lib --jobs 1 -- --test-threads=1
 ```
-
-TypeScript 7 no longer uses the legacy
-`createSourceFile(..., ScriptTarget, ..., ScriptKind)` test entry point. Structural source tests go
-through `ui/src/test/ts-compiler.ts`, backed by the native `typescript/unstable/sync`,
-`typescript/unstable/fs`, and `typescript/unstable/ast` APIs. Call sites use only
-`parseSourceFile(fileName, text)`; new AST gates must not reintroduce the old compiler call shape or
-create a second compatibility layer.
 
 ### Fetching assets (sing-box core / cronet / dashboard)
 
-Desktop packaging reads `desktopRelease` from `src-tauri/core-manifest.json` and the pinned contract in `scripts/desktop-core/release-contract.json`. Mobile builds read `scripts/mobile-core/source-contract.json`. Each contract pins the [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) commit and tree.
+Desktop packaging reads `desktopRelease` from `app/core-manifest.json` and the pinned contract in `scripts/desktop-core/release-contract.json`. Mobile builds read `scripts/mobile-core/source-contract.json`. Each contract pins the [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) commit and tree.
+
+Install the locked archive reader from the repository root before reading desktop archives or verifying packages. Local packaging also uses it when it fetches missing desktop resources.
+
+```bash
+npx --yes "$(node -p "require('./scripts/package.json').packageManager")" --dir scripts install --frozen-lockfile --ignore-scripts
+```
 
 For development, use a version ending in `.dev.N` without creating a tag or Release. Sign in to `gh` with read access to Core Actions artifacts and run one of these commands in the App repository.
 
@@ -97,8 +91,8 @@ node scripts/fetch-dashboard.mjs
 `fetch-core` verifies the pinned inputs and places resources in `resources/<platform>/`. Linux / Windows
 Cronet libraries come from the same release archive and must match the contract digests; macOS links Cronet statically. `fetch-dashboard` obtains the
 sing-box dashboard from a fixed commit, verifies the archive byte count and SHA256, and checks the
-post-prune file inventory digest before reuse or installation. Resources are not committed and must be prepared
-before packaging. This build-time fetch is not an in-app online core replacement feature.
+post-prune file inventory digest before reuse or installation. Prepare these downloaded resources before native compilation
+and packaging. The downloaded files are kept outside version control.
 
 #### Release packaging
 
@@ -106,7 +100,7 @@ Each `package.yml` platform leg runs `node scripts/fetch-core.mjs` directly (all
 it also observes the release core's codesign and records it in the receipt. A local single-platform download does not
 replace release acceptance.
 
-`tauri.conf.json` has no `build.beforeBundleCommand`; `tauri build` does not prepare these resources for you.
+The desktop package workflow prepares these resources before bundling the native App.
 After fetching, CI runs `node scripts/verify-packaging.mjs confs` to check that resources exist and are nonempty.
 Payload / asset checks and native acceptance are still required. A successful download, digest verification, and runtime
 acceptance are separate checks.
@@ -117,54 +111,16 @@ After the formal freeze, build and publish Core from its reviewed annotated tag.
 
 The filenames below describe the packaging convention. See [GitHub Releases](https://github.com/polaris-arch/Polaris/releases) for actual downloads.
 
-Run this complete single-platform local sequence at the root of a clean, committed checkout on the matching OS, after satisfying the toolchain and system prerequisites above. Select the intended `platform`; macOS can explicitly target Intel. On Windows, use Git Bash with the MSVC environment available. These are source-build steps, not a formal release command.
-
-```bash
-# Bash; on Windows use Git Bash with the MSVC build environment available.
-set -euo pipefail
-platform=linux  # linux | win | mac-arm64 | mac-x64
-case "$platform" in
-  linux) target=x86_64-unknown-linux-gnu; conf=linux; helper=polaris-helper ;;
-  win) target=x86_64-pc-windows-msvc; conf=windows; helper=polaris-helper.exe ;;
-  mac-arm64) target=aarch64-apple-darwin; conf=macos-arm64; helper=polaris-helper ;;
-  mac-x64) target=x86_64-apple-darwin; conf=macos-x64; helper=polaris-helper ;;
-  *) echo "Unsupported platform" >&2; exit 1 ;;
-esac
-npm install -g "@tauri-apps/cli@$(cat scripts/tauri-cli.version)"
-pnpm --dir ui install --frozen-lockfile
-# protoc must already be on PATH as described under system dependencies.
-protoc --version
-export POLARIS_BUILD_ID="$(git rev-parse HEAD)"
-node scripts/fetch-core.mjs --platform="$platform"
-node scripts/fetch-dashboard.mjs
-args=(--target "$target")
-out="target/$target/release"
-case "$platform" in
-  linux|win)
-    test "$(rustc -vV | sed -n 's/^host: //p')" = "$target"
-    args=(); out=target/release ;;
-  mac-*) rustup target add "$target" ;;
-esac
-cargo build --release -p polaris-helper --bin polaris-helper "${args[@]}"
-mkdir -p "resources/$platform"
-cp "$out/$helper" "resources/$platform/$helper"
-case "$platform" in
-  mac-*)
-    if ! codesign --verify --strict "resources/$platform/$helper"; then
-      codesign --force --sign - --timestamp=none "resources/$platform/$helper"
-    fi
-    codesign --verify --strict "resources/$platform/$helper" ;;
-  win)
-    cargo build --release -p polaris-windows-cleaner --bin polaris-helper-setup
-    cp "$out/polaris-helper-setup.exe" resources/win/polaris-helper-setup.exe ;;
-esac
-node scripts/prepare-core-identity.mjs --platform="$platform"
-export POLARIS_CORE_IDENTITY_FILE="$PWD/resources/$platform/core-manifest.json"
-tauri build --config "src-tauri/tauri.$conf.conf.json" "${args[@]}"
-node scripts/prepare-core-identity.mjs --platform="$platform" --mode=verify
-```
-
-The helper, Windows cleaner and App must share one `POLARIS_BUILD_ID`. Seal the macOS helper ad hoc before freezing its identity; this is not Developer ID signing or notarization. `prepare-core-identity.mjs` freezes the actual bundled bytes, and App compilation consumes that same manifest. If helper/core bytes change later, prepare the identity and rebuild the App rather than replacing files alone. With no identity input, analysis builds may produce an unavailable placeholder; successful compilation alone is not a usable installer. Formal publication additionally requires same-candidate native acceptance bundles, payload/assets/inventory checks, signing and the complete release DAG. These local steps do not replace those gates. `verify-packaging.mjs confs` checks resources for all four platforms and requires all four resource sets; it is not part of this single-platform recipe.
+[`package.yml`](../.github/workflows/package.yml) builds the native App with Cargo from the frozen
+Core and Helper inputs. It checks the private packaging copy against the Cargo output.
+`scripts/build-linux-deb.mjs` builds the DEB with `dpkg-deb`, and `scripts/build-linux-appimage.mjs`
+uses linuxdeploy to build the AppImage. `scripts/build-macos-app.mjs` assembles the macOS `.app`.
+The workflow then creates the DMG, seals the App and checks the mounted image. The Windows workflow builds
+the NSIS installer with `scripts/build-windows-nsis.mjs` through `scripts/windows-package-integrity.mjs`.
+The workflow uses the same `POLARIS_BUILD_ID` for the
+App, Helper and Windows cleaner. If the Helper or Core changes, regenerate the installation
+identity and rebuild the App. The Intel macOS package and the formal Windows installer use
+the corresponding workflow targets.
 
 #### Quick local acceptance installers
 
@@ -176,22 +132,28 @@ node scripts/local-package.mjs --platform=win        # Linux host, NSIS cross-bu
 node scripts/local-package.mjs --platform=mac-arm64  # Apple silicon macOS host, ad hoc sealed .app
 ```
 
-The script follows the order above to prepare resources, helper and installation identity, and adds the Windows static-CRT check and the macOS bundle seal. It skips `fetch-core` when existing resources pass the offline receipt and pinned-byte checks, saving the anonymous GitHub API quota of 60 requests per hour. It uses a light build (`lto=off`, `codegen-units=16`): the output is for installing on test machines only, must not be distributed, and replaces neither CI nor the formal release gates. The Windows cross build additionally needs `cargo-xwin`, `nsis`, `lld`, `llvm` and `ninja`; its first run downloads the Microsoft CRT/SDK, which accepts their license. Tauri documents this path as a fallback, and the Windows-only input freeze and first-build evidence still run only in CI.
+On Apple silicon the local script assembles the `.app` with `scripts/build-macos-app.mjs`. The default path checks nested code and applies an ad hoc seal. With an Apple signing identity or certificate, the same builder signs and verifies the bundle.
 
-Artifacts land in `target/release/bundle/` at the **repository root** (this repo is a cargo workspace whose root is the repository root, so **not** `src-tauri/target/`). When `--target <triple>` is passed, they go one level deeper: `target/<triple>/release/bundle/`.
+The script prepares resources, Helper and installation identity, checks the Windows static CRT and seals the macOS bundle. It skips `fetch-core` when existing resources pass the offline receipt and pinned-byte checks. The light build (`lto=off`, `codegen-units=16`) produces packages for test machines only.
+The Windows cross build needs `cargo-xwin`, LLVM/LLD, Ninja and `makensis`. Its first run downloads the Microsoft CRT/SDK, which accepts their license.
+On Linux the script finds `makensis` on `PATH`. To select a particular installation, set `NSIS_PATH` to the absolute directory containing `makensis`.
+The formal Windows workflow also freezes inputs and checks the first Cargo output.
+
+With Cargo's default output directory, the local script writes the Linux DEB to `target/release/bundle/deb/`,
+the Windows installer to `target/x86_64-pc-windows-msvc/release/bundle/nsis/`, and the macOS app to
+`target/aarch64-apple-darwin/release/bundle/macos/Polaris.app`.
 
 | Platform | Artifact | Form |
 |---|---|---|
 | Linux | `Polaris_<version>_amd64-linux.deb` / `Polaris_<version>_amd64-linux.AppImage` | deb package + AppImage (single file, no install) |
 | macOS | `Polaris_<version>_aarch64-mac.dmg` / `Polaris_<version>_x64-mac.dmg` | Separate downloads by architecture; release filenames shown |
-| Windows | `Polaris_<version>_x64-win-setup.exe` | NSIS installer (WebView2 downloadBootstrapper, Runtime not embedded) |
+| Windows | `Polaris_<version>_x64-win-setup.exe` | NSIS installer for the native App |
 | Windows | `Polaris_<version>_x64-win-Portable.zip` | Portable build (extract and run; ships its own `resources/` plus a `portable.marker` form marker) |
 
-The portable zip is produced by the Windows leg of `package.yml` from `target/release/polaris.exe` plus `resources/`; running the `tauri build` command above locally does not produce it.
+The Windows leg of `package.yml` also produces the portable ZIP from the Cargo-built executable and `resources/`.
 
 Public names follow `Polaris_<version>_<architecture>-<platform>[-<form>].<extension>`.
-`package.yml` normalizes macOS, Linux and Windows names before artifact verification. Local `tauri build`
-still produces Tauri's default names. Versions come from `src-tauri/tauri.conf.json`, never a CI run label.
+`package.yml` normalizes macOS, Linux and Windows names before artifact verification. Local bundles retain the packager's default filenames. The Cargo workspace version must match `version` in [`app/product.json`](../app/product.json).
 The desktop draft requires six assets. The complete release requires those six, the three Android APKs
 below, and `SHA256SUMS`. `scripts/release-assets.mjs` defines the names and inventory;
 `verify-packaging.mjs assets --label release-all` checks the full set, version, size and every checksum.
@@ -202,10 +164,10 @@ To test the exact files that will be published, create an annotated tag on the f
 
 Test the assets from the verified draft. Record the tag object, App SHA, draft ID and SHA-256 of `SHA256SUMS` from the Package summary. After acceptance, use `gh` to verify the remote tag object and commit, the same draft ID, the manifest checksum and the full asset inventory with its checksums. Publish the verified draft in place with `gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=false`.
 
-For each new mobile release, increase Android's `bundle.android.versionCode` and iOS's `CFBundleVersion`
-beyond the highest values already distributed for the same app identity. Set Android's code in
-`src-tauri/tauri.android.conf.json`. Keep the iOS build number in sync across `src-tauri/tauri.ios.conf.json`,
-XcodeGen's `project.yml`, and the main app and PacketTunnel Info.plist files.
+For each new mobile release, increase Android's `versionCode` and iOS's `CFBundleVersion`
+beyond the highest values already distributed for the same app identity. Set Android's
+`sourceVersionCode` in `app/mobile/android/app/build.gradle.kts`. Keep the iOS build number
+in sync across XcodeGen's `project.yml` and the main app, PacketTunnel and QuickControls Info.plist files.
 The release tag, APK filename and displayed iOS version still use the public version.
 
 ### Migrating desktop settings
@@ -233,7 +195,7 @@ Build the mobile bindings with the pinned sing-box-polaris source, Go and gomobi
 
 ### Android signed-release builds from current source
 
-To build a debug APK, run `node scripts/build-android-apk.mjs --debug --apk --target aarch64`. For interactive debugging, run `POLARIS_TAURI_CLI="$(command -v tauri)" tauri android dev --open` so Gradle uses the installed, pinned CLI. Deploy from Android Studio, which uses the application ID generated by Gradle. The Tauri CLI derives the package name for direct deployment from the Kotlin/JNI namespace.
+To build a debug APK, run `node scripts/build-android-apk.mjs --debug --apk --target aarch64`. For interactive debugging, run `node scripts/build-android-apk.mjs --open` or open `app/mobile/android` in Android Studio and select the debug variant for your ABI. Gradle builds the native library with Cargo and the pinned NDK. The debug application ID is `com.polarisarch.polaris.debug`.
 
 | ABI | Current source packaging name (not published inventory) |
 |---|---|
@@ -247,9 +209,9 @@ To build a debug APK, run `node scripts/build-android-apk.mjs --debug --apk --ta
 ORG_GRADLE_PROJECT_polarisSplitApks=true node scripts/build-android-apk.mjs --apk --target aarch64 armv7 --ci
 ```
 
-Tauri builds the first architecture before starting Gradle. Gradle reuses that library, checks its JNI
-entry point and compiles the remaining architectures. `arm64Release`, `armRelease` and `universalRelease`
-share the two ARM libraries. Standalone Android Studio builds still use Tauri for each selected architecture. Every flavor uses
+Gradle uses Cargo and the pinned NDK to compile each selected architecture, checks the JNI entry points and
+stages the libraries for the packaging tasks. `arm64Release`, `armRelease` and `universalRelease`
+share the two ARM libraries. Android Studio uses the same Gradle tasks. Every flavor uses
 the full release profile, R8, resource shrinking and native library compression. Only copies of the
 native libraries are stripped. The split APKs each contain one ARM ABI. The universal APK includes
 both `arm64-v8a` and `armeabi-v7a`.
@@ -260,27 +222,25 @@ APKs cannot be released. The combined manifest binds draft downloads to the Andr
 SHA values; the full remote digest set is checked again immediately before publication.
 GitHub Releases does not distribute iOS packages.
 
-#### Per-platform core filtering (`--config` is not optional)
+#### Per-platform resources and package verification
 
-`bundle.resources` in `src-tauri/tauri.conf.json` **contains no platform core directory at all**; the four platform cores are specified by `tauri.{linux,windows,macos-arm64,macos-x64}.conf.json`. The reasoning and the discipline:
+The [product configuration](../app/product.json) lists common entries in `bundle.resources`.
+The native packagers append the matching `resources/<platform>/` directory so each installer carries its target platform's Core.
+After preparing resources for all four platforms, run `node scripts/verify-packaging.mjs confs` to check
+the product configuration, packaging matrix, resource mappings and source files.
 
-- Bundling all four cores would add roughly 210 MB of dead weight to every package (at runtime only one is selected, by `env::consts::OS/ARCH`).
-- Merging follows RFC 7396, where **arrays are replaced wholesale rather than merged**, so any shared resource added to the base config must be mirrored into all four files — otherwise all four packages silently lose it.
-- **Do not rely on Tauri's implicit per-platform-name merging**: implicit merging only recognizes fixed file names, so renaming a file silently stops the merge. The package then ships without a core, the bundler still succeeds, and the failure only surfaces on the user's machine as `resolve_core_binary → Err`. With an explicit `--config`, the same rename produces a hard `failed to read configuration file`.
-  (The macOS file was originally named `tauri.macos.conf.json`, which would be merged implicitly even though it is arm64-specific — meaning a bare `tauri build` on an Intel Mac would bundle the arm64 core. It has been renamed to `tauri.macos-arm64.conf.json` to remove that implicit default.)
-
-These invariants are enforced mechanically by `node scripts/verify-packaging.mjs confs` (run in CI before every packaging job, reproducible locally). After the build, the `payload` and `assets` modes assert that the artifact contains exactly one core for its own platform and that the artifact name satisfies the updater's package-selection contract.
-
-All of the above ask whether what **should** be there is there. The opposite direction is guarded by a fourth mode, `inventory` — a **package content allow-list**: it enumerates every file in the resource payload tree and reconciles it against an explicitly registered allow-list; **one extra file turns it red**, and every entry must state why it belongs in the package (see `payloadAllowRules()` in `verify-packaging.mjs`).
+`payload` verifies the Core in the relevant resource tree. `assets` checks release filenames and artifact requirements.
+`inventory` checks the resource tree against an allow-list and rejects unregistered files. See `payloadAllowRules()` in `verify-packaging.mjs` for the reason behind each entry.
 
 ```bash
-node scripts/verify-packaging.mjs inventory --label linux --static                       # no artifact needed: derived from conf x working tree
-node scripts/verify-packaging.mjs inventory --label linux --root target/release/bundle   # artifact scope
+node scripts/verify-packaging.mjs inventory --label linux --static                      # derive from product config and the working tree
+node scripts/verify-packaging.mjs inventory --label linux --root target/release/bundle  # check the staged DEB tree and AppDir
 ```
 
-The configuration check rejects unregistered resource entries. The inventory check rejects unregistered files in bundled resources. Keep rule-set documentation in `docs/`, outside the bundled `resources/data/` directory.
-
-The inventory covers `bundle.resources`. It does not cover ELF files or system libraries added by the bundler or linuxdeploy. On Windows it checks the Cargo staging directory, not the NSIS installer.
+Keep rule-set documentation in `docs/` and bundle inputs in `resources/data/`. On Linux and macOS, the inventory
+covers the resource payload trees. System libraries added by linuxdeploy fall outside its scope.
+On Windows, `payload` and `inventory` check the Cargo staging tree. The formal workflow also runs
+`windows-package-integrity.mjs assemble` to verify the file inventories and checksums of the final NSIS installer and portable ZIP.
 
 ## Continuous integration
 
@@ -288,8 +248,8 @@ Develop on `dev` and promote the accepted commit to `polaris-main`. Create relea
 
 - **`ci.yml`** — the Rust gate; its job is "is the change correct". Three parallel jobs:
   - `fmt + clippy (<os>)`: formatting and clippy (`-D warnings`); the Linux job also runs rustdoc and resolves the Cronet sources.
-  - `cross-target clippy + android face` (Linux only): clippy for the four cross targets (Windows / macOS / Android / iOS), plus `cargo check -p polaris` for the Android target. Packages with C dependencies are exempt on some targets (see `scripts/cross-target-exempt.json`), so this job does not replace native tests.
-  - `build + test (<os>)`: `cargo build` and `cargo test`. The macOS job also runs the iOS Swift host tests for VPN lifecycle, monitor sessions and evidence handling.
+  - `cross-target clippy + android face` (Linux only): clippy for the four cross targets (Windows / macOS / Android / iOS), plus an NDK check of the Android application library and tests (`-p polaris --lib --tests`). Packages with C dependencies are exempt on some targets (see `scripts/cross-target-exempt.json`), so this job does not replace native tests.
+  - `build + test (<os>)`: `cargo build` and `cargo test`. The macOS job also runs the iOS Swift host tests for VPN lifecycle, monitor sessions and QuickConnect receipts.
 
   Triggers and platforms:
   - Pushes to `dev` and `polaris-main` run Linux native lint and tests plus the cross-target clippy. The separate native DNS workflow still runs on its existing hosts when the commit selects a formal Core. Documentation-only pushes do not trigger CI.
@@ -297,21 +257,21 @@ Develop on `dev` and promote the accepted commit to `polaris-main`. Create relea
   - To verify native changes on a candidate already on `dev`, use `gh workflow run ci.yml --ref dev`. Add `-f os=windows-2025` or `-f os=macos-26` for a targeted check. Reuse completed verification on the same commit.
 
   Setting `fmt + clippy (<os>)` and `build + test (<os>)` for the three platforms, plus `cross-target clippy + android face`, as required checks is recommended.
-- **`ui.yml`** — frontend gate: `pnpm run build` (tsc + vite build), vitest, and Playwright; triggered on pushes to `dev` and `polaris-main`, pull requests targeting `polaris-main`, and merge queue checks.
+- **`ui.yml`** checks shared brand artwork and third-party licenses, then tests the presentation
+  models, desktop surface, update window and component interactions. Translation-only branch pushes check the native translation catalogs.
+  The workflow runs on branch pushes, pull requests, merge queue checks, and manual runs. Package can also call it.
 - **`release-risk.yml`** — release-risk gate: triggered on pull requests targeting `polaris-main`, the merge queue, and pushes to `polaris-main`; it classifies the changed paths inside a job and calls `package.yml` and `android.yml` only for affected platforms. Ordinary desktop and Android risk checks use light builds: installers/APKs are not uploaded or distributable.
   Manual risk checks compare the selected branch with `polaris-main` and run independently of packaging. Use Package’s `platform` input to diagnose a specific desktop installer.
   CI, Package, and Release Risk can run in parallel on the same commit.
   Use direct manual CI when controlled Core lifecycle evidence is required. Pass `preserve_run` to keep a manual run.
-- **`package.yml`** runs fetch, `tauri build` and artifact verification for Linux, Windows and both macOS architectures. Tags (`v*`), manual runs and calls from `release-risk.yml` can trigger it. Its built-in CI runs only for tags and `polaris-main`. The release profile produces distributable installers. The light profile checks only the packaging process. Tagged releases build desktop and Android packages in parallel, upload desktop assets to the draft before signed APKs, then verify the complete set before following the tag's publication intent.
+- **`package.yml`** fetches resources, compiles with Cargo, bundles the App and verifies the artifacts for Linux, Windows and both macOS architectures. Tags (`v*`), manual runs and calls from `release-risk.yml` can trigger it. Its built-in CI runs only for tags and `polaris-main`. The release profile produces distributable installers. The light profile checks only the packaging process. Tagged releases build desktop and Android packages in parallel, upload desktop assets to the draft before signed APKs, then verify the complete set before following the tag's publication intent.
 - **`android.yml`** — call-only or manual: builds a release-profile APK and runs artifact-level checks; release calls produce three formally signed APKs.
 
 Build the iOS / iPadOS App, PacketTunnel and Libbox component on a local Mac. See [iOS source builds](ios-source-build.md) for device and simulator builds and signing.
 
-## Windows installer and WebView2
+## Windows installer and portable build
 
-Tauri 2 depends on the WebView2 Runtime. Windows ships a single **`Polaris_<version>_x64-win-setup.exe`** using `downloadBootstrapper` from `tauri.conf.json`: ordinary Windows 10/11 usually has it preinstalled, and when it is missing the installer fetches Microsoft's Runtime online. Polaris neither embeds nor mirrors the WebView2 Runtime, and does not maintain a second Windows installer.
-
-Users on stripped-down / LTSC images or portable setups that lack the Runtime need to install [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) from Microsoft first. A fully offline device could not download Polaris or fetch a subscription either, so the release pipeline no longer maintains a second installer and its verification workflow for that case.
+The NSIS installer and portable ZIP launch the native App.
 
 The naming is not arbitrary. On Windows the updater (`crates/updater/src/github.rs`) splits package selection into **two disjoint rules by runtime form**:
 

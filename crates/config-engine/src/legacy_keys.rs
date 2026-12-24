@@ -90,7 +90,7 @@ pub fn migrate_hysteria_v1_legacy_keys(bag: &mut Map<String, Value>) {
     }
 }
 
-/// 跨 integration / `src-tauri` 测试共用的 1.16 test-contract analyzer。
+/// 跨 integration / `app` 测试共用的 1.16 test-contract analyzer。
 ///
 /// 判据有意拆成两层：无歧义 tombstone 递归全文扫；`strategy` 与
 /// address-filter 只深入 `dns.rules[]` 及 logical rule 的嵌套 `rules[]`。因此

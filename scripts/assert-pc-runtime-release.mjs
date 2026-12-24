@@ -13,7 +13,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const readRepository = (relative) => readFileSync(join(root, relative));
 
 export function assertSourceFirstRelease(read = readRepository) {
-  const manifest = JSON.parse(read('src-tauri/core-manifest.json'));
+  const manifest = JSON.parse(read('app/core-manifest.json'));
   // loadReleaseContract admits only the exact {schema, contractPath, contractSha256} selection.
   const contract = loadReleaseContract(root, manifest);
   requireGraph(!contract.version.includes('.dev.'), 'Desktop publication requires a published Core Release');

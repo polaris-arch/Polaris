@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// Place this shared section inside the migrated About surface. Keep the
+// upstream artwork, version, and link, not a lookalike attribution.
+import { AboutSlint } from "std-widgets.slint";
+
+export component SlintAttribution inherits VerticalLayout {
+    alignment: start;
+
+    AboutSlint {
+        horizontal-stretch: 0;
+        vertical-stretch: 0;
+    }
+}

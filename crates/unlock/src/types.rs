@@ -65,10 +65,6 @@ impl UnlockResult {
 
 /// 检测**已实现**的服务 id 全集（≠ 上线集，见 [`ServiceId::ALL`] / [`ServiceId::PENDING_CALIBRATION`]）。
 ///
-/// 对应前端 `ui/src/contracts/unlock-detection.ts` 的 `SERVICE_IDS`（字面量联合）。
-/// **顺序即编排/展示顺序**（与前端 `SERVICE_IDS` 数组逐一对齐）：
-/// `chatgpt/claude/gemini/grok/netflix/disney/tiktok/spotify`。
-///
 /// ## `grok` 弱检测（设计 §3，诚实边界）—— **实现保留、当前不上线**
 /// grok 无社区判定标准可 1:1 移植（唯一覆盖它的 `HsukqiLee/MediaUnlockTest` 也只是「trace loc +
 /// 硬编码制裁名单 + 403 启发」，且靠 TLS 指纹伪装过 WAF——本仓不引那条路），且其限制重心在
@@ -83,32 +79,24 @@ pub enum ServiceId {
     Chatgpt,
     Claude,
     Gemini,
-    /// xAI Grok 弱检测；序列化 `"grok"`，对齐前端字面量。
+    /// xAI Grok 弱检测，序列化为 `"grok"`。
     Grok,
     Netflix,
     Disney,
-    /// `#[serde(rename_all = "lowercase")]` 下序列化为 `"tiktok"`，对齐前端字面量。
+    /// 序列化为 `"tiktok"`。
     Tiktok,
     Spotify,
 }
 
 impl ServiceId {
-    /// 【上线集 · 唯一开关】用户可见 + 后端真发探测的服务集，顺序 = 前端 `ENABLED_SERVICE_IDS`。
+    /// 当前上线的探测服务。
     ///
-    /// 生产编排（`src-tauri/src/runtime/unlock.rs` 主轮 / settle-retry / warm 补测）与
+    /// 生产编排（`app/src/runtime/unlock.rs` 主轮 / settle-retry / warm 补测）与
     /// [`crate::detector::detect_all`] 全部只遍历本数组 —— **改这一处即改上线面**，
     /// 不在 ALL 里的服务一次网络请求都不会发出（`detector::detect_skips_pending_calibration_services`
     /// 用真请求记录钉死这一点）。
     ///
-    /// **启用 [`ServiceId::PENDING_CALIBRATION`] 里的服务** = 把它从那个数组挪到本数组的展示位
-    /// （grok 在 gemini 与 netflix 之间），并同步删掉前端
-    /// `ui/src/contracts/unlock-detection.ts::PENDING_CALIBRATION_SERVICE_IDS` 的对应字面量。
-    ///
-    /// **双向锁在哪**：本文件的契约测试比对的是测试体内**硬编码的前端副本**——它只锁「改 Rust 忘了
-    /// 改前端」这一个方向。反方向（只改前端）由 `ui/src/contracts/unlock-detection.test.ts` 锁住：
-    /// 那条 vitest **直接读本文件源码**解析 `ALL` / `PENDING_CALIBRATION`，与前端三个数组逐一比对，
-    /// 故只改任一侧都会转红。（此前只有 Rust 这一侧，「只改前端删 `'grok'`」= 徽章渲染而后端永不探测
-    /// ⇒ 恒 idle 且全部 gate 照绿。）前置条件见 `PENDING_CALIBRATION` 文档。
+    /// 标定完成后，将服务从 [`ServiceId::PENDING_CALIBRATION`] 移至本数组。
     pub const ALL: &'static [ServiceId] = &[
         ServiceId::Chatgpt,
         ServiceId::Claude,
@@ -134,7 +122,7 @@ impl ServiceId {
     ///   （`checkers.rs::check_grok` 的 G3 分支）后，才谈把它移回 `ALL`。**哨兵未标定前禁止上线。**
     pub const PENDING_CALIBRATION: &'static [ServiceId] = &[ServiceId::Grok];
 
-    /// 字面量标识（'chatgpt' / 'claude' / ...），对齐前端 ServiceId 字面量联合的字符串形式。
+    /// 快照中 `results` 使用的服务标识。
     pub const fn as_str(self) -> &'static str {
         match self {
             ServiceId::Chatgpt => "chatgpt",
@@ -231,17 +219,6 @@ impl UnlockSnapshot {
             ..Self::default()
         }
     }
-}
-
-/// 单个 checker settle 时的增量推送（`EVENT_UNLOCK_PROGRESS` 载荷）。
-///
-/// 对应 上游 `UnlockProgress`。`rename_all = "camelCase"` 同 [`UnlockSnapshot`]：
-/// 前端读 `serviceId`（非 `service_id`），缺此属性则逐服务点亮的 badge 恒收不到 id。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UnlockProgress {
-    pub service_id: String,
-    pub result: UnlockResult,
 }
 
 #[cfg(test)]

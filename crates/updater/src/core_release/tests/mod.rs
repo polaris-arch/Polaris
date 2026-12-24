@@ -2,10 +2,8 @@ use super::*;
 use serde_json::json;
 
 fn selection() -> Value {
-    let manifest: Value = serde_json::from_str(&polaris_source_probe::repo_file!(
-        "src-tauri/core-manifest.json"
-    ))
-    .unwrap();
+    let manifest: Value =
+        serde_json::from_str(&polaris_source_probe::repo_file!("app/core-manifest.json")).unwrap();
     manifest["desktopRelease"].clone()
 }
 

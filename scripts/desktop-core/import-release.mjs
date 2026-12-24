@@ -118,7 +118,7 @@ export function generated(root = ROOT) {
   demand(mobile.schema === 'polaris-mobile-fork-input-v1', 'Mobile source contract differs');
   const manifest = JSON.stringify({ desktopRelease: releaseSelection(contractSha256) }, null, 2) + '\n';
   const notice = renderNotice(readFileSync(join(root, 'NOTICE'), 'utf8'), contract, mobile, contractSha256);
-  return { 'src-tauri/core-manifest.json': manifest, NOTICE: notice };
+  return { 'app/core-manifest.json': manifest, NOTICE: notice };
 }
 
 const INDEX_NAME = 'polaris-upstream-native-assets.json';
@@ -173,7 +173,7 @@ async function developmentSource(version, sourceCommit, runs) {
 // Use the same legal set as the Core publisher. Read it from the pinned source
 // archive in memory, so importing a development build needs no Release index.
 function developmentLegalFiles(archive, tree) {
-  const { Parser } = createRequire(new URL('../../ui/package.json', import.meta.url))('tar');
+  const { Parser } = createRequire(import.meta.url)('tar');
   const parser = new Parser({ strict: true }), files = new Map();
   parser.push(gunzipSync(archive, { maxOutputLength: 512 * 1024 * 1024 }));
   parser.end();

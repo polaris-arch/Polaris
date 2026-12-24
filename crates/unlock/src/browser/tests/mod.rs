@@ -74,7 +74,7 @@ fn chrome_major_parser_rejects_non_chrome_ua() {
 }
 
 // ── 不变量 3 的本地半腿：声明的编码集非空且是已知可解码名 ──────────────────
-// （真正的「传输层解得开」由 src-tauri 回环解压门守 —— 跨 crate，本 crate 看不见 reqwest feature）
+// （真正的「传输层解得开」由 app 回环解压门守 —— 跨 crate，本 crate 看不见 reqwest feature）
 
 #[test]
 fn accept_encoding_tokens_are_parsed_and_nonempty() {

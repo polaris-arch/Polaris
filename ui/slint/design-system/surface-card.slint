@@ -1,0 +1,22 @@
+import { SharedDesign, Palette } from "tokens.slint";
+
+export enum HomeCardStyle { standard, desktop, mobile }
+
+export component SurfaceCard inherits Rectangle {
+    in property <Palette> ink: SharedDesign.light;
+    in property <HomeCardStyle> home-card-style;
+
+    border-radius: root.home-card-style == mobile ? SharedDesign.r-md : SharedDesign.r-lg;
+    border-width: 1px;
+    border-color: root.home-card-style == mobile ? root.ink.card-surface-edge :
+        root.home-card-style == desktop ? root.ink.desktop-card-edge : root.ink.line;
+    background: root.home-card-style == standard ? root.ink.surface : root.ink.material-card;
+
+    inner-shadow-offset-y: 1px;
+    inner-shadow-color: root.home-card-style == mobile ? root.ink.material-card-rim :
+        root.home-card-style == desktop ? root.ink.desktop-card-rim : transparent;
+    drop-shadow-offset-y: root.home-card-style == desktop && root.ink.desktop-card-rim != transparent ? 2px : 1px;
+    drop-shadow-blur: root.home-card-style == mobile ? 2px : root.drop-shadow-offset-y == 2px ? 5px : 3px;
+    drop-shadow-color: root.home-card-style == mobile ? root.ink.material-card-shadow :
+        root.home-card-style == desktop ? root.ink.desktop-card-shadow : transparent;
+}

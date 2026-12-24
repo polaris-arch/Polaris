@@ -1,6 +1,6 @@
 // Formal Apple Cargo code is compiled under the archive parent's lease.
 import { constants, closeSync, createReadStream, createWriteStream, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync,
-  openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+  openSync, readSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
@@ -8,19 +8,26 @@ import { container } from '../apple-carrier.mjs';
 import { canonical, load, require as demand, ROOT, sha } from './fork-input.mjs';
 import { AppleBuildInfoBatch, filePin, readReceipt } from './component-admission.mjs';
 import { appIdentity, TAILNET_BRIDGES, TAILNET_INSTALL_NAME, TAILNET_POLICY, tailnetNativeIdentity,
-  verifyLink } from './mobile-consumption.mjs';
+  readAppleReleaseIdentity, verifyLink } from './mobile-consumption.mjs';
 import { createNativeRunner, privateDir } from './native-runner.mjs';
 import { observeAppleToolchain } from './producer.mjs';
 import { pinned } from './source-admission.mjs';
 import { appleNativeTextDefinition, writeReceipt } from './apple-admission.mjs';
 
-const BRIDGES = ['_init_plugin_dialog', '_init_plugin_notification', '_init_plugin_opener',
-  '_init_plugin_polaris_ios', '_log_stdout', '_on_webview_created', '_register_plugin', '_run_plugin_command'];
-const EXPORT_POLICY = ['Cargo.lock', 'crates/tauri-plugin-polaris-ios/ios/Sources/VpnPlugin.swift'];
+const RUST_BRIDGES = ['_polaris_ios_surface_create', '_polaris_ios_optional_alerts_enabled', '_polaris_set_routing'];
+const BRIDGE_SOURCES = ['crates/ios-services/ios/Sources/NativeServiceRequest.swift',
+  'crates/ios-services/ios/Sources/VpnService.swift',
+  'app/mobile/apple/Sources/polaris/main.mm', 'app/mobile/apple/polaris_iOS/PolarisSceneDelegate.swift',
+  'app/mobile/apple/polaris_iOS/PolarisMetalContent.swift',
+  'app/mobile/apple/polaris_iOS/PolarisSlint.h', 'app/mobile/apple/polaris_iOS/QuickRouting.swift',
+  'app/src/ios_product.rs', 'app/src/ios_quick_routing.rs', 'app/src/slint_ios.rs',
+  'app/src/slint_ios/notifications.rs',
+  'crates/ios-services/src/native.rs', 'crates/ios-services/src/transport.rs'];
 const MAX_ARCHIVE = 1024 ** 3;
 export const CARGO_TIMING_BYTES = 4 * 1024 ** 2;
-const CARGO_LOCK = join(ROOT, 'Cargo.lock'), CONFIG = join(ROOT, 'src-tauri/tauri.ios.conf.json');
-const XCODE_PROJECT = join(ROOT, 'src-tauri/gen/apple');
+const CARGO_LOCK = join(ROOT, 'Cargo.lock');
+const XCODE_PROJECT = join(ROOT, 'app/mobile/apple');
+const RECEIPT_SCHEMA = 'polaris-formal-apple-rust-v3';
 const STATIC_ARCHIVE = Buffer.from('!<arch>\n');
 const TARGETS = new Map([
   ['aarch64-apple-ios', { platform: 'iphoneos', slice: 'ios-arm64', platformCode: 2, bundlePlatform: 'iPhoneOS' }],
@@ -30,16 +37,30 @@ const TARGETS = new Map([
 
 const equal = (left, right) => Buffer.from(canonical(left)).equals(Buffer.from(canonical(right)));
 const withPath = (path, pin = filePin(path)) => ({ path, ...pin });
-const exportPolicy = () => Object.fromEntries(EXPORT_POLICY.map(path => [path, filePin(join(ROOT, path))]));
+const bridgeSources = () => Object.fromEntries(BRIDGE_SOURCES.map(path => [path, filePin(join(ROOT, path))]));
 const links = (env, scratch, runner) => verifyLink({ path: env.POLARIS_MOBILE_LINK_INPUT,
   expectedSha: env.POLARIS_MOBILE_LINK_INPUT_SHA256, scratch, runner });
 const toolPinsCurrent = tools => Object.values(tools).every(({ path, ...pin }) => equal(filePin(path), pin));
+
+// UIKit links these Rust entry points from the App's static archive.
+export function verifyAppleRustArchiveDefinitions(symbols) {
+  demand(appleNativeTextDefinition(symbols, '_polaris_ios_start'), 'actual global UIKit startup definition missing');
+  demand(!appleNativeTextDefinition(symbols, '_start_app'), 'retired App startup definition present');
+  for (const bridge of RUST_BRIDGES) demand(appleNativeTextDefinition(symbols, bridge),
+    'actual global Rust bridge definition missing: ' + bridge);
+  return [...RUST_BRIDGES];
+}
 
 export function targetFor(platform, arches, configuration) {
   demand(configuration === 'release', 'formal App hook requires release configuration');
   const target = [...TARGETS].find(([, row]) => row.platform === platform);
   demand(arches === 'arm64' && target, 'unsupported actual App platform/architecture');
   return target[0];
+}
+
+export function appleRustCommand(cargo, triple) {
+  return [cargo, 'rustc', '--locked', '--release', '--timings', '--lib', '--package', 'polaris',
+    '--target', triple, '--crate-type', 'staticlib'];
 }
 
 export async function selectedWireBytes(raw, triple) {
@@ -136,6 +157,7 @@ async function buildReserved(env, runner, value, root) {
   demand(process.platform === 'darwin' && env.POLARIS_FORMAL_APP_BUILD === '1',
     'formal Apple hook must be called by the admitted App builder');
   const { run } = runner;
+  readAppleReleaseIdentity();
   const triple = targetFor(env.PLATFORM_NAME, env.ARCHS, env.CONFIGURATION), target = TARGETS.get(triple);
   const targetDir = privateDir(env.POLARIS_APP_RUST_TARGET);
   demand(statSync(targetDir).dev === statSync(root).dev, 'App Rust target must share the reserved filesystem');
@@ -150,9 +172,9 @@ async function buildReserved(env, runner, value, root) {
     'Rust Xcode and target SDK must match the original component tools');
   demand(realpathSync(env.SDKROOT) === sdk, 'Xcode SDKROOT differs from selected SDK');
   const macSdk = (await native(['xcrun', '--sdk', 'macosx', '--show-sdk-path'])).trim();
-  const cargoEnv = { ...env, CARGO_TARGET_DIR: targetDir, IPHONEOS_DEPLOYMENT_TARGET: '18.5',
-    TAURI_CONFIG: JSON.stringify(JSON.parse(readFileSync(CONFIG, 'utf8'))), TAURI_ENV_TARGET_TRIPLE: triple,
-    TAURI_ENV_ARCH: 'aarch64', TAURI_ENV_PLATFORM: 'ios', TAURI_ENV_FAMILY: 'unix', TAURI_IOS_PROJECT_PATH: XCODE_PROJECT };
+  const cargoEnv = { ...env };
+  cargoEnv.CARGO_TARGET_DIR = targetDir;
+  cargoEnv.IPHONEOS_DEPLOYMENT_TARGET = value.apple.appMinimumOS;
   const suffix = triple.replaceAll('-', '_');
   const { library, pin: originalPin, thin, selection } = await selectedLibrary(link, triple, target);
   const wire = join(root, 'wire-' + triple + '.a');
@@ -174,9 +196,8 @@ async function buildReserved(env, runner, value, root) {
   // The host rust-objcopy links @rpath/libLLVM.dylib from this toolchain's lib directory.
   const rustLib = join(dirname(tools.rustc.path), '..', 'lib');
   cargoEnv.DYLD_FALLBACK_LIBRARY_PATH = [rustLib, env.DYLD_FALLBACK_LIBRARY_PATH].filter(Boolean).join(':');
-  const command = [tools.cargo.path, 'rustc', '--locked', '--release', '--timings', '--lib', '--package', 'polaris',
-    '--target', triple, '--features', 'tauri/custom-protocol', '--crate-type', 'staticlib'];
-  await withCargoTimingReport(targetDir, root, triple, () => run(command, { cwd: join(ROOT, 'src-tauri'),
+  const command = appleRustCommand(tools.cargo.path, triple);
+  await withCargoTimingReport(targetDir, root, triple, () => run(command, { cwd: join(ROOT, 'app'),
     env: cargoEnv, capture: 'none', log: join(root, 'original-rust-' + triple + '.log') }));
   const tailnetCommand = [tools.cargo.path, 'rustc', '--locked', '--release', '--lib', '--package',
     'polaris-ios-tailnet-policy', '--target', triple, '--',
@@ -193,9 +214,7 @@ async function buildReserved(env, runner, value, root) {
   } finally { closeSync(fd); }
   const symbols = await run(['xcrun', 'nm', '--no-llvm-bc', '-gU', archive], { env,
     log: join(root, 'original-rust-symbols-' + triple + '.log') });
-  demand(appleNativeTextDefinition(symbols, '_start_app', true), 'actual Rust start_app definition missing');
-  for (const bridge of BRIDGES) demand(appleNativeTextDefinition(symbols, bridge),
-    'actual global Swift bridge definition missing: ' + bridge);
+  const rustBridgeDefinitions = verifyAppleRustArchiveDefinitions(symbols);
 
   const pin = filePin(archive);
   const dest = join(XCODE_PROJECT, 'Externals', env.ARCHS, 'release/libapp.a');
@@ -225,9 +244,9 @@ async function buildReserved(env, runner, value, root) {
   demand(equal(framework.binary, withPath(tailnetBinary, tailnetPin)) && equal(await appIdentity({ runner }), identity),
     'Packet Tunnel Rust link bytes/source changed');
   const wirePin = { bytes: thin.length, sha256: sha(thin) };
-  const receipt = { schema: 'polaris-formal-apple-rust-v1', App: identity, target: triple, xcode, sdk, sdkVersion, command,
-    rustc: await native([tools.rustc.path, '-vV']), tools, cargoLock: filePin(CARGO_LOCK), iosConfig: filePin(CONFIG),
-    swiftBridgeDefinitions: BRIDGES, swiftExportPolicy: exportPolicy(),
+  const receipt = { schema: RECEIPT_SCHEMA, App: identity, target: triple, xcode, sdk, sdkVersion, command,
+    rustc: await native([tools.rustc.path, '-vV']), tools, cargoLock: filePin(CARGO_LOCK),
+    rustBridgeDefinitions, bridgeSources: bridgeSources(),
     tailnetPolicy: { command: tailnetCommand, framework, ...tailnetIdentity },
     linkInputSha256: env.POLARIS_MOBILE_LINK_INPUT_SHA256, originalWireArchive: withPath(library),
     wireSelection: selection, wireArchive: withPath(wire), archive: pin, linkedArchive: dest };
@@ -262,12 +281,14 @@ export async function verifyAppleRust(originalEnv = process.env) {
   const expected = join(XCODE_PROJECT, 'Externals', env.ARCHS, 'release/libapp.a');
   const tailnetExpected = join(dirname(expected), TAILNET_POLICY + '.framework');
   noRedirect(tailnetExpected);
-  demand(receipt.schema === 'polaris-formal-apple-rust-v1' && receipt.target === triple
+  demand(receipt.schema === RECEIPT_SCHEMA && receipt.target === triple
     && fingerprint === sha(canonical(body)) && equal(receipt.App, link.App)
+    && typeof receipt.tools?.cargo?.path === 'string'
+    && equal(receipt.command, appleRustCommand(receipt.tools.cargo.path, triple))
     && receipt.linkInputSha256 === env.POLARIS_MOBILE_LINK_INPUT_SHA256 && receipt.linkedArchive === expected
     && equal(filePin(expected), receipt.archive) && equal(receipt.cargoLock, filePin(CARGO_LOCK))
-    && equal(receipt.iosConfig, filePin(CONFIG)) && equal(receipt.swiftBridgeDefinitions, BRIDGES)
-    && equal(receipt.swiftExportPolicy, exportPolicy()) && realpathSync(env.SDKROOT) === receipt.sdk
+    && equal(receipt.rustBridgeDefinitions, RUST_BRIDGES)
+    && equal(receipt.bridgeSources, bridgeSources()) && realpathSync(env.SDKROOT) === receipt.sdk
     && receipt.xcode === link.producerInput.tools.xcode
     && receipt.sdk === link.producerInput.tools.sdk[target.platform].path
     && receipt.sdkVersion === link.producerInput.tools.sdk[target.platform].version

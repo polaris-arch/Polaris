@@ -1,0 +1,1283 @@
+// Read-only P140-oriented projection. Widths are logical pixels.
+import { CheckBox, ComboBox, LineEdit } from "std-widgets.slint";
+import { RoutingChoices } from "../routing-editor.slint";
+import { Action, NodeScope, ViewSwitch } from "../application-pages.slint";
+import { NodeEditorAction } from "../node-editor.slint";
+import { SubscriptionAction } from "../subscription-editor.slint";
+import { Palette, SharedDesign } from "../../design-system/tokens.slint";
+import { SurfaceCard } from "../../design-system/surface-card.slint";
+import { NodePaint, NodeVisuals } from "node-visuals.slint";
+
+export enum NodePageFocus {
+    none, add, more, subscriptions, recovery, subscription-edit, subscription-remove, subscription-menu
+}
+
+export struct NodeBatchCheck {
+    id: string,
+    checked: bool,
+}
+
+export struct NodeBatchView {
+    active: bool,
+    open-label: string,
+    close-label: string,
+    all-label: string,
+    measure-label: string,
+    copy-label: string,
+    delete-label: string,
+    count-label: string,
+    all-visible: bool,
+    can-measure: bool,
+    can-copy: bool,
+    can-delete: bool,
+    checks: [NodeBatchCheck],
+}
+
+export struct NodeRowView {
+    id: string,
+    name: string,
+    source: string,
+    protocol: string,
+    tailnet-label: string,
+    tailnet-live: bool,
+    invalid-label: string,
+    invalid-reason: string,
+    mesh-route-label: string,
+    mesh-route-detail: string,
+    mesh-route-blocked: bool,
+    measurement-detail: string,
+    status: string,
+    current-label: string,
+    endpoint-label: string,
+    saved-label: string,
+    pending-label: string,
+    batch-label: string,
+    status-tone: int,
+    confirmed-runtime-exit: bool,
+    selection-already-current: bool,
+    select-directly-with-action: bool,
+    selection-apply-label: string,
+    batch-selected: bool,
+    flag: image,
+    has-flag: bool,
+    group-heading: bool,
+    group-open: bool,
+    auto-choice: bool,
+}
+
+export struct NodeSubscriptionSummary {
+    id: string,
+    revision: string,
+    name: string,
+    node-count: string,
+    status: string,
+    hint: string,
+    status-tone: int,
+    refreshed: string,
+    expiry: string,
+    quota: string,
+    ratio: float,
+    usage-warn: bool,
+    failure: string,
+    busy: bool,
+    refresh: string,
+    edit: string,
+    more: string,
+    rename: string,
+    edit-url: string,
+    copy-url: string,
+    interval: string,
+    remove: string,
+}
+
+component SubscriptionSummaryCaption inherits Text {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> scale;
+    color: root.ink.fg;
+    horizontal-alignment: root.rtl ? right : left;
+    font-size: 12px * root.scale;
+    wrap: word-wrap;
+}
+
+component SubscriptionSummaryMenu inherits Action {
+    in property <NodeSubscriptionSummary> data;
+    in property <bool> rtl;
+    in property <bool> mobile;
+    in property <bool> interval-available;
+    in property <length> available-width;
+    callback requested(SubscriptionAction, string, string);
+    callback open-update-settings();
+    private property <string> publication: root.data.id + "/" + root.data.revision;
+    private property <string> opened-publication;
+    changed publication => { menu.close(); }
+    changed enabled => { if !root.enabled { menu.close(); } }
+    activated => {
+        root.opened-publication = root.publication;
+        menu.show();
+    }
+
+    menu := PopupWindow {
+        width: min(root.available-width, 256px * root.text-scale);
+        height: contents.preferred-height;
+        x: root.rtl ? 0px : root.width - self.width;
+        y: root.height;
+        SurfaceCard {
+            ink: root.ink;
+            contents := VerticalLayout {
+                padding: SharedDesign.sp-2;
+                spacing: SharedDesign.sp-2;
+                for index in (root.interval-available ? 5 : 4): Action {
+                    property <bool> interval: root.interval-available && index == 3;
+                    label: index == 0 ? root.data.rename : index == 1 ? root.data.edit-url : index == 2 ? root.data.copy-url :
+                        self.interval ? root.data.interval : root.data.remove;
+                    enabled: root.enabled && root.opened-publication == root.publication;
+                    ink: root.ink; text-scale: root.text-scale; elide: true;
+                    handle-escape: true;
+                    init => { if index == 0 { self.focus(); } }
+                    escape-requested => { menu.close(); root.focus(); }
+                    activated => {
+                        if !root.mobile || index != 2 {
+                            menu.close();
+                            root.focus();
+                        }
+                        if root.opened-publication == root.publication && root.enabled {
+                            if self.interval { root.open-update-settings(); }
+                            else {
+                                root.requested(index == 0 ? SubscriptionAction.edit-name : index == 1 ? SubscriptionAction.edit-url :
+                                    index == 2 ? SubscriptionAction.copy-url : SubscriptionAction.prepare-removal,
+                                    root.data.id, root.data.revision);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component SubscriptionSummaryCard inherits SurfaceCard {
+    in property <NodeSubscriptionSummary> data;
+    in property <bool> rtl;
+    in property <float> scale;
+    in property <bool> mobile;
+    in property <bool> interval-available;
+    in property <NodePageFocus> restore-focus;
+    callback requested(SubscriptionAction, string, string, NodePageFocus);
+    callback open-update-settings();
+    callback focus-restored();
+    accessible-role: groupbox;
+    accessible-label: root.data.name;
+
+    VerticalLayout {
+        padding: SharedDesign.sp-2;
+        spacing: SharedDesign.sp-2;
+        SubscriptionSummaryCaption {
+            ink: root.ink; rtl: root.rtl; scale: root.scale;
+            text: root.data.name + " · " + root.data.node-count;
+            font-weight: 600;
+        }
+        if root.data.status != "": SubscriptionSummaryCaption {
+            ink: root.ink; rtl: root.rtl; scale: root.scale;
+            text: root.data.status;
+            color: root.data.status-tone == 1 ? root.ink.warn : root.data.status-tone == 2 ? root.ink.ok : root.ink.fg;
+        }
+        if root.data.hint != "": SubscriptionSummaryCaption {
+            ink: root.ink; rtl: root.rtl; scale: root.scale;
+            text: root.data.hint; color: root.ink.fg-dim;
+        }
+        if root.data.refreshed != "" || root.data.expiry != "": SubscriptionSummaryCaption {
+            ink: root.ink; rtl: root.rtl; scale: root.scale;
+            text: root.data.refreshed != "" && root.data.expiry != "" ?
+                root.data.refreshed + " · " + root.data.expiry :
+                root.data.refreshed != "" ? root.data.refreshed : root.data.expiry;
+            color: root.ink.fg-dim;
+        }
+        if root.data.quota != "": VerticalLayout {
+            spacing: SharedDesign.sp-2;
+            SubscriptionSummaryCaption {
+                ink: root.ink; rtl: root.rtl; scale: root.scale;
+                text: root.data.quota;
+                color: root.data.usage-warn ? root.ink.warn : root.ink.fg;
+            }
+            Rectangle {
+                height: 4px;
+                background: root.ink.line;
+                border-radius: 2px;
+                Rectangle {
+                    width: parent.width * root.data.ratio;
+                    x: root.rtl ? parent.width - self.width : 0px;
+                    height: 100%;
+                    border-radius: 2px;
+                    background: root.data.usage-warn ? root.ink.warn : root.ink.flow;
+                }
+            }
+        }
+        if root.data.failure != "": SubscriptionSummaryCaption {
+            ink: root.ink; rtl: root.rtl; scale: root.scale;
+            text: root.data.failure; color: root.ink.warn;
+        }
+        HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            for position in (root.mobile ? 2 : 4): item := HorizontalLayout {
+                property <int> index: root.rtl ? (root.mobile ? 1 : 3) - position : position;
+                property <bool> more: self.index == (root.mobile ? 1 : 3);
+                if !item.more: Action {
+                    ink: root.ink;
+                    label: item.index == 0 ? root.data.refresh : item.index == 1 ? root.data.edit : root.data.remove;
+                    enabled: !root.data.busy && root.data.revision != "";
+                    elide: true; text-scale: root.scale;
+                    init => {
+                        if self.enabled && ((item.index == 1 && root.restore-focus == NodePageFocus.subscription-edit) ||
+                            (item.index == 2 && root.restore-focus == NodePageFocus.subscription-remove)) {
+                            self.focus();
+                            root.focus-restored();
+                        }
+                    }
+                    activated => {
+                        root.requested(item.index == 0 ? SubscriptionAction.refresh : item.index == 1 ? SubscriptionAction.edit :
+                            SubscriptionAction.prepare-removal, root.data.id, root.data.revision,
+                            item.index == 1 ? NodePageFocus.subscription-edit : NodePageFocus.subscription-remove);
+                    }
+                }
+                if item.more: SubscriptionSummaryMenu {
+                    data: root.data;
+                    ink: root.ink;
+                    label: root.data.more;
+                    enabled: !root.data.busy && root.data.revision != "";
+                    elide: true; text-scale: root.scale; rtl: root.rtl; mobile: root.mobile;
+                    available-width: root.width;
+                    interval-available: root.interval-available;
+                    init => {
+                        if self.enabled && root.restore-focus == NodePageFocus.subscription-menu {
+                            self.focus();
+                            root.focus-restored();
+                        }
+                    }
+                    requested(action, id, revision) => { root.requested(action, id, revision, NodePageFocus.subscription-menu); }
+                    open-update-settings => { root.open-update-settings(); }
+                }
+            }
+        }
+    }
+}
+
+component Tag inherits Rectangle {
+    in property <string> label;
+    in property <string> tag-id;
+    in property <color> ink;
+    in property <float> text-scale: 1;
+    if root.tag-id != "": Rectangle {
+        accessible-role: text;
+        accessible-id: root.tag-id;
+        accessible-label: root.label;
+    }
+    height: 18px * root.text-scale;
+    border-radius: 999px;
+    value := Text {
+        accessible-role: none;
+        x: 7px;
+        width: max(0px, parent.width - 14px);
+        text: root.label;
+        color: root.ink;
+        font-size: 10px * root.text-scale;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+        overflow: elide;
+        font-weight: 650;
+    }
+    out property <length> natural-width: value.preferred-width + 14px;
+}
+
+component NodeEvidenceDetails inherits Rectangle {
+    in property <string> label;
+    in property <string> detail;
+    in property <length> available-width;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> warning;
+    in property <float> text-scale: 1;
+    accessible-role: button;
+    accessible-label: root.label + " · " + root.detail;
+    accessible-action-default => { details.show(); }
+    forward-focus: detail-focus;
+    border-radius: 999px;
+    border-width: detail-focus.has-focus ? 1px : 0px;
+    border-color: root.ink.flow;
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { detail-focus.focus(); details.show(); }
+    }
+    detail-focus := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                details.show();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    details := PopupWindow {
+        x: root.rtl ? root.width - self.width : 0px;
+        y: root.height + 4px;
+        width: min(320px, root.available-width);
+        height: min(220px, detail-copy.preferred-height + 20px);
+        SurfaceCard {
+            ink: root.ink;
+            border-color: root.warning ? root.ink.warn : root.ink.line;
+            Flickable {
+                x: 10px; y: 10px;
+                width: max(0px, parent.width - 20px);
+                height: max(0px, parent.height - 20px);
+                content-width: self.width;
+                content-height: detail-copy.preferred-height;
+                detail-copy := Text {
+                    x: 0px; y: 0px;
+                    width: parent.width;
+                    height: self.preferred-height;
+                    text: root.detail;
+                    color: root.ink.fg;
+                    font-size: 13px * root.text-scale;
+                    wrap: word-wrap;
+                    horizontal-alignment: root.rtl ? right : left;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                }
+            }
+        }
+    }
+}
+
+component NodeTile inherits SurfaceCard {
+    in property <NodeRowView> node-data;
+    in property <Palette> colors;
+    ink: colors;
+    in property <NodePaint> paint;
+    in property <bool> rtl;
+    in property <bool> compact;
+    in property <bool> mobile;
+    in property <bool> dark;
+    in property <float> text-scale: 1;
+    in property <bool> stack-actions;
+    in property <length> action-height: 32px;
+    in property <string> select-label;
+    in property <bool> confirm-selecting;
+    in property <bool> located;
+    in property <string> measure-label;
+    in property <string> more-label;
+    in property <bool> restore-more-focus;
+    callback focus-restored();
+    in property <bool> batch-active;
+    in property <bool> batch-checked: root.node-data.batch-selected;
+    callback batch-toggle(string);
+    callback more-requested(string);
+    callback select-requested(bool);
+    callback measure-requested(string);
+    private property <length> edge: compact ? 13px : 14px;
+    private property <bool> stack-selection: root.stack-actions && root.select-label != "" &&
+        (root.measure-label != "" || root.more-label != "");
+    private property <length> action-inset: root.action-height + 7px +
+        (root.stack-selection ? root.action-height + SharedDesign.sp-2 : 0px);
+    accessible-role: list-item;
+    accessible-id: node-data.id;
+    accessible-label: node-data.name
+        + (node-data.source == "" ? "" : " / " + node-data.source)
+        + (node-data.protocol == "" ? "" : " / " + node-data.protocol)
+        + (node-data.status == "" ? "" : " / " + node-data.status)
+        + (node-data.measurement-detail == "" ? "" : " / " + node-data.measurement-detail)
+        + (node-data.current-label == "" ? "" : " / " + node-data.current-label)
+        + (node-data.endpoint-label == "" ? "" : " / " + node-data.endpoint-label)
+        + (node-data.mesh-route-label == "" ? "" : " / " + node-data.mesh-route-label)
+        + (node-data.saved-label == "" ? "" : " / " + node-data.saved-label)
+        + (node-data.pending-label == "" ? "" : " / " + node-data.pending-label)
+        + (node-data.tailnet-label == "" ? "" : " / " + node-data.tailnet-label)
+        + (node-data.invalid-reason == "" ? "" : " / " + node-data.invalid-reason)
+        + (node-data.batch-label == "" ? "" : " / " + node-data.batch-label);
+
+    background: root.confirm-selecting ? root.colors.warn-weak :
+        compact && (node-data.confirmed-runtime-exit || root.batch-checked)
+        ? (node-data.confirmed-runtime-exit ? colors.flow-weak : colors.surface-2)
+        : paint.card-face;
+    border-width: compact ? 0px : 1px;
+    border-color: root.confirm-selecting ? root.colors.warn : node-data.confirmed-runtime-exit ?
+        colors.flow : (dark ? colors.line.with-alpha(0.78) : colors.line.with-alpha(0.55));
+    border-radius: compact ? 0px : mobile ? SharedDesign.r-md : SharedDesign.r;
+    clip: true;
+
+    if root.located: FocusScope {
+        init => { self.focus(); }
+        Rectangle {
+            border-width: 2px;
+            border-color: root.colors.flow;
+            border-radius: root.border-radius;
+        }
+    }
+    if root.compact: Rectangle {
+        y: parent.height - self.height;
+        width: parent.width;
+        height: 1px;
+        background: root.colors.hair;
+    }
+
+    if root.compact && (root.node-data.confirmed-runtime-exit || root.batch-checked): Rectangle {
+        x: root.rtl ? parent.width - self.width : 0;
+        y: 0;
+        width: 3px;
+        height: parent.height;
+        background: root.node-data.confirmed-runtime-exit ? root.colors.flow : root.paint.flow-hi;
+    }
+
+    if !root.compact && root.node-data.has-flag: Image {
+        width: 60px;
+        height: 40px;
+        x: root.rtl ? root.edge : parent.width - self.width - root.edge;
+        y: parent.height - self.height - 12px;
+        source: root.node-data.flag;
+        image-fit: contain;
+        opacity: 0.23;
+    }
+
+    top := Rectangle {
+        z: root.batch-active ? 0 : 1;
+        x: root.edge;
+        y: root.compact ? 9px : 13px;
+        width: max(0px, parent.width - 2 * root.edge);
+        height: (self.status-below ? 43px : 21px) * root.text-scale;
+        private property <bool> inline-flag: root.compact && root.node-data.has-flag;
+        private property <length> dot-gutter: self.inline-flag ? 42px : 16px;
+        private property <length> gap: 8px;
+        private property <length> name-floor: min(68px * root.text-scale, self.width / 2);
+        private property <length> measured-width: root.node-data.status == "" ? 0px : status-text.preferred-width + 16px;
+        private property <length> pill-width: min(self.width, self.measured-width);
+        private property <bool> status-below: self.measured-width > 0px
+            && self.measured-width + self.name-floor + self.gap + self.dot-gutter > self.width;
+        dot := Rectangle {
+            x: root.rtl ? parent.width - self.width : 0px;
+            y: 10px * root.text-scale - 4px;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: root.node-data.confirmed-runtime-exit ? root.colors.ok : root.colors.fg-faint;
+        }
+        if top.inline-flag: Image {
+            width: 20px;
+            height: 14px;
+            x: root.rtl ? parent.width - self.width - 16px : 16px;
+            y: 10px * root.text-scale - 7px;
+            source: root.node-data.flag;
+            image-fit: contain;
+        }
+        Text {
+            x: root.rtl ? (top.status-below || top.pill-width == 0px ? 0px : top.pill-width + top.gap) : top.dot-gutter;
+            y: 0px;
+            width: max(0px, top.width - top.dot-gutter -
+                (top.status-below || top.pill-width == 0px ? 0px : top.pill-width + top.gap));
+            height: 20px * root.text-scale;
+            text: root.node-data.name + (root.node-data.source == "" ? "" : " · " + root.node-data.source);
+            color: root.node-data.invalid-reason == "" ? root.colors.fg : root.colors.fg-dim;
+            font-size: 13.5px * root.text-scale;
+            font-weight: 650;
+            overflow: elide;
+            horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
+            accessible-role: text;
+            accessible-id: root.node-data.id + "-name";
+            accessible-label: self.text;
+        }
+        Rectangle {
+            x: root.rtl ? 0px : top.width - self.width;
+            y: top.status-below ? 23px * root.text-scale : 0px;
+            width: top.pill-width;
+            height: 20px * root.text-scale;
+            visible: root.node-data.status != "";
+            border-radius: 999px;
+            background: root.node-data.status-tone == 1 ? root.paint.ok-weak
+                : root.node-data.status-tone == 2 ? root.colors.warn-weak
+                : root.node-data.status-tone == 3 ? root.colors.flow-weak
+                : root.node-data.status-tone == 4 ? root.paint.err-weak : root.paint.surface-3;
+            if root.node-data.measurement-detail == "" || root.batch-active: Rectangle {
+                accessible-role: text;
+                accessible-id: root.node-data.id + "-status";
+                accessible-label: root.node-data.status;
+            }
+            status-text := Text {
+                accessible-role: none;
+                x: 8px;
+                width: max(0px, parent.width - 16px);
+                text: root.node-data.status;
+                font-size: 11px * root.text-scale;
+                font-weight: 680;
+                color: root.node-data.status-tone == 1 ? root.colors.ok
+                    : root.node-data.status-tone == 2 ? root.colors.warn
+                    : root.node-data.status-tone == 3 ? root.paint.flow-hi
+                    : root.node-data.status-tone == 4 ? root.paint.err : root.colors.fg-faint;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.node-data.measurement-detail != "" && !root.batch-active: NodeEvidenceDetails {
+                label: root.node-data.status;
+                detail: root.node-data.measurement-detail;
+                accessible-id: root.node-data.id + "-measurement-detail";
+                available-width: top.width;
+                ink: root.colors;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+            }
+        }
+    }
+
+    // Separate pills, in the production reading order. Flex wraps rather
+    // than forcing a long localization, tag, or protocol out of the card.
+    pills := FlexboxLayout {
+        z: root.batch-active ? 0 : 1;
+        x: root.edge;
+        y: top.y + top.height + (root.compact ? 4px : 8px);
+        width: top.width;
+        height: max(0px, root.height - self.y - 8px - ((root.select-label != "" ||
+            root.measure-label != "" || root.more-label != "") ? root.action-inset - 3px : 0px));
+        cross-axis-alignment: start;
+        cross-axis-line-alignment: start;
+        flex-direction: root.rtl ? row-reverse : row;
+        spacing-horizontal: 6px;
+        spacing-vertical: 4px;
+        if root.node-data.invalid-reason != "": Action {
+            height: 23px * root.text-scale;
+            preferred-width: min(pills.width, 156px * root.text-scale);
+            ink: root.colors;
+            label: root.node-data.invalid-label;
+            text-scale: root.text-scale;
+            elide: true;
+            accessible-label: root.node-data.invalid-reason;
+            Tooltip { text: @markdown("\{root.node-data.invalid-reason}"); }
+            activated => { warning.show(); }
+
+            warning := PopupWindow {
+                width: min(320px, max(180px, root.width - 2 * root.edge));
+                height: warning-copy.preferred-height + 20px;
+                y: 23px * root.text-scale;
+                SurfaceCard {
+                    ink: root.colors;
+                    border-color: root.colors.warn;
+                    warning-copy := Text {
+                        x: 10px;
+                        y: 10px;
+                        width: parent.width - 20px;
+                        text: root.node-data.invalid-reason;
+                        color: root.colors.warn;
+                        font-size: 13px * root.text-scale;
+                        wrap: word-wrap;
+                        horizontal-alignment: root.rtl ? right : left;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                    }
+                }
+            }
+        }
+        if root.node-data.protocol != "": Tag {
+            width: min(pills.width, self.natural-width);
+            text-scale: root.text-scale;
+            label: root.node-data.protocol;
+            tag-id: root.node-data.id + "-protocol";
+            ink: root.paint.flow-hi; background: root.colors.flow-weak;
+        }
+        if root.node-data.pending-label != "": Tag {
+            width: min(pills.width, self.natural-width);
+            text-scale: root.text-scale;
+            label: root.node-data.pending-label;
+            tag-id: root.node-data.id + "-pending";
+            ink: root.colors.fg-dim; background: root.paint.surface-3;
+        }
+        if root.node-data.current-label != "": Tag {
+            width: min(pills.width, self.natural-width);
+            text-scale: root.text-scale;
+            label: root.node-data.current-label;
+            tag-id: root.node-data.id + "-current";
+            ink: root.colors.ok; background: root.paint.ok-weak;
+        }
+        if root.node-data.endpoint-label != "": Tag {
+            width: min(pills.width, self.natural-width);
+            text-scale: root.text-scale;
+            label: root.node-data.endpoint-label;
+            tag-id: root.node-data.id + "-endpoint";
+            ink: root.colors.fg-dim; background: root.paint.surface-3;
+        }
+        if root.node-data.mesh-route-label != "": Tag {
+            width: min(pills.width, self.natural-width);
+            text-scale: root.text-scale;
+            label: root.node-data.mesh-route-label;
+            tag-id: root.batch-active ? root.node-data.id + "-mesh-route" : "";
+            ink: root.node-data.mesh-route-blocked ? root.colors.warn : root.colors.fg-dim;
+            background: root.node-data.mesh-route-blocked ? root.colors.warn-weak : root.paint.surface-3;
+            if !root.batch-active: NodeEvidenceDetails {
+                label: root.node-data.mesh-route-label;
+                detail: root.node-data.mesh-route-detail;
+                accessible-id: root.node-data.id + "-mesh-route-detail";
+                available-width: top.width;
+                ink: root.colors;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+                warning: root.node-data.mesh-route-blocked;
+            }
+        }
+        if root.node-data.saved-label != "": Tag {
+            width: min(pills.width, self.natural-width);
+            text-scale: root.text-scale;
+            label: root.node-data.saved-label;
+            tag-id: root.node-data.id + "-saved";
+            ink: root.colors.fg-dim; background: root.paint.surface-3;
+        }
+        if root.node-data.tailnet-label != "": Tag {
+            width: min(pills.width, self.natural-width);
+            text-scale: root.text-scale;
+            label: root.node-data.tailnet-label;
+            tag-id: root.node-data.id + "-tailnet";
+            ink: root.node-data.tailnet-live ? root.colors.ok : root.colors.fg-dim;
+            background: root.node-data.tailnet-live ? root.paint.ok-weak : root.paint.surface-3;
+        }
+        if root.node-data.batch-label != "": Tag {
+            width: min(pills.width, self.natural-width);
+            text-scale: root.text-scale;
+            label: root.node-data.batch-label;
+            tag-id: root.node-data.id + "-batch";
+            ink: root.colors.fg-dim; background: root.paint.surface-3;
+        }
+    }
+    if root.select-label != "": Rectangle {
+        accessible-role: button;
+        accessible-label: root.node-data.name + " · " + root.select-label;
+        accessible-action-default => { root.select-requested(false); }
+        forward-focus: select-focus;
+        border-width: select-focus.has-focus ? 1px : 0px;
+        border-color: root.colors.flow;
+        border-radius: root.border-radius;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { select-focus.focus(); root.select-requested(false); }
+        }
+        select-focus := FocusScope {
+            x: 0px;
+            width: 0px;
+            key-pressed(event) => {
+                if (event.text == Key.Return || event.text == Key.Space) {
+                    root.select-requested(false);
+                    return accept;
+                }
+                return reject;
+            }
+        }
+    }
+    if root.batch-active: TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.batch-toggle(root.node-data.id); }
+    }
+    if root.batch-active: CheckBox {
+        x: root.rtl ? root.edge : root.width - root.edge - self.width;
+        y: root.height - root.action-inset;
+        text: "";
+        checked: root.batch-checked;
+        accessible-label: root.node-data.name;
+        toggled => { root.batch-toggle(root.node-data.id); }
+    }
+    if root.select-label != "" || root.measure-label != "" || root.more-label != "": HorizontalLayout {
+        x: root.edge;
+        y: root.height - root.action-inset;
+        width: top.width;
+        alignment: root.rtl ? start : end;
+        spacing: SharedDesign.sp-2;
+        if root.more-label != "": Action {
+            ink: root.colors; label: root.text-scale > 1 ? "" : "⋯"; elide: true; width: 44px;
+            height: root.action-height;
+            accessible-label: root.more-label;
+            if root.text-scale > 1: Image {
+                width: 20px;
+                height: self.width;
+                colorize: root.colors.fg;
+                source: @image-url("../../design-system/mobile-glyphs/more.svg");
+            }
+            init => {
+                if root.restore-more-focus { self.focus(); root.focus-restored(); }
+            }
+            activated => { root.more-requested(root.node-data.id); }
+        }
+        if root.measure-label != "": Action {
+            elide: true;
+            ink: root.colors;
+            label: root.measure-label;
+            text-scale: root.text-scale;
+            preferred-width: root.text-scale > 1 ? self.label-preferred-width : self.min-width;
+            activated => { root.measure-requested(root.node-data.id); }
+        }
+        if root.select-label != "" && !root.stack-selection: Action {
+            elide: true;
+            ink: root.colors;
+            label: root.select-label;
+            text-scale: root.text-scale;
+            preferred-width: root.text-scale > 1 ? self.label-preferred-width : self.min-width;
+            activated => { root.select-requested(true); }
+        }
+    }
+    if root.stack-selection: Action {
+        x: root.edge;
+        y: root.height - root.action-height - 7px;
+        width: top.width;
+        elide: true;
+        ink: root.colors;
+        label: root.select-label;
+        text-scale: root.text-scale;
+        activated => { root.select-requested(true); }
+    }
+}
+
+export struct NodeListLabels {
+    locate: string,
+    locate-hint: string,
+    view: string,
+    cards: string,
+    list: string,
+    protocol: string,
+    sort: string,
+}
+
+export struct NodeListTools {
+    labels: NodeListLabels,
+    protocols: RoutingChoices,
+    protocol: int,
+    sorts: RoutingChoices,
+    sort: int,
+}
+
+// Both the action panel and the inline controls use the actual pane's grid.
+export global NodeGrid {
+    out property <length> gap: 12px;
+    public pure function columns(width: length, cap: int, tabletop: bool, font: length, rem: length) -> int {
+        let grid = max(0px, width - 2 * SharedDesign.sp-4);
+        if cap >= 3 && grid >= (tabletop ? 43 * rem : 45 * font + 2 * self.gap) { return 3; }
+        if cap >= 2 && grid >= (tabletop ? 28 * rem : 30 * font + self.gap) { return 2; }
+        return 1;
+    }
+}
+
+export component NodeFilters inherits HorizontalLayout {
+    in property <NodeListTools> tools;
+    in property <bool> rtl;
+    callback sort-requested(string);
+    callback protocol-requested(string);
+    spacing: SharedDesign.sp-2;
+    for index in 2: ComboBox {
+        property <bool> sort: (index == 1) != root.rtl;
+        property <RoutingChoices> options: self.sort ? root.tools.sorts : root.tools.protocols;
+        property <int> choice: self.sort ? root.tools.sort : root.tools.protocol;
+        accessible-label: self.sort ? root.tools.labels.sort : root.tools.labels.protocol;
+        horizontal-stretch: 1;
+        min-width: 60px;
+        model: self.options.labels;
+        current-index: self.choice;
+        changed choice => { self.current-index = self.choice; }
+        selected => {
+            let next = self.current-index;
+            self.current-index = self.choice;
+            if next != self.choice && next >= 0 && next < self.options.ids.length {
+                if self.sort { root.sort-requested(self.options.ids[next]); }
+                else { root.protocol-requested(self.options.ids[next]); }
+            }
+        }
+    }
+}
+
+export component NodesPane inherits Rectangle {
+    in property <NodePageFocus> restore-focus;
+    in property <string> restore-focus-id;
+    callback focus-restored();
+    in property <int> scroll-reset;
+    changed scroll-reset => { grid.content-y = 0px; }
+    in property <NodeBatchView> batch;
+    callback batch-requested(NodeEditorAction, string);
+    in property <string> heading;
+    in property <string> scope-summary;
+    in property <string> empty-message;
+    in property <string> tunnel-health;
+    in property <string> recovery-text;
+    in property <string> recovery-label;
+    callback recovery-requested();
+    in property <bool> right-to-left;
+    in property <bool> dark;
+    in property <bool> mobile;
+    in property <bool> preferred-list;
+    in property <bool> can-locate;
+    in-out property <int> reveal-index: -1;
+    callback locate-requested();
+    // Host knows pane-local width, posture and outer window bounds. The view
+    // never infers a hinge or a portrait software split from width alone.
+    in property <bool> force-single-column;
+    in property <int> mobile-columns: 1;
+    in property <length> mobile-font-size: 16px;
+    private property <float> text-scale: max(1, root.mobile-font-size / 16px);
+    in property <[NodeRowView]> rows;
+    in property <bool> has-route-badges;
+    in property <[NodeScope]> scopes;
+    in property <NodeRowView> auto-choice;
+    in property <bool> auto-choice-enabled;
+    callback auto-choice-requested(string);
+    // Same order as rows. An omitted or mismatched ID grants no action.
+    in property <[string]> measurable-ids;
+    in property <string> active-scope;
+    in property <string> search;
+    in property <string> search-label;
+    in property <NodeListTools> tools;
+    private property <bool> inline-tools: !root.quick-actions && root.tools.sorts.ids.length > 0;
+    in property <string> measure-group-label;
+    in property <string> measure-visible-label;
+    in property <string> measure-all-label;
+    in property <bool> group-enabled;
+    in property <bool> measure-all-enabled;
+    callback measure-group-requested(string);
+    callback measure-visible-requested();
+    callback measure-all-requested();
+    in property <string> select-label;
+    in property <string> confirm-select-label;
+    in property <bool> selection-requires-confirmation;
+    in property <string> selection-context;
+    in property <string> measure-label;
+    in property <string> more-label;
+    callback more-requested(string);
+    in property <string> subscription-label;
+    in property <NodeSubscriptionSummary> subscription-summary;
+    callback subscription-group-action(SubscriptionAction, string, string, NodePageFocus);
+    callback subscription-update-settings();
+    in property <bool> subscription-interval-available;
+    in property <bool> quick-actions;
+    in property <bool> quick-actions-open;
+    changed quick-actions-open => { if root.quick-actions-open { root.reset-confirmation(); } }
+    in property <string> add-label;
+    callback add-requested();
+    callback subscriptions-requested();
+    callback scope-requested(string);
+    callback search-edited(string);
+    callback view-requested(bool);
+    callback sort-requested(string);
+    callback protocol-requested(string);
+    callback select-requested(string);
+    callback measure-requested(string);
+    private property <string> armed-node;
+    private property <string> armed-context;
+    private property <string> armed-apply-label;
+    confirm-timeout := Timer {
+        interval: 2600ms;
+        running: false;
+        triggered => { root.reset-confirmation(); }
+    }
+    function reset-confirmation() {
+        confirm-timeout.stop();
+        root.armed-node = "";
+        root.armed-context = "";
+        root.armed-apply-label = "";
+    }
+    function selection-armed(row: NodeRowView) -> bool {
+        return root.armed-node != "" && root.armed-node == row.id &&
+            root.armed-context == root.selection-context &&
+            root.armed-apply-label == row.selection-apply-label;
+    }
+    function select-node(row: NodeRowView, via-button: bool) {
+        let id = row.id;
+        if root.selection-context == "" || root.select-label == "" || id == "" {
+            return;
+        }
+        if !root.selection-requires-confirmation ||
+            (!root.mobile && via-button && row.select-directly-with-action) || root.selection-armed(row) {
+            root.reset-confirmation();
+            root.select-requested(id);
+        } else {
+            root.armed-node = id;
+            root.armed-context = root.selection-context;
+            root.armed-apply-label = row.selection-apply-label;
+            confirm-timeout.stop();
+            confirm-timeout.start();
+        }
+    }
+    changed selection-context => { root.reset-confirmation(); }
+    changed batch => { if root.batch.active { root.reset-confirmation(); } }
+    changed selection-requires-confirmation => { root.reset-confirmation(); }
+    changed select-label => { root.reset-confirmation(); }
+    changed search => { root.reset-confirmation(); }
+    changed preferred-list => { root.reset-confirmation(); }
+    changed active-scope => { root.reset-confirmation(); }
+    preferred-width: 760px;
+    preferred-height: 460px;
+    private property <Palette> colors: self.dark ? SharedDesign.dark : SharedDesign.light;
+    private property <NodePaint> paint: self.dark ? NodeVisuals.dark : NodeVisuals.light;
+    private property <length> edge: SharedDesign.sp-4;
+    private property <length> grid-width: max(0px, self.width - 2 * self.edge);
+    private property <length> card-gap: NodeGrid.gap;
+    out property <bool> list-mode: preferred-list || (mobile && mobile-columns == 1);
+    out property <int> columns: list-mode || force-single-column ? 1 : mobile ? mobile-columns
+        : grid-width <= 470px ? 1 : max(1, floor((grid-width + card-gap) / (200px + card-gap)));
+    private property <length> tile-gap: list-mode ? 0px : card-gap;
+    private property <length> tile-width: max(0px, (grid-width - (columns - 1) * tile-gap) / columns);
+    private property <bool> stack-actions: root.text-scale > 1 && root.tile-width < 350px * root.text-scale;
+    private property <length> tile-action-height: max(32px, 16px * root.text-scale + 12px);
+    // No disabled fake actions. Keep desktop tile rhythm; mobile compact
+    // height allows a secondary status pill and a second row of tags.
+    private property <length> tile-height: ((list-mode ? 104px : mobile ? 122px : 141px)
+        + ((has-route-badges && tile-width < 260px * root.text-scale) ? 22px : 0px)
+        + ((batch.active || select-label != "" || measure-label != "" || more-label != "") ? 36px : 0px))
+        * root.text-scale + 22px * (root.text-scale - 1)
+        + ((root.stack-actions && root.select-label != "" && (root.measure-label != "" || root.more-label != ""))
+            ? root.tile-action-height + SharedDesign.sp-2 : 0px);
+    private property <length> rows-height: rows.length == 0 ? 0px
+        : ceil(rows.length / columns) * (tile-height + tile-gap) - tile-gap;
+    background: self.colors.bg;
+
+    if root.select-label != "": TouchArea {
+        clicked => { root.reset-confirmation(); }
+    }
+    header := VerticalLayout {
+        x: root.edge;
+        y: root.edge;
+        width: root.grid-width;
+        height: self.preferred-height;
+        spacing: SharedDesign.sp-2;
+        HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            if root.right-to-left && root.add-label != "" && !root.quick-actions && !root.batch.active: Action {
+                ink: root.colors; label: "+"; primary: true;
+                width: 44px; elide: true; accessible-label: root.add-label;
+                init => { if root.restore-focus == NodePageFocus.add { self.focus(); root.focus-restored(); } }
+                activated => { root.reset-confirmation(); root.add-requested(); }
+            }
+            if root.right-to-left && root.subscription-label != "" && !root.quick-actions && !root.batch.active: Action {
+                ink: root.colors; elide: true;
+                label: root.subscription-label;
+                init => { if root.restore-focus == NodePageFocus.subscriptions { self.focus(); root.focus-restored(); } }
+                activated => { root.reset-confirmation(); root.subscriptions-requested(); }
+            }
+            Text {
+                text: root.heading;
+                color: root.colors.fg;
+                font-size: 20px;
+                font-family: SharedDesign.display-font;
+                font-weight: root.mobile ? 600 : 640;
+                horizontal-stretch: 1;
+                overflow: elide;
+                horizontal-alignment: root.right-to-left ? right : left;
+                vertical-alignment: center;
+            }
+            if !root.right-to-left && root.subscription-label != "" && !root.quick-actions && !root.batch.active: Action {
+                ink: root.colors; elide: true;
+                label: root.subscription-label;
+                init => { if root.restore-focus == NodePageFocus.subscriptions { self.focus(); root.focus-restored(); } }
+                activated => { root.reset-confirmation(); root.subscriptions-requested(); }
+            }
+            if !root.right-to-left && root.add-label != "" && !root.quick-actions && !root.batch.active: Action {
+                ink: root.colors; label: "+"; primary: true;
+                width: 44px; elide: true; accessible-label: root.add-label;
+                init => { if root.restore-focus == NodePageFocus.add { self.focus(); root.focus-restored(); } }
+                activated => { root.reset-confirmation(); root.add-requested(); }
+            }
+        }
+        if root.recovery-label != "": SurfaceCard {
+            ink: root.colors;
+            background: root.colors.warn-weak;
+            min-height: recovery-content.preferred-height;
+            recovery-content := VerticalLayout {
+                padding: SharedDesign.sp-2;
+                spacing: SharedDesign.sp-2;
+                Text {
+                    text: root.recovery-text;
+                    color: root.colors.warn;
+                    font-size: 13px * max(1, root.mobile-font-size / 16px);
+                    wrap: word-wrap;
+                    horizontal-alignment: root.right-to-left ? right : left;
+                }
+                Action {
+                    ink: root.colors;
+                    label: root.recovery-label;
+                    elide: true;
+                    init => { if root.restore-focus == NodePageFocus.recovery { self.focus(); root.focus-restored(); } }
+                    activated => { root.reset-confirmation(); root.recovery-requested(); }
+                }
+            }
+        }
+        if root.scopes.length > 0: Flickable {
+            height: 34px;
+            content-width: max(self.width, scopes.preferred-width);
+            content-height: self.height;
+            scopes := HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                alignment: root.right-to-left ? end : start;
+                spacing: SharedDesign.sp-2;
+                for entry[index] in root.scopes: Action {
+                    property <NodeScope> scope: root.scopes[root.right-to-left ? root.scopes.length - 1 - index : index];
+                    ink: root.colors;
+                    label: scope.failure == "" ? scope.label : scope.label + " · " + scope.failure;
+                    primary: scope.id == root.active-scope;
+                    accessible-checkable: true;
+                    accessible-checked: self.primary;
+                    border-color: self.has-keyboard-focus ? root.colors.flow :
+                        scope.failure != "" ? root.colors.warn : self.primary ? root.colors.flow : root.colors.line;
+                    activated => { root.reset-confirmation(); root.scope-requested(scope.id); }
+                }
+            }
+        }
+        if root.subscription-summary.id != "": SubscriptionSummaryCard {
+            restore-focus: root.restore-focus-id == root.subscription-summary.id ? root.restore-focus : NodePageFocus.none;
+            focus-restored => { root.focus-restored(); }
+            data: root.subscription-summary;
+            ink: root.colors; rtl: root.right-to-left; scale: max(1, root.mobile-font-size / 16px);
+            mobile: root.mobile;
+            interval-available: root.subscription-interval-available;
+            requested(action, id, revision, trigger) => { root.subscription-group-action(action, id, revision, trigger); }
+            open-update-settings => { root.subscription-update-settings(); }
+        }
+        if root.active-scope == "mesh" && root.tunnel-health != "": Text {
+            text: root.tunnel-health;
+            color: root.colors.warn;
+            font-size: 13px * max(1, root.mobile-font-size / 16px);
+            wrap: word-wrap;
+            horizontal-alignment: root.right-to-left ? right : left;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+        if root.search-label != "": HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            LineEdit {
+                horizontal-stretch: 1;
+                min-width: 48px;
+                text: root.search;
+                placeholder-text: root.search-label;
+                accessible-label: root.search-label;
+                horizontal-alignment: root.right-to-left ? right : left;
+                edited(query) => { root.reset-confirmation(); root.search-edited(query); }
+                changed has-focus => { if self.has-focus { root.reset-confirmation(); } }
+            }
+            if !root.quick-actions && root.tools.labels.locate != "": Action {
+                ink: root.colors;
+                label: root.tools.labels.locate;
+                enabled: root.can-locate;
+                accessible-label: root.tools.labels.locate-hint;
+                activated => { root.reset-confirmation(); root.locate-requested(); }
+            }
+            if root.inline-tools && (!root.mobile || root.mobile-columns > 1): ViewSwitch {
+                ink: root.colors;
+                rtl: root.right-to-left;
+                text-scale: max(1, root.mobile-font-size / 16px);
+                label: root.tools.labels.view;
+                cards-label: root.tools.labels.cards;
+                list-label: root.tools.labels.list;
+                list-mode: root.preferred-list;
+                requested(list) => { root.view-requested(list); }
+            }
+        }
+        if root.inline-tools: NodeFilters {
+            tools: root.tools;
+            rtl: root.right-to-left;
+            sort-requested(id) => { root.reset-confirmation(); root.sort-requested(id); }
+            protocol-requested(id) => { root.reset-confirmation(); root.protocol-requested(id); }
+        }
+        if root.auto-choice.id != "" && !root.batch.active: Action {
+            ink: root.colors;
+            label: root.auto-choice.name + " · " + root.auto-choice.status;
+            primary: root.auto-choice.confirmed-runtime-exit;
+            text-scale: max(1, root.mobile-font-size / 16px);
+            elide: true;
+            enabled: root.auto-choice-enabled;
+            accessible-checkable: true;
+            accessible-checked: self.primary;
+            activated => {
+                root.reset-confirmation();
+                root.auto-choice-requested(root.auto-choice.id);
+            }
+        }
+        if !root.quick-actions && (root.batch.open-label != "" ||
+            root.measure-all-label != "" || root.measure-visible-label != "" || root.measure-group-label != ""): HorizontalLayout {
+            alignment: root.right-to-left ? end : start;
+            spacing: SharedDesign.sp-2;
+            if root.batch.open-label != "" && root.right-to-left: Action {
+                ink: root.colors;
+                label: root.batch.active ? root.batch.close-label : root.batch.open-label;
+                elide: root.measure-all-label != "";
+                accessible-checkable: true;
+                accessible-checked: root.batch.active;
+                activated => { root.batch-requested(root.batch.active ? NodeEditorAction.batch-close : NodeEditorAction.batch-open, ""); }
+            }
+            if root.measure-group-label != "" && !root.batch.active: Action {
+                ink: root.colors;
+                label: root.measure-group-label; enabled: root.group-enabled; elide: true;
+                activated => { root.reset-confirmation(); root.measure-group-requested(root.active-scope); }
+            }
+            if root.measure-visible-label != "" && !root.batch.active: Action {
+                ink: root.colors;
+                label: root.measure-visible-label; enabled: root.group-enabled; elide: true;
+                activated => { root.reset-confirmation(); root.measure-visible-requested(); }
+            }
+            if root.measure-all-label != "": Action {
+                ink: root.colors;
+                label: root.measure-all-label; enabled: root.measure-all-enabled; elide: true;
+                activated => { root.reset-confirmation(); root.measure-all-requested(); }
+            }
+            if root.batch.open-label != "" && !root.right-to-left: Action {
+                ink: root.colors;
+                label: root.batch.active ? root.batch.close-label : root.batch.open-label;
+                elide: root.measure-all-label != "";
+                accessible-checkable: true;
+                accessible-checked: root.batch.active;
+                activated => { root.batch-requested(root.batch.active ? NodeEditorAction.batch-close : NodeEditorAction.batch-open, ""); }
+            }
+        }
+        if root.batch.active: VerticalLayout {
+            spacing: SharedDesign.sp-2;
+            HorizontalLayout {
+                spacing: SharedDesign.sp-2;
+                CheckBox {
+                    text: root.batch.all-label;
+                    enabled: root.rows.length > 0;
+                    checked: root.batch.all-visible;
+                    toggled => { root.batch-requested(NodeEditorAction.batch-all, ""); }
+                }
+                Text {
+                    color: root.colors.fg;
+                    text: root.batch.count-label;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                spacing: SharedDesign.sp-2;
+                alignment: root.right-to-left ? end : start;
+                Action {
+                    ink: root.colors; elide: true;
+                    label: root.batch.measure-label; enabled: root.batch.can-measure;
+                    activated => { root.batch-requested(NodeEditorAction.batch-measure, ""); }
+                }
+                Action {
+                    ink: root.colors; elide: true;
+                    label: root.batch.copy-label; enabled: root.batch.can-copy;
+                    activated => { root.batch-requested(NodeEditorAction.batch-copy, ""); }
+                }
+                if root.batch.delete-label != "": Action {
+                    ink: root.colors; elide: true;
+                    label: root.batch.delete-label; enabled: root.batch.can-delete;
+                    activated => { root.batch-requested(NodeEditorAction.batch-delete, ""); }
+                }
+            }
+        }
+        if root.scope-summary != "": Text {
+            text: root.scope-summary;
+            color: root.colors.fg-dim;
+            font-size: 12px;
+            horizontal-alignment: root.right-to-left ? right : left;
+        }
+    }
+
+    if root.rows.length == 0 && (root.recovery-label == "" || root.empty-message != ""): Rectangle {
+        x: root.edge;
+        y: header.y + header.height + SharedDesign.sp-2;
+        width: root.grid-width;
+        height: 64px;
+        background: root.paint.card-face;
+        border-radius: SharedDesign.r;
+        Text {
+            x: 12px;
+            width: max(0px, parent.width - 24px);
+            text: root.empty-message;
+            wrap: word-wrap;
+            color: root.colors.fg-dim;
+            horizontal-alignment: root.right-to-left ? right : left;
+            vertical-alignment: center;
+        }
+    }
+    // Keep the first fully visible node at its old offset across a list/grid
+    // switch, a fold, or a change to the number of columns.
+    private property <int> previous-columns;
+    private property <length> previous-pitch;
+    function keep-anchor() {
+        let pitch = root.tile-height + root.tile-gap;
+        if root.previous-pitch > 0px && grid.content-y < 0px && root.reveal-index < 0 {
+            let line = ceil(-grid.content-y / root.previous-pitch);
+            let offset = grid.content-y + line * root.previous-pitch;
+            let top = floor(line * root.previous-columns / root.columns) * pitch;
+            grid.content-y = clamp(offset - top, grid.height - grid.content-height, 0px);
+        }
+        root.previous-columns = root.columns;
+        root.previous-pitch = pitch;
+    }
+    init => { root.keep-anchor(); }
+    changed columns => { root.keep-anchor(); }
+    changed tile-height => { root.keep-anchor(); }
+
+    private property <string> located-id;
+    locate-timeout := Timer {
+        interval: 1600ms;
+        running: false;
+        triggered => { root.located-id = ""; self.stop(); }
+    }
+    changed reveal-index => {
+        let index = root.reveal-index;
+        if index >= 0 && index < root.rows.length {
+            let top = floor(index / root.columns) * (root.tile-height + root.tile-gap);
+            grid.content-y = clamp((grid.height - root.tile-height) / 2 - top, grid.height - grid.content-height, 0px);
+            root.located-id = root.rows[index].id;
+            locate-timeout.restart();
+        }
+        root.reveal-index = -1;
+    }
+    Rectangle {
+        visible: root.rows.length > 0;
+        x: root.edge;
+        y: header.y + header.height + SharedDesign.sp-2;
+        width: root.grid-width;
+        height: root.list-mode ? min(max(0px, root.height - self.y - root.edge), root.rows-height + 2px)
+            : max(0px, root.height - self.y - root.edge);
+        background: root.list-mode ? root.paint.card-face : transparent;
+        border-width: root.list-mode ? 1px : 0px;
+        border-color: root.colors.line;
+        border-radius: root.list-mode ? SharedDesign.r : 0px;
+        clip: root.list-mode;
+
+        grid := Flickable {
+            x: root.list-mode ? 1px : 0px;
+            y: root.list-mode ? 1px : 0px;
+            width: max(0px, parent.width - 2 * self.x);
+            height: max(0px, parent.height - 2 * self.y);
+            content-width: self.width;
+            content-height: max(self.height, root.rows-height);
+            for row[index] in root.rows: NodeTile {
+                x: (root.right-to-left ? root.columns - 1 - Math.mod(index, root.columns) : Math.mod(index, root.columns))
+                    * (root.tile-width + root.tile-gap);
+                y: floor(index / root.columns) * (root.tile-height + root.tile-gap);
+                width: root.list-mode ? root.grid-width - 2px : root.tile-width;
+                height: root.tile-height;
+                node-data: row;
+                located: root.located-id != "" && row.id == root.located-id;
+                colors: root.colors;
+                paint: root.paint;
+                rtl: root.right-to-left;
+                compact: root.list-mode;
+                mobile: root.mobile;
+                dark: root.dark;
+                text-scale: root.text-scale;
+                stack-actions: root.stack-actions;
+                action-height: root.tile-action-height;
+                confirm-selecting: root.selection-requires-confirmation && root.selection-armed(row);
+                batch-active: root.batch.active && row.id != "" && !row.auto-choice && !row.group-heading;
+                batch-checked: root.batch.active ? index < root.batch.checks.length &&
+                    root.batch.checks[index].id == row.id && root.batch.checks[index].checked : row.batch-selected;
+                batch-toggle(id) => { root.batch-requested(NodeEditorAction.batch-toggle, id); }
+                select-label: root.batch.active || row.selection-already-current || row.pending-label != "" || root.selection-context == "" ? "" :
+                    !self.confirm-selecting ? root.select-label : row.selection-apply-label != "" ?
+                    row.selection-apply-label : root.confirm-select-label;
+                measure-label: !root.batch.active && index < root.measurable-ids.length && root.measurable-ids[index] == row.id ? root.measure-label : "";
+                more-label: root.batch.active ? "" : root.more-label;
+                restore-more-focus: root.restore-focus == NodePageFocus.more && root.restore-focus-id == row.id;
+                focus-restored => { root.focus-restored(); }
+                more-requested(id) => { root.reset-confirmation(); root.more-requested(id); }
+                select-requested(via-button) => { root.select-node(row, via-button); }
+                measure-requested(id) => { root.reset-confirmation(); root.measure-requested(id); }
+            }
+        }
+    }
+}

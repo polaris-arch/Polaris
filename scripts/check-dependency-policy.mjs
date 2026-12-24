@@ -2,8 +2,7 @@
 // Dependency policy gate. Default mode runs on every CI change:
 //  1. every shipped target compiles one version line per crate, except the pairs in ALLOWED that an
 //     upstream crate still forces; cargo may move an open range to another copy on any `cargo update`;
-//  2. every [patch.crates-io] entry is used (Cargo.lock has no [[patch.unused]]), and no tracked Rust source
-//     downcasts a COM object with cast_object / cast_object_ref (see checkComDowncasts);
+//  2. every [patch.crates-io] entry is used (Cargo.lock has no [[patch.unused]]);
 //  3. every vendor/<crate> copy equals its crates.io release (checksum from the crates.io index) apart
 //     from the dropped packaging files and the reviewed changes pinned by content in PINS, so a later edit
 //     to an already patched file fails until the pin is renewed with --pin;
@@ -11,7 +10,7 @@
 // --watch [--audit-lock <file>] runs weekly: lists vendored crates with a newer release in the same version line, and
 // writes a Cargo.lock copy in which vendored crates carry their registry source, because `cargo audit`
 // skips path packages.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -23,7 +22,54 @@ const REGISTRY = 'registry+https://github.com/rust-lang/crates.io-index';
 const TARGETS = ['x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc', 'aarch64-apple-darwin', 'x86_64-apple-darwin',
   'aarch64-linux-android', 'armv7-linux-androideabi', 'aarch64-apple-ios'];
 // crate -> version lines allowed side by side, and the upstream crate that still pins the older one.
-const ALLOWED = new Map(Object.entries({}));
+const ALLOWED = new Map(Object.entries({
+  // Slint 1.19's compiler uses rowan and smol_str. Its renderer uses clru.
+  // Skia's generator and btls-sys also require separate bindgen releases.
+  bindgen: ['0.72', '0.73'],
+  hashbrown: ['0.14', '0.16', '0.17'],
+  libloading: ['0.8', '0.9'], // graphics loaders and clang-sys
+  'rustc-hash': ['1', '2'], // rowan and bindgen
+  smol_str: ['0.2', '0.3'], // winit and Slint
+  syn: ['2', '3'], // Slint / zerocopy macros and the workspace's derive macros
+
+  // winit 0.30 uses an older Wayland client than Slint's smithay-clipboard.
+  'smithay-client-toolkit': ['0.19', '0.20'],
+  calloop: ['0.13', '0.14'],
+  'calloop-wayland-source': ['0.3', '0.4'],
+  rustix: ['0.38', '1'],
+  'linux-raw-sys': ['0.4', '0.12'],
+  thiserror: ['1', '2'],
+  'thiserror-impl': ['1', '2'],
+  'tiny-skia': ['0.11', '0.12'], // winit window decorations and Slint SVGs
+  'tiny-skia-path': ['0.11', '0.12'],
+  // AccessKit / AT-SPI and the native session bus and notifications.
+  zbus: ['5', '6'],
+  zbus_macros: ['5', '6'],
+  'quick-xml': ['0.41', '0.42', '0.43'], // Wayland scanner, plist and Windows Wi-Fi
+
+  // winit and AccessKit still require the previous Apple bindings.
+  block2: ['0.5', '0.6'],
+  objc2: ['0.5', '0.6'],
+  'objc2-app-kit': ['0.2', '0.3'],
+  'objc2-foundation': ['0.2', '0.3'],
+  'core-foundation': ['0.9', '0.10'], // winit and native certificate verification
+  bitflags: ['1', '2'], // Core Graphics and the current system bindings
+
+  // Slint, AccessKit, Skia and wgpu use windows 0.62. Polaris uses 0.101.
+  // winit/Glutin and the clipboard also pin older windows-sys.
+  windows: ['0.62', '0.101'],
+  'windows-core': ['0.62', '0.101'],
+  'windows-collections': ['0.3', '0.101'],
+  'windows-future': ['0.3', '0.101'],
+  'windows-implement': ['0.60', '0.101'],
+  'windows-interface': ['0.59', '0.101'],
+  'windows-link': ['0.2', '0.101'],
+  'windows-numerics': ['0.3', '0.101'],
+  'windows-result': ['0.4', '0.101'],
+  'windows-strings': ['0.5', '0.101'],
+  'windows-sys': ['0.52', '0.61', '0.101'],
+  'windows-threading': ['0.2', '0.101'],
+}));
 const PINS = 'vendor/reviewed-changes.sha256';
 const DROPPED = (path) => ['.cargo_vcs_info.json', 'Cargo.toml.orig', 'Cargo.lock'].includes(path) || path.startsWith('.github/');
 
@@ -83,18 +129,6 @@ function checkDuplicates(failures) {
   if (stale.length) console.log(`No longer duplicated, remove from ALLOWED: ${stale.join(', ')}`);
 }
 
-// windows-rs 0.101 makes #[implement] types Send + Sync; the patched webview2-com handler types only
-// meet that because they never leave the UI thread that created them (vendor/README.md, webview2-com
-// row). A downcast back to the Rust object hands safe code a ComObject it may move to, and drop on,
-// another thread, so no tracked Rust source may use one.
-function checkComDowncasts(failures) {
-  const grep = spawnSync('git', ['grep', '-nE', '\\bcast_object(_ref)?\\b', '--', '*.rs'], { cwd: ROOT, encoding: 'utf8' });
-  if (grep.status > 1) throw new Error(`git grep failed: ${grep.stderr}`);
-  for (const hit of grep.stdout.split('\n').filter(Boolean)) {
-    failures.push(`${hit.split(':').slice(0, 2).join(':')}: cast_object downcasts a COM object; the WebView2 handler types must not leave their UI thread`);
-  }
-}
-
 function checkUnusedPatches(failures) {
   const lock = readFileSync(join(ROOT, 'Cargo.lock'), 'utf8');
   const unused = lock.split(/^\[\[patch\.unused\]\]$/m).slice(1).map((block) => block.match(/^name = "([^"]+)"/m)?.[1]);
@@ -146,7 +180,7 @@ async function vendoredChanges(crates, failures) {
       execFileSync('tar', ['-xzf', archive, '-C', work]);
       const upstreamDir = join(work, `${name}-${version}`);
       const upstream = new Map(walk(upstreamDir).map((file) => [file, textDigest(readFileSync(join(upstreamDir, file)))]));
-      // Tracked files only: Android builds leave ignored output (android/.tauri) inside plugin copies.
+      // Compare tracked sources only. Local build output is outside the vendor manifest.
       const tracked = execFileSync('git', ['ls-files', '-z', '--', path], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
       const local = new Set(tracked.map((file) => relative(path, file)));
       for (const file of local) {
@@ -213,7 +247,6 @@ if (args[0] === '--pin') {
   const failures = [];
   checkDuplicates(failures);
   checkUnusedPatches(failures);
-  checkComDowncasts(failures);
   checkPins(await vendoredChanges(crates, failures), failures);
   if (failures.length) {
     console.error(`Dependency policy violations:\n${failures.join('\n')}`);

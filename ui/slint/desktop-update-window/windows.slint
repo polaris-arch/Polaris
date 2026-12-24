@@ -1,0 +1,32 @@
+import { DesktopUpdatePanel, UpdateModel, UpdateIntent, PopupInk } from "popup.slint";
+import { Palette as NativePalette } from "std-widgets.slint";
+export { UpdateModel, UpdateIntent, PopupInk }
+export component DesktopUpdateWindow inherits Window {
+    in property <UpdateModel> model;
+    in property <bool> dark;
+    in property <bool> follow-system-theme;
+    private property <bool> effective-dark: root.follow-system-theme
+        && NativePalette.color-scheme != ColorScheme.unknown
+        ? NativePalette.color-scheme == ColorScheme.dark
+        : root.dark;
+    in property <string> window-title;
+    title: root.window-title;
+    no-frame: true;
+    always-on-top: true;
+    resize-border-width: 0px;
+    callback intent(UpdateIntent);
+    forward-focus: panel;
+    panel := DesktopUpdatePanel {
+        width: parent.width;
+        height: parent.height;
+        model: root.model;
+        ink: root.effective-dark ? PopupInk.dark : PopupInk.light;
+        intent(action) => { root.intent(action); }
+    }
+}
+export { VpnAuthAction, VpnAuthField, VpnAuthInputKind, VpnAuthModel, SingBoxDashboard, DashboardFrame, DashboardAboutLink, DashboardAppearanceAction, DashboardAppearanceForm, DashboardServer, DashboardServerLabels, DashboardRow, DashboardDetail, DashboardEndpoint, DashboardPeer, DashboardToolResult, DashboardSample, DashboardTerminalModel, DashboardTerminalPalette, TerminalAction, TerminalMouseAction, TerminalMouseEvent, TerminalRow, TerminalRun, DashboardTerminalPreferencesModel, DashboardTerminalSwitcher, HomeModel } from "dashboard.slint";
+export { TrayFrame, TrayPresentation, TrayRow } from "tray.slint";
+export { TaildropAction, TaildropModel, TaildropRow } from "dashboard.slint";
+export { DashboardToolOutbound } from "dashboard.slint";
+export { DashboardCoreWarning } from "dashboard.slint";
+export { DashboardUsbDevice, DashboardUsbService } from "dashboard.slint";

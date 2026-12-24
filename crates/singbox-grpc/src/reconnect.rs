@@ -22,7 +22,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::time::Sleep;
-// **门面必须与本仓真实接了 sink 的那个一致**：`log` 由 `src-tauri/src/logging.rs` 用
+// **门面必须与本仓真实接了 sink 的那个一致**：`log` 由 `app/src/logging.rs` 用
 // `log::set_logger` 接到 stderr + 文件 + 内存环形缓冲。此前这里用的是 `tracing`，而全仓没有
 // 任何 `tracing-subscriber` / `set_global_default` ⇒ 下面这几行**恒为 no-op，输出去向为空**。
 // 代价不是抽象的：2026-08-05 那次 proto 字段号漂移（见 proto/started_service.proto 的
@@ -553,7 +553,7 @@ where
     /// （除非内部终止）。
     ///
     /// **为消费方而设**：本 crate 有 `futures_util` 作正式依赖，故此处能 `StreamExt::next`；而下游
-    /// src-tauri 的 `futures` 仅 dev-dependency（见 `runtime/stats.rs` 注），无法在生产代码里 `.next()`。
+    /// app 的 `futures` 仅 dev-dependency（见 `runtime/stats.rs` 注），无法在生产代码里 `.next()`。
     /// 暴露 `recv().await` 让其无需引 `futures` 即可逐帧消费（TS STATUS relay 用）。cancel-safe：内部状态
     /// 存于本结构体、不在返回的 future 里，`select!`/`timeout` 丢弃它只是停轮询，下次 `recv` 续上。
     pub async fn recv(&mut self) -> Option<T> {

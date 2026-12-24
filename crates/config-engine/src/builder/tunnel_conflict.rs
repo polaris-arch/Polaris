@@ -30,7 +30,7 @@
 //!
 //! [`emitted_conflict_criteria`] 从**本次发射给内核的那一份配置**里读回 FakeIP 段与 TUN 地址，
 //! 组网段走 [`mesh_forced_route_cidrs`]（它读不回来，见该函数文档的对照表）。
-//! 接线（后台探测腿 + warn 日志 + 只读 command）在 `src-tauri` 的
+//! 接线（后台探测腿 + warn 日志 + 只读 command）在 `app` 的
 //! `runtime::proxy::tunnel_conflict`。
 
 #![forbid(unsafe_code)]

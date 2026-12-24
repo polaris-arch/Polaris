@@ -106,7 +106,7 @@ pub fn build_log_config(input: &LogConfigInput, deps: &LogBuildDeps) -> LogConfi
 
 /// `LogLevel` → sing-box JSON 字符串（serde lowercase rename 的手动镜像）。
 ///
-/// 放宽到 `pub` 而不是让第二个调用方另写一份映射：测速临时核（`src-tauri` 的
+/// 放宽到 `pub` 而不是让第二个调用方另写一份映射：测速临时核（`app` 的
 /// `commands::speedtest::temp_core_log_level`）要下发的是**同一个** sing-box `log.level` 字段，
 /// 两份映射一旦漂移，表现是「主核按用户档记日志、临时核记的是另一档」而两边都「能跑」。
 #[must_use]

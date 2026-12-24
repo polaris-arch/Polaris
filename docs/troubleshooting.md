@@ -10,19 +10,14 @@
 
 只从 [GitHub Releases](https://github.com/polaris-arch/Polaris/releases) 获取安装包；如有 `SHA256SUMS`，先核对文件摘要。若来源或完整性无法确认，请勿继续。macOS 安装受阻时，见 [README 的首次安装说明](../README.md#macos-首次安装)。
 
-## 排障：界面白屏 / 花屏 / GPU 进程反复崩溃
+## 桌面窗口空白或显示异常
 
-多见于 NVIDIA 专有驱动、虚拟机（QEMU 虚拟显卡）、远程桌面（xrdp）等无正常硬件加速的环境 ——
-webview 的合成层出不了帧，但**代理内核本身不受影响**（照常运行/转发）。
+打开 **设置 → 显示 → 图形兼容**。每次只改一项，完全退出 Polaris 后重新打开。
 
-**界面还能操作**（偶发白屏 / 花屏，重开窗后能进 UI）→ 设置 → 显示 → 「图形兼容」→ 关掉「硬件加速」→
-重启 Polaris。（该块在 macOS 不显示：WKWebView 没有受支持的禁 GPU 开关。）
+- **Linux 和 Windows** 可关闭「硬件加速」，让 Skia 使用软件渲染。
+- **macOS 和支持 Mica 的 Windows 11** 可关闭「窗口特效」，检查纯色背景下是否仍有异常。
 
-**界面完全打不开**（从头到尾一片空白，点不到设置）→ 下面两条路都**不需要界面配合**：
-
-### ① 直接编辑 config.json
-
-关掉 Polaris，在配置文件顶层加 `"hardwareAcceleration": false`，再启动：
+**如果窗口无法操作**，先退出 Polaris，备份现有的 `config.json`。在文件最外层设置 `"hardwareAcceleration": false` 或 `"windowEffects": false`，按平台选择对应项，保留其他内容。
 
 | 平台 | 路径 |
 |---|---|
@@ -30,46 +25,11 @@ webview 的合成层出不了帧，但**代理内核本身不受影响**（照�
 | Windows | `%APPDATA%\com.polarisarch.polaris\polaris\config.json` |
 | macOS | `~/Library/Application Support/com.polarisarch.polaris/polaris/config.json` |
 
-```json
-{
-  "hardwareAcceleration": false
-}
-```
-
-配置读取刻意做成容错第一：文件损坏 / 字段类型不对一律回落「默认开」，不会因为这个键写坏而启动失败
-（判定见 `src-tauri/src/graphics_compat.rs`，建窗前直读原文本，不依赖 store 装配成功）。
-
-### ② 平台环境变量（一次性试跑，不改配置）
-
-这些变量由 WebKitGTK / WebView2 **原生读取，不需要应用配合**，适合一次性试跑。
-
-**Linux**：Polaris 刻意不覆盖你已设的同名变量，排障时的临时实验不会被应用打断。
-
-```bash
-# Linux（WebKitGTK）—— DMABUF 用于定位 NVIDIA 白屏，COMPOSITING 用于定位调整窗口大小时的崩溃
-WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 polaris
-```
-
-```powershell
-# Windows（WebView2）
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--disable-gpu"; .\Polaris.exe
-```
-
-**Windows**：**以管理员身份运行 Polaris 时，WebView2 会忽略这个环境变量**
-（[微软文档](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security#for-an-elevated-host-app-use-appropriate-override-flags)）。
-需要持久生效，或需要以管理员身份运行时，改用 ① 的配置项——它经 WebView2 API 下发，两种运行方式都生效。
-
-macOS 无对应开关（WKWebView 未提供公开 API，WebKit #26651 长期未实现），故 `hardwareAcceleration`
-在 mac 上是 no-op（应用会如实记一条 警告日志）。mac 上遇到白屏请提 issue 并附日志：
-`~/Library/Application Support/com.polarisarch.polaris/polaris/logs/`（Linux 为 `~/.config/...`、Windows 为
-`%APPDATA%\...` 下的同名 `logs/` 目录）。
-
-> 两处开关是同一个键：`hardwareAcceleration`（正向语义，默认 `true`=开）。改动均需**整个应用重启**才生效
-> —— 环境变量只在 webview 创建那一刻被读取。
+Linux 如使用绝对路径的 `XDG_CONFIG_HOME`，请用它代替 `~/.config`。问题仍在时，可查看配置文件同目录下的 `logs/`。
 
 ## 配套内核与助手状态
 
-「设置 › Helper」只读显示本版本选定的内核版本、CoreID、源码身份和安装状态。未安装时使用安装/更新操作；内容核验失败时使用修复。随包内容不符需要重新安装 Polaris，不能通过上传另一份内核或手改清单解决。
+「设置 → 助手」只读显示本版本选定的内核版本、CoreID、源码身份和安装状态。未安装时使用安装/更新操作；内容核验失败时使用修复。随包内容不符需要重新安装 Polaris，不能通过上传另一份内核或手改清单解决。
 
 安装事务发现其他用户的活跃核或无法确认旧助手空槽时会延期，不会替你停止该连接。先由核的属主正常断开；必要的管理员维护窗口由管理员安排，再重试安装。原生状态未知时继续保留文件和进程归属。较新兼容助手的构建身份与随包助手不同可以是正常状态；运行核版本首行只供诊断，不作为 CoreID 核验依据。
 

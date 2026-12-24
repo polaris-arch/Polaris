@@ -123,7 +123,7 @@ mod proto_wire_check {
         /// manifest 声明、盘上没有：开发机只拉一份是常态，打包腿上则是 fetch 失败。
         pub missing: Vec<String>,
         /// 盘上有 sing-box 二进制、manifest 里却没有对应平台 —— **孤儿核**。
-        /// 它会被 tauri 的 resources 照样打进包，却不在任何一道逐平台门的覆盖轴上。
+        /// 这些文件不在清单的核验范围内。
         pub orphans: Vec<String>,
     }
 
@@ -505,7 +505,7 @@ mod proto_wire_check {
                 format!("vendored proto 里找不到 `message {seg}`（对拍名 `{message}`）")
             })?;
         }
-        fields_from_block(&body, message)
+        fields_from_block(&body)
     }
 
     /// 取 `header` 那一行之后、到与之配对的 `}` 之前的全部行（不含首尾两行本身）。
@@ -528,7 +528,7 @@ mod proto_wire_check {
     }
 
     /// 一个 message 块体 → `字段名 → 字段号`。嵌套 message/enum 跳过，oneof 字段保留。
-    fn fields_from_block(body: &[&str], message: &str) -> Result<BTreeMap<String, u32>, String> {
+    fn fields_from_block(body: &[&str]) -> Result<BTreeMap<String, u32>, String> {
         let mut out = BTreeMap::new();
         let mut skip_depth = 0usize;
         let mut oneof_depth = 0usize;
@@ -573,9 +573,8 @@ mod proto_wire_check {
                 .map_err(|_| format!("字段号不是数字：{code}"))?;
             out.insert(tok[tok.len() - 3].to_string(), num);
         }
-        if out.is_empty() {
-            return Err(format!("`message {message}` 里一个字段都没解出来"));
-        }
+        // Marker messages such as TailscaleSSHReady have no fields. The caller
+        // has already found the declaration and still requires its descriptor.
         Ok(out)
     }
 
@@ -678,9 +677,23 @@ mod proto_wire_check {
     pub const CHECKED_SYMBOLS: &[(SymbolKind, &str)] = &[
         (SymbolKind::Message, "ClashMode"),
         (SymbolKind::Message, "ClashModeStatus"),
+        (SymbolKind::Message, "SetGroupExpandRequest"),
+        (SymbolKind::Message, "Group"),
         (SymbolKind::Message, "TailscaleEndpointStatus"),
         (SymbolKind::Message, "TailscaleUserGroup"),
         (SymbolKind::Message, "TailscalePeer"),
+        (SymbolKind::Message, "TailscalePingRequest"),
+        (SymbolKind::Message, "TailscalePingResponse"),
+        (SymbolKind::Message, "TailscaleSSHClientMessage"),
+        (SymbolKind::Message, "TailscaleSSHStart"),
+        (SymbolKind::Message, "TailscaleSSHInput"),
+        (SymbolKind::Message, "TailscaleSSHResize"),
+        (SymbolKind::Message, "TailscaleSSHServerMessage"),
+        (SymbolKind::Message, "TailscaleSSHAuthBanner"),
+        (SymbolKind::Message, "TailscaleSSHReady"),
+        (SymbolKind::Message, "TailscaleSSHOutput"),
+        (SymbolKind::Message, "TailscaleSSHExit"),
+        (SymbolKind::Message, "TailscaleSSHError"),
         (SymbolKind::Message, "OpenConnectStatusUpdate"),
         (SymbolKind::Message, "OpenConnectEndpointStatus"),
         (SymbolKind::Message, "OpenConnectTunnelInfo"),
@@ -701,6 +714,24 @@ mod proto_wire_check {
         (SymbolKind::Message, "OpenVPNChallenge"),
         (SymbolKind::Message, "OpenVPNChallengeSubmission"),
         (SymbolKind::Message, "OpenVPNChallengeCancel"),
+        (SymbolKind::Message, "OutboundList"),
+        (SymbolKind::Message, "NetworkQualityTestRequest"),
+        (SymbolKind::Message, "NetworkQualityTestProgress"),
+        (SymbolKind::Message, "STUNTestRequest"),
+        (SymbolKind::Message, "STUNTestProgress"),
+        (SymbolKind::Message, "GroupItem"),
+        (SymbolKind::Message, "Version"),
+        (SymbolKind::Message, "ServiceStatus"),
+        (SymbolKind::Message, "StartedAt"),
+        (SymbolKind::Message, "DeprecatedWarnings"),
+        (SymbolKind::Message, "DeprecatedWarning"),
+        (SymbolKind::Message, "USBIPServerStatusUpdate"),
+        (SymbolKind::Message, "USBIPServerStatus"),
+        (SymbolKind::Message, "USBSharedDevice"),
+        (SymbolKind::Message, "USBDeviceDescriptor"),
+        (SymbolKind::Message, "USBInterface"),
+        (SymbolKind::Enum, "USBDeviceState"),
+        (SymbolKind::Enum, "USBBackend"),
         (SymbolKind::Message, "DefaultLogLevel"),
         (SymbolKind::Enum, "LogLevel"),
         (SymbolKind::Message, "Log"),

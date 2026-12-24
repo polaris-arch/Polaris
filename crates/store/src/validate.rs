@@ -498,33 +498,39 @@ pub(crate) fn validate_raw_network_profile_ssids(value: &Value) -> Result<(), cr
 }
 
 pub(crate) fn validate_raw_mesh_inbound_policies(value: &Value) -> Result<(), crate::StoreError> {
-    use polaris_config_engine::user_config::server_config::{
-        mesh_inbound_policy_shape_ok, validate_mesh_inbound_policy, ServerConfig,
-    };
     for server in value
         .get("servers")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
     {
-        let Some(raw_policy) = server.get("meshInboundPolicy") else {
-            continue;
-        };
-        if !mesh_inbound_policy_shape_ok(raw_policy) {
-            return Err(crate::StoreError::validation(
-                "meshInboundPolicy: invalid shape",
-            ));
-        }
-        let typed: ServerConfig = serde_json::from_value(server.clone())
-            .map_err(|_| crate::StoreError::validation("meshInboundPolicy: invalid shape"))?;
-        if typed.mesh_inbound_policy.is_none() {
-            return Err(crate::StoreError::validation(
-                "meshInboundPolicy: null is not a policy",
-            ));
-        }
-        validate_mesh_inbound_policy(&typed).map_err(crate::StoreError::validation)?;
+        validate_raw_mesh_inbound_policy(server)?;
     }
     Ok(())
+}
+
+/// Validate a node edit before the load-time sanitizer can replace a malformed
+/// inbound policy with its fail-closed default.
+pub fn validate_raw_mesh_inbound_policy(server: &Value) -> Result<(), crate::StoreError> {
+    use polaris_config_engine::user_config::server_config::{
+        mesh_inbound_policy_shape_ok, validate_mesh_inbound_policy, ServerConfig,
+    };
+    let Some(raw_policy) = server.get("meshInboundPolicy") else {
+        return Ok(());
+    };
+    if !mesh_inbound_policy_shape_ok(raw_policy) {
+        return Err(crate::StoreError::validation(
+            "meshInboundPolicy: invalid shape",
+        ));
+    }
+    let typed: ServerConfig = serde_json::from_value(server.clone())
+        .map_err(|_| crate::StoreError::validation("meshInboundPolicy: invalid shape"))?;
+    if typed.mesh_inbound_policy.is_none() {
+        return Err(crate::StoreError::validation(
+            "meshInboundPolicy: null is not a policy",
+        ));
+    }
+    validate_mesh_inbound_policy(&typed).map_err(crate::StoreError::validation)
 }
 
 /// Validate pin constraints before sanitization; never turn malformed security

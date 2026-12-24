@@ -45,7 +45,7 @@ windows-sys = { version = "0.101", features = [
 [features]
 # test-utils = 把 MockStream（纯内存 ConnectionStream 替身）暴露给下游 crate 的 cfg(test)。
 # 理由同 polaris-updater/Cargo.toml 的同名 feature：`test` cfg 不跨 crate 传播。
-# 只由 src-tauri 的 [dev-dependencies] 打开；resolver = "2" 下不进 `cargo build` / 打包。
+# 只由 app 的 [dev-dependencies] 打开；resolver = "2" 下不进 `cargo build` / 打包。
 test-utils = []
 
 [dev-dependencies]

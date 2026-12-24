@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+use polaris_helper_proto::Platform;
+
 /// MAC（EUI-48）合法 —— 对齐 Go net.ParseMAC 三种 6-octet 写法：
 /// 冒号 `00:11:22:33:44:55` / 连字符 `00-11-22-33-44-55` / Cisco 点分 `0011.2233.4455`。
 /// 大小写不敏感。拒无分隔符/段数位数错/非 hex/混用分隔符。
@@ -109,10 +111,11 @@ pub fn is_valid_neighbor_domain(value: Option<&str>) -> bool {
 /// 当前平台是否支持 source_mac_address/source_hostname（route+DNS rule）。
 /// 内核仅 Linux/macOS。win32 不支持（neighbor_resolver 无 windows 实现）。
 pub fn is_source_device_match_supported(platform: &str) -> bool {
-    matches!(
-        platform.to_ascii_lowercase().as_str(),
-        "linux" | "darwin" | "macos"
-    )
+    supports_source_device_match(Platform::parse(&platform.to_ascii_lowercase()))
+}
+
+pub fn supports_source_device_match(platform: Platform) -> bool {
+    matches!(platform, Platform::Linux | Platform::Mac)
 }
 
 /// 当前平台是否支持 TUN include/exclude_mac_address。

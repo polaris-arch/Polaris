@@ -73,7 +73,7 @@
 //! // ① 宏（零样板）：`env!` 在**调用方 crate** 编译时求值 ⇒ 拿到调用方的 CARGO_MANIFEST_DIR
 //! let src = polaris_source_probe::crate_source!("tray.rs");
 //!
-//! // ② 本 crate 里包一层薄 wrapper（src-tauri 走这条，见 `test_support.rs`）
+//! // ② 本 crate 里包一层薄 wrapper（app 走这条，见 `test_support.rs`）
 //! pub(crate) fn crate_source(rel: &str) -> String {
 //!     polaris_source_probe::crate_source_in(env!("CARGO_MANIFEST_DIR"), rel)
 //! }
@@ -128,7 +128,7 @@ fn read(path: &Path, what: &str) -> String {
 
 /// 从 `manifest_dir` 逐层上溯，找持有 `[workspace]` 的 `Cargo.toml` 所在目录。
 ///
-/// 不写死 `../..`：`src-tauri` 与 `crates/*` 到仓库根的层数不同，写死就等于给每个调用方
+/// 不写死 `../..`：`app` 与 `crates/*` 到仓库根的层数不同，写死就等于给每个调用方
 /// 一次数错的机会（又一个会动的锚点）。
 pub fn workspace_root_from(manifest_dir: impl AsRef<Path>) -> PathBuf {
     let start = manifest_dir.as_ref();
@@ -157,7 +157,7 @@ pub fn crate_source_in(manifest_dir: impl AsRef<Path>, rel: &str) -> String {
     read(&path, "crate_source")
 }
 
-/// `<manifest_dir>/<rel>` 的全文（crate 根下的非源码：`Cargo.toml` / `tauri.conf.json` /
+/// `<manifest_dir>/<rel>` 的全文（crate 根下的非源码：`Cargo.toml` / `product.json` /
 /// `capabilities/*.json`）。取代 `include_str!("../Cargo.toml")` 这一形。
 pub fn crate_file_in(manifest_dir: impl AsRef<Path>, rel: &str) -> String {
     let path = resolve(manifest_dir.as_ref(), rel, "crate_file");
@@ -443,6 +443,43 @@ pub fn repo_dir_files_in(
          基于它的循环体一次都不会执行、断言恒真。",
         dir.display()
     );
+    files
+}
+
+/// Production Rust sources for configuration scans. Test-only files and an
+/// inline tests module at the end of a source file cannot publish a setting.
+pub fn repo_rust_sources_in(
+    manifest_dir: impl AsRef<Path>,
+    dir_rel: &str,
+) -> Vec<(String, String)> {
+    let mut files = repo_dir_files_in(manifest_dir, dir_rel, "rs");
+    files.retain(|(path, _)| {
+        path.contains("/src/") && !path.contains("/tests/") && !path.ends_with("/tests.rs")
+    });
+    const TESTS: &str = "\n#[cfg(test)]\nmod tests {";
+    for (_, source) in &mut files {
+        if !source.contains(TESTS) {
+            continue;
+        }
+        let code = mask_comments_and_strings(source);
+        if let Some((before, body)) = code.rsplit_once(TESTS) {
+            // Never discard production items following the test module.
+            let mut depth = 1;
+            for (at, byte) in body.bytes().enumerate() {
+                match byte {
+                    b'{' => depth += 1,
+                    b'}' => depth -= 1,
+                    _ => continue,
+                }
+                if depth == 0 {
+                    if body[at + 1..].trim().is_empty() {
+                        source.truncate(before.len());
+                    }
+                    break;
+                }
+            }
+        }
+    }
     files
 }
 

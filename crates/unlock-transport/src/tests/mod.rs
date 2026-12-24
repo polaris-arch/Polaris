@@ -260,14 +260,14 @@ fn wreq_is_declared_only_by_this_crate() {
     // 都不需要伪装，也不该承担 BoringSSL 构建链与模板漂移的风险）。
     //
     // 独立 crate 只是让泄漏「需要显式改 Cargo.toml」；本门让它**直接转红**。
-    // 变异验证：给 `src-tauri/Cargo.toml` 加一行 `wreq = "5"` → 本门转红。
+    // 变异验证：给 `app/Cargo.toml` 加一行 `wreq = "5"` → 本门转红。
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(|p| p.parent())
         .expect("定位 workspace 根")
         .to_path_buf();
 
-    let mut manifests = vec![root.join("src-tauri/Cargo.toml")];
+    let mut manifests = vec![root.join("app/Cargo.toml")];
     for entry in std::fs::read_dir(root.join("crates")).expect("读 crates/") {
         let dir = entry.expect("目录项").path();
         let m = dir.join("Cargo.toml");

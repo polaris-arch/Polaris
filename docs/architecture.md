@@ -1,54 +1,56 @@
 # Polaris 当前架构与责任边界
 
-本文描述当前代码的实际组成，不是理想化蓝图。判断架构是否闭环时，必须同时核对生产调用路径、
-跨进程契约、运行态事务和可重现的验收证据。单有类型、函数或 UI 入口不等于功能已经接线。
+这份文档描述当前分支的源码。窗口、权限、VPN 和系统菜单由各平台负责。应用界面使用 [Slint 与 Skia](../ui/slint/README.md)，业务状态统一由 Rust 的 `AppRuntime` 管理。
 
 ## 系统分层
 
+| 平台 | 应用入口 | 系统职责 |
+|---|---|---|
+| Windows、macOS、Linux | [桌面宿主](../app/src/slint_host/desktop.rs) | 主实例持有租约。再次启动只唤回主窗口。三端分别对接系统菜单、托盘与通知。 |
+| Android | [PolarisNativeActivity](../app/mobile/android/app/src/main/java/com/polaris2/app/PolarisNativeActivity.kt) 连接 [Rust 界面](../app/src/android_ui.rs) | Kotlin 负责权限、窗口几何、VpnService、通知与快捷入口。 |
+| iOS、iPadOS | [UIKit 场景](../app/mobile/apple/polaris_iOS/PolarisSceneDelegate.swift) 连接 [Slint 绘制表面](../app/src/slint_ios.rs) | UIKit 管理导航、输入和安全区。PacketTunnel 承载隧道，QuickControls 提供快捷操作。 |
+
 ```text
-React 页面 / 对话框 / 托盘浮层
-        │  Zustand 暂存态与展示投影
-        ▼
-ui/src/ipc + contracts + domain
-        │  稳定 command/event/error-code 契约
-        ▼
-Tauri command adapter
-        │  参数校验、权限边界、事件转发
-        ▼
-AppRuntime / ProxyRuntime 编排层
-        │  generation、事务、取消、超时、运行核快照
-        ▼
-domain crates / 三平台 helper / sing-box sidecar
+Slint 页面、弹窗和面板   ← Skia 绘制，原生宿主提供窗口与输入
+     │ 操作     ↑ 视图数据
+     ▼          │
+Rust 宿主和命令适配层    ↔ 系统权限、菜单、生命周期和平台服务
+     │          ↑
+     ▼          │
+AppRuntime / ProxyRuntime
+     │ 配置、代次、取消和运行快照
+     ▼
+领域模块、桌面提权助手、桌面 Core 或移动 VPN 服务
 ```
 
-| 层 | 责任 | 不应承担的事 |
+| 层 | 责任 | 边界 |
 |---|---|---|
-| `ui/src/components` | 交互与可见状态 | 配置生成、路由真值、后端错误文本解析 |
-| `ui/src/store` | 磁盘快照、暂存意图、运行快照的前端投影 | 跨窗口的权威运行态 |
-| `ui/src/domain` | 纯展示派生与稳定码映射 | OS 调用或网络 side effect |
-| `src-tauri/src/commands` | IPC adapter；校验后委托负责模块| 重复实现 runtime/domain 逻辑 |
-| `src-tauri/src/runtime` | 跨 crate 编排、长期任务、运行核事务 | 协议字段的第二份真值 |
-| `crates/config-engine` | `UserConfig` 转 sing-box 配置的唯一生成器 | UI 状态 |
-| `crates/system-integration` | 系统代理、DNS、路由和网卡的平台语义 | App 生命周期决策 |
-| `crates/helper*` | 最小特权协议与三平台 daemon | 不受限的任意命令执行 |
-| `crates/core-supervisor` | 进程、世代、就绪与崩溃恢复原语 | UI 提示策略 |
+| `ui/slint/` | 正式界面、共享组件及交互测试 | 只持有展示与交互所需的局部状态 |
+| `ui/src/` | 翻译、旗帜及契约样本 | 作为构建和测试输入，颜色与间距由 [Slint 设计系统](../ui/slint/design-system/README.md) 定义 |
+| `app/src/slint_host` | 绑定页面动作并向 Slint 投影视图数据 | 复用当前运行时的业务状态和订阅 |
+| `app/src/slint_extras` | 桌面托盘、更新窗和应用内 Dashboard | Core 另有独立的浏览器面板 |
+| `app/src/commands` | 校验参数并委托负责模块 | 避免重复实现业务规则 |
+| `app/src/runtime` | 跨模块编排、长期任务与运行事务 | 复用领域模块定义的配置和协议字段 |
+| `crates/config-engine` | 将 `UserConfig` 转为 sing-box 配置 | 输入为已校验的配置 |
+| `crates/system-integration` | 系统代理、DNS、路由和网卡操作 | 生命周期由应用运行时管理 |
+| `crates/helper*` | 桌面特权操作 | 只执行协议定义的授权操作 |
+| `crates/core-supervisor` | 进程代次、就绪和崩溃恢复 | 由宿主解释状态并展示给用户 |
+
+## 桌面辅助窗口
+
+Windows 和 macOS 的托盘点击打开同一张 [Slint 卡片](../ui/slint/desktop-update-window/tray.slint)。Linux 的原生菜单也能打开这张卡片。三端共用[分组和选择逻辑](../app/src/app_tray.rs)。自建、组网和各个订阅分别按首页偏好排序，每组最多显示 200 个节点。完整列表可在主窗口查看。
+
+启动检查、托盘和设置共享[更新窗口](../app/src/slint_extras/update_popup.rs)。[应用内 Dashboard](../app/src/slint_extras/dashboard.rs) 使用原生窗口。Core 提供的独立浏览器面板有自己的资源目录和访问入口，桌面包仍需携带这份资源。
 
 ## 配置事务
 
-Polaris 存在三个不可混同的真值：
+| 阶段 | 判断依据 |
+|---|---|
+| 编辑中 | 编辑器保存尚未提交的改动。取消时放弃草稿。 |
+| 已保存 | 配置成功写入磁盘，作为下次启动的输入。 |
+| 运行中 | 运行快照反映 Core 确认应用的配置、节点和出口。 |
 
-1. **staged**：用户尚未保存的编辑意图，只在 renderer 内存中。
-2. **committed**：已原子写入磁盘的 `UserConfig`，是下次起核的输入。
-3. **running snapshot**：当前 sing-box 真正吃到的配置与节点集。
-
-```text
-编辑 ──► staged ──保存──► committed ──应用/重启──► running snapshot
-                    │                         │
-                    └─重置可撤销              └─待应用差集可见
-```
-
-删除节点、订阅刷新淘汰节点和资源删除都不能在编辑瞬间破坏运行核。只有应用事务才提交不可逆的运行态
-变化。selector 热切只适用于新旧运行配置都存在且不需重建 outbound 的情形；其余变化走受控重启。
+切换到运行配置中已有的节点时可以通过 selector 热切。其他修改按变更类型走热应用、待确认或受控重建。保存成功、Core 接受变更、实际流量命中规则需要分别核实。
 
 ## 代理运行时
 
@@ -110,12 +112,8 @@ helper v1 的安全承诺明确以“同一登录账户可信”为边界：toke
 若未来需要抵抗已经取得同账户执行权的恶意进程，必须验证签名 app identity，并由 helper 生成/封存完整
 config/resource closure；`canonicalize` 或只暂存主 JSON 都不能建立这条新边界。
 
-跨 IPC 的 `message`/`detail` 是可脱敏日志诊断，不是 UI 文案。用户可见错误只按稳定码映射到 locale；
-未知/缺码使用通用本地化失败句或无 reason 终态，不显示路径、PID、命令、OS 原文或内核 stderr。
-
-WebView 生产 CSP 的脚本源仅为 `self`，不允许 inline script 或 `unsafe-eval`；Tauri IPC 与本地图标 scheme
-单独列入 connect/img 白名单。原生 host 注入与页面脚本执行是两条边界，不能用放宽页面 CSP 解决原生菜单、
-托盘或窗口健康检查。
+跨进程返回的 `message` 和 `detail` 供脱敏诊断。用户可见错误按稳定错误码选择本地化文案。
+未知错误显示通用失败信息，避免透出路径、PID、命令、系统原文或内核输出。
 
 ## 大文件判定准则
 
@@ -126,41 +124,16 @@ WebView 生产 CSP 的脚本源仅为 `self`，不允许 inline script 或 `unsa
 3. 拆分后不需要反向暴露大量内部状态或制造循环依赖；
 4. 行为门能证明等价，而不是只有源码字符门。
 
-`main.rs`、`commands/{misc,rules,updater}.rs`、`NodesScreen` 与 `ProxyRuntime` 中的上述负责模块已按此准则拆分。
-`ProxyRuntime` 根文件仍然较长，但剩余主体是真实跨域事务及相关并发测试；为压缩 LOC 强拆会改变
-`switch_serial`、start commit/stop reset 或 helper/marker 等待边界，不应仅为缩短文件而调整。
-
-设置更新页按职责拆分：`SettingsUpdate` 只编排卡片与共享设置，`use-app-update` / `AppUpdateCard`
-拥有应用更新状态机和呈现，`CoreInfoCard` 只读展示内核信息（现役版本、配套版本、补丁集标识）。
-内核随应用安装包发布，应用内不提供更新、上传或回滚内核的入口。下载进度订阅与安装期包快照仍由
-`use-app-update` 持有，不把异步事务重新散回页面组件。
-App 更新通道的前端归一化位于 `domain/app-update-channel`，宿主侧候选策略位于
-`commands/updater/app_update_policy`；两者只解释持久配置，下载、校验和安装仍统一由应用更新模块处理。
-
-`settings-dns-logic.ts` 只持有 DNS spec 解析、IP/端口校验、race 池额度与稳定 ID 对账、FakeIP 风险判定和
-默认值归一化；它不依赖 React、IPC、store 或配置写入。`SettingsDns` 保留草稿、effect、i18n 预设、确认弹窗
-和一次性 `update` 事务，纯逻辑与页面副作用没有第二份实现。
+以应用更新为例，`slint_extras/update_popup.rs` 负责窗口和交互，
+`runtime/updater.rs` 负责更新事务与弹窗会话。内核随安装包交付。下载、校验和安装复用同一个更新流程。
 
 ## 命名与兼容边界
 
-仓库内部路径按模块职责统一：React 业务模块（包括组件族）使用 `PascalCase.tsx`，普通 TypeScript 模块、
-hook 与目录使用 `kebab-case`，Rust 文件与内部函数使用 `snake_case`；`main.tsx` 与 `index.tsx` 仅作为工具链
-入口和目录聚合入口保留生态固定名。组件测试跟随 `ComponentName[.behavior].test.tsx`，跨模块行为测试使用
-`kebab-case.test.ts`。TypeScript 函数与方法使用 `camelCase`、React 组件和类型使用 `PascalCase`、常量使用
-`UPPER_SNAKE_CASE`；Rust 的对应命名由编译器 lint 与严格 Clippy 门共同守卫。
-
-大小写与路径一致性由 TypeScript 的 `forceConsistentCasingInFileNames`、`file-naming.test.ts` 和三平台构建共同
-守卫；该契约也拒绝新增带下划线的内部 TypeScript 命名函数。命名治理不覆盖外部契约：Tauri command、
-事件名、serde/JSON 配置键、helper wire command、C ABI、
-BCP-47 locale、NSIS/Tauri 固定资源名均保持其协议或工具规定的拼写；此类名称只能通过兼容迁移单独变更。
+Rust 模块和函数使用 `snake_case`。系统组件名、Swift 与 JNI 接口、配置字段、错误码、
+本地化键和安装器资源名按各自协议保留。当前应用代码位于 `app/`，Android 和 Apple 工程分别位于 `app/mobile/android/` 和 `app/mobile/apple/`。
 
 ## 验证分层
 
-- 纯逻辑与契约：单元测试、golden config、Rust/TypeScript 字段对账、IPC 定义/注册/调用三方对账。
-- 目标平台：三平台 `fmt + clippy + build + test` 与打包契约。
-- 系统级行为：System/TUN/Manual、helper、DNS/路由、强杀恢复、安装升级卸载和网卡路由切换只能由
-  对应平台同一候选 SHA 的真机验证。
-
-默认 ignored 不是免测：不改宿主网络的项目应改为自动化；需要真实内核、接口或网络的项目必须显式提供
-前置条件并实际执行；会改写系统代理、DNS、路由或特权 helper 的项目保留 live gate，并记录基线、回滚和
-实际执行证据。
+- [无窗口检查](../ui/slint/TOOLCHAIN.md)覆盖 Slint 组件、Rust 模型和操作回调。
+- [构建和打包检查](build-and-package.md)核对依赖、原生入口、内核来源和随包资源。
+- 安装、升级、卸载、窗口行为及网络接管需要核对对应平台的实际行为。执行会更改网络状态的测试前记录原状，结束后核对恢复结果。

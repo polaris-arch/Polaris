@@ -1,0 +1,61 @@
+{
+  "dev_commit": "1964c385bdae9e1d159bddef2051531254289c12",
+  "sources": {
+    "palette": {
+      "path": "ui/src/update-popup/style.css",
+      "git_blob": "33afa19cfee68e2b472e546c8eaa363944c27be7",
+      "lines": "17–71"
+    },
+    "geometry": {
+      "path": "crates/updater/src/popup.rs",
+      "git_blob": "65c20cd150bd9cd297689da605aff7c41e2dcb26",
+      "lines": "43–61"
+    }
+  },
+  "palette": {
+    "dark": {
+      "surface": "131a22",
+      "text": "eef1f5",
+      "text-dim": "c4cbd4",
+      "accent": "7ebbff",
+      "action-hover": "9ecbff",
+      "action-pressed": "6fabee",
+      "on-accent": "0d151e",
+      "badge-accent": "99c9ff",
+      "badge-surface": "172c42",
+      "err": "fdb0b0",
+      "border": "38414b",
+      "control-edge": "828e9c",
+      "ring": "96c7ff",
+      "hover": "1d252d",
+      "track": "28323c"
+    },
+    "light": {
+      "surface": "fcfdff",
+      "text": "18212b",
+      "text-dim": "3d4854",
+      "accent": "0062b2",
+      "action-hover": "00559c",
+      "action-pressed": "004884",
+      "on-accent": "ffffff",
+      "badge-accent": "005297",
+      "badge-surface": "e2efff",
+      "err": "940f29",
+      "border": "c7d0da",
+      "control-edge": "677380",
+      "ring": "006ec6",
+      "hover": "e7ecf2",
+      "track": "d9e0e9"
+    }
+  },
+  "geometry": {
+    "width": 380,
+    "height_by_phase": {
+      "remind": 184,
+      "error": 152,
+      "progress": 116,
+      "done": 116,
+      "noupdate": 116
+    }
+  }
+}

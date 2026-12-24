@@ -1,7 +1,7 @@
 # Weekly dependency watch. Vendored crates (vendor/, see vendor/README.md) no longer move with
 # `cargo update`, and `cargo audit` skips path packages, so this job (1) fails when a vendored crate
 # has a newer release in the same version line, (2) audits Cargo.lock with vendored crates restored
-# to their crates.io identity, and (3) audits the UI lockfile.
+# to their crates.io identity, and (3) audits the scripts lockfile.
 name: Dependency watch
 
 on:
@@ -44,5 +44,4 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm install --global "$(node -p "require('./ui/package.json').packageManager")"
-          pnpm --dir ui audit --audit-level moderate
+          npx --yes "$(node -p "require('./scripts/package.json').packageManager")" --dir scripts audit --audit-level moderate

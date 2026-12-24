@@ -92,6 +92,11 @@ fn node_spec_whitespace(c: char) -> bool {
     matches!(c, '\u{0009}'..='\u{000d}' | '\u{0020}' | '\u{0085}' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
 }
 
+/// The editor and planner use the same Unicode boundary for a custom address.
+pub fn trim_custom_upstream_spec(spec: &str) -> &str {
+    spec.trim_matches(node_spec_whitespace)
+}
+
 /// 自定义上游必须是纯 IP；HTTPS / TLS 为 Tier1，UDP 为 Tier2。
 /// 不接受凭据、SNI、CA、TLS 路径或 authority 尾串。通用 DNS 地址模型保持不变。
 #[must_use]
@@ -99,7 +104,7 @@ pub fn parse_custom_upstream(c: &CustomDnsUpstream) -> Option<ResolveUpstream> {
     if c.id.is_empty() || c.spec.is_empty() {
         return None;
     }
-    let spec = c.spec.trim_matches(node_spec_whitespace);
+    let spec = trim_custom_upstream_spec(&c.spec);
     let authority = spec
         .split_once("://")
         .map_or(spec, |(_, rest)| rest.split('/').next().unwrap_or(""));

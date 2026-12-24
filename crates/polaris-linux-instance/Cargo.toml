@@ -1,0 +1,12 @@
+[package]
+name = "polaris-linux-instance"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "6.2", default-features = false, features = ["default-rt", "service"] }
+
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }

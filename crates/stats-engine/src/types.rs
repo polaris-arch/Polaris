@@ -107,6 +107,21 @@ pub struct ConnectionMetadata {
     pub process_path: Option<String>,
 }
 
+/// Additional fields from the same management connection frame. They
+/// are private to native presentation and excluded from legacy JSON.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NativeConnectionDetail {
+    pub inbound: Option<String>,
+    pub ip_version: Option<i32>,
+    pub protocol: Option<String>,
+    pub user: Option<String>,
+    pub from_outbound: Option<String>,
+    pub outbound: Option<String>,
+    pub outbound_type: Option<String>,
+    pub process_id: Option<u32>,
+    pub process_user: Option<String>,
+}
+
 /// 单条连接（main 裁剪后子集）。1:1 `ConnectionEntry`（runtime.ts:94）。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectionEntry {
@@ -120,6 +135,8 @@ pub struct ConnectionEntry {
     pub rule_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<ConnectionMetadata>,
+    #[serde(skip)]
+    pub native_detail: Option<std::sync::Arc<NativeConnectionDetail>>,
     /// 累计上行字节（Connection.uplinkTotal）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upload: Option<u64>,

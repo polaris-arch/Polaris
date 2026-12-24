@@ -1,0 +1,19 @@
+// Presentational snapshot only; the runtime owns topology, generation,
+// current-query confirmation, redaction, and stable host/outbound keys.
+export enum StudyPhase { live, stopped, loading, unavailable, too-large, empty, no-match, hidden }
+export struct StudyLabels {
+    title: string,
+    connections: string,
+    outbound: string,
+    active: string,
+    others: string,
+    recent: string,
+    loading: string,
+    unavailable: string,
+    too-large: string,
+    empty: string,
+    no-match: string,
+    stopped: string,
+    stopped-detail: string,
+}
+export struct StudyHost { name: string, count: int, recent: bool, aggregate: bool }

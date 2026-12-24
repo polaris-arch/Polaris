@@ -195,7 +195,7 @@ pub fn promote_staged(fs: &dyn UpdateFs, tmp: &Path, dest: &Path) -> Result<(), 
 ///
 /// 残件没有整目录重建来兜底：下载落在 `<cache>/updates/`，且主触发器不是硬崩 ——
 /// `update_download` 是 async command，tmp 建立后唯一的 await 点是 `spawn_blocking(...).await`，
-/// 下载途中退出 App 会让 tauri runtime **drop 掉那个 future**，清理全被绕过，而 blocking 线程
+/// 下载途中退出 App 会让 应用运行时 **drop 掉那个 future**，清理全被绕过，而 blocking 线程
 /// 仍可能把 tmp 写完。故调用方必须自带清扫（`commands/updater.rs` 的 `sweep_orphan_downloads`）。
 ///
 /// `pub`：流式下载要**先**拿到 tmp 路径（下载直接写它）、再交 [`promote_staged`] 提升。

@@ -1,0 +1,392 @@
+use std::{cell::RefCell, rc::Rc, sync::OnceLock};
+
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+use polaris_updater::popup::{PopupSession, PopupTransport, UpdateErrCode, UpdatePopupState};
+use slint::{
+    platform::{Key, PointerEventButton, WindowEvent},
+    ComponentHandle,
+};
+
+use super::*;
+
+struct NoTransport;
+impl PopupTransport for NoTransport {
+    fn send_state(&self, _: polaris_updater::popup::PopupPublication<'_>) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[test]
+fn tools_can_open_observed_usbip_services_without_any_vpn_endpoints() {
+    use slint::{ModelRc, VecModel};
+
+    i_slint_backend_testing::init_no_event_loop();
+    for rtl in [false, true] {
+        let dashboard = SingBoxDashboard::new().unwrap();
+        dashboard.set_rtl(rtl);
+        dashboard.set_page(6);
+        dashboard.set_frame(DashboardFrame {
+            tool_quality: "Network Quality".into(),
+            tool_stun: "STUN".into(),
+            tool_endpoints: "Endpoints".into(),
+            ..DashboardFrame::default()
+        });
+        dashboard.show().unwrap();
+        let tool = |label| {
+            ElementQuery::from_root(&dashboard)
+                .match_accessible_role(AccessibleRole::Button)
+                .match_accessible_label(label)
+                .find_first()
+        };
+        assert!(tool("USB/IP").is_none());
+        assert!(tool("Endpoints").is_none());
+
+        dashboard.set_usbip_services(ModelRc::new(VecModel::from(vec![DashboardUsbService {
+            label: "USB/IP · fixture".into(),
+            ..DashboardUsbService::default()
+        }])));
+        tool("USB/IP")
+            .unwrap()
+            .mock_single_click(PointerEventButton::Left);
+        assert_eq!(dashboard.get_tool_type(), 2);
+        tool("STUN")
+            .unwrap()
+            .mock_single_click(PointerEventButton::Left);
+        assert_eq!(dashboard.get_tool_type(), 1);
+        assert!(tool("USB/IP").is_some());
+
+        dashboard.set_usbip_services(ModelRc::default());
+        assert!(tool("USB/IP").is_none());
+    }
+}
+
+fn fixture(locale: &str) -> (PopupSession<NoTransport>, BoundPopupView) {
+    i_slint_backend_testing::init_no_event_loop();
+    let mut owner = PopupSession::new(NoTransport);
+    assert!(owner.view().is_none());
+    let _ = owner.seed(UpdatePopupState::remind("v2", "v1"));
+    let frame = DisplayFrame::project(&owner.view().unwrap(), locale, false);
+    let view = BoundPopupView::seed_frame(frame).unwrap();
+    view.window().show().unwrap();
+    (owner, view)
+}
+
+fn button(panel: &BoundPopupView, label: &str) -> ElementHandle {
+    ElementQuery::from_root(panel.window())
+        .match_accessible_role(AccessibleRole::Button)
+        .match_accessible_label(label)
+        .find_first()
+        .unwrap_or_else(|| panic!("missing visible button {label}"))
+}
+
+fn stage(
+    owner: &mut PopupSession<NoTransport>,
+    panel: &mut BoundPopupView,
+    state: UpdatePopupState,
+) {
+    owner.reuse(state).unwrap();
+    assert_eq!(
+        panel.apply_frame(DisplayFrame::project(
+            &owner.view().unwrap(),
+            "en-US",
+            false
+        )),
+        Refresh::Displayed
+    );
+}
+
+fn frozen_legacy() -> &'static Value {
+    static BASELINE: OnceLock<Value> = OnceLock::new();
+    BASELINE.get_or_init(|| {
+        serde_json::from_str(include_str!("../../baselines/dev-1964c385-popup.json"))
+            .expect("valid frozen desktop popup baseline")
+    })
+}
+
+fn assert_legacy_geometry(view: &BoundPopupView, wire_phase: &str) {
+    let geometry = &frozen_legacy()["geometry"];
+    let size = view.window().window().size();
+    assert_eq!(
+        u64::from(size.width),
+        geometry["width"].as_u64().expect("baseline width"),
+        "{wire_phase}"
+    );
+    assert_eq!(
+        u64::from(size.height),
+        geometry["height_by_phase"][wire_phase]
+            .as_u64()
+            .expect("baseline height"),
+        "{wire_phase}"
+    );
+}
+
+#[test]
+fn actual_owner_drives_five_phases_and_geometry_without_a_placeholder_first_frame() {
+    let (mut owner, mut view) = fixture("en-US");
+    assert_eq!(
+        frozen_legacy()["geometry"]["height_by_phase"]
+            .as_object()
+            .unwrap()
+            .len(),
+        polaris_updater::state::PopupPhase::ALL.len(),
+    );
+    assert_legacy_geometry(&view, "remind");
+    assert_eq!(view.window().get_model().title, "New Version v2");
+    assert_eq!(view.window().get_model().detail, "Current v1");
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::progress(32, Some(2048), None),
+    );
+    assert_legacy_geometry(&view, "progress");
+    assert_eq!(view.window().get_model().detail, "2.00 KB");
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::done(None, "/private/cache/Polaris.deb"),
+    );
+    assert_legacy_geometry(&view, "done");
+    assert_eq!(view.window().get_model().detail, "v2 · Polaris.deb");
+    assert_eq!(view.window().get_model().percentage, 100);
+    stage(&mut owner, &mut view, UpdatePopupState::no_update(None));
+    assert_legacy_geometry(&view, "noupdate");
+    assert_eq!(
+        view.window().get_model().detail,
+        "This check found no package for v2"
+    );
+    assert_eq!(view.window().get_model().percentage, 0);
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::error(UpdateErrCode::RecheckFailed, "private diagnostic"),
+    );
+    assert_legacy_geometry(&view, "error");
+    assert_eq!(view.window().get_model().detail, "Update check failed");
+    assert_eq!(view.window().get_model().pane, UpdatePane::Error);
+}
+
+#[test]
+fn mouse_and_keyboard_emit_intent_only_and_progress_refresh_keeps_focused_button() {
+    let (mut owner, mut view) = fixture("en-US");
+    let received = Rc::new(RefCell::new(Vec::new()));
+    let sink = received.clone();
+    view.window()
+        .on_intent(move |intent| sink.borrow_mut().push(intent));
+    button(&view, "Changelog").mock_single_click(PointerEventButton::Left);
+    assert_eq!(*received.borrow(), [UpdateIntent::ViewLog]);
+    assert!(matches!(
+        owner.view().unwrap().body,
+        PopupBody::Remind { .. }
+    ));
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::progress(0, None, None),
+    );
+    button(&view, "Continue in Background").mock_single_click(PointerEventButton::Left);
+    assert_eq!(
+        *received.borrow(),
+        [UpdateIntent::ViewLog, UpdateIntent::Cancel]
+    );
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::progress(50, Some(1), Some(2)),
+    );
+    for key in [Key::Return, Key::Escape] {
+        view.window()
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+    }
+    assert_eq!(
+        *received.borrow(),
+        [
+            UpdateIntent::ViewLog,
+            UpdateIntent::Cancel,
+            UpdateIntent::Cancel,
+            UpdateIntent::Close
+        ]
+    );
+    assert!(matches!(
+        owner.view().unwrap().body,
+        PopupBody::Progress { .. }
+    ));
+}
+
+#[test]
+fn existing_locales_keep_in_bounds_and_reopened_owner_cannot_feed_previous_window() {
+    let (mut owner, mut view) = fixture("en-US");
+    for locale in ["zh-CN", "zh-TW", "en-US", "ru", "fa"] {
+        assert_eq!(
+            view.apply_frame(DisplayFrame::project(&owner.view().unwrap(), locale, true)),
+            Refresh::Displayed
+        );
+        assert_eq!(view.window().get_model().rtl, locale == "fa");
+        let buttons = ElementQuery::from_root(view.window())
+            .match_accessible_role(AccessibleRole::Button)
+            .find_all();
+        assert_eq!(buttons.len(), 5, "{locale}");
+        for b in buttons {
+            let p = b.absolute_position();
+            let s = b.size();
+            assert!(
+                p.x >= 0.0 && p.y >= 0.0 && p.x + s.width <= 380.0 && p.y + s.height <= 184.0,
+                "{locale}: {p:?} {s:?}"
+            );
+        }
+    }
+    owner.reset();
+    assert!(owner.view().is_none());
+    let _ = owner.seed(UpdatePopupState::remind("v3", "v2"));
+    assert_eq!(
+        view.apply_frame(DisplayFrame::project(
+            &owner.view().unwrap(),
+            "en-US",
+            false
+        )),
+        Refresh::StaleWindow
+    );
+    assert_ne!(view.window().get_model().title, "New Version v3");
+}
+
+#[test]
+fn progress_labels_follow_legacy_binary_units_and_decimal_precision() {
+    for (bytes, expected) in [
+        (0, "0 B"),
+        (1023, "1023 B"),
+        (1024, "1.00 KB"),
+        (10_496, "10.3 KB"),
+        (102_400, "100 KB"),
+        (2_147_483_648, "2.00 GB"),
+    ] {
+        assert_eq!(byte_label(bytes), expected);
+    }
+}
+
+#[test]
+fn fixture_palette_matches_frozen_dev_popup_roles_in_both_themes() {
+    let (_owner, view) = fixture("en-US");
+    let palettes = view.window().global::<PopupInk>();
+    for (theme, palette) in [
+        ("dark", palettes.get_dark()),
+        ("light", palettes.get_light()),
+    ] {
+        let source = frozen_legacy()["palette"][theme]
+            .as_object()
+            .expect("frozen theme roles");
+        assert_eq!(source.len(), 15, "{theme}");
+        for (key, actual) in [
+            ("surface", palette.surface),
+            ("text", palette.text),
+            ("text-dim", palette.dim),
+            ("accent", palette.accent),
+            ("action-hover", palette.accent_hover),
+            ("action-pressed", palette.accent_down),
+            ("on-accent", palette.on_accent),
+            ("err", palette.error_color),
+            ("border", palette.edge),
+            ("control-edge", palette.control_edge),
+            ("ring", palette.ring),
+            ("hover", palette.hover),
+            ("track", palette.track),
+            ("badge-accent", palette.badge_text),
+            ("badge-surface", palette.badge_surface),
+        ] {
+            let hex = source[key].as_str().expect("frozen color value");
+            assert_eq!(hex.len(), 6, "{theme}/{key}");
+            let rgb = u32::from_str_radix(hex, 16).unwrap();
+            let expected =
+                slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+            assert_eq!(actual, expected, "{theme} {key}");
+        }
+    }
+}
+
+#[test]
+fn same_window_delayed_publication_cannot_roll_back_mounted_progress() {
+    let (mut owner, mut view) = fixture("en-US");
+    let first = owner.view().unwrap();
+    let stale = PopupView {
+        generation: first.generation,
+        publication_revision: first.publication_revision,
+        invitation_revision: first.invitation_revision,
+        width: first.width,
+        height: first.height,
+        body: PopupBody::Remind {
+            version: Some("v2"),
+            current_version: Some("v1"),
+        },
+        close_action: first.close_action,
+        row_actions: first.row_actions,
+    };
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::progress(32, Some(2048), None),
+    );
+    assert_eq!(
+        view.apply_frame(DisplayFrame::project(&stale, "ru", true)),
+        Refresh::StalePublication
+    );
+    assert_eq!(view.window().get_model().detail, "2.00 KB");
+    assert_eq!(view.window().window().size().height, 116);
+}
+
+#[test]
+fn native_gestures_carry_the_displayed_publication_to_the_same_action_owner() {
+    use polaris_updater::popup::action::{admit_popup_action, PopupActionRejection};
+
+    let (mut owner, mut view) = fixture("en-US");
+    let received = Rc::new(RefCell::new(Vec::new()));
+    let sink = received.clone();
+    view.on_action(move |request| sink.borrow_mut().push(request));
+
+    button(&view, "Update").mock_single_click(PointerEventButton::Left);
+    let first = received.borrow_mut().remove(0);
+    assert_eq!(
+        admit_popup_action(Some(&owner), first)
+            .unwrap()
+            .version
+            .as_deref(),
+        Some("v2")
+    );
+
+    // Same phase, same button, different invitation: the delayed old click
+    // must not be interpreted as consent to the new version.
+    stage(&mut owner, &mut view, UpdatePopupState::remind("v3", "v1"));
+    assert_eq!(
+        admit_popup_action(Some(&owner), first),
+        Err(PopupActionRejection::StalePublication)
+    );
+    button(&view, "Update").mock_single_click(PointerEventButton::Left);
+    let second = received.borrow_mut().remove(0);
+    assert_eq!(
+        admit_popup_action(Some(&owner), second)
+            .unwrap()
+            .version
+            .as_deref(),
+        Some("v3")
+    );
+
+    view.window()
+        .window()
+        .dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Escape.into(),
+        });
+    let escape = received.borrow_mut().remove(0);
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::progress(2, None, None),
+    );
+    assert_eq!(
+        admit_popup_action(Some(&owner), escape).unwrap().action,
+        PopupAction::Close
+    );
+    let mut reopened = PopupSession::new(NoTransport);
+    let _ = reopened.seed(UpdatePopupState::remind("v4", "v1"));
+    assert_eq!(
+        admit_popup_action(Some(&reopened), escape),
+        Err(PopupActionRejection::StaleWindow)
+    );
+}

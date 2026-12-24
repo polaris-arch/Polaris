@@ -10,7 +10,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { crc32, gunzipSync, gzipSync } from 'node:zlib';
 import { buildPortableZip, inspectBoundNsis, inspectFormalArtifact, inspectPortableZip, nsisMembers, verifyFormalArtifactBytes } from './lib/formal-package-selection.mjs';
-import { expectedWindowsApp, forPackage, generatedScript, releaseArguments, selectTauriEntry } from './windows-package-integrity.mjs';
+import {
+  bundleNativeApp, forPackage, generatedScript, nativeCargoArguments,
+  releaseArguments,
+} from './windows-package-integrity.mjs';
 import { now, parse, startCustody, streamChild, wire } from './lib/windows-package-custody.mjs';
 import { fixtureTar, fixtureZip, paxRecords, rawTarEntry, writeFormalAssets, writeLinuxFixture } from './lib/formal-package-fixtures.mjs';
 import {
@@ -610,30 +613,44 @@ test('formal DMG and NSIS selection reads executable bytes through the carrier r
   }
 }));
 
-test('Windows package producer preserves the exact bundle transform, argv, and full file identity', () => {
-  const prefix = '__TAURI_BUNDLE_TYPE_VAR_';
-  const token = Buffer.from(prefix + 'UNK'), patched = Buffer.from(prefix + 'NSS');
-  const header = Buffer.from([0x4d, 0x5a, 0x00, 0x80, 0xff]);
-  const other = Buffer.from(prefix + 'MSI');
-  const source = Buffer.concat([header, token, other, patched]);
-  assert.deepEqual(expectedWindowsApp(source, 'zip', '2.13.0'), source);
-  assert.deepEqual(expectedWindowsApp(source, 'nsis', '2.13.0'), Buffer.concat([header, patched, other, patched]));
-  for (const invalid of [header, Buffer.concat([header, patched]), Buffer.concat([header, other]), Buffer.concat([source, token])]) {
-    assert.throws(() => expectedWindowsApp(invalid, 'nsis', '2.13.0'), /unique unpatched bundle token/);
-  }
-  for (const kind of ['zip', 'nsis']) {
-    assert.throws(() => expectedWindowsApp(source, kind, '2.11.4'), /unreviewed Tauri CLI/);
-  }
-  const target = 'x86_64-pc-windows-msvc', state = { cargo: { target } };
-  const argv = ['build', '--locked', '--offline', '--bins', '--release', '--message-format=json',
-    '--features', 'tauri/custom-protocol', '--target', target];
+test('Windows package native producer binds only the first Cargo compilation', () => {
+  const target = 'x86_64-pc-windows-msvc';
+  const build = ['build', '--bin', 'polaris', '--release', '--locked', '--offline', '--message-format=json'];
+  assert.deepEqual(nativeCargoArguments(null), build);
+  assert.deepEqual(nativeCargoArguments(target), [...build, '--target', target]);
+  const state = { cargo: { target } }, argv = [...build, '--target', target];
   releaseArguments(state, argv);
-  for (const invalid of [argv.slice(0, -1), [...argv, '--release'], [...argv, '--target', target], [...argv, '--frozen']]) {
-    assert.throws(() => releaseArguments(state, invalid), /Cargo/);
+  for (const args of [build, argv.slice(0, -1), [...argv, '--release'], [...argv, '--target', target], [...argv, '--frozen'],
+    ['build', '--locked', '--offline', '--bins', '--release', '--message-format=json',
+      '--features', 'tauri/custom-protocol', '--target', target], ['bundle', '--target', target]]) {
+    assert.throws(() => releaseArguments(state, args), /foreign native Cargo release arguments/);
   }
-  const raw = '{"file":[340282366920938463463374607431768211455,1700000000000000100],"path":"\u901a\u77e5"}';
+});
+
+test('Windows package capture keeps full file identities', () => {
+  const raw = '{"file":[340282366920938463463374607431768211455,1700000000000000100],"path":"通知"}';
   assert.equal(wire(parse(raw)), raw.replace('通知', '\\u901a\\u77e5'));
 });
+
+test('Windows installer consumes the sealed App and frozen resources only', () => fixture(async root => {
+  const path = join(root, 'polaris.exe'), bytes = Buffer.from('first native build');
+  const facts = data => ({ bytes: data.length, sha256: hash(data) });
+  const sealed = { path, facts: facts(bytes) };
+  const sources = { 'core-manifest.json': join(root, '0') };
+  writeFileSync(path, bytes);
+  const api = { facts: async file => facts(readFileSync(file)) };
+  const custody = { hold: async inputs => inputs, release: async () => {} };
+  const build = async (app, output, { resources }) => {
+    assert.equal(app, path);
+    assert.equal(output, join(root, 'bundle/nsis'));
+    assert.equal(resources, sources);
+    assert.deepEqual(readFileSync(app), bytes);
+  };
+  const args = [custody, api, { candidate: 'fixture' }, sources, sealed, now() + 15_000];
+  const result = await bundleNativeApp(...args, build);
+  assert.deepEqual(result.facts, sealed.facts);
+  await assert.rejects(bundleNativeApp(...args, async app => writeFileSync(app, 'changed')), /installer input changed/);
+}));
 
 test('Windows package portable ZIP validates its exact names and directory aliases', () => fixture(async root => {
   const zip = join(root, 'Windows carrier.zip');
@@ -740,18 +757,6 @@ test('Windows package NSIS named extraction verifies opened members before accep
   } finally { await native?.close(); }
 }));
 
-test('Windows package Tauri lookup selects the first admissible executable after npm shims', () => fixture(root => {
-  const shim = join(root, 'tauri'), powershell = join(root, 'tauri.ps1');
-  const command = join(root, 'tauri.cmd'), executable = join(root, 'TAURI.EXE');
-  const directory = join(root, 'not-a-file.cmd'), missing = join(root, 'missing.exe');
-  for (const path of [shim, powershell, command, executable]) writeFileSync(path, 'fixture');
-  mkdirSync(directory);
-  const rejected = [shim, powershell, directory, missing];
-  assert.equal(selectTauriEntry([...rejected, command, executable]), command);
-  assert.equal(selectTauriEntry([...rejected, executable, command]), executable);
-  assert.equal(selectTauriEntry(rejected), undefined);
-}));
-
 test('Windows package child transport requires guarded primary exit and bounds pending callbacks', () => fixture(async root => {
   const marker = join(root, 'after-eof');
   const child = [process.execPath, '-e', [
@@ -797,11 +802,12 @@ test('Windows package child transport requires guarded primary exit and bounds p
 }));
 
 test('Windows package generated NSIS paths bind the exact staged resource', () => fixture(async root => {
-  const workspace = join(root, 'workspace'), consumer = join(workspace, 'src-tauri');
+  const workspace = join(root, 'workspace'), consumer = join(workspace, 'app');
   const staged = join(root, 'stage', 'resource.bin');
-  const installer = join(root, 'nsis/x64/installer.nsi'), app = join(root, 'polaris.exe');
+  const firstApp = join(root, 'polaris.exe'), releaseDirectory = join(root, 'private-target', 'release');
+  const path = join(releaseDirectory, 'polaris.exe'), installer = join(releaseDirectory, 'bundle/nsis/installer.nsi');
   const bytes = Buffer.from('staged release resource'), sources = { 'resource.bin': staged };
-  const state = { root: workspace, version: '1.0.0', cargo: { releaseDirectory: root }, sources,
+  const state = { root: workspace, version: '1.0.0', bundleInput: { releaseDirectory, path }, sources,
     resources: { 'resource.bin': { bytes: bytes.length, sha256: hash(bytes) } } };
   mkdirSync(consumer, { recursive: true });
   mkdirSync(dirname(staged));
@@ -813,23 +819,21 @@ test('Windows package generated NSIS paths bind the exact staged resource', () =
     const row = statSync(path, { bigint: true });
     return [row.dev, row.ino, row.mode, row.nlink, row.size, row.mtimeNs, row.ctimeNs];
   }) };
-  const api = { cargoApp: async () => ({ path: app }) };
-  const verify = source => {
+  const verify = (source, { mainPath = path } = {}) => {
     writeFileSync(installer, `!define VERSION "${state.version}"
 !define MAINBINARYNAME "polaris"
-!define MAINBINARYSRCPATH "${app}"
+!define MAINBINARYSRCPATH "${mainPath}"
 Section Install
   File "\${MAINBINARYSRCPATH}"
   File /a "/oname=resource.bin" "${source}"
 SectionEnd
 `);
-    return generatedScript(custody, api, state, sources);
+    return generatedScript(custody, state, sources);
   };
   try {
-    const key = relative(consumer, staged);
-    await verify([consumer, key].join(sep));
     await verify(staged);
-    await assert.rejects(verify([consumer, 'unowned', '..', key].join(sep)), /unsupported Windows filesystem namespace/);
+    await assert.rejects(verify(join(consumer, 'resource.bin')), /NSIS File source differs/);
+    await assert.rejects(verify(staged, { mainPath: firstApp }), /NSIS main input differs/);
   } finally { await native?.close(); }
 }));
 

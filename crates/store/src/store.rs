@@ -42,7 +42,7 @@ pub struct LoadResult {
 
 /// 配置存储核心（纯逻辑 + trait FS 注入）。
 ///
-/// 无状态：每次 load/save 经 trait 读写磁盘。currentConfig 缓存由运行时层（src-tauri）
+/// 无状态：每次 load/save 经 trait 读写磁盘。currentConfig 缓存由运行时层（app）
 /// 在本核心之上包装维护（对齐 Polaris ConfigManager.currentConfig）。
 pub struct ConfigStore;
 

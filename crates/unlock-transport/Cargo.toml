@@ -25,7 +25,6 @@ url = "2"
 # **新增 `stream`**：`Response::chunk()` 被删，body 截断 + 停滞看门狗改走 `bytes_stream()`，该方法在此 feature 后。
 # **新增 `cookies`**：`ClientBuilder::cookie_store()` 在此 feature 后。理由见 lib.rs `base_builder()`
 # 的 `.cookie_store(true)`（手动逐跳跟随会丢 `Set-Cookie`，与真 Chrome 行为差一条独立于指纹的信号）。
-# `cookie` crate 已在 Cargo.lock 里（tauri 侧的传递依赖）⇒ 开这个 feature **零新增包**。
 wreq = { version = "0.16.5", features = ["gzip", "deflate", "brotli", "zstd", "stream", "cookies"] }
 # 3.0.0-rc.14 → 0.2.1（其 `wreq` 约束是 `^0.16.0`，故与上面**绑定**升；Chrome 模板仍止于 149，TLS/H2
 # 模板与 rc.14 逐字一致）。`emulation` feature 名未变，
@@ -44,4 +43,4 @@ polaris-source-probe = { version = "1.0.0", path = "../source-probe" }
 
 # ⚠️ 本 crate 是 workspace 里**唯一**允许依赖 `wreq`（TLS/JA3 指纹伪装客户端）的地方。
 # 隔离理由见 src/lib.rs 模块文档「为什么单独一个 crate」——订阅拉取 / 内核下载 / WARP 注册
-# 继续走 src-tauri 的 reqwest+rustls，不承担 BoringSSL 构建链与指纹库的模板漂移风险。
+# 继续走 app 的 reqwest+rustls，不承担 BoringSSL 构建链与指纹库的模板漂移风险。

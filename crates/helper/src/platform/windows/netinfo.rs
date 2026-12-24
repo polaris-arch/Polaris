@@ -7,17 +7,17 @@
 //! 的纯逻辑，已有确定性单测。调用方（`runtime/proxy::enumerate_own_lan_cidrs`）拿本模块的
 //! 原始三元组喂那套纯逻辑，与 unix 腿（`getifaddrs` → 同一套纯逻辑）结构逐条对称。
 //!
-//! ## 为什么住在 helper crate 而不是 src-tauri
+//! ## 为什么住在 helper crate 而不是 app
 //!
 //! 三条硬约束的交集，只剩这一个位置：
 //!
-//! 1. `GetAdaptersAddresses` 是 FFI ⇒ 必须 `unsafe`；而 `src-tauri/src/runtime/proxy.rs` 是
+//! 1. `GetAdaptersAddresses` 是 FFI ⇒ 必须 `unsafe`；而 `app/src/runtime/proxy.rs` 是
 //!    `#![forbid(unsafe_code)]`（`forbid` 不可被内层 `allow` 覆盖），unix 腿之所以能写在那里，
 //!    是因为 `nix` 提供了 `getifaddrs` 的 safe wrapper —— Windows 侧依赖树里没有等价物。
 //! 2. 本 crate 已经有 `windows-sys` 的 `Win32_NetworkManagement_IpHelper`（target-specific 依赖）
 //!    **且同一个 `GetAdaptersAddresses` 已在 [`super::wintun`] 里被调用** ⇒ 复用既有能力，
-//!    不给 `src-tauri` 加新依赖（简约阶梯：workspace 里已有等价能力就不再引一份）。
-//! 3. `src-tauri` 已依赖 `polaris-helper`，`platform::windows` 在 `cfg(any(windows, test))` 下可见 ⇒
+//!    不给 `app` 加新依赖（简约阶梯：workspace 里已有等价能力就不再引一份）。
+//! 3. `app` 已依赖 `polaris-helper`，`platform::windows` 在 `cfg(any(windows, test))` 下可见 ⇒
 //!    跨 crate 调用零新增接线。
 //!
 //! **免提权**：`GetAdaptersAddresses` 是普通用户 API（与 helper 的 SYSTEM 身份无关），app 进程直调即可，
@@ -121,11 +121,11 @@ pub fn u64_cells_for(size: u32) -> usize {
 
 // ── 外来隧道冲突探测（D1）用的只读枚举：路由表 / 适配器类型 / RAS 连接 ────────────────────
 //
-// 这三组只在 **app 进程**里被调（`src-tauri` 注入给 `polaris_system_integration` 的
+// 这三组只在 **app 进程**里被调（`app` 注入给 `polaris_system_integration` 的
 // `WindowsNetInfoSource`），与 helper 的 SYSTEM 身份无关 —— 三个 API 都是免提权的用户会话作用域
 // 查询。放在本 crate 的理由与上面那两个枚举完全相同：FFI 只能住在已有 `windows-sys` 且允许
 // item 级 `allow(unsafe_code)` 的地方，而 `system-integration` 是零 windows-sys 的 crate、
-// `src-tauri/runtime/proxy.rs` 是 `forbid(unsafe_code)`。
+// `app/runtime/proxy.rs` 是 `forbid(unsafe_code)`。
 //
 // **为什么要有这一组**：它们替换掉的是 6 个串行外部进程（`route.exe print -4/-6` +
 // 4 条 `Get-VpnConnection` / `Get-NetAdapter` PowerShell，各 5s 预算）。起核峰值窗口里

@@ -95,7 +95,7 @@ function fixture(root, options = {}) {
   const manifest = { desktopRelease: { schema: 'polaris-app-release-selection-v1',
     contractPath: 'scripts/desktop-core/release-contract.json', contractSha256: digest(contractBytes) } };
   write(join(root, manifest.desktopRelease.contractPath), contractBytes);
-  write(join(root, 'src-tauri/core-manifest.json'), encode(manifest));
+  write(join(root, 'app/core-manifest.json'), encode(manifest));
   const base = `https://api.github.com/repos/${contract.repository}`;
   transport.set(base, encode({ id: contract.repositoryId, full_name: contract.repository, private: false }));
   const publicRelease = { id: 17, tag_name: tag, draft: false, html_url: `https://github.com/${contract.repository}/releases/tag/${tag}`,
@@ -374,17 +374,16 @@ test('actual inventory CLI admits precisely the release members and rejects miss
   cpSync(join(repo, 'scripts'), join(f.root, 'scripts'), { recursive: true });
   // Production now has a bound contract; this private fixture retains its own exact bytes.
   write(join(f.root, f.manifest.desktopRelease.contractPath), encode(f.contract));
-  copyFileSync(join(repo, 'src-tauri/build.rs'), join(f.root, 'src-tauri/build.rs'));
-  const count = Number(readFileSync(join(repo, 'src-tauri/build.rs'), 'utf8').match(/^const EXPECTED_SRS_COUNT: usize = (\d+);$/m)[1]);
+  copyFileSync(join(repo, 'app/build.rs'), join(f.root, 'app/build.rs'));
+  const count = Number(readFileSync(join(repo, 'app/build.rs'), 'utf8').match(/^const EXPECTED_SRS_COUNT: usize = (\d+);$/m)[1]);
   for (const name of ['LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.md']) write(join(f.root, name), 'inert');
   for (let i = 0; i < count; i++) write(join(f.root, `resources/data/inert-${i}.srs`), 'inert');
   for (const name of ['index.html', 'assets/inert.js', 'licenses/inert.txt', 'favicon.ico', 'favicon.svg', 'apple-touch-icon-180x180.png'])
     write(join(f.root, 'resources/dashboard', name), 'inert');
   await consumeRelease(f.root, f.manifest, undefined, f);
-  const appConfig = JSON.parse(readFileSync(join(repo, 'src-tauri', 'tauri.conf.json'), 'utf8'));
+  copyFileSync(join(repo, 'app/product.json'), join(f.root, 'app/product.json'));
+  const appConfig = JSON.parse(readFileSync(join(repo, 'app', 'product.json'), 'utf8'));
   for (const [key, label] of [['linux', 'linux'], ['win', 'windows'], ['mac-arm64', 'macos-arm64'], ['mac-x64', 'macos-x64']]) {
-    const conf = `tauri.${key === 'linux' ? 'linux' : key === 'win' ? 'windows' : key === 'mac-arm64' ? 'macos-arm64' : 'macos-x64'}.conf.json`;
-    copyFileSync(join(repo, 'src-tauri', conf), join(f.root, 'src-tauri', conf));
     write(join(f.root, 'resources', key, key === 'win' ? 'polaris-helper.exe' : 'polaris-helper'), 'inert');
     if (key === 'win') write(join(f.root, 'resources/win/polaris-helper-setup.exe'), 'inert');
     writeSelectedCoreManifest(join(f.root, 'resources', key), releaseInstallationContract(f.root, f.manifest), key, '1.0.0-fixture');
@@ -392,10 +391,10 @@ test('actual inventory CLI admits precisely the release members and rejects miss
     const scopes = key === 'linux' ? [join(carrier, 'deb/usr/lib/Polaris'), join(carrier, 'appimage/Polaris.AppDir/usr/lib/Polaris')]
       : key === 'win' ? [carrier] : [join(carrier, 'macos/Polaris.app/Contents/Resources')];
     for (const scope of scopes) {
-      cpSync(join(f.root, 'src-tauri/core-manifest.json'), join(scope, 'core-manifest.json'), { recursive: true });
+      cpSync(join(f.root, 'app/core-manifest.json'), join(scope, 'core-manifest.json'), { recursive: true });
       if (label.startsWith('macos-')) {
         for (const [destination, source] of Object.entries(appConfig.bundle.macOS.files)) {
-          write(join(dirname(scope), destination), readFileSync(join(repo, 'src-tauri', source)));
+          write(join(dirname(scope), destination), readFileSync(join(repo, 'app', source)));
         }
       }
       for (const name of ['LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.md', `resources/${key}`, 'resources/data', 'resources/dashboard']) {
@@ -475,7 +474,7 @@ test('actual fetch CLI rejects malformed release mode and an incomplete selectio
     result = spawnSync(process.execPath, [join(f.root, 'scripts/fetch-core.mjs'), ...args], { encoding: 'utf8' });
     assert.equal(result.status, 1); assert.match(result.stderr, /Release mode|architecture selection/);
   }
-  write(join(f.root, 'src-tauri/core-manifest.json'), encode({ ...f.manifest, desktopRelease: null }));
+  write(join(f.root, 'app/core-manifest.json'), encode({ ...f.manifest, desktopRelease: null }));
   result = spawnSync(process.execPath, [join(f.root, 'scripts/fetch-core.mjs')], { encoding: 'utf8' });
   assert.equal(result.status, 1); assert.match(result.stderr, /Explicit release selection incomplete/);
   assert.deepEqual(resources(f), {});

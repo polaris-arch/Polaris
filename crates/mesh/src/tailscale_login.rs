@@ -15,7 +15,7 @@
 //! `Option` 收成必填：**构造得出一份没有 STATUS 腿的登录配置，这条路本身被类型堵死**。
 //!
 //! 本模块只放**纯函数**：config 生成 + 双写防护判定 + 登录状态机，便于单测、与进程生命周期解耦。
-//! 进程 spawn/kill、gRPC STATUS 订阅属宿主应用层（`src-tauri/src/runtime/tailscale_login_core.rs`）。
+//! 进程 spawn/kill、gRPC STATUS 订阅属宿主应用层（`app/src/runtime/tailscale_login_core.rs`）。
 
 #![forbid(unsafe_code)]
 

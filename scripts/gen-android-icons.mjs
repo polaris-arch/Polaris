@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * Android 启动图标生成器 —— 唯一真值是 `src-tauri/icons/polaris-logo.svg`。
+ * Android 启动图标生成器 —— 唯一真值是 `assets/branding/polaris-logo.svg`。
  *
  * # 为什么要有这个脚本
  *
- * `gen/android` 是入库的真实 Gradle 工程，`res/` 下原本装的是 Android Studio 模板货
+ * `mobile/android` 是入库的真实 Gradle 工程，`res/` 下原本装的是 Android Studio 模板货
  * （`#3DDC84` 绿底 + 机器人）。把它换成品牌资产，如果靠人手导出一次性拍进去，就没有任何东西
  * 能保证「树里这 20 张位图确实是当前那份 SVG 渲染出来的」——SVG 改了没重导、或有人直接用图形
  * 软件改了某一档，都不会有人发现。所以位图**必须由脚本产出**，并由
- * `ui/src/contracts/android-launcher-icon.test.ts` 反过来钉住。
+ * `scripts/android-native-assets.test.mjs` 核对来源与产物。
  *
  * # 构图：两个面的对差（数字都是量出来的，不是拍的）
  *
@@ -32,8 +32,8 @@
  *
  * # 层的划分
  *
- *   background = 纯色 `--logo-tile`（浅色档 `0 0% 100%` = #FFFFFF，见 `ui/src/styles/tokens.resolved.css`）。
- *     取浅色值而非深色值的理由与 SVG 自己的注释一致：应用图标是固定资产，不跟随系统主题。
+ *   background = 品牌磁贴固定白底（#FFFFFF），与 assets/branding/polaris-logo.svg 对应。
+ *     应用图标是固定资产，不跟随系统主题。
  *     不复刻磁贴的圆角与 1px 描边——那两样在 Android 上由系统 mask 提供，画进背景层会变成「贴中贴」。
  *   foreground = 星标本体（透明底），按上面的 k 定位。
  *   monochrome = 同一份几何，把 `fill/stroke="url(#pl-*)"` 换成 #000 得到纯 alpha 剪影。
@@ -58,8 +58,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
-const SVG_REL = 'src-tauri/icons/polaris-logo.svg';
-const RES_REL = 'src-tauri/gen/android/app/src/main/res';
+const SVG_REL = 'assets/branding/polaris-logo.svg';
+const RES_REL = 'app/mobile/android/app/src/main/res';
 const MANIFEST_REL = 'scripts/android-icons.manifest.json';
 
 /** Android 密度阶梯：mipmap 后缀 → 相对 mdpi 的倍率。 */
@@ -78,7 +78,7 @@ const ADAPTIVE_DP = 108;
 const VIEWPORT_DP = 72;
 /** 业界安全圆直径；星标外接圆必须落在它里面。 */
 const SAFE_CIRCLE_DP = 66;
-/** 背景层颜色：`--logo-tile` 浅色档（`0 0% 100%`）解析成 hex。 */
+/** 自适应图标的固定白色背景。 */
 const BACKGROUND_COLOR = '#FFFFFF';
 /** 模板残留：换成品牌资产后这两份必须消失（`#3DDC84` 绿底与机器人前景）。 */
 const TEMPLATE_RESIDUE = [
@@ -313,11 +313,7 @@ emit(
   `${RES_REL}/values/ic_launcher_background.xml`,
   Buffer.from(
     '<?xml version="1.0" encoding="utf-8"?>\n' +
-      // ⚠️ XML 注释里不允许出现连续两个连字符（aapt2 直接报错），所以 token 名写成 `logo-tile`
-      //    而不是它在 CSS 里的 `\u002d\u002dlogo-tile` 形态。
-      '<!-- 自适应图标的背景层：设计 token `logo-tile` 的浅色档（0 0% 100%），\n' +
-      '     见 ui/src/styles/tokens.resolved.css 里的 CSS 变量。应用图标是固定资产，不跟随系统\n' +
-      '     主题，所以取浅色值，与 src-tauri/icons/polaris-logo.svg 的磁贴同源。 -->\n' +
+      '<!-- 自适应图标的固定白色背景，与 assets/branding/polaris-logo.svg 的磁贴对应。 -->\n' +
       '<resources>\n' +
       `    <color name="ic_launcher_background">${BACKGROUND_COLOR}</color>\n` +
       '</resources>\n',
@@ -326,7 +322,7 @@ emit(
 );
 
 const manifest = {
-  _: '由 scripts/gen-android-icons.mjs 生成；ui/src/contracts/android-launcher-icon.test.ts 据此钉住位图来源。请勿手改。',
+  _: '由 scripts/gen-android-icons.mjs 生成；scripts/android-native-assets.test.mjs 核对来源与产物。请勿手改。',
   generator: 'scripts/gen-android-icons.mjs',
   renderer: rendererVersion,
   source: {

@@ -646,7 +646,7 @@ pub struct CustomSettings {
 ///
 /// # 为什么必须共用一个谓词
 ///
-/// C10「测试内核兼容性」按钮（`src-tauri/src/commands/proxy.rs`）把用户 JSON **原样**包成最小 config
+/// C10「测试内核兼容性」按钮（`app/src/commands/proxy.rs`）把用户 JSON **原样**包成最小 config
 /// 送 `sing-box check`；生成路径（`builder/outbound.rs` / `builder/outbounds.rs`）把**同一份** JSON
 /// 原样下发。两条路径此前的判据不同——按钮走 raw `Value`、生成走窄 struct——于是按钮可以报
 /// `{ok:true}` 而真正生成的运行配置根本不是同一个东西。透传修好之后，剩下的唯一判据就是本函数，

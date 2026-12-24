@@ -1,22 +1,21 @@
 name: Package
 
 # B10 发布工程：三平台打包流水线（出安装包）。职责 = 「能否产出可分发的安装包」。
-# 与 ci.yml（fmt+clippy+build+test 快速门禁）分工：本 workflow 跑完整 fetch + tauri build + 产物上传，
+# 与 ci.yml（fmt+clippy+build+test 快速门禁）分工：本 workflow 拉取原件、构建原生 App、打包并上传产物，
 # 只在发布/手动时触发（tag / dispatch / workflow_call），产物体积大故不进常规 push/PR 门禁。
 #
 # 设计文档：
 #   - §H B10：NSIS + mac DMG（无发行身份签名）+ deb/AppImage + portable + README/LICENSE/NOTICE 谱系
-#   - §E.2：WebView2 downloadBootstrapper（不内嵌 Runtime）
 #   - §I-Q1：无发行身份签名（macOS 仅做 ad-hoc bundle seal；Windows 仍无代码签名）
-#   - §I-Q2：单 NSIS 产物（缺 WebView2 时联网获取微软 Runtime）
+#   - §I-Q2：单 NSIS 安装器，保留原安装和更新入口
 #
 # 发行信任边界：本 workflow 没有 Developer ID / notarize，也没有 Windows Authenticode。
-# macOS 仍须对最终 dmg 内的 app 做完整 ad-hoc bundle seal：Tauri 链接期签名只覆盖主二进制，
+# macOS 仍须对最终 dmg 内的 app 做完整 ad-hoc bundle seal：链接期签名只覆盖主二进制，
 # 没有 CodeResources，`codesign --verify --deep --strict` 会失败；它不是发行身份，不能替代首次打开引导。
 # Windows 未签名 → SmartScreen 「仍要运行」（README 已指引）。
 #
 # ── 触发架构（2026-08-26）：发布/手动直接触发；合入风险由 release-risk.yml 选择性复用 ──
-# root cause：此前每次 main push 都无差别起 4 平台完整 tauri build，与 CI 并行且不看影响面；
+# root cause：此前每次 main push 都无差别起 4 平台完整构建，与 CI 并行且不看影响面；
 # 现在 Package 本身保留发布/手动入口，release-risk 通过 workflow_call 只选择受影响的平台且不上传产物。
 # 直接触发仍是「发布/手动」语义：
 #   · push tags v*       —— 标准发布流；platform 输入不存在 ⇒ 取 all ⇒ 四条腿全打。带验收 trailer 时保留草稿。
@@ -100,7 +99,7 @@ on:
         required: false
         default: false
 
-# 最小权限：打包 job 只读仓库（tauri-action 未传 tagName ⇒ 不碰 release API）；
+# 最小权限：打包 job 只读仓库（release API 仅由下游发布 job 调用）；
 # release 写权限只发给发布 DAG 的三个写入 job（job 级 permissions 覆盖本块）。
 permissions:
   contents: read
@@ -167,30 +166,10 @@ jobs:
       # 用 macOS 26 SDK 链接，系统才给新版窗口按钮（16pt），与侧栏折叠卡片对齐；旧 SDK 给旧尺寸。
       # 与原先 universal 内部同时编两个 target 的做法同源，只是不再 lipo 合并。
       #
-      # tauri_args：注入 --target（决定 target/<triple>/ 输出目录）+ **四平台一律显式 --config**。
-      #
-      # 为什么四个都显式写（不吃 Tauri 的「按平台名自动合并」隐式默认）：
-      #   ① 隐式默认只认固定文件名（tauri.{linux,windows,macos}.conf.json）——文件一改名就**静默**
-      #      停止合并，包里没有任何平台内核，bundler 照常出包，只在用户机器 resolve_core_binary → Err。
-      #      显式 --config 下同样的改名会得到 `failed to read configuration file` **硬失败**。
-      #   ② macOS 的隐式那份（原 tauri.macos.conf.json）实为 arm64 专用：在 Intel Mac 上跑裸
-      #      `cargo tauri build` 会打进 arm64 内核，运行期 core_platform_dirs("macos","x86_64")
-      #      回落到它 → Intel 上根本执行不了。故改名为 tauri.macos-arm64.conf.json 并对称显式传。
-      #
-      # --config 用**仓库根相对路径**：tauri-action 的 projectPath = resolve(process.cwd(), …) = 仓库根，
-      # CLI 以它为 cwd，而 `--config` 按进程 CWD 解析（已实测）。
-      # ⚠️ 绝不可写 `${{ github.workspace }}`：matrix 由 Actions 服务端在**派发到 runner 之前**展开，
-      #    github.workspace 是 runner 侧路径，服务端求值为**空串** ⇒ `--config /src-tauri/...` ⇒
-      #    `failed to read configuration file` ⇒ 该 job 必挂。（step 层用 github.workspace 才安全。）
-      # ══════════════════════════════════════════════════════════════════════════════
-      # ↑↑↑ 搬运说明（2026-07-31，**只补不改**上面那段）：数据挪进本 step 的 shell 单引号串后，
-      #     最后那条 ⚠️ 的**结论不变、机制变了**，两条都得记住：
-      #       · 旧机制：matrix 级 `${{ }}` 由服务端展开，github.workspace 求值为空串；
-      #       · 新机制：本 step 里的 `${{ }}` 是 step 级，github.workspace **有值**，但那是
-      #         **setup job 自己这台 ubuntu runner** 的路径，会被原样塞进 windows/macos 腿的
-      #         tauri_args ⇒ 从「空串」变成「另一台机器的路径」，一样必挂，且更难看出来。
-      #     结论照旧：这里只准写仓库根相对路径。（本段是 YAML 注释，`${{ }}` 不会被求值 —— 与搬来
-      #     那段在原位时同理，Actions 先做 YAML 解析、注释在表达式求值前就被丢掉了。）
+      # Each desktop carrier uses the native build for its target and Core directory.
+      # The matrix stores repository-relative paths so another runner can consume them.
+      # macOS needs explicit overlays for both architectures. Its host alone cannot
+      # identify which canonical Core belongs in the package.
       - name: Resolve platform matrix
         id: resolve
 
@@ -223,10 +202,10 @@ jobs:
           # 全量矩阵 = 单一真值来源。JSON 内只有双引号，故整体用 shell 单引号串包住，
           # 不经 heredoc（免去 terminator 缩进坑），也不做任何 shell 展开。
           all='[
-            {"os":"ubuntu-22.04","rust_target":"x86_64-unknown-linux-gnu","label":"linux","tauri_args":"--config src-tauri/tauri.linux.conf.json"},
-            {"os":"windows-2025","rust_target":"x86_64-pc-windows-msvc","label":"windows","tauri_args":"--config src-tauri/tauri.windows.conf.json"},
-            {"os":"macos-26","rust_target":"aarch64-apple-darwin","label":"macos-arm64","mac_arch_tag":"mac-arm64","tauri_args":"--target aarch64-apple-darwin --config src-tauri/tauri.macos-arm64.conf.json"},
-            {"os":"macos-26","rust_target":"x86_64-apple-darwin","rust_targets_extra":"x86_64-apple-darwin","label":"macos-x64","mac_arch_tag":"mac-x64","tauri_args":"--target x86_64-apple-darwin --config src-tauri/tauri.macos-x64.conf.json"}
+            {"os":"ubuntu-22.04","rust_target":"x86_64-unknown-linux-gnu","label":"linux","core_dir":"linux"},
+            {"os":"windows-2025","rust_target":"x86_64-pc-windows-msvc","label":"windows","core_dir":"win"},
+            {"os":"macos-26","rust_target":"aarch64-apple-darwin","label":"macos-arm64","core_dir":"mac-arm64"},
+            {"os":"macos-26","rust_target":"x86_64-apple-darwin","rust_targets_extra":"x86_64-apple-darwin","label":"macos-x64","core_dir":"mac-x64"}
           ]'
           # 注：linux/windows/macos-arm64 三条**不带** rust_targets_extra 键，与原 YAML 逐字对齐 ——
           # 引用一个不存在的 matrix 键得到空串，和原来一样（rust-toolchain 的 targets: '' = 不装额外 target）。
@@ -302,8 +281,7 @@ jobs:
       preserve_run: ${{ inputs.preserve_run || github.event.inputs.preserve_run == 'true' }}
     secrets: inherit
 
-  # 前端门同样是发布前置：打包腿只跑 `tauri build`（= tsc + vite build），**不跑 vitest**，
-  # 所以没有这一条的话，前端 1726 条测试全红也照样出安装包。ubuntu 单腿、与 ci 并行，不加长关键路径。
+  # UI verification remains a release prerequisite and runs in parallel with packaging.
   ui:
     name: ui gate
     needs: setup
@@ -345,7 +323,7 @@ jobs:
     if: >-
       (!cancelled() && needs.setup.result == 'success')
     # W24：helper 与 app 分两次 cargo build，但必须共享同一份构建身份。放 job 级而非某一步，
-    # 让 helper staging 与后面的 tauri-action 都继承当前 checkout commit；同 protocol 的旧 helper
+    # 让 helper staging 与后面的 App 编译都继承当前 checkout commit；同 protocol 的旧 helper
     # 才能被新 app 识别为 upgradeable。resolved candidate 在 PR 上为 head，在 tag/dispatch 为 github.sha。
     env:
       POLARIS_BUILD_ID: ${{ needs.setup.outputs.candidate }}
@@ -396,59 +374,16 @@ jobs:
             echo "BUILD_LABEL=${GITHUB_RUN_ID}" >> "$GITHUB_ENV"
           fi
 
-      # ── Node / pnpm（前端构建 + fetch 脚本）──
-      # 版本必须与 `ui.yml` 一致（2026-08-05 对齐，此前这里是 20 而 ui gate 是 26）：
-      # ui gate 在 26 上跑 tsc + 全量 vitest，本腿却在 20 上 `tauri build`（= tsc + vite build）
-      # ⇒ **测试环境与产物环境不是同一个**，26 上绿不保证 20 上构建出的产物一致。
-      # 且 20 正是 GitHub 正在下线的那一版（Node 20 已弃用，见 runner 的 deprecation 警告）。
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
           node-version: '26'
 
-      # pnpm：不再经 pnpm/action-setup@v4（2026-08-17）。被替掉的 action 做的就是「按 version
-      # 装一份 pnpm 并加进 PATH」，`npm install -g` 等价 —— 少一次 action tarball 拉取，
-      # 顺手把版本钉成精确值，工具链才谈得上可复现。
-      # 放在 Setup Node **之后**：这样 npm 与全局 bin 目录都属于上一步装的 node 26，不跨版本。
-      #
-      # 只允许与 ui/package.json 同版的 pnpm 运行安装脚本，以生成当前平台的命令入口。
-      - name: Setup pnpm (pinned)
-        id: pnpm
-        shell: bash
-        env:
-          PNPM_VERSION: '12.26.0'
-        run: |
-          set -euo pipefail
-          npm install -g --allow-scripts="pnpm@${PNPM_VERSION}" "pnpm@${PNPM_VERSION}"
-          got="$(pnpm --version)"
-          [ "$got" = "$PNPM_VERSION" ] || {
-            echo "::error::pnpm is '$got', expected '$PNPM_VERSION'"; exit 1; }
-
-      - name: Resolve pnpm store
-        shell: bash
-        run: echo "store_path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-        id: pnpm-store
-
-      - name: Cache pnpm store
-        if: github.ref_type != 'tag'
-        uses: actions/cache@v6
-        with:
-          path: ${{ steps.pnpm-store.outputs.store_path }}
-          key: ${{ runner.os }}-node26-pnpm12.26.0-${{ hashFiles('ui/pnpm-lock.yaml') }}
-          restore-keys: ${{ runner.os }}-node26-pnpm12.26.0-
-
-      # Windows tsgo resolves its executable's path before finding its adjacent lib.d.ts.
-      # Copy its package files so the resolved path stays out of the content-addressed store.
-      - name: Install UI dependencies
-        run: pnpm --dir ui install --frozen-lockfile ${{ runner.os == 'Windows' && '--package-import-method=copy' || '' }}
-
-      - name: Install global Tauri CLI (pinned)
+      - name: Install locked archive reader for Core and desktop packages
         shell: bash
         run: |
           set -euo pipefail
-          version="$(cat scripts/tauri-cli.version)"
-          npm install -g "@tauri-apps/cli@$version"
-          [ "$(tauri --version)" = "tauri-cli $version" ]
+          npx --yes "$(node -p "require('./scripts/package.json').packageManager")" --dir scripts install --frozen-lockfile --ignore-scripts
 
       # ── Rust toolchain（2026-08-17：不再经 dtolnay/rust-toolchain@stable，判据同 ci.yml 那段）──
       # 三个 runner 镜像都自带 rustup 1.29。复刻被替掉那个 composite action 的全部副作用：
@@ -492,7 +427,7 @@ jobs:
       #    就是 Cargo.toml 原样，与改动前逐项相同]
       #   [不选 新增 `[profile.release-risk] inherits = "release"`：cargo 会把产物放到
       #    `target/**/release-risk/`，bundle / staging / exe 的每一条路径都要按构型参数化，
-      #    且 tauri CLI 对自定义 profile 的 bundle 落点在本机无法验证 —— 为一个不出货的产物改动
+      #    自定义 profile 还会影响下游文件定位。为一个不出货的产物改动
       #    十几道门的取材路径，风险与收益不成比例]
       #
       # 🔴 这是一条**绕开源码门的新路径**，所以自己带闸：`release_escape_hatches.rs` 的
@@ -617,7 +552,8 @@ jobs:
           key: ${{ matrix.label }}${{ env.POLARIS_LIGHT_BUILD == '1' && '-light' || '' }}
           save-if: ${{ github.ref == 'refs/heads/polaris-main' && env.POLARIS_LIGHT_BUILD != '1' }}
 
-      # ── Linux 系统依赖（WebKitGTK 4.1 栈）── Tauri 2 打包必需，GitHub ubuntu-22.04 需补装。
+      # GTK serves the native file picker and tray. The host also reads the compiled
+      # App and the final desktop package using the normal Linux package tools.
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
         run: |
@@ -626,9 +562,9 @@ jobs:
           sudo systemctl restart systemd-resolved
           sudo apt-get update
           sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libglib2.0-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            libdbus-1-dev pkg-config squashfs-tools appstream
+            libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libglib2.0-dev \
+            libdbus-1-dev libgirepository1.0-dev pkg-config binutils squashfs-tools appstream
 
       # ── 原生构建前置：protoc（singbox-grpc build.rs 三平台都要）+ Windows NASM（喂 btls-sys
       # 的 BoringSSL 汇编；曾名 boring-sys2，grep "boring" 会扑空——2026-08-18 探针实测移除该步
@@ -642,7 +578,7 @@ jobs:
 
       - name: Install NASM (Windows — pinned URL + sha256)
         if: runner.os == 'Windows'
-        uses: $/.github/actions/install-windows-nasm
+        uses: ./.github/actions/install-windows-nasm
 
       # 断言的理由与写法同 ci.yml 那步：静默 no-op 的安装步骤比没有更坏，且期望值来自上面两步
       # 写进 $GITHUB_ENV 的变量 —— 哪一步没执行，这里就因 `set -u` 直接红，「没执行」自曝。
@@ -670,7 +606,7 @@ jobs:
       - name: Read pinned source Go version
         id: core-go
         shell: bash
-        run: node --input-type=module -e 'import { readFileSync } from "node:fs"; import { desktopSourceGoVersion } from "./scripts/desktop-core/source-graph.mjs"; console.log("version=" + desktopSourceGoVersion(process.cwd(), JSON.parse(readFileSync("src-tauri/core-manifest.json", "utf8"))))' >> "$GITHUB_OUTPUT"
+        run: node --input-type=module -e 'import { readFileSync } from "node:fs"; import { desktopSourceGoVersion } from "./scripts/desktop-core/source-graph.mjs"; console.log("version=" + desktopSourceGoVersion(process.cwd(), JSON.parse(readFileSync("app/core-manifest.json", "utf8"))))' >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@v7
         id: core_go
@@ -718,23 +654,8 @@ jobs:
         shell: bash
         run: node scripts/verify-packaging.mjs inventory --label ${{ matrix.label }} --static
 
-      # ── 清掉上一轮的 staging copy（**Windows 腿专用前置**）──
-      #
-      # 为什么只有 Windows 需要：只有 Windows 腿的 payload 检查扫 `target/release/_up_/resources/`
-      # （NSIS 无 bundle 侧副本，见下方那步的注释）。mac / linux 扫的是 `bundle/`，不受影响。
-      #
-      # 🔴 为什么必须清：`target/release/_up_/` 是**只增不删**的累积目录。
-      #   ① tauri-build 2.6.3 的 `copy_resources`（`src/lib.rs:88-103`）对当前 config 列出的资源
-      #      逐个 `copy_file`，**从不 prune** —— 从 conf 里移除某平台，它上一轮的副本原样留着。
-      #   ② `Swatinem/rust-cache` 恢复整个 `target/`，把上一轮的残留一并带回来。
-      #   ①+② 叠加 ⇒ 任何一次「从 conf 里移除某平台」的改动，都会让下一次带缓存的 Windows 腿
-      #      报「内核平台应恰为 ['win']，实为 [...]」。方向是 fail-closed（假红非假绿），
-      #      但会是一次**查不出所以然的 CI 红**：conf 明明是对的，红的是缓存里的考古层。
-      #      （本机实证：`target/debug/_up_/resources/` 至今残留着分平台改造**之前**的四份 sing-box。）
-      #
-      # 清掉之后一定会被重新铺满，不会反过来造成「扫不到内核」的假红：tauri-build 对 config 文件
-      # 发了 `cargo:rerun-if-changed`（`src/lib.rs:485`），而 `actions/checkout` 每次都以**当前时间**
-      # 写出工作区文件 ⇒ config 恒比任何被缓存的 build script 指纹新 ⇒ build script 每轮必重跑。
+      # Windows build.rs copies only this release's resource manifest. Drop the
+      # previous cache's staging copy before the new Core and Helper arrive.
       - name: Reset cargo resource staging (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -742,7 +663,7 @@ jobs:
 
       # ── 随包特权 helper（2026-08-10 新增）──
       #
-      # 这一步此前**整个不存在**：`cargo tauri build` 只编 src-tauri 那个 `[[bin]]`（polaris），
+      # 主应用构建只编译 polaris，
       # 而 `polaris-helper` 是 crates/helper 自己的 `[[bin]]`，没人编、更没人铺进 resources/<平台>/。
       # 于是三平台出货的每个安装包都不含 helper —— 运行期 `resolve_helper_binary` → Err ⇒ 特权
       # helper 装不上 ⇒ TUN / 路由 / DNS 接管整条不可用，而 app 照常启动、构建期与打包期零报错。
@@ -827,20 +748,9 @@ jobs:
           node scripts/prepare-core-identity.mjs --platform="$res_dir"
           printf 'POLARIS_CORE_IDENTITY_FILE=%s/resources/%s/core-manifest.json\n' "$GITHUB_WORKSPACE" "$res_dir" >> "$GITHUB_ENV"
 
-      # ── 构建 ──
-      # tauri build 自动跑 beforeBuildCommand（pnpm --dir ../ui build）→ 编 Rust → 产安装包。
-      #
-      # ⚠️ 产物目录：本仓是 cargo workspace（根 Cargo.toml members = ["src-tauri", "crates/*"]），
-      #    故 target 目录在**仓库根**（`target/`），**不是** `src-tauri/target/`。
-      #    传了 --target <triple> 时再下沉一层：`target/<triple>/release/bundle/`。
-      #
-      # 每平台只打进本平台内核，靠 matrix.tauri_args 里的**显式 --config**实现（见 matrix 注释）；
-      # 不依赖 Tauri 的按平台名隐式合并。紧随其后的两步断言分别守输入侧与输出侧。
-      # Isolate only this workflow's output namespaces; freeze the already
-      # prepared resources before Tauri. Old outputs are retained under an owner.
-      # Helper/cache success does not supply the App-only dependency
-      # closure. Populate the locked native inputs before freezing a producer
-      # whose first actual Cargo build must remain entirely offline.
+      # Package the first Cargo-produced App exactly once for each target. Windows
+      # binds that build to its custody receipt. macOS and Linux give the sealed
+      # packaging tool a private copy and keep the first App in its Cargo output.
       - name: Prefetch locked Windows App dependencies
         if: runner.os == 'Windows'
         shell: pwsh
@@ -860,11 +770,11 @@ jobs:
           }
           # Preserve the job's Cargo/Rustup homes and registry configuration;
           # no clean environment, alternate cache or feature-disabled fallback.
-          Push-Location src-tauri
+          Push-Location app
           try {
             & $cargo fetch --locked --target $target --manifest-path Cargo.toml
             if ($LASTEXITCODE -ne 0) { throw 'Windows locked App input prefetch failed' }
-            & $cargo metadata --locked --offline --format-version=1 --manifest-path Cargo.toml --features tauri/custom-protocol --filter-platform $target > $null
+            & $cargo metadata --locked --offline --format-version=1 --manifest-path Cargo.toml --filter-platform $target > $null
             if ($LASTEXITCODE -ne 0) { throw 'Windows offline App dependency closure is incomplete' }
           } finally { Pop-Location }
           # prepare freezes this same normal executable and inherited context;
@@ -888,30 +798,85 @@ jobs:
           node scripts/windows-package-integrity.mjs prepare
           if ($LASTEXITCODE -ne 0) { throw 'Windows package input freeze failed' }
 
-      - name: Build installers
+      - name: Compile native desktop App
+        if: runner.os != 'Windows'
+        id: desktop_app
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.rust_target }}
+          POLARIS_CARGO_LOG: ${{ runner.temp }}/polaris-cargo-${{ matrix.label }}.log
+        run: |
+          set -euo pipefail
+          cargo_args=(build --locked --release --target-dir target -p polaris --bin polaris)
+          if [ "$RUNNER_OS" = macOS ]; then
+            MACOSX_DEPLOYMENT_TARGET="$(node -p 'require("./app/product.json").bundle.macOS.minimumSystemVersion')"
+            export MACOSX_DEPLOYMENT_TARGET
+            cargo_args+=(--target "$RUST_TARGET")
+          fi
+          cargo "${cargo_args[@]}" 2>&1 | tee "$POLARIS_CARGO_LOG"
+
+      - name: Prepare Linux AppImage tools
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d "$RUNNER_TEMP/polaris-appimage.XXXXXXXX")"
+          fetch_tool() {
+            curl --proto '=https' --fail --silent --show-error --location \
+              -H 'Accept: application/octet-stream' "$3" -o "$1"
+            echo "$2  $1" | sha256sum -c -
+            chmod +x "$1"
+          }
+          # Select official release assets by ID (linuxdeploy 07333c6, AppRun 5735cc5,
+          # output plugin 536b068, Type 2 runtime fedfad5), not by the moving continuous tag.
+          fetch_tool linuxdeploy-x86_64.AppImage 36afdc02a991409fc418c110ecc23b1d0e89b792b437551d64a165c585efb0a1 https://api.github.com/repos/linuxdeploy/linuxdeploy/releases/assets/817816807
+          fetch_tool AppRun-x86_64 f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f https://api.github.com/repos/AppImage/AppImageKit/releases/assets/98605518
+          fetch_tool linuxdeploy-plugin-gtk.sh 2e5ca25dd35816e963f37f4e98479c928eea841dc75aed1314cb6cccee136207 https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/87d45fbe85bfcb31d885c4c66baba34b26443997/linuxdeploy-plugin-gtk.sh
+          fetch_tool linuxdeploy-plugin-appimage.AppImage 31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098 https://api.github.com/repos/linuxdeploy/linuxdeploy-plugin-appimage/releases/assets/817812036
+          fetch_tool runtime-x86_64 617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46 https://api.github.com/repos/AppImage/type2-runtime/releases/assets/657374641
+          echo "POLARIS_APPIMAGE_TOOLS=$PWD" >> "$GITHUB_ENV"
+
+      - name: Bundle native desktop App
         if: runner.os != 'Windows'
         id: installers
-        uses: tauri-apps/tauri-action@v1
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # macOS enables bundler child output through the logger. Linux needs
-          # the CLI flag to surface linuxdeploy stdout/stderr.
-          TAURI_CLI_VERBOSITY: ${{ runner.os == 'macOS' && '1' || '' }}
-          POLARIS_TAURI_LOG: ${{ runner.temp }}/polaris-tauri-${{ matrix.label }}.log
-        with:
-          tauriScript: ${{ runner.os == 'Linux' && 'node scripts/bundler-diagnostics.mjs --verbose' || runner.os == 'macOS' && 'node scripts/bundler-diagnostics.mjs' || 'tauri' }}
-          args: ${{ matrix.tauri_args }}
-          retryAttempts: 0
+          RUST_TARGET: ${{ matrix.rust_target }}
+          CORE_DIR: ${{ matrix.core_dir }}
+          POLARIS_BUNDLE_LOG: ${{ runner.temp }}/polaris-bundle-${{ matrix.label }}.log
+        run: |
+          set -euo pipefail
+          release="$PWD/target/release"
+          if [ "$RUNNER_OS" = macOS ]; then release="$PWD/target/$RUST_TARGET/release"; fi
+          app="$release/polaris"
+          [[ -f "$app" && ! -L "$app" ]]
+          stage="$(mktemp -d "$release/polaris-native-bundle-XXXXXX")"
+          trap 'if [ ! -e "$stage/previous" ]; then rm -rf "$stage"; fi' EXIT
+          cp -p "$app" "$stage/polaris"
+          pack() { node "$@" 2>&1 | tee -a "$POLARIS_BUNDLE_LOG"; }
+          case "$RUNNER_OS" in
+            Linux)
+              pack scripts/build-linux-deb.mjs "$stage/polaris" "$stage/bundle/deb"
+              pack scripts/build-linux-appimage.mjs "$stage/polaris" "$stage/bundle/appimage" "$POLARIS_APPIMAGE_TOOLS"
+              ;;
+            macOS)
+              pack scripts/build-macos-app.mjs "$stage/polaris" "$stage/bundle/macos" "$CORE_DIR"
+              ;;
+            *) exit 1 ;;
+          esac
+          cmp "$app" "$stage/polaris"
+          if [ -e "$release/bundle" ]; then mv "$release/bundle" "$stage/previous"; fi
+          if ! mv "$stage/bundle" "$release/bundle"; then
+            if [ -e "$stage/previous" ]; then mv "$stage/previous" "$release/bundle"; fi
+            exit 1
+          fi
+          rm -rf "$stage/previous"
 
-      # Tauri CLI 2.13 (tauri-bundler 2.11.0) picks NSIS_PATH, then any makensis on PATH (a runner
-      # image may preinstall one), and only then downloads its own toolset. Pin NSIS_PATH to that default:
-      # NSIS_URL in tauri-bundler 2.11.0 src/bundle/windows/nsis/mod.rs. The bundler pins only
-      # SHA-1 DB14F8AF2EA346B786C6AE19343F61AAF5E09B8E; this SHA-256 is of the same archive.
-      - name: Pin NSIS toolset to the Tauri bundler default
+      - name: Install the pinned NSIS compiler
         if: runner.os == 'Windows'
         shell: pwsh
         env:
-          NSIS_URL: https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip
+          NSIS_URL: https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip
           NSIS_SHA256: BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8
         run: |
           $ErrorActionPreference = 'Stop'
@@ -931,47 +896,16 @@ jobs:
           node scripts/windows-package-integrity.mjs produce
           if ($LASTEXITCODE -ne 0) { throw 'Windows first release producer failed' }
 
-      # Save the original attempt's full output even when compilation/bundling
-      # fails or is cancelled. The log lives outside the directory Tauri resets.
-      # Never rerun bundle_dmg.sh or convert a failed installer into success.
-      - name: Preserve macOS bundler evidence
-        if: always() && runner.os == 'macOS' && steps.installers.outcome != 'skipped' && steps.installers.outcome != ''
+      - name: Preserve native desktop build logs
+        if: always() && runner.os != 'Windows' && contains(fromJSON('["success","failure","cancelled"]'), steps.desktop_app.outcome)
         uses: actions/upload-artifact@v7
         with:
-          name: macos-bundler-evidence-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.label }}
+          name: native-bundler-evidence-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.label }}
           path: |
-            ${{ runner.temp }}/polaris-tauri-${{ matrix.label }}.log
-            target/*/release/bundle/dmg/bundle_dmg.sh
-            target/*/release/bundle/dmg/*.log
-            target/release/bundle/dmg/bundle_dmg.sh
-            target/release/bundle/dmg/*.log
+            ${{ runner.temp }}/polaris-cargo-${{ matrix.label }}.log
+            ${{ runner.temp }}/polaris-bundle-${{ matrix.label }}.log
           if-no-files-found: error
           retention-days: 7
-
-      - name: Preserve Linux bundler evidence
-        if: always() && runner.os == 'Linux' && steps.installers.outcome != 'skipped' && steps.installers.outcome != ''
-        uses: actions/upload-artifact@v7
-        with:
-          name: linux-bundler-evidence-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.label }}
-          path: ${{ runner.temp }}/polaris-tauri-${{ matrix.label }}.log
-          if-no-files-found: error
-          retention-days: 7
-
-      # Tauri 2.11 / linuxdeploy 会把 Ubuntu 22.04 的 libwayland-* 一并塞进 AppImage；在
-      # Ubuntu 26.04（Mesa 25）上与宿主 EGL 混用后 WebKitWebProcess 直接以 EGL_BAD_PARAMETER
-      # 退出，窗口只剩黑/白底。DEB 同一二进制使用宿主 GUI 栈则正常，真机最小变异证实只剔除
-      # 4 个 Wayland 基础库并隔离 GIO module 即可，bundled WebKitGTK/GTK/GLib 其余部分保留。
-      # 脚本复用 Tauri 本步刚下载的官方 AppImage 输出插件重封；紧随的 payload 门同时断言
-      # AppDir 不再含冲突库、GIO hook 已补齐；同时恢复原核心种子并用宿主 unsquashfs 验
-      # 重封后实际 AppImage 的核心/Cronet 成员 SHA/权限（不执行候选 AppImage/核心）。
-      - name: Harden AppImage host graphics compatibility
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          node scripts/postprocess-appimage.mjs --root target/release/bundle/appimage --tool "$HOME/.cache/tauri/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" --arch x86_64
-          # tauri-bundler 2.11 把 linuxdeploy 工具副本留在 bundle/appimage/tools（*.AppImage），
-          # 会被资产改名与上传的 *.AppImage 匹配误收；它只是打包中间件，重封后删除。
-          rm -rf target/release/bundle/appimage/tools
 
       # ── PKG-3 门：crt-static 生效性断言（2026-08-19）──
       # .cargo/config.toml 给 msvc 目标开了 +crt-static；本步逐字节断言两个自家 exe 的导入表里
@@ -985,7 +919,7 @@ jobs:
         run: |
           set -euo pipefail
           rc=0
-          # ⚠️ windows 腿的 tauri_args 不带 --target（mac 腿才带）⇒ polaris.exe 在宿主位
+          # ⚠️ Windows 首件编译不带 --target（同宿主）⇒ polaris.exe 在宿主位
           # target/release/；helper 步虽带 --target 但只编 helper。两路径勿混。
           for exe in "target/release/polaris.exe" "resources/win/polaris-helper.exe" "resources/win/polaris-helper-setup.exe"; do
             if [ ! -f "$exe" ]; then
@@ -1030,16 +964,8 @@ jobs:
         shell: bash
         run: node scripts/verify-packaging.mjs payload --label ${{ matrix.label }} --root target/release/bundle
 
-      # ⚠️ Windows 是**如实的例外，不是遗漏**：NSIS 的 installer.nsi 模板用
-      #    `File /a "/oname={{this.[1]}}" "{{no-escape @key}}"`，`@key` 是资源的**源路径**
-      #    ⇒ 资源从 `resources/` 直接编进 `.exe`，`bundle/nsis/` 下**不存在任何可扫的副本**
-      #    （实证：tauri-cli 2.11.4 预编译二进制的内嵌模板字符串）。
-      #    故本腿只能扫 cargo 侧 staging，脚本会在输出里明确标注「staging 检查（不是产物验证）」。
-      #    「NSIS 安装器内容是否含核」在本仓**没有自动门**，由 Windows 真机安装验证覆盖。
-      #
-      # ⚠️ 本步的判据「staging 里恰含 win」只有在 staging **只反映本次构建**时才成立。
-      #    `_up_/` 是只增不删的累积目录（tauri-build 从不 prune）+ rust-cache 会恢复它，
-      #    故上面的 `Reset cargo resource staging (Windows)` 是本步的**前置**，不可省。
+      # This checks the Cargo staging copy. windows-package-integrity separately
+      # verifies the actual installer and portable archive against frozen input.
       - name: Verify staged core payload (Windows — staging check, not artifact verification)
         if: runner.os == 'Windows'
         shell: bash
@@ -1081,7 +1007,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          version="$(node -p 'require("./app/product.json").version')"
           for ext in deb AppImage; do
             mapfile -t files < <(find target/release/bundle -type f -name "*.$ext")
             [ "${#files[@]}" -eq 1 ] || { echo "::error::expected exactly one $ext"; exit 1; }
@@ -1099,28 +1025,33 @@ jobs:
       # quarantine 可能触发 Gatekeeper。随包提供来源核验、系统批准和损坏/恶意告警停止指引；
       # 不清除隔离属性，不把 ad-hoc seal 冒充 Developer ID 或 notarization。
       #
-      # 为什么要转换往返：上游 那边是自己 `hdiutil create` 出 dmg，塞文件就是一次 cp；
-      # Polaris 的 dmg 由 Tauri bundler 出，格式是 UDZO（只读压缩），必须
-      # UDZO → UDRW → 挂载 → 塞文件 → 卸载 → UDZO 转回来。resize 是必需的：convert 出来的
-      # UDRW 只按内容大小分配，直接 cp 会 "No space left on device"。
-      #
-      # 放在打架构标记**之前**：这样改名与随后的资产名契约门看到的都是最终产物。
-      # Tauri 产出的主程序只有 linker ad-hoc signature，没有资源封印；若只验 bundle/macos 中间目录，
-      # dmg 仍可能装着不可严格校验的旧副本。故在可写挂载点对**最终交付副本**做 deep ad-hoc seal，
-      # 再转回只读 dmg；下一步重新挂载最终产物并 strict verify，防止转换过程回写旧镜像。
+      # Stage the existing native App, Applications link and guide in one writable
+      # image. Seal the mounted App before converting to the final readonly carrier.
       - name: Embed macOS first-open guide and seal app bundle
         if: runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
           bundle_dir="target/${{ matrix.rust_target }}/release/bundle/dmg"
+          source_app="$(dirname "$bundle_dir")/macos/Polaris.app"
+          source_executable="$source_app/Contents/MacOS/polaris"
+          dmg="$bundle_dir/Polaris.dmg"
           # 本腿打进包的那份源内核（`Fetch sing-box core` 落盘、已对过回执哈希）。
-          core_ref="resources/${{ matrix.mac_arch_tag }}/sing-box"
+          platform="${{ matrix.core_dir }}"
+          core_ref="resources/$platform/sing-box"
+          case "$platform" in mac-arm64) arch=arm64 ;; mac-x64) arch=x86_64 ;; *) exit 1 ;; esac
           guide="packaging/macos-dmg-open-guide.txt"
           guide_name="README First.txt"
           guide_x=330
           guide_y=330
           [ -f "$guide" ] || { echo "::error::引导文件不存在: $guide"; exit 1; }
+          [[ -d "$source_app" && ! -L "$source_app" && -f "$source_executable" && ! -L "$source_executable" ]]
+          [ "$(lipo -archs "$source_executable")" = "$arch" ] || { echo '::error::Native App architecture differs from the DMG target'; exit 1; }
+          read -r window_width window_height < <(node -p '(({width,height}) => [width, height].join(" "))(require("./app/product.json").bundle.macOS.dmg.windowSize)')
+          mkdir -p "$bundle_dir"
+          shopt -s nullglob
+          existing_dmgs=("$bundle_dir"/*.dmg)
+          [ "${#existing_dmgs[@]}" -eq 0 ] || { echo '::error::DMG output directory already contains a carrier'; exit 1; }
           # One normal + one forced detach budget per owned mount, including EXIT.
           # Keep native stderr and exit codes; failure is not proof of a good artifact.
           detach_retry() {
@@ -1143,6 +1074,8 @@ jobs:
           }
           owned_mnt=""
           detach_attempted=0
+          rw_dir=""
+          mnt=""
           cleanup_owned_mount() {
             local cleanup_status=$?
             trap - EXIT
@@ -1150,20 +1083,24 @@ jobs:
               echo "::error::Failed to detach owned guide mount: $owned_mnt" >&2
               if [ "$cleanup_status" = 0 ]; then cleanup_status=1; fi
             fi
+            if [ -z "$owned_mnt" ]; then
+              [ -z "$mnt" ] || rmdir "$mnt" || cleanup_status=1
+              [ -z "$rw_dir" ] || rm -rf "$rw_dir" || cleanup_status=1
+            fi
             exit "$cleanup_status"
           }
           trap cleanup_owned_mount EXIT
-          shopt -s nullglob
-          embedded=0
-          for dmg in "$bundle_dir"/*.dmg; do
-            # 可写中间件放**临时目录**，不放 bundle_dir：放在里面的话，一次中途失败留下的
-            # 残件会被下一次重跑的 `*.dmg` 通配捞进去，跟着打上架构标记发给用户
-            # （self-hosted / 重跑的脏工作区是真实场景，本文件别处已为此踩过一次）。
+          {
             # Physical paths only for freshly-created trusted temporary roots; payload links stay rejected.
             rw_dir=$(mktemp -d)
             rw_dir=$(cd "$rw_dir" && pwd -P)
             rw="$rw_dir/rw.dmg"
-            hdiutil convert "$dmg" -format UDRW -o "$rw" -ov -quiet
+            stage="$rw_dir/source"
+            mkdir "$stage"
+            ditto "$source_app" "$stage/Polaris.app"
+            ln -s /Applications "$stage/Applications"
+            cp "$guide" "$stage/$guide_name"
+            hdiutil create -srcfolder "$stage" -volname Polaris -fs HFS+ -format UDRW -o "$rw" -quiet
             # 未签名的 x64 主程序封签时需要完整 Mach-O 的临时重写空间；仅留 20MiB 会让
             # codesign 报 internal error。按镜像逻辑大小再留一份空间（已覆盖最大主程序），
             # 外加 20MiB 元数据余量；不能用 du 的已分配块数把稀疏镜像缩到不足以封签。
@@ -1176,16 +1113,14 @@ jobs:
             hdiutil attach "$rw" -mountpoint "$mnt" -nobrowse -noverify -quiet
             owned_mnt="$mnt"
             detach_attempted=0
-            cp "$guide" "$mnt/$guide_name"
-            # Tauri 先生成 Finder 的 .DS_Store，本步骤随后才把指南复制进去；只 cp 会让文件没有
-            # Iloc（图标坐标），实际打开 DMG 时必须放大窗口或滚动才看得到。让 Finder 把指南
-            # 固定到第二行中央，并立即回读坐标；窗口高度由 tauri.conf.json 的 macOS.dmg 真值给出。
-            if ! positioned=$(osascript - "$mnt" "$guide_name" "$guide_x" "$guide_y" <<'APPLESCRIPT'
+            if ! positioned=$(osascript - "$mnt" "$guide_name" "$guide_x" "$guide_y" "$window_width" "$window_height" <<'APPLESCRIPT'
           on run argv
             set mountPath to item 1 of argv
             set guideName to item 2 of argv
             set guideX to (item 3 of argv) as integer
             set guideY to (item 4 of argv) as integer
+            set windowWidth to (item 5 of argv) as integer
+            set windowHeight to (item 6 of argv) as integer
             set targetFolder to POSIX file (mountPath & "/") as alias
             tell application "Finder"
               -- A new viewer belongs to this invocation; never adopt a user window or tab.
@@ -1196,18 +1131,27 @@ jobs:
               if ((get target of targetWindow) as alias) is not targetFolder then error "Owned guide window target changed"
               if not (get closeable of targetWindow) then error "Owned guide window is not closeable"
               set current view of targetWindow to icon view
+              set toolbar visible of targetWindow to false
+              set statusbar visible of targetWindow to false
+              set bounds of targetWindow to {200, 120, 200 + windowWidth, 120 + windowHeight}
               set arrangement of icon view options of targetWindow to not arranged
+              set icon size of icon view options of targetWindow to 128
+              set position of item "Polaris.app" of targetFolder to {180, 170}
+              set extension hidden of item "Polaris.app" of targetFolder to true
+              set position of item "Applications" of targetFolder to {480, 170}
               set position of item guideName of targetFolder to {guideX, guideY}
               update targetFolder
               delay 2
               set guidePosition to position of item guideName of targetFolder
+              set appPosition to position of item "Polaris.app" of targetFolder
+              set linkPosition to position of item "Applications" of targetFolder
               -- Recheck after readback/delay, then close only the created viewer by its actual ID.
               set closingWindow to Finder window id targetWindowID
               if not (exists closingWindow) then error "Owned guide window no longer exists" number -1728
               if ((get target of closingWindow) as alias) is not targetFolder then error "Owned guide window target changed"
               if not (get closeable of closingWindow) then error "Owned guide window is not closeable"
               close Finder window id targetWindowID
-              return (item 1 of guidePosition as text) & "," & (item 2 of guidePosition as text)
+              return (item 1 of guidePosition as text) & "," & (item 2 of guidePosition as text) & ";" & (item 1 of appPosition as text) & "," & (item 2 of appPosition as text) & ";" & (item 1 of linkPosition as text) & "," & (item 2 of linkPosition as text)
             end tell
           end run
           APPLESCRIPT
@@ -1215,13 +1159,17 @@ jobs:
               echo "::error::$(basename "$dmg") Finder guide positioning/close failed"
               exit 1
             fi
-            [ "$positioned" = "$guide_x,$guide_y" ] || {
+            [ "$positioned" = "$guide_x,$guide_y;180,170;480,170" ] || {
               echo "::error::$(basename "$dmg") 的 $guide_name 图标坐标落位失败: $positioned"
               exit 1
             }
             apps=("$mnt"/*.app)
             [ "${#apps[@]}" -eq 1 ] || {
               echo "::error::$(basename "$dmg") 应恰含一个 app，实为 ${#apps[@]} 个"
+              exit 1
+            }
+            cmp -s "$source_executable" "${apps[0]}/Contents/MacOS/polaris" || {
+              echo '::error::Writable DMG App differs from the native producer'
               exit 1
             }
             # 内核与 helper 住在 Contents/Resources 下，应用直接执行包内这一份内核。它们各自的签名
@@ -1234,13 +1182,9 @@ jobs:
             codesign --force --deep --sign - --timestamp=none "${apps[0]}"
             codesign --verify --deep --strict --verbose=2 "${apps[0]}"
             detach_retry "$mnt"
-            owned_mnt=""
-            hdiutil convert "$rw" -format UDZO -o "$dmg" -ov -quiet
-            rm -f "$rw"
-            embedded=$((embedded + 1))
-          done
-          [ "$embedded" -gt 0 ] || { echo "::error::$bundle_dir 里没有 dmg 可处理"; exit 1; }
-          echo "已向 $embedded 个 dmg 内附首次打开引导"
+            hdiutil convert "$rw" -format UDZO -o "$rw_dir/Polaris.dmg" -quiet
+            mv "$rw_dir/Polaris.dmg" "$dmg"
+          }
 
       # 🔴 开箱验：不验的话「注入/封印静默失败」与「成功」在日志里长得一模一样 ——
       # 上面每一步都可能 rc=0 却什么都没塞进去（挂错点、cp 到临时目录、convert 覆盖回旧文件）。
@@ -1251,7 +1195,9 @@ jobs:
         run: |
           set -euo pipefail
           bundle_dir="target/${{ matrix.rust_target }}/release/bundle/dmg"
-          core_ref="resources/${{ matrix.mac_arch_tag }}/sing-box"
+          platform="${{ matrix.core_dir }}"
+          core_ref="resources/$platform/sing-box"
+          case "$platform" in mac-arm64) arch=arm64 ;; mac-x64) arch=x86_64 ;; *) exit 1 ;; esac
           guide_name="README First.txt"
           guide_x=330
           guide_y=330
@@ -1276,12 +1222,16 @@ jobs:
           }
           owned_mnt=""
           detach_attempted=0
+          mnt=""
           cleanup_owned_mount() {
             local cleanup_status=$?
             trap - EXIT
             if [ -n "$owned_mnt" ] && ! detach_retry "$owned_mnt"; then
               echo "::error::Failed to detach owned guide mount: $owned_mnt" >&2
               if [ "$cleanup_status" = 0 ]; then cleanup_status=1; fi
+            fi
+            if [ -z "$owned_mnt" ] && [ -n "$mnt" ]; then
+              rmdir "$mnt" || cleanup_status=1
             fi
             exit "$cleanup_status"
           }
@@ -1295,8 +1245,14 @@ jobs:
             owned_mnt="$mnt"
             detach_attempted=0
             apps=("$mnt"/*.app)
-            if [ "${#apps[@]}" -ne 1 ] || ! codesign --verify --deep --strict --verbose=2 "${apps[0]}"; then
+            if [ "${#apps[@]}" -ne 1 ] || [ "${apps[0]}" != "$mnt/Polaris.app" ] ||
+              [ "$(lipo -archs "${apps[0]}/Contents/MacOS/polaris")" != "$arch" ] ||
+              ! codesign --verify --deep --strict --verbose=2 "${apps[0]}"; then
               echo "::error::$(basename "$dmg") 内 app 未通过最终 bundle seal 严格校验"
+              exit 1
+            fi
+            if [ ! -L "$mnt/Applications" ] || [ "$(readlink "$mnt/Applications")" != /Applications ]; then
+              echo "::error::$(basename "$dmg") is missing the Applications link"
               exit 1
             fi
             # 最终只读镜像里的内核与 helper 再逐个判定。bundle 级校验通过
@@ -1308,7 +1264,7 @@ jobs:
               echo "::error::$(basename "$dmg") 内 Contents/Resources 下的内核/helper 未通过逐个判定"
               exit 1
             fi
-            if [ ! -f "$mnt/$guide_name" ]; then
+            if [ ! -f "$mnt/$guide_name" ] || [ -L "$mnt/$guide_name" ]; then
               echo "::error::$(basename "$dmg") 里没有「$guide_name」—— 内附步骤静默失败了"
               exit 1
             fi
@@ -1328,6 +1284,8 @@ jobs:
               if ((get target of targetWindow) as alias) is not targetFolder then error "Owned guide window target changed"
               if not (get closeable of targetWindow) then error "Owned guide window is not closeable"
               set guidePosition to position of item guideName of targetFolder
+              set appPosition to position of item "Polaris.app" of targetFolder
+              set linkPosition to position of item "Applications" of targetFolder
               set windowBounds to bounds of targetWindow
               set windowHeight to (item 4 of windowBounds) - (item 2 of windowBounds)
               -- Recheck after readback/delay, then close only the created viewer by its actual ID.
@@ -1336,7 +1294,7 @@ jobs:
               if ((get target of closingWindow) as alias) is not targetFolder then error "Owned guide window target changed"
               if not (get closeable of closingWindow) then error "Owned guide window is not closeable"
               close Finder window id targetWindowID
-              return (item 1 of guidePosition as text) & "," & (item 2 of guidePosition as text) & ";" & (windowHeight as text)
+              return (item 1 of guidePosition as text) & "," & (item 2 of guidePosition as text) & ";" & (windowHeight as text) & ";" & (item 1 of appPosition as text) & "," & (item 2 of appPosition as text) & ";" & (item 1 of linkPosition as text) & "," & (item 2 of linkPosition as text)
             end tell
           end run
           APPLESCRIPT
@@ -1344,10 +1302,11 @@ jobs:
               echo "::error::$(basename "$dmg") Finder guide layout read/close failed"
               exit 1
             fi
-            guide_position=${layout%%;*}
-            window_height=${layout##*;}
-            if [ "$guide_position" != "$guide_x,$guide_y" ] || [ "$window_height" -lt "$min_window_height" ]; then
-              echo "::error::$(basename "$dmg") 的指南布局无效: position=$guide_position, windowHeight=$window_height"
+            IFS=';' read -r guide_position window_height app_position link_position <<< "$layout"
+            if [ "$guide_position" != "$guide_x,$guide_y" ] || [ "$app_position" != '180,170' ] ||
+              [ "$link_position" != '480,170' ] || ! [[ "$window_height" =~ ^[0-9]+$ ]] ||
+              [ "$window_height" -lt "$min_window_height" ]; then
+              echo "::error::$(basename "$dmg") 的 Finder 布局无效: $layout"
               exit 1
             fi
             # Compare all five complete translations, not a single marker or command.
@@ -1356,7 +1315,8 @@ jobs:
               exit 1
             fi
             detach_retry "$mnt"
-            owned_mnt=""
+            rmdir "$mnt"
+            mnt=""
             checked=$((checked + 1))
           done
           [ "$checked" -gt 0 ] || { echo "::error::没有 dmg 被开箱验证"; exit 1; }
@@ -1369,7 +1329,7 @@ jobs:
         run: |
           set -euo pipefail
           bundle_dir="target/${{ matrix.rust_target }}/release/bundle/dmg"
-          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          version="$(node -p 'require("./app/product.json").version')"
           case '${{ matrix.label }}' in
             macos-arm64) arch=aarch64 ;;
             macos-x64) arch=x64 ;;
@@ -1399,13 +1359,10 @@ jobs:
       # ── Windows NSIS（§E.2 / §I-Q2）+ 更新器命名契约 ──
       #
       # 🔴 命名契约（crates/updater/src/github.rs:293-296）：Windows 侧选包要求
-      #    「`.exe` 且名含 `win`（大小写敏感）」。Tauri NSIS 默认名是 `Polaris_{version}_x64-setup.exe`
+      #    「`.exe` 且名含 `win`（大小写敏感）」。NSIS 默认名是 `Polaris_{version}_x64-setup.exe`
       #    （nsis/mod.rs 的 `{product}_{version}_{arch}-setup.exe` + arch 映射 x86_64→`x64`），
       #    **不含 `win`** ⇒ find_suitable_update_asset 恒返回 None ⇒ Windows 用户永远收不到更新且静默。
-      #    故在此处（与 mac 改名步同一手法、同一处立契约）把 bootstrapper 改名带上 `win`。
-      #
-      # 仅发布一个 downloadBootstrapper 安装器；Polaris 不内嵌 WebView2 Runtime。
-      # 缺 Runtime 的精简 / LTSC 系统需联网获取微软官方 Runtime。
+      #    故在此处（与 mac 改名步同一手法、同一处立契约）把安装器改名带上 `win`。
       - name: Verify final Windows installer and portable archive
         if: runner.os == 'Windows'
         shell: pwsh
@@ -1466,10 +1423,7 @@ jobs:
 
   # ══ 发布第一段 ══ 把四个桌面 job 的产物按命名契约汇进**同一个 draft release**。
   #
-  # 🔴 为什么这一步不可省：`find_suitable_update_asset` 全靠 **release 资产名** 选包，而
-  # 本 workflow 此前既没给 tauri-action 传 `tagName`、也没有任何 gh-release 步骤 ⇒ dmg 的架构
-  # tag 只活在 CI artifact 里，能否进 release 取决于人工上传时有没有保留文件名。改名步 + 三个
-  # 断言的全部价值都押在资产名上，这一环不自动化等于没闭环。
+  # 更新器按 Release 资产名识别系统和架构。发布时沿用各桌面产物已经校验过的文件名。
   #
   # ── 幂等机制：靠**结构**，不靠冲突重试 ──
   # ① `needs: package` 把桌面写入收成**单个 job**：matrix 的四条腿并行跑完后只调度一次。
@@ -1543,8 +1497,7 @@ jobs:
 
       - name: Install locked archive reader for desktop asset verification
         run: |
-          npm install --global "$(node -p "require('./ui/package.json').packageManager")"
-          pnpm --dir ui install --frozen-lockfile --ignore-scripts
+          npx --yes "$(node -p "require('./scripts/package.json').packageManager")" --dir scripts install --frozen-lockfile --ignore-scripts
 
       - name: Require selected formal release source policy
         run: node scripts/assert-pc-runtime-release.mjs
@@ -1591,7 +1544,7 @@ jobs:
       #       收益不抵复杂度，故如实登记不做。
       #
       # 客户端**当前不消费**本文件（期望摘要仍只取 GitHub asset `digest`，理由见
-      # `src-tauri/src/commands/updater.rs` 的 `resolve_expected_digest` 文档「第 1 级已产出、消费侧未接」段）。
+      # `app/src/commands/updater.rs` 的 `resolve_expected_digest` 文档「第 1 级已产出、消费侧未接」段）。
       # 本步与下一道门的价值不依赖客户端接不接：它让「随包发摘要」这条承诺在真实 release 上可被机器核对。
       - name: Generate SHA256SUMS
         shell: bash
@@ -1638,7 +1591,7 @@ jobs:
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
 
-          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          version="$(node -p 'require("./app/product.json").version')"
           if [ -z "$version" ] || [ "$tag" != "v$version" ]; then
             echo "::error::release tag（$tag）与桌面应用版本（$version）不一致"
             exit 1
@@ -1793,7 +1746,7 @@ jobs:
       # 该字段本仓已在消费（`crates/updater/src/github.rs` 的 `AppReleaseAsset::digest`）。
       #
       # 🔴 `digest` 为空 ⇒ **红，且不得放行**。它不是可有可无的元数据：客户端**唯一**的期望摘要来源
-      #    就是它（见 `src-tauri/src/commands/updater.rs` 的 `resolve_expected_digest`）。它一旦缺失，
+      #    就是它（见 `app/src/commands/updater.rs` 的 `resolve_expected_digest`）。它一旦缺失，
       #    全体用户的自更新静默降级成「无摘要弱校验」，而在此之前**没有任何探测器**，只能靠人肉在 UI 上
       #    撞见 `verified:false`。这恰好就是那份文档里写的「重开消费侧决定」的触发条件 ——
       #    本步就是它的探测器。红在草稿态，release 不会被公开，处置由人判断（接 SHA256SUMS 消费侧，
@@ -1914,8 +1867,7 @@ jobs:
 
       - name: Install locked archive reader for combined asset verification
         run: |
-          npm install --global "$(node -p "require('./ui/package.json').packageManager")"
-          pnpm --dir ui install --frozen-lockfile --ignore-scripts
+          npx --yes "$(node -p "require('./scripts/package.json').packageManager")" --dir scripts install --frozen-lockfile --ignore-scripts
 
       - name: Require selected formal release source policy
         run: node scripts/assert-pc-runtime-release.mjs

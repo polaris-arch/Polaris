@@ -1,0 +1,451 @@
+//! Coordinates received from the current Android surface, in physical pixels.
+
+use std::cell::Cell;
+
+use polaris_application_ui::home_adaptive::MobileHomeGeometry;
+use polaris_application_ui::mobile_chrome::{NAVIGATION_MARGIN, NAVIGATION_TABS, NAVIGATION_TAP};
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct HomeLayoutInput {
+    pub geometry: MobileHomeGeometry,
+    pub text_scale: f32,
+    pub rtl: bool,
+    pub running: bool,
+}
+
+impl HomeLayoutInput {
+    pub fn should_publish(self, last: &Cell<Option<Self>>) -> bool {
+        // Replacing the Slint lane model dismisses its drill-ins and rule picker.
+        // A service wake can change the data while using the same layout.
+        last.replace(Some(self)) != Some(self)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl Rect {
+    fn read(values: &[i32]) -> Self {
+        Self {
+            left: values[0],
+            top: values[1],
+            right: values[2],
+            bottom: values[3],
+        }
+    }
+
+    fn fits(self, width: i32, height: i32) -> bool {
+        (0..=width).contains(&self.left)
+            && (self.left..=width).contains(&self.right)
+            && (0..=height).contains(&self.top)
+            && (self.top..=height).contains(&self.bottom)
+    }
+
+    fn area(self) -> i64 {
+        i64::from(self.right - self.left) * i64::from(self.bottom - self.top)
+    }
+
+    fn intersect(self, other: Self) -> Self {
+        let left = self.left.max(other.left);
+        let top = self.top.max(other.top);
+        Self {
+            left,
+            top,
+            right: self.right.min(other.right).max(left),
+            bottom: self.bottom.min(other.bottom).max(top),
+        }
+    }
+
+    fn without(self, region: Region) -> Vec<Self> {
+        let mut blocked = region.bounds;
+        if region.separates && region.vertical {
+            blocked.top = self.top;
+            blocked.bottom = self.bottom;
+        } else if region.separates {
+            blocked.left = self.left;
+            blocked.right = self.right;
+        }
+        let blocked = self.intersect(blocked);
+        if !region.separates && blocked.area() == 0 {
+            return vec![self];
+        }
+        [
+            Self {
+                right: blocked.left.min(self.right),
+                ..self
+            },
+            Self {
+                left: blocked.right.min(self.right),
+                ..self
+            },
+            Self {
+                left: blocked.left,
+                right: blocked.right,
+                bottom: blocked.top.min(self.bottom),
+                ..self
+            },
+            Self {
+                left: blocked.left,
+                right: blocked.right,
+                top: blocked.bottom.min(self.bottom),
+                ..self
+            },
+        ]
+        .into_iter()
+        .filter(|rect| rect.area() > 0)
+        .collect()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Region {
+    bounds: Rect,
+    vertical: bool,
+    separates: bool,
+}
+
+pub(super) const MAX_WORDS: usize = 11 + 8 * 5;
+
+pub(super) fn rail_vertical_geometry(height: f32) -> Option<(f32, f32)> {
+    let buttons_height = NAVIGATION_TABS as f32 * NAVIGATION_TAP;
+    if height < buttons_height {
+        return None;
+    }
+    if height >= buttons_height + NAVIGATION_MARGIN {
+        let rail_height = (height - NAVIGATION_MARGIN).min(500.0);
+        Some((height - rail_height - NAVIGATION_MARGIN, rail_height))
+    } else {
+        Some(((height - buttons_height) / 2.0, buttons_height))
+    }
+}
+
+pub(super) struct Viewport {
+    pub surface: (u32, u32),
+    pub text_scale: f32,
+    pub dark: bool,
+    pub portrait_side: i32,
+    pub tabletop: bool,
+    tabletop_hinge: Option<Rect>,
+    pub keyboard_visible: bool,
+    pub portrait_split: bool,
+    pub book_tracks: bool,
+    pub panes: Vec<Rect>,
+}
+
+impl Viewport {
+    pub fn read(wire: &[i32], surface: (u32, u32)) -> Option<Self> {
+        if wire.len() < 11 || wire.len() > MAX_WORDS || wire[0] != 1 {
+            return None;
+        }
+        let (width, height) = (wire[1], wire[2]);
+        if width <= 0 || height <= 0 || surface != (width as u32, height as u32) {
+            return None;
+        }
+        let safe = Rect::read(&wire[3..7]);
+        let text_scale = f32::from_bits(wire[8] as u32);
+        let regions = &wire[11..];
+        let count = usize::try_from(wire[10]).ok()?;
+        if !safe.fits(width, height)
+            || !(-1..=1).contains(&wire[7])
+            || !text_scale.is_finite()
+            || text_scale <= 0.0
+            || !(0..=15).contains(&wire[9])
+            || count != regions.len() / 5
+            || regions.len() % 5 != 0
+        {
+            return None;
+        }
+        let tabletop = wire[9] & 2 != 0;
+        let mut book_tracks = !regions.is_empty();
+        let mut panes = vec![safe];
+        let mut tabletop_hinge: Option<Rect> = None;
+        for fields in regions.chunks_exact(5) {
+            let flags = fields[0];
+            let region = Region {
+                bounds: Rect::read(&fields[1..]),
+                vertical: flags & 1 != 0,
+                separates: flags & 2 != 0,
+            };
+            if !region.bounds.fits(width, height) || !(0..=15).contains(&flags) || flags & 6 == 0 {
+                return None;
+            }
+            book_tracks &= region.vertical && region.separates;
+            if tabletop
+                && !region.vertical
+                && region.separates
+                && flags & 8 == 0
+                && tabletop_hinge.is_none_or(|hinge| region.bounds.top < hinge.top)
+            {
+                tabletop_hinge = Some(region.bounds);
+            }
+            panes = panes
+                .into_iter()
+                .flat_map(|pane| pane.without(region))
+                .collect();
+        }
+        panes.retain(|pane| pane.area() > 0);
+        panes.sort_by_key(|rect| (rect.left, rect.top));
+        Some(Self {
+            surface,
+            text_scale,
+            dark: wire[9] & 1 != 0,
+            portrait_side: wire[7],
+            tabletop,
+            tabletop_hinge,
+            keyboard_visible: wire[9] & 4 != 0,
+            portrait_split: wire[9] & 8 != 0,
+            book_tracks,
+            panes,
+        })
+    }
+
+    pub fn tabletop_navigation_pane(&self, reading: Rect, scale: f32) -> Option<Rect> {
+        let hinge = self.tabletop_hinge?;
+        if self.keyboard_visible || reading.bottom > hinge.top {
+            return None;
+        }
+        self.panes
+            .iter()
+            .copied()
+            .filter(|pane| {
+                pane.top >= hinge.bottom
+                    && (pane.right - pane.left) as f32 / scale >= 320.0
+                    && (pane.bottom - pane.top) as f32 / scale
+                        >= 3.0 * NAVIGATION_TAP + NAVIGATION_MARGIN
+            })
+            .max_by_key(|pane| pane.area())
+    }
+
+    pub fn side_navigation_pane(&self, scale: f32) -> Option<(Rect, f32, f32)> {
+        if self.tabletop || self.portrait_side == 0 {
+            return None;
+        }
+        let outer_edge = |pane: &Rect| {
+            if self.portrait_side == -1 {
+                -pane.left
+            } else {
+                pane.right
+            }
+        };
+        let edge = self.panes.iter().map(outer_edge).max()?;
+        self.panes
+            .iter()
+            .filter(|pane| outer_edge(pane) == edge)
+            // place_navigation limits a rail to a third of its pane.
+            .filter(|pane| (pane.right - pane.left) as f32 / scale >= 3.0 * NAVIGATION_TAP)
+            .filter_map(|&pane| {
+                rail_vertical_geometry((pane.bottom - pane.top) as f32 / scale)
+                    .map(|(offset, height)| (pane, offset, height))
+            })
+            .max_by_key(|(pane, _, _)| pane.area())
+    }
+
+    pub fn reading_pane(&self, rtl: bool) -> Option<Rect> {
+        // Use the earliest pane on area ties. In tabletop posture, keep the
+        // interactive page above the hinge when there is usable space there.
+        self.panes.iter().copied().max_by_key(|pane| {
+            let top = if self.tabletop { -pane.top } else { 0 };
+            let inline = if rtl { pane.left } else { -pane.left };
+            let preferred = match self.portrait_side {
+                -1 => -pane.left,
+                1 => pane.right,
+                _ => inline,
+            };
+            (top, pane.area(), preferred, -pane.top)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use polaris_application_ui::{home_adaptive, mobile_chrome};
+
+    fn wire(safe_bottom: i32, regions: &[[i32; 5]]) -> Vec<i32> {
+        let mut values = vec![
+            1,
+            800,
+            600,
+            0,
+            24,
+            800,
+            safe_bottom,
+            0,
+            1_f32.to_bits() as i32,
+            0,
+            regions.len() as i32,
+        ];
+        values.extend(regions.iter().flatten().copied());
+        values
+    }
+
+    #[test]
+    fn home_lane_publication_distinguishes_state_changes_from_service_wakes() {
+        let geometry = MobileHomeGeometry::Continuous(mobile_chrome::Rect {
+            x: 0.0,
+            y: 24.0,
+            width: 640.0,
+            height: 480.0,
+        });
+        let disconnected = HomeLayoutInput {
+            geometry,
+            text_scale: 1.0,
+            rtl: false,
+            running: false,
+        };
+        let connected = HomeLayoutInput {
+            running: true,
+            ..disconnected
+        };
+        let last = Cell::default();
+        for (input, lane) in [(disconnected, 1), (connected, 0), (disconnected, 1)] {
+            assert!(input.should_publish(&last));
+            let lanes = home_adaptive::place_in_viewport(input.geometry, 1.0, false, input.running)
+                .unwrap()
+                .unwrap();
+            assert!(lanes[lane]
+                .cards
+                .contains(&home_adaptive::Card::TrafficComposition));
+            assert!(!input.should_publish(&last));
+        }
+        let no_geometry = HomeLayoutInput {
+            geometry: MobileHomeGeometry::UnconfirmedFold { safe_pane: None },
+            ..disconnected
+        };
+        assert!(no_geometry.should_publish(&last));
+        assert!(!no_geometry.should_publish(&last));
+        assert!(disconnected.should_publish(&last));
+        let right_to_left = HomeLayoutInput {
+            rtl: true,
+            ..disconnected
+        };
+        assert!(right_to_left.should_publish(&last));
+        assert!(!right_to_left.should_publish(&last));
+    }
+
+    #[test]
+    fn separating_crease_selects_reading_pane_and_refuses_previous_surface() {
+        let values = wire(564, &[[3, 400, 0, 400, 600]]);
+        assert!(Viewport::read(&values, (790, 600)).is_none());
+        let projected = Viewport::read(&values, (800, 600)).unwrap();
+        assert_eq!(projected.panes.len(), 2);
+        assert_eq!(projected.reading_pane(false).unwrap().right, 400);
+        assert_eq!(projected.reading_pane(true).unwrap().left, 400);
+    }
+
+    #[test]
+    fn tabletop_navigation_requires_a_clear_lower_pane() {
+        let mut values = wire(444, &[[6, 0, 298, 800, 304]]);
+        values[9] = 2;
+        let projected = Viewport::read(&values, (800, 600)).unwrap();
+        let reading = projected.reading_pane(false).unwrap();
+        assert!(projected.tabletop);
+        assert!(!projected.book_tracks);
+        assert_eq!(reading.bottom, 298);
+        let lower = projected.tabletop_navigation_pane(reading, 1.0).unwrap();
+        assert_eq!(lower.top, 304);
+        assert_eq!(lower.bottom, 444);
+        assert!(projected.tabletop_navigation_pane(lower, 1.0).is_none());
+        assert!(projected.tabletop_navigation_pane(reading, 2.0).is_none());
+
+        values[6] = 443;
+        let projected = Viewport::read(&values, (800, 600)).unwrap();
+        assert!(projected.tabletop_navigation_pane(reading, 1.0).is_none());
+
+        values[6] = 444;
+        values[9] = 6;
+        let projected = Viewport::read(&values, (800, 600)).unwrap();
+        let reading = projected.reading_pane(false).unwrap();
+        assert!(projected.keyboard_visible);
+        assert_eq!(reading.bottom, 298);
+        assert!(projected.tabletop_navigation_pane(reading, 1.0).is_none());
+
+        let mut crease = wire(444, &[[2, 0, 304, 800, 304]]);
+        crease[9] = 2;
+        let projected = Viewport::read(&crease, (800, 600)).unwrap();
+        let reading = projected.reading_pane(false).unwrap();
+        assert_eq!(reading.bottom, 304);
+        assert_eq!(
+            projected.tabletop_navigation_pane(reading, 1.0),
+            Some(lower)
+        );
+    }
+
+    #[test]
+    fn side_rail_bottom_alignment_preserves_all_five_hit_targets() {
+        assert_eq!(rail_vertical_geometry(219.0), None);
+        assert_eq!(rail_vertical_geometry(224.0), Some((2.0, 220.0)));
+        assert_eq!(rail_vertical_geometry(228.0), Some((0.0, 220.0)));
+        assert_eq!(rail_vertical_geometry(600.0), Some((92.0, 500.0)));
+    }
+
+    #[test]
+    fn side_rail_uses_the_physical_outer_pane_even_when_the_reading_pane_is_wider() {
+        for (side, hinge, rail_left, reading_left) in [
+            (-1, [7, 300, 0, 320, 600], 0, 320),
+            (1, [7, 480, 0, 500, 600], 500, 0),
+        ] {
+            let mut values = wire(564, &[hinge]);
+            values[7] = side;
+            let viewport = Viewport::read(&values, (800, 600)).unwrap();
+            for rtl in [false, true] {
+                assert_eq!(viewport.reading_pane(rtl).unwrap().left, reading_left);
+            }
+            assert_eq!(
+                viewport.side_navigation_pane(1.0).unwrap().0.left,
+                rail_left
+            );
+        }
+
+        let mut narrow = wire(564, &[[7, 96, 0, 120, 600]]);
+        narrow[7] = -1;
+        let viewport = Viewport::read(&narrow, (800, 600)).unwrap();
+        assert!(viewport.side_navigation_pane(1.0).is_none());
+
+        let mut values = wire(564, &[[7, 300, 0, 320, 600], [4, 0, 170, 300, 400]]);
+        values[7] = -1;
+        let viewport = Viewport::read(&values, (800, 600)).unwrap();
+        assert!(rail_vertical_geometry(540.).is_some());
+        assert_eq!(viewport.reading_pane(false).unwrap().left, 320);
+        assert!(viewport.side_navigation_pane(1.0).is_none());
+    }
+
+    #[test]
+    fn portrait_split_survives_a_landscape_shaped_ime_surface() {
+        let mut values = wire(410, &[]);
+        values[9] = 8;
+        let split = Viewport::read(&values, (800, 600)).unwrap();
+        assert!(split.portrait_split);
+        assert!(!split.keyboard_visible);
+
+        values[2] = 430;
+        values[9] = 8 | 4;
+        let ime = Viewport::read(&values, (800, 430)).unwrap();
+        assert!(ime.portrait_split);
+        assert!(ime.keyboard_visible);
+        assert_eq!(ime.reading_pane(false).unwrap().bottom, 410);
+
+        values[9] = 4;
+        let full_window = Viewport::read(&values, (800, 430)).unwrap();
+        assert!(!full_window.portrait_split);
+        assert!(full_window.keyboard_visible);
+    }
+
+    #[test]
+    fn two_hinges_preserve_three_panes_and_full_occlusion_can_remove_them() {
+        let values = wire(570, &[[7, 240, 0, 248, 600], [7, 552, 0, 560, 600]]);
+        let projected = Viewport::read(&values, (800, 600)).unwrap();
+        assert_eq!(projected.panes.len(), 3);
+        assert!(
+            Viewport::read(&wire(570, &[[4, 0, 0, 800, 600]]), (800, 600))
+                .unwrap()
+                .reading_pane(false)
+                .is_none()
+        );
+    }
+}

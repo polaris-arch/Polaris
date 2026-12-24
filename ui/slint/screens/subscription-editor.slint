@@ -1,0 +1,496 @@
+import { CheckBox, ComboBox, LineEdit } from "std-widgets.slint";
+import { Action } from "application-pages.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export enum SubscriptionAction {
+    open, close, add, edit, leave-form, discard, keep-editing, save, refresh, remove,
+    cancel-operation, preview, read-user-agent, copy-url, enable-periodic,
+    edit-name, edit-url, prepare-removal, open-add,
+}
+
+export enum SubscriptionEntry { standard, name, url, removal, add-from-nodes }
+
+export struct SubscriptionRow {
+    id: string,
+    name: string,
+}
+
+export struct SubscriptionDraft {
+    open: bool,
+    id: string,
+    revision: string,
+    name: string,
+    url: string,
+    user-agent: string,
+    bind-interface: string,
+    auto-update: bool,
+    via-proxy: bool,
+    periodic-speed-test: bool,
+    speed-test-interval: string,
+    preview-generation: int,
+}
+
+export struct SubscriptionModel {
+    rows: [SubscriptionRow],
+    replacement-labels: [string],
+    busy: bool,
+    can-cancel: bool,
+    requires-replacement: bool,
+    entry: SubscriptionEntry,
+    progress: string,
+    feedback: string,
+    heading: string,
+    update-settings: string,
+    add: string,
+    edit: string,
+    close: string,
+    confirm: string,
+    save: string,
+    refresh: string,
+    remove: string,
+    cancel-operation: string,
+    empty: string,
+    name: string,
+    url: string,
+    user-agent: string,
+    user-agent-input: string,
+    user-agent-result: string,
+    user-agent-retry: string,
+    user-agent-unavailable: bool,
+    preview-label: string,
+    loading: string,
+    preview-busy: bool,
+    preview-generation: int,
+    preview-result: string,
+    preview-failed: bool,
+    bind-interface: string,
+    interface-labels: [string],
+    interface-values: [string],
+    interface-index: int,
+    interface-unavailable: string,
+    interface-loading: bool,
+    interface-failure: string,
+    auto-update: string,
+    automatic-update-notice: string,
+    via-proxy: string,
+    proxy-override: bool,
+    effective-via-proxy: bool,
+    proxy-notice: string,
+    periodic-speed-test: string,
+    periodic-global-off: bool,
+    periodic-global-notice: string,
+    periodic-global-enable: string,
+    speed-test-interval: string,
+    speed-test-interval-hint: string,
+    show-url: string,
+    hide-url: string,
+    copy-url: string,
+    delete-confirm: string,
+    confirm-discard: bool,
+    discard-title: string,
+    discard-message: string,
+    discard: string,
+    keep-editing: string,
+    replacement: string,
+}
+
+component Caption inherits Text {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    horizontal-alignment: root.rtl ? right : left;
+    font-size: 13px * root.text-scale;
+    color: root.ink.fg;
+    wrap: word-wrap;
+}
+
+component SubscriptionSurface inherits FocusScope {
+    in property <Palette> ink: SharedDesign.light;
+    SurfaceCard {
+        ink: root.ink;
+        clip: true;
+        @children
+    }
+}
+
+export component SubscriptionEditor inherits SubscriptionSurface {
+    in property <SubscriptionModel> model;
+    in-out property <SubscriptionDraft> draft;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback requested(SubscriptionAction, string, SubscriptionDraft, int);
+    callback escaped(SubscriptionAction, string, SubscriptionDraft);
+    callback open-update-settings();
+    private property <bool> inline-removal;
+    private property <bool> removal-entry: root.model.entry == SubscriptionEntry.removal;
+    private property <bool> confirm-removal: root.inline-removal || root.removal-entry;
+    private property <bool> show-url;
+    private property <bool> discard-confirmation: root.model.confirm-discard;
+    private property <bool> list-visible: !root.draft.open;
+    private property <bool> restore-list-focus;
+    private property <bool> restore-removal-focus;
+    private property <string> list-form-trigger;
+    private property <bool> current-preview: root.draft.preview-generation == root.model.preview-generation;
+    private property <string> form-identity: root.draft.open ?
+        root.draft.id + "/" + root.draft.revision : "";
+    changed draft => { root.inline-removal = false; }
+    changed form-identity => { root.show-url = false; }
+    init => { if root.list-visible || root.discard-confirmation || root.model.busy { root.focus(); } }
+    changed discard-confirmation => { if root.discard-confirmation { root.focus(); } }
+    changed list-visible => { if root.list-visible && !root.restore-list-focus { root.focus(); } }
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    key-pressed(event) => {
+        if event.text == Key.Escape {
+            if event.repeat || root.model.busy { return accept; }
+            if root.inline-removal && !root.discard-confirmation {
+                root.inline-removal = false;
+                root.restore-removal-focus = true;
+            } else if root.discard-confirmation {
+                root.escaped(SubscriptionAction.keep-editing, root.draft.id, root.draft);
+            } else if root.draft.open && !root.removal-entry {
+                root.restore-list-focus = true;
+                root.escaped(SubscriptionAction.leave-form, root.draft.id, root.draft);
+            } else {
+                root.escaped(SubscriptionAction.close, root.draft.id, root.draft);
+            }
+            return accept;
+        }
+        return reject;
+    }
+    accessible-role: groupbox;
+    accessible-label: root.model.heading;
+    Flickable {
+        content-width: self.width;
+        content-height: max(self.height, form.preferred-height);
+        interactive: self.height < self.content-height;
+        form := VerticalLayout {
+            width: parent.width;
+            spacing: SharedDesign.sp-2;
+            padding: SharedDesign.sp-3;
+            alignment: start;
+            Caption {
+                text: root.draft.open ? (root.removal-entry ? root.model.remove :
+                    (root.draft.id == "" ? root.model.add : root.model.edit)) : root.model.heading;
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                font-size: 19px * root.text-scale;
+            }
+            if !root.draft.open: Action {
+                ink: root.ink; label: root.model.add; primary: true;
+                enabled: !root.model.busy; text-scale: root.text-scale; elide: true;
+                init => { if root.restore-list-focus && root.list-form-trigger == "" { self.focus(); } }
+                activated => {
+                    root.restore-list-focus = false;
+                    root.list-form-trigger = "";
+                    root.requested(SubscriptionAction.add, "", root.draft, -1);
+                }
+            }
+            if !root.draft.open: Action {
+                ink: root.ink; label: root.model.update-settings;
+                enabled: !root.model.busy; text-scale: root.text-scale; elide: true;
+                activated => { root.open-update-settings(); }
+            }
+            if !root.draft.open && root.model.rows.length == 0: Caption {
+                text: root.model.empty;
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            }
+            if !root.draft.open: VerticalLayout {
+                spacing: SharedDesign.sp-2;
+                for row in root.model.rows: VerticalLayout {
+                    spacing: SharedDesign.sp-2;
+                    Caption {
+                        text: row.name; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    }
+                    HorizontalLayout {
+                        spacing: SharedDesign.sp-2;
+                        for position in 2: Action {
+                            property <bool> editing: (root.rtl ? 1 - position : position) == 0;
+                            ink: root.ink; label: self.editing ? root.model.edit : root.model.refresh;
+                            enabled: !root.model.busy; text-scale: root.text-scale; elide: true;
+                            init => {
+                                if self.editing && root.restore-list-focus && root.list-form-trigger == row.id {
+                                    self.focus();
+                                }
+                            }
+                            activated => {
+                                if self.editing {
+                                    root.restore-list-focus = false;
+                                    root.list-form-trigger = row.id;
+                                }
+                                root.requested(self.editing ? SubscriptionAction.edit : SubscriptionAction.refresh,
+                                    row.id, root.draft, -1);
+                            }
+                        }
+                    }
+                }
+            }
+            if root.draft.open && !root.model.confirm-discard && !root.removal-entry: VerticalLayout {
+                spacing: SharedDesign.sp-2;
+                for index in 3: VerticalLayout {
+                    property <string> title: index == 0 ? root.model.name :
+                        index == 1 ? root.model.url : root.model.user-agent;
+                    spacing: SharedDesign.sp-2;
+                    Caption {
+                        text: parent.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    }
+                    LineEdit {
+                        property <bool> initial-focus: !root.model.busy && ((index == 0 &&
+                            (root.model.entry == SubscriptionEntry.standard || root.model.entry == SubscriptionEntry.name ||
+                                root.model.entry == SubscriptionEntry.add-from-nodes)) ||
+                            (index == 1 && root.model.entry == SubscriptionEntry.url));
+                        init => { if self.initial-focus { self.focus(); } }
+                        changed initial-focus => { if self.initial-focus { self.focus(); } }
+                        input-type: index == 1 && !root.show-url ? InputType.password : InputType.text;
+                        enabled: !root.model.busy;
+                        accessible-label: parent.title;
+                        text: index == 0 ? root.draft.name : index == 1 ? root.draft.url :
+                            root.draft.user-agent;
+                        edited(text) => {
+                            if index == 0 { root.draft.name = text; }
+                            if index == 1 {
+                                root.draft.url = text;
+                                root.draft.preview-generation = root.draft.preview-generation + 1;
+                            }
+                            if index == 2 {
+                                root.draft.user-agent = text;
+                                root.draft.preview-generation = root.draft.preview-generation + 1;
+                            }
+                        }
+                    }
+                    if index == 2 && root.model.user-agent-input == root.draft.user-agent: VerticalLayout {
+                        spacing: SharedDesign.sp-2;
+                        if root.model.user-agent-result != "": Caption {
+                            text: root.model.user-agent-result;
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        }
+                        if root.model.user-agent-unavailable: Action {
+                            ink: root.ink; label: root.model.user-agent-retry;
+                            enabled: !root.model.busy; text-scale: root.text-scale; elide: true;
+                            activated => { root.requested(SubscriptionAction.read-user-agent, root.draft.id, root.draft, -1); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: SharedDesign.sp-2;
+                    for position in 2: Action {
+                        property <bool> copying: (root.rtl ? 1 - position : position) == 1;
+                        visible: !self.copying || root.draft.id != "";
+                        width: self.visible ? self.preferred-width : 0px;
+                        ink: root.ink;
+                        label: self.copying ? root.model.copy-url :
+                            root.show-url ? root.model.hide-url : root.model.show-url;
+                        enabled: !root.model.busy; text-scale: root.text-scale; elide: true;
+                        activated => {
+                            if self.copying {
+                                root.requested(SubscriptionAction.copy-url, root.draft.id, root.draft, -1);
+                            } else {
+                                root.show-url = !root.show-url;
+                            }
+                        }
+                    }
+                }
+                Action {
+                    ink: root.ink;
+                    label: root.current-preview && root.model.preview-busy ? root.model.loading : root.model.preview-label;
+                    enabled: !root.model.busy && !(root.current-preview && root.model.preview-busy);
+                    text-scale: root.text-scale; elide: true;
+                    activated => { root.requested(SubscriptionAction.preview, root.draft.id, root.draft, -1); }
+                }
+                if root.current-preview && root.model.preview-result != "": Caption {
+                    text: root.model.preview-result;
+                    color: root.model.preview-failed ? root.ink.warn : root.ink.ok;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                CheckBox {
+                    enabled: !root.model.busy;
+                    text: root.model.auto-update;
+                    checked: root.draft.auto-update;
+                    toggled => { root.draft.auto-update = self.checked; }
+                }
+                if root.model.automatic-update-notice != "": Caption {
+                    text: root.model.automatic-update-notice;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                CheckBox {
+                    enabled: !root.model.busy && !root.model.proxy-override;
+                    text: root.model.via-proxy;
+                    checked: root.model.proxy-override ? root.model.effective-via-proxy : root.draft.via-proxy;
+                    toggled => {
+                        root.draft.via-proxy = self.checked;
+                        root.draft.preview-generation = root.draft.preview-generation + 1;
+                    }
+                }
+                if root.model.proxy-override: Caption {
+                    text: root.model.proxy-notice; color: root.ink.warn;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                Caption {
+                    text: root.model.bind-interface;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                if root.model.interface-unavailable != "": Caption {
+                    text: root.model.interface-unavailable; color: root.ink.warn;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                ComboBox {
+                    accessible-label: root.model.bind-interface;
+                    model: root.model.interface-labels;
+                    current-index: root.model.interface-index;
+                    enabled: !root.model.busy && !root.model.interface-loading;
+                    selected => {
+                        if self.current-index >= 0 && self.current-index < root.model.interface-values.length {
+                            root.draft.bind-interface = root.model.interface-values[self.current-index];
+                        }
+                    }
+                }
+                if root.model.interface-failure != "": Caption {
+                    text: root.model.interface-failure; color: root.ink.warn;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                CheckBox {
+                    enabled: !root.model.busy;
+                    text: root.model.periodic-speed-test;
+                    checked: root.draft.periodic-speed-test;
+                    toggled => { root.draft.periodic-speed-test = self.checked; }
+                }
+                if root.model.periodic-global-off: VerticalLayout {
+                    spacing: SharedDesign.sp-2;
+                    Caption {
+                        text: root.model.periodic-global-notice; color: root.ink.warn;
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    }
+                    Action {
+                        ink: root.ink; label: root.model.periodic-global-enable;
+                        enabled: !root.model.busy; text-scale: root.text-scale; elide: true;
+                        activated => { root.requested(SubscriptionAction.enable-periodic, root.draft.id, root.draft, -1); }
+                    }
+                }
+                if root.draft.periodic-speed-test: VerticalLayout {
+                    spacing: SharedDesign.sp-2;
+                    Caption {
+                        text: root.model.speed-test-interval;
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    }
+                    LineEdit {
+                        accessible-label: root.model.speed-test-interval;
+                        enabled: !root.model.busy;
+                        text: root.draft.speed-test-interval;
+                        edited(text) => { root.draft.speed-test-interval = text; }
+                    }
+                    Caption {
+                        text: root.model.speed-test-interval-hint;
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: SharedDesign.sp-2;
+                    for position in 2: Action {
+                        property <bool> saving: (root.rtl ? 1 - position : position) == 1;
+                        ink: root.ink; label: self.saving ? root.model.save : root.model.close;
+                        primary: self.saving;
+                        enabled: !root.model.busy; text-scale: root.text-scale; elide: true;
+                        activated => {
+                            root.restore-list-focus = false;
+                            root.requested(self.saving ? SubscriptionAction.save : SubscriptionAction.leave-form,
+                                root.draft.id, root.draft, -1);
+                        }
+                    }
+                }
+                if root.draft.id != "": Action {
+                    ink: root.ink; label: root.model.remove;
+                    enabled: !root.model.busy;
+                    text-scale: root.text-scale; elide: true;
+                    property <bool> returning-focus: root.restore-removal-focus;
+                    changed returning-focus => {
+                        if self.returning-focus {
+                            self.focus();
+                            root.restore-removal-focus = false;
+                        }
+                    }
+                    activated => { root.inline-removal = !root.inline-removal; }
+                }
+            }
+            if root.draft.open && root.confirm-removal && !root.model.confirm-discard: VerticalLayout {
+                spacing: SharedDesign.sp-2;
+                Caption {
+                    text: root.model.delete-confirm; color: root.ink.warn;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                if root.model.requires-replacement: Caption {
+                    text: root.model.replacement;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                replacement := ComboBox {
+                    visible: root.model.requires-replacement;
+                    enabled: root.model.requires-replacement && !root.model.busy;
+                    height: self.visible ? self.preferred-height : 0px;
+                    accessible-label: root.model.replacement;
+                    model: root.model.replacement-labels;
+                    current-index: -1;
+                    init => { if root.removal-entry && self.visible { self.focus(); } }
+                }
+                Action {
+                    ink: root.ink; label: root.model.confirm;
+                    enabled: !root.model.busy &&
+                        (!root.model.requires-replacement || replacement.current-index >= 0);
+                    text-scale: root.text-scale; elide: true;
+                    activated => {
+                        root.requested(SubscriptionAction.remove, root.draft.id,
+                            root.draft, replacement.current-index);
+                    }
+                }
+                if root.removal-entry: Action {
+                    ink: root.ink; label: root.model.close;
+                    enabled: !root.model.busy;
+                    text-scale: root.text-scale; elide: true;
+                    init => { if !root.model.requires-replacement { self.focus(); } }
+                    activated => { root.requested(SubscriptionAction.close, "", root.draft, -1); }
+                }
+            }
+            if root.model.confirm-discard: VerticalLayout {
+                spacing: SharedDesign.sp-2;
+                Caption {
+                    text: root.model.discard-title;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                Caption {
+                    text: root.model.discard-message;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                HorizontalLayout {
+                    spacing: SharedDesign.sp-2;
+                    for position in 2: Action {
+                        property <bool> discard: (root.rtl ? 1 - position : position) == 1;
+                        ink: root.ink; label: self.discard ? root.model.discard : root.model.keep-editing;
+                        primary: self.discard;
+                        text-scale: root.text-scale; elide: true;
+                        activated => {
+                            root.restore-list-focus = false;
+                            root.requested(self.discard ? SubscriptionAction.discard : SubscriptionAction.keep-editing,
+                                root.draft.id, root.draft, -1);
+                        }
+                    }
+                }
+            }
+            if root.model.progress != "": Caption {
+                text: root.model.progress;
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            }
+            if root.model.feedback != "": Caption {
+                text: root.model.feedback; color: root.ink.warn;
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            }
+            if root.model.can-cancel: Action {
+                ink: root.ink; label: root.model.cancel-operation;
+                text-scale: root.text-scale; elide: true;
+                activated => { root.requested(SubscriptionAction.cancel-operation, "", root.draft, -1); }
+            }
+            if !root.draft.open: Action {
+                ink: root.ink; label: root.model.close;
+                text-scale: root.text-scale; elide: true;
+                activated => { root.requested(SubscriptionAction.close, "", root.draft, -1); }
+            }
+        }
+    }
+}

@@ -1,0 +1,201 @@
+import { TextEdit } from "std-widgets.slint";
+import { Action, SavedCheckBox } from "application-pages.slint";
+import { MeshField, MeshFields } from "mesh-editor.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export enum NodeEditorAction {
+    add, more, connect, create, edit, duplicate, remove, confirm-remove, copy-link,
+    import-nodes, add-subscription, read-file, preview, commit-import, choose-section, change,
+    mesh, files, tailscale-exit, save, cancel, discard, keep-editing,
+    review-identity, reload-identity, save-identity,
+    batch-open, batch-close, batch-toggle, batch-all, batch-copy, batch-measure,
+    batch-delete, batch-confirm,
+
+}
+
+export struct NodeEditorButton {
+    action: NodeEditorAction,
+    label: string,
+    key: string,
+    primary: bool,
+}
+
+export struct NodeEditorModel {
+    open: bool,
+    busy: bool,
+    heading: string,
+    section: string,
+    notice: string,
+    instructions: string,
+    show-paste: bool,
+    keep-import-draft: bool,
+    import-format-hint: string,
+    paste-label: string,
+    fields: [MeshField],
+    controls: [NodeEditorButton],
+    sections: [NodeEditorButton],
+    summary: [string],
+    warnings: [string],
+    close-label: string,
+    block-primary: bool,
+    identity-repair: bool,
+    acknowledge-label: string,
+    acknowledged: bool,
+    can-acknowledge: bool,
+}
+
+component EditorLine inherits Text {
+    in property <bool> rtl;
+    in property <float> text-scale;
+    horizontal-alignment: root.rtl ? right : left;
+    font-size: 13px * root.text-scale;
+    wrap: word-wrap;
+}
+
+export component NodeEditor inherits FocusScope {
+    in property <Palette> ink: SharedDesign.light;
+    in property <NodeEditorModel> model;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback requested(NodeEditorAction, string, string);
+    callback escaped();
+    in-out property <string> source;
+    private property <bool> pasting: root.model.show-paste && !root.model.busy;
+    init => { if !root.pasting { root.focus(); } }
+    changed pasting => { if !root.pasting { root.focus(); } }
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    key-pressed(event) => {
+        if event.text == Key.Escape {
+            if !event.repeat && !root.model.busy { root.escaped(); }
+            return accept;
+        }
+        return reject;
+    }
+    accessible-role: groupbox;
+    accessible-label: root.model.heading;
+    SurfaceCard { ink: root.ink; }
+    VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            if root.rtl: Action {
+                label: root.model.close-label; ink: root.ink;
+                text-scale: root.text-scale; enabled: !root.model.busy;
+                activated => { root.requested(NodeEditorAction.cancel, "", ""); }
+            }
+            Text {
+                text: root.model.heading;
+                horizontal-stretch: 1;
+                horizontal-alignment: root.rtl ? right : left;
+                vertical-alignment: center;
+                color: root.ink.fg; font-weight: 700;
+                font-size: 19px * root.text-scale;
+                overflow: elide;
+            }
+            if !root.rtl: Action {
+                label: root.model.close-label; ink: root.ink;
+                text-scale: root.text-scale; enabled: !root.model.busy;
+                activated => { root.requested(NodeEditorAction.cancel, "", ""); }
+            }
+        }
+
+        if root.model.sections.length > 0: HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            for position in root.model.sections.length: Action {
+                property <NodeEditorButton> tab: root.model.sections[root.rtl ?
+                    root.model.sections.length - position - 1 : position];
+                ink: root.ink; label: tab.label;
+                primary: tab.primary; enabled: !root.model.busy;
+                elide: true; text-scale: root.text-scale;
+                activated => {
+                    body.content-y = 0px;
+                    root.requested(tab.action, tab.key, "");
+                }
+            }
+        }
+
+        if root.model.notice != "": EditorLine {
+            text: root.model.notice;
+            color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;
+        }
+
+        body := Flickable {
+            vertical-stretch: 1;
+            content-width: self.width;
+            content-height: max(self.height, content.preferred-height);
+            content := VerticalLayout {
+                width: body.width;
+                height: self.preferred-height;
+                y: root.model.identity-repair ? 0px : (body.content-height - self.height) / 2;
+                padding: SharedDesign.sp-2 / 2;
+                alignment: start;
+                spacing: SharedDesign.sp-2;
+                if root.model.instructions != "": EditorLine {
+                    text: root.model.instructions;
+                    color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                if root.model.show-paste: TextEdit {
+                    property <bool> paste-ready: root.pasting;
+                    init => { if self.paste-ready { self.focus(); } }
+                    changed paste-ready => { if self.paste-ready && root.has-focus { self.focus(); } }
+                    text <=> root.source;
+                    enabled: !root.model.busy;
+                    height: 144px * root.text-scale;
+                    accessible-label: root.model.paste-label;
+                    edited => { root.requested(NodeEditorAction.change, "import-draft", self.text); }
+                }
+                if root.model.show-paste && root.model.import-format-hint != "": EditorLine {
+                    text: root.model.import-format-hint;
+                    color: root.ink.fg-dim; rtl: root.rtl; text-scale: root.text-scale;
+                    accessible-role: text; accessible-label: self.text;
+                }
+                MeshFields {
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    busy: root.model.busy; fields: root.model.fields;
+                    requested(key, value) => { root.requested(NodeEditorAction.change, key, value); }
+                }
+                if root.model.acknowledge-label != "": HorizontalLayout {
+                    spacing: SharedDesign.sp-2;
+                    if !root.rtl: SavedCheckBox {
+                        text: "";
+                        saved: root.model.acknowledged;
+                        enabled: !root.model.busy && root.model.can-acknowledge;
+                        accessible-label: root.model.acknowledge-label;
+                        requested(next) => { root.requested(NodeEditorAction.change, "identity-confirm", next ? "true" : "false"); }
+                    }
+                    EditorLine {
+                        text: root.model.acknowledge-label;
+                        color: root.ink.fg;
+                        rtl: root.rtl; text-scale: root.text-scale;
+                        horizontal-stretch: 1;
+                    }
+                    if root.rtl: SavedCheckBox {
+                        text: "";
+                        saved: root.model.acknowledged;
+                        enabled: !root.model.busy && root.model.can-acknowledge;
+                        accessible-label: root.model.acknowledge-label;
+                        requested(next) => { root.requested(NodeEditorAction.change, "identity-confirm", next ? "true" : "false"); }
+                    }
+                }
+                for warning in root.model.warnings: EditorLine {
+                    text: warning; color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                for item in root.model.summary: EditorLine {
+                    text: item; color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                for button in root.model.controls: Action {
+                    ink: root.ink; label: button.label;
+                    primary: button.primary; enabled: !root.model.busy && !(root.model.block-primary && button.primary);
+                    elide: true; text-scale: root.text-scale;
+                    activated => {
+                        root.requested(button.action, button.key, button.action == NodeEditorAction.preview ? root.source : "");
+                        if button.action != NodeEditorAction.copy-link { body.content-y = 0px; }
+                    }
+                }
+            }
+        }
+    }
+}

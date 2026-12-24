@@ -11,7 +11,7 @@ use std::path::PathBuf;
 mod development_configuration;
 fn repository_root() -> PathBuf {
     let dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"));
-    if dir.file_name().is_some_and(|name| name == "src-tauri") {
+    if dir.file_name().is_some_and(|name| name == "app") {
         dir.parent().unwrap().to_path_buf()
     } else {
         dir.parent().unwrap().parent().unwrap().to_path_buf()
@@ -62,7 +62,7 @@ fn formal_desktop_selection() -> bool {
         return false;
     }
     let root = repository_root();
-    let manifest_path = root.join("src-tauri/core-manifest.json");
+    let manifest_path = root.join("app/core-manifest.json");
     println!("cargo:rerun-if-changed={}", manifest_path.display());
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(manifest_path).expect("committed selection"))
@@ -222,19 +222,6 @@ fn emit_local_development() {
         );
     }
     let root = repository_root();
-    if std::env::var("CARGO_PKG_NAME").as_deref() == Ok("polaris") {
-        // This fixed compiler overlay follows the typed lane. External config
-        // cannot select it, add a carrier, or choose an execution policy.
-        assert!(
-            std::env::var_os("TAURI_CONFIG").is_none(),
-            "local compilation refuses an external resource overlay"
-        );
-        let config = serde_json::json!({"bundle":{"resources":[
-            "../resources/.local-development/", "../resources/dashboard/", "../resources/data/",
-            "../THIRD-PARTY-LICENSES.md", "../NOTICE", "../LICENSE"
-        ]}});
-        std::env::set_var("TAURI_CONFIG", config.to_string());
-    }
     let installed = cfg!(feature = "installed-development-selection")
         || std::env::var("CARGO_PKG_NAME").as_deref() == Ok("polaris");
     let command = std::process::Command::new("node")

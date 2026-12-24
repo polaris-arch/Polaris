@@ -6,11 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { canonical, decode, load, require as demand, ROOT } from './fork-input.mjs';
-import { filePin, parsePlist, readReceipt, receiptDigest } from './component-admission.mjs';
+import { filePin, parsePlist, readPinned, readReceipt, receiptDigest } from './component-admission.mjs';
 import { appleLink, inspectAppleCarrier, materializeAppleResources, TAILNET_POLICY } from './mobile-consumption.mjs';
 import { createNativeRunner, nativeCapacity, nativeEnvironment, privateDir, progressWrite } from './native-runner.mjs';
 import { resolveAppleDeveloper } from './producer.mjs';
 import { pinned } from './source-admission.mjs';
+import { verifyRetiredBrandSource } from '../retired-brand-source.mjs';
 import { observeTLS, writeReceipt } from './apple-admission.mjs';
 
 const SCRIPT_ROOT = join(ROOT, 'scripts/mobile-core');
@@ -19,12 +20,15 @@ const REQUIRED = [...TOOLS, 'work', 'cache'];
 const SDK_BY_SLOT = new Map([['device-arm64', 'iphoneos'], ['sim-arm64', 'iphonesimulator']]);
 const APPLE_PHASES = new Set(['component-build-or-revalidate', 'component-link-input',
   'rust-target-build', 'host-swift-controls', 'app-extension-archive', 'final-carrier-inspection']);
+const APP_LINKMAP = 'Polaris-App-LinkMap.txt';
+const PACKET_TUNNEL_LINKMAP = 'PolarisPacketTunnel-LinkMap.txt';
+const SWIFT_BRIDGES = ['_polaris_ios_initialize_services', '_polaris_ios_dispatch_service'];
 const same = (left, right) => Buffer.from(canonical(left)).equals(Buffer.from(canonical(right)));
 
 async function hostSwiftControls(root, appEnv, run) {
   const host = process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'x86_64' : null;
   demand(host, 'unsupported actual Mac control architecture');
-  const cfg = decode(pinned(join(ROOT, 'src-tauri/tauri.conf.json'), 65536).bytes);
+  const cfg = decode(pinned(join(ROOT, 'app/product.json'), 65536).bytes);
   const minimum = cfg.bundle.macOS.minimumSystemVersion;
   demand(typeof minimum === 'string' && /^[0-9]+\.[0-9]+(?:\.[0-9]+)?$/u.test(minimum),
     'explicit Mac control deployment target required');
@@ -34,10 +38,10 @@ async function hostSwiftControls(root, appEnv, run) {
   demand(isAbsolute(sdk) && statSync(sdk).isDirectory(), 'actual host Mac SDK required');
   Object.assign(env, { SDKROOT: sdk, PLATFORM_NAME: 'macosx', ARCHS: host, MACOSX_DEPLOYMENT_TARGET: minimum });
   const unit = join(root, 'measurement-conditions-test');
-  const plugin = join(ROOT, 'crates/tauri-plugin-polaris-ios/ios');
+  const services = join(ROOT, 'crates/ios-services/ios');
   await run(['xcrun', '--sdk', 'macosx', 'swiftc', '-sdk', sdk, '-target', host + '-apple-macosx' + minimum,
-    '-parse-as-library', join(plugin, 'Sources/MeasurementDeviceState.swift'),
-    join(plugin, 'Tests/DeviceConditionsTests.swift'), '-o', unit],
+    '-parse-as-library', join(services, 'Sources/MeasurementDeviceState.swift'),
+    join(services, 'Tests/DeviceConditionsTests.swift'), '-o', unit],
   { env, log: join(root, 'original-swift-control-build.log'), capture: 'none' });
   await run([unit], { env, log: join(root, 'original-swift-control-run.log'), capture: 'none' });
 }
@@ -105,14 +109,43 @@ function childrenWithSuffix(root, suffix) {
   return readdirSync(root).filter(name => name.endsWith(suffix)).map(name => join(root, name));
 }
 
+// Only the explicitly signed archive can produce this observation; the
+// default device/simulator link probes deliberately make no signing claim.
+export async function verifyAppleArchiveSigningTeam(app, packetTunnel, quickControls, team, run) {
+  demand(typeof team === 'string' && /^[0-9A-Za-z]+$/u.test(team), 'explicit device signing team differs');
+  for (const [role, bundle] of [['App', app], ['PacketTunnel', packetTunnel], ['QuickControls', quickControls]]) {
+    demand(isAbsolute(bundle), 'absolute archived ' + role + ' required');
+    await run(['/usr/bin/codesign', '--verify', '--strict', bundle]);
+    // codesign emits display details on stderr; native run() captures stdout.
+    const details = await run(['/bin/sh', '-c', 'exec /usr/bin/codesign --display --verbose=4 "$1" 2>&1',
+      'polaris-signed-app', bundle]);
+    const observed = details.split(/\r?\n/u).filter(line => line.startsWith('TeamIdentifier='));
+    demand(observed.length === 1 && observed[0] === 'TeamIdentifier=' + team, 'archived ' + role + ' signing team differs');
+  }
+}
+
 function linkmaps(root) {
   const result = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     const path = join(root, entry.name);
     if (entry.isDirectory()) result.push(...linkmaps(path));
-    else if (entry.name === 'PolarisPacketTunnel-LinkMap.txt') result.push(path);
+    else if (entry.name === APP_LINKMAP || entry.name === PACKET_TUNNEL_LINKMAP) result.push(path);
   }
   return result;
+}
+
+export function verifyAppleSwiftLinkmapDefinitions(bytes) {
+  // ld writes raw literal bytes. Preserve byte boundaries when matching the ASCII symbol rows.
+  const text = bytes.toString('latin1');
+  const table = /^# Symbols:[ \t]*\r?$/mu.exec(text);
+  demand(table, 'actual App link map symbol table required');
+  const live = text.slice(table.index + table[0].length).split(/^# Dead Stripped Symbols:[ \t]*\r?$/mu, 1)[0];
+  for (const bridge of SWIFT_BRIDGES) {
+    const row = new RegExp(
+      '^0x0*[1-9a-fA-F][0-9a-fA-F]*[ \t]+0x[0-9a-fA-F]+[ \t]+\\[[ \t]*[0-9]+\\][ \t]+' + bridge + '[ \t]*\r?$', 'mu');
+    demand(row.test(live), 'actual linked Swift bridge definition missing: ' + bridge);
+  }
+  return [...SWIFT_BRIDGES];
 }
 
 async function main() {
@@ -122,6 +155,7 @@ async function main() {
     simulator: { type: 'boolean' },
   } });
   demand(REQUIRED.every(name => args[name]), 'explicit source, tools, work and cache are required');
+  verifyRetiredBrandSource(ROOT);
   demand(process.platform === 'darwin', 'Apple App producer requires the selected Mac host');
   demand(args['simulator-arch'] === undefined || args['simulator-arch'] === 'arm64', 'unsupported simulator architecture');
   const slot = args.simulator ? 'sim-arm64' : 'device-arm64';
@@ -197,7 +231,7 @@ async function main() {
       POLARIS_MOBILE_LINK_INPUT: link, POLARIS_MOBILE_LINK_INPUT_SHA256: filePin(link).sha256,
       POLARIS_MOBILE_SCRATCH: privateDir(join(root, 'link-check')), POLARIS_FORMAL_APP_BUILD: '1',
       POLARIS_APP_WORK: root, POLARIS_APP_RUST_TARGET: rustTarget, PLATFORM_NAME: platform, CONFIGURATION: 'release',
-      ARCHS: 'arm64', PATH: join(ROOT, 'ui/node_modules/.bin') + ':' + process.env.PATH };
+      ARCHS: 'arm64' };
     env.SDKROOT = (await run(['xcrun', '--sdk', platform, '--show-sdk-path'], { env })).trim();
     const observation = nativeCapacity();
     console.log(JSON.stringify({ phase: 'apple-app-build-capacity-sample', capacity: observation }));
@@ -214,7 +248,7 @@ async function main() {
       POLARIS_TLS_PREPARED_SHA256: filePin(join(tlsRoot, 'PolarisTLSFingerprintLinker.json')).sha256 });
     const derived = privateDir(join(root, 'derived-data')), archive = join(root, 'Polaris.xcarchive');
     demand(!lstatSync(archive, { throwIfNoEntry: false }), 'existing actual archive must not be overwritten');
-    const command = ['xcodebuild', '-project', join(ROOT, 'src-tauri/gen/apple/polaris.xcodeproj'), '-scheme', 'polaris_iOS',
+    const command = ['xcodebuild', '-project', join(ROOT, 'app/mobile/apple/polaris.xcodeproj'), '-scheme', 'polaris_iOS',
       '-configuration', 'release', '-derivedDataPath', derived,
       '-jobs', String(applied.observation.appliedEnvironment.CARGO_BUILD_JOBS), '-destination',
       args.simulator ? 'generic/platform=iOS Simulator' : 'generic/platform=iOS',
@@ -231,6 +265,12 @@ async function main() {
     const extensions = childrenWithSuffix(join(apps[0], 'PlugIns'), '.appex')
       .filter(path => basename(path) !== 'PolarisQuickControls.appex');
     demand(extensions.length === 1 && lstatSync(extensions[0]).isDirectory(), 'one actual PacketTunnel archive required');
+    if (args['signing-team']) {
+      const quickControls = join(apps[0], 'PlugIns', 'PolarisQuickControls.appex');
+      demand(lstatSync(quickControls, { throwIfNoEntry: false })?.isDirectory(), 'actual QuickControls archive required');
+      await verifyAppleArchiveSigningTeam(apps[0], extensions[0], quickControls, args['signing-team'],
+        command => run(command, { env }));
+    }
     const info = await parsePlist(pinned(join(extensions[0], 'Info.plist'), 65536).bytes,
       { run, scratch: privateDir(join(root, 'carrier-plist')) });
     const executable = info.CFBundleExecutable;
@@ -239,13 +279,18 @@ async function main() {
     await observeTLS('verify', { ...env, DERIVED_FILE_DIR: tlsRoot,
       TARGET_BUILD_DIR: extensions[0], EXECUTABLE_PATH: executable },
     join(root, 'original-tls-final-verify.log'), runner, run);
+    const maps = linkmaps(derived);
+    const appMaps = maps.filter(path => basename(path) === APP_LINKMAP);
+    const tunnelMaps = maps.filter(path => basename(path) === PACKET_TUNNEL_LINKMAP);
+    demand(appMaps.length === 1, 'one actual App link map required');
+    demand(tunnelMaps.length === 1, 'one actual extension link map required');
+    const { bytes: appMapBytes, pin: appMapPin } = readPinned(appMaps[0]);
+    const swiftBridgeDefinitions = verifyAppleSwiftLinkmapDefinitions(appMapBytes);
     const ipa = join(root, 'polaris-box-' + value.version + '-app-link-probe.ipa');
     demand(!lstatSync(ipa, { throwIfNoEntry: false }), 'existing carrier must not be overwritten');
     await zipApp(apps[0], root, ipa, runner);
-    const maps = linkmaps(derived);
-    demand(maps.length === 1, 'one actual extension link map required');
     const final = await timed('final-carrier-inspection', () => inspectAppleCarrier({
-      ipa, linkPath: link, linkSha: filePin(link).sha256, linkmap: maps[0], receiptPath,
+      ipa, linkPath: link, linkSha: filePin(link).sha256, linkmap: tunnelMaps[0], receiptPath,
       scratch: privateDir(join(root, 'final-check')), derived, simulatorArch: args.simulator ? 'arm64' : undefined,
       run: (argv, options) => run(argv, { env, ...options }), runner,
     }));
@@ -266,6 +311,8 @@ async function main() {
     'archived PacketTunnel policy differs from compiled Rust');
     if (args['signing-team']) await run(['codesign', '--verify', '--strict', policyFramework], { env });
     final.rustInput = { receipt: rustReceipts[0], ...filePin(rustReceipts[0]) };
+    demand(same(filePin(appMaps[0]), appMapPin), 'actual App link map changed');
+    final.appLinkmap = { ...appMapPin, swiftBridgeDefinitions };
     final.fingerprint = receiptDigest(final);
     const output = join(root, 'app-carrier.json');
     demand(!lstatSync(output, { throwIfNoEntry: false }), 'final carrier receipt already frozen');

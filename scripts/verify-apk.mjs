@@ -7,13 +7,9 @@
  *
  * ── 存在理由：Android 上「构建全绿 + 产物是垃圾」有四条已实证的通路 ──
  *
- * ① **资源静默逃逸**（2026-09-04 实证，见 `polaris-android-first-apk-2026-09-04.md` §2.5）：
- *    AGP 传给 aapt2 的 `--ignore-assets` 默认串含 `<dir>_*`（忽略任何以 `_` 开头的 assets 子目录），
- *    而 Tauri 恰好把 `bundle.resources` 里每个 `../x` 条目铺成 `assets/_up_/x` ⇒ **所有以 `../` 写的
- *    资源整条不进包**。第一个 APK 就是这样出的：三份许可文本与 28 份 geo `.srs` 一条都没进去，
- *    磁盘上 tauri 铺得好好的，gradle `BUILD SUCCESSFUL`，`unzip -l` 里一个字节都没有。
- *    修复住在 `src-tauri/gen/android/app/build.gradle.kts` 的 `androidResources.ignoreAssetsPatterns`
- *    里 —— 一处**只有开箱才看得见**的修复，注释拦不住下一个人删它，本脚本才拦得住。
+ * ① **资源静默遗漏**：Android 原生构建把许可文本和 geo 规则暂存到 `assets/_up_/`。
+ *    AAPT2 的默认 `<dir>_*` 会忽略这个目录，因此 app/build.gradle.kts 显式设置
+ *    `androidResources.ignoreAssetsPatterns`。开箱检查可发现构建成功但遗漏成员的情况。
  *
  * ② **AGP 增量打包的死字节**（2026-09-05 实证）：
  *    AGP 更新一个**已存在**的 APK 时按 zip 增量写：被替换条目的旧数据**不回收**，只是不再被
@@ -36,15 +32,8 @@
  *    （`.cargo/config.toml` 在 `classify-ci-impact.mjs` 的共享打包面上，改它会把本腿拉起来 ——
  *      但那只解决「被看见」，「被量」由本文件的判据 ⑥ 负责。）
  *
- * ⑤ **出厂权限集与本仓写的不是一回事**（2026-09-06 实证）：源码侧那道权限门读的是
- *    `src-tauri/gen/android/app/src/main/AndroidManifest.xml`（本仓自有 8 条），而 APK 带的是
- *    manifest merger 合并**库 manifest** 之后的集合 —— 本树实测 11 条，多出的
- *    `RECEIVE_BOOT_COMPLETED` / `WAKE_LOCK` 来自 `tauri-plugin-notification 2.3.3`、
- *    `<applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 来自 `androidx.core:core:1.13.1`
- *    （出处 `app/build/outputs/logs/manifest-merger-arm64-debug-report.txt`）。
- *    于是「把一个 tauri 插件升一版 ⇒ APK 多一条 `QUERY_ALL_PACKAGES`」这一形，在本判据之前
- *    **整条链上没有一处会说话**：源码门绿（看不见库 manifest）、包可见性门绿（同上）、
- *    本文件此前六条判据一条都不涉及权限。判据 ⑦ 是那条链上唯一的落点。
+ * ⑤ **依赖可改变出厂权限集**：AGP 把库 manifest 合入应用的 APK。判据 ⑦ 读取合并后的
+ *    权限集，核对应用及依赖声明的请求与权限定义，例如 AndroidX 的动态接收器签名权限。
  *
  * ── 判据必须含**正面**断言（本仓纪律）──
  *
@@ -59,7 +48,7 @@
  *
  * 权限那条（判据 ⑦）不只判「不许有没登记的」，而是**两个方向的差集**加一条下限：
  * 只判「多的」会被「一份读不出来的输出」骗过（空集里没有多的），只判「少的」会漏掉
- * 悄悄多一条这一形；下限（本仓自有那 8 条）守的是解析口径塌陷 —— 在一份被截断的 dump 上，
+ * 悄悄多一条这一形；下限守的是解析口径塌陷 —— 在一份被截断的 dump 上，
  * 纯差集判据会报出一串「少了什么」，指向的地方离真因两跳远。
  *
  * ── 为什么不复用 `scripts/lib/extract-zip.mjs` ──
@@ -81,15 +70,12 @@ import { verifyAbiNames } from './release-assets.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/**
- * Tauri 把 `bundle.resources` 的每个 `../x` 条目铺成 `assets/_up_/x`（`_up_` = 一层 `..`）。
- * **实测得来**（`unzip -Z1` 于真实 APK），不是从 Tauri 文档抄的。
- */
+/** APK 中原生 Android 暂存任务使用的许可和规则目录。 */
 export const ASSET_UP = 'assets/_up_/';
 
 /**
- * 随包分发的三份许可文本。**这份清单是独立常量，不从 `tauri.android.conf.json` 派生**：
- * 从 conf 派生的话，「有人把 NOTICE 从 conf 里删掉」会同时删掉期望值，判据自己被自己污染，
+ * 随包分发的三份许可文本。**这份清单独立于 Gradle 暂存任务**：
+ * 如果从暂存任务派生，漏装 NOTICE 时也会同时删掉期望值，
  * 那条变异永远判不红（本脚本的变异 M1 验的正是这条）。
  */
 export const LICENSE_FILES = Object.freeze(['LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.md']);
@@ -167,7 +153,7 @@ export function parseArgs(argv) {
 /**
  * `lib/<ABI>/` 下必须存在的原生库。三份都要：
  *  - `libbox.so` —— sing-box 内核（libbox.aar 的 jni 被 AGP 合并进来）；
- *  - `libpolaris_lib.so` —— 应用自己的 Rust 侧。缺它说明 tauri 那一步铺的 jniLibs 没进包，
+ *  - `libpolaris_lib.so` —— 应用自己的 Rust 侧。缺它说明 Gradle 编译并暂存的 JNI 库没进包，
  *    而那种情况下 `libbox.so` 可能仍在（它来自 aar 这条**另一条**路径）⇒ 必须分别断言；
  *  - `libc++_shared.so` —— NDK C++ runtime，保留其动态导出，禁止为缩包删库。
  */
@@ -285,18 +271,8 @@ export const REQUIRED_ELF_SECTIONS = Object.freeze(['.text', '.dynamic', '.dynsy
 /**
  * 出厂 APK 的 `uses-permission` 登记表：`{ name, from, why }`。
  *
- * ── 为什么这条判据必须住在**产物侧**（2026-09-06 实证）──
- *
- * **本仓自有**的 `AndroidManifest.xml` 不是出厂权限集。APK 真正申请的权限集是 AGP 的 manifest merger 把
- * **库 manifest** 合并进来之后的结果 —— 两者今天就已经不等：本仓自己声明 8 条，
- * `app/build/intermediates/packaged_manifests/arm64Debug/…/AndroidManifest.xml` 是 11 条。
- * 多出来的三条来自依赖（见下面每条的 `from`，出处 `app/build/outputs/logs/manifest-merger-*.txt`）。
- *
- * 于是有一条完整的失效链，链上没有一处会说话：把任一 tauri 插件升一版、或加一个在自己
- * manifest 里声明 `QUERY_ALL_PACKAGES` / `READ_EXTERNAL_STORAGE` 的插件 ⇒ 出厂 APK 当场
- * 多一条敏感权限，而源码侧的包可见性门绿（它看不见库 manifest）、
- * 本文件此前的六条判据一条都不涉及权限（`grep -n permission scripts/verify-apk.mjs` 零命中）。
- * 本判据就是那条链上唯一一处能说话的地方。
+ * 以 APK 的合并 manifest 为准。新增或更新依赖可能带入 `QUERY_ALL_PACKAGES` 等敏感权限，
+ * 源码侧的包可见性检查只读取应用自己的 manifest。
  *
  * ── 判据是**集合恰等**，不是「都在」──
  *
@@ -324,10 +300,8 @@ export const APK_PERMISSION_REGISTRY = Object.freeze([
   { name: 'android.permission.ACCESS_COARSE_LOCATION', from: 'self', why: '网络场景由用户明确发起授权时，Android 要求与精准权限一并请求。' },
   { name: 'android.permission.ACCESS_FINE_LOCATION', from: 'self', why: '仅在用户允许时读取当前关联的 Wi-Fi 名称，系统遮盖时不触发场景。' },
   { name: 'android.permission.REQUEST_INSTALL_PACKAGES', from: 'self', why: 'W-21 应用内自更新：把下载好的 APK 交给系统安装器。本仓经 GitHub Releases 分发、没有商店托管更新。射程只有「请求安装一个包」，每次仍由系统弹确认框。' },
-  { name: 'android.permission.RECEIVE_BOOT_COMPLETED', from: 'self', why: '设置 → 通用「开机自动连接」：vpn.BootReceiver 开机后判准入再起核。normal 级、不弹窗。tauri-plugin-notification 也注入同一条（合并后仍是一条），但它现在是本仓自己声明且真的消费的。' },
-  { name: 'android.permission.WAKE_LOCK', from: 'tauri-plugin-notification:2.3.3', why: '库注入（tauri-plugin-notification 为通知投递持锁声明）。本仓不消费它。' },
-  { name: 'android.permission.USE_BIOMETRIC', from: 'androidx.biometric:biometric:1.1.0', why: '库注入（tauri-plugin-biometric 2.5.0 依赖它）。隐私锁在 API 28+ 用 BiometricPrompt 做系统认证解锁；缺它弹窗直接报错，锁屏只能退回 Polaris 密码。normal 级、不弹授权框。' },
-  { name: 'android.permission.USE_FINGERPRINT', from: 'androidx.biometric:biometric:1.1.0', why: '库注入（同上）。minSdk 26，API 26–27 上 androidx.biometric 退回 FingerprintManager 才要它；缺它这些系统上指纹解锁不可用。normal 级、不弹授权框。' },
+  { name: 'android.permission.RECEIVE_BOOT_COMPLETED', from: 'self', why: 'vpn.BootReceiver 开机后按用户设置判准入再起核。' },
+  { name: 'android.permission.USE_BIOMETRIC', from: 'self', why: 'NativeActivity 在 Android 10+ 使用平台 BiometricPrompt。Android 8/9 走系统 Keyguard 凭据界面。' },
   { name: DYNAMIC_RECEIVER_PERMISSION, from: 'androidx.core:core:1.13.1', why: '库注入的**自建**权限（不是平台权限）：androidx 用它保护 ContextCompat.registerReceiver 注册的动态广播接收器，protectionLevel=signature ⇒ 只有同签名应用能拿到。射程只在本应用内，不向系统要任何东西。' },
 ]);
 
@@ -420,6 +394,91 @@ export function parseDeclaredPermissionLevels(text) {
     }
   }
   return sawManifest && finish() ? result : null;
+}
+
+// Use AGP's product defaults, not a legacy bundler overlay or SDK defaults.
+// Refuse a missing/ambiguous/nonliteral declaration instead of assuming an API.
+export function androidGradleSdkLevels(gradle) {
+  const blocks = [...gradle.matchAll(/^android \{\r?\n([\s\S]*?)^\}\r?$/gmu)];
+  const defaults = blocks.length === 1
+    ? [...blocks[0][1].matchAll(/^ {4}defaultConfig \{\r?\n([\s\S]*?)^ {4}\}\r?$/gmu)] : [];
+  function value(key) {
+    const match = [...(defaults[0]?.[1] ?? '').matchAll(new RegExp(`^[ \t]*${key}\\b[^\\r\\n]*`, 'gmu'))];
+    if (match.length !== 1) return null;
+    const number = new RegExp(`^[ \t]*${key}[ \t]*=[ \t]*([1-9][0-9]*)[ \t]*(?://[^\\r\\n]*)?$`, 'u')
+      .exec(match[0][0].trimEnd());
+    const version = Number(number?.[1]);
+    return Number.isSafeInteger(version) && version <= 0x7fffffff ? version : null;
+  }
+  const minSdk = value('minSdk'), targetSdk = value('targetSdk');
+  if (defaults.length !== 1 || minSdk === null || targetSdk === null || minSdk > targetSdk)
+    throw new Error('Android product defaultConfig must declare one literal minSdk and targetSdk');
+  return { minSdk, targetSdk };
+}
+
+function readAndroidProductGradle(root) {
+  return readFileSync(join(root, 'app/mobile/android/app/build.gradle.kts'), 'utf8');
+}
+
+export function readAndroidProductSdkLevels(root = ROOT) {
+  return androidGradleSdkLevels(readAndroidProductGradle(root));
+}
+
+export function androidGradleVersionCode(gradle) {
+  const declarations = [...gradle.matchAll(/^val[ \t]+sourceVersionCode\b[^\r\n]*/gmu)];
+  const value = /^val[ \t]+sourceVersionCode[ \t]*=[ \t]*([1-9][0-9]*)[ \t]*(?:\/\/[^\r\n]*)?$/u
+    .exec(declarations[0]?.[0])?.[1];
+  const code = Number(value);
+  if (declarations.length !== 1 || !Number.isSafeInteger(code) || code > 0x7fffffff)
+    throw new Error('Android Gradle must declare one literal sourceVersionCode');
+  return code;
+}
+
+export function readAndroidProductVersionCode(root = ROOT) {
+  return androidGradleVersionCode(readAndroidProductGradle(root));
+}
+
+export function parseApkSdkLevels(text) {
+  const sdk = {};
+  const stack = [];
+  let sawManifest = false, sdkElements = 0;
+  for (const line of String(text).split(/\r?\n/u)) {
+    const element = /^([ \t]*)E:\s+([^\s(]+)/u.exec(line);
+    if (element) {
+      const [, indent, tag] = element;
+      const depth = indent.length;
+      while (stack.at(-1)?.depth >= depth) stack.pop();
+      if (tag === 'manifest') {
+        if (sawManifest || stack.length) return null;
+        sawManifest = true;
+      }
+      if (tag === 'uses-sdk') {
+        if (stack.length !== 1 || stack[0].tag !== 'manifest' || ++sdkElements !== 1) return null;
+      } else if (stack.at(-1)?.tag === 'uses-sdk') return null;
+      stack.push({ depth, tag });
+      continue;
+    }
+    const node = stack.at(-1);
+    if (node?.tag !== 'uses-sdk') continue;
+    const attribute = /^([ \t]*)A:\s+http:\/\/schemas\.android\.com\/apk\/res\/android:(minSdkVersion|targetSdkVersion)\b(.*)$/u.exec(line);
+    if (!attribute) continue;
+    const values = /^(?:\((0x[0-9a-f]+)\))?=(0x[0-9a-f]{1,8}|[1-9][0-9]*)(?:[ \t]+\(Raw: "[^"\r\n]*"\))?\s*$/iu.exec(attribute[3]);
+    if (!values || attribute[1].length <= node.depth) return null;
+    const [, id, raw] = values;
+    const [key, wantedId] = attribute[2] === 'minSdkVersion' ? ['minSdk', 0x0101020c] : ['targetSdk', 0x01010270];
+    const value = Number(raw);
+    if (Object.hasOwn(sdk, key) || (id !== undefined && Number(id) !== wantedId)
+      || !Number.isSafeInteger(value) || value <= 0 || value > 0x7fffffff) return null;
+    sdk[key] = value;
+  }
+  return sdkElements === 1 && Object.hasOwn(sdk, 'minSdk') && Object.hasOwn(sdk, 'targetSdk')
+    && sdk.minSdk <= sdk.targetSdk ? sdk : null;
+}
+
+export function apkSdkLevelViolations(actual, expected) {
+  if (!actual) return ['APK AndroidManifest.xml 无法从 AAPT2 读取唯一且完整的 minSdk/targetSdk'];
+  if (actual.minSdk === expected.minSdk && actual.targetSdk === expected.targetSdk) return [];
+  return [`APK AndroidManifest.xml minSdk/targetSdk 为 ${actual.minSdk}/${actual.targetSdk}，Gradle 产品应为 ${expected.minSdk}/${expected.targetSdk}`];
 }
 
 /** AndroidX names its signature-only receiver permission after the final applicationId. */
@@ -906,7 +965,7 @@ function debugOwnerHint(lib) {
   if (lib === 'libbox.so') {
     return 'sing-box 内核侧：`node scripts/mobile-core/producer.mjs android`（scripts/mobile-core）的 gomobile/Go 链接期参数（这份不经 rustc，与上面那四段无关）';
   }
-  return 'NDK 预编译件（由 tauri 那一步 symlink 进 jniLibs）：只能在打包侧剥，或换一份 NDK';
+  return 'NDK 预编译件由 Gradle 的 Rust 任务暂存。请检查打包剥离步骤和 NDK 版本。';
 }
 
 /**
@@ -969,8 +1028,8 @@ export function apkViolations({
       fail(
         `${entry} 不在 APK 里 —— 许可文本没有随包分发（MIT 要求版权与许可声明随**所有副本**，APK 是副本）。\n` +
           `  最可能的成因：build.gradle.kts 的 androidResources.ignoreAssetsPatterns 那段被删/改了 ` +
-          `（AGP 默认忽略 \`_\` 开头的 assets 子目录，而 Tauri 的资源全铺在 ${ASSET_UP} 下），` +
-          `或 tauri.android.conf.json 的 bundle.resources 里少了 ../${name}`,
+          `（AGP 默认忽略 \`_\` 开头的 assets 子目录），` +
+          `或 Gradle 的 StageAndroidProductAssets 未把 ${name} 放入 ${ASSET_UP}`,
       );
       continue;
     }
@@ -1268,7 +1327,9 @@ export function apkPermissions(apk, { bin = aapt2Path(), run = execFileSync } = 
     if (parsed === null) return null;
     const xml = run(bin, ['dump', 'xmltree', '--file', 'AndroidManifest.xml', apk],
       { maxBuffer: 8 * 1024 * 1024 });
-    parsed.declaredProtectionLevels = parseDeclaredPermissionLevels(xml.toString('utf8'));
+    const tree = xml.toString('utf8');
+    parsed.declaredProtectionLevels = parseDeclaredPermissionLevels(tree);
+    parsed.sdkLevels = parseApkSdkLevels(tree);
     return parsed;
   } catch {
     return null;
@@ -1419,9 +1480,15 @@ function main() {
     zipEntries,
   });
 
+  const expectedSdk = readAndroidProductSdkLevels();
+  const sdkErrors = apkSdkLevelViolations(permissions?.sdkLevels, expectedSdk);
+  violations.push(...sdkErrors);
+  const actualSdk = permissions?.sdkLevels;
+
   // 收据：不管红绿都把**实际数到的东西**打出来。只打印 "ok" 的门，红的时候没人知道它平时在看什么。
   // ABI 一并打出来：判据全挂在它上面，收据不说清按哪个 ABI 判，读的人无从知道量的是哪半个包。
   console.log(`APK：${apk}（${names.length} 条成员，按 ABI ${abi} 判）`);
+  console.log(`  ${sdkErrors.length ? '✘' : '✔'} Android SDK：APK ${actualSdk ? actualSdk.minSdk + '/' + actualSdk.targetSdk : '未知'} / Gradle ${expectedSdk.minSdk}/${expectedSdk.targetSdk}（min/target）`);
   for (const name of LICENSE_FILES) {
     const entry = `${ASSET_UP}${name}`;
     console.log(

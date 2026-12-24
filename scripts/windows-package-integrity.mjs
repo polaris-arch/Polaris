@@ -7,10 +7,12 @@ import {
 } from 'node:fs';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, parse as parsePath, relative, resolve, sep, toNamespacedPath } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse as parsePath, relative, resolve, toNamespacedPath } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { requireGraph as demand } from './desktop-core/source-graph.mjs';
+import { desktopBundleCoreDirectory, desktopBundleResources } from './lib/desktop-bundle-layout.mjs';
+import { buildWindowsNsis, windowsNsisCompiler } from './build-windows-nsis.mjs';
 import { buildPortableZip, inspectBoundNsis, inspectPortableZip, memberKey } from './lib/formal-package-selection.mjs';
 import { MAX_LISTING, MAX_STDERR, now, parse, startCustody, streamChild, wire, withHolds } from './lib/windows-package-custody.mjs';
 
@@ -18,8 +20,6 @@ const script = fileURLToPath(import.meta.url);
 const root = dirname(dirname(script));
 const MAX_FILE = 512 * 1024 ** 2, MAX_TOTAL = 2 * 1024 ** 3, MAX_MEMBERS = 10_000;
 const MAX_UNINSTALLER = 64 * 1024 ** 2, EXTRACT_TIMEOUT = 180_000;
-const TAURI_CLI_VERSION = '2.13.0';
-const BUNDLE_UNK = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_UNK'), BUNDLE_NSS = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_NSS');
 const MARKER = 'Polaris portable edition marker - DO NOT DELETE.\n'
   + 'Polaris 便携版标记文件，请勿删除。\n\n'
   + 'This file tells Polaris it is running as the portable (zip) edition, so that\n'
@@ -27,10 +27,7 @@ const MARKER = 'Polaris portable edition marker - DO NOT DELETE.\n'
   + 'Deleting it makes Polaris think it was installed, and it will then offer an\n'
   + 'installer that creates a SECOND, separate copy of the app.\n';
 const CAPTURE_ENV = 'POLARIS_WINDOWS_PACKAGE_CAPTURE', STATE_ENV = 'POLARIS_WINDOWS_PACKAGE_STATE';
-const runnerEnv = [CAPTURE_ENV, 'POLARIS_PACKAGE_NODE', 'POLARIS_PACKAGE_SCRIPT', 'POLARIS_PACKAGE_STATE'];
 const CAPTURE_READY = 'POLARIS_WINDOWS_PACKAGE_CAPTURE_READY';
-const RUNNER_TEXT = '@echo off\r\nsetlocal DisableDelayedExpansion\r\n'
-  + '"%POLARIS_PACKAGE_NODE%" "%POLARIS_PACKAGE_SCRIPT%" capture --state "%POLARIS_PACKAGE_STATE%" -- %*\r\nexit /b %ERRORLEVEL%\r\n';
 const legal = ['LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.md'];
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 const statOptions = { bigint: true };
@@ -91,14 +88,6 @@ function names(rows) {
       demand(!seen.has(segments.slice(0, index).join('/')), 'file/directory alias collision');
     }
   }
-}
-
-export function expectedWindowsApp(source, kind, version) {
-  demand(version === TAURI_CLI_VERSION && ['nsis', 'zip'].includes(kind), 'unreviewed Tauri CLI app transform');
-  if (kind === 'zip') return source;
-  const offset = source.indexOf(BUNDLE_UNK);
-  demand(offset >= 0 && source.indexOf(BUNDLE_UNK, offset + 1) < 0, 'NSIS source requires one unique unpatched bundle token');
-  return Buffer.concat([source.subarray(0, offset), BUNDLE_NSS, source.subarray(offset + BUNDLE_UNK.length)]);
 }
 
 async function identity(custody, input) {
@@ -185,7 +174,7 @@ function bindFiles(entries) {
     demand(typeof entry === 'string' && !/[*?]/.test(entry)
       && (entry === 'core-manifest.json' || entry.startsWith('../') && !entry.slice(3).startsWith('../')),
     'unreviewed resource mapping');
-    const path = resolve(root, 'src-tauri', entry);
+    const path = resolve(root, 'app', entry);
     demand(below(root, path), 'resource escaped repository');
     return [path, entry.replace(/^\.\.\//, '_up_/').replace(/\/$/, '')];
   });
@@ -223,16 +212,11 @@ function forwardStdout(block, signal) {
   });
 }
 
-export function selectTauriEntry(paths) {
-  return paths.find(path => /\.(?:cmd|exe)$/i.test(path) && isAbsolute(path)
-    && statSync(toNamespacedPath(path), { throwIfNoEntry: false })?.isFile());
-}
-
-async function locate(name, fallback, select = ([path]) => path) {
+async function locate(name, fallback) {
   const where = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe');
   try {
     const paths = utf8.decode(await output([where, name], { limit: 1024 * 1024 })).trim().split(/\r?\n/);
-    return select(paths) || fallback;
+    return paths[0] || fallback;
   } catch (cause) {
     if (!String(cause.message).startsWith('owned child failed (1):')) throw cause;
   }
@@ -243,8 +227,8 @@ export function forPackage(custody) {
   const facts = async path => (await readPinned(custody, file(path))).facts;
   const jsonFile = async path => parse(utf8.decode((await readPinned(custody, file(path), { capture: true })).raw));
   const tree = path => walk(custody, path);
-  const windowsConf = () => jsonFile(join(root, 'src-tauri/tauri.windows.conf.json'));
-  const version = async () => (await jsonFile(join(root, 'src-tauri/tauri.conf.json'))).version;
+  const product = () => jsonFile(join(root, 'app/product.json'));
+  const version = async () => (await product()).version;
   const git = (...args) => output(['git', '-C', root, ...args]);
   const candidate = async () => utf8.decode(await git('rev-parse', 'HEAD')).trim();
   const dirId = async path => (await identity(custody, directory(path))).slice(0, 2);
@@ -256,9 +240,9 @@ export function forPackage(custody) {
 
   async function verifiedSources() {
     await output([process.execPath, join(root, 'scripts/prepare-core-identity.mjs'), '--platform=win', '--mode=verify'], { timeout: EXTRACT_TIMEOUT });
-    const config = await windowsConf();
+    const config = await product();
     const resources = Object.create(null), sources = Object.create(null);
-    for (const [path, target] of bindFiles(config.bundle.resources)) {
+    for (const [path, target] of bindFiles(desktopBundleResources(config, 'win'))) {
       const members = stat(path)?.isDirectory() ? await tree(path) : { '': await facts(path) };
       for (const [relative, value] of Object.entries(members)) {
         const name = relative ? target + '/' + relative : target;
@@ -269,7 +253,7 @@ export function forPackage(custody) {
     names(Object.keys(resources));
     for (const name of ['core-manifest.json', ...legal.map(name => '_up_/' + name),
       ...['core-manifest.json', 'polaris-helper.exe', 'polaris-helper-setup.exe', 'sing-box.exe', 'libcronet.dll']
-        .map(name => '_up_/resources/win/' + name)]) {
+        .map(name => desktopBundleCoreDirectory('win') + '/' + name)]) {
       demand(resources[name]?.bytes > 0, 'required source missing: ' + name);
     }
     demand(Object.values(resources).reduce((sum, row) => sum + row.bytes, 0) <= MAX_TOTAL, 'source inventory total budget exceeded');
@@ -280,11 +264,11 @@ export function forPackage(custody) {
     const executable = process.env.CARGO || await locate('cargo');
     demand(executable, 'normal Cargo executable missing');
     const toolPin = await cliTool(executable);
-    const manifest = join(root, 'src-tauri/Cargo.toml');
+    const manifest = join(root, 'app/Cargo.toml');
     const inputs = {};
     for (const path of [join(root, 'Cargo.toml'), join(root, 'Cargo.lock'), manifest]) inputs[path] = await facts(path);
     const home = process.env.CARGO_HOME || join(homedir(), '.cargo');
-    for (const parent of [join(root, 'src-tauri'), root, ...ancestors(root), home]) {
+    for (const parent of [join(root, 'app'), root, ...ancestors(root), home]) {
       for (const name of ['config', 'config.toml']) {
         const path = parent === home ? join(parent, name) : join(parent, '.cargo', name);
         if (stat(path)) inputs[path] = await facts(path);
@@ -292,7 +276,7 @@ export function forPackage(custody) {
     }
     const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(CARGO_PROFILE_|CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_)/.test(name)
       || ['CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET', 'CARGO_HOME', 'RUSTUP_HOME', 'RUSTUP_TOOLCHAIN',
-        'RUSTC', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'TAURI_CONFIG'].includes(name)));
+        'RUSTC', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS'].includes(name)));
     const hash = createHash('sha256');
     await streamChild(['git', '-C', root, 'diff', '--binary', 'HEAD', '--'], block => hash.update(block), Number.MAX_SAFE_INTEGER,
       { cwd: root, deadline: now() + 30_000, diagnostics: false });
@@ -309,14 +293,14 @@ export function forPackage(custody) {
     target ||= process.env.CARGO_BUILD_TARGET || null;
     demand(target === null || target === 'x86_64-pc-windows-msvc', 'only the actual native Windows target is supported');
     const metadata = parse(await cargo(['metadata', '--no-deps', '--format-version=1', '--locked', '--offline',
-      '--manifest-path', manifest], join(root, 'src-tauri')));
+      '--manifest-path', manifest], join(root, 'app')));
     const packages = metadata.packages.filter(row => samePath(row.manifest_path, manifest));
     demand(samePath(metadata.workspace_root, root) && packages.length === 1, 'foreign Cargo workspace/manifest');
     const [pkg] = packages;
     demand(pkg.name === 'polaris' && metadata.workspace_members.includes(pkg.id), 'foreign Cargo package');
     demand(pkg.version === await version(), 'Cargo/App version differs');
     const binaries = pkg.targets.filter(row => row.name === 'polaris' && identical(row.kind, ['bin']));
-    const source = join(root, 'src-tauri/src/main.rs');
+    const source = join(root, 'app/src/main.rs');
     demand(binaries.length === 1 && samePath(binaries[0].src_path, source), 'foreign Cargo binary target');
     await identity(custody, file(source));
     const targetDirectory = spelling(metadata.target_directory);
@@ -327,7 +311,7 @@ export function forPackage(custody) {
       // Walk the configured spelling before resolving "..", which could
       // erase a reparse ancestor from the eventual Cargo metadata path.
       const prefix = parsePath(configured).root;
-      let path = prefix || join(root, 'src-tauri');
+      let path = prefix || join(root, 'app');
       demand(!prefix || isAbsolute(prefix), 'unsupported configured Cargo target prefix');
       for (const segment of configured.slice(prefix.length).split(/[\\/]/).filter(Boolean)) {
         path = resolve(path, segment);
@@ -352,7 +336,7 @@ export function forPackage(custody) {
     const releaseIdentity = await dirId(release);
     demand(releaseIdentity[0] === (await dirId(root))[0], 'Cargo release/publication must share a filesystem for atomic retention');
     const owner = temporaryDirectory(release, '.polaris-package-');
-    const state = { schema: 'polaris-windows-package-input-v2', owner, root, cargo,
+    const state = { schema: 'polaris-windows-package-input-v2', owner, root, cargo, nativeApp: true,
       targetIdentity: await dirId(cargo.targetDirectory), releaseIdentity, ownerIdentity: await dirId(owner),
       sevenzip, sevenzipVersion, ...source, version: await version(), candidate: await candidate() };
     let retained = 0;
@@ -372,17 +356,17 @@ export function forPackage(custody) {
     console.log('static NSIS reader:', sevenzip, sevenzipVersion, '; fresh output namespaces; frozen resources:', Object.keys(state.resources).length);
   }
 
-  async function loadState(readback = false, config) {
+  async function loadState(readback = false) {
     const path = process.env[STATE_ENV];
     demand(path && isAbsolute(path), 'owned package state required');
     const state = await jsonFile(path);
-    demand(state.schema === 'polaris-windows-package-input-v2' && state.cargo && state.root === root, 'foreign package state');
-    const expected = config ? { ...state.cargo, environment: { ...state.cargo.environment, TAURI_CONFIG: config } } : state.cargo;
-    const context = await cargoContext(expected.target, readback ? expected : undefined);
+    demand(state.schema === 'polaris-windows-package-input-v2' && state.cargo && state.root === root
+      && state.nativeApp === true, 'foreign package state');
+    const context = await cargoContext(state.cargo.target, readback ? state.cargo : undefined);
     const release = spelling(context.releaseDirectory);
     demand(samePath(dirname(path), state.owner) && samePath(dirname(state.owner), release)
       && basename(state.owner).startsWith('.polaris-package-'), 'foreign package state');
-    requireSame(expected, context, 'Cargo context changed');
+    requireSame(state.cargo, context, 'Cargo context changed');
     requireSame(await dirId(context.targetDirectory), state.targetIdentity, 'Cargo target identity changed');
     requireSame(await dirId(release), state.releaseIdentity, 'Cargo release identity changed');
     requireSame(await dirId(state.owner), state.ownerIdentity, 'owned namespace changed');
@@ -425,58 +409,19 @@ export function forPackage(custody) {
     return { ...observed, path };
   }
 
-  async function tauri() {
-    const version = utf8.decode((await readPinned(custody, file(join(root, 'scripts/tauri-cli.version')), { capture: true })).raw).trim();
-    const entry = await locate('tauri', undefined, selectTauriEntry);
-    demand(entry, 'normal Tauri CLI entry is missing from PATH');
-    const actual = utf8.decode(await output([entry, '--version'])).trim();
-    demand(version === TAURI_CLI_VERSION && actual === 'tauri-cli ' + version, 'unreviewed App transform tool');
-    return { entry, version: actual, tool: await cliTool(entry) };
-  }
-
-  return { prepare, loadState, cargoApp, compiledApp, tauri, facts, jsonFile, tree, windowsConf, cliTool, dirId };
+  return { prepare, loadState, cargoApp, compiledApp, facts, jsonFile, tree, cliTool, dirId };
 }
 
-function sourceKey(consumer, physical) {
-  demand(isAbsolute(consumer) && isAbsolute(physical)
-    && parsePath(consumer).root.toLowerCase() === parsePath(physical).root.toLowerCase(),
-  'native resource stage must share the consumer drive/share anchor');
-  const name = relative(consumer, physical);
-  demand(!isAbsolute(name) && !/[*?]/.test(name) && resolve(consumer, name).toLowerCase() === physical.toLowerCase(),
-    'invalid relative native resource source');
-  return name;
-}
-
-async function derivedConfig(api, stage) {
-  const config = await api.windowsConf(), consumer = join(root, 'src-tauri');
-  const entries = bindFiles(config.bundle.resources);
-  config.bundle.resources = Object.fromEntries(entries.map(([, target], i) => [sourceKey(consumer, join(stage, String(i))), target]));
-  demand(new Set(Object.values(config.bundle.resources)).size === entries.length, 'duplicate native resource declaration');
-  return config;
-}
-
-function derivedMembers(stage, config, state) {
-  const consumer = join(root, 'src-tauri');
-  const members = Object.create(null), directories = new Set([stage, ...ancestors(stage)]);
-  for (const [short, target] of Object.entries(config.bundle.resources)) {
-    const base = resolve(consumer, short);
-    demand(dirname(base) === stage && sourceKey(consumer, base) === short, 'native resource source escaped its fixed stage');
-    if (!Object.hasOwn(state.sources, target)) directories.add(base);
-    for (const name of Object.keys(state.sources)) {
-      if (name !== target && !name.startsWith(target + '/')) continue;
-      demand(!Object.hasOwn(members, name), 'ambiguous native resource role');
-      const path = name === target ? base : join(base, name.slice(target.length + 1));
-      demand(below(stage, path), 'derived resource escaped its owner');
-      members[name] = path;
-      for (const parent of ancestors(path)) if (below(stage, parent)) directories.add(parent);
-    }
-  }
-  demand(Object.keys(members).length === Object.keys(state.resources).length, 'native resource role member set differs');
-  return { members, directories: [...directories] };
+// Both carriers use the same frozen files. NSIS assigns the installed names
+// explicitly, so the temporary paths can be flat even with long asset names.
+function derivedMembers(stage, state) {
+  const members = Object.fromEntries(Object.keys(state.sources).sort()
+    .map((name, i) => [name, join(stage, String(i))]));
+  return { members, directories: [stage, ...ancestors(stage)] };
 }
 
 async function selectResourceStage(api, state) {
-  const paths = derivedMembers(root, await derivedConfig(api, root), state).members;
+  const paths = derivedMembers(root, state).members;
   for (const parent of ancestors(root)) {
     if (parent.length + 12 >= 260) continue;
     await api.dirId(parent);
@@ -506,19 +451,17 @@ async function verifyCopies(custody, api, state, copies, plan) {
   requireSame(tree, expected, 'derived resource bytes changed');
 }
 
+function forTarget(argv, target) {
+  demand(target == null || target === 'x86_64-pc-windows-msvc', 'foreign Windows package target');
+  return target ? [...argv, '--target', target] : argv;
+}
+
+export function nativeCargoArguments(target) {
+  return forTarget(['build', '--bin', 'polaris', '--release', '--locked', '--offline', '--message-format=json'], target);
+}
+
 export function releaseArguments(state, args) {
-  demand(args[0] === 'build', 'only the normal Tauri release build is supported');
-  const flags = [], values = {};
-  for (let i = 1; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--features' || arg === '--target') {
-      demand(!Object.hasOwn(values, arg) && i + 1 < args.length, 'duplicate or missing Cargo value');
-      values[arg] = args[++i];
-    } else flags.push(arg);
-  }
-  demand(identical(flags.sort(), ['--bins', '--locked', '--message-format=json', '--offline', '--release'])
-    && values['--features'] === 'tauri/custom-protocol' && (values['--target'] ?? null) === state.cargo.target,
-  'foreign Cargo release arguments/features/target');
+  requireSame(args, nativeCargoArguments(state.cargo.target), 'foreign native Cargo release arguments');
 }
 
 async function releaseEvent(api, state, text) {
@@ -564,29 +507,24 @@ async function capture(custody, api, nativeProgram, args) {
     'producer scope expired');
   demand(process.env[STATE_ENV] === scope.statePath, 'input state changed');
   requireSame(await api.facts(scope.statePath), scope.stateFile, 'input state changed');
-  const configText = process.env.TAURI_CONFIG;
-  const state = await api.loadState(false, configText);
+  const state = await api.loadState();
   releaseArguments(state, args);
-  const proof = join(state.owner, 'resource-copies.json'), config = join(state.owner, 'native-windows.conf.json');
-  const copies = await api.jsonFile(proof), plan = derivedMembers(copies.root, await derivedConfig(api, copies.root), state);
+  const proof = join(state.owner, 'resource-copies.json');
+  const copies = await api.jsonFile(proof), plan = derivedMembers(copies.root, state);
   const verified = async () => {
     demand(now() < scope.deadline && identical(await custody.birth(scope.parent), scope.parentBirth), 'producer scope expired');
     requireSame(await api.facts(script), scope.script, 'capture implementation changed');
     requireSame(await api.cliTool(process.execPath), scope.node, 'capture Node tool changed');
     requireSame(await api.cliTool(nativeProgram), scope.native, 'capture native owner changed');
     requireSame(await api.facts(proof), scope.copies, 'derived resource proof changed');
-    requireSame(await api.facts(config), scope.config, 'native Tauri input configuration changed');
-    const expectedConfig = await derivedConfig(api, copies.root);
-    requireSame(await api.jsonFile(config), expectedConfig, 'native Tauri input configuration changed');
-    requireSame(parse(configText), expectedConfig, 'foreign Tauri child configuration');
     demand((process.env.POLARIS_BUILD_ID ?? state.candidate) === state.candidate, 'first producer effective Cargo context changed');
     await verifyCopies(custody, api, state, copies, plan);
   };
   await verified();
   const owner = state.owner, raw = join(owner, 'first-cargo.jsonl'), chunks = [];
   const argv = [state.cargo.tool.path, ...args];
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !runnerEnv.includes(name)
-    && name !== STATE_ENV && !/^POLARIS_CMD_ARG_\d+$/.test(name)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+    name !== CAPTURE_ENV && name !== STATE_ENV && !/^POLARIS_CMD_ARG_\d+$/.test(name)));
   const fd = openSync(toNamespacedPath(raw), 'wx');
   let transport;
   try {
@@ -594,15 +532,14 @@ async function capture(custody, api, nativeProgram, args) {
       chunks.push(block);
       for (let offset = 0; offset < block.length;) offset += writeSync(fd, block, offset, block.length - offset);
       return forwardStdout(block, signal);
-    }, MAX_LISTING, { cwd: join(root, 'src-tauri'), env, deadline: scope.deadline, birth: custody.birth, cargo: true,
-      diagnosticContext: { candidate: state.candidate, firstActualChildObserved: true,
-        TAURI_CONFIG: { present: true, empty: configText === '', ...pin(Buffer.from(configText)) } } });
+    }, MAX_LISTING, { cwd: join(root, 'app'), env, deadline: scope.deadline, birth: custody.birth, cargo: true,
+      diagnosticContext: { candidate: state.candidate, firstActualChildObserved: true } });
     fsyncSync(fd);
   } finally { closeSync(fd); }
   const stdout = await api.facts(raw);
   const { artifact, expected } = await releaseEvent(api, state, utf8.decode(Buffer.concat(chunks)));
   await verified();
-  requireSame(await api.loadState(false, configText), state, 'Cargo inputs changed during first build');
+  requireSame(await api.loadState(), state, 'Cargo inputs changed during first build');
   demand(transport.exitCode === 0 && transport.birth !== null && identical(transport.pipeEOF, ['stderr', 'stdout'])
     && transport.stdoutBytes === stdout.bytes && transport.stdoutSha256 === stdout.sha256, 'incomplete first Cargo process/pipe evidence');
   await withHolds(custody, [expected.request], async ([held]) => {
@@ -612,8 +549,7 @@ async function capture(custody, api, nativeProgram, args) {
     requireSame(await api.facts(snapshot), original.facts, 'first Cargo snapshot differs');
     requireSame((await api.cargoApp(state)).identity, expected.identity, 'first Cargo App changed during original snapshot');
     const record = { scope, argv, artifact, identity: expected.identity, firstApp: original.facts, transport, stdout,
-      pid: custody.pid, birth: await custody.birth(custody.pid), handle: held.handle,
-      childConfig: { present: true, ...pin(Buffer.from(configText)) } };
+      pid: custody.pid, birth: await custody.birth(custody.pid), handle: held.handle };
     const recordPath = join(owner, 'capture.json'), ack = join(owner, 'capture-ack.json');
     writeSigned(recordPath, record, key);
     await forwardStdout('\n' + CAPTURE_READY + '\n', AbortSignal.timeout(Math.max(0, scope.deadline - now())));
@@ -629,7 +565,7 @@ async function capture(custody, api, nativeProgram, args) {
 function carrierExpected(state, raw, kind) {
   const inventory = Object.fromEntries(Object.entries(state.resources)
     .map(([name, row]) => [kind === 'zip' && name.startsWith('_up_/') ? name.slice(5) : name, row]));
-  inventory['polaris.exe'] = pin(expectedWindowsApp(raw, kind, TAURI_CLI_VERSION));
+  inventory['polaris.exe'] = pin(raw);
   if (kind === 'zip') inventory['portable.marker'] = pin(Buffer.from(MARKER));
   const result = kind === 'nsis' ? Object.fromEntries(Object.entries(inventory).map(([name, row]) => ['$R6/' + name, row])) : inventory;
   names(Object.keys(result));
@@ -637,18 +573,12 @@ function carrierExpected(state, raw, kind) {
 }
 
 async function nsisPlugins(api) {
-  // tauri-bundler 2.11 (CLI 2.13): built-in plugins and UI resources come from the NSIS_PATH toolset
-  // pinned by package.yml; downloaded plugins live under <cache>/tauri/NSIS-plugins/<name>-<version>.
   const nsis = process.env.NSIS_PATH;
   demand(typeof nsis === 'string' && isAbsolute(nsis), 'pinned absolute NSIS_PATH required');
   const plugins = join(nsis, 'Plugins/x86-unicode'), result = {};
-  for (const name of ['System.dll', 'nsDialogs.dll', 'StartMenu.dll', 'NSISdl.dll', 'LangDLL.dll', 'nsExec.dll']) {
+  for (const name of ['System.dll', 'nsDialogs.dll', 'StartMenu.dll', 'LangDLL.dll', 'nsExec.dll']) {
     result['$PLUGINSDIR/' + name] = await api.facts(join(plugins, name));
   }
-  result['$PLUGINSDIR/nsis_tauri_utils.dll'] = await api.facts(join(process.env.LOCALAPPDATA,
-    'tauri/NSIS-plugins/nsis_tauri_utils-0.6.1/Plugins/x86-unicode/nsis_tauri_utils.dll'));
-  const conf = (await api.jsonFile(join(root, 'src-tauri/tauri.conf.json'))).bundle.windows.nsis;
-  demand(conf.headerImage === null && conf.sidebarImage === null && conf.template === null, 'unreviewed NSIS UI resource mapping');
   result['$PLUGINSDIR/modern-wizard.bmp'] = await api.facts(join(nsis, 'Contrib/Graphics/Wizard/win.bmp'));
   return result;
 }
@@ -674,30 +604,28 @@ export async function inspectNsisCarriers(custody, api, tool, archive, expected,
       listingBytes: MAX_LISTING, stderrBytes: MAX_STDERR, perUnpackSeconds: EXTRACT_TIMEOUT / 1000 } };
 }
 
-export async function generatedScript(custody, api, state, sources) {
+export async function generatedScript(custody, state, sources) {
   requireSame(Object.keys(sources).sort(), Object.keys(state.sources).sort(), 'NSIS source member set differs');
-  const path = join(state.cargo.releaseDirectory, 'nsis/x64/installer.nsi');
+  const path = join(state.bundleInput.releaseDirectory, 'bundle/nsis/installer.nsi');
   const script = await readPinned(custody, file(path), { capture: true });
   const text = utf8.decode(script.raw);
   const define = name => {
-    const matches = [...text.matchAll(new RegExp('^!define ' + name + ' "([^"\\r\\n]+)"\\s*$', 'gm'))];
+    const matches = [...text.matchAll(new RegExp('^!define ' + name + ' "([^"\\r\\n]*)"\\s*$', 'gm'))];
     demand(matches.length === 1, 'generated NSIS define must be unique: ' + name);
     return matches[0][1];
   };
   demand(define('VERSION') === state.version && define('MAINBINARYNAME') === 'polaris', 'NSIS source/version differs');
-  demand(samePath(define('MAINBINARYSRCPATH'), (await api.cargoApp(state)).path), 'NSIS main input differs');
+  demand(samePath(define('MAINBINARYSRCPATH'), state.bundleInput.path), 'NSIS main input differs');
   const sections = [...text.matchAll(/^Section Install\s*$(.*?)^SectionEnd\s*$/gms)];
   demand(sections.length === 1, 'unique normal NSIS install section required');
   const section = sections[0][1], mapped = Object.create(null);
   demand([...section.matchAll(/^\s*File "\$\{MAINBINARYSRCPATH\}"\s*$/gm)].length === 1, 'unique NSIS App File required');
   const rows = [...section.matchAll(/^\s*File \/a "\/oname=([^"\r\n]+)" "([^"\r\n]+)"\s*$/gm)];
-  const consumer = join(state.root, 'src-tauri');
-  for (const [, raw, renderedSource] of rows) {
+  for (const [, raw, source] of rows) {
     const name = posixName(raw);
     demand(!Object.hasOwn(mapped, name) && Object.hasOwn(sources, name), 'extra/duplicate NSIS File mapping: ' + name);
     const staged = sources[name];
-    // Tauri prepends its cwd to the known resource key without collapsing parent segments.
-    const source = renderedSource === consumer + sep + sourceKey(consumer, staged) ? staged : renderedSource;
+    demand(source === staged, 'NSIS File source differs: ' + name);
     const [actual, expected] = await custody.inspect([file(source), file(staged)]);
     requireSame(actual.slice(0, 2), expected.slice(0, 2), 'NSIS File source differs: ' + name);
     mapped[name] = (await readPinned(custody, file(source), { before: actual })).facts;
@@ -708,8 +636,8 @@ export async function generatedScript(custody, api, state, sources) {
 }
 
 async function assembleCarriers(custody, api, state, app, source, sources) {
-  const cli = await api.tauri(), generatedNSISScript = await generatedScript(custody, api, state, sources);
-  const folder = join(state.cargo.releaseDirectory, 'bundle/nsis');
+  const generatedNSISScript = await generatedScript(custody, state, sources);
+  const folder = join(state.bundleInput.releaseDirectory, 'bundle/nsis');
   const candidates = readdirSync(toNamespacedPath(folder)).filter(name => /-setup\.exe$/i.test(name));
   const stem = 'Polaris_' + state.version + '_x64';
   demand(candidates.length === 1 && candidates[0] === stem + '-setup.exe', 'expected unique current raw NSIS candidate');
@@ -743,24 +671,40 @@ async function assembleCarriers(custody, api, state, app, source, sources) {
     sevenzip: { path: state.sevenzip, version: state.sevenzipVersion },
     sourceResources: state.resources, sourceApp: app.facts, generatedNSISScript,
     compiledAppInput: { sourcePath: source.path, sourceIdentity: source.identity, privateSingleLinkSnapshot: app.facts },
-    tauriCLI: cli, cargoContext: state.cargo, cargoArtifact: state.cargoArtifact, nsisExpected, nsisObserved,
+    nsis: await api.nsis(), cargoContext: state.cargo, cargoArtifact: state.cargoArtifact,
+    bundleInput: state.bundleInput, nsisExpected, nsisObserved,
     portableExpected, portableObserved, carriers, nativeInstallation: 'not performed by static carrier gate' };
   writeFileSync(toNamespacedPath(join(root, 'windows-package-evidence/static-carriers.json')), wire(receipt, 2) + '\n', { flag: 'wx' });
   console.log('Actual final NSIS + portable complete member/SHA/size inventories verified');
 }
 
+export async function bundleNativeApp(custody, api, state, sources, app, deadline, build = buildWindowsNsis) {
+  const releaseDirectory = dirname(app.path);
+  return withHolds(custody, [file(app.path)], async () => {
+    let argv, transport;
+    await build(app.path, join(releaseDirectory, 'bundle/nsis'), {
+      resources: sources,
+      run: async (command, args) => {
+        argv = [command, ...args];
+        transport = await streamChild(argv, forwardStdout, MAX_LISTING,
+          { cwd: root, deadline, birth: custody.birth, diagnosticContext: { candidate: state.candidate } });
+        demand(transport.exitCode === 0, 'native NSIS build failed');
+      },
+    });
+    requireSame(await api.facts(app.path), app.facts, 'native installer input changed');
+    return { path: app.path, releaseDirectory, facts: app.facts, transport, argv };
+  });
+}
+
 async function produce(custody, api, nativeProgram) {
-  const initial = await api.loadState(), cli = await api.tauri(), owner = initial.owner;
-  demand(!runnerEnv.some(name => Object.hasOwn(process.env, name)), 'nested or caller-selected capture scope');
-  demand(!['runner.cmd', 'resource-copies.json', 'native-windows.conf.json', 'capture.json', 'capture-ack.json',
+  const initial = await api.loadState(), compiler = await api.cliTool(windowsNsisCompiler()), owner = initial.owner;
+  demand(!Object.hasOwn(process.env, CAPTURE_ENV), 'nested or caller-selected capture scope');
+  demand(!['resource-copies.json', 'capture.json', 'capture-ack.json',
     'first-cargo.jsonl', 'first-app.bin', 'produced.json'].some(name => stat(join(owner, name))),
   'producer owner is single use; prepare a fresh owner after a known failure');
   const stage = await selectResourceStage(api, initial), held = [];
   try {
-    const configValue = await derivedConfig(api, stage), plan = derivedMembers(stage, configValue, initial);
-    for (const path of plan.directories) {
-      if (below(stage, path) && path !== stage) mkdirSync(toNamespacedPath(path), { recursive: true });
-    }
+    const plan = derivedMembers(stage, initial);
     const directories = await custody.hold(plan.directories.map(path => directory(path)));
     held.push(...directories);
     const copies = { root: stage, directories: Object.fromEntries(plan.directories
@@ -775,27 +719,19 @@ async function produce(custody, api, nativeProgram) {
       copies.members[name] = { sourceID: original.identity.slice(0, 2), path, copyID: derived.identity.slice(0, 2) };
     }
     await verifyCopies(custody, api, initial, copies, plan);
-    const proof = join(owner, 'resource-copies.json'), config = join(owner, 'native-windows.conf.json'), runner = join(owner, 'runner.cmd');
+    const proof = join(owner, 'resource-copies.json');
     writeFileSync(toNamespacedPath(proof), wire(copies), { flag: 'wx', flush: true });
-    writeFileSync(toNamespacedPath(config), wire(configValue), { flag: 'wx', flush: true });
-    writeFileSync(toNamespacedPath(runner), RUNNER_TEXT, { flag: 'wx' });
-    held.push(...await custody.hold([proof, config, runner, script, process.env[STATE_ENV], nativeProgram,
-      join(root, 'src-tauri/tauri.windows.conf.json')].map(file)));
-    const runnerPin = await api.facts(runner), key = randomBytes(32);
+    held.push(...await custody.hold([proof, script, process.env[STATE_ENV],
+      nativeProgram, join(root, 'app/product.json')].map(file)));
+    const key = randomBytes(32);
     const scope = { parent: process.pid, parentBirth: await custody.birth(process.pid), statePath: process.env[STATE_ENV],
       stateFile: await api.facts(process.env[STATE_ENV]), script: await api.facts(script), node: await api.cliTool(process.execPath),
-      native: await api.cliTool(nativeProgram), config: await api.facts(config), copies: await api.facts(proof), deadline: now() + 3600_000 };
-    const env = { ...process.env, [CAPTURE_ENV]: wire({ ...scope, key: key.toString('hex') }), POLARIS_PACKAGE_NODE: process.execPath,
-      POLARIS_PACKAGE_SCRIPT: script, POLARIS_PACKAGE_STATE: scope.statePath };
-    demand(runnerEnv.slice(1).every(name => !/[\r\n\0"]/.test(env[name])) && !/[%\r\n\0"]/.test(runner),
-      'unsafe native runner path');
-    const args = [cli.entry, 'build', '--config', config, '--bundles', 'nsis', '--runner', runner];
-    if (initial.cargo.target) args.push('--target', initial.cargo.target);
-    args.push('--', '--locked', '--offline', '--message-format=json');
+      native: await api.cliTool(nativeProgram), copies: await api.facts(proof), deadline: now() + 3600_000 };
+    const env = { ...process.env, [CAPTURE_ENV]: wire({ ...scope, key: key.toString('hex') }) };
+    const args = [process.execPath, script, 'capture', '--', ...nativeCargoArguments(initial.cargo.target)];
     let observed, retainedApp, pending = '', discarding = false;
     const ready = async signal => {
       demand(!observed && now() < scope.deadline, 'duplicate or expired first producer');
-      requireSame(await api.facts(runner), runnerPin, 'changed first producer runner');
       const recordPath = join(owner, 'capture.json'), rawPath = join(owner, 'first-cargo.jsonl');
       signal.throwIfAborted();
       const record = await readSigned(custody, recordPath, key);
@@ -841,23 +777,28 @@ async function produce(custody, api, nativeProgram) {
         }
       }
     }, MAX_LISTING, { cwd: root, env, deadline: scope.deadline, birth: custody.birth, diagnosticContext: { candidate: initial.candidate } });
-    demand(observed && run.exitCode === 0, 'Tauri did not finish one captured producer');
-    requireSame(await api.facts(runner), runnerPin, 'first producer runner changed');
+    demand(observed && run.exitCode === 0, 'one captured Cargo producer did not finish');
     requireSame(await api.loadState(), initial, 'producer inputs changed');
-    requireSame(await api.tauri(), cli, 'Tauri CLI changed');
+    requireSame(await api.cliTool(windowsNsisCompiler()), compiler, 'NSIS compiler changed');
     await verifyCopies(custody, api, initial, copies, plan);
     const current = await api.cargoApp(initial);
-    requireSame(current.identity.slice(0, 2), observed.identity.slice(0, 2), 'Tauri replaced the actual App');
+    requireSame(current.identity.slice(0, 2), observed.identity.slice(0, 2), 'producer replaced the actual App');
     requireSame(await custody.check(retainedApp, current.request), current.identity, 'retained Cargo App changed');
     const state = { ...initial, cargoArtifact: { argv: observed.argv, artifact: observed.artifact, identity: current.identity,
-      firstApp: observed.firstApp, transport: observed.transport, nativeResourceConfig: scope.config,
-      resourceCopies: copies, childConfig: observed.childConfig, tauri: run } };
+      firstApp: observed.firstApp, transport: observed.transport,
+      resourceCopies: copies, capture: run } };
     const compiled = temporaryDirectory(owner, 'compiled-app-');
     try {
       const app = await api.compiledApp(state, compiled);
-      requireSame(app.facts, observed.firstApp, 'original-byte-mismatch: Tauri did not restore the first Cargo App');
-      await assembleCarriers(custody, api, state, app, current,
-        Object.fromEntries(Object.entries(copies.members).map(([name, row]) => [name, row.path])));
+      requireSame(app.facts, observed.firstApp, 'original-byte-mismatch: producer changed the first Cargo App');
+      const sources = Object.fromEntries(Object.entries(copies.members).map(([name, row]) => [name, row.path]));
+      state.bundleInput = await bundleNativeApp(custody, api, state, sources, app, scope.deadline);
+      requireSame(await api.loadState(), initial, 'inputs changed while bundling the native App');
+      requireSame(await api.cliTool(windowsNsisCompiler()), compiler, 'NSIS compiler changed');
+      requireSame((await api.compiledApp(state)).facts, observed.firstApp, 'native bundler modified Cargo App');
+      requireSame(await custody.check(retainedApp, current.request), current.identity, 'retained Cargo App changed');
+      await verifyCopies(custody, api, initial, copies, plan);
+      await assembleCarriers(custody, api, state, app, current, sources);
       await verifyCopies(custody, api, initial, copies, plan);
     } finally { rmSync(toNamespacedPath(compiled), { recursive: true }); }
     const receipt = join(root, 'windows-package-evidence/static-carriers.json'), produced = join(owner, 'produced.json');
@@ -880,6 +821,8 @@ async function assemble(custody, api) {
     receipt: readback.facts, ownerIdentity: state.ownerIdentity }, 'foreign or modified publication readback');
   const receipt = parse(utf8.decode(readback.raw)), app = await api.compiledApp(state), current = await api.cargoApp(state);
   demand(receipt.candidate === state.candidate, 'completed publication candidate changed');
+  demand(receipt.bundleInput, 'completed publication producer changed');
+  requireSame(receipt.bundleInput.facts, app.facts, 'completed native bundle input changed');
   requireSame(receipt.cargoContext, state.cargo, 'completed publication context changed');
   requireSame(receipt.sourceApp, app.facts, 'completed publication App changed');
   requireSame(receipt.cargoArtifact.identity, current.identity, 'completed publication App identity changed');

@@ -1,0 +1,1447 @@
+import { CheckBox, ComboBox, ScrollView, Switch } from "std-widgets.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+import { MobileChrome, MobileDestination, ChromeBox } from "../design-system/mobile-chrome.slint";
+import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
+
+export component Action inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    in property <bool> elide;
+    in property <bool> disclosure;
+    in property <bool> disclosure-rtl;
+    in property <bool> disclosure-expanded;
+    in property <float> text-scale: 1;
+    in property <Palette> ink: SharedDesign.light;
+    in property <length> horizontal-label-padding: 12px;
+    out property <length> label-preferred-width: caption.preferred-width + 2 * root.horizontal-label-padding;
+    callback activated;
+    in property <bool> handle-escape;
+    callback escape-requested();
+    height: max(32px, caption.preferred-height + 12px);
+    min-width: root.elide ? 44px : root.label-preferred-width;
+    border-radius: SharedDesign.r-sm;
+    border-width: root.disclosure && !focus.has-focus ? 0px : 1px;
+    border-color: focus.has-focus || primary ? root.ink.flow : root.ink.line;
+    background: !root.enabled ? root.ink.surface-2 : primary ? root.ink.flow-weak : root.ink.surface;
+    if root.disclosure: Image {
+        x: root.disclosure-rtl ? 8px : parent.width - self.width - 8px;
+        width: 16px;
+        height: self.width;
+        transform-rotation: root.disclosure-expanded ? (root.disclosure-rtl ? -90deg : 90deg) : 0deg;
+        colorize: root.ink.fg-dim;
+        source: root.disclosure-rtl ? @image-url("../design-system/mobile-glyphs/back.svg") :
+            @image-url("../design-system/mobile-glyphs/back-rtl.svg");
+    }
+    caption := Text {
+        text: root.label;
+        accessible-role: none;
+        x: root.disclosure ? (root.disclosure-rtl ? 28px : 8px) : root.horizontal-label-padding / 2;
+        width: max(0px, root.width - (root.disclosure ? 36px : root.horizontal-label-padding));
+        overflow: root.elide ? TextOverflow.elide : TextOverflow.clip;
+        horizontal-alignment: !root.disclosure ? center : root.disclosure-rtl ? right : left;
+        vertical-alignment: center;
+        color: !root.enabled ? root.ink.fg-faint : root.primary ? root.ink.flow : root.ink.fg;
+        font-size: (root.disclosure ? 15px : 13px) * root.text-scale;
+    }
+    pointer := TouchArea {
+        enabled: root.enabled;
+        clicked => { focus.focus(); root.activated(); }
+    }
+    out property <bool> has-keyboard-focus: focus.has-focus;
+    forward-focus: focus;
+    focus := FocusScope {
+        x: 0px;
+        width: 0px;
+        enabled: root.enabled; // Keyboard focus must not intercept the sibling pointer target.
+        key-pressed(event) => {
+            if root.handle-escape && event.text == Key.Escape {
+                root.escape-requested();
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.activated();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    accessible-role: button;
+    accessible-enabled: root.enabled;
+    accessible-label: label;
+    accessible-action-default => { if root.enabled { root.activated(); } }
+}
+
+export component ViewSwitch inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> cards-label;
+    in property <string> list-label;
+    in property <bool> list-mode;
+    in property <bool> rtl;
+    in property <Palette> ink;
+    in property <float> text-scale: 1;
+    callback requested(bool);
+    spacing: SharedDesign.sp-2;
+    alignment: root.rtl ? end : start;
+    accessible-role: groupbox;
+    accessible-label: root.label;
+    for index in 2: Action {
+        property <bool> list: (root.rtl ? 1 - index : index) == 1;
+        label: self.list ? root.list-label : root.cards-label;
+        primary: self.list == root.list-mode;
+        accessible-checkable: true;
+        accessible-checked: self.primary;
+        ink: root.ink; text-scale: root.text-scale; elide: true;
+        min-width: 80px;
+        activated => { if !self.primary { root.requested(self.list); } }
+    }
+}
+
+export enum ApplicationPage { home, nodes, routing, connections, logs, settings, about, update }
+
+// Capability and presentation are published by the active runtime/host.
+// Slint does not infer write authority from a status label or row count.
+export enum ConnectionAction { unavailable, connect, disconnect, cancel-connect, reconnect }
+export struct HomeActions {
+    connection: ConnectionAction,
+    can-apply: bool,
+    can-reset: bool,
+}
+export struct ApplicationViewport {
+    mobile: bool,
+    inset-start: length,
+    inset-end: length,
+    inset-top: length,
+    inset-bottom: length,
+    force-single-column: bool,
+    tabletop: bool,
+    mobile-column-cap: int,
+    text-scale: float,
+}
+
+export enum PageStatus { unavailable, loading, ready }
+
+export struct NodeScope {
+    id: string,
+    label: string,
+    failure: string,
+}
+
+export struct LogTextHighlight {
+    active: bool,
+    text: styled-text,
+}
+
+export struct PageRow {
+    id: string,
+    title: string,
+    detail: string,
+    value: string,
+    // An action label only after the authoritative owner admitted the action.
+    action: string,
+    checked: bool,
+}
+
+export struct PageData {
+    status: PageStatus,
+    summary: string,
+    empty: string,
+    rows: [PageRow],
+}
+
+export struct RoutingAppBadge {
+    id: string,
+    symbol: string,
+    icon: image,
+    removable: bool,
+    policy-editable: bool,
+    policy-id: string,
+    policy-group: string,
+}
+export struct RoutingMeshWarning { id: string, label: string, explanation: string, confirmed: bool }
+export struct RoutingMeshWarnings {
+    saved-revision: string,
+    rows: [RoutingMeshWarning],
+}
+
+export struct RoutingSceneStatus {
+    id: string,
+    label: string,
+    warning: string,
+    matched: bool,
+}
+
+export struct RoutingSceneStatuses {
+    saved-revision: string,
+    networks: [RoutingSceneStatus],
+    traffic: [RoutingSceneStatus],
+    dns: [RoutingSceneStatus],
+}
+
+export component PageBadge inherits Rectangle {
+    in property <RoutingAppBadge> badge;
+    in property <Palette> ink;
+    in property <float> text-scale: 1;
+    private property <image> icon: root.app-icon(root.badge.id);
+    private property <bool> light-ink: root.ink.bg == SharedDesign.dark.bg &&
+        (root.badge.id == "github" || root.badge.id == "grok" || root.badge.id == "twitter" || root.badge.id == "x");
+
+    pure function app-icon(id: string) -> image {
+        if id == "openai" || id == "chatgpt" { return @image-url("../../../assets/branding/apps/chatgpt.svg"); }
+        if id == "anthropic" || id == "claude" { return @image-url("../../../assets/branding/apps/claude.svg"); }
+        if id == "gemini" { return @image-url("../../../assets/branding/apps/gemini.svg"); }
+        if id == "grok" { return @image-url("../../../assets/branding/apps/grok.svg"); }
+        if id == "netflix" { return @image-url("../../../assets/branding/apps/netflix.svg"); }
+        if id == "disney" { return @image-url("../../../assets/branding/apps/disney.svg"); }
+        if id == "spotify" { return @image-url("../../../assets/branding/apps/spotify.svg"); }
+        if id == "youtube" { return @image-url("../../../assets/branding/apps/youtube.svg"); }
+        if id == "tiktok" { return @image-url("../../../assets/branding/apps/tiktok.svg"); }
+        if id == "telegram" { return @image-url("../../../assets/branding/apps/telegram.svg"); }
+        if id == "twitter" || id == "x" { return @image-url("../../../assets/branding/apps/x.svg"); }
+        if id == "instagram" { return @image-url("../../../assets/branding/apps/instagram.svg"); }
+        if id == "github" { return @image-url("../../../assets/branding/apps/github.svg"); }
+        if id == "steam" { return @image-url("../../../assets/branding/apps/steam.svg"); }
+        if id == "epic" || id == "epic-games" { return @image-url("../../../assets/branding/apps/epic-games.svg"); }
+        if id == "google" { return @image-url("../../../assets/branding/apps/google.svg"); }
+        return root.badge.icon;
+    }
+    width: 28px * root.text-scale;
+    height: self.width;
+    border-radius: SharedDesign.r-sm;
+    background: root.ink.surface-2;
+    if root.icon.width > 0: Image {
+        source: root.icon;
+        width: root.width - 4px;
+        height: root.height - 4px;
+        image-fit: contain;
+        colorize: root.light-ink ? root.ink.fg : transparent;
+    }
+    if root.icon.width == 0: Text {
+        text: root.badge.symbol;
+        color: root.ink.fg;
+        font-size: 14px * root.text-scale;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export enum RoutingSection { traffic, dns, networks, applications, resources }
+
+struct RoutingDuplicateRequest {
+    section: RoutingSection,
+    id: string,
+    saved-revision: string,
+    saved-version: string,
+    staged-revision: string,
+}
+
+component RuleRowActions inherits Rectangle {
+    in property <RoutingDuplicateRequest> source;
+    in property <string> duplicate-label;
+    in property <string> more-label;
+    in property <bool> mobile;
+    in property <bool> rtl;
+    in property <bool> enabled;
+    in property <Palette> ink;
+    in property <float> text-scale;
+    in property <[string]> move-labels;
+    in property <string> row-title;
+    in property <bool> can-duplicate;
+    in property <int> index;
+    in property <int> count;
+    callback requested(RoutingDuplicateRequest);
+    callback move-requested(RoutingDuplicateRequest, int);
+    private property <RoutingDuplicateRequest> shown-source;
+    private property <int> shown-index;
+    private property <int> shown-count;
+    private property <bool> can-reorder: root.move-labels.length == 4 && root.count > 1;
+    private property <bool> duplicates-in-menu: root.mobile && root.can-duplicate;
+    private property <int> first-move: root.shown-index > 0 ? 0 : 2;
+    min-width: (opener.visible ? opener.width : 0px) + (reorder-opener.visible ? reorder-opener.width : 0px) +
+        (opener.visible && reorder-opener.visible ? SharedDesign.sp-2 : 0px);
+    height: opener.height;
+    horizontal-stretch: 0;
+
+    function open-actions() {
+        root.shown-source = root.source;
+        root.shown-index = root.index;
+        root.shown-count = root.count;
+        if root.mobile { opener.focus(); } else { reorder-opener.focus(); }
+        actions.show();
+    }
+    function close-actions() {
+        actions.close();
+        if root.mobile { opener.focus(); } else { reorder-opener.focus(); }
+    }
+    function choose-duplicate() {
+        root.close-actions();
+        root.requested(root.shown-source);
+    }
+    function choose-move(target: int) {
+        root.close-actions();
+        root.move-requested(root.shown-source, target - root.shown-index);
+    }
+
+    opener := Action {
+        visible: root.mobile || root.can-duplicate;
+        accessible-label: root.mobile && root.can-reorder ? root.more-label + " " + root.row-title :
+            root.mobile ? root.more-label : root.duplicate-label;
+        enabled: root.enabled;
+        width: root.mobile ? 44px : 34px;
+        x: root.rtl ? root.width - self.width : 0px;
+        ink: root.ink;
+        text-scale: root.text-scale;
+        Image {
+            source: root.mobile ? @image-url("../design-system/mobile-glyphs/more.svg")
+                : @image-url("../design-system/mobile-glyphs/duplicate.svg");
+            colorize: root.enabled ? root.ink.fg : root.ink.fg-faint;
+            width: 16px;
+            height: self.width;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+        activated => {
+            if root.mobile {
+                root.open-actions();
+            } else {
+                root.requested(root.source);
+            }
+        }
+    }
+    reorder-opener := Action {
+        visible: !root.mobile && root.can-reorder;
+        enabled: root.enabled;
+        accessible-label: root.more-label + " " + root.row-title;
+        width: 34px;
+        x: root.rtl ? 0px : root.width - self.width;
+        ink: root.ink;
+        text-scale: root.text-scale;
+        Image {
+            source: @image-url("../design-system/mobile-glyphs/more.svg");
+            colorize: root.enabled ? root.ink.fg : root.ink.fg-faint;
+            width: 16px;
+            height: self.width;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+        activated => { root.open-actions(); }
+    }
+
+    actions := PopupWindow {
+        close-policy: close-on-click-outside;
+        width: min(245px, 180px * root.text-scale);
+        height: menu.preferred-height;
+        x: root.rtl ? 0px : root.width - self.width;
+        y: root.height;
+        // The popup is attached before this scope initializes. Its repeated
+        // Action delegates may be constructed before the popup can take focus.
+        menu-keys := FocusScope {
+            width: 0px;
+            height: 0px;
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.close-actions();
+                    return accept;
+                }
+                if event.text == Key.Return || event.text == Key.Space {
+                    if root.enabled {
+                        if root.duplicates-in-menu { root.choose-duplicate(); }
+                        else if root.can-reorder { root.choose-move(root.first-move == 0 ? 0 : 1); }
+                    }
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        menu := VerticalLayout {
+            if root.duplicates-in-menu: Action {
+                label: root.duplicate-label;
+                enabled: root.enabled;
+                primary: menu-keys.has-focus;
+                elide: true;
+                ink: root.ink;
+                text-scale: root.text-scale;
+                handle-escape: true;
+                escape-requested => { root.close-actions(); }
+                activated => { root.choose-duplicate(); }
+            }
+            for label[slot] in (root.can-reorder ? root.move-labels : []): Action {
+                property <int> target: slot == 0 ? 0 : slot == 1 ? root.shown-index - 1 :
+                    slot == 2 ? root.shown-index + 1 : root.shown-count - 1;
+                label: label;
+                enabled: root.enabled && self.target >= 0 && self.target < root.shown-count &&
+                    self.target != root.shown-index;
+                primary: menu-keys.has-focus && !root.duplicates-in-menu && slot == root.first-move;
+                elide: true;
+                ink: root.ink;
+                text-scale: root.text-scale;
+                handle-escape: true;
+                escape-requested => { root.close-actions(); }
+                activated => { root.choose-move(self.target); }
+            }
+        }
+    }
+}
+
+component RuleReorderGrip inherits Rectangle {
+    in property <RoutingDuplicateRequest> source;
+    in property <int> index;
+    in property <bool> mobile;
+    in property <bool> scrollable;
+    in property <Palette> ink;
+    callback drag-start(RoutingDuplicateRequest, int, length);
+    callback drag-move(length);
+    callback drag-end(length, length);
+    callback drag-cancel();
+    private property <length> start-y;
+    private property <bool> dragging;
+    private property <RoutingDuplicateRequest> pressed-source;
+    private property <int> pressed-index;
+    private property <bool> deferred-press;
+    min-width: root.mobile ? 28px : 18px;
+    min-height: 30px;
+    horizontal-stretch: 0;
+
+    for dot in 6: Rectangle {
+        width: 2px;
+        height: 2px;
+        border-radius: 1px;
+        background: root.dragging ? root.ink.flow : root.ink.fg-dim;
+        x: parent.width / 2 - 3px + Math.mod(dot, 2) * 4px;
+        y: parent.height / 2 - 5px + floor(dot / 2) * 4px;
+    }
+    arm := Timer {
+        // Slint delays the press by 100 ms when the touch can pan this list.
+        interval: root.deferred-press ? 220ms : 320ms;
+        running: false;
+        triggered => {
+            self.stop();
+            if pointer.pressed {
+                root.dragging = true;
+                root.drag-start(root.pressed-source, root.pressed-index, root.start-y);
+            }
+        }
+    }
+    pointer := TouchArea {
+        mouse-cursor: move;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.start-y = self.absolute-position.y + self.mouse-y;
+                root.pressed-source = root.source;
+                root.pressed-index = root.index;
+                root.deferred-press = event.touch-finger-id != 0 && root.scrollable;
+                root.dragging = false;
+                if root.mobile { arm.start(); }
+            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                arm.stop();
+                if root.dragging {
+                    if event.kind == PointerEventKind.up {
+                        root.drag-end(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    } else {
+                        root.drag-cancel();
+                    }
+                }
+                root.dragging = false;
+            }
+        }
+        moved => {
+            let position = self.absolute-position.y + self.mouse-y;
+            if !self.pressed { return; }
+            if root.dragging {
+                root.drag-move(position);
+            } else if abs(position - root.start-y) > 8px {
+                arm.stop();
+                if !root.mobile {
+                    root.dragging = true;
+                    root.drag-start(root.pressed-source, root.pressed-index, position);
+                }
+            }
+        }
+    }
+}
+
+// Keep ListView's virtualized delegates and the standard scrollbar while
+// allowing a recognized row drag to take over the current touch gesture.
+component ListView inherits Rectangle {
+    in property <bool> panning-enabled;
+    in property <bool> has-focus;
+    out property <length> visible-width: viewport.width;
+    out property <length> visible-height: viewport.height;
+    in-out property <length> content-width <=> viewport.content-width;
+    in-out property <length> content-height <=> viewport.content-height;
+    in-out property <length> content-y <=> viewport.content-y;
+    callback scrolled <=> viewport.flicked;
+
+    viewport := Flickable {
+        // The widget style may reserve space inside the standard ScrollView.
+        x: 0px;
+        y: 0px;
+        width: root.width - scrollbar.width + scrollbar.visible-width;
+        height: scrollbar.visible-height;
+        interactive: root.panning-enabled;
+        mouse-drag-pan-enabled: false;
+        @children
+    }
+    scrollbar := ScrollView {
+        width: 14px;
+        height: parent.height;
+        x: parent.width - self.width;
+        visible: root.content-height > self.visible-height;
+        has-focus: root.has-focus;
+        content-height: root.content-height;
+        content-y <=> root.content-y;
+        horizontal-scrollbar-policy: always-off;
+        scrolled => { root.scrolled(); }
+    }
+    accessible-role: list;
+    accessible-orientation: Orientation.vertical;
+}
+
+// A control requests a change. The runtime projection owns the displayed
+// value, including rejected writes and later in-place updates to this row.
+export component SavedSwitch inherits Switch {
+    in property <bool> saved;
+    callback requested(bool);
+    checked: root.saved;
+    changed saved => { root.checked = root.saved; }
+    toggled => {
+        let requested = root.checked;
+        root.checked = root.saved;
+        root.requested(requested);
+    }
+}
+
+export component SavedCheckBox inherits CheckBox {
+    in property <bool> saved;
+    callback requested(bool);
+    checked: root.saved;
+    changed saved => { root.checked = root.saved; }
+    toggled => {
+        let requested = root.checked;
+        root.checked = root.saved;
+        root.requested(requested);
+    }
+}
+
+export component SavedChoice inherits ComboBox {
+    in property <int> saved;
+    callback requested(int);
+    current-index: root.saved;
+    changed saved => { root.current-index = root.saved; }
+    selected => {
+        let selected = root.current-index;
+        root.current-index = root.saved;
+        if selected != root.saved && selected >= 0 && selected < root.model.length {
+            root.requested(selected);
+        }
+    }
+}
+
+component PageRowSwitch inherits SavedSwitch {
+    in property <PageRow> entry;
+    in property <bool> writable;
+    callback row-requested(string, bool);
+    saved: root.entry.checked;
+    accessible-label: root.entry.action != "" ? root.entry.action + " " + root.entry.title : root.entry.title;
+    enabled: root.writable && root.entry.action != "";
+    requested => { root.row-requested(root.entry.id, root.entry.checked); }
+}
+
+export component PageRows inherits Rectangle {
+    in property <int> scroll-reset;
+    in property <[RoutingAppBadge]> app-badges;
+    in property <[RoutingMeshWarning]> mesh-warnings;
+    in property <[RoutingSceneStatus]> scene-statuses;
+    in property <PageData> data;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    in property <string> loading;
+    in property <string> unavailable;
+    in property <bool> actions-enabled;
+    in property <string> edit-label;
+    in property <bool> row-switches;
+    callback row-action(string, bool);
+    callback row-edit(string);
+    in property <string> rule-duplicate-label;
+    in property <string> more-rule-actions-label;
+    in property <bool> mobile-rule-actions;
+    in property <bool> rule-duplicate-enabled;
+    in property <RoutingDuplicateRequest> rule-duplicate-source;
+    callback row-duplicate(RoutingDuplicateRequest);
+    in property <[string]> rule-move-labels;
+    in property <bool> rule-reorder-enabled;
+    callback row-move(RoutingDuplicateRequest, int);
+    private property <RoutingDuplicateRequest> drag-source;
+    private property <int> drag-index: -1;
+    private property <length> drag-y;
+    private property <int> drop-index: -1;
+    private property <length> drop-row-top;
+    private property <length> drop-row-bottom;
+    pure function is-current-rule-plane(source: RoutingDuplicateRequest) -> bool {
+        return root.rule-reorder-enabled &&
+            source.section == root.rule-duplicate-source.section &&
+            source.saved-revision == root.rule-duplicate-source.saved-revision &&
+            source.saved-version == root.rule-duplicate-source.saved-version &&
+            source.staged-revision == root.rule-duplicate-source.staged-revision;
+    }
+    private property <bool> drag-current: root.is-current-rule-plane(root.drag-source);
+    changed drag-current => {
+        if !root.drag-current { root.drag-index = -1; }
+    }
+    in property <string> inspect-label;
+    callback row-inspect(string);
+    in property <bool> handle-row-escape;
+    callback row-escape();
+    in property <bool> follow-end;
+    in property <int> reading-page;
+    in property <string> log-query;
+    pure callback highlight-log-text(string, string) -> LogTextHighlight;
+    callback user-left-end();
+    in property <bool> measure-log-viewport;
+    callback log-viewport-capacity-changed(int);
+    private property <int> log-viewport-capacity: root.measure-log-viewport
+        ? ceil(root.height / (2 * SharedDesign.sp-2 + 2px + 25px * root.text-scale)) + 2
+        : 0;
+
+    changed log-viewport-capacity => {
+        root.log-viewport-capacity-changed(root.log-viewport-capacity);
+    }
+
+    VerticalLayout {
+        spacing: SharedDesign.sp-2;
+        if root.data.summary != "": Text {
+            text: root.data.summary;
+            color: root.ink.fg-dim;
+            font-size: 13px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+        }
+        if root.data.status != PageStatus.ready || root.data.rows.length == 0: Text {
+            text: root.data.status == PageStatus.loading ? root.loading :
+                root.data.status == PageStatus.unavailable ? root.unavailable : root.data.empty;
+            color: root.ink.fg-dim;
+            font-size: 13px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+        }
+        if root.data.status == PageStatus.ready && root.data.rows.length > 0: Rectangle {
+            min-height: 50px;
+            min-width: 50px;
+            preferred-height: 100%;
+            preferred-width: 100%;
+            horizontal-stretch: 1;
+            vertical-stretch: 1;
+            log-keys := FocusScope {
+                width: 0px;
+                height: 0px;
+                enabled: root.reading-page > 0;
+                key-pressed(event) => {
+                    if scrollable.end-y == 0px { return reject; }
+                    if event.text == Key.UpArrow {
+                        scrollable.scroll-by-key(scrollable.content-y + 32px * root.text-scale);
+                    } else if event.text == Key.DownArrow {
+                        scrollable.scroll-by-key(scrollable.content-y - 32px * root.text-scale);
+                    } else if event.text == Key.PageUp || (event.text == Key.Space && event.modifiers.shift) {
+                        scrollable.scroll-by-key(scrollable.content-y + scrollable.visible-height);
+                    } else if event.text == Key.PageDown || event.text == Key.Space {
+                        scrollable.scroll-by-key(scrollable.content-y - scrollable.visible-height);
+                    } else if event.text == Key.Home {
+                        scrollable.scroll-by-key(0px);
+                    } else if event.text == Key.End {
+                        scrollable.scroll-by-key(scrollable.end-y);
+                    } else {
+                        return reject;
+                    }
+                    return accept;
+                }
+            }
+            settle-drop := Timer {
+                interval: 1ms;
+                running: false;
+                triggered => {
+                    self.stop();
+                    let from = root.drag-index;
+                    let to = root.drop-index;
+                    root.drag-index = -1;
+                    if root.drag-current && from >= 0 && to >= 0 && from != to &&
+                        (root.mobile-rule-actions ||
+                            (root.drag-y >= root.drop-row-top && root.drag-y < root.drop-row-bottom)) {
+                        root.row-move(root.drag-source, to - from);
+                    }
+                }
+            }
+            scrollable := ListView {
+                property <int> scroll-reset: root.scroll-reset;
+                changed scroll-reset => { self.scroll-by-key(0px); }
+                width: parent.width;
+                height: parent.height;
+                panning-enabled: root.drag-index < 0;
+                property <bool> following: root.follow-end;
+                property <int> reading-page: root.reading-page;
+                property <length> end-y: min(0px, self.visible-height - self.content-height);
+                function stick-to-end() {
+                    if self.following { self.content-y = self.end-y; }
+                }
+                init => { self.stick-to-end(); }
+                changed following => { self.stick-to-end(); }
+                changed end-y => { self.stick-to-end(); }
+                changed reading-page => {
+                    if !self.following { self.content-y = 0px; }
+                }
+                function pause-if-left-end() {
+                    if self.following && self.content-y - self.end-y > 8px { root.user-left-end(); }
+                }
+                function scroll-by-key(next: length) {
+                    self.content-y = clamp(next, self.end-y, 0px);
+                    self.pause-if-left-end();
+                }
+                scrolled => { self.pause-if-left-end(); }
+                has-focus: log-keys.has-focus;
+                for row[index] in root.data.rows: row-container := Rectangle {
+                    property <LogTextHighlight> log-text: root.log-query == ""
+                        ? { active: false }
+                        : root.highlight-log-text(row.title, root.log-query);
+                    property <bool> has-badge: row.id != "" && index < root.app-badges.length
+                        && root.app-badges[index].id == row.id;
+                    property <bool> has-mesh-warning: index < root.mesh-warnings.length
+                        && root.mesh-warnings[index].id == row.id && root.mesh-warnings[index].label != "";
+                    property <bool> has-scene-status: index < root.scene-statuses.length
+                        && root.scene-statuses[index].id == row.id;
+                    property <RoutingDuplicateRequest> duplicate-source: {
+                        section: root.rule-duplicate-source.section,
+                        id: row.id,
+                        saved-revision: root.rule-duplicate-source.saved-revision,
+                        saved-version: root.rule-duplicate-source.saved-version,
+                        staged-revision: root.rule-duplicate-source.staged-revision
+                    };
+                    property <bool> can-duplicate: root.rule-duplicate-label != "" && row.id != "" && row.action != "";
+                    property <bool> has-grip: root.rule-reorder-enabled && root.data.rows.length > 1 && row.id != "";
+                    property <length> pointer-offset: root.drag-y - self.absolute-position.y;
+                    property <int> slot: root.drag-index < 0 ? -1 : root.mobile-rule-actions ?
+                        ((self.pointer-offset < 0px && index != 0) ||
+                            (self.pointer-offset >= self.height && index + 1 != root.data.rows.length)
+                            ? -1 : self.pointer-offset < self.height / 2 ? index : index + 1) :
+                        (self.pointer-offset < 0px || self.pointer-offset >= self.height ? -1 : index);
+                    changed slot => {
+                        if self.slot >= 0 {
+                            root.drop-index = root.mobile-rule-actions && self.slot > root.drag-index ?
+                                self.slot - 1 : self.slot;
+                            root.drop-row-top = self.absolute-position.y;
+                            root.drop-row-bottom = self.absolute-position.y + self.height;
+                        }
+                    }
+                    function begin-reorder(source: RoutingDuplicateRequest, from: int, y: length) {
+                        if !root.is-current-rule-plane(source) || from != index || source.id != row.id { return; }
+                        settle-drop.stop();
+                        root.drag-source = source;
+                        root.drop-index = index;
+                        root.drag-index = index;
+                        root.drag-y = y;
+                    }
+                    function end-reorder(x: length, y: length) {
+                        if x < scrollable.absolute-position.x || x >= scrollable.absolute-position.x + scrollable.visible-width ||
+                            y < scrollable.absolute-position.y || y >= scrollable.absolute-position.y + scrollable.visible-height {
+                            root.drag-index = -1;
+                            return;
+                        }
+                        root.drag-y = y;
+                        settle-drop.start();
+                    }
+                    height: list-row.preferred-height;
+                    background: root.ink.surface;
+                    if root.drag-index >= 0 && root.drop-index == index && root.drag-index != index: Rectangle {
+                        z: 1;
+                        y: root.drag-index < index ? parent.height - self.height : 0px;
+                        height: 2px;
+                        background: root.ink.flow;
+                    }
+                    list-row := HorizontalLayout {
+                        padding: SharedDesign.sp-2;
+                        spacing: SharedDesign.sp-2;
+                        if root.rtl && (row-container.can-duplicate || row-container.has-grip): RuleRowActions {
+                            source: row-container.duplicate-source; duplicate-label: root.rule-duplicate-label;
+                            more-label: root.more-rule-actions-label; mobile: root.mobile-rule-actions; rtl: root.rtl;
+                            enabled: root.rule-duplicate-enabled; ink: root.ink; text-scale: root.text-scale;
+                            move-labels: root.rule-move-labels; row-title: row.title;
+                            index: index; count: root.data.rows.length; can-duplicate: row-container.can-duplicate;
+                            requested(source) => { root.row-duplicate(source); }
+                            move-requested(source, delta) => { if root.rule-reorder-enabled { root.row-move(source, delta); } }
+                        }
+                        if !root.rtl && row-container.has-grip: RuleReorderGrip {
+                            source: row-container.duplicate-source; index: index;
+                            mobile: root.mobile-rule-actions; ink: root.ink;
+                            scrollable: scrollable.content-height > scrollable.visible-height;
+                            drag-start(source, from, y) => { row-container.begin-reorder(source, from, y); }
+                            drag-move(y) => { root.drag-y = y; }
+                            drag-end(x, y) => { row-container.end-reorder(x, y); }
+                            drag-cancel => { root.drag-index = -1; }
+                        }
+                        if root.rtl && root.edit-label != "" && row.id != "" && (root.row-switches || row.action != ""): Action {
+                            label: root.edit-label;
+                            accessible-label: root.row-switches ? root.edit-label + " " + row.title : root.edit-label;
+                            ink: root.ink;
+                            activated => { root.row-edit(row.id); }
+                        }
+                        if root.rtl && root.row-switches && row.id != "": PageRowSwitch {
+                            entry: row;
+                            writable: root.actions-enabled;
+                            row-requested(id, checked) => { root.row-action(id, checked); }
+                        }
+                        if root.rtl && !root.row-switches && root.actions-enabled && row.id != "" && row.action != "": Action {
+                            label: row.action;
+                            ink: root.ink;
+                            activated => { root.row-action(row.id, row.checked); }
+                            handle-escape: root.handle-row-escape;
+                            escape-requested => { root.row-escape(); }
+                        }
+                        if root.rtl && root.inspect-label != "" && row.id != "": Action {
+                            label: root.inspect-label;
+                            ink: root.ink;
+                            elide: true;
+                            min-width: 64px;
+                            activated => { root.row-inspect(row.id); }
+                            handle-escape: root.handle-row-escape;
+                            escape-requested => { root.row-escape(); }
+                        }
+                        if root.rtl && row.value != "": Text {
+                            text: row.value;
+                            color: root.ink.fg-dim;
+                            font-size: 12px * root.text-scale;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                        if row-container.has-badge && !root.rtl: PageBadge {
+                            badge: root.app-badges[index];
+                            ink: root.ink;
+                            text-scale: root.text-scale;
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            if row-container.log-text.active: StyledText {
+                                text: row-container.log-text.text;
+                                default-color: root.ink.fg;
+                                default-font-size: 13px * root.text-scale;
+                                horizontal-alignment: root.rtl ? right : left;
+                                min-width: 0px;
+                                accessible-role: text;
+                                accessible-label: row.title;
+                            }
+                            if !row-container.log-text.active: Text {
+                                text: row.title;
+                                color: root.ink.fg;
+                                font-size: 13px * root.text-scale;
+                                horizontal-alignment: root.rtl ? right : left;
+                                wrap: char-wrap;
+                                accessible-role: text;
+                                accessible-label: self.text;
+                            }
+                            if row.detail != "": Text {
+                                text: row.detail;
+                                color: root.ink.fg-dim;
+                                font-size: 12px * root.text-scale;
+                                horizontal-alignment: root.rtl ? right : left;
+                                wrap: char-wrap;
+                            }
+                            if row-container.has-mesh-warning: VerticalLayout {
+                                spacing: 2px;
+                                Text {
+                                    text: root.mesh-warnings[index].label;
+                                    color: root.mesh-warnings[index].confirmed ? root.ink.warn : root.ink.fg-dim;
+                                    font-size: 12px * root.text-scale;
+                                    horizontal-alignment: root.rtl ? right : left;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: root.mesh-warnings[index].explanation;
+                                    color: root.ink.fg-dim;
+                                    font-size: 12px * root.text-scale;
+                                    horizontal-alignment: root.rtl ? right : left;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            if row-container.has-scene-status && root.scene-statuses[index].label != "": Text {
+                                text: root.scene-statuses[index].label;
+                                color: root.scene-statuses[index].matched ? root.ink.ok : root.ink.fg-dim;
+                                font-size: 12px * root.text-scale;
+                                horizontal-alignment: root.rtl ? right : left;
+                                wrap: word-wrap;
+                            }
+                            if row-container.has-scene-status && root.scene-statuses[index].warning != "": Text {
+                                text: root.scene-statuses[index].warning;
+                                color: root.ink.warn;
+                                font-size: 12px * root.text-scale;
+                                horizontal-alignment: root.rtl ? right : left;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if row-container.has-badge && root.rtl: PageBadge {
+                            badge: root.app-badges[index];
+                            ink: root.ink;
+                            text-scale: root.text-scale;
+                        }
+                        if !root.rtl && row.value != "": Text {
+                            text: row.value;
+                            color: root.ink.fg-dim;
+                            font-size: 12px * root.text-scale;
+                            vertical-alignment: center;
+                        }
+                        if !root.rtl && root.inspect-label != "" && row.id != "": Action {
+                            label: root.inspect-label;
+                            ink: root.ink;
+                            elide: true;
+                            min-width: 64px;
+                            activated => { root.row-inspect(row.id); }
+                            handle-escape: root.handle-row-escape;
+                            escape-requested => { root.row-escape(); }
+                        }
+                        if !root.rtl && root.row-switches && row.id != "": PageRowSwitch {
+                            entry: row;
+                            writable: root.actions-enabled;
+                            row-requested(id, checked) => { root.row-action(id, checked); }
+                        }
+                        if !root.rtl && !root.row-switches && root.actions-enabled && row.id != "" && row.action != "": Action {
+                            label: row.action;
+                            ink: root.ink;
+                            activated => { root.row-action(row.id, row.checked); }
+                            handle-escape: root.handle-row-escape;
+                            escape-requested => { root.row-escape(); }
+                        }
+                        if !root.rtl && root.edit-label != "" && row.id != "" && (root.row-switches || row.action != ""): Action {
+                            label: root.edit-label;
+                            accessible-label: root.row-switches ? root.edit-label + " " + row.title : root.edit-label;
+                            ink: root.ink;
+                            activated => { root.row-edit(row.id); }
+                        }
+                        if !root.rtl && (row-container.can-duplicate || row-container.has-grip): RuleRowActions {
+                            source: row-container.duplicate-source; duplicate-label: root.rule-duplicate-label;
+                            more-label: root.more-rule-actions-label; mobile: root.mobile-rule-actions; rtl: root.rtl;
+                            enabled: root.rule-duplicate-enabled; ink: root.ink; text-scale: root.text-scale;
+                            move-labels: root.rule-move-labels; row-title: row.title;
+                            index: index; count: root.data.rows.length; can-duplicate: row-container.can-duplicate;
+                            requested(source) => { root.row-duplicate(source); }
+                            move-requested(source, delta) => { if root.rule-reorder-enabled { root.row-move(source, delta); } }
+                        }
+                        if root.rtl && row-container.has-grip: RuleReorderGrip {
+                            source: row-container.duplicate-source; index: index;
+                            mobile: root.mobile-rule-actions; ink: root.ink;
+                            scrollable: scrollable.content-height > scrollable.visible-height;
+                            drag-start(source, from, y) => { row-container.begin-reorder(source, from, y); }
+                            drag-move(y) => { root.drag-y = y; }
+                            drag-end(x, y) => { row-container.end-reorder(x, y); }
+                            drag-cancel => { root.drag-index = -1; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export struct ApplicationCopy {
+    primary-navigation: string,
+    expand-actions: string,
+    collapse-actions: string,
+    back: string,
+    nodes: string,
+    search: string,
+    loading: string,
+    unknown: string,
+    node-empty: string,
+    select-node: string,
+    confirm-node: string,
+    measure-node: string,
+    switch-node: string,
+    measure-current-node: string,
+    measure-all-nodes: string,
+    connect: string,
+    disconnect: string,
+    cancel-connect: string,
+    reconnect-in-app: string,
+    check-update: string,
+    open-dashboard: string,
+    copy-dashboard-connection: string,
+    copy-dashboard-connection-details: string,
+    refresh-dashboard-assets: string,
+    settings-network: string,
+    official-dashboard: string,
+    official-dashboard-desc: string,
+    dashboard-unavailable: string,
+    current-connection: string,
+    network-check: string,
+    check-now: string,
+    outbound-distribution: string,
+    rule-hits: string,
+    host-traffic: string,
+}
+
+export global ApplicationLabels {
+    in property <[ApplicationCopy]> messages: [
+        {
+            primary-navigation: "主要导航",
+            expand-actions: "展开快捷操作",
+            collapse-actions: "收起快捷操作",
+            back: "返回",
+            nodes: "节点",
+            search: "搜索",
+            loading: "加载中…",
+            unknown: "未知",
+            node-empty: "没有匹配的节点",
+            select-node: "设为出口",
+            confirm-node: "再点一次确认切换",
+            measure-node: "测速",
+            switch-node: "切换节点",
+            measure-current-node: "当前测速",
+            measure-all-nodes: "全部测速",
+            connect: "已断开 · 点击连接",
+            disconnect: "已连接 · 点击断开",
+            cancel-connect: "启动中 · 点击取消",
+            reconnect-in-app: "在 Polaris 中重连",
+            check-update: "检查更新",
+            open-dashboard: "打开面板",
+            copy-dashboard-connection: "复制连接",
+            copy-dashboard-connection-details: "复制 API 地址和密钥，请勿分享。",
+            refresh-dashboard-assets: "刷新面板资源",
+            settings-network: "网络",
+            official-dashboard: "官方面板",
+            official-dashboard-desc: "在应用内打开 sing-box 面板；内核运行时自动连接",
+            dashboard-unavailable: "面板不可用：请先启用管理面板并连接代理",
+            current-connection: "当前连接",
+            network-check: "网络检测",
+            check-now: "检测",
+            outbound-distribution: "出站分布",
+            rule-hits: "规则命中",
+            host-traffic: "流量 TOP",
+        },
+        {
+            primary-navigation: "Primary navigation",
+            expand-actions: "Expand quick actions",
+            collapse-actions: "Collapse quick actions",
+            back: "Back",
+            nodes: "Nodes",
+            search: "Search",
+            loading: "Loading…",
+            unknown: "Unknown",
+            node-empty: "No matching nodes",
+            select-node: "Set as Exit",
+            confirm-node: "Click Again to Confirm",
+            measure-node: "Test",
+            switch-node: "Switch Node",
+            measure-current-node: "Test Current",
+            measure-all-nodes: "Test All",
+            connect: "Disconnected — click to connect",
+            disconnect: "Connected — click to disconnect",
+            cancel-connect: "Starting — click to cancel",
+            reconnect-in-app: "Reconnect in Polaris",
+            check-update: "Check for Updates",
+            open-dashboard: "Open Dashboard",
+            copy-dashboard-connection: "Copy Connection",
+            copy-dashboard-connection-details: "Copies the API address and secret key. Do not share them.",
+            refresh-dashboard-assets: "Refresh Panel Assets",
+            settings-network: "Network",
+            official-dashboard: "Official Dashboard",
+            official-dashboard-desc: "Open the sing-box dashboard in Polaris; it connects automatically while the core is running",
+            dashboard-unavailable: "Panel unavailable — enable the management panel and connect the proxy first",
+            current-connection: "Current connection",
+            network-check: "Network Check",
+            check-now: "Check",
+            outbound-distribution: "Outbound Distribution",
+            rule-hits: "Rule Hits",
+            host-traffic: "Top Hosts by Traffic",
+        },
+        {
+            primary-navigation: "主要導覽",
+            expand-actions: "展開快捷操作",
+            collapse-actions: "收起快捷操作",
+            back: "返回",
+            nodes: "節點",
+            search: "搜尋",
+            loading: "載入中…",
+            unknown: "未知",
+            node-empty: "沒有符合的節點",
+            select-node: "設為出口",
+            confirm-node: "再點一次確認切換",
+            measure-node: "測速",
+            switch-node: "切換節點",
+            measure-current-node: "目前測速",
+            measure-all-nodes: "全部測速",
+            connect: "已中斷 · 點擊連線",
+            disconnect: "已連線 · 點擊斷開",
+            cancel-connect: "啟動中 · 點擊取消",
+            reconnect-in-app: "在 Polaris 中重新連線",
+            check-update: "檢查更新",
+            open-dashboard: "開啟面板",
+            copy-dashboard-connection: "複製連線",
+            copy-dashboard-connection-details: "複製 API 位址和金鑰，請勿分享。",
+            refresh-dashboard-assets: "重新整理面板資源",
+            settings-network: "網路",
+            official-dashboard: "官方面板",
+            official-dashboard-desc: "在應用程式內開啟 sing-box 面板；核心執行時自動連線",
+            dashboard-unavailable: "面板不可用：請先啟用管理面板並連線代理",
+            current-connection: "目前連線",
+            network-check: "網路檢測",
+            check-now: "檢測",
+            outbound-distribution: "出站分佈",
+            rule-hits: "規則命中",
+            host-traffic: "流量 TOP",
+        },
+        {
+            primary-navigation: "Основная навигация",
+            expand-actions: "Развернуть быстрые действия",
+            collapse-actions: "Свернуть быстрые действия",
+            back: "Назад",
+            nodes: "Узлы",
+            search: "Поиск",
+            loading: "Загрузка…",
+            unknown: "Неизвестно",
+            node-empty: "Серверы не найдены",
+            select-node: "Сделать выходом",
+            confirm-node: "Нажмите ещё раз для подтверждения",
+            measure-node: "Тест",
+            switch-node: "Сменить узел",
+            measure-current-node: "Проверить текущий",
+            measure-all-nodes: "Проверить все",
+            connect: "Отключено — нажмите, чтобы подключиться",
+            disconnect: "Подключено — нажмите, чтобы отключиться",
+            cancel-connect: "Отмена",
+            reconnect-in-app: "Переподключить в Polaris",
+            check-update: "Проверить обновления",
+            open-dashboard: "Открыть панель",
+            copy-dashboard-connection: "Копировать подключение",
+            copy-dashboard-connection-details: "Копирует адрес API и секретный ключ. Не передавайте их другим.",
+            refresh-dashboard-assets: "Обновить ресурсы панели",
+            settings-network: "Сеть",
+            official-dashboard: "Официальная панель",
+            official-dashboard-desc: "Открывает панель sing-box в Polaris и автоматически подключает её, пока ядро работает",
+            dashboard-unavailable: "Панель недоступна — сначала включите панель управления и подключите прокси",
+            current-connection: "Текущее подключение",
+            network-check: "Проверка сети",
+            check-now: "Проверить",
+            outbound-distribution: "Распределение исходящих",
+            rule-hits: "Срабатывания правил",
+            host-traffic: "Топ хостов по трафику",
+        },
+        {
+            primary-navigation: "پیمایش اصلی",
+            expand-actions: "گسترش اقدامات سریع",
+            collapse-actions: "جمع کردن اقدامات سریع",
+            back: "بازگشت",
+            nodes: "گره‌ها",
+            search: "جستجو",
+            loading: "در حال بارگذاری…",
+            unknown: "نامشخص",
+            node-empty: "سروری یافت نشد",
+            select-node: "تنظیم به عنوان خروجی",
+            confirm-node: "برای تأیید دوباره کلیک کنید",
+            measure-node: "تست",
+            switch-node: "تعویض نود",
+            measure-current-node: "آزمایش فعلی",
+            measure-all-nodes: "آزمایش همه",
+            connect: "قطع — برای اتصال کلیک کنید",
+            disconnect: "متصل — برای قطع اتصال کلیک کنید",
+            cancel-connect: "لغو",
+            reconnect-in-app: "اتصال مجدد در Polaris",
+            check-update: "بررسی به‌روزرسانی‌ها",
+            open-dashboard: "باز کردن پنل",
+            copy-dashboard-connection: "کپی اتصال",
+            copy-dashboard-connection-details: "نشانی API و کلید محرمانه را کپی می‌کند. آن‌ها را به اشتراک نگذارید.",
+            refresh-dashboard-assets: "تازه‌سازی منابع پنل",
+            settings-network: "شبکه",
+            official-dashboard: "پیشخوان رسمی",
+            official-dashboard-desc: "پیشخوان sing-box را در Polaris باز می‌کند و هنگام اجرای هسته به‌طور خودکار متصل می‌شود",
+            dashboard-unavailable: "پنل در دسترس نیست — ابتدا پنل مدیریت را فعال و پروکسی را وصل کنید",
+            current-connection: "اتصال فعلی",
+            network-check: "بررسی شبکه",
+            check-now: "بررسی",
+            outbound-distribution: "توزیع خروجی‌ها",
+            rule-hits: "برخورد قوانین",
+            host-traffic: "برترین میزبان‌ها بر اساس ترافیک",
+        },
+    ];
+}
+
+export { ChromeBox } from "../design-system/mobile-chrome.slint";
+
+export struct MobileDock {
+    dock: ChromeBox,
+    glyph-size: length,
+    targets: [ChromeBox],
+    markers: [ChromeBox],
+}
+export struct MobileNavigation {
+    mounted: bool,
+    normal: MobileDock,
+    compact: MobileDock,
+    launcher: ChromeBox,
+    bounds: ChromeBox,
+}
+
+// Existing app-owned mobile chrome. UIKit submits no mounted navigation.
+export component ApplicationMobileNavigation inherits Rectangle {
+    in property <MobileNavigation> navigation;
+    in property <ApplicationPage> page;
+    in property <ApplicationCopy> copy;
+    in property <Labels> labels;
+    in property <Palette> ink;
+    in property <string> launcher-label;
+    in property <bool> back;
+    in property <bool> rtl;
+    callback launch();
+    callback navigate(ApplicationPage);
+    private property <MobileDock> bar: root.launcher-label != "" ?
+        root.navigation.compact : root.navigation.normal;
+    private property <int> current: root.page == ApplicationPage.nodes ? 1 :
+        root.page == ApplicationPage.routing ? 2 :
+        root.page == ApplicationPage.connections || root.page == ApplicationPage.logs ? 3 :
+        root.page == ApplicationPage.home ? 0 : 4;
+    MobileChrome {
+        nav-mounted: root.navigation.mounted;
+        nav-label: root.copy.primary-navigation;
+        dock: root.bar.dock;
+        marker: root.bar.markers[root.current];
+        glyph-size: root.bar.glyph-size;
+        launcher: {
+            label: root.launcher-label,
+            target: root.launcher-label != "" ? root.navigation.launcher : {},
+            glyph: root.back ? (root.rtl ? @image-url("../design-system/mobile-glyphs/back-rtl.svg") :
+                @image-url("../design-system/mobile-glyphs/back.svg")) :
+                root.page == ApplicationPage.home ? @image-url("../design-system/mobile-glyphs/policy.svg") :
+                @image-url("../design-system/mobile-glyphs/more.svg")
+        };
+        launch => { root.launch(); }
+        tabs: [
+            { destination: MobileDestination.home, label: root.labels.home, target: root.bar.targets[0], selected: root.current == 0 },
+            { destination: MobileDestination.nodes, label: root.copy.nodes, target: root.bar.targets[1], selected: root.current == 1 },
+            { destination: MobileDestination.rules, label: root.labels.routing, target: root.bar.targets[2], selected: root.current == 2 },
+            { destination: MobileDestination.connections, label: root.labels.connections, target: root.bar.targets[3], selected: root.current == 3 },
+            { destination: MobileDestination.settings, label: root.labels.settings, target: root.bar.targets[4], selected: root.current == 4 },
+        ];
+        ink: { solid-face: root.ink.surface, rim: root.ink.line, icon: root.ink.fg-dim,
+            active-icon: root.ink.flow, marker: root.ink.flow-weak, action-icon: root.ink.fg };
+        select(destination) => {
+            root.navigate(destination == MobileDestination.home ? ApplicationPage.home :
+                destination == MobileDestination.nodes ? ApplicationPage.nodes :
+                destination == MobileDestination.rules ? ApplicationPage.routing :
+                destination == MobileDestination.connections ? ApplicationPage.connections : ApplicationPage.settings);
+        }
+    }
+}
+
+// The Android host has already resolved the physical edge, cutouts and hinge.
+// Keep the actions in the same continuous pane as their launcher.
+export component MobileActionPanel inherits Rectangle {
+    in property <MobileNavigation> navigation;
+    in property <Palette> ink;
+    in property <string> label;
+    callback dismiss();
+    private property <ChromeBox> area: root.navigation.bounds;
+    private property <ChromeBox> anchor: root.navigation.launcher;
+    private property <bool> side: root.anchor.y < root.navigation.compact.dock.y;
+    private property <bool> on-left: root.anchor.x + root.anchor.w / 2 < root.area.x + root.area.w / 2;
+    private property <length> gap: SharedDesign.sp-2;
+    TouchArea { clicked => { root.dismiss(); } }
+    SurfaceCard {
+        accessible-role: groupbox;
+        accessible-label: root.label;
+        ink: root.ink;
+        width: max(0px, min(336px, root.area.w - (root.side ? root.anchor.w : 0px) - 2 * root.gap));
+        height: max(0px, min(body.preferred-height, (root.side ? root.area.h :
+            root.anchor.y - root.area.y) - 2 * root.gap));
+        x: clamp(root.on-left ? root.anchor.x + (root.side ? root.anchor.w + root.gap : 0px) :
+            root.anchor.x + root.anchor.w - self.width - (root.side ? root.anchor.w + root.gap : 0px),
+            root.area.x + root.gap, max(root.area.x + root.gap, root.area.x + root.area.w - self.width - root.gap));
+        y: root.side ? clamp(root.anchor.y, root.area.y + root.gap,
+            max(root.area.y + root.gap, root.area.y + root.area.h - self.height - root.gap)) :
+            root.anchor.y - root.gap - self.height;
+        TouchArea { }
+        Flickable {
+            content-width: self.width;
+            content-height: body.preferred-height;
+            interactive: self.height < self.content-height;
+            body := VerticalLayout {
+                width: parent.width;
+                height: self.preferred-height;
+                padding: SharedDesign.sp-2;
+                spacing: SharedDesign.sp-2;
+                @children
+            }
+        }
+    }
+}
+
+export enum DnsWorkspace { rules, servers, groups }
+
+export enum RoutingText {traffic, dns, profiles, apps, resources, no-rules, no-networks, apps-empty, resources-empty, app-routing, enabled, disabled, toggle, direct, proxy, block, unnamed-network, ssid-missing, resource-builtin, resource-external, resource-references, resource-unavailable, resource-update }
+
+export struct RoutingPages {
+    saved-revision: string,
+    saved-version: string,
+    staged-revision: string,
+    traffic: PageData,
+    dns: PageData,
+    dns-servers: PageData,
+    dns-groups: PageData,
+    networks: PageData,
+    applications: PageData,
+    resources: PageData,
+    resources-builtin: PageData,
+    resources-external: PageData,
+}
+
+export struct RoutingCopy {
+    traffic: string,
+    dns: string,
+    profiles: string,
+    apps: string,
+    resources: string,
+    no-rules: string,
+    no-networks: string,
+    apps-empty: string,
+    resources-empty: string,
+    app-routing: string,
+    enabled: string,
+    disabled: string,
+    toggle: string,
+    direct: string,
+    proxy: string,
+    block: string,
+    unnamed-network: string,
+    ssid-missing: string,
+    resource-builtin: string,
+    resource-external: string,
+    resource-references: string,
+    resource-unavailable: string,
+    resource-update: string,
+}
+
+export global RoutingLabels {
+    in property <[RoutingCopy]> messages: [
+        {
+            traffic: "路由",
+            dns: "DNS",
+            profiles: "场景",
+            apps: "应用",
+            resources: "资源",
+            no-rules: "还没有任何自定义规则",
+            no-networks: "还没有网络场景，点「＋」新建",
+            apps-empty: "无匹配应用",
+            resources-empty: "暂无已下载资源",
+            app-routing: "应用分流总开关",
+            enabled: "启用",
+            disabled: "已禁用",
+            toggle: "启用 / 停用",
+            direct: "直连",
+            proxy: "代理",
+            block: "阻断",
+            unnamed-network: "场景已删除",
+            ssid-missing: "请补填 Wi-Fi 名称以使用此场景",
+            resource-builtin: "内置",
+            resource-external: "外置",
+            resource-references: "{{count}} 条规则引用",
+            resource-unavailable: "当前不可用",
+            resource-update: "更新",
+        },
+        {
+            traffic: "Routing",
+            dns: "DNS",
+            profiles: "Networks",
+            apps: "Apps",
+            resources: "Resources",
+            no-rules: "No custom rules yet",
+            no-networks: "No network profiles yet. Choose “+” to create one.",
+            apps-empty: "No matching apps",
+            resources-empty: "No downloaded resources yet",
+            app-routing: "App Routing Master Switch",
+            enabled: "Enabled",
+            disabled: "Disabled",
+            toggle: "Enable / Disable",
+            direct: "Direct",
+            proxy: "Proxy",
+            block: "Blocked",
+            unnamed-network: "Profile deleted",
+            ssid-missing: "Add a Wi-Fi name to use this profile",
+            resource-builtin: "Built-In",
+            resource-external: "External",
+            resource-references: "Referenced by {{count}} rule(s)",
+            resource-unavailable: "Currently unavailable",
+            resource-update: "Update",
+        },
+        {
+            traffic: "路由",
+            dns: "DNS",
+            profiles: "場景",
+            apps: "應用",
+            resources: "資源",
+            no-rules: "還沒有任何自訂規則",
+            no-networks: "尚無網路場景，點「＋」新增",
+            apps-empty: "無符合的應用程式",
+            resources-empty: "暫無已下載資源",
+            app-routing: "應用分流總開關",
+            enabled: "啟用",
+            disabled: "已停用",
+            toggle: "啟用 / 停用",
+            direct: "直連",
+            proxy: "代理",
+            block: "阻斷",
+            unnamed-network: "場景已刪除",
+            ssid-missing: "請補填 Wi-Fi 名稱以使用此場景",
+            resource-builtin: "內建",
+            resource-external: "外置",
+            resource-references: "{{count}} 條規則引用",
+            resource-unavailable: "目前不可用",
+            resource-update: "更新",
+        },
+        {
+            traffic: "Маршрутизация",
+            dns: "DNS",
+            profiles: "Сети",
+            apps: "Приложения",
+            resources: "Ресурсы",
+            no-rules: "Пользовательских правил пока нет",
+            no-networks: "Профилей нет. Чтобы создать профиль, нажмите «+».",
+            apps-empty: "Нет подходящих приложений",
+            resources-empty: "Скачанных ресурсов пока нет",
+            app-routing: "Главный переключатель маршрутизации приложений",
+            enabled: "Включён",
+            disabled: "Отключено",
+            toggle: "Включить / отключить",
+            direct: "Прямой",
+            proxy: "Прокси",
+            block: "Заблокировано",
+            unnamed-network: "Профиль удалён",
+            ssid-missing: "Добавьте имя сети Wi-Fi, чтобы использовать профиль",
+            resource-builtin: "Встроенный",
+            resource-external: "Внешний",
+            resource-references: "Ссылок из правил: {{count}}",
+            resource-unavailable: "Сейчас недоступно",
+            resource-update: "Обновить",
+        },
+        {
+            traffic: "مسیریابی",
+            dns: "DNS",
+            profiles: "شبکه‌ها",
+            apps: "برنامه‌ها",
+            resources: "منابع",
+            no-rules: "هنوز هیچ قانون سفارشی وجود ندارد",
+            no-networks: "هنوز پروفایلی نیست. برای ایجاد پروفایل، «+» را بزنید.",
+            apps-empty: "برنامهٔ مطابقی یافت نشد",
+            resources-empty: "هنوز منبعی دانلود نشده است",
+            app-routing: "کلید اصلی مسیریابی برنامه‌ها",
+            enabled: "فعال",
+            disabled: "غیرفعال",
+            toggle: "فعال / غیرفعال",
+            direct: "مستقیم",
+            proxy: "پروکسی",
+            block: "مسدود",
+            unnamed-network: "پروفایل حذف شد",
+            ssid-missing: "برای استفاده از این پروفایل، نام وای‌فای را وارد کنید",
+            resource-builtin: "داخلی",
+            resource-external: "خارجی",
+            resource-references: "ارجاع از {{count}} قانون",
+            resource-unavailable: "در حال حاضر در دسترس نیست",
+            resource-update: "به‌روزرسانی",
+        },
+    ];
+}

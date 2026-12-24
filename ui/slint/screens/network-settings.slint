@@ -1,0 +1,813 @@
+import { LineEdit, TextEdit } from "std-widgets.slint";
+import { Action, SavedChoice, SavedSwitch } from "application-pages.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+import { MeshEvidence, MeshEvidenceModel } from "mesh-evidence.slint";
+
+export enum NetworkSettingField {
+    takeover, mtu, auto-route, strict-route, nat, inbound, ipv6, system-dns,
+    dns-connection-resolution, neighbor-domains, mac-filter-mode, mac-filter-list,
+    fake-ip, fake-ip-filter, fake-ip-exceptions, bypass, bypass-list, dashboard-enabled,
+    domestic-dns, foreign-dns, dns-bootstrap, optimistic-dns-cache, dns-timeout, node-resolver-mode,
+    node-resolver-single, node-resolver-pool, node-resolver-add, node-resolver-edit, node-resolver-delete,
+    browser-doh, browser-doh-list, web-rtc, auto-select, mixed-port, allow-lan, mesh-login-fallback,
+    copy-dashboard-secret, rotate-dashboard-secret, refresh-tunnel-conflicts, refresh-tun-preview,
+    toggle-tunnel-conflict-reason, main-session-via-proxy, speed-url, speed-periodic,
+    speed-metered-policy, speed-concurrency, block-quic, tls-fragment, auto-switch-node,
+    interrupt-on-switch, direct-interface, proxy-interface, copy-terminal-proxy,
+    toggle-terminal-shells, utls-policy, clear-system-proxy, confirm, cancel, revert, open-dns-rules,
+}
+
+export enum NetworkSettingKind { toggle, choice, text, lines, summary, action, resolver, read-only }
+
+export enum NetworkSettingsSection { all, network, dns, tun }
+
+export enum NetworkListAction { add, edit, save, remove, cancel }
+
+export struct NetworkListEntry {
+    saved: string,
+    value: string,
+    problem: string,
+    is-new: bool,
+}
+
+export struct DnsTakeoverDetails {
+    warning: string,
+    label: string,
+    max-chars: int,
+    resolvers: [string],
+}
+
+export struct NetworkSettingRow {
+    field: NetworkSettingField,
+    kind: NetworkSettingKind,
+    entry-id: string,
+    entries: [NetworkListEntry],
+    selection-enabled: bool,
+    remove-label: string,
+    title: string,
+    description: string,
+    notice: string,
+    problem: string,
+    success: string,
+    value: string,
+    saved-value: string,
+    placeholder: string,
+    action-value: string,
+    copy-label: string,
+    ineffective: bool,
+    takeover-details: DnsTakeoverDetails,
+    enabled: bool,
+    checked: bool,
+    choices: [string],
+    selection: int,
+    preset-label: string,
+    preset-values: [string],
+}
+
+export struct NetworkSettingGroup {
+    section: NetworkSettingsSection,
+    title: string,
+    rows: [NetworkSettingRow],
+    show-mesh-evidence: bool,
+    tun-bypass-title: string,
+    tun-bypass-off-note: string,
+}
+
+export struct NetworkSettingsModel {
+    groups: [NetworkSettingGroup],
+    takeover: NetworkSettingRow,
+    dashboard-enabled: bool,
+    save: string,
+    add: string,
+    bulk-import: string,
+    delete: string,
+    cancel: string,
+    revert: string,
+    feedback: string,
+    feedback-ok: bool,
+    confirmation-title: string,
+    confirmation-body: string,
+    confirmation-action: string,
+    confirmation-at-clear-proxy: bool,
+    busy: bool,
+}
+
+export struct DnsProtectionModel {
+    title: string,
+    priority: string,
+    custom-title: string,
+    help-label: string,
+    help-intro: string,
+    help-rules: [string],
+    settings-link: string,
+    takeover-details: DnsTakeoverDetails,
+    settings: NetworkSettingsModel,
+}
+
+component SettingCopy inherits Text {
+    in property <Palette> palette;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    color: root.palette.fg-dim;
+    font-size: 13px * root.text-scale;
+    horizontal-alignment: root.rtl ? right : left;
+    wrap: word-wrap;
+}
+
+component NetworkConfirmation inherits VerticalLayout {
+    in property <NetworkSettingsModel> data;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    callback requested(NetworkSettingField);
+    spacing: SharedDesign.sp-2;
+
+    SettingCopy {
+        text: root.data.confirmation-title;
+        palette: root.ink;
+        color: root.ink.fg;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+    }
+    SettingCopy {
+        text: root.data.confirmation-body;
+        palette: root.ink;
+        color: root.data.confirmation-at-clear-proxy ? root.ink.warn : root.ink.fg-dim;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+    }
+    HorizontalLayout {
+        alignment: root.rtl ? start : end;
+        spacing: SharedDesign.sp-2;
+        cancel := Action {
+            label: root.data.cancel;
+            ink: root.ink;
+            text-scale: root.text-scale;
+            handle-escape: root.data.confirmation-at-clear-proxy;
+            escape-requested => { root.requested(NetworkSettingField.cancel); }
+            activated => { root.requested(NetworkSettingField.cancel); }
+        }
+        Action {
+            label: root.data.confirmation-action;
+            ink: root.ink;
+            text-scale: root.text-scale;
+            primary: !root.data.confirmation-at-clear-proxy;
+            handle-escape: root.data.confirmation-at-clear-proxy;
+            escape-requested => { root.requested(NetworkSettingField.cancel); }
+            activated => { root.requested(NetworkSettingField.confirm); }
+        }
+    }
+    init => {
+        if root.data.confirmation-at-clear-proxy { cancel.focus(); }
+    }
+}
+
+component DnsResolverWarning inherits VerticalLayout {
+    in property <DnsTakeoverDetails> details;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    in-out property <bool> expanded;
+    spacing: SharedDesign.sp-2;
+
+    SettingCopy {
+        text: root.details.warning;
+        palette: root.ink;
+        color: root.ink.warn;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+    }
+    HorizontalLayout {
+        alignment: root.rtl ? end : start;
+        Action {
+            label: root.details.label + " (\{root.details.resolvers.length})";
+            accessible-description: root.details.warning;
+            accessible-expanded: root.expanded;
+            preferred-width: 150px * root.text-scale;
+            ink: root.ink;
+            elide: true;
+            text-scale: root.text-scale;
+            activated => { root.expanded = !root.expanded; }
+        }
+    }
+    if root.expanded: FlexboxLayout {
+        flex-direction: root.rtl ? row-reverse : row;
+        spacing-horizontal: SharedDesign.sp-3;
+        spacing-vertical: SharedDesign.sp-2;
+        cross-axis-alignment: start;
+        accessible-role: list;
+        for address in root.details.resolvers: Rectangle {
+            preferred-width: max(120px, (root.details.max-chars + 4) * 8px * root.text-scale);
+            min-width: 0px;
+            height: 38px * root.text-scale;
+            accessible-role: list-item;
+            Text {
+                x: root.rtl ? parent.width - self.width : 0px;
+                y: 0px;
+                text: "•";
+                color: root.ink.warn;
+                font-size: 13px * root.text-scale;
+            }
+            TextInput {
+                x: root.rtl ? 0px : 14px;
+                y: 0px;
+                width: max(0px, parent.width - 14px);
+                height: parent.height;
+                text: address;
+                read-only: true;
+                single-line: false;
+                wrap: char-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+                font-size: 13px * root.text-scale;
+                color: root.ink.fg;
+            }
+        }
+    }
+}
+
+component NetworkListLine inherits VerticalLayout {
+    in property <NetworkListEntry> data;
+    in property <NetworkSettingsModel> settings;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    in property <string> title;
+    in property <bool> enabled;
+    in property <int> focus-request;
+    callback requested(NetworkListAction, string);
+    private property <string> value: root.data.value;
+    private property <bool> finished;
+    changed data => {
+        root.value = root.data.value;
+        root.finished = false;
+    }
+    changed focus-request => { if root.data.is-new { input.focus(); } }
+    function save() {
+        if root.enabled && !root.finished && (root.data.is-new || root.value != root.data.saved) {
+            root.finished = true;
+            root.requested(NetworkListAction.save, root.value);
+        }
+    }
+    function cancel() {
+        root.finished = true;
+        root.value = root.data.saved;
+        root.requested(NetworkListAction.cancel, "");
+    }
+    spacing: SharedDesign.sp-2;
+    HorizontalLayout {
+        spacing: SharedDesign.sp-2;
+        input := LineEdit {
+            init => { if root.data.is-new && root.enabled { self.focus(); } }
+            text <=> root.value;
+            min-width: 0px;
+            horizontal-stretch: 1;
+            enabled: root.enabled;
+            accessible-label: root.title;
+            edited(text) => {
+                root.finished = false;
+                root.requested(NetworkListAction.edit, text);
+            }
+            key-pressed(event) => {
+                if event.text == Key.Escape
+                    && (root.data.is-new || root.value != root.data.saved) {
+                    root.cancel();
+                    return accept;
+                }
+                return reject;
+            }
+            accepted => { root.save(); }
+            changed has-focus => { if !self.has-focus { root.save(); } }
+        }
+        Action {
+            property <bool> undo: root.data.is-new || root.value != root.data.saved;
+            ink: root.ink;
+            text-scale: root.text-scale;
+            label: self.undo ? root.settings.cancel : root.settings.delete;
+            accessible-label: self.label + " · " + root.title;
+            elide: true;
+            preferred-width: self.label-preferred-width;
+            enabled: root.enabled;
+            activated => {
+                if self.undo { root.cancel(); }
+                else { root.requested(NetworkListAction.remove, ""); }
+            }
+        }
+    }
+    if root.data.problem != "" && root.value == root.data.value: SettingCopy {
+        text: root.data.problem;
+        color: root.ink.warn;
+        palette: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+}
+
+component NetworkSettingControl inherits VerticalLayout {
+    in property <NetworkSettingRow> data;
+    in-out property <bool> dns-details-open;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    in property <string> save;
+    in property <string> cancel;
+    in property <bool> busy;
+    in property <NetworkSettingsModel> settings;
+    callback requested(NetworkSettingField, string, bool, bool);
+    callback list-requested(NetworkListAction, int, string);
+    private property <bool> confirming-clear: root.data.field == NetworkSettingField.clear-system-proxy
+        && root.settings.confirmation-at-clear-proxy;
+    private property <bool> list-expanded: root.has-new;
+    private property <bool> import-open;
+    private property <int> focus-request;
+    private property <NetworkSettingField> active-field: root.data.field;
+    changed active-field => {
+        root.list-expanded = root.has-new;
+        root.import-open = false;
+    }
+    private property <bool> has-new: root.data.entries.length > 0
+        && root.data.entries[root.data.entries.length - 1].is-new;
+    private property <string> draft: root.data.value;
+    changed data => { root.draft = root.data.value; }
+
+    function cancel-draft() {
+        root.import-open = false;
+        root.draft = root.data.saved-value;
+        root.requested(root.data.field, "", false, true);
+    }
+
+    spacing: SharedDesign.sp-2;
+    if root.data.title != "" && root.data.kind != NetworkSettingKind.resolver
+        && root.data.kind != NetworkSettingKind.lines && !root.confirming-clear: SettingCopy {
+        text: root.data.title;
+        palette: root.ink;
+        color: root.ink.fg;
+        font-size: 14px * root.text-scale;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+    }
+    if root.data.kind == NetworkSettingKind.lines: HorizontalLayout {
+        alignment: root.rtl ? end : start;
+        Action {
+            label: root.data.title + (root.data.field == NetworkSettingField.node-resolver-add ? "" :
+                " (\{root.data.entries.length - (root.has-new ? 1 : 0)})");
+            elide: true;
+            preferred-width: self.label-preferred-width;
+            accessible-expanded: root.list-expanded;
+            ink: root.ink;
+            text-scale: root.text-scale;
+            activated => { root.list-expanded = !root.list-expanded; }
+        }
+    }
+    if root.data.description != "" && !root.confirming-clear
+        && (root.data.kind != NetworkSettingKind.lines || root.list-expanded || !root.data.enabled): SettingCopy {
+        text: root.data.description;
+        palette: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+    }
+    if root.data.notice != "": SettingCopy {
+        text: root.data.notice;
+        color: root.ink.warn;
+        palette: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+    }
+    if root.data.problem != "" && root.draft == root.data.value: SettingCopy {
+        text: root.data.problem;
+        color: root.ink.warn;
+        palette: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+    if root.data.success != "": SettingCopy {
+        text: root.data.success;
+        color: root.ink.ok;
+        palette: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+    }
+    if root.data.kind == NetworkSettingKind.summary && root.data.value != "": SettingCopy {
+        text: root.data.value;
+        palette: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+    }
+    if root.data.kind == NetworkSettingKind.read-only: TextInput {
+        text: root.data.value;
+        read-only: true;
+        single-line: false;
+        wrap: char-wrap;
+        height: 34px * root.text-scale;
+        min-width: 0px;
+        horizontal-alignment: root.rtl ? right : left;
+        font-family: "monospace";
+        font-size: 13px * root.text-scale;
+        color: root.ink.fg;
+    }
+    if root.data.kind == NetworkSettingKind.read-only && root.data.copy-label != "": HorizontalLayout {
+        alignment: root.rtl ? start : end;
+        Action {
+            ink: root.ink;
+            label: root.data.copy-label;
+            accessible-label: root.data.copy-label + " · " + root.data.value;
+            text-scale: root.text-scale;
+            enabled: root.data.enabled && !root.busy;
+            activated => { root.requested(root.data.field, "", true, false); }
+        }
+    }
+    if root.confirming-clear && root.visible: NetworkConfirmation {
+        data: root.settings;
+        ink: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+        requested(field) => { root.requested(field, "", true, false); }
+    }
+    if root.data.kind == NetworkSettingKind.action && !root.confirming-clear: HorizontalLayout {
+        alignment: root.rtl ? start : end;
+        Action {
+            ink: root.ink;
+            label: root.data.value;
+            accessible-label: root.data.title == "" || root.data.field == NetworkSettingField.open-dns-rules
+                ? root.data.value : root.data.title;
+            text-scale: root.text-scale;
+            enabled: root.data.enabled && !root.busy;
+            activated => { root.requested(root.data.field, root.data.action-value, true, false); }
+        }
+    }
+    if root.data.kind == NetworkSettingKind.toggle: HorizontalLayout {
+        alignment: root.rtl ? start : end;
+        SavedSwitch {
+            saved: root.data.checked;
+            accessible-label: root.data.title;
+            accessible-description: root.data.notice;
+            opacity: root.data.ineffective && root.data.checked ? 0.55 : 1;
+            enabled: root.data.enabled && !root.busy;
+            requested(next) => {
+                root.requested(root.data.field, next ? "true" : "false", true, false);
+            }
+        }
+    }
+    if root.data.takeover-details.resolvers.length > 0: DnsResolverWarning {
+        details: root.data.takeover-details;
+        expanded <=> root.dns-details-open;
+        ink: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+    }
+    if root.data.kind == NetworkSettingKind.choice: SavedChoice {
+        model: root.data.choices;
+        saved: root.data.selection;
+        accessible-label: root.data.title;
+        enabled: root.data.enabled && !root.busy;
+        requested(index) => {
+            root.requested(root.data.field, "\{index}", true, false);
+        }
+    }
+    if root.data.kind == NetworkSettingKind.resolver: HorizontalLayout {
+        alignment: root.rtl ? start : end;
+        SavedSwitch {
+            saved: root.data.checked;
+            accessible-label: root.data.title + " · " + root.data.value;
+            enabled: root.data.selection-enabled && !root.busy;
+            requested(next) => {
+                root.requested(NetworkSettingField.node-resolver-pool,
+                               next ? "true" : "false", true, false);
+            }
+        }
+    }
+    if root.data.preset-values.length > 0: SavedChoice {
+        saved: root.draft == root.data.saved-value
+            ? root.data.selection : root.data.preset-values.length;
+        model: root.data.choices;
+        accessible-label: root.data.title + " · " + root.data.preset-label;
+        enabled: root.data.enabled && !root.busy;
+        requested(index) => {
+            if index < root.data.preset-values.length {
+                root.requested(root.data.field, root.data.preset-values[index], true, false);
+            }
+        }
+    }
+    if root.data.kind == NetworkSettingKind.text || root.data.kind == NetworkSettingKind.resolver: LineEdit {
+        text <=> root.draft;
+        placeholder-text: root.data.placeholder;
+        enabled: root.visible && root.data.enabled && !root.busy;
+        accessible-label: root.data.title;
+        edited(text) => {
+            root.requested(root.data.field, text, false, false);
+        }
+        key-pressed(event) => {
+            if event.text == Key.Escape && root.draft != root.data.saved-value {
+                root.cancel-draft();
+                return accept;
+            }
+            return reject;
+        }
+        accepted => { root.requested(root.data.field, self.text, true, false); }
+        changed has-focus => {
+            if root.visible && !self.has-focus && (root.data.field == NetworkSettingField.mixed-port
+                || root.data.field == NetworkSettingField.speed-url
+                || root.data.field == NetworkSettingField.speed-concurrency)
+                && root.draft != root.data.saved-value && root.data.enabled && !root.busy {
+                root.requested(root.data.field, self.text, true, false);
+            }
+        }
+    }
+    if root.data.kind == NetworkSettingKind.lines && root.list-expanded: VerticalLayout {
+        spacing: SharedDesign.sp-2;
+        for entry[i] in root.data.entries: NetworkListLine {
+            settings: root.settings;
+            data: entry;
+            title: root.data.title + " · \{i + 1}";
+            ink: root.ink;
+            rtl: root.rtl;
+            text-scale: root.text-scale;
+            enabled: root.visible && root.data.enabled && !root.busy;
+            focus-request: root.focus-request;
+            requested(action, value) => { root.list-requested(action, i, value); }
+        }
+        if root.data.enabled: FlexboxLayout {
+            flex-direction: root.rtl ? row-reverse : row;
+            spacing: SharedDesign.sp-2;
+            Action {
+                label: root.settings.add;
+                accessible-label: self.label + " · " + root.data.title;
+                ink: root.ink;
+                text-scale: root.text-scale;
+                enabled: !root.busy;
+                activated => {
+                    if root.has-new { root.focus-request += 1; }
+                    root.list-requested(NetworkListAction.add, root.data.entries.length, "");
+                }
+            }
+            Action {
+                label: root.settings.bulk-import;
+                accessible-label: self.label + " · " + root.data.title;
+                accessible-expanded: root.import-open;
+                ink: root.ink;
+                text-scale: root.text-scale;
+                enabled: !root.busy;
+                activated => { root.import-open = !root.import-open; }
+            }
+        }
+    }
+    if root.data.kind == NetworkSettingKind.lines && root.list-expanded && root.import-open: TextEdit {
+        init => { if root.data.enabled && !root.busy { self.focus(); } }
+        text <=> root.draft;
+        height: 84px * root.text-scale;
+        enabled: root.data.enabled && !root.busy;
+        accessible-label: root.data.title;
+        edited => {
+            root.requested(root.data.field, self.text, false, false);
+        }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.cancel-draft();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    if root.data.kind == NetworkSettingKind.text
+        || (root.data.kind == NetworkSettingKind.lines && root.list-expanded && root.import-open)
+        || root.data.kind == NetworkSettingKind.resolver: HorizontalLayout {
+        alignment: root.rtl ? start : end;
+        spacing: SharedDesign.sp-2;
+        if root.data.remove-label != "": Action {
+            ink: root.ink;
+            label: root.data.remove-label;
+            text-scale: root.text-scale;
+            elide: true;
+            enabled: !root.busy;
+            activated => { root.requested(NetworkSettingField.node-resolver-delete, "", true, false); }
+        }
+        Action {
+            ink: root.ink;
+            label: root.cancel;
+            text-scale: root.text-scale;
+            enabled: root.data.enabled && !root.busy;
+            activated => { root.cancel-draft(); }
+        }
+        Action {
+            ink: root.ink;
+            label: root.save;
+            text-scale: root.text-scale;
+            enabled: root.data.enabled && !root.busy
+                && (root.data.kind != NetworkSettingKind.lines || root.draft != "");
+            activated => { root.requested(root.data.field, root.draft, true, false); }
+        }
+    }
+}
+
+export component NetworkSettingsPane inherits VerticalLayout {
+    in property <MeshEvidenceModel> route-evidence;
+    callback refresh-mesh-evidence();
+    in property <NetworkSettingsModel> data;
+    in property <NetworkSettingsSection> section: NetworkSettingsSection.all;
+    private property <bool> dns-details-open;
+    private property <bool> all-sections: root.section == NetworkSettingsSection.all;
+    private property <bool> show-confirmation: root.data.confirmation-title != "" &&
+        (!root.data.confirmation-at-clear-proxy ||
+            (root.section != NetworkSettingsSection.network && !root.all-sections));
+    private property <bool> has-notice: root.show-confirmation
+        || root.data.feedback != "" || (root.data.confirmation-title == "" && root.data.revert != "");
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback requested(NetworkSettingField, string, string, bool, bool);
+    callback list-requested(NetworkSettingField, NetworkListAction, int, string);
+
+    spacing: root.all-sections ? SharedDesign.sp-3 : 0px;
+    if root.has-notice: SurfaceCard {
+        ink: root.ink;
+        height: notice.preferred-height;
+        notice := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            if root.data.feedback != "": SettingCopy {
+                text: root.data.feedback;
+                palette: root.ink;
+                color: root.data.feedback-ok ? root.ink.ok : root.ink.warn;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+            }
+            if root.show-confirmation: NetworkConfirmation {
+                data: root.data;
+                ink: root.ink;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+                requested(field) => { root.requested(field, "", "", true, false); }
+            }
+            if root.data.confirmation-title == "" && root.data.revert != "": Action {
+                label: root.data.revert;
+                ink: root.ink;
+                text-scale: root.text-scale;
+                enabled: !root.data.busy;
+                activated => { root.requested(NetworkSettingField.revert, "", "", true, false); }
+            }
+        }
+    }
+    if root.has-notice && !root.all-sections: Rectangle { height: SharedDesign.sp-3; }
+    for group in root.data.groups: slot := VerticalLayout {
+        private property <bool> tun-bypass: root.section == NetworkSettingsSection.tun && group.tun-bypass-title != "";
+        private property <string> title: self.tun-bypass ? group.tun-bypass-title : group.title;
+        visible: root.all-sections || root.section == group.section || self.tun-bypass;
+        padding-bottom: self.visible && !root.all-sections ? SharedDesign.sp-3 : 0px;
+        height: self.visible ? group-content.preferred-height + self.padding-bottom : 0px;
+        SurfaceCard {
+            ink: root.ink;
+            group-content := VerticalLayout {
+                padding: SharedDesign.sp-3;
+                spacing: slot.tun-bypass ? 0px : SharedDesign.sp-3;
+                if slot.title != "": SettingCopy {
+                    text: slot.title;
+                    palette: root.ink;
+                    color: root.ink.fg;
+                    font-size: 15px * root.text-scale;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                }
+                if slot.tun-bypass: Rectangle { height: SharedDesign.sp-3; }
+                for field in group.rows: NetworkSettingControl {
+                    visible: slot.visible && (!slot.tun-bypass || field.field == NetworkSettingField.bypass-list);
+                    height: self.visible ? self.preferred-height : 0px;
+                    dns-details-open <=> root.dns-details-open;
+                    data: field;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                    save: root.data.save;
+                    cancel: root.data.cancel;
+                    busy: root.data.busy;
+                    settings: root.data;
+                    requested(field, value, submit, discard) => { root.requested(field, self.data.entry-id, value, submit, discard); }
+                    list-requested(action, index, value) => { root.list-requested(self.data.field, action, index, value); }
+                }
+                if slot.tun-bypass && group.tun-bypass-off-note != "": SettingCopy {
+                    text: group.tun-bypass-off-note;
+                    palette: root.ink;
+                    color: root.ink.warn;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                }
+                if group.show-mesh-evidence: MeshEvidence {
+                    model: root.route-evidence;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    refresh-requested => { root.refresh-mesh-evidence(); }
+                }
+            }
+        }
+    }
+}
+
+export component DnsProtectionCard inherits VerticalLayout {
+    in property <DnsProtectionModel> data;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    in property <bool> mobile;
+    in property <bool> can-open-settings;
+    callback open-settings();
+    callback requested(NetworkSettingField, string, string, bool, bool);
+    callback list-requested(NetworkSettingField, NetworkListAction, int, string);
+    private property <bool> expanded;
+    private property <bool> help-open;
+    spacing: SharedDesign.sp-2;
+
+    SurfaceCard {
+        ink: root.ink;
+        height: header.preferred-height;
+        header := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            SettingCopy {
+                text: root.data.priority;
+                palette: root.ink;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+            }
+            HorizontalLayout {
+                alignment: root.rtl ? end : start;
+                spacing: SharedDesign.sp-2;
+                for index in (root.mobile ? 1 : 2): Action {
+                    private property <bool> help: root.mobile || index == (root.rtl ? 0 : 1);
+                    label: self.help && !root.mobile ? "i" : root.data.title;
+                    accessible-label: self.help ? root.data.help-label : root.data.title;
+                    accessible-expanded: self.help ? root.help-open : root.expanded;
+                    preferred-width: self.label-preferred-width;
+                    elide: true;
+                    ink: root.ink;
+                    text-scale: root.text-scale;
+                    handle-escape: self.help && root.help-open;
+                    escape-requested => { root.help-open = false; }
+                    activated => {
+                        if self.help { root.help-open = !root.help-open; }
+                        else { root.expanded = !root.expanded; }
+                    }
+                }
+            }
+            if root.help-open: SettingCopy {
+                text: root.data.help-intro;
+                palette: root.ink;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+            }
+            for rule in root.help-open ? root.data.help-rules : []: SettingCopy {
+                text: rule;
+                palette: root.ink;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+            }
+            if root.help-open && root.mobile && root.can-open-settings: HorizontalLayout {
+                alignment: root.rtl ? end : start;
+                Action {
+                    label: root.data.settings-link;
+                    preferred-width: self.label-preferred-width;
+                    ink: root.ink;
+                    elide: true;
+                    text-scale: root.text-scale;
+                    activated => { root.open-settings(); }
+                }
+            }
+        }
+    }
+    if !root.mobile: NetworkSettingsPane {
+        visible: root.expanded;
+        max-height: self.visible ? self.preferred-height : 0px;
+        data: root.data.settings;
+        ink: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+        requested(field, entry-id, value, submit, discard) => {
+            root.requested(field, entry-id, value, submit, discard);
+        }
+        list-requested(field, action, index, value) => {
+            root.list-requested(field, action, index, value);
+        }
+    }
+    if !root.mobile && root.expanded && root.data.takeover-details.resolvers.length > 0: SurfaceCard {
+        ink: root.ink;
+        height: warning.preferred-height;
+        warning := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            DnsResolverWarning {
+                details: root.data.takeover-details;
+                ink: root.ink;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+            }
+        }
+    }
+    if root.data.custom-title != "": SettingCopy {
+        text: root.data.custom-title;
+        palette: root.ink;
+        color: root.ink.fg;
+        font-size: 15px * root.text-scale;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+    }
+}

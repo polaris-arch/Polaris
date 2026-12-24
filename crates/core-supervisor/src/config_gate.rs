@@ -418,7 +418,7 @@ pub async fn run_check_raw(
 /// `Rejected(outbounds[0])` 去剥一个无辜好节点，整套门都保持全绿。
 ///
 /// 第二个理由是它现在还是**三个调用点共用的边界形状**：本模块把它映射成
-/// [`ConfigCheckVerdict`] 三态，`src-tauri` 的两处各自映射成自己的返回类型。共用的是
+/// [`ConfigCheckVerdict`] 三态，`app` 的两处各自映射成自己的返回类型。共用的是
 /// 「进程怎么跑的」这个事实，不是任何一方的判决口径。
 #[derive(Debug)]
 pub enum RawCheck {

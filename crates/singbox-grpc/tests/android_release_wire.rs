@@ -169,7 +169,7 @@ fn build_script_routes_by_cargo_target_to_the_fixed_gradle_aar() {
         android.contains("std::env::var(\"CARGO_CFG_TARGET_OS\").as_deref() == Ok(\"android\")")
     );
     assert!(android.contains("std::env::var(\"CARGO_CFG_TARGET_ARCH\")"));
-    assert!(android.contains("src-tauri/gen/android/app/libs/libbox.aar"));
+    assert!(android.contains("app/mobile/android/app/libs/libbox.aar"));
     assert!(android.contains("cargo:rerun-if-changed={}\", aar.display()"));
     assert!(android.contains("android_wire_check::check_android_aar(&aar, &arch)"));
     assert!(android.contains("PROFILE\").as_deref() == Ok(\"release\")"));

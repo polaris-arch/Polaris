@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { lstatSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { win32 } from 'node:path';
+import { classifyImpact } from './classify-ci-impact.mjs';
 import {
   NSIS_APP_CHECK, NSIS_SWEEP_CALL, NSIS_SWEEP_HOOKS, NSIS_SWEEP_MACRO,
   NSIS_SWEEP_LINES, NSIS_SWEEP_OPERATORS,
@@ -9,9 +12,9 @@ import {
 } from './lib/nsis-core-sweep.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const source = path => readFileSync(root + path, 'utf8').replace(/\r\n/g, '\n');
-const hook = source('src-tauri/nsis-hooks.nsh');
+const hookFile = 'packaging/nsis-hooks.nsh';
+const hook = source(hookFile);
 const native = source('crates/windows-cleaner/src/windows/sweep.rs');
-const nativeTests = source('crates/windows-cleaner/src/windows/sweep/tests/mod.rs');
 const samples = JSON.parse(source('scripts/fixtures/windows-core-sweep-samples.json'));
 function replaceOnce(text, from, to) {
   assert.equal(text.split(from).length - 1, 1, `unique mutation anchor: ${from}`);
@@ -22,6 +25,82 @@ function inMacro(text, name, from, to) {
   const body = lines.join('\n');
   return replaceOnce(text, body, replaceOnce(body, from, to));
 }
+test('the NSIS Farsi source keeps its staged basename and Windows-only scope', () => {
+  const config = JSON.parse(source('app/product.json'));
+  const { customLanguageFiles, languages } = config.bundle.windows.nsis;
+  const canonical = 'packaging/nsis-languages/Farsi.nsh';
+  const historical = 'src-tauri/nsis-languages/Farsi.nsh';
+  assert.equal(customLanguageFiles.Farsi, '../' + canonical);
+  assert.equal(languages.filter(lang => lang === 'Farsi').length, 1);
+  assert.equal(win32.basename(customLanguageFiles.Farsi), win32.basename(historical));
+  const info = lstatSync(root + canonical);
+  assert.ok(info.isFile() && info.size > 0);
+  // A restrictive checkout umask may make the readable source owner-only.
+  if (process.platform !== 'win32') assert.equal(info.mode & 0o111, 0);
+  assert.match(source(canonical), /^LangString uninstallBeforeInstalling \$\{LANG_FARSI\} "/mu);
+  assert.doesNotMatch(source(canonical), /^LangString (?:installingWebview2|webview2)/mu);
+  for (const path of [canonical, historical]) {
+    const impact = classifyImpact([path]);
+    assert.deepEqual(impact.platforms, ['windows']);
+    assert.equal(impact.kernel, false);
+    assert.equal(impact.android, false);
+    assert.equal(impact.preflight, true);
+    assert.deepEqual(impact.unregisteredScopes, []);
+  }
+});
+
+test('actual Windows packaging confs rejects only the retired installer scaffold leaf', () => {
+  const legacy = 'src-tauri/nsis-installer.nsi';
+  const message = 'Retired Windows installer scaffold must not exist: ' + legacy;
+  const prelude = `
+    import fs from 'node:fs';
+    import cp from 'node:child_process';
+    import { resolve } from 'node:path';
+    import { syncBuiltinESMExports } from 'node:module';
+    const target = resolve(process.env.NSIS_SOURCE_FIXTURE);
+    const before = fs.lstatSync;
+    fs.lstatSync = (path, options) => {
+      if (path !== target) return before(path, options);
+      const type = process.env.NSIS_SOURCE_TYPE;
+      if (type === 'absent') return undefined;
+      return {
+        size: 0,
+        isFile: () => type === 'file',
+        isDirectory: () => type === 'directory',
+        isSymbolicLink: () => type === 'dangling',
+      };
+    };
+    for (const name of ['exec', 'execFile', 'execFileSync', 'execSync', 'spawn', 'spawnSync', 'fork']) {
+      cp[name] = () => { throw Error('external tool launch forbidden by NSIS source fixture'); };
+    }
+    syncBuiltinESMExports();
+  `;
+  const preload = 'data:text/javascript;base64,' + Buffer.from(prelude).toString('base64');
+  const run = (path, type) => {
+    const result = spawnSync(process.execPath, ['--import', preload, 'scripts/verify-packaging.mjs', 'confs'], {
+      cwd: root, encoding: 'utf8', timeout: 10000,
+      env: { ...process.env, NSIS_SOURCE_FIXTURE: path, NSIS_SOURCE_TYPE: type },
+    });
+    assert.ifError(result.error);
+    assert.doesNotMatch(result.stderr, /external tool launch forbidden/);
+    return result;
+  };
+  // Other confs checks can report unstaged Core files; this is the formal NSIS
+  // source check, not a completed build or full release preflight.
+  const clean = run(legacy, 'absent');
+  assert.match(clean.stdout, /^ok: Windows NSIS：/m);
+  assert.ok(!clean.stderr.includes(message));
+  const neighbor = run('app/future-installer-template.nsi', 'file');
+  assert.equal(neighbor.stdout, clean.stdout);
+  assert.equal(neighbor.stderr, clean.stderr);
+  for (const type of ['file', 'directory', 'dangling']) {
+    const rejected = run(legacy, type);
+    assert.equal(rejected.status, 1, type);
+    assert.ok(rejected.stderr.includes(message), type);
+    assert.doesNotMatch(rejected.stdout, /^ok: Windows NSIS：/m, type);
+  }
+});
+
 test('real PRE native producer and Rust source satisfy executable contracts', () => {
   assert.deepEqual(nsisCoreSweepViolations(hook), []);
   assert.deepEqual(nativeSweepViolations(native), []);
@@ -49,7 +128,7 @@ test('missing native body, comment-only source and every PRE consumer fail close
   }
 });
 test('no alternate name/PID termination, policy override or blocking failure in hooks', () => {
-  for (const bad of ['taskkill /F /IM sing-box.exe', 'Stop-Process -Id 1', 'nsis_tauri_utils::KillProcess "sing-box.exe"',
+  for (const bad of ['taskkill /F /IM sing-box.exe', 'Stop-Process -Id 1', 'example::KillProcess "sing-box.exe"',
     'TerminateProcess', 'powershell -EncodedCommand AAA', 'Abort', 'Quit', 'MessageBox MB_OK "failed"'])
     assert.ok(nsisCoreSweepViolations(inMacro(hook, NSIS_SWEEP_MACRO, '${If} $R4 != 0', `\${If} $R4 != 0\n${bad}`)).length, bad);
 });
@@ -159,10 +238,7 @@ test('all 55 samples and every seven-operator inverse case remain covered', () =
     'trailing-separator','volume-root','unc','case','mixed-slashes','dot-segments','extended-prefix','short-name','link','other-location','other-name','unrelated'])
     assert.ok(categories.has(name), name);
 });
-test('same shared samples execute production Rust predicate, held image and exact birth before terminate', () => {
-  for (const fragment of ['windows-core-sweep-samples.json', 'sweep_root', 'installed(&root', 'sweep(&root',
-    'foreign-image', 'wrong-birth', 'child.0.wait()', 'child.0.try_wait()', 'self.0.kill()', 'self.0.wait()'])
-    assert.ok(nativeTests.includes(fragment), fragment);
+test('native sweep requires the held process image and exact birth before termination', () => {
   for (const fragment of ['GetProcessTimes', 'born == observed.birth', 'process_image(process.0)',
     'TerminateProcess(process.0, 1)', 'WaitForSingleObject(process.0, 5000)'])
     assert.ok(nativeSweepViolations(native.replace(fragment, 'REMOVED')).length, fragment);

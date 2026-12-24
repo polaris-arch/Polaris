@@ -257,10 +257,8 @@ fn mac_system_route_is_closed(connector: &str, check: &str, app: &str) -> bool {
 fn generic_wire_data_cannot_become_the_production_system_client() {
     let connector = polaris_source_probe::crate_source!("connector.rs");
     let check = polaris_source_probe::crate_source!("check_config.rs");
-    let app = polaris_source_probe::repo_file_in(
-        env!("CARGO_MANIFEST_DIR"),
-        "src-tauri/src/runtime/helper.rs",
-    );
+    let app =
+        polaris_source_probe::repo_file_in(env!("CARGO_MANIFEST_DIR"), "app/src/runtime/helper.rs");
     assert!(mac_system_route_is_closed(&connector, &check, &app));
     for (slot, old, new) in [
         (

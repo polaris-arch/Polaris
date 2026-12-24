@@ -1,0 +1,726 @@
+import { Action, SavedChoice, SavedSwitch } from "application-pages.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export enum DesktopSettingsAction {
+    notifications, keep-tray-warm, remember-window, silent-start, auto-connect, disable-log-file,
+    auto-start, retry-auto-start, check-updates-on-start, download-updates, update-channel,
+    releases, issues, license, notice,
+    install-update, confirm-install, cancel-install, clear-manual-handoff, update-releases, redownload-current, toggle-update-progress,
+    copy-core-diagnostics, hardware-acceleration, window-effects, review-graphics-restart,
+    confirm-graphics-restart, later-graphics-restart,
+    uninstall, close-behavior, auto-lightweight,
+    open-helper, close-helper, read-helper, install-helper, repair-helper, review-helper-migration,
+    confirm-helper-migration, cancel-helper-migration, uninstall-helper, copy-helper-diagnostics,
+    view-helper-logs, open-helper-update, copy-helper-login-items,
+}
+
+export struct DesktopSettingsToggle {
+    action: DesktopSettingsAction,
+    label: string,
+    detail: string,
+    checked: bool,
+    disabled: bool,
+}
+
+export struct DesktopHelperSettings {
+    visible: bool,
+    busy: bool,
+    title: string,
+    back: string,
+    status: string,
+    detail: string,
+    feedback: string,
+    observations: [DesktopSettingsToggle],
+    actions: [DesktopSettingsToggle],
+}
+
+export struct DesktopGraphicsSettings {
+    title: string,
+    choices: [DesktopSettingsToggle],
+    restart-pending: bool,
+    reviewing: bool,
+    restart-title: string,
+    restart-detail: string,
+    confirm: string,
+    later: string,
+}
+
+export struct DesktopUninstallStep {
+    name: string,
+    status: string,
+    detail: string,
+    tone: int,
+}
+
+export struct DesktopUninstallModel {
+    title: string,
+    description: string,
+    action: string,
+    armed: bool,
+    busy: bool,
+    verdict: string,
+    steps: [DesktopUninstallStep],
+    feedback: string,
+    exit-hint: string,
+}
+
+export struct DesktopSettingsModel {
+    ready: bool,
+    busy: bool,
+    general-choices: [DesktopSettingsToggle],
+    display-choices: [DesktopSettingsToggle],
+    close-behavior-label: string,
+    close-behavior-detail: string,
+    close-behavior-choices: [string],
+    close-behavior: int,
+    graphics: DesktopGraphicsSettings,
+    helper: DesktopHelperSettings,
+    update-choices: [DesktopSettingsToggle],
+    auto-start-status: int,
+    auto-start-label: string,
+    loading: string,
+    unavailable: string,
+    retry: string,
+    update-heading: string,
+    check-update: string,
+    reinstall-current: string,
+    reinstall-tip: string,
+    channel-label: string,
+    channels: [string],
+    channel: int,
+    version: string,
+    about-intro: string,
+    about-privacy: string,
+    about-links: [DesktopSettingsToggle],
+    uninstall: DesktopUninstallModel,
+    feedback: string,
+}
+
+export struct DesktopCoreInfo {
+    title: string,
+    packaged-label: string,
+    packaged-version: string,
+    bundled-label: string,
+    bundled-version: string,
+    version-detail: string,
+    selected-label: string,
+    selected-version: string,
+    state-label: string,
+    state-value: string,
+    state-detail: string,
+    warning: string,
+    reinstall: string,
+    update: string,
+    diagnostics: string,
+    id-label: string,
+    id-value: string,
+    provider-label: string,
+    provider-value: string,
+    provider-detail: string,
+    patch-label: string,
+    patch-set: string,
+    copy: string,
+    copy-enabled: bool,
+    copy-feedback: string,
+}
+
+export struct DesktopUpdateTransfer {
+    core: DesktopCoreInfo,
+    visible: bool,
+    busy: bool,
+    status: string,
+    detail: string,
+    percentage: int,
+    download-active: bool,
+    progress-toggle: string,
+    install: string,
+    confirm: string,
+    cancel: string,
+    clear-handoff: string,
+    releases: string,
+    release-notes-label: string,
+    release-notes: string,
+}
+
+component PreferenceCopy inherits VerticalLayout {
+    in property <string> label;
+    in property <string> detail;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    horizontal-stretch: 1;
+    alignment: center;
+    spacing: 2px;
+    Text {
+        text: root.label;
+        color: root.ink.fg;
+        font-size: 13px;
+        horizontal-alignment: root.rtl ? right : left;
+        wrap: word-wrap;
+    }
+    if root.detail != "": Text {
+        text: root.detail;
+        color: root.ink.fg-dim;
+        font-size: 12px;
+        horizontal-alignment: root.rtl ? right : left;
+        wrap: word-wrap;
+    }
+}
+
+component SwitchSetting inherits HorizontalLayout {
+    in property <DesktopSettingsToggle> item;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> enabled;
+    callback requested(bool);
+    min-height: 42px;
+    spacing: SharedDesign.sp-2;
+    if root.rtl: SavedSwitch {
+        text: "";
+        accessible-label: root.item.label;
+        saved: root.item.checked;
+        enabled: root.enabled;
+        requested(value) => { root.requested(value); }
+    }
+    PreferenceCopy { label: root.item.label; detail: root.item.detail; ink: root.ink; rtl: root.rtl; }
+    if !root.rtl: SavedSwitch {
+        text: "";
+        accessible-label: root.item.label;
+        saved: root.item.checked;
+        enabled: root.enabled;
+        requested(value) => { root.requested(value); }
+    }
+}
+
+component Feedback inherits Text {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    font-size: 13px;
+    color: root.ink.warn;
+    horizontal-alignment: root.rtl ? right : left;
+    wrap: word-wrap;
+}
+
+component DesktopHelperPane inherits VerticalLayout {
+    in property <DesktopHelperSettings> settings;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    callback request(DesktopSettingsAction);
+    alignment: start;
+    spacing: SharedDesign.sp-2;
+    SurfaceCard {
+        ink: root.ink;
+        height: helper-content.preferred-height;
+        helper-content := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            PreferenceCopy { label: root.settings.title; detail: root.settings.detail; ink: root.ink; rtl: root.rtl; }
+            if root.settings.status != "": PreferenceCopy { label: root.settings.status; ink: root.ink; rtl: root.rtl; }
+            if root.settings.feedback != "": Feedback { text: root.settings.feedback; ink: root.ink; rtl: root.rtl; }
+            for line in root.settings.observations: PreferenceCopy {
+                label: line.label;
+                detail: line.detail;
+                ink: root.ink;
+                rtl: root.rtl;
+            }
+            for action in root.settings.actions: Action {
+                ink: root.ink;
+                label: action.label;
+                primary: action.checked;
+                elide: true;
+                min-width: 200px;
+                enabled: !root.settings.busy;
+                activated => { root.request(action.action); }
+            }
+            Action {
+                label: root.settings.back;
+                ink: root.ink;
+                activated => { root.request(DesktopSettingsAction.close-helper); }
+            }
+        }
+    }
+}
+
+export component DesktopDisplaySettings inherits VerticalLayout {
+    in property <bool> display;
+    in property <bool> general;
+    in property <DesktopSettingsModel> preferences;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    callback request(DesktopSettingsAction, bool, string);
+    callback open-update();
+    alignment: start;
+    spacing: SharedDesign.sp-3;
+    if root.preferences.helper.visible: DesktopHelperPane {
+        settings: root.preferences.helper;
+        ink: root.ink;
+        rtl: root.rtl;
+        request(action) => { root.request(action, false, ""); }
+    }
+    if !root.preferences.helper.visible: SurfaceCard {
+        height: display-content.preferred-height;
+        ink: root.ink;
+        display-content := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            if !root.preferences.ready: PreferenceCopy {
+                label: root.preferences.unavailable;
+                ink: root.ink;
+                rtl: root.rtl;
+            }
+            if root.display && root.preferences.ready: VerticalLayout {
+                spacing: SharedDesign.sp-2;
+                PreferenceCopy {
+                    label: root.preferences.close-behavior-label;
+                    detail: root.preferences.close-behavior-detail;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                }
+                SavedChoice {
+                    model: root.preferences.close-behavior-choices;
+                    saved: root.preferences.close-behavior;
+                    enabled: !root.preferences.busy;
+                    accessible-label: root.preferences.close-behavior-label;
+                    requested(index) => { root.request(DesktopSettingsAction.close-behavior, index == 0, ""); }
+                }
+            }
+            for item in (root.display ? root.preferences.display-choices : []): SwitchSetting {
+                item: item;
+                ink: root.ink;
+                rtl: root.rtl;
+                enabled: root.preferences.ready && !root.preferences.busy && !item.disabled;
+                requested(enabled) => { root.request(item.action, enabled, ""); }
+            }
+            for item in (root.general ? root.preferences.general-choices : []): SwitchSetting {
+                item: item;
+                ink: root.ink;
+                rtl: root.rtl;
+                enabled: root.preferences.ready && !root.preferences.busy && !item.disabled;
+                requested(enabled) => { root.request(item.action, enabled, ""); }
+            }
+            if root.general && root.preferences.auto-start-status >= 0: SwitchSetting {
+                item: { action: DesktopSettingsAction.auto-start, label: root.preferences.auto-start-label,
+                    checked: root.preferences.auto-start-status == 1 };
+                ink: root.ink;
+                rtl: root.rtl;
+                enabled: !root.preferences.busy;
+                requested(enabled) => { root.request(DesktopSettingsAction.auto-start, enabled, ""); }
+            }
+            if root.general && root.preferences.auto-start-status < 0: HorizontalLayout {
+                min-height: 42px;
+                spacing: SharedDesign.sp-2;
+                if root.rtl && root.preferences.auto-start-status == -1 && !root.preferences.busy: Action {
+                    label: root.preferences.retry;
+                    ink: root.ink;
+                    activated => { root.request(DesktopSettingsAction.retry-auto-start, false, ""); }
+                }
+                PreferenceCopy {
+                    label: root.preferences.auto-start-label;
+                    detail: root.preferences.auto-start-status == -1 ? root.preferences.unavailable : root.preferences.loading;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                }
+                if !root.rtl && root.preferences.auto-start-status == -1 && !root.preferences.busy: Action {
+                    label: root.preferences.retry;
+                    ink: root.ink;
+                    activated => { root.request(DesktopSettingsAction.retry-auto-start, false, ""); }
+                }
+            }
+            if root.preferences.feedback != "": Feedback {
+                text: root.preferences.feedback;
+                ink: root.ink;
+                rtl: root.rtl;
+            }
+        }
+    }
+    if !root.preferences.helper.visible && root.display && root.preferences.graphics.choices.length > 0: SurfaceCard {
+        height: graphics-content.preferred-height;
+        ink: root.ink;
+        graphics-content := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            PreferenceCopy {
+                label: root.preferences.graphics.title;
+                ink: root.ink;
+                rtl: root.rtl;
+            }
+            for item in root.preferences.graphics.choices: SwitchSetting {
+                item: item;
+                ink: root.ink;
+                rtl: root.rtl;
+                enabled: root.preferences.ready && !root.preferences.busy;
+                requested(value) => { root.request(item.action, value, ""); }
+            }
+            if root.preferences.graphics.restart-pending: VerticalLayout {
+                spacing: SharedDesign.sp-2;
+                if root.preferences.graphics.reviewing: PreferenceCopy {
+                    label: root.preferences.graphics.restart-title;
+                    detail: root.preferences.graphics.restart-detail;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                }
+                HorizontalLayout {
+                    alignment: root.rtl ? start : end;
+                    spacing: SharedDesign.sp-2;
+                    if !root.preferences.graphics.reviewing: Action {
+                        ink: root.ink;
+                        label: root.preferences.graphics.restart-title;
+                        enabled: !root.preferences.busy;
+                        activated => {
+                            root.request(DesktopSettingsAction.review-graphics-restart, false, "");
+                        }
+                    }
+                    if root.preferences.graphics.reviewing: Action {
+                        ink: root.ink;
+                        label: root.preferences.graphics.later;
+                        enabled: !root.preferences.busy;
+                        activated => {
+                            root.request(DesktopSettingsAction.later-graphics-restart, false, "");
+                        }
+                    }
+                    if root.preferences.graphics.reviewing: Action {
+                        ink: root.ink;
+                        label: root.preferences.graphics.confirm;
+                        primary: true;
+                        enabled: !root.preferences.busy;
+                        activated => {
+                            root.request(DesktopSettingsAction.confirm-graphics-restart, true, "");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !root.preferences.helper.visible && root.general && root.display: HorizontalLayout {
+        alignment: root.rtl ? end : start;
+        Action {
+            label: root.preferences.update-heading;
+            ink: root.ink;
+            activated => { root.open-update(); }
+        }
+    }
+    if !root.preferences.helper.visible && root.general && root.display: HorizontalLayout {
+        alignment: root.rtl ? end : start;
+        Action {
+            label: root.preferences.helper.title;
+            ink: root.ink;
+            activated => { root.request(DesktopSettingsAction.open-helper, false, ""); }
+        }
+    }
+}
+
+component CoreInfoValue inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> ltr;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    spacing: 4px;
+    PreferenceCopy { label: root.label; ink: root.ink; rtl: root.rtl; }
+    Text {
+        text: root.ltr ? "\u{2066}" + root.value + "\u{2069}" : root.value;
+        color: root.ink.fg-dim;
+        font-size: 12px;
+        wrap: root.ltr ? char-wrap : word-wrap;
+        horizontal-alignment: root.rtl ? right : left;
+    }
+}
+
+component CoreInfoCard inherits SurfaceCard {
+    in property <DesktopCoreInfo> info;
+    in property <bool> rtl;
+    in property <bool> reinstall-enabled;
+    in property <bool> update-enabled;
+    private property <bool> details;
+    callback show-reinstall();
+    callback show-update();
+    callback copy();
+    height: content.preferred-height;
+
+    content := VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        PreferenceCopy { label: root.info.title; ink: root.ink; rtl: root.rtl; }
+        if root.info.warning != "": Feedback {
+            text: root.info.warning;
+            ink: root.ink;
+            rtl: root.rtl;
+        }
+        if root.info.reinstall != "": Action {
+            label: root.info.reinstall; ink: root.ink; elide: true;
+            enabled: root.reinstall-enabled;
+            activated => { root.show-reinstall(); }
+        }
+        if root.info.update != "": Action {
+            label: root.info.update; ink: root.ink; elide: true;
+            enabled: root.update-enabled;
+            activated => { root.show-update(); }
+        }
+        CoreInfoValue {
+            label: root.info.packaged-label; value: root.info.packaged-version;
+            ltr: true; ink: root.ink; rtl: root.rtl;
+        }
+        CoreInfoValue {
+            label: root.info.bundled-label; value: root.info.bundled-version;
+            ltr: true; ink: root.ink; rtl: root.rtl;
+        }
+        PreferenceCopy { detail: root.info.version-detail; ink: root.ink; rtl: root.rtl; }
+        CoreInfoValue {
+            label: root.info.selected-label; value: root.info.selected-version;
+            ltr: true; ink: root.ink; rtl: root.rtl;
+        }
+        CoreInfoValue {
+            label: root.info.state-label; value: root.info.state-value;
+            ink: root.ink; rtl: root.rtl;
+        }
+        PreferenceCopy { detail: root.info.state-detail; ink: root.ink; rtl: root.rtl; }
+        Action {
+            label: root.info.diagnostics; ink: root.ink; elide: true;
+            activated => { root.details = !root.details; }
+        }
+        if root.details: VerticalLayout {
+            spacing: SharedDesign.sp-2;
+            CoreInfoValue {
+                label: root.info.id-label; value: root.info.id-value;
+                ltr: true; ink: root.ink; rtl: root.rtl;
+            }
+            CoreInfoValue {
+                label: root.info.provider-label; value: root.info.provider-value;
+                ltr: true; ink: root.ink; rtl: root.rtl;
+            }
+            PreferenceCopy { detail: root.info.provider-detail; ink: root.ink; rtl: root.rtl; }
+            if root.info.patch-set != "": CoreInfoValue {
+                label: root.info.patch-label; value: root.info.patch-set;
+                ltr: true; ink: root.ink; rtl: root.rtl;
+            }
+            Action {
+                label: root.info.copy; ink: root.ink; elide: true;
+                enabled: root.info.copy-enabled;
+                activated => { root.copy(); }
+            }
+            if root.info.copy-feedback != "": Feedback {
+                text: root.info.copy-feedback; ink: root.ink; rtl: root.rtl;
+            }
+        }
+    }
+}
+
+export component DesktopUpdateSettings inherits VerticalLayout {
+    in property <DesktopSettingsModel> preferences;
+    in property <DesktopUpdateTransfer> transfer;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> check-enabled;
+    private property <string> release-notes-label: root.transfer.release-notes-label;
+    private property <bool> show-release-notes;
+    changed release-notes-label => { root.show-release-notes = false; }
+    callback request(DesktopSettingsAction, bool, string);
+    callback check-update();
+    callback show-app-actions();
+    alignment: start;
+    spacing: SharedDesign.sp-3;
+    if root.transfer.visible: SurfaceCard {
+        height: transfer-content.preferred-height;
+        ink: root.ink;
+        transfer-content := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            PreferenceCopy { label: root.transfer.status; detail: root.transfer.detail; ink: root.ink; rtl: root.rtl; }
+            if root.transfer.percentage >= 0: Rectangle {
+                height: 4px;
+                background: root.ink.hair;
+                border-radius: 2px;
+                Rectangle {
+                    width: parent.width * min(100, root.transfer.percentage) / 100;
+                    x: root.rtl ? parent.width - self.width : 0px;
+                    background: root.ink.flow;
+                    border-radius: 2px;
+                }
+            }
+            if root.transfer.progress-toggle != "": Action {
+                label: root.transfer.progress-toggle; ink: root.ink; elide: true;
+                activated => { root.request(DesktopSettingsAction.toggle-update-progress, false, ""); }
+            }
+            if root.transfer.install != "": Action {
+                label: root.transfer.install; ink: root.ink; primary: true; elide: true;
+                enabled: !root.transfer.busy;
+                activated => { root.request(DesktopSettingsAction.install-update, false, ""); }
+            }
+            if root.transfer.confirm != "": HorizontalLayout {
+                spacing: SharedDesign.sp-2;
+                for index in 2: Action {
+                    property <bool> confirm: (root.rtl ? 1 - index : index) == 1;
+                    label: self.confirm ? root.transfer.confirm : root.transfer.cancel;
+                    ink: root.ink; primary: self.confirm; elide: true; horizontal-stretch: 1;
+                    enabled: !root.transfer.busy;
+                    activated => { root.request(self.confirm ? DesktopSettingsAction.confirm-install : DesktopSettingsAction.cancel-install, false, ""); }
+                }
+            }
+            if root.transfer.clear-handoff != "": Action {
+                label: root.transfer.clear-handoff; ink: root.ink; elide: true; enabled: !root.transfer.busy;
+                activated => { root.request(DesktopSettingsAction.clear-manual-handoff, false, ""); }
+            }
+            if root.transfer.releases != "": Action {
+                label: root.transfer.releases; ink: root.ink; elide: true; enabled: !root.transfer.busy;
+                activated => { root.request(DesktopSettingsAction.update-releases, false, ""); }
+            }
+            if root.release-notes-label != "": Action {
+                label: root.release-notes-label; ink: root.ink; elide: true;
+                accessible-expanded: root.show-release-notes;
+                activated => { root.show-release-notes = !root.show-release-notes; }
+            }
+            if root.release-notes-label != "" && root.show-release-notes: Text {
+                text: root.transfer.release-notes;
+                color: root.ink.fg-dim;
+                font-size: 12px;
+                min-width: 0px;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+    }
+    SurfaceCard {
+        height: update-content.preferred-height;
+        ink: root.ink;
+        update-content := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            if !root.preferences.ready: PreferenceCopy { label: root.preferences.unavailable; ink: root.ink; rtl: root.rtl; }
+            for item in root.preferences.update-choices: SwitchSetting {
+                item: item;
+                ink: root.ink;
+                rtl: root.rtl;
+                enabled: root.preferences.ready && !root.preferences.busy;
+                requested(enabled) => { root.request(item.action, enabled, ""); }
+            }
+            if root.preferences.ready: HorizontalLayout {
+                min-height: 36px;
+                spacing: SharedDesign.sp-2;
+                if !root.rtl: PreferenceCopy { label: root.preferences.channel-label; ink: root.ink; rtl: root.rtl; }
+                SavedChoice {
+                    min-width: 90px;
+                    max-width: 180px;
+                    horizontal-stretch: 1;
+                    model: root.preferences.channels;
+                    saved: root.preferences.channel;
+                    accessible-label: root.preferences.channel-label;
+                    enabled: !root.preferences.busy;
+                    requested(index) => { root.request(DesktopSettingsAction.update-channel, index == 1, ""); }
+                }
+                if root.rtl: PreferenceCopy { label: root.preferences.channel-label; ink: root.ink; rtl: root.rtl; }
+            }
+            if root.preferences.feedback != "": Feedback { text: root.preferences.feedback; ink: root.ink; rtl: root.rtl; }
+        }
+    }
+    if root.transfer.core.title != "": CoreInfoCard {
+        info: root.transfer.core;
+        rtl: root.rtl;
+        ink: root.ink;
+        reinstall-enabled: reinstall-current.enabled;
+        update-enabled: check-update.enabled;
+        show-reinstall => { root.show-app-actions(); reinstall-current.focus(); }
+        show-update => { root.show-app-actions(); check-update.focus(); }
+        copy => { root.request(DesktopSettingsAction.copy-core-diagnostics, false, ""); }
+    }
+    VerticalLayout {
+        spacing: SharedDesign.sp-2;
+        check-update := Action {
+            label: root.preferences.check-update;
+            ink: root.ink;
+            elide: true;
+            enabled: root.check-enabled;
+            activated => { root.check-update(); }
+        }
+        reinstall-current := Action {
+            label: root.preferences.reinstall-current;
+            accessible-description: root.preferences.reinstall-tip;
+            ink: root.ink;
+            elide: true;
+            enabled: root.check-enabled && !root.transfer.download-active;
+            activated => { root.request(DesktopSettingsAction.redownload-current, false, ""); }
+        }
+    }
+}
+
+export component DesktopAboutLinks inherits VerticalLayout {
+    in property <string> update-feedback;
+    in property <DesktopSettingsModel> preferences;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    callback request(DesktopSettingsAction, bool, string);
+    spacing: SharedDesign.sp-2;
+    alignment: start;
+    PreferenceCopy {
+        label: root.preferences.version;
+        detail: root.preferences.about-intro;
+        ink: root.ink;
+        rtl: root.rtl;
+    }
+    for item in root.preferences.about-links: Action {
+        label: item.label;
+        ink: root.ink;
+        elide: true;
+        enabled: !root.preferences.busy;
+        activated => { root.request(item.action, false, ""); }
+    }
+    PreferenceCopy { label: root.preferences.about-privacy; ink: root.ink; rtl: root.rtl; }
+    SurfaceCard {
+        height: removal.preferred-height;
+        ink: root.ink;
+        removal := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            PreferenceCopy {
+                label: root.preferences.uninstall.title;
+                detail: root.preferences.uninstall.description;
+                ink: root.ink;
+                rtl: root.rtl;
+            }
+            Action {
+                label: root.preferences.uninstall.action;
+                ink: root.ink;
+                primary: root.preferences.uninstall.armed;
+                horizontal-stretch: 1;
+                elide: true;
+                enabled: !root.preferences.busy && !root.preferences.uninstall.busy;
+                activated => { root.request(DesktopSettingsAction.uninstall, false, ""); }
+            }
+            if root.preferences.uninstall.feedback != "": Feedback {
+                text: root.preferences.uninstall.feedback;
+                ink: root.ink;
+                rtl: root.rtl;
+            }
+            if root.preferences.uninstall.verdict != "": PreferenceCopy {
+                label: root.preferences.uninstall.verdict;
+                ink: root.ink;
+                rtl: root.rtl;
+            }
+            for step in root.preferences.uninstall.steps: VerticalLayout {
+                spacing: 2px;
+                Text {
+                    text: step.status;
+                    color: step.tone == 2 ? root.ink.warn : step.tone == 1 ? root.ink.ok : root.ink.fg-dim;
+                    horizontal-alignment: root.rtl ? right : left;
+                    wrap: word-wrap;
+                }
+                PreferenceCopy { label: step.name; detail: step.detail; ink: root.ink; rtl: root.rtl; }
+            }
+            if root.preferences.uninstall.exit-hint != "": Feedback {
+                text: root.preferences.uninstall.exit-hint;
+                ink: root.ink;
+                rtl: root.rtl;
+            }
+        }
+    }
+    if root.update-feedback != "": Feedback {
+        text: root.update-feedback;
+        ink: root.ink;
+        color: root.ink.fg-dim;
+        rtl: root.rtl;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+    if root.preferences.feedback != "": Feedback { text: root.preferences.feedback; ink: root.ink; rtl: root.rtl; }
+}

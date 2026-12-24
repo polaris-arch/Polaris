@@ -1,0 +1,178 @@
+import { ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { Action } from "application-pages.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export enum VpnAuthAction { submit, cancel, browser, toggle-qr, copy-auth-url }
+export enum VpnAuthInputKind { text, secret, lines, choice }
+
+export struct VpnAuthField {
+    label: string,
+    value: string,
+    kind: VpnAuthInputKind,
+    options: [string],
+    option-values: [string],
+    selected: int,
+}
+
+export struct VpnAuthModel {
+    ticket: string,
+    title: string,
+    banner: string,
+    message: string,
+    help: string,
+    feedback: string,
+    fields: [VpnAuthField],
+    can-submit: bool,
+    can-cancel: bool,
+    busy: bool,
+    cancel: string,
+    submit: string,
+    browser: string,
+    qr-action: string,
+    qr-copy: string,
+    qr-label: string,
+    qr-image: image,
+    qr-visible: bool,
+    qr-feedback: string,
+}
+
+component AuthText inherits Text {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    color: root.ink.fg;
+    horizontal-alignment: root.rtl ? right : left;
+    wrap: word-wrap;
+    font-size: 13px * root.text-scale;
+}
+
+export component VpnAuthPanel inherits SurfaceCard {
+    in property <VpnAuthModel> data;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback edited(string, int, string);
+    callback requested(string, VpnAuthAction);
+    accessible-role: groupbox;
+    accessible-label: root.data.title;
+    preferred-height: content.preferred-height;
+    clip: true;
+
+    changed data => {
+        if root.data.ticket != "" && !focus.has-focus && !root.data.busy {
+            focus.focus();
+        }
+    }
+
+    focus := FocusScope {
+        forward-focus: close-button;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.requested(root.data.ticket, VpnAuthAction.cancel);
+                return accept;
+            }
+            return reject;
+        }
+        Flickable {
+            content-width: self.width;
+            content-height: max(self.height, content.preferred-height);
+            interactive: self.height < self.content-height;
+            content := VerticalLayout {
+                width: parent.width;
+                alignment: start;
+                padding: SharedDesign.sp-3;
+                spacing: SharedDesign.sp-2;
+                AuthText {
+                    text: root.data.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    font-size: 17px * root.text-scale;
+                }
+                if root.data.banner != "": AuthText {
+                    text: root.data.banner; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                if root.data.message != "": AuthText {
+                    text: root.data.message; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                if root.data.help != "": AuthText {
+                    text: root.data.help; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                if root.data.feedback != "": AuthText {
+                    text: root.data.feedback; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    color: root.ink.warn;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                }
+                for field[index] in root.data.fields: VerticalLayout {
+                    spacing: 4px;
+                    AuthText {
+                        text: field.label; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    }
+                    if field.kind == VpnAuthInputKind.text || field.kind == VpnAuthInputKind.secret: LineEdit {
+                        text: field.value;
+                        accessible-label: field.label;
+                        enabled: !root.data.busy;
+                        input-type: field.kind == VpnAuthInputKind.secret ? InputType.password : InputType.text;
+                        edited(value) => { root.edited(root.data.ticket, index, value); }
+                    }
+                    if field.kind == VpnAuthInputKind.lines: TextEdit {
+                        text: field.value;
+                        accessible-label: field.label;
+                        enabled: !root.data.busy;
+                        height: 60px * root.text-scale;
+                        edited => { root.edited(root.data.ticket, index, self.text); }
+                    }
+                    if field.kind == VpnAuthInputKind.choice: ComboBox {
+                        model: field.options;
+                        current-index: field.selected;
+                        accessible-label: field.label;
+                        enabled: !root.data.busy;
+                        selected => {
+                            if self.current-index >= 0 && self.current-index < field.option-values.length {
+                                root.edited(root.data.ticket, index, field.option-values[self.current-index]);
+                            }
+                        }
+                    }
+                }
+                if root.data.browser != "": Action {
+                    ink: root.ink; text-scale: root.text-scale;
+                    label: root.data.browser; enabled: !root.data.busy; elide: true;
+                    activated => { root.requested(root.data.ticket, VpnAuthAction.browser); }
+                }
+                if root.data.qr-action != "": Action {
+                    ink: root.ink; text-scale: root.text-scale;
+                    label: root.data.qr-action; enabled: !root.data.busy; elide: true;
+                    activated => { root.requested(root.data.ticket, VpnAuthAction.toggle-qr); }
+                }
+                if root.data.qr-visible: VerticalLayout {
+                    spacing: SharedDesign.sp-2;
+                    Image {
+                        width: min(parent.width, 224px * root.text-scale);
+                        height: self.width;
+                        horizontal-alignment: center;
+                        source: root.data.qr-image;
+                        image-rendering: pixelated;
+                        accessible-role: image;
+                        accessible-label: root.data.qr-label;
+                    }
+                    Action {
+                        ink: root.ink; text-scale: root.text-scale;
+                        label: root.data.qr-copy; enabled: !root.data.busy; elide: true;
+                        activated => { root.requested(root.data.ticket, VpnAuthAction.copy-auth-url); }
+                    }
+                }
+                if root.data.qr-feedback != "": AuthText {
+                    text: root.data.qr-feedback; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                if root.data.can-submit: Action {
+                    ink: root.ink; text-scale: root.text-scale;
+                    label: root.data.submit; enabled: !root.data.busy; primary: true; elide: true;
+                    activated => { root.requested(root.data.ticket, VpnAuthAction.submit); }
+                }
+                close-button := Action {
+                    ink: root.ink; text-scale: root.text-scale;
+                    label: root.data.cancel; enabled: root.data.can-cancel; elide: true;
+                    activated => { root.requested(root.data.ticket, VpnAuthAction.cancel); }
+                }
+            }
+        }
+    }
+}

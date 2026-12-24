@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { coreIdentityId, canonicalCoreIdentity, selectedCoreManifest, writeSelectedCoreManifest, verifySelectedCoreManifest } from './lib/core-identity.mjs';
 
 const sourceText = path => readFileSync(new URL(path, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-const buildEntry = sourceText('../src-tauri/build.rs');
+const buildEntry = sourceText('../app/build.rs');
 const buildSource = sourceText('../crates/core-supervisor/build/selected_core.rs');
 // Keep offsets/newlines while excluding Rust comments and literal contents from
 // declaration/call evidence. This is lexical masking, not cfg or flow analysis.

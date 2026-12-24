@@ -1,0 +1,292 @@
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+import { Action, SavedSwitch } from "application-pages.slint";
+
+export enum BackupAction {
+    pick, pick-previous, export-file, toggle-all, review, confirm, cancel,
+    request-leave, confirm-discard, leave, toggle-system-backup,
+}
+
+export struct BackupChoiceRow {
+    id: string,
+    label: string,
+    detail: string,
+    selected: bool,
+    available: bool,
+}
+
+export struct BackupCopy {
+    title: string,
+    intro: string,
+    select-all: string,
+    export-button: string,
+    import-button: string,
+    previous-action: string,
+    drop-hint: string,
+    restore: string,
+    confirm-title: string,
+    discard-title: string,
+    discard-message: string,
+    discard-button: string,
+    cancel: string,
+    busy: string,
+    system-group: string,
+    system-title: string,
+    system-description: string,
+}
+
+export struct SystemBackupModel {
+    visible: bool,
+    available: bool,
+    pending: bool,
+    checked: bool,
+    error: string,
+}
+
+export struct BackupModel {
+    choices: [BackupChoiceRow],
+    preview: bool,
+    confirming: bool,
+    discarding: bool,
+    leave-after-discard: bool,
+    previous-available: bool,
+    previous-notice: string,
+    busy: bool,
+    all-selected: bool,
+    can-submit: bool,
+    file-caption: string,
+    warning: string,
+    confirmation-scope: string,
+    feedback: string,
+    failed: bool,
+    system-backup: SystemBackupModel,
+}
+
+component BackupChoice inherits Rectangle {
+    in property <BackupChoiceRow> choice-data;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    in property <bool> enabled;
+    in property <bool> mixed;
+    callback toggled;
+    height: max(44px, choice-label.preferred-height + 12px);
+    border-radius: SharedDesign.r-sm;
+    border-width: key-focus.has-focus ? 1px : 0px;
+    border-color: root.ink.flow;
+    accessible-role: checkbox;
+    accessible-label: root.choice-data.label;
+    accessible-description: root.choice-data.detail;
+    accessible-checkable: true;
+    accessible-checked: root.choice-data.selected;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.toggled(); } }
+
+    HorizontalLayout {
+        padding-left: SharedDesign.sp-2;
+        padding-right: SharedDesign.sp-2;
+        spacing: SharedDesign.sp-2;
+        if !root.rtl: Text {
+            text: root.mixed ? "−" : root.choice-data.selected ? "✓" : "□";
+            color: root.enabled ? root.ink.flow : root.ink.fg-dim;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        choice-label := VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.choice-data.label;
+                color: root.enabled ? root.ink.fg : root.ink.fg-dim;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+                font-size: 13px * root.text-scale;
+                accessible-role: none;
+            }
+            if root.choice-data.detail != "": Text {
+                text: root.choice-data.detail;
+                color: root.ink.fg-dim;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+                font-size: 12px * root.text-scale;
+                accessible-role: none;
+            }
+        }
+        if root.rtl: Text {
+            text: root.mixed ? "−" : root.choice-data.selected ? "✓" : "□";
+            color: root.enabled ? root.ink.flow : root.ink.fg-dim;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { key-focus.focus(); root.toggled(); }
+    }
+    key-focus := FocusScope {
+        width: 0px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                root.toggled();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+export component BackupSettings inherits VerticalLayout {
+    in property <BackupCopy> copy;
+    in property <BackupModel> data;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback requested(BackupAction);
+    callback toggled(string);
+
+    spacing: SharedDesign.sp-3;
+    alignment: start;
+    SurfaceCard {
+        ink: root.ink;
+        height: body.preferred-height;
+        body := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            Text {
+                text: root.data.discarding ? root.copy.discard-title
+                    : root.data.confirming ? root.copy.confirm-title
+                    : root.data.preview ? root.data.file-caption : root.copy.intro;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+                color: root.ink.fg;
+                font-size: 14px * root.text-scale;
+            }
+            if root.data.discarding || root.data.warning != "": Text {
+                text: root.data.discarding ? root.copy.discard-message : root.data.warning;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+                color: root.ink.warn;
+                font-size: 13px * root.text-scale;
+            }
+            if !root.data.preview && root.data.previous-notice != "": Text {
+                text: root.data.previous-notice;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+                color: root.ink.fg;
+                font-size: 13px * root.text-scale;
+            }
+            if root.data.confirming: Text {
+                text: root.data.confirmation-scope;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+                color: root.ink.fg;
+                font-size: 13px * root.text-scale;
+            }
+            if !root.data.preview: BackupChoice {
+                choice-data: { label: root.copy.select-all, selected: root.data.all-selected };
+                mixed: root.data.can-submit && !root.data.all-selected;
+                ink: root.ink;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+                enabled: !root.data.busy;
+                toggled => { root.requested(BackupAction.toggle-all); }
+            }
+            if !root.data.confirming && !root.data.discarding: VerticalLayout {
+                spacing: 2px;
+                for choice in root.data.choices: BackupChoice {
+                    choice-data: choice;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                    enabled: choice.available && !root.data.busy;
+                    toggled => { root.toggled(choice.id); }
+                }
+            }
+            if root.data.busy || root.data.feedback != "": Text {
+                text: root.data.busy ? root.copy.busy : root.data.feedback;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+                color: root.data.failed && !root.data.busy ? root.ink.warn : root.ink.fg;
+                font-size: 13px * root.text-scale;
+            }
+            Action {
+                label: root.data.discarding ? root.copy.discard-button
+                    : root.data.preview ? root.copy.restore : root.copy.export-button;
+                ink: root.ink;
+                text-scale: root.text-scale;
+                primary: true;
+                elide: true;
+                enabled: (root.data.discarding || root.data.can-submit) && !root.data.busy;
+                activated => {
+                    root.requested(root.data.discarding ? BackupAction.confirm-discard
+                        : !root.data.preview ? BackupAction.export-file
+                        : root.data.confirming ? BackupAction.confirm : BackupAction.review);
+                }
+            }
+            Action {
+                label: root.data.preview ? root.copy.cancel
+                    : root.copy.drop-hint != "" ? root.copy.drop-hint : root.copy.import-button;
+                ink: root.ink;
+                text-scale: root.text-scale;
+                enabled: !root.data.busy;
+                activated => {
+                    root.requested(root.data.preview ? BackupAction.cancel : BackupAction.pick);
+                }
+            }
+            if !root.data.preview && root.data.previous-available: Action {
+                label: root.copy.previous-action;
+                ink: root.ink;
+                text-scale: root.text-scale;
+                elide: true;
+                enabled: !root.data.busy;
+                activated => { root.requested(BackupAction.pick-previous); }
+            }
+        }
+    }
+    if root.data.system-backup.visible && !root.data.preview: SurfaceCard {
+        ink: root.ink;
+        height: system-body.preferred-height;
+        system-body := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            Text {
+                text: root.copy.system-group;
+                color: root.ink.fg;
+                font-size: 14px * root.text-scale;
+                horizontal-alignment: root.rtl ? right : left;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.copy.system-title;
+                color: root.ink.fg;
+                font-size: 13px * root.text-scale;
+                horizontal-alignment: root.rtl ? right : left;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.copy.system-description;
+                color: root.ink.fg-dim;
+                font-size: 13px * root.text-scale;
+                horizontal-alignment: root.rtl ? right : left;
+                wrap: word-wrap;
+            }
+            if root.data.system-backup.available: HorizontalLayout {
+                alignment: root.rtl ? start : end;
+                SavedSwitch {
+                    saved: root.data.system-backup.checked;
+                    accessible-label: root.copy.system-title;
+                    enabled: !root.data.busy && !root.data.system-backup.pending;
+                    requested => { root.requested(BackupAction.toggle-system-backup); }
+                }
+            }
+            if root.data.system-backup.pending || root.data.system-backup.error != "": Text {
+                text: root.data.system-backup.pending ? root.copy.busy : root.data.system-backup.error;
+                color: root.data.system-backup.pending ? root.ink.fg-dim : root.ink.warn;
+                font-size: 13px * root.text-scale;
+                horizontal-alignment: root.rtl ? right : left;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

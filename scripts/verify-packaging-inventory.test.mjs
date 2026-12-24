@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, before, after } from 'node:test';
-import { copyPackagingSource, writeFormalAssets } from './lib/formal-package-fixtures.mjs';
+import { copyPackagingSource, fixtureTar, writeFormalAssets } from './lib/formal-package-fixtures.mjs';
 import { cronetFixture, fixtureContract, fixtureManifest } from './lib/cronet-payload.test.mjs';
 import { assetNames } from './release-assets.mjs';
 import { selectedCoreManifest } from './lib/core-identity.mjs';
@@ -20,7 +20,7 @@ before(() => {
   verifier = join(cleanRepo, 'scripts/verify-packaging.mjs');
 });
 after(() => { if (cleanRepo) rmSync(cleanRepo, { recursive: true, force: true }); });
-const count = Number(readFileSync(join(repo, 'src-tauri/build.rs'), 'utf8')
+const count = Number(readFileSync(join(repo, 'app/build.rs'), 'utf8')
   .match(/^const EXPECTED_SRS_COUNT: usize = (\d+);$/m)?.[1]);
 assert.ok(count > 0, 'fixture count must come from the actual build source');
 
@@ -31,7 +31,7 @@ function fixture(t, label, extra = [], mutate = () => {}, selectionRepo = repo) 
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const core = { linux: 'linux', windows: 'win', 'macos-x64': 'mac-x64', 'macos-arm64': 'mac-arm64' }[label];
   const suffix = label === 'windows' ? '.exe' : '';
-  const manifest = JSON.parse(readFileSync(join(selectionRepo, 'src-tauri/core-manifest.json')));
+  const manifest = JSON.parse(readFileSync(join(selectionRepo, 'app/core-manifest.json')));
   const release = loadReleaseContract(selectionRepo, manifest);
   const legalMembers = releasePayloadMembers(release, core);
   const members = [
@@ -62,13 +62,27 @@ function fixture(t, label, extra = [], mutate = () => {}, selectionRepo = repo) 
 }
 const cleaner = '_up_/resources/win/polaris-helper-setup.exe';
 
-test('actual Windows configuration gate requires explicit unique resources and a bounded single-link configuration', (t) => {
+for (const label of ['macos-arm64', 'macos-x64']) {
+  test(`actual ${label} inventory requires an exact InfoPlist member for every locale`, t => {
+    const members = ['en', 'zh-Hans', 'zh-Hant', 'ru', 'fa'].map(locale => `${locale}.lproj/InfoPlist.strings`);
+    const accepted = fixture(t, label, members);
+    assert.equal(accepted.code, 0, accepted.output);
+    assert.match(accepted.output, /macos-localized-info-plist:zh-Hant=1/);
+
+    const rejected = fixture(t, label, members.map(member => member.replace('zh-Hant.lproj/', 'zh-SG.lproj/')));
+    assert.equal(rejected.code, 1, rejected.output);
+    assert.match(rejected.output, /macos-localized-info-plist:zh-Hant.*实为 0 份/);
+    assert.match(rejected.output, /zh-SG\.lproj\/InfoPlist\.strings/);
+  });
+}
+
+test('product configuration binds common resources and the Windows matrix leg', (t) => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'polaris-windows-package-conf-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   copyPackagingSource(repo, root);
   mkdirSync(join(root, '.github/workflows'), { recursive: true });
   cpSync(join(repo, '.github/workflows/package.yml'), join(root, '.github/workflows/package.yml'));
-  const config = join(root, 'src-tauri/tauri.windows.conf.json');
+  const config = join(root, 'app/product.json');
   const original = readFileSync(config, 'utf8');
   const template = JSON.parse(original);
   const resources = template.bundle.resources;
@@ -84,43 +98,54 @@ test('actual Windows configuration gate requires explicit unique resources and a
     if (typeof error === 'string') assert.ok(result.output.includes(error), result.output);
     else assert.match(result.output, error);
   };
-  assert.doesNotMatch(run().output, /Windows 发布资源|单链接文件|spawnSync python/);
-  for (const entry of ['core-manifest.json', '../resources/win/', '../resources/dashboard/', '../resources/data/']) {
-    template.bundle.resources = resources.filter(name => name !== entry);
-    writeFileSync(config, JSON.stringify(template));
-    reject(`Windows 发布资源缺少 '${entry}'`);
+  assert.doesNotMatch(run().output, /产品资源缺少|公共资源缺少|单链接文件|core_dir/);
+  const changed = (resources) => JSON.stringify({ ...template, bundle: { ...template.bundle, resources } });
+  for (const entry of ['core-manifest.json', '../resources/dashboard/', '../resources/data/']) {
+    writeFileSync(config, changed(resources.filter((name) => name !== entry)));
+    reject("公共资源缺少 '" + entry + "'");
   }
-  for (const entry of ['../resources/win/', '../resources/win/*', '../../outside', 'relative', 7]) {
-    template.bundle.resources = [...resources, entry];
-    writeFileSync(config, JSON.stringify(template));
-    reject(/Windows 发布资源必须是显式且唯一的映射/);
+  for (const entry of ['../resources/win/', '../resources/mac-x64/sing-box', '../resources/']) {
+    writeFileSync(config, changed([...resources, entry]));
+    reject(/公共 bundle\.resources 不得含平台内核/);
+  }
+  for (const entry of ['../resources/dashboard', '../resources/win/*', '../../outside', 'relative', 7]) {
+    writeFileSync(config, changed([...resources, entry]));
+    reject(/bundle\.resources 必须是显式且唯一的映射/);
   }
   writeFileSync(config, original);
+
+  const workflow = join(root, '.github/workflows/package.yml');
+  const matrix = readFileSync(workflow, 'utf8');
+  const windowsCore = /"core_dir"\s*:\s*"win"/;
+  assert.match(matrix, windowsCore);
+  writeFileSync(workflow, matrix.replace(windowsCore, '"core_dir":"linux"'));
+  reject(/matrix 腿 'windows' 的 core_dir 应为 'win'/);
+  writeFileSync(workflow, matrix);
   if (process.platform !== 'win32') {
     truncateSync(config, 512 * 1024 ** 2 + 1);
-    reject(/Windows 发布配置必须是大小受限的单链接文件/);
+    reject(/产品配置必须是大小受限的单链接文件/);
     writeFileSync(config, original);
   }
   const hardLink = join(root, 'hardlink');
   linkSync(config, hardLink);
-  reject(/Windows 发布配置必须是大小受限的单链接文件/);
+  reject(/产品配置必须是大小受限的单链接文件/);
   if (process.platform !== 'win32') {
     rmSync(config);
     symlinkSync(hardLink, config);
-    reject(/Non-regular release path: .*tauri.windows.conf.json/);
+    reject(/Non-regular release path: .*product\.json/);
     rmSync(config);
     renameSync(hardLink, config);
   } else {
     rmSync(hardLink);
   }
-  const directory = join(root, 'src-tauri'), moved = join(root, 'redirected');
+  const directory = join(root, 'app'), moved = join(root, 'redirected');
   renameSync(directory, moved);
   if (process.platform === 'win32') {
     symlinkSync(moved, directory, 'junction');
-    reject(/Windows package configuration contains a reparse point: .*src-tauri/);
+    reject(/Windows package configuration contains a reparse point: .*app/);
   } else {
     symlinkSync(moved, directory, 'dir');
-    reject(/Linked release ancestor: .*src-tauri/);
+    reject(/Linked release ancestor: .*app/);
   }
 });
 
@@ -162,10 +187,10 @@ function windowsPayloadFixture(t, options = {}) {
   const root = mkdtempSync(join(tmpdir(), 'polaris-cronet-payload-cli-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   cpSync(join(repo, 'scripts'), join(root, 'scripts'), { recursive: true, filter: (p) => !p.includes('node_modules') });
-  mkdirSync(join(root, 'src-tauri'));
+  mkdirSync(join(root, 'app'));
   const bytes = cronetFixture('win', options);
   const manifest = fixtureManifest(root, fixtureContract(bytes));
-  writeFileSync(join(root, 'src-tauri/core-manifest.json'), JSON.stringify(manifest));
+  writeFileSync(join(root, 'app/core-manifest.json'), JSON.stringify(manifest));
   const source = join(root, 'resources/win'), staging = join(root, 'staging/_up_/resources/win');
   mkdirSync(source, { recursive: true }); mkdirSync(staging, { recursive: true });
   for (const name of ['sing-box.exe', 'polaris-helper.exe', 'polaris-helper-setup.exe', 'libcronet.dll']) {
@@ -265,7 +290,7 @@ test('separate directory aliases are enumerated rather than globally deduplicate
 function linuxAssetFixture(t, extraDepth = 0) {
   const root = mkdtempSync(join(tmpdir(), 'polaris-linux-assets-depth-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const version = JSON.parse(readFileSync(join(repo, 'src-tauri/tauri.conf.json'), 'utf8')).version;
+  const version = JSON.parse(readFileSync(join(repo, 'app/product.json'), 'utf8')).version;
   for (const name of assetNames(version, 'linux')) {
     const target = join(root, name.endsWith('.deb') ? 'deb' : 'appimage', name);
     mkdirSync(dirname(target), { recursive: true });
@@ -326,9 +351,48 @@ for (const label of ['linux','windows','macos-x64','macos-arm64']) test(`actual 
   });
   assert.equal(r.code,1,r.output);assert.match(r.output,/LocalDevelopmentSelection executable/);
 });
+test('actual Linux release asset gate requires the directly installed DEB executable',
+  { skip: process.platform !== 'linux' }, t => {
+    const root = mkdtempSync(join(tmpdir(), 'polaris-deb-installed-executable-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const version = JSON.parse(readFileSync(join(cleanRepo, 'app/product.json'))).version;
+    const names = assetNames(version, 'linux');
+    writeFormalAssets(root, names);
+    const deb = join(root, names.find(name => name.endsWith('.deb')));
+    const work = mkdtempSync(join(tmpdir(), 'polaris-deb-installed-tar-'));
+    t.after(() => rmSync(work, { recursive: true, force: true }));
+    writeFileSync(join(work, 'debian-binary'), '2.0\n');
+    const control = 'Package: polaris-fixture\nVersion: 1.0\nArchitecture: amd64\nMaintainer: fixture\nDescription: inert artifact\n';
+    writeFileSync(join(work, 'control.tar.gz'), fixtureTar([{ name: 'control', data: control }]));
+    const main = 'usr/bin/polaris', other = 'opt/polaris/polaris';
+    const ordinary = { data: 'inert App executable', mode: 0o755 };
+    const helper = { name: 'usr/lib/Polaris/_up_/resources/linux/polaris-helper', data: 'inert Helper', mode: 0o755 };
+    for (const [rows, error] of [
+      [[{ name: main, ...ordinary }], null],
+      [[{ name: other, ...ordinary }], /formal DEB missing \/usr\/bin\/polaris/],
+      [[{ name: 'usr/bin/Polaris', ...ordinary }], /formal DEB missing \/usr\/bin\/polaris/],
+      [[{ name: other, ...ordinary }, { name: main, type: 'SymbolicLink', linkpath: '../../' + other }],
+        /must not be an archive link/],
+      [[{ name: other, ...ordinary }, { name: main, type: 'Link', linkpath: other }],
+        /must not be an archive link/],
+      [[{ name: main, ...ordinary, mode: 0o644 }], /must be non-empty and executable/],
+      [[{ name: main, ...ordinary, data: '' }], /must be non-empty and executable/],
+    ]) {
+      rmSync(deb);
+      writeFileSync(join(work, 'data.tar.gz'), fixtureTar([...rows, helper]));
+      execFileSync('ar', ['rcs', deb, 'debian-binary', 'control.tar.gz', 'data.tar.gz'], { cwd: work });
+      const result = spawnSync(process.execPath, [verifier, 'assets', '--label', 'linux', '--dir', root],
+        { encoding: 'utf8' });
+      assert.ifError(result.error);
+      const output = result.stdout + result.stderr;
+      assert.equal(result.status, error ? 1 : 0, output);
+      if (error) assert.match(output, error);
+    }
+  });
+
 test('actual Linux assets entry rejects compressed Local App despite clean ROOT and recomputed whole-file SHA',{ skip: process.platform !== 'linux' },t=>{
   const root=mkdtempSync(join(tmpdir(),'local-object-assets-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
-  const version=JSON.parse(readFileSync(join(cleanRepo,'src-tauri/tauri.conf.json'))).version;
+  const version=JSON.parse(readFileSync(join(cleanRepo,'app/product.json'))).version;
   const names=assetNames(version,'linux');writeFormalAssets(root,names);
   // Replace the actual App in a real deb, preserving complete inert Formal Helper resources.
   const deb = join(root, names.find(n => n.endsWith('.deb')));

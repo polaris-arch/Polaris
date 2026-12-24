@@ -1,0 +1,143 @@
+import { Palette as NativePalette } from "std-widgets.slint";
+import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+import { SlintAttribution } from "../design-system/slint-attribution.slint";
+import { Action } from "application-pages.slint";
+
+export enum AboutLink { releases, issues, license, notice }
+
+export struct AboutLinkRow {
+    link: AboutLink,
+    label: string,
+    enabled: bool,
+    error: string,
+}
+
+export struct AboutMobileCopy {
+    version: string,
+    intro: string,
+    privacy: string,
+    uninstall-note: string,
+    license-details: [string],
+}
+
+export component AboutSettings inherits VerticalLayout {
+    in property <Labels> labels;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    in property <AboutMobileCopy> mobile-copy;
+    in property <[AboutLinkRow]> mobile-links;
+    callback link-requested(AboutLink);
+    // Build-selected identity, not a claim about the installed or running binary.
+    in property <string> bundled-core;
+    spacing: SharedDesign.sp-3;
+    alignment: start;
+    SurfaceCard {
+        ink: root.ink;
+        height: identity.preferred-height;
+        identity := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    width: 64px;
+                    height: self.width;
+                    source: @image-url("../../../assets/branding/polaris-logo.svg");
+                    accessible-role: none;
+                }
+            }
+            Text {
+                text: root.labels.about-tagline;
+                color: root.ink.fg;
+                vertical-alignment: center;
+                horizontal-alignment: root.rtl ? right : left;
+                font-size: 15px * root.text-scale;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            if root.mobile-copy.version != "": Text {
+                text: root.mobile-copy.version;
+                color: root.ink.fg-dim;
+                horizontal-alignment: root.rtl ? right : left;
+                font-size: 13px * root.text-scale;
+                font-family: "monospace";
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            Text {
+                text: root.labels.about-core + " · " + root.labels.about-core-bundled + ": "
+                    + (root.bundled-core != "" ? root.bundled-core : "—");
+                color: root.ink.fg-dim;
+                vertical-alignment: center;
+                horizontal-alignment: root.rtl ? right : left;
+                font-size: 13px * root.text-scale;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+    }
+    if root.mobile-copy.version != "": VerticalLayout {
+        spacing: SharedDesign.sp-2;
+        for detail in [root.mobile-copy.intro, root.mobile-copy.privacy, root.mobile-copy.uninstall-note]: Text {
+            text: detail;
+            color: root.ink.fg-dim;
+            font-size: 13px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+        }
+    }
+    HorizontalLayout {
+        alignment: root.rtl ? end : start;
+        Rectangle {
+            height: 116px;
+            width: 280px;
+            border-radius: SharedDesign.r-lg;
+            border-color: root.ink.line;
+            border-width: 1px;
+            // The upstream widget chooses its artwork using the native theme.
+            // Keep its small surface in that theme even with an app override.
+            background: NativePalette.background;
+            SlintAttribution {}
+        }
+    }
+    if root.mobile-links.length > 0: VerticalLayout {
+        spacing: SharedDesign.sp-2;
+        for row in root.mobile-links: VerticalLayout {
+            spacing: SharedDesign.sp-2;
+            if row.link == AboutLink.license: VerticalLayout {
+                spacing: SharedDesign.sp-2;
+                for detail in root.mobile-copy.license-details: Text {
+                    text: detail;
+                    color: root.ink.fg-dim;
+                    font-size: 13px * root.text-scale;
+                    horizontal-alignment: root.rtl ? right : left;
+                    wrap: word-wrap;
+                }
+            }
+            Action {
+                label: row.label;
+                ink: root.ink;
+                enabled: row.enabled;
+                text-scale: root.text-scale;
+                height: max(44px, 44px * root.text-scale);
+                min-width: 0px;
+                elide: true;
+                activated => { root.link-requested(row.link); }
+            }
+            if row.error != "": Text {
+                text: row.error;
+                color: root.ink.warn;
+                font-size: 13px * root.text-scale;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+    }
+}

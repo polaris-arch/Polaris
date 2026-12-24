@@ -1,7 +1,7 @@
 //! 分享链接解析单测。
 //!
 //! 覆盖：各 scheme 特征 + transport 别名全表 + 裸 IPv6 歧义边界 + 脏输入容错分层 +
-//! 前后端 scheme 白名单同源。断言全部锁**事故形态**（issue #263 / #191 / K3-1），
+//! 协议前缀识别。断言全部锁**事故形态**（issue #263 / #191 / K3-1），
 //! 不做「跑通即可」的形式覆盖。
 
 use super::*;
@@ -32,44 +32,7 @@ fn parse_err(url: &str) -> String {
 
 const U: &str = "11111111-1111-1111-1111-111111111111";
 
-// ── 前后端 scheme 白名单同源（issue #191）──────────────────────────────────────
-
-#[test]
-fn scheme_whitelist_matches_frontend() {
-    // 前后端各持一份白名单 → naive:// 曾仅后端支持、前端漏列（issue #191）。
-    // Rust 无法 import TS 常量，故以此测试跨语言对差：任一侧增删 scheme 而另一侧未跟 → 红。
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../ui/src/domain/protocol-url-schemes.ts"
-    );
-    let src = std::fs::read_to_string(path)
-        .unwrap_or_else(|e| panic!("读不到前端白名单单一真值 {path}: {e}（文件移动请同步本测试）"));
-
-    // 剥行注释后截取 SUPPORTED_URL_SCHEMES = [ ... ] 段，抽单引号 token。
-    let no_comments: String = src
-        .lines()
-        .map(|l| l.split("//").next().unwrap_or(""))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let start = no_comments
-        .find("SUPPORTED_URL_SCHEMES")
-        .and_then(|i| no_comments[i..].find('[').map(|j| i + j + 1))
-        .expect("前端白名单数组起始未找到");
-    let end = start
-        + no_comments[start..]
-            .find(']')
-            .expect("前端白名单数组结束未找到");
-    let front: Vec<&str> = no_comments[start..end]
-        .split('\'')
-        .skip(1)
-        .step_by(2)
-        .collect();
-
-    assert_eq!(
-        front, SUPPORTED_URL_SCHEMES,
-        "前后端 scheme 白名单漂移（issue #191 复发面）：前端={front:?} Rust={SUPPORTED_URL_SCHEMES:?}"
-    );
-}
+// ── 分享链接前缀 ────────────────────────────────────────────────
 
 #[test]
 fn is_supported_matches_prefix_exactly() {
@@ -81,7 +44,7 @@ fn is_supported_matches_prefix_exactly() {
     assert!(!is_supported_share_url("ftp://x"));
     assert!(!is_supported_share_url("wireguard://x"));
     assert!(!is_supported_share_url("tailscale://x"));
-    // scheme 大小写不敏感（RFC 3986 §3.1，与前端 isSupportedShareUrl 同口径）。
+    // scheme 大小写不敏感（RFC 3986 §3.1）。
     // 专项门见 `uppercase_scheme_is_case_insensitive_per_rfc3986`。
     assert!(is_supported_share_url("VLESS://x"));
     // 缺 :// 或空体。

@@ -7,8 +7,7 @@
 //!     `UpdateService.ts:591-644`，含进度镜像 / done 自动关窗 / error 重试循环）。
 //!
 //! 本 crate 把这两套运行时态规约到一个枚举，驱动 staged 更新 UI 反馈：用户可见的「下载中 → 已就绪 →
-//! 验证中 → 安装中」全周期 + 错误态。**纯逻辑**：状态转移函数不触碰 UI/IPC，由上层（Tauri command）
-//! 把 [`UpdateState`] 经 serde 推到 renderer。
+//! 验证中 → 安装中」全周期 + 错误态。状态转移由更新运行时驱动，原生窗口读取会话投影。
 //!
 //! 移植纪律：保留 Polaris「错误可重试」「done 后清状态」语义；状态机非法转移显式报错（Polaris 靠运行时
 //! 弹窗控制隐式约束，此处编译期固化）。
@@ -17,15 +16,8 @@ use std::fmt;
 
 use thiserror::Error;
 
-/// 弹窗阶段（移植自 `UpdatePopupState.phase`，`UpdateService.ts:591-644`）。
-///
-/// 供 renderer 决定弹窗布局/高度（上游 `popupHeightFor(phase)`）；与 [`UpdateState`] 的活跃态对应。
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, Default,
-)]
-// 前端契约：phase 恒小写（对齐 上游 `UpdatePopupState.phase` 的 'remind'|'progress'|'done'|'error'）。
-// 与本枚举的 Display 实现同口径；serde 与 Display 双通道必须一致，勿只改其一。
-#[serde(rename_all = "lowercase")]
+/// 更新窗口的布局与操作阶段。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum PopupPhase {
     /// 提醒态：发现新版本，待用户决定（update / later / skip）。= 上游 `'remind'`。
     Remind,

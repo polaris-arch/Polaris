@@ -838,7 +838,7 @@ async fn every_outgoing_request_carries_the_full_browser_header_set() {
 #[tokio::test]
 async fn accept_encoding_is_sent_on_every_request() {
     // (c) 的核心症状单列一门：**自称 Chrome 却不发 Accept-Encoding**。
-    // 注意这只证明「发了」；「发的编码传输层解得开」由 src-tauri 的回环解压门守。
+    // 注意这只证明「发了」；「发的编码传输层解得开」由 app 的回环解压门守。
     let reqs = record_all_requests().await;
     for req in &reqs {
         let ae = req

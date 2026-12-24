@@ -6,7 +6,7 @@
 
 [![release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris%2Freleases%2Flatest&query=%24.tag_name&style=flat-square&color=0E98A4&label=release)](https://github.com/polaris-arch/Polaris/releases/latest)
 [![sing-box](https://img.shields.io/badge/sing--box-1.15-0E98A4?style=flat-square)](https://github.com/polaris-arch/sing-box-polaris)
-[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android-0E98A4?style=flat-square)](#установка)
+[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS-0E98A4?style=flat-square)](ui/slint/README.md)
 [![license](https://img.shields.io/badge/license-MIT-0E98A4?style=flat-square)](LICENSE)
 [![stars](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris&query=%24.stargazers_count&style=flat-square&color=0E98A4&label=stars)](https://github.com/polaris-arch/Polaris/stargazers)
 
@@ -15,6 +15,8 @@
 **Polaris** — кроссплатформенный прокси-клиент на базе [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris). Управляйте узлами и подписками, задавайте правила маршрутизации и отслеживайте соединения, выходные узлы и трафик.
 
 [Релизы и загрузки](https://github.com/polaris-arch/Polaris/releases) · [Сборка для ПК и Android](docs/build-and-package.en.md) · [Сборка и подпись для iOS / iPadOS](docs/ios-source-build.md) · [Устранение неполадок](docs/troubleshooting.ru.md)
+
+> **В этой ветке** интерфейс для Windows, macOS, Linux, Android и iOS построен на [Slint и Skia](ui/slint/README.md). Проверка на отдельных платформах продолжается. Интерфейс и функции выпущенной версии можно уточнить по описанию релиза и его установочному пакету.
 
 ## Как получить Polaris
 
@@ -28,58 +30,6 @@
 | Android | APK для ARM64, ARMv7 или универсальный APK (обе архитектуры ARM, без x86) |
 | iOS / iPadOS | Сборка и подпись из исходников; публичного IPA нет |
 
-## Интерфейс
-
-### Компьютер
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/home.webp">
-  <img src="docs/screenshots/ru/light/home.webp" alt="Главный экран на ПК">
-</picture>
-
-<details>
-<summary>Другие экраны на ПК</summary>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/nodes.webp">
-  <img src="docs/screenshots/ru/light/nodes.webp" width="46%" alt="Управление узлами">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/rules.webp">
-  <img src="docs/screenshots/ru/light/rules.webp" width="46%" alt="Маршрутизация">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/connections.webp">
-  <img src="docs/screenshots/ru/light/connections.webp" width="46%" alt="Текущие соединения">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/settings.webp">
-  <img src="docs/screenshots/ru/light/settings.webp" width="46%" alt="Настройки">
-</picture>
-
-</details>
-
-### Мобильные устройства
-
-**Android в портретной ориентации**
-
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/mobile-home.webp">
-  <img src="docs/screenshots/ru/light/mobile-home.webp" width="30%" alt="Главный экран">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/mobile-nodes.webp">
-  <img src="docs/screenshots/ru/light/mobile-nodes.webp" width="30%" alt="Узлы и подписки">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/mobile-rules.webp">
-  <img src="docs/screenshots/ru/light/mobile-rules.webp" width="30%" alt="Правила маршрутизации">
-</picture>
-</p>
-
-Снимки сделаны в интерфейсе версии Polaris для разработки с демонстрационными данными. Светлая и тёмная темы соответствуют оформлению GitHub.
-
 ## Возможности
 
 - **Перехват и маршрутизация:** TUN, системный прокси и локальные порты на ПК, режимы smart/global/direct и пользовательские правила.
@@ -88,7 +38,7 @@
 - **DNS и настройки:** FakeIP, DoH / DoT, резервное копирование и восстановление конфигурации.
 
 <details>
-<summary>Все возможности и протоколы</summary>
+<summary>Обзор функций и протоколов</summary>
 
 | Область | Функции |
 |---|---|
@@ -101,7 +51,7 @@
 | Диагностика | Топология соединений · Логи в реальном времени · Тесты скорости узлов с отображением прогресса · Отображение сработавших правил · Проверка доступа к стримингу и ИИ-сервисам |
 | Эксплуатация | Управление подписками · Резервное копирование и восстановление конфигурации с подтверждением · Блокировка приватности · Работа в системном трее на ПК |
 | Обновление приложения | Стабильный / тестовый каналы · Повторная загрузка текущей версии · Проверка дайджеста установщика и предупреждение о его отсутствии |
-| Оптимизация памяти на ПК | При включённом автоматическом облегчённом режиме основной WebView освобождается после 10 минут непрерывно скрытого или свёрнутого главного окна; статистика, соединения и логи подписываются по требованию |
+| Оптимизация памяти на ПК | Если включён автоматический облегчённый режим и доступен системный трей, Polaris освобождает память главного окна примерно через 10 минут после его скрытия или сворачивания. Трей и прокси продолжают работать. |
 
 <a id="tor-note"></a>
 
@@ -119,7 +69,7 @@
 
 ## Установка
 
-Если опубликован файл `SHA256SUMS`, проверьте контрольную сумму. При отсутствии WebView2 установите [официальную среду Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+Если опубликован файл `SHA256SUMS`, проверьте контрольную сумму.
 
 ### Первая установка на macOS
 
@@ -155,24 +105,29 @@ macOS может сообщить, что приложение «поврежд�
 
 ### Первая установка на Windows
 
-При появлении SmartScreen выберите «Подробнее» → «Выполнить в любом случае».
+Если появится предупреждение SmartScreen, проверьте источник и целостность установочного пакета по [инструкции](docs/troubleshooting.ru.md).
 
 ## Сборка
 
 См. [сборку для ПК и Android](docs/build-and-package.en.md), [сборку для iOS / iPadOS](docs/ios-source-build.md) и [мобильное ядро и инструменты](scripts/mobile-core/README.md). Для подписи iOS нужны учётная запись Apple Developer Program с возможностью Network Extension и подходящие профили подписи. Бесплатной Personal Team недостаточно.
 
+Для мобильных сборок требуются Android API 26 или новее либо iOS или iPadOS версии 18.5 и выше.
+
 ## Архитектура
 
+За настройки, подключения и состояние приложения отвечает `AppRuntime` на Rust. Slint показывает данные и передаёт действия пользователя. Отрисовку выполняет Skia.
+
 ```
-ui/          React + Zustand + Vite + Tailwind
-src-tauri/   Главный процесс Tauri 2
-crates/      доменные crate (config-engine / core-supervisor / helper / updater / …)
-resources/   Ядро sing-box + libcronet (загружаются при сборке, в репозитории не хранятся)
+ui/slint/                  Интерфейс Slint, общие компоненты и тесты взаимодействия
+ui/src/                    Переводы, флаги и данные для тестов контрактов
+app/                       AppRuntime на Rust и системная интеграция
+crates/                    доменные crate (config-engine / core-supervisor / helper / updater / …)
+resources/                 Ядро sing-box + libcronet (загружаются при сборке, в репозитории не хранятся)
 ```
 
 На настольных платформах (Windows / macOS / Linux) ядро работает как дочерний процесс-sidecar и управляется через gRPC. Привилегированные операции — запуск ядра для TUN и системный перехват — делегируются helper-процессам на Rust на всех трёх платформах; путь System Proxy, которому helper не нужен, управляется напрямую crate `system-integration` на стороне приложения, он же отвечает за откат.
 
-На Android libbox загружается в процесс приложения и используется мобильная интеграция VPN, а не описанный выше настольный путь sidecar/helper.
+В Android библиотека libbox работает через `VpnService`. В iOS компонент UIKit управляет сценами и системными элементами, расширение PacketTunnel запускает libbox, а QuickControls предоставляет быстрые действия.
 
 ## Документация
 
@@ -180,7 +135,7 @@ resources/   Ядро sing-box + libcronet (загружаются при сбо
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Текущие слои, транзакции выполнения, DNS / маршрутизация, границы привилегий и критерии разделения больших файлов (только на китайском) |
 | [docs/build-and-package.en.md](docs/build-and-package.en.md) | Сборка, CI, инварианты упаковки, контракт выбора пакета обновлятором |
-| [docs/troubleshooting.ru.md](docs/troubleshooting.ru.md) | Ограничения совместимости MASQUE, замечания о неподписанных сборках, белый экран / артефакты отрисовки / сбои GPU |
+| [docs/troubleshooting.ru.md](docs/troubleshooting.ru.md) | Ограничения совместимости MASQUE, замечания о неподписанных сборках, проблемы отображения на ПК |
 
 ## Апстрим
 
@@ -188,12 +143,12 @@ resources/   Ядро sing-box + libcronet (загружаются при сбо
 |---|---|
 | [sing-box-polaris (используемый форк)](https://github.com/polaris-arch/sing-box-polaris) | Форк ядра, используемый Polaris; фиксированные исходники, версия и файлы sing-box-polaris определяются выбранным манифестом сборки |
 | [sing-box (исходный upstream)](https://github.com/SagerNet/sing-box) | Исходный проект и техническая основа; благодарность разработчикам |
-| [Tauri 2](https://github.com/tauri-apps/tauri) | Десктопная среда выполнения |
+| [Slint](https://github.com/slint-ui/slint) · [Skia](https://skia.org/) | Нативный интерфейс приложения |
 | [cronet-go](https://github.com/SagerNet/cronet-go) | libcronet для NaiveProxy |
-| [sing-box-dashboard](https://github.com/SagerNet/sing-box-dashboard) | Встроенная панель |
+| [sing-box-dashboard](https://github.com/SagerNet/sing-box-dashboard) | Веб-панель ядра |
 | [meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) | Наборы правил и гео-данные (`.srs`) |
 
-Авторские права на каждый компонент принадлежат его авторам. Компоненты, интегрированные как подпроцессы или бинарные файлы, перечислены в `NOTICE`; зависимости уровня исходного кода, линкуемые в артефакты (Tauri / React / несколько сотен Rust crate), перечислены по пакетам в `THIRD-PARTY-LICENSES.md`.
+Авторские права на каждый компонент принадлежат его авторам. Компоненты, интегрированные как подпроцессы или бинарные файлы, перечислены в `NOTICE`; зависимости уровня исходного кода, линкуемые в артефакты (Slint / Skia / несколько сотен Rust crate), перечислены по пакетам в `THIRD-PARTY-LICENSES.md`.
 
 ## Область применения и отказ от ответственности
 

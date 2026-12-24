@@ -6,19 +6,11 @@
 //!
 //! # 分工
 //!
-//! 本模块**只拼装**。脱敏在 [`crate::redact`]，IO / 取数在 `src-tauri` 的 command 层。
+//! 本模块**只拼装**。脱敏在 [`crate::redact`]，IO / 取数在 `app` 的 command 层。
 //! 「构建器不做脱敏」是刻意的：脱敏若散在拼装各处，漏一处就是红线破口；收口到 [`crate::redact`]
 //! 才谈得上「单一真值」。
 //!
-//! # 与 上游 报告的段落差异（Tauri ≠ Electron）
-//!
-//! 上游的「进程内存 / 渲染进程堆分层 / 内存时间线 / 渲染进程内存看护」四段（issue #242）建立在
-//! Electron 专有 API 上（`app.getAppMetrics()` / `webFrame` / `executeJavaScript` 取 V8 堆）。
-//! Tauri 架构里**没有对应物**（webview 是系统 WebView2/WKWebView，无 V8 堆内省、无 Electron 进程树），
-//! 照搬只会得到一段恒为 "unavailable" 的死段 → **本移植不含这四段**。缺口性质属「Electron 专有能力，
-//! Tauri 无等价物」，非「漏移植」。
-//!
-//! 保留并接线的是 [`DiagnosticCounters`] 两轴（慢起 vs 核崩），它与运行时无关。
+//! [`DiagnosticCounters`] 按启动过慢和内核崩溃分别计数。
 
 #![forbid(unsafe_code)]
 

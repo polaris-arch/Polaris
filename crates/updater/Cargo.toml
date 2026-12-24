@@ -22,12 +22,12 @@ thiserror = "2"
 # test-utils = 把 crate 内的**跨 crate 测试替身**（MockFs / MockFailOp）暴露给下游。
 #
 # 为什么必须是 feature 而不是 `#[cfg(test)]`：`test` cfg 只在**被测 crate 自己**编译测试目标时为真；
-# 下游（src-tauri）编译自己的测试时，polaris-updater 仍是以 `test` off 编译的普通依赖 ⇒ 替身消失、
+# 下游（app）编译自己的测试时，polaris-updater 仍是以 `test` off 编译的普通依赖 ⇒ 替身消失、
 # 下游 cfg(test) 编不过。feature 是唯一能跨 crate 传播的开关。
 #
-# 生产侧不受影响：本 feature 只由 src-tauri 的 [dev-dependencies] 打开，
+# 生产侧不受影响：本 feature 只由 app 的 [dev-dependencies] 打开，
 # 而 workspace 用 resolver = "2" —— dev-dependency 的 feature **不会**被统一进
-# `cargo build` / `tauri build` 的普通依赖构建（见 src-tauri/tests/test_only_symbols_gated.rs 的门）。
+# `cargo build` 的普通依赖构建（见 app/tests/test_only_symbols_gated.rs 的门）。
 test-utils = []
 
 [dev-dependencies]

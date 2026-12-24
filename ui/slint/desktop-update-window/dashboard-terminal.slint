@@ -1,0 +1,791 @@
+import { Button, CheckBox, ComboBox, LineEdit, ListView, SpinBox, TextEdit } from "std-widgets.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+
+export enum TerminalAction { close, paste, copy, scroll-up, scroll-down, preferences, retry }
+export enum TerminalMouseAction { press, release, motion, wheel-up, wheel-down }
+
+export struct TerminalMouseEvent {
+    action: TerminalMouseAction,
+    button: int,
+    column: int,
+    row: int,
+    alt: bool,
+    control: bool,
+}
+
+export struct TerminalRun {
+    column: int,
+    span: int,
+    text: string,
+    foreground: color,
+    background: color,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+}
+
+export struct TerminalRow { runs: [TerminalRun] }
+
+export struct DashboardTerminalModel {
+    session-id: int,
+    open: bool,
+    setup: bool,
+    ready: bool,
+    mouse-reporting: bool,
+    title: string,
+    username: string,
+    terminal-type: string,
+    connect: string,
+    preferences: string,
+    font-family: string,
+    font-size: int,
+    key-bar: bool,
+    control-state: int,
+    alt-state: int,
+    background: color,
+    cursor-color: color,
+    selection-color: color,
+    login-user: string,
+    login-terminal: string,
+    can-remember: bool,
+    remember: string,
+    remember-login: bool,
+    close: string,
+    retry: string,
+    can-retry: bool,
+    authorization-links: [string],
+    paste: string,
+    copy: string,
+    macos: bool,
+    copy-selection: string,
+    scroll-up: string,
+    scroll-down: string,
+    status: string,
+    failed: bool,
+    banner: string,
+    rows: [TerminalRow],
+    cursor-row: int,
+    cursor-column: int,
+}
+
+export struct DashboardTerminalSwitcher {
+    session-ids: [int],
+    session-labels: [string],
+    active: int,
+    can-duplicate: bool,
+    new-session: string,
+    sessions: string,
+    peer-labels: [string],
+    peer-ids: [string],
+}
+
+export component DashboardTerminal inherits Rectangle {
+    in property <DashboardTerminalModel> data;
+    in property <DashboardTerminalSwitcher> switcher;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> blocked;
+    callback connect-requested(string, string, bool, int, int, int, int);
+    callback input(string, string, bool, bool, bool);
+    callback mouse-report(TerminalMouseEvent) -> bool;
+    callback copy-selection(int, int, int, int);
+    callback open-authorization(int);
+    callback resize(int, int, int, int);
+    callback action(TerminalAction);
+    callback select-session(int);
+    callback new-session(string);
+    private property <length> cell-width: 8px * max(8, root.data.font-size) / 13;
+    private property <length> cell-height: 17px * max(8, root.data.font-size) / 13;
+    private property <int> columns: max(20, min(160, floor(viewport.width / cell-width)));
+    private property <int> lines: max(6, min(64, floor(viewport.height / cell-height)));
+
+    accessible-role: groupbox;
+    accessible-label: root.data.title;
+    background: root.ink.bg;
+    border-color: root.ink.line;
+    border-width: 1px;
+    border-radius: 8px;
+
+    function connect() {
+        root.connect-requested(root.user, root.term, root.remember-login, root.columns, root.lines,
+            floor(viewport.width / 1px), floor(viewport.height / 1px));
+    }
+
+    private property <int> anchor: 0;
+    private property <int> extent: 0;
+    private property <bool> selection: root.anchor != root.extent;
+    private property <int> selection-start: min(root.anchor, root.extent);
+    private property <int> selection-end: max(root.anchor, root.extent);
+    private property <int> column-positions: root.columns + 1;
+
+    function position(x: length, y: length) -> int {
+        return min(root.lines - 1, max(0, floor(y / root.cell-height))) * root.column-positions
+            + min(root.columns, max(0, round(x / root.cell-width)));
+    }
+    function copy() {
+        if root.selection {
+            root.copy-selection(floor(root.selection-start / root.column-positions),
+                mod(root.selection-start, root.column-positions),
+                floor(root.selection-end / root.column-positions),
+                mod(root.selection-end, root.column-positions));
+        } else {
+            root.action(TerminalAction.copy);
+        }
+    }
+
+    function report-mouse(action: TerminalMouseAction, button: int, x: length, y: length, alt: bool, control: bool) -> bool {
+        return root.data.mouse-reporting && !root.blocked && root.mouse-report({
+            action: action,
+            button: button,
+            column: min(root.columns, max(1, floor(x / root.cell-width) + 1)),
+            row: min(root.lines, max(1, floor(y / root.cell-height) + 1)),
+            alt: alt,
+            control: control,
+        });
+    }
+
+    pure function key-kind(key: string) -> string {
+        if key == Key.LeftArrow { return "left"; }
+        if key == Key.RightArrow { return "right"; }
+        if key == Key.UpArrow { return "up"; }
+        if key == Key.DownArrow { return "down"; }
+        if key == Key.Escape { return "escape"; }
+        if key == Key.Backspace { return "backspace"; }
+        if key == Key.Return { return "enter"; }
+        if key == Key.Tab || key == Key.Backtab { return "tab"; }
+        if key == Key.Home { return "home"; }
+        if key == Key.End { return "end"; }
+        if key == Key.Insert { return "insert"; }
+        if key == Key.Delete { return "delete"; }
+        if key == Key.PageUp { return "page-up"; }
+        if key == Key.PageDown { return "page-down"; }
+        if key == Key.F1 { return "f1"; }
+        if key == Key.F2 { return "f2"; }
+        if key == Key.F3 { return "f3"; }
+        if key == Key.F4 { return "f4"; }
+        if key == Key.F5 { return "f5"; }
+        if key == Key.F6 { return "f6"; }
+        if key == Key.F7 { return "f7"; }
+        if key == Key.F8 { return "f8"; }
+        if key == Key.F9 { return "f9"; }
+        if key == Key.F10 { return "f10"; }
+        if key == Key.F11 { return "f11"; }
+        if key == Key.F12 { return "f12"; }
+        return "";
+    }
+
+    changed columns => {
+        root.extent = root.anchor;
+        if !root.data.setup { root.resize(root.columns, root.lines, floor(viewport.width / 1px), floor(viewport.height / 1px)); }
+    }
+    changed lines => {
+        if !root.data.setup { root.resize(root.columns, root.lines, floor(viewport.width / 1px), floor(viewport.height / 1px)); }
+    }
+
+    VerticalLayout {
+        spacing: SharedDesign.sp-2;
+        padding: SharedDesign.sp-3;
+        HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            Text {
+                text: root.data.title; color: root.ink.fg;
+                horizontal-stretch: 1; vertical-alignment: center;
+                horizontal-alignment: root.rtl ? right : left;
+                wrap: word-wrap;
+                font-weight: 600;
+            }
+            Button {
+                text: root.data.preferences;
+                clicked => { root.action(TerminalAction.preferences); }
+            }
+            Button {
+                text: root.data.close;
+                clicked => { root.action(TerminalAction.close); }
+            }
+        }
+        if root.switcher.session-labels.length > 1 || (!root.data.setup && (root.switcher.can-duplicate || root.switcher.peer-labels.length > 1)): HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            if root.switcher.session-labels.length > 1: ComboBox {
+                min-width: 130px;
+                accessible-label: root.switcher.sessions;
+                model: root.switcher.session-labels;
+                current-index: root.switcher.active;
+                enabled: !root.blocked;
+                selected => {
+                    if self.current-index >= 0 && self.current-index < root.switcher.session-ids.length {
+                        root.select-session(root.switcher.session-ids[self.current-index]);
+                    }
+                }
+            }
+            if !root.data.setup && root.switcher.can-duplicate: Button {
+                text: root.switcher.new-session;
+                enabled: !root.blocked;
+                clicked => { root.new-session(""); }
+            }
+            if !root.data.setup && root.switcher.peer-labels.length > 1: ComboBox {
+                min-width: 130px;
+                accessible-label: root.switcher.peer-labels[0];
+                model: root.switcher.peer-labels;
+                current-index: 0;
+                enabled: !root.blocked;
+                selected => {
+                    if self.current-index > 0 && self.current-index < root.switcher.peer-ids.length {
+                        let id = root.switcher.peer-ids[self.current-index];
+                        self.current-index = 0;
+                        root.new-session(id);
+                    }
+                }
+            }
+        }
+        if root.data.setup: VerticalLayout {
+            alignment: start;
+            spacing: SharedDesign.sp-2;
+            LineEdit {
+                text <=> root.user;
+                placeholder-text: root.data.username;
+                accessible-label: root.data.username;
+                accepted => { root.connect(); }
+            }
+            LineEdit {
+                text <=> root.term;
+                placeholder-text: root.data.terminal-type;
+                accessible-label: root.data.terminal-type;
+                accepted => { root.connect(); }
+            }
+            if root.data.can-remember: CheckBox {
+                text: root.data.remember;
+                checked <=> root.remember-login;
+            }
+            Button {
+                text: root.data.connect;
+                enabled: root.user != "";
+                clicked => { root.connect(); }
+            }
+        }
+        if root.data.status != "": Text {
+            text: root.data.status;
+            color: root.data.failed ? root.ink.warn : root.ink.fg-dim;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+        }
+        if root.data.banner != "": Text {
+            text: root.data.banner;
+            color: root.ink.fg;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+        }
+        for address[index] in root.data.authorization-links: Button {
+            text: address; enabled: !root.blocked;
+            clicked => { root.open-authorization(index); }
+        }
+        if root.data.can-retry: Button {
+            text: root.data.retry; enabled: !root.blocked;
+            clicked => { root.action(TerminalAction.retry); }
+        }
+        if !root.data.setup: HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            Button {
+                text: root.data.paste; enabled: root.data.ready && !root.blocked;
+                clicked => { root.action(TerminalAction.paste); terminal-input.focus(); }
+            }
+            Button { text: root.selection ? root.data.copy-selection : root.data.copy; clicked => { root.copy(); } }
+            Button { text: root.data.scroll-up; clicked => { root.action(TerminalAction.scroll-up); } }
+            Button { text: root.data.scroll-down; clicked => { root.action(TerminalAction.scroll-down); } }
+        }
+        if !root.data.setup && root.data.key-bar: HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            Button { text: "Esc"; enabled: root.data.ready && !root.blocked; clicked => { root.input("escape", "", false, false, false); terminal-input.focus(); } }
+            Button { text: "Tab"; enabled: root.data.ready && !root.blocked; clicked => { root.input("tab", "", false, false, false); terminal-input.focus(); } }
+            Button {
+                text: root.data.control-state == 2 ? "Ctrl 🔒" : "Ctrl";
+                checkable: true; checked: root.data.control-state != 0;
+                enabled: root.data.ready && !root.blocked;
+                clicked => { root.input("bar-control", "", false, false, false); terminal-input.focus(); }
+            }
+            Button {
+                text: root.data.alt-state == 2 ? "Alt 🔒" : "Alt";
+                checkable: true; checked: root.data.alt-state != 0;
+                enabled: root.data.ready && !root.blocked;
+                clicked => { root.input("bar-alt", "", false, false, false); terminal-input.focus(); }
+            }
+            for arrow in [{ label: "←", key: "left" }, { label: "↑", key: "up" },
+                          { label: "↓", key: "down" }, { label: "→", key: "right" }]: Button {
+                text: arrow.label;
+                enabled: root.data.ready && !root.blocked;
+                clicked => { root.input(arrow.key, "", false, false, false); terminal-input.focus(); }
+            }
+        }
+        if !root.data.setup && root.data.key-bar: HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            for symbol in ["|", "/", "~", "-", "_", "`", "'", "\""]: Button {
+                text: symbol;
+                enabled: root.data.ready && !root.blocked;
+                clicked => { root.input("text", symbol, false, false, false); terminal-input.focus(); }
+            }
+        }
+        viewport := Rectangle {
+            min-height: 0px;
+            vertical-stretch: 1;
+            visible: !root.data.setup;
+            background: root.data.background;
+            clip: true;
+            accessible-role: groupbox;
+            accessible-label: root.data.title;
+            for row[index] in root.data.rows: Rectangle {
+                x: 0px; y: root.cell-height * index;
+                width: viewport.width; height: root.cell-height;
+                for run in row.runs: Rectangle {
+                    x: root.cell-width * run.column; y: 0px;
+                    width: root.cell-width * run.span; height: root.cell-height;
+                    background: run.background;
+                    Text {
+                        width: parent.width; height: parent.height;
+                        text: run.text;
+                        font-family: root.data.font-family == "" ? "monospace" : root.data.font-family;
+                        font-size: max(8, root.data.font-size) * 1px;
+                        font-weight: run.bold ? 700 : 400;
+                        font-italic: run.italic;
+                        color: run.foreground;
+                        vertical-alignment: center;
+                        overflow: clip;
+                    }
+                    if run.underline: Rectangle {
+                        y: parent.height - 2px;
+                        width: parent.width; height: 1px;
+                        background: run.foreground;
+                    }
+                }
+            }
+            if root.data.ready && root.data.cursor-row >= 0: Rectangle {
+                x: root.cell-width * root.data.cursor-column;
+                y: root.cell-height * (root.data.cursor-row + 1) - 2px;
+                width: root.cell-width; height: 2px;
+                background: root.data.cursor-color;
+            }
+            for row in root.lines: Rectangle {
+                visible: root.selection && self.to > self.from;
+                property <int> from: max(0, root.selection-start - row * root.column-positions);
+                property <int> to: min(root.columns, root.selection-end - row * root.column-positions);
+                x: root.cell-width * self.from;
+                y: root.cell-height * row;
+                width: max(0px, root.cell-width * (self.to - self.from));
+                height: root.cell-height;
+                background: root.data.selection-color;
+            }
+            terminal-selection := TouchArea {
+                property <bool> left-reported;
+                property <bool> middle-reported;
+                property <bool> right-reported;
+                property <int> reported-button: self.left-reported ? 0 : self.middle-reported ? 1 : self.right-reported ? 2 : 3;
+                property <int> session-id: root.data.session-id;
+                property <bool> reporting: root.data.mouse-reporting && !root.blocked;
+                property <bool> selecting;
+                property <length> last-x: -1px;
+                property <length> last-y: -1px;
+                function reset-buttons() {
+                    self.left-reported = false;
+                    self.middle-reported = false;
+                    self.right-reported = false;
+                }
+                changed session-id => {
+                    self.reset-buttons();
+                    self.selecting = false;
+                    self.last-x = -1px;
+                    self.last-y = -1px;
+                }
+                changed reporting => { if !self.reporting { self.reset-buttons(); } }
+                pointer-event(event) => {
+                    let button = event.button == PointerEventButton.left ? 0 : event.button == PointerEventButton.middle ? 1 : event.button == PointerEventButton.right ? 2 : 3;
+                    let control = root.data.macos ? event.modifiers.meta : event.modifiers.control;
+                    // Slint also sends a move at the unchanged position after a release or scroll.
+                    let changed-position = self.mouse-x != self.last-x || self.mouse-y != self.last-y;
+                    self.last-x = self.mouse-x;
+                    self.last-y = self.mouse-y;
+                    if event.kind == PointerEventKind.down && button < 3 {
+                        let reported = !event.modifiers.shift && root.report-mouse(TerminalMouseAction.press, button,
+                            self.mouse-x, self.mouse-y, event.modifiers.alt, control);
+                        if button == 0 {
+                            self.left-reported = reported;
+                            self.selecting = !reported;
+                            root.anchor = root.position(self.mouse-x, self.mouse-y);
+                            root.extent = root.anchor;
+                        } else if button == 1 {
+                            self.middle-reported = reported;
+                        } else {
+                            self.right-reported = reported;
+                        }
+                        if !root.blocked && (reported || button == 0) { terminal-input.focus(); }
+                    } else if event.kind == PointerEventKind.up {
+                        if (button == 0 && self.left-reported) || (button == 1 && self.middle-reported) || (button == 2 && self.right-reported) {
+                            root.report-mouse(TerminalMouseAction.release, button, self.mouse-x, self.mouse-y,
+                                event.modifiers.alt, control);
+                        }
+                        if button == 0 { self.left-reported = false; self.selecting = false; }
+                        if button == 1 { self.middle-reported = false; }
+                        if button == 2 { self.right-reported = false; }
+                    } else if event.kind == PointerEventKind.move && changed-position && !self.selecting && !event.modifiers.shift {
+                        root.report-mouse(TerminalMouseAction.motion, self.reported-button, self.mouse-x, self.mouse-y,
+                            event.modifiers.alt, control);
+                    } else if event.kind == PointerEventKind.cancel {
+                        if self.left-reported { root.report-mouse(TerminalMouseAction.release, 0, self.mouse-x, self.mouse-y, false, false); }
+                        if self.middle-reported { root.report-mouse(TerminalMouseAction.release, 1, self.mouse-x, self.mouse-y, false, false); }
+                        if self.right-reported { root.report-mouse(TerminalMouseAction.release, 2, self.mouse-x, self.mouse-y, false, false); }
+                        self.reset-buttons();
+                        self.selecting = false;
+                        self.last-x = -1px;
+                        self.last-y = -1px;
+                    }
+                }
+                moved => {
+                    if self.selecting && self.pressed {
+                        root.extent = root.position(self.mouse-x, self.mouse-y);
+                    }
+                }
+                scroll-event(event) => {
+                    if event.delta-y == 0px { return reject; }
+                    root.extent = root.anchor;
+                    self.last-x = self.mouse-x;
+                    self.last-y = self.mouse-y;
+                    let up = event.delta-y > 0px;
+                    let control = root.data.macos ? event.modifiers.meta : event.modifiers.control;
+                    if event.modifiers.shift || !root.report-mouse(up ? TerminalMouseAction.wheel-up : TerminalMouseAction.wheel-down,
+                        3, self.mouse-x, self.mouse-y, event.modifiers.alt, control) {
+                        root.action(up ? TerminalAction.scroll-up : TerminalAction.scroll-down);
+                    }
+                    return accept;
+                }
+            }
+            terminal-input := TextInput {
+                width: 0px; height: 1px; color: #0000;
+                enabled: root.data.ready && !root.blocked;
+                single-line: true;
+                edited => {
+                    if self.text != "" {
+                        root.input("text", self.text, false, false, false);
+                        self.text = "";
+                    }
+                }
+                key-pressed(event) => {
+                    if event.text == Key.Shift || event.text == Key.ShiftR || event.text == Key.Control
+                        || event.text == Key.ControlR || event.text == Key.Alt || event.text == Key.AltGr
+                        || event.text == Key.Meta || event.text == Key.MetaR {
+                        return reject;
+                    }
+                    // Slint maps Command to control and physical Control to meta on macOS.
+                    let control = root.data.macos ? event.modifiers.meta : event.modifiers.control;
+                    let alt = event.modifiers.alt;
+                    let shift = event.modifiers.shift;
+                    if event.modifiers.control && !event.modifiers.meta && !alt && (root.data.macos || shift) {
+                        if event.text == "v" || event.text == "V" {
+                            root.action(TerminalAction.paste);
+                            return accept;
+                        }
+                        if event.text == "c" || event.text == "C" {
+                            root.copy();
+                            return accept;
+                        }
+                    }
+                    if root.data.macos ? event.modifiers.control : event.modifiers.meta {
+                        return reject;
+                    }
+                    let kind = root.key-kind(event.text);
+                    if kind != "" {
+                        root.input(kind, "", shift || event.text == Key.Backtab, alt, control);
+                        return accept;
+                    }
+                    if (control || alt) && event.text != "" {
+                        root.input("text", event.text, shift, alt, control);
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+        }
+    }
+    changed data => {
+        let switched = root.data.session-id != root.previous-session;
+        if switched {
+            root.extent = root.anchor;
+            terminal-input.text = "";
+            root.user = root.data.login-user;
+            root.term = root.data.login-terminal;
+            root.remember-login = root.data.remember-login;
+            root.previous-session = root.data.session-id;
+        }
+        if !root.data.setup && (switched || root.was-setup) { root.resize(root.columns, root.lines, floor(viewport.width / 1px), floor(viewport.height / 1px)); }
+        if root.data.ready && (!root.was-ready || switched) && !root.blocked { terminal-input.focus(); }
+        root.was-ready = root.data.ready;
+        root.was-setup = root.data.setup;
+    }
+    changed blocked => {
+        if root.data.ready && !root.blocked { terminal-input.focus(); }
+    }
+    private property <bool> was-ready: false;
+    private property <bool> was-setup: true;
+    private property <int> previous-session: 0;
+    private property <string> user: root.data.login-user;
+    private property <string> term: root.data.login-terminal;
+    private property <bool> remember-login: root.data.remember-login;
+}
+
+
+export struct DashboardTerminalPreferencesModel {
+    title: string,
+    font-label: string,
+    size-label: string,
+    key-bar-label: string,
+    light-label: string,
+    dark-label: string,
+    custom-theme: string,
+    search-themes: string,
+    browse-themes: string,
+    no-themes: string,
+    back: string,
+    theme-help: string,
+    save: string,
+    close: string,
+    reset: string,
+    reset-confirm: string,
+    feedback: string,
+    font: string,
+    size: int,
+    key-bar: bool,
+    light: string,
+    dark: string,
+    light-presets: [string],
+    dark-presets: [string],
+    light-index: int,
+    dark-index: int,
+}
+
+export struct DashboardTerminalPalette {
+    index: int,
+    name: string,
+    background: color,
+    foreground: color,
+    green: color,
+    cyan: color,
+    blue: color,
+    red: color,
+    yellow: color,
+    magenta: color,
+}
+
+component TerminalPalettePreview inherits Rectangle {
+    in property <DashboardTerminalPalette> palette;
+    background: root.palette.background;
+    border-radius: 4px;
+    width: 151px;
+    height: 40px;
+    accessible-role: none;
+
+    VerticalLayout {
+        padding-left: 7px;
+        padding-top: 5px;
+        alignment: start;
+        HorizontalLayout {
+            alignment: start;
+            Text { text: "➜ "; color: root.palette.green; font-family: "monospace"; }
+            Text { text: "~/project "; color: root.palette.cyan; font-family: "monospace"; }
+            Text { text: "git:("; color: root.palette.blue; font-family: "monospace"; }
+            Text { text: "main"; color: root.palette.red; font-family: "monospace"; }
+            Text { text: ")"; color: root.palette.blue; font-family: "monospace"; }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Text { text: "$ "; color: root.palette.yellow; font-family: "monospace"; }
+            Text { text: "npm "; color: root.palette.foreground; font-family: "monospace"; }
+            Text { text: "run "; color: root.palette.magenta; font-family: "monospace"; }
+            Text { text: "build"; color: root.palette.green; font-family: "monospace"; }
+        }
+    }
+}
+
+export component DashboardTerminalPreferences inherits Rectangle {
+    in property <DashboardTerminalPreferencesModel> data;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    callback save-requested(string, int, bool, string, string, int, int);
+    callback close-requested();
+    callback reset-requested();
+    pure callback theme-search(bool, string) -> [DashboardTerminalPalette];
+    private property <string> font: root.data.font;
+    private property <int> size: root.data.size;
+    private property <bool> key-bar: root.data.key-bar;
+    private property <string> light: root.data.light;
+    private property <string> dark: root.data.dark;
+    private property <int> light-index: root.data.light-index;
+    private property <int> dark-index: root.data.dark-index;
+    private property <bool> reset-armed: false;
+    private property <int> browsing: 0;
+    private property <string> query;
+    private property <[DashboardTerminalPalette]> results: root.browsing != 0
+        ? root.theme-search(root.browsing == 2, root.query) : [];
+    forward-focus: font-input;
+
+    accessible-role: groupbox;
+    accessible-label: root.data.title;
+    border-color: root.ink.line;
+    border-width: 1px;
+    border-radius: 8px;
+    background: root.ink.bg;
+    preferred-height: root.browsing == 0 ? contents.preferred-height : 440px;
+
+    function browse(scheme: int) {
+        root.query = "";
+        root.browsing = scheme;
+        search.focus();
+    }
+
+    public function dismiss() {
+        if root.browsing != 0 { root.leave-theme-search(); }
+        else { root.close-requested(); }
+    }
+
+    function leave-theme-search() {
+        let scheme = root.browsing;
+        root.browsing = 0;
+        if scheme == 1 { light-theme.focus(); }
+        else { dark-theme.focus(); }
+    }
+
+    Flickable {
+        visible: root.browsing == 0;
+        content-height: max(self.height, contents.preferred-height);
+        content-width: self.width;
+        interactive: self.content-height > self.height;
+
+        contents := VerticalLayout {
+            width: parent.width;
+            alignment: start;
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+
+            Text {
+                text: root.data.title; color: root.ink.fg;
+                font-weight: 600; wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            font-input := LineEdit {
+                text <=> root.font;
+                placeholder-text: root.data.font-label;
+                accessible-label: root.data.font-label;
+            }
+            Text {
+                text: root.data.size-label; color: root.ink.fg;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            SpinBox {
+                value <=> root.size; minimum: 8; maximum: 32;
+                accessible-label: root.data.size-label;
+            }
+            CheckBox {
+                text: root.data.key-bar-label;
+                checked <=> root.key-bar;
+            }
+            if root.light-index == 0 || root.dark-index == 0: Text {
+                text: root.data.theme-help; color: root.ink.fg-dim;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            Text {
+                text: root.data.light-label; color: root.ink.fg;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            HorizontalLayout {
+                spacing: SharedDesign.sp-2;
+                light-theme := Button {
+                    text: root.light-index > 0 ? root.data.light-presets[root.light-index] : root.data.browse-themes;
+                    clicked => { root.browse(1); }
+                }
+                if root.light-index > 0: Button {
+                    text: root.data.custom-theme;
+                    clicked => { root.light-index = 0; }
+                }
+            }
+            if root.light-index == 0: TextEdit {
+                text <=> root.light; height: 70px; accessible-label: root.data.light-label;
+            }
+            Text {
+                text: root.data.dark-label; color: root.ink.fg;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            HorizontalLayout {
+                spacing: SharedDesign.sp-2;
+                dark-theme := Button {
+                    text: root.dark-index > 0 ? root.data.dark-presets[root.dark-index] : root.data.browse-themes;
+                    clicked => { root.browse(2); }
+                }
+                if root.dark-index > 0: Button {
+                    text: root.data.custom-theme;
+                    clicked => { root.dark-index = 0; }
+                }
+            }
+            if root.dark-index == 0: TextEdit {
+                text <=> root.dark; height: 70px; accessible-label: root.data.dark-label;
+            }
+            if root.data.feedback != "": Text {
+                text: root.data.feedback; color: root.ink.warn;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            Button {
+                text: root.data.save;
+                clicked => { root.save-requested(root.font, root.size, root.key-bar, root.light, root.dark, root.light-index, root.dark-index); }
+            }
+            Button {
+                text: root.reset-armed ? root.data.reset-confirm : root.data.reset;
+                clicked => {
+                    if root.reset-armed { root.reset-requested(); }
+                    root.reset-armed = !root.reset-armed;
+                }
+            }
+            Button { text: root.data.close; clicked => { root.close-requested(); } }
+        }
+    }
+    VerticalLayout {
+        visible: root.browsing != 0;
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            Button { text: root.data.back; clicked => { root.leave-theme-search(); } }
+            Text {
+                text: root.browsing == 1 ? root.data.light-label : root.data.dark-label;
+                color: root.ink.fg;
+                vertical-alignment: center;
+                horizontal-alignment: root.rtl ? right : left;
+                horizontal-stretch: 1;
+            }
+        }
+        search := LineEdit {
+            text <=> root.query;
+            placeholder-text: root.data.search-themes;
+            accessible-label: root.data.search-themes;
+        }
+        if root.results.length == 0: Text {
+            text: root.data.no-themes;
+            color: root.ink.fg-dim;
+            horizontal-alignment: root.rtl ? right : left;
+        }
+        ListView {
+            vertical-stretch: 1;
+            for choice in root.results: HorizontalLayout {
+                spacing: SharedDesign.sp-2;
+                padding-bottom: SharedDesign.sp-2;
+                if !root.rtl: TerminalPalettePreview { palette: choice; }
+                Button {
+                    text: choice.name;
+                    checkable: true;
+                    checked: choice.index == (root.browsing == 1 ? root.light-index : root.dark-index);
+                    clicked => {
+                        if root.browsing == 1 { root.light-index = choice.index; }
+                        else { root.dark-index = choice.index; }
+                        root.leave-theme-search();
+                    }
+                }
+                if root.rtl: TerminalPalettePreview { palette: choice; }
+            }
+        }
+    }
+}

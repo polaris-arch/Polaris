@@ -1,0 +1,17 @@
+"title" = "Polaris 已锁定";
+"unlock" = "解锁";
+"enterPassword" = "请输入密码";
+"authReasonUnlock" = "验证身份以解锁 Polaris";
+"unlockFailed" = "解锁没能完成，请稍后再试。";
+"loading" = "加载中…";
+"unavailable" = "系统验证暂不可用。请重新登录，或启动系统认证代理后重试。";
+"retry" = "重试";
+"navHome" = "首页";
+"navNodes" = "节点";
+"navRules" = "分流";
+"navConnections" = "连接";
+"navSettings" = "设置";
+"navBack" = "返回";
+"navMore" = "更多";
+"navClose" = "关闭";
+"openAppSettings" = "打开应用系统设置";

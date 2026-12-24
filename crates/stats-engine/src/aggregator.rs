@@ -193,6 +193,23 @@ fn unix_to_civil(secs: i64) -> (i32, u8, u8, u8, u8, u8) {
     (year, m as u8, d as u8, hour, min, sec)
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn native_connection_detail(c: &SingBoxConnection) -> Option<Arc<crate::NativeConnectionDetail>> {
+    let text = |value: &str| field_or_none_bounded(value, CONNECTION_KIND_MAX_BYTES);
+    let detail = crate::NativeConnectionDetail {
+        inbound: text(&c.inbound),
+        ip_version: (c.ip_version > 0).then_some(c.ip_version),
+        protocol: text(&c.protocol),
+        user: text(&c.user),
+        from_outbound: text(&c.from_outbound),
+        outbound: text(&c.outbound),
+        outbound_type: text(&c.outbound_type),
+        process_id: (c.process_info.process_id > 0).then_some(c.process_info.process_id),
+        process_user: text(&c.process_info.user_name),
+    };
+    (detail != crate::NativeConnectionDetail::default()).then(|| Arc::new(detail))
+}
+
 /// 裁剪 gRPC SingBoxConnection → ConnectionEntry（trimConnection，StatsService.ts:89）。
 ///
 /// 字段映射：id→id, chainList→chains, rule→rule；metadata{ host←domain,
@@ -234,6 +251,10 @@ pub fn trim_connection(c: &SingBoxConnection) -> ConnectionEntry {
         rule_id: None,
         rule_name: None,
         metadata: metadata_non_empty.then_some(metadata),
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        native_detail: native_connection_detail(c),
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        native_detail: None,
         upload: Some(c.uplink_total.max(0) as u64),
         download: Some(c.downlink_total.max(0) as u64),
         start: created_at_to_rfc3339(c.created_at),
@@ -689,7 +710,7 @@ impl OrderedConnections {
         self.order.values()
     }
 
-    fn values(&self) -> impl Iterator<Item = &ConnectionEntry> {
+    fn values(&self) -> impl DoubleEndedIterator<Item = &ConnectionEntry> {
         self.order.values().map(|id| {
             &self
                 .entries
@@ -806,6 +827,16 @@ impl StatsAggregator {
         self.conn_map.values().cloned().collect()
     }
 
+    /// Use the same active table and only materialize the rows visible in a bounded native read.
+    pub fn recent_entries(&self, limit: usize) -> Vec<ConnectionEntry> {
+        self.conn_map.values().rev().take(limit).cloned().collect()
+    }
+
+    /// Borrow the same active census for queries that must filter before limiting.
+    pub fn active_entries(&self) -> impl DoubleEndedIterator<Item = &ConnectionEntry> {
+        self.conn_map.values()
+    }
+
     pub fn set_named_rules(&mut self, named_rules: BTreeMap<String, RuleIdentity>) {
         self.named_rules = Arc::new(named_rules);
     }
@@ -903,10 +934,17 @@ impl StatsAggregator {
     ///
     /// **本方法不判 `traffic_available`**：判了也只能报 0，与不判无从区分。那是**可观测性**问题，
     /// 归调用方（有日志门面的那一层）——见 `polaris::runtime::stats::traffic_availability_changed`。
-    pub fn on_status(&mut self, status: &SingBoxStatus, at_ms: u64) {
+    ///
+    /// Returns whether an advancing observation replaced the cumulative
+    /// baseline. Keep the legacy numeric snapshot, but tell chart consumers
+    /// that saturated rates on this receipt are not a measurement.
+    pub fn on_status(&mut self, status: &SingBoxStatus, at_ms: u64) -> bool {
         let up_total = status.uplink_total.max(0) as u64;
         let down_total = status.downlink_total.max(0) as u64;
 
+        let counters_rebased = self.last_status.is_some_and(|(previous_ms, up, down)| {
+            at_ms > previous_ms && (up_total < up || down_total < down)
+        });
         let (up_speed, down_speed) = match self.last_status {
             Some((t0, u0, d0)) if at_ms > t0 => {
                 // The guard proves a positive observed interval; never invent one.
@@ -927,6 +965,7 @@ impl StatsAggregator {
         self.snapshot.total_upload = up_total;
         self.snapshot.total_download = down_total;
         self.snapshot.active_connections = status.connections_in.max(0) as u32;
+        counters_rebased
     }
 
     /// Connections 事件帧处理（onConnectionEvents，StatsService.ts:339）。

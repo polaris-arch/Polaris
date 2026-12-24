@@ -20,7 +20,10 @@ export function nsisHelperCleanupViolations(source) {
   if (!macro) return [`missing ${HELPER_CLEANUP_HOOK}`];
   const code = macro.map((line) => line.trim()).filter((line) => line && !line.startsWith(';'));
   const failures = [];
-  if (!source.startsWith('!define POLARIS_NATIVE_CLEANER_PAYLOAD "${__FILEDIR__}\\..\\resources\\win\\polaris-helper-setup.exe"\n')) failures.push("payload must resolve at hook include time");
+  if (!/^!ifndef POLARIS_NATIVE_CLEANER_PAYLOAD\r?\n {2}!error [^\r\n]+\r?\n!endif$/m.test(source)
+    || /^!define\s+POLARIS_NATIVE_CLEANER_PAYLOAD\b/m.test(source)) {
+    failures.push('hooks must require the staged cleaner input from the installer producer');
+  }
   const start = code.indexOf(HELPER_CLEANUP_LINES[0]);
   if (start < 0 || HELPER_CLEANUP_LINES.some((line, i) => code[start+i] !== line)) {
     failures.push('embedded native payload/execution block differs');

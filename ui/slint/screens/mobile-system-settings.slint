@@ -1,0 +1,192 @@
+import { LineEdit } from "std-widgets.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+import { Action, SavedSwitch } from "application-pages.slint";
+
+export enum MobileSettingAction {
+    orientation, boot, vpn, wifi-permission, wifi-settings, security-settings, open-app-settings,
+    privacy-toggle, password-edit, privacy-lock, credential-submit, credential-cancel, notifications,
+    auto-connect, disable-log-file,
+}
+export struct MobileSettingRow {
+    action: MobileSettingAction,
+    section: int,
+    title: string,
+    description: string,
+    control: string,
+    switch: bool,
+    checked: bool,
+    enabled: bool,
+    error: string,
+}
+export struct MobileCredentialEditor {
+    active: bool,
+    current: string,
+    new-password: string,
+    repeat: string,
+    submit: string,
+    cancel: string,
+    mismatch: string,
+    empty: string,
+}
+
+component AndroidPreferenceRow inherits VerticalLayout {
+    in property <MobileSettingRow> data;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    callback requested;
+    spacing: SharedDesign.sp-2;
+    Text {
+        text: root.data.title;
+        color: root.ink.fg;
+        font-size: 14px * root.text-scale;
+        horizontal-alignment: root.rtl ? right : left;
+        wrap: word-wrap;
+    }
+    if root.data.description != "": Text {
+        text: root.data.description;
+        color: root.ink.fg-dim;
+        font-size: 13px * root.text-scale;
+        horizontal-alignment: root.rtl ? right : left;
+        wrap: word-wrap;
+    }
+    if root.data.error != "": Text {
+        text: root.data.error;
+        color: root.ink.warn;
+        font-size: 13px * root.text-scale;
+        horizontal-alignment: root.rtl ? right : left;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: root.rtl ? start : end;
+        if root.data.switch: SavedSwitch {
+            accessible-label: root.data.title;
+            saved: root.data.checked;
+            enabled: root.data.enabled;
+            requested => { root.requested(); }
+        }
+        if !root.data.switch: Action {
+            label: root.data.control;
+            ink: root.ink;
+            text-scale: root.text-scale;
+            enabled: root.data.enabled;
+            elide: true;
+            horizontal-stretch: 1;
+            activated => { root.requested(); }
+        }
+    }
+}
+
+component AndroidCredentialForm inherits VerticalLayout {
+    in property <MobileCredentialEditor> form-data;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    callback submit(string, string);
+    callback cancel;
+    private property <string> current;
+    private property <string> new-password;
+    private property <string> repeat;
+    private property <string> error;
+    spacing: SharedDesign.sp-2;
+
+    if root.form-data.current != "": LineEdit {
+        input-type: password;
+        text <=> root.current;
+        placeholder-text: root.form-data.current;
+        accessible-label: root.form-data.current;
+    }
+    if root.form-data.new-password != "": LineEdit {
+        input-type: password;
+        text <=> root.new-password;
+        placeholder-text: root.form-data.new-password;
+        accessible-label: root.form-data.new-password;
+    }
+    if root.form-data.repeat != "": LineEdit {
+        input-type: password;
+        text <=> root.repeat;
+        placeholder-text: root.form-data.repeat;
+        accessible-label: root.form-data.repeat;
+    }
+    if root.error != "": Text {
+        text: root.error;
+        color: root.ink.warn;
+        font-size: 13px * root.text-scale;
+        horizontal-alignment: root.rtl ? right : left;
+        wrap: word-wrap;
+    }
+    Action {
+        label: root.form-data.submit;
+        ink: root.ink;
+        text-scale: root.text-scale;
+        elide: true;
+        primary: true;
+        activated => {
+            if (root.form-data.current != "" && root.current == "") ||
+                (root.form-data.new-password != "" && root.new-password == "") {
+                root.error = root.form-data.empty;
+            } else if root.new-password != root.repeat {
+                root.error = root.form-data.mismatch;
+            } else {
+                let old-password = root.current;
+                let new-password = root.new-password;
+                root.current = "";
+                root.new-password = "";
+                root.repeat = "";
+                root.error = "";
+                root.submit(old-password, new-password);
+            }
+        }
+    }
+    Action {
+        label: root.form-data.cancel;
+        ink: root.ink;
+        text-scale: root.text-scale;
+        elide: true;
+        activated => {
+            root.current = "";
+            root.new-password = "";
+            root.repeat = "";
+            root.cancel();
+        }
+    }
+}
+
+export component MobileSettingsPane inherits SurfaceCard {
+    in property <string> title;
+    in property <[MobileSettingRow]> rows;
+    in property <MobileCredentialEditor> editor;
+    in property <int> section;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback requested(MobileSettingAction, bool, string, string);
+
+    height: body.preferred-height;
+    body := VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-3;
+        if root.title != "": Text {
+            text: root.title;
+            color: root.ink.fg;
+            font-size: 17px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+        }
+        for item in root.rows: AndroidPreferenceRow {
+            data: item;
+            ink: root.ink;
+            rtl: root.rtl;
+            text-scale: root.text-scale;
+            requested => { root.requested(item.action, !item.checked, "", ""); }
+        }
+        if root.section == 0 && root.editor.active: AndroidCredentialForm {
+            form-data: root.editor;
+            ink: root.ink;
+            rtl: root.rtl;
+            text-scale: root.text-scale;
+            submit(old, new) => { root.requested(MobileSettingAction.credential-submit, false, old, new); }
+            cancel => { root.requested(MobileSettingAction.credential-cancel, false, "", ""); }
+        }
+    }
+}

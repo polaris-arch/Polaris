@@ -110,13 +110,12 @@ jobs:
             echo "locales_only=$(jq -r '.localesOnly' "$result")"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Install Node dependencies
+      - name: Install locked archive reader for release fixtures
         if: steps.impact.outputs.locales_only != 'true'
         shell: bash
         run: |
           set -euo pipefail
-          npm install --global "$(node -p "require('./ui/package.json').packageManager")"
-          pnpm --dir ui install --frozen-lockfile --ignore-scripts
+          npx --yes "$(node -p "require('./scripts/package.json').packageManager")" --dir scripts install --frozen-lockfile --ignore-scripts
 
       - name: Install the pinned Rust toolchain for native custody tests
         if: steps.impact.outputs.locales_only != 'true'
@@ -160,17 +159,16 @@ jobs:
         with:
           node-version: '26'
 
-      - name: Install Node dependencies
+      - name: Install locked archive reader for Core acquisition
         shell: bash
         run: |
           set -euo pipefail
-          npm install --global "$(node -p "require('./ui/package.json').packageManager")"
-          pnpm --dir ui install --frozen-lockfile --ignore-scripts
+          npx --yes "$(node -p "require('./scripts/package.json').packageManager")" --dir scripts install --frozen-lockfile --ignore-scripts
 
       - name: Read pinned source Go version
         id: core-go
         shell: bash
-        run: node --input-type=module -e 'import { readFileSync } from "node:fs"; import { desktopSourceGoVersion } from "./scripts/desktop-core/source-graph.mjs"; console.log("version=" + desktopSourceGoVersion(process.cwd(), JSON.parse(readFileSync("src-tauri/core-manifest.json", "utf8"))))' >> "$GITHUB_OUTPUT"
+        run: node --input-type=module -e 'import { readFileSync } from "node:fs"; import { desktopSourceGoVersion } from "./scripts/desktop-core/source-graph.mjs"; console.log("version=" + desktopSourceGoVersion(process.cwd(), JSON.parse(readFileSync("app/core-manifest.json", "utf8"))))' >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@v7
         with:

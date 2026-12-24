@@ -1,11 +1,11 @@
 # Mobile source and binding input
 
-Input declarations never issue artifact acceptance. Real evidence belongs in
-the separate original component, consumption and carrier receipts. No formal
-public mobile download URL is invented. Raw kernel All libraries do not replace
-App-built component receipts.
+The App builds mobile bindings from [pinned Core sources](source-contract.json).
+The mobile build records the component, its use by the App and the final
+package separately. A desktop Core release or an SDK download alone cannot
+establish which library the App used.
 
-Mobile source admission is independent of desktop public asset availability.
+## Source selection
 
 `scripts/desktop-core/import-release.mjs --tag <Core tag>` writes every Core-owned
 field of `source-contract.json`: Go and gomobile/gobind versions from `go.mod`,
@@ -31,7 +31,7 @@ without the development suffix.
 The existing App producer binds DirectoryRetirementSourceIdentity to the exact
 selected sourceCommit; a CLI BuildID or source receipt cannot supply that identity.
 
-Formal binding plans are explicit:
+## Platform targets
 
 - Android: one API26 AAR, `arm64-v8a, armeabi-v7a, x86, x86_64`, 16KiB PT_LOAD
   requirement, Java17 and pinned stable r30 NDK. The producer uses a private SDK
@@ -55,6 +55,8 @@ Formal binding plans are explicit:
 - Version is passed through ldflags, followed by the Core's own `release/LDFLAGS`. `ReadTag`/`git describe`, an upstream
   cache tag, or a reused CLI BuildID cannot provide formal mobile identity.
 
+## Android toolchain
+
 The formal Android NDK is stable r30. `ndk-r30-linux.json` is the only place that
 selects it: the profile binds the revision, the official Linux archive size, SHA1/SHA256,
 root and exact 107-byte source.properties hash. Admission also checks the full
@@ -72,6 +74,8 @@ and refuses retained slots without deleting them.
 The hosted entry retains source.properties and its pinned observation even if a
 later producer step fails. Rust uses the same r30 release (30.0.16248370), pinned separately in
 `scripts/android-rust-ndk.version`.
+
+## Building the shared component
 
 `node scripts/mobile-core/fork-input.mjs android` (or `apple`) verifies
 the supplied source checkout and prints a bind plan. It takes `--source`,
@@ -146,14 +150,12 @@ mobile build reserves 16GiB of additional peak growth plus 1GiB system margin;
 this conservative ledger subtracts all live reservations, including child-held
 reservations after parent loss. Hosted jobs have private filesystems. One cache
 slot per platform has a 20GiB limit. Success/failure/cancellation all record
-actual inode-deduplicated slot bytes and filesystem free bytes. Original
-component/native-input/log/recovery evidence remains retained for the first
-unified review; cleanup is not asserted by a successful build. Existing unrelated
-build allocators must join the same physical-filesystem reservation protocol
-before concurrent local heavy validation; this entry cannot account for an
-unregistered external builder.
+actual inode-deduplicated slot bytes and filesystem free bytes. A successful build does not imply that temporary files were removed.
+The reservation only covers builders sharing the same budget root.
 
-Android's workflow uses `android-ci.mjs` to prepare pinned tools and source
+## Android application
+
+The Android workflow uses `android-ci.mjs` to prepare pinned tools and source
 in empty work and cache slots. Both legs call the shared producer and
 consumer to build and materialize the input; hosted CI keeps no component cache,
 so it never takes the producer's retained-output revalidation path. The unsigned and signed APK legs verify final
@@ -163,24 +165,30 @@ SDK has four ABIs; published App scope remains the existing two ARM ABIs. SDK,
 original receipts/logs and final source-consumption receipts are retained as
 Actions evidence, not new public SDK publication.
 
-Apple's Mac entry is `node scripts/mobile-core/build-apple-app.mjs` with the same source/tool/slot arguments.
-It builds/revalidates the static SDK, freezes an App-specific link context, runs
-the pure measurement-state Swift controls, and compiles/archives App and
-PacketTunnel. `--simulator` selects the arm64 simulator link probe
-(`--simulator-arch arm64` only); omit it for the unsigned device compile/link
-probe, or supply an explicit `--signing-team` for that team's signing observation. Xcode's extension
-pre-link hook verifies the exact link-context SHA and original static input.
-`mobile-consumption.mjs` checks final Go carrier/module/BuildID, the actual original or
-byte-equal DerivedData static archive and generated headers, linker-map member
-origins, bundle/App Group/device-family/platform/minimum-OS facts, and absence of
-installed static SDK payloads. It does not assert signing permission/trust,
-installation, device lifecycle or App acceptance. The iOS App, PacketTunnel
-and Libbox component are built on a local Mac. The macOS test job in `ci.yml`
-runs the Swift lifecycle, monitor and evidence tests using the host SDK. The
-Linux cross-target job checks the eligible iOS Rust crates.
+## Apple application
 
-The shared Libbox component contains device and simulator ARM64 slices. Use
-`--simulator` to verify the simulator App and PacketTunnel link on the Mac.
+The [iOS build guide](../../docs/ios-source-build.md) covers prerequisites
+and the arguments to [build-apple-app.mjs](build-apple-app.mjs). On a Mac,
+the script builds or verifies the shared Libbox component and archives
+the UIKit host, PacketTunnel and QuickControls. Slint and Skia render the
+application. The component contains separate ARM64 slices for device and
+simulator.
+
+The default target is an unsigned device build. Use `--simulator` for
+the ARM64 simulator or `--signing-team` with a device build. The extension
+pre-link step verifies the link context and static library. The script
+checks the App and PacketTunnel link maps, creates a local
+`*-app-link-probe.ipa` for package inspection and records the result in
+`app-carrier.json`. Installation requires a correctly signed device build.
+
+[mobile-consumption.mjs](mobile-consumption.mjs) checks Go module and build
+identity, the linked archive and headers, bundle identifiers, app group,
+platform, device family, minimum OS, and the absence of embedded static SDKs.
+The macOS job in [CI](../../.github/workflows/ci.yml) runs Swift tests.
+The Linux job checks eligible iOS Rust crates. These checks cover different
+stages from signing, installation and VPN operation.
+
+## Build capacity
 
 CPU/affinity/quota, load and memory observations guide child Go/Rust/Xcode
 concurrency. The 2GiB/compiler plus 1GiB headroom is an unmeasured estimate,
@@ -197,32 +205,26 @@ The child's reservation identity includes the actual inode, filesystem, owner,
 private mode and held flock. Compiler children receive that descriptor before
 any Cargo invocation; the Xcode metadata-only verifier does not reuse it.
 
-The local builder materializes the actual iOS config's
-`.srs` files and three license/notice texts into the generated
-`gen/apple/assets/_up_` tree before the App link context is frozen. Unknown
-stages or differing retained bytes are preserved and refused. The context binds
-source bytes/modes; the final IPA predicate requires the same complete resource
-inventory, bytes and modes in the real App bundle, alongside App/PacketTunnel
-static-link/source checks. An empty assets folder cannot satisfy the predicate.
+## Apple resources and link checks
+
+The [resource staging code](mobile-consumption.mjs) copies the bundled
+`.srs` files and three license and notice files into the generated directory
+`app/mobile/apple/assets/_up_/` before freezing the App link inputs.
+The final check compares the resource inventory, file contents and modes in
+the App bundle with the original inputs.
 
 The formal builder compiles through `apple-rust.mjs build` under its inherited
 reservation before Xcode starts. The Xcode Rust phase runs `apple-rust.mjs verify`
-with the admitted
-link context, explicit Cargo target, locked dependencies and iOS config. It
+with the admitted link context, explicit Cargo target, locked dependencies
+and frozen native Xcode project. It
 uses `cargo rustc --lib --crate-type staticlib` only for this iOS archive stage;
 the shared Cargo manifest retains Android's cdylib and the other library types.
-Swift bridge symbols must be native global definitions in this archive before
-it is staged, then resolve in the subsequent full Xcode App link. The locked
-Tauri 2.11.5 and dialog/notification/shell 2.7.2/2.3.3/2.3.5 Swift packages declare
-their C entries with internal access. Their iOS inputs are staged under the
-existing Cargo `OUT_DIR/polaris-c-exports` slot (256 entries/4MiB combined cap),
-including the plugins' relative `.tauri/tauri-api` dependency. Only the seven
-known `@_cdecl` declarations receive `public`; versions, unique declarations,
-ordinary paths and byte budgets are checked, while implementations and package
-manifests/locks are preserved. Registry sources are untouched, and macOS keeps
-its original build path. The source-owned Polaris entry is explicitly public.
-The Rust receipt binds all eight observed global definitions and the three
-export-policy source hashes; Xcode's verification phase checks that binding.
+The Rust receipt binds the UIKit startup, Slint surface, notification
+preference and QuickControls routing definitions in the Rust archive. The
+Xcode verification phase checks the receipt against the frozen source and
+link inputs. Xcode compiles the Swift VPN service directly in the App target.
+The final carrier receipt binds the App linker map and verifies that its live
+symbol table defines both Swift service entry points.
 The subsequent carrier predicate also parses the device outputs' weak system
 Swift dylib loads and three observed executable rpaths, retaining exact command
 payloads and version fields. These commands are limited to linked executables;
@@ -235,36 +237,16 @@ SDK and the actual host architecture with the existing Mac deployment target.
 Its environment is a separate copy; the iOS SDK/target used by the subsequent
 full App/PacketTunnel link is unchanged. The control is compiled and run, never
 skipped to make a selected Apple gate green.
-It checks the actual static archive/start_app and saves its byte/source/tool facts;
-the native symbol check uses the existing `nm --no-llvm-bc -gU` mode, requires
-success plus a defined `_start_app` and all eight global Swift bridge text
-symbols, and retains its full output. Local/private names cannot satisfy it.
-Rust's compiler-builtins IR is left to the unchanged final Xcode link; this
-check does not claim IR compatibility or final carrier acceptance. Original
-archives are retained even when no accepted Rust receipt has been written.
-The plugin stages its unchanged `Package.swift`/`Sources` and source-owned
-`Package.resolved` into the
-Cargo-owned `OUT_DIR/polaris-ios-package/ios` (256 entries/4MiB input cap).
-Tauri's existing builder receives that absolute path; its local `.tauri` bridge
-and SwiftPM's `Package.resolved` are generated in the same build slot. Source
-changes invalidate Cargo through the original manifest/lock/source paths.
-Restaging removes stale owned Swift sources and restores the frozen resolver
-lock; after the original builder returns, its actual complete resolver pin must
-match that lock. Known SwiftPM v1/v2/v3 envelopes are checked explicitly,
-including v3 origin-hash shape; unknown schemas, extra fields/pins and changed
-repository/revision/version are rejected (formatting changes are allowed).
-This isolates generated files without ignoring them in the checkout or changing
-SwiftPM's upstream Tauri dependency range. `Cargo.lock` does not freeze that
-Swift dependency resolution. The new lock pins the verified public SwiftRs
-1.0.7 tag commit, matching the Rust bridge's existing version; it is a new
-source input, not a reconstruction of the old 323-byte observed lock, whose
-dependency pins were not retained. Missing, malformed or changed resolver pins
-fail the build without exporting their body.
+The Rust symbol check uses `nm --no-llvm-bc -gU` and retains the full output.
+Xcode's final link handles the compiler-builtins IR. Original archives are
+retained even when no accepted Rust receipt has been written. The App target
+compiles Quick Connect and the VPN service. The App, PacketTunnel and
+QuickControls targets each compile the shared VPN evidence source.
 The Rust entry checks `git status` before link verification and after archive
 copying. Every dirty checkout rejects and lists the changed paths.
-It does not require a running Tauri CLI options server or regenerate tracked
-PBX/Cargo files. The original CLI development hook remains. The release wire
-check consumes a receipt-bound thin archive selected from the fully inspected
+Both the XcodeGen specification and the tracked Xcode project run the same
+native archive verification phase. The release wire check consumes a
+receipt-bound thin archive selected from the fully inspected
 original container by the actual Cargo CPU and iOS/device or simulator platform.
 The formal consumer requires exactly two Info.plist entries: device arm64 and
 simulator arm64, each with one arm64 architecture. The bounded parser can retain
@@ -286,19 +268,17 @@ Apple native-input schema v2 stores each complete source-candidate list once
 in `originsByDigest`; each static member keeps its ordinal and digest reference.
 Equal bytes from distinct source paths/archives/ordinals remain distinct rows.
 Producer and consumer reconstruct the table from original pinned files and
-check exact references and per-target multiplicities. The observed 57b3
-152757078-byte envelope was dominated by repeated origin lists; it is not a
-required capacity. Receipts are plain JSON capped at 64MiB. That is a metadata
-bound, not native/carrier acceptance; native archive parsing remains separate.
+check exact references and per-target multiplicities. The 64 MiB JSON
+receipt limit applies to metadata. Native archives are
+checked separately.
 
-The actual8795 ARM64 simulator App/PacketTunnel adds `LC_CODE_SIGNATURE`.
-The carrier parser bounds its single nonempty MH_EXECUTE payload inside one
-`__LINKEDIT` segment and disjoint from sections/other tables, retaining an
-opaque payload SHA256 and `trustValidated=false`. It does not interpret the
-CodeDirectory, calculate CDHash, validate a signer or assert signature trust.
-These structural controls do not substitute for actual device-arm64 final
-carrier verification, or sim-arm64 final verification when explicitly requested. Historical Intel simulator observations
-are outside the current contract.
+A simulator executable can contain an `LC_CODE_SIGNATURE` load command.
+The parser checks that its payload fits within `__LINKEDIT`, verifies
+that the ranges are disjoint and records the SHA-256 digest. The receipt
+reports `trustValidated=false` because this structural check does not
+authenticate a signer.
+
+## Source checks in CI
 
 Formal output controls run in Release Risk through the shared
 `scripts/gate-node-test.mjs` entry. This source-only gate does not compile native

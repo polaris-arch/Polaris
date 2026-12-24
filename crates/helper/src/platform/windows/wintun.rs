@@ -26,7 +26,7 @@
 //!
 //! **本模块 Polaris 自有增强，Go helper-win 无对应**（Go 靠 sing-box 核自管 wintun TUN，无适配器探测）。
 //!
-//! `probe_adapter_present` 的生产调用点是 **app 侧** `src-tauri/src/runtime/proxy.rs` 的
+//! `probe_adapter_present` 的生产调用点是 **app 侧** `app/src/runtime/proxy.rs` 的
 //! `ProxyRuntime::probe_tun_adapter_present`，挂在**起核重试循环内**的就绪判定之后（每条腿验一次；健康
 //! 路径首次枚举即命中，零 sleep）。逐腿而非循环外单次的理由、以及「不可断言就放行」的纪律见该函数文档。
 //!

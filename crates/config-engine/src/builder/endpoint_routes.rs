@@ -136,7 +136,7 @@ pub(super) fn mesh_route_host_bits(cidr: &str) -> u8 {
     width.saturating_sub(prefix.parse().unwrap_or_default())
 }
 
-fn is_catch_all(c: &str) -> bool {
+pub(crate) fn is_catch_all(c: &str) -> bool {
     c.trim()
         .split_once('/')
         .is_some_and(|(_, mask)| mask.parse::<u8>() == Ok(0))
@@ -401,7 +401,7 @@ pub fn engaged_rule_targeted_server_ids(config: &UserConfig) -> BTreeSet<String>
 
 /// tailnet rule-set 文件所在的目录名（`<configDir>/tailnet-rules`）。
 ///
-/// 落盘侧（`src-tauri` 的 `ProxyRuntime::tailnet_rules_dir`）今天仍各拼一次字面量 —— 已登记为
+/// 落盘侧（`app` 的 `ProxyRuntime::tailnet_rules_dir`）今天仍各拼一次字面量 —— 已登记为
 /// 待收口项：两边拼的若不是同一个目录，报告会一律读成「文件不存在 ⇒ inline 腿」，
 /// 而内核吃的是 rule-set 腿，报告从此系统性说反。
 pub const TAILNET_RULES_DIR_NAME: &str = "tailnet-rules";
@@ -584,7 +584,7 @@ pub fn settle_force_route_claims(
 ///
 /// 块 0c 的 claimant 面还要求「该节点的 tag 真在本轮 `pending_endpoints` 里」——
 /// 那取决于 `build_outbounds` 的运行期能力判定（naive 缺 cronet / WG 缺密钥 / TS control_url 非法），
-/// 本函数拿不到（那两个能力轴在 `src-tauri` 侧是 `pub(super)`）。故此处按 [`is_mesh_node`] +
+/// 本函数拿不到（那两个能力轴在 `app` 侧是 `pub(super)`）。故此处按 [`is_mesh_node`] +
 /// [`should_force_route_subnets`] 取claimant：一个**发射失败**的节点会多出现在报告里，
 /// 它的 `absorbed` 会让后面的节点少记一条。方向与 `referenced_server_ids` 一致
 /// （过度纳入只多一条提示，绝不漏报真冲突）。

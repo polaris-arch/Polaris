@@ -308,7 +308,7 @@ async function verifySlot(config, paths, env, directory, template) {
 }
 
 function verifyInstallation(base, directory, contract) {
-  const appVersion = JSON.parse(readFileSync(join(base, 'src-tauri/tauri.conf.json'))).version;
+  const appVersion = JSON.parse(readFileSync(join(base, 'app/product.json'))).version;
   const expected = selectedCoreManifest(contract, 'linux', appVersion);
   const saved = JSON.parse(readFileSync(join(directory, 'core-manifest.json')));
   demand(saved.id === expected.id && saved.appVersion === appVersion && saved.core?.platform === 'linux', 'Local installation selected content differs');
@@ -342,7 +342,7 @@ export async function prepareLocalInstallation(base, directory, mode) {
   if (mode === 'verify') return contract;
   const helper = readFileSync(join(directory, 'polaris-helper'));
   demand(helper.includes(LOCAL_MARKER), 'Build the Helper with the explicit local development Cargo feature first');
-  const appVersion = JSON.parse(readFileSync(join(base, 'src-tauri/tauri.conf.json'))).version;
+  const appVersion = JSON.parse(readFileSync(join(base, 'app/product.json'))).version;
   writeSelectedCoreManifest(directory, contract, 'linux', appVersion);
   verifyInstallation(base, directory, contract);
   return contract;

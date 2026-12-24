@@ -64,12 +64,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
-      - name: Install Node dependencies
+      - name: Install locked archive reader for Core acquisition
         shell: bash
         run: |
           set -euo pipefail
-          npm install --global "$(node -p "require('./ui/package.json').packageManager")"
-          pnpm --dir ui install --frozen-lockfile --ignore-scripts
+          npx --yes "$(node -p "require('./scripts/package.json').packageManager")" --dir scripts install --frozen-lockfile --ignore-scripts
       - name: Verify exact formal context
         run: |
           set -euo pipefail
@@ -117,8 +116,7 @@ jobs:
           rustup default "$toolchain"
           echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
           rustc -Vv
-      # Only crate-level Rust gates run here. No UI/pnpm, Tauri GTK/WebKit,
-      # OpenSSL or btls-sys/NASM enters their locked dependency closure.
+      # Only the selected Rust crates and their locked dependencies run here.
       - name: Verify native Rust host and runtime architecture
         run: |
           node --input-type=module - <<'NODE'

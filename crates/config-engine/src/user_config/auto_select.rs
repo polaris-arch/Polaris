@@ -89,9 +89,12 @@ pub fn urltest_tag(target: &AutoSelectTarget) -> String {
     format!("{}-test", wrapper_tag(target))
 }
 pub fn pin<'a>(config: &'a UserConfig, target: &AutoSelectTarget) -> Option<&'a str> {
-    config
-        .auto_select_pins
-        .iter()
+    pin_from(&config.auto_select_pins, target)
+}
+
+/// Same pinned choice for consumers that only project the saved pin slice.
+pub fn pin_from<'a>(pins: &'a [AutoSelectPin], target: &AutoSelectTarget) -> Option<&'a str> {
+    pins.iter()
         .find(|p| &p.target == target)
         .map(|p| p.server_id.as_str())
 }

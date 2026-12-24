@@ -1,0 +1,246 @@
+import { LineEdit } from "std-widgets.slint";
+import { Action, SavedCheckBox, SavedChoice } from "application-pages.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export enum SubscriptionSetting {
+    automatic-updates, interval, proxy-policy, user-agent,
+    automatic-rule-resources, rule-resource-interval, github-mirror,
+}
+
+export struct SubscriptionSettingsModel {
+    available: bool,
+    busy: bool,
+    title: string,
+    automatic-label: string,
+    automatic-notice: string,
+    automatic-enabled: bool,
+    interval-label: string,
+    interval-options: [string],
+    interval-values: [string],
+    interval-selected: int,
+    proxy-label: string,
+    proxy-notice: string,
+    proxy-options: [string],
+    proxy-values: [string],
+    proxy-selected: int,
+    user-agent-label: string,
+    user-agent-default: string,
+    user-agent: string,
+    rule-automatic-label: string,
+    rule-automatic-notice: string,
+    rule-automatic-enabled: bool,
+    rule-interval-label: string,
+    rule-interval-notice: string,
+    rule-interval-options: [string],
+    rule-interval-values: [string],
+    rule-interval-selected: int,
+    rule-status: string,
+    mirror-visible: bool,
+    mirror-label: string,
+    mirror-notice: string,
+    mirror-options: [string],
+    mirror-values: [string],
+    mirror-selected: int,
+    custom-mirror-index: int,
+    custom-mirror-label: string,
+    mirror: string,
+    save: string,
+    failure: string,
+}
+
+component SettingCopy inherits Text {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    color: root.ink.fg;
+    font-size: 13px * root.text-scale;
+    wrap: word-wrap;
+    horizontal-alignment: root.rtl ? right : left;
+}
+
+export component SubscriptionSettingsPane inherits SurfaceCard {
+    in property <SubscriptionSettingsModel> data;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback requested(SubscriptionSetting, string);
+    private property <string> saved-user-agent: root.data.user-agent;
+    private property <string> draft-user-agent: root.saved-user-agent;
+    changed saved-user-agent => { root.draft-user-agent = root.saved-user-agent; }
+    private property <string> saved-mirror: root.data.mirror;
+    private property <string> draft-mirror: root.saved-mirror;
+    private property <bool> custom-mirror: root.data.mirror-selected == root.data.custom-mirror-index;
+    changed saved-mirror => {
+        root.draft-mirror = root.saved-mirror;
+        root.custom-mirror = root.data.mirror-selected == root.data.custom-mirror-index;
+    }
+    accessible-role: groupbox;
+    accessible-label: root.data.title;
+
+    VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        SettingCopy {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            font-size: 16px * root.text-scale; font-weight: 600;
+            text: root.data.title;
+        }
+        SettingCopy {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            text: root.data.interval-label;
+        }
+        SavedChoice {
+            enabled: root.data.available && !root.data.busy;
+            accessible-label: root.data.interval-label;
+            model: root.data.interval-options;
+            saved: root.data.interval-selected;
+            requested(index) => {
+                if index < root.data.interval-values.length {
+                    root.requested(SubscriptionSetting.interval, root.data.interval-values[index]);
+                }
+            }
+        }
+        SavedCheckBox {
+            enabled: root.data.available && !root.data.busy;
+            text: root.data.automatic-label;
+            saved: root.data.automatic-enabled;
+            requested(next) => { root.requested(SubscriptionSetting.automatic-updates, next ? "true" : "false"); }
+        }
+        SettingCopy {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            text: root.data.automatic-notice; color: root.ink.fg-dim;
+        }
+        SettingCopy {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            text: root.data.proxy-label;
+        }
+        SavedChoice {
+            enabled: root.data.available && !root.data.busy;
+            accessible-label: root.data.proxy-label;
+            model: root.data.proxy-options;
+            saved: root.data.proxy-selected;
+            requested(index) => {
+                if index < root.data.proxy-values.length {
+                    root.requested(SubscriptionSetting.proxy-policy, root.data.proxy-values[index]);
+                }
+            }
+        }
+        SettingCopy {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            text: root.data.proxy-notice; color: root.ink.fg-dim;
+        }
+        SettingCopy {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            text: root.data.user-agent-label;
+        }
+        LineEdit {
+            enabled: root.data.available && !root.data.busy;
+            text <=> root.draft-user-agent;
+            placeholder-text: root.data.user-agent-default;
+            accessible-label: root.data.user-agent-label;
+            accepted => {
+                if root.draft-user-agent != root.saved-user-agent {
+                    root.requested(SubscriptionSetting.user-agent, root.draft-user-agent);
+                }
+            }
+        }
+        Action {
+            ink: root.ink; label: root.data.save; elide: true;
+            enabled: root.data.available && !root.data.busy && root.draft-user-agent != root.saved-user-agent;
+            text-scale: root.text-scale;
+            activated => { root.requested(SubscriptionSetting.user-agent, root.draft-user-agent); }
+        }
+        SavedCheckBox {
+            enabled: root.data.available && !root.data.busy;
+            text: root.data.rule-automatic-label;
+            saved: root.data.rule-automatic-enabled;
+            requested(next) => {
+                root.requested(SubscriptionSetting.automatic-rule-resources, next ? "true" : "false");
+            }
+        }
+        SettingCopy {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            text: root.data.rule-automatic-notice; color: root.ink.fg-dim;
+        }
+        SettingCopy {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            text: root.data.rule-status; color: root.ink.fg-dim;
+        }
+        SettingCopy {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            text: root.data.rule-interval-label;
+        }
+        SavedChoice {
+            enabled: root.data.available && !root.data.busy;
+            accessible-label: root.data.rule-interval-label;
+            model: root.data.rule-interval-options;
+            saved: root.data.rule-interval-selected;
+            requested(index) => {
+                if index < root.data.rule-interval-values.length {
+                    root.requested(SubscriptionSetting.rule-resource-interval, root.data.rule-interval-values[index]);
+                }
+            }
+        }
+        if root.data.rule-interval-notice != "": SettingCopy {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            text: root.data.rule-interval-notice; color: root.ink.fg-dim;
+        }
+        if root.data.mirror-visible: VerticalLayout {
+            spacing: SharedDesign.sp-2;
+            SettingCopy {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                text: root.data.mirror-label;
+            }
+            SettingCopy {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                text: root.data.mirror-notice; color: root.ink.fg-dim;
+            }
+            SavedChoice {
+                saved: root.custom-mirror ? root.data.custom-mirror-index : root.data.mirror-selected;
+                enabled: root.data.available && !root.data.busy;
+                accessible-label: root.data.mirror-label;
+                model: root.data.mirror-options;
+                requested(index) => {
+                    if index == root.data.custom-mirror-index {
+                        if !root.custom-mirror {
+                            root.draft-mirror = root.data.mirror-selected == root.data.custom-mirror-index
+                                ? root.saved-mirror : "";
+                        }
+                        root.custom-mirror = true;
+                    } else if index >= 0 && index < root.data.mirror-values.length {
+                        if index == root.data.mirror-selected {
+                            root.custom-mirror = false;
+                        } else {
+                            root.requested(SubscriptionSetting.github-mirror, root.data.mirror-values[index]);
+                        }
+                    }
+                }
+            }
+            if root.custom-mirror: SettingCopy {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                text: root.data.custom-mirror-label;
+            }
+            if root.custom-mirror: LineEdit {
+                enabled: root.data.available && !root.data.busy;
+                text <=> root.draft-mirror;
+                accessible-label: root.data.custom-mirror-label;
+                placeholder-text: "https://cdn.example/";
+                accepted => {
+                    if root.draft-mirror != root.saved-mirror {
+                        root.requested(SubscriptionSetting.github-mirror, root.draft-mirror);
+                    }
+                }
+            }
+            if root.custom-mirror: Action {
+                ink: root.ink; label: root.data.save; elide: true;
+                enabled: root.data.available && !root.data.busy && root.draft-mirror != root.saved-mirror;
+                text-scale: root.text-scale;
+                activated => { root.requested(SubscriptionSetting.github-mirror, root.draft-mirror); }
+            }
+        }
+        if root.data.failure != "": SettingCopy {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            text: root.data.failure; color: root.ink.warn;
+        }
+    }
+}

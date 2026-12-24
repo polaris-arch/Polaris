@@ -1,0 +1,1767 @@
+import { DashboardTerminal, DashboardTerminalModel, DashboardTerminalPalette, DashboardTerminalPreferences, DashboardTerminalPreferencesModel, DashboardTerminalSwitcher, TerminalAction, TerminalMouseEvent } from "dashboard-terminal.slint";
+export { DashboardTerminalModel, DashboardTerminalPalette, DashboardTerminalPreferencesModel, DashboardTerminalSwitcher, TerminalAction, TerminalMouseAction, TerminalMouseEvent, TerminalRow, TerminalRun } from "dashboard-terminal.slint";
+import { Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ListView, ScrollView, VerticalBox } from "std-widgets.slint";
+import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
+import { HomeModel, HomeTrafficTrendCard } from "../screens/home-cards.slint";
+export { HomeModel }
+import { VpnAuthAction, VpnAuthModel, VpnAuthPanel } from "../screens/vpn-auth.slint";
+export { VpnAuthAction, VpnAuthField, VpnAuthInputKind, VpnAuthModel } from "../screens/vpn-auth.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+import { DashboardOverviewAction, DashboardOverviewEditor, DashboardOverviewItem } from "dashboard-overview.slint";
+export { DashboardOverviewAction, DashboardOverviewItem } from "dashboard-overview.slint";
+import { TaildropAction, TaildropModel, TaildropPanel } from "../screens/taildrop.slint";
+export { TaildropAction, TaildropModel, TaildropRow } from "../screens/taildrop.slint";
+
+
+export struct DashboardSample {
+    member: string,
+    kind: string,
+    latency: string,
+}
+
+export struct DashboardDetail {
+    label: string,
+    value: string,
+}
+
+export struct DashboardPeer {
+    id: string,
+    label: string,
+    value: string,
+    status: string,
+    addresses: [DashboardDetail],
+    details: [DashboardDetail],
+    ssh-id: string,
+    taildrop-id: string,
+}
+
+export struct DashboardEndpoint {
+    id: string,
+    label: string,
+    state: string,
+    authenticate: bool,
+    self-addresses: [DashboardDetail],
+    self-details: [DashboardDetail],
+    peers: [DashboardPeer],
+    exit-options: [DashboardDetail],
+    exit-selected: string,
+    can-logout: bool,
+    manage-local-tailscale: bool,
+    taildrop-inbox: bool,
+    taildrop-unread: int,
+    facts: [DashboardDetail],
+}
+
+export struct DashboardToolOutbound {
+    label: string,
+    protocol: string,
+    delay: string,
+    tag: string,
+}
+
+export struct DashboardToolResult {
+    status: string,
+    failed: bool,
+    running: bool,
+    rows: [DashboardDetail],
+}
+
+export struct DashboardCoreWarning {
+    heading: string,
+    message: string,
+    documentation: string,
+    dismiss: string,
+}
+
+export struct DashboardUsbDevice {
+    label: string,
+    detail: string,
+    state: string,
+}
+
+export struct DashboardUsbService {
+    label: string,
+    empty: string,
+    devices: [DashboardUsbDevice],
+}
+
+export struct DashboardRow {
+    title: string,
+    detail: string,
+    value: string,
+    connection-id: string,
+    connection-details-id: string,
+    details: [DashboardDetail],
+    choices: [string],
+    selected: string,
+    can-test: bool,
+    expanded: bool,
+    samples: [DashboardSample],
+}
+
+export struct DashboardServer {
+    id: int,
+    name: string,
+    address: string,
+    active: bool,
+}
+
+export enum DashboardAboutLink { documentation, source-code }
+export enum DashboardAppearanceAction { mode, language, accent }
+
+export struct DashboardAppearanceForm {
+    heading: string, mode: string, language: string, accent: string, custom: string, save: string,
+    modes: [string], languages: [string], accents: [string],
+    mode-index: int, language-index: int, accent-index: int, custom-color: string,
+}
+
+export struct DashboardServerLabels {
+    title: string,
+    about: string,
+    documentation: string,
+    source-code: string,
+    add: string,
+    use: string,
+    edit: string,
+    remove: string,
+    confirm-remove: string,
+    name: string,
+    address: string,
+    secret: string,
+    keep-secret: string,
+    save: string,
+    cancel: string,
+    test: string,
+}
+
+export struct DashboardFrame {
+    title: string,
+    status: string,
+    status-is-error: bool,
+    refresh: string,
+    retry: string,
+    close-connection: string,
+    close-all: string,
+    can-close-all: bool,
+    test-group: string,
+    group-members: string,
+    confirm: string,
+    overview: string,
+    connections: string,
+    search-connections: string,
+    sort-connections: string,
+    connection-sorts: [string],
+    connection-details: string,
+    connection-limit: string,
+    connection-scope: string,
+    connection-scopes: [string],
+    destinations: string,
+    rules: string,
+    outbounds: string,
+    logs: string,
+    tools: string,
+    tool-quality: string,
+    tool-stun: string,
+    tool-config-url: string,
+    tool-stun-server: string,
+    tool-outbound: string,
+    tool-outbound-search: string,
+    tool-max-runtime: string,
+    tool-serial: string,
+    tool-start: string,
+    tool-endpoints: string,
+    endpoint-empty: string,
+    endpoint-auth: string,
+    endpoint-manage-tailscale: string,
+    endpoint-taildrop-inbox: string,
+    endpoint-taildrop-send: string,
+    endpoint-ping: string,
+    copy-peer-address: string,
+    endpoint-ssh-options: string,
+    terminal-preferences: string,
+    endpoint-clear-exit: string,
+    endpoint-logout: string,
+    endpoint-confirm-logout: string,
+    endpoints: [DashboardEndpoint],
+    tool-cancel: string,
+    tool-outbounds: [DashboardToolOutbound],
+    tool-runtimes: [string],
+    clear-logs: string,
+    search-logs: string,
+    log-level: string,
+    log-limit: string,
+    log-levels: [string],
+    pause-logs: string,
+    resume-logs: string,
+    copy-logs: string,
+    save-logs: string,
+    empty: string,
+    mode: string,
+    modes: [string],
+    active: string,
+    connections-rows: [DashboardRow],
+    rules-rows: [DashboardRow],
+    outbound-rows: [DashboardRow],
+    log-rows: [DashboardRow],
+    history-rows: [DashboardRow],
+    overview-ready: bool,
+    overview-items-label: string,
+    overview-reset: string,
+    overview-done: string,
+    overview-up: string,
+    overview-down: string,
+    overview-identity: [DashboardDetail],
+    overview-status: [DashboardDetail],
+    overview-connections: [DashboardDetail],
+    overview-upload: DashboardDetail,
+    overview-download: DashboardDetail,
+}
+
+component DashboardChoice inherits HorizontalBox {
+    in property <[string]> choices;
+    in property <string> confirmed;
+    in property <string> confirm;
+    in property <bool> blocked;
+    in property <bool> rtl;
+    callback select(string);
+    padding: 0;
+    spacing: 6px;
+    if root.rtl: Button {
+        text: root.confirm;
+        enabled: !root.blocked && choice.current-value != "" && choice.current-value != root.confirmed;
+        clicked => { root.select(choice.current-value); }
+    }
+    choice := ComboBox {
+        current-value: root.confirmed;
+        model: root.choices;
+        enabled: !root.blocked;
+    }
+    if !root.rtl: Button {
+        text: root.confirm;
+        enabled: !root.blocked && choice.current-value != "" && choice.current-value != root.confirmed;
+        clicked => { root.select(choice.current-value); }
+    }
+}
+
+component DashboardToolOutboundPicker inherits VerticalLayout {
+    in property <bool> blocked;
+    in property <string> selection;
+    in property <int> tool-type;
+    in property <string> label;
+    in property <string> search-label;
+    in property <[DashboardToolOutbound]> choices;
+    private property <bool> expanded;
+    private property <string> query;
+    private property <[DashboardToolOutbound]> results: root.expanded ? root.filter(root.choices, root.query) : [];
+    pure callback filter([DashboardToolOutbound], string) -> [DashboardToolOutbound];
+    callback picked(string);
+    changed blocked => { if root.blocked { root.expanded = false; } }
+    changed choices => { if root.choices.length == 0 { root.expanded = false; } }
+    changed tool-type => { root.expanded = false; }
+    spacing: SharedDesign.sp-2;
+
+    trigger := Button {
+        text: root.selection != "" ? root.selection
+            : root.choices.length > 0 ? root.choices[0].label : "";
+        accessible-label: root.label + " · " + self.text;
+        accessible-expanded: root.expanded;
+        enabled: !root.blocked && root.choices.length > 0;
+        property <bool> open: root.expanded;
+        changed open => { if !self.open { self.focus(); } }
+        clicked => {
+            root.query = "";
+            root.expanded = !root.expanded;
+        }
+    }
+    if root.expanded: FocusScope {
+        min-height: choices-layout.preferred-height;
+        vertical-stretch: 0;
+        forward-focus: search;
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.expanded = false; return accept; }
+            return reject;
+        }
+        choices-layout := VerticalLayout {
+            height: self.preferred-height;
+            spacing: SharedDesign.sp-2;
+            search := LineEdit {
+                accessible-label: root.search-label;
+                placeholder-text: root.search-label;
+                text: root.query;
+                edited(value) => { root.query = value; }
+            }
+            ListView {
+                height: min(228px, root.results.length * (36px + SharedDesign.sp-2));
+                for option in root.results: Button {
+                    height: 36px;
+                    text: option.label
+                        + (option.protocol == "" ? "" : " · " + option.protocol)
+                        + (option.delay == "" ? "" : " · " + option.delay);
+                    checkable: true;
+                    checked: root.selection == option.tag;
+                    enabled: !root.blocked;
+                    clicked => { root.picked(option.tag); root.expanded = false; }
+                }
+            }
+        }
+    }
+}
+
+component DashboardOverviewDetails inherits VerticalLayout {
+    in property <[DashboardDetail]> details;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    spacing: SharedDesign.sp-2;
+    for detail in root.details: HorizontalLayout {
+        spacing: SharedDesign.sp-2;
+        if !root.rtl: Text { text: detail.label; color: root.ink.fg; }
+        Text {
+            text: detail.value; color: root.ink.fg-dim; horizontal-stretch: 1;
+            horizontal-alignment: root.rtl ? left : right;
+        }
+        if root.rtl: Text { text: detail.label; color: root.ink.fg; }
+    }
+}
+
+component DashboardPeerDetails inherits VerticalLayout {
+    in property <[DashboardDetail]> addresses;
+    in property <[DashboardDetail]> details;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <string> copy-label;
+    callback copy(int, string);
+    spacing: SharedDesign.sp-2;
+    for address[index] in root.addresses: HorizontalLayout {
+        spacing: SharedDesign.sp-2;
+        if root.rtl: Button {
+            text: root.copy-label;
+            accessible-label: root.copy-label + " · " + address.label;
+            clicked => { root.copy(index, address.value); }
+        }
+        if !root.rtl: Text { text: address.label; color: root.ink.fg; vertical-alignment: center; }
+        Text {
+            text: address.value;
+            color: root.ink.fg-dim;
+            horizontal-stretch: 1;
+            horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+        if root.rtl: Text { text: address.label; color: root.ink.fg; vertical-alignment: center; }
+        if !root.rtl: Button {
+            text: root.copy-label;
+            accessible-label: root.copy-label + " · " + address.label;
+            clicked => { root.copy(index, address.value); }
+        }
+    }
+    DashboardOverviewDetails {
+        details: root.details;
+        ink: root.ink;
+        rtl: root.rtl;
+    }
+}
+
+export component SingBoxDashboard inherits Window {
+    in property <DashboardFrame> frame;
+    in property <DashboardCoreWarning> core-warning;
+    in property <[DashboardUsbService]> usbip-services;
+    private property <bool> endpoint-tools-available: root.frame.endpoints.length > 0 || root.usbip-services.length > 0;
+    private property <string> endpoint-tools-title: root.frame.endpoints.length > 0 ? root.frame.tool-endpoints : "USB/IP";
+    callback core-warning-action(bool);
+    in property <VpnAuthModel> vpn-auth;
+    callback vpn-auth-edited(string, int, string);
+    callback vpn-auth-requested(string, VpnAuthAction);
+
+    in property <bool> dark;
+    in property <bool> rtl;
+    in property <int> language;
+    in property <bool> show-traffic;
+    in property <HomeModel> traffic;
+    in property <[DashboardOverviewItem]> overview-items;
+    in-out property <bool> overview-editor-open;
+    in-out property <string> overview-feedback;
+    callback overview-item-changed(DashboardOverviewAction, string, int);
+    changed page => {
+        if root.page != 5 { root.overview-editor-open = false; }
+    }
+    changed frame => {
+        if !root.frame.overview-ready { root.overview-editor-open = false; }
+    }
+    in property <DashboardServerLabels> server-labels;
+    in property <string> about-feedback;
+    in property <DashboardAppearanceForm> appearance-form;
+    in property <string> appearance-feedback;
+    in property <bool> panel-accent-active;
+    in property <color> panel-accent;
+    in property <color> panel-accent-soft;
+    private property <bool> custom-accent: root.appearance-form.accent-index == root.appearance-form.accents.length - 1;
+    in property <[DashboardServer]> servers;
+    in property <string> active-server;
+    in property <int> active-server-id;
+    in-out property <string> server-feedback;
+    in-out property <bool> server-testing;
+    in-out property <int> server-editor-id: -2;
+    in-out property <int> server-remove-id;
+    in-out property <string> server-name;
+    in-out property <string> server-address;
+    in-out property <string> server-secret;
+    in-out property <bool> server-keep-secret;
+    in property <bool> server-has-secret;
+    callback server-select(int);
+    callback server-edit(int);
+    callback server-delete(int);
+    callback server-save();
+    callback server-test();
+    callback server-draft-changed();
+    in property <DashboardToolResult> tool-result;
+    in-out property <int> tool-type;
+    in-out property <string> tool-endpoint;
+    in-out property <string> expanded-peer;
+    in property <DashboardTerminalModel> ssh-terminal;
+    in property <DashboardTerminalPreferencesModel> ssh-preferences;
+    in property <bool> ssh-preferences-open;
+    in property <TaildropModel> remote-taildrop;
+    in property <bool> remote-taildrop-open;
+    in property <string> remote-taildrop-cancel-save;
+    in property <bool> remote-taildrop-retry;
+    in-out property <string> endpoint-feedback;
+    in-out property <bool> tool-logout-confirm;
+    in-out property <string> tool-config-url: "https://mensura.cdn-apple.com/api/v1/gm/config";
+    in-out property <string> tool-stun-server: "stun.voipgate.com:3478";
+    in-out property <string> tool-outbound-tag;
+    in-out property <int> tool-runtime-index;
+    in-out property <bool> tool-serial;
+    in-out property <bool> tool-http3;
+    in-out property <int> page: 5;
+    in-out property <string> connection-search;
+    in-out property <int> connection-sort;
+    in-out property <int> connection-scope;
+    out property <bool> connection-include-ended: root.connection-scope == 2;
+    in-out property <string> connection-expanded;
+    in-out property <string> log-search;
+    in-out property <int> log-level;
+    in property <bool> logs-paused;
+    private property <Palette> base-ink: root.dark ? SharedDesign.dark : SharedDesign.light;
+    private property <Palette> ink: root.panel-accent-active ? {
+        bg: base-ink.bg, surface: base-ink.surface, surface-2: base-ink.surface-2,
+        line: base-ink.line, fg: base-ink.fg, fg-dim: base-ink.fg-dim,
+        flow: root.panel-accent, flow-weak: root.panel-accent-soft,
+        ok: base-ink.ok, warn: base-ink.warn, warn-weak: base-ink.warn-weak,
+        dn: base-ink.dn, up: base-ink.up, aurora: base-ink.aurora,
+        fg-faint: base-ink.fg-faint, hair: base-ink.hair,
+    } : base-ink;
+    private property <[DashboardRow]> rows: root.page == 0 ? root.frame.connections-rows :
+        root.page == 1 ? root.frame.history-rows : root.page == 2 ? root.frame.outbound-rows :
+        root.page == 3 ? root.frame.rules-rows : root.page == 4 ? root.frame.log-rows : [];
+    callback refresh();
+    callback retry-connection();
+    callback page-changed();
+    callback tool-type-changed();
+    callback tool-endpoint-changed();
+    callback tool-endpoint-auth();
+    callback ssh-open(string, bool);
+    callback ssh-start(int, string, string, bool, int, int, int, int);
+    callback ssh-input(int, string, string, bool, bool, bool);
+    callback ssh-copy-selection(int, int, int, int, int);
+    callback ssh-mouse(int, TerminalMouseEvent) -> bool;
+    callback ssh-open-authorization(int, int);
+    callback ssh-resize(int, int, int, int, int);
+    callback ssh-action(int, TerminalAction);
+    callback ssh-select-session(int, int);
+    callback ssh-new-session(int, string);
+    in property <DashboardTerminalSwitcher> ssh-switcher;
+    callback ssh-preferences-opened();
+    callback about-link(DashboardAboutLink);
+    callback appearance-select(DashboardAppearanceAction, int);
+    callback appearance-custom(string);
+    changed appearance-form => {
+        root.custom-accent = root.appearance-form.accent-index == root.appearance-form.accents.length - 1;
+    }
+    callback ssh-preferences-saved(string, int, bool, string, string, int, int);
+    callback ssh-preferences-closed();
+    callback ssh-preferences-reset();
+    pure callback ssh-theme-search(bool, string) -> [DashboardTerminalPalette];
+    callback tool-manage-tailscale();
+    callback tool-taildrop(string);
+    callback remote-taildrop-requested(TaildropAction, string, string);
+    callback tool-peer-ping(string);
+    callback copy-peer-address(string, int, string);
+    callback tool-remote-tailnet(bool, string);
+    pure callback tool-outbound-search([DashboardToolOutbound], string) -> [DashboardToolOutbound];
+    callback tool-start();
+    callback tool-cancel();
+    callback connection-query-changed();
+    callback connection-preferences-changed();
+    callback close-connection(string);
+    callback close-all-connections();
+    callback clear-logs();
+    callback toggle-log-pause();
+    callback log-filter-changed();
+    callback copy-displayed-logs();
+    callback save-displayed-logs();
+    callback select-mode(string);
+    callback select-group(string, string);
+    callback test-group(string);
+    callback set-group-expanded(string, bool);
+    callback test-member(string, string);
+    in-out property <bool> action-pending;
+    in-out property <string> action-feedback;
+    private property <bool> connection-failed: root.page != 7 && root.active-server-id > 0 && root.frame.status-is-error;
+    function refresh-page() {
+        if root.connection-failed { root.retry-connection(); }
+        else { root.refresh(); }
+    }
+    function edit-active-server() {
+        root.page = 7;
+        root.page-changed();
+        root.server-edit(root.active-server-id);
+    }
+    function select-tool(kind: int) {
+        if root.tool-type != kind {
+            root.tool-type = kind;
+            root.endpoint-feedback = "";
+            root.expanded-peer = "";
+            root.tool-logout-confirm = false;
+            root.tool-type-changed();
+        }
+    }
+    function toggle-connection-details(id: string) {
+        root.connection-expanded = root.connection-expanded == id ? "" : id;
+        root.connection-query-changed();
+    }
+    function select-connection-scope(scope: int) {
+        if root.connection-scope == scope { return; }
+        root.connection-scope = scope;
+        root.connection-expanded = "";
+        let target = scope == 1 ? 1 : 0;
+        if root.page != target {
+            root.page = target;
+            root.page-changed();
+        } else {
+            root.connection-query-changed();
+        }
+        root.connection-preferences-changed();
+    }
+    function select-connection-sort(sort: int) {
+        if root.connection-sort == sort { return; }
+        root.connection-sort = sort;
+        root.connection-preferences-changed();
+        root.connection-query-changed();
+    }
+    title: root.frame.title;
+    background: root.ink.bg;
+    preferred-width: 1100px;
+    preferred-height: 760px;
+    min-width: 800px;
+    min-height: 600px;
+    default-font-size: 14px;
+
+    VerticalBox {
+        padding: 24px;
+        spacing: 14px;
+        HorizontalBox {
+            padding: 0;
+            alignment: root.rtl ? end : start;
+            spacing: 12px;
+            if root.rtl && root.page != 7: Button {
+                text: root.connection-failed ? root.frame.retry : root.frame.refresh;
+                clicked => { root.refresh-page(); }
+            }
+            if root.rtl && root.connection-failed: Button {
+                text: root.server-labels.edit;
+                clicked => { root.edit-active-server(); }
+            }
+            if root.rtl: Button {
+                text: root.server-labels.title;
+                checkable: true;
+                checked: root.page == 7;
+                clicked => { if root.page != 7 { root.page = 7; root.page-changed(); } }
+            }
+            VerticalBox {
+                horizontal-stretch: 1;
+                padding: 0;
+                spacing: 6px;
+                Text { text: root.frame.title; font-size: 24px; font-weight: 650; color: root.ink.fg; horizontal-alignment: root.rtl ? right : left; }
+                if root.page != 7: Text { text: root.active-server; color: root.ink.fg; horizontal-alignment: root.rtl ? right : left; }
+                if root.page != 7: Text { text: root.frame.status; color: root.frame.status-is-error ? root.ink.warn : root.ink.fg-dim; horizontal-alignment: root.rtl ? right : left; wrap: word-wrap; }
+            }
+            if !root.rtl: Button {
+                text: root.server-labels.title;
+                checkable: true;
+                checked: root.page == 7;
+                clicked => { if root.page != 7 { root.page = 7; root.page-changed(); } }
+            }
+            if !root.rtl && root.connection-failed: Button {
+                text: root.server-labels.edit;
+                clicked => { root.edit-active-server(); }
+            }
+            if !root.rtl && root.page != 7: Button {
+                text: root.connection-failed ? root.frame.retry : root.frame.refresh;
+                clicked => { root.refresh-page(); }
+            }
+        }
+        HorizontalBox {
+            padding: 0;
+            alignment: root.rtl ? end : start;
+            spacing: 8px;
+            for tab[index] in (root.rtl ? [root.frame.tools, root.frame.logs, root.frame.rules, root.frame.outbounds, root.frame.connections, root.frame.overview] :
+                [root.frame.overview, root.frame.connections, root.frame.outbounds, root.frame.rules, root.frame.logs, root.frame.tools]): Button {
+                property <int> position: root.rtl ? 5 - index : index;
+                property <int> target-page: self.position == 0 ? 5 : self.position == 1
+                    ? (root.connection-scope == 1 ? 1 : 0) : self.position == 5 ? 6 : self.position;
+                text: tab;
+                checkable: true;
+                checked: root.page == self.target-page;
+                clicked => {
+                    if root.page == self.target-page { return; }
+                    root.connection-expanded = "";
+                    root.page = self.target-page;
+                    root.page-changed();
+                }
+            }
+        }
+        if root.core-warning.message != "": SurfaceCard {
+            ink: root.ink;
+            VerticalLayout {
+                padding: SharedDesign.sp-3;
+                spacing: SharedDesign.sp-2;
+                Text {
+                    text: root.core-warning.heading;
+                    color: root.ink.warn;
+                    font-weight: 650;
+                    horizontal-alignment: root.rtl ? right : left;
+                }
+                Text {
+                    text: root.core-warning.message;
+                    color: root.ink.fg;
+                    horizontal-alignment: root.rtl ? right : left;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: SharedDesign.sp-2;
+                    alignment: root.rtl ? start : end;
+                    if root.core-warning.documentation != "": Button {
+                        text: root.core-warning.documentation;
+                        clicked => { root.core-warning-action(true); }
+                    }
+                    Button {
+                        text: root.core-warning.dismiss;
+                        clicked => { root.core-warning-action(false); }
+                    }
+                }
+            }
+        }
+        if root.page == 7: ScrollView {
+            VerticalBox {
+                padding: 0;
+                spacing: 10px;
+                if root.server-editor-id == -2: Button {
+                    text: root.server-labels.add;
+                    clicked => { root.server-edit(-1); }
+                }
+                for server in root.servers: HorizontalBox {
+                    padding: 0;
+                    if root.rtl: Button {
+                        text: root.server-labels.use;
+                        checkable: true;
+                        checked: server.active;
+                        enabled: root.server-editor-id == -2 && !server.active;
+                        clicked => { root.server-select(server.id); }
+                    }
+                    if root.rtl && server.id != 0: Button {
+                        text: root.server-labels.edit;
+                        enabled: root.server-editor-id == -2;
+                        clicked => { root.server-edit(server.id); }
+                    }
+                    VerticalBox {
+                        horizontal-stretch: 1;
+                        padding: 0;
+                        Text {
+                            text: server.name;
+                            color: root.ink.fg;
+                            horizontal-alignment: root.rtl ? right : left;
+                        }
+                        if server.address != "": Text {
+                            text: server.address;
+                            color: root.ink.fg-dim;
+                            horizontal-alignment: root.rtl ? right : left;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if !root.rtl && server.id != 0: Button {
+                        text: root.server-labels.edit;
+                        enabled: root.server-editor-id == -2;
+                        clicked => { root.server-edit(server.id); }
+                    }
+                    if !root.rtl: Button {
+                        text: root.server-labels.use;
+                        checkable: true;
+                        checked: server.active;
+                        enabled: root.server-editor-id == -2 && !server.active;
+                        clicked => { root.server-select(server.id); }
+                    }
+                }
+                if root.server-editor-id != -2: FocusScope {
+                    min-height: server-fields.preferred-height;
+                    vertical-stretch: 0;
+                    forward-focus: server-address-input;
+                    init => { self.focus(); }
+                    key-pressed(event) => {
+                        if event.text == Key.Escape {
+                            root.server-edit(-2);
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    server-fields := VerticalBox {
+                        height: self.preferred-height;
+                        padding: 0;
+                        spacing: 8px;
+                        LineEdit {
+                            text <=> root.server-name;
+                            placeholder-text: root.server-labels.name;
+                            edited => { root.server-draft-changed(); }
+                            accepted => { if root.server-address != "" { root.server-save(); } }
+                        }
+                        server-address-input := LineEdit {
+                            text <=> root.server-address;
+                            placeholder-text: root.server-labels.address;
+                            edited => { root.server-draft-changed(); }
+                            accepted => { if root.server-address != "" { root.server-save(); } }
+                        }
+                        LineEdit {
+                            text <=> root.server-secret;
+                            input-type: password;
+                            placeholder-text: root.server-labels.secret;
+                            edited => { root.server-draft-changed(); }
+                            accepted => { if root.server-address != "" { root.server-save(); } }
+                        }
+                        if root.server-has-secret: CheckBox {
+                            text: root.server-labels.keep-secret;
+                            checked <=> root.server-keep-secret;
+                            toggled => { root.server-draft-changed(); }
+                        }
+                        if root.server-feedback != "": Text {
+                            text: root.server-feedback;
+                            color: root.ink.fg-dim;
+                            horizontal-alignment: root.rtl ? right : left;
+                            wrap: word-wrap;
+                        }
+                        HorizontalBox {
+                            padding: 0;
+                            alignment: root.rtl ? start : end;
+                            if root.server-editor-id >= 1: Button {
+                                text: root.server-remove-id == root.server-editor-id ? root.server-labels.confirm-remove : root.server-labels.remove;
+                                clicked => {
+                                    if root.server-remove-id == root.server-editor-id {
+                                        root.server-delete(root.server-editor-id);
+                                    } else {
+                                        root.server-remove-id = root.server-editor-id;
+                                    }
+                                }
+                            }
+                            Button {
+                                text: root.server-labels.test;
+                                enabled: root.server-address != "" && !root.server-testing;
+                                clicked => { root.server-test(); }
+                            }
+                            Button {
+                                text: root.server-labels.cancel;
+                                clicked => { root.server-edit(-2); }
+                            }
+                            Button {
+                                text: root.server-labels.save;
+                                enabled: root.server-address != "";
+                                clicked => { root.server-save(); }
+                            }
+                        }
+                    }
+                }
+                if root.server-editor-id == -2: VerticalBox {
+                    padding: 0;
+                    spacing: SharedDesign.sp-2;
+                    Text {
+                        text: root.appearance-form.heading; color: root.ink.fg; font-weight: 600;
+                        horizontal-alignment: root.rtl ? right : left;
+                    }
+                    Text { text: root.appearance-form.mode; color: root.ink.fg; horizontal-alignment: root.rtl ? right : left; }
+                    ComboBox {
+                        accessible-label: root.appearance-form.mode;
+                        model: root.appearance-form.modes;
+                        current-index: root.appearance-form.mode-index;
+                        selected => { root.appearance-select(DashboardAppearanceAction.mode, self.current-index); }
+                    }
+                    Text { text: root.appearance-form.language; color: root.ink.fg; horizontal-alignment: root.rtl ? right : left; }
+                    ComboBox {
+                        accessible-label: root.appearance-form.language;
+                        model: root.appearance-form.languages;
+                        current-index: root.appearance-form.language-index;
+                        selected => { root.appearance-select(DashboardAppearanceAction.language, self.current-index); }
+                    }
+                    HorizontalBox {
+                        padding: 0;
+                        if root.rtl: Rectangle {
+                            width: 14px; height: 14px; border-radius: 7px;
+                            border-width: 1px; border-color: root.ink.line; background: root.ink.flow;
+                        }
+                        Text {
+                            text: root.appearance-form.accent; color: root.ink.fg;
+                            horizontal-stretch: 1; horizontal-alignment: root.rtl ? right : left;
+                        }
+                        if !root.rtl: Rectangle {
+                            width: 14px; height: 14px; border-radius: 7px;
+                            border-width: 1px; border-color: root.ink.line; background: root.ink.flow;
+                        }
+                    }
+                    ComboBox {
+                        accessible-label: root.appearance-form.accent;
+                        model: root.appearance-form.accents;
+                        current-index: root.custom-accent ? self.model.length - 1 : root.appearance-form.accent-index;
+                        selected => {
+                            root.custom-accent = self.current-index == self.model.length - 1;
+                            if !root.custom-accent {
+                                root.appearance-select(DashboardAppearanceAction.accent, self.current-index);
+                            }
+                        }
+                    }
+                    if root.custom-accent: HorizontalBox {
+                        padding: 0;
+                        accent-input := LineEdit {
+                            text: root.appearance-form.custom-color;
+                            placeholder-text: "#007aff";
+                            accessible-label: root.appearance-form.custom;
+                            accepted => { root.appearance-custom(self.text); }
+                        }
+                        Button {
+                            text: root.appearance-form.save;
+                            clicked => { root.appearance-custom(accent-input.text); }
+                        }
+                    }
+                    if root.appearance-feedback != "": Text {
+                        text: root.appearance-feedback; color: root.ink.warn; wrap: word-wrap;
+                        horizontal-alignment: root.rtl ? right : left;
+                    }
+                    if root.frame.terminal-preferences != "": Button {
+                        text: root.frame.terminal-preferences;
+                        property <bool> editing: root.ssh-preferences-open;
+                        changed editing => { if !self.editing { self.focus(); } }
+                        clicked => { root.ssh-preferences-opened(); }
+                    }
+                }
+                if root.server-editor-id == -2: VerticalBox {
+                    padding: 0;
+                    spacing: SharedDesign.sp-2;
+                    Text {
+                        text: root.server-labels.about;
+                        color: root.ink.fg;
+                        font-weight: 600;
+                        horizontal-alignment: root.rtl ? right : left;
+                    }
+                    Button {
+                        text: root.server-labels.documentation;
+                        clicked => { root.about-link(DashboardAboutLink.documentation); }
+                    }
+                    Button {
+                        text: root.server-labels.source-code;
+                        clicked => { root.about-link(DashboardAboutLink.source-code); }
+                    }
+                    if root.about-feedback != "": Text {
+                        text: root.about-feedback;
+                        color: root.ink.warn;
+                        horizontal-alignment: root.rtl ? right : left;
+                    }
+                }
+            }
+        }
+        if root.page == 5 && root.frame.overview-ready: HorizontalLayout {
+            alignment: root.rtl ? start : end;
+            overview-edit := Button {
+                text: root.frame.overview-items-label;
+                property <bool> editing: root.overview-editor-open;
+                changed editing => { if !self.editing { self.focus(); } }
+                clicked => {
+                    root.overview-feedback = "";
+                    root.overview-editor-open = true;
+                }
+            }
+        }
+        if root.page == 5: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 1px;
+                spacing: SharedDesign.sp-2;
+                if root.frame.overview-ready: SurfaceCard {
+                    ink: root.ink;
+                    DashboardOverviewDetails {
+                        padding: SharedDesign.sp-3;
+                        ink: root.ink;
+                        rtl: root.rtl;
+                        details: root.frame.overview-identity;
+                    }
+                }
+                for item in root.overview-items: VerticalLayout {
+                    if root.frame.overview-ready && item.visible && (
+                        item.id != "mode" || root.frame.modes.length > 1
+                    ): metric-card := SurfaceCard {
+                        ink: root.ink;
+                        property <bool> upload: item.id == "upload";
+                        property <bool> flow: self.upload || item.id == "download";
+                        property <string> path: self.upload ? root.traffic.upload-path : root.traffic.download-path;
+                        property <color> flow-color: self.upload ? root.ink.up : root.ink.dn;
+                        property <Labels> localized: SharedDesign.labels[root.language];
+                        VerticalLayout {
+                            padding: SharedDesign.sp-3;
+                            spacing: SharedDesign.sp-2;
+                            Text {
+                                text: item.title;
+                                font-weight: 600;
+                                color: root.ink.fg;
+                                horizontal-alignment: root.rtl ? right : left;
+                            }
+                            if item.id == "mode": DashboardChoice {
+                                choices: root.frame.modes;
+                                confirmed: root.frame.mode;
+                                confirm: root.frame.confirm;
+                                blocked: root.action-pending;
+                                rtl: root.rtl;
+                                select(value) => { root.select-mode(value); }
+                            }
+                            if item.id == "status" || item.id == "connections": DashboardOverviewDetails {
+                                details: item.id == "status" ? root.frame.overview-status : root.frame.overview-connections;
+                                ink: root.ink;
+                                rtl: root.rtl;
+                            }
+                            if metric-card.flow: DashboardOverviewDetails {
+                                details: metric-card.upload ? [root.frame.overview-upload] : [root.frame.overview-download];
+                                ink: root.ink;
+                                rtl: root.rtl;
+                            }
+                            if metric-card.flow: Text {
+                                text: root.show-traffic
+                                    ? (metric-card.upload ? root.traffic.upload : root.traffic.download) : "—";
+                                color: metric-card.flow-color;
+                                horizontal-alignment: root.rtl ? right : left;
+                            }
+                            if metric-card.flow && root.show-traffic && metric-card.path != "": Rectangle {
+                                height: 86px;
+                                clip: true;
+                                accessible-role: image;
+                                accessible-label: item.title + " · " + metric-card.localized.traffic-window
+                                    + " · 0 B/s – " + root.traffic.traffic-axis-upper;
+                                Path {
+                                    viewbox-width: 300;
+                                    viewbox-height: 100;
+                                    commands: metric-card.path;
+                                    stroke: metric-card.flow-color;
+                                    stroke-width: 1.5px;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.page == 0 && root.show-traffic: HomeTrafficTrendCard {
+            height: 200px;
+            vertical-stretch: 0;
+            home: root.traffic;
+            property <Labels> localized: SharedDesign.labels[root.language];
+            labels: {
+                traffic-chart: self.localized.traffic-chart,
+                traffic-window: self.localized.traffic-window,
+                traffic-no-samples: self.localized.traffic-no-samples,
+                traffic-upload: self.localized.traffic-upload,
+                traffic-download: self.localized.traffic-download,
+            };
+            rtl: root.rtl;
+            ink: root.ink;
+        }
+        if root.page == 0 || root.page == 1: HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            if root.rtl: ComboBox {
+                model: root.frame.connection-scopes;
+                current-index: root.connection-scope;
+                accessible-label: root.frame.connection-scope;
+                selected => { root.select-connection-scope(self.current-index); }
+            }
+            if root.rtl: ComboBox {
+                model: root.frame.connection-sorts;
+                current-index: root.connection-sort;
+                accessible-label: root.frame.sort-connections;
+                selected => { root.select-connection-sort(self.current-index); }
+            }
+            LineEdit {
+                horizontal-stretch: 1;
+                text: root.connection-search;
+                placeholder-text: root.frame.search-connections;
+                accessible-label: root.frame.search-connections;
+                edited => { root.connection-search = self.text; root.connection-query-changed(); }
+            }
+            if !root.rtl: ComboBox {
+                model: root.frame.connection-sorts;
+                current-index: root.connection-sort;
+                accessible-label: root.frame.sort-connections;
+                selected => { root.select-connection-sort(self.current-index); }
+            }
+            if !root.rtl: ComboBox {
+                model: root.frame.connection-scopes;
+                current-index: root.connection-scope;
+                accessible-label: root.frame.connection-scope;
+                selected => { root.select-connection-scope(self.current-index); }
+            }
+        }
+        if (root.page == 0 || root.page == 1) && root.frame.can-close-all: HorizontalBox {
+            padding: 0;
+            spacing: 8px;
+            if root.rtl: Button {
+                text: root.frame.close-all;
+                enabled: !root.action-pending;
+                clicked => { root.close-all-connections(); }
+            }
+            Text {
+                text: root.frame.active;
+                horizontal-stretch: 1;
+                color: root.ink.fg-dim;
+                horizontal-alignment: root.rtl ? right : left;
+                vertical-alignment: center;
+            }
+            if !root.rtl: Button {
+                text: root.frame.close-all;
+                enabled: !root.action-pending;
+                clicked => { root.close-all-connections(); }
+            }
+        }
+        if root.page == 4 && root.frame.clear-logs != "": VerticalLayout {
+            spacing: SharedDesign.sp-2;
+            HorizontalLayout {
+                spacing: SharedDesign.sp-2;
+                alignment: root.rtl ? end : start;
+                LineEdit {
+                    text: root.log-search;
+                    placeholder-text: root.frame.search-logs;
+                    accessible-label: root.frame.search-logs;
+                    edited => { root.log-search = self.text; root.log-filter-changed(); }
+                }
+                ComboBox {
+                    model: root.frame.log-levels;
+                    current-index: root.log-level;
+                    accessible-label: root.frame.log-level;
+                    selected => { root.log-level = self.current-index; root.log-filter-changed(); }
+                }
+            }
+            HorizontalLayout {
+                alignment: root.rtl ? start : end;
+                spacing: SharedDesign.sp-2;
+                Button {
+                    text: root.logs-paused ? root.frame.resume-logs : root.frame.pause-logs;
+                    enabled: !root.action-pending;
+                    clicked => { root.toggle-log-pause(); }
+                }
+                Button {
+                    text: root.frame.copy-logs;
+                    enabled: root.frame.log-rows.length > 0 && !root.action-pending;
+                    clicked => { root.copy-displayed-logs(); }
+                }
+                Button {
+                    text: root.frame.save-logs;
+                    enabled: root.frame.log-rows.length > 0 && !root.action-pending;
+                    clicked => { root.save-displayed-logs(); }
+                }
+                Button {
+                    text: root.frame.clear-logs;
+                    enabled: !root.action-pending;
+                    clicked => { root.clear-logs(); }
+                }
+            }
+            Text {
+                text: root.frame.log-limit;
+                color: root.ink.fg-dim;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+        }
+        if root.page == 2 && root.frame.mode != "": Text {
+            text: root.frame.mode;
+            color: root.ink.fg-dim;
+            horizontal-alignment: root.rtl ? right : left;
+        }
+        if root.page == 2 && root.frame.modes.length > 1: DashboardChoice {
+            choices: root.frame.modes;
+            confirmed: root.frame.mode;
+            confirm: root.frame.confirm;
+            blocked: root.action-pending;
+            rtl: root.rtl;
+            select(value) => { root.select-mode(value); }
+        }
+        if root.action-feedback != "": Text {
+            text: root.action-feedback;
+            color: root.ink.warn;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+        }
+        if (root.page == 0 || root.page == 1) && root.frame.connection-limit != "": Text {
+            text: root.frame.connection-limit;
+            wrap: word-wrap;
+            color: root.ink.fg-dim;
+            horizontal-alignment: root.rtl ? right : left;
+        }
+        if root.page == 6: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 12px;
+                if root.frame.terminal-preferences != "": HorizontalLayout {
+                    alignment: root.rtl ? end : start;
+                    Button {
+                        text: root.frame.terminal-preferences;
+                        clicked => { root.ssh-preferences-opened(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: root.rtl ? end : start;
+                    if root.rtl && root.endpoint-tools-available: Button {
+                        text: root.endpoint-tools-title;
+                        checkable: true;
+                        checked: root.tool-type == 2;
+                        clicked => { root.select-tool(2); }
+                    }
+                    for tab[index] in (root.rtl ? [root.frame.tool-stun, root.frame.tool-quality] :
+                        [root.frame.tool-quality, root.frame.tool-stun]): Button {
+                        property <int> kind: root.rtl ? 1 - index : index;
+                        text: tab;
+                        checkable: true;
+                        checked: root.tool-type == self.kind;
+                        clicked => { root.select-tool(self.kind); }
+                    }
+                    if !root.rtl && root.endpoint-tools-available: Button {
+                        text: root.endpoint-tools-title;
+                        checkable: true;
+                        checked: root.tool-type == 2;
+                        clicked => { root.select-tool(2); }
+                    }
+                }
+                if root.tool-type != 2: VerticalLayout {
+                    spacing: 12px;
+                    Text {
+                        text: root.tool-type == 0 ? root.frame.tool-config-url : root.frame.tool-stun-server;
+                        color: root.ink.fg;
+                        horizontal-alignment: root.rtl ? right : left;
+                    }
+                    if root.tool-type == 0: LineEdit {
+                        text: root.tool-config-url;
+                        accessible-label: root.frame.tool-config-url;
+                        enabled: !root.tool-result.running;
+                        edited => { root.tool-config-url = self.text; }
+                    }
+                    if root.tool-type == 1: LineEdit {
+                        text: root.tool-stun-server;
+                        accessible-label: root.frame.tool-stun-server;
+                        enabled: !root.tool-result.running;
+                        edited => { root.tool-stun-server = self.text; }
+                    }
+                    Text {
+                        text: root.frame.tool-outbound;
+                        color: root.ink.fg;
+                        horizontal-alignment: root.rtl ? right : left;
+                    }
+                    DashboardToolOutboundPicker {
+                        choices: root.frame.tool-outbounds;
+                        selection: root.tool-outbound-tag;
+                        label: root.frame.tool-outbound;
+                        search-label: root.frame.tool-outbound-search;
+                        tool-type: root.tool-type;
+                        blocked: root.tool-result.running;
+                        filter(items, query) => { return root.tool-outbound-search(items, query); }
+                        picked(tag) => { root.tool-outbound-tag = tag; }
+                    }
+                    if root.tool-type == 0: VerticalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: root.frame.tool-max-runtime;
+                            color: root.ink.fg;
+                            horizontal-alignment: root.rtl ? right : left;
+                        }
+                        ComboBox {
+                            model: root.frame.tool-runtimes;
+                            current-index: root.tool-runtime-index;
+                            accessible-label: root.frame.tool-max-runtime;
+                            enabled: !root.tool-result.running;
+                            selected => { root.tool-runtime-index = self.current-index; }
+                        }
+                        HorizontalLayout {
+                            spacing: 18px;
+                            alignment: root.rtl ? end : start;
+                            CheckBox {
+                                text: root.frame.tool-serial;
+                                checked: root.tool-serial;
+                                enabled: !root.tool-result.running;
+                                toggled => { root.tool-serial = self.checked; }
+                            }
+                            CheckBox {
+                                text: "HTTP/3";
+                                checked: root.tool-http3;
+                                enabled: !root.tool-result.running;
+                                toggled => { root.tool-http3 = self.checked; }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: root.rtl ? start : end;
+                        Button {
+                            text: root.tool-result.running ? root.frame.tool-cancel : root.frame.tool-start;
+                            enabled: root.tool-result.running || root.frame.tool-outbounds.length > 0;
+                            clicked => {
+                                if root.tool-result.running {
+                                    root.tool-cancel();
+                                } else {
+                                    root.tool-start();
+                                }
+                            }
+                        }
+                    }
+                    if root.tool-result.status != "": Text {
+                        text: root.tool-result.status;
+                        color: root.tool-result.failed ? root.ink.warn : root.ink.fg;
+                        horizontal-alignment: root.rtl ? right : left;
+                        wrap: word-wrap;
+                    }
+                    for detail in root.tool-result.rows: HorizontalLayout {
+                        spacing: 12px;
+                        if !root.rtl: Text { text: detail.label; color: root.ink.fg; }
+                        Text {
+                            text: detail.value;
+                            horizontal-stretch: 1;
+                            color: root.ink.fg-dim;
+                            horizontal-alignment: root.rtl ? left : right;
+                        }
+                        if root.rtl: Text { text: detail.label; color: root.ink.fg; }
+                    }
+                }
+                if root.tool-type == 2: VerticalLayout {
+                    spacing: 10px;
+                    if root.frame.endpoints.length == 0 && root.usbip-services.length == 0: Text {
+                        text: root.frame.endpoint-empty;
+                        color: root.ink.fg-dim;
+                        horizontal-alignment: root.rtl ? right : left;
+                    }
+                    for service in root.usbip-services: SurfaceCard {
+                        ink: root.ink;
+                        VerticalLayout {
+                            padding: SharedDesign.sp-3;
+                            spacing: SharedDesign.sp-2;
+                            Text {
+                                text: service.label;
+                                color: root.ink.fg;
+                                font-weight: 600;
+                                horizontal-alignment: root.rtl ? right : left;
+                            }
+                            if service.devices.length == 0: Text {
+                                text: service.empty;
+                                color: root.ink.fg-dim;
+                                horizontal-alignment: root.rtl ? right : left;
+                            }
+                            for device in service.devices: HorizontalLayout {
+                                spacing: SharedDesign.sp-2;
+                                if root.rtl: Text { text: device.state; color: root.ink.fg-dim; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    Text {
+                                        text: device.label;
+                                        color: root.ink.fg;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: root.rtl ? right : left;
+                                    }
+                                    if device.detail != "": Text {
+                                        text: device.detail;
+                                        color: root.ink.fg-dim;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: root.rtl ? right : left;
+                                    }
+                                }
+                                if !root.rtl: Text { text: device.state; color: root.ink.fg-dim; }
+                            }
+                        }
+                    }
+                    for endpoint in root.frame.endpoints: VerticalLayout {
+                        spacing: 4px;
+                        Button {
+                            text: endpoint.label + " · " + endpoint.state;
+                            accessible-expanded: root.tool-endpoint == endpoint.id;
+                            clicked => {
+                                root.tool-endpoint = root.tool-endpoint == endpoint.id ? "" : endpoint.id;
+                                root.endpoint-feedback = "";
+                                root.expanded-peer = "";
+                                root.tool-logout-confirm = false;
+                                root.tool-endpoint-changed();
+                            }
+                        }
+                        if root.tool-endpoint == endpoint.id: VerticalLayout {
+                            spacing: 6px;
+                            for fact in endpoint.facts: HorizontalLayout {
+                                spacing: 14px;
+                                if !root.rtl: Text { text: fact.label; color: root.ink.fg; }
+                                Text {
+                                    text: fact.value;
+                                    color: root.ink.fg-dim;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                    horizontal-alignment: root.rtl ? left : right;
+                                }
+                                if root.rtl: Text { text: fact.label; color: root.ink.fg; }
+                            }
+                            if endpoint.self-addresses.length > 0 || endpoint.self-details.length > 0: VerticalLayout {
+                                alignment: root.rtl ? start : end;
+                                Button {
+                                    text: root.frame.connection-details;
+                                    accessible-expanded: root.expanded-peer == "self";
+                                    clicked => { root.expanded-peer = root.expanded-peer == "self" ? "" : "self"; }
+                                }
+                                if root.expanded-peer == "self": DashboardPeerDetails {
+                                    addresses: endpoint.self-addresses;
+                                    details: endpoint.self-details;
+                                    ink: root.ink;
+                                    rtl: root.rtl;
+                                    copy-label: root.frame.copy-peer-address;
+                                    copy(index, value) => { root.copy-peer-address("", index, value); }
+                                }
+                            }
+                            if endpoint.authenticate: HorizontalLayout {
+                                alignment: root.rtl ? start : end;
+                                Button {
+                                    text: root.frame.endpoint-auth;
+                                    clicked => { root.tool-endpoint-auth(); }
+                                }
+                            }
+                            if endpoint.manage-local-tailscale || endpoint.taildrop-inbox: HorizontalLayout {
+                                alignment: root.rtl ? start : end;
+                                spacing: SharedDesign.sp-2;
+                                if endpoint.taildrop-inbox: Button {
+                                    text: root.frame.endpoint-taildrop-inbox
+                                        + (endpoint.taildrop-unread > 0 ? " · " + endpoint.taildrop-unread : "");
+                                    enabled: !root.action-pending && !root.tool-result.running;
+                                    clicked => { root.tool-taildrop(""); }
+                                }
+                                if endpoint.manage-local-tailscale: Button {
+                                    text: root.frame.endpoint-manage-tailscale;
+                                    enabled: !root.tool-result.running;
+                                    clicked => { root.tool-manage-tailscale(); }
+                                }
+                            }
+                            if endpoint.exit-options.length > 0 || endpoint.exit-selected != "": VerticalLayout {
+                                spacing: 4px;
+                                for option in endpoint.exit-options: Button {
+                                    text: option.label;
+                                    checkable: true;
+                                    checked: option.value == endpoint.exit-selected;
+                                    enabled: !self.checked && !root.action-pending && !root.tool-result.running;
+                                    clicked => { root.tool-logout-confirm = false; root.tool-remote-tailnet(false, option.value); }
+                                }
+                                if endpoint.exit-selected != "": Button {
+                                    text: root.frame.endpoint-clear-exit;
+                                    enabled: !root.action-pending && !root.tool-result.running;
+                                    clicked => { root.tool-logout-confirm = false; root.tool-remote-tailnet(false, ""); }
+                                }
+                            }
+                            if endpoint.can-logout: HorizontalLayout {
+                                spacing: 6px;
+                                alignment: root.rtl ? start : end;
+                                if root.tool-logout-confirm: Button {
+                                    text: root.frame.tool-cancel;
+                                    enabled: !root.action-pending;
+                                    clicked => { root.tool-logout-confirm = false; }
+                                }
+                                Button {
+                                    text: root.tool-logout-confirm ? root.frame.endpoint-confirm-logout : root.frame.endpoint-logout;
+                                    enabled: !root.action-pending && !root.tool-result.running;
+                                    clicked => {
+                                        if root.tool-logout-confirm {
+                                            root.tool-logout-confirm = false;
+                                            root.tool-remote-tailnet(true, "");
+                                        } else {
+                                            root.tool-logout-confirm = true;
+                                        }
+                                    }
+                                }
+                            }
+                            for peer in endpoint.peers: VerticalLayout {
+                                spacing: SharedDesign.sp-2;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    if root.rtl && (peer.addresses.length > 0 || peer.details.length > 0): Button {
+                                        text: root.frame.connection-details;
+                                        accessible-label: root.frame.connection-details + " · " + peer.label;
+                                        accessible-expanded: root.expanded-peer == peer.id;
+                                        clicked => { root.expanded-peer = root.expanded-peer == peer.id ? "" : peer.id; }
+                                    }
+                                    if root.rtl && peer.value != "": Button {
+                                        text: root.frame.endpoint-ping;
+                                        enabled: !root.tool-result.running;
+                                        clicked => { root.tool-peer-ping(peer.value); }
+                                    }
+                                    if peer.ssh-id != "" && root.rtl: Button {
+                                        text: root.frame.endpoint-ssh-options;
+                                        clicked => { root.ssh-open(peer.ssh-id, true); }
+                                    }
+                                    if peer.ssh-id != "" && root.rtl: Button {
+                                        text: "SSH";
+                                        clicked => { root.ssh-open(peer.ssh-id, false); }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        Text {
+                                            text: peer.label + (peer.value == "" || peer.label == peer.value ? "" : " · " + peer.value);
+                                            color: root.ink.fg;
+                                            horizontal-alignment: root.rtl ? right : left;
+                                            wrap: word-wrap;
+                                        }
+                                        Text {
+                                            text: peer.status;
+                                            color: root.ink.fg-dim;
+                                            horizontal-alignment: root.rtl ? right : left;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                    if !root.rtl && peer.value != "": Button {
+                                        text: root.frame.endpoint-ping;
+                                        enabled: !root.tool-result.running;
+                                        clicked => { root.tool-peer-ping(peer.value); }
+                                    }
+                                    if peer.ssh-id != "" && !root.rtl: Button {
+                                        text: "SSH";
+                                        clicked => { root.ssh-open(peer.ssh-id, false); }
+                                    }
+                                    if peer.ssh-id != "" && !root.rtl: Button {
+                                        text: root.frame.endpoint-ssh-options;
+                                        clicked => { root.ssh-open(peer.ssh-id, true); }
+                                    }
+                                    if !root.rtl && (peer.addresses.length > 0 || peer.details.length > 0): Button {
+                                        text: root.frame.connection-details;
+                                        accessible-label: root.frame.connection-details + " · " + peer.label;
+                                        accessible-expanded: root.expanded-peer == peer.id;
+                                        clicked => { root.expanded-peer = root.expanded-peer == peer.id ? "" : peer.id; }
+                                    }
+                                }
+                                if root.expanded-peer == peer.id: DashboardPeerDetails {
+                                    addresses: peer.addresses;
+                                    details: peer.details;
+                                    ink: root.ink;
+                                    rtl: root.rtl;
+                                    copy-label: root.frame.copy-peer-address;
+                                    copy(index, value) => { root.copy-peer-address(peer.id, index, value); }
+                                }
+                                if peer.taildrop-id != "": HorizontalLayout {
+                                    alignment: root.rtl ? start : end;
+                                    Button {
+                                        text: root.frame.endpoint-taildrop-send;
+                                        enabled: !root.action-pending && !root.tool-result.running;
+                                        clicked => { root.tool-taildrop(peer.taildrop-id); }
+                                    }
+                                }
+                            }
+                            if root.tool-result.status != "": VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: root.tool-result.status;
+                                    color: root.tool-result.failed ? root.ink.warn : root.ink.fg-dim;
+                                    horizontal-alignment: root.rtl ? right : left;
+                                    wrap: word-wrap;
+                                }
+                                for row in root.tool-result.rows: Text {
+                                    text: row.label + " · " + row.value;
+                                    color: root.ink.fg-dim;
+                                    horizontal-alignment: root.rtl ? right : left;
+                                    wrap: word-wrap;
+                                }
+                                if root.tool-result.running: Button {
+                                    text: root.frame.tool-cancel;
+                                    clicked => { root.tool-cancel(); }
+                                }
+                            }
+                            if root.endpoint-feedback != "": Text {
+                                text: root.endpoint-feedback;
+                                color: root.ink.warn;
+                                wrap: word-wrap;
+                                horizontal-alignment: root.rtl ? right : left;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.page != 5 && root.page != 6 && root.page != 7: Rectangle {
+            vertical-stretch: 1;
+            background: root.ink.surface;
+            border-color: root.ink.line;
+            border-width: 1px;
+            border-radius: SharedDesign.r;
+            if root.rows.length == 0: Text {
+                text: root.frame.empty;
+                color: root.ink.fg-dim;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            ListView {
+                property <bool> following: root.page == 4 && !root.logs-paused;
+                property <length> end-y: min(0px, self.visible-height - self.content-height);
+                function stick-to-end() {
+                    if self.following { self.content-y = self.end-y; }
+                }
+                changed following => { self.stick-to-end(); }
+                changed end-y => { self.stick-to-end(); }
+                x: 8px;
+                y: 8px;
+                width: parent.width - 16px;
+                height: parent.height - 16px;
+                for row[index] in root.rows: Rectangle {
+                    property <bool> expanded: root.page == 2 && row.expanded;
+                    property <length> heading-height: row.detail == "" ? 36px : 52px;
+                    height: self.heading-height
+                        + (self.expanded ? row.samples.length * 29px : 0px)
+                        + row.details.length * 26px;
+                    background: mod(index, 2) == 0 ? root.ink.surface : root.ink.surface-2;
+                    border-radius: SharedDesign.r-sm;
+                    HorizontalBox {
+                        height: parent.heading-height;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 16px;
+                        if root.rtl && row.can-test: Button {
+                            text: root.frame.group-members;
+                            enabled: !root.action-pending;
+                            accessible-expanded: row.expanded;
+                            clicked => { root.set-group-expanded(row.title, !row.expanded); }
+                        }
+                        if root.rtl && row.can-test: Button {
+                            text: root.frame.test-group;
+                            enabled: !root.action-pending;
+                            clicked => { root.test-group(row.title); }
+                        }
+                        if root.rtl && row.choices.length > 1: DashboardChoice {
+                            choices: row.choices;
+                            confirmed: row.selected;
+                            confirm: root.frame.confirm;
+                            blocked: root.action-pending;
+                            rtl: root.rtl;
+                            select(value) => { root.select-group(row.title, value); }
+                        }
+                        if root.rtl && row.connection-id != "": Button {
+                            text: root.frame.close-connection;
+                            enabled: !root.action-pending;
+                            clicked => { root.close-connection(row.connection-id); }
+                        }
+                        if root.rtl && row.connection-details-id != "": Button {
+                            text: root.frame.connection-details;
+                            accessible-expanded: row.connection-details-id == root.connection-expanded;
+                            clicked => { root.toggle-connection-details(row.connection-details-id); }
+                        }
+                        if root.rtl: Text { text: row.value; color: root.ink.fg-dim; vertical-alignment: center; }
+                        VerticalBox {
+                            padding: 0;
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            spacing: 3px;
+                            Text { text: row.title; color: root.ink.fg; overflow: elide; horizontal-alignment: root.rtl ? right : left; }
+                            if row.detail != "": Text { text: row.detail; color: root.ink.fg-dim; overflow: elide; horizontal-alignment: root.rtl ? right : left; }
+                        }
+                        if !root.rtl: Text { text: row.value; color: root.ink.fg-dim; vertical-alignment: center; }
+                        if !root.rtl && row.choices.length > 1: DashboardChoice {
+                            choices: row.choices;
+                            confirmed: row.selected;
+                            confirm: root.frame.confirm;
+                            blocked: root.action-pending;
+                            rtl: root.rtl;
+                            select(value) => { root.select-group(row.title, value); }
+                        }
+                        if !root.rtl && row.can-test: Button {
+                            text: root.frame.test-group;
+                            enabled: !root.action-pending;
+                            clicked => { root.test-group(row.title); }
+                        }
+                        if !root.rtl && row.can-test: Button {
+                            text: root.frame.group-members;
+                            enabled: !root.action-pending;
+                            accessible-expanded: row.expanded;
+                            clicked => { root.set-group-expanded(row.title, !row.expanded); }
+                        }
+                        if !root.rtl && row.connection-details-id != "": Button {
+                            text: root.frame.connection-details;
+                            accessible-expanded: row.connection-details-id == root.connection-expanded;
+                            clicked => { root.toggle-connection-details(row.connection-details-id); }
+                        }
+                        if !root.rtl && row.connection-id != "": Button {
+                            text: root.frame.close-connection;
+                            enabled: !root.action-pending;
+                            clicked => { root.close-connection(row.connection-id); }
+                        }
+                    }
+                    if row.details.length > 0: VerticalLayout {
+                        y: parent.heading-height;
+                        height: parent.height - parent.heading-height;
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        for detail in row.details: HorizontalLayout {
+                            height: 26px;
+                            spacing: 12px;
+                            if !root.rtl: Text { text: detail.label; color: root.ink.fg; vertical-alignment: center; }
+                            Text {
+                                text: detail.value;
+                                horizontal-stretch: 1;
+                                color: root.ink.fg-dim;
+                                horizontal-alignment: root.rtl ? right : left;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if root.rtl: Text { text: detail.label; color: root.ink.fg; vertical-alignment: center; }
+                        }
+                    }
+                    if self.expanded: VerticalLayout {
+                        y: parent.heading-height;
+                        height: parent.height - parent.heading-height;
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        for sample in row.samples: HorizontalLayout {
+                            height: 29px;
+                            spacing: 14px;
+                            if root.rtl: Button {
+                                text: root.frame.test-group;
+                                accessible-label: root.frame.test-group + " · " + sample.member;
+                                enabled: !root.action-pending;
+                                clicked => { root.test-member(row.title, sample.member); }
+                            }
+                            if root.rtl: Text { text: sample.latency; color: root.ink.fg-dim; vertical-alignment: center; }
+                            if root.rtl && sample.kind != "": Text { text: sample.kind; color: root.ink.fg-dim; vertical-alignment: center; }
+                            Text {
+                                text: sample.member;
+                                color: root.ink.fg;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                horizontal-alignment: root.rtl ? right : left;
+                            }
+                            if !root.rtl && sample.kind != "": Text { text: sample.kind; color: root.ink.fg-dim; vertical-alignment: center; }
+                            if !root.rtl: Text { text: sample.latency; color: root.ink.fg-dim; vertical-alignment: center; }
+                            if !root.rtl: Button {
+                                text: root.frame.test-group;
+                                accessible-label: root.frame.test-group + " · " + sample.member;
+                                enabled: !root.action-pending;
+                                clicked => { root.test-member(row.title, sample.member); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if root.overview-editor-open && root.page == 5 && root.frame.overview-ready: DashboardOverviewEditor {
+        ink: root.ink;
+        rtl: root.rtl;
+        items: root.overview-items;
+        title: root.frame.overview-items-label;
+        reset-label: root.frame.overview-reset;
+        done-label: root.frame.overview-done;
+        up-label: root.frame.overview-up;
+        down-label: root.frame.overview-down;
+        feedback: root.overview-feedback;
+        change-item(action, id, index) => { root.overview-item-changed(action, id, index); }
+        close-requested => { root.overview-editor-open = false; }
+    }
+
+    if root.ssh-terminal.open: Rectangle {
+        background: #0008;
+        TouchArea {}
+        DashboardTerminal {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: max(0px, parent.width - 2 * SharedDesign.sp-3);
+            height: max(0px, parent.height - 2 * SharedDesign.sp-3);
+            data: root.ssh-terminal;
+            switcher: root.ssh-switcher;
+            blocked: root.ssh-preferences-open;
+            ink: root.ink;
+            rtl: root.rtl;
+            connect-requested(user, term, remember, columns, rows, width, height) => {
+                root.ssh-start(root.ssh-terminal.session-id, user, term, remember, columns, rows, width, height);
+            }
+            input(kind, value, shift, alt, control) => { root.ssh-input(root.ssh-terminal.session-id, kind, value, shift, alt, control); }
+            mouse-report(event) => { return root.ssh-mouse(root.ssh-terminal.session-id, event); }
+            copy-selection(y1, x1, y2, x2) => { root.ssh-copy-selection(root.ssh-terminal.session-id, y1, x1, y2, x2); }
+            open-authorization(index) => { root.ssh-open-authorization(root.ssh-terminal.session-id, index); }
+            resize(columns, rows, width, height) => { root.ssh-resize(root.ssh-terminal.session-id, columns, rows, width, height); }
+            action(value) => { root.ssh-action(root.ssh-terminal.session-id, value); }
+            select-session(id) => { root.ssh-select-session(root.ssh-terminal.session-id, id); }
+            new-session(peer) => { root.ssh-new-session(root.ssh-terminal.session-id, peer); }
+        }
+    }
+    if root.ssh-preferences-open: FocusScope {
+        forward-focus: preferences;
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape { preferences.dismiss(); return accept; }
+            return reject;
+        }
+        Rectangle { background: #0008; TouchArea {} }
+        preferences := DashboardTerminalPreferences {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: max(0px, min(parent.width - 2 * SharedDesign.sp-3, 490px));
+            height: min(self.preferred-height, max(0px, parent.height - 2 * SharedDesign.sp-3));
+            data: root.ssh-preferences;
+            ink: root.ink;
+            rtl: root.rtl;
+            save-requested(font, size, keys, light, dark, light-index, dark-index) => {
+                root.ssh-preferences-saved(font, size, keys, light, dark, light-index, dark-index);
+            }
+            close-requested => { root.ssh-preferences-closed(); }
+            reset-requested => { root.ssh-preferences-reset(); }
+            theme-search(dark, query) => { root.ssh-theme-search(dark, query) }
+        }
+    }
+    if root.remote-taildrop-open: FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.remote-taildrop-requested(TaildropAction.close, "", "");
+                return accept;
+            }
+            return reject;
+        }
+        Rectangle { background: #0008; TouchArea {} }
+        TaildropPanel {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: max(0px, min(parent.width - 2 * SharedDesign.sp-3, 510px));
+            height: max(0px, min(parent.height - 2 * SharedDesign.sp-3, 560px));
+            model: root.remote-taildrop;
+            ink: root.ink;
+            rtl: root.rtl;
+            close-while-busy: true;
+            cancel-save-label: root.remote-taildrop-cancel-save;
+            inbox-refresh: root.remote-taildrop-retry;
+            requested(action, id, detail) => { root.remote-taildrop-requested(action, id, detail); }
+        }
+    }
+    if root.vpn-auth.ticket != "": FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.vpn-auth-requested(root.vpn-auth.ticket, VpnAuthAction.cancel);
+                return accept;
+            }
+            return reject;
+        }
+        Rectangle { background: #0006; TouchArea {} }
+        VpnAuthPanel {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: max(0px, min(parent.width - 2 * SharedDesign.sp-3, 490px));
+            height: min(self.preferred-height, max(0px, parent.height - 2 * SharedDesign.sp-3));
+            ink: root.ink;
+            rtl: root.rtl;
+            data: root.vpn-auth;
+            edited(ticket, index, value) => { root.vpn-auth-edited(ticket, index, value); }
+            requested(ticket, action) => { root.vpn-auth-requested(ticket, action); }
+        }
+    }
+
+}

@@ -1,0 +1,53 @@
+import { SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+import { Action } from "application-pages.slint";
+
+export struct IosUpdateModel {
+    title: string,
+    back: string,
+    version: string,
+    source: string,
+    action: string,
+    feedback: string,
+    opening: bool,
+}
+
+export component IosUpdateSettings inherits SurfaceCard {
+    in property <IosUpdateModel> data;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback open-store();
+
+    height: body.preferred-height;
+    body := VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        Text {
+            text: root.data.version;
+            color: root.ink.fg-dim;
+            font-size: 12px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+        }
+        Text {
+            text: root.data.source;
+            color: root.ink.fg;
+            font-size: 14px * root.text-scale;
+            wrap: word-wrap;
+            horizontal-alignment: root.rtl ? right : left;
+        }
+        if root.data.action != "": Action {
+            label: root.data.action;
+            enabled: !root.data.opening;
+            ink: root.ink;
+            text-scale: root.text-scale;
+            activated => { root.open-store(); }
+        }
+        if root.data.feedback != "": Text {
+            text: root.data.feedback;
+            color: root.ink.warn;
+            font-size: 13px * root.text-scale;
+            wrap: word-wrap;
+            horizontal-alignment: root.rtl ? right : left;
+        }
+    }
+}

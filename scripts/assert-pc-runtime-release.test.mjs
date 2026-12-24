@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { ALL_PACKAGE_PLATFORMS, classifyImpact } from './classify-ci-impact.mjs';
+import { ALL_PACKAGE_PLATFORMS, REGISTRY_ROOTS, classifyImpact, isScopeRegistered } from './classify-ci-impact.mjs';
 import { createHash } from 'node:crypto';
 import { formalReleaseFixture } from './lib/formal-package-fixtures.mjs';
 
@@ -19,7 +19,7 @@ function runPolicy(args = [], env = {}, policyScript = script) {
   });
 }
 
-const manifestPath = 'src-tauri/core-manifest.json';
+const manifestPath = 'app/core-manifest.json';
 function requireUnobserved(policy, state = 'FORMAL_CONSUMER_SOURCE_ELIGIBLE') {
   assert.equal(policy.policyState, state);
   assert.equal(policy.publicationRequirements, 'existing-signed-release-dag');
@@ -41,6 +41,54 @@ test('the desktop policy selects every installer, its tests need no packaging', 
   assert.equal(policy.android, false);
   const tests = classifyImpact(['scripts/assert-pc-runtime-release.test.mjs']);
   assert.equal(tests.hasPackage || tests.android, false);
+});
+
+test('native package inputs select the platforms that consume them', () => {
+  const all = ALL_PACKAGE_PLATFORMS;
+  const cases = [
+    { platforms: all, android: true, paths: ['app/src/slint_host/actions.rs',
+      'ui/slint/application-ui/src/lib.rs', 'ui/src/domain/flag-art.json', 'ui/src/domain/flag-regions.json'] },
+    { platforms: all, android: false, paths: ['app/src/slint_desktop.rs', 'scripts/prepare-core-identity.mjs'] },
+    { platforms: ['windows'], android: false, paths: ['scripts/build-windows-nsis.mjs',
+      'packaging/windows/installer-version.nsh'] },
+    { platforms: [], android: true, paths: ['app/src/android_ui.rs'] },
+    { platforms: [], android: false, paths: ['app/src/slint_ios.rs'] },
+    { platforms: all, android: true, kernel: true, paths: ['scripts/native-payload-input.mjs', 'resources/data/geosite-cn.srs'] },
+  ];
+  for (const { paths, platforms, android, kernel = false } of cases) {
+    for (const path of paths) {
+      assert.ok(statSync(join(root, path)).isFile(), path);
+      const actual = classifyImpact([path]);
+      assert.deepEqual(actual.platforms, platforms, path);
+      assert.equal(actual.android, android, path);
+      assert.equal(actual.kernel, kernel, path);
+      assert.deepEqual(actual.unregisteredScopes, [], path);
+    }
+  }
+  const locales = ['ui/src/i18n/locales/en-US.json', 'ui/src/i18n/locales/auxiliary/ru.json'];
+  assert.equal(classifyImpact(locales).localesOnly, true);
+  assert.equal(classifyImpact([...locales, 'app/src/slint_desktop.rs']).localesOnly, false);
+});
+
+test('unregistered native input scopes select all release checks and are reported', () => {
+  const scopes = [];
+  for (const directory of [...REGISTRY_ROOTS, 'app/src/']) {
+    for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
+      const path = directory + entry.name;
+      if (path === 'app/src') continue;
+      const linkedDirectory = entry.isSymbolicLink() &&
+        statSync(join(root, path), { throwIfNoEntry: false })?.isDirectory();
+      scopes.push(entry.isDirectory() || linkedDirectory ? path + '/' : path);
+    }
+  }
+  assert.deepEqual(scopes.filter(scope => !isScopeRegistered(scope)).sort(), []);
+  for (const prefix of ['crates/', 'app/src/', 'resources/', 'vendor/']) {
+    const scope = prefix + '__unregistered_scope__/';
+    const actual = classifyImpact([scope + 'input.rs']);
+    assert.deepEqual(actual.unregisteredScopes, [scope]);
+    assert.deepEqual(actual.platforms, ALL_PACKAGE_PLATFORMS);
+    assert.ok(actual.android && actual.kernel && actual.preflight && actual.hasPackage);
+  }
 });
 
 test('actual production CLI admits only the selected formal contract without runtime clearance', () => {

@@ -11,7 +11,7 @@
 # # 生效面与刻意的不生效面
 #
 # - **package.yml（出包腿）生效**：它不设 `RUSTFLAGS` env ⇒ 本文件rustflags 参与链接
-#   （Windows helper/cleaner 校验 rustc host 后与 tauri build 共用 `target/release/`；
+# （Windows helper/cleaner 校验 rustc host 后与主程序共用 `target/release/`，
 #   mac 两腿仍显式 --target。Windows 的 host 模式仍被本 target rustflags 覆盖）。
 #   生效性由 package.yml 的 `Assert statically linked CRT` 步逐字节断言（导入表不得再出现
 #   msvcp140 / vcruntime140，大小写不敏感——实测名字是混合大小写）。
@@ -108,7 +108,7 @@ rustflags = ["-C", "target-feature=+crt-static"]
 #    与本段无关；实测 libbox.so 30 个节区、0 个 debug 节，是 gomobile 自己剥的。）
 # - Android 交叉 clippy / check 只出 metadata，不链接，因此不生效。
 #
-# 四个 triple 全列：`gen/android/buildSrc` 的 RustPlugin 默认 targetList 就是
+# 四个 triple 全列：`mobile/android/buildSrc` 的 RustPlugin 默认 targetList 就是
 # `aarch64 / armv7 / i686 / x86_64`（`universal` flavor 四个 ABI 一起打）。只写 aarch64
 # 的话，换个 `--target` 出的包就悄悄回到 515 MB，而没有任何东西会说话。
 [target.aarch64-linux-android]

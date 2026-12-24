@@ -1,0 +1,228 @@
+// Colors and dimensions follow ui/src/update-popup/style.css. This is a
+// reusable renderer; a host owns window positioning, lifetime and dispatch.
+export enum UpdateIntent { close, skip, view-log, later, update, cancel, manual-download, retry }
+export enum UpdatePane { remind, progress, done, no-update, error }
+export struct UpdateButton { label: string, intent: UpdateIntent }
+export struct UpdateModel {
+    pane: UpdatePane,
+    title: string,
+    detail: string,
+    close-label: string,
+    mirror: string,
+    percentage: int,
+    first-row: [UpdateButton],
+    second-row: [UpdateButton],
+    background-action: UpdateButton,
+    rtl: bool,
+}
+
+export struct UpdatePalette {
+    surface: color, text: color, dim: color, accent: color, accent-hover: color,
+    accent-down: color, on-accent: color, error-color: color, edge: color,
+    control-edge: color, ring: color, hover: color, track: color,
+    badge-text: color, badge-surface: color,
+}
+export global PopupInk {
+    out property <UpdatePalette> dark: { surface: #131a22, text: #eef1f5, dim: #c4cbd4,
+        accent: #7ebbff, accent-hover: #9ecbff, accent-down: #6fabee, on-accent: #0d151e, error-color: #fdb0b0,
+        edge: #38414b, control-edge: #828e9c, ring: #96c7ff, hover: #1d252d, track: #28323c,
+        badge-text: #99c9ff, badge-surface: #172c42 };
+    out property <UpdatePalette> light: { surface: #fcfdff, text: #18212b, dim: #3d4854,
+        accent: #0062b2, accent-hover: #00559c, accent-down: #004884, on-accent: #ffffff, error-color: #940f29,
+        edge: #c7d0da, control-edge: #677380, ring: #006ec6, hover: #e7ecf2, track: #d9e0e9,
+        badge-text: #005297, badge-surface: #e2efff };
+}
+
+component PopupButton inherits Rectangle {
+    in property <UpdateButton> action;
+    in property <UpdatePalette> ink;
+    in property <bool> corner: false;
+    private property <bool> primary: root.action.intent == UpdateIntent.update || root.action.intent == UpdateIntent.retry;
+    callback pressed(UpdateIntent);
+    accessible-role: button;
+    accessible-label: root.action.label;
+    accessible-action-default => { root.pressed(root.action.intent); }
+    forward-focus: key;
+    min-width: root.corner ? 25px : caption.preferred-width + 26px;
+    min-height: root.corner ? 25px : 33px;
+    horizontal-stretch: 0;
+    border-radius: root.corner ? 5px : 6px;
+    border-width: key.has-focus ? 2px : (root.corner ? 0px : 1px);
+    border-color: key.has-focus ? root.ink.ring : (root.primary || root.corner ? transparent : root.ink.control-edge);
+    background: root.primary ? (hit.pressed ? root.ink.accent-down : (hit.has-hover ? root.ink.accent-hover : root.ink.accent))
+        : hit.has-hover ? (root.corner ? root.ink.edge : root.ink.hover) : transparent;
+    caption := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.corner ? "×" : root.action.label;
+        font-size: root.corner ? 18px : 13px;
+        color: root.primary ? root.ink.on-accent : root.corner ? root.ink.dim : root.ink.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { key.focus(); root.pressed(root.action.intent); }
+    }
+    key := FocusScope {
+        width: 0px; // The focus scope must not consume pointer clicks.
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.pressed(root.action.intent);
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+component PopupButtonRow inherits HorizontalLayout {
+    in property <[UpdateButton]> actions;
+    in property <UpdatePalette> ink;
+    in property <bool> rtl;
+    callback pressed(UpdateIntent);
+    alignment: root.rtl ? start : end;
+    spacing: 8px;
+    for action[i] in root.actions: PopupButton {
+        action: root.actions[root.rtl ? root.actions.length - 1 - i : i];
+        ink: root.ink;
+        pressed(intent) => { root.pressed(intent); }
+    }
+}
+
+component UpdateBrand inherits Image {
+    source: @image-url("../../../assets/branding/polaris-logo.svg");
+    min-width: 26px;
+    max-width: 26px;
+    min-height: 26px;
+    image-fit: contain;
+    accessible-role: none;
+}
+
+export component DesktopUpdatePanel inherits Rectangle {
+    in property <UpdateModel> model;
+    in property <UpdatePalette> ink: PopupInk.light;
+    callback intent(UpdateIntent);
+    forward-focus: keys;
+    background: root.ink.surface;
+    keys := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.intent(UpdateIntent.close);
+                return accept;
+            }
+            reject
+        }
+        corner := PopupButton {
+            corner: true;
+            x: root.model.rtl ? 8px : parent.width - self.width - 8px;
+            y: 8px;
+            width: 25px;
+            height: 25px;
+            ink: root.ink;
+            action: { label: root.model.close-label, intent: UpdateIntent.close };
+            pressed(intent) => { root.intent(intent); }
+        }
+        VerticalLayout {
+            x: 16px;
+            y: 12px;
+            width: max(0px, parent.width - 32px);
+            height: max(0px, parent.height - 24px);
+            spacing: 8px;
+            HorizontalLayout {
+                padding-left: root.model.rtl ? 20px : 0px;
+                padding-right: root.model.rtl ? 0px : 20px;
+                height: 26px;
+                spacing: 9px;
+                alignment: root.model.rtl ? end : start;
+                if !root.model.rtl: UpdateBrand { }
+                Text {
+                    text: root.model.title;
+                    color: root.model.pane == UpdatePane.error ? root.ink.error-color : root.ink.text;
+                    font-size: 14px;
+                    font-weight: 660;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-alignment: root.model.rtl ? right : left;
+                    horizontal-stretch: 1;
+                }
+                if root.model.mirror != "": Rectangle {
+                    width: badge.preferred-width + 12px;
+                    height: 17px;
+                    y: 2px;
+                    border-radius: 9px;
+                    background: root.ink.badge-surface;
+                    badge := Text {
+                        width: parent.width;
+                        height: parent.height;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        text: root.model.mirror;
+                        color: root.ink.badge-text;
+                        font-size: 11px;
+                    }
+                }
+                if root.model.rtl: UpdateBrand { }
+            }
+            if root.model.pane == UpdatePane.progress || root.model.pane == UpdatePane.done: Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: root.ink.track;
+                Rectangle {
+                    width: parent.width * root.model.percentage / 100;
+                    height: parent.height;
+                    border-radius: 3px;
+                    background: root.ink.accent;
+                }
+            }
+            if root.model.detail != "" && root.model.pane != UpdatePane.progress: Text {
+                text: root.model.detail;
+                color: root.ink.dim;
+                font-size: 12px;
+                horizontal-alignment: root.model.rtl ? right : left;
+                wrap: root.model.pane == UpdatePane.error ? word-wrap : no-wrap;
+                overflow: elide;
+            }
+            Rectangle { vertical-stretch: 1; }
+            if root.model.pane == UpdatePane.progress: Rectangle {
+                height: 33px;
+                background-button := PopupButton {
+                    x: root.model.rtl ? 0px : parent.width - self.width;
+                    width: self.min-width;
+                    height: parent.height;
+                    action: root.model.background-action;
+                    ink: root.ink;
+                    pressed(intent) => { root.intent(intent); }
+                }
+                Text {
+                    x: root.model.rtl ? background-button.width + 8px : 0px;
+                    width: max(0px, parent.width - background-button.width - 8px);
+                    height: parent.height;
+                    horizontal-alignment: root.model.rtl ? right : left;
+                    vertical-alignment: center;
+                    text: root.model.detail;
+                    color: root.ink.dim;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+            }
+            if root.model.first-row.length > 0: PopupButtonRow {
+                height: 33px;
+                actions: root.model.first-row;
+                ink: root.ink;
+                rtl: root.model.rtl;
+                pressed(intent) => { root.intent(intent); }
+            }
+            if root.model.second-row.length > 0: PopupButtonRow {
+                height: 33px;
+                actions: root.model.second-row;
+                ink: root.ink;
+                rtl: root.model.rtl;
+                pressed(intent) => { root.intent(intent); }
+            }
+        }
+    }
+}

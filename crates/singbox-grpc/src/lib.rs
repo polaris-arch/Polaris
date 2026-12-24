@@ -71,6 +71,8 @@ pub use reconnect::{ReconnectConfig, ReconnectingStream};
 /// 锁死同一版本（版本一漂移，`Status` 就是两个不同的类型）。公开 API 暴露了第三方类型就该连带
 /// 再导出该 crate，这是 tonic 生态的通行做法。
 pub use tonic;
+// The native Dashboard also decodes these same generated messages over gRPC-Web.
+pub use prost::Message;
 
 use daemon::started_service_client::StartedServiceClient;
 use std::time::Duration;
@@ -364,6 +366,22 @@ impl SingBoxApiClient {
         Ok(())
     }
 
+    /// Set Core's persisted presentation preference for this group.
+    pub async fn set_group_expanded(
+        &self,
+        group_tag: String,
+        is_expand: bool,
+    ) -> Result<(), ClientError> {
+        let mut client = self.client();
+        let mut request = self.with_auth(Request::new(daemon::SetGroupExpandRequest {
+            group_tag,
+            is_expand,
+        }));
+        request.set_timeout(UNARY_DEADLINE);
+        self.unary(client.set_group_expand(request)).await?;
+        Ok(())
+    }
+
     /// Request an existing native HTTP URLTest. Acceptance is not completion; consume
     /// SubscribeGroups history before reporting a measured result.
     pub async fn url_test(&self, outbound_tag: impl Into<String>) -> Result<(), ClientError> {
@@ -514,6 +532,44 @@ impl SingBoxApiClient {
         req.set_timeout(UNARY_DEADLINE);
         self.unary(c.close_all_connections(req)).await?;
         Ok(())
+    }
+
+    /// Report the version of the running service on this authenticated API listener.
+    pub async fn get_version(&self) -> Result<daemon::Version, ClientError> {
+        let mut client = self.client();
+        let mut request = self.with_auth(Request::new(daemon::Empty {}));
+        request.set_timeout(UNARY_DEADLINE);
+        Ok(self.unary(client.get_version(request)).await?.into_inner())
+    }
+
+    /// Report when the running service started, in Unix milliseconds.
+    pub async fn get_started_at(&self) -> Result<i64, ClientError> {
+        let mut client = self.client();
+        let mut request = self.with_auth(Request::new(daemon::Empty {}));
+        request.set_timeout(UNARY_DEADLINE);
+        Ok(self
+            .unary(client.get_started_at(request))
+            .await?
+            .into_inner()
+            .started_at)
+    }
+
+    /// Read the running service's configuration deprecation notices.
+    pub async fn get_deprecated_warnings(
+        &self,
+        language: &'static str,
+    ) -> Result<daemon::DeprecatedWarnings, ClientError> {
+        let mut client = self.client();
+        let mut request = self.with_auth(Request::new(daemon::Empty {}));
+        request.set_timeout(UNARY_DEADLINE);
+        request.metadata_mut().insert(
+            "accept-language",
+            tonic::metadata::MetadataValue::from_static(language),
+        );
+        Ok(self
+            .unary(client.get_deprecated_warnings(request))
+            .await?
+            .into_inner())
     }
 
     /// 读回核**此刻实际**在用的日志级别（`GetDefaultLogLevel` → `logFactory.Level()`）。
@@ -743,6 +799,72 @@ impl SingBoxApiClient {
         }
     }
 
+    /// Read one admitted outbounds snapshot for the measurement picker.
+    /// Dropping the stream after its first frame leaves no background demand.
+    pub async fn first_outbounds_snapshot(&self) -> Result<Vec<daemon::GroupItem>, ClientError> {
+        let mut client = self.client();
+        let request = self.with_auth(Request::new(daemon::Empty {}));
+        let first = async move {
+            let mut stream = client.subscribe_outbounds(request).await?.into_inner();
+            stream
+                .message()
+                .await?
+                .map(|frame| frame.outbounds)
+                .ok_or_else(|| {
+                    tonic::Status::unavailable("outbounds snapshot is unavailable").into()
+                })
+        };
+        in_api_lifetime(&self._retained_lifetime, async {
+            tokio::time::timeout(SNAPSHOT_TIMEOUT, first)
+                .await
+                .map_err(|_| ClientError::SnapshotTimeout)?
+        })
+        .await
+    }
+
+    /// Ping one explicitly selected peer through the authenticated Tailscale endpoint.
+    pub async fn start_tailscale_ping(
+        &self,
+        request: daemon::TailscalePingRequest,
+    ) -> Result<tonic::Streaming<daemon::TailscalePingResponse>, ClientError> {
+        let mut client = self.client();
+        let request = self.with_auth(Request::new(request));
+        in_api_lifetime(&self._retained_lifetime, async {
+            Ok(client.start_tailscale_ping(request).await?.into_inner())
+        })
+        .await
+    }
+
+    /// Open one user-requested Core measurement on the captured connection.
+    /// The caller bounds the run and drops the stream to cancel it.
+    pub async fn start_network_quality_test(
+        &self,
+        request: daemon::NetworkQualityTestRequest,
+    ) -> Result<tonic::Streaming<daemon::NetworkQualityTestProgress>, ClientError> {
+        let mut client = self.client();
+        let request = self.with_auth(Request::new(request));
+        in_api_lifetime(&self._retained_lifetime, async {
+            Ok(client
+                .start_network_quality_test(request)
+                .await?
+                .into_inner())
+        })
+        .await
+    }
+
+    /// Open one user-requested Core STUN measurement on the captured connection.
+    pub async fn start_stun_test(
+        &self,
+        request: daemon::StunTestRequest,
+    ) -> Result<tonic::Streaming<daemon::StunTestProgress>, ClientError> {
+        let mut client = self.client();
+        let request = self.with_auth(Request::new(request));
+        in_api_lifetime(&self._retained_lifetime, async {
+            Ok(client.start_stun_test(request).await?.into_inner())
+        })
+        .await
+    }
+
     /// clash 等价：订阅 Status 流。`interval_ns` = 推送间隔（纳秒，int64；对齐 Polaris subscribeStatus）。
     /// 返回一个会**自动重连**的 tokio Stream（断开后按 [`ReconnectConfig`] 周期重建）。
     pub fn subscribe_status(
@@ -768,6 +890,21 @@ impl SingBoxApiClient {
             .unary(client.subscribe_status(request))
             .await?
             .into_inner())
+    }
+
+    /// Subscribe to USB/IP inventory changes on the authenticated Core connection.
+    pub async fn open_usbip_status_stream(
+        &self,
+    ) -> Result<tonic::Streaming<daemon::UsbipServerStatusUpdate>, ClientError> {
+        let mut client = self.client();
+        let request = self.with_auth(Request::new(daemon::Empty {}));
+        self.unary_with_deadline(SNAPSHOT_TIMEOUT, async {
+            Ok(client
+                .subscribe_usbip_server_status(request)
+                .await?
+                .into_inner())
+        })
+        .await
     }
 
     /// clash 等价：订阅 Connection 事件流（NEW/UPDATE/CLOSED 增量 + reset 全量重置）。
@@ -1060,6 +1197,48 @@ impl SingBoxApiClient {
         })
     }
 
+    /// Open the one Tailscale SSH stream managed by the selected Core endpoint.
+    /// The caller selects a peer that supplied host keys through the status API
+    /// and drives the returned read and write halves concurrently.
+    pub async fn start_tailscale_ssh(
+        &self,
+        start: daemon::TailscaleSshStart,
+        language: &'static str,
+    ) -> Result<TailscaleSshSession, ClientError> {
+        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        tx.send(daemon::TailscaleSshClientMessage {
+            message: Some(daemon::tailscale_ssh_client_message::Message::Start(start)),
+        })
+        .await
+        .map_err(|_| ClientError::RequestStreamClosed)?;
+
+        let mut client = self.client();
+        let mut request = self.with_auth(Request::new(
+            tokio_stream::wrappers::ReceiverStream::new(rx),
+        ));
+        request.metadata_mut().insert(
+            "accept-language",
+            tonic::metadata::MetadataValue::from_static(language),
+        );
+        let stream = in_api_lifetime(&self._retained_lifetime, async {
+            Ok(client
+                .start_tailscale_ssh_session(request)
+                .await?
+                .into_inner())
+        })
+        .await?;
+        Ok(TailscaleSshSession {
+            writer: TailscaleSshWriter {
+                tx,
+                lifetime: self._retained_lifetime.clone(),
+            },
+            reader: TailscaleSshReader {
+                stream,
+                lifetime: self._retained_lifetime.clone(),
+            },
+        })
+    }
+
     /// 启动一次 Taildrop 多文件发送。
     ///
     /// 返回值必须拆成 [`TaildropSendInput`] / [`TaildropSendOutput`] **并发驱动**：核会在读取文件块的
@@ -1114,7 +1293,7 @@ impl SingBoxApiClient {
 
 /// Taildrop 取件的字节流（[`SingBoxApiClient::download_taildrop_file`] 的返回）。
 ///
-/// 起别名而不是让调用方去裸写 `tonic::Streaming<…>`：**src-tauri 不依赖 tonic** —— 传输层封装在本
+/// 起别名而不是让调用方去裸写 `tonic::Streaming<…>`：**app 不依赖 tonic** —— 传输层封装在本
 /// crate 是既定分层，为了写一个类型名就往上层加 tonic 依赖，等于把这层封装打穿。
 /// 消费只需 `stream.message().await`（`Streaming` 的固有方法，不必 import 任何 trait）。
 pub struct TaildropDownload {
@@ -1130,6 +1309,50 @@ impl TaildropDownload {
     pub async fn message(
         &mut self,
     ) -> Result<Option<daemon::DownloadTaildropFileChunk>, ClientError> {
+        in_api_lifetime(&self.lifetime, async { Ok(self.stream.message().await?) }).await
+    }
+}
+
+pub struct TailscaleSshSession {
+    writer: TailscaleSshWriter,
+    reader: TailscaleSshReader,
+}
+
+impl TailscaleSshSession {
+    pub fn into_parts(self) -> (TailscaleSshWriter, TailscaleSshReader) {
+        (self.writer, self.reader)
+    }
+}
+
+pub struct TailscaleSshWriter {
+    tx: tokio::sync::mpsc::Sender<daemon::TailscaleSshClientMessage>,
+    lifetime: Option<std::sync::Arc<dyn ApiClientLifetime>>,
+}
+
+impl TailscaleSshWriter {
+    pub async fn send(
+        &self,
+        message: daemon::tailscale_ssh_client_message::Message,
+    ) -> Result<(), ClientError> {
+        in_api_lifetime(&self.lifetime, async {
+            self.tx
+                .send(daemon::TailscaleSshClientMessage {
+                    message: Some(message),
+                })
+                .await
+                .map_err(|_| ClientError::RequestStreamClosed)
+        })
+        .await
+    }
+}
+
+pub struct TailscaleSshReader {
+    stream: tonic::Streaming<daemon::TailscaleSshServerMessage>,
+    lifetime: Option<std::sync::Arc<dyn ApiClientLifetime>>,
+}
+
+impl TailscaleSshReader {
+    pub async fn next(&mut self) -> Result<Option<daemon::TailscaleSshServerMessage>, ClientError> {
         in_api_lifetime(&self.lifetime, async { Ok(self.stream.message().await?) }).await
     }
 }

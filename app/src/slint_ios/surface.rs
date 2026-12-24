@@ -1,0 +1,1007 @@
+use super::{
+    ime::{self, Edit, Session},
+    mobile_settings::MobileSettings,
+    viewport::{FrameOutcome, ViewportEpoch},
+    ImeSnapshot, UIKitRect,
+};
+use i_slint_core::{
+    input::{InternalKeyEvent, KeyEventType},
+    items::InputType,
+    renderer::DrawOutcome,
+    window::{InputMethodProperties, InputMethodRequest, WindowAdapterInternal},
+    InternalToken,
+};
+use i_slint_renderer_skia::{SkiaRenderer, SkiaSharedContext};
+use polaris_slint_desktop_surface::{
+    pages, ApplicationPage, ChromeBox, Dashboard, NodeEditorAction,
+};
+use raw_window_handle::{
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, UiKitWindowHandle, WindowHandle,
+};
+use slint::platform::{
+    Clipboard, EventLoopProxy, Key, Platform, PlatformError, PointerEventButton, Renderer,
+    WindowAdapter, WindowEvent, WindowEventDispatchResult,
+};
+use slint::{
+    ComponentHandle, EventLoopError, LogicalPosition, LogicalSize, Model, PhysicalSize, Window,
+};
+use std::{
+    cell::{Cell, RefCell},
+    num::NonZeroUsize,
+    ops::Range,
+    ptr::NonNull,
+    rc::Rc,
+    sync::Arc,
+    thread::{self, ThreadId},
+};
+
+pub(super) type Release = extern "C" fn(usize);
+pub(super) type QueueMain = extern "C" fn(usize, extern "C" fn(usize));
+pub(super) type CopyText = extern "C" fn(*const u8, usize);
+
+const NODE_FORM_BACK_SCOPE: u8 = 12;
+const APPLICATION_FORM_BACK_SCOPE: u8 = 13;
+const RESOURCE_FORM_BACK_SCOPE: u8 = 14;
+const TRAFFIC_RULE_FORM_BACK_SCOPE: u8 = 15;
+const DNS_RULE_FORM_BACK_SCOPE: u8 = 16;
+const ROUTING_PICKER_BACK_SCOPE: u8 = 17;
+
+struct ViewAnchor {
+    view: NonZeroUsize,
+    owner: ThreadId,
+    release: Release,
+}
+
+impl Drop for ViewAnchor {
+    fn drop(&mut self) {
+        (self.release)(self.view.get());
+    }
+}
+
+impl HasWindowHandle for ViewAnchor {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        if self.owner != thread::current().id() {
+            return Err(HandleError::Unavailable);
+        }
+        let ptr = NonNull::new(self.view.get() as *mut std::ffi::c_void)
+            .ok_or(HandleError::Unavailable)?;
+        // UIKit transferred one retain. The renderer borrows it for this handle.
+        Ok(unsafe { WindowHandle::borrow_raw(UiKitWindowHandle::new(ptr).into()) })
+    }
+}
+
+impl HasDisplayHandle for ViewAnchor {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        Ok(DisplayHandle::uikit())
+    }
+}
+
+struct Adapter {
+    renderer: SkiaRenderer,
+    window: Window,
+    view: Arc<ViewAnchor>,
+    size: Cell<PhysicalSize>,
+    redraw: Cell<bool>,
+    window_active: Cell<bool>,
+    preview_focus: Cell<Option<u64>>,
+    ime: RefCell<Session<InputMethodProperties>>,
+}
+
+impl WindowAdapter for Adapter {
+    fn window(&self) -> &Window {
+        &self.window
+    }
+
+    fn size(&self) -> PhysicalSize {
+        self.size.get()
+    }
+
+    fn renderer(&self) -> &dyn Renderer {
+        &self.renderer
+    }
+
+    fn request_redraw(&self) {
+        self.redraw.set(true);
+    }
+
+    fn internal(&self, _: InternalToken) -> Option<&dyn WindowAdapterInternal> {
+        Some(self)
+    }
+}
+
+impl WindowAdapterInternal for Adapter {
+    fn input_method_request(&self, request: InputMethodRequest) {
+        if !self.window_active.get() {
+            return;
+        }
+        let mut session = self.ime.borrow_mut();
+        match request {
+            InputMethodRequest::Enable(properties) => {
+                self.preview_focus.set(None);
+                session.begin(properties);
+            }
+            InputMethodRequest::Update(properties) => session.update(properties),
+            InputMethodRequest::Disable => {
+                self.preview_focus.set(None);
+                session.end();
+            }
+            _ => {}
+        }
+    }
+}
+
+struct UIKitPlatform {
+    queue_main: QueueMain,
+    copy_text: CopyText,
+}
+
+thread_local! {
+    static NEXT_ADAPTER: RefCell<Option<Rc<Adapter>>> = const { RefCell::new(None) };
+    static INSTALLED: Cell<bool> = const { Cell::new(false) };
+}
+
+impl Platform for UIKitPlatform {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        NEXT_ADAPTER
+            .with(|slot| slot.borrow_mut().take().map(|a| a as Rc<dyn WindowAdapter>))
+            .ok_or_else(|| "UIKit has not supplied a content view".into())
+    }
+
+    fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> {
+        Some(Box::new(MainQueue(self.queue_main)))
+    }
+
+    fn set_clipboard_text(&self, text: &str, clipboard: Clipboard) {
+        if clipboard == Clipboard::DefaultClipboard {
+            (self.copy_text)(text.as_ptr(), text.len());
+        }
+    }
+    // Slint's default empty read is intentional. UIKit's active text responder
+    // receives text directly after a user Paste action and publishes the edit.
+}
+
+struct MainQueue(QueueMain);
+
+impl EventLoopProxy for MainQueue {
+    fn quit_event_loop(&self) -> Result<(), EventLoopError> {
+        // UIKit owns the process event loop.
+        Err(EventLoopError::NoEventLoopProvider)
+    }
+
+    fn invoke_from_event_loop(
+        &self,
+        event: Box<dyn FnOnce() + Send>,
+    ) -> Result<(), EventLoopError> {
+        extern "C" fn invoke(context: usize) {
+            // QueueMain schedules this once on the UIKit main queue and transfers the box.
+            let event = unsafe { Box::from_raw(context as *mut Box<dyn FnOnce() + Send>) };
+            event();
+        }
+        (self.0)(Box::into_raw(Box::new(event)) as usize, invoke);
+        Ok(())
+    }
+}
+
+pub(super) struct Surface {
+    _binding: crate::slint_host::ApplicationBinding,
+    mobile_settings: MobileSettings,
+    home_tab_error: Cell<bool>,
+    dashboard: Dashboard,
+    adapter: Rc<Adapter>,
+    epoch: RefCell<ViewportEpoch>,
+    layout: Cell<Option<(super::Viewport, bool)>>,
+    keyboard: Cell<UIKitRect>,
+    accessibility: super::accessibility::Accessibility,
+}
+
+impl Surface {
+    /// UIKit main thread only. The +1 retain on `view` is consumed on every path.
+    pub(super) fn new(
+        view: NonZeroUsize,
+        release: Release,
+        queue_main: QueueMain,
+        copy_text: CopyText,
+        bind: impl FnOnce(&Dashboard) -> Result<crate::slint_host::ApplicationBinding, String>,
+    ) -> Result<Self, PlatformError> {
+        let view = Arc::new(ViewAnchor {
+            view,
+            owner: thread::current().id(),
+            release,
+        });
+        INSTALLED.with(|installed| -> Result<(), PlatformError> {
+            if !installed.get() {
+                slint::platform::set_platform(Box::new(UIKitPlatform {
+                    queue_main,
+                    copy_text,
+                }))
+                .map_err(|error| PlatformError::from(error.to_string()))?;
+                installed.set(true);
+            }
+            Ok(())
+        })?;
+        let adapter = Rc::new_cyclic(|weak: &std::rc::Weak<Adapter>| Adapter {
+            renderer: SkiaRenderer::default_metal(&SkiaSharedContext::default()),
+            window: Window::new(weak.clone()),
+            view,
+            size: Cell::new(PhysicalSize::new(0, 0)),
+            redraw: Cell::new(true),
+            window_active: Cell::new(false),
+            preview_focus: Cell::new(None),
+            ime: RefCell::new(Session::default()),
+        });
+        NEXT_ADAPTER.with(|slot| slot.borrow_mut().replace(adapter.clone()));
+        let dashboard = Dashboard::new();
+        NEXT_ADAPTER.with(|slot| slot.borrow_mut().take());
+        let dashboard = dashboard?;
+        dashboard.set_external_navigation(true);
+        dashboard.set_external_activity_tabs(true);
+        dashboard.set_language(i32::from(super::polaris_ios_language()));
+        dashboard.set_privacy_covered(true);
+        let binding = bind(&dashboard).map_err(PlatformError::from)?;
+        let mobile_settings = MobileSettings::bind(&dashboard);
+        super::vpn_recovery::bind(&dashboard);
+        super::update::bind(&dashboard);
+        dashboard.show()?;
+        Ok(Self {
+            _binding: binding,
+            mobile_settings,
+            home_tab_error: Cell::new(false),
+            dashboard,
+            adapter,
+            epoch: RefCell::new(ViewportEpoch::default()),
+            layout: Cell::new(None),
+            keyboard: Cell::new(UIKitRect::default()),
+            accessibility: Default::default(),
+        })
+    }
+
+    pub(super) fn mount(&self, epoch: u64, viewport: super::Viewport) -> Result<(), PlatformError> {
+        let super::Viewport {
+            width,
+            height,
+            scale,
+            ..
+        } = viewport;
+        if ![width, height, scale]
+            .into_iter()
+            .all(|v| v.is_finite() && v > 0.0)
+        {
+            return Err("invalid UIKit geometry".into());
+        }
+        let physical = PhysicalSize::new(
+            (width * scale).round() as u32,
+            (height * scale).round() as u32,
+        );
+        if physical.width == 0 || physical.height == 0 {
+            return Err("empty UIKit surface".into());
+        }
+        {
+            let mut current = self.epoch.borrow_mut();
+            if current.mounted_epoch().is_some() || !current.begin(epoch) {
+                return Err("stale or unretired UIKit geometry".into());
+            }
+        }
+        let result = (|| {
+            self.adapter.renderer.set_window_handle(
+                self.adapter.view.clone(),
+                self.adapter.view.clone(),
+                physical,
+                None,
+                false,
+            )?;
+            self.adapter.size.set(physical);
+            self.adapter
+                .window
+                .dispatch_event_with_result(WindowEvent::ScaleFactorChanged {
+                    scale_factor: scale,
+                })?;
+            self.adapter
+                .window
+                .dispatch_event_with_result(WindowEvent::Resized {
+                    size: LogicalSize::new(width, height),
+                })?;
+            self.dashboard.set_viewport(viewport.application());
+            let card = viewport.network_card;
+            self.dashboard.set_network_card_pane(ChromeBox {
+                x: card.x,
+                y: card.y,
+                w: card.width,
+                h: card.height,
+            });
+            self.update_home_layout(viewport);
+
+            Ok(())
+        })();
+        if result.is_ok() {
+            self.epoch.borrow_mut().mount(epoch);
+            self.adapter.redraw.set(true);
+        } else {
+            self.adapter.size.set(PhysicalSize::new(0, 0));
+            let _ = self.adapter.renderer.suspend();
+        }
+        result
+    }
+
+    pub(super) fn retire(&self, epoch: u64) {
+        if self.epoch.borrow_mut().retire(epoch) {
+            self.layout.set(None);
+            self.dashboard.set_network_card_pane(Default::default());
+            self.set_network_card_actions(false);
+            self.adapter
+                .window
+                .dispatch_event(WindowEvent::PointerExited);
+
+            self.adapter.size.set(PhysicalSize::new(0, 0));
+            if let Err(error) = self.adapter.renderer.suspend() {
+                log::warn!("Could not release Polaris iOS Metal surface: {error}");
+            }
+        }
+    }
+
+    pub(super) fn frame(&self, epoch: u64) -> FrameOutcome {
+        if !self.epoch.borrow().current(epoch) {
+            return FrameOutcome::Unavailable;
+        }
+        if super::polaris_ios_privacy_locked() && !self.dashboard.get_privacy_covered() {
+            self.present_privacy(0, "", "");
+        }
+        self.mobile_settings.refresh(&self.dashboard);
+        slint::platform::update_timers_and_animations();
+        if !self.adapter.redraw.replace(false) && !self.adapter.window.has_active_animations() {
+            return FrameOutcome::Skipped;
+        }
+        if let Some((viewport, active_or_retained)) = self.layout.get() {
+            if active_or_retained != self.home_retains_active_space() {
+                self.update_home_layout(viewport);
+            }
+        }
+        let outcome = match self.adapter.renderer.render() {
+            Ok(DrawOutcome::Success) => FrameOutcome::Submitted,
+            Ok(DrawOutcome::Skipped) => FrameOutcome::Skipped,
+            Ok(DrawOutcome::Timeout) => FrameOutcome::Timeout,
+            Ok(DrawOutcome::Occluded) => FrameOutcome::Occluded,
+            Err(error) => {
+                log::warn!("Polaris iOS Metal frame failed: {error}");
+                FrameOutcome::Error
+            }
+        };
+        if matches!(
+            outcome,
+            FrameOutcome::Occluded | FrameOutcome::Timeout | FrameOutcome::Skipped
+        ) {
+            self.adapter.redraw.set(true);
+        }
+        self.epoch.borrow_mut().record(epoch, outcome)
+    }
+
+    fn home_retains_active_space(&self) -> bool {
+        self.dashboard.get_home().phase == 3
+            || polaris_ios_services::observed_running() == Some(true)
+    }
+
+    fn update_home_layout(&self, viewport: super::Viewport) {
+        let active = self.home_retains_active_space();
+        match pages::set_mobile_home_layout(
+            &self.dashboard,
+            viewport.home(),
+            viewport.text_scale,
+            active,
+        ) {
+            Ok(()) => self.layout.set(Some((viewport, active))),
+            Err(error) => {
+                self.layout.set(None);
+                log::warn!("Polaris iOS Home geometry unavailable: {error:?}");
+            }
+        }
+    }
+
+    pub(super) fn set_window_active(&self, active: bool) {
+        if self.adapter.window_active.replace(active) != active {
+            if !active {
+                self.adapter
+                    .window
+                    .dispatch_event(WindowEvent::PointerExited);
+                self.adapter.preview_focus.set(None);
+                self.adapter.ime.borrow_mut().end();
+            }
+            self.adapter
+                .window
+                .dispatch_event(WindowEvent::WindowActiveChanged(active));
+        }
+    }
+
+    pub(super) fn set_keyboard(&self, rect: UIKitRect) {
+        if self.keyboard.replace(rect) != rect {
+            self.dashboard.set_mobile_keyboard_occlusion(ChromeBox {
+                x: rect.x,
+                y: rect.y,
+                w: rect.width,
+                h: rect.height,
+            });
+            self.adapter.window.set_virtual_keyboard(
+                LogicalPosition::new(rect.x, rect.y),
+                LogicalSize::new(rect.width, rect.height),
+                InternalToken,
+            );
+        }
+    }
+
+    pub(super) fn input_method_snapshot(&self, after: u64, receive: impl FnOnce(ImeSnapshot)) {
+        // The callback borrows the bytes for the duration of this call. Clone
+        // the shared text handle and release the RefCell before calling UIKit.
+        let (revision, current) = {
+            let state = self.adapter.ime.borrow();
+            if state.revision == after {
+                return;
+            }
+            (state.revision, state.current.clone())
+        };
+        let Some((focus, properties)) = current else {
+            receive(ImeSnapshot::disabled(revision));
+            return;
+        };
+        let text = properties.text.as_str();
+        let cursor = ime::utf16_offset(text, properties.cursor_position);
+        let anchor = ime::utf16_offset(
+            text,
+            properties
+                .anchor_position
+                .unwrap_or(properties.cursor_position),
+        );
+        let (Some(cursor), Some(anchor)) = (cursor, anchor) else {
+            return;
+        };
+        receive(ImeSnapshot {
+            revision,
+            focus,
+            text: text.as_ptr(),
+            length: text.len(),
+            start: cursor.min(anchor),
+            end: cursor.max(anchor),
+            caret: UIKitRect {
+                x: properties.cursor_rect_origin.x,
+                y: properties.cursor_rect_origin.y,
+                width: properties.cursor_rect_size.width,
+                height: properties.cursor_rect_size.height,
+            },
+            kind: match properties.input_type {
+                InputType::Password => 1,
+                InputType::Number => 2,
+                InputType::Decimal => 3,
+                InputType::Search => 4,
+                _ => 0,
+            },
+            single_line: properties.single_line,
+        });
+    }
+
+    pub(super) fn ime_edit(
+        &self,
+        focus: u64,
+        text: &str,
+        selection: Range<usize>,
+        marked: Option<Range<usize>>,
+    ) -> bool {
+        let Some(properties) = self.adapter.ime.borrow().get(focus).cloned() else {
+            return false;
+        };
+        let Some(edit) = ime::translate(
+            properties.text.as_str(),
+            properties.cursor_position,
+            text,
+            selection,
+            marked,
+        ) else {
+            return false;
+        };
+
+        match edit {
+            Edit::Preview {
+                marked,
+                selection,
+                caret,
+            } => {
+                let accepted = self.dispatch_input(InternalKeyEvent {
+                    event_type: KeyEventType::UpdateComposition,
+                    preedit_text: marked.into(),
+                    preedit_selection: (!marked.is_empty()).then_some(selection),
+                    cursor_position: caret
+                        .filter(|offset| *offset as usize != properties.cursor_position),
+                    ..Default::default()
+                });
+                if accepted && self.adapter.ime.borrow().get(focus).is_some() {
+                    self.adapter
+                        .preview_focus
+                        .set((!marked.is_empty()).then_some(focus));
+                }
+                accepted
+            }
+            Edit::Commit {
+                replacement,
+                selection,
+            } => {
+                let anchor = properties
+                    .anchor_position
+                    .unwrap_or(properties.cursor_position);
+                let cursor = properties.cursor_position;
+                let same_selection = selection.start as usize == anchor.min(cursor)
+                    && selection.end as usize == anchor.max(cursor);
+                if replacement.is_none()
+                    && same_selection
+                    && self.adapter.preview_focus.get() != Some(focus)
+                {
+                    return true;
+                }
+                let mut event = InternalKeyEvent {
+                    event_type: KeyEventType::CommitComposition,
+                    cursor_position: Some(selection.end),
+                    anchor_position: Some(selection.start),
+                    ..Default::default()
+                };
+                let mut deleting = false;
+                if let Some((range, text)) = replacement {
+                    deleting = text.is_empty();
+                    event.replacement_range = Some(range);
+                    event.key_event.text = text.into();
+                    if deleting {
+                        // Slint 1.19 only emits edited() for a deletion when
+                        // the deletion event does not carry a final cursor.
+                        event.cursor_position = None;
+                        event.anchor_position = None;
+                    }
+                }
+                let accepted = self.dispatch_input(event);
+                if accepted && self.adapter.ime.borrow().get(focus).is_some() {
+                    self.adapter.preview_focus.set(None);
+                    if deleting {
+                        self.dispatch_input(InternalKeyEvent {
+                            event_type: KeyEventType::CommitComposition,
+                            cursor_position: Some(selection.end),
+                            anchor_position: Some(selection.start),
+                            ..Default::default()
+                        });
+                    }
+                }
+                accepted
+            }
+        }
+    }
+
+    fn dispatch_input(&self, key: InternalKeyEvent) -> bool {
+        matches!(
+            self.adapter
+                .window
+                .dispatch_event_with_result(WindowEvent::internal(key)),
+            Ok(WindowEventDispatchResult::Accepted)
+        )
+    }
+
+    pub(super) fn ime_return(&self, focus: u64) {
+        if self.adapter.ime.borrow().get(focus).is_some() {
+            self.adapter.window.dispatch_event(WindowEvent::KeyPressed {
+                text: Key::Return.into(),
+            });
+            self.adapter
+                .window
+                .dispatch_event(WindowEvent::KeyReleased {
+                    text: Key::Return.into(),
+                });
+        }
+    }
+
+    pub(super) fn ime_dismiss(&self, focus: u64) {
+        if self.adapter.ime.borrow().get(focus).is_some() {
+            self.adapter.preview_focus.set(None);
+            self.adapter.ime.borrow_mut().end();
+            self.dispatch_input(InternalKeyEvent {
+                event_type: KeyEventType::UpdateComposition,
+                ..Default::default()
+            });
+        }
+    }
+
+    pub(super) fn hardware_key(&self, epoch: u64, code: u8) -> bool {
+        if !self.can_input(epoch) {
+            return false;
+        }
+        let key = match code {
+            0 => Key::Tab,
+            1 => Key::Backtab,
+            2 => Key::LeftArrow,
+            3 => Key::RightArrow,
+            4 => Key::UpArrow,
+            5 => Key::DownArrow,
+            6 => Key::Return,
+            7 => Key::Space,
+            8 => Key::Escape,
+            _ => return false,
+        };
+        let handled = self
+            .adapter
+            .window
+            .dispatch_event_with_result(WindowEvent::KeyPressed { text: key.into() });
+        self.adapter
+            .window
+            .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        matches!(handled, Ok(WindowEventDispatchResult::Accepted))
+            || (code == 8
+                && self.dashboard.get_network_scene_card_open()
+                && self.dashboard.invoke_application_back())
+    }
+
+    pub(super) fn accessible_elements(
+        &self,
+        epoch: u64,
+        receive: impl FnMut(super::accessibility::Element),
+    ) {
+        self.with_accessibility(epoch, |context| self.accessibility.visit(context, receive));
+    }
+
+    pub(super) fn accessible_action(&self, epoch: u64, node: u64, action: u8) -> bool {
+        self.with_accessibility(epoch, |context| {
+            self.accessibility.perform(context, node, action)
+        })
+        .unwrap_or(false)
+    }
+
+    fn with_accessibility<T>(
+        &self,
+        epoch: u64,
+        run: impl FnOnce(super::accessibility::Context<'_>) -> T,
+    ) -> Option<T> {
+        if !self.can_input(epoch) {
+            return None;
+        }
+        let privacy = self.dashboard.get_privacy_covered();
+        if super::polaris_ios_privacy_locked() && !privacy {
+            return None;
+        }
+        let scope = if privacy {
+            Some("polaris.privacy")
+        } else if !self.dashboard.get_vpn_auth().ticket.is_empty() {
+            Some("polaris.vpn-auth")
+        } else if self.dashboard.get_pending_model().open {
+            Some("polaris.pending-review")
+        } else if self.dashboard.get_network_scene_card_open() {
+            Some("polaris.routing-entity")
+        } else {
+            None
+        };
+        let (viewport, _) = self.layout.get()?;
+        let book = [viewport.book_first, viewport.book_second];
+        let panes = if scope == Some("polaris.routing-entity") {
+            std::slice::from_ref(&viewport.network_card)
+        } else if scope.is_none()
+            && self.dashboard.get_page() == ApplicationPage::Home
+            && book
+                .iter()
+                .all(|pane| pane.width > 0.0 && pane.height > 0.0)
+        {
+            &book[..]
+        } else {
+            std::slice::from_ref(&viewport.body)
+        };
+        Some(run(super::accessibility::Context {
+            window: &self.adapter.window,
+            scope,
+            panes,
+            keyboard: self.keyboard.get(),
+        }))
+    }
+
+    pub(super) fn touch(&self, epoch: u64, phase: u8, x: f32, y: f32) -> bool {
+        if !self.can_input(epoch) || !x.is_finite() || !y.is_finite() {
+            return false;
+        }
+        let keyboard = self.keyboard.get();
+        if ime::keyboard_blocks_touch(
+            [keyboard.x, keyboard.y, keyboard.width, keyboard.height],
+            phase,
+            x,
+            y,
+        ) {
+            if phase != 0 {
+                self.adapter
+                    .window
+                    .dispatch_event(WindowEvent::PointerExited);
+            }
+            return false;
+        }
+        let position = LogicalPosition::new(x, y);
+        let event = match phase {
+            0 => WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            },
+            1 => WindowEvent::PointerMoved { position },
+            2 => WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            },
+            3 => WindowEvent::PointerExited,
+            _ => return false,
+        };
+        self.adapter
+            .window
+            .dispatch_event_with_result(event)
+            .is_ok()
+    }
+
+    fn can_input(&self, epoch: u64) -> bool {
+        self.epoch
+            .borrow()
+            .can_input(epoch, self.adapter.window_active.get())
+    }
+
+    pub(super) fn selected_page(&self) -> ApplicationPage {
+        self.dashboard.get_page()
+    }
+
+    pub(super) fn show_quick_connect_failure(&self, message: &str) {
+        if self.selected_page() == ApplicationPage::Home && !self.dashboard.get_privacy_covered() {
+            self.dashboard.set_action_feedback(message.into());
+        }
+    }
+
+    pub(super) fn destination_allowed(&self) -> bool {
+        let ui = &self.dashboard;
+        // UIKit asks before it changes tabs. Keep routing forms on their
+        // own page until the editor's close or discard action completes.
+        ui.get_mobile_tab_allowed()
+            && (ui.get_page() != ApplicationPage::Routing || !ui.get_routing_form_open())
+    }
+
+    pub(super) fn navigate(&self, page: ApplicationPage) {
+        if self.destination_allowed() && page != self.dashboard.get_page() {
+            self.adapter.ime.borrow_mut().end();
+            self.dashboard.invoke_navigate_main(page);
+        }
+    }
+
+    pub(super) fn reselect_destination(&self, page: ApplicationPage) {
+        let destination = match self.selected_page() {
+            ApplicationPage::About | ApplicationPage::Update => ApplicationPage::Settings,
+            ApplicationPage::Logs => ApplicationPage::Connections,
+            current => current,
+        };
+        if page == destination && self.destination_allowed() {
+            self.dashboard.invoke_scroll_destination_to_top();
+        }
+    }
+
+    pub(super) fn set_home_tab_error(&self, ui: &Dashboard, error: bool) {
+        if std::ptr::eq(ui.window(), self.dashboard.window())
+            && self.home_tab_error.replace(error) != error
+        {
+            self.adapter.redraw.set(true);
+        }
+    }
+
+    pub(super) fn home_tab_badge(&self) -> u8 {
+        if self.dashboard.get_privacy_covered() {
+            return 0;
+        }
+        match self.dashboard.get_home().phase {
+            3 => 1,
+            0 | 1 if self.home_tab_error.get() && self.selected_page() != ApplicationPage::Home => {
+                2
+            }
+            _ => 0,
+        }
+    }
+
+    pub(super) fn set_activity_paging(&self, visible: bool) {
+        if self.dashboard.get_external_activity_paging() != visible {
+            self.dashboard.set_external_activity_paging(visible);
+        }
+    }
+
+    pub(super) fn set_pending_close(&self, ticket: &str) -> bool {
+        let admitted = super::page_menu::pending_close_is_current(&self.dashboard, ticket);
+        let ticket = if admitted { ticket } else { "" };
+        if self.dashboard.get_external_pending_close_ticket().as_str() != ticket {
+            self.dashboard
+                .set_external_pending_close_ticket(ticket.into());
+        }
+        admitted
+    }
+
+    pub(super) fn set_network_card_actions(&self, visible: bool) -> bool {
+        let active = visible && self.dashboard.get_network_scene_card_command();
+        if self.dashboard.get_external_network_card_actions() != active {
+            self.dashboard.set_external_network_card_actions(active);
+        }
+        active
+    }
+
+    pub(super) fn network_card_open(&self) -> bool {
+        self.dashboard.get_network_scene_card_open()
+    }
+
+    pub(super) fn has_page_menu(&self) -> bool {
+        super::page_menu::available(&self.dashboard)
+    }
+
+    pub(super) fn set_page_menu(&self, visible: bool) {
+        let ui = &self.dashboard;
+        let home = visible && ui.get_page() == ApplicationPage::Home;
+        let routing = visible && ui.get_page() == ApplicationPage::Routing;
+        if ui.get_external_home_routing() != home {
+            ui.set_external_home_routing(home);
+        }
+        if ui.get_external_routing_add() != routing {
+            ui.set_external_routing_add(routing);
+        }
+    }
+
+    pub(super) fn page_menu(&self, lang: crate::i18n::Lang) -> Option<String> {
+        super::page_menu::snapshot(&self.dashboard, lang)
+    }
+
+    pub(super) fn perform_page_menu(&self, encoded: &str) -> bool {
+        super::page_menu::perform(&self.dashboard, encoded)
+    }
+
+    pub(super) fn has_settings_back(&self) -> bool {
+        self.settings_back_scope() != 0
+    }
+
+    pub(super) fn set_settings_back(&self, visible: bool) {
+        if self.dashboard.get_external_settings_back() != visible {
+            self.dashboard.set_external_settings_back(visible);
+        }
+    }
+
+    pub(super) fn settings_back(&self) -> bool {
+        self.detail_back(self.settings_back_scope())
+    }
+
+    fn settings_back_scope(&self) -> u8 {
+        if !self.dashboard.get_mobile_settings_pushed()
+            || !self.destination_allowed()
+            || self.dashboard.get_privacy_covered()
+            || self.dashboard.get_mobile_system_settings_editor().active
+        {
+            return 0;
+        }
+        use polaris_slint_desktop_surface::SettingsPane;
+        match self.dashboard.get_selected_setting() {
+            SettingsPane::About => 1,
+            SettingsPane::Update => 2,
+            SettingsPane::Backup => {
+                let backup = self.dashboard.get_backup_data();
+                if backup.busy || backup.preview || backup.confirming {
+                    0
+                } else {
+                    3
+                }
+            }
+            // Scopes 4–6 belong to routing editors. A drag starting in one setting
+            // must never pop a different setting after a navigation or layout change.
+            SettingsPane::General => 7,
+            SettingsPane::Display => 8,
+            SettingsPane::Network => 9,
+            SettingsPane::Dns => 10,
+            SettingsPane::Tun => 11,
+            _ => 0,
+        }
+    }
+
+    pub(super) fn detail_back_scope(&self) -> u8 {
+        use polaris_slint_desktop_surface::{RoutingEntityKind, RoutingSection};
+
+        if self.dashboard.get_routing_picker_edge_back_allowed() {
+            ROUTING_PICKER_BACK_SCOPE
+        } else if self.dashboard.get_routing_entity_edge_back_allowed() {
+            match self.dashboard.get_routing_entity_draft().kind {
+                RoutingEntityKind::Network => 4,
+                RoutingEntityKind::DnsServer => 5,
+                RoutingEntityKind::DnsGroup => 6,
+                RoutingEntityKind::Application => APPLICATION_FORM_BACK_SCOPE,
+                RoutingEntityKind::Resource => RESOURCE_FORM_BACK_SCOPE,
+                _ => 0,
+            }
+        } else if self.dashboard.get_routing_rule_edge_back_allowed() {
+            match self.dashboard.get_routing_rule_draft().section {
+                RoutingSection::Traffic => TRAFFIC_RULE_FORM_BACK_SCOPE,
+                RoutingSection::Dns => DNS_RULE_FORM_BACK_SCOPE,
+                _ => 0,
+            }
+        } else if self.node_form_back_allowed() {
+            NODE_FORM_BACK_SCOPE
+        } else {
+            self.settings_back_scope()
+        }
+    }
+
+    fn node_form_back_allowed(&self) -> bool {
+        let ui = &self.dashboard;
+        if ui.get_page() != ApplicationPage::Nodes
+            || ui.get_privacy_covered()
+            || ui.get_pending_model().open
+            || !ui.get_vpn_auth().ticket.is_empty()
+            || ui.get_taildrop_open()
+            || ui.get_builtin_repair_prompt().open
+        {
+            return false;
+        }
+        let editor = ui.get_node_editor_model();
+        // Ordinary node forms expose Save. Menus and the nested discard confirmation do not.
+        editor.open
+            && !editor.busy
+            && editor
+                .controls
+                .iter()
+                .any(|row| row.action == NodeEditorAction::Save)
+    }
+
+    pub(super) fn detail_back(&self, expected_scope: u8) -> bool {
+        if expected_scope == 0 || self.detail_back_scope() != expected_scope {
+            return false;
+        }
+        if (4..=6).contains(&expected_scope) {
+            return self.dashboard.invoke_request_routing_entity_close();
+        }
+        if expected_scope < NODE_FORM_BACK_SCOPE {
+            self.set_settings_back(false);
+        }
+        self.dashboard.invoke_application_back()
+    }
+
+    pub(super) fn label(&self, page: ApplicationPage) -> slint::SharedString {
+        self.dashboard.invoke_page_label(page)
+    }
+
+    pub(super) fn discard_mobile_credential(&self) {
+        self.mobile_settings.discard_credential(&self.dashboard);
+    }
+
+    pub(super) fn bind_privacy(&self, submit: impl Fn(bool, &str) + 'static) {
+        let submit = Rc::new(submit);
+        let password = Rc::clone(&submit);
+        self.dashboard
+            .on_privacy_unlock_password(move |text| password(false, text.as_str()));
+        self.dashboard
+            .on_privacy_unlock_system(move || submit(true, ""));
+    }
+
+    pub(super) fn present_privacy(&self, mode: u8, feedback: &str, system_label: &str) {
+        self.dashboard.set_privacy_feedback(feedback.into());
+        self.dashboard.set_privacy_password_enabled(mode == 2);
+        self.dashboard.set_privacy_system_enabled(mode == 3);
+        self.dashboard.set_privacy_system_label(system_label.into());
+        self.cover(mode != 1);
+    }
+
+    fn cover(&self, covered: bool) {
+        self.dashboard.set_privacy_covered(covered);
+        self.adapter.redraw.set(true);
+    }
+
+    pub(super) fn set_dark(&self, dark: bool) {
+        self.dashboard.set_dark(dark);
+    }
+
+    pub(super) fn appearance(&self) -> super::PolarisSlintAppearance {
+        use polaris_slint_desktop_surface::AppearanceTheme;
+
+        super::PolarisSlintAppearance {
+            theme: match self.dashboard.get_appearance().theme {
+                AppearanceTheme::System => 0,
+                AppearanceTheme::Light => 1,
+                AppearanceTheme::Dark => 2,
+            },
+            language: u8::try_from(self.dashboard.get_language()).unwrap_or(1),
+        }
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        let epoch = self.epoch.borrow().mounted_epoch();
+        if let Some(epoch) = epoch {
+            self.retire(epoch);
+        }
+        let _ = self.dashboard.hide();
+    }
+}

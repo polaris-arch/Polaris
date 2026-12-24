@@ -1,0 +1,5270 @@
+//! Tests of the actual Slint component. Synthetic clicks through the Slint
+//! testing backend, not OS input, desktop window or Core acceptance.
+#[cfg(test)]
+mod checks {
+    use i_slint_backend_testing::{ElementHandle, ElementQuery};
+    use slint::{
+        platform::{Key, PointerEventButton, WindowEvent},
+        ComponentHandle, LogicalPosition, PhysicalSize,
+    };
+    use std::{cell::Cell, rc::Rc};
+
+    slint::include_modules!();
+    mod binding {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../application-ui/slint_home.rs"
+        ));
+    }
+
+    fn set_up(lang: i32, w: u32) -> Dashboard {
+        i_slint_backend_testing::init_no_event_loop();
+        let app = Dashboard::new().unwrap();
+        app.set_language(lang);
+        app.window().set_size(PhysicalSize::new(w, 515));
+        app.show().unwrap();
+        app
+    }
+
+    fn buttons(app: &Dashboard) -> Vec<ElementHandle> {
+        ElementQuery::from_root(app)
+            .match_predicate(|element| {
+                element.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button)
+            })
+            .find_all()
+    }
+
+    fn labeled(app: &Dashboard, label: &str) -> ElementHandle {
+        ElementQuery::from_root(app)
+            .match_accessible_label(label)
+            .find_first()
+            .unwrap_or_else(|| panic!("missing {label}"))
+    }
+
+    #[test]
+    fn mobile_connections_overview_exposes_the_shared_top_count() {
+        let app = set_up(1, 390);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        app.set_connection_activity_enabled(true);
+        app.set_page(ApplicationPage::Connections);
+        app.set_connection_activity_scope(ConnectionActivityScope::Top);
+        app.set_activity_rankings(ActivityRankings {
+            title: "Overview".into(),
+            hosts_title: "Domains".into(),
+            outbounds_title: "Outbounds".into(),
+            limit_label: "Top 10".into(),
+            count_label: "Top count".into(),
+            status: PageStatus::Ready,
+            limit: 10,
+            ..Default::default()
+        });
+        let count = Rc::new(Cell::new(0));
+        let changed = count.clone();
+        app.on_activity_top_limit_requested(move |limit| changed.set(limit));
+        assert_eq!(
+            labeled(&app, "Overview").accessible_role(),
+            Some(i_slint_backend_testing::AccessibleRole::Button)
+        );
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Search connections")
+            .find_first()
+            .is_none());
+        let limit = labeled(&app, "Top count 5");
+        assert_eq!(
+            limit.accessible_role(),
+            Some(i_slint_backend_testing::AccessibleRole::Button)
+        );
+        limit.invoke_accessible_default_action();
+        assert_eq!(count.get(), 5);
+    }
+
+    #[test]
+    fn active_connections_pause_requires_the_published_census_and_can_resume() {
+        let app = set_up(1, 725);
+        app.set_page(ApplicationPage::Connections);
+        app.set_connection_activity_enabled(true);
+        app.set_connection_activity_scope(ConnectionActivityScope::Active);
+        let count = Rc::new(Cell::new(0));
+        let seen = count.clone();
+        app.on_connection_activity_pause_requested(move || seen.set(seen.get() + 1));
+
+        labeled(&app, "Pause").invoke_accessible_default_action();
+        assert_eq!(count.get(), 0);
+        app.set_activity_paging(ActivityPaging {
+            can_pause: true,
+            ..Default::default()
+        });
+        labeled(&app, "Pause").invoke_accessible_default_action();
+        assert_eq!(count.get(), 1);
+
+        app.set_connection_activity_paused(true);
+        app.set_activity_paging(ActivityPaging::default());
+        labeled(&app, "Resume").invoke_accessible_default_action();
+        assert_eq!(count.get(), 2);
+    }
+
+    #[test]
+    fn node_toolbar_uses_option_ids_and_home_keeps_its_latency_switch() {
+        use slint::{ModelRc, VecModel};
+        let app = set_up(1, 1060);
+        let request = Rc::new(Cell::new(None));
+        let sent = request.clone();
+        app.on_node_sort_requested(move |sort| sent.set(Some(sort)));
+
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_search_enabled(true);
+        app.set_node_list_labels(NodeListLabels {
+            locate: "Locate".into(),
+            locate_hint: "Locate current node".into(),
+            view: "View Mode".into(),
+            cards: "Cards".into(),
+            list: "List".into(),
+            sort: "Sort By".into(),
+            protocol: "Protocol".into(),
+        });
+        app.set_node_list_sort_options(RoutingChoices {
+            ids: ModelRc::new(VecModel::from(vec!["name".into(), "lat".into()])),
+            labels: ModelRc::new(VecModel::from(vec!["Name".into(), "Latency".into()])),
+        });
+        app.set_node_protocol_options(RoutingChoices {
+            ids: ModelRc::new(VecModel::from(vec!["".into(), "wireguard".into()])),
+            labels: ModelRc::new(VecModel::from(vec!["All".into(), "WireGuard".into()])),
+        });
+        let view = Rc::new(Cell::new(None));
+        let changed = view.clone();
+        app.on_node_view_requested(move |list| changed.set(Some(list)));
+        labeled(&app, "List").mock_single_click(PointerEventButton::Left);
+        assert_eq!(view.take(), Some(true));
+        assert_eq!(labeled(&app, "Cards").accessible_checked(), Some(true));
+        app.set_node_preferred_list(true);
+        assert_eq!(labeled(&app, "List").accessible_checked(), Some(true));
+
+        let picked = Rc::new(Cell::new(None));
+        let sent = picked.clone();
+        app.on_node_list_sort_requested(move |id| sent.set(Some(id)));
+        let sent = picked.clone();
+        app.on_node_protocol_requested(move |id| sent.set(Some(id)));
+        for (label, id) in [("Sort By", "lat"), ("Protocol", "wireguard")] {
+            labeled(&app, label).mock_single_click(PointerEventButton::Left);
+            for key in [Key::DownArrow, Key::Return] {
+                app.window()
+                    .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+                app.window()
+                    .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+            }
+            assert_eq!(picked.take().as_deref(), Some(id));
+        }
+        assert_eq!(request.take(), None);
+
+        let label = "Sort by Latency";
+        app.set_page(ApplicationPage::Home);
+        app.set_home_node_controls(HomeNodeControls {
+            picker_enabled: true,
+            sort_label: label.into(),
+            sort_latency: true,
+            ..HomeNodeControls::default()
+        });
+        app.set_home_picker_open(true);
+        let picker = labeled(&app, label);
+        assert_eq!(picker.accessible_checked(), Some(true));
+        picker.invoke_accessible_default_action();
+        assert_eq!(request.take(), Some(false));
+    }
+
+    #[test]
+    fn group_measurement_and_stop_use_the_same_controls_on_nodes_and_home() {
+        let app = set_up(1, 390);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_measure_enabled(true);
+        app.set_node_scope("sub:one".into());
+        app.set_home_node_controls(HomeNodeControls {
+            picker_enabled: true,
+            measure_all_enabled: true,
+            measure_group_label: "Test group".into(),
+            stop_label: "Stop test".into(),
+            ..HomeNodeControls::default()
+        });
+        let clicks = Rc::new(Cell::new(0));
+        let sent = clicks.clone();
+        app.on_measure_node_group_requested(move |scope| {
+            assert_eq!(scope, "sub:one");
+            sent.set(sent.get() + 1);
+        });
+        let other = Rc::new(Cell::new(0));
+        let sent = other.clone();
+        app.on_measure_all_nodes_requested(move || sent.set(sent.get() + 1));
+        labeled(&app, "Test group").invoke_accessible_default_action();
+        assert_eq!((clicks.get(), other.get()), (1, 0));
+        let mut model = app.get_home_node_controls();
+        model.measurement_busy = true;
+        model.stoppable_run = "7".into();
+        app.set_home_node_controls(model);
+        app.set_node_measure_enabled(false);
+        labeled(&app, "Stop test").invoke_accessible_default_action();
+        app.set_page(ApplicationPage::Home);
+        app.set_home_picker_open(true);
+        labeled(&app, "Stop test").invoke_accessible_default_action();
+        assert_eq!((clicks.get(), other.get()), (1, 2));
+    }
+
+    #[test]
+    fn subscription_group_remove_opens_the_same_revision_confirmation() {
+        let app = set_up(2, 1060);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_scope("sub:one".into());
+        app.set_node_subscription_summary(NodeSubscriptionSummary {
+            id: "one".into(),
+            revision: "7".into(),
+            name: "Sample group".into(),
+            refresh: "Refresh subscription".into(),
+            edit: "Edit subscription".into(),
+            more: "More subscription actions".into(),
+            remove: "Delete subscription".into(),
+            ..Default::default()
+        });
+        let prepare = Rc::new(Cell::new(0));
+        let requests = prepare.clone();
+        app.on_subscription_action(move |action, id, draft, _| {
+            assert_eq!(action, SubscriptionAction::PrepareRemoval);
+            assert_eq!(id, "one");
+            assert_eq!(draft.revision, "7");
+            assert_eq!(draft.url, "");
+            requests.set(requests.get() + 1);
+        });
+        labeled(&app, "Delete subscription").invoke_accessible_default_action();
+        assert_eq!(prepare.get(), 1);
+
+        app.set_subscription_editor_open(true);
+        app.set_subscription_draft(SubscriptionDraft {
+            open: true,
+            id: "one".into(),
+            revision: "7".into(),
+            ..Default::default()
+        });
+        app.set_subscription_model(SubscriptionModel {
+            entry: SubscriptionEntry::Removal,
+            requires_replacement: true,
+            confirm: "Confirm removal".into(),
+            close: "Close confirmation".into(),
+            ..Default::default()
+        });
+        let confirm = labeled(&app, "Confirm removal");
+        assert_eq!(confirm.accessible_enabled(), Some(false));
+        confirm.invoke_accessible_default_action();
+        assert_eq!(prepare.get(), 1);
+    }
+
+    #[test]
+    fn node_import_keyboard_focus_and_escape_use_the_editor_actions() {
+        let app = set_up(2, 1060);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_add_label("Add node".into());
+        let draft = Rc::new(Cell::new(slint::SharedString::default()));
+        let dismissals = Rc::new(Cell::new(0));
+        let openings = Rc::new(Cell::new(0));
+        let observed_draft = draft.clone();
+        let observed_dismissals = dismissals.clone();
+        let observed_openings = openings.clone();
+        app.on_node_editor_requested(move |action, key, value| match action {
+            NodeEditorAction::Add => observed_openings.set(observed_openings.get() + 1),
+            NodeEditorAction::Change if key == "import-draft" => observed_draft.set(value),
+            NodeEditorAction::Cancel => observed_dismissals.set(observed_dismissals.get() + 1),
+            _ => {}
+        });
+        let key = |text: slint::SharedString| {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text });
+        };
+        let mut model = NodeEditorModel {
+            open: true,
+            heading: "Import nodes".into(),
+            paste_label: "Share links".into(),
+            close_label: "Cancel".into(),
+            show_paste: true,
+            keep_import_draft: true,
+            ..Default::default()
+        };
+        labeled(&app, "Add node").mock_single_click(PointerEventButton::Left);
+        assert_eq!(openings.get(), 1);
+        app.set_node_editor_model(model.clone());
+        key("x".into());
+        assert_eq!(draft.take(), "x");
+        key(Key::Escape.into());
+        assert_eq!(dismissals.get(), 1);
+
+        model.show_paste = false;
+        app.set_node_editor_model(model.clone());
+        key(Key::Escape.into());
+        assert_eq!(dismissals.get(), 2);
+
+        model.show_paste = true;
+        app.set_node_editor_model(model.clone());
+        key(Key::End.into());
+        key("y".into());
+        assert_eq!(draft.take(), "xy", "the paste view must retain its draft");
+
+        app.set_node_import_draft("File contents".into());
+        key(Key::End.into());
+        key("!".into());
+        assert_eq!(draft.take(), "File contents!");
+
+        app.set_node_editor_model(NodeEditorModel::default());
+        key(Key::Return.into());
+        assert!(app.get_node_import_draft().is_empty());
+        assert_eq!(
+            openings.get(),
+            2,
+            "Return should activate the restored opener"
+        );
+
+        app.set_node_editor_model(model);
+        labeled(&app, "Cancel").mock_single_click(PointerEventButton::Left);
+        assert_eq!(dismissals.get(), 3);
+        app.set_node_editor_model(NodeEditorModel::default());
+        key(Key::Return.into());
+        assert_eq!(
+            openings.get(),
+            2,
+            "pointer dismissal should leave the opener unfocused"
+        );
+    }
+
+    #[test]
+    fn subscription_editor_initial_focus_and_escape_preserve_the_active_draft() {
+        let app = set_up(2, 1060);
+        app.set_page(ApplicationPage::Nodes);
+        let mut model = SubscriptionModel {
+            entry: SubscriptionEntry::Standard,
+            name: "Name".into(),
+            url: "URL".into(),
+            ..Default::default()
+        };
+        app.set_subscription_model(model.clone());
+        app.set_subscription_draft(SubscriptionDraft {
+            open: true,
+            id: "sub".into(),
+            revision: "9".into(),
+            ..Default::default()
+        });
+        app.set_subscription_editor_open(true);
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "n".into() });
+        assert_eq!(app.get_subscription_draft().name, "n");
+        assert!(app.get_subscription_draft().url.is_empty());
+
+        model.entry = SubscriptionEntry::Url;
+        app.set_subscription_model(model.clone());
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "u".into() });
+        assert_eq!(app.get_subscription_draft().url, "u");
+        let actions = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let observed = actions.clone();
+        app.on_subscription_action(move |action, id, draft, _| {
+            assert_eq!(id, "sub");
+            assert_eq!(draft.revision, "9");
+            assert_eq!(draft.name, "n");
+            assert_eq!(draft.url, "u");
+            observed.borrow_mut().push(action);
+        });
+        app.window().dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Escape.into(),
+        });
+        app.window().dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Escape.into(),
+        });
+        assert_eq!(*actions.borrow(), [SubscriptionAction::LeaveForm]);
+
+        model.confirm_discard = true;
+        app.set_subscription_model(model);
+        app.window().dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Escape.into(),
+        });
+        assert_eq!(
+            *actions.borrow(),
+            [
+                SubscriptionAction::LeaveForm,
+                SubscriptionAction::KeepEditing
+            ],
+        );
+    }
+
+    #[test]
+    fn mobile_observed_current_measurement_is_independent_of_pool_and_node_writes() {
+        let app = set_up(1, 390);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        app.set_mobile_home_layout(HomeLayout {
+            ready: true,
+            lanes: slint::ModelRc::new(slint::VecModel::from(vec![HomeLaneView {
+                x: 10.0,
+                y: 16.0,
+                width: 370.0,
+                height: 460.0,
+                cards: slint::ModelRc::new(slint::VecModel::from(vec![HomeCard::Current])),
+            }])),
+        });
+        app.set_home(HomeModel {
+            phase: 3,
+            exit_kind: 3,
+            exit_name: "Attached Exit".into(),
+            ..Default::default()
+        });
+        app.set_home_node_controls(HomeNodeControls {
+            ios_read_only: true,
+            current_measurable_id: "attached".into(),
+            ..Default::default()
+        });
+        let current = Rc::new(Cell::new(0));
+        let seen = current.clone();
+        app.on_measure_current_node_requested(move |id| {
+            assert_eq!(id, "attached");
+            seen.set(seen.get() + 1);
+        });
+        app.on_home_node_select_requested(|_| panic!("the observed tunnel has no exit write"));
+        app.on_network_check_requested(|| panic!("current measurement is not a network check"));
+        labeled(&app, "Test Current").invoke_accessible_default_action();
+        assert_eq!(current.get(), 1);
+        assert!(!app.get_home_picker_open());
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Test All")
+            .find_first()
+            .is_none());
+
+        app.set_home_node_controls(HomeNodeControls {
+            ios_read_only: true,
+            ios_measurement_notice: "Waiting for the VPN".into(),
+            ..Default::default()
+        });
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Test Current")
+            .find_first()
+            .is_none());
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Waiting for the VPN")
+            .find_first()
+            .is_some());
+    }
+
+    #[test]
+    fn home_picker_restores_search_text_when_the_mobile_card_rebuilds() {
+        let app = set_up(1, 720);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        let set_lanes = |left_card, right_card| {
+            let lane = |x, card| HomeLaneView {
+                x,
+                y: 16.0,
+                width: 330.0,
+                height: 440.0,
+                cards: slint::ModelRc::new(slint::VecModel::from(vec![card])),
+            };
+            app.set_mobile_home_layout(HomeLayout {
+                ready: true,
+                lanes: slint::ModelRc::new(slint::VecModel::from(vec![
+                    lane(14.0, left_card),
+                    lane(370.0, right_card),
+                ])),
+            });
+        };
+        set_lanes(HomeCard::Current, HomeCard::TrafficChart);
+        let controls = HomeNodeControls {
+            picker_enabled: true,
+            picker_search_label: "Search nodes…".into(),
+            ..Default::default()
+        };
+        app.set_home_node_controls(controls);
+        app.set_home_picker_open(true);
+        let weak = app.as_weak();
+        app.on_home_picker_search_edited(move |query| {
+            assert_eq!(query, "  PaRis");
+            let app = weak.unwrap();
+            let mut controls = app.get_home_node_controls();
+            controls.picker_query = query;
+            controls.picker_searching = true;
+            app.set_home_node_controls(controls);
+        });
+
+        let original = labeled(&app, "Search nodes…");
+        assert!(original.absolute_position().x < 370.0);
+        original.set_accessible_value("  PaRis");
+        assert!(app.get_home_node_controls().picker_searching);
+        set_lanes(HomeCard::TrafficChart, HomeCard::Current);
+        let rebuilt = labeled(&app, "Search nodes…");
+        assert!(rebuilt.absolute_position().x >= 370.0);
+        assert_eq!(rebuilt.accessible_value().as_deref(), Some("  PaRis"));
+        assert!(app.get_home_picker_open());
+    }
+
+    #[test]
+    fn home_picker_reports_distinct_exits_and_disabled_block_without_dispatch() {
+        let app = set_up(1, 1060);
+        let choice = |id: &str, protocol: &str| NodeRowView {
+            id: id.into(),
+            name: "Same Name".into(),
+            protocol: protocol.into(),
+            status: "25 ms".into(),
+            ..Default::default()
+        };
+        app.set_home_node_controls(HomeNodeControls {
+            picker_enabled: true,
+            picker_search_label: "Search nodes…".into(),
+            choices: slint::ModelRc::new(slint::VecModel::from(vec![
+                NodeRowView {
+                    id: "__block__".into(),
+                    name: "Block".into(),
+                    invalid_reason: "Direct mode".into(),
+                    ..Default::default()
+                },
+                NodeRowView {
+                    id: "sub:one".into(),
+                    name: "Group".into(),
+                    status: "2".into(),
+                    group_heading: true,
+                    group_open: true,
+                    ..Default::default()
+                },
+                NodeRowView {
+                    saved_label: "Saved".into(),
+                    ..choice("saved", "WIREGUARD")
+                },
+                NodeRowView {
+                    current_label: "Current Exit".into(),
+                    confirmed_runtime_exit: true,
+                    ..choice("live", "HYSTERIA2")
+                },
+            ])),
+            picker_reveal: 4,
+            ..Default::default()
+        });
+        let selections = Rc::new(Cell::new(0));
+        let sent = selections.clone();
+        app.on_home_node_select_requested(move |id| {
+            assert_eq!(id, "saved");
+            sent.set(sent.get() + 1);
+        });
+        app.on_node_select_requested(|_| panic!("the Nodes page owns its selection callback"));
+        let groups = Rc::new(Cell::new(0));
+        let sent = groups.clone();
+        app.on_home_picker_group_toggled(move |id| {
+            assert_eq!(id, "sub:one");
+            sent.set(sent.get() + 1);
+        });
+        app.set_home_picker_open(true);
+
+        let blocked = labeled(&app, "Block");
+        assert_eq!(blocked.accessible_enabled(), Some(false));
+        assert_eq!(
+            blocked.accessible_description().as_deref(),
+            Some("Direct mode")
+        );
+        blocked.invoke_accessible_default_action();
+        assert_eq!(selections.get(), 0);
+        assert!(app.get_home_picker_open());
+
+        let group = labeled(&app, "Group · 2");
+        assert_eq!(group.accessible_expanded(), Some(true));
+        group.invoke_accessible_default_action();
+        assert_eq!(groups.get(), 1);
+        let mut picker = app.get_home_node_controls();
+        picker.picker_searching = true;
+        app.set_home_node_controls(picker);
+        labeled(&app, "Group · 2").invoke_accessible_default_action();
+        assert_eq!(groups.get(), 1);
+
+        assert_eq!(
+            labeled(&app, "Same Name · HYSTERIA2 · 25 ms · Current Exit").accessible_checked(),
+            Some(true)
+        );
+        let saved = labeled(&app, "Same Name · WIREGUARD · 25 ms · Saved");
+        assert_eq!(saved.accessible_checked(), Some(false));
+        saved.invoke_accessible_default_action();
+        assert_eq!(selections.get(), 1);
+    }
+
+    #[test]
+    fn home_auto_choice_dispatches_a_scope_without_picking_a_node() {
+        let app = set_up(1, 1060);
+        app.set_home_node_controls(HomeNodeControls {
+            picker_enabled: true,
+            choices: slint::ModelRc::new(slint::VecModel::from(vec![NodeRowView {
+                id: "auto:subscription:fixture".into(),
+                name: "Auto".into(),
+                status: "Waiting for confirmation".into(),
+                auto_choice: true,
+                ..Default::default()
+            }])),
+            ..Default::default()
+        });
+        let scopes = Rc::new(Cell::new(0));
+        let sent = scopes.clone();
+        app.on_auto_scope_requested(move |page, scope| {
+            assert_eq!(page, ApplicationPage::Home);
+            assert_eq!(scope, "auto:subscription:fixture");
+            sent.set(sent.get() + 1);
+        });
+        app.on_node_select_requested(|_| panic!("Auto is a routing scope"));
+        app.set_home_picker_open(true);
+        labeled(&app, "Auto · Waiting for confirmation").invoke_accessible_default_action();
+        assert_eq!(scopes.get(), 1);
+        assert!(app.get_home_picker_open());
+
+        let mut model = app.get_home_node_controls();
+        model.auto_selection_busy = true;
+        app.set_home_node_controls(model);
+        labeled(&app, "Auto · Waiting for confirmation").invoke_accessible_default_action();
+        assert_eq!(scopes.get(), 1);
+    }
+
+    #[test]
+    fn nodes_auto_choice_and_subscription_failure_keep_their_scope() {
+        let app = set_up(1, 1060);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_select_enabled(true);
+        app.set_node_search_enabled(true);
+        app.set_node_search("no visible node".into());
+        app.set_node_scope("mesh".into());
+        app.set_node_scopes(slint::ModelRc::new(slint::VecModel::from(vec![
+            NodeScope {
+                id: "mesh".into(),
+                label: "Mesh".into(),
+                ..Default::default()
+            },
+            NodeScope {
+                id: "sub:team".into(),
+                label: "Team".into(),
+                failure: "Update failed".into(),
+            },
+        ])));
+        app.set_node_auto_choice(NodeRowView {
+            id: "auto:mesh".into(),
+            name: "Auto".into(),
+            status: "Waiting for confirmation".into(),
+            auto_choice: true,
+            ..Default::default()
+        });
+        let scopes = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let sent = scopes.clone();
+        app.on_auto_scope_requested(move |page, scope| {
+            assert_eq!(page, ApplicationPage::Nodes);
+            sent.borrow_mut().push(scope.to_string());
+        });
+        app.on_node_select_requested(|_| panic!("Auto is a routing scope"));
+        assert_eq!(
+            labeled(&app, "Team · Update failed").accessible_enabled(),
+            Some(true)
+        );
+        let auto = || labeled(&app, "Auto · Waiting for confirmation");
+        auto().invoke_accessible_default_action();
+        let mut model = app.get_home_node_controls();
+        model.auto_selection_busy = true;
+        app.set_home_node_controls(model.clone());
+        assert_eq!(auto().accessible_enabled(), Some(false));
+        auto().invoke_accessible_default_action();
+        model.auto_selection_busy = false;
+        app.set_home_node_controls(model);
+        auto().invoke_accessible_default_action();
+        assert_eq!(*scopes.borrow(), ["auto:mesh", "auto:mesh"]);
+        assert_eq!(app.get_node_scope(), "mesh");
+        assert_eq!(app.get_node_search(), "no visible node");
+
+        app.set_node_batch(NodeBatchView {
+            active: true,
+            ..Default::default()
+        });
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Auto · Waiting for confirmation")
+            .find_all()
+            .is_empty());
+    }
+
+    #[test]
+    fn locate_current_clears_an_empty_view_and_keeps_the_anchor_when_reflowing() {
+        let app = set_up(1, 1060);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_search_enabled(true);
+        app.set_node_search("absent".into());
+        app.set_node_list_labels(NodeListLabels {
+            locate: "Locate".into(),
+            locate_hint: "Locate current node".into(),
+            ..Default::default()
+        });
+        let weak = app.as_weak();
+        app.on_node_locate_requested(move || {
+            let app = weak.unwrap();
+            app.set_node_search("".into());
+            let rows = (0..72)
+                .map(|i| NodeRowView {
+                    id: format!("row-{i}").into(),
+                    name: "Same name".into(),
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>();
+            app.set_node_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
+            app.set_node_reveal_index(36);
+        });
+        let locate =
+            || labeled(&app, "Locate current node").mock_single_click(PointerEventButton::Left);
+        locate();
+        assert_eq!(app.get_node_search(), "absent");
+        app.set_node_locate_id("row-36".into());
+        locate();
+        let top = || {
+            for _ in 0..2 {
+                let _ = buttons(&app);
+                slint::platform::update_timers_and_animations();
+            }
+            ElementQuery::from_root(&app)
+                .match_predicate(|e| e.accessible_id().is_some_and(|id| id == "row-36"))
+                .find_first()
+                .unwrap()
+                .absolute_position()
+                .y
+        };
+        let y = top();
+        assert_eq!(app.get_node_search(), "");
+        assert!((110.0..405.0).contains(&y), "located row top {y}");
+        app.set_node_preferred_list(true);
+        assert!((top() - y).abs() < 2.0);
+        locate();
+        assert!((110.0..405.0).contains(&top()));
+    }
+
+    #[test]
+    fn node_card_and_action_share_confirmation_and_discard_an_old_owner() {
+        let app = set_up(1, 1060);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        let set_candidate = |direct, apply_label: &str| {
+            app.set_node_rows(slint::ModelRc::new(slint::VecModel::from(vec![
+                NodeRowView {
+                    id: "candidate".into(),
+                    name: "Candidate".into(),
+                    select_directly_with_action: direct,
+                    selection_apply_label: apply_label.into(),
+                    ..NodeRowView::default()
+                },
+            ])));
+        };
+        set_candidate(true, "");
+        app.set_node_select_enabled(true);
+        app.set_node_selection_requires_confirmation(true);
+        app.set_node_selection_context("run-one".into());
+
+        let requests = Rc::new(Cell::new(0));
+        let seen = requests.clone();
+        app.on_node_select_requested(move |id| {
+            assert_eq!(id, "candidate");
+            seen.set(seen.get() + 1);
+        });
+
+        labeled(&app, "Candidate · Set as Exit").invoke_accessible_default_action();
+        assert_eq!(
+            requests.get(),
+            0,
+            "the first card action only arms selection"
+        );
+        labeled(&app, "Click Again to Confirm").invoke_accessible_default_action();
+        assert_eq!(requests.get(), 1, "the button confirms the same card");
+
+        labeled(&app, "Set as Exit").mock_single_click(PointerEventButton::Left);
+        assert_eq!(
+            requests.get(),
+            2,
+            "the explicit desktop button uses a healthy node once"
+        );
+
+        set_candidate(false, "Confirm pending changes");
+        labeled(&app, "Set as Exit").invoke_accessible_default_action();
+        assert_eq!(
+            requests.get(),
+            2,
+            "pending changes require confirmation even on the button"
+        );
+        labeled(&app, "Confirm pending changes").invoke_accessible_default_action();
+        assert_eq!(requests.get(), 3, "confirmation uses the pending node");
+
+        set_candidate(true, "");
+        app.set_node_preferred_list(true);
+        labeled(&app, "Candidate · Set as Exit").invoke_accessible_default_action();
+        assert_eq!(
+            requests.get(),
+            3,
+            "a connected list row also arms selection"
+        );
+        app.set_node_selection_context("run-two".into());
+        labeled(&app, "Candidate · Set as Exit").invoke_accessible_default_action();
+        assert_eq!(
+            requests.get(),
+            3,
+            "a replaced owner must be confirmed again"
+        );
+        assert!(labeled(&app, "Click Again to Confirm").size().width > 0.0);
+
+        app.set_node_selection_requires_confirmation(false);
+        labeled(&app, "Candidate · Set as Exit").invoke_accessible_default_action();
+        assert_eq!(requests.get(), 4, "a confirmed stopped owner selects once");
+    }
+
+    #[test]
+    fn large_node_row_text_keeps_status_and_actions_reachable_in_a_narrow_pane() {
+        let app = set_up(1, 320);
+        app.window().set_size(PhysicalSize::new(320, 720));
+        let viewport = |text_scale| ApplicationViewport {
+            mobile: true,
+            force_single_column: true,
+            text_scale,
+            ..Default::default()
+        };
+        app.set_viewport(viewport(1.));
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_select_enabled(true);
+        app.set_node_selection_requires_confirmation(true);
+        app.set_node_selection_context("run".into());
+        app.set_node_measure_enabled(true);
+        app.set_node_more_label("More".into());
+        app.set_node_has_route_badges(true);
+        let name = "A very long shared name prefix with a distinct node suffix";
+        let status = "Interrupted; last measurement was 76 milliseconds";
+        app.set_node_rows(slint::ModelRc::new(slint::VecModel::from(vec![
+            NodeRowView {
+                id: "candidate".into(),
+                name: name.into(),
+                status: status.into(),
+                protocol: "Shadowsocks".into(),
+                endpoint_label: "Public exit".into(),
+                mesh_route_label: "Routes need review".into(),
+                tailnet_label: "Connected".into(),
+                ..Default::default()
+            },
+        ])));
+        app.set_node_measurable_ids(slint::ModelRc::new(slint::VecModel::from(vec![
+            slint::SharedString::from("candidate"),
+        ])));
+        let original_height = labeled(&app, name).size().height;
+
+        app.set_viewport(viewport(2.));
+        let name = labeled(&app, name);
+        let status = labeled(&app, status);
+        let last_badge = labeled(&app, "Connected");
+        let more = labeled(&app, "More");
+        let measure = labeled(&app, "Test");
+        let select = labeled(&app, "Set as Exit");
+        assert!(name.size().height > original_height);
+        assert!(name.absolute_position().y + name.size().height <= status.absolute_position().y);
+        for button in [&more, &measure] {
+            assert!(
+                last_badge.absolute_position().y + last_badge.size().height
+                    <= button.absolute_position().y
+            );
+            assert!(
+                button.absolute_position().y + button.size().height <= select.absolute_position().y
+            );
+        }
+        for button in [&more, &measure, &select] {
+            let p = button.absolute_position();
+            assert!(button.size().width >= 44. && p.x >= 0. && p.x + button.size().width <= 320.);
+        }
+
+        let requests = Rc::new(Cell::new(0));
+        let sent = requests.clone();
+        app.on_node_select_requested(move |id| {
+            assert_eq!(id, "candidate");
+            sent.set(sent.get() + 1);
+        });
+        select.mock_single_click(PointerEventButton::Left);
+        assert_eq!(requests.get(), 0);
+        labeled(&app, "Click Again to Confirm").mock_single_click(PointerEventButton::Left);
+        assert_eq!(requests.get(), 1);
+    }
+
+    #[test]
+    fn current_exit_names_a_read_only_group_around_the_actual_route() {
+        use i_slint_backend_testing::AccessibleRole;
+        use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState};
+
+        let app = set_up(1, 390);
+        let route_group = |label: &str| {
+            let candidates = ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::Groupbox)
+                .match_accessible_label(label)
+                .find_all();
+            assert_eq!(
+                candidates.len(),
+                1,
+                "expected one named current exit group for {label}"
+            );
+            candidates.into_iter().next().unwrap()
+        };
+        let contains = |group: &ElementHandle, name: &str| {
+            group
+                .query_descendants()
+                .match_accessible_role(AccessibleRole::Text)
+                .match_accessible_label(name)
+                .find_first()
+                .is_some()
+        };
+        let mut state = HomeApplicationState::default();
+        app.set_home(binding::model(&state.view()));
+        let group = route_group("Exit Node");
+        assert!(contains(&group, "—"));
+        assert!(
+            !contains(&group, "Exit Node"),
+            "do not speak the heading twice"
+        );
+        let original_bounds = (group.absolute_position(), group.size());
+
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        state.observe_saved_stopped_exit(ExitLabel::Direct);
+        app.set_home(binding::model(&state.view()));
+        assert!(contains(&route_group("Exit Node"), "Direct"));
+
+        state.observe_core(CorePhase::Starting, ExitLabel::Unknown);
+        app.set_home(binding::model(&state.view()));
+        assert!(contains(&route_group("Exit Node"), "—"));
+        assert!(!contains(&route_group("Exit Node"), "Direct"));
+
+        state.observe_core(
+            CorePhase::Running(CoreRun {
+                generation: 8,
+                pid: 11,
+                started_at: 1,
+            }),
+            ExitLabel::Named("Office route".into()),
+        );
+        app.set_home(binding::model(&state.view()));
+        let group = route_group("Exit Node");
+        assert!(contains(&group, "Office route"));
+        assert_eq!((group.absolute_position(), group.size()), original_bounds);
+        app.set_language(4);
+        let group = route_group("نود خروجی");
+        assert!(contains(&group, "Office route"));
+        assert!(
+            !contains(&group, "نود خروجی"),
+            "do not speak the RTL heading twice"
+        );
+        assert!(buttons(&app).is_empty());
+    }
+
+    #[test]
+    fn home_traffic_rates_have_localized_direction_labels_without_button_roles() {
+        use i_slint_backend_testing::AccessibleRole;
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
+        };
+
+        let app = set_up(1, 390);
+        let role = |label: &str| {
+            let matches = ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_all();
+            assert_eq!(matches.len(), 1, "one labeled rate for {label}");
+            assert_eq!(matches[0].accessible_role(), Some(AccessibleRole::Text));
+            assert!(matches[0].size().width > 0.0);
+        };
+        let mut state = HomeApplicationState::default();
+        state.observe_core(
+            CorePhase::Running(CoreRun {
+                generation: 8,
+                pid: 11,
+                started_at: 1,
+            }),
+            ExitLabel::Direct,
+        );
+        state.observe_rates(RateSample {
+            generation: 8,
+            observed_at_ms: 1_000,
+            measured: Some((1_048_576, 0)),
+        });
+        let mut cursor = HomeViewCursor::default();
+        app.set_home(binding::model(
+            &state.view_since_at(&mut cursor, 1_000).unwrap(),
+        ));
+        let languages = [
+            (0, "下载", "上传"),
+            (1, "Download", "Upload"),
+            (2, "下載", "上傳"),
+            (3, "Загрузка", "Отдача"),
+            (4, "دریافت", "ارسال"),
+        ];
+
+        for (language, down, up) in languages {
+            app.set_language(language);
+            role(&format!("{down} 0 B/s"));
+            role(&format!("{up} 1.00 MB/s"));
+        }
+
+        app.set_home(binding::model(
+            &state.view_since_at(&mut cursor, 3_001).unwrap(),
+        ));
+        for (language, down, up) in languages {
+            app.set_language(language);
+            role(&format!("{down} —"));
+            role(&format!("{up} —"));
+        }
+        assert!(buttons(&app).is_empty());
+    }
+
+    #[test]
+    fn release_rail_settings_shows_language_and_theme_without_edit_controls() {
+        let app = set_up(1, 1060);
+        app.set_settings_enabled(true);
+        let dark_before = app.get_dark();
+        app.set_appearance(AppearanceModel {
+            available: true,
+            saved_language: "繁體中文".into(),
+            theme: AppearanceTheme::Dark,
+        });
+        labeled(&app, "Settings").mock_single_click(PointerEventButton::Left);
+        assert!(labeled(&app, "Appearance").size().width > 0.0);
+        assert!(labeled(&app, "Language: 繁體中文").size().width > 0.0);
+        assert!(labeled(&app, "Theme: Dark").size().width > 0.0);
+        assert_eq!(
+            buttons(&app).len(),
+            3,
+            "only Home, Settings and About can act"
+        );
+        assert_eq!(
+            app.get_dark(),
+            dark_before,
+            "read-only labels don't change the window palette"
+        );
+        labeled(&app, "Home").invoke_accessible_default_action();
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Appearance")
+            .find_first()
+            .is_none());
+    }
+
+    #[test]
+    fn dashboard_requires_desktop_opt_in_and_unlocked_settings() {
+        let app = set_up(1, 1060);
+        app.set_settings_enabled(true);
+        app.set_full_navigation(true);
+        labeled(&app, "Settings").invoke_accessible_default_action();
+        labeled(&app, "Network").invoke_accessible_default_action();
+
+        let has_dashboard = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label("Open Dashboard")
+                .find_first()
+                .is_some()
+        };
+        assert!(!has_dashboard());
+        app.set_network_settings_data(NetworkSettingsModel {
+            dashboard_enabled: true,
+            ..Default::default()
+        });
+        assert!(has_dashboard());
+
+        let openings = Rc::new(Cell::new(0));
+        let sent = Rc::clone(&openings);
+        app.on_open_dashboard_requested(move || sent.set(sent.get() + 1));
+        app.set_open_dashboard_enabled(true);
+        labeled(&app, "Open Dashboard").invoke_accessible_default_action();
+        assert_eq!(openings.get(), 1);
+
+        app.set_privacy_covered(true);
+        assert!(!has_dashboard());
+        app.set_privacy_covered(false);
+        assert!(has_dashboard());
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.0,
+            ..Default::default()
+        });
+        assert!(!has_dashboard());
+    }
+
+    #[test]
+    fn unreadable_settings_are_not_system_defaults_and_compact_rtl_can_return() {
+        let app = set_up(4, 400);
+        app.set_settings_enabled(true);
+        labeled(&app, "تنظیمات").invoke_accessible_default_action();
+        labeled(&app, "زبان: —");
+        labeled(&app, "پوسته: —");
+        app.set_appearance(AppearanceModel {
+            available: true,
+            saved_language: "".into(),
+            theme: AppearanceTheme::System,
+        });
+        labeled(&app, "زبان: سیستم");
+        labeled(&app, "پوسته: سیستم");
+        assert_eq!(buttons(&app).len(), 2);
+        let home = labeled(&app, "خانه");
+        assert!(
+            home.absolute_position().x < 100.0,
+            "RTL return belongs at left"
+        );
+        home.mock_single_click(PointerEventButton::Left);
+        labeled(&app, "تنظیمات");
+    }
+
+    #[test]
+    fn late_settings_navigation_cannot_reopen_disabled_page() {
+        let app = set_up(1, 1060);
+        let shows_settings = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label("Appearance")
+                .find_first()
+                .is_some()
+        };
+        app.set_settings_enabled(true);
+        app.invoke_show_settings(true);
+        assert!(shows_settings());
+        app.set_settings_enabled(false);
+        assert!(
+            !shows_settings(),
+            "removing availability immediately restores Home"
+        );
+        app.invoke_show_settings(true);
+        assert!(
+            !shows_settings(),
+            "late intent must not reopen a disabled route"
+        );
+        app.set_settings_enabled(true);
+        assert!(
+            !shows_settings(),
+            "old intent must not reopen on reenabling"
+        );
+        app.invoke_show_settings(true);
+        assert!(shows_settings());
+    }
+
+    #[test]
+    fn desktop_tray_navigation_finishes_only_the_confirmed_destination() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+
+        let app = set_up(1, 1060);
+        app.set_full_navigation(true);
+        app.set_settings_enabled(true);
+        app.set_desktop_settings_enabled(true);
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            cancel: "Keep editing".into(),
+            discard: "Discard changes".into(),
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_rule_draft(RoutingRuleDraft {
+            open: true,
+            section: RoutingSection::Traffic,
+            name: "Unsubmitted".into(),
+            ..Default::default()
+        });
+        app.on_routing_rule_dirty(|draft| !draft.name.is_empty());
+        app.invoke_open_tray_page(ApplicationPage::Settings);
+        labeled(&app, "Keep editing").invoke_accessible_default_action();
+        assert_eq!(app.get_routing_rule_draft().name, "Unsubmitted");
+        assert_eq!(app.get_page(), ApplicationPage::Routing);
+        app.invoke_open_tray_page(ApplicationPage::Nodes);
+        app.invoke_open_tray_page(ApplicationPage::Settings);
+        labeled(&app, "Discard changes").invoke_accessible_default_action();
+        assert!(!app.get_routing_rule_draft().open);
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+
+        for dirty in [false, true] {
+            app.set_page(ApplicationPage::Routing);
+            app.set_routing_rule_draft(RoutingRuleDraft {
+                open: true,
+                section: RoutingSection::Traffic,
+                name: "Parent".into(),
+                ..Default::default()
+            });
+            app.set_routing_entity_draft(RoutingEntityDraft {
+                open: true,
+                kind: RoutingEntityKind::Network,
+                dirty,
+                ..Default::default()
+            });
+            mock_elapsed_time(0);
+            app.invoke_open_tray_page(ApplicationPage::Nodes);
+            if dirty {
+                assert!(app.get_routing_entity_draft().open);
+                labeled(&app, "Discard changes").invoke_accessible_default_action();
+            }
+            mock_elapsed_time(0);
+            assert!(!app.get_routing_entity_draft().open);
+            assert_eq!(app.get_routing_rule_draft().name, "Parent");
+            labeled(&app, "Discard changes").invoke_accessible_default_action();
+            assert_eq!(app.get_page(), ApplicationPage::Nodes);
+        }
+
+        app.invoke_open_tray_page(ApplicationPage::Settings);
+        app.set_backup_enabled(true);
+        app.invoke_show_backup(true);
+        app.set_backup_copy(BackupCopy {
+            cancel: "Keep backup".into(),
+            discard_button: "Discard preview".into(),
+            ..Default::default()
+        });
+        app.set_backup_data(BackupModel {
+            preview: true,
+            ..Default::default()
+        });
+        let weak = app.as_weak();
+        app.on_backup_requested(move |action| {
+            if action == BackupAction::Leave {
+                return;
+            }
+            let ui = weak.upgrade().unwrap();
+            let leave = action == BackupAction::RequestLeave;
+            ui.set_backup_data(BackupModel {
+                preview: action != BackupAction::ConfirmDiscard,
+                discarding: leave,
+                leave_after_discard: leave,
+                ..Default::default()
+            });
+        });
+        app.invoke_open_tray_page(ApplicationPage::Nodes);
+        labeled(&app, "Keep backup").invoke_accessible_default_action();
+        assert!(app.get_backup_settings_open());
+        assert_eq!(app.get_page(), ApplicationPage::Settings);
+        app.invoke_open_tray_page(ApplicationPage::Nodes);
+        labeled(&app, "Discard preview").invoke_accessible_default_action();
+        assert!(!app.get_backup_settings_open());
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+
+        app.set_node_editor_model(NodeEditorModel {
+            open: true,
+            show_paste: true,
+            ..Default::default()
+        });
+        app.set_node_import_draft("Unsubmitted".into());
+        app.invoke_open_tray_page(ApplicationPage::Settings);
+        mock_elapsed_time(0);
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+        assert_eq!(app.get_node_import_draft(), "Unsubmitted");
+    }
+
+    #[test]
+    fn desktop_sidebar_reaches_each_rule_section_and_retains_the_selection_when_collapsed() {
+        let app = set_up(1, 1060);
+        app.set_full_navigation(true);
+        let collapsed = Rc::new(Cell::new(None));
+        let readback = collapsed.clone();
+        app.on_sidebar_toggled(move |value| readback.set(Some(value)));
+        // English uses “Routing” for both the group heading and the actionable destination.
+        let button = |name: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(name)
+                .find_all()
+                .into_iter()
+                .find(|item| {
+                    item.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button)
+                })
+                .unwrap_or_else(|| panic!("missing sidebar button {name}"))
+        };
+        let expanded = button("Nodes").size().width;
+        for (name, section) in [
+            ("DNS", RoutingSection::Dns),
+            ("Network Profiles", RoutingSection::Networks),
+            ("App Policy", RoutingSection::Applications),
+            ("Rule Resources", RoutingSection::Resources),
+            ("Routing", RoutingSection::Traffic),
+        ] {
+            button(name).mock_single_click(PointerEventButton::Left);
+            assert_eq!(app.get_page(), ApplicationPage::Routing, "{name}");
+            assert_eq!(app.get_routing_section(), section, "{name}");
+        }
+        button("Collapse Sidebar").mock_single_click(PointerEventButton::Left);
+        assert_eq!(collapsed.get(), Some(true));
+        assert!(button("Nodes").size().width < expanded);
+        button("DNS").invoke_accessible_default_action();
+        button("Expand Sidebar").invoke_accessible_default_action();
+        assert_eq!(collapsed.get(), Some(false));
+        assert_eq!(app.get_routing_section(), RoutingSection::Dns);
+        assert_eq!(button("Nodes").size().width, expanded);
+
+        app.set_settings_enabled(true);
+        app.set_desktop_settings_enabled(true);
+        app.set_backup_enabled(true);
+        button("Settings").invoke_accessible_default_action();
+        assert!(app.get_show_general_settings());
+        button("Display").invoke_accessible_default_action();
+        assert!(!app.get_show_general_settings());
+        assert!(!app.get_network_settings_open());
+        app.invoke_open_tray_page(ApplicationPage::Settings);
+        assert!(app.get_show_general_settings());
+        for name in ["Network", "DNS", "TUN"] {
+            button(name).mock_single_click(PointerEventButton::Left);
+            assert!(app.get_network_settings_open(), "{name}");
+            assert_eq!(app.get_coex_report_visible(), name == "Network");
+            if name == "Network" {
+                app.set_network_settings_data(NetworkSettingsModel {
+                    confirmation_at_clear_proxy: true,
+                    confirmation_title: "Clear system proxy?".into(),
+                    cancel: "Cancel clear".into(),
+                    busy: true,
+                    ..Default::default()
+                });
+            } else {
+                // A pending clear must never leave a disabled page with no cancel control.
+                button("Cancel clear");
+            }
+        }
+        app.set_network_settings_data(Default::default());
+        button("Collapse Sidebar").invoke_accessible_default_action();
+        button("Backup").invoke_accessible_default_action();
+        assert!(app.get_backup_settings_open());
+        let requested = Rc::new(Cell::new(None));
+        let receipt = requested.clone();
+        app.on_backup_requested(move |action| receipt.set(Some(action)));
+        app.set_backup_data(BackupModel {
+            preview: true,
+            ..Default::default()
+        });
+        app.window().set_size(PhysicalSize::new(680, 515));
+        button("Home").invoke_accessible_default_action();
+        assert_eq!(requested.take(), Some(BackupAction::RequestLeave));
+        assert!(app.get_backup_settings_open());
+        app.set_backup_data(BackupModel {
+            busy: true,
+            ..Default::default()
+        });
+        app.invoke_open_helper_settings();
+        assert!(app.get_backup_settings_open());
+        assert_eq!(app.get_page(), ApplicationPage::Settings);
+        assert!(requested.take().is_none());
+        app.set_backup_data(Default::default());
+        app.window().set_size(PhysicalSize::new(1060, 515));
+        button("Update").invoke_accessible_default_action();
+        assert_eq!(app.get_page(), ApplicationPage::Update);
+        assert!(!app.get_backup_settings_open());
+        let notes = "First line\nSecond line";
+        let notes_label = "Release Notes · v1.2.3";
+        let contains = |label| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        assert!(!contains(notes_label));
+        let mut update = DesktopUpdateTransfer {
+            visible: true,
+            release_notes_label: notes_label.into(),
+            release_notes: notes.into(),
+            ..Default::default()
+        };
+        app.set_desktop_update_transfer(update.clone());
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert!(!contains(notes));
+        button(notes_label).invoke_accessible_default_action();
+        assert!(labeled(&app, notes).size().height > 0.0);
+        button(notes_label).invoke_accessible_default_action();
+        assert!(!contains(notes));
+        button(notes_label).invoke_accessible_default_action();
+        update.release_notes_label = "Release Notes · v1.2.4".into();
+        update.release_notes = "Next release".into();
+        app.set_desktop_update_transfer(update);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert!(!contains(notes) && !contains("Next release"));
+        button("Back to App").invoke_accessible_default_action();
+        assert!(app.get_sidebar_collapsed());
+        assert_eq!(app.get_page(), ApplicationPage::Routing);
+        assert_eq!(app.get_routing_section(), RoutingSection::Dns);
+
+        button("Home").invoke_accessible_default_action();
+        let mut details = app.get_home_details();
+        details.doh_notice.title = "Encrypted DNS blocked".into();
+        details.doh_notice.action = "Review DNS".into();
+        app.set_home_details(details);
+        let mut home = app.get_home();
+        home.phase = 3;
+        app.set_home(home);
+        button("Review DNS").invoke_accessible_default_action();
+        assert_eq!(app.get_selected_setting(), SettingsPane::Dns);
+        button("Back to App").invoke_accessible_default_action();
+        assert_eq!(app.get_page(), ApplicationPage::Home);
+    }
+
+    #[test]
+    fn wide_rtl_uses_the_right_desktop_rail_and_can_return_home() {
+        let app = set_up(4, 1060);
+        app.set_settings_enabled(true);
+        let settings = labeled(&app, "تنظیمات");
+        assert!(settings.absolute_position().x > 850.0);
+        settings.invoke_accessible_default_action();
+        labeled(&app, "ظاهر");
+        let home = labeled(&app, "خانه");
+        assert!(home.absolute_position().x > 850.0);
+        home.invoke_accessible_default_action();
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("ظاهر")
+            .find_first()
+            .is_none());
+    }
+
+    #[test]
+    fn about_credits_original_slint_widget_and_uses_bundled_identity_only() {
+        let app = set_up(1, 360);
+        app.set_settings_enabled(true);
+        app.set_dark(true);
+        app.invoke_show_about(true); // Home cannot open a hidden Settings child.
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("#MadeWithSlint")
+            .find_first()
+            .is_none());
+        labeled(&app, "Settings").invoke_accessible_default_action();
+        labeled(&app, "About").mock_single_click(PointerEventButton::Left);
+        let credit = labeled(&app, "#MadeWithSlint");
+        let origin = credit.absolute_position();
+        let size = credit.size();
+        assert!(origin.x >= 0.0 && origin.x + size.width <= 360.0 && size.height > 0.0);
+        labeled(&app, "sing-box Core · Bundled Version: —");
+        app.set_bundled_core("v1.15.0-polaris-alpha.16.18".into());
+        labeled(
+            &app,
+            "sing-box Core · Bundled Version: v1.15.0-polaris-alpha.16.18",
+        );
+        // Exercise the desktop-only actions with the About footer in view.
+        app.window().set_size(PhysicalSize::new(1060, 975));
+        app.set_desktop_settings_enabled(true);
+        app.set_update_check_enabled(true);
+        let checked = Rc::new(Cell::new(false));
+        let called = checked.clone();
+        app.on_check_for_update(move || called.set(true));
+        labeled(&app, "Check for Updates").invoke_accessible_default_action();
+        assert!(checked.get());
+        app.set_update(PageData {
+            status: PageStatus::Ready,
+            empty: "No update available".into(),
+            ..Default::default()
+        });
+        labeled(&app, "No update available");
+        app.set_desktop_settings_enabled(false);
+        let display = labeled(&app, "Display");
+        display.invoke_accessible_default_action();
+        labeled(&app, "Appearance");
+        labeled(&app, "Home").invoke_accessible_default_action();
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("#MadeWithSlint")
+            .find_first()
+            .is_none());
+    }
+
+    fn publish_pending_node_changes(app: &Dashboard) {
+        use polaris_application_ui::{HomeApplicationState, PendingApplication};
+
+        let mut state = HomeApplicationState::default();
+        state.observe_pending(PendingApplication::SavedNodes(1));
+        app.set_home(binding::model(&state.view()));
+        app.set_home_actions(HomeActions {
+            can_apply: true,
+            can_reset: true,
+            ..Default::default()
+        });
+    }
+
+    #[test]
+    fn pending_hidden_means_no_action_nodes() {
+        let app = set_up(1, 1060);
+        let pending_actions = || {
+            buttons(&app)
+                .into_iter()
+                .filter(|item| {
+                    item.accessible_label()
+                        .is_some_and(|label| matches!(label.as_str(), "Apply Now" | "Reset"))
+                })
+                .count()
+        };
+        assert_eq!(pending_actions(), 0);
+        publish_pending_node_changes(&app);
+        assert_eq!(pending_actions(), 2);
+        app.set_home(HomeModel::default());
+        assert_eq!(pending_actions(), 0);
+    }
+
+    #[test]
+    fn pointer_keyboard_and_accessibility_use_the_intended_callbacks() {
+        let app = set_up(1, 1060);
+        publish_pending_node_changes(&app);
+        let apply = Rc::new(Cell::new(0));
+        let reset = Rc::new(Cell::new(0));
+        let a = apply.clone();
+        let r = reset.clone();
+        app.on_apply_requested(move || a.set(a.get() + 1));
+        app.on_reset_requested(move || r.set(r.get() + 1));
+        let apply_button = labeled(&app, "Apply Now");
+        let reset_button = labeled(&app, "Reset");
+        assert!(reset_button.absolute_position().x < apply_button.absolute_position().x);
+        let origin = apply_button.absolute_position();
+        let size = apply_button.size();
+        let window = app.window().size();
+        assert!(
+            origin.x >= 0.0
+                && origin.y >= 0.0
+                && size.width > 0.0
+                && size.height > 0.0
+                && origin.x + size.width <= window.width as f32
+                && origin.y + size.height <= window.height as f32,
+            "Apply hit target outside the test viewport: {origin:?} {size:?} {window:?}"
+        );
+        apply_button.mock_single_click(PointerEventButton::Left);
+        assert_eq!((apply.get(), reset.get()), (1, 0));
+        app.window().dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Return.into(),
+        });
+        app.window().dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Return.into(),
+        });
+        assert_eq!((apply.get(), reset.get()), (2, 0));
+        reset_button.invoke_accessible_default_action();
+        assert_eq!((apply.get(), reset.get()), (2, 1));
+    }
+
+    #[test]
+    fn vpn_auth_submit_avoids_the_floating_keyboard() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        use slint::{ModelRc, VecModel};
+
+        let app = set_up(1, 390);
+        app.window().set_size(PhysicalSize::new(390, 700));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        app.set_vpn_auth(VpnAuthModel {
+            ticket: "auth-ticket".into(),
+            title: "VPN authentication".into(),
+            fields: ModelRc::new(VecModel::from(vec![VpnAuthField {
+                label: "Verification code".into(),
+                kind: VpnAuthInputKind::Text,
+                ..Default::default()
+            }])),
+            can_submit: true,
+            can_cancel: true,
+            submit: "Submit VPN authorization".into(),
+            cancel: "Cancel VPN authorization".into(),
+            ..Default::default()
+        });
+        let request = Rc::new(Cell::new(None));
+        let received = request.clone();
+        app.on_vpn_auth_requested(move |ticket, action| received.set(Some((ticket, action))));
+
+        mock_elapsed_time(0);
+        let submit = labeled(&app, "Submit VPN authorization");
+        let original = submit.absolute_position();
+        let size = submit.size();
+        let keyboard = ChromeBox {
+            x: original.x + size.width / 4.,
+            y: original.y + size.height / 2. - 75.,
+            w: size.width / 2.,
+            h: 150.,
+        };
+        app.set_mobile_keyboard_occlusion(keyboard.clone());
+        mock_elapsed_time(0);
+        let y = submit.absolute_position().y;
+        assert!(
+            y + submit.size().height <= keyboard.y || y >= keyboard.y + keyboard.h,
+            "the submit button remains behind the floating keyboard"
+        );
+        submit.mock_single_click(PointerEventButton::Left);
+        let (ticket, action) = request
+            .take()
+            .expect("the relocated submit button is clickable");
+        assert_eq!(ticket.as_str(), "auth-ticket");
+        assert_eq!(action, VpnAuthAction::Submit);
+
+        app.set_mobile_keyboard_occlusion(ChromeBox::default());
+        mock_elapsed_time(0);
+        assert_eq!(submit.absolute_position(), original);
+    }
+
+    #[test]
+    fn privacy_password_and_unlock_avoid_the_floating_keyboard() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+
+        let app = set_up(1, 390);
+        app.window().set_size(PhysicalSize::new(390, 700));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            inset_top: 24.,
+            inset_bottom: 18.,
+            ..Default::default()
+        });
+        app.set_privacy_password_enabled(true);
+        app.set_privacy_covered(true);
+        let result = Rc::new(Cell::new(slint::SharedString::default()));
+        let received = result.clone();
+        app.on_privacy_unlock_password(move |password| received.set(password));
+
+        mock_elapsed_time(0);
+        let password = labeled(&app, "Polaris Password");
+        let unlock = labeled(&app, "Unlock");
+        let password_at = password.absolute_position();
+        let unlock_at = unlock.absolute_position();
+        let x = password_at.x + password.size().width / 4.;
+        let keyboard = ChromeBox {
+            x,
+            y: unlock_at.y + unlock.size().height / 2. - 75.,
+            w: unlock_at.x + unlock.size().width - x,
+            h: 150.,
+        };
+        password.mock_single_click(PointerEventButton::Left);
+        app.set_mobile_keyboard_occlusion(keyboard.clone());
+        mock_elapsed_time(0);
+        for item in [&password, &unlock] {
+            let y = item.absolute_position().y;
+            assert!(
+                y + item.size().height <= keyboard.y || y >= keyboard.y + keyboard.h,
+                "the password row remains behind the floating keyboard"
+            );
+        }
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "x".into() });
+        unlock.mock_single_click(PointerEventButton::Left);
+        assert_eq!(result.take(), "x");
+
+        app.set_mobile_keyboard_occlusion(ChromeBox::default());
+        mock_elapsed_time(0);
+        assert_eq!(password.absolute_position(), password_at);
+        assert_eq!(unlock.absolute_position(), unlock_at);
+
+        // A docked keyboard can shrink the surface without a floating obstruction.
+        app.window().set_size(PhysicalSize::new(390, 170));
+        mock_elapsed_time(0);
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(195., 80.),
+            delta_x: 0.,
+            delta_y: -240.,
+        });
+        mock_elapsed_time(0);
+        for item in [&password, &unlock] {
+            let y = item.absolute_position().y;
+            assert!(
+                y >= 24. && y + item.size().height <= 152.,
+                "unreachable unlock at {y}"
+            );
+        }
+        app.window().set_size(PhysicalSize::new(390, 700));
+        mock_elapsed_time(0);
+        assert_eq!(unlock.absolute_position(), unlock_at);
+    }
+
+    #[test]
+    fn real_pending_receipts_show_notices_without_authorized_actions() {
+        use polaris_application_ui::{HomeApplicationState, PendingApplication};
+
+        let app = set_up(1, 1060);
+        let has_label = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        let apply = Rc::new(Cell::new(0));
+        let calls = apply.clone();
+        app.on_apply_requested(move || calls.set(calls.get() + 1));
+        assert!(buttons(&app).is_empty());
+        assert!(!has_label("1 pending change(s)"));
+
+        let mut state = HomeApplicationState::default();
+        for (receipt, title) in [
+            (PendingApplication::SavedNodes(3), "3 pending change(s)"),
+            (PendingApplication::SavedConfig, "Config change pending"),
+            (
+                PendingApplication::NativeRetirement,
+                "Old network entry closure is unconfirmed",
+            ),
+            (
+                PendingApplication::Unconfirmed,
+                "Pending details could not be confirmed.",
+            ),
+        ] {
+            state.observe_pending(receipt);
+            app.set_home(binding::model(&state.view()));
+            assert!(has_label(title), "missing live label: {title}");
+            assert!(buttons(&app).is_empty());
+        }
+        state.observe_pending(PendingApplication::Hidden);
+        app.set_home(binding::model(&state.view()));
+        assert!(!has_label("Pending details could not be confirmed."));
+        assert!(buttons(&app).is_empty());
+        assert_eq!(apply.get(), 0);
+    }
+
+    #[test]
+    fn observed_exit_respects_running_state() {
+        let app = set_up(1, 1060);
+        let has_label = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState};
+        let mut state = HomeApplicationState::default();
+        state.observe_core(CorePhase::Stopped, ExitLabel::Named("stale config".into()));
+        app.set_home(binding::model(&state.view()));
+        assert!(!has_label("stale config"));
+
+        state.observe_core(
+            CorePhase::Running(CoreRun {
+                generation: 2,
+                pid: 6,
+                started_at: 1,
+            }),
+            ExitLabel::Named("Confirmed outlet".into()),
+        );
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Confirmed outlet"));
+
+        state.observe_core(CorePhase::Unavailable, ExitLabel::Unknown);
+        app.set_home(binding::model(&state.view()));
+        assert!(!has_label("Confirmed outlet"));
+    }
+
+    #[test]
+    fn saved_caption_reaches_existing_home_exit_only_when_confirmed_stopped() {
+        use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState};
+        let app = set_up(1, 1060);
+        let has_label = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        let mut state = HomeApplicationState::default();
+        state.observe_core(CorePhase::Stopped, ExitLabel::Named("old runtime".into()));
+        state.observe_saved_stopped_exit(ExitLabel::Named("香港 02".into()));
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("香港 02") && has_label("Disconnected"));
+        assert!(!has_label("old runtime"));
+
+        state.observe_saved_stopped_exit(ExitLabel::Direct);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Direct"));
+        assert!(!has_label("Direct (No Chain)"));
+        state.observe_saved_stopped_exit(ExitLabel::Blocked);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Blocked"));
+
+        state.observe_core(CorePhase::Starting, ExitLabel::Unknown);
+        state.observe_saved_stopped_exit(ExitLabel::Named("late saved".into()));
+        app.set_home(binding::model(&state.view()));
+        assert!(!has_label("Blocked") && !has_label("late saved"));
+
+        state.observe_core(
+            CorePhase::Running(CoreRun {
+                generation: 5,
+                pid: 7,
+                started_at: 9,
+            }),
+            ExitLabel::Direct,
+        );
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Direct (No Chain)"));
+        assert!(!has_label("Disconnected"));
+    }
+
+    #[test]
+    fn replaced_running_exit_epoch_does_not_reset_the_mounted_traffic_card() {
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor,
+            PendingApplication, RateSample,
+        };
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+
+        let app = set_up(1, 1060);
+        let run = CoreRun {
+            generation: 8,
+            pid: 11,
+            started_at: 1,
+        };
+        let publish =
+            |state: &mut HomeApplicationState, cursor: &mut HomeViewCursor, generation| {
+                // In the desktop surface these calls run before updating the mounted Dashboard.
+                state.invalidate_replaced_run(generation);
+                if let Some(view) = state.view_since_at(cursor, 2_000) {
+                    app.set_home(binding::model(&view));
+                }
+            };
+        let has_label = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        let mut state = HomeApplicationState::default();
+        let mut cursor = HomeViewCursor::default();
+        let old = Arc::new(AtomicBool::new(true));
+        let previous = Arc::downgrade(&old);
+        state.observe_core(
+            CorePhase::Running(run),
+            ExitLabel::Named("Old outlet".into()),
+        );
+        state.bind_running_exit_scope(move || {
+            previous
+                .upgrade()
+                .is_some_and(|epoch| epoch.load(Ordering::Acquire))
+        });
+        for (at, measured) in [(1_000, (0, 0)), (2_000, (20, 30))] {
+            state.observe_rates(RateSample {
+                generation: run.generation,
+                observed_at_ms: at,
+                measured: Some(measured),
+            });
+        }
+        state.observe_pending(PendingApplication::SavedNodes(4));
+        publish(&mut state, &mut cursor, run.generation);
+        labeled(&app, "Old outlet");
+        let original = app.get_home();
+        assert_eq!(original.download.as_str(), "30 B/s");
+        assert!(!original.download_path.is_empty());
+        assert!(!original.traffic_axis_upper.is_empty());
+        assert_eq!((original.pending_kind, original.pending_nodes), (1, 4));
+
+        // Keep the old epoch allocated to exercise retirement, not only dropped pointers.
+        old.store(false, Ordering::Release);
+        publish(&mut state, &mut cursor, run.generation);
+        assert!(!has_label("Old outlet"));
+        let retired = app.get_home();
+        assert_eq!((retired.exit_kind, retired.exit_name.as_str()), (0, ""));
+        assert_eq!(retired.phase, original.phase);
+        assert_eq!(retired.upload, original.upload);
+        assert_eq!(retired.download, original.download);
+        assert_eq!(retired.upload_path, original.upload_path);
+        assert_eq!(retired.download_path, original.download_path);
+        assert_eq!(retired.traffic_axis_upper, original.traffic_axis_upper);
+        assert_eq!((retired.pending_kind, retired.pending_nodes), (1, 4));
+
+        let new = Arc::new(AtomicBool::new(true));
+        let replacement = Arc::downgrade(&new);
+        state.observe_core(
+            CorePhase::Running(run),
+            ExitLabel::Named("New outlet".into()),
+        );
+        state.bind_running_exit_scope(move || {
+            replacement
+                .upgrade()
+                .is_some_and(|epoch| epoch.load(Ordering::Acquire))
+        });
+        publish(&mut state, &mut cursor, run.generation);
+        labeled(&app, "New outlet");
+        assert_eq!(app.get_home().download_path, original.download_path);
+
+        // A replacement Core is not inferred from the stamp; old rates must now disappear.
+        publish(&mut state, &mut cursor, run.generation + 1);
+        let replaced = app.get_home();
+        assert!(!has_label("New outlet"));
+        assert_eq!(replaced.phase, 0);
+        assert_eq!(replaced.download.as_str(), "—");
+        assert!(replaced.download_path.is_empty() && replaced.traffic_axis_upper.is_empty());
+        assert_eq!((replaced.pending_kind, replaced.pending_nodes), (1, 4));
+        assert!(!old.load(Ordering::Acquire) && new.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn stopped_fault_updates_only_existing_home_footer_and_recovery_clears_it() {
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeStoppedFault,
+        };
+        let app = set_up(1, 1060);
+        let has_label = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        let mut state = HomeApplicationState::default();
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        state.observe_saved_stopped_exit(ExitLabel::Named("Saved outlet".into()));
+        state.observe_stopped_fault(HomeStoppedFault::Generic);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Proxy unavailable") && has_label("Saved outlet"));
+        assert!(!has_label("Disconnected"));
+        state.observe_stopped_fault(HomeStoppedFault::None);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Disconnected") && has_label("Saved outlet"));
+        state.observe_core_status(
+            CorePhase::Running(CoreRun {
+                generation: 6,
+                pid: 8,
+                started_at: 10,
+            }),
+            ExitLabel::Direct,
+            true,
+        );
+        state.observe_stopped_fault(HomeStoppedFault::Generic);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Waiting for network"));
+        assert!(!has_label("Proxy unavailable"));
+    }
+
+    #[test]
+    fn helper_registration_guidance_uses_only_the_existing_localized_status_footer() {
+        use polaris_application_ui::{
+            CorePhase, ExitLabel, HomeApplicationState, HomeStoppedFault,
+        };
+
+        let app = set_up(0, 360);
+        let status = || {
+            ElementHandle::find_by_element_id(&app, "Dashboard::status-label")
+                .next()
+                .expect("existing footer")
+        };
+        let mut state = HomeApplicationState::default();
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        state.observe_stopped_fault(HomeStoppedFault::HelperRegistration);
+        let before = status().size();
+        for (lang, message) in [
+            (0, "助手登记失败，请用原账户正常重开。"),
+            (1, "Helper registration failed. Reopen as original user."),
+            (2, "助手登記失敗，請用原帳號正常重開。"),
+            (3, "Помощник: откройте под прежним аккаунтом."),
+            (4, "ثبت یاور ناموفق بود؛ با حساب اصلی دوباره باز کنید."),
+        ] {
+            app.set_language(lang);
+            app.set_home(binding::model(&state.view()));
+            labeled(&app, message);
+            assert_eq!(status().size(), before);
+            assert!(
+                buttons(&app).is_empty(),
+                "no fake Helper or Settings action"
+            );
+        }
+        app.set_language(1);
+        state.observe_core(CorePhase::Starting, ExitLabel::Unknown);
+        state.observe_stopped_fault(HomeStoppedFault::HelperRegistration);
+        app.set_home(binding::model(&state.view()));
+        labeled(&app, "Starting");
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        app.set_home(binding::model(&state.view()));
+        labeled(&app, "Disconnected");
+    }
+
+    #[test]
+    fn shared_home_cards_can_use_separate_qualified_panes_without_new_state() {
+        use polaris_application_ui::home_adaptive::{
+            plan, Arrangement, Card, Geometry, Placement, Plan, SafeArea, SafePane,
+        };
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, RateSample,
+        };
+
+        i_slint_backend_testing::init_no_event_loop();
+        let window = HomeCardsInSafePanes::new().unwrap();
+        window.window().set_size(PhysicalSize::new(740, 420));
+        window.show().unwrap();
+        let panes = [
+            SafePane {
+                id: 1,
+                area: SafeArea {
+                    inline: 330.0,
+                    block: 380.0,
+                },
+            },
+            SafePane {
+                id: 2,
+                area: SafeArea {
+                    inline: 340.0,
+                    block: 380.0,
+                },
+            },
+        ];
+        let geometry = Geometry::Book {
+            panes,
+            qualified_outer_tracks: true,
+        };
+        let Plan::Ready { lanes, .. } = plan(geometry, 16.0, 12.0, Arrangement::Inactive).unwrap()
+        else {
+            panic!("qualified fold must have Home lanes");
+        };
+        let pane_for = |card| {
+            let lane = lanes
+                .iter()
+                .find(|lane| lane.cards.contains(&card))
+                .unwrap();
+            let Placement::Pane { id } = lane.placement else {
+                panic!("a qualified fold card must not straddle the fold");
+            };
+            match id {
+                1 => PaneSlot {
+                    left: 14.0,
+                    span: panes[0].area.inline,
+                },
+                2 => PaneSlot {
+                    left: 370.0,
+                    span: panes[1].area.inline,
+                },
+                _ => panic!("unknown safe pane"),
+            }
+        };
+        window.set_exit(pane_for(Card::Current));
+        window.set_trend(pane_for(Card::TrafficChart));
+        let mut state = HomeApplicationState::default();
+        state.observe_core(
+            CorePhase::Running(CoreRun {
+                generation: 8,
+                pid: 11,
+                started_at: 1,
+            }),
+            ExitLabel::Named("已确认出口".into()),
+        );
+        for at in [1_000, 2_000] {
+            state.observe_rates(RateSample {
+                generation: 8,
+                observed_at_ms: at,
+                measured: Some((0, 0)),
+            });
+        }
+        let mut cursor = polaris_application_ui::HomeViewCursor::default();
+        window.set_home(binding::model(
+            &state.view_since_at(&mut cursor, 2_000).unwrap(),
+        ));
+        let exit = ElementQuery::from_root(&window)
+            .match_accessible_label("已确认出口")
+            .find_first()
+            .expect("typed receipt was rendered by the shared exit card");
+        let chart =
+            ElementHandle::find_by_element_id(&window, "HomeTrafficTrendCard::actual-download")
+                .next()
+                .expect("measured zero has a real path, not an empty card");
+        let right = |item: &ElementHandle| item.absolute_position().x + item.size().width;
+        assert!(exit.absolute_position().x >= 14.0 && right(&exit) <= 344.0);
+        assert!(chart.absolute_position().x >= 370.0 && right(&chart) <= 710.0);
+
+        // Apply one new Rust model to both cards; no redraw-side copy or
+        // fixture label is allowed to keep old data after stopped.
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        window.set_home(binding::model(
+            &state.view_since_at(&mut cursor, 2_001).unwrap(),
+        ));
+        assert!(ElementQuery::from_root(&window)
+            .match_accessible_label("已确认出口")
+            .find_first()
+            .is_none());
+        assert!(ElementHandle::find_by_element_id(
+            &window,
+            "HomeTrafficTrendCard::actual-download"
+        )
+        .next()
+        .is_none());
+        assert!(ElementQuery::from_root(&window)
+            .match_accessible_label("暂无采样")
+            .find_first()
+            .is_some());
+    }
+
+    #[test]
+    fn flow_draws_live_paths_and_breaks_on_reprime() {
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
+        };
+
+        let app = set_up(1, 1060);
+        let exists = |id: &str| -> bool {
+            ElementHandle::find_by_element_id(&app, &format!("HomeTrafficTrendCard::{id}"))
+                .next()
+                .is_some()
+        };
+        let axis_title = "Traffic Trend · Last 60 seconds · 0 B/s – 50 B/s";
+        let has_axis = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(axis_title)
+                .find_first()
+                .is_some()
+        };
+        assert!(!exists("actual-download"));
+        assert!(!has_axis());
+        assert!(!exists("rate-tick"));
+        assert!(!exists("time-tick"));
+
+        let mut state = HomeApplicationState::default();
+        let mut cursor = HomeViewCursor::default();
+        state.observe_core(
+            CorePhase::Running(CoreRun {
+                generation: 8,
+                pid: 11,
+                started_at: 1,
+            }),
+            ExitLabel::Direct,
+        );
+        for (at, measured) in [
+            (1000, Some((0, 0))),
+            (2000, Some((0, 0))),
+            (3000, None),
+            (4000, Some((10, 20))),
+            (5000, Some((15, 30))),
+        ] {
+            state.observe_rates(RateSample {
+                generation: 8,
+                observed_at_ms: at,
+                measured,
+            });
+        }
+        let view = state.view_since_at(&mut cursor, 5000).unwrap();
+        assert_eq!(view.download_path.matches('M').count(), 2);
+        app.set_home(binding::model(&view));
+        assert!(exists("actual-download"));
+        assert!(exists("actual-upload"));
+        assert_eq!(app.get_home().download.as_str(), "30 B/s");
+        assert!(has_axis());
+        assert!(exists("rate-tick"));
+        assert!(exists("time-tick"));
+
+        let stale = state.view_since_at(&mut cursor, 7001).unwrap();
+        app.set_home(binding::model(&stale));
+        assert!(exists("actual-download"));
+        assert_eq!(app.get_home().download.as_str(), "—");
+        assert!(
+            has_axis(),
+            "historic paths retain their scale without claiming a live rate"
+        );
+
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        app.set_home(binding::model(
+            &state.view_since_at(&mut cursor, 7100).unwrap(),
+        ));
+        assert!(!exists("actual-download"));
+        assert!(!exists("actual-upload"));
+        assert!(!has_axis());
+        assert!(!exists("rate-tick"));
+        assert!(!exists("time-tick"));
+    }
+
+    #[test]
+    fn topology_waits_for_the_current_search_result_and_preserves_stopped() {
+        use i_slint_backend_testing::{testing_backend::mock_elapsed_time, AccessibleRole};
+        use slint::{ModelRc, SharedString, VecModel};
+
+        let app = set_up(1, 1060);
+        // Keep the centered stopped label in the visible part of the home scrollport.
+        app.window().set_size(PhysicalSize::new(1060, 1150));
+        app.set_routing_editor_enabled(true);
+        app.set_routing_writes_enabled(true);
+        app.set_home_flow_copy(HomeFlowCopy {
+            search: "Search topology".into(),
+            rule_back: "Back from topology rules".into(),
+            compact: StudyLabels {
+                title: "Connection Flow".into(),
+                loading: "Loading topology".into(),
+                empty: "No active connections".into(),
+                no_match: "No matches".into(),
+                stopped: "Proxy stopped".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        assert!(app.get_home_flow_width() > 0.0);
+        let publish = |query: &str, phase| {
+            app.set_home_flow(HomeFlow {
+                query: query.into(),
+                phase,
+                ..Default::default()
+            });
+        };
+        let exists = |label| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+
+        publish("", StudyPhase::Empty);
+        assert!(exists("No active connections"));
+
+        // Use the observed host from the Rust projection test at the Dashboard's
+        // HomeFlow boundary. Its nonempty rule subject is what makes it actionable.
+        let width = app.get_home_flow_width();
+        let host = "observed.example";
+        let host_label = "observed.example · 3";
+        let live = HomeFlow {
+            phase: StudyPhase::Live,
+            generation: "42".into(),
+            total: 3,
+            width,
+            height: app.get_home_flow_height(),
+            nodes: ModelRc::new(VecModel::from(vec![HomeFlowNode {
+                id: "mid-observed.example".into(),
+                title: host.into(),
+                count: 3,
+                column: HomeFlowColumn::Host,
+                tone: HomeFlowTone::Proxy,
+                x: width / 2.,
+                y: 84.,
+                size: 22.,
+                rule_subject: host.into(),
+                ..Default::default()
+            }])),
+            ..Default::default()
+        };
+        let openings = Rc::new(Cell::new(0));
+        let seen = openings.clone();
+        let window = app.as_weak();
+        app.on_home_host_rule_requested(move |subject| {
+            assert_eq!(subject.as_str(), host);
+            seen.set(seen.get() + 1);
+            window.unwrap().set_home_rule_plan(PageData {
+                status: PageStatus::Ready,
+                rows: ModelRc::new(VecModel::from(vec![PageRow {
+                    id: "preview".into(),
+                    title: "Rule options".into(),
+                    ..Default::default()
+                }])),
+                ..Default::default()
+            });
+        });
+        let press = |key: Key| {
+            let text: SharedString = key.into();
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text });
+            mock_elapsed_time(0);
+        };
+        let back = "Back from topology rules";
+        app.set_home_flow(live.clone());
+        let node = labeled(&app, host_label);
+        assert_eq!(node.accessible_role(), Some(AccessibleRole::Button));
+        let origin = node.absolute_position();
+        let size = node.size();
+        let position =
+            LogicalPosition::new(origin.x + size.width / 2., origin.y + size.height / 2.);
+        node.mock_single_click(PointerEventButton::Left);
+        assert_eq!(openings.get(), 1);
+        assert!(exists(back));
+        for (key, count) in [(Key::Return, 2), (Key::Space, 3)] {
+            press(Key::Escape);
+            assert!(!exists(back));
+            press(key);
+            assert_eq!(
+                openings.get(),
+                count,
+                "Escape should return focus to the host"
+            );
+            assert!(exists(back));
+        }
+        press(Key::Escape);
+        labeled(&app, host_label).invoke_accessible_default_action();
+        assert_eq!(openings.get(), 4);
+        assert!(exists(back));
+
+        app.set_home_flow_query("assets".into());
+        app.set_home_flow(live);
+        mock_elapsed_time(0);
+        assert!(exists("Loading topology"));
+        assert!(!exists("No active connections"));
+        assert!(!exists(host_label));
+        assert!(!exists(back));
+        let button = PointerEventButton::Left;
+        app.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        app.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        press(Key::Return);
+        assert_eq!(
+            openings.get(),
+            4,
+            "the stale host must not reopen rule options"
+        );
+        assert!(!exists(back));
+
+        publish("assets", StudyPhase::NoMatch);
+        assert!(exists("No matches"));
+        app.set_home_flow_query("assets.example".into());
+        assert!(exists("Loading topology"));
+        assert!(!exists("No matches"));
+        publish("assets.example", StudyPhase::NoMatch);
+        assert!(exists("No matches"));
+        assert!(!exists("Loading topology"));
+
+        publish("assets", StudyPhase::Stopped);
+        assert!(exists("Proxy stopped"));
+        assert!(!exists("Loading topology"));
+
+        app.set_language(4);
+        app.window().set_size(PhysicalSize::new(520, 1150));
+        app.set_home_flow_query("".into());
+        app.set_home_flow(HomeFlow {
+            phase: StudyPhase::Live,
+            total: 3,
+            max_host: 3,
+            hosts: ModelRc::new(VecModel::from(vec![StudyHost {
+                name: host.into(),
+                count: 3,
+                ..Default::default()
+            }])),
+            ..Default::default()
+        });
+        mock_elapsed_time(0);
+        let compact = labeled(&app, host_label);
+        assert_eq!(compact.accessible_role(), Some(AccessibleRole::Text));
+        assert!(compact.absolute_position().x >= 0.);
+        assert!(compact.absolute_position().x + compact.size().width <= 520.);
+    }
+
+    #[test]
+    fn mounted_flow_uses_current_app_rate_units_for_captions_and_axis() {
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
+        };
+
+        let app = set_up(1, 390);
+        let mut state = HomeApplicationState::default();
+        let mut cursor = HomeViewCursor::default();
+        state.observe_core(
+            CorePhase::Running(CoreRun {
+                generation: 8,
+                pid: 11,
+                started_at: 1,
+            }),
+            ExitLabel::Direct,
+        );
+        for at in [1_000, 2_000] {
+            state.observe_rates(RateSample {
+                generation: 8,
+                observed_at_ms: at,
+                measured: Some((10_496, 1_048_576)),
+            });
+        }
+        let initial = state.view_since_at(&mut cursor, 2_000).unwrap();
+        app.set_home(binding::model(&initial));
+        assert_eq!(app.get_home().upload.as_str(), "10.3 KB/s");
+        assert_eq!(app.get_home().download.as_str(), "1.00 MB/s");
+        assert_eq!(app.get_home().download_path.as_str(), initial.download_path);
+        let axis = "Traffic Trend · Last 60 seconds · 0 B/s – 1.91 MB/s";
+        labeled(&app, axis);
+
+        let stale = state.view_since_at(&mut cursor, 4_001).unwrap();
+        app.set_home(binding::model(&stale));
+        assert_eq!(app.get_home().upload.as_str(), "—");
+        assert_eq!(app.get_home().download.as_str(), "—");
+        labeled(&app, axis); // Historic curve still uses its shared physical scale.
+    }
+
+    #[test]
+    fn same_run_counter_rollback_drops_history_but_ordinary_reprime_retains_it() {
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
+        };
+        let app = set_up(1, 620);
+        let mut state = HomeApplicationState::default();
+        let mut cursor = HomeViewCursor::default();
+        let run = CoreRun {
+            generation: 8,
+            pid: 11,
+            started_at: 1,
+        };
+        state.observe_core(CorePhase::Running(run), ExitLabel::Direct);
+        let receipt = |observed_at_ms, measured| RateSample {
+            generation: run.generation,
+            observed_at_ms,
+            measured,
+        };
+        let publish = |state: &HomeApplicationState, cursor: &mut HomeViewCursor, now_ms| {
+            app.set_home(binding::model(
+                &state.view_since_at(cursor, now_ms).unwrap(),
+            ));
+        };
+        for at in [2_000, 3_000] {
+            state.observe_rates(receipt(at, Some((10, 10))));
+        }
+        publish(&state, &mut cursor, 3_000);
+        assert!(!app.get_home().download_path.is_empty());
+        state.observe_rates_with_discontinuity(receipt(4_000, None), true, false);
+        publish(&state, &mut cursor, 4_000);
+        assert_eq!(app.get_home().download.as_str(), "—");
+        assert!(!app.get_home().download_path.is_empty());
+
+        // A newer measured frame can coalesce over the actual rollback.
+        state.observe_rates_with_discontinuity(receipt(5_000, Some((0, 0))), true, true);
+        publish(&state, &mut cursor, 5_000);
+        assert_eq!(app.get_home().download.as_str(), "0 B/s");
+        assert!(app.get_home().download_path.is_empty());
+        assert!(app.get_home().traffic_axis_upper.is_empty());
+        labeled(&app, "No samples yet");
+
+        state.observe_rates(receipt(6_000, Some((5, 5))));
+        publish(&state, &mut cursor, 6_000);
+        assert_eq!(
+            app.get_home().download_path.as_str().matches('C').count(),
+            1
+        );
+        assert_eq!(app.get_home().traffic_axis_upper.as_str(), "5 B/s");
+    }
+
+    #[test]
+    fn flow_empty_copy_does_not_confuse_live_zero_or_expiry_with_loading() {
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
+        };
+
+        let app = set_up(1, 1060);
+        let exists = |id| {
+            ElementHandle::find_by_element_id(&app, &format!("HomeTrafficTrendCard::{id}"))
+                .next()
+                .is_some()
+        };
+        let mut state = HomeApplicationState::default();
+        for (dark, w) in [(false, 1060), (true, 390)] {
+            let mut cursor = HomeViewCursor::default();
+            app.set_dark(dark);
+            app.window().set_size(PhysicalSize::new(w, 515));
+            state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+            app.set_home(binding::model(
+                &state.view_since_at(&mut cursor, 1_000).unwrap(),
+            ));
+            assert!(labeled(&app, "No samples yet").size().width > 0.0);
+            assert!(!exists("actual-download"));
+            assert_eq!(app.get_home().download.as_str(), "—");
+
+            state.observe_core(
+                CorePhase::Running(CoreRun {
+                    generation: 8,
+                    pid: 11,
+                    started_at: 1,
+                }),
+                ExitLabel::Direct,
+            );
+            let zero_at = |observed_at_ms| RateSample {
+                generation: 8,
+                observed_at_ms,
+                measured: Some((0, 0)),
+            };
+            state.observe_rates(zero_at(1_000));
+            app.set_home(binding::model(
+                &state.view_since_at(&mut cursor, 1_000).unwrap(),
+            ));
+            assert!(exists("flow-empty")); // One sample has a rate, but no drawn series.
+            assert_eq!(app.get_home().download.as_str(), "0 B/s");
+            state.observe_rates(zero_at(2_000));
+            app.set_home(binding::model(
+                &state.view_since_at(&mut cursor, 2_000).unwrap(),
+            ));
+            assert!(!exists("flow-empty"));
+            assert!(exists("actual-download"));
+
+            app.set_home(binding::model(
+                &state.view_since_at(&mut cursor, 4_001).unwrap(),
+            ));
+            assert!(!exists("flow-empty"));
+            assert!(exists("actual-download"));
+            assert_eq!(app.get_home().download.as_str(), "—");
+            app.set_home(binding::model(
+                &state.view_since_at(&mut cursor, 62_001).unwrap(),
+            ));
+            assert!(exists("flow-empty"));
+            assert!(!exists("actual-download"));
+            assert!(labeled(&app, "No samples yet").size().width > 0.0);
+        }
+        for (language, label) in [
+            (0, "暂无采样"),
+            (2, "尚無取樣"),
+            (3, "Пока нет измерений"),
+            (4, "هنوز نمونه‌ای نیست"),
+        ] {
+            app.set_language(language);
+            assert!(labeled(&app, label).size().width > 0.0);
+        }
+    }
+
+    #[test]
+    fn live_status_reports_confirmed_network_wait_in_the_current_language_and_recovers() {
+        use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState};
+
+        let app = set_up(1, 1060);
+        let has_label = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        let mut state = HomeApplicationState::default();
+        let phase = CorePhase::Running(CoreRun {
+            generation: 8,
+            pid: 11,
+            started_at: 1,
+        });
+        state.observe_core_status(phase, ExitLabel::Direct, true);
+        app.set_home(binding::model(&state.view()));
+        for (lang, label) in [
+            (0, "等待网络"),
+            (1, "Waiting for network"),
+            (2, "等待網路"),
+            (3, "Ожидание сети"),
+            (4, "در انتظار شبکه"),
+        ] {
+            app.set_language(lang);
+            assert!(has_label(label), "missing live waiting state for {lang}");
+        }
+        app.set_language(1);
+        state.observe_core_status(phase, ExitLabel::Direct, false);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Connected"));
+        state.observe_core_status(CorePhase::Unavailable, ExitLabel::Direct, true);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Proxy unavailable"));
+        assert!(!has_label("Waiting for network"));
+    }
+
+    #[test]
+    fn narrow_phone_does_not_expand_the_viewport() {
+        let app = set_up(4, 390);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.window().set_size(PhysicalSize::new(390, 844));
+        publish_pending_node_changes(&app);
+        labeled(&app, "همین حالا اعمال کن");
+        assert_eq!(app.window().size().width, 390);
+        for button in buttons(&app) {
+            let p = button.absolute_position();
+            assert!(p.x >= 0.0 && p.x + button.size().width <= 390.0);
+        }
+    }
+
+    #[test]
+    fn android_portrait_split_changes_node_columns_and_the_narrow_settings_gutter() {
+        let app = set_up(1, 700);
+        app.set_external_navigation(true);
+        app.window().set_size(PhysicalSize::new(700, 850));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            mobile_column_cap: 2,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_select_enabled(true);
+        app.set_node_selection_context("fixture".into());
+        app.set_node_rows(slint::ModelRc::new(slint::VecModel::from(vec![
+            NodeRowView {
+                id: "first".into(),
+                name: "First".into(),
+                ..Default::default()
+            },
+            NodeRowView {
+                id: "second".into(),
+                name: "Second".into(),
+                ..Default::default()
+            },
+        ])));
+        let positions = || {
+            (
+                labeled(&app, "First · Set as Exit").absolute_position(),
+                labeled(&app, "Second · Set as Exit").absolute_position(),
+            )
+        };
+        let (first, second) = positions();
+        assert!(first.x < second.x);
+        assert_eq!(first.y, second.y);
+        app.set_android_portrait_split(true);
+        let (first, second) = positions();
+        assert_eq!(first.x, second.x);
+        assert!(first.y < second.y);
+        app.set_android_portrait_split(false);
+        let (first, second) = positions();
+        assert!(first.x < second.x);
+
+        app.set_language(4);
+        let first_rtl = labeled(&app, "First").absolute_position();
+        let second_rtl = labeled(&app, "Second").absolute_position();
+        assert!(first_rtl.x > second_rtl.x);
+        assert_eq!(first_rtl.y, second_rtl.y);
+        app.set_language(1);
+
+        app.set_settings_enabled(true);
+        app.set_page(ApplicationPage::Settings);
+        app.window().set_size(PhysicalSize::new(390, 700));
+        labeled(&app, "Appearance").invoke_accessible_default_action();
+        assert!(app.get_show_display_settings());
+        // The page title and the card now share a label. Measure the card's
+        // language row, independent of the back button in the page header.
+        app.set_appearance(AppearanceModel {
+            available: true,
+            saved_language: "English".into(),
+            theme: AppearanceTheme::Dark,
+        });
+        app.set_dark(false);
+        assert!(app.get_effective_dark());
+        let mut appearance = app.get_appearance();
+        appearance.theme = AppearanceTheme::Light;
+        app.set_appearance(appearance.clone());
+        app.set_dark(true);
+        assert!(!app.get_effective_dark());
+        appearance.theme = AppearanceTheme::System;
+        app.set_appearance(appearance);
+        assert!(app.get_effective_dark());
+        app.set_dark(false);
+        assert!(!app.get_effective_dark());
+        let appearance_x = || labeled(&app, "Language: English").absolute_position().x;
+        let normal = appearance_x();
+        app.set_android_portrait_split(true);
+        assert_eq!(appearance_x(), normal - 4.);
+        app.set_android_portrait_split(false);
+        assert_eq!(appearance_x(), normal);
+    }
+
+    fn mobile_bottom_navigation(y: f32) -> MobileNavigation {
+        let ui_box = |x, y, w, h| ChromeBox { x, y, w, h };
+        let bar = MobileDock {
+            dock: ui_box(10., y, 310., 64.),
+            targets: slint::ModelRc::new(slint::VecModel::from(
+                (0..5)
+                    .map(|i| ui_box(10. + i as f32 * 62., y, 62., 64.))
+                    .collect::<Vec<_>>(),
+            )),
+            ..Default::default()
+        };
+        MobileNavigation {
+            mounted: true,
+            bounds: ui_box(10., y - 101., 382., 173.),
+            launcher: ui_box(328., y, 64., 64.),
+            compact: bar.clone(),
+            normal: bar,
+        }
+    }
+
+    #[test]
+    fn mobile_actions_follow_the_bottom_pane_and_keep_one_operation_owner() {
+        let app = set_up(1, 402);
+        app.set_external_navigation(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            inset_bottom: 200.,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_add_label("Add node".into());
+        let added = Rc::new(Cell::new(0));
+        let result = added.clone();
+        app.on_node_editor_requested(move |action, _, _| {
+            assert_eq!(action, NodeEditorAction::Add);
+            result.set(result.get() + 1);
+        });
+        // A horizontal fold leaves an independent lower pane for the dock.
+        app.set_mobile_navigation(mobile_bottom_navigation(431.));
+        let count = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_all()
+                .len()
+        };
+        assert_eq!(count("Add node"), 0);
+        let show =
+            || labeled(&app, "Expand quick actions").mock_single_click(PointerEventButton::Left);
+        show();
+        assert_eq!(count("Add node"), 1);
+        assert!(app.invoke_application_back());
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+        assert_eq!(added.get(), 0);
+
+        show();
+        let action = labeled(&app, "Add node");
+        let pos = action.absolute_position();
+        assert!(
+            pos.x >= 10. && pos.y >= 330. && pos.y + action.size().height <= 431.,
+            "action outside lower pane: {pos:?} {:?}",
+            action.size()
+        );
+        action.mock_single_click(PointerEventButton::Left);
+        assert_eq!(added.get(), 1);
+        assert_eq!(count("Add node"), 0);
+
+        // The Android IME consumes the dock. The page action remains usable.
+        app.set_mobile_navigation(MobileNavigation::default());
+        assert_eq!(count("Expand quick actions"), 0);
+        assert_eq!(count("Add node"), 1);
+        labeled(&app, "Add node").invoke_accessible_default_action();
+        assert_eq!(added.get(), 2);
+    }
+
+    #[test]
+    fn mobile_tab_change_respects_node_editor_and_routing_discard() {
+        use i_slint_backend_testing::AccessibleRole;
+
+        let app = set_up(1, 402);
+        app.set_external_navigation(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            inset_bottom: 84.,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_mobile_navigation(mobile_bottom_navigation(431.));
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            cancel: "Cancel".into(),
+            discard_title: "Discard rule changes?".into(),
+            discard: "Discard".into(),
+            ..Default::default()
+        });
+        let tap_home = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::Tab)
+                .match_accessible_label("Home")
+                .find_first()
+                .unwrap()
+                .mock_single_click(PointerEventButton::Left);
+        };
+        // A node draft must survive tapping another tab.
+        app.set_page(ApplicationPage::Nodes);
+        let mut editor = app.get_node_editor_model();
+        editor.open = true;
+        app.set_node_editor_model(editor);
+        tap_home();
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+        assert!(app.get_node_editor_model().open);
+        app.set_node_editor_model(Default::default());
+
+        // Closing a group editor clears its draft, not its last published model.
+        app.set_mesh_editor_open(true);
+        app.set_mesh_model(MeshModel {
+            form_open: true,
+            ..Default::default()
+        });
+        tap_home();
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+        app.set_mesh_editor_open(false);
+        tap_home();
+        assert_eq!(app.get_page(), ApplicationPage::Home);
+
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_rule_draft(RoutingRuleDraft {
+            open: true,
+            section: RoutingSection::Traffic,
+            name: "Unsubmitted rule".into(),
+            ..Default::default()
+        });
+        app.on_routing_rule_dirty(|draft| !draft.name.is_empty());
+        tap_home();
+        labeled(&app, "Discard rule changes?");
+        assert_eq!(app.get_page(), ApplicationPage::Routing);
+        labeled(&app, "Cancel").invoke_accessible_default_action();
+        assert_eq!(app.get_routing_rule_draft().name, "Unsubmitted rule");
+
+        tap_home();
+        labeled(&app, "Discard").invoke_accessible_default_action();
+        assert!(!app.get_routing_rule_draft().open);
+        tap_home();
+        assert_eq!(app.get_page(), ApplicationPage::Home);
+    }
+
+    #[test]
+    fn mobile_settings_catalogue_follows_safe_width_without_remounting_the_selection() {
+        let app = set_up(1, 923);
+        app.set_external_navigation(true);
+        app.set_settings_enabled(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.0,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Settings);
+        let category = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+                .match_accessible_label(label)
+                .find_first()
+                .unwrap()
+        };
+
+        assert!(app.get_mobile_settings_index());
+        assert!(app.get_show_general_settings());
+        assert!(!app.get_mobile_settings_pushed());
+        let display = category("Appearance");
+        let network = category("Network");
+        let display_at = display.absolute_position();
+        let network_at = network.absolute_position();
+        assert_eq!(display_at.x, network_at.x);
+        assert!(display_at.y < network_at.y);
+        assert_eq!(display.size().width, network.size().width);
+        assert!(display.size().width > 100.0);
+        assert!(display_at.x + display.size().width < app.window().size().width as f32 / 2.0);
+        display.mock_single_click(PointerEventButton::Left);
+        assert!(app.get_show_display_settings());
+        assert!(!app.get_show_general_settings());
+        assert!(display.size().height >= 44.0);
+
+        network.mock_single_click(PointerEventButton::Left);
+        assert!(app.get_network_settings_open());
+        app.set_language(4);
+        let display_at = category("ظاهر").absolute_position();
+        let network_at = category("شبکه").absolute_position();
+        assert_eq!(display_at.x, network_at.x);
+        assert!(display_at.y < network_at.y);
+        assert!(display_at.x > app.window().size().width as f32 / 2.0);
+        assert!(app.get_network_settings_open());
+        app.set_language(1);
+
+        app.set_viewport(ApplicationViewport {
+            inset_start: 225.0,
+            ..app.get_viewport()
+        });
+        assert!(app.get_mobile_settings_pushed());
+        assert!(app.get_show_network_settings());
+        assert!(!app.get_mobile_settings_index());
+        app.set_privacy_covered(true);
+        assert!(!app.invoke_application_back());
+        assert_eq!(app.get_page(), ApplicationPage::Settings);
+        assert!(app.get_network_settings_open());
+        app.set_privacy_covered(false);
+        assert!(app.invoke_application_back());
+        assert!(!app.get_network_settings_open());
+        assert!(app.get_mobile_settings_index());
+        assert!(!app.get_show_general_settings());
+
+        app.window().set_size(PhysicalSize::new(923, 760));
+        app.set_backup_enabled(true);
+        for (label, pane) in [
+            ("General", SettingsPane::General),
+            ("Appearance", SettingsPane::Display),
+            ("Network", SettingsPane::Network),
+            ("DNS", SettingsPane::Dns),
+            ("TUN", SettingsPane::Tun),
+            ("Update", SettingsPane::Update),
+            ("Backup", SettingsPane::Backup),
+            ("About", SettingsPane::About),
+        ] {
+            category(label).invoke_accessible_default_action();
+            assert!(app.get_mobile_settings_pushed(), "{label}");
+            assert_eq!(app.get_selected_setting(), pane);
+            assert_eq!(
+                app.get_show_network_settings(),
+                pane == SettingsPane::Network
+            );
+            assert!(app.invoke_application_back());
+            assert_eq!(app.get_page(), ApplicationPage::Settings);
+            assert!(app.get_mobile_settings_index(), "{label}");
+        }
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Helper")
+            .find_first()
+            .is_none());
+    }
+
+    #[test]
+    fn mobile_destination_reselect_scrolls_content_without_moving_the_settings_catalogue() {
+        use i_slint_backend_testing::{testing_backend::mock_elapsed_time, AccessibleRole};
+
+        let app = set_up(1, 923);
+        app.set_external_navigation(true);
+        app.set_settings_enabled(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.0,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Settings);
+        let catalogue = ElementQuery::from_root(&app)
+            .match_accessible_role(AccessibleRole::Button)
+            .match_accessible_label("Appearance")
+            .find_first()
+            .unwrap();
+        catalogue.invoke_accessible_default_action();
+        assert!(app.get_show_display_settings());
+        app.window().set_size(PhysicalSize::new(923, 180));
+        let detail = ElementQuery::from_root(&app)
+            .match_accessible_label("Appearance")
+            .find_all()
+            .into_iter()
+            .find(|item| {
+                item.absolute_position().x
+                    > catalogue.absolute_position().x + catalogue.size().width
+            })
+            .unwrap();
+        let catalogue_y = catalogue.absolute_position().y;
+        let detail_at = detail.absolute_position();
+        let scroll_detail = || {
+            app.window().dispatch_event(WindowEvent::PointerScrolled {
+                position: LogicalPosition::new(detail_at.x + 8.0, detail_at.y + 8.0),
+                delta_x: 0.0,
+                delta_y: -95.0,
+            });
+            assert!(detail.absolute_position().y < detail_at.y);
+            assert_eq!(catalogue.absolute_position().y, catalogue_y);
+        };
+        scroll_detail();
+        app.set_mobile_navigation(mobile_bottom_navigation(111.));
+        let tab = |name| {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::Tab)
+                .match_accessible_label(name)
+                .find_first()
+                .unwrap()
+        };
+        let settings = tab("Settings");
+        assert_eq!(settings.accessible_item_selected(), Some(true));
+        assert_eq!(tab("Home").accessible_item_selected(), Some(false));
+        let dock_position = settings.absolute_position();
+        settings.mock_single_click(PointerEventButton::Left);
+        mock_elapsed_time(0);
+        assert_eq!(detail.absolute_position().y, detail_at.y);
+        scroll_detail();
+        assert_eq!(settings.absolute_position(), dock_position);
+
+        app.window().dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Return.into(),
+        });
+        app.window().dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Return.into(),
+        });
+        mock_elapsed_time(0);
+        assert_eq!(detail.absolute_position().y, detail_at.y);
+        scroll_detail();
+        let reselect_settings = || tab("Settings").invoke_accessible_default_action();
+        reselect_settings();
+        mock_elapsed_time(0);
+        assert_eq!(catalogue.absolute_position().y, catalogue_y);
+        assert_eq!(detail.absolute_position().y, detail_at.y);
+        assert_eq!(app.get_page(), ApplicationPage::Settings);
+
+        app.set_page(ApplicationPage::About);
+        reselect_settings();
+        assert_eq!(app.get_page(), ApplicationPage::About);
+    }
+
+    #[test]
+    fn short_landscape_can_scroll_until_apply_is_reachable() {
+        let app = set_up(1, 923);
+        app.window().set_size(PhysicalSize::new(923, 390));
+        publish_pending_node_changes(&app);
+        assert_eq!(app.window().size().height, 390);
+        let apply = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label("Apply Now")
+                .find_first()
+                .filter(|button| {
+                    let y = button.absolute_position().y;
+                    y >= 0.0 && y + button.size().height <= 390.0
+                })
+        };
+        if apply().is_none() {
+            app.window().dispatch_event(WindowEvent::PointerScrolled {
+                position: LogicalPosition::new(475.0, 220.0),
+                delta_x: 0.0,
+                delta_y: -220.0,
+            });
+        }
+        let button = apply().expect("the pending action must be reachable");
+        let after = button.absolute_position().y;
+        assert!(
+            after >= 0.0 && after + button.size().height <= 390.0,
+            "{after}"
+        );
+
+        let applied = Rc::new(Cell::new(false));
+        let callback = applied.clone();
+        app.on_apply_requested(move || callback.set(true));
+        button.mock_single_click(PointerEventButton::Left);
+        assert!(applied.get());
+    }
+
+    #[test]
+    fn narrow_persian_controls_are_mirrored_and_fit_inside_the_window() {
+        let app = set_up(4, 448);
+        app.set_dark(true);
+        publish_pending_node_changes(&app);
+        let apply = labeled(&app, "همین حالا اعمال کن");
+        let reset = labeled(&app, "بازنشانی");
+        let x_apply = apply.absolute_position().x;
+        let x_reset = reset.absolute_position().x;
+        assert!(0.0 <= x_apply && x_apply + apply.size().width <= x_reset);
+        assert!(x_reset + reset.size().width <= 448.0);
+    }
+
+    #[test]
+    fn cold_nodes_exposes_recovery_and_disables_an_unconfirmed_save() {
+        use slint::{ModelRc, VecModel};
+
+        let app = set_up(1, 448);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Unavailable);
+        app.set_node_identity_conflicted(true);
+        app.set_node_recovery_label("Review Duplicate IDs".into());
+        app.set_node_recovery_text("Duplicate node IDs prevent switching.".into());
+        let writes = Rc::new(Cell::new(0));
+        let seen = writes.clone();
+        let view = app.as_weak();
+        app.on_node_editor_requested(move |action, _, _| match action {
+            NodeEditorAction::ReviewIdentity => {
+                let app = view.unwrap();
+                app.set_node_editor_model(NodeEditorModel {
+                    open: true,
+                    heading: "Resolve Duplicate Node IDs".into(),
+                    identity_repair: true,
+                    close_label: "Close".into(),
+                    block_primary: true,
+                    acknowledge_label: "I understand that references stay with the selected nodes."
+                        .into(),
+                    controls: ModelRc::new(VecModel::from(vec![NodeEditorButton {
+                        action: NodeEditorAction::SaveIdentity,
+                        label: "Confirm and Save New IDs".into(),
+                        primary: true,
+                        ..Default::default()
+                    }])),
+                    ..Default::default()
+                });
+            }
+            NodeEditorAction::SaveIdentity => seen.set(seen.get() + 1),
+            _ => {}
+        });
+        labeled(&app, "Review Duplicate IDs").mock_single_click(PointerEventButton::Left);
+        assert!(app.get_node_editor_model().open);
+        labeled(&app, "Confirm and Save New IDs").invoke_accessible_default_action();
+        assert_eq!(
+            writes.get(),
+            0,
+            "the unconfirmed recovery cannot dispatch Save"
+        );
+
+        let mut draft = app.get_node_editor_model();
+        draft.block_primary = false;
+        draft.acknowledged = true;
+        app.set_node_editor_model(draft);
+        labeled(&app, "Confirm and Save New IDs").invoke_accessible_default_action();
+        assert_eq!(writes.get(), 1);
+    }
+
+    #[test]
+    fn rule_duplicate_uses_the_publication_of_the_pressed_row() {
+        let app = set_up(2, 900);
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_editor_enabled(true);
+        app.set_routing_writes_enabled(true);
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            duplicate: "Duplicate".into(),
+            more_actions: "More".into(),
+            ..Default::default()
+        });
+        app.set_routing_pages(RoutingPages {
+            saved_revision: "8".into(),
+            saved_version: "base".into(),
+            staged_revision: "4".into(),
+            traffic: PageData {
+                status: PageStatus::Ready,
+                rows: slint::ModelRc::new(slint::VecModel::from(vec![PageRow {
+                    id: "saved-rule".into(),
+                    title: "Office".into(),
+                    action: "Toggle".into(),
+                    ..Default::default()
+                }])),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let writes = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let requests = writes.clone();
+        app.on_save_routing_rule(move |request| requests.borrow_mut().push(request));
+        labeled(&app, "Duplicate").invoke_accessible_default_action();
+        {
+            let requests = writes.borrow();
+            assert_eq!(requests.len(), 1);
+            let copy = &requests[0];
+            assert_eq!(copy.section, RoutingSection::Traffic);
+            assert_eq!(copy.id.as_str(), "saved-rule");
+            assert_eq!(copy.saved_revision.as_str(), "8");
+            assert_eq!(copy.saved_version.as_str(), "base");
+            assert_eq!(copy.duplicate_staged_revision.as_str(), "4");
+            assert!(copy.name.is_empty());
+        }
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        labeled(&app, "More").invoke_accessible_default_action();
+        assert_eq!(writes.borrow().len(), 1, "opening the menu must not write");
+    }
+
+    fn editable_rule_list(app: &Dashboard, mobile: bool, count: usize) {
+        use slint::{ModelRc, VecModel};
+
+        app.set_page(ApplicationPage::Routing);
+        app.set_viewport(ApplicationViewport {
+            mobile,
+            ..Default::default()
+        });
+        app.set_routing_editor_enabled(true);
+        app.set_routing_writes_enabled(true);
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            duplicate: "Duplicate".into(),
+            more_actions: "More".into(),
+            move_top: "Move to Top".into(),
+            move_up: "Move Up".into(),
+            move_down: "Move Down".into(),
+            move_bottom: "Move to Bottom".into(),
+            ..Default::default()
+        });
+        let rows = || PageData {
+            status: PageStatus::Ready,
+            rows: ModelRc::new(VecModel::from(
+                (0..count)
+                    .map(|index| PageRow {
+                        id: format!("rule-{index}").into(),
+                        title: format!("Rule {index}").into(),
+                        detail: if index % 2 == 0 {
+                            "example.org".into()
+                        } else {
+                            "".into()
+                        },
+                        action: "Toggle".into(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>(),
+            )),
+            ..Default::default()
+        };
+        app.set_routing_pages(RoutingPages {
+            saved_revision: "8".into(),
+            saved_version: "base".into(),
+            staged_revision: "4".into(),
+            traffic: rows(),
+            dns: rows(),
+            ..Default::default()
+        });
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+    }
+
+    #[test]
+    fn native_rule_menu_keeps_focus_and_uses_its_opened_publication() {
+        let app = set_up(2, 900);
+        editable_rule_list(&app, false, 4);
+        let moves = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = moves.clone();
+        app.on_move_routing_rule(move |source, delta, stage| {
+            seen.borrow_mut().push((source.id, delta, stage));
+        });
+        let press = |key: Key| {
+            let text: slint::SharedString = key.into();
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text });
+        };
+        labeled(&app, "More Rule 0").mock_single_click(PointerEventButton::Left);
+        assert_eq!(
+            labeled(&app, "Move to Top").accessible_enabled(),
+            Some(false)
+        );
+        assert_eq!(labeled(&app, "Move Up").accessible_enabled(), Some(false));
+        assert_eq!(labeled(&app, "Move Down").accessible_enabled(), Some(true));
+        press(Key::Escape);
+        assert!(moves.borrow().is_empty());
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Move Down")
+            .find_first()
+            .is_none());
+        press(Key::Return);
+        assert_eq!(labeled(&app, "Move Down").accessible_enabled(), Some(true));
+        let mut pages = app.get_routing_pages();
+        pages.staged_revision = "5".into();
+        app.set_routing_pages(pages);
+        press(Key::Return);
+        assert_eq!(*moves.borrow(), [("rule-0".into(), 1, "4".into())]);
+    }
+
+    #[test]
+    fn native_rule_desktop_drag_uses_the_target_row_original_index() {
+        let app = set_up(2, 900);
+        editable_rule_list(&app, false, 4);
+        let moves = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = moves.clone();
+        app.on_move_routing_rule(move |source, delta, stage| {
+            seen.borrow_mut()
+                .push((source.section, source.id, delta, stage));
+        });
+        let grips = || {
+            ElementQuery::from_root(&app)
+                .match_inherits("RuleReorderGrip")
+                .find_all()
+        };
+        let rows = grips();
+        assert_eq!(rows.len(), 4);
+        let target = rows[3].absolute_position();
+        rows[0].mock_drag(
+            LogicalPosition::new(target.x + 4.0, target.y + 4.0),
+            PointerEventButton::Left,
+        );
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(2);
+        assert_eq!(
+            *moves.borrow(),
+            [(RoutingSection::Traffic, "rule-0".into(), 3, "4".into())]
+        );
+    }
+
+    #[test]
+    fn native_rule_mobile_touch_pans_before_hold_and_inserts_at_the_row_center() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time as advance;
+        use i_slint_core::{input::TouchPhase, lengths::LogicalPoint};
+        use slint::platform::InternalEvent;
+
+        let app = set_up(2, 412);
+        editable_rule_list(&app, true, 24);
+        let moves = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = moves.clone();
+        app.on_move_routing_rule(move |source, delta, stage| {
+            seen.borrow_mut().push((source.id, delta, stage));
+        });
+        let pos = |index: usize| {
+            let grip = &ElementQuery::from_root(&app)
+                .match_inherits("RuleReorderGrip")
+                .find_all()[index];
+            let p = grip.absolute_position();
+            LogicalPoint::new(
+                p.x + grip.size().width / 2.0,
+                p.y + grip.size().height / 2.0,
+            )
+        };
+        let touch = |position, phase| {
+            app.window()
+                .dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+                    id: 0,
+                    position,
+                    phase,
+                    event_time: None,
+                    history: Default::default(),
+                }));
+        };
+        let start = pos(0);
+        let third = pos(2);
+        let above_center = LogicalPoint::new(third.x, third.y - 3.0);
+        touch(start, TouchPhase::Started);
+        advance(100); // The stock Flickable delivers its deferred press.
+        advance(220);
+        touch(above_center, TouchPhase::Moved);
+        touch(above_center, TouchPhase::Ended);
+        advance(2);
+        assert_eq!(*moves.borrow(), [("rule-0".into(), 1, "4".into())]);
+
+        let start = pos(2);
+        let fast_swipe = LogicalPoint::new(start.x, start.y - 90.0);
+        touch(start, TouchPhase::Started);
+        advance(30);
+        touch(fast_swipe, TouchPhase::Moved);
+        touch(fast_swipe, TouchPhase::Ended);
+        advance(350);
+        assert_eq!(moves.borrow().len(), 1);
+        assert_ne!(
+            pos(2),
+            start,
+            "an early swipe on the grip should pan the actual list"
+        );
+    }
+
+    #[test]
+    fn native_rule_dns_workspace_labels_fit_and_keep_rules_separate_at_mobile_width() {
+        use slint::{ModelRc, VecModel};
+
+        let app = set_up(2, 412);
+        editable_rule_list(&app, true, 4);
+        app.set_routing_section(RoutingSection::Dns);
+        app.set_routing_dns_editor_enabled(true);
+        for (language, labels) in [
+            (2, ["Resolution Rules", "DNS Servers", "Server Groups"]),
+            (3, ["Правила разрешения", "DNS-серверы", "Группы серверов"]),
+            (4, ["قوانین تفکیک نام", "سرورهای DNS", "گروه‌های سرور"]),
+        ] {
+            app.set_language(language);
+            app.set_routing_dns_labels(ModelRc::new(VecModel::from(
+                labels.map(Into::into).to_vec(),
+            )));
+            for (label, workspace) in labels.into_iter().zip([
+                DnsWorkspace::Rules,
+                DnsWorkspace::Servers,
+                DnsWorkspace::Groups,
+            ]) {
+                let tab = labeled(&app, label);
+                let left = tab.absolute_position().x;
+                assert!(
+                    tab.size().width >= 60.0 && left >= 0.0 && left + tab.size().width <= 412.0,
+                    "{label} is outside the readable workspace at 412px"
+                );
+                tab.mock_single_click(PointerEventButton::Left);
+                assert_eq!(app.get_routing_dns_workspace(), workspace);
+                assert_eq!(
+                    ElementQuery::from_root(&app)
+                        .match_accessible_label("More Rule 0")
+                        .find_first()
+                        .is_some(),
+                    workspace == DnsWorkspace::Rules,
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn network_switch_reflects_publications_without_reopening_the_pane() {
+        let app = set_up(1, 1060);
+        app.set_full_navigation(true);
+        app.set_settings_enabled(true);
+        app.set_desktop_settings_enabled(true);
+        let mut row = NetworkSettingRow {
+            kind: NetworkSettingKind::Toggle,
+            field: NetworkSettingField::AutoRoute,
+            enabled: true,
+            title: "Automatic routes".into(),
+            ..Default::default()
+        };
+        let rows = Rc::new(slint::VecModel::from(vec![row.clone()]));
+        app.set_network_settings_data(NetworkSettingsModel {
+            groups: slint::ModelRc::new(slint::VecModel::from(vec![NetworkSettingGroup {
+                section: NetworkSettingsSection::Tun,
+                rows: rows.clone().into(),
+                ..Default::default()
+            }])),
+            ..Default::default()
+        });
+        let sent = Rc::new(Cell::new(None));
+        let request = sent.clone();
+        app.on_network_setting_requested(move |field, _, value, submit, discard| {
+            assert_eq!(field, NetworkSettingField::AutoRoute);
+            assert!(submit && !discard);
+            request.set(Some(value));
+        });
+        labeled(&app, "Settings").invoke_accessible_default_action();
+        labeled(&app, "TUN").mock_single_click(PointerEventButton::Left);
+        assert_eq!(app.get_selected_setting(), SettingsPane::Tun);
+        let control = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label("Automatic routes")
+                .find_all()
+                .into_iter()
+                .find(|el| el.accessible_checked().is_some())
+                .unwrap()
+        };
+        for next in [true, false] {
+            control().mock_single_click(PointerEventButton::Left);
+            assert_eq!(
+                sent.take().unwrap().as_str(),
+                if next { "true" } else { "false" }
+            );
+            assert_eq!(control().accessible_checked(), Some(!next));
+            row.checked = next;
+            slint::Model::set_row_data(&*rows, 0, row.clone());
+            i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+            assert_eq!(control().accessible_checked(), Some(next));
+        }
+    }
+
+    #[test]
+    fn desktop_home_tailscale_warning_opens_the_acknowledged_node() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+
+        let app = set_up(1, 900);
+        let action = "Choose exit node";
+        let sign_in = "Finish Tailscale sign-in";
+        let generic = "Tailnet peers offline";
+        app.set_home_node_controls(HomeNodeControls {
+            tunnel_health: generic.into(),
+            ..Default::default()
+        });
+        app.set_home(HomeModel {
+            phase: 3,
+            exit_kind: 1,
+            ..Default::default()
+        });
+        let visible = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        assert!(!visible(sign_in));
+        assert!(visible(generic));
+
+        app.set_ts_exit_warning_id("sampled-ts".into());
+        app.set_ts_exit_warning_message("Tailscale sign-in is required".into());
+        app.set_ts_exit_warning_action(sign_in.into());
+        assert!(visible(sign_in));
+        assert_eq!(app.get_home().exit_kind, 1);
+
+        app.set_home(HomeModel {
+            phase: 3,
+            exit_kind: 3,
+            exit_name: "Tailnet A".into(),
+            ..Default::default()
+        });
+        app.set_ts_exit_warning_message("No Tailscale exit device selected".into());
+        app.set_ts_exit_warning_action(action.into());
+        assert!(visible(generic));
+        let admit = Rc::new(Cell::new(false));
+        let host_admits = admit.clone();
+        let weak = app.as_weak();
+        app.on_mesh_action(move |action, id, _| {
+            let app = weak.upgrade().unwrap();
+            if matches!(action, MeshAction::LeaveForm | MeshAction::Close) {
+                app.set_mesh_draft(Default::default());
+                app.set_mesh_model(Default::default());
+                if action == MeshAction::Close {
+                    app.set_mesh_editor_open(false);
+                }
+                return;
+            }
+            assert_eq!(action, MeshAction::OpenTsWarning);
+            assert_eq!(id, "sampled-ts");
+            if host_admits.get() {
+                app.set_mesh_draft(MeshDraft {
+                    id,
+                    ..Default::default()
+                });
+                app.set_mesh_model(MeshModel {
+                    form_open: true,
+                    ..Default::default()
+                });
+                app.set_mesh_editor_open(true);
+            }
+        });
+        labeled(&app, action).invoke_accessible_default_action();
+        assert_eq!(app.get_page(), ApplicationPage::Home);
+        admit.set(true);
+        labeled(&app, action).invoke_accessible_default_action();
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+        assert!(app.get_mesh_editor_open());
+        assert_eq!(app.get_mesh_draft().id, "sampled-ts");
+        mock_elapsed_time(0);
+        assert!(app.invoke_application_back());
+        mock_elapsed_time(0);
+        assert_eq!(app.get_page(), ApplicationPage::Home);
+        assert!(!app.get_mesh_editor_open());
+
+        // The auxiliary Dashboard may open an editor while the main window
+        // is on another page. Preparing the form alone must not count as a reveal.
+        app.set_mesh_editor_open(true);
+        app.set_mesh_draft(MeshDraft {
+            id: "from-dashboard".into(),
+            ..Default::default()
+        });
+        assert!(!app.invoke_reveal_mesh_node("stale-target".into()));
+        assert_eq!(app.get_page(), ApplicationPage::Home);
+        assert!(app.invoke_reveal_mesh_node("from-dashboard".into()));
+        mock_elapsed_time(0);
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+        assert!(app.invoke_application_back());
+        mock_elapsed_time(0);
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+        app.invoke_navigate_main(ApplicationPage::Home);
+        mock_elapsed_time(0);
+
+        labeled(&app, action).invoke_accessible_default_action();
+        mock_elapsed_time(0);
+        app.set_mesh_draft(MeshDraft {
+            id: "opened-from-dashboard".into(),
+            ..Default::default()
+        });
+        mock_elapsed_time(0);
+        assert!(app.invoke_application_back());
+        mock_elapsed_time(0);
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+    }
+
+    #[test]
+    fn desktop_home_takeover_uses_the_published_selection_and_network_confirmation() {
+        let app = set_up(2, 900);
+        app.set_settings_enabled(true);
+        app.set_desktop_settings_enabled(true);
+        app.set_home_tun_settings_label("TUN Settings".into());
+        let mut data = NetworkSettingsModel {
+            takeover: NetworkSettingRow {
+                field: NetworkSettingField::Takeover,
+                title: "Takeover method".into(),
+                choices: slint::ModelRc::new(slint::VecModel::from(vec![
+                    "TUN Mode".into(),
+                    "System Proxy".into(),
+                    "Local Only".into(),
+                ])),
+                enabled: true,
+                selection: 0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        app.set_network_settings_data(data.clone());
+        let requests = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let captured = requests.clone();
+        app.on_network_setting_requested(move |field, entry, value, submit, discard| {
+            assert!(entry.is_empty() && submit && !discard);
+            captured.borrow_mut().push((field, value.to_string()));
+        });
+
+        labeled(&app, "TUN Settings").invoke_accessible_default_action();
+        assert_eq!(app.get_page(), ApplicationPage::Settings);
+        assert_eq!(app.get_selected_setting(), SettingsPane::Tun);
+        assert!(requests.borrow().is_empty(), "the shortcut only navigates");
+        assert!(app.invoke_navigate_main(ApplicationPage::Home));
+
+        labeled(&app, "TUN Mode").invoke_accessible_default_action();
+        assert!(
+            requests.borrow().is_empty(),
+            "the selected mode does not submit"
+        );
+        labeled(&app, "System Proxy").invoke_accessible_default_action();
+        labeled(&app, "Local Only").invoke_accessible_default_action();
+        assert_eq!(app.get_network_settings_data().takeover.selection, 0);
+
+        data.takeover.selection = 2;
+        app.set_network_settings_data(data.clone());
+        labeled(&app, "TUN Mode").invoke_accessible_default_action();
+        data.busy = true;
+        data.confirmation_title = "Change takeover method?".into();
+        data.confirmation_action = "Apply change".into();
+        data.cancel = "Cancel change".into();
+        app.set_network_settings_data(data);
+        labeled(&app, "Apply change").invoke_accessible_default_action();
+        assert_eq!(
+            *requests.borrow(),
+            [
+                (NetworkSettingField::Takeover, "1".into()),
+                (NetworkSettingField::Takeover, "2".into()),
+                (NetworkSettingField::Takeover, "0".into()),
+                (NetworkSettingField::Confirm, String::new()),
+            ]
+        );
+
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Takeover method")
+            .find_first()
+            .is_none());
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("TUN Settings")
+            .find_first()
+            .is_none());
+    }
+
+    #[test]
+    fn home_mode_and_rules_back_to_smart_submit_through_the_same_control() {
+        use slint::Model;
+        let app = set_up(2, 900);
+        app.set_settings_enabled(true);
+        app.set_desktop_settings_enabled(true);
+        app.set_home_network_settings_label("Network Settings".into());
+        app.set_traffic_mode_writes_enabled(true);
+        let mut mode = TrafficModeModel {
+            available: true,
+            mode: "smart".into(),
+            title: "Routing strategy".into(),
+            labels: slint::ModelRc::new(slint::VecModel::from(vec![
+                "Smart".into(),
+                "Global".into(),
+                "Direct".into(),
+            ])),
+            rule_notice: "Only active in Smart mode".into(),
+            smart_label: "Back to Smart".into(),
+            saved_revision: "18".into(),
+            saved_version: "saved".into(),
+            staged_revision: "7".into(),
+            ..Default::default()
+        };
+        app.set_traffic_mode(mode.clone());
+        let requests = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let captured = requests.clone();
+        app.on_save_routing_entity(move |request| captured.borrow_mut().push(request));
+        labeled(&app, "Network Settings").invoke_accessible_default_action();
+        assert_eq!(app.get_page(), ApplicationPage::Settings);
+        assert_eq!(app.get_selected_setting(), SettingsPane::Network);
+        assert!(requests.borrow().is_empty(), "the shortcut only navigates");
+        assert!(app.invoke_navigate_main(ApplicationPage::Home));
+
+        labeled(&app, "Global").invoke_accessible_default_action();
+        assert_eq!(
+            app.get_traffic_mode().mode.as_str(),
+            "smart",
+            "wait for the same owner"
+        );
+
+        mode.mode = "global".into();
+        mode.staged_revision = "8".into();
+        app.set_traffic_mode(mode);
+        app.set_page(ApplicationPage::Routing);
+        labeled(&app, "Back to Smart").invoke_accessible_default_action();
+        let requests = requests.borrow();
+        assert_eq!(requests.len(), 2);
+        for (index, request) in requests.iter().enumerate() {
+            assert_eq!(request.kind, RoutingEntityKind::TrafficMode);
+            assert_eq!(request.id.as_str(), "proxyMode");
+            assert_eq!(request.saved_revision.as_str(), "18");
+            assert_eq!(
+                request.fields.row_data(0).unwrap().text.as_str(),
+                ["global", "smart"][index]
+            );
+            assert_eq!(
+                request.fields.row_data(1).unwrap().text.as_str(),
+                ["7", "8"][index]
+            );
+        }
+    }
+
+    fn open_scene_editor(app: &Dashboard) {
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Networks);
+        app.set_routing_entity_editor_enabled(true);
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            cancel: "Cancel".into(),
+            ..Default::default()
+        });
+        app.set_routing_entity_draft(RoutingEntityDraft {
+            open: true,
+            kind: RoutingEntityKind::Network,
+            id: "office-profile".into(),
+            saved_revision: "8".into(),
+            saved_version: "base".into(),
+            title: "Edit Network Scene".into(),
+            fields: slint::ModelRc::new(slint::VecModel::from(vec![RoutingEntityField {
+                id: "name".into(),
+                label: "Scene name".into(),
+                kind: RoutingFieldKind::Text,
+                text: "Office".into(),
+                visibility_field: -1,
+                ..Default::default()
+            }])),
+            confirm_label: "Save".into(),
+            delete_label: "Delete".into(),
+            delete_confirm_label: "Confirm delete?".into(),
+            delete_notice: "Two rules use this network scene.".into(),
+            ..Default::default()
+        });
+    }
+
+    #[test]
+    fn application_condition_tabs_keep_selected_types_and_remove_only_the_chosen_value() {
+        use slint::{Model, ModelExt, ModelRc, VecModel};
+
+        let app = set_up(2, 1060);
+        app.window().set_size(PhysicalSize::new(1060, 925));
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Applications);
+        app.set_routing_entity_editor_enabled(true);
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            match_any: "Any of these conditions".into(),
+            remove_condition: "Remove condition".into(),
+            ..Default::default()
+        });
+        app.set_application_catalog(ApplicationCatalog {
+            match_note: "Process matching applies only in TUN mode".into(),
+            ..Default::default()
+        });
+        app.on_routing_application_selected_conditions(|draft| {
+            let mut selected = Vec::new();
+            for source in draft.application_condition_fields.iter() {
+                let field = draft.fields.row_data_tracked(source as usize).unwrap();
+                selected.extend(field.text.lines().map(|value| RoutingSelectedCondition {
+                    source,
+                    label: field.label.clone(),
+                    value: value.into(),
+                }));
+            }
+            ModelRc::new(VecModel::from(selected))
+        });
+        app.on_routing_remove_application_condition(|input, value| {
+            input
+                .lines()
+                .filter(|line| *line != value.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+                .into()
+        });
+        app.set_routing_entity_draft(RoutingEntityDraft {
+            open: true,
+            kind: RoutingEntityKind::Application,
+            title: "Edit custom app".into(),
+            fields: ModelRc::new(VecModel::from(
+                [
+                    ("processNames", "Process names", "browser"),
+                    ("geositeTags", "Domain lists", "media\nprivate"),
+                    ("geoipTags", "IP lists", "local"),
+                ]
+                .map(|(id, label, text)| RoutingEntityField {
+                    id: id.into(),
+                    label: label.into(),
+                    text: text.into(),
+                    kind: RoutingFieldKind::Lines,
+                    visibility_field: -1,
+                    ..Default::default()
+                })
+                .to_vec(),
+            )),
+            application_condition_fields: ModelRc::new(VecModel::from(vec![0, 1, 2])),
+            application_condition_tabs: ModelRc::new(VecModel::from(vec![
+                "Process".into(),
+                "Domain".into(),
+                "IP".into(),
+            ])),
+            ..Default::default()
+        });
+
+        let process = labeled(&app, "Process");
+        let domain = labeled(&app, "Domain");
+        let ip = labeled(&app, "IP");
+        assert_eq!(process.absolute_position().y, domain.absolute_position().y);
+        assert_eq!(domain.absolute_position().y, ip.absolute_position().y);
+        assert_eq!(
+            labeled(&app, "Remove condition Process names browser")
+                .absolute_position()
+                .y,
+            labeled(&app, "Remove condition Domain lists media")
+                .absolute_position()
+                .y
+        );
+        domain.mock_single_click(PointerEventButton::Left);
+        labeled(&app, "Process matching applies only in TUN mode");
+        labeled(&app, "Remove condition IP lists local")
+            .mock_single_click(PointerEventButton::Left);
+        let fields = app.get_routing_entity_draft().fields;
+        assert_eq!(fields.row_data(0).unwrap().text, "browser");
+        assert_eq!(fields.row_data(1).unwrap().text, "media\nprivate");
+        assert_eq!(fields.row_data(2).unwrap().text, "");
+        labeled(&app, "Remove condition Domain lists private")
+            .mock_single_click(PointerEventButton::Left);
+        assert_eq!(fields.row_data(1).unwrap().text, "media");
+        labeled(&app, "Any of these conditions");
+    }
+
+    #[test]
+    fn application_list_requires_two_clicks_on_the_same_published_custom_row() {
+        use slint::{ModelRc, VecModel};
+
+        let app = set_up(2, 1060);
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Applications);
+        app.set_routing_writes_enabled(true);
+        app.set_routing_entity_editor_enabled(true);
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            delete: "Delete".into(),
+            confirm_delete: "Confirm delete".into(),
+            ..Default::default()
+        });
+        app.set_application_catalog(ApplicationCatalog {
+            ready: true,
+            cards_label: "Cards".into(),
+            list_label: "List".into(),
+            policy_label: "Policy".into(),
+            ..Default::default()
+        });
+        app.set_routing_app_badges(ModelRc::new(VecModel::from(vec![
+            RoutingAppBadge {
+                id: "mine".into(),
+                removable: true,
+                ..Default::default()
+            },
+            RoutingAppBadge {
+                id: "builtin".into(),
+                policy_editable: true,
+                ..Default::default()
+            },
+        ])));
+        app.set_routing_pages(RoutingPages {
+            saved_revision: "8".into(),
+            saved_version: "base".into(),
+            staged_revision: "3".into(),
+            applications: PageData {
+                status: PageStatus::Ready,
+                rows: ModelRc::new(VecModel::from(vec![
+                    PageRow {
+                        id: "mine".into(),
+                        title: "My app".into(),
+                        action: "Edit".into(),
+                        ..Default::default()
+                    },
+                    PageRow {
+                        id: "builtin".into(),
+                        title: "Built-in app".into(),
+                        value: "Follow global".into(),
+                        action: "Edit".into(),
+                        ..Default::default()
+                    },
+                ])),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let count = Rc::new(Cell::new(0));
+        let observed = count.clone();
+        app.on_delete_routing_entity(move |draft| {
+            assert_eq!(draft.kind, RoutingEntityKind::Application);
+            assert_eq!(draft.id, "mine");
+            assert_eq!(draft.saved_revision, "8");
+            assert_eq!(draft.saved_version, "base");
+            assert_eq!(draft.row_stage_revision, "4");
+            observed.set(observed.get() + 1);
+        });
+        labeled(&app, "List").mock_single_click(PointerEventButton::Left);
+        labeled(&app, "Policy Built-in app · Follow global");
+        labeled(&app, "Delete My app").mock_single_click(PointerEventButton::Left);
+        assert_eq!(count.get(), 0);
+        labeled(&app, "Confirm delete My app");
+        let mut pages = app.get_routing_pages();
+        pages.staged_revision = "4".into();
+        app.set_routing_pages(pages);
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Confirm delete My app")
+            .find_first()
+            .is_none());
+        labeled(&app, "Delete My app").mock_single_click(PointerEventButton::Left);
+        assert_eq!(count.get(), 0);
+        labeled(&app, "Confirm delete My app").mock_single_click(PointerEventButton::Left);
+        assert_eq!(count.get(), 1);
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Delete Built-in app")
+            .find_first()
+            .is_none());
+        app.window().set_size(PhysicalSize::new(360, 775));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            mobile_column_cap: 2,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("List")
+            .find_first()
+            .is_none());
+        labeled(&app, "Edit My app");
+    }
+
+    #[test]
+    fn application_policy_menu_opens_the_selected_group_and_uses_the_choice_id() {
+        use slint::{ModelRc, VecModel};
+
+        let app = set_up(2, 1060);
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Applications);
+        app.set_routing_entity_editor_enabled(true);
+        app.set_routing_writes_enabled(true);
+        let group =
+            |id: &str, label: &str, choice: &str, choice_label: &str| ApplicationPolicyGroup {
+                id: id.into(),
+                label: label.into(),
+                choices: RoutingChoices {
+                    ids: ModelRc::new(VecModel::from(vec![choice.into()])),
+                    labels: ModelRc::new(VecModel::from(vec![choice_label.into()])),
+                },
+            };
+        app.set_application_catalog(ApplicationCatalog {
+            ready: true,
+            policy_label: "Policy".into(),
+            policy_groups: ModelRc::new(VecModel::from(vec![
+                group("", "", "proxy", "Default proxy"),
+                group("auto:manual", "Manual nodes", "node:mine", "Shared name"),
+                group(
+                    "auto:subscription:feed",
+                    "Subscription nodes",
+                    "node:feed",
+                    "Shared name",
+                ),
+            ])),
+            summary: "1 app · Node 1".into(),
+            ..Default::default()
+        });
+        app.set_routing_app_badges(ModelRc::new(VecModel::from(vec![RoutingAppBadge {
+            id: "app".into(),
+            policy_editable: true,
+            policy_id: "node:feed".into(),
+            policy_group: "auto:subscription:feed".into(),
+            ..Default::default()
+        }])));
+        app.set_routing_pages(RoutingPages {
+            staged_revision: "3".into(),
+            applications: PageData {
+                status: PageStatus::Ready,
+                rows: ModelRc::new(VecModel::from(vec![PageRow {
+                    id: "app".into(),
+                    title: "My app".into(),
+                    value: "Shared name".into(),
+                    ..Default::default()
+                }])),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let saved = Rc::new(Cell::new(false));
+        let observed = saved.clone();
+        app.on_save_routing_entity(move |draft| {
+            use slint::Model;
+            assert_eq!(draft.id, "app");
+            assert_eq!(draft.row_stage_revision, "3");
+            let selection = draft.fields.row_data(0).unwrap();
+            assert_eq!(selection.id, "policy");
+            assert_eq!(selection.text, "node:mine");
+            observed.set(true);
+        });
+        labeled(&app, "1 app · Node 1");
+        let trigger = labeled(&app, "Policy My app · Shared name");
+        trigger.invoke_accessible_default_action();
+        let manual = labeled(&app, "Manual nodes");
+        assert_eq!(manual.accessible_expanded(), Some(false));
+        assert_eq!(
+            labeled(&app, "Subscription nodes").accessible_expanded(),
+            Some(true)
+        );
+        assert_eq!(
+            labeled(&app, "Shared name").accessible_checked(),
+            Some(true)
+        );
+        manual.invoke_accessible_default_action();
+        let choices = ElementQuery::from_root(&app)
+            .match_accessible_label("Shared name")
+            .find_all();
+        assert_eq!(choices.len(), 2);
+        assert_eq!(
+            labeled(&app, "Subscription nodes").accessible_expanded(),
+            Some(true)
+        );
+        choices
+            .into_iter()
+            .find(|choice| choice.accessible_checked() == Some(false))
+            .unwrap()
+            .invoke_accessible_default_action();
+        assert!(saved.get());
+        assert_eq!(trigger.accessible_expanded(), Some(false));
+    }
+
+    #[test]
+    fn dns_workspace_row_switch_requests_the_published_state_and_keeps_edit_separate() {
+        use slint::{Model, ModelRc, VecModel};
+
+        let app = set_up(2, 900);
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Dns);
+        app.set_routing_dns_workspace(DnsWorkspace::Servers);
+        app.set_routing_dns_editor_enabled(true);
+        app.set_routing_entity_editor_enabled(true);
+        app.set_routing_writes_enabled(true);
+        app.set_routing_dns_labels(ModelRc::new(VecModel::from(vec![
+            "Rules".into(),
+            "Servers".into(),
+            "Groups".into(),
+        ])));
+        app.set_routing_dns_edit_label("Edit".into());
+        app.set_routing_pages(RoutingPages {
+            saved_revision: "8".into(),
+            saved_version: "config".into(),
+            staged_revision: "3".into(),
+            dns_servers: PageData {
+                status: PageStatus::Ready,
+                rows: ModelRc::new(VecModel::from(vec![
+                    PageRow {
+                        id: "built-in".into(),
+                        title: "Built-in".into(),
+                        checked: true,
+                        ..Default::default()
+                    },
+                    PageRow {
+                        id: "custom".into(),
+                        title: "Custom".into(),
+                        action: "Toggle".into(),
+                        checked: true,
+                        ..Default::default()
+                    },
+                ])),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let writes = Rc::new(Cell::new(0));
+        let seen = writes.clone();
+        app.on_save_routing_entity(move |draft| {
+            assert_eq!(draft.kind, RoutingEntityKind::DnsServer);
+            assert_eq!(draft.id, "custom");
+            assert_eq!(draft.saved_revision, "8");
+            assert_eq!(draft.saved_version, "config");
+            assert_eq!(draft.row_stage_revision, "3");
+            let field = draft.fields.row_data(0).unwrap();
+            assert_eq!(field.id, "expectedEnabled");
+            assert!(field.checked);
+            seen.set(seen.get() + 1);
+        });
+        let edits = Rc::new(Cell::new(0));
+        let seen = edits.clone();
+        app.on_open_routing_entity(move |kind, id| {
+            assert_eq!(kind, RoutingEntityKind::DnsServer);
+            assert_eq!(id, "custom");
+            seen.set(seen.get() + 1);
+        });
+        ElementQuery::from_root(&app)
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::Switch)
+            .match_accessible_label("Built-in")
+            .find_first()
+            .expect("protected DNS switch")
+            .mock_single_click(PointerEventButton::Left);
+        assert_eq!(writes.get(), 0);
+        labeled(&app, "Toggle Custom").mock_single_click(PointerEventButton::Left);
+        assert_eq!(writes.get(), 1);
+        assert_eq!(edits.get(), 0);
+        app.set_routing_edit_busy(true);
+        labeled(&app, "Toggle Custom").mock_single_click(PointerEventButton::Left);
+        assert_eq!(writes.get(), 1);
+        app.set_routing_edit_busy(false);
+        labeled(&app, "Edit Custom").mock_single_click(PointerEventButton::Left);
+        assert_eq!(edits.get(), 1);
+        assert_eq!(writes.get(), 1);
+    }
+
+    #[test]
+    fn routing_save_receives_the_typed_draft_and_a_failed_save_keeps_it_until_cancel() {
+        use slint::Model;
+        let app = set_up(1, 1060);
+        open_scene_editor(&app);
+        ElementQuery::from_root(&app)
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::TextInput)
+            .match_accessible_label("Scene name")
+            .find_first()
+            .expect("network scene name field")
+            .mock_single_click(PointerEventButton::Left);
+        let keys: [slint::SharedString; 2] = [Key::End.into(), "!".into()];
+        for text in keys {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text });
+        }
+        let typed = app
+            .get_routing_entity_draft()
+            .fields
+            .row_data(0)
+            .unwrap()
+            .text;
+        assert_eq!(typed, "Office!");
+
+        let received = Rc::new(Cell::new(0));
+        let seen = received.clone();
+        let view = app.as_weak();
+        app.on_save_routing_entity(move |draft| {
+            assert_eq!(draft.kind, RoutingEntityKind::Network);
+            assert_eq!(draft.id, "office-profile");
+            assert_eq!(draft.saved_revision, "8");
+            assert_eq!(draft.saved_version, "base");
+            assert_eq!(draft.fields.row_data(0).unwrap().text, "Office!");
+            seen.set(seen.get() + 1);
+            view.unwrap().set_routing_edit_busy(true);
+        });
+
+        labeled(&app, "Save").mock_single_click(PointerEventButton::Left);
+        assert_eq!(received.get(), 1);
+        labeled(&app, "Save").invoke_accessible_default_action();
+        assert_eq!(received.get(), 1, "a pending save cannot issue a duplicate");
+        app.set_action_feedback("The network scene changed.".into());
+        app.set_routing_edit_busy(false);
+        assert!(labeled(&app, "The network scene changed.").size().height > 0.0);
+        assert!(app.get_routing_entity_draft().open);
+        assert_eq!(
+            app.get_routing_entity_draft()
+                .fields
+                .row_data(0)
+                .unwrap()
+                .text,
+            typed
+        );
+
+        labeled(&app, "Cancel").mock_single_click(PointerEventButton::Left);
+        assert!(!app.get_routing_entity_draft().open);
+        assert!(app.get_action_feedback().is_empty());
+        assert_eq!(received.get(), 1);
+    }
+
+    #[test]
+    fn short_network_scene_editor_scrolls_to_save() {
+        use i_slint_backend_testing::AccessibleRole;
+        use slint::{Model, ModelRc, VecModel};
+
+        let app = set_up(1, 390);
+        app.window().set_size(PhysicalSize::new(390, 260));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        open_scene_editor(&app);
+        let mut draft = app.get_routing_entity_draft();
+        draft.fields = ModelRc::new(VecModel::from(vec![
+            draft.fields.row_data(0).unwrap(),
+            RoutingEntityField {
+                id: "ssids".into(),
+                label: "Wi-Fi names".into(),
+                kind: RoutingFieldKind::Lines,
+                text: "office".into(),
+                visibility_field: -1,
+                ..Default::default()
+            },
+        ]));
+        app.set_routing_entity_draft(draft);
+        app.set_routing_wifi(RoutingWifiModel {
+            refresh_label: "Refresh Wi-Fi list".into(),
+            permission_label: "Grant permission".into(),
+            settings_label: "Open Settings".into(),
+            ..Default::default()
+        });
+
+        let received = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let captured = received.clone();
+        app.on_save_routing_entity(move |draft| {
+            captured.borrow_mut().push(draft.id.to_string());
+        });
+        let save = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::Button)
+                .match_accessible_label("Save")
+                .find_first()
+        };
+        assert!(save().is_none());
+        let name_field = ElementQuery::from_root(&app)
+            .match_accessible_role(AccessibleRole::TextInput)
+            .match_accessible_label("Scene name")
+            .find_first()
+            .expect("network scene name field");
+        let position = name_field.absolute_position();
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(position.x - 4.0, position.y + 8.0),
+            delta_x: 0.0,
+            delta_y: -620.0,
+        });
+        save()
+            .expect("save should be visible after scrolling")
+            .mock_single_click(PointerEventButton::Left);
+        assert_eq!(*received.borrow(), ["office-profile"]);
+    }
+
+    #[test]
+    fn scene_overlap_warning_tracks_the_live_ssid_and_enabled_switch() {
+        use i_slint_backend_testing::AccessibleRole;
+        use slint::{Model, ModelRc, VecModel};
+
+        let app = set_up(1, 390);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        app.on_routing_scene_overlap(|_, enabled, names| {
+            if enabled && names == "Lab" {
+                "Lab is shared".into()
+            } else {
+                "".into()
+            }
+        });
+        open_scene_editor(&app);
+        let mut draft = app.get_routing_entity_draft();
+        draft.fields = ModelRc::new(VecModel::from(vec![
+            draft.fields.row_data(0).unwrap(),
+            RoutingEntityField {
+                id: "ssids".into(),
+                label: "Wi-Fi names".into(),
+                kind: RoutingFieldKind::Lines,
+                visibility_field: -1,
+                ..Default::default()
+            },
+            RoutingEntityField {
+                id: "enabled".into(),
+                label: "Enabled".into(),
+                kind: RoutingFieldKind::Toggle,
+                checked: true,
+                visibility_field: -1,
+                ..Default::default()
+            },
+        ]));
+        app.set_routing_entity_draft(draft);
+        let warning = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label("Lab is shared")
+                .find_first()
+                .is_some()
+        };
+        let edit = |value| {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::TextInput)
+                .match_accessible_label("Wi-Fi names")
+                .find_first()
+                .unwrap()
+                .set_accessible_value(value)
+        };
+
+        assert!(!warning());
+        edit("Lab");
+        assert!(warning());
+        edit("lab");
+        assert!(!warning());
+        edit("Lab");
+        labeled(&app, "Enabled").invoke_accessible_default_action();
+        assert!(!warning());
+    }
+
+    #[test]
+    fn scene_list_permission_is_explicit_and_hides_under_the_editor() {
+        let app = set_up(1, 390);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        app.set_routing_wifi_visible(true);
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Networks);
+        let mut pages = app.get_routing_pages();
+        pages.saved_revision = "8".into();
+        app.set_routing_pages(pages);
+        let mut permission = RoutingSceneWifiPermission {
+            saved_revision: "7".into(),
+            message: "Location permission is required".into(),
+            permission_label: "Grant location access".into(),
+            ..Default::default()
+        };
+        app.set_routing_scene_wifi_permission(permission.clone());
+        assert!(!app.get_routing_scene_wifi_notice_visible());
+
+        let actions = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let received = actions.clone();
+        app.on_routing_scene_wifi_requested(move |action| received.borrow_mut().push(action));
+        permission.saved_revision = "8".into();
+        app.set_routing_scene_wifi_permission(permission);
+        assert!(app.get_routing_scene_wifi_notice_visible());
+        assert!(actions.borrow().is_empty());
+        labeled(&app, "Grant location access").invoke_accessible_default_action();
+        assert_eq!(&*actions.borrow(), &[RoutingWifiAction::Permission]);
+
+        open_scene_editor(&app);
+        assert!(!app.get_routing_scene_wifi_notice_visible());
+    }
+
+    #[test]
+    fn rtl_mobile_entity_close_confirms_the_current_form_and_can_keep_its_draft() {
+        use i_slint_backend_testing::AccessibleRole;
+        use slint::{Model, ModelRc, VecModel};
+
+        let app = set_up(4, 390);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        open_scene_editor(&app);
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            cancel: "Cancel".into(),
+            discard_title: "Discard changes?".into(),
+            discard_message: "Unsaved changes will be lost.".into(),
+            discard: "Discard".into(),
+            ..app.get_routing_rule_copy()
+        });
+        app.on_save_routing_entity(|_| panic!("closing an unsubmitted form cannot save"));
+        app.on_delete_routing_entity(|_| {
+            panic!("discarding a draft cannot delete the saved entity")
+        });
+        let confirmation_count = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::Groupbox)
+                .match_accessible_label("Discard changes?")
+                .find_all()
+                .len()
+        };
+        app.on_routing_entity_dirty(|draft| {
+            draft
+                .fields
+                .row_data(0)
+                .is_some_and(|field| !field.text.trim().is_empty())
+        });
+        for (kind, section, mobile) in [
+            (RoutingEntityKind::Network, RoutingSection::Networks, true),
+            (RoutingEntityKind::DnsServer, RoutingSection::Dns, true),
+            (RoutingEntityKind::DnsGroup, RoutingSection::Dns, true),
+            (
+                RoutingEntityKind::Application,
+                RoutingSection::Applications,
+                true,
+            ),
+            (
+                RoutingEntityKind::Resource,
+                RoutingSection::Resources,
+                false,
+            ),
+        ] {
+            app.set_viewport(ApplicationViewport {
+                mobile,
+                ..Default::default()
+            });
+            app.set_routing_section(section);
+            app.set_routing_entity_draft(RoutingEntityDraft {
+                open: true,
+                kind,
+                title: "Edit entity".into(),
+                fields: ModelRc::new(VecModel::from(vec![RoutingEntityField {
+                    id: "name".into(),
+                    label: "Entity name".into(),
+                    kind: RoutingFieldKind::Text,
+                    visibility_field: -1,
+                    ..Default::default()
+                }])),
+                ..Default::default()
+            });
+            assert_eq!(app.get_routing_entity_edge_back_allowed(), mobile);
+            ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::TextInput)
+                .match_accessible_label("Entity name")
+                .find_first()
+                .unwrap()
+                .set_accessible_value("Kept draft");
+            let draft_name = || {
+                app.get_routing_entity_draft()
+                    .fields
+                    .row_data(0)
+                    .unwrap()
+                    .text
+            };
+            assert_eq!(draft_name(), "Kept draft");
+            app.set_routing_edit_busy(true);
+            assert!(app.invoke_application_back());
+            assert_eq!(confirmation_count(), 0);
+            assert_eq!(draft_name(), "Kept draft");
+            app.set_routing_edit_busy(false);
+            assert!(app.invoke_request_routing_entity_close());
+            assert_eq!(confirmation_count(), 1);
+            assert!(!app.get_routing_entity_edge_back_allowed());
+
+            labeled(&app, "Cancel").invoke_accessible_default_action();
+            assert_eq!(confirmation_count(), 0);
+            assert_eq!(draft_name(), "Kept draft");
+            assert_eq!(app.get_routing_entity_edge_back_allowed(), mobile);
+
+            labeled(&app, "Cancel").invoke_accessible_default_action();
+            assert_eq!(confirmation_count(), 1);
+            labeled(&app, "Discard").invoke_accessible_default_action();
+            assert!(!app.get_routing_entity_draft().open);
+            assert!(!app.get_routing_entity_edge_back_allowed());
+            assert!(!app.invoke_request_routing_entity_close());
+            assert_eq!(app.get_page(), ApplicationPage::Routing);
+            assert_eq!(app.get_routing_section(), section);
+        }
+    }
+
+    #[test]
+    fn folded_network_scene_keeps_one_editor_and_blocks_the_background() {
+        use i_slint_backend_testing::{testing_backend::mock_elapsed_time, AccessibleRole};
+        use i_slint_core::{
+            accessibility::AccessibleStringProperty, item_tree::ParentItemTraversalMode,
+            window::WindowInner,
+        };
+        use slint::{Model, ModelRc, VecModel};
+
+        let app = set_up(1, 860);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        open_scene_editor(&app);
+        app.set_routing_pages(RoutingPages {
+            networks: PageData {
+                status: PageStatus::Ready,
+                rows: ModelRc::new(VecModel::from(vec![PageRow {
+                    id: "office-profile".into(),
+                    title: "Published Office".into(),
+                    ..Default::default()
+                }])),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let scene_inputs = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::TextInput)
+                .match_accessible_label("Scene name")
+                .find_all()
+        };
+        let scene_input = || {
+            let mut inputs = scene_inputs();
+            assert_eq!(inputs.len(), 1);
+            inputs.pop().unwrap()
+        };
+        let inline_x = scene_input().absolute_position().x;
+        app.set_network_card_pane(ChromeBox {
+            x: 440.,
+            y: 0.,
+            w: 420.,
+            h: 515.,
+        });
+        mock_elapsed_time(0);
+        assert!(app.get_network_scene_card_open());
+        let card_at = scene_input().absolute_position();
+        assert!(card_at.x >= 440.);
+        assert!(scene_input().size().width + card_at.x <= 860.);
+        labeled(&app, "Published Office");
+        labeled(&app, "Routing").mock_single_click(PointerEventButton::Left);
+        assert_eq!(app.get_routing_section(), RoutingSection::Networks);
+
+        let save = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::Button)
+                .match_accessible_label("Save")
+                .find_first()
+        };
+        assert!(save().is_some());
+        app.set_external_network_card_actions(true);
+        assert!(save().is_none());
+        for key in std::iter::repeat_n(Key::Tab, 5).chain(std::iter::repeat_n(Key::Backtab, 5)) {
+            let text: slint::SharedString = key.into();
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text });
+            let mut focus = WindowInner::from_pub(app.window())
+                .focus_item
+                .borrow()
+                .upgrade();
+            while focus.as_ref().is_some_and(|item| {
+                item.accessible_string_property(AccessibleStringProperty::Id)
+                    .as_deref()
+                    != Some("polaris.routing-entity")
+            }) {
+                focus =
+                    focus.and_then(|item| item.parent_item(ParentItemTraversalMode::StopAtPopups));
+            }
+            assert!(
+                focus.is_some(),
+                "keyboard focus left the active network scene"
+            );
+        }
+
+        scene_input().set_accessible_value("Office fold edit");
+        let draft = app
+            .get_routing_entity_draft()
+            .fields
+            .row_data(0)
+            .unwrap()
+            .text;
+        assert_eq!(draft, "Office fold edit");
+        // A floating keyboard can cover the whole pane while the rest of
+        // the routing workspace and the same draft remain available.
+        app.set_mobile_keyboard_occlusion(app.get_network_card_pane());
+        mock_elapsed_time(0);
+        assert!(!app.get_network_scene_card_open());
+        assert!(save().is_some());
+        assert_eq!(scene_input().absolute_position().x, inline_x);
+        app.set_mobile_keyboard_occlusion(ChromeBox::default());
+        mock_elapsed_time(0);
+        assert!(app.get_network_scene_card_open());
+        assert!(save().is_none());
+        assert_eq!(scene_input().absolute_position().x, card_at.x);
+        app.set_network_card_pane(ChromeBox::default());
+        mock_elapsed_time(0);
+        assert!(!app.get_network_scene_card_open());
+        assert_eq!(scene_input().absolute_position().x, inline_x);
+        assert_eq!(
+            app.get_routing_entity_draft()
+                .fields
+                .row_data(0)
+                .unwrap()
+                .text,
+            draft
+        );
+        assert!(save().is_some());
+    }
+
+    #[test]
+    fn routing_delete_displays_references_before_emitting_the_selected_identity() {
+        let app = set_up(1, 1060);
+        open_scene_editor(&app);
+        let requests = Rc::new(Cell::new(0));
+        let seen = requests.clone();
+        app.on_delete_routing_entity(move |draft| {
+            assert_eq!(draft.id, "office-profile");
+            assert_eq!(draft.saved_revision, "8");
+            seen.set(seen.get() + 1);
+        });
+        let reference_notice = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label("Two rules use this network scene.")
+                .find_first()
+        };
+        assert!(reference_notice().is_none());
+        labeled(&app, "Delete").mock_single_click(PointerEventButton::Left);
+        assert_eq!(requests.get(), 0);
+        assert!(reference_notice().unwrap().size().height > 0.0);
+        let confirmation = labeled(&app, "Confirm delete?");
+        assert!(confirmation.size().height > 0.0);
+        confirmation.invoke_accessible_default_action();
+        assert_eq!(requests.get(), 1);
+    }
+
+    #[test]
+    fn a_rule_keeps_its_draft_when_an_inline_scene_is_cancelled_or_selected() {
+        use i_slint_backend_testing::{testing_backend::mock_elapsed_time, AccessibleRole};
+        use slint::{ModelRc, VecModel};
+
+        let app = set_up(1, 412);
+        app.window().set_size(PhysicalSize::new(412, 900));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Traffic);
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            network: "Network Profile".into(),
+            save: "Save rule".into(),
+            cancel: "Cancel".into(),
+            discard_title: "Discard rule changes?".into(),
+            discard: "Discard".into(),
+            ..Default::default()
+        });
+        app.set_routing_rule_guide(RoutingRuleGuide {
+            new_profile: "New Profile…".into(),
+            ..Default::default()
+        });
+        let profiles = || RoutingChoices {
+            ids: ModelRc::new(VecModel::from(vec!["".into(), "before".into()])),
+            labels: ModelRc::new(VecModel::from(vec!["Any network".into(), "Before".into()])),
+        };
+        app.set_routing_rule_draft(RoutingRuleDraft {
+            open: true,
+            section: RoutingSection::Traffic,
+            name: "Unsubmitted rule".into(),
+            profile: 1,
+            profiles: profiles(),
+            dns_answer: "Unsubmitted record".into(),
+            ..Default::default()
+        });
+        let window = app.as_weak();
+        app.on_open_routing_entity(move |kind, id| {
+            assert_eq!(kind, RoutingEntityKind::Network);
+            assert!(id.is_empty());
+            window
+                .unwrap()
+                .set_routing_entity_draft(RoutingEntityDraft {
+                    open: true,
+                    kind,
+                    title: "New scene form".into(),
+                    confirm_label: "Save scene".into(),
+                    ..Default::default()
+                });
+        });
+        let selected = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::Combobox)
+                .match_accessible_label("Network Profile")
+                .find_first()
+                .unwrap()
+                .accessible_value()
+                .unwrap()
+        };
+        assert_eq!(selected(), "Before");
+        labeled(&app, "New Profile…").invoke_accessible_default_action();
+        assert!(app.get_routing_entity_draft().open);
+        labeled(&app, "Cancel").invoke_accessible_default_action();
+        assert!(!app.get_routing_entity_draft().open);
+        assert_eq!(selected(), "Before");
+
+        labeled(&app, "New Profile…").invoke_accessible_default_action();
+        let window = app.as_weak();
+        app.on_save_routing_entity(move |_| {
+            let app = window.unwrap();
+            let mut draft = app.get_routing_rule_draft();
+            draft.profiles = RoutingChoices {
+                ids: ModelRc::new(VecModel::from(vec![
+                    "".into(),
+                    "before".into(),
+                    "new".into(),
+                ])),
+                labels: ModelRc::new(VecModel::from(vec![
+                    "Any network".into(),
+                    "Before".into(),
+                    "New scene".into(),
+                ])),
+            };
+            draft.profile = 2;
+            app.set_routing_rule_draft(draft);
+            app.set_routing_entity_draft(Default::default());
+        });
+        labeled(&app, "Save scene").invoke_accessible_default_action();
+        assert_eq!(selected(), "New scene");
+        let draft = app.get_routing_rule_draft();
+        assert!(draft.open);
+        assert_eq!(draft.name, "Unsubmitted rule");
+        assert_eq!(draft.dns_answer, "Unsubmitted record");
+
+        app.on_routing_rule_dirty(|draft| draft.profile == 2);
+        let window = app.as_weak();
+        app.on_routing_picker_requested(move |action, _| {
+            let app = window.unwrap();
+            match action {
+                RoutingPickerAction::Close => app.set_routing_picker(Default::default()),
+                RoutingPickerAction::OpenResourcePage => {
+                    app.invoke_open_routing_resources_from_picker()
+                }
+                _ => panic!("unexpected picker action"),
+            }
+        });
+        let picker = || RoutingPickerData {
+            ticket: "rule-picker".into(),
+            target: "rule:0".into(),
+            title: "Select rule resources".into(),
+            close_label: "Close picker".into(),
+            resources_page_link: true,
+            resources_page_label: "Browse resources".into(),
+            ..Default::default()
+        };
+        app.set_routing_picker(picker());
+        mock_elapsed_time(0);
+        let escape = || {
+            let text: slint::SharedString = Key::Escape.into();
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text });
+        };
+        escape();
+        assert!(app.get_routing_picker().ticket.is_empty());
+        assert_eq!(selected(), "New scene");
+        mock_elapsed_time(0);
+        escape();
+        labeled(&app, "Discard rule changes?");
+        assert!(app.invoke_application_back());
+        assert_eq!(selected(), "New scene");
+        app.set_routing_picker(picker());
+        labeled(&app, "Browse resources").invoke_accessible_default_action();
+        labeled(&app, "Discard rule changes?");
+        labeled(&app, "Discard").invoke_accessible_default_action();
+        assert!(!app.get_routing_rule_draft().open);
+        assert_eq!(app.get_routing_section(), RoutingSection::Resources);
+    }
+
+    #[test]
+    fn removing_the_selected_rule_anchor_blocks_save_and_keeps_the_draft() {
+        use slint::{Model, ModelRc, VecModel};
+
+        let app = set_up(2, 1060);
+        app.window().set_size(PhysicalSize::new(1060, 900));
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Traffic);
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            save: "Save".into(),
+            cancel: "Cancel".into(),
+            placement: "Insert position".into(),
+            placement_stale: "Choose a remaining rule".into(),
+            ..Default::default()
+        });
+        app.on_routing_placement_stale(|page, placement| {
+            placement == "before:anchor" && page.rows.row_count() == 0
+        });
+        let anchor = PageRow {
+            id: "anchor".into(),
+            ..Default::default()
+        };
+        let ready = |rows| PageData {
+            status: PageStatus::Ready,
+            rows: ModelRc::new(VecModel::from(rows)),
+            ..Default::default()
+        };
+        app.set_routing_pages(RoutingPages {
+            traffic: ready(vec![anchor.clone()]),
+            dns: ready(vec![anchor.clone()]),
+            ..Default::default()
+        });
+        app.set_routing_rule_draft(RoutingRuleDraft {
+            open: true,
+            section: RoutingSection::Traffic,
+            name: "Existing draft name".into(),
+            placement: 1,
+            positions: RoutingChoices {
+                ids: ModelRc::new(VecModel::from(vec!["".into(), "before:anchor".into()])),
+                labels: ModelRc::new(VecModel::from(vec![
+                    "Default".into(),
+                    "Before anchor".into(),
+                ])),
+            },
+            ..Default::default()
+        });
+        let requested = Rc::new(Cell::new(0));
+        let requests = requested.clone();
+        app.on_save_routing_rule(move |_| requests.set(requests.get() + 1));
+        labeled(&app, "Save").invoke_accessible_default_action();
+        assert_eq!(requested.get(), 1);
+
+        app.set_routing_pages(RoutingPages {
+            traffic: ready(Vec::new()),
+            dns: ready(vec![anchor]),
+            ..Default::default()
+        });
+        labeled(&app, "Choose a remaining rule");
+        let save = labeled(&app, "Save");
+        assert_eq!(save.accessible_enabled(), Some(false));
+        save.invoke_accessible_default_action();
+        assert_eq!(requested.get(), 1);
+        assert_eq!(app.get_routing_rule_draft().name, "Existing draft name");
+        assert_eq!(app.get_routing_rule_draft().placement, 1);
+
+        let window = app.as_weak();
+        app.on_routing_placement_reselected(move || {
+            let app = window.unwrap();
+            let mut draft = app.get_routing_rule_draft();
+            draft.staged_revision = "2".into();
+            app.set_routing_rule_draft(draft);
+        });
+        // Finish the editor's initial focus change before opening the popup.
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let position = ElementQuery::from_root(&app)
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::Combobox)
+            .match_accessible_label("Insert position")
+            .find_first()
+            .unwrap();
+        position.invoke_accessible_expand_action();
+        assert_eq!(position.accessible_expanded(), Some(true));
+        for key in [Key::UpArrow, Key::Return] {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        }
+        let draft = app.get_routing_rule_draft();
+        assert_eq!(draft.name, "Existing draft name");
+        assert_eq!(draft.placement, 0);
+        assert_eq!(draft.staged_revision, "2");
+        labeled(&app, "Save").invoke_accessible_default_action();
+        assert_eq!(requested.get(), 2);
+        labeled(&app, "Cancel").invoke_accessible_default_action();
+        assert!(!app.get_routing_rule_draft().open);
+    }
+
+    #[test]
+    fn rule_matching_debounces_input_and_preserves_the_manual_request() {
+        use i_slint_backend_testing::{testing_backend::mock_elapsed_time, AccessibleRole};
+
+        let app = set_up(2, 1060);
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Traffic);
+        app.set_routing_rule_draft(RoutingRuleDraft {
+            open: true,
+            ..Default::default()
+        });
+        app.set_routing_rule_guide(RoutingRuleGuide {
+            test_label: "Check match".into(),
+            ..Default::default()
+        });
+        let requests = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let collected = requests.clone();
+        let weak = app.as_weak();
+        app.on_routing_rule_test_requested(move || {
+            collected
+                .borrow_mut()
+                .push(weak.unwrap().get_routing_rule_test_input().to_string());
+        });
+
+        app.set_routing_rule_test_input("first.example".into());
+        mock_elapsed_time(0);
+        mock_elapsed_time(150);
+        app.set_routing_rule_test_input("second.example".into());
+        mock_elapsed_time(0);
+        mock_elapsed_time(199);
+        assert!(requests.borrow().is_empty());
+        mock_elapsed_time(1);
+        assert_eq!(*requests.borrow(), ["second.example"]);
+
+        app.set_routing_rule_test_input("manual.example".into());
+        mock_elapsed_time(0);
+        ElementQuery::from_root(&app)
+            .match_accessible_role(AccessibleRole::Button)
+            .match_accessible_label("Check match")
+            .find_first()
+            .unwrap()
+            .invoke_accessible_default_action();
+        mock_elapsed_time(200);
+        assert_eq!(*requests.borrow(), ["second.example", "manual.example"]);
+
+        app.set_routing_rule_test_input("discarded.example".into());
+        mock_elapsed_time(0);
+        app.set_page(ApplicationPage::Home);
+        mock_elapsed_time(200);
+        assert_eq!(requests.borrow().len(), 2);
+    }
+
+    #[test]
+    fn rule_editor_opens_local_resource_choices_for_all_three_types() {
+        use slint::{ModelRc, VecModel};
+
+        let app = set_up(2, 1060);
+        // The testing tree omits controls clipped below the dashboard viewport.
+        app.window().set_size(PhysicalSize::new(1060, 1440));
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Traffic);
+        app.set_routing_sets_picker_label("Choose saved resources".into());
+        app.set_routing_rule_draft(RoutingRuleDraft {
+            open: true,
+            section: RoutingSection::Traffic,
+            condition_types: RoutingChoices {
+                ids: ModelRc::new(VecModel::from(vec![
+                    "domain".into(),
+                    "geosite".into(),
+                    "geoip".into(),
+                    "ruleSet".into(),
+                ])),
+                labels: ModelRc::new(VecModel::from(vec![
+                    "Domain".into(),
+                    "Geosite".into(),
+                    "GeoIP".into(),
+                    "Rule Set".into(),
+                ])),
+            },
+            conditions: ModelRc::new(VecModel::from(
+                (0..4)
+                    .map(|kind| RoutingConditionDraft {
+                        kind,
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>(),
+            )),
+            ..Default::default()
+        });
+        let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let observed = events.clone();
+        app.on_routing_picker_requested(move |action, index| {
+            observed.borrow_mut().push((action, index.to_string()));
+        });
+        let options = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label("Choose saved resources")
+                .find_all()
+        };
+        let all = options();
+        assert_eq!(all.len(), 3);
+        for option in all {
+            option.invoke_accessible_default_action();
+        }
+        assert_eq!(
+            *events.borrow(),
+            ["rule:1", "rule:2", "rule:3"]
+                .map(|target| (RoutingPickerAction::OpenSets, target.to_owned()))
+        );
+
+        app.window().set_size(PhysicalSize::new(1060, 1050));
+        let before_scroll = options();
+        assert!(before_scroll.len() < 3);
+        let first_visible = before_scroll
+            .first()
+            .expect("expected a resource picker before scrolling")
+            .absolute_position();
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(first_visible.x + 20.0, first_visible.y + 10.0),
+            delta_x: 0.0,
+            delta_y: -620.0,
+        });
+        let rule_set = options()
+            .pop()
+            .expect("expected a resource picker after scrolling");
+        events.borrow_mut().clear();
+        rule_set.invoke_accessible_default_action();
+        assert_eq!(
+            *events.borrow(),
+            [(RoutingPickerAction::OpenSets, "rule:3".to_owned())]
+        );
+    }
+
+    #[test]
+    fn resource_source_filter_and_update_settings_use_the_shared_pages() {
+        use slint::{ModelRc, VecModel};
+
+        let app = set_up(2, 390);
+        app.window().set_size(PhysicalSize::new(390, 850));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        app.set_settings_enabled(true);
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Resources);
+        app.set_routing_resource_source_labels(ModelRc::new(VecModel::from(vec![
+            "All resource sources".into(),
+            "Built-in resources".into(),
+            "External resources".into(),
+        ])));
+        app.set_routing_resource_settings_label("Resource update settings".into());
+        app.set_subscription_settings(SubscriptionSettingsModel {
+            available: true,
+            title: "Shared update settings".into(),
+            rule_status: "Automatic update every 48 hours".into(),
+            ..Default::default()
+        });
+        let builtin = PageRow {
+            title: "Bundled sample".into(),
+            ..Default::default()
+        };
+        let external = PageRow {
+            title: "External sample".into(),
+            ..Default::default()
+        };
+        let list = |rows| PageData {
+            status: PageStatus::Ready,
+            rows: ModelRc::new(VecModel::from(rows)),
+            ..Default::default()
+        };
+        app.set_routing_pages(RoutingPages {
+            resources: list(vec![builtin.clone(), external.clone()]),
+            resources_builtin: list(vec![builtin]),
+            resources_external: list(vec![external]),
+            ..Default::default()
+        });
+
+        labeled(&app, "External resources").invoke_accessible_default_action();
+        labeled(&app, "External sample");
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Bundled sample")
+            .find_first()
+            .is_none());
+        labeled(&app, "Built-in resources").invoke_accessible_default_action();
+        labeled(&app, "Bundled sample");
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("External sample")
+            .find_first()
+            .is_none());
+        labeled(&app, "Automatic update every 48 hours");
+        labeled(&app, "Resource update settings").invoke_accessible_default_action();
+        assert_eq!(app.get_page(), ApplicationPage::Update);
+        labeled(&app, "Shared update settings");
+    }
+
+    #[test]
+    fn rule_library_blocks_owned_items_and_offers_cancel_for_a_live_transfer() {
+        let app = set_up(1, 390);
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Resources);
+        let rows = slint::ModelRc::new(slint::VecModel::from(vec![
+            RoutingPickerRow {
+                id: "geosite-bundled".into(),
+                label: "Already bundled".into(),
+                checked: true,
+                ..Default::default()
+            },
+            RoutingPickerRow {
+                id: "geoip-available".into(),
+                label: "Available item".into(),
+                available: true,
+                ..Default::default()
+            },
+        ]));
+        let mut picker = RoutingPickerData {
+            ticket: "library-one".into(),
+            target: "resource-catalog".into(),
+            title: "Resource Library".into(),
+            commit_label: "Download".into(),
+            close_label: "Close library".into(),
+            cancel_label: "Cancel transfer".into(),
+            rows: rows.clone(),
+            visible_rows: rows,
+            ..Default::default()
+        };
+        app.set_routing_picker(picker.clone());
+        let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let requests = seen.clone();
+        app.on_routing_picker_requested(move |action, id| {
+            requests.borrow_mut().push((action, id.to_string()));
+        });
+
+        labeled(&app, "✓  Already bundled").invoke_accessible_default_action();
+        labeled(&app, "Download").invoke_accessible_default_action();
+        assert!(seen.borrow().is_empty());
+        labeled(&app, "Available item").invoke_accessible_default_action();
+        assert_eq!(
+            &*seen.borrow(),
+            &[(RoutingPickerAction::Toggle, "geoip-available".into())]
+        );
+
+        picker.busy = true;
+        picker.transfer = true;
+        picker.can_cancel = true;
+        picker.progress_id = "geoip-available".into();
+        app.set_routing_picker(picker);
+        labeled(&app, "Available item").invoke_accessible_default_action();
+        labeled(&app, "Close library").invoke_accessible_default_action();
+        assert_eq!(seen.borrow().len(), 1);
+        labeled(&app, "Cancel transfer").invoke_accessible_default_action();
+        assert_eq!(
+            seen.borrow().get(1),
+            Some(&(RoutingPickerAction::CancelDownload, String::new()))
+        );
+    }
+
+    #[test]
+    fn icon_gallery_requests_only_visible_rows_until_dismissed() {
+        use slint::{ModelRc, VecModel};
+        use std::time::Duration;
+
+        let app = set_up(1, 390);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Applications);
+        app.set_routing_entity_draft(RoutingEntityDraft {
+            open: true,
+            kind: RoutingEntityKind::Application,
+            ..Default::default()
+        });
+        app.set_routing_icon_gallery_visible(true);
+
+        let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let requests = seen.clone();
+        app.on_routing_icon_window(move |ticket, first, end| {
+            requests.borrow_mut().push((ticket.to_string(), first, end));
+        });
+        let advance = || {
+            i_slint_backend_testing::mock_elapsed_time(Duration::ZERO);
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(90));
+        };
+        advance();
+        assert!(seen.borrow().iter().all(|(ticket, _, _)| ticket.is_empty()));
+
+        let rows = ModelRc::new(VecModel::from(
+            (0..25)
+                .map(|index| RoutingPickerRow {
+                    id: format!("icon-{index}").into(),
+                    label: format!("Gallery icon {index}").into(),
+                    available: true,
+                    thumbnail: true,
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>(),
+        ));
+        app.set_routing_picker(RoutingPickerData {
+            ticket: "gallery".into(),
+            title: "Online icons".into(),
+            placeholder: "Search icons".into(),
+            close_label: "Close gallery".into(),
+            visible_rows: rows,
+            thumbnail_gallery: true,
+            ..Default::default()
+        });
+        let position = labeled(&app, "Gallery icon 0").absolute_position();
+        advance();
+        assert!(matches!(seen.borrow().last(), Some((ticket, 0, end))
+            if ticket == "gallery" && (1..=6).contains(end)));
+
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(position.x + 8.0, position.y + 8.0),
+            delta_x: 0.0,
+            delta_y: -126.0,
+        });
+        advance();
+        assert!(matches!(seen.borrow().last(), Some((ticket, first, end))
+            if ticket == "gallery" && *first > 0 && *end - *first <= 6));
+
+        app.set_routing_picker(RoutingPickerData::default());
+        advance();
+        assert!(matches!(seen.borrow().last(), Some((ticket, 0, 0)) if ticket.is_empty()));
+    }
+
+    #[test]
+    fn desktop_logs_report_capacity_from_the_resized_viewport() {
+        let app = set_up(1, 900);
+        app.set_connection_activity_enabled(true);
+        app.set_page(ApplicationPage::Logs);
+        app.set_logs(PageData {
+            status: PageStatus::Ready,
+            rows: slint::ModelRc::new(slint::VecModel::from(
+                (0..60)
+                    .map(|n| PageRow {
+                        id: n.to_string().into(),
+                        title: format!("Log {n}").into(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>(),
+            )),
+            ..Default::default()
+        });
+        app.set_activity_paging(ActivityPaging {
+            log_controls_available: true,
+            log_paused: true,
+            log_redacted: true,
+            log_redact_label: "Redact".into(),
+            ..Default::default()
+        });
+        let request = Rc::new(Cell::new(None));
+        let sent = request.clone();
+        app.on_activity_operation_requested(move |op| sent.set(Some(op)));
+        labeled(&app, "Redact").invoke_accessible_default_action();
+        assert_eq!(request.get(), Some(ActivityOperation::ToggleLogRedaction));
+        assert!(
+            app.get_activity_paging().log_redacted,
+            "only the saved preference changes the view"
+        );
+        let measure = |height| {
+            app.window().set_size(PhysicalSize::new(900, height));
+            // The test backend does not render. Traverse the visible rows so
+            // Slint constructs the conditional list and resolves its geometry.
+            let row = labeled(&app, "Log 0");
+            assert!(row.size().height > 0.);
+            slint::platform::update_timers_and_animations();
+            app.get_activity_log_viewport_capacity()
+        };
+
+        let normal = measure(515);
+        assert!(normal > 0 && normal <= 20, "normal capacity: {normal}");
+        let tall = measure(1400);
+        assert!(tall > 20, "tall capacity: {tall}");
+        assert_eq!(measure(515), normal);
+    }
+
+    #[test]
+    fn connection_subject_copy_and_escape_preserve_the_connections_page() {
+        let app = set_up(1, 480);
+        app.set_page(ApplicationPage::Connections);
+        app.set_connection_activity_enabled(true);
+        app.set_activity_paging(ActivityPaging {
+            can_copy_subject: true,
+            ..Default::default()
+        });
+        app.set_connection_details(PageData {
+            status: PageStatus::Ready,
+            rows: slint::ModelRc::new(slint::VecModel::from(vec![PageRow {
+                id: "domain".into(),
+                title: "fixture.example".into(),
+                action: "Add Rule".into(),
+                ..Default::default()
+            }])),
+            ..Default::default()
+        });
+        let copies = Rc::new(Cell::new(0));
+        let copy_count = copies.clone();
+        app.on_activity_copy_subject_requested(move |id| {
+            assert_eq!(id, "domain");
+            copy_count.set(copy_count.get() + 1);
+        });
+        let exits = Rc::new(Cell::new(0));
+        let exit_count = exits.clone();
+        let window = app.as_weak();
+        app.on_activity_dismiss_details_requested(move || {
+            exit_count.set(exit_count.get() + 1);
+            window.unwrap().set_connection_details_open(false);
+        });
+        app.set_connection_details_open(true);
+        labeled(&app, "Copy").invoke_accessible_default_action();
+        assert_eq!(copies.get(), 1);
+        labeled(&app, "Collapse Details").invoke_accessible_default_action();
+        assert_eq!(exits.get(), 1);
+        app.set_connection_details_open(true);
+        app.window().dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Escape.into(),
+        });
+        assert_eq!(exits.get(), 2);
+        assert_eq!(app.get_page(), ApplicationPage::Connections);
+        app.set_connection_details_open(true);
+        assert!(app.invoke_application_back());
+        assert_eq!(exits.get(), 3);
+    }
+
+    #[test]
+    fn mobile_home_breakdown_keeps_keyboard_focus_when_the_opening_lane_resizes() {
+        use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
+        use slint::Model;
+
+        let app = set_up(1, 720);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        let pane = |x, height| Rect {
+            x,
+            y: 16.0,
+            width: 330.0,
+            height,
+        };
+        let resize_lanes = |height| {
+            binding::set_mobile_home_layout(
+                &app,
+                MobileHomeGeometry::Book {
+                    panes: [pane(14.0, height), pane(370.0, height)],
+                    qualified_outer_tracks: true,
+                },
+                1.0,
+                false,
+            )
+            .unwrap();
+            i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        };
+        resize_lanes(440.0);
+        app.set_home_details(HomeDetails {
+            analysis: HomeAnalysisCopy {
+                close: "Close".into(),
+                search_hosts: "Search hosts".into(),
+                hosts_more: "View All (6)".into(),
+                ..Default::default()
+            },
+            host_traffic: PageData {
+                status: PageStatus::Ready,
+                rows: slint::ModelRc::new(slint::VecModel::from(
+                    (1..=6)
+                        .map(|index| PageRow {
+                            title: format!("host-{index}.example").into(),
+                            value: "10 B".into(),
+                            ..Default::default()
+                        })
+                        .collect::<Vec<_>>(),
+                )),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+
+        let open = labeled(&app, "View All (6)");
+        assert!(open.absolute_position().x >= 370.0);
+        open.invoke_accessible_default_action();
+        let dismiss = labeled(&app, "Close");
+        let x = dismiss.absolute_position().x;
+        assert!(x >= 370.0 && x + dismiss.size().width <= 700.0);
+
+        let type_key = |text: slint::SharedString| {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text });
+        };
+        labeled(&app, "Search hosts").mock_single_click(PointerEventButton::Left);
+        type_key("a".into());
+        assert_eq!(app.get_home_host_query(), "a");
+
+        resize_lanes(240.0);
+        assert_eq!(
+            app.get_mobile_home_layout()
+                .lanes
+                .row_data(1)
+                .unwrap()
+                .height,
+            240.0,
+        );
+        let search = labeled(&app, "Search hosts");
+        assert!(search.absolute_position().x >= 370.0);
+        type_key("b".into());
+        assert_eq!(app.get_home_host_query(), "ab");
+
+        assert!(app.invoke_application_back());
+        assert_eq!(app.get_page(), ApplicationPage::Home);
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Close")
+            .find_first()
+            .is_none());
+
+        // Closing the search dismisses the IME and restores the available height.
+        resize_lanes(440.0);
+        labeled(&app, "View All (6)").invoke_accessible_default_action();
+        labeled(&app, "Search hosts");
+        binding::set_mobile_home_layout(
+            &app,
+            MobileHomeGeometry::Continuous(pane(14.0, 440.0)),
+            1.0,
+            false,
+        )
+        .unwrap();
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Search hosts")
+            .find_first()
+            .is_none());
+    }
+}

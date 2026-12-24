@@ -1,0 +1,102 @@
+import { Action } from "application-pages.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+
+export struct MeshEvidenceSection {
+    title: string,
+    lines: [string],
+}
+
+export struct MeshEvidenceRow {
+    key: string,
+    server-id: string,
+    title: string,
+    status: string,
+    sections: [MeshEvidenceSection],
+}
+
+export struct MeshEvidenceModel {
+    title: string,
+    status: string,
+    scope-notes: [string],
+    rows: [MeshEvidenceRow],
+    refresh-label: string,
+    loading: bool,
+    matches-saved-configuration: bool,
+}
+
+component EvidenceText inherits Text {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    color: root.ink.fg;
+    horizontal-alignment: root.rtl ? right : left;
+    font-size: 13px * root.text-scale;
+    wrap: word-wrap;
+}
+
+export component MeshEvidence inherits VerticalLayout {
+    in property <MeshEvidenceModel> model;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    in property <string> server-id;
+    private property <string> expanded;
+    callback refresh-requested();
+
+    changed server-id => { root.expanded = ""; }
+    spacing: SharedDesign.sp-2;
+    accessible-role: groupbox;
+    accessible-label: root.model.title;
+
+    if root.model.title != "": HorizontalLayout {
+        spacing: SharedDesign.sp-2;
+        alignment: root.rtl ? end : start;
+        for position in 2: HorizontalLayout {
+            property <bool> show-title: (root.rtl ? 1 - position : position) == 0;
+            horizontal-stretch: self.show-title ? 1 : 0;
+            if self.show-title: EvidenceText {
+                text: root.model.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                font-size: 15px * root.text-scale;
+            }
+            if !self.show-title: Action {
+                label: root.model.refresh-label; ink: root.ink; text-scale: root.text-scale;
+                enabled: !root.model.loading; elide: true;
+                activated => { root.refresh-requested(); }
+            }
+        }
+    }
+    if root.model.status != "": EvidenceText {
+        text: root.model.status; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+    }
+    for line in root.model.scope-notes: EvidenceText {
+        text: line; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        color: root.ink.fg-dim;
+    }
+    for row in root.model.rows: VerticalLayout {
+        spacing: SharedDesign.sp-2;
+        if root.server-id == "" ||
+            (root.model.matches-saved-configuration && root.server-id == row.server-id): VerticalLayout {
+            spacing: SharedDesign.sp-2;
+            Action {
+                label: row.title; text-scale: root.text-scale; ink: root.ink; elide: true;
+                activated => { root.expanded = root.expanded == row.key ? "" : row.key; }
+            }
+            if row.status != "": EvidenceText {
+                text: row.status; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            }
+            if root.expanded == row.key: VerticalLayout {
+                spacing: SharedDesign.sp-2;
+                for section in row.sections: VerticalLayout {
+                    spacing: SharedDesign.sp-2;
+                    EvidenceText {
+                        text: section.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    }
+                    for line in section.lines: EvidenceText {
+                        text: line; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        color: root.ink.fg-dim;
+                    }
+                }
+            }
+        }
+    }
+}

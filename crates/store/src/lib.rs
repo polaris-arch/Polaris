@@ -55,7 +55,7 @@ pub use store::{
     corrupt_backup_stamp, default_config, finalize_config, prune_corrupt_backups, ConfigStore,
     LoadResult,
 };
-pub use validate::validate_config;
+pub use validate::{validate_config, validate_raw_mesh_inbound_policy};
 
 /// 字符串去重保序（保序 = 按首次出现顺序）。复用 config-engine collections::dedupe。
 ///

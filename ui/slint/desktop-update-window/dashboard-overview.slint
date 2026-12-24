@@ -1,0 +1,111 @@
+import { Button, CheckBox } from "std-widgets.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export enum DashboardOverviewAction { toggle, reorder, reset }
+
+export struct DashboardOverviewItem {
+    id: string,
+    title: string,
+    visible: bool,
+}
+
+export component DashboardOverviewEditor inherits FocusScope {
+    in property <Palette> ink;
+    in property <[DashboardOverviewItem]> items;
+    in property <bool> rtl;
+    in property <string> title;
+    in property <string> reset-label;
+    in property <string> done-label;
+    in property <string> up-label;
+    in property <string> down-label;
+    in property <string> feedback;
+    callback change-item(DashboardOverviewAction, string, int);
+    callback close-requested();
+    private property <length> row-height: 40px;
+    forward-focus: done;
+    init => { self.focus(); }
+    key-pressed(event) => {
+        if event.text == Key.Escape { root.close-requested(); return accept; }
+        return reject;
+    }
+    Rectangle { background: #0008; TouchArea {} }
+    SurfaceCard {
+        width: min(parent.width - 24px, 490px);
+        height: body.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        ink: root.ink;
+        body := VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            Text {
+                text: root.title;
+                color: root.ink.fg;
+                font-weight: 600;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            VerticalLayout {
+                for item[index] in root.items: HorizontalLayout {
+                    height: root.row-height;
+                    spacing: SharedDesign.sp-2;
+                    TouchArea {
+                        width: 30px;
+                        mouse-cursor: self.pressed ? grabbing : grab;
+                        pointer-event(event) => {
+                            if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                                let offset = round((self.mouse-y - self.pressed-y) / root.row-height);
+                                let destination = max(0, min(root.items.length - 1, index + offset));
+                                if destination != index {
+                                    root.change-item(DashboardOverviewAction.reorder, item.id, destination);
+                                }
+                            }
+                        }
+                        Text {
+                            text: "⠿";
+                            color: root.ink.fg-dim;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    CheckBox {
+                        text: item.title;
+                        checked: item.visible;
+                        horizontal-stretch: 1;
+                        toggled => { root.change-item(DashboardOverviewAction.toggle, item.id, 0); }
+                    }
+                    Button {
+                        text: "↑";
+                        accessible-label: root.up-label + " · " + item.title;
+                        enabled: index > 0;
+                        clicked => { root.change-item(DashboardOverviewAction.reorder, item.id, index - 1); }
+                    }
+                    Button {
+                        text: "↓";
+                        accessible-label: root.down-label + " · " + item.title;
+                        enabled: index < root.items.length - 1;
+                        clicked => { root.change-item(DashboardOverviewAction.reorder, item.id, index + 1); }
+                    }
+                }
+            }
+            if root.feedback != "": Text {
+                text: root.feedback;
+                color: root.ink.warn;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: root.rtl ? start : end;
+                spacing: SharedDesign.sp-2;
+                Button {
+                    text: root.reset-label;
+                    clicked => { root.change-item(DashboardOverviewAction.reset, "", 0); }
+                }
+                done := Button {
+                    text: root.done-label;
+                    primary: true;
+                    clicked => { root.close-requested(); }
+                }
+            }
+        }
+    }
+}

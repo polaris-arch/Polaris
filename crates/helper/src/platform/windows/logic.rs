@@ -158,9 +158,8 @@ pub fn filepath_dir(p: &str) -> Option<&str> {
 
 /// Windows 路径归一化（移植自 Go `filepath.Clean` 的最小子集，覆盖本协议用到的形态）。
 ///
-/// Go `filepath.Clean` 做的事很多（`./` `../` 折叠、重复分隔符合并、去尾分隔符）。本协议 cfg 路径由客户端
-///（Tauri 侧）下发，通常是绝对路径；本函数做最小必要清洗：合并重复分隔符 + 去尾分隔符，足以支撑
-/// [`cfg_allowed`] 的前缀比对。`cfg_allowed` 在归一化前明确拒绝 dot segments、设备路径和别名；归一化本身不是安全边界。
+/// 客户端传入的配置目录会先合并重复分隔符并去掉尾部分隔符，供 [`cfg_allowed`] 比较路径。
+/// 后者在归一化前另行拒绝点段、设备路径和别名。
 #[must_use]
 pub fn normalize_path(p: &str) -> String {
     // 把正斜杠统一成反斜杠（Windows 接受两者，但前缀比对须一致），合并连续分隔符，去尾分隔符。

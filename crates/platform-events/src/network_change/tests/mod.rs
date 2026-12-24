@@ -1,5 +1,5 @@
 use super::*;
-// src-tauri 侧这个函数是以别名 `network_monitor_line_impact` 导入的（`proxy.rs` 的
+// app 侧这个函数是以别名 `network_monitor_line_impact` 导入的（`proxy.rs` 的
 // `monitor_line_impact as network_monitor_line_impact`）。搬进本 crate 后用真名，测试里保留别名
 // 只是为了让搬迁 diff 只剩位置变化 —— 断言正文一个字节都没动。
 use super::monitor_line_impact as network_monitor_line_impact;

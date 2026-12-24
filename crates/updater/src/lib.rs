@@ -23,6 +23,7 @@ pub mod core_release;
 pub mod github;
 pub mod manifest;
 pub mod popup;
+pub mod progress;
 pub mod state;
 pub mod traits;
 pub mod verify;
@@ -37,8 +38,8 @@ pub use github::{
 };
 pub use manifest::ManifestError;
 pub use popup::{
-    popup_height_for, PopupAction, PopupBootstrap, PopupSession, PopupTransport, UpdateErr,
-    UpdateErrCode, UpdatePopupState, DONE_AUTO_CLOSE_MS, NO_UPDATE_AUTO_CLOSE_MS, POPUP_WIDTH,
+    popup_height_for, PopupAction, PopupSession, PopupTransport, UpdateErr, UpdateErrCode,
+    UpdatePopupState, DONE_AUTO_CLOSE_MS, NO_UPDATE_AUTO_CLOSE_MS, POPUP_WIDTH,
 };
 pub use state::{PopupPhase, UpdateState, UpdateStateError};
 pub use traits::UpdateFs;

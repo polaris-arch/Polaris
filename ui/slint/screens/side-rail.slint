@@ -1,0 +1,203 @@
+import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
+import { ApplicationPage, RoutingSection } from "application-pages.slint";
+
+component RailButton inherits Rectangle {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> collapsed;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    in property <bool> brand;
+    in property <string> label;
+    in property <image> glyph;
+    callback activated();
+
+    height: root.brand ? 40px : 35px;
+    border-radius: SharedDesign.r-sm;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: root.ink.flow;
+    background: root.selected ? root.ink.flow-weak : pointer.has-hover ? root.ink.surface-2 : transparent;
+    private property <color> foreground: root.selected ? root.ink.flow : root.brand || pointer.has-hover ?
+        root.ink.fg : root.ink.fg-dim;
+    if root.selected: Rectangle {
+        x: root.rtl ? root.width + 7px : -10px;
+        width: 3px; height: 17px;
+        border-radius: 2px;
+        background: root.ink.flow;
+    }
+    Image {
+        x: root.collapsed ? (root.width - self.width) / 2 :
+            root.rtl ? root.width - self.width - self.inset : self.inset;
+        property <length> inset: root.brand ? 6px : 9px;
+        width: root.brand ? 30px : 17px;
+        height: self.width;
+        source: root.glyph;
+        colorize: root.brand ? transparent : root.foreground;
+        image-fit: contain;
+    }
+    caption := Text {
+        visible: !root.collapsed;
+        property <length> lead: root.brand ? 46px : 36px;
+        x: root.rtl ? 5px : self.lead;
+        width: max(0px, parent.width - self.lead - 5px);
+        text: root.brand ? "Polaris" : root.label;
+        color: root.foreground;
+        accessible-role: none;
+        horizontal-alignment: root.rtl ? right : left;
+        vertical-alignment: center;
+        font-family: root.brand ? SharedDesign.display-font : "";
+        font-size: root.brand ? 17px : 13px;
+        font-weight: root.selected ? 640 : root.brand ? 600 : 520;
+        overflow: elide;
+    }
+    pointer := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.activated(); focus.focus(); }
+        if root.collapsed || root.brand || caption.preferred-width > caption.width: Rectangle {
+            Tooltip { Text { text: root.label; } }
+        }
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        x: 0px;
+        width: 0px;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                if !event.repeat { root.activated(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    if root.enabled: Rectangle {
+        accessible-role: button;
+        accessible-label: root.label;
+        accessible-checked: root.selected;
+        accessible-action-default => { root.activated(); }
+    }
+}
+
+component RailHeading inherits Rectangle {
+    in property <string> label;
+    in property <bool> collapsed;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    height: root.collapsed ? 12px : 30px;
+    if !root.collapsed: Text {
+        x: 9px; y: 9px;
+        width: parent.width - 18px;
+        text: root.label;
+        color: root.ink.fg-faint;
+        font-size: 10px;
+        font-weight: 640;
+        horizontal-alignment: root.rtl ? right : left;
+        overflow: elide;
+    }
+}
+
+export enum SettingsPane { general, display, network, dns, tun, update, backup, helper, about, catalogue }
+
+export struct RailLink {
+    title: string,
+    group: string,
+    icon: image,
+    page: ApplicationPage,
+    section: RoutingSection,
+    pane: SettingsPane,
+}
+
+export component SideRail inherits Rectangle {
+    in property <Labels> labels;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> settings-enabled;
+    in property <bool> settings-open;
+    in property <bool> full-navigation;
+    in property <bool> collapsed;
+    in property <ApplicationPage> page;
+    in property <RoutingSection> section;
+    in property <bool> routing-form-open;
+    in property <bool> node-edit-active;
+    callback navigate(ApplicationPage, RoutingSection);
+    in property <bool> settings-rail;
+    in property <SettingsPane> settings-pane;
+    callback choose-settings(SettingsPane);
+    callback back();
+    callback toggle();
+
+    private property <[RailLink]> main-items: [
+        { page: ApplicationPage.home, title: root.labels.home, icon: @image-url("../design-system/mobile-glyphs/home.svg") },
+        { page: ApplicationPage.nodes, title: root.labels.nav-nodes, icon: @image-url("../design-system/mobile-glyphs/nodes.svg") },
+        { page: ApplicationPage.routing, section: RoutingSection.traffic, title: root.labels.routing, group: root.labels.nav-routing, icon: @image-url("../design-system/mobile-glyphs/rules.svg") },
+        { page: ApplicationPage.routing, section: RoutingSection.dns, title: root.labels.nav-dns, icon: @image-url("../design-system/mobile-glyphs/dns.svg") },
+        { page: ApplicationPage.routing, section: RoutingSection.networks, title: root.labels.nav-profiles, icon: @image-url("../design-system/mobile-glyphs/networks.svg") },
+        { page: ApplicationPage.routing, section: RoutingSection.applications, title: root.labels.nav-apps, icon: @image-url("../design-system/mobile-glyphs/apps.svg") },
+        { page: ApplicationPage.routing, section: RoutingSection.resources, title: root.labels.nav-resources, icon: @image-url("../design-system/mobile-glyphs/resources.svg") },
+        { page: ApplicationPage.connections, title: root.labels.connections, group: root.labels.nav-diagnostics, icon: @image-url("../design-system/mobile-glyphs/connections.svg") },
+        { page: ApplicationPage.logs, title: root.labels.logs, icon: @image-url("../design-system/mobile-glyphs/logs.svg") },
+    ];
+    in property <[RailLink]> settings-items;
+
+    background: root.ink.surface;
+    border-radius: SharedDesign.r-lg;
+    border-width: 1px;
+    border-color: root.ink.line;
+    Flickable {
+        x: 0px; y: 0px;
+        width: root.width;
+        height: root.height;
+        content-height: max(self.height, items.preferred-height);
+        interactive: self.content-height > self.height;
+        items := VerticalLayout {
+            x: 0px; y: 0px;
+            width: root.width;
+            height: parent.content-height;
+            padding-left: 10px;
+            padding-right: 10px;
+            padding-top: SharedDesign.sp-2;
+            padding-bottom: SharedDesign.sp-3;
+            spacing: 1px;
+            if root.full-navigation: RailButton {
+                ink: root.ink; rtl: root.rtl; collapsed: root.collapsed;
+                brand: true;
+                glyph: @image-url("../../../assets/branding/polaris-logo.svg");
+                label: root.collapsed ? root.labels.nav-expand : root.labels.nav-collapse;
+                activated => { root.toggle(); }
+            }
+            for link in (root.settings-rail ? root.settings-items : root.main-items): VerticalLayout {
+                if link.group != "": RailHeading {
+                    label: link.group; collapsed: root.collapsed; ink: root.ink; rtl: root.rtl;
+                }
+                RailButton {
+                    ink: root.ink; rtl: root.rtl; collapsed: root.collapsed;
+                    label: link.title;
+                    glyph: link.icon;
+                    visible: root.full-navigation || link.page != ApplicationPage.nodes;
+                    height: self.visible ? 35px : 0px;
+                    enabled: root.settings-rail || (root.full-navigation ?
+                        (!root.node-edit-active && (link.page != ApplicationPage.routing || !root.routing-form-open)) :
+                        (root.settings-enabled && link.page == ApplicationPage.home));
+                    selected: root.settings-rail ? root.settings-pane == link.pane :
+                        root.page == link.page && (link.page != ApplicationPage.routing || root.section == link.section);
+                    activated => {
+                        if root.settings-rail { root.choose-settings(link.pane); }
+                        else { root.navigate(link.page, link.section); }
+                    }
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+            RailButton {
+                ink: root.ink; rtl: root.rtl; collapsed: root.collapsed;
+                label: root.settings-rail ? root.labels.pref-app : root.labels.settings;
+                glyph: !root.settings-rail ? @image-url("../design-system/mobile-glyphs/settings.svg") :
+                    root.rtl ? @image-url("../design-system/mobile-glyphs/back-rtl.svg") : @image-url("../design-system/mobile-glyphs/back.svg");
+                enabled: !root.node-edit-active && (root.full-navigation || root.settings-enabled);
+                selected: root.settings-open && !root.settings-rail;
+                activated => {
+                    if root.settings-rail { root.back(); }
+                    else { root.navigate(ApplicationPage.settings, root.section); }
+                }
+            }
+        }
+    }
+}

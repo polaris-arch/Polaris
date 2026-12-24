@@ -1,0 +1,25 @@
+import { SharedDesign } from "../design-system/tokens.slint";
+import { HomeModel, HomeCurrentExitCard, HomeTrafficTrendCard } from "../screens/home-cards.slint";
+
+// Renderer test only: externally assigned safe-pane geometry; no shell/runtime.
+export struct PaneSlot { left: length, span: length }
+export component HomeCardsInSafePanes inherits Window {
+    in property <HomeModel> home;
+    in property <PaneSlot> exit;
+    in property <PaneSlot> trend;
+    HomeCurrentExitCard {
+        x: root.exit.left;
+        width: root.exit.span;
+        y: 12px;
+        labels: SharedDesign.labels[0];
+        home: root.home;
+    }
+    HomeTrafficTrendCard {
+        x: root.trend.left;
+        width: root.trend.span;
+        y: 12px;
+        height: 180px;
+        labels: SharedDesign.labels[0];
+        home: root.home;
+    }
+}

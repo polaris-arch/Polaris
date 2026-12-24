@@ -43,7 +43,7 @@ use serde::Deserialize;
 
 /// 回环入站凭据的**占位值**（夹具里写的就是这两个串）。
 ///
-/// 生产上每次起核由 CSPRNG 现生成（`src-tauri` 的 `ProxyRuntime::loopback_auth_for_start`），随机值
+/// 生产上每次起核由 CSPRNG 现生成（`app` 的 `ProxyRuntime::loopback_auth_for_start`），随机值
 /// 永不进夹具；金样只钉「这批入站带着**调用方注入的那一份**凭据」—— 注入什么就发射什么，
 /// 占位值原样出现在输出里即证明发射的就是注入值、没有被替换也没有被丢掉。
 fn placeholder_auth() -> InboundUser {

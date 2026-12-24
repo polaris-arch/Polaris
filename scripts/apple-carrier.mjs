@@ -18,6 +18,7 @@ const ELEMENT_WIDTHS = new Map([[3, 4n], [4, 8n], [5, 8n], [14, 16n], [19, 24n]]
 const FIXED_COMMAND_BYTES = new Map([[27, 24], [42, 16], [0x80000028, 24], [44, 24]]);
 const FRAMEWORKS = new Set(['Foundation', 'CFNetwork', 'Security', 'CoreFoundation']);
 const RPATHS = new Set(['/usr/lib/swift', '@executable_path/Frameworks', '@executable_path/../../Frameworks']);
+const UI_KIT = '/System/Library/Frameworks/UIKit.framework/UIKit';
 const MARKETPLACE_KIT = '/System/Library/Frameworks/MarketplaceKit.framework/MarketplaceKit';
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
@@ -117,7 +118,7 @@ function stringEnd(data, limit, start, label) {
 
 const exactInteger = value => value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : value;
 
-export function macho(data, observeBuildInfo, { iosDeviceHost = false } = {}) {
+export function macho(data, observeBuildInfo, { iosDeviceHost = false, iosQuickControls = false } = {}) {
   bounds(0, 32, data.length, 'Mach-O header');
   require(startsWith(data, MACHO), 'unsupported Mach-O format');
   const [cpu, subCPU, filetype, count, commandBytes, flags, reserved] = readWords(data, 4, 7);
@@ -292,8 +293,9 @@ export function macho(data, observeBuildInfo, { iosDeviceHost = false } = {}) {
         const name = utf8(data.subarray(start, stop), 'weak dylib/rpath');
         Object.assign(row, { name, nameOffset, paddingBytes, payloadHex: data.subarray(offset, commandEnd).toString('hex') });
         if (weak) {
-          require(name === MARKETPLACE_KIT || /^\/usr\/lib\/swift\/libswift[A-Za-z0-9_]{1,64}\.dylib(?![\s\S])/u.test(name),
-            'weak dylib must be an observed system Swift library');
+          require(name === MARKETPLACE_KIT || (iosQuickControls && name === UI_KIT) ||
+            /^\/usr\/lib\/swift\/libswift[A-Za-z0-9_]{1,64}\.dylib(?![\s\S])/u.test(name),
+            'weak dylib must be an observed system Swift library or a supported framework for this target');
           const [timestamp, currentVersionRaw, compatibilityVersionRaw] = readWords(data, offset + 12, 3);
           require(currentVersionRaw >= compatibilityVersionRaw, 'weak dylib version relationship');
           Object.assign(row, { weak, timestamp, currentVersionRaw, compatibilityVersionRaw });

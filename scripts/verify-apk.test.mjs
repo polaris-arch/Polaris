@@ -220,49 +220,54 @@ test('formal NDK evidence retains original bytes and the SDK view admits only th
   assert.throws(() => prepareSdkView(work, sdk, ndk, profile, bootclasspath), /bootclasspath differs/);
 });
 
-test('Android build entry passes the verified launcher and preserves config overrides', {
+test('Android build entry routes pinned NDK, profiles and artifacts to the real Gradle project', {
   skip: process.platform !== 'linux',
 }, () => {
-  using fixture = mkdtempDisposableSync(join(tmpdir(), 'polaris-android-config-'));
+  using fixture = mkdtempDisposableSync(join(tmpdir(), 'polaris-android-gradle-'));
   const script = fileURLToPath(new URL('./build-android-apk.mjs', import.meta.url));
-  const config = fileURLToPath(new URL('../src-tauri/tauri.android.conf.json', import.meta.url));
+  const android = realpathSync(fileURLToPath(new URL('../app/mobile/android', import.meta.url)));
   const ndk = join(fixture.path, 'ndk');
   const revision = readFileSync(new URL('./android-rust-ndk.version', import.meta.url), 'utf8').trim();
   mkdirSync(join(ndk, 'build/cmake'), { recursive: true });
   writeFileSync(join(ndk, 'source.properties'), `Pkg.Revision = ${revision}\n`);
   writeFileSync(join(ndk, 'build/cmake/android.toolchain.cmake'), '');
-  const version = readFileSync(new URL('./tauri-cli.version', import.meta.url), 'utf8').trim();
-  writeFileSync(join(fixture.path, 'tauri'), `#!/usr/bin/env bash
-if [[ "$1" == --version ]]; then
-  printf '%s\n' "tauri-cli $TEST_TAURI_VERSION"
-else
-  printf '%s\n' "$POLARIS_TAURI_CLI" "$BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android" "$POLARIS_TAURI_INITIAL_TARGET" "$@"
-  exit "\${TEST_TAURI_STATUS:-0}"
-fi
+  writeFileSync(join(fixture.path, 'custom.json'), '{"version":"1.2.3","bundle":{"android":{"versionCode":123000}}}');
+  writeFileSync(join(fixture.path, 'bash'), `#!/bin/sh
+printf '%s\n' "$PWD" "$ANDROID_NDK_HOME" "$BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android" \
+  "$POLARIS_ANDROID_VERSION_NAME" "$POLARIS_ANDROID_VERSION_CODE" "$POLARIS_ANDROID_CARGO_FEATURES" \
+  "$POLARIS_ANDROID_CARGO_ARGS" "$@"
+exit "\${TEST_GRADLE_STATUS:-0}"
 `, { mode: 0o700 });
   const env = { ...process.env, PATH: fixture.path + delimiter + process.env.PATH,
-    ANDROID_NDK_HOME: ndk, NDK_HOME: ndk, ANDROID_NDK_ROOT: ndk, TEST_TAURI_VERSION: version };
-  const args = ['--apk', '--split-per-abi', '--target', 'aarch64', '--ci'];
-  const override = '--config=custom.json';
-  for (const [input, expected, initial = 'aarch64:release'] of [
-    [args, ['--config', config, ...args]],
-    [['--apk', '-t', 'armv7', 'aarch64', '-d', override], ['--apk', '-t', 'armv7', 'aarch64', '-d', override], 'armv7:debug'],
-    [[...args, '--open'], ['--config', config, ...args, '--open'], ''],
-    [[...args, override], [...args, override]],
-    [[...args, '-c', 'custom.json'], [...args, '-c', 'custom.json']],
-    [[...args, '--', override], ['--config', config, ...args, '--', override]],
+    ANDROID_NDK_HOME: ndk, NDK_HOME: ndk, ANDROID_NDK_ROOT: ndk,
+    POLARIS_ANDROID_VERSION_NAME: '', POLARIS_ANDROID_VERSION_CODE: '', POLARIS_ANDROID_CARGO_FEATURES: '',
+    POLARIS_ANDROID_CARGO_ARGS: '' };
+  const risk = ['--apk', '--split-per-abi', '--target', 'aarch64', '--ci'];
+  for (const [input, expected, version = ['', ''], features = '', cargo = ''] of [
+    [risk, [':app:assembleArm64Release', '-PtargetList=aarch64', '-ParchList=arm64', '-PabiList=arm64-v8a', '--no-daemon']],
+    [['--apk', '--target', 'aarch64', 'armv7', '--ci'],
+      [':app:assembleUniversalRelease', '-PtargetList=aarch64,armv7', '-ParchList=arm64,arm', '-PabiList=arm64-v8a,armeabi-v7a', '--no-daemon']],
+    [['--aab', '-d', '-t', 'armv7', 'x86_64', '--split-per-abi', '-c', 'custom.json', '-f', 'one', 'two', '--', '--offline'],
+      [':app:bundleArmDebug', ':app:bundleX86_64Debug', '-PtargetList=armv7,x86_64', '-ParchList=arm,x86_64', '-PabiList=armeabi-v7a,x86_64'],
+      ['1.2.3', '123000'], 'one,two', '["--offline"]'],
+    [[], [':app:assembleUniversalRelease', ':app:bundleUniversalRelease', '-PtargetList=aarch64,armv7,i686,x86_64',
+      '-ParchList=arm64,arm,x86,x86_64', '-PabiList=arm64-v8a,armeabi-v7a,x86,x86_64']],
   ]) {
     const child = spawnSync(process.execPath, [script, ...input], { env, cwd: fixture.path, encoding: 'utf8', timeout: 5000 });
     assert.ifError(child.error);
     assert.equal(child.status, 0, child.stderr);
     assert.deepEqual(child.stdout.trimEnd().split('\n'), [
-      realpathSync(join(fixture.path, 'tauri')), '--target=aarch64-linux-android26', initial, 'android', 'build', ...expected,
+      android, ndk, '--target=aarch64-linux-android26', ...version, features, cargo, './gradlew', ...expected,
     ]);
   }
-  // CI's unsigned stage1 relies on the build's failure status reaching the caller.
-  const failed = spawnSync(process.execPath, [script, ...args],
-    { env: { ...env, TEST_TAURI_STATUS: '7' }, cwd: fixture.path, encoding: 'utf8', timeout: 5000 });
+  const failed = spawnSync(process.execPath, [script, ...risk],
+    { env: { ...env, TEST_GRADLE_STATUS: '7' }, cwd: fixture.path, encoding: 'utf8', timeout: 5000 });
   assert.equal(failed.status, 7, failed.stderr);
+  writeFileSync(join(fixture.path, 'studio'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o700 });
+  const opened = spawnSync(process.execPath, [script, '--debug', '--open'],
+    { env: { ...env, ANDROID_STUDIO_EXECUTABLE: join(fixture.path, 'studio') }, cwd: fixture.path, encoding: 'utf8', timeout: 5000 });
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.equal(opened.stdout.trim(), android);
 });
 
 /**
@@ -406,7 +411,7 @@ function fakeAppSo({ sections, cls, machine } = {}) {
 }
 
 const SRS_COUNT = Number(/const EXPECTED_SRS_COUNT: usize = (\d+);/.exec(
-  readFileSync(new URL('../src-tauri/build.rs', import.meta.url), 'utf8'))[1]);
+  readFileSync(new URL('../app/build.rs', import.meta.url), 'utf8'))[1]);
 
 /** 「什么都对」的合成 APK。用 `patch` 做定点变异；`abi` 决定原生库铺在哪、造成什么架构。 */
 function goodApk(patch = {}, abi = DEFAULT_ABI) {
@@ -1133,11 +1138,7 @@ test('换了 ABI 之后，构建 tag 与剥符号两条判据照样有牙', () =
 
 // ───────────────────── 出厂权限集判据（判据 ⑦）─────────────────────
 //
-// 这条判据存在的理由（2026-09-06 实证）：本仓自有的 AndroidManifest.xml 不是 APK 的权限集，
-// APK 带的是 manifest merger 合并库 manifest 之后的集合。本仓 8 条、合并后 11 条，两者今天就已经不等。
-// 于是「升一版 tauri 插件 ⇒ APK 多一条敏感权限」这一形，在本判据之前没有任何一处会说话。
-//
-// 以下夹具以真 aapt2 36.0.0 输出为底，补齐当前场景授权的两条权限。
+// 夹具保留 aapt2 的输出格式，包含正式宿主的 13 条请求和 AndroidX 的动态接收器权限。
 // `permission:`（自己声明的）与 `uses-permission:`（请求的）只差一个词，行首锚定是承重的。
 const AAPT2_DUMP = [
   'package: com.polarisarch.polaris',
@@ -1154,9 +1155,7 @@ const AAPT2_DUMP = [
   "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'",
   "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'",
   "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
-  "uses-permission: name='android.permission.WAKE_LOCK'",
   "uses-permission: name='android.permission.USE_BIOMETRIC'",
-  "uses-permission: name='android.permission.USE_FINGERPRINT'",
   "uses-permission: name='com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
   '',
 ].join('\n');
@@ -1228,16 +1227,18 @@ test('NA05 real SDK AAPT2 reads original compiled manifest and permission-only b
     const result = apkPermissions(apk, { bin });
     assert.ok(result);
     assert.equal(result.packageName, meta.packageName);
+    // This is the authentic SFA AXML fixture, not the Polaris product contract.
+    assert.deepEqual(result.sdkLevels, { minSdk: 24, targetSdk: 37 });
     assert.equal(result.declaredProtectionLevels[originalName], value);
     assert.deepEqual(result.declared, [originalName]);
     assert.ok(permissionViolations(result).some((violation) => violation.includes('applicationId')));
   }
 });
 
-test('反向对照：出厂权限样本解析出 16 条请求 + 1 条声明，且判据全绿', () => {
+test('反向对照：出厂权限样本解析出 14 条请求 + 1 条声明，且判据全绿', () => {
   const parsed = parseAapt2Permissions(AAPT2_DUMP);
   assert.equal(parsed.packageName, 'com.polarisarch.polaris');
-  assert.equal(parsed.uses.length, 16);
+  assert.equal(parsed.uses.length, 14);
   assert.equal(parsed.declared.length, 1);
   parsed.declaredProtectionLevels = { 'com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
   assert.deepEqual(permissionViolations(parsed), []);
@@ -1324,12 +1325,11 @@ test('正面断言有牙：解析器只读到零星几条 ⇒ 红在下限，不
   assert.match(violations[0], /解析口径塌了/);
 });
 
-test('登记表自身：本仓自有恰 12 条、库注入恰 4 条，且每条都写了 from 与 why', () => {
-  // 网络场景增加用户主动申请的粗略和精准位置权限；targetSdk 37 增加局域网权限。仍区分本仓声明与依赖注入。
+test('权限登记区分正式宿主的 13 条请求和 AndroidX 注入的 1 条请求', () => {
   const self = APK_PERMISSION_REGISTRY.filter((e) => e.from === 'self');
   const injected = APK_PERMISSION_REGISTRY.filter((e) => e.from !== 'self');
-  assert.equal(self.length, 12, '本仓自有 uses-permission 的条数变了 —— 权限画像变了，来这里答一次题');
-  assert.equal(injected.length, 4, '库注入的条数变了 —— 依赖带进来的权限变了，逐条登记来源与理由');
+  assert.equal(self.length, 13, '正式宿主的 uses-permission 登记已变化');
+  assert.equal(injected.length, 1, '库注入的条数变了 —— 依赖带进来的权限变了，逐条登记来源与理由');
   for (const entry of [...APK_PERMISSION_REGISTRY, ...APK_DECLARED_PERMISSIONS]) {
     assert.ok(entry.from && entry.from.length > 0, `${entry.name} 没写 from`);
     assert.ok(

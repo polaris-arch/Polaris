@@ -1,62 +1,13 @@
-//! 三张协议登记表必须彼此一致 —— 否则同一个协议在链路的两端叫不同的名字。
+//! 配置序列化、落盘清洗与原生节点编辑器必须使用同一套协议名。
 //!
-//! # 缺陷原型（2026-08-12 实测，`openvpn-client`）
-//!
-//! 协议名在本仓有三处独立登记：
-//!
-//! | 登记表 | 位置 | 谁读它 |
-//! |---|---|---|
-//! | Rust `Protocol` 的 **serde 名** | `config-engine/user_config/server_config.rs` | 落盘 JSON ⇄ 内存结构 |
-//! | `ALLOWED_PROTOCOLS` | `store/validate.rs` | sanitize：决定一个节点**能不能落盘** |
-//! | `NodeProto` | `ui/components/dialogs/node-spec.ts` | 节点对话框：决定**写出什么字符串** |
-//!
-//! `Protocol` 枚举挂的是 `#[serde(rename_all = "lowercase")]`，它会把 `OpenvpnClient` 折成
-//! `openvpnclient`；另外两张表写的都是内核类型名 `openvpn-client`。三处不一致，**两个方向都炸**：
-//!
-//! - **UI → 落盘**：对话框写 `"openvpn-client"` → `UserConfig` 反序列化 `unknown variant` →
-//!   **整份配置解析失败**。实测过：一个坏节点带走全部节点连同全部设置，不是只丢它自己。
-//! - **导入 → 落盘**：导入侧构造 `Protocol::OpenvpnClient` → 序列化成 `"openvpnclient"` →
-//!   不在 `ALLOWED_PROTOCOLS` 里 → sanitize 那条腿是 `continue`，**节点静默消失**，无任何提示。
-//!
-//! # 为什么此前一条测试都没红
-//!
-//! 该协议的每一条既有测试都在 Rust 里**直接构造枚举**（`protocol: Protocol::OpenvpnClient`），
-//! 于是全程不经过那个字符串。唯一走字符串的是「协议 × 传输」交叉门，而它的协议清单是
-//! **手写夹具**，只有 12 条，新协议不在其中 —— 夹具驱动的门，覆盖面不会跟着代码长。
-//!
-//! 故本门的判据一律**从源码/类型推导**，不写第二份清单：
-//! 变体集合取生产侧 `ALL_PROTOCOLS`（其穷尽性由 `all_protocols_is_exhaustive` 的穷尽 `match` 钉住），
-//! UI 侧从 `NodeProto` 的源码解析，落盘侧从 `ALLOWED_PROTOCOLS` 本体读。
-//! 三边任意一处新增或改名而另两处没跟上，本门即红。
+//! OpenVPN 客户端曾因 serde 名与落盘白名单不一致而被静默丢弃。
+//! 遍历生产侧 ALL_PROTOCOLS，并读取原生节点编辑器实际加载的字段文件。
 
 use polaris_config_engine::user_config::server_config::Protocol;
 use polaris_store::validate::ALLOWED_PROTOCOLS;
 
 const ALL_PROTOCOLS: &[Protocol] =
     &polaris_config_engine::user_config::server_config::ALL_PROTOCOLS;
-
-/// 该协议该不该出现在**节点对话框**的协议下拉里。
-///
-/// 用穷尽 `match` 而不是清单：加了新变体，这里编译不过 —— 强制作者表态，
-/// 而不是让新协议悄悄落在「两张表都没提到」的缝里。
-enum UiClaim {
-    /// 用户在节点对话框里能建 ⇒ 必须在 `NodeProto` 里。
-    InDialog,
-    /// 刻意不进节点对话框 + 理由 ⇒ 必须**不**在 `NodeProto` 里。
-    NotInDialog(&'static str),
-}
-
-fn ui_claim(p: Protocol) -> UiClaim {
-    use Protocol::*;
-    match p {
-        Vless | Trojan | Hysteria2 | Shadowsocks | Anytls | Tuic | Vmess | Naive | Snell
-        | Socks | Http | Ssh | Hysteria | Tor | Openconnect | OpenvpnClient | MasqueClient
-        | Ikev2Client | Tailcat | Custom => UiClaim::InDialog,
-        // 组网节点走「组网」页签的专属流程（要 auth_key / 对端配置 / 单例约束），
-        // 不从通用节点对话框建；`is_mesh_protocol` 的消费点也按这个前提分组。
-        Wireguard | Tailscale => UiClaim::NotInDialog("组网节点，由组网页签建，不进通用节点对话框"),
-    }
-}
 
 fn repo_root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -72,65 +23,6 @@ fn wire(p: Protocol) -> String {
         serde_json::Value::String(s) => s,
         other => panic!("Protocol 序列化成了非字符串：{other:?}"),
     }
-}
-
-/// 从一段 TS 源码里解析 `export type <名> = 'a' | 'b' | …;` 的成员。
-///
-/// 逐行剔掉 `//` 之后的内容再取引号内容。**今天两个联合类型的注释里没有带引号的协议名，
-/// 故这一步现在剔不掉任何东西** —— 它是给将来准备的：本仓这两处注释本来就在讨论协议
-/// （例如说明 shadowtls 为什么不在列），有人补一句 `'shadowtls' 走插件形态` 就会被当成成员，
-/// 把真实缺口盖绿。这条剔除逻辑本身由 `parser_drops_names_quoted_inside_comments` 用合成语料验红。
-fn ts_union_members_from(src: &str, type_name: &str) -> Vec<String> {
-    let needle = format!("export type {type_name}");
-    let start = src
-        .find(&needle)
-        .unwrap_or_else(|| panic!("找不到 `{needle}` —— 类型改名了，先确认再动本门"));
-    let body = &src[start..];
-    let end = body
-        .find(';')
-        .unwrap_or_else(|| panic!("{type_name} 没有以 `;` 收口"));
-    let stripped: String = body[..end]
-        .lines()
-        .map(|l| l.split("//").next().unwrap_or(""))
-        .collect::<Vec<_>>()
-        .join("\n");
-    stripped
-        .split('\'')
-        .skip(1)
-        .step_by(2)
-        .map(str::to_string)
-        .collect()
-}
-
-fn ts_union_members(rel: &str, type_name: &str) -> Vec<String> {
-    let path = repo_root().join(rel);
-    let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    ts_union_members_from(&src, type_name)
-}
-
-/// 节点对话框的协议下拉（`NodeProto`）—— 落盘协议集的**子集**。
-fn node_proto_members() -> Vec<String> {
-    ts_union_members("ui/src/components/dialogs/node-spec.ts", "NodeProto")
-}
-
-/// 前端对**落盘形状**的镜像（`contracts/types.ts::Protocol`）—— 应与 Rust 侧精确相等。
-fn contracts_protocol_members() -> Vec<String> {
-    ts_union_members("ui/src/contracts/types.ts", "Protocol")
-}
-
-/// 🔴 解析器自检：注释里被引号括起来的名字**不得**算成员。
-///
-/// 本条用合成语料，不依赖仓里当下的注释长什么样 —— 真实源码今天恰好没有这种注释，
-/// 拿真实源码验这一步只会得到一个无信息量的绿。
-#[test]
-fn parser_drops_names_quoted_inside_comments() {
-    let src =
-        "export type Fake =\n  | 'alpha'\n  // 'beta' 走的是插件形态，不在此列\n  | 'gamma';\n";
-    assert_eq!(
-        ts_union_members_from(src, "Fake"),
-        vec!["alpha".to_string(), "gamma".to_string()],
-        "注释里的 'beta' 被当成了成员 —— 这类漏网会让「某协议缺席」的缺口显示为绿"
-    );
 }
 
 /// 🔴 serde 名必须能原样读回来，且全小写。
@@ -181,68 +73,30 @@ fn allowed_protocols_matches_serde_names_both_ways() {
     }
 }
 
-/// 🔴 前端的落盘形状镜像（`contracts/types.ts::Protocol`）与 Rust serde 名**精确相等**。
-///
-/// 这张表比 `NodeProto` 更权威：它是前端对「落盘 JSON 里 protocol 字段能是什么」的完整声明，
-/// 组网协议也在其中。任一侧新增/改名而另一侧没跟，本条即红 —— 少一个是「前端读到的节点
-/// 被当成未知类型」，多一个是「前端以为能写、后端读不了」。
+/// 原生编辑器的表单 ID 必须是已知的落盘协议名。组网节点走各自的专用流程。
 #[test]
-fn contracts_protocol_union_matches_serde_names() {
-    let mut ts = contracts_protocol_members();
-    let mut rs: Vec<String> = ALL_PROTOCOLS.iter().map(|&p| wire(p)).collect();
-    ts.sort();
-    rs.sort();
+fn native_node_schema_matches_saved_protocol_names() {
+    let path = repo_root().join("app/src/slint_host/node_editor/fields.json");
+    let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let schema: Vec<serde_json::Value> =
+        serde_json::from_slice(&data).expect("原生节点编辑器的协议表必须是 JSON 数组");
+    let mut actual: Vec<_> = schema
+        .iter()
+        .map(|entry| entry["id"].as_str().expect("原生协议表不能缺少 ID"))
+        .collect();
+    actual.sort_unstable();
+
+    let mut expected: Vec<_> = ALL_PROTOCOLS
+        .iter()
+        .copied()
+        .filter(|p| !matches!(p, Protocol::Wireguard | Protocol::Tailscale))
+        .map(wire)
+        .collect();
+    expected.sort_unstable();
     assert_eq!(
-        ts, rs,
-        "contracts/types.ts 的 Protocol 与 Rust `Protocol` 的 serde 名对不上 —— \
-         这是前端对落盘形状的镜像，两边必须逐字相等"
+        actual, expected,
+        "原生节点编辑器的协议 ID 必须恰好覆盖可用表单，且不得重复"
     );
-}
-
-/// 🔴 UI 写出来的每个协议字符串，Rust 都必须读得回来。
-///
-/// 这条是本轮缺陷的**直接判据**。反向也锁：声明「进对话框」的变体必须真在 `NodeProto` 里，
-/// 声明「不进」的必须真不在 —— 否则豁免表会和现实脱节，变成一句无人核对的注释。
-#[test]
-fn node_proto_and_protocol_agree() {
-    let members = node_proto_members();
-
-    let mirror = contracts_protocol_members();
-    for m in &members {
-        assert!(
-            mirror.contains(m),
-            "NodeProto 有 `{m}`，但 contracts/types.ts 的 Protocol 没有 —— \
-             对话框能选的协议必须是落盘协议集的子集"
-        );
-        assert!(
-            serde_json::from_str::<Protocol>(&format!("\"{m}\"")).is_ok(),
-            "UI 的 NodeProto 有 `{m}`，但 Rust 的 Protocol 读不了它 —— \
-             用户在对话框里建这个协议的节点，落盘后**整份 UserConfig 反序列化失败**\
-             （不是丢这一个节点，是全部节点连同设置一起没了）"
-        );
-        assert!(
-            ALLOWED_PROTOCOLS.contains(&m.as_str()),
-            "UI 的 NodeProto 有 `{m}`，但它不在 ALLOWED_PROTOCOLS 里 —— sanitize 会静默丢掉该节点"
-        );
-    }
-
-    for &p in ALL_PROTOCOLS {
-        let w = wire(p);
-        match ui_claim(p) {
-            UiClaim::InDialog => assert!(
-                members.contains(&w),
-                "{p:?} 声明进节点对话框，但 `{w}` 不在 NodeProto 里 —— 用户建不出这个协议的节点"
-            ),
-            UiClaim::NotInDialog(why) => {
-                assert!(!why.is_empty(), "{p:?} 的豁免没写理由");
-                assert!(
-                    !members.contains(&w),
-                    "{p:?} 声明不进节点对话框（{why}），但 `{w}` 出现在 NodeProto 里 —— \
-                     豁免表与现实脱节了，改一处即可，但要先确认哪边才是对的"
-                );
-            }
-        }
-    }
 }
 
 /// 每个协议归入三档之一，两个判据谓词与该档**逐条对拍**。

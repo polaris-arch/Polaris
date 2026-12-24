@@ -3085,8 +3085,7 @@ fn windows_native_registry_access_gate_is_function_scoped_and_mutation_sensitive
         )
     }
 
-    let source =
-        polaris_source_probe::repo_file!("src-tauri/src/runtime/windows_proxy_registry.rs");
+    let source = polaris_source_probe::repo_file!("app/src/runtime/windows_proxy_registry.rs");
     assert!(access_gate(&source));
 
     let read_escalated_with_dead_syntax = replace_occurrence(

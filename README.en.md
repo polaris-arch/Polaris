@@ -6,7 +6,7 @@
 
 [![release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris%2Freleases%2Flatest&query=%24.tag_name&style=flat-square&color=0E98A4&label=release)](https://github.com/polaris-arch/Polaris/releases/latest)
 [![sing-box](https://img.shields.io/badge/sing--box-1.15-0E98A4?style=flat-square)](https://github.com/polaris-arch/sing-box-polaris)
-[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android-0E98A4?style=flat-square)](#install)
+[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS-0E98A4?style=flat-square)](ui/slint/README.md)
 [![license](https://img.shields.io/badge/license-MIT-0E98A4?style=flat-square)](LICENSE)
 [![stars](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris&query=%24.stargazers_count&style=flat-square&color=0E98A4&label=stars)](https://github.com/polaris-arch/Polaris/stargazers)
 
@@ -15,6 +15,8 @@
 **Polaris** is a cross-platform proxy client powered by [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris). Manage nodes and subscriptions, route traffic by rule, and inspect connections, egress, and live traffic.
 
 [Releases and downloads](https://github.com/polaris-arch/Polaris/releases) · [Build for desktop or Android](docs/build-and-package.en.md) · [Sign your own iOS / iPadOS build](docs/ios-source-build.md) · [Troubleshooting](docs/troubleshooting.en.md)
+
+> **This source tree** uses [Slint and Skia](ui/slint/README.md) for the Windows, macOS, Linux, Android and iOS interfaces. Platform testing is in progress. For the interface and features in a published build, check that version’s release notes and package.
 
 ## Get Polaris
 
@@ -28,58 +30,6 @@ Download installers from [GitHub Releases](https://github.com/polaris-arch/Polar
 | Android | ARM64, ARMv7, or universal APK (both ARM architectures, no x86) |
 | iOS / iPadOS | Build and sign from source; no public IPA |
 
-## Interface preview
-
-### Desktop
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/home.webp">
-  <img src="docs/screenshots/en-US/light/home.webp" alt="Desktop home">
-</picture>
-
-<details>
-<summary>More desktop screens</summary>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/nodes.webp">
-  <img src="docs/screenshots/en-US/light/nodes.webp" width="46%" alt="Node management">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/rules.webp">
-  <img src="docs/screenshots/en-US/light/rules.webp" width="46%" alt="Routing rules">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/connections.webp">
-  <img src="docs/screenshots/en-US/light/connections.webp" width="46%" alt="Live connections">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/settings.webp">
-  <img src="docs/screenshots/en-US/light/settings.webp" width="46%" alt="Settings">
-</picture>
-
-</details>
-
-### Mobile
-
-**Android portrait**
-
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/mobile-home.webp">
-  <img src="docs/screenshots/en-US/light/mobile-home.webp" width="30%" alt="Mobile home">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/mobile-nodes.webp">
-  <img src="docs/screenshots/en-US/light/mobile-nodes.webp" width="30%" alt="Nodes and subscriptions">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/mobile-rules.webp">
-  <img src="docs/screenshots/en-US/light/mobile-rules.webp" width="30%" alt="Routing rules">
-</picture>
-</p>
-
-Screenshots use the Polaris development frontend and sample data. They follow GitHub’s light or dark appearance.
-
 ## Features
 
 - **Capture and routing:** TUN, desktop system proxy and local ports, smart/global/direct modes, and custom rules.
@@ -88,7 +38,7 @@ Screenshots use the Polaris development frontend and sample data. They follow Gi
 - **DNS and configuration:** FakeIP, DoH / DoT, and configuration backup and restore.
 
 <details>
-<summary>Full capabilities and protocols</summary>
+<summary>Features and protocols at a glance</summary>
 
 | Area | Capabilities |
 |---|---|
@@ -101,7 +51,7 @@ Screenshots use the Polaris development frontend and sample data. They follow Gi
 | Diagnostics | Connection topology · Live logs · Node speed tests with progress · Rule-hit display · Streaming and AI unlock detection |
 | Operations | Subscription management · Config backup and restore with confirmation · Privacy lock · Desktop tray residency |
 | App updates | Stable / Testing channels · Re-download the current version · Installer digest verification and missing-digest warnings |
-| Desktop memory optimization | With automatic lightweight mode enabled, releases the main WebView after the main window stays hidden or minimized for 10 minutes; stats, connections, and logs subscribe on demand |
+| Desktop memory optimization | With Auto Lightweight Mode enabled and the tray available, Polaris releases the main window after it stays hidden or minimized for about 10 minutes. The tray and proxy keep running. |
 
 <a id="tor-note"></a>
 
@@ -119,7 +69,7 @@ Screenshots use the Polaris development frontend and sample data. They follow Gi
 
 ## Install
 
-Verify the download against `SHA256SUMS` if provided. On Windows, install the [official Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if it is missing.
+Verify the download against `SHA256SUMS` if provided.
 
 ### First install on macOS
 
@@ -153,24 +103,29 @@ again after each manual replacement.
 
 ### First install on Windows
 
-When SmartScreen appears, choose **More info** → **Run anyway**.
+If SmartScreen prompts you, check the package source and integrity using the [installation guide](docs/troubleshooting.en.md).
 
 ## Build
 
 See [desktop and Android builds](docs/build-and-package.en.md), [iOS / iPadOS builds](docs/ios-source-build.md), and the [mobile core and toolchain](scripts/mobile-core/README.md) for dependencies and packaging. Self-signing for iOS requires an Apple Developer Program account with Network Extension capability and matching signing profiles; a free Personal Team does not suffice.
 
+Mobile builds from this source tree target Android API 26 or later and iOS or iPadOS 18.5 or later.
+
 ## Architecture
 
+The Rust `AppRuntime` owns configuration, connections and runtime state. Slint displays that state and forwards user actions. Skia draws the interface.
+
 ```
-ui/          React + Zustand + Vite + Tailwind
-src-tauri/   Tauri 2 main process
-crates/      domain crates (config-engine / core-supervisor / helper / updater / …)
-resources/   sing-box core + libcronet (fetched at build time, not committed)
+ui/slint/                  Slint UI, shared components and interaction tests
+ui/src/                    Translations, flags and contract test data
+app/                       Rust AppRuntime and native hosts
+crates/                    domain crates (config-engine / core-supervisor / helper / updater / …)
+resources/                 sing-box core + libcronet (fetched at build time, not committed)
 ```
 
 On desktop (Windows / macOS / Linux), the core runs as a sidecar child process and is managed over a gRPC control plane. Privileged work — starting the core for TUN and system takeover — is delegated to the Rust helpers on all three platforms; the System Proxy path, which needs no helper, is managed directly by the app-side `system-integration` crate, which also owns the rollback.
 
-Android loads libbox into the application process and uses mobile VPN integration rather than the desktop sidecar/helper path described above.
+Android runs libbox through `VpnService`. On iOS, UIKit manages scenes and system controls, the PacketTunnel extension runs libbox, and QuickControls provides shortcuts.
 
 ## Documentation
 
@@ -178,7 +133,7 @@ Android loads libbox into the application process and uses mobile VPN integratio
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Current layering, runtime transactions, DNS / routing, privilege boundaries, and the criteria for splitting large files (Chinese only) |
 | [docs/build-and-package.en.md](docs/build-and-package.en.md) | Build, CI, packaging invariants, updater package-selection contract |
-| [docs/troubleshooting.en.md](docs/troubleshooting.en.md) | MASQUE compatibility limits, unsigned-build notes, white screen / corrupted rendering / GPU crash triage |
+| [docs/troubleshooting.en.md](docs/troubleshooting.en.md) | MASQUE compatibility limits, unsigned-build notes, desktop rendering issues |
 
 ## Upstream
 
@@ -186,12 +141,12 @@ Android loads libbox into the application process and uses mobile VPN integratio
 |---|---|
 | [sing-box-polaris (active fork)](https://github.com/polaris-arch/sing-box-polaris) | Core fork used by Polaris; frozen source, version, and sing-box-polaris assets follow the selected build manifest |
 | [sing-box (original upstream)](https://github.com/SagerNet/sing-box) | Original upstream project and technical foundation; acknowledged here |
-| [Tauri 2](https://github.com/tauri-apps/tauri) | Desktop runtime |
+| [Slint](https://github.com/slint-ui/slint) · [Skia](https://skia.org/) | Native application UI |
 | [cronet-go](https://github.com/SagerNet/cronet-go) | libcronet for NaiveProxy |
-| [sing-box-dashboard](https://github.com/SagerNet/sing-box-dashboard) | Built-in dashboard |
+| [sing-box-dashboard](https://github.com/SagerNet/sing-box-dashboard) | Browser dashboard served by the Core |
 | [meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) | Rule sets and geo data (`.srs`) |
 
-Each component remains under its author's copyright. Components integrated as subprocesses or binaries are listed in `NOTICE`; source-level dependencies linked into the artifacts (Tauri / React / several hundred Rust crates) are itemized in `THIRD-PARTY-LICENSES.md`.
+Each component remains under its author's copyright. Components integrated as subprocesses or binaries are listed in `NOTICE`; source-level dependencies linked into the artifacts (Slint / Skia / several hundred Rust crates) are itemized in `THIRD-PARTY-LICENSES.md`.
 
 ## Scope and Disclaimer
 

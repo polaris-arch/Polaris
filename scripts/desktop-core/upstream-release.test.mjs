@@ -196,7 +196,7 @@ test('actual desktop toolchain-selection entry reads the selected release contra
     writeFileSync(join(root, selection.contractPath), bytes);
     assert.equal(desktopSourceGoVersion(root, { desktopRelease: selection }), '1.26.8');
     const actualRoot = fileURLToPath(new URL('../../', import.meta.url));
-    const selectedManifest = JSON.parse(readFileSync(join(actualRoot, 'src-tauri/core-manifest.json')));
+    const selectedManifest = JSON.parse(readFileSync(join(actualRoot, 'app/core-manifest.json')));
     const selectedContract = JSON.parse(readFileSync(join(actualRoot, selectedManifest.desktopRelease.contractPath)));
     assert.equal(desktopSourceGoVersion(actualRoot, selectedManifest), selectedContract.sourcePolicy.goVersion);
     contract.platforms.win.goVersion = 'go1.25.5';

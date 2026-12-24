@@ -1,0 +1,121 @@
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+
+export enum DesktopWindowAction { minimize, toggle-maximized, close, drag, system-menu-press, system-menu }
+
+export struct DesktopWindowLabels {
+    minimize: string,
+    maximize: string,
+    restore: string,
+    close: string,
+}
+
+component WindowButton inherits Rectangle {
+    in property <string> label;
+    in property <string> glyph;
+    in property <Palette> ink;
+    in property <bool> close-button;
+    callback activated();
+    width: 32px;
+    height: 26px;
+    border-radius: SharedDesign.r-sm;
+    border-width: keyboard.has-focus ? 2px : 0px;
+    border-color: root.ink.flow;
+    background: pointer.has-hover ? (root.close-button ? #bf293c : root.ink.surface-2) : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.activated(); }
+    forward-focus: keyboard;
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: root.glyph;
+        stroke: pointer.has-hover && root.close-button ? white : root.ink.fg-dim;
+        stroke-width: 1.1px;
+    }
+    pointer := TouchArea { clicked => { keyboard.focus(); root.activated(); } }
+    keyboard := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.activated();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+export component DesktopWindowFrame inherits Rectangle {
+    in property <DesktopWindowLabels> labels;
+    in property <Palette> ink;
+    in property <bool> maximized;
+    callback requested(DesktopWindowAction, length, length);
+    height: 33px;
+
+    TouchArea {
+        x: 6px;
+        y: 4px;
+        width: max(0px, controls.x - self.x);
+        height: parent.height - self.y;
+        property <length> origin-x;
+        property <length> origin-y;
+        property <bool> drag-started;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                self.origin-x = self.mouse-x;
+                self.origin-y = self.mouse-y;
+                self.drag-started = false;
+            }
+            if event.button == PointerEventButton.right {
+                if event.kind == PointerEventKind.down {
+                    root.requested(DesktopWindowAction.system-menu-press, self.x + self.mouse-x, self.y + self.mouse-y);
+                } else if event.kind == PointerEventKind.up {
+                    root.requested(DesktopWindowAction.system-menu, self.x + self.mouse-x, self.y + self.mouse-y);
+                }
+            }
+        }
+        moved => {
+            if self.pressed && !self.drag-started &&
+                (abs(self.mouse-x - self.origin-x) > 3px || abs(self.mouse-y - self.origin-y) > 3px) {
+                self.drag-started = true;
+                root.requested(DesktopWindowAction.drag, 0px, 0px);
+            }
+        }
+        double-clicked => { root.requested(DesktopWindowAction.toggle-maximized, 0px, 0px); }
+    }
+    controls := Rectangle {
+        x: root.width - self.width - 9px;
+        y: 3px;
+        width: 104px;
+        height: 30px;
+        border-radius: SharedDesign.r-sm;
+        background: root.ink.surface;
+        HorizontalLayout {
+            padding: 2px;
+            spacing: 2px;
+            WindowButton {
+                ink: root.ink;
+                label: root.labels.minimize;
+                glyph: "M2 6 L10 6";
+                activated => { root.requested(DesktopWindowAction.minimize, 0px, 0px); }
+            }
+            WindowButton {
+                ink: root.ink;
+                label: root.maximized ? root.labels.restore : root.labels.maximize;
+                glyph: root.maximized ? "M2 4 H8 V10 H2 Z M4 4 V2 H10 V8 H8" : "M2 2 H10 V10 H2 Z";
+                activated => { root.requested(DesktopWindowAction.toggle-maximized, 0px, 0px); }
+            }
+            WindowButton {
+                ink: root.ink;
+                label: root.labels.close;
+                glyph: "M2 2 L10 10 M10 2 L2 10";
+                close-button: true;
+                activated => { root.requested(DesktopWindowAction.close, 0px, 0px); }
+            }
+        }
+    }
+}

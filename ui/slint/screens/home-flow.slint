@@ -1,0 +1,323 @@
+import { LineEdit } from "std-widgets.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { CompactTopology } from "topology/topology.slint";
+import { StudyHost, StudyLabels, StudyPhase } from "topology/types.slint";
+import { Action, PageData, PageRows } from "application-pages.slint";
+
+export enum HomeFlowColumn { device, host, outbound }
+export enum HomeFlowTone { device, proxy, direct, blocked }
+export struct HomeFlowNode {
+    id: string,
+    title: string,
+    count: int,
+    column: HomeFlowColumn,
+    tone: HomeFlowTone,
+    x: length,
+    y: length,
+    size: length,
+    recent: bool,
+    rule-subject: string,
+    matches-query: bool,
+}
+export struct HomeFlowRibbon {
+    start-x: float, start-y: float, start-height: float,
+    end-x: float, end-y: float, end-height: float,
+}
+export struct HomeFlowLink {
+    source: string, target: string, path: string, incoming: bool, count: int, ribbon: HomeFlowRibbon,
+}
+export struct HomeFlowHighlight {
+    nodes: [bool], links: [bool], active: bool, tooltip: string, recent: bool,
+}
+export struct HomeFlow {
+    phase: StudyPhase,
+    total: int,
+    max-host: int,
+    hosts: [StudyHost],
+    nodes: [HomeFlowNode],
+    links: [HomeFlowLink],
+    width: length,
+    height: length,
+    query: string,
+    generation: string,
+}
+export struct HomeFlowCopy {
+    compact: StudyLabels,
+    device: string,
+    search: string,
+    rule-back: string,
+}
+
+component FlowNode inherits Rectangle {
+    in property <HomeFlowNode> data;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> can-edit;
+    in property <bool> highlighted;
+    in property <bool> dimmed;
+    in property <bool> restore-focus;
+    changed restore-focus => { if root.restore-focus && root.can-edit { focus.focus(); } }
+    callback inspect(string);
+    out property <bool> pointing: hover.has-hover || focus.has-focus;
+    forward-focus: focus;
+    private property <bool> left-label: (root.data.column != HomeFlowColumn.outbound) != root.rtl;
+    height: min(max(root.data.size, 18px), root.data.size + 10px);
+    Rectangle {
+        x: root.left-label ? parent.width - 8px : 0px;
+        y: (parent.height - self.height) / 2;
+        width: 8px;
+        height: root.data.size;
+        border-radius: 3px;
+        border-width: focus.has-focus ? 2px : 0px;
+        border-color: root.ink.flow;
+        opacity: root.dimmed ? 0.28 : 1;
+        background: root.data.tone == HomeFlowTone.device ? root.ink.aurora :
+            root.data.tone == HomeFlowTone.blocked ? root.ink.warn :
+            root.data.tone == HomeFlowTone.direct ? root.ink.fg-faint : root.ink.flow;
+    }
+    if root.data.recent: Rectangle {
+        x: root.left-label ? parent.width - 6px : 2px;
+        y: (parent.height - root.data.size) / 2 - 6px;
+        width: 4px;
+        height: 4px;
+        border-radius: 2px;
+        background: root.ink.aurora;
+    }
+    Text {
+        x: root.left-label ? 0px : 15px;
+        width: max(0px, parent.width - 15px);
+        text: root.data.title;
+        horizontal-alignment: root.left-label ? right : left;
+        vertical-alignment: center;
+        font-size: 11.5px;
+        overflow: elide;
+        color: root.highlighted || focus.has-focus ? root.ink.flow : root.dimmed ? root.ink.fg-dim : root.ink.fg;
+    }
+    hover := TouchArea {
+        mouse-cursor: root.can-edit ? pointer : default;
+        clicked => {
+            if root.can-edit { focus.focus(); root.inspect(root.data.rule-subject); }
+        }
+        pointer-event(event) => {
+            if root.can-edit && event.kind == PointerEventKind.up && event.button == PointerEventButton.right {
+                focus.focus();
+                root.inspect(root.data.rule-subject);
+            }
+        }
+    }
+    focus := FocusScope {
+        // The TouchArea owns the press and focuses this item on activation.
+        focus-on-click: false;
+        enabled: root.can-edit;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.inspect(root.data.rule-subject);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    if !root.can-edit: Rectangle {
+        accessible-role: text;
+        accessible-label: root.data.title + " · " + root.data.count;
+    }
+    if root.can-edit: Rectangle {
+        accessible-role: button;
+        accessible-label: root.data.title + " · " + root.data.count;
+        accessible-action-default => { root.inspect(root.data.rule-subject); }
+    }
+}
+
+export component HomeConnectionFlow inherits Rectangle {
+    in property <Palette> ink;
+    in property <HomeFlowCopy> labels;
+    in property <HomeFlow> model;
+    in property <bool> rtl;
+    in-out property <string> query;
+    in property <bool> rule-edit-enabled;
+    in property <PageData> rule-plan;
+    in property <string> feedback;
+    pure callback inspect(HomeFlow, string, float, float, bool) -> HomeFlowHighlight;
+    callback rule-requested(string);
+    callback rule-choice-requested(string);
+    callback dismiss-rule;
+    private property <length> canvas-width: max(0px, root.width - 2 * SharedDesign.sp-3);
+    out property <length> projection-width: root.wide ? root.canvas-width : 0px;
+    out property <length> canvas-height: max(0px, root.height - 52px);
+    private property <bool> wide: root.width > 540px;
+    private property <bool> current-query: root.query == root.model.query;
+    private property <string> hovered;
+    private property <string> rule-source;
+    private property <bool> plan-open: root.rule-plan.rows.length > 0;
+    private property <bool> terminal: root.model.phase == StudyPhase.unavailable ||
+        root.model.phase == StudyPhase.too-large;
+    private property <StudyPhase> visible-phase: !root.current-query &&
+        !root.terminal && root.model.phase != StudyPhase.stopped && root.model.phase != StudyPhase.hidden
+        ? StudyPhase.loading : root.model.phase;
+    private property <bool> active-model: root.visible-phase == StudyPhase.live;
+    accessible-role: groupbox;
+    accessible-label: root.labels.compact.title;
+    changed query => { root.hovered = ""; }
+    changed wide => { if !root.wide { root.query = ""; } }
+
+    // The same state renderer also supplies the narrow readout from the
+    // existing evaluated compact component. Its own header is hidden in wide mode.
+    CompactTopology {
+        width: root.width;
+        height: root.height;
+        ink: root.ink;
+        labels: root.labels.compact;
+        rtl: root.rtl;
+        headline: !root.wide;
+        phase: root.wide && root.active-model ? StudyPhase.hidden : root.visible-phase;
+        total: root.model.total;
+        max-host: root.model.max-host;
+        hosts: root.model.hosts;
+    }
+
+    if root.wide: HorizontalLayout {
+        x: SharedDesign.sp-3;
+        y: SharedDesign.sp-2;
+        width: root.canvas-width;
+        height: 30px;
+        spacing: 10px;
+        Text {
+            text: root.labels.compact.title;
+            color: root.ink.fg;
+            font-size: 14px;
+            font-weight: 640;
+            horizontal-stretch: 1;
+            horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
+        }
+        Text {
+            text: "\{root.labels.compact.connections}: \{!root.current-query || root.terminal || root.model.phase == StudyPhase.loading ? "—" : root.model.total}";
+            color: root.ink.fg-faint;
+            font-size: 10.5px;
+            vertical-alignment: center;
+        }
+        LineEdit {
+            width: 240px;
+            text: root.query;
+            placeholder-text: root.labels.search;
+            enabled: root.model.phase != StudyPhase.stopped;
+            accessible-label: root.labels.search;
+            edited(value) => { root.query = value; }
+        }
+    }
+
+    if root.wide && root.active-model && root.model.nodes.length > 0: Rectangle {
+        x: SharedDesign.sp-3;
+        y: 42px;
+        width: root.canvas-width;
+        height: root.canvas-height;
+        clip: true;
+        for caption[index] in [root.labels.device, root.labels.compact.active, root.labels.compact.outbound]: Text {
+            x: (root.rtl ? 0.88 - index * 0.38 : 0.12 + index * 0.38) * parent.width - self.width / 2;
+            y: 4px;
+            width: parent.width * 0.28;
+            text: caption;
+            font-size: 11px;
+            color: root.ink.fg-faint;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        property <HomeFlowHighlight> highlight: root.inspect(
+            root.model, chart-pointer.has-hover ? "" : root.hovered, chart-pointer.mouse-x / 1px, chart-pointer.mouse-y / 1px,
+            chart-pointer.has-hover && root.rule-plan.rows.length == 0
+        );
+        chart-pointer := TouchArea { }
+        for link[index] in root.model.links: Path {
+            viewbox-width: root.model.width / 1px;
+            viewbox-height: root.model.height / 1px;
+            private property <bool> related: parent.highlight.links[index];
+            opacity: !parent.highlight.active ? 0.30 : self.related ? 0.78 : 0.18;
+            fill: parent.highlight.active && !self.related ? root.ink.fg-faint :
+                link.incoming ? @linear-gradient(90deg, root.ink.flow, root.ink.ok) : @linear-gradient(90deg, root.ink.ok, root.ink.warn);
+            commands: link.path;
+        }
+        for item[index] in root.model.nodes: FlowNode {
+            data: item;
+            ink: root.ink;
+            rtl: root.rtl;
+            width: min(155px, parent.width * 0.23);
+            x: item.x - ((item.column != HomeFlowColumn.outbound) != root.rtl ? self.width - 8px : 0px);
+            y: item.y - (self.height - item.size) / 2;
+            can-edit: root.rule-edit-enabled && root.rule-plan.rows.length == 0 && item.rule-subject != "";
+            highlighted: parent.highlight.active && parent.highlight.nodes[index];
+            restore-focus: !root.plan-open && root.rule-source == item.id;
+            dimmed: parent.highlight.active && !self.highlighted;
+            changed pointing => {
+                if self.pointing { root.hovered = item.id; }
+                else if root.hovered == item.id { root.hovered = ""; }
+            }
+            inspect(id) => {
+                root.rule-source = item.id;
+                root.rule-requested(id);
+            }
+        }
+        if self.highlight.tooltip != "" && root.rule-plan.rows.length == 0: tip := Rectangle {
+            width: min(parent.width - 12px, max(72px, tip-text.preferred-width + 16px));
+            height: 28px;
+            x: min(max(4px, chart-pointer.mouse-x + 12px), parent.width - self.width - 4px);
+            y: chart-pointer.mouse-y + 38px < parent.height ? chart-pointer.mouse-y + 10px : max(2px, chart-pointer.mouse-y - self.height - 8px);
+            background: root.ink.fg;
+            border-radius: SharedDesign.r-sm;
+            tip-text := Text {
+                x: 8px;
+                width: parent.width - 16px;
+                height: parent.height;
+                text: tip.highlight-title;
+                color: root.ink.surface;
+                font-size: 11px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            private property <string> highlight-title: parent.highlight.tooltip +
+                (parent.highlight.recent ? " · " + root.labels.compact.recent : "");
+        }
+
+    }
+
+    if root.plan-open: TouchArea {
+        clicked => { root.dismiss-rule(); }
+    }
+    if root.plan-open: Rectangle {
+        x: root.width / 2 - self.width / 2;
+        y: 40px;
+        width: min(parent.width - 24px, 430px);
+        height: parent.height - 52px;
+        background: root.ink.surface;
+        border-color: root.ink.line;
+        border-width: 1px;
+        border-radius: SharedDesign.r-lg;
+        TouchArea { }
+        init => { back.focus(); }
+        PageRows {
+            x: 10px;
+            y: 43px;
+            width: parent.width - 20px;
+            height: parent.height - 51px;
+            data: root.rule-plan;
+            ink: root.ink;
+            rtl: root.rtl;
+            loading: root.labels.compact.loading;
+            unavailable: root.feedback;
+            actions-enabled: true;
+            row-action(id) => { root.rule-choice-requested(id); }
+            handle-row-escape: true;
+            row-escape => { root.dismiss-rule(); }
+        }
+        back := Action {
+            x: 10px;
+            y: 6px;
+            height: 30px;
+            width: parent.width - 20px;
+            ink: root.ink;
+            label: root.labels.rule-back;
+            activated => { root.dismiss-rule(); }
+            handle-escape: true;
+            escape-requested => { root.dismiss-rule(); }
+        }
+    }
+}

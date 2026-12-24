@@ -1,0 +1,17 @@
+"title" = "Polaris is locked";
+"unlock" = "Unlock";
+"enterPassword" = "Enter a password";
+"authReasonUnlock" = "Verify your identity to unlock Polaris";
+"unlockFailed" = "The unlock attempt could not be completed. Try again.";
+"loading" = "Loading…";
+"unavailable" = "System verification is unavailable right now. Sign in again, or start the system authentication agent and try again.";
+"retry" = "Retry";
+"navHome" = "Home";
+"navNodes" = "Nodes";
+"navRules" = "Routing";
+"navConnections" = "Connections";
+"navSettings" = "Settings";
+"navBack" = "Back";
+"navMore" = "More";
+"navClose" = "Close";
+"openAppSettings" = "Open App Settings";

@@ -7,8 +7,7 @@
 //! 改为 re-export 本模块（config 落盘 sanitize 复用同一真值），端口 token 复用
 //! `rules::is_valid_port_value`（消除第二份 `valid_port_token`）。
 //!
-//! D4 提交门：rule-dialog 提交经 Tauri `rules_add`/`rules_update` 调 [`validate_rule`]，
-//! 权威在 Rust；前端只留 `isValidIpCidr` 做输入内联提示。
+//! 规则编辑与保存共用 [`validate_rule`]，防止界面和落盘接受不同的条件。
 //!
 //! 语义与 sing-box `netip.ParsePrefix` 对齐（严格 IPv4/IPv6：拒前导零、掩码越界、非法结构），
 //! 放过这些值会让内核启动 FATAL。
@@ -269,7 +268,7 @@ pub fn validate_rule_for_platform(rule: &Rule, platform: Platform) -> RuleValida
     }
 }
 
-pub(super) fn is_android_package_name(value: &str) -> bool {
+pub fn is_android_package_name(value: &str) -> bool {
     let value = value.trim();
     // The framework package is the exception to the normal application ID format.
     value == "android"

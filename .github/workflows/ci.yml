@@ -44,14 +44,7 @@ on:
     # 纯文档改动不碰任何判据面，push 直跑是纯浪费。注意 paths-ignore 只在**全部**改动文件命中时跳过。
     # 只对 push 生效：PR 不加，避免将来设 required checks 后文档 PR 卡在 pending。
     #
-    # ── CI-5（2026-08-18）：`ui/**` 从 paths-ignore 里删除 ──
-    # 此前这里还 ignore 了 `ui/**`，而 **Rust 判据面横跨 ui/**：`main.rs` 遍历整棵 `ui/src`、
-    # `i18n.rs` include_str! 五个 locale、键覆盖断言读前端源码 —— 纯 UI 改动 push 时 Rust 门
-    # 根本不触发。实证：`0742de0`（G1，只改一个 ui/ 文件）只跑了 UI workflow，CI 零 run。
-    # 这正是 ui.yml 头注明令防范的那个假门的**反方向**（那边写着「绝不能把 src-tauri/** 加进
-    # paths-ignore」，却没人检查对称的一侧）。代价：纯 UI 改动多跑一次 ubuntu 1x（约 5 分钟），
-    # 换「被 Rust 测试读取的路径改动 ⇒ Rust 门必跑到」。对称规则由
-    # `ui/src/contracts/ci-paths-contract.test.ts` 钉死（两个 workflow 都不得 ignore 对侧树）。
+    # Rust embeds the shared locale catalogs and flag assets under ui/src/.
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -326,12 +319,10 @@ jobs:
       # 原生构建前置：protoc（singbox-grpc build.rs 三平台都要）、Windows NASM（喂 btls-sys
       # 的 BoringSSL 汇编；曾名 boring-sys2，grep "boring" 会扑空——2026-08-18 探针实测移除本步
       # ⇒ Windows 腿 CMake configure 死在 btls-sys v0.5.6，run 32058640935，**活步，勿删**）、
-      # Linux webkit/gtk（Tauri）。首次 CI 运行前 workspace 从未在 runner 上
-      # 全量构建过，这些系统依赖一直缺 → clippy/build 在 build-script 阶段就炸。
-      #
+      # Linux 原生托盘使用 GTK。
       # ── protoc：钉扎常量与版本依据的唯一真值在 scripts/fetch-protoc.mjs（2026-08-18，CI-4）──
       # 安装脚本校验下载摘要，下方断言 PATH 上实际工具的版本。
-      # 版本为什么是 36.2、为什么升版本零行为差、sha256 从哪来、被替掉的 arduino/setup-protoc@v3
+      # 版本选择、描述集对照、sha256 来源和被替掉的 arduino/setup-protoc@v3
       # 两个外部失效点 —— 全部在脚本头注，改版本先读它。sha 校验走 node createHash、解压走
       # lib/extract-zip.mjs（三平台 CI 已绿），与 shell 是 bash 还是 pwsh 彻底解耦。
       # （node 依赖：前置 Setup Node 已在三平台统一钉 26；不再借 runner 镜像的浮动预装版本。）
@@ -341,7 +332,7 @@ jobs:
       # lint、原生测试和打包共用 Windows NASM 的官方 URL、SHA-256 和解包步骤。
       - name: Install NASM (Windows — pinned URL + sha256)
         if: runner.os == 'Windows'
-        uses: $/.github/actions/install-windows-nasm
+        uses: ./.github/actions/install-windows-nasm
 
       # 装完必须断言，而且要断言 **PATH 上解析到的那一个** —— 一个静默 no-op 的安装步骤比没有这
       # 一步更坏：构建会悄悄用 runner 上碰巧存在的另一份 protoc，或者把「根本没装上」推迟到
@@ -364,7 +355,7 @@ jobs:
             esac
           fi
 
-      - name: Install Linux system dependencies (Tauri webkit/gtk)
+      - name: Install Linux system dependencies (native GTK)
         if: runner.os == 'Linux'
         run: |
           # Azure DNS 曾持续解析不了 azure.archive.ubuntu.com：加公共 DNS 作 resolved 全局解析器并行补位。
@@ -372,19 +363,8 @@ jobs:
           sudo systemctl restart systemd-resolved
           sudo apt-get update
           sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libglib2.0-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
-
-      # tauri build.rs 校验 bundle.resources 路径存在。resources/{dashboard,linux,win,mac-*}
-      # 被 .gitignore 排除（仅 .gitkeep + data/ 入库，核/仪表盘运行期 fetch），裸 checkout 无这些
-      # 目录 → build-script 报 "resource path doesn't exist" 而炸。ci 不打包、不需真产物，建空占位
-      # 目录 + .keep 占位文件（防 glob 零匹配）即可让 cargo build/clippy/test 通过。
-      - name: Create resource placeholder dirs (tauri build.rs 路径校验)
-        shell: bash
-        run: |
-          for d in dashboard linux win mac-arm64 mac-x64; do
-            mkdir -p "resources/$d" && touch "resources/$d/.keep"
-          done
+            libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libglib2.0-dev
 
       # Keep independent crates visible after one fails; failed dependencies still block consumers.
       # The failure exit code, target selection and job budget are unchanged.
@@ -467,31 +447,7 @@ jobs:
           [ "$got" = "$PROTOC_EXPECT" ] || {
             echo "::error::protoc on PATH is '$got', expected '$PROTOC_EXPECT'"; exit 1; }
 
-      # 理由同 lint job 同名步：tauri build.rs 校验 bundle.resources 路径存在。本 job 会编到
-      # src-tauri（android 上的 `cargo check -p polaris`）。
-      - name: Create resource placeholder dirs (tauri build.rs 路径校验)
-        shell: bash
-        run: |
-          for d in dashboard linux win mac-arm64 mac-x64; do
-            mkdir -p "resources/$d" && touch "resources/$d/.keep"
-          done
-
-      # 平台特定代码在 Linux 腿上的**唯一**检出通道（2026-08-09 新增）。
-      #
-      # 背景：`#[cfg(windows)]` / `#[cfg(target_os = "macos")]` 里的代码 Linux 编译单元根本不含
-      # ⇒ 本腿对平台特定代码的检出力此前**恒为 0**（不是「这次没抓到」）。踩过一次：本地 + ubuntu
-      # 全绿而 windows-2022 红。
-      #
-      # 此前记的结论是「本地补不上：msvc 交叉卡 `lib.exe`」—— 那是**链接**期的限制，而 `cargo check`
-      # 不链接 ⇒ 对**不含 C 依赖**的三个纯 Rust crate 完全可行（本机实测 5s）。
-      #
-      # 覆盖边界（别当成「平台代码都验过了」）：只有 `polaris`(src-tauri) 不在内 —— 它的依赖树里有
-      # C 组件（cc-rs 要 `lib.exe` / `x86_64-w64-mingw32-gcc`），本机与 Linux runner 都给不出。
-      #
-      # 🔴 `polaris-helper` **在内**（2026-08-09 补）：上一版把它排除在外，理由是「build script 要 C
-      # 工具链」—— 那是**推断，没实测**。实测两个 target 都是秒过（它只依赖纯 Rust 的 windows-sys / nix）。
-      # 而 helper 恰恰是全仓平台特定代码最密集的 crate（Windows SCM + 命名管道 + wintun + WFP、
-      # macOS launchd + sysctl），排除它等于把最大的一块留在盲区里。
+      # 交叉检查覆盖目标平台的 Rust 分支，原生宿主仍需各自的 SDK。
       # ── android 腿的 C 工具链（2026-09-04）──
       #
       # 为什么 android 需要 NDK 而 msvc / darwin 不需要（**实测三点，别从「clippy 不链接」推断**）：
@@ -538,9 +494,14 @@ jobs:
             echo "ANDROID_NDK_ROOT=$ndk"
             echo "ANDROID_NDK_BIN=$bin"
             # btls-sys 0.5.6 runs bindgen with an unversioned triple, which NDK r30 headers reject;
-            # Match the app minimum in scripts/build-android-apk.mjs.
-            min_sdk=$(node -p 'require("./src-tauri/tauri.android.conf.json").bundle.android.minSdkVersion')
-            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android$min_sdk"
+            # Use the same Gradle app minimum as scripts/build-android-apk.mjs.
+            min_sdk="$(node --input-type=module -e 'import { readAndroidProductSdkLevels } from "./scripts/verify-apk.mjs"; console.log(readAndroidProductSdkLevels().minSdk)')"
+            api_target="--target=aarch64-linux-android$min_sdk"
+            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=$api_target"
+            echo "CC_aarch64_linux_android=$bin/clang"
+            echo "CXX_aarch64_linux_android=$bin/clang++"
+            echo "CFLAGS_aarch64_linux_android=$api_target"
+            echo "CXXFLAGS_aarch64_linux_android=$api_target"
           } >> "$GITHUB_ENV"
           echo "NDK: $ndk"
 
@@ -549,25 +510,9 @@ jobs:
         run: |
           set -euo pipefail
           rustup target add x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-linux-android aarch64-apple-ios
-          # 覆盖面从 workspace 成员**推导**，不是手写清单 —— 新建 crate 默认被覆盖。
-          # 上一版硬编码 4 个 -p，而实测 19 个包里 17 个双目标可过：门只覆盖了它能覆盖的 4/17，
-          # 且新 crate 不会自动进清单、也没有任何东西在守这份清单的完整性。
+          # 从工作区取当前包名，再按目标排除依赖宿主 SDK 的部分。
           mapfile -t ALL < <(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name' | sort)
-          # 🔴 豁免**按 target** 生效（2026-09-04 改）。此前主循环只读 `keys[]`：一个包只要出现在表里，
-          #    就对**所有** target 一起跳过，`.targets` 那个字段在主循环里是装饰品。
-          #    加 android 腿后这条不能再将就，两个方向都会出错：
-          #      · `polaris-unlock-transport` 在 msvc/darwin 上是 C 工具链问题，而 android 有 NDK ⇒ 它**能过**，
-          #        沿用旧逻辑会把它一并跳掉，覆盖面凭空少一格且没有任何东西会说；
-          #      · `polaris-helper` 只该在 android 上豁免（它在 msvc/darwin 上是覆盖面里最重要的一个包 ——
-          #        全仓平台特定代码最密集），旧逻辑会把它从那两个 target 上一起摘掉。
-          #
-          # 🔴 豁免还分**两档**（`scope`，2026-09-04）。起因：`polaris-helper` 在 android 上同时撞到两类东西 ——
-          #    「编不过」（`--all-targets` 会连 mac/win 模块一起编，而 `nix` 是 linux/macos target-specific
-          #    依赖 ⇒ 4 条 E0433）与「真·未使用」（lib 侧 `elapsed_ms` 在 android 零消费点 ⇒ dead_code）。
-          #    整包豁免会把后者这条**真信号**一起关掉，此后本包在 android 上的 lib 面再没人看。
-          #    故：前者走豁免（`scope: "tests"` 只摘测试目标），后者在 `crates/helper/src/lib.rs` 里修掉。
-          #      · `scope` 缺省 / "all" ⇒ 整包跳过；
-          #      · `scope: "tests"`     ⇒ 只跳过测试目标：该包仍逐条 `clippy -D warnings`，只是不带 --all-targets。
+          # scope=tests 的包只检查库和二进制，其他豁免跳过整个包。
           for t in x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-linux-android aarch64-apple-ios; do
             mapfile -t EXEMPT < <(jq -r --arg t "$t" \
               'to_entries[] | select(.value.targets | index($t)) | select((.value.scope // "all") != "tests") | .key' \
@@ -582,13 +527,7 @@ jobs:
               [ "$skip" = 0 ] && TARGETS+=("-p" "$p")
             done
             echo "--- $t：全目标覆盖 $(( ${#TARGETS[@]} / 2 )) 个包（整包豁免 ${EXEMPT[*]:-无}；仅 lib/bins ${LIBONLY[*]:-无}）"
-            # 「静默零执行」自曝：派生坏掉 / 豁免写宽了 ⇒ 在这里红，而不是循环跑 0 个包也绿。
-            # 下限是**逐 target 实测**的当前派生数（20 个包 − 该 target 的豁免数）；
-            # 新建 crate 只会让它变大，再豁免一个就会红并逼人来这里确认。
-            # 🔴 2026-09-06 加 ios 腿时从「全局一个数」改成**逐 target**：ios 实测要豁免 3 个包
-            #    （polaris / polaris-unlock-transport 的 cc-rs 撞 `xcrun` 缺席，polaris-helper 的
-            #    测试目标撞 `nix` 不覆盖 ios），另三个 target 各 2 个。把全局值降到 17 迁就 ios，
-            #    等于给另外三个 target 白送一格没人会发现的豁免额度 —— 那正是本断言要拦的方向。
+            # 沿用各目标已有的最小覆盖数。
             case "$t" in
               aarch64-apple-ios) FLOOR=17 ;;
               *) FLOOR=18 ;;
@@ -616,18 +555,8 @@ jobs:
               echo "    · 仅 lib/bins：本 target 无此档条目"
             fi
           done
-          # 🔴 `polaris`(src-tauri) 在 android 上被豁免出上面的 clippy 循环（既有 lint 债，理由在豁免表），
-          #    但**它的编译面不能跟着一起丢**：本门要抓的「一次改坏 Android 交叉编译的 Rust 改动」恰好
-          #    只住在这个包里（K4 的 Rust↔Kotlin 桥在 `src-tauri/src/**`）。丢了它，那类改动会一路绿到
-          #    有人手工打包为止 —— APK 腿（android.yml）虽然真编它，但只在 Release Risk 选中时才跑。
-          #    `cargo check` 不 deny warnings ⇒ 不受那批 dead_code 影响，仍抓得住「编不过」。本机实测 32s。
-          # 🔴 **ios 上没有这条对应的补救，而且补不了**（2026-09-06 实测）：polaris 在 ios 上不是 lint 债，
-          #    是 `objc2-exception-helper` / `zstd-sys` 两个 build script 直接倒在
-          #    `error occurred in cc-rs: failed to find tool "xcrun"` —— 那是**编译之前**的阶段（cc-rs 要
-          #    Apple SDK），不是链接期，`cargo check` 也绕不过（它照样跑 build script）。
-          #    ⇒ src-tauri 那 12 处穷举 match 的 iOS 臂在非 macOS runner 上一行都编不到。ios 这条腿守住的
-          #    是另外 17 个纯 Rust 包的 iOS 编译面，别把它读成「整仓 iOS 面已验」。
-          PATH="$ANDROID_NDK_BIN:$PATH" cargo check --target aarch64-linux-android -p polaris
+          # Android 使用原生 Activity。只编译 Rust 库和测试，不生成桌面程序。
+          PATH="$ANDROID_NDK_BIN:$PATH" cargo check --locked --target aarch64-linux-android -p polaris --lib --tests
 
   # ══ 构建加测试类：build + test（矩阵）══
   #
@@ -647,7 +576,6 @@ jobs:
       matrix:
         # 与 lint job 的矩阵表达式**逐字相同**（事件条件矩阵 + dispatch 单平台分支，逐条理由写在那边）。
         # 两份必须一起改：只改一份，同一事件下「lint 跑了哪些平台」与「test 跑了哪些平台」就分家了。
-        # 逐字相等由 `ui/src/contracts/package-ci-matrix-contract.test.ts` 钉住。
         os: >-
           ${{ (github.event_name == 'workflow_dispatch'
               && github.event.inputs.os != ''
@@ -665,37 +593,31 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      - name: Test iOS lifecycle, monitor and evidence logic on macOS
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          # These host executables use assertions and do not require an iOS build.
-          xcrun swiftc -Onone -parse-as-library \
-            src-tauri/gen/apple/PacketTunnel/TunnelLifecycle.swift \
-            crates/tauri-plugin-polaris-ios/ios/Sources/VpnEvidence.swift \
-            crates/tauri-plugin-polaris-ios/ios/Tests/LifecycleTests.swift \
-            -o "$RUNNER_TEMP/polaris-ios-lifecycle-tests"
-          "$RUNNER_TEMP/polaris-ios-lifecycle-tests"
-          # Separate @main executable for monitor incarnation/registration races.
-          xcrun swiftc -Onone -parse-as-library \
-            src-tauri/gen/apple/PacketTunnel/TunnelMonitorSession.swift \
-            crates/tauri-plugin-polaris-ios/ios/Tests/MonitorTests.swift \
-            -o "$RUNNER_TEMP/polaris-ios-monitor-tests"
-          "$RUNNER_TEMP/polaris-ios-monitor-tests"
-
       # 与 lint job 同口径钉 Node 26（测试会读仓库脚本；不借 runner 镜像的浮动预装版本）。
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
           node-version: '26'
 
-      - name: Install Node dependencies
+      - name: Test iOS lifecycle, monitor and QuickConnect receipts on macOS
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
-          npm install --global "$(node -p "require('./ui/package.json').packageManager")"
-          pnpm --dir ui install --frozen-lockfile --ignore-scripts
+          # These host executables use assertions and do not require an iOS build.
+          xcrun swiftc -Onone -parse-as-library \
+            app/mobile/apple/PacketTunnel/TunnelLifecycle.swift \
+            crates/ios-services/ios/Sources/VpnEvidence.swift \
+            crates/ios-services/ios/Tests/LifecycleTests.swift \
+            -o "$RUNNER_TEMP/polaris-ios-lifecycle-tests"
+          "$RUNNER_TEMP/polaris-ios-lifecycle-tests"
+          # Separate @main executable for monitor incarnation/registration races.
+          xcrun swiftc -Onone -parse-as-library \
+            app/mobile/apple/PacketTunnel/TunnelMonitorSession.swift \
+            crates/ios-services/ios/Tests/MonitorTests.swift \
+            -o "$RUNNER_TEMP/polaris-ios-monitor-tests"
+          "$RUNNER_TEMP/polaris-ios-monitor-tests"
+          SWIFTC="$(xcrun --find swiftc)" node ui/slint/ios/tests/quick-connect-receipt.mjs
 
       # 判据与逐条理由见 lint job 同名步上方那段。本 job 不装 rustfmt / clippy 组件（不跑那两条门）。
       # dev/test 构型的 debuginfo 降到 line-tables-only：panic backtrace 仍带 file:line，target/ 与缓存更小、
@@ -721,7 +643,7 @@ jobs:
 
       - name: Install NASM (Windows — pinned URL + sha256)
         if: runner.os == 'Windows'
-        uses: $/.github/actions/install-windows-nasm
+        uses: ./.github/actions/install-windows-nasm
 
       - name: Activate admitted native DNS test inputs for the actual host
         id: native_dns_host
@@ -795,6 +717,13 @@ jobs:
           # Warm the same BuildID reader as the native DNS candidate gate.
           go tool buildid "$(go env GOROOT)/bin/go$(go env GOEXE)" >/dev/null
 
+      - name: Install locked archive reader for candidate Core acquisition
+        if: ${{ needs.cheap_format.outputs.native_dns_formal == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes "$(node -p "require('./scripts/package.json').packageManager")" --dir scripts install --frozen-lockfile --ignore-scripts
+
       - name: Acquire all four explicit candidate payloads before placeholders
         id: native_dns_acquire
         if: ${{ needs.cheap_format.outputs.native_dns_formal == 'true' }}
@@ -827,7 +756,7 @@ jobs:
             esac
           fi
 
-      - name: Install Linux system dependencies (Tauri webkit/gtk)
+      - name: Install Linux system dependencies (native GTK)
         if: runner.os == 'Linux'
         run: |
           # Azure DNS 曾持续解析不了 azure.archive.ubuntu.com：加公共 DNS 作 resolved 全局解析器并行补位。
@@ -835,21 +764,8 @@ jobs:
           sudo systemctl restart systemd-resolved
           sudo apt-get update
           sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libglib2.0-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
-
-      # 理由同 lint job 同名步：tauri build.rs 校验 bundle.resources 路径存在。
-      - name: Create resource placeholder dirs (tauri build.rs 路径校验)
-        shell: bash
-        run: |
-          if [ -n "${CORE_CANDIDATE:-}" ]; then
-            # Exact candidate desktop archives cannot gain a .keep or helper file.
-            mkdir -p resources/dashboard && touch resources/dashboard/.keep
-          else
-            for d in dashboard linux win mac-arm64 mac-x64; do
-              mkdir -p "resources/$d" && touch "resources/$d/.keep"
-            done
-          fi
+            libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libglib2.0-dev
 
       - name: Build actual candidate helper bytes and freeze the separate App identity
         id: native_dns_identity

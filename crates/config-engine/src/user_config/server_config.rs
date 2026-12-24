@@ -410,6 +410,15 @@ fn pure_local_alias(cidr: &str) -> bool {
     }
 }
 
+/// A LAN forwarding target names a concrete, non-local network prefix.
+pub fn valid_mesh_lan_forward_target(cidr: &str) -> bool {
+    let cidr = cidr.trim();
+    cidr.contains('/')
+        && crate::user_config::rule_validate::is_valid_ip_cidr(cidr)
+        && !pure_local_alias(cidr)
+        && !crate::builder::endpoint_routes::is_catch_all(cidr)
+}
+
 /// 唯一语义门：存盘、生成和 UI 的后端兜底都必须使用此判据。
 pub fn validate_mesh_inbound_policy(server: &ServerConfig) -> Result<(), &'static str> {
     let Some(policy) = &server.mesh_inbound_policy else {
@@ -431,8 +440,9 @@ pub fn validate_mesh_inbound_policy(server: &ServerConfig) -> Result<(), &'stati
             return Err("mesh-inbound-unsupported-protocol");
         }
         if (settings.forward && target_cidrs.is_empty())
-            || !target_cidrs.iter().all(valid_target)
-            || crate::builder::endpoint_routes::has_catch_all(target_cidrs)
+            || !target_cidrs
+                .iter()
+                .all(|cidr| valid_mesh_lan_forward_target(cidr))
         {
             return Err("mesh-inbound-target-cidr-invalid");
         }

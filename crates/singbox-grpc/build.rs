@@ -35,19 +35,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 /// **vendored proto ⇄ 随包内核 wire 契约断言（打包期硬门）**。
 ///
-/// 与 `src-tauri/build.rs` 的 `assert_bundled_geo_data` / `assert_bundled_dashboard` 同口径、同机制：
+/// 与 `app/build.rs` 的 `assert_bundled_geo_data` / `assert_bundled_dashboard` 同口径、同机制：
 /// **只在 release 生效**（release ⟺ 会被打包分发的那份），debug（开发 / CI 单测）不阻断。
 ///
-/// # 为什么这道门必须落在 build script，而不能只做成 cargo test
-///
-/// `ci.yml` **不拉核** —— 它只 `mkdir resources/{linux,win,mac-*}` + `touch .keep` 让 tauri 的路径
-/// 校验过关（见该文件「Create resource placeholder dirs」步）。于是任何依赖真核的 cargo test 在 CI 上
-/// 只能 skip，做成唯一防线就正好是「门在 CI 上恒绿零信息量」。而 `package.yml` 在构建前**四平台一律
-/// 全拉**（"三平台一律全拉（不按 runner 过滤）——支持 Linux 上交叉构建"），故 release 构型下核必然在盘上，
-/// 这道门在真正会出包的那条腿上有牙。
-///
-/// 分工因此是：本函数守 release/打包；`tests/bundled_core_wire.rs` 守开发机（核已 fetch 时自动生效），
-/// 并且**无核也能跑**那一半——它把解析器与对拍器喂合成 descriptor 做变异验证，使 CI 上仍有信息量。
+/// 普通单元测试可用合成描述符验证解析和比较。在 release 构建时，
+/// 桌面检查已取得的每份内核，手机检查当前目标实际链接的原件。
 ///
 /// # 判据
 ///
@@ -90,7 +82,7 @@ fn assert_proto_matches_bundled_core() {
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
         let root = proto_wire_check::repo_root();
-        let aar = root.join("src-tauri/gen/android/app/libs/libbox.aar");
+        let aar = root.join("app/mobile/android/app/libs/libbox.aar");
         println!("cargo:rerun-if-changed={}", aar.display());
         for script in ["scripts/verify-apk.mjs", "scripts/lib/zip-archive.mjs"] {
             println!("cargo:rerun-if-changed={}", root.join(script).display());
@@ -131,8 +123,7 @@ fn assert_proto_matches_bundled_core() {
         survey.orphans.is_empty(),
         "拒绝出包：`resources/` 下这些目录里有 sing-box 二进制，但 `{}` 的 `platforms` \
          里没有对应平台：{}\n\
-         它会被 tauri 的 resources 照样打进包，却不在任何一道逐平台门的覆盖轴上（没人对拍过它的 \
-         wire 契约、build tag、依赖指纹）。\n\
+         清单未覆盖这些内核，无法核验其来源与字段号。\n\
          修复：要么把该平台补进 manifest（并同步 `scripts/fetch-core.mjs` 与 CORE_MATRIX），\
          要么删掉这份没人认领的核。",
         proto_wire_check::core_manifest_path().display(),

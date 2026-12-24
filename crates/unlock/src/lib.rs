@@ -19,7 +19,7 @@
 //! ## 纯逻辑边界
 //! 本 crate 不触碰宿主网络：所有 HTTP 经 [`http::UnlockHttp`] trait，测试 mock 注入。
 //! Polaris 中与 Electron/进程状态强耦合的编排策略（session pin/socks5、缓存 TTL/egressIp key、
-//! epoch 失效、就绪门退避、settle-retry、IPC 事件广播）属 B7 Tauri 应用层，基于本纯逻辑层重建。
+//! epoch 失效、就绪门退避、settle-retry、原生快照通知）属应用运行时。
 
 #![forbid(unsafe_code)]
 
@@ -52,6 +52,5 @@ pub use http::{HttpMethod, RedirectHop, UnlockHttp, UnlockRequest, UnlockRespons
 pub use ipip::{cc_from_ipip_location, parse_ipip, IpipInfo};
 pub use trace::{is_valid_ip, parse_trace, TraceInfo};
 pub use types::{
-    ServiceId, UnlockBlockedReason, UnlockEgress, UnlockProgress, UnlockResult, UnlockSnapshot,
-    UnlockStatus,
+    ServiceId, UnlockBlockedReason, UnlockEgress, UnlockResult, UnlockSnapshot, UnlockStatus,
 };

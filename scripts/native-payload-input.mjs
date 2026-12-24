@@ -29,7 +29,7 @@ export function inspectNativePayload(root, key, core, library, run = execFileSyn
     && basename(library) === (key === 'win' ? 'libcronet.dll' : 'libcronet.so')
     && dirname(core) === dirname(library), 'Canonical colocated payload required');
   requireGraph(((lstatSync(core).mode | lstatSync(library).mode) & 0o7000) === 0, 'Special payload permissions forbidden');
-  const manifest = JSON.parse(readFileSync(join(root, 'src-tauri/core-manifest.json')));
+  const manifest = JSON.parse(readFileSync(join(root, 'app/core-manifest.json')));
   const contract = loadReleaseContract(root, manifest);
   const receipt = verifyPackagedRelease(root, manifest, key, core, run);
   const row = contract.platforms[key];

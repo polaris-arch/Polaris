@@ -4,7 +4,7 @@
 
 Polaris ships initial sing-box routing rule sets (`.srs`) so startup does not depend on a download. The app copies them to `<userData>/rules/`. Update them under Rule Resources.
 
-The authoritative list lives in `crates/config-engine/src/user_config/builtin_geo_rulesets.rs` (`builtin_geo_rulesets()`); the count is pinned by `src-tauri/build.rs::EXPECTED_SRS_COUNT` together with `scripts/verify-packaging.mjs inventory`. Current set — **28 files (7 geoip + 21 geosite)**:
+The authoritative list lives in `crates/config-engine/src/user_config/builtin_geo_rulesets.rs` (`builtin_geo_rulesets()`); the count is pinned by `app/build.rs::EXPECTED_SRS_COUNT` together with `scripts/verify-packaging.mjs inventory`. Current set — **28 files (7 geoip + 21 geosite)**:
 
 - **China baseline (3)** — `geoip-cn` · `geosite-cn` · `geosite-geolocation-!cn`. Source: SagerNet [sing-geoip](https://github.com/SagerNet/sing-geoip) / [sing-geosite](https://github.com/SagerNet/sing-geosite) (rule-set branch).
 - **App-routing presets** — `geosite-*` for popular apps (youtube, netflix, tiktok, telegram, twitter, instagram, openai, anthropic, category-ai-!cn, google, github, spotify, steam, epicgames, riot, disney) plus `geoip-*` for a few (netflix, telegram, twitter). Source: [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) (`@sing`).

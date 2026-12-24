@@ -7,14 +7,11 @@ name: Android
 # 面 A（本机实测的构建面，见 `polaris-android-first-apk-2026-09-04.md`）：
 #   NDK 交叉编译 aarch64-linux-android → JDK 21 跑 AGP 9.5 → gradle assemble；
 #   `libbox.aar` 117 MiB 且 **gitignored**，须由固定 Go/gomobile/JDK/NDK 与 sing-box 源码现建；
-#   Android 构建由 scripts/build-android-apk.mjs 统一选择 Rust NDK 并调用全局 Tauri CLI。
+#   Android 构建由 scripts/build-android-apk.mjs 绑定固定 NDK，再由 Gradle 编译和打包。
 # 面 B（GitHub runner 能给什么）：
 #   预装 Android SDK / cmdline-tools / 多版本 JDK / Go；NDK 预装但版本随镜像漂。
 #
-# 两个面的对差落在**步骤序列**上，不落在 runner 或 tauri_args 上：package.yml 的 `package` job 有 40 个
-# step，全是桌面形态（fetch 桌面内核归档 / cronet / dashboard、编 helper、tauri-action 出 NSIS+dmg+deb、
-# mac ad-hoc seal、便携 zip、update-asset 命名契约）。Android 一个都用不上，塞进那条矩阵等于给几乎每个
-# step 挂 `if: matrix.label != 'android'`。
+# 桌面打包会收集内核、Cronet 和 Dashboard，并构建各平台安装器。Android 只需移动组件、Gradle 和签名流程。
 #   [不选 package.yml 矩阵腿：见上；且 `setup.outputs.full` = 选中腿数 == 总腿数，加第五条会连带改写
 #    release job「绝不发半套」的判据，射程远超本腿]
 #   [不选 package.yml 里的独立 job：package.yml 只在 tag push / 手动 dispatch / 被 release-risk 调用时
@@ -117,13 +114,9 @@ jobs:
   #
   # ── 为什么必须有它（三件今天完全没有观测面的事）──
   #
-  # ① **R8 到底吃进了哪些规则**。本工程的 keep 规则来自五个互不相干的源：入库的
-  #    `proguard-rules.pro`、Tauri CLI 现场生成的 `proguard-tauri.pro` 与
-  #    `generated/proguard-wry.pro`、`libbox.aar` 内的 `proguard.txt`（consumer 规则）、
-  #    以及各 AAR 依赖的 consumer 规则。前三份有源码级门守着「文件在不在、内容对不对」，
-  #    但**「consumer 规则到底进没进 R8」这一跳没有任何门** —— 它发生在 AGP 内部，
-  #    源码上看不见。`mapping/<variant>/configuration.txt` 是 R8 自己吐出来的**实际生效规则全文**，
-  #    是这一跳今天唯一能拿到的产物级证据。
+  # ① **R8 实际读取的规则**。输入包括入库的 `proguard-rules.pro`、`libbox.aar` 内的
+  #    `proguard.txt` 和其他 AAR 的 consumer 规则。源码可检查规则声明。
+  #    AGP 合并后的实际生效规则从 `mapping/<variant>/configuration.txt` 取证。
   # ② **mapping.txt 的保全**。`-keepattributes SourceFile,LineNumberTable` 只开了取证入口的
   #    一半：拿到 logcat 里的 `at f.a.b(SourceFile:118)` 之后，要把它翻回真实类名/方法名，
   #    靠的是 mapping.txt。而它今天只存在于构建机的 `app/build/` 下 —— clean 一次、换台机器，
@@ -174,11 +167,11 @@ jobs:
   #    `release-apk` 只在 `publish_release` 为真时跑 ⇒ 在那条腿上「轻量」必然撞 ③，写入不可达。
   #
   # 轻量构型下本腿各判据是否仍成立（逐条看过，2026-10-08）：
-  #   · 16 KiB 页对齐 —— 来自 `src-tauri/build.rs` 的 `-Wl,-z,max-page-size=16384` 链接参数
+  #   · 16 KiB 页对齐 —— 来自 `app/build.rs` 的 `-Wl,-z,max-page-size=16384` 链接参数
   #     （libbox.so / libc++_shared.so 不经 cargo），与 LTO 无关，成立；
   #   · 符号剥离 —— `strip = "symbols"` 未被覆盖，`.cargo/config.toml` 的 `-C strip=debuginfo` 与
   #     gradle 的 release native strip 任务都不看 LTO；`verify-apk.mjs` 按 ELF 节区判，成立；
-  #   · `.so` 存在性 / jniLibs 指向本次 SO —— 判「文件在不在、是不是这一份」，成立；
+  #   · 暂存 JNI 库与本次 Rust 产物逐字对拍；
   #   · R8（mapping / usage / seeds / configuration、`assert-r8-evidence.mjs`）——
   #     输入是 Java/Kotlin 字节码与 keep 规则，Rust 构型不在其输入里，成立；
   #   · libbox 收据（`mobile-core/mobile-consumption.mjs android`）—— 判 libbox 来源与随包一致性，成立；
@@ -197,45 +190,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # pnpm 11 要求 Node 22.13+，且版本必须与 ui.yml / package.yml 一致（同一套前端产物）。
+      # Node runs the Android build and artifact verification scripts.
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
-
-      - name: Setup pnpm (pinned)
-        id: pnpm
-        shell: bash
-        env:
-          PNPM_VERSION: '12.26.0'
-        run: |
-          set -euo pipefail
-          npm install -g --allow-scripts="pnpm@${PNPM_VERSION}" --prefix "$RUNNER_TEMP/pnpm" "pnpm@${PNPM_VERSION}"
-          got="$("$RUNNER_TEMP/pnpm/bin/pnpm" --version)"
-          [ "$got" = "$PNPM_VERSION" ] || {
-            echo "::error::pnpm is '$got', expected '$PNPM_VERSION'"; exit 1; }
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
-          echo "store_path=$("$RUNNER_TEMP/pnpm/bin/pnpm" store path --silent)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache pnpm store
-        if: github.ref_type != 'tag'
-        uses: actions/cache@v6
-        with:
-          path: ${{ steps.pnpm.outputs.store_path }}
-          key: ${{ runner.os }}-node26-pnpm12.26.0-${{ hashFiles('ui/pnpm-lock.yaml') }}
-          restore-keys: ${{ runner.os }}-node26-pnpm12.26.0-
-
-      # tauri 的 `beforeBuildCommand` 是 `pnpm --dir ../ui build`，依赖必须先就位。
-      - name: Install UI dependencies
-        working-directory: ui
-        run: pnpm install --frozen-lockfile
-
-      - name: Install global Tauri CLI (pinned)
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(cat scripts/tauri-cli.version)"
-          npm install -g "@tauri-apps/cli@$version"
-          [ "$(tauri --version)" = "tauri-cli $version" ]
 
       - name: Install Rust stable + android target
         shell: bash
@@ -333,14 +291,14 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
 
-          # ── SDK：平台与 build-tools 跟着 gen/android 的 compileSdk 走（判据从代码里读，不抄）──
+          # ── SDK：平台与 build-tools 跟着 mobile/android 的 compileSdk 走（判据从代码里读，不抄）──
           #   API 37 起 SDK 仓库的平台包带小版本号：compileSdk = 37 对应 platforms;android-37.0，
           #   没有 platforms;android-37。build-tools 只装 ${compile_sdk}.0.0（即 37.0.0）。
           : "${ANDROID_HOME:?镜像未暴露 ANDROID_HOME}"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$sdkmanager" ] || { echo "::error::找不到 sdkmanager：$sdkmanager"; exit 1; }
           compile_sdk="$(grep -oE 'compileSdk[[:space:]]*=[[:space:]]*[0-9]+' \
-            src-tauri/gen/android/app/build.gradle.kts | grep -oE '[0-9]+$' | head -1)"
+            app/mobile/android/app/build.gradle.kts | grep -oE '[0-9]+$' | head -1)"
           [ -n "$compile_sdk" ] || { echo "::error::从 build.gradle.kts 读不到 compileSdk"; exit 1; }
           echo "compileSdk=$compile_sdk"
           node scripts/mobile-core/prepare-ndk-linux.mjs --profile scripts/mobile-core/ndk-r30-linux.json --sdk "$ANDROID_HOME" --check-license-only
@@ -391,13 +349,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s src-tauri/gen/android/app/libs/libbox.aar
+          test -s app/mobile/android/app/libs/libbox.aar
           node scripts/mobile-core/mobile-consumption.mjs verify-android \
             --component "$POLARIS_ANDROID_COMPONENT" --receipt "$POLARIS_ANDROID_RECEIPT" \
             --work "$POLARIS_ANDROID_VERIFY" --cache "$POLARIS_ANDROID_CACHE" \
             --go "$POLARIS_ANDROID_GO" --javap "$POLARIS_ANDROID_JDK/bin/javap" --readelf "$POLARIS_ANDROID_READELF"
 
-      # Release profile 构建直接让 Tauri 驱动 Gradle；本腿显式只产出未分发的未签名验证包。
+      # 本腿使用正式 Gradle 构建图，只产出未分发的未签名验证包。
       - name: Build unsigned release-profile validation APK
         shell: bash
         env:
@@ -406,49 +364,53 @@ jobs:
           ANDROID_NDK_ROOT: ${{ env.NDK_RUST }}
         run: |
           set -euo pipefail
-          # Tauri 2 passes trailing runner args to Cargo, not Gradle. Passing -P here aborts
-          # before Rust release or R8. Force this package to rebuild, then accept only the
-          # explicit missing-signing guard after Tauri has emitted this checkout's release SO.
+          # Stage this checkout's release Rust library before the signing guard runs.
           cargo clean -p polaris --target aarch64-linux-android --release
           marker="$RUNNER_TEMP/release-stage1-start"
           touch "$marker"
+          bash app/mobile/android/gradlew --project-dir app/mobile/android \
+            :app:rustBuildArm64Release -PtargetList=aarch64 -ParchList=arm64 -PabiList=arm64-v8a \
+            --max-workers=2 --no-daemon
           stage1_log="$RUNNER_TEMP/release-stage1.log"
           if node scripts/build-android-apk.mjs --apk --split-per-abi --target aarch64 --ci >"$stage1_log" 2>&1; then
             echo '::error::unsigned release validation stage1 unexpectedly bypassed the signing guard'
             exit 1
           fi
-          if ! grep -Fq 'Android release 签名凭据缺失 —— 拒绝静默产出未签名包。' "$stage1_log" \
-              || ! grep -q 'Finished.*release.*profile' "$stage1_log"; then
+          if ! grep -Fq 'Android release 签名凭据缺失 —— 拒绝静默产出未签名包。' "$stage1_log"; then
             tail -80 "$stage1_log"
             echo '::error::release Rust build did not reach the expected signing-only refusal'
             exit 1
           fi
           so=target/aarch64-linux-android/release/libpolaris_lib.so
-          jni=src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a
+          jni=app/mobile/android/app/build/generated/polarisJni/release/arm64-v8a
           [ -s "$so" ] && [ "$so" -nt "$marker" ] \
             || { echo '::error::fresh release Rust SO missing'; exit 1; }
-          [ "$(readlink -f "$jni/libpolaris_lib.so")" = "$(realpath "$so")" ] \
-            || { echo '::error::jniLibs does not point to this release SO'; exit 1; }
+          cmp -s "$jni/libpolaris_lib.so" "$so" \
+            || { echo '::error::staged JNI library differs from this release SO'; exit 1; }
           [ -s "$jni/libc++_shared.so" ] || { echo '::error::libc++_shared.so missing'; exit 1; }
           echo "source=$(git rev-parse HEAD) release_so=$(sha256sum "$so" | cut -d' ' -f1)"
 
           # The exact Rust task above is already complete. Run Gradle itself so -P is a
           # command-line project property; never put the unsigned hatch in env/properties.
-          bash src-tauri/gen/android/gradlew --project-dir src-tauri/gen/android \
+          bash app/mobile/android/gradlew --project-dir app/mobile/android \
             :app:assembleArm64Release -PpolarisAllowUnsigned=true \
             -x :app:rustBuildArm64Release --max-workers=2 --no-daemon
 
           for f in "$jni/libpolaris_lib.so" "$jni/libc++_shared.so"; do
-            [ -e "$f" ] || { echo "::error::$f 没铺出来 —— 交叉编译或 symlink 那一步真的失败了"; exit 1; }
+            [ -s "$f" ] || { echo "::error::missing staged native library $f"; exit 1; }
           done
 
-      # Run the S5 source-owned tests against this checkout's real generated Gradle/AAR inputs.
+      # Run native host and VPN tests against the same generated Gradle/AAR inputs.
       # The clean task removes prior variant reports.
-      - name: Verify S5 Android network observation and admission unit tests
+      - name: Verify Android native host, network observation and admission
         shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ env.NDK_RUST }}
+          NDK_HOME: ${{ env.NDK_RUST }}
+          ANDROID_NDK_ROOT: ${{ env.NDK_RUST }}
         run: |
           set -euo pipefail
-          bash src-tauri/gen/android/gradlew --project-dir src-tauri/gen/android \
+          bash app/mobile/android/gradlew --project-dir app/mobile/android \
             :app:cleanTestArm64ReleaseUnitTest :app:testArm64ReleaseUnitTest \
             --tests com.polaris2.app.vpn.DefaultNetworkObservationTest \
             --tests com.polaris2.app.vpn.NetworkMonitorSessionTest \
@@ -457,6 +419,11 @@ jobs:
             --tests com.polaris2.app.vpn.AndroidNativeMainControlsTest \
             --tests com.polaris2.app.vpn.MainNativeAdmissionWiringTest \
             --tests com.polaris2.app.vpn.RuntimeProtocolAdmissionTest \
+            --tests com.polaris2.app.PolarisNativeActivitySessionTest \
+            --tests com.polaris2.app.PrivacyCoverResumeGateTest \
+            --tests com.polaris2.app.QuickConnectHandoffTest \
+            --tests com.polaris2.app.vpn.ServiceNotificationEpochTest \
+            --tests com.polaris2.app.vpn.LocalNetworkPermissionTest \
             -PpolarisAllowUnsigned=true -x :app:rustBuildArm64Release --max-workers=2 --no-daemon
 
       # 先留存再判定：configuration.txt 的断言万一红了，mapping 也已经拿到手，
@@ -467,19 +434,13 @@ jobs:
         with:
           name: android-release-mapping
           path: |
-            src-tauri/gen/android/app/build/outputs/mapping/arm64Release/mapping.txt
-            src-tauri/gen/android/app/build/outputs/mapping/arm64Release/usage.txt
-            src-tauri/gen/android/app/build/outputs/mapping/arm64Release/seeds.txt
-            src-tauri/gen/android/app/build/outputs/mapping/arm64Release/configuration.txt
-            src-tauri/gen/android/app/build/test-results/testArm64ReleaseUnitTest/TEST-com.polaris2.app.vpn.DefaultNetworkObservationTest.xml
-            src-tauri/gen/android/app/build/test-results/testArm64ReleaseUnitTest/TEST-com.polaris2.app.vpn.NetworkMonitorSessionTest.xml
-            src-tauri/gen/android/app/build/test-results/testArm64ReleaseUnitTest/TEST-com.polaris2.app.vpn.LoadedLibboxIdentityTest.xml
-            src-tauri/gen/android/app/build/test-results/testArm64ReleaseUnitTest/TEST-com.polaris2.app.vpn.AndroidNativeAdmissionTest.xml
-            src-tauri/gen/android/app/build/test-results/testArm64ReleaseUnitTest/TEST-com.polaris2.app.vpn.AndroidNativeMainControlsTest.xml
-            src-tauri/gen/android/app/build/test-results/testArm64ReleaseUnitTest/TEST-com.polaris2.app.vpn.MainNativeAdmissionWiringTest.xml
-            src-tauri/gen/android/app/build/test-results/testArm64ReleaseUnitTest/TEST-com.polaris2.app.vpn.RuntimeProtocolAdmissionTest.xml
+            app/mobile/android/app/build/outputs/mapping/arm64Release/mapping.txt
+            app/mobile/android/app/build/outputs/mapping/arm64Release/usage.txt
+            app/mobile/android/app/build/outputs/mapping/arm64Release/seeds.txt
+            app/mobile/android/app/build/outputs/mapping/arm64Release/configuration.txt
+            app/mobile/android/app/build/test-results/testArm64ReleaseUnitTest/TEST-com.polaris2.app.*.xml
             ${{ runner.temp }}/release-stage1.log
-          # Preserve original Rust/Tauri/frontend/first-Gradle stage1 output even on failure.
+          # Preserve the first Rust/CLI/Gradle stage output even on failure.
           # APK/R8/S5 gates still validate their own required evidence independently.
           # No evidence at all is an error; a stage1 log alone never proves R8/S5 passed.
           if-no-files-found: error
@@ -498,9 +459,9 @@ jobs:
       #      「保住了什么」的判据是 seeds.txt —— 那份文件早就在上传清单里，却一条断言都没有。
       - name: R8 吃进了什么 / 保住了什么（产物级证据）
         run: |
-          apk=src-tauri/gen/android/app/build/outputs/apk/arm64/release/app-arm64-release-unsigned.apk
+          apk=app/mobile/android/app/build/outputs/apk/arm64/release/app-arm64-release-unsigned.apk
           node scripts/mobile-core/mobile-consumption.mjs android \
-            --artifact "$apk" --abi arm64-v8a --r8 src-tauri/gen/android/app/build/outputs/mapping/arm64Release \
+            --artifact "$apk" --abi arm64-v8a --r8 app/mobile/android/app/build/outputs/mapping/arm64Release \
             --component "$POLARIS_ANDROID_COMPONENT" --receipt "$POLARIS_ANDROID_RECEIPT" \
             --scratch "$POLARIS_ANDROID_CARRIER" --output "$apk.source-consumption.json" \
             --go "$POLARIS_ANDROID_GO" --javap "$POLARIS_ANDROID_JDK/bin/javap" --readelf "$POLARIS_ANDROID_READELF"
@@ -556,31 +517,6 @@ jobs:
         with:
           node-version: '26'
 
-      - name: Setup pnpm (pinned)
-        shell: bash
-        env:
-          PNPM_VERSION: '12.26.0'
-        run: |
-          set -euo pipefail
-          npm install -g --allow-scripts="pnpm@${PNPM_VERSION}" --prefix "$RUNNER_TEMP/pnpm" "pnpm@${PNPM_VERSION}"
-          got="$("$RUNNER_TEMP/pnpm/bin/pnpm" --version)"
-          [ "$got" = "$PNPM_VERSION" ] || {
-            echo "::error::pnpm is '$got', expected '$PNPM_VERSION'"; exit 1; }
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
-
-      # tauri 的 `beforeBuildCommand` 是 `pnpm --dir ../ui build`，依赖必须先就位。
-      - name: Install UI dependencies
-        working-directory: ui
-        run: pnpm install --frozen-lockfile
-
-      - name: Install global Tauri CLI (pinned)
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(cat scripts/tauri-cli.version)"
-          npm install -g "@tauri-apps/cli@$version"
-          [ "$(tauri --version)" = "tauri-cli $version" ]
-
       - name: Install Rust stable + android target
         shell: bash
         run: |
@@ -677,14 +613,14 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
 
-          # ── SDK：平台与 build-tools 跟着 gen/android 的 compileSdk 走（判据从代码里读，不抄）──
+          # ── SDK：平台与 build-tools 跟着 mobile/android 的 compileSdk 走（判据从代码里读，不抄）──
           #   API 37 起 SDK 仓库的平台包带小版本号：compileSdk = 37 对应 platforms;android-37.0，
           #   没有 platforms;android-37。build-tools 只装 ${compile_sdk}.0.0（即 37.0.0）。
           : "${ANDROID_HOME:?镜像未暴露 ANDROID_HOME}"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$sdkmanager" ] || { echo "::error::找不到 sdkmanager：$sdkmanager"; exit 1; }
           compile_sdk="$(grep -oE 'compileSdk[[:space:]]*=[[:space:]]*[0-9]+' \
-            src-tauri/gen/android/app/build.gradle.kts | grep -oE '[0-9]+$' | head -1)"
+            app/mobile/android/app/build.gradle.kts | grep -oE '[0-9]+$' | head -1)"
           [ -n "$compile_sdk" ] || { echo "::error::从 build.gradle.kts 读不到 compileSdk"; exit 1; }
           echo "compileSdk=$compile_sdk"
           node scripts/mobile-core/prepare-ndk-linux.mjs --profile scripts/mobile-core/ndk-r30-linux.json --sdk "$ANDROID_HOME" --check-license-only
@@ -735,7 +671,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s src-tauri/gen/android/app/libs/libbox.aar
+          test -s app/mobile/android/app/libs/libbox.aar
           node scripts/mobile-core/mobile-consumption.mjs verify-android \
             --component "$POLARIS_ANDROID_COMPONENT" --receipt "$POLARIS_ANDROID_RECEIPT" \
             --work "$POLARIS_ANDROID_VERIFY" --cache "$POLARIS_ANDROID_CACHE" \
@@ -813,7 +749,7 @@ jobs:
           node scripts/build-android-apk.mjs --apk --target aarch64 armv7 --ci
 
           for abi in arm64-v8a armeabi-v7a; do
-            jni="src-tauri/gen/android/app/src/main/jniLibs/$abi"
+            jni="app/mobile/android/app/build/generated/polarisJni/release/$abi"
             for library in libpolaris_lib.so libc++_shared.so; do
               [ -e "$jni/$library" ] || { echo "::error::$jni/$library missing"; exit 1; }
             done
@@ -827,10 +763,10 @@ jobs:
         with:
           name: android-release-mapping
           path: |
-            src-tauri/gen/android/app/build/outputs/mapping/*Release/mapping.txt
-            src-tauri/gen/android/app/build/outputs/mapping/*Release/usage.txt
-            src-tauri/gen/android/app/build/outputs/mapping/*Release/seeds.txt
-            src-tauri/gen/android/app/build/outputs/mapping/*Release/configuration.txt
+            app/mobile/android/app/build/outputs/mapping/*Release/mapping.txt
+            app/mobile/android/app/build/outputs/mapping/*Release/usage.txt
+            app/mobile/android/app/build/outputs/mapping/*Release/seeds.txt
+            app/mobile/android/app/build/outputs/mapping/*Release/configuration.txt
           if-no-files-found: error
           retention-days: 90
 
@@ -842,19 +778,18 @@ jobs:
 
       # ── 改名成资产名（跨文件命名契约的产出侧）──
       #
-      # 命名使用 aapt2 读取的 APK manifest 版本；同时与 Gradle 实际读取的
-      # app/tauri.properties 双版本对拍，拒绝生成 metadata 与产物内容漂移。
+      # 命名采用 aapt2 回读的 APK manifest 版本，同时与 Gradle 读取的版本源对拍。
       - name: 改名成 release 资产名
         id: asset
         shell: bash
         run: |
           set -euo pipefail
-          props=src-tauri/gen/android/app/tauri.properties
-          [ -s "$props" ] || { echo "::error::$props 不在 —— 版本号的真值源没铺出来"; exit 1; }
-          expected_version=$(sed -n 's/^tauri\.android\.versionName=//p' "$props")
-          expected_version_code=$(sed -n 's/^tauri\.android\.versionCode=//p' "$props")
+          expected_version=$(node -p 'require("./app/product.json").version')
+          expected_version_code="$(node --input-type=module -e 'import { readAndroidProductVersionCode } from "./scripts/verify-apk.mjs"; console.log(readAndroidProductVersionCode())')"
+          [ -n "$expected_version" ] && [[ "$expected_version_code" =~ ^[1-9][0-9]*$ ]] \
+            || { echo "::error::invalid Android release version source"; exit 1; }
           compile_sdk="$(grep -oE 'compileSdk[[:space:]]*=[[:space:]]*[0-9]+' \
-            src-tauri/gen/android/app/build.gradle.kts | grep -oE '[0-9]+$' | head -1)"
+            app/mobile/android/app/build.gradle.kts | grep -oE '[0-9]+$' | head -1)"
           [ -n "$compile_sdk" ] || { echo "::error::从 build.gradle.kts 读不到 compileSdk"; exit 1; }
           aapt2="$ANDROID_HOME/build-tools/${compile_sdk}.0.0/aapt2"
           [ -x "$aapt2" ] || { echo "::error::找不到 aapt2：$aapt2"; exit 1; }
@@ -862,14 +797,14 @@ jobs:
           for pair in arm64:arm64-v8a arm:armeabi-v7a universal:universal; do
             flavor="${pair%%:*}"
             abi="${pair#*:}"
-            built="src-tauri/gen/android/app/build/outputs/apk/$flavor/release/app-$flavor-release.apk"
+            built="app/mobile/android/app/build/outputs/apk/$flavor/release/app-$flavor-release.apk"
             [ -s "$built" ] || { echo "::error::signed release APK missing: $built"; exit 1; }
             badging="$("$aapt2" dump badging "$built")"
             version=$(printf '%s\n' "$badging" | sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p")
             version_code=$(printf '%s\n' "$badging" | sed -n "s/^package: .* versionCode='\([^']*\)'.*/\1/p")
             if [ -z "$version" ] || [[ ! "$version_code" =~ ^[1-9][0-9]*$ ]] || \
                [ "$version" != "$expected_version" ] || [ "$version_code" != "$expected_version_code" ]; then
-              echo "::error::APK manifest versionName/versionCode differs from $props"; exit 1
+              echo "::error::APK manifest versionName/versionCode differs from the release source"; exit 1
             fi
             tag="$GITHUB_REF_NAME"
             [ "$tag" = "v$version" ] || { echo "::error::tag differs from APK version"; exit 1; }
@@ -888,7 +823,7 @@ jobs:
         run: |
           set -euo pipefail
           compile_sdk="$(grep -oE 'compileSdk[[:space:]]*=[[:space:]]*[0-9]+' \
-            src-tauri/gen/android/app/build.gradle.kts | grep -oE '[0-9]+$' | head -1)"
+            app/mobile/android/app/build.gradle.kts | grep -oE '[0-9]+$' | head -1)"
           [ -n "$compile_sdk" ] || { echo "::error::从 build.gradle.kts 读不到 compileSdk"; exit 1; }
           apksigner="$ANDROID_HOME/build-tools/${compile_sdk}.0.0/apksigner"
           aapt2="$ANDROID_HOME/build-tools/${compile_sdk}.0.0/aapt2"
@@ -926,13 +861,13 @@ jobs:
       - name: 开箱验（产物级判据）
         run: |
           set -euo pipefail
-          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          version="$(node -p 'require("./app/product.json").version')"
           for pair in arm64:arm64-v8a arm:armeabi-v7a universal:universal; do
             flavor="${pair%%:*}"
             abi="${pair#*:}"
             apk="$RUNNER_TEMP/Polaris_${version}_${abi}-android.apk"
             node scripts/mobile-core/mobile-consumption.mjs android \
-              --artifact "$apk" --abi "$abi" --r8 "src-tauri/gen/android/app/build/outputs/mapping/${flavor}Release" \
+              --artifact "$apk" --abi "$abi" --r8 "app/mobile/android/app/build/outputs/mapping/${flavor}Release" \
               --component "$POLARIS_ANDROID_COMPONENT" --receipt "$POLARIS_ANDROID_RECEIPT" \
               --scratch "$POLARIS_ANDROID_CARRIER" --output "$apk.source-consumption.json" \
               --go "$POLARIS_ANDROID_GO" --javap "$POLARIS_ANDROID_JDK/bin/javap" --readelf "$POLARIS_ANDROID_READELF"

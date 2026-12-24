@@ -8,7 +8,7 @@
 
 [![release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris%2Freleases%2Flatest&query=%24.tag_name&style=flat-square&color=0E98A4&label=release)](https://github.com/polaris-arch/Polaris/releases/latest)
 [![sing-box](https://img.shields.io/badge/sing--box-1.15-0E98A4?style=flat-square)](https://github.com/polaris-arch/sing-box-polaris)
-[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android-0E98A4?style=flat-square)](#نصب)
+[![platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS-0E98A4?style=flat-square)](ui/slint/README.md)
 [![license](https://img.shields.io/badge/license-MIT-0E98A4?style=flat-square)](LICENSE)
 [![stars](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fpolaris-arch%2FPolaris&query=%24.stargazers_count&style=flat-square&color=0E98A4&label=stars)](https://github.com/polaris-arch/Polaris/stargazers)
 
@@ -17,6 +17,8 @@
 **Polaris** یک کارخواه پراکسی چندسکویی بر پایهٔ [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) است. گره‌ها و اشتراک‌ها را مدیریت کنید، ترافیک را طبق قواعد مسیریابی کنید و اتصال‌ها، خروجی و ترافیک زنده را ببینید.
 
 [انتشارها و دریافت](https://github.com/polaris-arch/Polaris/releases) · [ساخت برای رایانه و Android](docs/build-and-package.en.md) · [ساخت و امضا برای iOS / iPadOS](docs/ios-source-build.md) · [رفع اشکال](docs/troubleshooting.fa.md)
+
+> در **کد این شاخه**، رابط کاربری Windows، macOS، Linux، Android و iOS با [Slint و Skia](ui/slint/README.md) ساخته می‌شود. آزمون روی سکوهای مختلف ادامه دارد. برای آگاهی از رابط و امکانات هر نسخهٔ منتشرشده، یادداشت انتشار و بستهٔ همان نسخه را بررسی کنید.
 
 ## دریافت Polaris
 
@@ -30,58 +32,6 @@
 | Android | APK برای ARM64، ARMv7 یا هر دو (بدون x86) |
 | iOS / iPadOS | ساخت و امضا از کد منبع؛ فایل IPA عمومی ارائه نمی‌شود |
 
-## پیش‌نمایش رابط
-
-### رایانه
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/home.webp">
-  <img src="docs/screenshots/fa/light/home.webp" alt="صفحهٔ اصلی رایانه">
-</picture>
-
-<details>
-<summary>صفحه‌های بیشتر رایانه</summary>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/nodes.webp">
-  <img src="docs/screenshots/fa/light/nodes.webp" width="46%" alt="مدیریت گره‌ها">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/rules.webp">
-  <img src="docs/screenshots/fa/light/rules.webp" width="46%" alt="مسیریابی">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/connections.webp">
-  <img src="docs/screenshots/fa/light/connections.webp" width="46%" alt="اتصال‌های زنده">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/settings.webp">
-  <img src="docs/screenshots/fa/light/settings.webp" width="46%" alt="تنظیمات">
-</picture>
-
-</details>
-
-### موبایل
-
-**اندروید در حالت عمودی**
-
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/mobile-home.webp">
-  <img src="docs/screenshots/fa/light/mobile-home.webp" width="30%" alt="صفحهٔ اصلی موبایل">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/mobile-nodes.webp">
-  <img src="docs/screenshots/fa/light/mobile-nodes.webp" width="30%" alt="گره‌ها و اشتراک‌ها">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/mobile-rules.webp">
-  <img src="docs/screenshots/fa/light/mobile-rules.webp" width="30%" alt="قواعد مسیریابی">
-</picture>
-</p>
-
-تصاویر با رابط نسخهٔ توسعهٔ Polaris و داده‌های نمونه تهیه شده‌اند و تم روشن یا تیرهٔ GitHub را دنبال می‌کنند.
-
 ## قابلیت‌ها
 
 - **دریافت ترافیک و مسیریابی:** TUN، پراکسی سیستمی و درگاه محلی در رایانه، حالت‌های هوشمند، سراسری و مستقیم، و قواعد سفارشی.
@@ -90,7 +40,7 @@
 - **DNS و پیکربندی:** FakeIP، DoH / DoT و پشتیبان‌گیری و بازیابی پیکربندی.
 
 <details>
-<summary>همهٔ قابلیت‌ها و پروتکل‌ها</summary>
+<summary>مروری بر امکانات و پروتکل‌ها</summary>
 
 | حوزه | قابلیت‌ها |
 |---|---|
@@ -103,7 +53,7 @@
 | عیب‌یابی | توپولوژی اتصال‌ها · گزارش زنده · سنجش سرعت گره‌ها همراه با پیشرفت · نمایش قوانین تطبیق‌یافته · تشخیص باز بودن سرویس‌های پخش و هوش مصنوعی |
 | بهره‌برداری | مدیریت اشتراک · پشتیبان‌گیری و بازیابی پیکربندی با تأیید · قفل حریم خصوصی · ماندگاری در سینی سیستمِ دسکتاپ |
 | به‌روزرسانی برنامه | کانال پایدار / آزمایشی · دانلود دوبارهٔ نسخهٔ فعلی · بررسی چکیدهٔ نصب‌کننده و هشدار نبود آن |
-| بهینه‌سازی حافظهٔ دسکتاپ | با فعال بودن حالت سبک خودکار، WebView اصلی پس از ۱۰ دقیقه پنهان یا کمینه ماندن پیوستهٔ پنجرهٔ اصلی آزاد می‌شود؛ آمار، اتصال‌ها و گزارش‌ها تنها هنگام نیاز مشترک می‌شوند |
+| بهینه‌سازی حافظهٔ دسکتاپ | اگر حالت سبک خودکار روشن باشد و سینی سیستم در دسترس باشد، پس از حدود ۱۰ دقیقه پنهان یا کمینه ماندن پنجرهٔ اصلی، حافظهٔ آن آزاد می‌شود. سینی سیستم و پراکسی فعال می‌مانند. |
 
 <a id="tor-note"></a>
 
@@ -121,7 +71,7 @@
 
 ## نصب
 
-در صورت انتشار `SHA256SUMS`، جمع کنترلی بسته را بررسی کنید. اگر WebView2 نصب نیست، [محیط اجرای رسمی مایکروسافت](https://developer.microsoft.com/microsoft-edge/webview2/) را نصب کنید.
+در صورت انتشار `SHA256SUMS`، جمع کنترلی بسته را بررسی کنید.
 
 ### نخستین نصب روی macOS
 
@@ -153,26 +103,29 @@ macOS ممکن است بگوید برنامه «آسیب دیده» یا توس�
 
 ### نخستین نصب روی Windows
 
-هنگام نمایش SmartScreen گزینه «More info» ← «Run anyway» را انتخاب کنید.
+اگر پیام SmartScreen ظاهر شد، مطابق [راهنمای نصب](docs/troubleshooting.fa.md) منبع و یکپارچگی بسته را بررسی کنید.
 
 ## ساخت
 
 برای مراحل و پیش‌نیازها، [ساخت رایانه و Android](docs/build-and-package.en.md)، [ساخت iOS / iPadOS](docs/ios-source-build.md) و [هسته و ابزارهای موبایل](scripts/mobile-core/README.md) را ببینید. امضای شخصی iOS به حساب Apple Developer Program با قابلیت Network Extension و پروفایل‌های امضای سازگار نیاز دارد؛ Personal Team رایگان کافی نیست.
 
+حداقل نسخه‌های پشتیبانی‌شده در این کد، Android API 26 و iOS یا iPadOS 18.5 هستند.
+
 ## معماری
 
+در Rust، `AppRuntime` تنظیمات، اتصال‌ها و وضعیت برنامه را مدیریت می‌کند. Slint داده‌ها را نمایش می‌دهد و فرمان‌های کاربر را می‌فرستد. Skia رابط را رسم می‌کند.
 
 ```
-ui/          React + Zustand + Vite + Tailwind
-src-tauri/   فرایند اصلی Tauri 2
-crates/      crateهای دامنه‌ای (config-engine / core-supervisor / helper / updater / …)
-resources/   هسته sing-box + libcronet (در زمان ساخت دریافت می‌شوند، در مخزن نیستند)
+ui/slint/                  رابط Slint، اجزای مشترک و آزمون‌های تعاملی
+ui/src/                    ترجمه‌ها، پرچم‌ها و داده‌های آزمون قراردادها
+app/                       AppRuntime در Rust و میزبان‌های بومی
+crates/                    crateهای دامنه‌ای (config-engine / core-supervisor / helper / updater / …)
+resources/                 هسته sing-box + libcronet (در زمان ساخت دریافت می‌شوند، در مخزن نیستند)
 ```
-
 
 در دسکتاپ (Windows / macOS / Linux)، هسته به‌صورت یک فرایند فرزند sidecar اجرا می‌شود و از طریق صفحه مدیریت gRPC کنترل می‌گردد. کارهای نیازمند دسترسی ویژه — راه‌اندازی هسته برای TUN و تصاحب سیستم — در هر سه سکو (macOS / Windows / Linux) به helperهای نوشته‌شده با Rust سپرده می‌شود؛ مسیر پروکسی سیستمی که به helper نیاز ندارد، مستقیماً توسط crate ‏`system-integration` در سمت برنامه مدیریت می‌شود و بازگردانی تنظیمات نیز بر عهده همان است.
 
-در Android، ‏libbox در فرایند برنامه بارگذاری می‌شود و از یکپارچه‌سازی VPN موبایل استفاده می‌کند، نه مسیر دسکتاپ sidecar/helper که در بالا توضیح داده شد.
+در Android، ‏libbox از طریق `VpnService` اجرا می‌شود. در iOS، ‏UIKit صحنه‌ها و کنترل‌های سیستم را مدیریت می‌کند، افزونهٔ PacketTunnel کتابخانهٔ libbox را اجرا می‌کند و QuickControls میان‌برها را در اختیار کاربر می‌گذارد.
 
 ## مستندات
 
@@ -180,7 +133,7 @@ resources/   هسته sing-box + libcronet (در زمان ساخت دریافت 
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | لایه‌بندی فعلی، تراکنش‌های اجرا، DNS / مسیریابی، مرزهای دسترسی ویژه و معیار تفکیک فایل‌های بزرگ (فقط به زبان چینی) |
 | [docs/build-and-package.en.md](docs/build-and-package.en.md) | ساخت، CI، ثابت‌های بسته‌بندی، قرارداد انتخاب بسته توسط به‌روزرسان |
-| [docs/troubleshooting.fa.md](docs/troubleshooting.fa.md) | محدودیت سازگاری MASQUE، نسخه‌های بدون امضا، صفحه سفید / خرابی تصویر / کرش GPU |
+| [docs/troubleshooting.fa.md](docs/troubleshooting.fa.md) | محدودیت سازگاری MASQUE، نسخه‌های بدون امضا، مشکلات نمایش در دسکتاپ |
 
 ## وابستگی‌های بالادست
 
@@ -188,12 +141,12 @@ resources/   هسته sing-box + libcronet (در زمان ساخت دریافت 
 |---|---|
 | [sing-box-polaris (فورک مورد استفاده)](https://github.com/polaris-arch/sing-box-polaris) | فورک هسته مورد استفاده Polaris؛ کد و نسخه ثابت و فایل‌های sing-box-polaris بر اساس مانیفست ساخت انتخاب‌شده تعیین می‌شوند |
 | [sing-box (بالادست اصلی)](https://github.com/SagerNet/sing-box) | پروژه اصلی بالادست و پایه فنی؛ با قدردانی از توسعه‌دهندگان |
-| [Tauri 2](https://github.com/tauri-apps/tauri) | بستر اجرای دسکتاپ |
+| [Slint](https://github.com/slint-ui/slint) · [Skia](https://skia.org/) | رابط کاربری بومی برنامه |
 | [cronet-go](https://github.com/SagerNet/cronet-go) | libcronet برای NaiveProxy |
-| [sing-box-dashboard](https://github.com/SagerNet/sing-box-dashboard) | پنل داخلی |
+| [sing-box-dashboard](https://github.com/SagerNet/sing-box-dashboard) | داشبورد مرورگر که هسته ارائه می‌دهد |
 | [meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) | مجموعه قوانین و داده‌های جغرافیایی (`.srs`) |
 
-حق نشر هر مؤلفه نزد پدیدآورندگان آن باقی است. مؤلفه‌هایی که به شکل زیرفرایند یا فایل باینری یکپارچه شده‌اند در `NOTICE` فهرست شده‌اند؛ وابستگی‌های سطح کد که به خروجی لینک می‌شوند (Tauri / React / چند صد crate زبان Rust) بسته‌به‌بسته در `THIRD-PARTY-LICENSES.md` ثبت شده‌اند.
+حق نشر هر مؤلفه نزد پدیدآورندگان آن باقی است. مؤلفه‌هایی که به شکل زیرفرایند یا فایل باینری یکپارچه شده‌اند در `NOTICE` فهرست شده‌اند؛ وابستگی‌های سطح کد که به خروجی لینک می‌شوند (Slint / Skia / چند صد crate زبان Rust) بسته‌به‌بسته در `THIRD-PARTY-LICENSES.md` ثبت شده‌اند.
 
 ## دامنه کاربرد و سلب مسئولیت
 

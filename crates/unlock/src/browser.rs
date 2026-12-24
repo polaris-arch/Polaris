@@ -3,7 +3,7 @@
 //! ## 为什么需要（根因 (c)）
 //!
 //! 迁移调研 `~/docs/polaris/design/polaris-unlock-detection-cf.md` §3.3 定案：Polaris 此前每个检测请求
-//! **只发 `User-Agent`** 一个头；且 `src-tauri` 的 reqwest 是 `default-features = false` 未开压缩 feature
+//! **只发 `User-Agent`** 一个头；且 `app` 的 reqwest 是 `default-features = false` 未开压缩 feature
 //! → **连 `Accept-Encoding` 都不发**。
 //!
 //! 「自称 Chrome，却不发 `Accept-Encoding`/`Accept`/`Accept-Language`」是一条**独立于 TLS 指纹**的、
@@ -18,7 +18,7 @@
 //!    漂一个版本 = 新造一条矛盾信号。
 //! 2. **`sec-ch-ua-platform` 必须 = UA 里的平台**（UA 写 `Windows NT 10.0` → 必须 `"Windows"`）。
 //! 3. **`Accept-Encoding` 声明的每种编码，传输层必须真能解压**。这条**跨 crate**，由
-//!    `src-tauri/src/runtime/http.rs` 的回环解压门守（本 crate 看不见 reqwest 的 feature 集）。
+//!    `app/src/runtime/http.rs` 的回环解压门守（本 crate 看不见 reqwest 的 feature 集）。
 //!    违反后果不是「被识别」而是**静默误判**：拿回压缩字节流当 body 做 marker 匹配 → 所有 checker 判错。
 //!
 //! ## profile：为什么分两种而不是一套通吃
@@ -38,7 +38,7 @@
 //!   `BTreeMap` → 字典序发出。这是 HTTP 层的残余指纹信号，phase-1 无解。
 //! - **TLS/JA3 + HTTP/2 SETTINGS 指纹**：本模块一点没动（调研 §3.2 判定的**主因**）。
 //!
-//! 二者都由 phase-2 的 `wreq` 指纹客户端（`src-tauri/src/runtime/unlock_http.rs`）解决。
+//! 二者都由 phase-2 的 `wreq` 指纹客户端（`app/src/runtime/unlock_http.rs`）解决。
 //! 本模块在 phase-2 后仍是 `UnlockRequest` 的头集 SoT（`wreq` 的 emulation 负责传输层形态，
 //! 业务头仍由此出），故**不是**临时脚手架。
 
@@ -211,7 +211,7 @@ pub fn platform_token_from_ua(ua: &str) -> Option<&'static str> {
 
 /// 拆 [`ACCEPT_ENCODING`] 为编码 token 列（去 `q=` 权重、去空白、小写）。
 ///
-/// 消费方 = `src-tauri` 的**跨 crate 解压门**：逐 token 验传输层真能解压。
+/// 消费方 = `app` 的**跨 crate 解压门**：逐 token 验传输层真能解压。
 #[must_use]
 pub fn accept_encoding_tokens() -> Vec<&'static str> {
     ACCEPT_ENCODING

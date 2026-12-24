@@ -51,7 +51,7 @@ pub type ChildStream = Box<dyn tokio::io::AsyncRead + Unpin + Send>;
 ///
 /// 类型层管不到的那一格：回调**可以**把某个参数直接丢掉（`|out, _err| …`）。丢掉读端不会挂死核
 /// （管道读端一关，核的下一次写拿到 EPIPE/SIGPIPE 而不是阻塞），但那条流的诊断就没了。这一格由
-/// 源码级守卫门 `src-tauri/tests/subprocess_stdio_discipline.rs` 的注册表 2 继续守着。
+/// 源码级守卫门 `app/tests/subprocess_stdio_discipline.rs` 的注册表 2 继续守着。
 pub type StdioSink = Box<dyn FnOnce(ChildStream, ChildStream) + Send>;
 
 /// 子进程两条输出流的**必填**处置策略。

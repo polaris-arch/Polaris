@@ -1,0 +1,192 @@
+import { Action } from "application-pages.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export enum PendingAction { review, apply, revert, confirm, cancel, retry-persistence, check-host, review-host, check-native, save-draft, discard-draft, discard-row, keep-mine, keep-disk }
+
+export struct PendingDraftRow {
+    title: string,
+    choice: int,
+}
+
+export struct PendingModel {
+    open: bool,
+    busy: bool,
+    readonly-close: bool,
+    can-apply: bool,
+    can-revert: bool,
+    can-confirm: bool,
+    can-retry-persistence: bool,
+    can-check-host: bool,
+    can-review-host: bool,
+    can-check-native: bool,
+    staged-title: string,
+    staged-with-saved: string,
+    draft-rows: [PendingDraftRow],
+    resolving: bool,
+    can-save: bool,
+    can-discard: bool,
+    save: string,
+    discard: string,
+    discard-one: string,
+    mine: string,
+    disk: string,
+    ticket: string,
+    heading: string,
+    message: string,
+    details: [string],
+    apply: string,
+    confirm: string,
+    cancel: string,
+    revert: string,
+    retry-persistence: string,
+    check-host: string,
+    review-host: string,
+    check-native: string,
+    review: string,
+}
+
+component PendingCopy inherits Text {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    horizontal-alignment: root.rtl ? right : left;
+    color: root.ink.fg;
+    wrap: word-wrap;
+    font-size: 13px * root.text-scale;
+}
+
+export component PendingReview inherits SurfaceCard {
+    in property <PendingModel> data;
+    in property <bool> external-close;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback requested(PendingAction, string, int);
+    accessible-role: groupbox;
+    accessible-label: root.data.heading;
+    clip: true;
+    preferred-height: content.preferred-height;
+
+    private property <bool> active: root.data.open && !root.data.busy && !root.external-close;
+    changed active => { if self.active { close-button.focus(); } }
+    init => { if root.active { close-button.focus(); } }
+
+    Flickable {
+        content-width: self.width;
+        content-height: max(self.height, content.preferred-height);
+        interactive: self.height < self.content-height;
+        content := VerticalLayout {
+            width: parent.width;
+            alignment: start;
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            PendingCopy {
+                text: root.data.heading; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                font-size: 17px * root.text-scale;
+            }
+            if root.data.message != "": PendingCopy {
+                text: root.data.message; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            }
+            for item in root.data.details: PendingCopy {
+                text: item; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            }
+            for row[index] in root.data.draft-rows: VerticalLayout {
+                spacing: SharedDesign.sp-2;
+                PendingCopy {
+                    text: row.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                if root.data.resolving: HorizontalLayout {
+                    spacing: SharedDesign.sp-2;
+                    for use-disk in [root.rtl, !root.rtl]: Action {
+                        label: use-disk ? root.data.disk : root.data.mine;
+                        primary: row.choice == (use-disk ? 2 : 1);
+                        ink: root.ink; text-scale: root.text-scale;
+                        enabled: !root.data.busy; elide: true;
+                        handle-escape: true;
+                        escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
+                        activated => {
+                            root.requested(use-disk ? PendingAction.keep-disk : PendingAction.keep-mine, root.data.ticket, index);
+                        }
+                    }
+                }
+                if !root.data.resolving: Action {
+                    label: root.data.discard-one; ink: root.ink; text-scale: root.text-scale;
+                    enabled: !root.data.busy; elide: true;
+                    handle-escape: true;
+                    escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
+                    activated => { root.requested(PendingAction.discard-row, root.data.ticket, index); }
+                }
+            }
+            if root.data.save != "": Action {
+                label: root.data.save; ink: root.ink; text-scale: root.text-scale; primary: true;
+                enabled: root.data.can-save && !root.data.busy; elide: true;
+                handle-escape: true;
+                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
+                activated => { root.requested(PendingAction.save-draft, root.data.ticket, -1); }
+            }
+            if root.data.can-discard: Action {
+                label: root.data.discard; ink: root.ink; text-scale: root.text-scale;
+                enabled: !root.data.busy; elide: true;
+                handle-escape: true;
+                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
+                activated => { root.requested(PendingAction.discard-draft, root.data.ticket, -1); }
+            }
+            if root.data.can-apply: Action {
+                label: root.data.apply; ink: root.ink; text-scale: root.text-scale; primary: true;
+                enabled: !root.data.busy; elide: true;
+                handle-escape: true;
+                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
+                activated => { root.requested(PendingAction.apply, root.data.ticket, -1); }
+            }
+            if root.data.can-revert: Action {
+                label: root.data.revert; ink: root.ink; text-scale: root.text-scale;
+                enabled: !root.data.busy; elide: true;
+                handle-escape: true;
+                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
+                activated => { root.requested(PendingAction.revert, root.data.ticket, -1); }
+            }
+            if root.data.can-retry-persistence: Action {
+                label: root.data.retry-persistence; ink: root.ink; text-scale: root.text-scale;
+                enabled: !root.data.busy; elide: true;
+                handle-escape: true;
+                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
+                activated => { root.requested(PendingAction.retry-persistence, root.data.ticket, -1); }
+            }
+            if root.data.can-check-host: Action {
+                label: root.data.check-host; ink: root.ink; text-scale: root.text-scale;
+                enabled: !root.data.busy; elide: true;
+                handle-escape: true;
+                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
+                activated => { root.requested(PendingAction.check-host, root.data.ticket, -1); }
+            }
+            if root.data.can-review-host: Action {
+                label: root.data.review-host; ink: root.ink; text-scale: root.text-scale;
+                enabled: !root.data.busy; elide: true;
+                handle-escape: true;
+                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
+                activated => { root.requested(PendingAction.review-host, root.data.ticket, -1); }
+            }
+            if root.data.can-check-native: Action {
+                label: root.data.check-native; ink: root.ink; text-scale: root.text-scale;
+                enabled: !root.data.busy; elide: true;
+                handle-escape: true;
+                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
+                activated => { root.requested(PendingAction.check-native, root.data.ticket, -1); }
+            }
+            if root.data.can-confirm: Action {
+                label: root.data.confirm; ink: root.ink; text-scale: root.text-scale; primary: true;
+                enabled: !root.data.busy; elide: true;
+                handle-escape: true;
+                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
+                activated => { root.requested(PendingAction.confirm, root.data.ticket, -1); }
+            }
+            close-button := Action {
+                visible: !root.external-close;
+                handle-escape: true;
+                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
+                label: root.data.cancel; ink: root.ink; text-scale: root.text-scale; elide: true; enabled: root.active;
+                activated => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
+            }
+        }
+    }
+}

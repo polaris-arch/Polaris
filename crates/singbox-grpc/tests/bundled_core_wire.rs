@@ -237,8 +237,7 @@ const RECORDED_BETA7_LOG: &[(&str, u32)] = &[("messages", 1), ("reset", 2)];
 /// prost 零容忍整帧丢弃，故这层与外层同等重要，不能因为它是嵌套的就不进表。
 const RECORDED_BETA7_LOG_MESSAGE: &[(&str, u32)] = &[("level", 1), ("message", 2)];
 
-/// `CHECKED_SYMBOLS` 每一项对应的实测记录。两张表**必须逐项对上**：只加进对拍表却不留实测记录，等于把
-/// 「我们确实核对过真核」这条书面证据跳过了。
+/// 关键版本的布局记录。下方整表测试逐项检查当前 CHECKED_SYMBOLS。
 type RecordedLayout = (SymbolKind, &'static str, &'static [(&'static str, u32)]);
 /// Taildrop 收件侧四个消费面的字段号。**记于 1.14.0-beta.15**（该版本首次引入）。
 ///
@@ -270,6 +269,24 @@ const RECORDED_LAYOUTS: &[RecordedLayout] = &[
         "ClashModeStatus",
         &[("modeList", 1), ("currentMode", 2)],
     ),
+    // Read from the pinned Core source 5af6a7a2 and upstream v1.14.0.
+    (
+        SymbolKind::Message,
+        "SetGroupExpandRequest",
+        &[("groupTag", 1), ("isExpand", 2)],
+    ),
+    (
+        SymbolKind::Message,
+        "Group",
+        &[
+            ("tag", 1),
+            ("type", 2),
+            ("selectable", 3),
+            ("selected", 4),
+            ("isExpand", 5),
+            ("items", 6),
+        ],
+    ),
     (SymbolKind::Message, CHECKED_MESSAGE, RECORDED_BETA7_LAYOUT),
     (
         SymbolKind::Message,
@@ -277,6 +294,8 @@ const RECORDED_LAYOUTS: &[RecordedLayout] = &[
         RECORDED_RC1_TS_USER_GROUP,
     ),
     (SymbolKind::Message, "TailscalePeer", RECORDED_RC1_TS_PEER),
+    // Pinned Core 5af6a7a2b declares an empty marker in the server oneof.
+    (SymbolKind::Message, "TailscaleSSHReady", &[]),
     (
         SymbolKind::Message,
         "OpenConnectStatusUpdate",
@@ -533,94 +552,6 @@ fn synthetic_core_with_nested(
 }
 
 // ── 测试 ─────────────────────────────────────────────────────────────────────
-
-/// **运行期换核前置检查的判据本体**：`verdict_for_core_bytes` 的三态分档。
-///
-/// 这是 `build.rs` 那道 release 硬门够不着的那一格 —— 它的取材面只有 `resources/*/sing-box`，
-/// 而在线换核 / 用户自带 fork 换上来的核从不经过那四条路径。
-///
-/// 四条断言各锁一个方向：
-/// - 与 vendored proto 完全一致 ⇒ `Match`（不得误拦用户自选的核）；
-/// - **只把一个字段号顶掉一位**（= 2026-08-05 那次事故的形状）⇒ `Mismatch`（必须拦）；
-/// - 抠不出 descriptor ⇒ `Unobservable` 而**非** `Mismatch` —— 据一次读失败拦下换核，
-///   是把「没观测到」当成「观测到有问题」，那会剥夺用户装自己那份核的能力；
-/// - 表里的符号在该核里根本不存在 ⇒ 同样 `Unobservable`：该 rpc 会直接 Unimplemented/空表，
-///   失败是**响亮**的，与「字段号错位导致整帧静默解不开」不是一档风险。
-///
-/// **变异探针**：把 `verdict_for_core_bytes` 里两处 `Unobservable` 改成 `Mismatch` ⇒ 后两条转红；
-/// 把 `bad.is_empty()` 改成恒 true ⇒ 第二条转红。
-#[test]
-fn runtime_verdict_blocks_number_drift_but_never_a_blind_spot() {
-    use std::collections::BTreeMap;
-    let sym = |k, n: &str| {
-        proto_wire_check::symbol_from_proto_src(PROTO_SRC, k, n)
-            .unwrap_or_else(|e| panic!("vendored proto 里取不到 {n}：{e}"))
-    };
-    let log = sym(SymbolKind::Message, "Log");
-    let log_msg = sym(SymbolKind::Message, "Log.Message");
-    let lvl = sym(SymbolKind::Enum, "LogLevel");
-    // 合成核必须**覆盖 `CHECKED_SYMBOLS` 全表**：漏掉任何一个，第一条断言就会拿到
-    // `Unobservable("该核里没有 …")` 而不是 `Match` —— 那时红的是这道门自己，不是被测判据。
-    // 表一扩就要在这里同步扩，是刻意的（同 `RECORDED_LAYOUTS`：每加一个消费面都得有人看一眼）。
-    let top_messages: Vec<(&str, BTreeMap<String, u32>)> = CHECKED_SYMBOLS
-        .iter()
-        .filter(|(kind, name)| {
-            *kind == SymbolKind::Message && *name != "Log" && *name != "Log.Message"
-        })
-        .map(|(kind, name)| (*name, sym(*kind, name)))
-        .collect();
-    let top_refs: Vec<(&str, &BTreeMap<String, u32>)> = top_messages
-        .iter()
-        .map(|(name, fields)| (*name, fields))
-        .collect();
-
-    let build = |inner: &BTreeMap<String, u32>| {
-        synthetic_core_with_nested(
-            &top_refs,
-            &[("LogLevel", &lvl)],
-            &[("Log", &log, &[("Message", inner)])],
-        )
-    };
-
-    assert_eq!(
-        proto_wire_check::verdict_for_core_bytes(&build(&log_msg)),
-        proto_wire_check::WireVerdict::Match,
-        "与 vendored proto 逐字段一致的核不得被拦"
-    );
-
-    let mut drifted = log_msg.clone();
-    let victim = drifted
-        .keys()
-        .next()
-        .expect("Log.Message 至少一个字段")
-        .clone();
-    *drifted.get_mut(&victim).expect("刚取的键") += 1;
-    assert!(
-        matches!(
-            proto_wire_check::verdict_for_core_bytes(&build(&drifted)),
-            proto_wire_check::WireVerdict::Mismatch(_)
-        ),
-        "字段号顶掉一位必须判 Mismatch —— 这正是 2026-08-05 那次静默故障的形状"
-    );
-
-    assert!(
-        matches!(
-            proto_wire_check::verdict_for_core_bytes(b"this is not a go binary"),
-            proto_wire_check::WireVerdict::Unobservable(_)
-        ),
-        "抠不出 descriptor ⇒ Unobservable（没观测到 ≠ 观测到没问题）"
-    );
-
-    let tse = sym(SymbolKind::Message, "TailscaleEndpointStatus");
-    let partial = synthetic_core(&[("TailscaleEndpointStatus", &tse)], &[]);
-    assert!(
-        matches!(
-            proto_wire_check::verdict_for_core_bytes(&partial),
-            proto_wire_check::WireVerdict::Unobservable(_)
-        ),
-        "表里符号缺席 ⇒ Unobservable（失败是响亮的，不是静默错解）"
-    );
-}
 
 /// **变异验证（门自己有没有牙）**：合成一份「真核」descriptor，再拿一张只错一位的 vendored 表去对拍
 /// —— 必须被抓出，且报告里要指名道姓是哪个字段、两边各是多少。
@@ -893,7 +824,7 @@ fn vendored_proto_matches_every_bundled_core() {
     assert!(
         survey.orphans.is_empty(),
         "`resources/` 下这些目录里有 sing-box 二进制，但 {} 的 `platforms` 里没有对应平台：{}\n\
-         孤儿核会被 tauri 的 resources 照样打进包，却没有任何一道逐平台门看过它。\n\
+         这些内核没有对应的清单记录，无法逐平台校验。\n\
          修复：把该平台补进 manifest（并同步 scripts/fetch-core.mjs 与 config-engine 的 CORE_MATRIX），\
          或者删掉这份没人认领的核。",
         proto_wire_check::core_manifest_path().display(),
@@ -986,26 +917,25 @@ fn whole_core_verdict_checks_every_required_symbol_and_reports_missing_separatel
     };
     assert_eq!(verdict_for_core_bytes(&build(&tables)), WireVerdict::Match);
     for (_, name) in CHECKED_SYMBOLS {
+        let mut missing = tables.clone();
+        missing.remove(name);
+        match verdict_for_core_bytes(&build(&missing)) {
+            WireVerdict::Unobservable(report) => assert!(report.contains(name), "{name}: {report}"),
+            other => panic!("missing {name} lost its diagnostic category: {other:?}"),
+        }
         let mut changed = tables.clone();
-        let fields = changed.get_mut(name).unwrap();
-        let field = fields
-            .keys()
-            .next()
-            .expect("required symbol has fields")
-            .clone();
-        *fields.get_mut(&field).unwrap() += 1;
+        let Some((field, number)) = changed.get_mut(name).unwrap().iter_mut().next() else {
+            assert_eq!(*name, "TailscaleSSHReady");
+            continue;
+        };
+        *number += 1;
+        let field = field.clone();
         match verdict_for_core_bytes(&build(&changed)) {
             WireVerdict::Mismatch(report) => {
                 assert!(report.contains(name), "{name}: {report}");
                 assert!(report.contains(&field), "{field}: {report}");
             }
             other => panic!("drift of {name} was not rejected: {other:?}"),
-        }
-        let mut missing = tables.clone();
-        missing.remove(name);
-        match verdict_for_core_bytes(&build(&missing)) {
-            WireVerdict::Unobservable(report) => assert!(report.contains(name), "{name}: {report}"),
-            other => panic!("missing {name} lost its diagnostic category: {other:?}"),
         }
     }
 

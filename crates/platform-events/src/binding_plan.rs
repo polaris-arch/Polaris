@@ -1,7 +1,7 @@
 //! 运行期绑定计划的**数据模型**。
 //!
 //! 只有模型和它的纯操作在这里；真正去问操作系统的规划器（tokio 并发探测 + 平台 helper 调用）
-//! 留在 `src-tauri` 的 `runtime::route_binding`。
+//! 留在 `app` 的 `runtime::route_binding`。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;

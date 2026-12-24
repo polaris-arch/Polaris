@@ -114,6 +114,102 @@ struct MockService {
 
 #[tonic::async_trait]
 impl StartedService for MockService {
+    async fn get_version(&self, req: Request<Empty>) -> Result<Response<daemon::Version>, Status> {
+        check_auth(&req, &self.secret)?;
+        Ok(Response::new(daemon::Version {
+            version: "mock".into(),
+            api_version: 3,
+        }))
+    }
+
+    async fn get_started_at(
+        &self,
+        req: Request<Empty>,
+    ) -> Result<Response<daemon::StartedAt>, Status> {
+        check_auth(&req, &self.secret)?;
+        Ok(Response::new(daemon::StartedAt {
+            started_at: 1_798_016_520_000,
+        }))
+    }
+
+    async fn get_deprecated_warnings(
+        &self,
+        req: Request<Empty>,
+    ) -> Result<Response<daemon::DeprecatedWarnings>, Status> {
+        check_auth(&req, &self.secret)?;
+        Ok(Response::new(daemon::DeprecatedWarnings::default()))
+    }
+
+    type SubscribeUSBIPServerStatusStream =
+        ReceiverStream<Result<daemon::UsbipServerStatusUpdate, Status>>;
+
+    async fn subscribe_usbip_server_status(
+        &self,
+        req: Request<Empty>,
+    ) -> Result<Response<Self::SubscribeUSBIPServerStatusStream>, Status> {
+        check_auth(&req, &self.secret)?;
+        Err(Status::unimplemented("USB/IP status fixture"))
+    }
+
+    type SubscribeServiceStatusStream = ReceiverStream<Result<daemon::ServiceStatus, Status>>;
+
+    async fn subscribe_service_status(
+        &self,
+        req: Request<Empty>,
+    ) -> Result<Response<Self::SubscribeServiceStatusStream>, Status> {
+        check_auth(&req, &self.secret)?;
+        Err(Status::unimplemented("remote Dashboard fixture"))
+    }
+
+    type SubscribeOutboundsStream = ReceiverStream<Result<daemon::OutboundList, Status>>;
+    type StartTailscalePingStream = ReceiverStream<Result<daemon::TailscalePingResponse, Status>>;
+    type StartTailscaleSSHSessionStream =
+        ReceiverStream<Result<daemon::TailscaleSshServerMessage, Status>>;
+
+    async fn start_tailscale_ssh_session(
+        &self,
+        req: Request<tonic::Streaming<daemon::TailscaleSshClientMessage>>,
+    ) -> Result<Response<Self::StartTailscaleSSHSessionStream>, Status> {
+        check_auth(&req, &self.secret)?;
+        Err(Status::unimplemented("Tailscale SSH Dashboard fixture"))
+    }
+
+    async fn start_tailscale_ping(
+        &self,
+        req: Request<daemon::TailscalePingRequest>,
+    ) -> Result<Response<Self::StartTailscalePingStream>, Status> {
+        check_auth(&req, &self.secret)?;
+        Err(Status::unimplemented("Tailscale ping Dashboard fixture"))
+    }
+
+    type StartNetworkQualityTestStream =
+        ReceiverStream<Result<daemon::NetworkQualityTestProgress, Status>>;
+    type StartSTUNTestStream = ReceiverStream<Result<daemon::StunTestProgress, Status>>;
+
+    async fn subscribe_outbounds(
+        &self,
+        req: Request<Empty>,
+    ) -> Result<Response<Self::SubscribeOutboundsStream>, Status> {
+        check_auth(&req, &self.secret)?;
+        Err(Status::unimplemented("outbound measurement fixture"))
+    }
+
+    async fn start_network_quality_test(
+        &self,
+        req: Request<daemon::NetworkQualityTestRequest>,
+    ) -> Result<Response<Self::StartNetworkQualityTestStream>, Status> {
+        check_auth(&req, &self.secret)?;
+        Err(Status::unimplemented("network quality measurement fixture"))
+    }
+
+    async fn start_stun_test(
+        &self,
+        req: Request<daemon::StunTestRequest>,
+    ) -> Result<Response<Self::StartSTUNTestStream>, Status> {
+        check_auth(&req, &self.secret)?;
+        Err(Status::unimplemented("STUN measurement fixture"))
+    }
+
     async fn get_rule_set_status(
         &self,
         req: Request<daemon::RuleSetStatusRequest>,
@@ -672,6 +768,21 @@ impl StartedService for MockService {
         Ok(Response::new(Empty {}))
     }
 
+    async fn set_group_expand(
+        &self,
+        request: Request<daemon::SetGroupExpandRequest>,
+    ) -> Result<Response<Empty>, Status> {
+        check_auth(&request, &self.secret)?;
+        let request = request.into_inner();
+        let mut groups = self.state.groups.lock().unwrap();
+        let group = groups
+            .iter_mut()
+            .find(|group| group.tag == request.group_tag)
+            .ok_or_else(|| Status::not_found("unknown group"))?;
+        group.is_expand = request.is_expand;
+        Ok(Response::new(Empty {}))
+    }
+
     async fn close_connection(
         &self,
         req: Request<CloseConnectionRequest>,
@@ -876,6 +987,46 @@ async fn select_outbound_succeeds_with_bearer_auth() {
     assert_eq!(calls[0].0, "🇯🇵-selector");
     assert_eq!(calls[0].1, "jp-tokyo-01");
     assert!(state.select_graphs.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn group_expand_updates_only_the_requested_group_and_is_read_back() {
+    let (address, state, _server) = spawn_server(SECRET, 0).await;
+    *state.groups.lock().unwrap() = ["First", "Second"]
+        .into_iter()
+        .map(|tag| Group {
+            tag: tag.into(),
+            ..Group::default()
+        })
+        .collect();
+    let endpoint = Endpoint::new("127.0.0.1", address.port());
+    let client = SingBoxApiClient::connect(endpoint.clone(), SECRET)
+        .await
+        .unwrap();
+    let unauthorized = SingBoxApiClient::connect(endpoint, "").await.unwrap();
+    assert!(matches!(
+        unauthorized.set_group_expanded("First".into(), true).await,
+        Err(ClientError::Status(status)) if status.code() == tonic::Code::Unauthenticated
+    ));
+
+    client
+        .set_group_expanded("First".into(), true)
+        .await
+        .unwrap();
+    let expanded = client.first_groups_snapshot().await.unwrap();
+    assert!(expanded[0].is_expand);
+    assert!(!expanded[1].is_expand);
+    client
+        .set_group_expanded("Second".into(), true)
+        .await
+        .unwrap();
+    client
+        .set_group_expanded("First".into(), false)
+        .await
+        .unwrap();
+    let expanded = client.first_groups_snapshot().await.unwrap();
+    assert!(!expanded[0].is_expand);
+    assert!(expanded[1].is_expand);
 }
 
 #[tokio::test]

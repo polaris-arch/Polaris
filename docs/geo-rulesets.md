@@ -5,7 +5,7 @@
 内置 sing-box 规则集（`.srs`）用于路由分流。安装包自带初始规则，启动不依赖下载。应用将规则复制到 `<userData>/rules/`，可在「规则资源」中更新。
 
 权威清单见 `crates/config-engine/src/user_config/builtin_geo_rulesets.rs`（`builtin_geo_rulesets()`）；
-份数由 `src-tauri/build.rs::EXPECTED_SRS_COUNT` 与 `scripts/verify-packaging.mjs inventory` 检查。当前共 **28 个文件（7 geoip + 21 geosite）**：
+份数由 `app/build.rs::EXPECTED_SRS_COUNT` 与 `scripts/verify-packaging.mjs inventory` 检查。当前共 **28 个文件（7 geoip + 21 geosite）**：
 
 - **国内基线（3）**——`geoip-cn` · `geosite-cn` · `geosite-geolocation-!cn`。来源：SagerNet [sing-geoip](https://github.com/SagerNet/sing-geoip) / [sing-geosite](https://github.com/SagerNet/sing-geosite)（rule-set 分支）。
 - **应用分流预设**——常见应用的 `geosite-*`（youtube、netflix、tiktok、telegram、twitter、instagram、openai、anthropic、category-ai-!cn、google、github、spotify、steam、epicgames、riot、disney）+ 部分 `geoip-*`（netflix、telegram、twitter）。来源：[MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)（`@sing`）。

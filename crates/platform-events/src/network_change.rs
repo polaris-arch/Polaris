@@ -3,8 +3,8 @@
 //! Linux/Windows 能直接取得变化路由的目标前缀；macOS `route -n monitor` 把同一事件拆成
 //! 事件头、`sockaddrs` 字段和地址值多行，必须在这里聚合。上层只消费统一 impact。
 //!
-//! 本模块 2026-08-30 从 `src-tauri/src/runtime/proxy/network_change.rs` 原样下沉（E2②）：
-//! 它是纯文本解析，零 tokio、零 C 依赖，留在 src-tauri 就永远进不了跨目标检查。
+//! 本模块 2026-08-30 从 `app/src/runtime/proxy/network_change.rs` 原样下沉（E2②）：
+//! 它是纯文本解析，零 tokio、零 C 依赖，留在 app 就永远进不了跨目标检查。
 //! 搬迁**不改任何语义** —— 逐行不变是「搬前搬后行为一致」这条证据的全部基础。
 
 use std::collections::BTreeSet;
@@ -360,7 +360,7 @@ fn monitor_line_mentions_interface(line: &str, interface: &str) -> bool {
 ///
 /// ②④ 与已决的根一样按覆盖关系判。①③ 没有 IP，在这里**不构成重算理由**：域名仍解析不出时，重启
 /// 也得不到新信息，而订阅里只要有一个长期失效的域名，就会让路由表一动就整核重启。它们由
-/// `src-tauri` 的 `reprobe_unresolved_roots` 在网络变化时补探，拿到 IP 后再回到这里按覆盖关系判。
+/// `app` 的 `reprobe_unresolved_roots` 在网络变化时补探，拿到 IP 后再回到这里按覆盖关系判。
 pub fn route_replan_needed(impact: &NetworkChangeImpact, plan: &RuntimeBindingPlan) -> bool {
     if !impact.route {
         return false;
@@ -391,7 +391,7 @@ pub fn route_replan_needed(impact: &NetworkChangeImpact, plan: &RuntimeBindingPl
         .any(|prefix| plan.probe_ips.values().any(|ip| prefix.contains(*ip)))
 }
 
-/// 去抖窗到期时，把本窗累计的事实交给 `ProxyRuntime::handle_network_change`（src-tauri 侧，跨 crate 不可达）的**唯一出口**。
+/// 去抖窗到期时，把本窗累计的事实交给 `ProxyRuntime::handle_network_change`（app 侧，跨 crate 不可达）的**唯一出口**。
 ///
 /// 空 impact 不是一次网络变化：送进去会落到 `else` 腿做一次真实出口探测，并向前端广播一帧
 /// pending 置空状态（用户可见「正在检测」闪一下）。F4 把 Windows 回调的唤醒移到锁外之后，读侧的

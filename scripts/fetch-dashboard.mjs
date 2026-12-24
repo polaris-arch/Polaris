@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 /**
  * fetch-dashboard.mjs — 拉取 sing-box 官方面板（SagerNet/sing-box-dashboard 的 gh-pages 构建产物）到
- * resources/dashboard/，供 Tauri bundle resources 随安装包打包。
+ * resources/dashboard/，随桌面包提供给 Core 的 HTTP 面板。
  *
  * 用法：node scripts/fetch-dashboard.mjs [--force]
  *
- * 为什么随包内置：面板原走 sing-box services[].dashboard.enabled 首次联网下载，慢启动 + 离线不可用。改随包后
- * 核以 dashboard:{enabled,path:<bundledDir>} 直接 serve 本地文件（零联网）。运行时「刷新面板资源」下载新版
- * 覆盖至 <userData>/dashboard（serve 优先用覆盖版、否则回落内置）。
+ * Core 启动时优先使用本地覆盖版，其次使用随包目录。设置页的「刷新面板资源」
+ * 会清除覆盖版，下次启动 Core 时生效。应用内 Slint 面板独立读取 Core 接口。
  *
  * 机制：下载固定 commit zipball → 校验摘要 → 解压 → **剔掉 web-only 残留**（见 [`pruneWebOnlyArtifacts`]）
  * → 把含 index.html 的目录平铺到 resources/dashboard/。
@@ -82,9 +81,7 @@ const PRUNE_ONLY = process.argv.includes('--prune');
  *     `dashboard.path` 从本地目录 serve，注册 SW 最好的情况是无用、坏的情况是把旧资源缓存住
  *     （面板更新后仍显示旧版）。
  *   - `manifest.webmanifest` + `pwa-*.png` / `maskable-icon-*.png`：PWA 安装元数据与它专属的图标。
- *     嵌入式 webview 不会被「安装到桌面」。**这几个图标只被 manifest 与 sw.js 引用**
- *     （2026-08-29 实测：`grep -rl pwa-192 resources/dashboard` 只命中这两个文件），
- *     故它们与 manifest 必须同进同退，否则不是留下悬空引用就是留下无人引用的死重。
+ * 这些图标只供 PWA 清单和 service worker 使用，应与清单共同移除。
  *
  * 保留（别顺手删）：`index.html` 直接引用的 `favicon.ico` / `favicon.svg` /
  * `apple-touch-icon-180x180.png`，以及 `assets/**`、`licenses/**`。
