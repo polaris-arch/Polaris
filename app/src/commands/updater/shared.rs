@@ -34,8 +34,7 @@ pub(super) const RELEASE_FETCH_LIMITS: ReleaseFetchLimits = ReleaseFetchLimits {
 ///
 /// `max_bytes` 由调用方按「清单声明的体积」注入并封顶（见
 /// [`app_update_size_limit`](super::app_update::app_update_size_limit)）：安装包流式落盘，这道闸
-/// 管的是「别把盘写满」。[`crate::runtime::http::MAX_DOWNLOAD_BYTES`]（16 MiB）只是
-/// [`CoreDownloader`] 的构造缺省值，容不下安装包。
+/// 限制安装包流式写入的磁盘占用。[`CoreDownloader`] 的默认上限为 16 MiB，容不下安装包。
 pub(crate) fn updater_downloader(state: &AppRuntime, max_bytes: usize) -> CoreDownloader {
     let prefix = state
         .config()

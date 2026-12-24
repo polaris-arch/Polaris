@@ -1,21 +1,9 @@
-//! 节点（server）类 command（上游 `server-handlers.ts`）。
+//! 节点编辑、切换与分享。
 //!
-//! 映射 channel：
-//! - `server:add` → [`server_add`]
-//! - 原生批量导入先校验整批，再走节点编辑事务。
-//! - `server:update` → [`server_update`]
-//! - `server:delete` → [`server_delete`]
-//! - `server:deleteBatch` → [`server_delete_batch`]
-//! - 主窗和系统托盘共用切换节点事务。
-//! - `auto_select_enable` / `auto_select_switch_now` / `auto_select_status` → 自动选择的意图、
-//!   立即切换与状态
-//! - 节点分享通过保存版本检查后生成标准协议链接。
-//! - Tailcat 客户端密钥对由本地节点表单按需生成。
-//! - WARP 注册、许可与撤销使用原生编辑器的设备归属。
-//! - `tailscale:login` / `loginCancel` / `logout` / `stateExists` / `getStatus` → tailscale_* （mesh crate）
-//!
-//! 节点 CRUD 先经 Core Plan 再按结果原子写（含 WARP 凭据的新增仍先落盘）+ 广播 event:configChanged。
-//! DIRECT_SERVER_ID 哨兵 + 删选中节点的兜底出口逻辑对齐 Polaris（D4/F-1）。
+//! 新增、编辑、删除及批量操作通过 [`commit_server_edit`] 提交已校验的修改。
+//! 主窗口和托盘共用节点切换事务。删除选中节点时按当前配置选择后续出口。
+//! 分享链接由已保存的节点生成，生成前核对配置版本。
+//! Tailcat 密钥由本地表单生成。WARP 凭据和 Tailscale 登录状态由各自的运行时管理。
 
 use std::sync::Arc;
 

@@ -354,7 +354,7 @@ fn next_unreachable_retry_delay_ms(current: u64) -> u64 {
 
 /// 本腿的「世界」是否仍是当前的：世代未被更新的腿超越 **且** 开探之后无更新事件宣告。
 ///
-/// [`commit_ipinfo_snapshot`] 与**探测腿的下游异步**（当前唯一消费方是出口伴测
+/// [`commit_ipinfo_snapshot_bound`] 与**探测腿的下游异步**（当前唯一消费方是出口伴测
 /// [`crate::commands::speedtest::spawn_runtime_warm_rtt_probe`]：它在探测落地后才 fire，测量期间可能又换了
 /// 节点，不复查就会把新节点的 RTT 记到旧节点 id 上）共用这一条判据 —— 两处各写一半必然漂移，而
 /// 漂移出来的那一半正是本模块两轮复审各挨了一次的洞。
@@ -789,7 +789,7 @@ fn fold_proxy_blocked(cached: Option<Value>, reason: &str) -> Value {
 /// 代理出口 IP**，而该出口此刻已被直判无效。同屏两处对「我现在从哪出去」给出互相矛盾的答案，且错的
 /// 那个正是「用旧出口冒充一个已知无效的出口」，与 [`pending_ipinfo_snapshot`] 要挡的是同一类失真。
 ///
-/// # 为什么不走 [`commit_ipinfo_snapshot`]
+/// # 为什么不走 [`commit_ipinfo_snapshot_bound`]
 ///
 /// 那条闸是给**探测腿**用的（领了世代号、可能被更新的腿超越）。本函数不是探测：它是「已知无效」的
 /// **直判终态**，没有开探时刻、没有领号，拿别人的号去过闸只会随机被吞。直判终态由调用点（TS 出口

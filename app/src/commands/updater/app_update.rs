@@ -867,7 +867,7 @@ pub(super) fn app_update_size_limit(declared: Option<u64>) -> usize {
 ///
 /// # 为什么不能只靠 Content-Length
 ///
-/// [`update_download`] 在无摘要时「回落 Content-Length 完整性校验」—— 但 Content-Length 是
+/// [`run_app_update_download`] 在无摘要时「回落 Content-Length 完整性校验」—— 但 Content-Length 是
 /// **撒谎方自己给的数**，对撒谎方零约束：服务端/镜像返 `Content-Length: 1000` 且真发 1000 字节，
 /// 完整性校验就过了，然后「无摘要 ⇒ 不校验」⇒ 一个 1000 字节的假包被 promote，返
 /// `{success:true, verified:false}`，UI 给出安装入口。极端版 `Content-Length: 0` ⇒
@@ -979,8 +979,8 @@ pub(super) enum LandingOutcome {
 ///
 /// 此前这一步是纯「写完 → rename」，中间没有任何 `sync`。rename 只保证**目录项**的原子替换，
 /// 不保证被替换的那个 inode 的**数据**已经离开 page cache ⇒ 断电 / 内核崩溃后完全可能出现
-/// 「dest 这个名字在、内容是零或半截」。而 dest 一旦存在，[`cached_download_is_reusable`]
-/// （摘要对不上 → 重下，还算好）与 [`update_install()`]（**直接拿去装**）都会把它当成完整包。
+/// 目录项存在、内容却不完整。先持久化下载内容，再由 [`cached_download_is_reusable`]
+/// 校验缓存。安装前，[`stage_install`] 还会按下载回执复核实际字节。
 /// sync 失败按落位失败处理：残件由 [`PartialDownload`] 守卫在调用方的早退上清掉。
 ///
 /// # 已知限制：**不做目录级 fsync**（如实登记，本批刻意不做）
@@ -989,7 +989,7 @@ pub(super) enum LandingOutcome {
 /// 本批不做，因为两种失效的后果不对称：
 ///  - 少了**文件级** fsync ⇒ 可能产生「名字在、内容是半截」的 dest ⇒ 装一个坏包（**这是本次修的**）；
 ///  - 少了**目录级** fsync ⇒ 最坏只是那次 rename 没落盘，dest 干脆不存在 ⇒ 退化成「更新包不见了」，
-///    下次进 [`update_download`] 会重下一遍。**不会**产生半截包。
+///    下次进 [`run_app_update_download`] 会重下一遍。**不会**产生半截包。
 ///
 /// 即目录级 fsync 换来的是「少重下一次」，而文件级 fsync 换来的是「不装坏包」。要补目录级
 /// fsync 还得在 `UpdateFs` 上再开一个 `sync_dir`（Windows 上没有可移植的目录句柄 fsync 等价物，
@@ -1044,7 +1044,7 @@ pub(super) fn is_orphan_tmp_name(name: &str) -> bool {
 ///
 /// # 主触发器不是崩溃，是「下载途中退出 App」
 ///
-/// [`update_download`] 是 **async command**：tmp 建立之后唯一的 await 点是
+/// [`run_app_update_download`] 创建临时文件后会等待后台下载任务完成，等待点是
 /// `spawn_blocking(...).await`。用户在下载完成前退出 App ⇒ 运行时会丢弃尚未完成的 future
 /// ⇒ 从 [`PartialDownload`] 的 `Drop` 到各条早退，**全部被绕过**（future 被 drop 时局部变量确实
 /// 会析构，但 `spawn_blocking` 的 blocking 线程**不可取消**，它会继续把 tmp 写完 —— 于是残件在
@@ -1892,8 +1892,8 @@ pub(super) fn reconcile_recheck(advertised: Option<&str>, rechecked: &str) -> Re
 ///  - `viewLog` **不结束等待**：开该版本 release 页（无版本号回落泛列表页），弹窗停在 remind。
 ///  - `manualDownload` 开外链（上游 `:696-700` 只放行 https；此处走该版本 release 页/回落泛列表页，天然满足）。
 ///  - `update` / `retry` **真下载**：弹窗自身只持有版本号、不持有下载地址，故先复查一次拿
-///    `updateInfo`，再走 [`update_download`]；进度经 `update:progress` 广播，并由
-///    [`emit_progress_for_download`] 镜像成弹窗 `progress` / `done` / `error` 三态。
+///    `updateInfo`，再走 [`run_app_update_download`]。[`emit_progress_for_download`]
+///    同步更新弹窗的 `progress`、`done` 和 `error` 状态。
 ///    「弹窗写的版本 == 真正下载的版本」这句不变量在这条分支上由**两道**东西合起来守：
 ///    ① 候选集**规则**——复查读取弹窗会话保存的 `include_prerelease`；
 ///    ② 候选集**内容**——复查回来的 `version` 与 `popup.version` 逐字对账，不一致就退回

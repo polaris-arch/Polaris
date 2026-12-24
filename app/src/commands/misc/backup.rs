@@ -191,7 +191,7 @@ enum ImportSource {
     },
 }
 
-/// 导入腿的**读取段**。抽出来的理由与 [`finish_export`] 相同。
+/// 与 [`save_export`] 共用文件网关，区分取消选择、读取失败和可预览的备份。
 fn read_import_source(gateway: &dyn FileGateway, picked: Option<FilePath>) -> ImportSource {
     let Some(target) = picked else {
         return ImportSource::Cancelled;
@@ -220,7 +220,7 @@ fn read_dropped_source(content: &str) -> ImportSource {
 
 /// 导入腿的**二次打开段**：`backup_import_apply` 拿前端回传的那个字符串重新打开同一个文档。
 ///
-/// 抽成缝的理由与 [`finish_export`] / [`read_import_source`] 相同，但它多守一件本批别处守不到
+/// 抽成缝的理由与 [`save_export`] / [`read_import_source`] 相同，但它多守一件本批别处守不到
 /// 的事：**`display_of` → 前端 → `FilePath::from_str` 这条往返**。它是五条腿里唯一真正执行
 /// 整类替换的那条 —— pick / 预览成功而 apply 失败，用户看到的是「选好了、类目也列出来了、
 /// 按恢复没反应」。第一版把这条腿留在命令体里、一条判据都没有：实测把入参改成

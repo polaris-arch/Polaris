@@ -719,27 +719,12 @@ fn config_save_core(
 // `config:setValue` 也复用 patch，不再自造第三套逻辑。判据本体（含「带 per-sub 覆盖的订阅不该被牵连」）收在
 // `commands/subscription::invalidate_validators_on_global_ua_change` —— UA 的归一与优先级语义只有一份。
 
-/// 全量保存腿：拿盘上旧配置与入参比全局 UA，变了就清受影响订阅的 `etag`/`lastModified`。
+/// [`backup_import_save_core`] 按所选类别合并到最新配置后返回的保存结果。
 ///
-/// 读不到当前配置（首启无文件等）→ 无旧值可比，跳过（保守：判不准不误清，与同文件
-/// `preserve_server_owned_secrets` / `enforce_backend_authoritative_fields` 同款取向）。
-/// 备份导入腿的**落盘前收口**（三条策略 + 延迟清理保存），与 [`config_save_core`] 是同一条流水线的第三个入口。
-///
-/// # 三条策略各自守什么
-///
-/// 1. `preserve_server_owned_secrets`：备份文件不含隐私 hash（导出侧脱敏）→ 不回填 = 导入即拆锁；
-/// 2. `enforce_backend_authoritative_fields`：外机的托盘 MRU / geo 元数据不得覆盖本机真值；
-/// 3. [`invalidate_validators_on_global_ua_change`]：**这条腿此前缺失**。`subscriptionUserAgent` 按排除法
-///    属 generalSettings 类（既不在 `DATA_FIELDS` 也不在 `EXCLUDED_FROM_BACKUP`，见 `store::backup`）⇒
-///    勾了「通用设置」的导入就能改全局 UA，而本机订阅的 `etag`/`lastModified` 原样留着 ⇒ 机场按 UA 下发
-///    变体时**恒 304**、新格式永远拿不到（与 `config:save` / `config:setValue` 两腿是同一个洞的第三条腿）。
-///
-/// 备份导入本身就是一次整类 Apply，但广播触发的旧核退出发生在保存之后。因此资源文件、应用图标、
-/// Tailscale state 与 WARP 注销不能在这里立即执行；先写持久 journal，由 restart/start 在旧核消失后消费。
-///
-/// 文件读取/网卡枚举发生在锁外；按类别合并必须在此事务内以最新配置为基准。
-/// 三类节点共用 `servers` 顶层数组，按旧快照的顶层差异重放会覆盖未选节点的并发修改；而备份与
-/// 旧快照相同时差异为空，又会漏掉用户明确勾选的恢复。
+/// 与 [`prepare_full_save_candidate`] 共用配置归属和订阅校验逻辑。
+/// 恢复时保留本机密钥及受管字段。全局 UA 变化时，清除受影响订阅的条件请求标记。
+/// 文件读取和网卡枚举在锁外完成。三类节点共用 `servers`，必须在写事务内按类别合并，
+/// 才能保留未勾选类别的并发修改。旧内核仍在使用的资源通过清理日志延迟回收。
 pub(crate) struct BackupImportSaved {
     pub config: Value,
     pub previous: Value,
@@ -882,16 +867,7 @@ fn log_invalidated_validators(n: usize) {
     }
 }
 
-/// 旧 `config:setValue` IPC 的**订阅 UA 感知**兼容腿。
-///
-/// # 为什么包在命令层而不是改 `ConfigManager::set_value`
-///
-/// `ConfigManager::set_value` 是与业务语义无关的通用顶层键写入器。把「订阅验证器」
-/// 这种领域知识塞进去，等于让配置运行时依赖订阅模块的语义。命令层是既持 `ConfigManager`、
-/// 又允许知道订阅语义的那一层，故收口在此。
-///
-/// 所有键共用 `current → 插键 → save`，使运行核存在时也能生成删除 journal；仅
-/// [`SUBSCRIPTION_USER_AGENT_KEY`](super::subscription::SUBSCRIPTION_USER_AGENT_KEY) 在落盘前额外作废验证器（顺序同 [`config_save_core`]）。
+/// 将单键修改交给 [`config_patch_core`]，沿用批量修改的字段归属和订阅验证器失效逻辑。
 fn set_value_with_ua_invalidation(
     config: &ConfigManager,
     key: &str,

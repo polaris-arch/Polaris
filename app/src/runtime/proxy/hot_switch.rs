@@ -2724,7 +2724,7 @@ impl ProxyRuntime {
         });
     }
 
-    /// [`Self::switch_mode_with`] 的**纯判定半边**：候选配置会落哪条腿，不产生任何副作用。
+    /// [`Self::switch_mode_locked`] 的**纯判定半边**：候选配置会落哪条腿，不产生任何副作用。
     ///
     /// `config:classifyStaged` 与选择器切换共用本地判据。涉及 Core 配置的改动继续由 Core Plan 确认。
     ///

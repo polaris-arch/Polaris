@@ -426,7 +426,7 @@ impl ProxyRuntime {
     /// `switch_snapshot`，非节点分母: 已应用 `current_config`)。解析失败才保守使用
     /// `restart_deferred` 标记。**任一侧被改写都改变差集**，故 PUSH 必须挂在两侧各自的写入点上：
     ///
-    /// - **分子**（配置变了）→ [`switch_mode_with`](Self::switch_mode_with) 尾。
+    /// - 配置变化时，在 [`Self::switch_mode_locked`] 中发布。
     /// - **分母**（运行核换了）→ [`start`](Self::start) 成功收口与 [`stop_inner`](Self::stop_inner)
     ///   拆除腿。启动侧刻意等完整接管事务落定再推，避免 UI 在系统代理写入期间提前探活。
     pub(crate) fn push_pending_changes(&self) {
