@@ -108,6 +108,7 @@ function fixture(files, { ref } = {}) {
     const target = join(app, 'Contents/Resources', name);
     mkdirSync(dirname(target), { recursive: true });
     copyFileSync(join(repository, source), target);
+    if (Object.hasOwn(localizedFiles, name)) chmodSync(target, 0o644);
   }
   for (const [name, body] of Object.entries(files)) {
     writeFileSync(join(core, name), body, { mode: body.startsWith('MACHO-') ? 0o755 : 0o644 });
