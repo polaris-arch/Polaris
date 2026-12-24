@@ -16,7 +16,8 @@
 | tonic-build@0.14.11、tonic-prost-build@0.14.11 | prettyplease 0.2 改 0.3；prettyplease 0.3 吃 syn 3 的语法树，所以 syn 2 一并改 3 | grpc/grpc-rust#2908（未合并） | 两者 0.14.11 之后首个依赖 prettyplease 0.3 的版本 |
 | bindgen@0.72.1 | itertools 0.13 改 0.15、shlex 1 改 2、syn 2 改 3（可选的 prettyplease 0.2 随之改 0.3，未启用）（构建期，经 btls-sys 0.5.6），代码不用改 | bindgen 0.73 已去掉 itertools；btls 已合并改用 bindgen 0.73（0x676e67/btls#195），未发版；为升 bindgen 0.73 另打 btls-sys 副本要带上约 30 MB 的 BoringSSL 源码，2026-12-07 决定等 btls 发版，不打副本 | btls-sys 0.5.6 之后首个依赖 bindgen 0.73 的版本 |
 | mio@1.2.6 | windows-sys 0.61 改 0.101，代码不用改 | tokio-rs/mio#2061（未合并） | 1.2.6 之后首个允许 windows-sys 0.101 的版本 |
-| socket2@0.6.7、tempfile@3.27.0、rustls-platform-verifier@0.7.1 | windows-sys 上限 `<0.62` 改成 0.101，代码不用改 | rust-lang/socket2#696、Stebalien/tempfile#474（均未合并）；rustls-platform-verifier 未见 | 各自之后首个允许 windows-sys 0.101 的版本 |
+| socket2@0.6.7、tempfile@3.27.0 | windows-sys 上限 `<0.62` 改成 0.101，代码不用改 | rust-lang/socket2#696、Stebalien/tempfile#474（均未合并） | 各自之后首个允许 windows-sys 0.101 的版本 |
+| rustls-platform-verifier@0.7.1 | windows-sys 改用 0.101。`ConfigVerifierExt` 保留默认提供方的自动选择，仅在该调用点标记 rustls 0.23.49 的弃用提示。 | 显式构造器要求调用者先提供后端，会改变未初始化时的原有行为。 | 上游支持 windows-sys 0.101 并处理默认构造器弃用时 |
 | rfd@0.18.0、winreg@0.56.0 | windows-sys 0.61（或上限 0.61）改 0.101，代码不用改 | rfd、winreg 暂无对应上游变更记录 | 各自之后首个允许 windows-sys 0.101 的版本 |
 | winapi-util@0.1.11 | windows-sys 上限 0.61 改 0.101，代码不用改；`Cargo.toml` 加 `[lints.rust]` 放行它自带的 unused_must_use 警告 | BurntSushi/winapi-util#31（未合并） | 0.1.11 之后首个允许 windows-sys 0.101 的版本 |
 | ring@0.17.14 | getrandom 0.2 改 0.4（`src/rand.rs` 里 `getrandom::getrandom` 换成同义的 `getrandom::fill`，特性 `getrandom/js` 换成 0.4 的同名能力 `getrandom/wasm_js`）；windows-sys 0.52 改 0.101（只在 Windows ARM64 查 CPU 特性用），代码不用改 | 未见 | 0.17.14 之后首个依赖 getrandom 0.4 和 windows-sys 0.101 的版本 |
@@ -32,7 +33,7 @@
 | zruntime@0.2.5、zocket@0.2.1 | Windows 段的 windows-sys 0.61 改 0.101，源码不改。 | [zbus 6.8.0](https://crates.io/crates/zbus/6.8.0) 已独立采用 windows-sys 0.101；zruntime 和 zocket 仍要求 0.61。 | 各自之后首个允许 windows-sys 0.101 的版本 |
 | redox_users@0.5.3 | libredox 0.1 改 0.2（发行目标都不编译它，只为锁文件里不留 libredox 0.1），代码不用改，用 `x86_64-unknown-redox` 编译过 | 未查（上游在 gitlab.redox-os.org） | 0.5.3 之后首个依赖 libredox 0.2 的版本 |
 | reqwest@0.13.5 | wasm 段的 wasm-streams 0.5 改 0.7，代码不用改；发行目标都不编译这段，用 `wasm32-unknown-unknown` 编译过 | seanmonstar/reqwest#3103（未合并） | 0.13.5 之后首个依赖 wasm-streams 0.7 的版本 |
-| derive_more-impl@2.1.1 | syn 2 升 3。构造泛型参数时直接指定枚举变体，类型路径带属性，函数指针使用 FnPtr 并从参数读类型。From、Into、格式化和乘法派生沿用相同的语法树。 | JelteF/derive_more#567（未合并） | 2.1.1 之后首个依赖 syn 3 的版本 |
+| derive_more-impl@2.1.1 | syn 2 升 3。构造泛型参数时直接指定枚举变体，类型路径带属性，函数指针使用 FnPtr 并从参数读类型。实现 crate 未显式启用 `full` 时，仅在共用工具模块允许 `dead_code`，避免把加法和乘法误当成启用了所有派生。 | JelteF/derive_more#567（未合并） | 上游依赖 syn 3 且支持本仓部分特性组合时 |
 | jni-sys-macros@0.4.1 | syn 2 改 3，代码不用改 | jni-rs/jni-sys#56（未合并） | 0.4.1 之后首个依赖 syn 3 的版本 |
 | num_enum_derive@0.7.6 | syn 2 改 3（dev 依赖同改），代码不用改 | illicitonion/num_enum#188（未合并） | 0.7.6 之后首个依赖 syn 3 的版本 |
 | phf_macros@0.14.0 | syn 2 改 3，代码不用改 | 上游主干已改 syn 3，未发版 | 0.14.0 之后的下一个版本 |

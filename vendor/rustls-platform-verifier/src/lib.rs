@@ -85,7 +85,12 @@ pub trait ConfigVerifierExt {
 
 impl ConfigVerifierExt for ClientConfig {
     fn with_platform_verifier() -> Result<ClientConfig, rustls::Error> {
-        Ok(ClientConfig::builder()
+        #[expect(
+            deprecated,
+            reason = "rustls 0.23 exposes automatic provider selection only through the default builder"
+        )]
+        let builder = ClientConfig::builder();
+        Ok(builder
             .with_platform_verifier()?
             .with_no_client_auth())
     }

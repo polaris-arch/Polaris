@@ -1,7 +1,6 @@
-#![cfg_attr(
-    not(all(feature = "add", feature = "mul")),
-    allow(dead_code, unused_mut)
-)]
+// add + mul alone do not enable the constructor, iterator and sum helpers.
+#![cfg_attr(not(feature = "full"), allow(dead_code))]
+#![cfg_attr(not(all(feature = "add", feature = "mul")), allow(unused_mut))]
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, ToTokens};
