@@ -434,62 +434,24 @@ fn masking_still_removes_real_char_literals() {
     assert!(masked.contains("fn keep"), "真代码被误抹。实际：{masked}");
 }
 
-// ── ④b HTML 面净化：只剥 `<!-- -->`，属性值必须原样活着 ────────────────────
+// ── Android 清单与资源 XML ──────────────────────────────────────────────────
 
-/// 🔴 切片自检（不是「剥完变短了」这种计数）：注释里的内容必须**逐条**消失，
-/// 而同一份文档里 meta 的 `content=` 属性必须**逐字**完整保留。
-///
-/// 计数不等于位置：只断言长度变短的话，「把 meta 抹了、注释留着」同样满足。故这里两个方向
-/// 都钉死 —— 该消失的按 needle 逐条查，该活着的按整条属性值 `assert_eq!` 对拍。
 #[test]
-fn html_masking_strips_comments_and_keeps_attribute_values() {
-    const POLICY: &str =
-        "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'";
-    let source = format!(
-        "<!doctype html>\n\
-         <head>\n\
-         <!-- 兜底说明：上面那条 CSP 是 script-src 'self' -->\n\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"{POLICY}\" />\n\
-         <!--\n\
-           多行注释，里面提到 <script> 与 needle_in_multiline\n\
-           还提到 needle_second_line\n\
-         -->\n\
-         <script type=\"module\" src=\"/fixture.js\"></script>\n\
-         <!-- 第三段注释 needle_third -->\n\
-         </head>\n"
-    );
-    let masked = mask_html_comments(&source);
-
-    for noise in [
-        "兜底说明",
-        "needle_in_multiline",
-        "needle_second_line",
-        "needle_third",
-    ] {
-        assert!(
-            !masked.contains(noise),
-            "`{noise}` 还在净化面上 —— 注释没被剥干净（同一文件多段 / 多行注释各是一条腿）"
-        );
-    }
-    assert!(
-        !masked.contains("<script>"),
-        "注释体里的 `<script>` 必须一起消失，否则「禁内联脚本」的扫描会被注释误红"
-    );
-
-    // 该活着的那一半：整条 CSP 逐字保留（属性值 = HTML 里的「字符串」，抹了判据就没有对象）。
-    let content = masked
-        .split_once("content=\"")
-        .and_then(|(_, tail)| tail.split_once('"'))
-        .map(|(value, _)| value.to_owned())
-        .expect("meta 的 content 属性必须还在净化面上");
-    assert_eq!(
-        content, POLICY,
-        "CSP 属性值被改动了 —— 判据的对象已经不完整"
-    );
-    assert!(
-        masked.contains("<script type=\"module\" src=\"/fixture.js\">"),
-        "真元素被误剥了。实际：{masked}"
-    );
+fn xml_comments_hide_inactive_services_and_keep_attributes() {
+    let source = r#"<application>
+        <!-- <service android:name=".Disabled" /> -->
+        <service android:name=".vpn.PolarisVpnService" android:exported="false" />
+        <!--
+          <receiver android:name=".Inactive" />
+        -->
+        <activity android:name=".MainActivity" />
+    </application>"#;
+    let masked = mask_html_comments(source);
+    assert!(!masked.contains(".Disabled"));
+    assert!(!masked.contains("<receiver"));
+    assert!(masked
+        .contains(r#"<service android:name=".vpn.PolarisVpnService" android:exported="false" />"#));
+    assert!(masked.contains(r#"<activity android:name=".MainActivity" />"#));
 }
 
 /// 🔴 偏移与行号守恒：同 [`mask_comments`]，「净化面上定位 → 回原文取上下文」是这套用法的前提。
@@ -515,39 +477,23 @@ fn html_masking_preserves_byte_offsets_and_line_numbers() {
     );
 }
 
-/// 🔴 HTML 注释**不嵌套**：注释体里出现的 `<!--` 只是普通文本，第一个 `-->` 就闭合。
-///
-/// 这条与 Rust 的块注释（嵌套）正好相反，抄错的后果是把 `-->` 之后的真文档一路吞掉 ——
-/// 那是「多剥」方向，会让 meta 消失、门恒红，吵但至少不哑；这里把它钉成与浏览器一致。
 #[test]
 fn html_masking_treats_the_first_close_as_the_end() {
-    let masked =
-        mask_html_comments("<!-- needle_outer <!-- needle_inner --><meta content=\"kept\" />\n");
-    assert!(
-        !masked.contains("needle_outer") && !masked.contains("needle_inner"),
-        "注释体没剥干净。实际：{masked}"
-    );
-    assert!(
-        masked.contains("<meta content=\"kept\" />"),
-        "第一个 `-->` 之后的真文档被吞了 —— 判据把 HTML 注释当成可嵌套的了。实际：{masked}"
-    );
+    let masked = mask_html_comments("<!-- outer <!-- inner --><application />");
+    assert!(!masked.contains("outer") && !masked.contains("inner"));
+    assert!(masked.contains("<application />"));
 }
 
-/// 🔴 未闭合注释抹到文件尾（与 HTML 规范一致），方向是「多剥 ⇒ 门红」，不是静默放行。
 #[test]
 fn html_masking_swallows_an_unterminated_comment_to_eof() {
-    let masked =
-        mask_html_comments("<meta content=\"kept\" />\n<!-- 没有闭合 <meta content=\"lost\" />\n");
-    assert!(masked.contains("kept"), "注释之前的文档不该受影响");
-    assert!(
-        !masked.contains("lost"),
-        "未闭合注释之后的内容必须一并抹掉 —— 浏览器也是这么吞的"
-    );
+    let masked = mask_html_comments("<application />\\n<!-- 未闭合 <service />\\n");
+    assert!(masked.contains("<application />"));
+    assert!(!masked.contains("<service"));
 }
 
 // ── ④c repo_dir_files：仓库根下按扩展名的目录取材 ─────────────────────────
 
-/// 🔴 覆盖面由目录实况定，不由清单定：新落一个 `.html` 必须自动进取材面。
+/// 🔴 覆盖面由目录实况定，不由清单定：新落一个 `.kt` 必须自动进取材面。
 ///
 /// 与 [`a_newly_added_submodule_enters_the_scan_surface_automatically`] 同一条理由，
 /// 只是换到「仓库根 + 任意扩展名」这个面上 —— 跨语言门此前正是靠手写文件名清单，
@@ -555,25 +501,25 @@ fn html_masking_swallows_an_unterminated_comment_to_eof() {
 #[test]
 fn a_newly_added_repo_file_enters_the_scan_surface_automatically() {
     let (scratch, manifest) = fixture("repo-dir");
-    scratch.write("ui/index.html", "<html><!-- one --></html>");
-    scratch.write("ui/nested/tray.html", "<html>two</html>");
-    scratch.write("ui/notes.md", "不是 html，不该进面");
+    scratch.write("android/App.kt", "class App");
+    scratch.write("android/host/Service.kt", "class Service");
+    scratch.write("android/notes.md", "不是 Kotlin，不该进面");
 
-    let before = repo_dir_files_in(&manifest, "ui", "html");
+    let before = repo_dir_files_in(&manifest, "android", "kt");
     assert_eq!(
         before.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(),
-        ["ui/index.html", "ui/nested/tray.html"],
+        ["android/App.kt", "android/host/Service.kt"],
         "键必须是**相对 workspace 根**的路径且升序；扩展名不匹配的必须落选"
     );
 
-    scratch.write("ui/probe-entry.html", "<html>three</html>");
-    let after = repo_dir_files_in(&manifest, "ui", "html");
+    scratch.write("android/host/Widget.kt", "class Widget");
+    let after = repo_dir_files_in(&manifest, "android", "kt");
     assert_eq!(
         after.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(),
         [
-            "ui/index.html",
-            "ui/nested/tray.html",
-            "ui/probe-entry.html"
+            "android/App.kt",
+            "android/host/Service.kt",
+            "android/host/Widget.kt"
         ],
         "新增入口没有自动进取材面 —— 目录遍历退化成了固定清单"
     );
@@ -583,28 +529,28 @@ fn a_newly_added_repo_file_enters_the_scan_surface_automatically() {
 #[test]
 fn non_source_directories_stay_out_of_the_scan_surface() {
     let (scratch, manifest) = fixture("repo-dir-skip");
-    scratch.write("ui/index.html", "<html>real</html>");
-    scratch.write("ui/node_modules/pkg/demo.html", "第三方包里的 html");
-    scratch.write("ui/dist/index.html", "构建产物");
-    scratch.write("ui/.webkit-verify/probe.html", "隐藏目录里的临时产物");
+    scratch.write("android/App.kt", "class App");
+    scratch.write("android/node_modules/pkg/Demo.kt", "第三方包里的 Kotlin");
+    scratch.write("android/dist/App.kt", "构建产物");
+    scratch.write("android/.tmp/Probe.kt", "隐藏目录里的临时产物");
 
     assert_eq!(
-        repo_dir_files_in(&manifest, "ui", "html")
+        repo_dir_files_in(&manifest, "android", "kt")
             .iter()
             .map(|(p, _)| p.as_str())
             .collect::<Vec<_>>(),
-        ["ui/index.html"],
+        ["android/App.kt"],
         "非源码目录漏进了取材面 —— 同一份代码在两台机器上会扫出不同结果"
     );
 }
 
 /// 🔴 空取材面必须当场红：循环体一次都不执行时，里面的断言全部恒真。
 #[test]
-#[should_panic(expected = "一个 `.html` 都没有")]
+#[should_panic(expected = "一个 `.kt` 都没有")]
 fn an_empty_repo_dir_surface_is_an_error_not_a_pass() {
     let (scratch, manifest) = fixture("repo-dir-empty");
-    scratch.write("ui/only.md", "没有 html");
-    let _ = repo_dir_files_in(&manifest, "ui", "html");
+    scratch.write("android/only.md", "没有 Kotlin");
+    let _ = repo_dir_files_in(&manifest, "android", "kt");
 }
 
 // ── ⑤ 宏形态：`env!` 求值在调用点所在 crate ───────────────────────────────

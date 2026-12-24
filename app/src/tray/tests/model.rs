@@ -2,7 +2,7 @@ use super::*;
 use crate::test_support::crate_code;
 
 #[test]
-fn native_popup_colors_and_language_are_bound_before_show_and_refresh() {
+fn native_popup_keeps_its_frame_ownership_through_show_refresh_and_close() {
     use crate::commands::guard_scan::impl_method_body;
     let source = crate_code("slint_extras/update_popup.rs");
     let render = impl_method_body(&source, "    fn render(");
@@ -14,10 +14,15 @@ fn native_popup_colors_and_language_are_bound_before_show_and_refresh() {
     let show = render.find("panel.window().show()").unwrap();
     let refresh = render.find("host.render(generation, None, None)").unwrap();
     assert!(appearance < project && project < seed && seed < show && show < refresh);
+    assert!(render[seed..show].contains("read_popup_frame(Some(generation)"));
     assert!(render.contains("mounted.appearance != (host.appearance)()"));
-}
 
-// ── A7：FakeIP-TUN 待纠正快照（与前端 applyFakeIpTunEntry 同一组分支）───────────
+    // A queued close can run after another popup has been mounted.
+    let close = impl_method_body(&source, "    fn enqueue_close(");
+    let queue = close.find("slint::invoke_from_event_loop(").unwrap();
+    let hide = close.find("mounted.panel.window().hide()").unwrap();
+    assert!(close[queue..hide].contains("mounted.generation == generation"));
+}
 
 #[test]
 fn fake_ip_tun_entry_corrects_only_when_entering_tun_with_pending_flag() {

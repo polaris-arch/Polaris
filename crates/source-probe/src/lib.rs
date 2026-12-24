@@ -18,8 +18,8 @@
 //! | 函数 | 基准 | 覆盖的旧写法 |
 //! |---|---|---|
 //! | [`crate_source_in`] | `<crate>/src/` | `include_str!("tray.rs")` / `include_str!("runtime/stats.rs")` |
-//! | [`crate_file_in`]   | `<crate>/`     | `include_str!("../Cargo.toml")` / `"../capabilities/default.json"` |
-//! | [`repo_file_in`]    | workspace 根   | `include_str!("../../ui/index.html")` / `"../../../../scripts/verify-packaging.mjs"` |
+//! | [`crate_file_in`]   | `<crate>/`     | `include_str!("../Cargo.toml")` / `"../product.json"` |
+//! | [`repo_file_in`]    | workspace 根   | `include_str!("../../NOTICE")` / `"../../../../scripts/verify-packaging.mjs"` |
 //!
 //! 三个都拒收 `..` 与绝对路径：放行 `..` 等于把锚点又交还给调用方的位置。
 //!
@@ -157,8 +157,7 @@ pub fn crate_source_in(manifest_dir: impl AsRef<Path>, rel: &str) -> String {
     read(&path, "crate_source")
 }
 
-/// `<manifest_dir>/<rel>` 的全文（crate 根下的非源码：`Cargo.toml` / `product.json` /
-/// `capabilities/*.json`）。取代 `include_str!("../Cargo.toml")` 这一形。
+/// 读取 crate 根下的 `Cargo.toml`、`product.json` 等文件。
 pub fn crate_file_in(manifest_dir: impl AsRef<Path>, rel: &str) -> String {
     let path = resolve(manifest_dir.as_ref(), rel, "crate_file");
     read(&path, "crate_file")
@@ -396,26 +395,8 @@ pub fn module_source_with_tests_in(manifest_dir: impl AsRef<Path>, dir_rel: &str
 /// workspace 根下 `<dir_rel>` 里**全部 `.<extension>` 文件**（递归），按**相对 workspace 根**的
 /// 路径升序返回 `(路径, 全文)`。
 ///
-/// # 为什么要有它：覆盖面必须由判据定，不由夹具定
-///
-/// 跨语言门此前一律把被扫的文件名写死在测试里（CSP 契约那条门列了 `ui/index.html` /
-/// `ui/tray.html` / `ui/update-popup.html` 三行）。那等于把「哪些文件受这条不变式约束」交给
-/// **当天的夹具清单**保管：明天在 `ui/` 下新增一个 renderer 入口，门看不见它，而且不报错。
-/// [`module_files_in`] 在 `.rs` 面上治的正是同一个缺陷类，本函数是它在**仓库根 + 任意扩展名**
-/// 上的对应形态。
-///
-/// # 相对路径的基准是 workspace 根，不是 `dir_rel`
-///
-/// 与 [`module_files_in`]（相对调用方 crate 的 `src/` 根）刻意不同：本函数的消费方要把返回的键直接当**仓库内
-/// 路径**用（写进豁免名单、写进失败信息、与别处的配置对拍），相对 `dir_rel` 的裸
-/// `index.html` 既定位不到文件，也没法和那些以 `ui/` 起手的清单逐字相等。
-///
-/// # 跳过的目录（非源码）
-///
-/// `node_modules` / `dist`（见私有常量 `NON_SOURCE_DIRS`）与全部以 `.` 起手的目录。前两个是
-/// 仓库根 `.gitignore` 里就登记的依赖缓存与构建产物：递归进去会让取材面**取决于有没有人跑过
-/// 依赖安装 / 构建** —— 同一份代码在两台机器上得出不同的扫描结果，那比漏扫更难查。除此之外
-/// 一律进面：取材面偏宽只会多红（吵），偏窄是静默绿（瞎）。
+/// 按扩展名发现新增的 Kotlin 和 Rust 源文件，跳过隐藏目录、`node_modules` 和 `dist`。
+/// 返回的键始终相对于 workspace 根，便于定位同名文件。
 ///
 /// # Panics
 ///
@@ -605,42 +586,8 @@ pub fn mask_comments(source: &str) -> String {
     mask(source, false)
 }
 
-/// 把 **HTML** 里的注释 `<!-- … -->` 整段抹成空格；属性值、元素内容与全部换行原样保留
-/// （偏移与行号守恒，同 [`mask_comments`]）。
-///
-/// # 为什么 HTML 面既不能用 [`mask_comments`]、也不能用 [`mask_comments_and_strings`]
-///
-/// 两条理由都来自「HTML 的词法与 Rust 不同源」，不是风格偏好：
-///
-/// 1. **定界符不同**（`<!-- -->` vs `//` / `/* */`）—— [`mask_comments`] 打在 HTML 上等于没剥；
-/// 2. **HTML 里的「字符串」就是属性值本身**。CSP 策略整条住在
-///    `content="default-src 'self'; …"` 里，连属性值一起抹（[`mask_comments_and_strings`] 那一路）
-///    会把判据的**对象**抹没，门从此对着一份空属性作证 —— 不是判据变弱，是判据消失。
-///
-/// 故本函数只做一件事：**剥注释、留属性值**。
-///
-/// # 这条剥离是刚需（本仓实测过的假绿）
-///
-/// `ui/index.html` 有一段注释逐字写着 `script-src 'self'`（解释「为什么用 `<style>` 而不是内联
-/// `<script>`」）。判据打在**原文**上时，把那条真 meta 整条删掉、只留一句
-/// `<!-- script-src 'self' -->`，`contains("script-src 'self'")` 照样绿 —— 策略没了，门不响。
-///
-/// 反方向同样是刚需：注释里出现的 `<script` 会让「禁内联脚本」的扫描**误红**，逼后人把判据
-/// 改宽 = 门被磨钝。
-///
-/// # 射程（如实登记）
-///
-/// **剥**：`<!--` 起、到**最近一个** `-->` 止。HTML 注释不嵌套 —— 注释体内出现的 `<!--` 只是
-/// 普通文本，第一个 `-->` 就闭合，与浏览器一致。跨行、同一文件多段、注释体内含 `<script`
-/// 或 `-->` 字样都按这条规则处理。
-///
-/// **不剥**：属性值、文本节点、`<script>` / `<style>` 元素的内容。
-///
-/// # 已知边界（两条，方向都是「多剥」⇒ 门更容易红，不会静默绿）
-///
-/// - 属性值里若出现 `<!--` 会被当成注释起笔（合法 HTML，本仓无此写法）；
-/// - `<!--` 找不到闭合时抹到文件尾 —— 与 HTML 规范一致（未闭合注释吞掉文档剩余部分）。
-///   此时被吞掉的 meta 会让门当场红，而不是让一份浏览器根本读不出策略的文档静默过门。
+/// 屏蔽 Android 清单和资源 XML 里的 `<!-- … -->`，保留元素、属性值、字节偏移和换行。
+/// 注释到首个 `-->` 结束，缺失结束标记时屏蔽到文件末尾。
 pub fn mask_html_comments(source: &str) -> String {
     const OPEN: &[u8] = b"<!--";
     const CLOSE: &[u8] = b"-->";

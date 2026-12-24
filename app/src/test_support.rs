@@ -88,7 +88,7 @@ pub(crate) fn crate_source(rel: &str) -> String {
     polaris_source_probe::crate_source_in(env!("CARGO_MANIFEST_DIR"), rel)
 }
 
-/// `app/<rel>` 的全文（`Cargo.toml` / `product.json` / `capabilities/*.json`）。
+/// `app/<rel>` 的全文（`Cargo.toml` / `product.json`）。
 /// 取代 `include_str!("../Cargo.toml")`。
 pub(crate) fn crate_file(rel: &str) -> String {
     polaris_source_probe::crate_file_in(env!("CARGO_MANIFEST_DIR"), rel)
@@ -105,8 +105,6 @@ pub(crate) fn repo_file(rel: &str) -> String {
 /// 按**仓库内路径**升序返回 `(路径, 全文)`。
 ///
 /// 相对逐个 [`repo_file`] 列清单的优势与 [`module_source`] 那条一样：**新增文件自动进取材面**。
-/// 跨语言门此前把被扫的入口写死成三行文件名，于是「`ui/` 下多了一个 renderer 入口」这件事
-/// 门看不见、也不报错 —— 覆盖面由判据定，不由夹具定。
 pub(crate) fn repo_dir_files(dir_rel: &str, extension: &str) -> Vec<(String, String)> {
     polaris_source_probe::repo_dir_files_in(env!("CARGO_MANIFEST_DIR"), dir_rel, extension)
 }
