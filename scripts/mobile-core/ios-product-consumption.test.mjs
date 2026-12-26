@@ -43,6 +43,12 @@ test('development signing opts into the checked-in Debug identity and distinct d
     quickControls: controls.toUpperCase() });
   assert.match(settings.config, /CODE_SIGN_STYLE = Manual/);
   assert.match(settings.config, /\$\(POLARIS_DEVELOPMENT_PROFILE_\$\(TARGET_NAME\)\)/);
+  const managed = developmentSigningSettings({ ...options, 'development-local-managed': true });
+  assert.deepEqual(managed.profiles, settings.profiles);
+  assert.match(managed.config, /^CODE_SIGN_STYLE = Automatic$/mu);
+  assert.match(managed.config, /^PROVISIONING_PROFILE_SPECIFIER =$/mu);
+  assert.match(managed.config, /^PROVISIONING_PROFILE =$/mu);
+  assert.throws(() => developmentSigningSettings({ 'development-local-managed': true }), /require --development/);
   assert.throws(() => developmentSigningSettings({ ...options, development: false }), /require --development/);
   assert.throws(() => developmentSigningSettings({ ...options, simulator: true }), /requires a device build/);
   assert.throws(() => developmentSigningSettings({ ...options, 'signing-team': undefined }), /explicit signing team/);

@@ -39,4 +39,4 @@ App、PacketTunnel 和共享 Libbox 组件的最低版本均为 iOS 18.5。支�
   --development-controls-profile "$CONTROLS_PROFILE_UUID"
 ```
 
-开发包沿用 Release 优化构建和原生链接核验，Bundle ID 与 App Group 取自项目现有 Debug 配置。Xcode 手动选择本机描述文件，并用 Apple Development 签名。生产器核验三件承载的 Team、签名权限、嵌入描述文件及打包字节。设备须已列入这三份描述文件。
+开发包沿用 Release 优化构建和原生链接核验，Bundle ID 与 App Group 取自项目现有 Debug 配置。Xcode 默认手动选择本机描述文件，并用 Apple Development 签名。三份现有描述文件由 Xcode 管理时，同时传入 `--development-local-managed`。Xcode 在本机选择已有描述文件，生产器仍检查三个签名成品嵌入的 UUID 与传入值一致。生产器核验三件承载的 Team、签名权限、嵌入描述文件及打包字节。设备须已列入这三份描述文件。

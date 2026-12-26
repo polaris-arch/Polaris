@@ -133,7 +133,8 @@ export async function verifyAppleArchiveSigningTeam(app, packetTunnel, quickCont
 export function developmentSigningSettings(args) {
   const requested = DEVELOPMENT_TARGETS.map(([, , option]) => args[option]);
   if (!args.development) {
-    demand(requested.every(value => value === undefined), 'development profile options require --development');
+    demand(!args['development-local-managed'] && requested.every(value => value === undefined),
+      'development profile options require --development');
     return null;
   }
   demand(!args.simulator && /^[0-9A-Za-z]+$/u.test(args['signing-team'] ?? ''),
@@ -143,10 +144,15 @@ export function developmentSigningSettings(args) {
   'three distinct development provisioning profile UUIDs required');
   const product = readAppleDevelopmentIdentity();
   const profiles = Object.fromEntries(DEVELOPMENT_TARGETS.map(([role, , option]) => [role, args[option].toUpperCase()]));
-  const config = ['CODE_SIGN_STYLE = Manual', 'CODE_SIGN_IDENTITY = Apple Development',
-    'POLARIS_BUNDLE_ID = ' + product.identifier,
-    'PROVISIONING_PROFILE_SPECIFIER = $(POLARIS_DEVELOPMENT_PROFILE_$(TARGET_NAME))',
-    ...DEVELOPMENT_TARGETS.map(([role, target]) => 'POLARIS_DEVELOPMENT_PROFILE_' + target + ' = ' + profiles[role])];
+  const localManaged = args['development-local-managed'];
+  const config = ['CODE_SIGN_STYLE = ' + (localManaged ? 'Automatic' : 'Manual'),
+    'CODE_SIGN_IDENTITY = Apple Development', 'POLARIS_BUNDLE_ID = ' + product.identifier];
+  if (localManaged) {
+    config.push('PROVISIONING_PROFILE_SPECIFIER =', 'PROVISIONING_PROFILE =');
+  } else {
+    config.push('PROVISIONING_PROFILE_SPECIFIER = $(POLARIS_DEVELOPMENT_PROFILE_$(TARGET_NAME))',
+      ...DEVELOPMENT_TARGETS.map(([role, target]) => 'POLARIS_DEVELOPMENT_PROFILE_' + target + ' = ' + profiles[role]));
+  }
   return { product, profiles, config: config.join('\n') + '\n' };
 }
 
@@ -205,6 +211,7 @@ async function main() {
       'slot', 'progress-fd', ...DEVELOPMENT_TARGETS.map(([, , option]) => option)].map(name => [name, { type: 'string' }])),
     simulator: { type: 'boolean' },
     development: { type: 'boolean' },
+    'development-local-managed': { type: 'boolean' },
   } });
   demand(REQUIRED.every(name => args[name]), 'explicit source, tools, work and cache are required');
   const development = developmentSigningSettings(args);
