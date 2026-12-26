@@ -591,19 +591,3 @@ export function meshSelectedExitFallsBackToDirect(config: UserConfig): boolean {
  * 与本文件另外三条墓碑（`customEndpointCarriesTraffic` / `referencedServerIds` /
  * `meshShadowedCidrs`）同一条教训：判据的单一真值在生成侧，渲染端要这个答案就走 IPC 问，
  * 不要再抄一份会漂的实现。 */
-
-/* `meshShadowedCidrs` / `ShadowedCidr` 已删（本批），请勿凭记忆再移植一份回来。
- *
- * 它是「跨组网节点同网段被覆盖」的**渲染端重算**，唯一消费点是节点卡的「网段被覆盖」角标。
- * 它的段来自 `endpointForcedRouteCidrs` —— 对 Tailscale **恒**产出 `TAILNET_CGNAT` +
- * `TAILNET_ULA_V6` 两条硬编码常量 ⇒ 任意两个 TS 节点的段必然完全重合 ⇒ 第二个恒亮角标，
- * 与它们的 tailnet 是否真的相交无关。那个前提已被真控制面实测推翻（自建 headscale 的
- * `prefixes.v4` 可自定义，实测发到 `32.0.0.28`，与官方 CGNAT 段零相交）。
- *
- * 真实前缀只存在于**运行期观测地址**里，渲染端结构上拿不到这个维度 —— 判据因此搬到有真值的
- * 那一端：`endpoint_force_route_report` 命令按块 0c 的同一套腿选择 + 同一次结算给出逐节点
- * `absorbed`（含抢占者 id）与 `zeroCoverageServerIds`。角标改为消费它
- * （`screens/nodes/nodes-logic.shadowedCidrNamed`），设置页的「组网网段结算」块读同一份。
- *
- * 与本文件另外两条墓碑（`customEndpointCarriesTraffic` / `referencedServerIds`）同一条教训：
- * 判据的单一真值在生成侧，渲染端要这个答案就走 IPC 问，不要再抄一份会漂的实现。 */

@@ -32,6 +32,12 @@ describe('Auto entry labels and runtime truth', () => {
       expect(html).toContain('aria-pressed="true"');
       expect(html).toContain(i18n.t('autoSelect.pendingNode'));
       expect(html).not.toContain('Paris');
+      expect(html).not.toContain('autoSelect.');
+      state.report = { nativeAutoGroups: [{ target: config.selectionIntent, actualServerId: 'node-a', confirmed: true, state: 'auto' }] };
+      const actual = renderToStaticMarkup(<AutoSelectControls config={config} accept={() => {}} t={i18n.t} target={{ scope: 'subscription', subscriptionId: 'sub-a' }} />);
+      expect(actual).toContain('Tokyo');
+      expect(actual).toContain(i18n.t('autoSelect.tcpNode'));
+      expect(actual).not.toContain('autoSelect.');
       expect(html).not.toContain(i18n.t('autoSelect.choiceHelp'));
       const global = renderToStaticMarkup(<AutoSelectControls config={config} accept={() => {}} t={i18n.t} />);
       expect(global).toContain('data-auto-select-scope="global"');

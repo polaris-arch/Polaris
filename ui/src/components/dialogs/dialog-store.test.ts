@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { useDialogStore } from './dialog-store';
+import { requestDiscard, useDialogStore } from './dialog-store';
 
 describe('dialog instance identity', () => {
   beforeEach(() => useDialogStore.getState().closeAll());
@@ -14,6 +14,21 @@ describe('dialog instance identity', () => {
 
     expect(useDialogStore.getState().stack).toHaveLength(1);
     expect(useDialogStore.getState().stack[0]?.instanceId).toBe(newerId);
+  });
+
+  it('discard closes its own confirmation and form, even under a newer dialog', async () => {
+    const store = useDialogStore.getState();
+    const form = store.open({ kind: 'node' });
+    const text = { title: 'Discard?', message: 'Unsaved changes' };
+    requestDiscard(true, () => store.closeInstance(form), text);
+    const confirm = useDialogStore.getState().stack[1];
+    if (confirm?.kind !== 'confirm') throw new Error('expected confirmation');
+    expect(confirm.payload.danger).toBe(true);
+    const newer = store.open({ kind: 'import' });
+    await confirm.payload.onConfirm();
+    expect(useDialogStore.getState().stack.map(d => d.instanceId)).toEqual([newer]);
+    requestDiscard(false, () => store.closeInstance(newer), text);
+    expect(useDialogStore.getState().stack).toEqual([]);
   });
 
   it('open returns unique stable identities for otherwise identical dialogs', () => {

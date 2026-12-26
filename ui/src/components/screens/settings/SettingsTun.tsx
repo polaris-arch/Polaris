@@ -41,7 +41,7 @@ import { api } from '@/ipc';
 import { useAppStore } from '@/store/app-store';
 import type { TunExclusionNote, TunExclusionPreview } from '@/contracts/tun-exclusion-preview';
 import type { TunnelConflictReport } from '@/contracts/tunnel-conflict-report';
-import type { MeshRouteReport } from '@/contracts/mesh-route-report';
+import { useMeshRouteReport } from '@/hooks/use-mesh-route-report';
 import { TunnelConflictBlock } from './TunnelConflictBlock';
 import { MeshRouteEvidenceBlock } from './MeshRouteEvidenceBlock';
 import { CoexSnapshotBlock } from './CoexSnapshotBlock';
@@ -202,19 +202,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
   // This command returns one backend-produced running/persisted evidence snapshot. Refresh only
   // when the saved config or core generation changes, plus explicit user refresh; never derive
   // ownership from the staged SettingsPage draft or poll each mesh status frame.
-  const [meshRouteState, setMeshRouteState] = useState<ReportLoadState<MeshRouteReport>>({
-    report: null,
-    loading: true,
-    error: false,
-  });
-  const meshRouteLoader = useMemo(() => createLatestReportLoader(
-    () => api.config.meshRouteReport(),
-    setMeshRouteState,
-  ), []);
-  useEffect(() => {
-    meshRouteLoader.refresh();
-    return () => meshRouteLoader.invalidate();
-  }, [meshRouteLoader, savedConfig, proxyRunning, proxyStartTime]);
+  const meshRouteState = useMeshRouteReport(savedConfig);
 
   const [mtuDraft, setMtuDraft] = useState(tun.mtu === undefined ? '' : String(tun.mtu));
   const [mtuInvalid, setMtuInvalid] = useState(false);
@@ -563,7 +551,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
         report={meshRouteState.report}
         loading={meshRouteState.loading}
         error={meshRouteState.error}
-        onRefresh={() => meshRouteLoader.refresh()}
+        onRefresh={meshRouteState.refresh}
         servers={savedConfig?.servers ?? []}
       />
 

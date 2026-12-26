@@ -1234,7 +1234,7 @@ export default function TrayMenu() {
             <div className="tray-sep" />
 
             {/* W15：零节点时的空态——不给「菜单塌成一条」的错觉，保住与主视图同量级的高度 */}
-            <AutoSelectControls showStatus config={config} t={autoSelectT} getCurrentConfig={() => configRef.current} accept={async saved => {
+            <AutoSelectControls config={config} t={autoSelectT} getCurrentConfig={() => configRef.current} accept={async saved => {
               await useAppStore.getState().acceptSelectionConfig(saved);
             }} />
             {groups.length === 0 && <div className="tray-nodes-empty">{t('tray.noNode')}</div>}

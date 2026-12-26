@@ -58,7 +58,7 @@ it('pending native quality does not inherit an App subscription pause', () => {
   expect(renderToStaticMarkup(<MeasurementLabel serverId="a" />)).toContain('>measurement.paused</span>');
 });
 it('mobile settings uses its existing touch-sized row and switch, not desktop-only CSS', () => {
-  const html = renderToStaticMarkup(<AutoSelectControls config={config} accept={() => {}} t={key => key} variant="switch" settingsLayout="mobile" />);
+  const html = renderToStaticMarkup(<AutoSelectControls config={config} accept={() => {}} t={key => key} variant="switch" />);
   expect(html).toContain('data-setting="auto-select-mode"'); expect(html).toContain('min-width:var(--tap-min)');
   expect(html).toContain('aria-haspopup="dialog"');
   expect(html).not.toContain('class="set-row"'); expect(html).toContain('role="switch"');

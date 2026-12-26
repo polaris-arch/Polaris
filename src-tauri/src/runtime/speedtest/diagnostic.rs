@@ -32,10 +32,8 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "unsupported diagnostic input")
 }
 
-/// Deliberately conservative projection of config-engine's singbox structs and
-/// endpoint flattened settings. Unknown custom extension names are not retained.
-fn project(value: &Value, key: &str, tags: &mut BTreeMap<String, String>) -> Value {
-    if matches!(
+fn sensitive_field(key: &str) -> bool {
+    matches!(
         key,
         "password"
             | "username"
@@ -76,7 +74,13 @@ fn project(value: &Value, key: &str, tags: &mut BTreeMap<String, String>) -> Val
             | "certificate_public_key_sha256"
             | "host_key"
             | "reserved"
-    ) {
+    )
+}
+
+/// Deliberately conservative projection of config-engine's singbox structs and
+/// endpoint flattened settings. Unknown custom extension names are not retained.
+fn project(value: &Value, key: &str, tags: &mut BTreeMap<String, String>) -> Value {
+    if sensitive_field(key) {
         return REDACTED.into();
     }
     match value {
@@ -264,7 +268,8 @@ fn scalar_option(key: &str) -> bool {
 }
 
 fn known_field(key: &str) -> bool {
-    scalar_option(key)
+    sensitive_field(key)
+        || scalar_option(key)
         || matches!(
             key,
             "log"
@@ -307,45 +312,6 @@ fn known_field(key: &str) -> bool {
                 | "authentication"
                 | "http_client"
                 | "udp_over_tcp"
-                | "username"
-                | "password"
-                | "uuid"
-                | "auth_str"
-                | "auth_key"
-                | "auth"
-                | "cookie"
-                | "token"
-                | "private_key"
-                | "private_key_path"
-                | "private_key_passphrase"
-                | "pre_shared_key"
-                | "psk"
-                | "userkey"
-                | "user"
-                | "public_key"
-                | "short_id"
-                | "server_public_key"
-                | "server_disco_key"
-                | "headers"
-                | "http_headers"
-                | "certificate"
-                | "certificate_path"
-                | "key"
-                | "key_path"
-                | "ca"
-                | "ca_str"
-                | "client_certificate"
-                | "client_key"
-                | "tls_auth"
-                | "tls_crypt"
-                | "extra_args"
-                | "torrc"
-                | "plugin_opts"
-                | "config"
-                | "certificate_sha256"
-                | "certificate_public_key_sha256"
-                | "host_key"
-                | "reserved"
                 | "server_name"
                 | "host"
                 | "hostname"

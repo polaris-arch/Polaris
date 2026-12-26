@@ -10,7 +10,7 @@ import { useAppStore, useEffectiveConfig, useEffectiveServers } from '@/store/ap
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
 import { Modal } from './Modal';
-import { useDialogStore, type NodeAdded } from './dialog-store';
+import { requestDiscard, useDialogStore, type NodeAdded } from './dialog-store';
 import { cancelTsLoginWithPreparedFallback, executeTsLogin, nextTsNodeName, persistTsLoginServer, planTsLoginSubmit, tsAccountActionsUseNormalMain, tsLoginUsesBackendCredentials, tsLoginUsesBackendReplacement } from './ts-login-server';
 import { captureMainCoreOwner, stopOwnedCore } from './ts-logout-flow';
 import { groupServersBySubscription } from '@/domain/server-grouping';
@@ -217,25 +217,11 @@ export function TsLoginDialog({ instanceId, serverId, replaceIdentity = false, o
     close();
   };
 
-  const requestClose = () => {
-    if (!dirty) {
-      discardAndClose();
-      return;
-    }
-    const confirmId = open({
-      kind: 'confirm',
-      payload: {
-        title: (t) => t('ts.loginDiscardTitle'),
-        message: (t) => t('ts.loginDiscardMsg'),
-        confirmLabel: (t) => t('ts.loginDiscard'),
-        danger: true,
-        onConfirm: () => {
-          closeInstance(confirmId);
-          discardAndClose();
-        },
-      },
-    });
-  };
+  const requestClose = () => requestDiscard(dirty, discardAndClose, {
+    title: (t) => t('ts.loginDiscardTitle'),
+    message: (t) => t('ts.loginDiscardMsg'),
+    confirmLabel: (t) => t('ts.loginDiscard'),
+  });
 
   // The desktop backend refuses to replace an account while the running proxy holds the node.
   // Offer to stop exactly that run, then submit again; the proxy is left stopped.

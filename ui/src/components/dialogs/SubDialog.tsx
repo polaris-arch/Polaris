@@ -38,7 +38,7 @@ import { SUBSCRIPTION_ERROR_I18N_KEY } from '@/contracts/subscription-preview';
 import { subscriptionErrorDetail } from '@/domain/subscription-error-text';
 import { toast } from '@/lib/error-handler';
 import { Modal } from './Modal';
-import { useDialogStore } from './dialog-store';
+import { requestDiscard, useDialogStore } from './dialog-store';
 import { isSubscriptionUrl } from './sub-url';
 import { useSubscriptionCreateDialogOperation } from './use-subscription-create-dialog-operation';
 import { Fold } from '@/components/Fold';
@@ -75,7 +75,6 @@ interface SubFormProps {
 
 function SubForm({ instanceId, base, focus, onAdded }: SubFormProps) {
   const { t } = useTranslation();
-  const open = useDialogStore((s) => s.open);
   const closeInstance = useDialogStore((s) => s.closeInstance);
   const loadConfig = useAppStore((s) => s.loadConfig);
   // 全局订阅代理策略（默认 follow）：非 follow 时覆盖 per-sub 本开关，此处据它决定预检求值与开关置灰。
@@ -139,25 +138,11 @@ function SubForm({ instanceId, base, focus, onAdded }: SubFormProps) {
     setDirty(true);
   };
 
-  const requestClose = () => {
-    if (!dirty) {
-      closeInstance(instanceId);
-      return;
-    }
-    const confirmId = open({
-      kind: 'confirm',
-      payload: {
-        title: (t) => t('sub.discardTitle'),
-        message: (t) => t('sub.discardMsg'),
-        confirmLabel: (t) => t('sub.discard'),
-        danger: true,
-        onConfirm: () => {
-          closeInstance(confirmId);
-          closeInstance(instanceId);
-        },
-      },
-    });
-  };
+  const requestClose = () => requestDiscard(dirty, () => closeInstance(instanceId), {
+    title: (t) => t('sub.discardTitle'),
+    message: (t) => t('sub.discardMsg'),
+    confirmLabel: (t) => t('sub.discard'),
+  });
 
   const {
     start: startCreate,

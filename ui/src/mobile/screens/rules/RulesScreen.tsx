@@ -1,3 +1,4 @@
+import { useMeshRouteVersion } from '@/hooks/use-mesh-route-report';
 import { reserveSheetFocusReturn } from '../../sheet-trigger';
 import { IosPageActions } from '../../IosPageActions';
 import { resetBuiltinRuleResources } from '@/domain/builtin-rule-repair';
@@ -231,7 +232,7 @@ export function MobileRulesScreen(): ReactElement {
   const submitEdit = useStagedConfigStore((s) => s.submit);
   const loadConfig = useAppStore((s) => s.loadConfig);
   /* 核起停会改变引擎算出来的 force-route 段集（未运行时报告是空的），故列进下面那条拉取的依赖。 */
-  const proxyRunning = useAppStore((s) => !!s.proxyStatus?.running);
+  const meshRouteVersion = useMeshRouteVersion();
   const confirmation = useConfirmTwice();
   const { armed, confirmTwice } = confirmation;
 
@@ -443,7 +444,7 @@ export function MobileRulesScreen(): ReactElement {
     return () => {
       meshRouteEpoch.current += 1;
     };
-  }, [config, routeRules, proxyRunning]);
+  }, [config, routeRules, meshRouteVersion]);
 
   const meshRuleHints = useMemo(() => {
     return meshRouteRuleHints(meshRoute.report, config, servers, routeRules, meshRoute.previous, isSmartMode);

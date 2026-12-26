@@ -33,7 +33,7 @@ import { useStagingActive } from '@/store/use-staging-active';
 import { AppMatchConditions, type AppMatchKind } from '@/shared/AppMatchConditions';
 import { Modal } from './Modal';
 import { Csel, type CselOption } from './Csel';
-import { useDialogStore } from './dialog-store';
+import { requestDiscard, useDialogStore } from './dialog-store';
 import { parseProcessNames } from './process-selection';
 import { formatConditionValues } from './rule-cond';
 
@@ -145,25 +145,11 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
     || geositeSel.size || geoipSel.size || procNames.length || icon.dirty,
   );
 
-  const requestClose = () => {
-    if (!dirty) {
-      close();
-      return;
-    }
-    const confirmId = open({
-      kind: 'confirm',
-      payload: {
-        title: (t) => t('appAdd.discardTitle'),
-        message: (t) => t('appAdd.discardMsg'),
-        confirmLabel: (t) => t('node.discard'),
-        danger: true,
-        onConfirm: () => {
-          closeInstance(confirmId);
-          close();
-        },
-      },
-    });
-  };
+  const requestClose = () => requestDiscard(dirty, close, {
+    title: (t) => t('appAdd.discardTitle'),
+    message: (t) => t('appAdd.discardMsg'),
+    confirmLabel: (t) => t('node.discard'),
+  });
 
   const handleSubmit = async () => {
     const trimmedName = name.trim();

@@ -29,14 +29,13 @@ import {
 } from '@/store/app-store';
 import { api } from '@/ipc';
 import type { Rule, RegionRoutingConfig } from '@/contracts/types';
-import type { MeshRouteReport } from '@/contracts/mesh-route-report';
+import { useMeshRouteReport } from '@/hooks/use-mesh-route-report';
 import { effectiveRegionRouting } from '@/domain/region-routing';
 import {
   availableResourceTagSet,
   missingResourceRuleIds,
 } from '@/domain/rule-resource-refs';
 import { reportForSavedConfig, ruleMeshRouteEvidence } from '@/domain/mesh-route-badges';
-import { createLatestReportLoader, type ReportLoadState } from '@/components/screens/settings/latest-report-loader';
 import { duplicateRulePayload } from '@/domain/rule-duplicate';
 import { isRuleEffectEnabled, ruleDnsEffect, ruleRouteEffect, toggleRuleEffect } from '@/domain/rules';
 import { BUILTIN_NETENV_DHCP_ID, ruleProfileBadge } from '@/domain/network-profile';
@@ -180,19 +179,8 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
 
   // S2 实际报告给出本层已确认的有效段；无法取证时角标为 unknown，不能当无重叠。
   // 规则列表可能含未保存编辑，比较前逐条核已保存规则的 CIDR，避免跨 D/R 拼接结论。
-  const proxyRunning = useAppStore((s) => !!s.proxyStatus?.running);
-  const proxyStartTime = useAppStore((s) => s.proxyStatus?.startTime);
   const savedConfig = useAppStore((s) => s.config);
-  const [meshRouteState, setMeshRouteState] = useState<ReportLoadState<MeshRouteReport>>({
-    report: null, loading: true, error: false,
-  });
-  const meshRouteLoader = useMemo(() => createLatestReportLoader(
-    () => api.config.meshRouteReport(), setMeshRouteState,
-  ), []);
-  useEffect(() => {
-    meshRouteLoader.refresh();
-    return () => meshRouteLoader.invalidate();
-  }, [meshRouteLoader, savedConfig, proxyRunning, proxyStartTime]);
+  const meshRouteState = useMeshRouteReport(savedConfig);
 
   const meshEvidenceByRule = useMemo(() => {
     if (plane !== 'route' || !isSmartMode) return new Map<string, 'none'>();

@@ -64,8 +64,6 @@ export interface NodeCardProps {
   /** S2 同代报告的本层证据；未知与未见覆盖不能合并。 */
   meshRouteBadge?: MeshNodeRouteBadge;
   serverNameById?: ReadonlyMap<string, string>;
-  /** 旧结算测试的兼容属性；生产节点屏只传 meshRouteBadge。 */
-  shadowedCidrs?: { cidr: string; by: string }[];
   /** 选中态（多选批选）。 */
   selected?: boolean;
   /** 多选模式（显隐复选框）。 */
@@ -124,7 +122,6 @@ function NodeCardView({
   speedTestBlockedHint,
   meshRouteBadge,
   serverNameById,
-  shadowedCidrs,
   selected,
   batchMode,
   invalidReason,
@@ -187,8 +184,6 @@ function NodeCardView({
       : t('nodes.use');
   const xfer = transferSummary(server);
   // 「被覆盖」角标：cidr 全列（用户要据此去重/调序），抢占者去重后列出（同一节点可能抢多段）。
-  const shadowText = shadowedCidrs?.map((s) => s.cidr).join(', ') ?? '';
-  const shadowBy = [...new Set(shadowedCidrs?.map((s) => s.by) ?? [])].join(', ');
   const knownBlocks = meshRouteBadge?.kind === 'blocked' ? meshRouteBadge.blocks : [];
   const knownBlockCidrs = knownBlocks.map((block) => block.cidr).join(', ');
   const knownBlockOwners = [...new Set(knownBlocks.map((block) =>
@@ -286,20 +281,6 @@ function NodeCardView({
         {meshRouteBadge?.kind === 'unknown' && (
           <span className="nd-cap" data-tip={t('nodes.meshRouteUnknownHint')}>
             {t('nodes.meshRouteUnknown')}
-          </span>
-        )}
-        {meshRouteBadge === undefined && shadowedCidrs && shadowedCidrs.length > 0 && (
-          <span
-            className="nd-cap shadow"
-            data-tip={t('nodes.shadowedHint', {
-              cidrs: shadowText,
-              by: shadowBy,
-            })}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9}>
-              <path d="M3 3l18 18M10.6 5.1A9.9 9.9 0 0112 5c5 0 9 4.5 10 7-.5 1.3-1.6 2.9-3.2 4.2M6.2 6.3C4.3 7.7 2.9 9.6 2 12c1 2.5 5 7 10 7 1.6 0 3.1-.5 4.4-1.2" />
-            </svg>
-            {t('nodes.shadowed')}
           </span>
         )}
         {xfer && <span className="nd-xfer">{xfer}</span>}

@@ -236,16 +236,10 @@ const SITES: readonly Site[] = [
     why: '基准类：currentVersion 经 configBaseVersion 绑定已保存候选，offer 与 effect 复核同版本；实际 API 仅 cancelRuntimeImpact，不借暂存展示代替磁盘身份。',
   },
   {
-    file: 'components/layout/PendingChangesBar.tsx',
+    file: 'components/layout/use-pending-apply.ts',
     shape: 'useAppStore.getState().config',
     route: 'disk', surface: 'operation', operation: 'host-retry-fence',
-    why: '入参类：hostRetry 捕获保存候选并在等待后与 impact 确认前复核同一 config/draft 对象；仅固定候选调用 applyPendingChanges，不将暂存展示当持久候选。',
-  },
-  {
-    file: 'mobile/MobilePendingBar.tsx',
-    shape: 'useAppStore.getState().config',
-    route: 'disk', surface: 'operation', operation: 'host-retry-fence',
-    why: '入参类：移动 hostRetry 与桌面同样以保存 config/draft 对象 fence 保护 applyPendingChanges；读点不是展示，也不新增 config.get/save 旁路。',
+    why: '两端重试前都要核对保存时的配置和草稿，避免应用后续编辑。',
   },
   {
     file: 'hooks/use-subscription-user-agent.ts',
@@ -1516,7 +1510,10 @@ describe('T6：保存候选磁盘读点只服务原 operation fence', () => {
   });
   it('两宿主不能错接 effective、异对象、错 draft 或隐藏 config API', () => {
     for (const path of ['components/layout/PendingChangesBar.tsx', 'mobile/MobilePendingBar.tsx']) {
-      const source = readFileSync(join(SRC, path), 'utf8');
+      expect(readFileSync(join(SRC, path), 'utf8')).toContain('} = usePendingApply();');
+    }
+    {
+      const source = readFileSync(join(SRC, 'components/layout/use-pending-apply.ts'), 'utf8');
       const handlers = publicationNodes(parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx'] }))
         .filter(node => node.type === 'VariableDeclarator' && (node.id as PublicationNode)?.name === 'onApply');
       expect(handlers).toHaveLength(1);

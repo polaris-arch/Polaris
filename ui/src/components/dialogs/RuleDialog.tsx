@@ -59,7 +59,7 @@ import { cn } from '@/lib/utils';
 import { Modal } from './Modal';
 import type { CselGroup } from './Csel';
 import { InfoIcon } from '@/components/InfoIcon';
-import { useDialogStore } from './dialog-store';
+import { requestDiscard, useDialogStore } from './dialog-store';
 import { useRulePools, EMPTY_SNAP } from './use-rule-pools';
 import { submitRule } from './rule-submit';
 import { useRuleRouteEffect, RuleRouteEffectFields } from './RuleRouteEffect';
@@ -293,25 +293,11 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
 
   const testResult = useRuleTestFold(conds, logic, test);
 
-  const requestClose = () => {
-    if (!dirty) {
-      close();
-      return;
-    }
-    const confirmId = open({
-      kind: 'confirm',
-      payload: {
-        title: (t) => t('rules.discardTitle'),
-        message: (t) => t('rules.discardMsg'),
-        confirmLabel: (t) => t('rules.discard'),
-        danger: true,
-        onConfirm: () => {
-          closeInstance(confirmId);
-          close();
-        },
-      },
-    });
-  };
+  const requestClose = () => requestDiscard(dirty, close, {
+    title: (t) => t('rules.discardTitle'),
+    message: (t) => t('rules.discardMsg'),
+    confirmLabel: (t) => t('rules.discard'),
+  });
 
   /**
    * 删除本条规则 —— 原地二次点击（原型 :4095 `rule-del-dlg`），不再叠一层弹窗。

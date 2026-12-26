@@ -42,7 +42,7 @@ import { blockedByMeshSingleton } from '@/domain/mesh-singleton-guard';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { editRoute } from '@/lib/staged-config';
-import { useDialogStore, type NodeAdded } from './dialog-store';
+import { requestDiscard, useDialogStore, type NodeAdded } from './dialog-store';
 import { desktopMeshFields, desktopSystemInterfaceRequested, groupWgFields } from './mesh-form-layout';
 import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
@@ -87,7 +87,6 @@ function previewFromDraft(d: WgDraft): WgPreview {
 
 function WgForm({ instanceId, base, onAdded }: { instanceId: string; base?: ServerConfig; onAdded?: NodeAdded }) {
   const { t } = useTranslation();
-  const open = useDialogStore((s) => s.open);
   const closeInstance = useDialogStore((state) => state.closeInstance);
   const close = useCallback(() => closeInstance(instanceId), [closeInstance, instanceId]);
   const loadConfig = useAppStore((s) => s.loadConfig);
@@ -146,25 +145,11 @@ function WgForm({ instanceId, base, onAdded }: { instanceId: string; base?: Serv
     setDirty(true);
   };
 
-  const requestClose = () => {
-    if (!dirty) {
-      close();
-      return;
-    }
-    const confirmId = open({
-      kind: 'confirm',
-      payload: {
-        title: (t) => t('wg.discardTitle'),
-        message: (t) => t('wg.discardMsg'),
-        confirmLabel: (t) => t('wg.discard'),
-        danger: true,
-        onConfirm: () => {
-          closeInstance(confirmId);
-          close();
-        },
-      },
-    });
-  };
+  const requestClose = () => requestDiscard(dirty, close, {
+    title: (t) => t('wg.discardTitle'),
+    message: (t) => t('wg.discardMsg'),
+    confirmLabel: (t) => t('wg.discard'),
+  });
 
   const handleSubmit = async () => {
     const err = validateWgDraft(name, draft);

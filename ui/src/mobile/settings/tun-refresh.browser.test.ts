@@ -9,6 +9,7 @@ const entry = `
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TunPage } from '/src/mobile/settings/TunPage';
+import { useAppStore } from '/src/store/app-store';
 import { api } from '/src/ipc/api-client';
 import fixture from '/src/contracts/mesh-route-report.fixture.json';
 import zhCN from '/src/i18n/locales/zh-CN.json';
@@ -22,6 +23,9 @@ import '/src/mobile/redesign.css';
 await i18nReady; i18n.addResourceBundle('zh-CN','translation',zhCN,true,true); await i18n.changeLanguage('zh-CN');
 const pending=[];
 const control=window.__forceRouteTest={count:0,resolve:report=>pending.shift()?.resolve(report??fixture),reject:()=>pending.shift()?.reject(Error('read failed')),unmount:()=>{},changeConfig:()=>{}};
+control.status=(mainGeneration, meshRouteSourceRevision, uptime=0)=>useAppStore.setState({
+  proxyStatus:{running:true,mainGeneration,meshRouteSourceRevision,uptime,startTime:1}
+});
 api.config.meshRouteReport=()=>new Promise((resolve,reject)=>{control.count++;pending.push({resolve,reject});});
 const initialConfig={tunConfig:{stack:'auto',autoRoute:true,strictRoute:true,inboundExcludeCidrs:[]},dnsConfig:{enableFakeIp:true},enableIPv6:false,
   servers:[],bypassLAN:false,bypassLANList:[],configSchemaVersion:1};
@@ -46,6 +50,28 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile TUN report ref
   }, (readyBrowser, readyOrigin) => {
     browser = readyBrowser;
     origin = readyOrigin;
+  });
+
+  it('refreshes on runtime replacement and mesh source revision but ignores uptime ticks', async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+    try {
+      await page.goto(origin + '/__tun-refresh');
+      const waitForReads = (count: number) => page.waitForFunction(
+        expected => (window as any).__forceRouteTest?.count === expected, count, { timeout: 5000 },
+      );
+      await waitForReads(1);
+      await page.evaluate(() => (window as any).__forceRouteTest.status(1, 2));
+      await waitForReads(2);
+      await page.evaluate(() => (window as any).__forceRouteTest.status(1, 4));
+      await waitForReads(3);
+      await page.evaluate(() => (window as any).__forceRouteTest.status(2, 4));
+      await waitForReads(4);
+      await page.evaluate(() => (window as any).__forceRouteTest.status(2, 4, 10));
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      expect(await page.evaluate(() => (window as any).__forceRouteTest.count)).toBe(4);
+    } finally {
+      await page.close();
+    }
   });
 
   it('loads once, prevents duplicate refreshes, retains the last report on failure, and recovers', async () => {

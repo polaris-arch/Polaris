@@ -30,7 +30,7 @@ import { HomeExitText } from './HomeExitText';
  * 识别不到 → 不画（不回退地球：原型的 globe 兜底会让「没识别出来」看起来像「在某个未知国家」）。
  */
 
-import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ServerConfig, SubscriptionConfig } from '@/contracts/types';
 import { groupServersBySubscription, defaultOpenGroupIds, sortServersByName } from '@/domain/server-grouping';
@@ -60,7 +60,6 @@ const MiCheck = () => (
 
 export interface NodeMenuProps {
   open: boolean;
-  autoSelectControls?: ReactNode;
   servers: ServerConfig[];
   subscriptions: SubscriptionConfig[];
   selectedServerId: string | null;
@@ -88,7 +87,6 @@ export function NodeMenu(props: NodeMenuProps) {
 }
 
 function OpenNodeMenu({
-  autoSelectControls,
   servers,
   subscriptions,
   selectedServerId,
@@ -267,7 +265,7 @@ function OpenNodeMenu({
         {blockOn && <MiCheck />}
       </button>
       <div className="mm-sep" />
-      {autoSelectControls ?? <SavedAutoSelectControls t={t} />}
+      <SavedAutoSelectControls t={t} />
 
       {/* 折叠的分组整棵子树不挂载；展开的几组摊平成一个列表，只画菜单可见处附近的行。
           检索真值不受影响：搜索态全组展开，「全部测速」读的是 `filteredGroups` 而不是 DOM（见 `.nm-foot`）。 */}

@@ -15,7 +15,7 @@ import type {
   UserConfig,
 } from '@/contracts/types';
 import { isIpLiteral } from '@/domain/ip-literal';
-import { useDialogStore } from './dialog-store';
+import { requestDiscard, useDialogStore } from './dialog-store';
 import { Modal } from './Modal';
 import { dnsServerDescription, dnsServerDisplayName } from './dns-action-options';
 import {
@@ -91,7 +91,6 @@ function DnsServerForm({
   base?: DnsServerResource;
 }) {
   const { t } = useTranslation();
-  const open = useDialogStore((state) => state.open);
   const closeInstance = useDialogStore((state) => state.closeInstance);
   const close = useCallback(() => closeInstance(instanceId), [closeInstance, instanceId]);
   const isEdit = base != null;
@@ -138,25 +137,11 @@ function DnsServerForm({
     setError(null);
   };
 
-  const requestClose = () => {
-    if (!dirty) {
-      close();
-      return;
-    }
-    const confirmId = open({
-      kind: 'confirm',
-      payload: {
-        title: (t) => t('rules.discardTitle'),
-        message: (t) => t('rules.discardMsg'),
-        confirmLabel: (t) => t('rules.discard'),
-        danger: true,
-        onConfirm: () => {
-          closeInstance(confirmId);
-          close();
-        },
-      },
-    });
-  };
+  const requestClose = () => requestDiscard(dirty, close, {
+    title: (t) => t('rules.discardTitle'),
+    message: (t) => t('rules.discardMsg'),
+    confirmLabel: (t) => t('rules.discard'),
+  });
 
   const handleSubmit = async () => {
     const validationError = validateDnsServerForm({
@@ -401,7 +386,6 @@ function DnsGroupForm({
   base?: DnsServerGroup;
 }) {
   const { t } = useTranslation();
-  const open = useDialogStore((state) => state.open);
   const closeInstance = useDialogStore((state) => state.closeInstance);
   const close = useCallback(() => closeInstance(instanceId), [closeInstance, instanceId]);
   const isEdit = base != null;
@@ -424,25 +408,11 @@ function DnsGroupForm({
     setError(null);
   };
 
-  const requestClose = () => {
-    if (!dirty) {
-      close();
-      return;
-    }
-    const confirmId = open({
-      kind: 'confirm',
-      payload: {
-        title: (t) => t('rules.discardTitle'),
-        message: (t) => t('rules.discardMsg'),
-        confirmLabel: (t) => t('rules.discard'),
-        danger: true,
-        onConfirm: () => {
-          closeInstance(confirmId);
-          close();
-        },
-      },
-    });
-  };
+  const requestClose = () => requestDiscard(dirty, close, {
+    title: (t) => t('rules.discardTitle'),
+    message: (t) => t('rules.discardMsg'),
+    confirmLabel: (t) => t('rules.discard'),
+  });
 
   const handleSubmit = async () => {
     const validationError = validateDnsGroupForm({ name, members });

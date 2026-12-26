@@ -36,7 +36,7 @@ import { api, IpcError } from '@/ipc';
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import { Modal, ModalContext } from './Modal';
 import { Csel, type CselGroup, type CselOption } from './Csel';
-import { useDialogStore, type NodeAdded } from './dialog-store';
+import { requestDiscard, useDialogStore, type NodeAdded } from './dialog-store';
 import {
   FormFields,
   FormSection,
@@ -128,7 +128,6 @@ interface NodeFormProps {
 
 function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }: NodeFormProps) {
   const { t } = useTranslation();
-  const open = useDialogStore((s) => s.open);
   const closeInstance = useDialogStore((s) => s.closeInstance);
   const loadConfig = useAppStore((s) => s.loadConfig);
   const stagingEnabled = useStagingActive();
@@ -286,25 +285,11 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
     detour,
   );
 
-  const requestClose = () => {
-    if (!dirty) {
-      closeInstance(instanceId);
-      return;
-    }
-    const confirmId = open({
-      kind: 'confirm',
-      payload: {
-        title: (t) => t('node.discardTitle'),
-        message: (t) => t('node.discardMsg'),
-        confirmLabel: (t) => t('node.discard'),
-        danger: true,
-        onConfirm: () => {
-          closeInstance(confirmId);
-          closeInstance(instanceId);
-        },
-      },
-    });
-  };
+  const requestClose = () => requestDiscard(dirty, () => closeInstance(instanceId), {
+    title: (t) => t('node.discardTitle'),
+    message: (t) => t('node.discardMsg'),
+    confirmLabel: (t) => t('node.discard'),
+  });
 
   const handleSubmit = async () => {
     if (isEdit) {

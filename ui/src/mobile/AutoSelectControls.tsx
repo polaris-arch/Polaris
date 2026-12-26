@@ -10,7 +10,7 @@ import { useAutoSelectActions } from '@/hooks/use-auto-select-actions';
 import { autoSelectTargetMatches } from '@/domain/auto-select-target';
 import { groupServersBySubscription } from '@/domain/server-grouping';
 
-export interface AutoSelectControlsProps { config: UserConfig | null; accept: (config: UserConfig) => void | Promise<void>; t: AutoSelectT; query?: string; getCurrentConfig?: () => UserConfig | null; showStatus?: boolean; target?: AutoSelectTarget; settingsLayout?: 'desktop' | 'mobile'; renderSettingsSwitch?: (view: AutoSelectSwitchView) => ReactNode; variant?: 'card' | 'row' | 'switch' }
+export interface AutoSelectControlsProps { config: UserConfig | null; accept: (config: UserConfig) => void | Promise<void>; t: AutoSelectT; getCurrentConfig?: () => UserConfig | null; target?: AutoSelectTarget; renderSettingsSwitch?: (view: AutoSelectSwitchView) => ReactNode; variant?: 'card' | 'row' | 'switch' }
 
 /** Auto is a routing reference, never a real server, export row, or bulk-test target. */
 export function AutoSelectControls({ config, accept, t, getCurrentConfig, target = { scope: 'global' }, variant = 'row', renderSettingsSwitch }: AutoSelectControlsProps) {

@@ -1097,8 +1097,6 @@ const TIP_DISPOSITION: Record<string, string> = {
     '正在更新的状态与阶段直接写在订阅摘要的状态徽标；重复解释后台进程的 tooltip 没有额外决策信息。',
   'nodes.subAutoUpdateActiveHint':
     '订阅摘要用短的自动更新状态与上次更新时间说明当前状态；具体间隔在可达的订阅编辑设置里。',
-  'nodes.shadowedHint':
-    '旧句只覆盖字面 CIDR 去重，移动端改用来源与有效网段报告，在同一颗 i 解释作用层、前置例外和未知范围。',
   'nodes.meshRouteBlockedHint':
     '移动节点行展示组网证据状态，详情层 MobileMeshRouteEvidence 逐项列出被先行节点遮盖的网段与节点名称。',
   'nodes.meshRouteIncomplete':
@@ -1166,7 +1164,7 @@ describe('⑦ IA §4.12：桌面 data-tip 的每一条解释都有移动端落�
       ],
     });
     for (const expected of ['why.invalid', 'mobileHelp.stagedSpeedTest', 'nodes.lanOnly', 'mobileHelp.stagedNode', 'mobileMeshRouteEvidence.summary.preview']) expect(html).toContain(expected);
-    for (const explanation of ['why.blocked', 'nodes.lanOnlyHint', 'home.stagedOnlyHint', 'nodes.shadowedHint']) expect(html).not.toContain(explanation);
+    for (const explanation of ['why.blocked', 'nodes.lanOnlyHint', 'home.stagedOnlyHint']) expect(html).not.toContain(explanation);
     expect((html.match(/class="mn-note"/g) ?? []).length).toBe(1);
     expect(html.match(/class="mn-row-actions"><span class="m-info /g)).toHaveLength(1);
     const main = html.slice(html.indexOf('class="mn-row-main"'), html.indexOf('class="mn-row-actions"'));

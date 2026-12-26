@@ -30,12 +30,11 @@ import { useDialogStore } from '@/components/dialogs/dialog-store';
 import { toast } from '@/lib/error-handler';
 import { api } from '@/ipc';
 import type { ServerConfig, SubscriptionConfig } from '@/contracts/types';
-import type { MeshRouteReport } from '@/contracts/mesh-route-report';
+import { useMeshRouteReport } from '@/hooks/use-mesh-route-report';
 import { nodeViewGroups } from '@/domain/server-grouping';
 import { initialNodesTab } from './initial-tab';
 import { desktopSpeedTestCaps, isMeshNode, landsInEndpoints, type SpeedTestCaps } from '@/domain/endpoint-routes';
 import { meshNodeRouteBadge, reportForDisplayedMeshNode } from '@/domain/mesh-route-badges';
-import { createLatestReportLoader, type ReportLoadState } from '@/components/screens/settings/latest-report-loader';
 import { useSubscriptionProgressStore } from '@/store/use-subscription-progress-store';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
@@ -315,18 +314,8 @@ export function NodesScreen() {
 
   /* 节点卡只投影 S2 的同代报告：已确认重叠、未知、未见重叠分开，
    * 不再把已保存配置的旧估算当作当前运行归属。 */
-  const proxyStartTime = useAppStore((s) => s.proxyStatus?.startTime);
   const savedConfig = useAppStore((s) => s.config);
-  const [meshRouteState, setMeshRouteState] = useState<ReportLoadState<MeshRouteReport>>({
-    report: null, loading: true, error: false,
-  });
-  const meshRouteLoader = useMemo(() => createLatestReportLoader(
-    () => api.config.meshRouteReport(), setMeshRouteState,
-  ), []);
-  useEffect(() => {
-    meshRouteLoader.refresh();
-    return () => meshRouteLoader.invalidate();
-  }, [meshRouteLoader, savedConfig, proxyRunning, proxyStartTime]);
+  const meshRouteState = useMeshRouteReport(savedConfig);
   const serverNameById = useMemo(
     () => new Map(servers.map((s) => [s.id, s.name])),
     [servers]

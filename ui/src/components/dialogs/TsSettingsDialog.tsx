@@ -65,7 +65,7 @@ import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { splitStagedOnly, stagedOnlyIds } from '@/lib/staged-config';
 import { editRoute } from '@/lib/staged-config';
-import { useDialogStore } from './dialog-store';
+import { requestDiscard, useDialogStore } from './dialog-store';
 import { confirmStopThenTsLogout } from './ts-logout-confirm';
 import { isMainCoreLogoutError } from './ts-logout-flow';
 import { INVALID_NODE_REASON_KEY } from '@/domain/invalid-node-reason';
@@ -217,25 +217,11 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
     [...spec, ...TS_ADV_SPEC], shellPlatformFromDataOs(), proxyModeType, node?.tailscaleSettings?.reverseMesh === true
   ));
 
-  const requestClose = () => {
-    if (!dirty) {
-      close();
-      return;
-    }
-    const confirmId = open({
-      kind: 'confirm',
-      payload: {
-        title: (t) => t('ts.discardTitle'),
-        message: (t) => t('ts.discardMsg'),
-        confirmLabel: (t) => t('ts.discard'),
-        danger: true,
-        onConfirm: () => {
-          closeInstance(confirmId);
-          close();
-        },
-      },
-    });
-  };
+  const requestClose = () => requestDiscard(dirty, close, {
+    title: (t) => t('ts.discardTitle'),
+    message: (t) => t('ts.discardMsg'),
+    confirmLabel: (t) => t('ts.discard'),
+  });
 
   const buildSettings = (): TailscaleSettings =>
     buildTsSettings(node?.tailscaleSettings, draft, authKeyCleared);

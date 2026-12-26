@@ -1073,7 +1073,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       onClosePicker={() => { pickerSession.current += 1; setPickerOpen(false); }}
       pickerQuery={pickerQuery}
       onPickerQuery={setPickerQuery}
-      autoSelectControls={<SavedAutoSelectControls showStatus t={t} query={pickerQuery} />}
+      autoSelectControls={<SavedAutoSelectControls t={t} />}
       pickRows={pickRows}
       pickerSubscriptions={config?.subscriptions ?? []}
       onUseAsExit={onUseAsExit}

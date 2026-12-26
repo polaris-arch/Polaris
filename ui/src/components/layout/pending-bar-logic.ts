@@ -279,7 +279,6 @@ export function runtimePersistenceRetryAvailable(apply: ApplyState): boolean {
     && (apply.persistenceOnly === true || apply.phase === 'durabilityPending');
 }
 
-
 /** Missing, empty or later-success receipts cannot erase an original UNKNOWN. */
 export function mergeNativeRetirements(current: ApplyState, raw: PendingApplyResult['nativeRetirements'], endedBeforeGeneration = 0): ApplyState {
   const floor = Math.max(current.nativeEndedBeforeGeneration ?? 0, endedBeforeGeneration);
@@ -450,6 +449,20 @@ export type StagedPhase = 'clean' | 'staged' | 'saving' | 'saveFailed';
 export type PendingPhase = 'none' | 'pending' | 'applying' | 'applyFailed' | 'durabilityPending';
 
 export type BarActionId = 'reset' | 'revertSaved' | 'save' | 'apply' | 'retryApply' | 'dismissApply' | 'retrySave' | 'retryPersistence' | 'retryHost' | 'checkHost' | 'checkNative';
+
+export const ACTION_LABEL: Record<BarActionId, string> = {
+  reset: 'home.pendingResetBtn',
+  revertSaved: 'home.pendingRevertSavedSettings',
+  save: 'home.pendingSaveBtn',
+  apply: 'home.pendingApplyBtn',
+  retryApply: 'home.pendingRetryBtn',
+  dismissApply: 'home.pendingIgnoreBtn',
+  retrySave: 'home.pendingRetrySaveBtn',
+  retryPersistence: 'home.pendingRetryPersistenceBtn',
+  retryHost: 'home.pendingRetryHostBtn',
+  checkHost: 'home.pendingCheckHostBtn',
+  checkNative: 'home.pendingCheckNativeBtn',
+};
 
 /** `disabled` 与「不出现」是两回事：表里的「禁用」要求按钮仍在位（否则条会在重启期间抖一下）。 */
 export interface BarAction {

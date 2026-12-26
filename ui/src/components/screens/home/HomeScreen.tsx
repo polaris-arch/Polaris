@@ -5,7 +5,6 @@ import { useQualifiedLatencies } from '@/mobile/use-qualified-latencies';
 import { serverSwitchErrorCode, serverSwitchErrorText } from '@/domain/action-error-text';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { configuredExitId } from '@/domain/actual-exit';
-import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
 /**
  * Home 屏（提取自原型 polaris-prototype.html L1633-1711）。
  *
@@ -1062,7 +1061,6 @@ export function HomeScreen() {
                     </svg>
                   </button>
                   <NodeMenu
-                    autoSelectControls={<SavedAutoSelectControls showStatus t={t} />}
                     open={nodeMenuOpen}
                     servers={servers}
                     subscriptions={config?.subscriptions ?? []}

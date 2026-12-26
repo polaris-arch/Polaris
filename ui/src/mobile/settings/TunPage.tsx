@@ -1,3 +1,4 @@
+import { useMeshRouteVersion } from '@/hooks/use-mesh-route-report';
 import { inboundExcludeIdentity, bypassEntryIdentity, isValidMobileBypassEntry, isValidInboundExcludeEntry, type ListEditIntent } from '@/domain/list-entries';
 /**
  * 设置 → TUN（移动端）。桌面对照：`components/screens/settings/SettingsTun.tsx`（四块）。
@@ -157,6 +158,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
   const [forceRoute, setForceRoute] = useState<{
     report: MeshRouteReport | null; loading: boolean; error: boolean; previous: boolean; legacy: boolean;
   }>({ report: null, loading: true, error: false, previous: false, legacy: false });
+  const meshRouteVersion = useMeshRouteVersion();
   const forceRouteVersion = useRef(0);
   const forceRouteBusy = useRef(false);
   const refreshForceRoute = useCallback(() => {
@@ -181,7 +183,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
   useEffect(() => {
     refreshForceRoute();
     return () => { forceRouteVersion.current += 1; forceRouteBusy.current = false; };
-  }, [config, refreshForceRoute]);
+  }, [config, meshRouteVersion, refreshForceRoute]);
 
   const fakeIpEnabled =
     (config.configSchemaVersion ?? 0) >= 2 && config.dnsDefaults

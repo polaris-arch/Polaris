@@ -26,7 +26,10 @@ test.language=syncLanguageChoice;
 test.mtuWrites=[];
 test.externalMtu=(mtu)=>useAppStore.setState(s=>({config:{...s.config,tunConfig:{...s.config.tunConfig,mtu}}}));
 api.config.tunExclusionPreview=()=>{test.calls.push(structuredClone(useAppStore.getState().config));return new Promise(resolve=>test.pending.push(resolve));};
-api.config.meshRouteReport=async()=>null;api.config.tunnelConflictReport=()=>{test.conflictCalls++;return new Promise((resolve,reject)=>test.conflictPending.push({resolve,reject}));};api.config.coexSnapshot=async()=>null;api.config.setStagedPending=async()=>{};
+test.meshReads=0;
+test.generation=(mainGeneration, uptime=0)=>useAppStore.setState({proxyStatus:{running:true,startTime:1,mainGeneration,uptime}});
+api.config.meshRouteReport=async()=>{test.meshReads++;return null;};
+api.config.tunnelConflictReport=()=>{test.conflictCalls++;return new Promise((resolve,reject)=>test.conflictPending.push({resolve,reject}));};api.config.coexSnapshot=async()=>null;api.config.setStagedPending=async()=>{};
 useAppStore.setState({config,servers:[],proxyStatus:{running:false},tailscaleStatuses:{}});
 useStagedConfigStore.setState({enabled:true,entries:[],baseline:config});
 let disk=config; let configChanged;
@@ -407,6 +410,25 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
       await page.getByText('198.51.100.0/24', {exact: true}).waitFor();
       expect(await page.locator('.cidr-eff-list').textContent()).not.toContain('203.0.113.0/24');
     }finally{await page.close();expect(pageErrors).toEqual([]);}
+  });
+
+  it('refreshes mesh evidence when a new generation reuses the start time', async () => {
+    const page = await browser.newPage();
+    const pageErrors: string[] = [];
+    try {
+      await openFixture(page, pageErrors);
+      await page.evaluate(() => (window as any).__n1.generation(1));
+      await page.waitForFunction(() => (window as any).__n1.meshReads >= 2);
+      const before = await page.evaluate(() => (window as any).__n1.meshReads);
+      await page.evaluate(() => (window as any).__n1.generation(2));
+      await page.waitForFunction(n => (window as any).__n1.meshReads > n, before, { timeout: 5000 });
+      await page.evaluate(() => (window as any).__n1.generation(2, 10));
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      expect(await page.evaluate(() => (window as any).__n1.meshReads)).toBe(before + 1);
+      expect(pageErrors).toEqual([]);
+    } finally {
+      await page.close();
+    }
   });
 
   it('the foreign-tunnel snapshot can be reread after background completion, failure, a new running generation, and remount', async () => {

@@ -154,3 +154,27 @@ export const useDialogStore = create<DialogStore>((set, get) => ({
   hasInstance: (instanceId): boolean => get().stack.some((entry) => entry.instanceId === instanceId),
   closeAll: () => set({ stack: [] }),
 }));
+
+/** Close only the confirmation and its originating form, even if another dialog opened meanwhile. */
+export function requestDiscard(
+  dirty: boolean,
+  close: () => void,
+  text: Pick<ConfirmPayload, 'title' | 'message' | 'confirmLabel'>,
+): void {
+  if (!dirty) {
+    close();
+    return;
+  }
+  const { open, closeInstance } = useDialogStore.getState();
+  const confirmId = open({
+    kind: 'confirm',
+    payload: {
+      ...text,
+      danger: true,
+      onConfirm: () => {
+        closeInstance(confirmId);
+        close();
+      },
+    },
+  });
+}

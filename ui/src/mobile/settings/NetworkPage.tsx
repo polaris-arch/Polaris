@@ -293,7 +293,7 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
             />
           }
         />
-        <SavedAutoSelectControls t={t} variant="switch" settingsLayout="mobile" />
+        <SavedAutoSelectControls t={t} variant="switch" />
         {toggleRow(
           'periodic-speed-test',
           'settings.network.periodicSpeedTest',
