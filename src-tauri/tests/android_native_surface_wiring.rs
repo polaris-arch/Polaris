@@ -405,7 +405,7 @@ fn installation_permission_callbacks_cannot_install_or_accept_expired_receipts()
     ));
     let complete = kotlin_fn_body(&kt, "completeApkInstallPermission");
     let expiry = complete.get_or_panic("SystemClock.elapsedRealtime() >= pending.deadline");
-    let query = complete.get_or_panic("canInstallPackages()");
+    let query = complete.get_or_panic("activity.packageManager.canRequestPackageInstalls()");
     assert!(expiry < query, "迟到授权回执必须先拒绝，再查询当前许可");
     assert!(complete.contains("apkInstallFlow.takeReturned(invoke)"));
     assert!(complete.contains("REASON_UNKNOWN_SOURCES_DENIED"));

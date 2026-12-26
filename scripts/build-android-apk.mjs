@@ -40,9 +40,11 @@ if (revision !== rustNdkVersion) {
 }
 Object.assign(env, { ANDROID_NDK_HOME: selected, NDK_HOME: selected, ANDROID_NDK_ROOT: selected });
 // btls-sys 0.5.6 runs bindgen with an unversioned triple, which NDK r30 headers reject
-// ("Unversioned target triples are not supported"); 24 is the app's minSdk. Remove once btls-sys fixes it upstream.
+// ("Unversioned target triples are not supported"). Use the app's NDK API level.
+const config = join(root, 'src-tauri/tauri.android.conf.json');
+const { minSdkVersion } = JSON.parse(readFileSync(config, 'utf8')).bundle.android;
 for (const triple of ['aarch64-linux-android', 'armv7-linux-androideabi', 'i686-linux-android', 'x86_64-linux-android']) {
-  env[`BINDGEN_EXTRA_CLANG_ARGS_${triple.replaceAll('-', '_')}`] ??= `--target=${triple}24`;
+  env[`BINDGEN_EXTRA_CLANG_ARGS_${triple.replaceAll('-', '_')}`] ??= `--target=${triple}${minSdkVersion}`;
 }
 
 const cliVersion = pinned('tauri-cli.version');
@@ -61,7 +63,7 @@ const args = process.argv.slice(2);
 const end = args.indexOf('--');
 const explicitConfig = (end < 0 ? args : args.slice(0, end))
   .some((arg) => arg.startsWith('-c') || arg === '--config' || arg.startsWith('--config='));
-if (!explicitConfig) args.unshift('--config', join(root, 'src-tauri/tauri.android.conf.json'));
+if (!explicitConfig) args.unshift('--config', config);
 const build = spawnSync(cli, ['android', 'build', ...args], { cwd: root, env, stdio: 'inherit' });
 if (build.error) throw build.error;
 // A signal-terminated build reports the shell's 128+N status, as the former `exec` did to bash callers.

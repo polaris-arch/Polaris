@@ -33,7 +33,7 @@ selected sourceCommit; a CLI BuildID or source receipt cannot supply that identi
 
 Formal binding plans are explicit:
 
-- Android: one API24 AAR, `arm64-v8a, armeabi-v7a, x86, x86_64`, 16KiB PT_LOAD
+- Android: one API26 AAR, `arm64-v8a, armeabi-v7a, x86, x86_64`, 16KiB PT_LOAD
   requirement, Java17 and pinned stable r30 NDK. The producer uses a private SDK
   view containing only that NDK; ambient installed NDK28 cannot win a fallback
   lookup. It does not invoke the helper that also builds API21/no-Naive legacy.
@@ -102,7 +102,7 @@ pinned generator's marker directory is created inside that GOPATH: `gomobile
 init` is never invoked because v0.1.13 would install gobind@latest.
 
 `component-admission.mjs` verifies fresh and cached components against four Android ABIs,
-API24 ident notes, 16KiB PT_LOAD, actual dynamic runtime/JNI exports, generated
+API26 ident notes, 16KiB PT_LOAD, actual dynamic runtime/JNI exports, generated
 Java API, original Go BuildInfo/module/replacement/BuildID; Apple has exactly
 two arm64 platform slices, bounded ar/Mach-O parsing, safe framework
 internal links, generated Objective-C API and real deployment/platform facts.

@@ -29,7 +29,7 @@
       "x86",
       "x86_64"
     ],
-    "minimumAPI": 24,
+    "minimumAPI": 26,
     "minimumLoadAlignment": 16384,
     "javaMajor": 17,
     "ndkArchivePath": "scripts/mobile-core/ndk-r30-linux.json",

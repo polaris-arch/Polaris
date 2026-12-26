@@ -15,7 +15,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -131,7 +130,7 @@ class ServiceNotification(private val service: Service) {
                     0,
                     Intent(service, MainActivity::class.java)
                         .setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
-                    PENDING_FLAGS,
+                    PendingIntent.FLAG_IMMUTABLE,
                 ),
             )
             .addAction(
@@ -142,7 +141,7 @@ class ServiceNotification(private val service: Service) {
                         service,
                         0,
                         Intent(ServiceAction.SERVICE_STOP).setPackage(service.packageName),
-                        PENDING_FLAGS,
+                        PendingIntent.FLAG_IMMUTABLE,
                     ),
                 ).build(),
             )
@@ -156,15 +155,13 @@ class ServiceNotification(private val service: Service) {
         trafficLine = null
         this.state = state
         this.profileName = profileName
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            PolarisApplication.notification.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    service.getString(R.string.notification_channel_service),
-                    NotificationManager.IMPORTANCE_LOW,
-                ),
-            )
-        }
+        PolarisApplication.notification.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                service.getString(R.string.notification_channel_service),
+                NotificationManager.IMPORTANCE_LOW,
+            ),
+        )
         // startForeground 必须在 onStartCommand 后 5 秒内调到，否则系统抛 ForegroundServiceDidNotStartInTimeException。
         // 所以状态刚变成 Starting 就先立一条，内容随后再刷，而不是等内核起完。
         service.startForeground(NOTIFICATION_ID, build())
@@ -371,7 +368,5 @@ class ServiceNotification(private val service: Service) {
         private const val CHANNEL_ID = "polaris-service"
         private const val STATUS_INTERVAL_NANOS = 1_000_000_000L
         private const val WIDGET_INTERVAL_MS = 10_000L
-        private val PENDING_FLAGS =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
     }
 }
