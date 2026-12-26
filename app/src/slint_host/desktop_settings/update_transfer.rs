@@ -33,6 +33,7 @@ enum Outcome {
     Confirm(Confirmation),
     ManualOpened,
     Message(&'static str),
+    Failure(&'static str),
 }
 
 #[derive(Default)]
@@ -96,7 +97,10 @@ impl UpdateView {
         if updated_package
             && !state.busy
             && matches!(transfer, Some(Transfer::Downloading { .. }))
-            && matches!(state.outcome, Outcome::ManualOpened | Outcome::Message(_))
+            && matches!(
+                state.outcome,
+                Outcome::ManualOpened | Outcome::Message(_) | Outcome::Failure(_)
+            )
         {
             state.outcome = Outcome::Empty;
         }
@@ -247,14 +251,14 @@ async fn run(host: &Arc<PopupHost>, operation: Operation) -> Outcome {
         Operation::ClearManual => {
             if let Err(error) = host.clear_manual_handoff() {
                 log::warn!("desktop updater could not clear the portable handoff: {error}");
-                return Outcome::Message("settings.update.portableReminderClearFailed");
+                return Outcome::Failure("settings.update.portableReminderClearFailed");
             }
             match host.check_for_update().await {
                 Ok(TrayUpdateCheckReceipt::PopupPresented) => Outcome::Empty,
                 Ok(TrayUpdateCheckReceipt::NoUpdate) => {
                     Outcome::Message("settings.update.noUpdateAvailable")
                 }
-                Err(_) => Outcome::Message("settings.update.failed"),
+                Err(_) => Outcome::Failure("settings.update.failed"),
             }
         }
         Operation::Redownload => match host.redownload_current().await {
@@ -262,12 +266,12 @@ async fn run(host: &Arc<PopupHost>, operation: Operation) -> Outcome {
             CurrentDownload::Unavailable => {
                 Outcome::Message("settings.update.reinstallUnavailable")
             }
-            CurrentDownload::Failed => Outcome::Message("settings.update.failed"),
+            CurrentDownload::Failed => Outcome::Failure("settings.update.failed"),
         },
         Operation::OpenReleases => {
             match tokio::task::spawn_blocking(|| open(AboutLink::Releases)).await {
                 Ok(Ok(())) => Outcome::Empty,
-                _ => Outcome::Message("settings.about.openExternalFail"),
+                _ => Outcome::Failure("settings.about.openExternalFail"),
             }
         }
     }
@@ -278,11 +282,13 @@ fn install_outcome(response: ApiResponse<Value>, offer: InstallOffer) -> Outcome
         if let Some(error) = response.error {
             log::warn!("desktop update not handed off: {error}");
         }
-        return Outcome::Message(match response.code.as_deref() {
-            Some("installRestartRequired") => "settings.update.installRestartRequired",
-            Some("updateTrustRequired") => "settings.update.updateTrustRequired",
-            _ => "settings.update.failed",
-        });
+        return match response.code.as_deref() {
+            Some("installRestartRequired") => {
+                Outcome::Message("settings.update.installRestartRequired")
+            }
+            Some("updateTrustRequired") => Outcome::Message("settings.update.updateTrustRequired"),
+            _ => Outcome::Failure("settings.update.failed"),
+        };
     }
     let value = response.data.unwrap_or(Value::Null);
     if value["requiresRedownload"] == true {
@@ -309,7 +315,7 @@ fn install_outcome(response: ApiResponse<Value>, offer: InstallOffer) -> Outcome
     if value["ok"] == true {
         Outcome::Empty
     } else {
-        Outcome::Message("settings.update.failed")
+        Outcome::Failure("settings.update.failed")
     }
 }
 
@@ -380,6 +386,7 @@ fn project_model(
             }
             Transfer::Failed => {
                 model.status = text("settings.update.downloadInterrupted");
+                model.status_failed = true;
                 model.releases = text("mobileSettings.update.openReleases");
             }
         }
@@ -390,6 +397,7 @@ fn project_model(
             let advisory = &confirmation.advisory;
             model.visible = true;
             model.install = Default::default();
+            model.status_failed = false;
             if advisory == "portableManualReplace" {
                 model.status = text("settings.update.downloadedManual");
                 model.detail = locale_text(lang, "settings.update.portableManualReplace")
@@ -411,15 +419,19 @@ fn project_model(
         Outcome::ManualOpened => {
             model.visible = true;
             model.status = text("settings.update.manualInstallPending");
+            model.status_failed = false;
             model.detail = text("settings.update.manualInstallerOpened");
             model.install = Default::default();
         }
-        Outcome::Message(key) => {
+        Outcome::Message(key) | Outcome::Failure(key) => {
             model.visible = true;
+            let failed = matches!(outcome, Outcome::Failure(_));
             if model.status.is_empty() {
                 model.status = text(key);
+                model.status_failed = failed;
             } else {
                 model.detail = text(key);
+                model.detail_failed = failed;
             }
             if matches!(
                 *key,

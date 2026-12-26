@@ -119,6 +119,7 @@ export component PendingReview inherits SurfaceCard {
             }
             if root.data.save != "": Action {
                 label: root.data.save; ink: root.ink; text-scale: root.text-scale; primary: true;
+                filled: true;
                 enabled: root.data.can-save && !root.data.busy; elide: true;
                 handle-escape: true;
                 escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
@@ -133,6 +134,7 @@ export component PendingReview inherits SurfaceCard {
             }
             if root.data.can-apply: Action {
                 label: root.data.apply; ink: root.ink; text-scale: root.text-scale; primary: true;
+                filled: true;
                 enabled: !root.data.busy; elide: true;
                 handle-escape: true;
                 escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
@@ -175,6 +177,7 @@ export component PendingReview inherits SurfaceCard {
             }
             if root.data.can-confirm: Action {
                 label: root.data.confirm; ink: root.ink; text-scale: root.text-scale; primary: true;
+                filled: true;
                 enabled: !root.data.busy; elide: true;
                 handle-escape: true;
                 escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }

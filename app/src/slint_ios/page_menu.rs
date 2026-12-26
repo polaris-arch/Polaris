@@ -32,6 +32,7 @@ enum Action {
     AddNode,
     SearchNodes,
     NodeTools,
+    LocateNode,
     MeasureCurrent {
         id: String,
     },
@@ -285,6 +286,12 @@ fn rows(ui: &Dashboard, lang: Lang) -> Vec<Row> {
                     String::new(),
                     true,
                 );
+                add(
+                    Action::LocateNode,
+                    labels.locate_hint.to_string(),
+                    String::new(),
+                    !ui.get_node_locate_id().is_empty(),
+                );
             }
             let add_label = ui.get_node_add_label();
             if !add_label.is_empty() {
@@ -427,6 +434,7 @@ pub(super) fn perform(ui: &Dashboard, encoded: &str) -> bool {
         Action::MeasureCurrent { id } => ui.invoke_measure_current_node_requested(id.into()),
         Action::SearchNodes => return ui.invoke_open_node_search(),
         Action::NodeTools => return ui.invoke_open_node_tools(),
+        Action::LocateNode => ui.invoke_node_locate_requested(),
         Action::MeasureAll => ui.invoke_measure_all_nodes_requested(),
         Action::ResourceLibrary => {
             ui.invoke_routing_picker_requested(RoutingPickerAction::OpenResources, "".into())

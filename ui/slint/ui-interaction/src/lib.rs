@@ -2802,6 +2802,48 @@ mod checks {
         assert_eq!(count("Add node"), 1);
         labeled(&app, "Add node").invoke_accessible_default_action();
         assert_eq!(added.get(), 2);
+
+        // A search started in the panel stays there as the keyboard replaces the dock.
+        app.set_node_search_enabled(true);
+        app.set_node_list_labels(NodeListLabels {
+            close_search: "Close search".into(),
+            locate: "Locate".into(),
+            locate_hint: "Locate current node".into(),
+            ..Default::default()
+        });
+        app.set_node_locate_id("active".into());
+        let weak = app.as_weak();
+        app.on_node_search_edited(move |query| weak.unwrap().set_node_search(query));
+        let mut dock = mobile_bottom_navigation(431.);
+        dock.bounds.y = 0.;
+        dock.bounds.h = 504.;
+        app.set_mobile_navigation(dock);
+        show();
+        labeled(&app, "Search").mock_single_click(PointerEventButton::Left);
+        assert_eq!(count("Close search"), 1);
+        labeled(&app, "Search").set_accessible_value("Paris");
+        app.set_mobile_navigation(MobileNavigation::default());
+        assert_eq!(count("Close search"), 1);
+        assert_eq!(count("Add node"), 1);
+        assert_eq!(
+            labeled(&app, "Search").accessible_value().as_deref(),
+            Some("Paris")
+        );
+        assert!(app.invoke_application_back());
+        assert!(app.get_node_search().is_empty());
+        assert_eq!(count("Close search"), 0);
+        assert!(app.invoke_application_back());
+
+        // UIKit's More menu has no app-owned launcher. Use the same panel in the safe area.
+        app.set_external_node_tools(true);
+        assert_eq!(count("Add node"), 0);
+        assert!(app.invoke_open_node_search());
+        let located = Rc::new(Cell::new(0));
+        let result = located.clone();
+        app.on_node_locate_requested(move || result.set(result.get() + 1));
+        labeled(&app, "Locate current node").mock_single_click(PointerEventButton::Left);
+        assert_eq!(located.get(), 1);
+        assert_eq!(count("Add node"), 0);
     }
 
     #[test]
@@ -3012,11 +3054,20 @@ mod checks {
         mock_elapsed_time(350);
         let all = labeled(&app, "Select all");
         let before = all.absolute_position().y;
-        app.window().dispatch_event(WindowEvent::PointerScrolled {
-            position: LogicalPosition::new(120., 416.),
-            delta_x: 0.,
-            delta_y: -350.,
-        });
+        // Match the single-finger event sequence forwarded by the UIKit host.
+        let button = PointerEventButton::Left;
+        let mut position = LogicalPosition::new(120., 416.);
+        app.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        for y in [392., 284., 160., 66.] {
+            mock_elapsed_time(16);
+            position.y = y;
+            app.window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+        }
+        app.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        app.window().dispatch_event(WindowEvent::PointerExited);
         mock_elapsed_time(500);
         assert!(all.absolute_position().y < before);
         for button in [labeled(&app, "Export selection"), labeled(&app, "Import…")] {

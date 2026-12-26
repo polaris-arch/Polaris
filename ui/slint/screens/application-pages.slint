@@ -61,7 +61,7 @@ export component Action inherits Rectangle {
         color: !root.enabled ? root.ink.fg-faint : root.filled && !pointer.pressed ? root.ink.on-flow :
             root.primary ? root.ink.flow : root.ink.fg;
         font-size: (root.disclosure ? 15px : 13px) * root.text-scale;
-        font-weight: root.filled || root.primary ? 620 : 520;
+        font-weight: root.as-tab && Popovers.mobile ? 580 : root.filled || root.primary ? 620 : 520;
     }
     pointer := TouchArea {
         enabled: root.enabled;
@@ -108,6 +108,60 @@ export component WrappingSettingsAction inherits Action {
         horizontal-alignment: center;
         accessible-role: none;
     }
+}
+
+// Keep the action group together when a long translation needs a second row.
+export component ActionNotice inherits SurfaceCard {
+    in property <string> message;
+    in property <length> message-preferred-width: 132px * root.text-scale;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    in property <bool> attention: true;
+    in property <color> accent: root.attention ? root.ink.warn : root.ink.flow;
+    border-color: root.accent;
+    background: root.accent == root.ink.warn ? root.ink.warn-weak :
+        root.accent == root.ink.flow ? root.ink.flow-weak : root.accent.with-alpha(0.09);
+    height: content.preferred-height;
+    vertical-stretch: 0;
+    content := FlexboxLayout {
+        x: 0px;
+        width: root.width;
+        padding-left: root.rtl ? 8px : 12px;
+        padding-right: root.rtl ? 12px : 8px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: SharedDesign.sp-2;
+        flex-direction: root.rtl ? row-reverse : row;
+        alignment: stretch;
+        cross-axis-alignment: center;
+        Text {
+            text: root.message;
+            color: root.ink.fg;
+            font-size: 12px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+            preferred-width: min(root.message-preferred-width, max(0px, root.width - 20px));
+            horizontal-stretch: 1;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+        FlexboxLayout {
+            flex-direction: root.rtl ? row-reverse : row;
+            cross-axis-alignment: center;
+            spacing: 6px;
+            horizontal-stretch: 0;
+            @children
+        }
+    }
+}
+
+export component NoticeAction inherits Action {
+    filled: root.primary;
+    horizontal-label-padding: 9px;
+    min-width: 44px;
+    preferred-width: max(44px, self.label-preferred-width);
+    height: max(Popovers.mobile ? 44px : 30px, 18px * self.text-scale + 10px);
+    elide: true;
 }
 
 export component PageTabs inherits Flickable {

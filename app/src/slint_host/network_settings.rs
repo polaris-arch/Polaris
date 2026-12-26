@@ -2118,8 +2118,10 @@ fn project(
     let preview_explains_linux = state.tun_preview.explains_linux();
     #[cfg(not(desktop))]
     let preview_explains_linux = false;
+    let linux_inbound_notice = platform == Platform::Linux && !preview_explains_linux;
     let inbound = Row {
-        notice: if platform == Platform::Linux && !preview_explains_linux {
+        notice_box: linux_inbound_notice,
+        notice: if linux_inbound_notice {
             text(&["settings", "tun", "inboundLinuxNote"])
         } else {
             requires_tun

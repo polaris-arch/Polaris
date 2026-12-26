@@ -15,7 +15,7 @@ pub(in crate::slint_host) enum NodeListSort {
 
 impl NodeListSort {
     pub(super) const OPTIONS: [Self; 4] =
-        [Self::Default, Self::Name, Self::Latency, Self::Protocol];
+        [Self::Name, Self::Latency, Self::Protocol, Self::Default];
 
     pub(in crate::slint_host) fn from_id(id: &str) -> Option<Self> {
         Self::OPTIONS.into_iter().find(|sort| sort.id() == id)
@@ -33,7 +33,7 @@ impl NodeListSort {
     pub(super) const fn label(self) -> &'static str {
         match self {
             Self::Default => "default",
-            Self::Name => "nameDefault",
+            Self::Name => "name",
             Self::Latency => "latency",
             Self::Protocol => "protocol",
         }

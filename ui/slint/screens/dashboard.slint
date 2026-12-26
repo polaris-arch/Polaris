@@ -3,7 +3,7 @@ export { SettingsPane } from "side-rail.slint";
 import { Palette as NativePalette } from "std-widgets.slint";
 import "../../../assets/branding/space-grotesk/space-grotesk-var.ttf";
 import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
-import { HomeModel, HomeStoppedFault, HomeCard, HomeCurrentExitCard, HomeTrafficTrendCard, TrafficRates, ExitCaption, HomeLayout, HomeDetails, HomeDataCard, HomeExitPicker, HomeNodeControls, HomeHealthNotice, HomeTunnelHealth, MobileHomeLane } from "home-cards.slint";
+import { HomeModel, HomeStoppedFault, HomeCard, HomeCurrentExitCard, HomeTrafficTrendCard, TrafficRates, ExitCaption, HomeLayout, HomeDetails, HomeDataCard, HomeExitPicker, HomeNodeControls, HomeTunnelHealth, MobileHomeLane } from "home-cards.slint";
 import { HomeConnectionFlow, HomeFlow, HomeFlowCopy, HomeFlowHighlight } from "home-flow.slint";
 export { HomeFlow, HomeFlowColumn, HomeFlowCopy, HomeFlowHighlight, HomeFlowLink, HomeFlowNode, HomeFlowRibbon, HomeFlowTone } from "home-flow.slint";
 import { StudyPhase } from "topology/types.slint";
@@ -72,10 +72,11 @@ import { VpnAuthAction, VpnAuthModel, VpnAuthPanel } from "vpn-auth.slint";
 export { VpnAuthAction, VpnAuthField, VpnAuthInputKind, VpnAuthModel } from "vpn-auth.slint";
 import { MobileCredentialEditor, MobileSettingAction, MobileSettingRow, MobileSettingsBack, MobileSettingsPane } from "mobile-system-settings.slint";
 export { MobileCredentialEditor, MobileSettingAction, MobileSettingRow } from "mobile-system-settings.slint";
-import { Action, ViewSwitch, ApplicationCopy, ApplicationLabels, ApplicationMobileNavigation, MobileActionPanel, ApplicationPage, ApplicationViewport,
+import { Action, ActionNotice, NoticeAction, ViewSwitch, ApplicationCopy, ApplicationLabels, ApplicationMobileNavigation, MobileActionPanel, ApplicationPage, ApplicationViewport,
     PageTab, PageTabs, SavedSwitch, ChromeBox, ConnectionAction, DnsWorkspace, HomeActions, LogTextHighlight, MobileNavigation, NodeScope, PageData, PageRows, PageStatus, RoutingAppBadge, RoutingCopy, RoutingLabels, RoutingPages, RoutingSection, RoutingText } from "application-pages.slint";
 export { LogTextHighlight } from "application-pages.slint";
-import { NodeFilters, NodeGrid, NodeListLabels, NodeListTools, NodeBatchCheck, NodeBatchView, NodePageFocus, NodeRowView, NodeSubscriptionSummary, NodesPane } from "nodes/nodes.slint";
+import { SearchField } from "../design-system/controls.slint";
+import { NodeToolButton, NodeFilters, NodeGrid, NodeListLabels, NodeListTools, NodeBatchCheck, NodeBatchView, NodePageFocus, NodeRowView, NodeSubscriptionSummary, NodesPane } from "nodes/nodes.slint";
 import { IosVpnRecovery, IosVpnRecoveryAction, LocalNetworkNotice } from "home-cards.slint";
 export { IosVpnRecovery, IosVpnRecoveryAction, LocalNetworkNotice } from "home-cards.slint";
 export { ApplicationPage, ApplicationViewport, ChromeBox, ConnectionAction, DnsWorkspace, HomeActions, MobileDock, MobileNavigation, NodeScope,
@@ -83,6 +84,11 @@ export { ApplicationPage, ApplicationViewport, ChromeBox, ConnectionAction, DnsW
 export { NodeListLabels, NodeBatchCheck, NodeBatchView, NodeRowView, NodeSubscriptionSummary } from "nodes/nodes.slint";
 export { AppearanceModel, AppearanceTheme } from "appearance.slint";
 export { HomeModel, HomeStoppedFault, HomeCard, HomeLaneView, HomeLayout, HomeDetails, HomeServiceBadge, ServiceTone, HomeDohNotice, HomeAnalysisCopy, HomeNodeControls } from "home-cards.slint";
+
+component NodeQuickAction inherits NodeToolButton {
+    height: max(44px, self.text-scale * 32px);
+    dark: root.ink.bg == SharedDesign.dark.bg;
+}
 
 component QuickAction inherits Action {
     height: max(44px, self.text-scale * 32px);
@@ -120,8 +126,14 @@ component MobileSettingsCatalogue inherits Flickable {
         height: list.preferred-height;
         list := VerticalLayout {
             padding: SharedDesign.sp-2;
-            if root.update.available-title != "": VerticalLayout {
+            if root.update.available-title != "": FlexboxLayout {
+                alignment: stretch;
+                flex-direction: root.rtl ? row-reverse : row;
+                cross-axis-alignment: center;
+                spacing: 4px;
                 Action {
+                    preferred-width: min(self.label-preferred-width + 16px, parent.width);
+                    horizontal-stretch: 1;
                     label: root.update.available-title;
                     ink: root.ink;
                     disclosure: true;
@@ -132,7 +144,7 @@ component MobileSettingsCatalogue inherits Flickable {
                     height: max(44px, 34px * root.text-scale);
                     activated => { root.selected(SettingsPane.update); }
                 }
-                Action {
+                NoticeAction {
                     label: root.update.dismiss-label;
                     ink: root.ink;
                     enabled: root.enabled;
@@ -173,99 +185,23 @@ component MobileSettingsCatalogue inherits Flickable {
     }
 }
 
-component PendingActions inherits HorizontalLayout {
+component PendingBanner inherits ActionNotice {
     in property <Labels> labels;
-    in property <Palette> ink;
-    in property <bool> rtl;
-    in property <string> review;
-    in property <bool> mobile;
-    in property <float> text-scale: 1;
-    callback apply;
-    callback reset;
-    in property <bool> can-apply;
-    in property <bool> can-reset;
-    spacing: SharedDesign.sp-2;
-    alignment: root.rtl ? start : end;
-    if !root.mobile && root.can-apply && root.rtl: Action { ink: root.ink; label: root.labels.apply; primary: true; activated => { root.apply(); } }
-    if !root.mobile && root.can-reset: Action { ink: root.ink; label: root.review == "" ? root.labels.reset : root.review; activated => { root.reset(); } }
-    if !root.mobile && root.can-apply && !root.rtl: Action { ink: root.ink; label: root.labels.apply; primary: true; activated => { root.apply(); } }
-    for is-primary in (!root.mobile ? [] : root.can-apply && root.can-reset ? [root.rtl, !root.rtl] :
-        root.can-apply ? [true] : root.can-reset ? [false] : []): Action {
-        ink: root.ink;
-        label: is-primary ? root.labels.apply : (root.review == "" ? root.labels.reset : root.review);
-        primary: is-primary;
-        text-scale: root.text-scale;
-        elide: true;
-        horizontal-stretch: 1;
-        height: max(44px, 18px * root.text-scale + 16px);
-        activated => { if is-primary { root.apply(); } else { root.reset(); } }
-    }
-}
-
-component PendingBanner inherits Rectangle {
-    in property <Labels> labels;
-    in property <Palette> ink;
-    in property <bool> compact;
-    in property <bool> rtl;
     in property <bool> can-apply;
     in property <bool> can-reset;
     in property <string> review;
-    in property <string> pending-title;
-    private property <bool> has-pending-actions: root.can-apply || root.can-reset;
     callback apply-requested;
     callback reset-requested;
-    height: root.compact ? 78px : 52px;
-    border-radius: SharedDesign.r-lg;
-    border-width: 1px;
-    border-color: root.ink.line;
-    background: root.ink.warn-weak;
-    if !root.compact: HorizontalLayout {
-        padding: SharedDesign.sp-3;
-        spacing: SharedDesign.sp-3;
-        if root.has-pending-actions && root.rtl: PendingActions {
-            labels: root.labels; ink: root.ink; rtl: true;
-            can-apply: root.can-apply;
-            can-reset: root.can-reset;
-            review: root.review;
-            apply => { root.apply-requested(); }
-            reset => { root.reset-requested(); }
-        }
-        Text {
-            horizontal-stretch: 1;
-            text: root.pending-title;
-            accessible-role: text;
-            accessible-label: self.text;
-            horizontal-alignment: root.rtl ? right : left;
-            vertical-alignment: center;
-            color: root.ink.warn; font-size: 13px; overflow: elide;
-        }
-        if root.has-pending-actions && !root.rtl: PendingActions {
-            labels: root.labels; ink: root.ink;
-            can-apply: root.can-apply;
-            can-reset: root.can-reset;
-            review: root.review;
-            apply => { root.apply-requested(); }
-            reset => { root.reset-requested(); }
-        }
+    if root.can-reset: NoticeAction {
+        ink: root.ink; text-scale: root.text-scale;
+        label: root.review == "" ? root.labels.reset : root.review;
+        activated => { root.reset-requested(); }
     }
-    if root.compact: VerticalLayout {
-        padding: SharedDesign.sp-2;
-        spacing: 4px;
-        Text {
-            text: root.pending-title;
-            accessible-role: text;
-            accessible-label: self.text;
-            horizontal-alignment: root.rtl ? right : left;
-            color: root.ink.warn; font-size: 13px; wrap: word-wrap;
-        }
-        if root.has-pending-actions: PendingActions {
-            labels: root.labels; ink: root.ink; rtl: root.rtl;
-            can-apply: root.can-apply;
-            can-reset: root.can-reset;
-            review: root.review;
-            apply => { root.apply-requested(); }
-            reset => { root.reset-requested(); }
-        }
+    if root.can-apply: NoticeAction {
+        ink: root.ink; text-scale: root.text-scale;
+        label: root.labels.apply;
+        primary: true;
+        activated => { root.apply-requested(); }
     }
 }
 
@@ -725,8 +661,7 @@ export component Dashboard inherits Window {
         if root.page != ApplicationPage.settings { root.backup-settings-open = false; }
         if root.page != ApplicationPage.nodes {
             root.home-mesh-id = "";
-            root.node-search-open = false;
-            root.node-tools-open = false;
+            if root.node-search-open { root.dismiss-node-search(); }
         }
         if root.page != ApplicationPage.nodes && root.node-editor-model.open {
             root.node-editor-requested(NodeEditorAction.discard, "", "");
@@ -750,7 +685,8 @@ export component Dashboard inherits Window {
         // Let the system background the locked task without navigating under the cover.
         if root.privacy-covered { return false; }
         if root.quick-actions-open {
-            root.quick-actions-open = false;
+            if root.node-search-open { root.dismiss-node-search(); }
+            else { root.quick-actions-open = false; }
             return true;
         }
         if root.vpn-auth-open {
@@ -794,16 +730,7 @@ export component Dashboard inherits Window {
             root.node-editor-requested(NodeEditorAction.batch-close, "", "");
             return true;
         }
-        if root.viewport.mobile && root.page == ApplicationPage.nodes {
-            if root.node-search-open || root.node-search != "" {
-                root.dismiss-node-search();
-                return true;
-            }
-            if root.node-tools-open {
-                root.node-tools-open = false;
-                return true;
-            }
-        }
+
         if root.backup-settings-open {
             if !root.backup-data.busy {
                 if root.viewport.mobile && root.backup-data.preview { root.backup-requested(BackupAction.cancel); }
@@ -878,7 +805,9 @@ export component Dashboard inherits Window {
     in property <ChromeBox> mobile-keyboard-occlusion;
     in property <MobileNavigation> mobile-navigation;
     private property <length> dock-underlay: root.mobile-navigation.bottom-fade.h > 0px &&
-        root.pending-height == 0px ? root.mobile-navigation.normal.dock.h : 0px;
+        root.pending-height == 0px &&
+        abs(root.page-bottom - root.mobile-navigation.normal.dock.y) < 1px
+        ? root.mobile-navigation.normal.dock.h : 0px;
     // A closed mesh editor keeps its last model until the next open.
     private property <bool> node-edit-active: root.page == ApplicationPage.nodes &&
         (root.node-editor-model.open || (root.mesh-editor-open && root.mesh-model.form-open) ||
@@ -891,16 +820,15 @@ export component Dashboard inherits Window {
             !root.activity-paging.confirmation) &&
         (!root.backup-settings-open || !(root.backup-data.preview || root.backup-data.busy));
 
-    // Only an app-owned launcher may take controls out of the page. In a
-    // constrained pane or with the IME up, keep the same actions inline.
+    // Pages without a launcher retain their inline controls until a panel opens.
     private property <bool> launcher-available: root.viewport.mobile && root.mobile-navigation.mounted &&
         root.mobile-navigation.launcher.w > 0px && !root.pending-visible && !root.pending-model.open &&
         !root.builtin-repair-prompt.open && !root.vpn-auth-open && !root.privacy-covered;
     private property <bool> quick-home: root.launcher-available && root.mobile-home && root.traffic-mode.available &&
         !root.home-picker-open && root.home-breakdown-lane < 0 && root.home-rule-lane < 0;
-    private property <bool> quick-nodes: root.launcher-available && root.page == ApplicationPage.nodes &&
-        !root.node-editor-model.open && !root.mesh-editor-open && !root.subscription-editor-open &&
-        !root.taildrop-open && !root.node-identity-conflicted && !root.node-batch.active &&
+    // The IME can unmount the dock while its panel still owns the focused field.
+    private property <bool> quick-nodes: root.can-open-node-tools &&
+        (root.launcher-available || root.quick-actions-open) &&
         (root.node-search-enabled || root.node-add-label != "" || root.node-list-tools.sorts.ids.length > 0 ||
             root.all-nodes-test-label != "" ||
             root.node-subscriptions-label != "" || root.node-measure-visible-label != "" ||
@@ -944,6 +872,9 @@ export component Dashboard inherits Window {
         (!root.backup-settings-open || (!root.backup-data.preview && !root.backup-data.busy));
     private property <bool> quick-actions: root.quick-home || root.quick-nodes || root.quick-routing || root.quick-activity || root.desktop-application-actions;
     private property <bool> quick-actions-open;
+    changed quick-actions-open => {
+        if !root.quick-actions-open && root.node-search-open { root.dismiss-node-search(); }
+    }
     changed quick-actions => { if !root.quick-actions { root.quick-actions-open = false; } }
 
     in property <HomeDetails> home-details;
@@ -1152,18 +1083,16 @@ export component Dashboard inherits Window {
     in property <bool> node-search-enabled;
     in property <bool> external-node-tools;
     private property <bool> node-search-open;
-    private property <bool> node-tools-open;
-    private property <int> node-search-focus-request;
     private property <bool> can-open-node-tools: root.viewport.mobile && root.page == ApplicationPage.nodes &&
+        !root.node-batch.active && !root.builtin-repair-prompt.open &&
         !root.privacy-covered && !root.pending-model.open && !root.vpn-auth-open &&
         !root.node-editor-model.open && !root.mesh-editor-open && !root.subscription-editor-open &&
         !root.taildrop-open && !root.node-identity-conflicted;
 
     public function open-node-search() -> bool {
         if !root.can-open-node-tools || !root.node-search-enabled { return false; }
-        root.quick-actions-open = false;
+        root.quick-actions-open = true;
         root.node-search-open = true;
-        root.node-search-focus-request += 1;
         return true;
     }
 
@@ -1175,7 +1104,7 @@ export component Dashboard inherits Window {
     public function open-node-tools() -> bool {
         if !root.can-open-node-tools || !root.external-node-tools ||
             root.node-status != PageStatus.ready { return false; }
-        root.node-tools-open = true;
+        root.quick-actions-open = true;
         return true;
     }
     in property <bool> node-select-enabled;
@@ -1304,10 +1233,11 @@ export component Dashboard inherits Window {
     }
     in property <ChromeBox> network-card-pane;
     in property <bool> external-network-card-actions;
-    out property <bool> network-scene-card-open: root.viewport.mobile && root.page == ApplicationPage.routing &&
+    private property <bool> editing-mobile-scene: root.viewport.mobile && root.page == ApplicationPage.routing &&
         root.routing-section == RoutingSection.networks && root.routing-entity-open &&
         root.routing-entity-draft.kind == RoutingEntityKind.network &&
-        !root.routing-rule-draft.open && !root.routing-picker-open && !root.privacy-covered &&
+        !root.routing-rule-draft.open && !root.routing-picker-open && !root.privacy-covered;
+    out property <bool> network-scene-card-open: root.editing-mobile-scene &&
         root.network-card-body.w > 2 * SharedDesign.sp-3 &&
         root.network-card-body.h > 2 * SharedDesign.sp-3;
     out property <bool> network-scene-card-command: root.network-scene-card-open &&
@@ -1742,7 +1672,6 @@ export component Dashboard inherits Window {
         root.routing-traffic-visible ||
         root.page == ApplicationPage.settings || root.about-open ||
         root.mobile-update-visible || (root.desktop-settings-available && root.page == ApplicationPage.update);
-    private property <bool> has-pending-actions: root.has-staged || root.home-actions.can-apply || root.home-actions.can-reset;
     private property <length> page-left: root.rtl ? root.viewport.inset-end : root.viewport.inset-start;
     private property <length> page-top: root.viewport.inset-top;
     private property <length> page-right: root.width - (root.rtl ? root.viewport.inset-start : root.viewport.inset-end);
@@ -1772,7 +1701,7 @@ export component Dashboard inherits Window {
         min(root.settings-content-width * 0.25, 256px * max(1, root.viewport.text-scale));
     private property <length> settings-detail-inset:
         root.mobile-settings-split ? root.settings-catalogue-width + SharedDesign.sp-6 : 0px;
-    private property <length> pending-preferred-height: min(pending-footer-layout.preferred-height,
+    private property <length> pending-preferred-height: min(pending-footer-layout.height,
         max(0px, (root.page-bottom - root.page-top) / 2));
     private property <bool> keyboard-over-page: root.mobile-keyboard-occlusion.w > 0px &&
         root.mobile-keyboard-occlusion.h > 0px &&
@@ -1785,11 +1714,15 @@ export component Dashboard inherits Window {
         root.mobile-keyboard-occlusion.y + root.mobile-keyboard-occlusion.h > root.page-bottom - root.pending-preferred-height
         ? root.keyboard-top : root.page-bottom;
     private property <length> pending-height: root.viewport.mobile && !root.privacy-covered &&
-        root.pending-visible && root.page-width > 0px ?
+        root.pending-visible && !root.editing-mobile-scene && root.page-width > 0px ?
         min(root.pending-preferred-height, max(0px, root.pending-bottom - root.page-top) / 2) : 0px;
     private property <length> pending-top: root.pending-bottom - root.pending-height;
     private property <ChromeBox> page-dialog-pane: root.unobscured-dialog-pane({
         x: root.page-left, y: root.page-top, w: root.page-width, h: root.page-bottom - root.page-top,
+    });
+    private property <ChromeBox> node-panel-pane: root.unobscured-dialog-pane({
+        x: root.page-left, y: root.page-top, w: root.page-width,
+        h: max(0px, (root.pending-height > 0px ? root.pending-top : root.page-bottom) - root.page-top),
     });
     private property <ChromeBox> option-pane: root.mobile-settings-split ?
         root.workspace-pane(root.page-dialog-pane) : root.page-dialog-pane;
@@ -2003,8 +1936,7 @@ export component Dashboard inherits Window {
                         + ((root.routing-dns-rules-visible || root.routing-traffic-visible) &&
                             root.active-rule-page.status == PageStatus.ready && root.active-rule-page.rows.length == 0 ?
                             max(0px, root.routing-inbox-empty-height - 126px) : 0px)
-                        + (root.routing-traffic-visible ? root.routing-region-height + SharedDesign.sp-3 : 0px)
-                        + (root.pending-visible ? (root.compact ? 78px : 52px) + SharedDesign.sp-3 : 0px);
+                        + (root.routing-traffic-visible ? root.routing-region-height + SharedDesign.sp-3 : 0px);
                 content-width: self.width;
                 content-height: root.content-scrolls ? max(self.height, self.content-minimum + self.underlay) : self.height;
                 interactive: root.content-scrolls && self.height < self.content-height;
@@ -2059,17 +1991,13 @@ export component Dashboard inherits Window {
                     }
                     if root.viewport.mobile && root.page == ApplicationPage.nodes && !root.taildrop-open && !root.mesh-editor-open &&
                         !root.subscription-editor-open &&
-                        root.ts-exit-warning-id != "" && !root.privacy-covered: VerticalLayout {
-                        spacing: SharedDesign.sp-2;
-                        Text {
-                            text: root.ts-exit-warning-message;
-                            color: root.ink.warn;
-                            wrap: word-wrap;
-                            font-size: 13px * max(1, root.viewport.text-scale);
-                            horizontal-alignment: root.rtl ? right : left;
-                        }
-                        Action {
-                            label: root.ts-exit-warning-action; ink: root.ink; elide: true;
+                        root.ts-exit-warning-id != "" && !root.privacy-covered: ActionNotice {
+                        message: root.ts-exit-warning-message;
+                        ink: root.ink; rtl: root.rtl;
+                        text-scale: max(1, root.viewport.text-scale);
+                        if root.ts-exit-warning-action != "": NoticeAction {
+                            label: root.ts-exit-warning-action;
+                            ink: root.ink;
                             text-scale: max(1, root.viewport.text-scale);
                             activated => {
                                 root.mesh-action(MeshAction.open-ts-warning, root.ts-exit-warning-id, root.mesh-draft);
@@ -2155,12 +2083,7 @@ export component Dashboard inherits Window {
                         search: root.node-search;
                         search-label: root.node-search-enabled && !root.node-identity-conflicted ? root.copy.search : "";
                         external-tools: root.external-node-tools;
-                        mobile-search-open: root.node-search-open;
-                        mobile-tools-open: root.node-tools-open;
-                        search-focus-request: root.node-search-focus-request;
                         open-search => { root.open-node-search(); }
-                        close-search => { root.dismiss-node-search(); }
-                        close-tools => { root.node-tools-open = false; }
                         tools: root.node-list-tools;
                         can-locate: root.node-locate-id != "";
                         reveal-index <=> root.node-reveal-index;
@@ -2196,7 +2119,6 @@ export component Dashboard inherits Window {
                             text: root.page-label(root.page);
                             color: root.ink.fg;
                             font-size: 23px * max(1, root.viewport.text-scale);
-                            font-family: SharedDesign.display-font;
                             font-weight: root.viewport.mobile ? 600 : 640;
                             height: self.preferred-height;
                             horizontal-alignment: root.rtl ? right : left;
@@ -2702,28 +2624,17 @@ export component Dashboard inherits Window {
                                         }
                                     }
                                 }
-                                if root.subscription-settings.available && (root.viewport.mobile || root.routing-resource-policy-open): VerticalLayout {
-                                    spacing: SharedDesign.sp-2;
-                                    FormLabel {
-                                        text: root.subscription-settings.rule-status;
+                                if root.subscription-settings.available && (root.viewport.mobile || root.routing-resource-policy-open): ActionNotice {
+                                    message: root.subscription-settings.rule-status;
+                                    ink: root.ink; rtl: root.rtl;
+                                    text-scale: max(1, root.viewport.text-scale);
+                                    attention: false;
+                                    NoticeAction {
+                                        label: root.routing-resource-settings-label;
                                         ink: root.ink;
-                                        rtl: root.rtl;
                                         text-scale: max(1, root.viewport.text-scale);
-                                        accessible-role: text;
-                                        accessible-label: self.text;
-                                    }
-                                    HorizontalLayout {
-                                        alignment: root.rtl ? end : start;
-                                        Action {
-                                            label: root.routing-resource-settings-label;
-                                            ink: root.ink;
-                                            elide: true;
-                                            preferred-width: self.label-preferred-width;
-                                            horizontal-stretch: 0;
-                                            text-scale: max(1, root.viewport.text-scale);
-                                            enabled: root.settings-available;
-                                            activated => { root.page = ApplicationPage.update; }
-                                        }
+                                        enabled: root.settings-available;
+                                        activated => { root.page = ApplicationPage.update; }
                                     }
                                 }
                             }
@@ -3060,7 +2971,6 @@ export component Dashboard inherits Window {
                                     root.network-settings-open ? root.copy.settings-network : root.labels.display;
                                 color: root.ink.fg;
                                 font-size: 23px * max(1, root.viewport.text-scale);
-                                font-family: SharedDesign.display-font;
                                 font-weight: root.viewport.mobile ? 600 : 640;
                                 min-width: 0px;
                                 overflow: root.viewport.mobile ? clip : elide;
@@ -3417,7 +3327,6 @@ export component Dashboard inherits Window {
                                 }
                                 Text {
                                     text: root.labels.home; color: root.ink.fg; font-size: 23px;
-                                    font-family: SharedDesign.display-font;
                                     font-weight: root.viewport.mobile ? 600 : 640;
                                     vertical-alignment: center;
                                     horizontal-alignment: root.rtl ? right : left;
@@ -3541,24 +3450,19 @@ export component Dashboard inherits Window {
                                 }
                             }
                             if root.home-context-active && root.home.phase == 3 &&
-                                root.ts-exit-warning-id != "": VerticalLayout {
-                                spacing: SharedDesign.sp-2;
-                                HomeTunnelHealth {
-                                    text: root.ts-exit-warning-message;
+                                root.ts-exit-warning-id != "": ActionNotice {
+                                message: root.ts-exit-warning-message;
+                                ink: root.ink;
+                                rtl: root.rtl;
+                                text-scale: max(1, root.viewport.text-scale);
+                                if root.ts-exit-warning-action != "": NoticeAction {
+                                    label: root.ts-exit-warning-action;
                                     ink: root.ink;
-                                    rtl: root.rtl;
                                     text-scale: max(1, root.viewport.text-scale);
-                                }
-                                if root.ts-exit-warning-action != "": HorizontalLayout {
-                                    alignment: root.rtl ? end : start;
-                                    Action {
-                                        label: root.ts-exit-warning-action; ink: root.ink; elide: true;
-                                        text-scale: max(1, root.viewport.text-scale);
-                                        activated => {
-                                            root.mesh-action(MeshAction.open-ts-warning, root.ts-exit-warning-id, root.mesh-draft);
-                                            if root.reveal-mesh-node(root.ts-exit-warning-id) {
-                                                root.home-mesh-id = root.mesh-draft.id;
-                                            }
+                                    activated => {
+                                        root.mesh-action(MeshAction.open-ts-warning, root.ts-exit-warning-id, root.mesh-draft);
+                                        if root.reveal-mesh-node(root.ts-exit-warning-id) {
+                                            root.home-mesh-id = root.mesh-draft.id;
                                         }
                                     }
                                 }
@@ -3569,29 +3473,31 @@ export component Dashboard inherits Window {
                                 rtl: root.rtl;
                                 text-scale: max(1, root.viewport.text-scale);
                             }
-                            if root.home.phase == 3 && !root.home.waiting-for-network && root.desktop-proxy-warning != "": HomeHealthNotice {
+                            if root.home.phase == 3 && !root.home.waiting-for-network && root.desktop-proxy-warning-hint != "": ActionNotice {
                                 ink: root.ink;
                                 rtl: root.rtl;
                                 text-scale: max(1, root.viewport.text-scale);
-                                title: root.desktop-proxy-warning;
-                                hint: root.desktop-proxy-warning-hint;
+                                message: root.desktop-proxy-warning-hint;
                             }
-                            if root.home.phase == 3 && !root.home.waiting-for-network && root.home-details.doh-notice.title != "": HomeHealthNotice {
+                            if root.home.phase == 3 && !root.home.waiting-for-network && root.home-details.doh-notice.title != "": ActionNotice {
                                 ink: root.ink;
                                 rtl: root.rtl;
                                 text-scale: max(1, root.viewport.text-scale);
-                                title: root.home-details.doh-notice.title;
-                                hint: root.home-details.doh-notice.hint;
-                                action-label: root.home-details.doh-notice.action;
-                                attention: self.action-label != "";
-                                activated => { root.open-home-setting(SettingsPane.dns); }
+                                message: root.home-details.doh-notice.title + " " + root.home-details.doh-notice.hint;
+                                attention: root.home-details.doh-notice.action != "";
+                                if root.home-details.doh-notice.action != "": NoticeAction {
+                                    label: root.home-details.doh-notice.action;
+                                    ink: root.ink;
+                                    text-scale: max(1, root.viewport.text-scale);
+                                    activated => { root.open-home-setting(SettingsPane.dns); }
+                                }
                             }
                             if root.pending-visible: PendingBanner {
-                                ink: root.ink; labels: root.labels; compact: root.compact; rtl: root.rtl;
+                                ink: root.ink; labels: root.labels; rtl: root.rtl; text-scale: max(1, root.viewport.text-scale);
                                 can-apply: !root.has-staged && root.home-actions.can-apply;
                                 can-reset: root.has-staged || root.home-actions.can-reset;
                                 review: root.pending-model.review;
-                                pending-title: root.pending-title;
+                                message: root.pending-title;
                                 apply-requested => { root.apply-requested(); }
                                 reset-requested => { root.reset-requested(); }
                             }
@@ -3686,11 +3592,11 @@ export component Dashboard inherits Window {
             }
         }
         if !root.viewport.mobile && root.page != ApplicationPage.home && root.pending-visible: PendingBanner {
-            ink: root.ink; labels: root.labels; compact: root.compact; rtl: root.rtl;
+            ink: root.ink; labels: root.labels; rtl: root.rtl; text-scale: max(1, root.viewport.text-scale);
             can-apply: !root.has-staged && root.home-actions.can-apply;
             can-reset: root.has-staged || root.home-actions.can-reset;
             review: root.pending-model.review;
-            pending-title: root.pending-title;
+            message: root.pending-title;
             apply-requested => { root.apply-requested(); }
             reset-requested => { root.reset-requested(); }
         }
@@ -3947,49 +3853,32 @@ export component Dashboard inherits Window {
     }
     // The host supplies the safe page. The pending controls reserve space
     // in that page and use the same receipt in either mobile host.
-    mobile-pending-footer := Rectangle {
-        visible: root.pending-height > 0px && !root.network-scene-card-open;
+    mobile-pending-footer := Flickable {
+        visible: root.pending-height > 0px;
         x: root.page-left;
         y: root.pending-top;
         width: root.page-width;
         height: root.pending-height;
-        border-radius: SharedDesign.r-lg;
-        border-width: 1px;
-        border-color: root.ink.line;
-        background: root.ink.warn-weak;
-        Flickable {
-            content-width: self.width;
-            content-height: max(self.height, pending-footer-layout.preferred-height);
-            interactive: self.content-height > self.height;
-            pending-footer-layout := VerticalLayout {
-                width: parent.width;
-                padding: SharedDesign.sp-2;
-                spacing: SharedDesign.sp-2;
-                Text {
-                    text: root.pending-title;
-                    color: root.ink.warn;
-                    font-size: 13px * max(1, root.viewport.text-scale);
-                    horizontal-alignment: root.rtl ? right : left;
-                    wrap: word-wrap;
-                    accessible-role: text;
-                    accessible-label: self.text;
-                }
-                if root.has-pending-actions: PendingActions {
-                    labels: root.labels;
-                    ink: root.ink;
-                    rtl: root.rtl;
-                    mobile: true;
-                    text-scale: max(1, root.viewport.text-scale);
-                    can-apply: !root.has-staged && root.home-actions.can-apply;
-                    can-reset: root.has-staged || root.home-actions.can-reset;
-                    review: root.pending-model.review;
-                    apply => { root.apply-requested(); }
-                    reset => { root.reset-requested(); }
-                }
-            }
+        content-width: self.width;
+        content-height: max(self.height, pending-footer-layout.height);
+        interactive: self.content-height > self.height;
+        pending-footer-layout := PendingBanner {
+            width: parent.width;
+            ink: root.ink; labels: root.labels; rtl: root.rtl;
+            text-scale: max(1, root.viewport.text-scale);
+            message: root.pending-title;
+            can-apply: !root.has-staged && root.home-actions.can-apply;
+            can-reset: root.has-staged || root.home-actions.can-reset;
+            review: root.pending-model.review;
+            apply-requested => { root.apply-requested(); }
+            reset-requested => { root.reset-requested(); }
         }
     }
-    if root.dock-underlay > 0px && !root.privacy-covered: Rectangle {
+    // Paint only when the visible scrollport extends underneath the dock.
+    if root.dock-underlay > 0px && !root.privacy-covered &&
+        (root.mobile-home ? root.mobile-home-layout.ready &&
+            root.home-breakdown-lane < 0 && root.home-rule-lane < 0 :
+            workspace.visible && workspace.underlay > 0px): Rectangle {
         private property <ChromeBox> fade: root.mobile-navigation.bottom-fade;
         x: fade.x; y: fade.y; width: fade.w; height: fade.h;
         background: @linear-gradient(180deg, transparent, root.ink.bg.with-alpha(0.76));
@@ -4229,6 +4118,13 @@ export component Dashboard inherits Window {
             launcher: root.desktop-action-anchor,
             bounds: root.desktop-action-area,
             compact: { dock: { y: root.desktop-action-anchor.y } },
+        } : root.quick-nodes && !root.launcher-available ? {
+            bounds: root.node-panel-pane,
+            launcher: {
+                x: root.node-panel-pane.x + (root.rtl ? 0px : root.node-panel-pane.w),
+                y: root.node-panel-pane.y + root.node-panel-pane.h,
+            },
+            compact: { dock: { y: root.node-panel-pane.y + root.node-panel-pane.h } },
         } : root.mobile-navigation;
         ink: root.ink;
         label: root.page-label(root.page);
@@ -4254,64 +4150,128 @@ export component Dashboard inherits Window {
                 root.select-traffic-mode(mode);
             }
         }
-        if root.quick-nodes: VerticalLayout {
-            spacing: SharedDesign.sp-2;
+        if root.quick-nodes: node-actions := VerticalLayout {
+            spacing: 4px;
+            private property <length> tile-width: max(0px, (self.width - 4px) / 2);
             FlexboxLayout {
                 flex-direction: root.rtl ? row-reverse : row;
-                alignment: stretch;
-                spacing: SharedDesign.sp-2;
-                if root.node-add-label != "": QuickAction {
-                    preferred-width: max(86px, self.label-preferred-width);
-                    horizontal-stretch: 1;
+                alignment: start;
+                spacing: 4px;
+                if root.node-add-label != "": NodeQuickAction {
+                    width: node-actions.tile-width;
                     ink: root.ink;
+                    rtl: root.rtl;
                     text-scale: quick-panel.scale;
-                    label: root.node-add-label;
+                    title: root.node-add-label;
+                    glyph: add;
                     activated => {
                         root.quick-actions-open = false;
                         root.remember-node-trigger(NodePageFocus.none, "");
                         root.node-editor-requested(NodeEditorAction.add, "", "");
                     }
                 }
-                if root.node-search-enabled: QuickAction {
-                    preferred-width: max(86px, self.label-preferred-width);
-                    horizontal-stretch: 1;
+                if root.node-search-enabled: NodeQuickAction {
+                    width: node-actions.tile-width;
                     ink: root.ink;
+                    rtl: root.rtl;
                     text-scale: quick-panel.scale;
-                    label: root.copy.search;
-                    activated => { root.open-node-search(); }
+                    title: root.copy.search;
+                    accessible-label: root.node-search-open ? root.node-list-labels.close-search : root.copy.search;
+                    highlighted: root.node-search-open;
+                    glyph: root.node-search-open ? close : search;
+                    accessible-expanded: root.node-search-open;
+                    activated => { if root.node-search-open { root.dismiss-node-search(); } else { root.open-node-search(); } }
                 }
-                if root.node-subscriptions-label != "": QuickAction {
-                    preferred-width: max(86px, self.label-preferred-width);
-                    horizontal-stretch: 1;
+            }
+            if root.node-search-open: SearchField {
+                ink: root.ink;
+                rtl: root.rtl;
+                text-scale: quick-panel.scale;
+                input-font-size: 16px * self.text-scale;
+                height: max(44px, 25px * self.text-scale);
+                text: root.node-search;
+                placeholder-text: root.copy.search;
+                accessible-label: root.copy.search;
+                init => { self.focus(); }
+                edited(query) => { root.node-search-edited(query); }
+                key-pressed(event) => {
+                    if event.text == Key.Escape { root.dismiss-node-search(); return accept; }
+                    return reject;
+                }
+            }
+            if root.node-list-tools.sorts.ids.length > 0: NodeFilters {
+                ink: root.ink;
+                tools: root.node-list-tools;
+                rtl: root.rtl;
+                sort-requested(id) => { root.quick-actions-open = false; root.node-list-sort-requested(id); }
+                protocol-requested(id) => { root.quick-actions-open = false; root.node-protocol-requested(id); }
+            }
+            FlexboxLayout {
+                flex-direction: root.rtl ? row-reverse : row;
+                alignment: start;
+                spacing: 4px;
+                if root.node-list-tools.labels.locate != "": NodeQuickAction {
+                    width: node-actions.tile-width;
                     ink: root.ink;
+                    rtl: root.rtl;
                     text-scale: quick-panel.scale;
-                    label: root.node-subscriptions-label;
+                    title: root.node-list-labels.locate;
+                    glyph: locate;
+                    accessible-label: root.node-list-labels.locate-hint;
+                    enabled: root.node-locate-id != "";
+                    activated => { root.quick-actions-open = false; root.node-locate-requested(); }
+                }
+                if root.node-batch-label != "": NodeQuickAction {
+                    width: node-actions.tile-width;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: quick-panel.scale;
+                    title: root.node-batch-label;
+                    glyph: batch;
+                    activated => { root.quick-actions-open = false; root.node-editor-requested(NodeEditorAction.batch-open, "", ""); }
+                }
+                if root.home-node-controls.measure-group-label != "": NodeQuickAction {
+                    width: node-actions.tile-width;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: quick-panel.scale;
+                    title: root.home-node-controls.measure-group-label;
+                    glyph: speed;
+                    enabled: root.node-measure-enabled;
+                    activated => { root.quick-actions-open = false; root.measure-node-group-requested(root.node-scope); }
+                }
+                if root.all-nodes-test-label != "": NodeQuickAction {
+                    width: node-actions.tile-width;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: quick-panel.scale;
+                    title: root.all-nodes-test-label;
+                    glyph: root.home-node-controls.stoppable-run != "" ? stop : speed;
+                    enabled: root.all-nodes-test-enabled;
+                    activated => { root.quick-actions-open = false; root.measure-all-nodes-requested(); }
+                }
+                if root.node-measure-visible-label != "": NodeQuickAction {
+                    width: node-actions.tile-width;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: quick-panel.scale;
+                    title: root.node-measure-visible-label;
+                    glyph: speed;
+                    enabled: root.node-measure-enabled;
+                    activated => { root.quick-actions-open = false; root.measure-visible-nodes-requested(); }
+                }
+                if root.node-subscriptions-label != "": NodeQuickAction {
+                    width: node-actions.tile-width;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: quick-panel.scale;
+                    title: root.node-subscriptions-label;
+                    glyph: feed;
                     activated => {
                         root.quick-actions-open = false;
                         root.remember-node-trigger(NodePageFocus.none, "");
                         root.subscription-action(SubscriptionAction.open, "", root.subscription-draft, -1);
                     }
-                }
-                if root.node-batch-label != "": QuickAction {
-                    preferred-width: max(86px, self.label-preferred-width);
-                    horizontal-stretch: 1;
-                    ink: root.ink;
-                    text-scale: quick-panel.scale;
-                    label: root.node-batch-label;
-                    activated => {
-                        root.quick-actions-open = false;
-                        root.node-editor-requested(NodeEditorAction.batch-open, "", "");
-                    }
-                }
-                if root.node-list-tools.labels.locate != "": QuickAction {
-                    preferred-width: max(86px, self.label-preferred-width);
-                    horizontal-stretch: 1;
-                    ink: root.ink;
-                    text-scale: quick-panel.scale;
-                    label: root.node-list-labels.locate;
-                    accessible-label: root.node-list-labels.locate-hint;
-                    enabled: root.node-locate-id != "";
-                    activated => { root.quick-actions-open = false; root.node-locate-requested(); }
                 }
             }
             if root.node-list-tools.sorts.ids.length > 0 && root.node-mobile-columns > 1: ViewSwitch {
@@ -4323,43 +4283,6 @@ export component Dashboard inherits Window {
                 list-label: root.node-list-labels.list;
                 list-mode: root.node-preferred-list;
                 requested(list) => { root.quick-actions-open = false; root.node-view-requested(list); }
-            }
-            if root.node-list-tools.sorts.ids.length > 0: NodeFilters {
-                ink: root.ink;
-                tools: root.node-list-tools;
-                rtl: root.rtl;
-                sort-requested(id) => { root.quick-actions-open = false; root.node-list-sort-requested(id); }
-                protocol-requested(id) => { root.quick-actions-open = false; root.node-protocol-requested(id); }
-            }
-            if root.home-node-controls.measure-group-label != "": QuickAction {
-                ink: root.ink;
-                text-scale: quick-panel.scale;
-                label: root.home-node-controls.measure-group-label;
-                enabled: root.node-measure-enabled;
-                activated => {
-                    root.quick-actions-open = false;
-                    root.measure-node-group-requested(root.node-scope);
-                }
-            }
-            if root.node-measure-visible-label != "": QuickAction {
-                ink: root.ink;
-                text-scale: quick-panel.scale;
-                label: root.node-measure-visible-label;
-                enabled: root.node-measure-enabled;
-                activated => {
-                    root.quick-actions-open = false;
-                    root.measure-visible-nodes-requested();
-                }
-            }
-            if root.all-nodes-test-label != "": QuickAction {
-                ink: root.ink;
-                text-scale: quick-panel.scale;
-                label: root.all-nodes-test-label;
-                enabled: root.all-nodes-test-enabled;
-                activated => {
-                    root.quick-actions-open = false;
-                    root.measure-all-nodes-requested();
-                }
             }
         }
         if root.desktop-application-actions: RoutingApplicationControls {

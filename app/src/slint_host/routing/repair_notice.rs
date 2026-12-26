@@ -108,7 +108,7 @@ impl RepairNotice {
                 confirm_label: if busy {
                     words(lang, "common", "loading")
                 } else {
-                    words(lang, "resources", "resetBuiltin")
+                    words(lang, "resources", "repairBuiltinAction")
                 }
                 .into(),
                 dismiss_label: words(lang, "common", "cancel").into(),

@@ -41,19 +41,22 @@ export component IosUpdateSettings inherits SurfaceCard {
                 wrap: word-wrap;
                 horizontal-alignment: root.rtl ? right : left;
             }
+        }
+        FlexboxLayout {
+            flex-direction: root.rtl ? row-reverse : row;
+            alignment: root.data.feedback == "" ? end : stretch;
+            cross-axis-alignment: center;
+            spacing: SharedDesign.sp-2;
             if root.data.feedback != "": Text {
                 text: root.data.feedback;
                 color: root.ink.warn;
                 font-size: 13px * root.text-scale;
                 wrap: word-wrap;
                 horizontal-alignment: root.rtl ? right : left;
+                width: min(max(0px, root.width - 2 * SharedDesign.sp-3), 128px * root.text-scale);
+                accessible-role: text;
+                accessible-label: self.text;
             }
-        }
-        FlexboxLayout {
-            flex-direction: root.rtl ? row-reverse : row;
-            alignment: end;
-            cross-axis-alignment: center;
-            spacing: SharedDesign.sp-2;
             Rectangle {
                 width: min(parent.width, version.preferred-width + 16px);
                 height: version.preferred-height + 8px;
@@ -76,7 +79,7 @@ export component IosUpdateSettings inherits SurfaceCard {
                 text-scale: root.text-scale;
                 width: min(parent.width, self.label-preferred-width);
                 elide: true;
-                height: max(32px, self.wrapped-label-height + 12px);
+                height: max(root.data.feedback == "" ? 32px : 44px, self.wrapped-label-height + 12px);
                 activated => { root.open-store(); }
             }
         }

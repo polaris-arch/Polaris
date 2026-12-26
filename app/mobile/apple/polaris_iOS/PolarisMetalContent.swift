@@ -473,6 +473,8 @@ final class PolarisMetalContent: UIView {
     private var active = false
     private var epoch: UInt64 = 0
     private var geometry: Geometry?
+    private var geometryWindowFrame = CGRect.zero
+    private var mountedFrameOutcome: UInt8?
     private var postureLayout: PostureLayout = .current
     private var presented = false
     private var accessibleItems: [UInt64: PolarisAccessibleElement] = [:]
@@ -717,8 +719,30 @@ final class PolarisMetalContent: UIView {
         guard !needsRecovery else { return }
         let wanted = sampleGeometry()
         guard wanted != geometry else { return }
+        let previousGeometry = geometry
+        let previousFrame = geometryWindowFrame
+        let wasPresented = presented
         retire()
-        guard let wanted else { return }
+        guard let wanted, let window else { return }
+        let nextFrame = convert(wanted.frame, to: window)
+        let shiftsTop = wasPresented && previousGeometry?.window == wanted.window &&
+            previousGeometry?.scale == wanted.scale && previousFrame.minX == nextFrame.minX &&
+            previousFrame.maxX == nextFrame.maxX && previousFrame.maxY == nextFrame.maxY &&
+            previousFrame.minY != nextFrame.minY
+        // Keep the old drawable at its old position until the replacement uses the new origin.
+        let transactionLayer = shiftsTop ? renderView.layer as? CAMetalLayer : nil
+        let previousTransactionMode = transactionLayer?.presentsWithTransaction
+        if let transactionLayer {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            transactionLayer.presentsWithTransaction = true
+        }
+        defer {
+            if let transactionLayer, let previousTransactionMode {
+                CATransaction.commit()
+                transactionLayer.presentsWithTransaction = previousTransactionMode
+            }
+        }
         // Retire the previous drawable and pointer before publishing a new frame.
         renderView.frame = wanted.frame
         // WGPU takes the Metal layer's contents scale from this view's backing layer.
@@ -741,6 +765,12 @@ final class PolarisMetalContent: UIView {
             return
         }
         geometry = wanted
+        geometryWindowFrame = nextFrame
+        if transactionLayer != nil {
+            updateKeyboardOcclusion()
+            // Let the usual display-link tick handle readiness and UIKit callbacks.
+            mountedFrameOutcome = polaris_ios_surface_frame(attachment, epoch)
+        }
         let target = Clock()
         target.content = self
         let link = CADisplayLink(target: target, selector: #selector(Clock.tick(_:)))
@@ -751,6 +781,7 @@ final class PolarisMetalContent: UIView {
     private func retire() {
         clock?.invalidate()
         clock = nil
+        mountedFrameOutcome = nil
         touchView.cancel()
         if geometry != nil { polaris_ios_surface_retire(attachment, epoch) }
         geometry = nil
@@ -770,7 +801,9 @@ final class PolarisMetalContent: UIView {
             return
         }
         updateKeyboardOcclusion()
-        switch polaris_ios_surface_frame(attachment, epoch) {
+        let outcome = mountedFrameOutcome ?? polaris_ios_surface_frame(attachment, epoch)
+        mountedFrameOutcome = nil
+        switch outcome {
         case 1:
             if !presented {
                 presented = true

@@ -339,7 +339,8 @@ fn project(lang: Lang, evidence: Option<&NodeRouteEvidence>, loading: bool) -> M
     let report = &evidence.bound.report;
     let snapshot = &report.snapshot;
     model.matches_saved_configuration = evidence.same_saved_context;
-    model.status = if snapshot.snapshot_stale {
+    model.stale = snapshot.snapshot_stale;
+    model.status = if model.stale {
         leaf(&copy["scope"], "previous")
     } else if evidence.ready && evidence.same_saved_context {
         leaf(&copy["scope"], "applied")
@@ -360,13 +361,12 @@ fn project(lang: Lang, evidence: Option<&NodeRouteEvidence>, loading: bool) -> M
         || !report.unknown_reasons.is_empty()
         || report.results.len() != snapshot.candidates.len()
     {
-        notes.push(text("incomplete").into());
-        notes.extend(
-            report
-                .unknown_reasons
-                .iter()
-                .map(|reason| leaf(&copy["reason"], reason_key(*reason)).into()),
-        );
+        let mut warning = text("incomplete").to_string();
+        for reason in &report.unknown_reasons {
+            warning.push('\n');
+            warning.push_str(leaf(&copy["reason"], reason_key(*reason)));
+        }
+        model.incomplete = warning.into();
     } else if evidence.ready && snapshot.candidates.is_empty() {
         notes.push(leaf(&copy["summary"], "empty").into());
     }

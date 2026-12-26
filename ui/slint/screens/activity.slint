@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { ComboBox, SearchField } from "../design-system/controls.slint";
-import { Action, PageStatus, PageTab, PageTabs } from "application-pages.slint";
+import { Action, ActionNotice, NoticeAction, PageStatus, PageTab, PageTabs } from "application-pages.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 
@@ -853,44 +853,15 @@ export component ActivityFooter inherits Rectangle {
     }
 }
 
-export component ActivityLogStreamNotice inherits Rectangle {
-    in property <string> message;
+export component ActivityLogStreamNotice inherits ActionNotice {
     in property <string> retry-label;
-    in property <Palette> ink;
-    in property <bool> rtl;
-    in property <float> text-scale: 1;
     callback retry-requested();
-
-    background: root.ink.warn-weak;
-    border-width: 1px;
-    border-color: root.ink.warn;
-    border-radius: SharedDesign.r-sm;
-    vertical-stretch: 0;
-
-    FlexboxLayout {
-        flex-direction: root.rtl ? row-reverse : row;
-        cross-axis-alignment: center;
-        padding: SharedDesign.sp-2;
-        padding-left: SharedDesign.sp-3;
-        padding-right: SharedDesign.sp-3;
-        spacing: SharedDesign.sp-2;
-        Text {
-            text: root.message;
-            color: root.ink.warn;
-            font-size: 12px * root.text-scale;
-            min-width: 0px;
-            horizontal-stretch: 1;
-            horizontal-alignment: root.rtl ? right : left;
-            wrap: word-wrap;
-            accessible-role: text;
-            accessible-label: self.text;
-        }
-        if root.retry-label != "": Action {
-            label: root.retry-label;
-            ink: root.ink;
-            text-scale: root.text-scale;
-            activated => { root.retry-requested(); }
-        }
+    if root.retry-label != "": NoticeAction {
+        label: root.retry-label;
+        primary: true;
+        ink: root.ink;
+        text-scale: root.text-scale;
+        activated => { root.retry-requested(); }
     }
 }
 
@@ -1080,53 +1051,23 @@ export component ActivityLogDock inherits Rectangle {
     }
 }
 
-export component ActivityLegacyLogNotice inherits Rectangle {
+export component ActivityLegacyLogNotice inherits ActionNotice {
     in property <ActivityLogArchive> data;
     in property <bool> confirming;
-    in property <Palette> ink;
-    in property <bool> rtl;
-    in property <float> text-scale: 1;
     callback operation-requested(ActivityOperation);
     in property <int> lang;
-    background: root.ink.warn-weak;
-    border-width: 1px;
-    border-color: root.ink.warn;
-    border-radius: SharedDesign.r;
-
-    VerticalLayout {
-        padding: SharedDesign.sp-3;
-        spacing: SharedDesign.sp-2;
-        Text {
-            text: root.data.title;
-            color: root.ink.warn;
-            font-weight: 600;
-            font-size: 13px * root.text-scale;
-            wrap: word-wrap;
-            horizontal-alignment: root.rtl ? right : left;
-        }
-        Text {
-            text: root.confirming ? root.data.confirm-label : root.data.body;
-            color: root.ink.warn;
-            font-size: 13px * root.text-scale;
-            wrap: word-wrap;
-            horizontal-alignment: root.rtl ? right : left;
-        }
-        HorizontalLayout {
-            spacing: SharedDesign.sp-2;
-            for index in 2: Action {
-                property <bool> archive: root.rtl ? index == 1 : index == 0;
-                label: self.archive ? root.data.archive-label : root.confirming ?
-                    ActivityOperationsLocales.copies[root.lang].confirm : root.data.delete-label;
-                enabled: !root.data.busy;
-                primary: !self.archive && root.confirming;
-                ink: root.ink;
-                elide: true;
-                horizontal-stretch: 1;
-                text-scale: root.text-scale;
-                activated => {
-                    root.operation-requested(self.archive ? ActivityOperation.archive-legacy-log : ActivityOperation.delete-legacy-log);
-                }
-            }
+    accessible-role: groupbox;
+    accessible-label: root.data.title;
+    message: root.confirming ? root.data.confirm-label : root.data.body;
+    for archive in [true, false]: NoticeAction {
+        label: archive ? root.data.archive-label : root.confirming ?
+            ActivityOperationsLocales.copies[root.lang].confirm : root.data.delete-label;
+        enabled: !root.data.busy;
+        primary: !archive && root.confirming;
+        ink: !archive && root.confirming ? SharedDesign.destructive(root.ink) : root.ink;
+        text-scale: root.text-scale;
+        activated => {
+            root.operation-requested(archive ? ActivityOperation.archive-legacy-log : ActivityOperation.delete-legacy-log);
         }
     }
 }

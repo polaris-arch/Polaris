@@ -327,6 +327,7 @@ private final class PolarisPageMenu: UITableViewController {
                 case "add_node", "add_routing": id == "resources" ? "link" : "plus"
                 case "search_nodes": "magnifyingglass"
                 case "node_tools": "line.3.horizontal.decrease.circle"
+                case "locate_node": "scope"
                 case "resource_library": "books.vertical"
                 case "page": direction == -1 ? "chevron.backward" : "chevron.forward"
                 case "dismiss_details": "chevron.up"

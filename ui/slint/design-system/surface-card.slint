@@ -20,3 +20,48 @@ export component SurfaceCard inherits Rectangle {
     drop-shadow-color: root.home-card-style == mobile ? root.ink.material-card-shadow :
         root.home-card-style == desktop ? root.ink.desktop-card-shadow : transparent;
 }
+
+export component Notice inherits Rectangle {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    in property <string> message;
+    in property <color> accent: root.ink.warn;
+    in property <length> type-size: 12px * root.text-scale;
+
+    height: warning-content.preferred-height;
+    border-width: 1px;
+    border-color: root.accent.with-alpha(0.35);
+    border-radius: SharedDesign.r-sm;
+    background: root.accent == root.ink.warn ? root.ink.warn-weak.with-alpha(0.64) : root.accent.with-alpha(0.08);
+    accessible-role: text;
+    accessible-label: root.message;
+
+    warning-content := FlexboxLayout {
+        x: 0px;
+        width: parent.width;
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        flex-direction: root.rtl ? row-reverse : row;
+        cross-axis-alignment: center;
+        spacing: SharedDesign.sp-2;
+        Image {
+            width: 15px;
+            height: self.width;
+            source: @image-url("mobile-glyphs/about.svg");
+            colorize: root.accent;
+            accessible-role: none;
+        }
+        Text {
+            text: root.message;
+            color: root.accent;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+            font-size: root.type-size;
+            width: max(0px, root.width - 39px - SharedDesign.sp-2);
+            accessible-role: none;
+        }
+    }
+}

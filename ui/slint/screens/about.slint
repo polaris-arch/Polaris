@@ -1,4 +1,3 @@
-import { Palette as NativePalette } from "std-widgets.slint";
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 import { SlintAttribution } from "../design-system/slint-attribution.slint";
@@ -219,10 +218,9 @@ export component AboutSettings inherits VerticalLayout {
                     width: min(160px, parent.width);
                     height: 96px;
                     border-radius: SharedDesign.r-sm;
-                    // The attribution artwork follows the native theme.
-                    background: (NativePalette.color-scheme == ColorScheme.dark && root.ink.bg == SharedDesign.light.bg)
-                        || (NativePalette.color-scheme != ColorScheme.dark && root.ink.bg == SharedDesign.dark.bg)
-                        ? NativePalette.background : transparent;
+                    // The standard widget owns its badge and link. Match its surround
+                    // to the same app palette as the other About content.
+                    background: root.ink.surface-2;
                     SlintAttribution {}
                 }
             }

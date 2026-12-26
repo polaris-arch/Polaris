@@ -1,4 +1,4 @@
-import { Action, SavedSwitch } from "application-pages.slint";
+import { Action, ActionNotice, NoticeAction, SavedSwitch } from "application-pages.slint";
 import { SharedDesign } from "../design-system/tokens.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 
@@ -44,11 +44,18 @@ export component RegionHelp inherits Action {
 export component RoutingPriorityFlow inherits SurfaceCard {
     in property <[string]> steps;
     in property <string> description;
+    in property <bool> dns-priority;
     in property <bool> rtl;
     in property <float> text-scale: 1;
     private property <bool> compact: root.home-card-style == HomeCardStyle.mobile;
-    background: transparent;
+    // The DNS chain shares the route colors for the first, fourth and final stages.
+    private property <[float]> step-fill: [0, 0.24, 0.18, 0.13, 0.09, 0.05];
+    private property <[float]> step-edge: [0.35, 0.30, 0.26, 0.22, 0.18, 0.14];
+    background: root.ink.material-card;
+    border-color: root.ink.card-surface-edge;
     border-radius: SharedDesign.r-sm;
+    inner-shadow-color: transparent;
+    drop-shadow-color: transparent;
     height: chain.preferred-height;
     accessible-role: groupbox;
     accessible-label: root.description;
@@ -67,14 +74,17 @@ export component RoutingPriorityFlow inherits SurfaceCard {
             flex-wrap: no-wrap;
             cross-axis-alignment: center;
             Rectangle {
+                private property <int> shade: index == 0 ? 0 :
+                    root.dns-priority ? (index == 1 ? 3 : 5) : min(index, 5);
+                private property <float> tint: root.step-fill[self.shade];
                 height: caption.preferred-height + (root.compact ? 8px : 10px);
                 width: min(caption.preferred-width + (root.compact ? 18px : 20px),
                     max(1px, chain.width - 2 * chain.padding-left -
                         (index < root.steps.length - 1 ? 18px * root.text-scale : 0px)));
                 border-radius: root.compact ? self.height / 2 : SharedDesign.r-sm;
                 border-width: 1px;
-                border-color: root.ink.flow.mix(root.ink.line, 0.25);
-                background: index == 0 ? root.ink.flow-weak : root.ink.surface-2;
+                border-color: root.ink.flow.with-alpha(root.step-edge[self.shade]);
+                background: index == 0 ? root.ink.flow-weak : root.ink.flow.with-alpha(self.tint);
                 caption := Text {
                     x: root.compact ? 9px : 10px;
                     width: max(1px, parent.width - 2 * self.x);
@@ -83,13 +93,14 @@ export component RoutingPriorityFlow inherits SurfaceCard {
                     horizontal-alignment: center;
                     font-size: (root.compact ? 11px : 12px) * root.text-scale;
                     font-weight: 600;
-                    color: index == 0 ? root.ink.flow : root.ink.fg-dim;
+                    color: index == 0 ? (root.compact ? root.ink.flow : root.ink.flow-hi) :
+                        root.ink.flow-hi.mix(root.ink.fg-dim, parent.tint);
                 }
             }
             if index < root.steps.length - 1: Text {
                 text: root.rtl ? "‹" : "›";
                 font-size: 12px * root.text-scale;
-                color: root.ink.fg-dim;
+                color: root.ink.fg-faint;
                 accessible-role: none;
             }
         }
@@ -367,32 +378,16 @@ export component TrafficModeSelector inherits SurfaceCard {
     }
 }
 
-export component TrafficModeNotice inherits SurfaceCard {
-    in property <string> message;
+export component TrafficModeNotice inherits ActionNotice {
     in property <string> explanation;
     in property <string> action-label;
     in property <bool> busy;
-    in property <bool> rtl;
-    in property <float> text-scale: 1;
     callback switch-to-smart;
 
-    border-color: root.ink.warn;
-    height: content.preferred-height;
-    content := VerticalLayout {
-        padding: SharedDesign.sp-3;
-        spacing: SharedDesign.sp-2;
-        Text {
-            text: root.message; color: root.ink.warn; wrap: word-wrap;
-            font-size: 13px * root.text-scale; horizontal-alignment: root.rtl ? right : left;
-        }
-        HorizontalLayout {
-            alignment: root.rtl ? end : start;
-            Action {
-                label: root.action-label; ink: root.ink;
-                accessible-description: root.explanation;
-                text-scale: root.text-scale; enabled: !root.busy;
-                activated => { root.switch-to-smart(); }
-            }
-        }
+    NoticeAction {
+        label: root.action-label; ink: root.ink;
+        accessible-description: root.explanation;
+        text-scale: root.text-scale; enabled: !root.busy;
+        activated => { root.switch-to-smart(); }
     }
 }

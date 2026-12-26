@@ -62,10 +62,12 @@ fn helper_recovery_shortcuts_follow_the_observed_problem() {
 
     let helper = HelperView::default();
     let actions = |platform| {
-        helper
-            .model(Lang::EnUS, platform)
+        let model = helper.model(Lang::EnUS, platform);
+        model
             .actions
             .iter()
+            .chain(model.admission_actions.iter())
+            .chain(model.failure_actions.iter())
             .map(|item| item.action)
             .collect::<Vec<_>>()
     };
@@ -109,6 +111,22 @@ fn helper_recovery_shortcuts_follow_the_observed_problem() {
         .unwrap()
         .admission = Some("Busy".into());
     assert!(!actions(Platform::Mac).contains(&Action::OpenHelperUpdate));
+    {
+        let mut state = helper.0.lock().unwrap();
+        let status = state.status.as_mut().unwrap();
+        status.selected_core.as_mut().unwrap().admission = None;
+        status.upgradeable = false;
+        status.installed = false;
+        status.version = None;
+    }
+    assert!(actions(Platform::Mac).contains(&Action::InstallHelper));
+    {
+        let mut state = helper.0.lock().unwrap();
+        let status = state.status.as_mut().unwrap();
+        status.installed = true;
+        status.needs_repair = true;
+    }
+    assert!(actions(Platform::Mac).contains(&Action::RepairHelper));
 }
 
 #[test]

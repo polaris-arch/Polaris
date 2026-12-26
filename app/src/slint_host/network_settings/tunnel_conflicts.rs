@@ -125,6 +125,7 @@ fn project(report: Option<&Value>, lang: Lang, reason_open: bool) -> NetworkSett
     if summary.notice.is_empty() && summary.value.is_empty() {
         summary.value = text("tunnelConflictUnavailable").into();
     }
+    summary.notice_box = !summary.notice.is_empty();
     let mut rows = vec![summary];
     rows.extend(details);
     rows.push(action(

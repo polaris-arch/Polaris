@@ -188,6 +188,7 @@ fn project(lang: Lang, report: Option<&TunExclusionPreview>) -> NetworkSettingGr
         rows.extend(report.notes.iter().map(|note| Row {
             kind: Kind::Summary,
             notice: note_text(lang, note).into(),
+            notice_box: true,
             ..Row::default()
         }));
     }

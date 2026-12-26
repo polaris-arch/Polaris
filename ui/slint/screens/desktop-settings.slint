@@ -1,6 +1,6 @@
-import { Action, SavedChoice, SavedSwitch } from "application-pages.slint";
+import { Action, ActionNotice, NoticeAction, SavedChoice, SavedSwitch } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
-import { SurfaceCard } from "../design-system/surface-card.slint";
+import { Notice, SurfaceCard } from "../design-system/surface-card.slint";
 
 export enum DesktopSettingsAction {
     notifications, keep-tray-warm, remember-window, silent-start, auto-connect, disable-log-file,
@@ -33,10 +33,14 @@ export struct DesktopHelperSettings {
     feedback: string,
     subtitle: string,
     status-tone: int,
+    admission-warning: bool,
+    feedback-failed: bool,
     diagnostics-title: string,
     copy-diagnostics: string,
     observations: [DesktopSettingsToggle],
     actions: [DesktopSettingsToggle],
+    admission-actions: [DesktopSettingsToggle],
+    failure-actions: [DesktopSettingsToggle],
 }
 
 export struct DesktopGraphicsSettings {
@@ -140,6 +144,8 @@ export struct DesktopUpdateTransfer {
     busy: bool,
     status: string,
     detail: string,
+    status-failed: bool,
+    detail-failed: bool,
     percentage: int,
     download-active: bool,
     progress-toggle: string,
@@ -444,6 +450,7 @@ component ServiceCopy inherits Text {
 }
 
 component ServiceButton inherits Action {
+    filled: root.primary;
     horizontal-stretch: 0;
     min-width: 44px;
     preferred-width: root.label-preferred-width;
@@ -512,6 +519,7 @@ component DesktopHelperPane inherits VerticalLayout {
         root.settings.status-tone == 2 ? root.ink.ok :
         root.settings.status-tone == 3 ? root.ink.warn : root.ink.fg-dim;
     callback request(DesktopSettingsAction);
+
     alignment: start;
 
     SurfaceCard {
@@ -578,11 +586,33 @@ component DesktopHelperPane inherits VerticalLayout {
                         font-size: 13px * root.text-scale; font-weight: 650;
                     }
                 }
-                if root.settings.detail != "": ServiceCopy {
+                if root.settings.admission-warning: ActionNotice {
+                    message: root.settings.detail; ink: root.ink; rtl: root.rtl;
+                    text-scale: root.text-scale;
+                    for item in root.settings.admission-actions: NoticeAction {
+                        ink: root.ink; label: item.label; text-scale: root.text-scale;
+                        accessible-description: item.detail;
+                        primary: item.action == DesktopSettingsAction.open-helper-update;
+                        enabled: !root.settings.busy && !item.disabled;
+                        activated => { root.request(item.action); }
+                    }
+                }
+                if root.settings.detail != "" && !root.settings.admission-warning: ServiceCopy {
                     text: root.settings.detail; color: root.ink.fg-dim; rtl: root.rtl;
                     text-scale: root.text-scale;
                 }
-                if root.settings.feedback != "": Feedback {
+                if root.settings.feedback-failed: ActionNotice {
+                    message: root.settings.feedback; ink: root.ink; rtl: root.rtl;
+                    accent: SharedDesign.destructive(root.ink).fg;
+                    text-scale: root.text-scale;
+                    for item in root.settings.failure-actions: NoticeAction {
+                        ink: root.ink; label: item.label; text-scale: root.text-scale;
+                        accessible-description: item.detail;
+                        enabled: !root.settings.busy && !item.disabled;
+                        activated => { root.request(item.action); }
+                    }
+                }
+                if root.settings.feedback != "" && !root.settings.feedback-failed: Feedback {
                     text: root.settings.feedback; ink: root.ink; rtl: root.rtl;
                     font-size: 13px * root.text-scale;
                 }
@@ -590,7 +620,8 @@ component DesktopHelperPane inherits VerticalLayout {
                     flex-direction: root.rtl ? row-reverse : row;
                     spacing: SharedDesign.sp-2;
                     for item in root.settings.actions: ServiceButton {
-                        ink: root.ink;
+                        ink: item.action == DesktopSettingsAction.uninstall-helper ?
+                            SharedDesign.destructive(root.ink) : root.ink;
                         label: item.label;
                         accessible-description: item.detail;
                         text-scale: root.text-scale;
@@ -799,6 +830,7 @@ export component DesktopDisplaySettings inherits VerticalLayout {
                         ink: root.ink;
                         label: root.preferences.graphics.confirm;
                         primary: true;
+                        filled: true;
                         enabled: !root.preferences.busy;
                         activated => {
                             root.request(DesktopSettingsAction.confirm-graphics-restart, true, "");
@@ -849,7 +881,7 @@ component CoreInfoCard inherits SurfaceCard {
             text: root.info.title; color: root.ink.fg; rtl: root.rtl;
             font-size: 14px * root.text-scale; font-weight: 650;
         }
-        if root.info.warning != "": Rectangle {
+        if root.info.warning != "" && root.info.reinstall == "" && root.info.update == "": Rectangle {
             height: warning.preferred-height;
             border-width: 1px;
             border-color: root.ink.warn.with-alpha(0.35);
@@ -863,16 +895,18 @@ component CoreInfoCard inherits SurfaceCard {
                 }
             }
         }
-        if root.info.reinstall != "" || root.info.update != "": FlexboxLayout {
-            flex-direction: root.rtl ? row-reverse : row;
-            spacing: SharedDesign.sp-2;
-            if root.info.reinstall != "": ServiceButton {
+        if root.info.reinstall != "" || root.info.update != "": ActionNotice {
+            message: root.info.warning; ink: root.ink; rtl: root.rtl;
+            text-scale: root.text-scale;
+            if root.info.reinstall != "": NoticeAction {
                 label: root.info.reinstall; ink: root.ink; text-scale: root.text-scale;
+                primary: root.info.update == "";
                 enabled: root.reinstall-enabled;
                 activated => { root.show-reinstall(); }
             }
-            if root.info.update != "": ServiceButton {
+            if root.info.update != "": NoticeAction {
                 label: root.info.update; ink: root.ink; text-scale: root.text-scale;
+                primary: true;
                 enabled: root.update-enabled;
                 activated => { root.show-update(); }
             }
@@ -1011,75 +1045,88 @@ export component DesktopUpdateSettings inherits VerticalLayout {
                     }
                 }
             }
-            if root.transfer.visible: VerticalLayout {
-                spacing: SharedDesign.sp-2;
-                if root.transfer.status != "": ServiceCopy {
-                    text: root.transfer.status; color: root.ink.fg; rtl: root.rtl;
-                    font-size: 13px * root.text-scale; font-weight: 650;
-                }
-                if root.transfer.detail != "": ServiceCopy {
-                    text: root.transfer.detail; color: root.ink.fg-dim; rtl: root.rtl; text-scale: root.text-scale;
-                }
-                if root.transfer.percentage >= 0: Rectangle {
-                    height: 4px;
-                    background: root.ink.hair;
-                    border-radius: 2px;
-                    accessible-role: progress-indicator;
-                    accessible-value: "\{root.transfer.percentage}%";
-                    Rectangle {
-                        width: parent.width * min(100, root.transfer.percentage) / 100;
-                        x: root.rtl ? parent.width - self.width : 0px;
-                        background: root.ink.flow;
-                        border-radius: 2px;
-                    }
-                }
-                if root.transfer.progress-toggle != "" || root.transfer.install != "" ||
-                    root.transfer.confirm != "" || root.transfer.clear-handoff != "" || root.transfer.releases != "": FlexboxLayout {
-                    flex-direction: root.rtl ? row-reverse : row;
+            if root.transfer.visible: Rectangle {
+                private property <bool> failed: root.transfer.status-failed || root.transfer.detail-failed;
+                height: transfer-content.preferred-height;
+                background: self.failed ? root.ink.surface-2.with-alpha(0.5) : transparent;
+                border-width: self.failed ? 1px : 0px;
+                border-color: root.ink.line;
+                border-radius: SharedDesign.r-md;
+                transfer-content := VerticalLayout {
+                    padding: parent.failed ? SharedDesign.sp-2 : 0px;
                     spacing: SharedDesign.sp-2;
-                    if root.transfer.progress-toggle != "": ServiceButton {
-                        label: root.transfer.progress-toggle; ink: root.ink; text-scale: root.text-scale;
-                        activated => { root.request(DesktopSettingsAction.toggle-update-progress, false, ""); }
+                    if root.transfer.status != "": ServiceCopy {
+                        text: root.transfer.status;
+                        color: root.transfer.status-failed ? SharedDesign.destructive(root.ink).fg : root.ink.fg;
+                        rtl: root.rtl;
+                        font-size: 13px * root.text-scale; font-weight: 650;
                     }
-                    if root.transfer.install != "": ServiceButton {
-                        label: root.transfer.install; ink: root.ink; primary: true; text-scale: root.text-scale;
-                        enabled: !root.transfer.busy;
-                        activated => { root.request(DesktopSettingsAction.install-update, false, ""); }
+                    if root.transfer.detail != "": ServiceCopy {
+                        text: root.transfer.detail;
+                        color: root.transfer.detail-failed ? SharedDesign.destructive(root.ink).fg : root.ink.fg-dim;
+                        rtl: root.rtl; text-scale: root.text-scale;
                     }
-                    if root.transfer.confirm != "": ServiceButton {
-                        label: root.transfer.cancel; ink: root.ink; text-scale: root.text-scale;
-                        enabled: !root.transfer.busy;
-                        activated => { root.request(DesktopSettingsAction.cancel-install, false, ""); }
+                    if root.transfer.percentage >= 0: Rectangle {
+                        height: 4px;
+                        background: root.ink.hair;
+                        border-radius: 2px;
+                        accessible-role: progress-indicator;
+                        accessible-value: "\{root.transfer.percentage}%";
+                        Rectangle {
+                            width: parent.width * min(100, root.transfer.percentage) / 100;
+                            x: root.rtl ? parent.width - self.width : 0px;
+                            background: root.ink.flow;
+                            border-radius: 2px;
+                        }
                     }
-                    if root.transfer.confirm != "": ServiceButton {
-                        label: root.transfer.confirm; ink: root.ink; primary: true; text-scale: root.text-scale;
-                        enabled: !root.transfer.busy;
-                        activated => { root.request(DesktopSettingsAction.confirm-install, false, ""); }
+                    if root.transfer.progress-toggle != "" || root.transfer.install != "" ||
+                        root.transfer.confirm != "" || root.transfer.clear-handoff != "" || root.transfer.releases != "": FlexboxLayout {
+                        flex-direction: root.rtl ? row-reverse : row;
+                        spacing: SharedDesign.sp-2;
+                        if root.transfer.progress-toggle != "": ServiceButton {
+                            label: root.transfer.progress-toggle; ink: root.ink; text-scale: root.text-scale;
+                            activated => { root.request(DesktopSettingsAction.toggle-update-progress, false, ""); }
+                        }
+                        if root.transfer.install != "": ServiceButton {
+                            label: root.transfer.install; ink: root.ink; primary: true; text-scale: root.text-scale;
+                            enabled: !root.transfer.busy;
+                            activated => { root.request(DesktopSettingsAction.install-update, false, ""); }
+                        }
+                        if root.transfer.confirm != "": ServiceButton {
+                            label: root.transfer.cancel; ink: root.ink; text-scale: root.text-scale;
+                            enabled: !root.transfer.busy;
+                            activated => { root.request(DesktopSettingsAction.cancel-install, false, ""); }
+                        }
+                        if root.transfer.confirm != "": ServiceButton {
+                            label: root.transfer.confirm; ink: root.ink; primary: true; text-scale: root.text-scale;
+                            enabled: !root.transfer.busy;
+                            activated => { root.request(DesktopSettingsAction.confirm-install, false, ""); }
+                        }
+                        if root.transfer.clear-handoff != "": ServiceButton {
+                            label: root.transfer.clear-handoff; ink: root.ink; text-scale: root.text-scale;
+                            enabled: !root.transfer.busy;
+                            activated => { root.request(DesktopSettingsAction.clear-manual-handoff, false, ""); }
+                        }
+                        if root.transfer.releases != "": ServiceButton {
+                            label: root.transfer.releases; ink: root.ink; text-scale: root.text-scale;
+                            enabled: !root.transfer.busy;
+                            activated => { root.request(DesktopSettingsAction.update-releases, false, ""); }
+                        }
                     }
-                    if root.transfer.clear-handoff != "": ServiceButton {
-                        label: root.transfer.clear-handoff; ink: root.ink; text-scale: root.text-scale;
-                        enabled: !root.transfer.busy;
-                        activated => { root.request(DesktopSettingsAction.clear-manual-handoff, false, ""); }
+                    if root.release-notes-label != "": HorizontalLayout {
+                        alignment: root.rtl ? end : start;
+                        ServiceDisclosure {
+                            title: root.release-notes-label; expanded: root.show-release-notes;
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            activated => { root.show-release-notes = !root.show-release-notes; }
+                        }
                     }
-                    if root.transfer.releases != "": ServiceButton {
-                        label: root.transfer.releases; ink: root.ink; text-scale: root.text-scale;
-                        enabled: !root.transfer.busy;
-                        activated => { root.request(DesktopSettingsAction.update-releases, false, ""); }
+                    if root.release-notes-label != "" && root.show-release-notes: ServiceCopy {
+                        text: root.transfer.release-notes;
+                        color: root.ink.fg-dim; rtl: root.rtl; text-scale: root.text-scale;
+                        accessible-role: text;
+                        accessible-label: self.text;
                     }
-                }
-                if root.release-notes-label != "": HorizontalLayout {
-                    alignment: root.rtl ? end : start;
-                    ServiceDisclosure {
-                        title: root.release-notes-label; expanded: root.show-release-notes;
-                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                        activated => { root.show-release-notes = !root.show-release-notes; }
-                    }
-                }
-                if root.release-notes-label != "" && root.show-release-notes: ServiceCopy {
-                    text: root.transfer.release-notes;
-                    color: root.ink.fg-dim; rtl: root.rtl; text-scale: root.text-scale;
-                    accessible-role: text;
-                    accessible-label: self.text;
                 }
             }
             if !root.preferences.ready: ServiceCopy {

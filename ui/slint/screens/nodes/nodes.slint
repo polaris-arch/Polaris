@@ -2,7 +2,7 @@ import { CheckBox, ComboBox, SearchField } from "../../design-system/controls.sl
 // Read-only P140-oriented projection. Widths are logical pixels.
 import { ScrollView } from "std-widgets.slint";
 import { RoutingChoices } from "../routing-editor.slint";
-import { Action, NodeScope, PageTab, PageTabs, ViewSwitch } from "../application-pages.slint";
+import { Action, ActionNotice, NoticeAction, NodeScope, PageTab, PageTabs, ViewSwitch } from "../application-pages.slint";
 import { NodeEditorAction } from "../node-editor.slint";
 import { SubscriptionAction } from "../subscription-editor.slint";
 import { Palette, SharedDesign } from "../../design-system/tokens.slint";
@@ -525,11 +525,11 @@ component Tag inherits Rectangle {
         width: max(0px, parent.width - 14px);
         text: root.label;
         color: root.ink;
-        font-size: 10px * root.text-scale;
+        font-size: (Popovers.mobile ? 11px : 10px) * root.text-scale;
         vertical-alignment: center;
         horizontal-alignment: center;
         overflow: elide;
-        font-weight: 650;
+        font-weight: Popovers.mobile ? 400 : 640;
     }
     out property <length> natural-width: value.preferred-width + 14px;
 }
@@ -543,6 +543,7 @@ component NodePopupCopy inherits SurfaceCard {
     in property <float> text-scale;
     out property <length> full-height: detail-copy.preferred-height + 20px;
     border-color: root.warning ? root.ink.warn : root.ink.line;
+    background: root.warning ? root.ink.warn-weak : root.ink.surface;
     Flickable {
         x: 10px; y: 10px;
         width: max(0px, parent.width - 20px);
@@ -670,7 +671,7 @@ export struct NodeListLabels {
     speed-stop: string,
 }
 
-enum NodeToolGlyph { add, cards, list, locate, batch, speed, stop, create, mesh, import-file, feed, duplicate, select-exit, more }
+export enum NodeToolGlyph { add, search, close, cards, list, locate, batch, speed, stop, create, mesh, import-file, feed, duplicate, select-exit, more }
 
 component NodeToolIcon inherits Path {
     in property <NodeToolGlyph> glyph;
@@ -681,6 +682,8 @@ component NodeToolIcon inherits Path {
     stroke-width: 1.8px;
     accessible-role: none;
     commands: root.glyph == NodeToolGlyph.add ? "M12 5v14 M5 12h14" :
+        root.glyph == NodeToolGlyph.search ? "M18 10.5a7.5 7.5 0 1 1 -15 0a7.5 7.5 0 1 1 15 0 M16 16l5 5" :
+        root.glyph == NodeToolGlyph.close ? "M5 5l14 14 M5 19L19 5" :
         root.glyph == NodeToolGlyph.cards ? "M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z" :
         root.glyph == NodeToolGlyph.list ? "M8 6h13 M8 12h13 M8 18h13 M3.5 6h1 M3.5 12h1 M3.5 18h1" :
         root.glyph == NodeToolGlyph.locate ? "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0 -16z M12 2v4 M12 18v4 M2 12h4 M18 12h4 M12 9v6 M9 12h6" :
@@ -886,8 +889,8 @@ component NodeTile inherits SurfaceCard {
             text: root.node-data.name +
                 (!root.show-source || root.node-data.source == "" ? "" : " · " + root.node-data.source);
             color: root.node-data.invalid-reason == "" ? root.colors.fg : root.colors.fg-dim;
-            font-size: 13.5px * root.text-scale;
-            font-weight: root.handset-row ? 500 : 650;
+            font-size: (root.mobile ? 14px : 13.5px) * root.text-scale;
+            font-weight: root.mobile ? 500 : 640;
             overflow: elide;
             horizontal-alignment: root.rtl ? right : left;
             vertical-alignment: center;
@@ -926,8 +929,9 @@ component NodeTile inherits SurfaceCard {
                 x: 8px;
                 width: max(0px, parent.width - 16px);
                 text: root.node-data.status;
-                font-size: 11px * root.text-scale;
-                font-weight: 680;
+                font-size: (root.mobile ? 12px : 11px) * root.text-scale;
+                font-weight: root.mobile ? 400 : 680;
+                font-family: root.mobile ? "monospace" : "";
                 color: root.node-data.status-tone == 1 ? root.colors.ok
                     : root.node-data.status-tone == 2 ? root.colors.warn
                     : root.node-data.status-tone == 3 ? root.paint.flow-hi
@@ -1305,6 +1309,8 @@ component NodeListFilter inherits ComboBox {
     horizontal-stretch: 1;
     min-width: 60px;
     model: root.options.labels;
+    option-ids: root.sort ? root.options.ids : [];
+    default-id: "name";
     current-index: root.choice;
     changed choice => { root.current-index = root.choice; }
     selected => {
@@ -1335,7 +1341,7 @@ export component NodeFilters inherits HorizontalLayout {
 
 enum NodeToolCommand { subscriptions, locate, batch, measure-group, measure-all }
 
-component NodeToolButton inherits Action {
+export component NodeToolButton inherits Action {
     in property <string> title;
     in property <NodeToolGlyph> glyph;
     in property <bool> rtl;
@@ -1542,19 +1548,11 @@ export component NodesPane inherits Rectangle {
     in property <string> search;
     in property <string> search-label;
     in property <bool> external-tools;
-    in property <bool> mobile-search-open;
-    in property <bool> mobile-tools-open;
-    in property <int> search-focus-request;
     callback open-search();
-    callback close-search();
-    callback close-tools();
     in property <NodeListTools> tools;
-    private property <bool> inline-actions: root.mobile && !root.quick-actions &&
-        (!root.external-tools || root.mobile-tools-open);
+    private property <bool> inline-actions: root.mobile && !root.quick-actions && !root.external-tools;
     private property <bool> inline-tools: root.inline-actions && root.tools.sorts.ids.length > 0;
     private property <bool> inline-search: !root.external-tools && !root.quick-actions && root.search-label != "";
-    private property <bool> search-visible: root.mobile && root.search-label != "" &&
-        (root.mobile-search-open || root.search != "");
     in property <string> measure-group-label;
     in property <string> measure-visible-label;
     in property <string> measure-all-label;
@@ -1686,35 +1684,25 @@ export component NodesPane inherits Rectangle {
         if root.scopes.length == 0: Text {
             text: root.heading;
             color: root.colors.fg;
-            font-size: 20px * root.text-scale;
-            font-family: SharedDesign.display-font;
+            font-size: (root.mobile ? 22px : 20px) * root.text-scale;
             font-weight: root.mobile ? 600 : 640;
             overflow: elide;
             horizontal-alignment: root.right-to-left ? right : left;
         }
-        if root.recovery-label != "": SurfaceCard {
+        if root.recovery-label != "": ActionNotice {
             ink: root.colors;
-            background: root.colors.warn-weak;
-            min-height: recovery-content.preferred-height;
-            recovery-content := VerticalLayout {
-                padding: SharedDesign.sp-2;
-                spacing: SharedDesign.sp-2;
-                Text {
-                    text: root.recovery-text;
-                    color: root.colors.warn;
-                    font-size: 13px * max(1, root.mobile-font-size / 16px);
-                    wrap: word-wrap;
-                    horizontal-alignment: root.right-to-left ? right : left;
-                }
-                Action {
-                    ink: root.colors;
-                    label: root.recovery-label;
-                    elide: true;
-                    property <bool> returning-focus: root.restore-focus == NodePageFocus.recovery;
-                    init => { if self.returning-focus { self.focus(); root.focus-restored(); } }
-                    changed returning-focus => { if self.returning-focus { self.focus(); root.focus-restored(); } }
-                    activated => { root.reset-confirmation(); root.recovery-requested(); }
-                }
+            rtl: root.right-to-left;
+            text-scale: root.text-scale;
+            message: root.recovery-text;
+            NoticeAction {
+                ink: root.colors;
+                text-scale: root.text-scale;
+                label: root.recovery-label;
+                primary: true;
+                property <bool> returning-focus: root.restore-focus == NodePageFocus.recovery;
+                init => { if self.returning-focus { self.focus(); root.focus-restored(); } }
+                changed returning-focus => { if self.returning-focus { self.focus(); root.focus-restored(); } }
+                activated => { root.reset-confirmation(); root.recovery-requested(); }
             }
         }
         if root.scopes.length > 0: SurfaceCard {
@@ -1757,24 +1745,11 @@ export component NodesPane inherits Rectangle {
             }
         }
         if root.inline-actions && !root.batch.active &&
-            (root.add-label != "" || root.subscription-label != "" || root.inline-search ||
-                root.mobile-tools-open): FlexboxLayout {
+            (root.add-label != "" || root.subscription-label != "" || root.inline-search): FlexboxLayout {
             flex-direction: root.right-to-left ? row-reverse : row;
             alignment: end;
             spacing: SharedDesign.sp-2;
-            if root.mobile-tools-open: Action {
-                text-scale: root.text-scale;
-                label: root.collapse-tools-label;
-                elide: true;
-                preferred-width: min(parent.width, self.label-preferred-width);
-                ink: root.colors;
-                height: max(44px, 25px * root.text-scale);
-                handle-escape: true;
-                escape-requested => { root.close-tools(); }
-                activated => { root.close-tools(); }
-                init => { self.focus(); }
-            }
-            if root.inline-search && !root.search-visible: Action {
+            if root.inline-search: Action {
                 width: 44px;
                 height: 44px;
                 ink: root.colors;
@@ -1828,40 +1803,6 @@ export component NodesPane inherits Rectangle {
             horizontal-alignment: root.right-to-left ? right : left;
             accessible-role: text;
             accessible-label: self.text;
-        }
-        if root.search-visible: FlexboxLayout {
-            spacing: SharedDesign.sp-2;
-            flex-direction: root.right-to-left ? row-reverse : row;
-            flex-wrap: no-wrap;
-            SearchField {
-                ink: root.colors; rtl: root.right-to-left; text-scale: root.text-scale;
-                input-font-size: 16px * root.text-scale;
-                width: max(0px, parent.width - 44px - SharedDesign.sp-2);
-                height: max(44px, 25px * root.text-scale);
-                text: root.search;
-                placeholder-text: root.search-label;
-                accessible-label: root.search-label;
-                property <int> focus-request: root.search-focus-request;
-                init => { if root.mobile-search-open { self.focus(); } }
-                changed focus-request => { self.focus(); }
-                edited(query) => { root.reset-confirmation(); root.search-edited(query); }
-                changed has-focus => { if self.has-focus { root.reset-confirmation(); } }
-                key-pressed(event) => {
-                    if event.text == Key.Escape { root.close-search(); return accept; }
-                    return reject;
-                }
-            }
-            Action {
-                ink: root.colors;
-                label: "×";
-                accessible-label: root.tools.labels.close-search;
-                width: 44px;
-                height: max(44px, 25px * root.text-scale);
-                text-scale: root.text-scale;
-                handle-escape: true;
-                escape-requested => { root.close-search(); }
-                activated => { root.close-search(); }
-            }
         }
         if root.inline-actions &&
             (root.tools.labels.locate != "" || (root.inline-tools && root.mobile-columns > 1)): FlexboxLayout {

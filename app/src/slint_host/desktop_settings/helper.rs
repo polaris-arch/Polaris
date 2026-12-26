@@ -177,10 +177,10 @@ impl State {
 }
 
 fn admission_unavailable(status: &Status) -> bool {
-    status
-        .selected_core
-        .as_ref()
-        .is_some_and(|core| core.state == SelectedCoreState::Unavailable)
+    // An absent or unresponsive helper has no admission verdict yet.
+    status.selected_core.as_ref().is_some_and(|core| {
+        core.state == SelectedCoreState::Unavailable && core.admission.is_some()
+    })
 }
 
 fn core_needs_app_update(status: &Status) -> bool {
@@ -361,10 +361,9 @@ impl HelperView {
             title: text("title"),
             subtitle: text("daemonDesc"),
             diagnostics_title: text("diagnosticsTitle"),
-            back: super::locale_text(lang, "settings.nav.display").into(),
+            back: text("closeHelperPage"),
             visible: state.open,
             busy: state.busy,
-            detail: text("pageSub"),
             feedback: match state.login_items_copied {
                 Some(true) => super::locale_text(lang, "connections.copied").into(),
                 Some(false) => super::locale_text(lang, "common.copyFail").into(),
@@ -424,23 +423,35 @@ impl HelperView {
                     }
                 } else if admission_unavailable(status) {
                     model.status = text("coreState.unavailable");
+                    model.admission_warning = true;
                     model.status_tone = 3;
                     if core_needs_app_update(status) {
                         model.detail = text("coreAdmissionSupportHint");
+                    } else {
+                        model.detail = text("coreUnavailableDesc");
                     }
                 } else if status.upgradeable {
                     model.status = text("statusUpgradeable");
                     model.status_tone = 3;
+                    model.detail = text(if status.ready {
+                        "upgradeDescCard"
+                    } else {
+                        "upgradeTunDesc"
+                    });
                 } else if status.needs_repair {
                     model.status = text("statusNeedsRepair");
                     model.status_tone = 3;
+                    model.detail = text("repairDesc");
                 } else if status.ready {
                     model.status = text("statusInstalled");
                     model.status_tone = 2;
+                    model.detail = text("pageSub");
                 } else if status.installed {
-                    model.status = text("checkInstallation");
+                    model.status = text("statusTunNotReady");
+                    model.detail = text("restoreTunDesc");
                 } else {
                     model.status = text("statusNotInstalled");
+                    model.detail = text("noneDesc");
                 }
                 if state.may_migrate(platform) {
                     action(ReviewHelperMigration, "stopAndUpgradeAction", true);
@@ -450,7 +461,15 @@ impl HelperView {
                     } else if status.upgradeable {
                         action(InstallHelper, "upgradeHelperAction", true);
                     } else if status.installed {
-                        action(InstallHelper, "restoreOfflineAction", false);
+                        action(
+                            InstallHelper,
+                            if status.ready {
+                                "checkOrRestoreAction"
+                            } else {
+                                "restoreOfflineAction"
+                            },
+                            false,
+                        );
                     } else {
                         action(InstallHelper, "installAction", true);
                     }
@@ -461,6 +480,12 @@ impl HelperView {
             }
             action(ReadHelper, "recheck", false);
             if state.may_uninstall() {
+                let risk = text("uninstallRisk");
+                model.detail = if model.detail.is_empty() {
+                    risk
+                } else {
+                    format!("{}\n{risk}", model.detail).into()
+                };
                 let armed = state.uninstall_until.is_some();
                 action(
                     UninstallHelper,
@@ -478,18 +503,37 @@ impl HelperView {
                     model.observations = ModelRc::new(VecModel::from(observations(status, text)));
                 }
                 if state.error.is_some() || state.feedback == Some("installFail") {
+                    model.feedback_failed = state.login_items_copied.is_none()
+                        && !model.feedback.is_empty()
+                        && !matches!(
+                            state.feedback,
+                            Some("diagnosticsCopied" | "diagnosticsCopyFailed")
+                        )
+                        && state.error != Some(Code::Cancelled);
                     action(ViewHelperLogs, "viewLogsAction", false);
                 }
                 if state.status.as_ref().is_some_and(core_needs_app_update) {
                     actions.push(Row {
                         action: OpenHelperUpdate,
-                        label: super::locale_text(lang, "settings.about.checkUpdate").into(),
+                        label: super::locale_text(lang, "settings.update.bannerAction").into(),
                         ..Row::default()
                     });
                 }
             }
         }
-        model.actions = ModelRc::new(VecModel::from(actions));
+        let mut ordinary = Vec::new();
+        let mut admission = Vec::new();
+        let mut failures = Vec::new();
+        for item in actions {
+            match item.action {
+                ReadHelper | OpenHelperUpdate if model.admission_warning => admission.push(item),
+                ViewHelperLogs if model.feedback_failed => failures.push(item),
+                _ => ordinary.push(item),
+            }
+        }
+        model.actions = ModelRc::new(VecModel::from(ordinary));
+        model.admission_actions = ModelRc::new(VecModel::from(admission));
+        model.failure_actions = ModelRc::new(VecModel::from(failures));
         model
     }
 }

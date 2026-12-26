@@ -1,8 +1,8 @@
 import { CheckBox, ComboBox, FormField } from "../design-system/controls.slint";
 import { LineEdit } from "std-widgets.slint";
-import { Action, WrappingSettingsAction } from "application-pages.slint";
+import { Action, ActionNotice, NoticeAction, WrappingSettingsAction } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
-import { SurfaceCard } from "../design-system/surface-card.slint";
+import { Notice, SurfaceCard } from "../design-system/surface-card.slint";
 
 export enum SubscriptionAction {
     open, close, add, edit, leave-form, discard, keep-editing, save, refresh, remove,
@@ -179,6 +179,7 @@ export component SubscriptionEditor inherits SubscriptionSurface {
             }
             if !root.draft.open: Action {
                 ink: root.ink; label: root.model.add; primary: true;
+                filled: true;
                 enabled: !root.model.busy; text-scale: root.text-scale; elide: true;
                 init => { if root.restore-list-focus && root.list-form-trigger == "" { self.focus(); } }
                 activated => {
@@ -306,9 +307,10 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                     text-scale: root.text-scale; elide: true;
                     activated => { root.requested(SubscriptionAction.preview, root.draft.id, root.draft, -1); }
                 }
-                if root.current-preview && root.model.preview-result != "": Caption {
-                    text: root.model.preview-result;
-                    color: root.model.preview-failed ? root.ink.warn : root.ink.ok;
+                if root.current-preview && root.model.preview-result != "": Notice {
+                    message: root.model.preview-result;
+                    accent: root.model.preview-failed ? SharedDesign.destructive(root.ink).fg : root.ink.ok;
+                    type-size: 13px * root.text-scale;
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 }
                 CheckBox {
@@ -367,15 +369,12 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                     checked: root.draft.periodic-speed-test;
                     toggled => { root.draft.periodic-speed-test = self.checked; }
                 }
-                if root.model.periodic-global-off: VerticalLayout {
-                    spacing: SharedDesign.sp-2;
-                    Caption {
-                        text: root.model.periodic-global-notice; color: root.ink.warn;
-                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                    }
-                    Action {
+                if root.model.periodic-global-off: ActionNotice {
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    message: root.model.periodic-global-notice;
+                    NoticeAction {
                         ink: root.ink; label: root.model.periodic-global-enable;
-                        enabled: !root.model.busy; text-scale: root.text-scale; elide: true;
+                        enabled: !root.model.busy; text-scale: root.text-scale;
                         activated => { root.requested(SubscriptionAction.enable-periodic, root.draft.id, root.draft, -1); }
                     }
                 }
@@ -403,6 +402,7 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                         property <bool> saving: (root.rtl ? 1 - position : position) == 1;
                         ink: root.ink; label: self.saving ? root.model.save : root.model.close;
                         primary: self.saving;
+                        filled: self.saving;
                         enabled: !root.model.busy; text-scale: root.text-scale; elide: true;
                         activated => {
                             root.restore-list-focus = false;

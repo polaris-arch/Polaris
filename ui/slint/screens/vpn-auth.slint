@@ -169,6 +169,7 @@ export component VpnAuthPanel inherits SurfaceCard {
                 if root.data.can-submit: Action {
                     ink: root.ink; text-scale: root.text-scale;
                     label: root.data.submit; enabled: !root.data.busy; primary: true; elide: true;
+                    filled: true;
                     activated => { root.requested(root.data.ticket, VpnAuthAction.submit); }
                 }
                 close-button := Action {

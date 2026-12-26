@@ -1,4 +1,5 @@
 import { Button, LineEdit } from "std-widgets.slint";
+import { Popovers } from "../design-system/popovers.slint";
 import { ChromeBox } from "../design-system/mobile-chrome.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 
@@ -63,13 +64,12 @@ export component PrivacyCurtain inherits Rectangle {
                 text: root.titles[root.locale];
                 color: root.ink.fg;
                 font-size: 22px;
-                font-family: SharedDesign.display-font;
                 font-weight: 600;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
-            if root.password-enabled || root.system-enabled: Text {
-                text: root.password-enabled ? root.instructions[root.locale] : root.system-instructions[root.locale];
+            if root.password-enabled: Text {
+                text: root.instructions[root.locale];
                 color: root.ink.fg-dim;
                 horizontal-alignment: center;
                 wrap: word-wrap;
@@ -93,8 +93,21 @@ export component PrivacyCurtain inherits Rectangle {
                     clicked => { root.submit(); }
                 }
             }
-            if root.system-enabled || root.system-retry != "": HorizontalLayout {
+            if root.system-enabled || root.system-retry != "": FlexboxLayout {
+                x: SharedDesign.sp-4;
+                width: max(0px, root.content-pane.w - 2 * SharedDesign.sp-4);
                 alignment: center;
+                flex-direction: root.locale == 4 ? row-reverse : row;
+                cross-axis-alignment: center;
+                spacing: SharedDesign.sp-2;
+                if root.system-enabled && !root.password-enabled: Text {
+                    text: root.system-instructions[root.locale];
+                    color: root.ink.fg-dim;
+                    font-size: 14px * Popovers.scale;
+                    width: min(max(0px, root.content-pane.w - 2 * SharedDesign.sp-4), 136px * Popovers.scale);
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
                 Button {
                     height: 44px;
                     text: root.system-enabled

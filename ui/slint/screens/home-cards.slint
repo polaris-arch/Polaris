@@ -5,7 +5,7 @@ import { NodeRowView } from "nodes/nodes.slint";
 import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 import { Popovers } from "../design-system/popovers.slint";
-import { Action, ChromeBox, PageBadge, ApplicationCopy, ConnectionAction, HomeActions, PageData, PageRows, PageStatus } from "application-pages.slint";
+import { Action, ActionNotice, NoticeAction, ChromeBox, PageBadge, ApplicationCopy, ConnectionAction, HomeActions, PageData, PageRows, PageStatus } from "application-pages.slint";
 
 export enum HomeStoppedFault { none, generic, helper-registration }
 
@@ -412,8 +412,8 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 min-width: 0px;
                 horizontal-alignment: root.rtl ? right : left;
                 vertical-alignment: center;
-                font-size: (root.is-mobile ? 15px : 13px) * root.home-text-scale;
-                font-weight: 600;
+                font-size: (root.is-mobile ? 16px : 13px) * root.home-text-scale;
+                font-weight: root.is-mobile ? 650 : 600;
                 overflow: elide;
                 accessible-role: none;
             }
@@ -458,7 +458,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 min-width: 0px;
                 max-width: parent.width;
                 horizontal-alignment: root.rtl ? right : left;
-                font-size: (root.desktop-card ? 15px : 16px) * root.home-text-scale;
+                font-size: (root.desktop-card ? 15px : root.is-mobile ? 20px : 16px) * root.home-text-scale;
                 font-weight: root.desktop-card || root.is-mobile ? 650 : 400;
                 vertical-alignment: center;
                 overflow: elide;
@@ -1219,8 +1219,8 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
             Text {
                 text: root.title;
                 color: root.ink.fg;
-                font-size: 15px * root.text-scale;
-                font-weight: 600;
+                font-size: 16px * root.text-scale;
+                font-weight: 650;
                 wrap: word-wrap;
             }
             Text {
@@ -1352,45 +1352,6 @@ export struct HomeLayout {
     ready: bool,
     lanes: [HomeLaneView],
 }
-export component HomeHealthNotice inherits SurfaceCard {
-    in property <string> title;
-    in property <string> hint;
-    in property <string> action-label;
-    in property <bool> attention: true;
-    in property <bool> rtl;
-    in property <float> text-scale: 1;
-    callback activated();
-    border-color: root.attention ? root.ink.warn : root.ink.flow;
-    height: content.preferred-height;
-    content := VerticalLayout {
-        padding: SharedDesign.sp-3;
-        spacing: SharedDesign.sp-2;
-        Text {
-            text: root.title;
-            color: root.attention ? root.ink.warn : root.ink.flow;
-            font-size: 14px * root.text-scale;
-            horizontal-alignment: root.rtl ? right : left;
-            wrap: word-wrap;
-        }
-        Text {
-            text: root.hint;
-            color: root.ink.fg-dim;
-            font-size: 13px * root.text-scale;
-            horizontal-alignment: root.rtl ? right : left;
-            wrap: word-wrap;
-        }
-        if root.action-label != "": HorizontalLayout {
-            alignment: root.rtl ? end : start;
-            Action {
-                ink: root.ink;
-                label: root.action-label;
-                text-scale: root.text-scale;
-                activated => { root.activated(); }
-            }
-        }
-    }
-}
-
 export component HomeDataCard inherits SurfaceCard {
     in property <PageData> data;
     in property <[HomeServiceBadge]> services;
@@ -1434,8 +1395,8 @@ export component HomeDataCard inherits SurfaceCard {
             Text {
                 text: root.title;
                 color: root.ink.fg;
-                font-size: 15px * root.text-scale;
-                font-weight: 600;
+                font-size: (root.home-card-style == mobile ? 16px : 15px) * root.text-scale;
+                font-weight: root.home-card-style == mobile ? 650 : 600;
                 vertical-alignment: center;
                 horizontal-alignment: root.rtl ? right : left;
                 horizontal-stretch: 1;
@@ -1749,66 +1710,41 @@ export component MobileHomeLane inherits Rectangle {
             padding-right: root.right-gutter;
             alignment: start;
             spacing: SharedDesign.sp-3;
-            if root.show-network-notice: SurfaceCard {
+            if root.show-network-notice: ActionNotice {
                 ink: root.ink;
-                VerticalLayout {
-                    padding: SharedDesign.sp-3;
-                    spacing: SharedDesign.sp-2;
-                    Text {
-                        text: root.notice.message;
-                        wrap: word-wrap;
-                        color: root.ink.warn;
-                        font-size: 13px * root.text-scale;
-                        horizontal-alignment: root.rtl ? right : left;
-                        accessible-role: text;
-                        accessible-label: self.text;
-                    }
-                    HorizontalLayout {
-                        spacing: SharedDesign.sp-2;
-                        for choice in [root.rtl, !root.rtl]: Action {
-                            ink: root.ink;
-                            label: choice ? root.notice.dismiss : root.notice.settings;
-                            primary: !choice;
-                            text-scale: root.text-scale;
-                            activated => {
-                                if choice { root.dismiss-network-notice(); }
-                                else { root.open-network-settings(); }
-                            }
-                        }
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+                message: root.notice.message;
+                for dismiss in [false, true]: NoticeAction {
+                    ink: root.ink;
+                    label: dismiss ? root.notice.dismiss : root.notice.settings;
+                    primary: !dismiss;
+                    text-scale: root.text-scale;
+                    activated => {
+                        if dismiss { root.dismiss-network-notice(); }
+                        else { root.open-network-settings(); }
                     }
                 }
             }
-            if root.show-ios-vpn-recovery: SurfaceCard {
+            if root.show-ios-vpn-recovery: ActionNotice {
                 ink: root.ink;
-                VerticalLayout {
-                    padding: SharedDesign.sp-3;
-                    spacing: SharedDesign.sp-2;
-                    Text {
-                        text: root.ios-vpn-recovery.notice;
-                        color: root.ink.warn;
-                        wrap: word-wrap;
-                        font-size: 13px * root.text-scale;
-                        horizontal-alignment: root.rtl ? right : left;
-                        accessible-role: text;
-                        accessible-label: self.text;
-                    }
-                    if root.ios-vpn-recovery.action != IosVpnRecoveryAction.unavailable: Action {
-                        label: root.ios-vpn-recovery.proceed;
-                        elide: true;
-                        ink: root.ink;
-                        text-scale: root.text-scale;
-                        primary: true;
-                        enabled: !root.ios-vpn-recovery.busy;
-                        activated => { root.ios-vpn-recovery-requested(root.ios-vpn-recovery.action); }
-                    }
-                    if root.ios-vpn-recovery.action == IosVpnRecoveryAction.recover: Action {
-                        label: root.ios-vpn-recovery.remove;
-                        elide: true;
-                        ink: root.ink;
-                        text-scale: root.text-scale;
-                        enabled: !root.ios-vpn-recovery.busy;
-                        activated => { root.ios-vpn-recovery-requested(IosVpnRecoveryAction.remove-profile); }
-                    }
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+                message: root.ios-vpn-recovery.notice;
+                if root.ios-vpn-recovery.action != IosVpnRecoveryAction.unavailable: NoticeAction {
+                    label: root.ios-vpn-recovery.proceed;
+                    ink: root.ink;
+                    text-scale: root.text-scale;
+                    primary: true;
+                    enabled: !root.ios-vpn-recovery.busy;
+                    activated => { root.ios-vpn-recovery-requested(root.ios-vpn-recovery.action); }
+                }
+                if root.ios-vpn-recovery.action == IosVpnRecoveryAction.recover: NoticeAction {
+                    label: root.ios-vpn-recovery.remove;
+                    ink: root.ink;
+                    text-scale: root.text-scale;
+                    enabled: !root.ios-vpn-recovery.busy;
+                    activated => { root.ios-vpn-recovery-requested(IosVpnRecoveryAction.remove-profile); }
                 }
             }
             for card in root.cards: card-slot := VerticalLayout {
@@ -1871,6 +1807,7 @@ export component MobileHomeLane inherits Rectangle {
                 }
                 if card-slot.show-reconnect: Action {
                     label: root.copy.reconnect-in-app;
+                    filled: true;
                     ink: root.ink;
                     text-scale: root.text-scale;
                     height: max(44px, 32px * root.text-scale);

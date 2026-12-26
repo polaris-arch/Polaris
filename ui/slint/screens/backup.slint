@@ -1,6 +1,6 @@
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
-import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
-import { Action, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
+import { HomeCardStyle, Notice, SurfaceCard } from "../design-system/surface-card.slint";
+import { Action, ActionNotice, NoticeAction, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
 
 export enum BackupAction {
     pick, pick-previous, export-file, toggle-all, review, confirm, cancel,
@@ -51,6 +51,7 @@ export struct BackupModel {
     leave-after-discard: bool,
     previous-available: bool,
     previous-notice: string,
+    previous-recovery: bool,
     busy: bool,
     all-selected: bool,
     can-submit: bool,
@@ -142,48 +143,6 @@ component BackupChoice inherits Rectangle {
     }
 }
 
-component BackupWarning inherits Rectangle {
-    in property <Palette> ink;
-    in property <bool> rtl;
-    in property <float> text-scale;
-    in property <string> message;
-
-    height: warning-content.preferred-height;
-    border-width: 1px;
-    border-color: root.ink.warn.with-alpha(0.35);
-    border-radius: SharedDesign.r-sm;
-    background: root.ink.warn-weak.with-alpha(0.64);
-    accessible-role: text;
-    accessible-label: root.message;
-
-    warning-content := FlexboxLayout {
-        x: 0px;
-        width: parent.width;
-        padding-left: 12px;
-        padding-right: 12px;
-        padding-top: 8px;
-        padding-bottom: 8px;
-        flex-direction: root.rtl ? row-reverse : row;
-        cross-axis-alignment: center;
-        spacing: SharedDesign.sp-2;
-        Image {
-            width: 15px;
-            height: self.width;
-            source: @image-url("../design-system/mobile-glyphs/about.svg");
-            colorize: root.ink.warn;
-            accessible-role: none;
-        }
-        BackupLabel {
-            text: root.message;
-            color: root.ink.warn;
-            rtl: root.rtl;
-            font-size: 12px * root.text-scale;
-            width: max(0px, root.width - 39px - SharedDesign.sp-2);
-            accessible-role: none;
-        }
-    }
-}
-
 export component BackupSettings inherits VerticalLayout {
     in property <BackupCopy> copy;
     in property <BackupModel> data;
@@ -221,7 +180,7 @@ export component BackupSettings inherits VerticalLayout {
                     font-weight: 600;
                     wrap: char-wrap;
                 }
-                if root.data.discarding || root.data.warning != "": BackupWarning {
+                if root.data.discarding || root.data.warning != "": Notice {
                     message: root.data.discarding ? root.copy.discard-message : root.data.warning;
                     ink: root.ink;
                     rtl: root.rtl;
@@ -311,13 +270,13 @@ export component BackupSettings inherits VerticalLayout {
                     color: root.ink.fg-dim;
                     font-size: 13px * root.text-scale;
                 }
-                if !root.data.preview && root.data.warning != "": BackupWarning {
+                if !root.data.preview && root.data.warning != "": Notice {
                     message: root.data.warning;
                     ink: root.ink;
                     rtl: root.rtl;
                     text-scale: root.text-scale;
                 }
-                if !root.data.preview && root.data.previous-notice != "": BackupLabel {
+                if !root.data.preview && !root.data.previous-available && root.data.previous-notice != "": BackupLabel {
                     text: root.data.previous-notice;
                     rtl: root.rtl;
                     color: root.ink.fg;
@@ -374,13 +333,16 @@ export component BackupSettings inherits VerticalLayout {
                         activated => { root.requested(root.data.preview ? BackupAction.cancel : BackupAction.pick); }
                     }
                 }
-                if !root.data.preview && root.data.previous-available: Action {
-                    label: root.copy.previous-action;
-                    ink: root.ink;
-                    text-scale: root.text-scale;
-                    elide: true;
-                    enabled: !root.data.busy;
-                    activated => { root.requested(BackupAction.pick-previous); }
+                if !root.data.preview && root.data.previous-available: ActionNotice {
+                    message: root.data.previous-notice;
+                    attention: root.data.previous-recovery;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    NoticeAction {
+                        label: root.copy.previous-action;
+                        ink: root.ink; text-scale: root.text-scale;
+                        enabled: !root.data.busy;
+                        activated => { root.requested(BackupAction.pick-previous); }
+                    }
                 }
             }
         }

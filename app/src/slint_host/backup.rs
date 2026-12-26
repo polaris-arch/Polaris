@@ -641,6 +641,13 @@ impl BackupView {
             leave_after_discard: self.confirmation == Confirmation::DiscardPage,
             previous_available: self.previous_available(),
             previous_notice: self.previous_notice(lang).into(),
+            #[cfg(desktop)]
+            previous_recovery: matches!(
+                self.previous_profile,
+                Some(StartupProfileNotice::ImportWithRecovery)
+            ),
+            #[cfg(not(desktop))]
+            previous_recovery: false,
             busy: self.busy,
             all_selected: self.export.len() == BACKUP_CATEGORIES.len(),
             can_submit,

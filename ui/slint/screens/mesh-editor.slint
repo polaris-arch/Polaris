@@ -328,6 +328,7 @@ export component MeshFields inherits VerticalLayout {
         if field.kind == MeshFieldKind.choice: SavedChoice {
             ink: root.ink; rtl: root.rtl;
             model: field.choices;
+            option-ids: field.key == "meshInboundPolicy" ? field.choice-values : [];
             saved: field.selected;
             enabled: !root.busy && !field.read-only;
             accessible-label: field.label;
@@ -662,6 +663,7 @@ export component MeshEditor inherits SurfaceCard {
                 }
                 if !root.model.warp-discard && !root.model.removal-open: Action {
                     ink: root.ink; label: root.model.save; primary: true; enabled: !root.model.busy;
+                    filled: true;
                     text-scale: root.text-scale; elide: true;
                     activated => { root.requested(MeshAction.save, root.draft.id, root.draft); }
                 }

@@ -1,4 +1,4 @@
-import { Action, SavedChoice, SavedSwitch } from "application-pages.slint";
+import { Action, ActionNotice, NoticeAction, SavedChoice, SavedSwitch } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 import { DesktopSettingRule } from "desktop-settings.slint";
@@ -99,10 +99,18 @@ export component AndroidUpdateSettings inherits SurfaceCard {
             text: root.model.status; color: root.model.problem ? root.ink.warn : root.ink.fg;
             rtl: root.rtl; text-scale: root.text-scale;
         }
-        if !root.general-only && root.model.confirmation != "": UpdateText {
-            text: root.model.confirmation; color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
+        if !root.general-only && root.model.confirmation != "": ActionNotice {
+            message: root.model.confirmation;
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            for button in root.model.buttons: NoticeAction {
+                ink: root.ink; label: button.label; text-scale: root.text-scale;
+                height: max(48px, 44px * root.text-scale);
+                enabled: !root.model.busy;
+                primary: button.action == AndroidUpdateAction.confirm;
+                activated => { root.requested(button.action, false); }
+            }
         }
-        for button in (root.general-only ? [] : root.model.buttons): Action {
+        for button in (root.general-only || root.model.confirmation != "" ? [] : root.model.buttons): Action {
             ink: root.ink;
             label: button.label;
             text-scale: root.text-scale;
@@ -112,6 +120,7 @@ export component AndroidUpdateSettings inherits SurfaceCard {
             enabled: !root.model.busy || button.action == AndroidUpdateAction.toggle-progress;
             primary: button.action == AndroidUpdateAction.download || button.action == AndroidUpdateAction.install
                 || button.action == AndroidUpdateAction.confirm;
+            filled: self.primary;
             activated => { root.requested(button.action, false); }
         }
         for preference[index] in (root.general-only == root.model.general-preferences ? root.model.preferences : []): VerticalLayout {

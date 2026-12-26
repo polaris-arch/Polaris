@@ -1,3 +1,4 @@
+import { Notice } from "../design-system/surface-card.slint";
 import { Action } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 
@@ -17,6 +18,8 @@ export struct MeshEvidenceRow {
 export struct MeshEvidenceModel {
     title: string,
     status: string,
+    stale: bool,
+    incomplete: string,
     scope-notes: [string],
     rows: [MeshEvidenceRow],
     refresh-label: string,
@@ -65,12 +68,18 @@ export component MeshEvidence inherits VerticalLayout {
             }
         }
     }
-    if root.model.status != "": EvidenceText {
+    if root.model.stale: Notice {
+        message: root.model.status; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+    }
+    if !root.model.stale && root.model.status != "": EvidenceText {
         text: root.model.status; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
     }
     for line in root.model.scope-notes: EvidenceText {
         text: line; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         color: root.ink.fg-dim;
+    }
+    if root.model.incomplete != "": Notice {
+        message: root.model.incomplete; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
     }
     for row in root.model.rows: VerticalLayout {
         spacing: SharedDesign.sp-2;

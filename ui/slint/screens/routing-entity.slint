@@ -1,6 +1,6 @@
 import { CheckBox, ComboBox, FormField, SearchField } from "../design-system/controls.slint";
 import { ListView, ScrollView, TextEdit } from "std-widgets.slint";
-import { Action, ActivityEmptyContent, ViewSwitch, PageBadge, PageData, PageRow, PageStatus, PageTab, PageTabs, RoutingAppBadge, SavedSwitch } from "application-pages.slint";
+import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, ViewSwitch, PageBadge, PageData, PageRow, PageStatus, PageTab, PageTabs, RoutingAppBadge, SavedSwitch } from "application-pages.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
 import { FormLabel, RoutingChoices, RoutingDiscardConfirmation } from "routing-editor.slint";
 import { RoutingPickerAction } from "routing-picker.slint";
@@ -489,37 +489,26 @@ export struct RoutingSceneWifiPermission {
     busy: bool,
 }
 
-export component SceneWifiPermissionNotice inherits SurfaceCard {
+export component SceneWifiPermissionNotice inherits ActionNotice {
     in property <RoutingSceneWifiPermission> model;
-    in property <bool> rtl;
-    in property <float> text-scale: 1;
     callback requested(RoutingWifiAction);
-    height: permission-content.preferred-height;
 
-    permission-content := VerticalLayout {
-        padding: SharedDesign.sp-3;
-        spacing: SharedDesign.sp-2;
-        FormLabel {
-            text: root.model.message;
-            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-        }
-        Action {
-            label: root.model.permission-label;
-            ink: root.ink; elide: true; text-scale: root.text-scale;
-            enabled: !root.model.busy;
-            activated => { root.requested(RoutingWifiAction.permission); }
-        }
-        if root.model.settings-label != "": Action {
-            label: root.model.settings-label;
-            ink: root.ink; elide: true; text-scale: root.text-scale;
-            enabled: !root.model.busy;
-            activated => { root.requested(RoutingWifiAction.settings); }
-        }
-        if root.model.error != "": FormLabel {
-            text: root.model.error;
-            color: root.ink.warn;
-            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-        }
+    message: root.model.message + (root.model.error == "" ? "" : "\n" + root.model.error);
+    message-preferred-width: 220px * root.text-scale;
+    NoticeAction {
+        label: root.model.permission-label;
+        primary: true;
+        accessible-description: root.model.message;
+        ink: root.ink; text-scale: root.text-scale;
+        enabled: !root.model.busy;
+        activated => { root.requested(RoutingWifiAction.permission); }
+    }
+    if root.model.settings-label != "": NoticeAction {
+        label: root.model.settings-label;
+        accessible-description: root.model.message;
+        ink: root.ink; text-scale: root.text-scale;
+        enabled: !root.model.busy;
+        activated => { root.requested(RoutingWifiAction.settings); }
     }
 }
 

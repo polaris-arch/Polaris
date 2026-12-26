@@ -14,6 +14,7 @@ keys = {
     "routing": ("sidebar", "rules"),
     "logs": ("sidebar", "logs"),
     "settings": ("sidebar", "settings"),
+    "default-option": ("common", "default"),
     "edit-undo": ("native", "editUndo"),
     "edit-redo": ("native", "editRedo"),
     "edit-cut": ("native", "editCut"),

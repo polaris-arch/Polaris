@@ -52,7 +52,7 @@ component RailButton inherits Rectangle {
         vertical-alignment: center;
         font-family: root.brand ? SharedDesign.display-font : "";
         font-size: root.brand ? 17px : 13px;
-        font-weight: root.selected ? 640 : root.brand ? 600 : 480;
+        font-weight: root.selected ? 640 : root.brand ? 600 : 520;
         overflow: elide;
     }
     pointer := TouchArea {
@@ -95,7 +95,7 @@ component RailHeading inherits Rectangle {
         width: parent.width - 18px;
         text: root.label;
         color: root.ink.fg-faint;
-        font-size: 11px;
+        font-size: 10px;
         font-weight: 640;
         horizontal-alignment: root.rtl ? right : left;
         overflow: elide;

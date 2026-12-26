@@ -32,6 +32,7 @@ pub(crate) struct WindowGeometry {
     restore: Cell<Option<Geometry>>,
     last_saved: Cell<Option<Geometry>>,
     pending: Cell<Option<Geometry>>,
+    pending_sidebar: Cell<Option<bool>>,
     timer: Timer,
 }
 
@@ -68,18 +69,14 @@ impl WindowGeometry {
             restore: Cell::new(saved.filter(|saved| saved.position.is_some())),
             last_saved: Cell::new(saved),
             pending: Cell::new(None),
+            pending_sidebar: Cell::new(None),
             timer: Timer::default(),
         });
         let target = Rc::downgrade(&geometry);
         ui.on_sidebar_toggled(move |collapsed| {
             if let Some(target) = target.upgrade() {
-                target.save(|state| {
-                    state
-                        .as_object_mut()
-                        .ok_or("visibility state is not an object")?
-                        .insert("sidebarCollapsed".into(), Value::Bool(collapsed));
-                    Ok(())
-                });
+                target.pending_sidebar.set(Some(collapsed));
+                target.schedule_save();
             }
         });
         geometry
@@ -155,6 +152,11 @@ impl WindowGeometry {
             ..observed
         };
         self.pending.set(Some(snapshot));
+        self.schedule_save();
+    }
+
+    // Coalesce both preferences after the animation. Unmount flushes them immediately.
+    fn schedule_save(self: &Rc<Self>) {
         let geometry = Rc::downgrade(self);
         self.timer.start(
             TimerMode::SingleShot,
@@ -168,32 +170,25 @@ impl WindowGeometry {
     }
 
     pub(crate) fn flush(&self) {
-        let Some(snapshot) = self.pending.take() else {
-            return;
-        };
-        if self.last_saved.get() == Some(snapshot)
-            || !self
-                .owner
-                .upgrade()
-                .is_some_and(|owner| remembers_window(&owner))
+        let collapsed = self.pending_sidebar.take();
+        let geometry = self.pending.take().filter(|snapshot| {
+            self.last_saved.get() != Some(*snapshot)
+                && self
+                    .owner
+                    .upgrade()
+                    .is_some_and(|owner| remembers_window(&owner))
+        });
+        // A delayed resize, toggle or final unmount must not recreate the profile during uninstall.
+        if (geometry.is_none() && collapsed.is_none())
+            || self.writes_suspended.load(Ordering::Acquire)
         {
             return;
         }
-        if self.save(|state| encode_main(state, snapshot)) {
-            self.last_saved.set(Some(snapshot));
-        }
-    }
-
-    fn save(&self, edit: impl FnOnce(&mut Value) -> Result<(), String>) -> bool {
-        // A delayed resize, toggle or final unmount must not recreate the profile during uninstall.
-        if self.writes_suspended.load(Ordering::Acquire) {
-            return false;
-        }
-        if let Err(error) = save_file(&self.path, edit) {
+        if let Err(error) = save_file(&self.path, geometry, collapsed) {
             log::warn!("could not save desktop window state: {error}");
-            return false;
+        } else if geometry.is_some() {
+            self.last_saved.set(geometry);
         }
-        true
     }
 }
 
@@ -264,10 +259,19 @@ fn encode_main(state: &mut Value, geometry: Geometry) -> Result<(), String> {
 
 fn save_file(
     path: &Path,
-    edit: impl FnOnce(&mut Value) -> Result<(), String>,
+    geometry: Option<Geometry>,
+    collapsed: Option<bool>,
 ) -> Result<(), String> {
     let mut state = read_file(path)?;
-    edit(&mut state)?;
+    if let Some(snapshot) = geometry {
+        encode_main(&mut state, snapshot)?;
+    }
+    if let Some(value) = collapsed {
+        state
+            .as_object_mut()
+            .ok_or("visibility state is not an object")?
+            .insert("sidebarCollapsed".into(), Value::Bool(value));
+    }
     let saved = serde_json::to_string(&state).map_err(|error| error.to_string())?;
     StdFs
         .write_atomic(path, &saved)
@@ -324,6 +328,14 @@ mod tests {
         assert_eq!(read_main(&state), Some(geometry));
         assert_eq!(state["foreign"], json!({"width":1}));
         assert_eq!(state["sidebarCollapsed"], true);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window-state.json");
+        save_file(&path, Some(geometry), Some(true)).unwrap();
+        save_file(&path, None, Some(false)).unwrap();
+        let saved = read_file(&path).unwrap();
+        assert_eq!(read_main(&saved), Some(geometry));
+        assert_eq!(saved["sidebarCollapsed"], false);
     }
 
     #[test]
