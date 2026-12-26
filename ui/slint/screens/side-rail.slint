@@ -1,10 +1,12 @@
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
 import { ApplicationPage, RoutingSection } from "application-pages.slint";
 
 component RailButton inherits Rectangle {
     in property <Palette> ink;
     in property <bool> rtl;
     in property <bool> collapsed;
+    in property <float> expansion;
     in property <bool> selected;
     in property <bool> enabled: true;
     in property <bool> brand;
@@ -16,7 +18,9 @@ component RailButton inherits Rectangle {
     border-radius: SharedDesign.r-sm;
     border-width: focus.has-focus ? 2px : 0px;
     border-color: root.ink.flow;
-    background: root.selected ? root.ink.flow-weak : pointer.has-hover ? root.ink.surface-2 : transparent;
+    background: root.selected ? root.ink.flow.mix(root.ink.material-card, 0.16) :
+        pointer.has-hover ? root.ink.surface-2 : transparent;
+    animate background { duration: 110ms; easing: ease-out; }
     private property <color> foreground: root.selected ? root.ink.flow : root.brand || pointer.has-hover ?
         root.ink.fg : root.ink.fg-dim;
     if root.selected: Rectangle {
@@ -26,8 +30,8 @@ component RailButton inherits Rectangle {
         background: root.ink.flow;
     }
     Image {
-        x: root.collapsed ? (root.width - self.width) / 2 :
-            root.rtl ? root.width - self.width - self.inset : self.inset;
+        x: root.rtl ? root.width - self.width - self.offset : self.offset;
+        property <length> offset: self.inset * root.expansion + (root.width - self.width) / 2 * (1 - root.expansion);
         property <length> inset: root.brand ? 6px : 9px;
         width: root.brand ? 30px : 17px;
         height: self.width;
@@ -36,7 +40,8 @@ component RailButton inherits Rectangle {
         image-fit: contain;
     }
     caption := Text {
-        visible: !root.collapsed;
+        visible: root.expansion > 0.35;
+        opacity: clamp((root.expansion - 0.35) / 0.65, 0, 1);
         property <length> lead: root.brand ? 46px : 36px;
         x: root.rtl ? 5px : self.lead;
         width: max(0px, parent.width - self.lead - 5px);
@@ -47,12 +52,12 @@ component RailButton inherits Rectangle {
         vertical-alignment: center;
         font-family: root.brand ? SharedDesign.display-font : "";
         font-size: root.brand ? 17px : 13px;
-        font-weight: root.selected ? 640 : root.brand ? 600 : 520;
+        font-weight: root.selected ? 640 : root.brand ? 600 : 480;
         overflow: elide;
     }
     pointer := TouchArea {
         enabled: root.enabled;
-        clicked => { root.activated(); focus.focus(); }
+        clicked => { root.activated(); }
         if root.collapsed || root.brand || caption.preferred-width > caption.width: Rectangle {
             Tooltip { Text { text: root.label; } }
         }
@@ -79,16 +84,18 @@ component RailButton inherits Rectangle {
 
 component RailHeading inherits Rectangle {
     in property <string> label;
-    in property <bool> collapsed;
+    in property <float> expansion;
     in property <Palette> ink;
     in property <bool> rtl;
-    height: root.collapsed ? 12px : 30px;
-    if !root.collapsed: Text {
+    height: 12px + 20px * root.expansion;
+    Text {
+        visible: root.expansion > 0.5;
+        opacity: max(0, 2 * root.expansion - 1);
         x: 9px; y: 9px;
         width: parent.width - 18px;
         text: root.label;
         color: root.ink.fg-faint;
-        font-size: 10px;
+        font-size: 11px;
         font-weight: 640;
         horizontal-alignment: root.rtl ? right : left;
         overflow: elide;
@@ -106,9 +113,9 @@ export struct RailLink {
     pane: SettingsPane,
 }
 
-export component SideRail inherits Rectangle {
+export component SideRail inherits SurfaceCard {
+    in property <float> expansion: root.collapsed ? 0 : 1;
     in property <Labels> labels;
-    in property <Palette> ink;
     in property <bool> rtl;
     in property <bool> settings-enabled;
     in property <bool> settings-open;
@@ -138,10 +145,7 @@ export component SideRail inherits Rectangle {
     ];
     in property <[RailLink]> settings-items;
 
-    background: root.ink.surface;
-    border-radius: SharedDesign.r-lg;
-    border-width: 1px;
-    border-color: root.ink.line;
+    home-card-style: desktop;
     Flickable {
         x: 0px; y: 0px;
         width: root.width;
@@ -154,11 +158,12 @@ export component SideRail inherits Rectangle {
             height: parent.content-height;
             padding-left: 10px;
             padding-right: 10px;
-            padding-top: SharedDesign.sp-2;
+            padding-top: root.full-navigation ? 39px : SharedDesign.sp-2;
             padding-bottom: SharedDesign.sp-3;
             spacing: 1px;
             if root.full-navigation: RailButton {
                 ink: root.ink; rtl: root.rtl; collapsed: root.collapsed;
+                expansion: root.expansion;
                 brand: true;
                 glyph: @image-url("../../../assets/branding/polaris-logo.svg");
                 label: root.collapsed ? root.labels.nav-expand : root.labels.nav-collapse;
@@ -166,10 +171,11 @@ export component SideRail inherits Rectangle {
             }
             for link in (root.settings-rail ? root.settings-items : root.main-items): VerticalLayout {
                 if link.group != "": RailHeading {
-                    label: link.group; collapsed: root.collapsed; ink: root.ink; rtl: root.rtl;
+                    label: link.group; expansion: root.expansion; ink: root.ink; rtl: root.rtl;
                 }
                 RailButton {
                     ink: root.ink; rtl: root.rtl; collapsed: root.collapsed;
+                    expansion: root.expansion;
                     label: link.title;
                     glyph: link.icon;
                     visible: root.full-navigation || link.page != ApplicationPage.nodes;
@@ -188,6 +194,7 @@ export component SideRail inherits Rectangle {
             Rectangle { vertical-stretch: 1; }
             RailButton {
                 ink: root.ink; rtl: root.rtl; collapsed: root.collapsed;
+                expansion: root.expansion;
                 label: root.settings-rail ? root.labels.pref-app : root.labels.settings;
                 glyph: !root.settings-rail ? @image-url("../design-system/mobile-glyphs/settings.svg") :
                     root.rtl ? @image-url("../design-system/mobile-glyphs/back-rtl.svg") : @image-url("../design-system/mobile-glyphs/back.svg");

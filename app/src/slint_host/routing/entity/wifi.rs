@@ -7,7 +7,8 @@ use std::sync::{
 
 use polaris_config_engine::user_config::network_profile::is_valid_wifi_ssid;
 use polaris_slint_desktop_surface::{
-    ApplicationPage, Dashboard, RoutingEntityKind, RoutingWifiAction, RoutingWifiModel,
+    ApplicationPage, Dashboard, RoutingEntityKind, RoutingFieldKind, RoutingWifiAction,
+    RoutingWifiModel,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use tokio::runtime::Handle;
@@ -124,23 +125,55 @@ pub(in crate::slint_host) fn attach(ui: &Dashboard, owner: Owner, executor: Hand
         {
             return;
         }
-        let mut draft = ui.get_routing_entity_draft();
-        let ssid_field = draft
-            .fields
-            .iter()
-            .enumerate()
-            .find(|(_, field)| field.id == "ssids");
-        if let Some((index, mut field)) = ssid_field {
-            if let Some(text) = append_ssid(&field.text, &name) {
-                field.text = text.into();
-                draft.fields.set_row_data(index, field);
-                if !draft.dirty {
-                    draft.dirty = true;
-                    ui.set_routing_entity_draft(draft);
-                }
-            }
+        let Some(model) = draft_wifi_names(&ui) else {
+            return;
+        };
+        let Some(rows) = model.as_any().downcast_ref::<VecModel<SharedString>>() else {
+            return;
+        };
+        if is_valid_wifi_ssid(&name) && !rows.iter().any(|ssid| ssid == name) {
+            rows.push(name);
+            mark_draft_dirty(&ui);
         }
     });
+
+    let weak = ui.as_weak();
+    ui.on_routing_wifi_import(move |text| {
+        let Some(ui) = weak
+            .upgrade()
+            .filter(|ui| editing_scene(ui) && !ui.get_routing_edit_busy())
+        else {
+            return;
+        };
+        let Some(model) = draft_wifi_names(&ui) else {
+            return;
+        };
+        let Some(rows) = model.as_any().downcast_ref::<VecModel<SharedString>>() else {
+            return;
+        };
+        rows.extend(
+            text.lines()
+                .filter(|name| !name.is_empty())
+                .map(SharedString::from),
+        );
+        mark_draft_dirty(&ui);
+    });
+}
+
+fn draft_wifi_names(ui: &Dashboard) -> Option<ModelRc<SharedString>> {
+    ui.get_routing_entity_draft()
+        .fields
+        .iter()
+        .find(|field| field.kind == RoutingFieldKind::WifiNames)
+        .map(|field| field.wifi_names)
+}
+
+fn mark_draft_dirty(ui: &Dashboard) {
+    let mut draft = ui.get_routing_entity_draft();
+    if !draft.dirty {
+        draft.dirty = true;
+        ui.set_routing_entity_draft(draft);
+    }
 }
 
 fn refresh_editor(ui: &Dashboard, serial: &AtomicU64, refresh_after_reply: &AtomicBool) {
@@ -156,9 +189,12 @@ fn refresh_editor(ui: &Dashboard, serial: &AtomicU64, refresh_after_reply: &Atom
 }
 
 fn is_editing(ui: &Dashboard) -> bool {
+    ui.get_routing_wifi_visible() && editing_scene(ui)
+}
+
+fn editing_scene(ui: &Dashboard) -> bool {
     let draft = ui.get_routing_entity_draft();
-    ui.get_routing_wifi_visible()
-        && ui.get_page() == ApplicationPage::Routing
+    ui.get_page() == ApplicationPage::Routing
         && !ui.get_privacy_covered()
         && draft.open
         && draft.kind == RoutingEntityKind::Network
@@ -208,7 +244,7 @@ fn project(
     let saved = choices
         .saved
         .iter()
-        .filter(|name| representable(name) && !choices.connected.contains(name));
+        .filter(|name| is_valid_wifi_ssid(name) && !choices.connected.contains(name));
     RoutingWifiModel {
         connected: model(
             std::iter::once(connected_label).chain(
@@ -216,7 +252,7 @@ fn project(
                     .connected
                     .iter()
                     .map(String::as_str)
-                    .filter(|ssid| representable(ssid)),
+                    .filter(|ssid| is_valid_wifi_ssid(ssid)),
             ),
         ),
         saved: model(std::iter::once(saved_label).chain(saved.map(String::as_str))),
@@ -262,34 +298,8 @@ fn model<'a>(items: impl IntoIterator<Item = &'a str>) -> ModelRc<SharedString> 
     ))
 }
 
-fn append_ssid(list: &str, name: &str) -> Option<String> {
-    if !representable(name) || list.lines().any(|ssid| ssid == name) {
-        return None;
-    }
-    let sep = if list.is_empty() || list.ends_with('\n') {
-        ""
-    } else {
-        "\n"
-    };
-    Some(format!("{list}{sep}{name}"))
-}
-
-fn representable(name: &str) -> bool {
-    is_valid_wifi_ssid(name) && !name.contains(['\r', '\n'])
-}
-
 #[cfg(test)]
 mod tests {
-    use super::append_ssid;
-
-    #[test]
-    fn selected_names_keep_exact_spelling_and_existing_draft_lines() {
-        assert_eq!(append_ssid("Lab\n", " Lab "), Some("Lab\n Lab ".into()));
-        assert_eq!(append_ssid("Lab", "LAB"), Some("Lab\nLAB".into()));
-        assert_eq!(append_ssid(" Lab \r\nOffice", " Lab "), None);
-        assert_eq!(append_ssid("Lab", "bad\nname"), None);
-    }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn returning_to_an_open_editor_only_reads_wifi_and_keeps_the_draft() {
@@ -328,7 +338,8 @@ mod tests {
             kind: RoutingEntityKind::Network,
             fields: ModelRc::new(VecModel::from(vec![RoutingEntityField {
                 id: "ssids".into(),
-                text: "Keep this network".into(),
+                kind: RoutingFieldKind::WifiNames,
+                wifi_names: VecModel::from_slice(&["Keep this network".into()]),
                 ..Default::default()
             }])),
             ..Default::default()
@@ -342,7 +353,16 @@ mod tests {
         assert_eq!(read_count.get(), 2);
         let draft = ui.get_routing_entity_draft();
         assert!(draft.dirty);
-        assert_eq!(draft.fields.row_data(0).unwrap().text, "Keep this network");
+        assert_eq!(
+            draft
+                .fields
+                .row_data(0)
+                .unwrap()
+                .wifi_names
+                .row_data(0)
+                .unwrap(),
+            "Keep this network"
+        );
 
         ui.set_routing_wifi(RoutingWifiModel {
             busy: true,

@@ -1,5 +1,6 @@
 import { StudyLabels, StudyHost, StudyPhase } from "types.slint";
-import { Palette } from "../../design-system/tokens.slint";
+import { Palette, SharedDesign } from "../../design-system/tokens.slint";
+import { SurfaceCard } from "../../design-system/surface-card.slint";
 
 component HostRow inherits Rectangle {
     in property <StudyHost> model;
@@ -77,14 +78,13 @@ export component CompactTopology inherits Rectangle {
     in property <[StudyHost]> hosts;
     in property <int> total;
     in property <int> max-host: 1;
-    in property <length> radius: 11px;
+    in property <length> radius: SharedDesign.r-lg;
     in property <bool> rtl: false;
     in property <bool> headline: true;
     in property <StudyPhase> phase: StudyPhase.loading;
-    card := Rectangle {
-        background: root.ink.surface;
-        border-width: 1px;
-        border-color: root.ink.line;
+    card := SurfaceCard {
+        ink: root.ink;
+        home-card-style: desktop;
         border-radius: root.radius;
         clip: true;
         // Production topology card header occupies one line. Counts never use
@@ -139,9 +139,6 @@ export component CompactTopology inherits Rectangle {
             y: 60px;
             width: parent.width - 24px;
             height: parent.height - 72px;
-            border-width: 1px;
-            border-color: root.ink.hair;
-            border-radius: root.radius;
             Path {
                 x: parent.width / 2 - 15px;
                 y: max(6px, parent.height / 2 - 54px);

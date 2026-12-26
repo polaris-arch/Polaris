@@ -1,7 +1,9 @@
-import { LineEdit } from "std-widgets.slint";
-import { Action, SavedCheckBox, SavedChoice } from "application-pages.slint";
+import { FormField } from "../design-system/controls.slint";
+import { Action, SavedChoice } from "application-pages.slint";
+import { PreferenceRow } from "mobile-system-settings.slint";
+import { DesktopSettingTitle, SwitchSetting } from "desktop-settings.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
-import { SurfaceCard } from "../design-system/surface-card.slint";
+import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 
 export enum SubscriptionSetting {
     automatic-updates, interval, proxy-policy, user-agent,
@@ -59,11 +61,108 @@ component SettingCopy inherits Text {
     horizontal-alignment: root.rtl ? right : left;
 }
 
+// Presentation only. The host still publishes one model for every platform.
+export enum SubscriptionSettingsSection { interval, mirror, rules, subscriptions }
+
+component UpdateChoiceRow inherits Rectangle {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> desktop;
+    in property <float> text-scale;
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> detail-before-choice;
+    in property <bool> enabled;
+    in property <length> desktop-width: 170px;
+    in property <[string]> choices;
+    in property <int> selection;
+    callback selected(int);
+    private property <bool> inline-row: root.desktop && root.width >= 330px * root.text-scale;
+    private property <length> gap: SharedDesign.sp-2;
+    private property <length> caption-height: root.desktop ? desktop-title.preferred-height : mobile-title.preferred-height;
+    private property <bool> note-visible: !root.desktop && root.detail != "";
+    private property <length> note-height: root.note-visible ? note.preferred-height + root.gap : 0px;
+    height: root.inline-row ? max(caption-height, picker.height) :
+        caption-height + root.gap + picker.height + root.note-height;
+
+    desktop-title := DesktopSettingTitle {
+        visible: root.desktop;
+        x: root.inline-row && root.rtl ? picker.width + root.gap : 0px;
+        y: root.inline-row ? (root.height - self.height) / 2 : 0px;
+        width: root.inline-row ? max(0px, root.width - picker.width - root.gap) : root.width;
+        height: self.preferred-height;
+        label: root.title; detail: root.detail;
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+    }
+    mobile-title := SettingCopy {
+        visible: !root.desktop;
+        x: 0px; y: 0px; width: root.width; height: self.preferred-height;
+        text: root.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+    }
+    picker := SavedChoice {
+        x: !root.inline-row || root.rtl ? 0px : root.width - self.width;
+        y: root.inline-row ? (root.height - self.height) / 2 :
+            root.caption-height + root.gap + (root.detail-before-choice ? root.note-height : 0px);
+        width: root.inline-row ? min(root.desktop-width * root.text-scale, root.width * 0.55) : root.width;
+        height: root.desktop ? max(37px, 25px * root.text-scale) : self.min-height;
+        ink: root.ink; rtl: root.rtl;
+        model: root.choices;
+        saved: root.selection;
+        enabled: root.enabled;
+        accessible-label: root.title;
+        accessible-description: root.desktop ? root.detail : "";
+        requested(index) => { root.selected(index); }
+    }
+    note := SettingCopy {
+        visible: root.note-visible;
+        x: 0px; width: root.width; height: self.preferred-height;
+        y: root.detail-before-choice ? root.caption-height + root.gap : picker.y + picker.height + root.gap;
+        text: root.detail; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        color: root.ink.fg-dim;
+    }
+}
+
+component UpdateToggleRow inherits VerticalLayout {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> desktop;
+    in property <float> text-scale;
+    in property <string> title;
+    in property <string> detail;
+    in property <string> status;
+    in property <bool> checked;
+    in property <bool> enabled;
+    callback requested(bool);
+    spacing: SharedDesign.sp-2;
+    if root.desktop: SwitchSetting {
+        item: { label: root.title, detail: root.detail, checked: root.checked };
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        enabled: root.enabled; compact: true;
+        requested(next) => { root.requested(next); }
+    }
+    if !root.desktop: PreferenceRow {
+        data: {
+            title: root.title, description: root.detail, switch: true,
+            checked: root.checked, enabled: root.enabled,
+        };
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        requested => { root.requested(!root.checked); }
+    }
+    if root.status != "": SettingCopy {
+        text: root.status; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        color: root.ink.fg-dim;
+    }
+}
+
 export component SubscriptionSettingsPane inherits SurfaceCard {
     in property <SubscriptionSettingsModel> data;
+    in property <SubscriptionSettingsSection> section;
     in property <bool> rtl;
     in property <float> text-scale: 1;
+    in property <bool> show-failure: true;
     callback requested(SubscriptionSetting, string);
+    in property <bool> desktop: true;
+    private property <bool> ready: root.data.available && !root.data.busy;
     private property <string> saved-user-agent: root.data.user-agent;
     private property <string> draft-user-agent: root.saved-user-agent;
     changed saved-user-agent => { root.draft-user-agent = root.saved-user-agent; }
@@ -74,133 +173,105 @@ export component SubscriptionSettingsPane inherits SurfaceCard {
         root.draft-mirror = root.saved-mirror;
         root.custom-mirror = root.data.mirror-selected == root.data.custom-mirror-index;
     }
+    home-card-style: root.desktop ? HomeCardStyle.desktop : HomeCardStyle.standard;
     accessible-role: groupbox;
-    accessible-label: root.data.title;
+    accessible-label: root.section == interval ? root.data.interval-label : root.section == mirror ? root.data.mirror-label :
+        root.section == rules ? root.data.rule-automatic-label : root.data.title;
 
-    VerticalLayout {
-        padding: SharedDesign.sp-3;
+    height: content.preferred-height;
+    content := VerticalLayout {
+        x: 0px; y: 0px; width: root.width; height: self.preferred-height;
+        padding-left: root.desktop ? 18px : SharedDesign.sp-3;
+        padding-right: self.padding-left;
+        padding-top: root.desktop ? 14px : SharedDesign.sp-3;
+        padding-bottom: self.padding-top;
         spacing: SharedDesign.sp-2;
-        SettingCopy {
+        if !root.desktop || root.section == subscriptions: SettingCopy {
             ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            font-size: 16px * root.text-scale; font-weight: 600;
-            text: root.data.title;
+            font-size: (root.desktop ? 14px : 16px) * root.text-scale; font-weight: 650;
+            text: root.accessible-label;
         }
-        SettingCopy {
-            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            text: root.data.interval-label;
-        }
-        SavedChoice {
-            enabled: root.data.available && !root.data.busy;
-            accessible-label: root.data.interval-label;
-            model: root.data.interval-options;
-            saved: root.data.interval-selected;
-            requested(index) => {
+        if root.section == interval || (!root.desktop && root.section == subscriptions): UpdateChoiceRow {
+            desktop: root.desktop; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            title: root.data.interval-label;
+            enabled: root.ready; choices: root.data.interval-options; selection: root.data.interval-selected;
+            selected(index) => {
                 if index < root.data.interval-values.length {
                     root.requested(SubscriptionSetting.interval, root.data.interval-values[index]);
                 }
             }
         }
-        SavedCheckBox {
-            enabled: root.data.available && !root.data.busy;
-            text: root.data.automatic-label;
-            saved: root.data.automatic-enabled;
-            requested(next) => { root.requested(SubscriptionSetting.automatic-updates, next ? "true" : "false"); }
-        }
-        SettingCopy {
-            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            text: root.data.automatic-notice; color: root.ink.fg-dim;
-        }
-        SettingCopy {
-            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            text: root.data.proxy-label;
-        }
-        SavedChoice {
-            enabled: root.data.available && !root.data.busy;
-            accessible-label: root.data.proxy-label;
-            model: root.data.proxy-options;
-            saved: root.data.proxy-selected;
-            requested(index) => {
-                if index < root.data.proxy-values.length {
-                    root.requested(SubscriptionSetting.proxy-policy, root.data.proxy-values[index]);
-                }
-            }
-        }
-        SettingCopy {
-            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            text: root.data.proxy-notice; color: root.ink.fg-dim;
-        }
-        SettingCopy {
-            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            text: root.data.user-agent-label;
-        }
-        LineEdit {
-            enabled: root.data.available && !root.data.busy;
-            text <=> root.draft-user-agent;
-            placeholder-text: root.data.user-agent-default;
-            accessible-label: root.data.user-agent-label;
-            accepted => {
-                if root.draft-user-agent != root.saved-user-agent {
-                    root.requested(SubscriptionSetting.user-agent, root.draft-user-agent);
-                }
-            }
-        }
-        Action {
-            ink: root.ink; label: root.data.save; elide: true;
-            enabled: root.data.available && !root.data.busy && root.draft-user-agent != root.saved-user-agent;
-            text-scale: root.text-scale;
-            activated => { root.requested(SubscriptionSetting.user-agent, root.draft-user-agent); }
-        }
-        SavedCheckBox {
-            enabled: root.data.available && !root.data.busy;
-            text: root.data.rule-automatic-label;
-            saved: root.data.rule-automatic-enabled;
-            requested(next) => {
-                root.requested(SubscriptionSetting.automatic-rule-resources, next ? "true" : "false");
-            }
-        }
-        SettingCopy {
-            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            text: root.data.rule-automatic-notice; color: root.ink.fg-dim;
-        }
-        SettingCopy {
-            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            text: root.data.rule-status; color: root.ink.fg-dim;
-        }
-        SettingCopy {
-            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            text: root.data.rule-interval-label;
-        }
-        SavedChoice {
-            enabled: root.data.available && !root.data.busy;
-            accessible-label: root.data.rule-interval-label;
-            model: root.data.rule-interval-options;
-            saved: root.data.rule-interval-selected;
-            requested(index) => {
-                if index < root.data.rule-interval-values.length {
-                    root.requested(SubscriptionSetting.rule-resource-interval, root.data.rule-interval-values[index]);
-                }
-            }
-        }
-        if root.data.rule-interval-notice != "": SettingCopy {
-            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            text: root.data.rule-interval-notice; color: root.ink.fg-dim;
-        }
-        if root.data.mirror-visible: VerticalLayout {
+        if root.section == subscriptions: VerticalLayout {
             spacing: SharedDesign.sp-2;
-            SettingCopy {
-                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                text: root.data.mirror-label;
+            UpdateToggleRow {
+                desktop: root.desktop; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                title: root.data.automatic-label; detail: root.data.automatic-notice;
+                checked: root.data.automatic-enabled; enabled: root.ready;
+                requested(next) => { root.requested(SubscriptionSetting.automatic-updates, next ? "true" : "false"); }
+            }
+            UpdateChoiceRow {
+                desktop: root.desktop; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                title: root.data.proxy-label; detail: root.data.proxy-notice;
+                enabled: root.ready; choices: root.data.proxy-options; selection: root.data.proxy-selected;
+                selected(index) => {
+                    if index < root.data.proxy-values.length {
+                        root.requested(SubscriptionSetting.proxy-policy, root.data.proxy-values[index]);
+                    }
+                }
             }
             SettingCopy {
                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                text: root.data.mirror-notice; color: root.ink.fg-dim;
+                text: root.data.user-agent-label;
             }
-            SavedChoice {
-                saved: root.custom-mirror ? root.data.custom-mirror-index : root.data.mirror-selected;
+            FormField {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 enabled: root.data.available && !root.data.busy;
-                accessible-label: root.data.mirror-label;
-                model: root.data.mirror-options;
-                requested(index) => {
+                text <=> root.draft-user-agent;
+                placeholder-text: root.data.user-agent-default;
+                accessible-label: root.data.user-agent-label;
+                accepted => {
+                    if root.draft-user-agent != root.saved-user-agent {
+                        root.requested(SubscriptionSetting.user-agent, root.draft-user-agent);
+                    }
+                }
+            }
+            Action {
+                ink: root.ink; label: root.data.save; elide: true;
+                enabled: root.data.available && !root.data.busy && root.draft-user-agent != root.saved-user-agent;
+                text-scale: root.text-scale;
+                activated => { root.requested(SubscriptionSetting.user-agent, root.draft-user-agent); }
+            }
+        }
+        if root.section == rules: VerticalLayout {
+            spacing: SharedDesign.sp-2;
+            UpdateToggleRow {
+                desktop: root.desktop; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                title: root.data.rule-automatic-label; detail: root.data.rule-automatic-notice;
+                status: !root.desktop || root.data.rule-automatic-enabled ? root.data.rule-status : "";
+                checked: root.data.rule-automatic-enabled; enabled: root.ready;
+                requested(next) => { root.requested(SubscriptionSetting.automatic-rule-resources, next ? "true" : "false"); }
+            }
+            UpdateChoiceRow {
+                desktop: root.desktop; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                title: root.data.rule-interval-label; detail: root.data.rule-interval-notice;
+                enabled: root.ready; choices: root.data.rule-interval-options; selection: root.data.rule-interval-selected;
+                selected(index) => {
+                    if index < root.data.rule-interval-values.length {
+                        root.requested(SubscriptionSetting.rule-resource-interval, root.data.rule-interval-values[index]);
+                    }
+                }
+            }
+        }
+        if root.section == mirror && root.data.mirror-visible: VerticalLayout {
+            spacing: SharedDesign.sp-2;
+            UpdateChoiceRow {
+                desktop: root.desktop; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                title: root.data.mirror-label; detail: root.data.mirror-notice; detail-before-choice: true;
+                desktop-width: 340px;
+                choices: root.data.mirror-options;
+                selection: root.custom-mirror ? root.data.custom-mirror-index : root.data.mirror-selected;
+                enabled: root.ready;
+                selected(index) => {
                     if index == root.data.custom-mirror-index {
                         if !root.custom-mirror {
                             root.draft-mirror = root.data.mirror-selected == root.data.custom-mirror-index
@@ -208,11 +279,8 @@ export component SubscriptionSettingsPane inherits SurfaceCard {
                         }
                         root.custom-mirror = true;
                     } else if index >= 0 && index < root.data.mirror-values.length {
-                        if index == root.data.mirror-selected {
-                            root.custom-mirror = false;
-                        } else {
-                            root.requested(SubscriptionSetting.github-mirror, root.data.mirror-values[index]);
-                        }
+                        if index == root.data.mirror-selected { root.custom-mirror = false; }
+                        else { root.requested(SubscriptionSetting.github-mirror, root.data.mirror-values[index]); }
                     }
                 }
             }
@@ -220,7 +288,8 @@ export component SubscriptionSettingsPane inherits SurfaceCard {
                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 text: root.data.custom-mirror-label;
             }
-            if root.custom-mirror: LineEdit {
+            if root.custom-mirror: FormField {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 enabled: root.data.available && !root.data.busy;
                 text <=> root.draft-mirror;
                 accessible-label: root.data.custom-mirror-label;
@@ -238,7 +307,7 @@ export component SubscriptionSettingsPane inherits SurfaceCard {
                 activated => { root.requested(SubscriptionSetting.github-mirror, root.draft-mirror); }
             }
         }
-        if root.data.failure != "": SettingCopy {
+        if root.show-failure && root.data.failure != "": SettingCopy {
             ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             text: root.data.failure; color: root.ink.warn;
         }

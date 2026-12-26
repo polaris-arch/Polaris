@@ -14,6 +14,7 @@ pub struct TrafficTrend {
     run: Option<CoreRun>,
     latest_at_ms: Option<u64>,
     latest_is_measured: bool,
+    active_connections: Option<u32>,
     break_before_next: bool,
     points: VecDeque<Point>,
 }
@@ -64,13 +65,14 @@ impl TrafficTrend {
 
     #[cfg(test)]
     fn observe_rates_with_boundary(&mut self, sample: RateSample, boundary_before: bool) -> bool {
-        self.observe_rates_with_discontinuity(sample, boundary_before, false)
+        self.observe_status_with_discontinuity(sample, None, boundary_before, false)
     }
 
     /// Returns whether this receipt passed the current run and monotonic fences.
-    pub(crate) fn observe_rates_with_discontinuity(
+    pub(crate) fn observe_status_with_discontinuity(
         &mut self,
         sample: RateSample,
+        active_connections: Option<u32>,
         boundary_before: bool,
         clear_history: bool,
     ) -> bool {
@@ -97,6 +99,8 @@ impl TrafficTrend {
         } else {
             self.clear_unmeasured();
         }
+        // A reprime has a valid count even without a rate delta.
+        self.active_connections = active_connections;
         while self.points.len() > MAX_POINTS
             || self
                 .points
@@ -111,10 +115,17 @@ impl TrafficTrend {
     /// An unattributed observation invalidates the current caption and splits
     /// the next segment, but must not erase legitimate samples still in window.
     pub fn clear_unmeasured(&mut self) -> bool {
-        let changed = self.latest_is_measured;
+        let had_connections = self.active_connections.take().is_some();
+        let changed = self.latest_is_measured || had_connections;
         self.latest_is_measured = false;
         self.break_before_next = true;
         changed
+    }
+
+    pub(crate) fn current_active_connections(&self, display_end_ms: u64) -> Option<u32> {
+        let observed_at_ms = self.latest_at_ms?;
+        self.active_connections
+            .filter(|_| display_end_ms.saturating_sub(observed_at_ms) <= MAX_SAMPLE_GAP_MS)
     }
 
     /// Redraw about once per second during silence, immediately at the caption
@@ -342,12 +353,17 @@ mod tests {
             generation: 7,
             ..sample(3000, None)
         };
-        assert!(!state.observe_rates_with_discontinuity(stale, true, true));
-        assert!(!state.observe_rates_with_discontinuity(sample(2000, None), true, true));
+        assert!(!state.observe_status_with_discontinuity(stale, None, true, true));
+        assert!(!state.observe_status_with_discontinuity(sample(2000, None), None, true, true));
         assert_eq!(state.view(2000), before);
 
         // Coalesced real zero is still measured, but isolated from old history.
-        assert!(state.observe_rates_with_discontinuity(sample(3000, Some((0, 0))), true, true));
+        assert!(state.observe_status_with_discontinuity(
+            sample(3000, Some((0, 0))),
+            None,
+            true,
+            true,
+        ));
         assert_eq!(state.view(3000).current.unwrap().download_bps, 0);
         assert!(state.view(3000).download_path.is_empty());
         state.observe_rates(sample(4000, Some((5, 5))));

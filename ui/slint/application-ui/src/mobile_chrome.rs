@@ -61,9 +61,17 @@ pub fn companion_dock(edge: DockEdge, bounds: Rect, dock: Rect, rtl: bool) -> Op
             if size < NAVIGATION_TAP || width < tabs_min {
                 return None;
             }
-            let start = bounds.x + (bounds.width - width - size - gap) / 2.0;
-            let nav_x = if rtl { start + size + gap } else { start };
-            let button_x = if rtl { start } else { start + width + gap };
+            // Keep the normal dock centered if the launcher fits alongside it.
+            let nav_x = if rtl {
+                dock.x.max(bounds.x + size + gap)
+            } else {
+                dock.x.min(bounds.right() - size - gap - width)
+            };
+            let button_x = if rtl {
+                nav_x - gap - size
+            } else {
+                nav_x + width + gap
+            };
             (
                 Rect {
                     x: nav_x,

@@ -84,8 +84,9 @@ def verify(root, overrides=None):
                               ("android.intent.category.LAUNCHER", "android.intent.category.LEANBACK_LAUNCHER")),
             "installed handset and TV launcher alias")
     libraries = [node for node in app.iter("meta-data") if node.get(ANDROID + "name") == "android.app.lib_name"]
-    require(len(libraries) == 1 and libraries[0] in main.findall("meta-data")
-            and attrs(libraries[0], {"value": "polaris_lib"}), "single official native library")
+    require(len(libraries) == 2 and all(attrs(node, {"value": "polaris_lib"}) for node in libraries)
+            and all(any(node in entry.findall("meta-data") for node in libraries) for entry in (main, alias)),
+            "single official native library")
     quick = component("activity", ".vpn.QuickConnectActivity")
     require(attrs(quick, {"exported": "false", "theme": "@android:style/Theme.NoDisplay"})
             and not quick.findall("intent-filter"), "QuickConnect remains private and not a launcher")
@@ -228,7 +229,8 @@ def negative_tests(root):
     mutations = [
         (MANIFEST, "</application>", '<activity android:name=".OtherActivity" /></application>', "single official Android host"),
         (MANIFEST, 'android:targetActivity=".PolarisNativeActivity"', 'android:targetActivity=".vpn.QuickConnectActivity"', "launcher alias"),
-        (MANIFEST, 'android:value="polaris_lib"', 'android:value="unexpected_native_lib"', "single official native library"),
+        (MANIFEST, 'android:value="polaris_lib" />\n            <intent-filter>',
+         'android:value="unexpected_native_lib" />\n            <intent-filter>', "single official native library"),
         (MANIFEST, 'android:foregroundServiceType="systemExempted"', 'android:foregroundServiceType="dataSync"', "VPN Service ownership"),
         (MANIFEST, 'android:name=".vpn.BootReceiver"', 'android:name=".vpn.BootReceiver" android:process=":boot"', "component shares original process"),
         (NATIVE, "class PolarisNativeActivity : NativeActivity()", "class PolarisNativeActivity : Activity()", "native application entry"),

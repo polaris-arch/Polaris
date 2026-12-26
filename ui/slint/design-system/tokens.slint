@@ -26,11 +26,56 @@ export struct Palette {
     material-card-shadow: color,
     desktop-card-rim: color,
     desktop-card-shadow: color,
+    surface-3: color,
+    control-edge: color,
+    on-flow: color,
+    flow-hi: color,
+    material-field: color,
+    material-trigger: color,
+    action-edge: color,
+    action-hover: color,
+    action-pressed: color,
+    panel: color,
+    panel-edge: color,
 }
 export global SharedDesign {
+    public pure function destructive(ink: Palette) -> Palette {
+        let danger = ink.bg == SharedDesign.dark.bg ? #ffaaa4 : #9d302d;
+        return { flow: danger, on-flow: ink.bg, fg: danger,
+            material-card: ink.surface-2, surface-2: ink.surface-2,
+            action-edge: danger.with-alpha(0.32), action-hover: danger.with-alpha(0.10),
+            action-pressed: danger.with-alpha(0.18), fg-faint: ink.fg-faint };
+    }
+
     out property <string> display-font: "Space Grotesk";
-    out property <Palette> light: { bg: #f2f5f9, surface: #fcfdff, surface-2: #e7ecf2, line: #c7d0da, fg: #18212b, fg-dim: #3d4854, flow: #0062b2, flow-weak: #e2efff, ok: #006030, warn: #6c4700, warn-weak: #fceedb, dn: #00646a, up: #733f98, aurora: #006f5c, fg-faint: #4c5865, hair: #b2bcc6, material-card: #ffffff, card-surface-edge: #d9e0e8, desktop-card-edge: #c7d0da8c, material-card-rim: transparent, material-card-shadow: #141e2814, desktop-card-rim: transparent, desktop-card-shadow: #141e2817 };
-    out property <Palette> dark: { bg: #0a1017, surface: #131a22, surface-2: #1d252d, line: #38414b, fg: #eef1f5, fg-dim: #c4cbd4, flow: #7ebbff, flow-weak: #172c42, ok: #90dca6, warn: #f0bd76, warn-weak: #35250c, dn: #65d2da, up: #d6b1f4, aurora: #64b9a3, fg-faint: #b0b7c0, hair: #454f5a, material-card: #19232e, card-surface-edge: #354557, desktop-card-edge: #38414bc7, material-card-rim: #ffffff0a, material-card-shadow: transparent, desktop-card-rim: #ffffff0e, desktop-card-shadow: #02040833 };
+    out property <Palette> light: {
+        bg: #f2f5f9, surface: #fcfdff, surface-2: #e7ecf2,
+        line: #c7d0da, fg: #18212b, fg-dim: #3d4854,
+        flow: #0062b2, flow-weak: #e2efff, ok: #006030,
+        warn: #6c4700, warn-weak: #fceedb, dn: #00646a,
+        up: #733f98, aurora: #006f5c, fg-faint: #4c5865,
+        hair: #b2bcc6, material-card: #ffffff, card-surface-edge: #d9e0e8,
+        desktop-card-edge: #c7d0da8c, material-card-rim: transparent, material-card-shadow: #141e2814,
+        desktop-card-rim: transparent, desktop-card-shadow: #141e2817, surface-3: #d9e0e9,
+        control-edge: #677380, on-flow: #ffffff, flow-hi: #005297,
+        material-field: #edf2f7, material-trigger: #f9fbfd, action-edge: #d1d3d5,
+        action-hover: #eaebec, action-pressed: #dadcdf, panel: #ffffff,
+        panel-edge: #96a6b8,
+    };
+    out property <Palette> dark: {
+        bg: #0a1017, surface: #131a22, surface-2: #1d252d,
+        line: #38414b, fg: #eef1f5, fg-dim: #c4cbd4,
+        flow: #7ebbff, flow-weak: #172c42, ok: #90dca6,
+        warn: #f0bd76, warn-weak: #35250c, dn: #65d2da,
+        up: #d6b1f4, aurora: #64b9a3, fg-faint: #b0b7c0,
+        hair: #454f5a, material-card: #19232e, card-surface-edge: #354557,
+        desktop-card-edge: #38414bc7, material-card-rim: #ffffff0a, material-card-shadow: transparent,
+        desktop-card-rim: #ffffff0e, desktop-card-shadow: #02040833, surface-3: #28323c,
+        control-edge: #828e9c, on-flow: #0d151e, flow-hi: #99c9ff,
+        material-field: #101923, material-trigger: #223041, action-edge: #555d66,
+        action-hover: #353e48, action-pressed: #4a525c, panel: #202d3b,
+        panel-edge: #6e8399,
+    };
     out property <length> r: 11px;
     out property <length> r-sm: 8px;
     out property <length> r-md: 10px;

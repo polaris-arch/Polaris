@@ -41,6 +41,13 @@ mod checks {
             .unwrap_or_else(|| panic!("missing {label}"))
     }
 
+    fn node_tools(app: &Dashboard) -> ElementHandle {
+        ElementQuery::from_root(app)
+            .match_predicate(|e| e.accessible_id().as_deref() == Some("polaris.nodes.actions"))
+            .find_first()
+            .expect("nodes toolbar launcher")
+    }
+
     #[test]
     fn mobile_connections_overview_exposes_the_shared_top_count() {
         let app = set_up(1, 390);
@@ -64,10 +71,12 @@ mod checks {
         let count = Rc::new(Cell::new(0));
         let changed = count.clone();
         app.on_activity_top_limit_requested(move |limit| changed.set(limit));
+        let overview = labeled(&app, "Overview");
         assert_eq!(
-            labeled(&app, "Overview").accessible_role(),
-            Some(i_slint_backend_testing::AccessibleRole::Button)
+            overview.accessible_role(),
+            Some(i_slint_backend_testing::AccessibleRole::Tab)
         );
+        assert_eq!(overview.accessible_item_selected(), Some(true));
         assert!(ElementQuery::from_root(&app)
             .match_accessible_label("Search connections")
             .find_first()
@@ -125,6 +134,7 @@ mod checks {
             list: "List".into(),
             sort: "Sort By".into(),
             protocol: "Protocol".into(),
+            ..Default::default()
         });
         app.set_node_list_sort_options(RoutingChoices {
             ids: ModelRc::new(VecModel::from(vec!["name".into(), "lat".into()])),
@@ -137,6 +147,7 @@ mod checks {
         let view = Rc::new(Cell::new(None));
         let changed = view.clone();
         app.on_node_view_requested(move |list| changed.set(Some(list)));
+        node_tools(&app).mock_single_click(PointerEventButton::Left);
         labeled(&app, "List").mock_single_click(PointerEventButton::Left);
         assert_eq!(view.take(), Some(true));
         assert_eq!(labeled(&app, "Cards").accessible_checked(), Some(true));
@@ -157,6 +168,11 @@ mod checks {
                     .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
             }
             assert_eq!(picked.take().as_deref(), Some(id));
+            let tools = node_tools(&app);
+            assert_eq!(tools.accessible_expanded(), Some(false));
+            if id == "lat" {
+                tools.mock_single_click(PointerEventButton::Left);
+            }
         }
         assert_eq!(request.take(), None);
 
@@ -198,13 +214,16 @@ mod checks {
         let other = Rc::new(Cell::new(0));
         let sent = other.clone();
         app.on_measure_all_nodes_requested(move || sent.set(sent.get() + 1));
+        node_tools(&app).mock_single_click(PointerEventButton::Left);
         labeled(&app, "Test group").invoke_accessible_default_action();
         assert_eq!((clicks.get(), other.get()), (1, 0));
+        assert_eq!(node_tools(&app).accessible_expanded(), Some(false));
         let mut model = app.get_home_node_controls();
         model.measurement_busy = true;
         model.stoppable_run = "7".into();
         app.set_home_node_controls(model);
         app.set_node_measure_enabled(false);
+        node_tools(&app).mock_single_click(PointerEventButton::Left);
         labeled(&app, "Stop test").invoke_accessible_default_action();
         app.set_page(ApplicationPage::Home);
         app.set_home_picker_open(true);
@@ -262,9 +281,36 @@ mod checks {
 
     #[test]
     fn node_import_keyboard_focus_and_escape_use_the_editor_actions() {
+        use slint::{ModelRc, VecModel};
+
         let app = set_up(2, 1060);
         app.set_page(ApplicationPage::Nodes);
         app.set_node_add_label("Add node".into());
+        app.set_node_desktop_add_actions(ModelRc::new(VecModel::from(vec![
+            NodeEditorButton {
+                action: NodeEditorAction::Create,
+                label: "Create node".into(),
+                ..Default::default()
+            },
+            NodeEditorButton {
+                action: NodeEditorAction::Mesh,
+                label: "Add mesh access".into(),
+                ..Default::default()
+            },
+            NodeEditorButton {
+                action: NodeEditorAction::ImportNodes,
+                label: "Import nodes".into(),
+                ..Default::default()
+            },
+        ])));
+        let add_menu = || {
+            ElementQuery::from_root(&app)
+                .match_predicate(|element| {
+                    element.accessible_id().as_deref() == Some("polaris.nodes.add-menu.trigger")
+                })
+                .find_first()
+                .expect("desktop node add menu launcher")
+        };
         let draft = Rc::new(Cell::new(slint::SharedString::default()));
         let dismissals = Rc::new(Cell::new(0));
         let openings = Rc::new(Cell::new(0));
@@ -272,7 +318,10 @@ mod checks {
         let observed_dismissals = dismissals.clone();
         let observed_openings = openings.clone();
         app.on_node_editor_requested(move |action, key, value| match action {
-            NodeEditorAction::Add => observed_openings.set(observed_openings.get() + 1),
+            NodeEditorAction::ImportNodes => {
+                assert_eq!(key, "desktop-add-menu");
+                observed_openings.set(observed_openings.get() + 1);
+            }
             NodeEditorAction::Change if key == "import-draft" => observed_draft.set(value),
             NodeEditorAction::Cancel => observed_dismissals.set(observed_dismissals.get() + 1),
             _ => {}
@@ -292,8 +341,12 @@ mod checks {
             keep_import_draft: true,
             ..Default::default()
         };
-        labeled(&app, "Add node").mock_single_click(PointerEventButton::Left);
+        node_tools(&app).mock_single_click(PointerEventButton::Left);
+        add_menu().mock_single_click(PointerEventButton::Left);
+        assert_eq!(add_menu().accessible_expanded(), Some(true));
+        labeled(&app, "Import nodes").mock_single_click(PointerEventButton::Left);
         assert_eq!(openings.get(), 1);
+        assert_eq!(node_tools(&app).accessible_expanded(), Some(false));
         app.set_node_editor_model(model.clone());
         key("x".into());
         assert_eq!(draft.take(), "x");
@@ -319,10 +372,16 @@ mod checks {
         app.set_node_editor_model(NodeEditorModel::default());
         key(Key::Return.into());
         assert!(app.get_node_import_draft().is_empty());
+        assert_eq!(node_tools(&app).accessible_expanded(), Some(true));
+        key(Key::Tab.into());
+        key(Key::Return.into());
+        assert_eq!(add_menu().accessible_expanded(), Some(true));
+        key(Key::End.into());
+        key(Key::Return.into());
         assert_eq!(
             openings.get(),
             2,
-            "Return should activate the restored opener"
+            "the restored opener should reach the same import action by keyboard"
         );
 
         app.set_node_editor_model(model);
@@ -335,6 +394,7 @@ mod checks {
             2,
             "pointer dismissal should leave the opener unfocused"
         );
+        assert_eq!(node_tools(&app).accessible_expanded(), Some(false));
     }
 
     #[test]
@@ -646,6 +706,7 @@ mod checks {
                 id: "sub:team".into(),
                 label: "Team".into(),
                 failure: "Update failed".into(),
+                ..Default::default()
             },
         ])));
         app.set_node_auto_choice(NodeRowView {
@@ -716,12 +777,19 @@ mod checks {
             app.set_node_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
             app.set_node_reveal_index(36);
         });
-        let locate =
-            || labeled(&app, "Locate current node").mock_single_click(PointerEventButton::Left);
+        let locate = || {
+            let tools = node_tools(&app);
+            if tools.accessible_expanded() != Some(true) {
+                tools.mock_single_click(PointerEventButton::Left);
+            }
+            labeled(&app, "Locate current node").mock_single_click(PointerEventButton::Left);
+        };
         locate();
         assert_eq!(app.get_node_search(), "absent");
         app.set_node_locate_id("row-36".into());
         locate();
+        assert_eq!(app.get_node_search(), "");
+        assert_eq!(node_tools(&app).accessible_expanded(), Some(false));
         let top = || {
             for _ in 0..2 {
                 let _ = buttons(&app);
@@ -735,7 +803,6 @@ mod checks {
                 .y
         };
         let y = top();
-        assert_eq!(app.get_node_search(), "");
         assert!((110.0..405.0).contains(&y), "located row top {y}");
         app.set_node_preferred_list(true);
         assert!((top() - y).abs() < 2.0);
@@ -1282,11 +1349,13 @@ mod checks {
         }
         button("Collapse Sidebar").mock_single_click(PointerEventButton::Left);
         assert_eq!(collapsed.get(), Some(true));
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(250);
         assert!(button("Nodes").size().width < expanded);
         button("DNS").invoke_accessible_default_action();
         button("Expand Sidebar").invoke_accessible_default_action();
         assert_eq!(collapsed.get(), Some(false));
         assert_eq!(app.get_routing_section(), RoutingSection::Dns);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(250);
         assert_eq!(button("Nodes").size().width, expanded);
 
         app.set_settings_enabled(true);
@@ -2635,6 +2704,7 @@ mod checks {
             launcher: ui_box(328., y, 64., 64.),
             compact: bar.clone(),
             normal: bar,
+            ..Default::default()
         }
     }
 
@@ -2878,7 +2948,9 @@ mod checks {
         catalogue.invoke_accessible_default_action();
         assert!(app.get_show_display_settings());
         app.window().set_size(PhysicalSize::new(923, 180));
+        // Track the heading inside the scrollable card, not the labelled viewport.
         let detail = ElementQuery::from_root(&app)
+            .match_accessible_role(AccessibleRole::Text)
             .match_accessible_label("Appearance")
             .find_all()
             .into_iter()
@@ -3804,7 +3876,18 @@ mod checks {
             assert_eq!(draft.row_stage_revision, "4");
             observed.set(observed.get() + 1);
         });
+        labeled(&app, "展開快捷操作").mock_single_click(PointerEventButton::Left);
         labeled(&app, "List").mock_single_click(PointerEventButton::Left);
+        assert_eq!(labeled(&app, "List").accessible_checked(), Some(true));
+        let text: slint::SharedString = Key::Escape.into();
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+        assert_eq!(
+            labeled(&app, "展開快捷操作").accessible_expanded(),
+            Some(false)
+        );
         labeled(&app, "Policy Built-in app · Follow global");
         labeled(&app, "Delete My app").mock_single_click(PointerEventButton::Left);
         assert_eq!(count.get(), 0);
@@ -4079,7 +4162,7 @@ mod checks {
     }
 
     #[test]
-    fn short_network_scene_editor_scrolls_to_save() {
+    fn short_network_scene_editor_scrolls_with_save_pinned() {
         use i_slint_backend_testing::AccessibleRole;
         use slint::{Model, ModelRc, VecModel};
 
@@ -4096,8 +4179,8 @@ mod checks {
             RoutingEntityField {
                 id: "ssids".into(),
                 label: "Wi-Fi names".into(),
-                kind: RoutingFieldKind::Lines,
-                text: "office".into(),
+                kind: RoutingFieldKind::WifiNames,
+                wifi_names: VecModel::from_slice(&["office".into()]),
                 visibility_field: -1,
                 ..Default::default()
             },
@@ -4113,6 +4196,17 @@ mod checks {
         let received = Rc::new(std::cell::RefCell::new(Vec::new()));
         let captured = received.clone();
         app.on_save_routing_entity(move |draft| {
+            assert_eq!(draft.kind, RoutingEntityKind::Network);
+            assert_eq!(
+                draft
+                    .fields
+                    .row_data(1)
+                    .unwrap()
+                    .wifi_names
+                    .row_data(0)
+                    .unwrap(),
+                "office"
+            );
             captured.borrow_mut().push(draft.id.to_string());
         });
         let save = || {
@@ -4120,8 +4214,10 @@ mod checks {
                 .match_accessible_role(AccessibleRole::Button)
                 .match_accessible_label("Save")
                 .find_first()
+                .expect("save should be visible above the bottom safe area")
         };
-        assert!(save().is_none());
+        let save_at = save().absolute_position();
+        assert!(save_at.y + save().size().height <= 260.);
         let name_field = ElementQuery::from_root(&app)
             .match_accessible_role(AccessibleRole::TextInput)
             .match_accessible_label("Scene name")
@@ -4133,16 +4229,16 @@ mod checks {
             delta_x: 0.0,
             delta_y: -620.0,
         });
-        save()
-            .expect("save should be visible after scrolling")
-            .mock_single_click(PointerEventButton::Left);
+        assert!(name_field.absolute_position().y < position.y);
+        assert_eq!(save().absolute_position(), save_at);
+        save().mock_single_click(PointerEventButton::Left);
         assert_eq!(*received.borrow(), ["office-profile"]);
     }
 
     #[test]
     fn scene_overlap_warning_tracks_the_live_ssid_and_enabled_switch() {
         use i_slint_backend_testing::AccessibleRole;
-        use slint::{Model, ModelRc, VecModel};
+        use slint::{Model, ModelExt, ModelRc, VecModel};
 
         let app = set_up(1, 390);
         app.set_viewport(ApplicationViewport {
@@ -4150,7 +4246,7 @@ mod checks {
             ..Default::default()
         });
         app.on_routing_scene_overlap(|_, enabled, names| {
-            if enabled && names == "Lab" {
+            if enabled && names.row_data_tracked(0).is_some_and(|name| name == "Lab") {
                 "Lab is shared".into()
             } else {
                 "".into()
@@ -4163,7 +4259,8 @@ mod checks {
             RoutingEntityField {
                 id: "ssids".into(),
                 label: "Wi-Fi names".into(),
-                kind: RoutingFieldKind::Lines,
+                kind: RoutingFieldKind::WifiNames,
+                wifi_names: VecModel::from_slice(&["".into()]),
                 visibility_field: -1,
                 ..Default::default()
             },
@@ -4198,7 +4295,16 @@ mod checks {
         edit("lab");
         assert!(!warning());
         edit("Lab");
-        labeled(&app, "Enabled").invoke_accessible_default_action();
+        let enabled = ElementQuery::from_root(&app)
+            .match_accessible_role(AccessibleRole::Switch)
+            .match_accessible_label("Enabled")
+            .find_first()
+            .expect("enabled switch");
+        assert_eq!(enabled.accessible_checked(), Some(true));
+        enabled.mock_single_click(PointerEventButton::Left);
+        let draft = app.get_routing_entity_draft();
+        assert!(!draft.fields.row_data(2).unwrap().checked);
+        assert_eq!(enabled.accessible_checked(), Some(false));
         assert!(!warning());
     }
 
@@ -4446,8 +4552,14 @@ mod checks {
         app.set_mobile_keyboard_occlusion(app.get_network_card_pane());
         mock_elapsed_time(0);
         assert!(!app.get_network_scene_card_open());
-        assert!(save().is_some());
-        assert_eq!(scene_input().absolute_position().x, inline_x);
+        let free_pane_end = app.get_network_card_pane().x;
+        for field in [
+            scene_input(),
+            save().expect("save remains available beside the keyboard"),
+        ] {
+            assert!(field.absolute_position().x >= 0.);
+            assert!(field.absolute_position().x + field.size().width <= free_pane_end);
+        }
         app.set_mobile_keyboard_occlusion(ChromeBox::default());
         mock_elapsed_time(0);
         assert!(app.get_network_scene_card_open());
@@ -4843,7 +4955,7 @@ mod checks {
                 .map(|target| (RoutingPickerAction::OpenSets, target.to_owned()))
         );
 
-        app.window().set_size(PhysicalSize::new(1060, 1050));
+        app.window().set_size(PhysicalSize::new(1060, 900));
         let before_scroll = options();
         assert!(before_scroll.len() < 3);
         let first_visible = before_scroll
@@ -4911,7 +5023,15 @@ mod checks {
             ..Default::default()
         });
 
-        labeled(&app, "External resources").invoke_accessible_default_action();
+        assert_eq!(
+            labeled(&app, "All resource sources")
+                .accessible_description()
+                .as_deref(),
+            Some("2")
+        );
+        let external = labeled(&app, "External resources");
+        assert_eq!(external.accessible_description().as_deref(), Some("1"));
+        external.invoke_accessible_default_action();
         labeled(&app, "External sample");
         assert!(ElementQuery::from_root(&app)
             .match_accessible_label("Bundled sample")
@@ -5088,12 +5208,36 @@ mod checks {
         let request = Rc::new(Cell::new(None));
         let sent = request.clone();
         app.on_activity_operation_requested(move |op| sent.set(Some(op)));
-        labeled(&app, "Redact").invoke_accessible_default_action();
+        let log_actions = ElementQuery::from_root(&app)
+            .match_predicate(|e| e.accessible_id().as_deref() == Some("polaris.logs.actions"))
+            .find_first()
+            .expect("desktop log actions");
+        assert!(
+            log_actions.absolute_position().x > 450.,
+            "desktop log actions should stay at the right edge with no row count or pager"
+        );
+        assert_eq!(log_actions.accessible_expanded(), Some(false));
+        log_actions.invoke_accessible_default_action();
+        assert_eq!(log_actions.accessible_expanded(), Some(true));
+        let redact = labeled(&app, "Redact");
+        assert_eq!(redact.accessible_checked(), Some(true));
+        redact.mock_single_click(PointerEventButton::Left);
         assert_eq!(request.get(), Some(ActivityOperation::ToggleLogRedaction));
         assert!(
             app.get_activity_paging().log_redacted,
             "only the saved preference changes the view"
         );
+        let mut saved = app.get_activity_paging();
+        saved.log_redacted = false;
+        app.set_activity_paging(saved);
+        assert_eq!(labeled(&app, "Redact").accessible_checked(), Some(false));
+        app.window().dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Escape.into(),
+        });
+        app.window().dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Escape.into(),
+        });
+        assert_eq!(log_actions.accessible_expanded(), Some(false));
         let measure = |height| {
             app.window().set_size(PhysicalSize::new(900, height));
             // The test backend does not render. Traverse the visible rows so

@@ -484,13 +484,13 @@ impl NativeStatsLease {
                 traffic_sample,
             } => super::NativeRateObservation::from_timing(
                 traffic_sample.as_ref().map(|sample| sample.native_timing()),
-                (stats.upload_speed, stats.download_speed),
+                &stats,
                 boundary_before,
                 counter_rebase,
             ),
-            StatsEvent::Snapshot(_) => super::NativeRateObservation::from_timing(
+            StatsEvent::Snapshot(stats) => super::NativeRateObservation::from_timing(
                 None,
-                (0, 0),
+                &stats,
                 boundary_before,
                 counter_rebase,
             ),

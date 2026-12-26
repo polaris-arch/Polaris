@@ -86,6 +86,12 @@ impl WindowGeometry {
     }
 
     pub(crate) fn on_event(self: &Rc<Self>, ui: &Dashboard, event: &WindowEvent) {
+        #[cfg(target_os = "macos")]
+        if matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(true)) {
+            ui.window().with_winit_window(|native| {
+                super::super::desktop::titlebar::align(ui, native);
+            });
+        }
         let geometry_changed = matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_));
         if !geometry_changed && !matches!(event, WindowEvent::Focused(true)) {
             return;

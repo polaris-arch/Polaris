@@ -12,7 +12,7 @@ use polaris_slint_desktop_surface::{
     RoutingSection,
 };
 use serde_json::Value;
-use slint::{Model, ModelRc, VecModel};
+use slint::{Model, ModelExt, ModelRc, SharedString, VecModel};
 use tokio::{runtime::Handle, task::JoinHandle};
 
 use crate::{
@@ -344,10 +344,14 @@ pub(super) fn bind_editor_overlap(ui: &Dashboard, display: &Value, lang: Lang) {
     let profiles = scene_profiles(display);
     let labels = &locale_catalog(lang)["rules"]["networkProfile"];
     ui.on_routing_scene_overlap(move |id, enabled, ssids| {
+        ssids.model_tracker().track_row_count_changes();
+        let names: Vec<_> = (0..ssids.row_count())
+            .filter_map(|row| ssids.row_data_tracked(row))
+            .collect();
         overlap_warning(
             &id,
             enabled,
-            ssids.lines(),
+            names.iter().map(SharedString::as_str),
             &profiles,
             text(labels, "wifiOverlap"),
         )

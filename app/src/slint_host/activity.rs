@@ -693,6 +693,11 @@ impl ActivityView {
                     self.rewind();
                 }
             }
+            ActivityIntent::Operation(ActivityOperation::RetryLogs)
+                if self.page == Some(ApplicationPage::Logs) =>
+            {
+                // The dispatcher's next refresh retries the read with the same criteria.
+            }
             ActivityIntent::Operation(
                 kind @ (ActivityOperation::ExportLogs | ActivityOperation::ExportDiagnostic),
             ) if self.page == Some(ApplicationPage::Logs) && ui.get_activity_export_enabled() => {
@@ -977,6 +982,7 @@ impl ActivityView {
             match self.page.take() {
                 Some(ApplicationPage::Connections) => {
                     ui.set_connections(PageData::default());
+                    ui.set_connection_table_rows(ModelRc::default());
                     ui.set_activity_rankings(Default::default());
                     self.exact_rule = None;
                 }
@@ -1404,6 +1410,40 @@ impl ActivityView {
                 } else {
                     ""
                 };
+                #[cfg(desktop)]
+                {
+                    let current = ui.get_connection_table_rows();
+                    if !ui.get_viewport().mobile && ui.get_connection_activity_enabled() {
+                        let table_rows = rows.entries.iter().map(|(entry, closed_at)| {
+                            let rate = self.rates.directional_rate(entry);
+                            connection_display::table_row(
+                                entry,
+                                *closed_at,
+                                close,
+                                rate,
+                                observed_ms,
+                            )
+                        });
+                        if !reconcile_rows(
+                            &current,
+                            table_rows.clone(),
+                            rows.entries.len(),
+                            |row| &row.id,
+                        ) {
+                            ui.set_connection_table_rows(ModelRc::new(VecModel::from(
+                                table_rows.collect::<Vec<_>>(),
+                            )));
+                        }
+                        return PageData {
+                            status: PageStatus::Ready,
+                            empty: empty.into(),
+                            ..Default::default()
+                        };
+                    }
+                    if current.row_count() != 0 {
+                        ui.set_connection_table_rows(ModelRc::default());
+                    }
+                }
                 ready(
                     empty,
                     rows.entries.into_iter().map(|(entry, closed_at)| {
@@ -1441,6 +1481,7 @@ impl ActivityView {
     }
 
     fn clear_activity_data(&mut self, ui: &Dashboard) {
+        ui.set_connection_table_rows(ModelRc::default());
         self.listed_ids.clear();
         self.reset_details();
         self.publish_paging(ui, 0, false, false);
@@ -1568,6 +1609,8 @@ impl ActivityView {
         no_matches: &str,
         capture: polaris_slint_desktop_surface::ActivityLogCapture,
     ) {
+        let lang = runtime_lang(Some(owner));
+        let lines_unit = words(lang, "logs", "linesUnit");
         let redacted = owner.view_preferences.redact_logs();
         let level = self.log_display.set_read_criteria(
             self.log_level.unwrap_or(capture.level),
@@ -1592,10 +1635,13 @@ impl ActivityView {
             ui.set_activity_paging(ActivityPaging {
                 visit: self.visit,
                 log_paused: self.log_display.paused_at().is_some(),
+                log_lines_unit: lines_unit.into(),
+                log_retry_label: words(lang, "common", "retry").into(),
                 ..Default::default()
             });
             ui.set_logs(PageData {
                 status: PageStatus::Unavailable,
+                summary: words(lang, "logs", "streamFailed").into(),
                 ..Default::default()
             });
             return;
@@ -1629,10 +1675,12 @@ impl ActivityView {
         {
             paging.archive = archive;
         }
+        paging.log_count = total as i32;
+        paging.log_lines_unit = lines_unit.into();
+        paging.log_live_label = words(lang, "logs", "liveStream").into();
         paging.log_pending = pending as i32;
         paging.log_controls_available = true;
         paging.log_redacted = redacted;
-        let lang = runtime_lang(Some(owner));
         paging.log_redact_label = words(lang, "logs", "redact").into();
         paging.log_redact_hint = words(lang, "logs", "redactTip").into();
         paging.capture = capture;
@@ -1655,8 +1703,14 @@ impl ActivityView {
                 .map(|row| PageRow {
                     id: row.id.to_string().into(),
                     title: row.message.as_str().into(),
-                    detail: row.timestamp.as_str().into(),
-                    value: row.level.into(),
+                    detail: row
+                        .timestamp
+                        .strip_suffix('Z')
+                        .and_then(|stamp| stamp.split_once('T'))
+                        .and_then(|(_, time)| time.get(..8))
+                        .map_or_else(|| row.timestamp.clone(), |time| format!("{time}Z"))
+                        .into(),
+                    value: row.level.to_uppercase().into(),
                     ..Default::default()
                 }),
         );
@@ -2337,28 +2391,47 @@ pub(crate) async fn execute(
 }
 
 /// Keep the visible model so a telemetry tick does not recreate every row.
-fn reconcile_page(current: PageData, mut next: PageData) -> Option<PageData> {
-    if next.status != PageStatus::Ready || current.status != PageStatus::Ready {
-        return Some(next);
+fn reconcile_rows<T: Clone + PartialEq + 'static>(
+    current: &ModelRc<T>,
+    next: impl Iterator<Item = T>,
+    count: usize,
+    id: impl Fn(&T) -> &slint::SharedString,
+) -> bool {
+    let Some(rows) = current.as_any().downcast_ref::<VecModel<T>>() else {
+        return false;
+    };
+    for (index, value) in next.enumerate() {
+        if let Some(old) = rows.row_data(index).filter(|row| id(row) == id(&value)) {
+            if old != value {
+                rows.set_row_data(index, value);
+            }
+            continue;
+        }
+        if let Some(previous) = ((index + 1)..rows.row_count()).find(|&row| {
+            rows.row_data(row)
+                .is_some_and(|entry| id(&entry) == id(&value))
+        }) {
+            rows.remove(previous);
+        }
+        rows.insert(index, value);
     }
-    if let Some(rows) = current.rows.as_any().downcast_ref::<VecModel<PageRow>>() {
-        for (index, value) in next.rows.iter().enumerate() {
-            if let Some(old) = rows.row_data(index).filter(|row| row.id == value.id) {
-                if old != value {
-                    rows.set_row_data(index, value);
-                }
-                continue;
-            }
-            if let Some(previous) = ((index + 1)..rows.row_count())
-                .find(|&row| rows.row_data(row).is_some_and(|entry| entry.id == value.id))
-            {
-                rows.remove(previous);
-            }
-            rows.insert(index, value);
-        }
-        while rows.row_count() > next.rows.row_count() {
-            rows.remove(rows.row_count() - 1);
-        }
+    while rows.row_count() > count {
+        rows.remove(rows.row_count() - 1);
+    }
+    true
+}
+
+fn reconcile_page(current: PageData, mut next: PageData) -> Option<PageData> {
+    if next.status == PageStatus::Ready
+        && current.status == PageStatus::Ready
+        && (current.rows == next.rows
+            || reconcile_rows(
+                &current.rows,
+                next.rows.iter(),
+                next.rows.row_count(),
+                |row| &row.id,
+            ))
+    {
         if next.empty == current.empty && next.summary == current.summary {
             return None;
         }

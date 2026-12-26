@@ -13,7 +13,7 @@ use gtk::{glib, prelude::*};
 use slint::winit_030::invoke_from_active_event_loop;
 use tokio::sync::watch;
 
-use super::{PhysicalRect, SystemTray, TrayAnchorLookup, TrayHost, Visual};
+use super::{PhysicalRect, SystemTray, TrayHost, Visual};
 use crate::app_tray::{
     linux::{menu, Action},
     MenuAction, TrayMenuModel,
@@ -141,11 +141,7 @@ impl Drop for Worker {
     }
 }
 
-pub(super) fn install(
-    host: &Arc<TrayHost>,
-    initial: Visual,
-    anchor: TrayAnchorLookup,
-) -> Result<SystemTray, String> {
+pub(super) fn install(host: &Arc<TrayHost>, initial: Visual) -> Result<SystemTray, String> {
     let nodes = RefCell::new(crate::slint_extras::tray::TrayNodesView::default());
     let initial_model = nodes
         .borrow_mut()
@@ -169,7 +165,6 @@ pub(super) fn install(
             };
             let dispatch: Rc<dyn Fn(Action)> = Rc::new(move |action| {
                 let weak = weak.clone();
-                let anchor = anchor.clone();
                 let _ = invoke_from_active_event_loop(move |loop_| {
                     let Some(host) = weak.upgrade() else { return };
                     match action {
@@ -180,7 +175,9 @@ pub(super) fn install(
                                 w: 0.0,
                                 h: 0.0,
                             };
-                            if let Err(error) = host.toggle(anchor(loop_, rect)) {
+                            if let Err(error) =
+                                host.toggle(crate::slint_extras::tray_anchor(loop_, rect))
+                            {
                                 log::warn!("unable to show tray: {error}");
                             }
                         }

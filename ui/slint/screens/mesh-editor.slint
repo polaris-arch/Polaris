@@ -1,4 +1,5 @@
 import { LineEdit, TextEdit } from "std-widgets.slint";
+import { FormField } from "../design-system/controls.slint";
 import { Action, SavedCheckBox, SavedChoice } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
@@ -247,7 +248,8 @@ component TsExitPicker inherits VerticalLayout {
     if root.manual: MeshText {
         text: root.field.label; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
     }
-    manual-input := LineEdit {
+    manual-input := FormField {
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         visible: root.manual;
         height: root.manual ? self.preferred-height : 0px;
         text: root.field.value;
@@ -284,13 +286,23 @@ export component MeshFields inherits VerticalLayout {
         if !entry.ts-exit && field.kind != MeshFieldKind.toggle && field.kind != MeshFieldKind.action: MeshText {
             text: field.label; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         }
-        if !entry.ts-exit && (field.kind == MeshFieldKind.text || field.kind == MeshFieldKind.secret): LineEdit {
+        if !entry.ts-exit && field.kind == MeshFieldKind.text: FormField {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             text: field.value;
             enabled: !root.busy;
             accessible-label: field.label;
             read-only: field.read-only;
             placeholder-text: field.placeholder;
-            input-type: field.kind == MeshFieldKind.secret && !field.revealed ? InputType.password : InputType.text;
+            edited(value) => { root.requested(field.key, value); }
+        }
+        if !entry.ts-exit && field.kind == MeshFieldKind.secret: LineEdit {
+            font-size: 13px * root.text-scale;
+            text: field.value;
+            enabled: !root.busy;
+            accessible-label: field.label;
+            read-only: field.read-only;
+            placeholder-text: field.placeholder;
+            input-type: field.revealed ? InputType.text : InputType.password;
             edited(value) => { root.requested(field.key, value); }
         }
         if field.toggle-label != "": Action {
@@ -299,6 +311,7 @@ export component MeshFields inherits VerticalLayout {
             activated => { root.requested("reveal:" + field.key, ""); }
         }
         if field.kind == MeshFieldKind.textarea || (field.kind == MeshFieldKind.secret-textarea && field.revealed): TextEdit {
+            font-size: 13px * root.text-scale;
             text: field.value;
             enabled: !root.busy;
             accessible-label: field.label;
@@ -306,12 +319,14 @@ export component MeshFields inherits VerticalLayout {
             edited => { root.requested(field.key, self.text); }
         }
         if field.kind == MeshFieldKind.toggle: SavedCheckBox {
+            ink: root.ink; rtl: root.rtl;
             text: field.label;
             saved: field.value == "true";
             enabled: !root.busy;
             requested(next) => { root.requested(field.key, next ? "true" : "false"); }
         }
         if field.kind == MeshFieldKind.choice: SavedChoice {
+            ink: root.ink; rtl: root.rtl;
             model: field.choices;
             saved: field.selected;
             enabled: !root.busy && !field.read-only;
@@ -441,6 +456,7 @@ export component MeshEditor inherits SurfaceCard {
                         text: root.model.paste-format; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                     }
                     conf := TextEdit {
+                        font-size: 13px * root.text-scale;
                         height: 108px * root.text-scale;
                         accessible-label: root.model.paste-format;
                     }

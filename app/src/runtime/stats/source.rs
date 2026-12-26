@@ -376,6 +376,7 @@ pub enum NativeRateObservation {
         generation: u64,
         observed_at_ms: u64,
         measured: Option<(u64, u64)>,
+        active_connections: Option<u32>,
         boundary_before: bool,
         clear_history: bool,
     },
@@ -385,7 +386,7 @@ pub enum NativeRateObservation {
 impl NativeRateObservation {
     pub(crate) fn from_timing(
         timing: Option<(u64, u64, bool)>,
-        rates: (u64, u64),
+        stats: &TrafficStats,
         boundary_before: bool,
         counter_rebase: Option<(u64, u64)>,
     ) -> Self {
@@ -393,7 +394,8 @@ impl NativeRateObservation {
             return Self::Timed {
                 generation,
                 observed_at_ms,
-                measured: (!reprime).then_some(rates),
+                measured: (!reprime).then_some((stats.upload_speed, stats.download_speed)),
+                active_connections: Some(stats.active_connections),
                 boundary_before,
                 clear_history: counter_rebase
                     .is_some_and(|(owner, at)| owner == generation && at <= observed_at_ms),
@@ -406,6 +408,7 @@ impl NativeRateObservation {
                 generation,
                 observed_at_ms,
                 measured: None,
+                active_connections: None,
                 boundary_before: true,
                 clear_history: true,
             };

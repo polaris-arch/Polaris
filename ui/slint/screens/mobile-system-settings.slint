@@ -2,12 +2,16 @@ import { LineEdit } from "std-widgets.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 import { Action, SavedSwitch } from "application-pages.slint";
+import { AndroidUpdateAction, AndroidUpdateModel } from "android-update.slint";
+import { DesktopSettingRule, DesktopSettingTitle, DesktopSettingsHeading } from "desktop-settings.slint";
 
 export enum MobileSettingAction {
     orientation, boot, vpn, wifi-permission, wifi-settings, security-settings, open-app-settings,
     privacy-toggle, password-edit, privacy-lock, credential-submit, credential-cancel, notifications,
     auto-connect, disable-log-file,
 }
+export enum MobileSettingsGroup { all, startup, privacy, notifications }
+
 export struct MobileSettingRow {
     action: MobileSettingAction,
     section: int,
@@ -30,26 +34,150 @@ export struct MobileCredentialEditor {
     empty: string,
 }
 
-component AndroidPreferenceRow inherits VerticalLayout {
+export component MobileSettingsBack inherits Action {
+    in property <string> back-label;
+    in property <bool> rtl;
+    in property <length> available-width;
+    private property <length> content-width: back-copy.preferred-width + 32px;
+    private property <bool> show-label: root.content-width <= root.available-width * 0.38;
+
+    accessible-label: root.back-label;
+    min-width: root.show-label ? max(44px, root.content-width) : 44px;
+    max-width: self.min-width;
+    height: max(44px, 32px * root.text-scale);
+    horizontal-stretch: 0;
+    background: root.enabled ? transparent : root.ink.surface-2;
+    border-width: root.has-keyboard-focus ? 1px : 0px;
+
+    Image {
+        source: root.rtl ? @image-url("../design-system/mobile-glyphs/back-rtl.svg") :
+            @image-url("../design-system/mobile-glyphs/back.svg");
+        width: 18px;
+        height: self.width;
+        x: !root.show-label ? (parent.width - self.width) / 2 : root.rtl ? parent.width - self.width - 8px : 8px;
+        colorize: root.enabled ? root.ink.flow : root.ink.fg-faint;
+    }
+    back-copy := Text {
+        text: root.back-label;
+        accessible-role: none;
+        opacity: root.show-label ? 1 : 0;
+        x: root.rtl ? 4px : 28px;
+        width: max(0px, parent.width - 32px);
+        color: root.enabled ? root.ink.flow : root.ink.fg-faint;
+        font-size: 13px * root.text-scale;
+        horizontal-alignment: root.rtl ? right : left;
+        vertical-alignment: center;
+    }
+}
+
+component PreferenceControl inherits HorizontalLayout {
+    in property <bool> rtl;
+    in property <MobileSettingRow> data;
+    in property <Palette> ink;
+    in property <bool> desktop-layout;
+    in property <float> text-scale;
+    in property <length> mobile-action-width;
+    callback requested();
+
+    horizontal-stretch: 0;
+    if root.data.switch: SavedSwitch {
+        ink: root.ink; rtl: root.rtl;
+        accessible-label: root.data.title;
+        accessible-description: root.data.description;
+        min-height: root.desktop-layout ? 28px : 44px;
+        saved: root.data.checked;
+        enabled: root.data.enabled;
+        requested => { root.requested(); }
+    }
+    if !root.data.switch && root.desktop-layout: Action {
+        label: root.data.control;
+        ink: root.ink;
+        text-scale: root.text-scale;
+        enabled: root.data.enabled;
+        accessible-description: root.data.description;
+        activated => { root.requested(); }
+    }
+    if !root.data.switch && !root.desktop-layout: Action {
+        min-width: root.mobile-action-width;
+        max-width: self.min-width;
+        height: max(44px, caption.preferred-height + 12px);
+        ink: root.ink;
+        enabled: root.data.enabled;
+        accessible-label: root.data.control;
+        accessible-description: root.data.description;
+        activated => { root.requested(); }
+        caption := Text {
+            x: 8px;
+            width: max(0px, parent.width - 16px);
+            height: parent.height;
+            text: root.data.control;
+            color: root.data.enabled ? root.ink.fg : root.ink.fg-faint;
+            font-size: 13px * root.text-scale;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            accessible-role: none;
+        }
+    }
+}
+
+export component PreferenceRow inherits VerticalLayout {
     in property <MobileSettingRow> data;
     in property <Palette> ink;
     in property <bool> rtl;
+    in property <bool> desktop-layout;
     in property <float> text-scale;
-    callback requested;
-    spacing: SharedDesign.sp-2;
-    Text {
-        text: root.data.title;
-        color: root.ink.fg;
-        font-size: 14px * root.text-scale;
-        horizontal-alignment: root.rtl ? right : left;
-        wrap: word-wrap;
-    }
-    if root.data.description != "": Text {
-        text: root.data.description;
-        color: root.ink.fg-dim;
+    in property <length> available-width: self.width;
+    callback requested();
+
+    // Password status and the Wi-Fi permission requirement are live guidance.
+    private property <bool> show-description: root.desktop-layout ? !root.data.switch :
+        root.data.action == MobileSettingAction.password-edit
+        || root.data.action == MobileSettingAction.wifi-permission;
+    private property <length> action-width: min(root.available-width, max(44px, control-copy.preferred-width + 16px));
+    private property <bool> stack-action: !root.desktop-layout && !root.data.switch &&
+        root.available-width < root.action-width + 104px * root.text-scale + SharedDesign.sp-2;
+    control-copy := Text {
+        text: root.data.control;
         font-size: 13px * root.text-scale;
-        horizontal-alignment: root.rtl ? right : left;
-        wrap: word-wrap;
+        visible: false;
+        height: 0px;
+        accessible-role: none;
+    }
+
+    padding-top: root.desktop-layout ? 0px : 4px;
+    padding-bottom: root.desktop-layout ? 0px : 4px;
+    HorizontalLayout {
+        min-height: (root.desktop-layout ? 40px : 44px) * root.text-scale;
+        spacing: SharedDesign.sp-2;
+        for index in 2: HorizontalLayout {
+            private property <bool> control: root.rtl ? index == 0 : index == 1;
+            horizontal-stretch: self.control ? 0 : 1;
+            if !self.control: VerticalLayout {
+                alignment: center;
+                spacing: root.desktop-layout ? 0px : 2px;
+                DesktopSettingTitle {
+                    label: root.data.title;
+                    detail: root.show-description ? "" : root.data.description;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+                if root.show-description && root.data.description != "": Text {
+                    text: root.data.description;
+                    color: root.ink.fg-dim;
+                    font-size: (root.desktop-layout ? 12px : 13px) * root.text-scale;
+                    horizontal-alignment: root.rtl ? right : left;
+                    wrap: word-wrap;
+                }
+            }
+            if self.control && !root.stack-action: PreferenceControl {
+                data: root.data;
+                ink: root.ink; rtl: root.rtl;
+                desktop-layout: root.desktop-layout;
+                text-scale: root.text-scale;
+                mobile-action-width: root.action-width;
+                requested => { root.requested(); }
+            }
+        }
     }
     if root.data.error != "": Text {
         text: root.data.error;
@@ -58,22 +186,14 @@ component AndroidPreferenceRow inherits VerticalLayout {
         horizontal-alignment: root.rtl ? right : left;
         wrap: word-wrap;
     }
-    HorizontalLayout {
+    if root.stack-action: HorizontalLayout {
         alignment: root.rtl ? start : end;
-        if root.data.switch: SavedSwitch {
-            accessible-label: root.data.title;
-            saved: root.data.checked;
-            enabled: root.data.enabled;
-            requested => { root.requested(); }
-        }
-        if !root.data.switch: Action {
-            label: root.data.control;
-            ink: root.ink;
+        PreferenceControl {
+            data: root.data;
+            ink: root.ink; rtl: root.rtl;
             text-scale: root.text-scale;
-            enabled: root.data.enabled;
-            elide: true;
-            horizontal-stretch: 1;
-            activated => { root.requested(); }
+            mobile-action-width: root.action-width;
+            requested => { root.requested(); }
         }
     }
 }
@@ -92,18 +212,21 @@ component AndroidCredentialForm inherits VerticalLayout {
     spacing: SharedDesign.sp-2;
 
     if root.form-data.current != "": LineEdit {
+        font-size: 13px * root.text-scale;
         input-type: password;
         text <=> root.current;
         placeholder-text: root.form-data.current;
         accessible-label: root.form-data.current;
     }
     if root.form-data.new-password != "": LineEdit {
+        font-size: 13px * root.text-scale;
         input-type: password;
         text <=> root.new-password;
         placeholder-text: root.form-data.new-password;
         accessible-label: root.form-data.new-password;
     }
     if root.form-data.repeat != "": LineEdit {
+        font-size: 13px * root.text-scale;
         input-type: password;
         text <=> root.repeat;
         placeholder-text: root.form-data.repeat;
@@ -158,29 +281,100 @@ export component MobileSettingsPane inherits SurfaceCard {
     in property <[MobileSettingRow]> rows;
     in property <MobileCredentialEditor> editor;
     in property <int> section;
+    in property <MobileSettingsGroup> group;
+    in property <AndroidUpdateModel> startup-update;
+    in property <bool> desktop-layout;
     in property <bool> rtl;
     in property <float> text-scale: 1;
     callback requested(MobileSettingAction, bool, string, string);
+    callback auto-check-requested(bool);
 
+    pure function startup-action(action: MobileSettingAction) -> bool {
+        return action == MobileSettingAction.auto-connect
+            || action == MobileSettingAction.boot || action == MobileSettingAction.vpn;
+    }
+
+    pure function show-row(action: MobileSettingAction, phase: int) -> bool {
+        if root.group == MobileSettingsGroup.startup {
+            return phase == 0 ? action == MobileSettingAction.auto-connect :
+                root.startup-action(action) && action != MobileSettingAction.auto-connect;
+        }
+        if root.group == MobileSettingsGroup.privacy {
+            return !root.startup-action(action) && (action == MobileSettingAction.disable-log-file) == (phase == 1);
+        }
+        return root.group == MobileSettingsGroup.all || action != MobileSettingAction.orientation;
+    }
+
+    pure function has-divider(action: MobileSettingAction, index: int) -> bool {
+        if root.group == MobileSettingsGroup.startup { return action != MobileSettingAction.auto-connect; }
+        if root.group == MobileSettingsGroup.privacy { return action != MobileSettingAction.privacy-toggle; }
+        if root.group == MobileSettingsGroup.notifications { return action != MobileSettingAction.notifications; }
+        return index > 0;
+    }
+
+    home-card-style: root.desktop-layout ? desktop : mobile;
     height: body.preferred-height;
     body := VerticalLayout {
-        padding: SharedDesign.sp-3;
-        spacing: SharedDesign.sp-3;
-        if root.title != "": Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        padding-left: root.desktop-layout ? 18px : SharedDesign.sp-3;
+        padding-right: root.desktop-layout ? 18px : SharedDesign.sp-3;
+        padding-top: root.desktop-layout || root.title != "" ? SharedDesign.sp-3 : 4px;
+        padding-bottom: root.desktop-layout ? SharedDesign.sp-2 : 4px;
+        if root.desktop-layout: DesktopSettingsHeading {
+            label: root.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        }
+        if !root.desktop-layout && root.title != "": Text {
             text: root.title;
-            color: root.ink.fg;
-            font-size: 17px * root.text-scale;
+            color: root.ink.fg-dim;
+            font-size: 13px * root.text-scale;
+            font-weight: 600;
+            accessible-role: text;
+            accessible-label: root.title;
+            min-height: 26px * root.text-scale;
             horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
             wrap: word-wrap;
         }
-        for item in root.rows: AndroidPreferenceRow {
-            data: item;
-            ink: root.ink;
-            rtl: root.rtl;
-            text-scale: root.text-scale;
-            requested => { root.requested(item.action, !item.checked, "", ""); }
+        for phase in (root.group == MobileSettingsGroup.startup || root.group == MobileSettingsGroup.privacy ? 2 : 1): VerticalLayout {
+            if root.group == MobileSettingsGroup.startup && phase == 1
+                && root.startup-update.enabled && root.startup-update.general-preferences: VerticalLayout {
+                for preference in root.startup-update.preferences: VerticalLayout {
+                    if preference.action == AndroidUpdateAction.auto-check: VerticalLayout {
+                        if root.rows.length > 0: DesktopSettingRule { ink: root.ink; }
+                        PreferenceRow {
+                            data: { title: preference.label, description: preference.detail, switch: true,
+                                checked: preference.checked, enabled: !root.startup-update.preferences-busy };
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            requested => { root.auto-check-requested(!preference.checked); }
+                        }
+                    }
+                }
+                if root.startup-update.preference-error != "": Text {
+                    text: root.startup-update.preference-error;
+                    color: root.ink.warn;
+                    font-size: 13px * root.text-scale;
+                    horizontal-alignment: root.rtl ? right : left;
+                    wrap: word-wrap;
+                }
+            }
+            for item[index] in root.rows: VerticalLayout {
+                if root.show-row(item.action, phase): VerticalLayout {
+                    if root.has-divider(item.action, index): DesktopSettingRule { ink: root.ink; }
+                    PreferenceRow {
+                        data: item;
+                        ink: root.ink;
+                        desktop-layout: root.desktop-layout;
+                        rtl: root.rtl;
+                        text-scale: root.text-scale;
+                        requested => { root.requested(item.action, !item.checked, "", ""); }
+                    }
+                }
+            }
         }
-        if root.section == 0 && root.editor.active: AndroidCredentialForm {
+        if root.section == 0 && root.editor.active && root.group != MobileSettingsGroup.startup: AndroidCredentialForm {
+            padding-top: root.desktop-layout ? 0px : SharedDesign.sp-2;
             form-data: root.editor;
             ink: root.ink;
             rtl: root.rtl;
@@ -188,5 +382,6 @@ export component MobileSettingsPane inherits SurfaceCard {
             submit(old, new) => { root.requested(MobileSettingAction.credential-submit, false, old, new); }
             cancel => { root.requested(MobileSettingAction.credential-cancel, false, "", ""); }
         }
+        @children
     }
 }

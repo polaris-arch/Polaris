@@ -67,6 +67,11 @@ impl GraphicsStartup {
 
     pub(super) fn configure_window(self, ui: &Dashboard) {
         ui.set_native_material_requested(self.wants_material());
+        // Observe the host independently of the app's override on the widget palette.
+        ui.on_system_dark(|| {
+            use slint::private_unstable_api::re_exports::{ColorScheme, SlintContext};
+            SlintContext::current().is_some_and(|ctx| ctx.color_scheme(None) == ColorScheme::Dark)
+        });
     }
 }
 
@@ -130,6 +135,8 @@ impl MainWindowMaterial {
             // A newer preference may have arrived while show was pending.
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             native.set_theme(winit_theme(ui.get_appearance().theme));
+            #[cfg(target_os = "macos")]
+            super::titlebar::align(&ui, native.as_ref());
             if !ui.get_native_material_requested() {
                 return;
             }
@@ -169,7 +176,11 @@ fn apply_material(window: &slint::winit_030::winit::window::Window) -> Result<()
     };
     // SAFETY: Winit keeps this NSView alive for the borrowed window, on its main thread.
     let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-    let effect = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(main), view.bounds());
+    // Winit puts Skia's Metal layer inside the content view. A child effect
+    // would cover that layer and receive its pointer events.
+    // SAFETY: The live window owns the content view and its parent on this thread.
+    let parent = unsafe { view.superview() }.ok_or("window content is not attached")?;
+    let effect = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(main), view.frame());
     effect.setMaterial(NSVisualEffectMaterial::Sidebar);
     effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
     effect.setState(NSVisualEffectState::Active);
@@ -179,7 +190,7 @@ fn apply_material(window: &slint::winit_030::winit::window::Window) -> Result<()
         layer.setCornerRadius(14.0);
         layer.setMasksToBounds(true);
     }
-    view.addSubview_positioned_relativeTo(&effect, NSWindowOrderingMode::Below, None);
+    parent.addSubview_positioned_relativeTo(&effect, NSWindowOrderingMode::Below, Some(view));
     Ok(())
 }
 

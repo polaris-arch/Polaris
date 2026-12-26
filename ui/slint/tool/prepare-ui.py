@@ -9,12 +9,30 @@ locales = base.parents[1] / "ui/src/i18n/locales"
 keys = {
     "home": ("sidebar", "home"),
     "connections": ("sidebar", "connections"),
+    "connection-previous-columns": ("connections", "previousColumns"),
+    "connection-next-columns": ("connections", "nextColumns"),
     "routing": ("sidebar", "rules"),
     "logs": ("sidebar", "logs"),
     "settings": ("sidebar", "settings"),
+    "edit-undo": ("native", "editUndo"),
+    "edit-redo": ("native", "editRedo"),
+    "edit-cut": ("native", "editCut"),
+    "edit-copy": ("native", "editCopy"),
+    "edit-paste": ("native", "editPaste"),
+    "edit-select-all": ("native", "editSelectAll"),
+    "edit-clear": ("logs", "clear"),
     "nav-nodes": ("sidebar", "server"),
     "nav-dns": ("sidebar", "dns"),
     "nav-profiles": ("rules", "networkProfile", "title"),
+    "scene-name-placeholder": ("rules", "networkProfile", "namePh"),
+    "scene-name-required": ("rules", "networkProfile", "errName"),
+    "scene-wifi-hint": ("rules", "networkProfile", "ssidsHint"),
+    "scene-wifi-placeholder": ("rules", "networkProfile", "ssidPh"),
+    "scene-wifi-empty": ("mobileRules", "networkProfile", "listEmpty"),
+    "scene-wifi-import": ("common", "bulkImport"),
+    "scene-wifi-import-hint": ("rules", "networkProfile", "ssidBulkHint"),
+    "scene-wifi-add": ("common", "add"),
+    "scene-wifi-remove": ("common", "delete"),
     "nav-apps": ("sidebar", "appPolicy"),
     "nav-resources": ("sidebar", "ruleResources"),
     "nav-expand": ("sidebar", "expand"),
@@ -23,6 +41,9 @@ keys = {
     "nav-diagnostics": ("sidebar", "group", "diagnostics"),
     "pref-general": ("settings", "nav", "general"),
     "pref-mobile-general": ("settings", "general", "pageTitle"),
+    "pref-startup-group": ("settings", "general", "groupStartup"),
+    "pref-privacy-group": ("settings", "general", "groupPrivacy"),
+    "pref-notifications-group": ("mobileSettings", "display", "notifyBlock"),
     "pref-network": ("settings", "nav", "network"),
     "pref-update": ("settings", "nav", "update"),
     "pref-backup": ("settings", "nav", "backup"),
@@ -56,6 +77,7 @@ keys = {
     "display": ("settings", "nav", "display"),
     "appearance": ("settings", "nav", "appearance"),
     "appearance-language": ("settings", "appearance", "language"),
+    "appearance-language-help": ("settings", "display", "languageDesc"),
     "appearance-theme": ("settings", "appearance", "theme"),
     "appearance-system": ("settings", "appearance", "system"),
     "appearance-light": ("settings", "appearance", "light"),
@@ -76,6 +98,7 @@ lines = [
 ]
 for lang in languages:
     j = json.loads((locales / f"{lang}.json").read_text())
+    j["native"] = json.loads((locales / "auxiliary" / f"{lang}.json").read_text())["native"]
     def value(path):
         value = j
         for key in path:

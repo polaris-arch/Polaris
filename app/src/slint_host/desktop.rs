@@ -37,6 +37,8 @@ use tokio::runtime::{Handle, Runtime};
 
 pub(crate) mod graphics;
 mod restart;
+#[cfg(target_os = "macos")]
+pub(super) mod titlebar;
 use restart::RestartLaunch;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(super) mod frame;
@@ -452,7 +454,7 @@ fn primary(
     #[cfg(target_os = "macos")]
     let backend = i_slint_backend_winit::Backend::builder()
         .with_renderer_name(graphics.renderer_name())
-        .with_window_attributes_hook(crate::slint_extras::window_attributes)
+        .with_window_attributes_hook(titlebar::window_attributes)
         // Slint's default menu would replace the process menu on window activation.
         .with_default_menu_bar(false)
         .build()
@@ -572,6 +574,9 @@ impl DesktopWindows {
         if self.mounted.borrow().is_some() {
             return Ok(());
         }
+        #[cfg(target_os = "macos")]
+        let ui = titlebar::dashboard()?;
+        #[cfg(not(target_os = "macos"))]
         let ui = Dashboard::new()?;
         let product = &self.product;
         #[cfg(any(target_os = "linux", target_os = "windows"))]

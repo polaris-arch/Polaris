@@ -12,12 +12,14 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSData, NSObject, NSObjectProtocol, NSSize, NSString};
 
-use super::{PhysicalRect, Visual};
+use super::Visual;
+use crate::slint_extras::tray::TrayAnchor;
+use polaris_system_integration::tray_overlay::placement::{PhysicalRect, ScreenArea};
 
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[ivars = Box<dyn Fn(PhysicalRect)>]
+    #[ivars = Box<dyn Fn(TrayAnchor)>]
     struct PolarisTrayAction;
 
     unsafe impl NSObjectProtocol for PolarisTrayAction {}
@@ -27,15 +29,27 @@ define_class!(
         fn activate(&self, button: &NSStatusBarButton) {
             let Some(window) = button.window() else { return };
             let Some(primary) = NSScreen::screens(self.mtm()).firstObject() else { return };
+            let Some(screen) = window.screen() else { return };
+            // Keep all coordinates in points. Adjacent displays with different
+            // backing scales can overlap if each scales its own global origin.
+            let top = primary.frame().max().y;
+            let area = |frame: objc2_foundation::NSRect| ScreenArea {
+                left: frame.origin.x.round() as i32,
+                right: frame.max().x.round() as i32,
+                top: (top - frame.max().y).round() as i32,
+                bottom: (top - frame.origin.y).round() as i32,
+            };
             let frame = window.frame();
-            let scale = window.backingScaleFactor();
-            // AppKit measures points from the bottom left of the primary screen.
-            // Winit positions the tray overlay in physical pixels from its top left.
-            (self.ivars())(PhysicalRect {
-                x: frame.origin.x * scale,
-                y: (primary.frame().max().y - frame.max().y) * scale,
-                w: frame.size.width * scale,
-                h: frame.size.height * scale,
+            (self.ivars())(TrayAnchor {
+                icon: PhysicalRect {
+                    x: frame.origin.x,
+                    y: top - frame.max().y,
+                    w: frame.size.width,
+                    h: frame.size.height,
+                },
+                screen: area(screen.frame()),
+                work: area(screen.visibleFrame()),
+                scale: 1.0,
             });
         }
     }
@@ -50,7 +64,7 @@ pub(super) struct NativeTray {
 impl NativeTray {
     pub(super) fn new(
         initial: Visual,
-        click: impl Fn(PhysicalRect) + 'static,
+        click: impl Fn(TrayAnchor) + 'static,
     ) -> Result<Self, String> {
         let mtm = MainThreadMarker::new().ok_or("tray requires the AppKit main thread")?;
         let action = PolarisTrayAction::alloc(mtm).set_ivars(Box::new(click));

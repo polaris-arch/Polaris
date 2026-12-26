@@ -1,8 +1,10 @@
 import { TextEdit } from "std-widgets.slint";
+import { FormField } from "../design-system/controls.slint";
 import { Action, SavedCheckBox } from "application-pages.slint";
+import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
 import { MeshField, MeshFields } from "mesh-editor.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
-import { SurfaceCard } from "../design-system/surface-card.slint";
+import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 
 export enum NodeEditorAction {
     add, more, connect, create, edit, duplicate, remove, confirm-remove, copy-link,
@@ -53,14 +55,51 @@ component EditorLine inherits Text {
     wrap: word-wrap;
 }
 
+component EndpointField inherits VerticalLayout {
+    in property <MeshField> field;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> busy;
+    in property <float> text-scale;
+    callback edited(string);
+    spacing: SharedDesign.sp-2;
+    EditorLine {
+        text: root.field.label;
+        color: root.ink.fg;
+        rtl: root.rtl; text-scale: root.text-scale;
+        font-size: 12px * root.text-scale;
+        font-weight: 620;
+    }
+    FormField {
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        min-width: 0px;
+        text: root.field.value;
+        placeholder-text: root.field.placeholder;
+        read-only: root.field.read-only;
+        enabled: !root.busy;
+        accessible-label: root.field.label;
+        edited(value) => { root.edited(value); }
+    }
+}
+
 export component NodeEditor inherits FocusScope {
     in property <Palette> ink: SharedDesign.light;
+    in property <bool> mobile;
     in property <NodeEditorModel> model;
     in property <bool> rtl;
     in property <float> text-scale: 1;
     callback requested(NodeEditorAction, string, string);
     callback escaped();
     in-out property <string> source;
+    out property <length> content-height: header.height + content.preferred-height +
+        (root.has-save ? footer.height : 0px) + 2px;
+    private property <bool> has-save: root.model.controls.length == 1 &&
+        root.model.controls[0].action == NodeEditorAction.save;
+    private property <bool> base-fields: root.model.fields.length >= 2 &&
+        root.model.fields[0].key == "name" && root.model.fields[1].key == "protocol";
+    private property <bool> endpoint-fields: root.base-fields && root.model.fields.length >= 4 &&
+        root.model.fields[2].key == "address" && root.model.fields[3].key == "port";
+    private property <int> base-field-count: root.endpoint-fields ? 4 : root.base-fields ? 2 : 0;
     private property <bool> pasting: root.model.show-paste && !root.model.busy;
     init => { if !root.pasting { root.focus(); } }
     changed pasting => { if !root.pasting { root.focus(); } }
@@ -75,125 +114,162 @@ export component NodeEditor inherits FocusScope {
     }
     accessible-role: groupbox;
     accessible-label: root.model.heading;
-    SurfaceCard { ink: root.ink; }
-    VerticalLayout {
-        padding: SharedDesign.sp-3;
-        spacing: SharedDesign.sp-2;
-        HorizontalLayout {
-            spacing: SharedDesign.sp-2;
-            if root.rtl: Action {
-                label: root.model.close-label; ink: root.ink;
-                text-scale: root.text-scale; enabled: !root.model.busy;
-                activated => { root.requested(NodeEditorAction.cancel, "", ""); }
+    SurfaceCard {
+        ink: root.ink;
+        home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
+        background: root.mobile ? root.ink.surface-2 : root.ink.material-card;
+    }
+    header := EditorDialogHeader {
+        x: 1px; y: 1px; width: root.width - 2px;
+        title: root.model.heading;
+        glyph: @image-url("../design-system/mobile-glyphs/nodes.svg");
+        close-label: root.model.close-label;
+        close-enabled: !root.model.busy;
+        mobile: root.mobile; rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
+        close-requested => { root.requested(NodeEditorAction.cancel, "", ""); }
+    }
+    body := Flickable {
+        x: 1px; width: root.width - 2px;
+        y: header.y + header.height;
+        height: max(0px, root.height - self.y - (root.has-save ? footer.height : 0px) - 1px);
+        content-width: self.width;
+        content-height: max(self.height, content.preferred-height);
+        interactive: self.content-height > self.height;
+        content := VerticalLayout {
+            width: body.width;
+            height: self.preferred-height;
+            y: 0px;
+            padding-left: root.mobile ? 15px : 17px;
+            padding-right: self.padding-left;
+            padding-top: root.mobile ? 12px : 16px;
+            padding-bottom: self.padding-top;
+            alignment: start;
+            spacing: 14px;
+            if root.model.notice != "": EditorLine {
+                text: root.model.notice;
+                color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;
             }
-            Text {
-                text: root.model.heading;
-                horizontal-stretch: 1;
-                horizontal-alignment: root.rtl ? right : left;
-                vertical-alignment: center;
-                color: root.ink.fg; font-weight: 700;
-                font-size: 19px * root.text-scale;
-                overflow: elide;
+            if root.base-fields: MeshFields {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; spacing: 14px;
+                busy: root.model.busy; fields: [root.model.fields[1], root.model.fields[0]];
+                requested(key, value) => { root.requested(NodeEditorAction.change, key, value); }
             }
-            if !root.rtl: Action {
-                label: root.model.close-label; ink: root.ink;
-                text-scale: root.text-scale; enabled: !root.model.busy;
-                activated => { root.requested(NodeEditorAction.cancel, "", ""); }
+            if root.endpoint-fields: HorizontalLayout {
+                spacing: 10px;
+                for position in 2: EndpointField {
+                    property <bool> port: (root.rtl ? 1 - position : position) == 1;
+                    preferred-width: self.port ? 96px * root.text-scale : 0px;
+                    horizontal-stretch: self.port ? 0 : 1;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    busy: root.model.busy; field: root.model.fields[self.port ? 3 : 2];
+                    edited(value) => { root.requested(NodeEditorAction.change, self.field.key, value); }
+                }
             }
-        }
-
-        if root.model.sections.length > 0: HorizontalLayout {
-            spacing: SharedDesign.sp-2;
-            for position in root.model.sections.length: Action {
-                property <NodeEditorButton> tab: root.model.sections[root.rtl ?
-                    root.model.sections.length - position - 1 : position];
-                ink: root.ink; label: tab.label;
-                primary: tab.primary; enabled: !root.model.busy;
+            if root.model.sections.length > 0: SurfaceCard {
+                height: tabs.preferred-height;
+                ink: root.ink;
+                background: root.ink.surface;
+                border-radius: SharedDesign.r-sm;
+                tabs := HorizontalLayout {
+                    spacing: SharedDesign.sp-2;
+                    padding: 2px;
+                    for position in root.model.sections.length: Action {
+                        property <NodeEditorButton> tab: root.model.sections[root.rtl ?
+                            root.model.sections.length - position - 1 : position];
+                        ink: root.ink; label: tab.label; as-tab: true;
+                        primary: tab.primary; enabled: !root.model.busy;
+                        height: max(34px, 28px * root.text-scale);
+                        elide: true; text-scale: root.text-scale;
+                        activated => {
+                            body.content-y = 0px;
+                            root.requested(tab.action, tab.key, "");
+                        }
+                    }
+                }
+            }
+            if root.model.instructions != "": EditorLine {
+                text: root.model.instructions;
+                color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
+            }
+            if root.model.show-paste: TextEdit {
+                font-size: 13px * root.text-scale;
+                property <bool> paste-ready: root.pasting;
+                init => { if self.paste-ready { self.focus(); } }
+                changed paste-ready => { if self.paste-ready && root.has-focus { self.focus(); } }
+                text <=> root.source;
+                enabled: !root.model.busy;
+                height: 144px * root.text-scale;
+                accessible-label: root.model.paste-label;
+                edited => { root.requested(NodeEditorAction.change, "import-draft", self.text); }
+            }
+            if root.model.show-paste && root.model.import-format-hint != "": EditorLine {
+                text: root.model.import-format-hint;
+                color: root.ink.fg-dim; rtl: root.rtl; text-scale: root.text-scale;
+                accessible-role: text; accessible-label: self.text;
+            }
+            for index in max(0, root.model.fields.length - root.base-field-count): MeshFields {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                busy: root.model.busy; fields: [root.model.fields[index + root.base-field-count]];
+                requested(key, value) => { root.requested(NodeEditorAction.change, key, value); }
+            }
+            if root.model.acknowledge-label != "": HorizontalLayout {
+                spacing: SharedDesign.sp-2;
+                if !root.rtl: SavedCheckBox {
+                    ink: root.ink; rtl: root.rtl;
+                    saved: root.model.acknowledged;
+                    enabled: !root.model.busy && root.model.can-acknowledge;
+                    accessible-label: root.model.acknowledge-label;
+                    requested(next) => { root.requested(NodeEditorAction.change, "identity-confirm", next ? "true" : "false"); }
+                }
+                EditorLine {
+                    text: root.model.acknowledge-label;
+                    color: root.ink.fg;
+                    rtl: root.rtl; text-scale: root.text-scale;
+                    horizontal-stretch: 1;
+                }
+                if root.rtl: SavedCheckBox {
+                    ink: root.ink; rtl: root.rtl;
+                    saved: root.model.acknowledged;
+                    enabled: !root.model.busy && root.model.can-acknowledge;
+                    accessible-label: root.model.acknowledge-label;
+                    requested(next) => { root.requested(NodeEditorAction.change, "identity-confirm", next ? "true" : "false"); }
+                }
+            }
+            for warning in root.model.warnings: EditorLine {
+                text: warning; color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;
+            }
+            for item in root.model.summary: EditorLine {
+                text: item; color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
+            }
+            for index in (root.has-save ? 0 : root.model.controls.length): Action {
+                property <NodeEditorButton> button: root.model.controls[index];
+                ink: root.ink; label: self.button.label;
+                min-height: root.mobile ? 44px : 32px;
+                primary: self.button.primary; enabled: !root.model.busy && !(root.model.block-primary && self.button.primary);
                 elide: true; text-scale: root.text-scale;
                 activated => {
-                    body.content-y = 0px;
-                    root.requested(tab.action, tab.key, "");
+                    root.requested(self.button.action, self.button.key, self.button.action == NodeEditorAction.preview ? root.source : "");
+                    if self.button.action != NodeEditorAction.copy-link { body.content-y = 0px; }
                 }
             }
         }
-
-        if root.model.notice != "": EditorLine {
-            text: root.model.notice;
-            color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;
-        }
-
-        body := Flickable {
-            vertical-stretch: 1;
-            content-width: self.width;
-            content-height: max(self.height, content.preferred-height);
-            content := VerticalLayout {
-                width: body.width;
-                height: self.preferred-height;
-                y: root.model.identity-repair ? 0px : (body.content-height - self.height) / 2;
-                padding: SharedDesign.sp-2 / 2;
-                alignment: start;
-                spacing: SharedDesign.sp-2;
-                if root.model.instructions != "": EditorLine {
-                    text: root.model.instructions;
-                    color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
-                }
-                if root.model.show-paste: TextEdit {
-                    property <bool> paste-ready: root.pasting;
-                    init => { if self.paste-ready { self.focus(); } }
-                    changed paste-ready => { if self.paste-ready && root.has-focus { self.focus(); } }
-                    text <=> root.source;
-                    enabled: !root.model.busy;
-                    height: 144px * root.text-scale;
-                    accessible-label: root.model.paste-label;
-                    edited => { root.requested(NodeEditorAction.change, "import-draft", self.text); }
-                }
-                if root.model.show-paste && root.model.import-format-hint != "": EditorLine {
-                    text: root.model.import-format-hint;
-                    color: root.ink.fg-dim; rtl: root.rtl; text-scale: root.text-scale;
-                    accessible-role: text; accessible-label: self.text;
-                }
-                MeshFields {
-                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                    busy: root.model.busy; fields: root.model.fields;
-                    requested(key, value) => { root.requested(NodeEditorAction.change, key, value); }
-                }
-                if root.model.acknowledge-label != "": HorizontalLayout {
-                    spacing: SharedDesign.sp-2;
-                    if !root.rtl: SavedCheckBox {
-                        text: "";
-                        saved: root.model.acknowledged;
-                        enabled: !root.model.busy && root.model.can-acknowledge;
-                        accessible-label: root.model.acknowledge-label;
-                        requested(next) => { root.requested(NodeEditorAction.change, "identity-confirm", next ? "true" : "false"); }
-                    }
-                    EditorLine {
-                        text: root.model.acknowledge-label;
-                        color: root.ink.fg;
-                        rtl: root.rtl; text-scale: root.text-scale;
-                        horizontal-stretch: 1;
-                    }
-                    if root.rtl: SavedCheckBox {
-                        text: "";
-                        saved: root.model.acknowledged;
-                        enabled: !root.model.busy && root.model.can-acknowledge;
-                        accessible-label: root.model.acknowledge-label;
-                        requested(next) => { root.requested(NodeEditorAction.change, "identity-confirm", next ? "true" : "false"); }
-                    }
-                }
-                for warning in root.model.warnings: EditorLine {
-                    text: warning; color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;
-                }
-                for item in root.model.summary: EditorLine {
-                    text: item; color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
-                }
-                for button in root.model.controls: Action {
-                    ink: root.ink; label: button.label;
-                    primary: button.primary; enabled: !root.model.busy && !(root.model.block-primary && button.primary);
-                    elide: true; text-scale: root.text-scale;
-                    activated => {
-                        root.requested(button.action, button.key, button.action == NodeEditorAction.preview ? root.source : "");
-                        if button.action != NodeEditorAction.copy-link { body.content-y = 0px; }
-                    }
+    }
+    footer := EditorDialogFooter {
+        x: 1px; width: root.width - 2px;
+        y: root.height - self.height - 1px;
+        visible: root.has-save;
+        mobile: root.mobile; rtl: root.rtl; ink: root.ink;
+        for saving in [root.rtl, !root.rtl]: EditorDialogAction {
+            mobile: root.mobile; ink: root.ink; text-scale: root.text-scale;
+            label: saving ? root.model.controls[0].label : root.model.close-label;
+            primary: saving;
+            enabled: !root.model.busy && (!saving || !root.model.block-primary);
+            activated => {
+                if saving {
+                    root.requested(NodeEditorAction.save, root.model.controls[0].key, "");
+                    body.content-y = 0px;
+                } else {
+                    root.requested(NodeEditorAction.cancel, "", "");
                 }
             }
         }

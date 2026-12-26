@@ -1,0 +1,112 @@
+import { Action } from "application-pages.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+
+export component EditorDialogHeader inherits Rectangle {
+    in property <Palette> ink;
+    in property <bool> mobile;
+    in property <bool> rtl;
+    in property <bool> close-enabled: true;
+    in property <bool> show-close: true;
+    in property <float> text-scale: 1;
+    in property <string> title;
+    in property <string> close-label;
+    in property <image> glyph;
+    callback close-requested();
+    private property <length> inset: root.mobile ? 16px : 18px;
+    private property <length> close-size: root.mobile ? 44px : 28px;
+    height: max(heading.preferred-height, root.mobile ? 54px : 62px) + 1px;
+
+    heading := FlexboxLayout {
+        width: parent.width;
+        flex-direction: root.rtl ? row-reverse : row;
+        flex-wrap: no-wrap;
+        cross-axis-alignment: center;
+        padding-left: root.inset + (root.show-close && root.rtl ? root.close-size + 11px : 0px);
+        padding-right: root.inset + (root.show-close && !root.rtl ? root.close-size + 11px : 0px);
+        padding-top: root.mobile ? 5px : 16px;
+        padding-bottom: self.padding-top;
+        spacing: 11px;
+        if !root.mobile: Rectangle {
+            width: 30px;
+            height: self.width;
+            border-radius: SharedDesign.r-sm;
+            background: root.ink.flow-weak;
+            Image {
+                source: root.glyph;
+                width: 16px;
+                height: self.width;
+                colorize: root.ink.flow;
+            }
+        }
+        Text {
+            text: root.title;
+            color: root.ink.fg;
+            horizontal-stretch: 1;
+            horizontal-alignment: root.rtl ? right : left;
+            min-width: 0px;
+            font-size: (root.mobile ? 16px : 14px) * root.text-scale;
+            font-weight: 660;
+            wrap: word-wrap;
+        }
+    }
+    if root.show-close: Action {
+        x: root.rtl ? root.inset : root.width - self.width - root.inset;
+        y: (root.height - self.height) / 2;
+        ink: root.ink;
+        enabled: root.close-enabled;
+        text-scale: root.text-scale;
+        width: root.close-size;
+        height: self.width;
+        horizontal-label-padding: 0px;
+        as-tab: true;
+        accessible-label: root.close-label;
+        activated => { root.close-requested(); }
+        for angle in [-45, 45]: Rectangle {
+            width: 13px;
+            height: 1.3px;
+            background: root.close-enabled ? root.ink.fg-dim : root.ink.fg-faint;
+            border-radius: self.height / 2;
+            transform-rotation: angle * 1deg;
+        }
+    }
+    Rectangle {
+        x: root.mobile ? 16px : 0px;
+        width: root.width - 2 * self.x;
+        y: root.height - 1px;
+        height: 1px;
+        background: root.ink.line;
+    }
+}
+
+export component EditorDialogFooter inherits Rectangle {
+    in property <Palette> ink;
+    in property <bool> mobile;
+    in property <bool> rtl;
+    height: buttons.preferred-height + 1px;
+
+    Rectangle {
+        x: root.mobile ? 16px : 0px;
+        width: root.width - 2 * self.x;
+        y: 0px;
+        height: 1px;
+        background: root.ink.line;
+    }
+    buttons := HorizontalLayout {
+        padding-left: root.mobile ? 16px : 18px;
+        padding-right: self.padding-left;
+        padding-top: root.mobile ? 12px : 14px;
+        padding-bottom: self.padding-top;
+        spacing: 9px;
+        alignment: root.mobile ? stretch : (root.rtl ? start : end);
+        @children
+    }
+}
+
+export component EditorDialogAction inherits Action {
+    in property <bool> mobile;
+    elide: true;
+    height: max(root.mobile ? 48px : 37px, 25px * root.text-scale);
+    horizontal-stretch: root.mobile ? 1 : 0;
+    preferred-width: self.label-preferred-width;
+    filled: root.primary;
+}

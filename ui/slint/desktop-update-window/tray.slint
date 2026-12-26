@@ -1,5 +1,7 @@
-import { Button, ListView, VerticalBox, HorizontalBox, Palette as NativePalette } from "std-widgets.slint";
+import { ListView, VerticalBox, Palette as NativePalette } from "std-widgets.slint";
 import { SharedDesign, Palette } from "../design-system/tokens.slint";
+
+export enum TrayLatency { none, fast, medium, slow, failed }
 
 export struct TrayRow {
     name: string,
@@ -11,6 +13,7 @@ export struct TrayRow {
     auto: bool,
     group: bool,
     is-node: bool,
+    latency: TrayLatency,
     flag: image,
     protocol: string,
 }
@@ -25,22 +28,176 @@ export struct TrayFrame {
     nodes: [TrayRow],
 }
 
-component TrayFlag inherits Image {
-    width: 20px;
-    height: 14px;
-    image-fit: contain;
+component TrayGlyph inherits Rectangle {
+    in property <TrayRow> entry;
+    in property <color> tint;
+    in property <bool> rtl;
+    private property <string> id: root.entry.action;
+    width: 16px;
+    height: 16px;
+    accessible-role: none;
+
+    private property <string> line:
+        root.id == "tray_routing:smart" ? "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18" :
+        root.id == "tray_routing:global" ? "M4 4h16v16H4z" :
+        root.id == "tray_routing:direct" || root.id == "tray_select:__direct__" ? "M4 12h16" :
+        root.id == "tray_select:__block__" ? "M5 5l14 14" :
+        root.id == "tray_manage_nodes" ? "M4 6h16M4 12h16M4 18h10" :
+        root.id == "tray_speed_test" ? "M13 2L4 14h6l-1 8 9-12h-6z" : "";
+    if root.line != "": Path {
+        width: parent.width; height: parent.height;
+        viewbox-width: 24; viewbox-height: 24;
+        commands: root.line;
+        stroke: root.tint; stroke-width: 1.8px;
+    }
+    if root.line == "": Image {
+        width: parent.width; height: parent.height;
+        colorize: root.tint;
+        source: root.entry.group ? @image-url("../design-system/mobile-glyphs/back-rtl.svg") :
+            root.id == "@back" ? @image-url("../design-system/mobile-glyphs/back.svg") :
+            root.id == "tray_toggle" ? @image-url("tray-glyphs/power.svg") :
+            root.id == "@nodes" ? @image-url("tray-glyphs/all-nodes.svg") :
+            root.id == "tray_takeover:tun" ? @image-url("tray-glyphs/shield.svg") :
+            root.id == "tray_takeover:systemProxy" ? @image-url("../design-system/mobile-glyphs/display.svg") :
+            root.id == "tray_takeover:manual" ? @image-url("../design-system/mobile-glyphs/general.svg") :
+            root.id == "tray_show" ? @image-url("tray-glyphs/open-window.svg") :
+            root.id == "tray_settings" ? @image-url("tray-glyphs/settings-gear.svg") :
+            root.id == "tray_check_update" ? @image-url("tray-glyphs/check-update.svg") :
+            root.id == "tray_lock" ? @image-url("tray-glyphs/lock.svg") :
+            root.id == "tray_lightweight" ? @image-url("tray-glyphs/lightweight.svg") :
+            root.id == "tray_quit" ? @image-url("tray-glyphs/quit.svg") :
+            @image-url("../design-system/mobile-glyphs/nodes.svg");
+        transform-rotation: root.entry.group && root.entry.checked ? 90deg :
+            root.rtl && (root.entry.group || root.id == "@back") ? 180deg : 0deg;
+    }
 }
+
 component TrayDetail inherits Text {
-    in property <string> label;
-    in property <Palette> ink;
-    in property <bool> warning;
-    text: root.label;
-    max-width: 116px;
-    wrap: root.warning ? word-wrap : no-wrap;
-    overflow: root.warning ? clip : elide;
-    horizontal-alignment: right;
+    horizontal-stretch: 0;
+    min-width: 0px;
+    max-width: 96px;
+    font-size: 11px;
+    font-weight: 550;
+    overflow: elide;
     vertical-alignment: center;
-    color: root.warning ? root.ink.warn : root.ink.fg-dim;
+    accessible-role: none;
+}
+
+component TrayAction inherits Rectangle {
+    in property <TrayRow> entry;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> enabled;
+    in property <bool> keyboard-current;
+    private property <bool> control: root.entry.action == "tray_toggle";
+    private property <bool> blocked: root.entry.action == "tray_select:__block__";
+    private property <bool> highlighted: root.entry.checked && !root.entry.group &&
+        (root.entry.is-node || root.blocked || root.entry.action == "tray_select:__direct__");
+    private property <color> error-ink: root.ink.bg == SharedDesign.dark.bg ? #ffada8 : #a61c28;
+    private property <color> foreground: !root.enabled ? root.ink.fg-faint :
+        root.blocked || (root.entry.action == "tray_quit" && hit.has-hover) ? root.error-ink :
+        root.control || root.highlighted ? root.ink.flow-hi : hit.has-hover || root.entry.action == "@back" ?
+        root.ink.fg : root.ink.fg-dim;
+    private property <color> measurement: root.entry.latency == TrayLatency.fast ? root.ink.ok :
+        root.entry.latency == TrayLatency.medium ? root.ink.flow-hi :
+        root.entry.latency == TrayLatency.slow ? root.ink.warn :
+        root.entry.latency == TrayLatency.failed ? root.error-ink : root.ink.fg-faint;
+    callback activated();
+    callback focused();
+    height: 28px;
+    background: root.highlighted || hit.pressed ? root.ink.flow-weak :
+        hit.has-hover && root.enabled ? root.ink.surface-2 : transparent;
+    animate background { duration: 90ms; easing: ease-out; }
+    border-radius: SharedDesign.r-sm;
+    border-width: key.has-focus ? 1px : 0px;
+    border-color: root.ink.flow;
+    forward-focus: key;
+    accessible-role: button;
+    accessible-label: root.entry.name;
+    accessible-description: root.entry.protocol + (root.entry.protocol == "" || root.entry.detail == "" ? "" : " · ") + root.entry.detail;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled { root.activated(); }
+    }
+    changed keyboard-current => { if root.keyboard-current { key.focus(); } }
+    init => { if root.keyboard-current { key.focus(); } }
+
+    FlexboxLayout {
+        x: 0px; y: 0px;
+        width: root.width; height: root.height;
+        alignment: stretch;
+        flex-wrap: no-wrap; cross-axis-alignment: center;
+        padding-left: 11px;
+        padding-right: 11px;
+        spacing: root.entry.is-node || root.entry.group ? 8px : 10px;
+        flex-direction: root.rtl ? row-reverse : row;
+        if !root.entry.is-node: TrayGlyph { entry: root.entry; rtl: root.rtl; tint: root.foreground; }
+        if root.entry.is-node: Rectangle {
+            width: 7px; height: 7px;
+            border-radius: 4px; background: root.measurement;
+            accessible-role: none;
+        }
+        if root.entry.is-node && root.entry.flag.width > 0: Image {
+            width: 16px; height: 12px;
+            image-fit: contain;
+            source: root.entry.flag;
+            accessible-role: none;
+        }
+        name := Text {
+            text: root.entry.name;
+            min-width: 0px;
+            horizontal-stretch: 1;
+            horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
+            font-size: root.entry.group ? 11.5px : 12.5px;
+            font-weight: root.highlighted || root.control || root.entry.group || root.entry.action == "@back" ? 600 : 460;
+            overflow: elide;
+            color: root.enabled && root.entry.action == "tray_quit" ? root.error-ink : root.foreground;
+            accessible-role: none;
+        }
+        if root.entry.protocol != "": TrayDetail {
+            text: root.entry.protocol;
+            color: root.ink.fg-dim;
+        }
+        if root.entry.detail != "": TrayDetail {
+            text: root.entry.detail;
+            color: !root.enabled ? root.ink.warn : root.entry.is-node ? root.measurement : root.ink.fg-dim;
+            wrap: root.enabled ? no-wrap : word-wrap;
+        }
+        if root.entry.checked && !root.entry.group: Path {
+            width: 15px; height: 15px;
+            viewbox-width: 24; viewbox-height: 24;
+            commands: "M5 12l5 5 9-11";
+            stroke: root.ink.flow; stroke-width: 2.4px;
+        }
+        if root.entry.action == "@nodes": Image {
+            width: 15px; height: 15px;
+            colorize: root.ink.fg-dim;
+            source: root.rtl ? @image-url("../design-system/mobile-glyphs/back.svg") :
+                @image-url("../design-system/mobile-glyphs/back-rtl.svg");
+            accessible-role: none;
+        }
+    }
+    if name.preferred-width > name.width: Rectangle {
+        Tooltip { Text { text: root.entry.name; max-width: 240px; wrap: char-wrap; } }
+    }
+    hit := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { key.focus(); root.activated(); }
+    }
+    key := FocusScope {
+        width: 0px;
+        enabled: root.enabled;
+        focus-changed-event => { if self.has-focus { root.focused(); } }
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.activated();
+                return accept;
+            }
+            reject
+        }
+    }
 }
 
 export component TrayPresentation inherits Window {
@@ -57,11 +214,15 @@ export component TrayPresentation inherits Window {
     public function reset-menu() {
         root.show-nodes = false;
         root.keyboard-index = -1;
+        entries.content-y = 0px;
         menu-focus.focus();
     }
     public function focus-menu-row(index: int) {
         if index >= 0 && index < root.rows.length {
-            entries.ensure-row-visible(index, ScrollBehavior.instant);
+            let scroll-index = index - root.scroll-start;
+            if scroll-index >= 0 && scroll-index < root.scroll-count {
+                entries.ensure-row-visible(scroll-index, ScrollBehavior.instant);
+            }
             root.keyboard-index = index;
         }
     }
@@ -71,6 +232,19 @@ export component TrayPresentation inherits Window {
         : root.dark;
     private property <Palette> ink: root.effective-dark ? SharedDesign.dark : SharedDesign.light;
     private property <[TrayRow]> rows: root.show-nodes ? root.frame.nodes : root.frame.menu;
+    private property <bool> has-back: root.show-nodes && root.rows[0].action == "@back";
+    private property <bool> has-quit: !root.show-nodes && root.rows[root.rows.length - 1].action == "tray_quit";
+    private property <int> scroll-start: root.has-back ? 1 : 0;
+    private property <int> scroll-count: root.rows.length - root.scroll-start - (root.has-quit ? 1 : 0);
+    function activate(action: string) {
+        if action == "@nodes" || action == "@back" {
+            root.keyboard-index = -1;
+            root.show-nodes = action == "@nodes";
+            entries.content-y = 0px;
+            root.node-pane(root.show-nodes);
+            menu-focus.focus();
+        } else { root.action(action); }
+    }
     callback action(string);
     callback node-pane(bool);
     callback dismiss();
@@ -80,13 +254,27 @@ export component TrayPresentation inherits Window {
     no-frame: true;
     always-on-top: true;
     resize-border-width: 0px;
-    preferred-width: 268px;
-    preferred-height: 680px;
-    background: root.ink.bg;
+    // Keep the main menu's size while folding groups. Only the row list scrolls.
+    out property <length> menu-width: 268px;
+    out property <length> menu-height: 114px + 28px * root.frame.menu.length;
+    preferred-width: root.menu-width;
+    preferred-height: root.menu-height;
+    background: transparent;
+    Rectangle {
+        x: 11px; y: 2px;
+        width: max(0px, parent.width - 22px);
+        height: max(0px, parent.height - 12px);
+        background: root.ink.surface;
+        border-width: 1px;
+        border-color: root.ink.line;
+        border-radius: SharedDesign.r-md;
+    }
     default-font-size: 13px;
     forward-focus: menu-focus;
 
     menu-focus := FocusScope {
+        x: 0px; y: 0px;
+        width: root.width; height: root.height;
         capture-key-pressed(event) => {
             if event.text == Key.Escape {
                 root.dismiss();
@@ -99,132 +287,138 @@ export component TrayPresentation inherits Window {
                 accept
             } else { reject }
         }
-        VerticalBox {
-            padding: 10px;
-            spacing: 8px;
+        VerticalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-top: 9px;
+            padding-bottom: 17px;
+            spacing: 4px;
             Rectangle {
-                height: root.frame.description == "" ? 42px : max(58px, 42px + status-detail.height);
-                background: root.ink.surface;
-                border-width: 1px;
-                border-color: root.ink.line;
-                border-radius: SharedDesign.r;
-                HorizontalBox {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 10px;
-                    if !root.rtl: Rectangle {
-                        width: 8px;
-                        height: 8px;
-                        border-radius: 4px;
-                        background: root.frame.tone == 1 ? root.ink.ok : root.frame.tone == 2 ? root.ink.flow : root.frame.tone == 3 ? root.ink.warn : root.ink.fg-dim;
+                height: root.frame.description == "" ? 42px : max(50px, 35px + status-detail.height);
+                background: root.ink.surface-2;
+                border-radius: SharedDesign.r-sm;
+                Rectangle {
+                    x: root.rtl ? parent.width - self.width - 11px : 11px;
+                    width: 26px; height: 26px;
+                    border-radius: 7px;
+                    border-width: 1px;
+                    border-color: root.ink.hair;
+                    background: root.frame.tone == 0 ? root.ink.surface-3 : #fff;
+                    Image {
+                        source: root.frame.tone == 0 ? @image-url("../../../assets/branding/tray/tray-star-filled.svg") :
+                            @image-url("../../../assets/branding/polaris-logo.svg");
+                        width: root.frame.tone == 0 ? 20px : 26px;
+                        height: self.width;
+                        colorize: root.frame.tone == 0 ? root.ink.fg-faint : transparent;
+                        accessible-role: none;
                     }
-                    VerticalBox {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        padding: 0;
-                        spacing: 4px;
-                        Text { text: root.frame.status; color: root.ink.fg; font-weight: 650; horizontal-alignment: root.rtl ? right : left; }
-                        status-detail := FocusScope {
-                            visible: root.frame.description != "";
-                            enabled: root.frame.has-exit-ip && description.preferred-width > self.width;
-                            focus-on-click: false;
-                            min-width: 0px;
-                            height: self.visible ? description.preferred-height : 0px;
-                            description := Text {
-                                width: parent.width;
-                                text: root.frame.description;
-                                color: root.ink.fg-dim;
-                                wrap: status-detail.has-focus ? char-wrap : no-wrap;
-                                overflow: status-detail.has-focus ? clip : elide;
-                                horizontal-alignment: root.rtl ? right : left;
-                            }
-                            if self.enabled && !self.has-focus: Rectangle {
-                                Tooltip {
-                                    Text {
-                                        width: 220px;
-                                        text: root.frame.description;
-                                        wrap: char-wrap;
-                                        horizontal-alignment: root.rtl ? right : left;
-                                    }
+                }
+                VerticalBox {
+                    x: root.rtl ? 27px : 46px;
+                    y: 0px;
+                    width: max(0px, parent.width - 73px);
+                    alignment: center;
+                    padding: 0;
+                    spacing: 2px;
+                    Text { text: root.frame.status; font-size: 12.5px; overflow: elide; color: root.ink.fg; font-weight: 650; horizontal-alignment: root.rtl ? right : left; }
+                    status-detail := FocusScope {
+                        visible: root.frame.description != "";
+                        enabled: root.frame.has-exit-ip && description.preferred-width > self.width;
+                        focus-on-click: false;
+                        min-width: 0px;
+                        height: self.visible ? description.preferred-height : 0px;
+                        description := Text {
+                            x: 0px; y: 0px;
+                            width: parent.width;
+                            text: root.frame.description;
+                            font-size: 11px;
+                            color: root.ink.fg-dim;
+                            wrap: status-detail.has-focus ? char-wrap : no-wrap;
+                            overflow: status-detail.has-focus ? clip : elide;
+                            horizontal-alignment: root.rtl ? right : left;
+                        }
+                        if self.enabled && !self.has-focus: Rectangle {
+                            Tooltip {
+                                Text {
+                                    width: 220px;
+                                    text: root.frame.description;
+                                    wrap: char-wrap;
+                                    horizontal-alignment: root.rtl ? right : left;
                                 }
                             }
                         }
                     }
-                    if root.rtl: Rectangle {
-                        width: 8px;
-                        height: 8px;
-                        border-radius: 4px;
-                        background: root.frame.tone == 1 ? root.ink.ok : root.frame.tone == 2 ? root.ink.flow : root.frame.tone == 3 ? root.ink.warn : root.ink.fg-dim;
-                    }
+                }
+                Rectangle {
+                    x: root.rtl ? 11px : parent.width - self.width - 11px;
+                    width: 7px;
+                    height: 7px;
+                    border-radius: 4px;
+                    background: root.frame.tone == 1 ? root.ink.ok : root.frame.tone == 2 ? root.ink.flow : root.frame.tone == 3 ? root.ink.warn : root.ink.fg-dim;
                 }
             }
             if root.frame.notice != "": Text { text: root.frame.notice; wrap: word-wrap; color: root.ink.fg-dim; horizontal-alignment: root.rtl ? right : left; }
+            if root.has-back: TrayAction {
+                entry: root.rows[0];
+                ink: root.ink;
+                rtl: root.rtl;
+                enabled: self.entry.enabled;
+                keyboard-current: root.keyboard-index == 0;
+                focused => { root.keyboard-index = 0; }
+                activated => { root.activate(self.entry.action); }
+            }
             entries := ListView {
                 vertical-stretch: 1;
-                for row[index] in root.rows: Rectangle {
-                    height: row.heading ? 24px : !row.enabled && row.detail != "" ? 40px : 33px;
-                    if row.heading: Text {
-                        text: row.name;
+                horizontal-scrollbar-policy: always-off;
+                for offset in root.scroll-count: Rectangle {
+                    property <int> index: offset + root.scroll-start;
+                    property <TrayRow> entry: root.rows[self.index];
+                    property <bool> divider: self.entry.heading || self.entry.action == "tray_speed_test" ||
+                        self.entry.action == "tray_manage_nodes" || (self.entry.group && !root.rows[self.index - 1].group);
+                    height: (self.entry.heading ? 23px : !self.entry.enabled && self.entry.detail != "" ? 40px : 28px)
+                        + (self.divider ? 9px : 0px);
+                    if self.divider: Rectangle {
+                        x: 6px; y: 4px; width: parent.width - 12px;
+                        height: 1px; background: root.ink.line;
+                    }
+                    if self.entry.heading: Text {
+                        x: 11px; y: 9px;
+                        width: parent.width - 22px;
+                        height: parent.height - self.y;
+                        font-size: 10.5px;
+                        font-weight: 640;
+                        text: parent.entry.name;
                         color: root.ink.fg-dim;
                         overflow: elide;
                         horizontal-alignment: root.rtl ? right : left;
                         vertical-alignment: center;
                     }
-                    if !row.heading: item := Button {
-                        property <bool> wins-keyboard-focus: root.keyboard-index == index && row.enabled;
-                        changed wins-keyboard-focus => {
-                            if self.wins-keyboard-focus { self.focus(); }
-                        }
-                        init => { if self.wins-keyboard-focus { self.focus(); } }
+                    if !self.entry.heading: TrayAction {
                         width: parent.width;
-                        height: parent.height - 3px;
-                        enabled: row.enabled && !(root.auto-busy && row.auto);
-                        text: {
-                            if row.is-node || row.detail != "" { return ""; }
-                            let label = row.name;
-                            if row.group {
-                                let marker = row.checked ? "⌄" : (root.rtl ? "‹" : "›");
-                                return root.rtl ? label + "  " + marker : marker + "  " + label;
-                            }
-                            return row.checked ? (root.rtl ? label + "  ✓" : "✓  " + label) : label;
-                        }
-                        accessible-label: row.name;
-                        accessible-description: row.protocol + (row.protocol == "" || row.detail == "" ? "" : " · ") + row.detail;
-                        clicked => {
-                            if row.action == "@nodes" || row.action == "@back" {
-                                root.keyboard-index = -1;
-                                root.show-nodes = row.action == "@nodes";
-                                root.node-pane(root.show-nodes);
-                                menu-focus.focus();
-                            } else { root.action(row.action); }
-                        }
-                    }
-                    if !row.heading && (row.is-node || row.detail != ""): HorizontalBox {
-                        width: parent.width;
-                        height: parent.height - 3px;
-                        min-width: 0px;
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        padding-top: row.enabled ? self.padding : 0px;
-                        padding-bottom: row.enabled ? self.padding : 0px;
-                        spacing: 8px;
-                        if root.rtl && row.detail != "": TrayDetail { label: row.detail; ink: root.ink; warning: !row.enabled; }
-                        if root.rtl && row.protocol != "": TrayDetail { label: row.protocol; ink: root.ink; }
-                        if !root.rtl && row.is-node: TrayFlag { source: row.flag; }
-                        Text {
-                            text: row.checked ? (root.rtl ? row.name + "  ✓" : "✓  " + row.name) : row.name;
-                            min-width: 0px;
-                            horizontal-stretch: 1;
-                            horizontal-alignment: root.rtl ? right : left;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            color: row.enabled && !(root.auto-busy && row.auto) ? root.ink.fg : root.ink.fg-dim;
-                        }
-                        if root.rtl && row.is-node: TrayFlag { source: row.flag; }
-                        if !root.rtl && row.protocol != "": TrayDetail { label: row.protocol; ink: root.ink; }
-                        if !root.rtl && row.detail != "": TrayDetail { label: row.detail; ink: root.ink; warning: !row.enabled; }
+                        y: parent.divider ? 9px : 0px;
+                        height: parent.height - self.y;
+                        entry: parent.entry;
+                        ink: root.ink;
+                        rtl: root.rtl;
+                        enabled: self.entry.enabled && !(root.auto-busy && self.entry.auto);
+                        keyboard-current: root.keyboard-index == parent.index && self.enabled;
+                        focused => { root.keyboard-index = parent.index; }
+                        activated => { root.activate(self.entry.action); }
                     }
                 }
+            }
+            if root.has-quit: Rectangle {
+                height: 1px;
+                Rectangle { x: 6px; width: parent.width - 12px; background: root.ink.line; }
+            }
+            if root.has-quit: TrayAction {
+                entry: root.rows[root.rows.length - 1];
+                ink: root.ink;
+                rtl: root.rtl;
+                enabled: self.entry.enabled;
+                keyboard-current: root.keyboard-index == root.rows.length - 1;
+                focused => { root.keyboard-index = root.rows.length - 1; }
+                activated => { root.activate(self.entry.action); }
             }
         }
     }

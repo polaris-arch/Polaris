@@ -684,6 +684,12 @@ impl NodeView {
             locate: words(lang, "nodes", "locate").into(),
             locate_hint: words(lang, "nodes", "locateCurrentHint").into(),
             sort: words(lang, "nodes", "sortBy").into(),
+            speed_group: catalog["nodes"]["speedScope"]["group"]
+                .as_str()
+                .unwrap_or_default()
+                .into(),
+            speed_all: words(lang, "common", "all").into(),
+            speed_stop: words(lang, "common", "stop").into(),
             protocol: words(lang, "nodes", "mobileProtocolFilter").into(),
             view: catalog["nodes"]["view"]["aria"]
                 .as_str()
@@ -758,6 +764,7 @@ impl NodeView {
             } else {
                 SharedString::default()
             },
+            ..Default::default()
         }));
         let search = self.search.trim().to_lowercase();
         if !search.is_empty()
@@ -862,6 +869,7 @@ impl NodeView {
             .flatten();
         let staged = route_evidence.map(|_| runtime.config().staged_node_mask());
         let mut visible = Vec::new();
+        let mut group_counts = vec![0usize; group_names.len()];
         let mut protocols = BTreeSet::new();
         let mut active_group_has_nodes = false;
         let mut page_auto_choice = NodeRowView::default();
@@ -1001,6 +1009,7 @@ impl NodeView {
                 continue;
             };
             let (sub, group) = membership(display_node);
+            group_counts[group] += 1;
             if !in_scope(sub, group) {
                 continue;
             }
@@ -1067,6 +1076,7 @@ impl NodeView {
                 .filter(|node| !saved_ids.contains(node.id.as_str()))
             {
                 let (sub, group) = membership(node);
+                group_counts[group] += 1;
                 let source = group_names[group];
                 if !in_scope(sub, group) {
                     continue;
@@ -1317,6 +1327,15 @@ impl NodeView {
         ui.set_node_list_sort(sort_index);
 
         ui.set_node_scope(self.scope.as_str().into());
+        let total = self.effective_catalog.as_ref().unwrap_or(saved).nodes.len();
+        for (scope, count) in scopes
+            .iter_mut()
+            .zip(std::iter::once(total).chain(group_counts))
+        {
+            if count > 0 || scope.id == "mesh" {
+                scope.count = count.to_string().into();
+            }
+        }
         if !ui.get_node_scopes().iter().eq(scopes.iter().cloned()) {
             ui.set_node_scopes(ModelRc::new(VecModel::from(scopes)));
         }
@@ -1325,7 +1344,6 @@ impl NodeView {
         } else {
             NodeRowView::default()
         });
-        let total = self.effective_catalog.as_ref().unwrap_or(saved).nodes.len();
         ui.set_node_summary(format!("{} / {total}", rows.len()).into());
         ui.set_node_empty(
             words(

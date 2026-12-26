@@ -8,17 +8,14 @@ use i_slint_core::{
     },
     item_tree::{ItemRc, ItemWeak, ParentItemTraversalMode},
     items::{AccessibleRole as Role, FocusReason},
-    window::WindowInner,
+    window::{PopupWindowLocation, WindowInner, WindowKind},
 };
 use slint::{SharedString, Window};
 
 #[cfg(target_os = "ios")]
 use super::UIKitRect as Frame;
 #[cfg(target_os = "android")]
-use i_slint_core::{
-    items::{Flickable, ScrollBehavior},
-    window::{PopupWindowLocation, WindowKind},
-};
+use i_slint_core::items::{Flickable, ScrollBehavior};
 #[cfg(target_os = "android")]
 use polaris_application_ui::mobile_chrome::Rect as Frame;
 #[cfg(target_os = "android")]
@@ -75,6 +72,8 @@ pub(super) struct Accessibility {
 
 pub(super) struct Context<'a> {
     pub(super) window: &'a Window,
+    #[cfg(target_os = "android")]
+    pub(super) rtl: bool,
     pub(super) scope: Option<&'static str>,
     pub(super) panes: &'a [Frame],
     pub(super) keyboard: Frame,
@@ -213,9 +212,9 @@ impl Accessibility {
                     return false;
                 };
                 let flick = flick.as_pin_ref();
-                let previous = flick.content_y();
+                let previous = (flick.content_x(), flick.content_y());
                 flick.scroll_to(&scroll, position, ScrollBehavior::Instant);
-                return flick.content_y() != previous;
+                return (flick.content_x(), flick.content_y()) != previous;
             }
             #[cfg(target_os = "android")]
             0 if allowed & ENABLED != 0
@@ -269,19 +268,16 @@ impl Context<'_> {
                 .find(|item| item.accessible_string_property(Property::Id).as_deref() == Some(id)),
             None => Some(root),
         }?;
-        #[cfg(target_os = "android")]
-        {
-            window.popups_generation();
-            if let Some(popup) = window.active_popups().iter().rev().find(|popup| {
-                matches!(popup.location, PopupWindowLocation::ChildWindow(_))
-                    && !matches!(popup.window_kind, WindowKind::ToolTip)
-            }) {
-                let belongs_to_scope = std::iter::successors(popup.parent_item.upgrade(), |item| {
-                    item.parent_item(ParentItemTraversalMode::FindAllParents)
-                })
-                .any(|item| item == root);
-                return belongs_to_scope.then(|| ItemRc::new_root(popup.component.clone()));
-            }
+        window.popups_generation();
+        if let Some(popup) = window.active_popups().iter().rev().find(|popup| {
+            matches!(popup.location, PopupWindowLocation::ChildWindow(_))
+                && !matches!(popup.window_kind, WindowKind::ToolTip)
+        }) {
+            let belongs_to_scope = std::iter::successors(popup.parent_item.upgrade(), |item| {
+                item.parent_item(ParentItemTraversalMode::FindAllParents)
+            })
+            .any(|item| item == root);
+            return belongs_to_scope.then(|| ItemRc::new_root(popup.component.clone()));
         }
         Some(root)
     }
@@ -312,14 +308,26 @@ impl Context<'_> {
             if let Some(flick) = item.downcast::<Flickable>() {
                 let flick = flick.as_pin_ref();
                 if let Some(frame) = self.frame(&item).filter(|_| flick.interactive()) {
-                    let max_y =
-                        (flick.content_height().get() - item.geometry().size.height).max(0.0);
-                    let current_y = -flick.content_y().get();
+                    let size = item.geometry().size;
+                    let x = -flick.content_x().get();
+                    let y = -flick.content_y().get();
+                    let max_y = (flick.content_height().get() - size.height).max(0.0);
                     let step = if forward { frame.height } else { -frame.height };
-                    let y = (current_y + step).clamp(0.0, max_y);
-                    if (y - current_y).abs() >= 1.0 {
-                        let position = LogicalPosition::new(-flick.content_x().get(), y);
-                        return Some((item, position));
+                    let next_y = (y + step).clamp(0.0, max_y);
+                    if (next_y - y).abs() >= 1.0 {
+                        return Some((item, LogicalPosition::new(x, next_y)));
+                    }
+                    // Horizontal tab strips scroll in reading order before
+                    // passing the action on to a containing page.
+                    let max_x = (flick.content_width().get() - size.width).max(0.0);
+                    let step = if forward != self.rtl {
+                        frame.width
+                    } else {
+                        -frame.width
+                    };
+                    let next_x = (x + step).clamp(0.0, max_x);
+                    if (next_x - x).abs() >= 1.0 {
+                        return Some((item, LogicalPosition::new(next_x, y)));
                     }
                 }
             }
@@ -422,7 +430,7 @@ fn actions(item: &ItemRc) -> u8 {
 
 fn native_role(item: &ItemRc) -> u8 {
     match item.accessible_role() {
-        Role::Text | Role::ListItem => 1,
+        Role::Text => 1,
         Role::Button | Role::Combobox | Role::Tab => 2,
         Role::Checkbox | Role::Switch | Role::RadioButton => 3,
         Role::TextInput => 4,
@@ -436,16 +444,14 @@ fn native_role(item: &ItemRc) -> u8 {
         {
             2
         }
+        Role::ListItem => 1,
         _ => 0,
     }
 }
 
 fn window_rect(item: &ItemRc) -> Frame {
     let rect = item.geometry();
-    #[cfg(target_os = "android")]
     let origin = item.map_to_native_window(rect.origin);
-    #[cfg(target_os = "ios")]
-    let origin = item.map_to_window(rect.origin);
     Frame {
         x: origin.x,
         y: origin.y,

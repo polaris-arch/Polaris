@@ -1,6 +1,8 @@
 import { SavedChoice } from "application-pages.slint";
+import { MobileSettingAction, MobileSettingRow, PreferenceRow } from "mobile-system-settings.slint";
+import { DesktopChoiceSetting, DesktopSettingRule, DesktopSettingTitle, DesktopSettingsHeading } from "desktop-settings.slint";
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
-import { SurfaceCard } from "../design-system/surface-card.slint";
+import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 
 export enum AppearanceTheme { system, light, dark }
 
@@ -16,10 +18,13 @@ component SavedRow inherits Rectangle {
     in property <Palette> ink;
     in property <bool> rtl;
     in property <float> text-scale;
-    height: 36px * root.text-scale;
+    in property <bool> desktop-layout;
+    in property <bool> mobile;
+    height: root.mobile ? max(52px, row.preferred-height) :
+        (root.desktop-layout ? 40px : 36px) * root.text-scale;
     accessible-role: text;
     accessible-label: root.label + ": " + root.value;
-    HorizontalLayout {
+    row := HorizontalLayout {
         spacing: SharedDesign.sp-2;
         if root.rtl: Text {
             text: root.value;
@@ -30,7 +35,8 @@ component SavedRow inherits Rectangle {
         }
         Text {
             text: root.label;
-            color: root.ink.fg-dim;
+            color: root.desktop-layout ? root.ink.fg : root.ink.fg-dim;
+            font-weight: root.desktop-layout ? 600 : 400;
             horizontal-stretch: 1;
             horizontal-alignment: root.rtl ? right : left;
             vertical-alignment: center;
@@ -47,33 +53,70 @@ component SavedRow inherits Rectangle {
     }
 }
 
-component ChoiceRow inherits Rectangle {
+component ChoiceRow inherits VerticalLayout {
     in property <string> label;
+    in property <string> detail;
     in property <[string]> choices;
     in property <int> selection;
     in property <Palette> ink;
     in property <bool> rtl;
     in property <float> text-scale;
+    in property <bool> desktop-layout;
+    in property <bool> mobile;
+    private property <length> compact-width: max(94px * root.text-scale, sample.preferred-width + 42px);
+    private property <bool> stack: root.mobile
+        && root.width < root.compact-width + 104px * root.text-scale + SharedDesign.sp-2;
     callback selected(int);
-    height: 36px * root.text-scale;
-    Text {
-        x: root.rtl ? picker.width + SharedDesign.sp-2 : 0px;
-        width: max(0px, root.width - picker.width - SharedDesign.sp-2);
-        height: root.height;
-        text: root.label;
-        color: root.ink.fg-dim;
-        horizontal-alignment: root.rtl ? right : left;
-        vertical-alignment: center;
-        wrap: word-wrap;
-        font-size: 13px * root.text-scale;
+    if root.desktop-layout: DesktopChoiceSetting {
+        label: root.label;
+        choices: root.choices;
+        selection: root.selection;
+        ink: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+        selected(index) => { root.selected(index); }
     }
-    picker := SavedChoice {
-        x: root.rtl ? 0px : root.width - self.width;
-        width: min(180px, root.width * 0.55);
-        accessible-label: root.label;
-        model: root.choices;
-        saved: root.selection;
-        requested(index) => { root.selected(index); }
+    sample := VerticalLayout {
+        visible: false;
+        height: 0px;
+        for choice in root.choices: Text {
+            text: choice;
+            font-size: 13px * root.text-scale;
+        }
+    }
+    if !root.desktop-layout: FlexboxLayout {
+        private property <length> picker-width: root.mobile ? root.compact-width : min(180px, root.width * 0.55);
+        height: max(root.mobile ? 52px : 36px * root.text-scale, self.preferred-height);
+        flex-direction: root.stack ? column : root.rtl ? row-reverse : row;
+        cross-axis-alignment: root.stack ? stretch : center;
+        spacing: SharedDesign.sp-2;
+        padding-top: root.mobile ? 4px : 0px;
+        padding-bottom: root.mobile ? 4px : 0px;
+        if root.mobile: DesktopSettingTitle {
+            width: root.stack ? root.width : max(0px, root.width - parent.picker-width - SharedDesign.sp-2);
+            height: self.preferred-height;
+            label: root.label;
+            detail: root.detail;
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        }
+        if !root.mobile: Text {
+            width: max(0px, root.width - parent.picker-width - SharedDesign.sp-2);
+            text: root.label;
+            color: root.ink.fg-dim;
+            horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            font-size: 13px * root.text-scale;
+        }
+        SavedChoice {
+            width: root.stack ? root.width : parent.picker-width;
+            ink: root.ink; rtl: root.rtl;
+            accessible-label: root.label;
+            accessible-description: root.mobile ? root.detail : "";
+            model: root.choices;
+            saved: root.selection;
+            requested(index) => { root.selected(index); }
+        }
     }
 }
 
@@ -84,8 +127,12 @@ export component DisplaySettings inherits VerticalLayout {
     in property <float> text-scale: 1;
     in property <AppearanceModel> saved;
     in property <bool> editable;
+    in property <bool> desktop-layout;
+    in property <bool> mobile;
     callback language-requested(int);
     callback theme-requested(AppearanceTheme);
+    in property <[MobileSettingRow]> device-preferences;
+    callback orientation-requested(bool);
     private property <[string]> language-options: [
         root.labels.appearance-system, "简体中文", "繁體中文", "English", "Русский", "فارسی",
     ];
@@ -97,24 +144,40 @@ export component DisplaySettings inherits VerticalLayout {
     alignment: start;
     SurfaceCard {
         ink: root.ink;
-        height: max(128px, content.preferred-height);
+        home-card-style: root.desktop-layout ? desktop : root.mobile ? HomeCardStyle.mobile : standard;
+        height: root.desktop-layout || root.mobile ? content.preferred-height : max(128px, content.preferred-height);
         content := VerticalLayout {
-            padding: SharedDesign.sp-3;
-            spacing: 4px;
-            Text {
-                height: max(18px * root.text-scale, self.preferred-height);
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            padding-left: root.desktop-layout ? 18px : SharedDesign.sp-3;
+            padding-right: root.desktop-layout ? 18px : SharedDesign.sp-3;
+            padding-top: SharedDesign.sp-3;
+            padding-bottom: root.desktop-layout ? SharedDesign.sp-2 : root.mobile ? 4px : SharedDesign.sp-3;
+            spacing: root.desktop-layout || root.mobile ? 0px : 4px;
+            if root.desktop-layout: DesktopSettingsHeading {
+                label: root.labels.appearance; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            }
+            if !root.desktop-layout: Text {
+                height: max((root.mobile ? 26px : 18px) * root.text-scale, self.preferred-height);
                 text: root.labels.appearance;
-                color: root.ink.fg;
+                color: root.mobile ? root.ink.fg-dim : root.ink.fg;
                 horizontal-alignment: root.rtl ? right : left;
                 accessible-role: text;
                 accessible-label: self.text;
-                font-size: 15px * root.text-scale;
+                font-size: (root.mobile ? 13px : 15px) * root.text-scale;
+                font-weight: root.mobile ? 600 : 400;
+                vertical-alignment: center;
+                wrap: word-wrap;
             }
             if root.editable && root.saved.available: ChoiceRow {
                 label: root.labels.appearance-language;
+                detail: root.labels.appearance-language-help;
                 ink: root.ink;
                 rtl: root.rtl;
                 text-scale: root.text-scale;
+                desktop-layout: root.desktop-layout;
+                mobile: root.mobile;
                 choices: root.language-options;
                 selection: root.language-index;
                 selected(index) => {
@@ -130,13 +193,17 @@ export component DisplaySettings inherits VerticalLayout {
                 ink: root.ink;
                 rtl: root.rtl;
                 text-scale: root.text-scale;
+                desktop-layout: root.desktop-layout;
+                mobile: root.mobile;
             }
-            Rectangle { height: 1px; background: root.ink.hair; }
+            DesktopSettingRule { ink: root.ink; }
             if root.editable && root.saved.available: ChoiceRow {
                 label: root.labels.appearance-theme;
                 ink: root.ink;
                 rtl: root.rtl;
                 text-scale: root.text-scale;
+                desktop-layout: root.desktop-layout;
+                mobile: root.mobile;
                 choices: [root.labels.appearance-system, root.labels.appearance-dark, root.labels.appearance-light];
                 selection: root.saved.theme == AppearanceTheme.dark ? 1 : root.saved.theme == AppearanceTheme.light ? 2 : 0;
                 selected(index) => {
@@ -154,6 +221,18 @@ export component DisplaySettings inherits VerticalLayout {
                 ink: root.ink;
                 rtl: root.rtl;
                 text-scale: root.text-scale;
+                desktop-layout: root.desktop-layout;
+                mobile: root.mobile;
+            }
+            for preference in root.device-preferences: VerticalLayout {
+                if root.mobile && preference.action == MobileSettingAction.orientation: VerticalLayout {
+                    DesktopSettingRule { ink: root.ink; }
+                    PreferenceRow {
+                        data: preference;
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        requested => { root.orientation-requested(!preference.checked); }
+                    }
+                }
             }
         }
     }

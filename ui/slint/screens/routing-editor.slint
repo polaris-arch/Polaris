@@ -1,7 +1,9 @@
-import { ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { TextEdit } from "std-widgets.slint";
+import { ComboBox, FormField } from "../design-system/controls.slint";
 import { Action, RoutingSection } from "application-pages.slint";
+import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
-import { SurfaceCard } from "../design-system/surface-card.slint";
+import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 
 export struct RoutingChoices {
     labels: [string],
@@ -192,6 +194,9 @@ export component RoutingRuleEditor inherits SurfaceCard {
     callback test-requested();
     callback test-invalidated();
     in property <bool> rtl;
+    in property <bool> mobile;
+    out property <length> content-height: root.confirm-discard ? discard-panel.preferred-height + 2px :
+        header.height + form.preferred-height + footer.height + 2px;
     in property <bool> busy;
     in property <bool> placement-stale;
     in property <bool> confirm-discard;
@@ -257,29 +262,64 @@ export component RoutingRuleEditor inherits SurfaceCard {
     accessible-role: groupbox;
     accessible-label: root.confirm-discard ? root.copy.discard-title :
         root.draft.id == "" ? root.copy.add : root.copy.edit;
+    home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
+    background: root.mobile ? root.ink.surface-2 : root.ink.material-card;
+    header := EditorDialogHeader {
+        x: 1px; y: 1px; width: root.width - 2px;
+        visible: !root.confirm-discard;
+        title: root.draft.id == "" ? root.copy.add : root.copy.edit;
+        glyph: @image-url("../design-system/mobile-glyphs/rules.svg");
+        close-label: root.copy.cancel;
+        close-enabled: !root.busy;
+        mobile: root.mobile; rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
+        close-requested => { root.cancel(); }
+    }
     Flickable {
+        x: 1px; width: root.width - 2px;
+        y: header.y + header.height;
+        height: max(0px, root.height - self.y - footer.height - 1px);
         visible: !root.confirm-discard;
         content-width: self.width;
         content-height: max(self.height, form.preferred-height);
         interactive: self.content-height > self.height;
         form := VerticalLayout {
+            x: 0px; y: 0px;
             width: parent.width;
-            padding: SharedDesign.sp-3;
+            height: self.preferred-height;
+            padding-left: root.mobile ? 15px : 17px;
+            padding-right: self.padding-left;
+            padding-top: root.mobile ? 12px : 16px;
+            padding-bottom: self.padding-top;
             spacing: SharedDesign.sp-2;
             alignment: start;
-            FormLabel {
-                ink: root.ink;
-                rtl: root.rtl;
-                text-scale: root.text-scale;
-                text: root.draft.id == "" ? root.copy.add : root.copy.edit;
-                font-size: 17px * root.text-scale;
-            }
             FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.name; }
-            LineEdit {
+            FormField {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 text: root.draft.name;
                 enabled: !root.busy;
                 accessible-label: root.copy.name;
                 edited(text) => { root.modified = true; root.draft.name = text; }
+            }
+            if root.draft.id == "": FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.placement; }
+            if root.draft.id == "": ComboBox {
+                ink: root.ink; rtl: root.rtl;
+                model: root.draft.positions.labels;
+                current-index: root.draft.placement;
+                enabled: !root.busy;
+                accessible-label: root.copy.placement;
+                selected(value) => {
+                    if (root.placement-stale) {
+                        root.reselect-placement();
+                    }
+                    root.draft.placement = self.current-index;
+                }
+            }
+            if root.placement-stale: FormLabel {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                text: root.copy.placement-stale;
+                color: root.ink.warn;
+                accessible-role: text;
+                accessible-label: self.text;
             }
             RuleDisclosure {
                 copy: root.guide.conditions; details-label: root.guide.conditions-details;
@@ -294,6 +334,7 @@ export component RoutingRuleEditor inherits SurfaceCard {
                 property <RoutingConditionChoices> options: root.condition-choices(root.draft, index);
                 FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.match-type; }
                 ComboBox {
+                    ink: root.ink; rtl: root.rtl;
                     model: parent.options.labels;
                     current-index: parent.options.selected;
                     enabled: !root.busy;
@@ -341,7 +382,8 @@ export component RoutingRuleEditor inherits SurfaceCard {
                     activated => { root.resource-picker(index); }
                 }
                 if condition.retained-type == "": TextEdit {
-                    height: 70px * root.text-scale;
+                    font-size: 13px * root.text-scale;
+                    height: 94px * root.text-scale;
                     text: condition.values;
                     enabled: !root.busy;
                     read-only: package-condition;
@@ -364,102 +406,24 @@ export component RoutingRuleEditor inherits SurfaceCard {
                     }
                 }
             }
-            if root.condition-choices(root.draft, -1).indices.length > 0: Action {
-                ink: root.ink;
-                label: root.copy.add-condition;
-                text-scale: root.text-scale;
-                elide: true;
-                enabled: !root.busy;
-                activated => { root.modified = true; root.add-condition(); root.queue-preview(); }
+            if root.condition-choices(root.draft, -1).indices.length > 0: HorizontalLayout {
+                alignment: root.rtl ? end : start;
+                Action {
+                    ink: root.ink;
+                    label: root.copy.add-condition;
+                    preferred-width: self.label-preferred-width;
+                    text-scale: root.text-scale;
+                    elide: true;
+                    enabled: !root.busy;
+                    activated => { root.modified = true; root.add-condition(); root.queue-preview(); }
+                }
             }
             if root.draft.conditions.length > 1: ComboBox {
+                ink: root.ink; rtl: root.rtl;
                 model: [root.copy.match-any, root.copy.match-all];
                 current-index: root.draft.match-all ? 1 : 0;
                 enabled: !root.busy;
                 selected(value) => { root.modified = true; root.draft.match-all = self.current-index == 1; root.queue-preview(); }
-            }
-            if root.guide.test-label != "": VerticalLayout {
-                spacing: SharedDesign.sp-2;
-                LineEdit {
-                    text: root.test-input; placeholder-text: root.guide.test-placeholder;
-                    accessible-label: root.guide.test-label;
-                    enabled: !root.busy;
-                    edited(text) => { root.test-input = text; }
-                    accepted => { root.run-preview(); }
-                }
-                Action {
-                    label: root.guide.test-label; ink: root.ink; text-scale: root.text-scale; elide: true;
-                    enabled: !root.busy && root.test-input != "";
-                    activated => { root.run-preview(); }
-                }
-                if root.test-result != "": FormLabel {
-                    text: root.test-result; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                    accessible-role: text; accessible-label: self.text;
-                }
-            }
-            FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.target; }
-            RuleDisclosure {
-                copy: root.guide.effect; details-label: root.guide.effect-details;
-                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            }
-            ComboBox {
-                model: root.draft.effects.labels;
-                current-index: root.draft.target;
-                enabled: !root.busy;
-                accessible-label: root.copy.target;
-                selected(value) => { root.modified = true; root.draft.target = self.current-index; }
-            }
-            if root.draft.section == RoutingSection.dns && root.draft.hosts-start > 0 &&
-                root.draft.target >= root.draft.hosts-start && root.draft.target <= root.draft.hosts-end: VerticalLayout {
-                spacing: SharedDesign.sp-2;
-                FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.dns-fallback; }
-                ComboBox {
-                    model: root.draft.fallbacks.labels;
-                    current-index: root.draft.fallback;
-                    enabled: !root.busy;
-                    accessible-label: root.copy.dns-fallback;
-                    selected(value) => { root.modified = true; root.draft.fallback = self.current-index; }
-                }
-            }
-            if root.guide.dhcp-unavailable != "" &&
-                ((root.draft.effects.ids[root.draft.target] == "keep" && root.guide.saved-dhcp)
-                    || root.draft.effects.ids[root.draft.target] == "dhcp"
-                    || (root.draft.hosts-start > 0 && root.draft.target >= root.draft.hosts-start
-                        && root.draft.target <= root.draft.hosts-end
-                        && root.draft.fallbacks.ids[root.draft.fallback] == "dhcp")): FormLabel {
-                text: root.guide.dhcp-unavailable;
-                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                color: root.ink.warn;
-            }
-            if root.draft.section == RoutingSection.dns && root.draft.predefined-index > 0 &&
-                root.draft.target == root.draft.predefined-index: VerticalLayout {
-                spacing: SharedDesign.sp-2;
-                FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.dns-rcode; }
-                LineEdit {
-                    text: root.draft.rcode;
-                    accessible-label: root.copy.dns-rcode;
-                    enabled: !root.busy;
-                    edited(text) => { root.modified = true; root.draft.rcode = text; }
-                }
-                for index in 3: VerticalLayout {
-                    spacing: SharedDesign.sp-2;
-                    property <string> label: index == 0 ? root.copy.dns-answer :
-                        index == 1 ? root.copy.dns-authority : root.copy.dns-additional;
-                    FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: parent.label; }
-                    TextEdit {
-                        height: 65px * root.text-scale;
-                        text: index == 0 ? root.draft.dns-answer :
-                            index == 1 ? root.draft.dns-authority : root.draft.dns-additional;
-                        enabled: !root.busy;
-                        accessible-label: parent.label;
-                        edited => {
-                            root.modified = true;
-                            if index == 0 { root.draft.dns-answer = self.text; }
-                            if index == 1 { root.draft.dns-authority = self.text; }
-                            if index == 2 { root.draft.dns-additional = self.text; }
-                        }
-                    }
-                }
             }
             FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.network; }
             if root.guide.network-hint != "": RuleDisclosure {
@@ -468,6 +432,7 @@ export component RoutingRuleEditor inherits SurfaceCard {
                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             }
             ComboBox {
+                ink: root.ink; rtl: root.rtl;
                 model: root.draft.profiles.labels;
                 current-index <=> root.profile-control-index;
                 enabled: !root.busy;
@@ -500,25 +465,93 @@ export component RoutingRuleEditor inherits SurfaceCard {
                 elide: true;
                 activated => { root.new-scene(); }
             }
-            if root.draft.id == "": FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.placement; }
-            if root.draft.id == "": ComboBox {
-                model: root.draft.positions.labels;
-                current-index: root.draft.placement;
-                enabled: !root.busy;
-                accessible-label: root.copy.placement;
-                selected(value) => {
-                    if (root.placement-stale) {
-                        root.reselect-placement();
-                    }
-                    root.draft.placement = self.current-index;
+            if root.guide.test-label != "": VerticalLayout {
+                spacing: SharedDesign.sp-2;
+                FormField {
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    text: root.test-input; placeholder-text: root.guide.test-placeholder;
+                    accessible-label: root.guide.test-label;
+                    enabled: !root.busy;
+                    edited(text) => { root.test-input = text; }
+                    accepted => { root.run-preview(); }
+                }
+                Action {
+                    label: root.guide.test-label; ink: root.ink; text-scale: root.text-scale; elide: true;
+                    enabled: !root.busy && root.test-input != "";
+                    activated => { root.run-preview(); }
+                }
+                if root.test-result != "": FormLabel {
+                    text: root.test-result; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    accessible-role: text; accessible-label: self.text;
                 }
             }
-            if root.placement-stale: FormLabel {
+            FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.target; }
+            RuleDisclosure {
+                copy: root.guide.effect; details-label: root.guide.effect-details;
                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                text: root.copy.placement-stale;
+            }
+            ComboBox {
+                ink: root.ink; rtl: root.rtl;
+                model: root.draft.effects.labels;
+                current-index: root.draft.target;
+                enabled: !root.busy;
+                accessible-label: root.copy.target;
+                selected(value) => { root.modified = true; root.draft.target = self.current-index; }
+            }
+            if root.draft.section == RoutingSection.dns && root.draft.hosts-start > 0 &&
+                root.draft.target >= root.draft.hosts-start && root.draft.target <= root.draft.hosts-end: VerticalLayout {
+                spacing: SharedDesign.sp-2;
+                FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.dns-fallback; }
+                ComboBox {
+                    ink: root.ink; rtl: root.rtl;
+                    model: root.draft.fallbacks.labels;
+                    current-index: root.draft.fallback;
+                    enabled: !root.busy;
+                    accessible-label: root.copy.dns-fallback;
+                    selected(value) => { root.modified = true; root.draft.fallback = self.current-index; }
+                }
+            }
+            if root.guide.dhcp-unavailable != "" &&
+                ((root.draft.effects.ids[root.draft.target] == "keep" && root.guide.saved-dhcp)
+                    || root.draft.effects.ids[root.draft.target] == "dhcp"
+                    || (root.draft.hosts-start > 0 && root.draft.target >= root.draft.hosts-start
+                        && root.draft.target <= root.draft.hosts-end
+                        && root.draft.fallbacks.ids[root.draft.fallback] == "dhcp")): FormLabel {
+                text: root.guide.dhcp-unavailable;
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 color: root.ink.warn;
-                accessible-role: text;
-                accessible-label: self.text;
+            }
+            if root.draft.section == RoutingSection.dns && root.draft.predefined-index > 0 &&
+                root.draft.target == root.draft.predefined-index: VerticalLayout {
+                spacing: SharedDesign.sp-2;
+                FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.dns-rcode; }
+                FormField {
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    text: root.draft.rcode;
+                    accessible-label: root.copy.dns-rcode;
+                    enabled: !root.busy;
+                    edited(text) => { root.modified = true; root.draft.rcode = text; }
+                }
+                for index in 3: VerticalLayout {
+                    spacing: SharedDesign.sp-2;
+                    property <string> label: index == 0 ? root.copy.dns-answer :
+                        index == 1 ? root.copy.dns-authority : root.copy.dns-additional;
+                    FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: parent.label; }
+                    TextEdit {
+                        font-size: 13px * root.text-scale;
+                        height: 65px * root.text-scale;
+                        text: index == 0 ? root.draft.dns-answer :
+                            index == 1 ? root.draft.dns-authority : root.draft.dns-additional;
+                        enabled: !root.busy;
+                        accessible-label: parent.label;
+                        edited => {
+                            root.modified = true;
+                            if index == 0 { root.draft.dns-answer = self.text; }
+                            if index == 1 { root.draft.dns-authority = self.text; }
+                            if index == 2 { root.draft.dns-additional = self.text; }
+                        }
+                    }
+                }
             }
             if root.feedback != "": FormLabel {
                 ink: root.ink;
@@ -526,19 +559,6 @@ export component RoutingRuleEditor inherits SurfaceCard {
                 text-scale: root.text-scale;
                 text: root.feedback;
                 color: root.ink.warn;
-            }
-            HorizontalLayout {
-                spacing: SharedDesign.sp-2;
-                for index in 2: Action {
-                    property <bool> saving: (root.rtl ? 1 - index : index) == 1;
-                    label: self.saving ? root.copy.save : root.copy.cancel;
-                    primary: self.saving;
-                    enabled: !root.busy && (!self.saving || !root.placement-stale);
-                    ink: root.ink;
-                    elide: true;
-                    text-scale: root.text-scale;
-                    activated => { if self.saving { root.save(); } else { root.cancel(); } }
-                }
             }
             if root.draft.id != "" && !root.modified && (root.draft.can-move-up || root.draft.can-move-down): HorizontalLayout {
                 spacing: SharedDesign.sp-2;
@@ -566,15 +586,31 @@ export component RoutingRuleEditor inherits SurfaceCard {
             }
         }
     }
-    if root.confirm-discard: RoutingDiscardConfirmation {
-        ink: root.ink;
-        rtl: root.rtl;
-        text-scale: root.text-scale;
-        discard-title: root.copy.discard-title;
-        discard-message: root.copy.discard-message;
-        discard-label: root.copy.discard;
-        cancel-label: root.copy.cancel;
-        close => { root.cancel(); }
-        discard => { root.discard(); }
+    footer := EditorDialogFooter {
+        x: 1px; width: root.width - 2px;
+        y: root.height - self.height - 1px;
+        visible: !root.confirm-discard;
+        mobile: root.mobile; rtl: root.rtl; ink: root.ink;
+        for saving in [root.rtl, !root.rtl]: EditorDialogAction {
+            mobile: root.mobile; ink: root.ink; text-scale: root.text-scale;
+            label: saving ? root.copy.save : root.copy.cancel;
+            primary: saving;
+            enabled: !root.busy && (!saving || !root.placement-stale);
+            activated => { if saving { root.save(); } else { root.cancel(); } }
+        }
+    }
+    discard-panel := VerticalLayout {
+        x: 1px; y: 1px; width: root.width - 2px; height: root.height - 2px;
+        if root.confirm-discard: RoutingDiscardConfirmation {
+            ink: root.ink;
+            rtl: root.rtl;
+            text-scale: root.text-scale;
+            discard-title: root.copy.discard-title;
+            discard-message: root.copy.discard-message;
+            discard-label: root.copy.discard;
+            cancel-label: root.copy.cancel;
+            close => { root.cancel(); }
+            discard => { root.discard(); }
+        }
     }
 }

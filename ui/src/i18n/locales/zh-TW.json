@@ -1845,6 +1845,7 @@
       "wifiOverlap": "Wi-Fi「{{ssid}}」也用於：{{profiles}}",
       "ssidsHint": "依裝置顯示的名稱逐項新增，區分大小寫並保留空格。符合任一名稱即符合場景。",
       "ssidPh": "例如 Office Wi-Fi",
+      "ssidBulkHint": "每行新增一個 Wi-Fi 名稱，保留空格和逗號。",
       "errSsid": "Wi-Fi 名稱須為 1–32 位元組",
       "wifiConnected": "已連線的 Wi-Fi",
       "wifiSaved": "已儲存的 Wi-Fi",

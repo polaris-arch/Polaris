@@ -52,6 +52,8 @@ pub(super) fn publish_copy(ui: &Dashboard, owner: &AppRuntime) {
     )));
     ui.set_routing_resource_source_label(words(lang, "resources", "srcFilter").into());
     ui.set_routing_resource_settings_label(words(lang, "resources", "autoUpdateSettings").into());
+    ui.set_routing_resource_auto_label(words(lang, "resources", "autoUpdateOnLabel").into());
+    ui.set_routing_resource_manual_label(words(lang, "resources", "autoUpdateOffLabel").into());
 }
 
 pub(crate) fn handle_picker(

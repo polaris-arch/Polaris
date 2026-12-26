@@ -1845,6 +1845,7 @@
       "wifiOverlap": "“{{ssid}}” is also used by: {{profiles}}",
       "ssidsHint": "Add a Wi-Fi name exactly as it appears on the device. Case and spaces matter. Any one of the names can match.",
       "ssidPh": "e.g. Office Wi-Fi",
+      "ssidBulkHint": "Add one Wi-Fi name per line. Spaces and commas are kept.",
       "errSsid": "A Wi-Fi name must be 1–32 bytes",
       "wifiConnected": "Connected Wi-Fi",
       "wifiSaved": "Saved Wi-Fi",

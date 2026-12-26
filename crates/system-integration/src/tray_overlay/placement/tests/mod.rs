@@ -123,6 +123,13 @@ fn clamps_to_same_negative_coordinate_work_area() {
     );
     assert_eq!(x, -48 - 536);
     assert_eq!(y, work.bottom - 700 - GAP);
+    assert_eq!(work.fit_menu(WIN, GAP), WIN);
+
+    let short = ScreenArea::from_origin_size((-1366, 0), (1366, 728));
+    let size = short.fit_menu((335, 850), 15);
+    assert_eq!(size, (335, 698));
+    let (_, y) = overlay_xy(None, short, size, 15, TrayEdge::Bottom);
+    assert_eq!(y + size.1 as i32, short.bottom - 15);
 }
 
 #[test]

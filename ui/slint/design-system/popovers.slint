@@ -1,0 +1,39 @@
+import { ChromeBox } from "mobile-chrome.slint";
+
+// Coordinates refer to the usable pane of this window, not the physical display.
+// The host has already resolved hinges, safe areas and the software keyboard.
+export global Popovers {
+    in-out property <ChromeBox> pane;
+    in-out property <bool> mobile;
+    in-out property <float> scale: 1;
+    in-out property <int> language: 1;
+    out property <int> mobile-option-rows: 7;
+    out property <length> mobile-options-width: min(288px, max(0px, Popovers.pane.w - 32px));
+
+    public pure function place(anchor: ChromeBox, desired-width: length, desired-height: length, align-end: bool) -> ChromeBox {
+        let area = Popovers.pane;
+        let inset = Popovers.mobile ? 12px : 6px;
+        let gap = 4px;
+        let width = min(desired-width, max(0px, area.w - 2 * inset));
+        let left = area.x + inset;
+        let right = left + max(0px, area.w - 2 * inset - width);
+        let x = clamp(align-end ? anchor.x + anchor.w - width : anchor.x, left, right);
+        let top = area.y + inset;
+        let bottom = max(top, area.y + area.h - inset);
+        let below = max(0px, bottom - anchor.y - anchor.h - gap);
+        let above = max(0px, anchor.y - top - gap);
+        let up = desired-height > below && above > below;
+        let height = min(desired-height, min(bottom - top, max(below, above)));
+        let y = clamp(up ? anchor.y - gap - height : anchor.y + anchor.h + gap, top, bottom - height);
+        return { x: x - anchor.x, y: y - anchor.y, w: width, h: height };
+    }
+
+    public pure function options(anchor: ChromeBox, desired-height: length, rtl: bool) -> ChromeBox {
+        if !Popovers.mobile { return Popovers.place(anchor, max(anchor.w, 156px), min(desired-height, 268px), rtl); }
+        let area = Popovers.pane;
+        let w = Popovers.mobile-options-width;
+        let h = min(desired-height, max(0px, min(area.h - 32px,
+            Popovers.mobile-option-rows * max(44px, 24px * Popovers.scale) + 12px)));
+        return { x: area.x + (area.w - w) / 2 - anchor.x, y: area.y + (area.h - h) / 2 - anchor.y, w: w, h: h };
+    }
+}

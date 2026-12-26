@@ -1,9 +1,14 @@
-import { CheckBox, ComboBox, LineEdit, ListView, ScrollView, TextEdit } from "std-widgets.slint";
-import { Action, ViewSwitch, PageBadge, PageData, PageRow, PageStatus, RoutingAppBadge } from "application-pages.slint";
+import { CheckBox, ComboBox, FormField, SearchField } from "../design-system/controls.slint";
+import { ListView, ScrollView, TextEdit } from "std-widgets.slint";
+import { Action, ViewSwitch, PageBadge, PageData, PageRow, PageStatus, RoutingAppBadge, SavedSwitch } from "application-pages.slint";
+import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
 import { FormLabel, RoutingChoices, RoutingDiscardConfirmation } from "routing-editor.slint";
 import { RoutingPickerAction } from "routing-picker.slint";
-import { Palette, SharedDesign } from "../design-system/tokens.slint";
-import { SurfaceCard } from "../design-system/surface-card.slint";
+import { RegionHelp } from "routing-region.slint";
+import { ChromeBox } from "../design-system/mobile-chrome.slint";
+import { Popovers } from "../design-system/popovers.slint";
+import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
+import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 
 export struct ApplicationCatalogRow {
     row: PageRow,
@@ -36,9 +41,11 @@ export struct ApplicationCatalog {
     policy-label: string,
     policy-groups: [ApplicationPolicyGroup],
     summary: string,
+    summary-parts: [string],
 }
 
 export component ApplicationFilters inherits HorizontalLayout {
+    in property <Palette> ink;
     in property <ApplicationCatalog> model;
     in-out property <string> query;
     in property <int> category;
@@ -48,19 +55,20 @@ export component ApplicationFilters inherits HorizontalLayout {
 
     spacing: SharedDesign.sp-2;
     if root.rtl: ComboBox {
+        ink: root.ink; rtl: root.rtl;
         model: root.model.categories.labels;
         current-index: root.category;
         accessible-label: root.model.category-label;
         selected => { root.category-selected(self.current-index); }
     }
-    LineEdit {
+    SearchField {
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         text <=> root.query;
         accessible-label: root.model.search-label;
         placeholder-text: root.model.search-placeholder;
-        horizontal-stretch: 1;
-        font-size: 13px * root.text-scale;
     }
     if !root.rtl: ComboBox {
+        ink: root.ink; rtl: root.rtl;
         model: root.model.categories.labels;
         current-index: root.category;
         accessible-label: root.model.category-label;
@@ -101,16 +109,42 @@ component ApplicationPolicyPicker inherits Action {
 
     policies := PopupWindow {
         close-policy: close-on-click-outside;
-        width: min(root.available-width, 240px * root.text-scale);
-        height: min(240px * root.text-scale, menu.preferred-height) + 2px;
-        x: root.rtl ? root.width - self.width : 0px;
-        y: root.height;
+        property <length> desired-height: min(240px * root.text-scale, menu.preferred-height) + 2px;
+        property <ChromeBox> placement: Popovers.place({
+            x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
+        }, min(268px, 240px * root.text-scale), self.desired-height, root.rtl);
+        width: Popovers.mobile ? self.placement.w : min(root.available-width, 240px * root.text-scale);
+        height: Popovers.mobile ? self.placement.h : self.desired-height;
+        x: Popovers.mobile ? self.placement.x : root.rtl ? root.width - self.width : 0px;
+        y: Popovers.mobile ? self.placement.y : root.height;
+        FocusScope {
+            width: 0px;
+            height: 0px;
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.dismiss();
+                    return accept;
+                }
+                if (event.text == Key.Return || event.text == Key.Space) &&
+                    root.groups.length > 0 && root.groups[0].id == "" && root.groups[0].choices.ids.length > 0 {
+                    root.select(root.groups[0].choices.ids[0]);
+                    return accept;
+                }
+                return reject;
+            }
+        }
         SurfaceCard {
             ink: root.ink;
-            ScrollView {
+            policy-scroll := ScrollView {
                 x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
                 horizontal-scrollbar-policy: always-off;
                 content-height: menu.preferred-height;
+                function reveal(item-y: length, item-height: length) {
+                    let top = item-y - self.absolute-position.y;
+                    let change = max(0px, -top) - max(0px, top + item-height - self.height);
+                    self.content-y = clamp(self.content-y + change, min(0px, self.height - self.content-height), 0px);
+                }
                 menu := VerticalLayout {
                     width: parent.width;
                     height: self.preferred-height;
@@ -123,6 +157,9 @@ component ApplicationPolicyPicker inherits Action {
                             accessible-expanded: policy-group.expanded;
                             height: 40px * root.text-scale;
                             ink: root.ink; elide: true; text-scale: root.text-scale;
+                            changed has-keyboard-focus => {
+                                if Popovers.mobile && self.has-keyboard-focus { policy-scroll.reveal(self.absolute-position.y, self.height); }
+                            }
                             handle-escape: true;
                             escape-requested => { root.dismiss(); }
                             activated => { policy-group.expanded = !policy-group.expanded; }
@@ -131,13 +168,15 @@ component ApplicationPolicyPicker inherits Action {
                             padding-left: root.rtl || group.id == "" ? 0px : SharedDesign.sp-2;
                             padding-right: root.rtl && group.id != "" ? SharedDesign.sp-2 : 0px;
                             for id[index] in group.choices.ids: Action {
-                                init => { if group.id == "" && index == 0 { self.focus(); } }
                                 label: group.choices.labels[index];
                                 primary: id == root.selected-id;
                                 accessible-checkable: true;
                                 accessible-checked: self.primary;
                                 height: 40px * root.text-scale;
                                 ink: root.ink; elide: true; text-scale: root.text-scale;
+                                changed has-keyboard-focus => {
+                                    if Popovers.mobile && self.has-keyboard-focus { policy-scroll.reveal(self.absolute-position.y, self.height); }
+                                }
                                 handle-escape: true;
                                 escape-requested => { root.dismiss(); }
                                 activated => { root.select(id); }
@@ -199,7 +238,7 @@ component ApplicationEntry inherits SurfaceCard {
     operations := HorizontalLayout {
         x: root.inset + (!root.rtl && root.list-mode ? info.width + root.inset : 0px);
         y: root.list-mode ? (root.height - self.height) / 2 : root.height - self.height - root.inset;
-        width: root.list-mode ? root.content-width * 0.49 : root.content-width;
+        width: root.list-mode ? min(350px * root.text-scale, root.content-width * 0.49) : root.content-width;
         height: self.preferred-height;
         spacing: SharedDesign.sp-2;
         for position in (root.badge.removable ? 3 : 2): item := HorizontalLayout {
@@ -227,6 +266,8 @@ component ApplicationEntry inherits SurfaceCard {
                     accessible-label: root.entry.action + " " + root.entry.title;
                     elide: true; ink: root.ink; text-scale: root.text-scale;
                     min-width: max(44px, min(80px * root.text-scale, operations.width * 0.26));
+                    preferred-width: min(self.label-preferred-width,
+                        operations.width * (root.badge.removable ? 0.32 : 0.48));
                     activated => { root.edit(); }
                 }
                 if item.role == 2: Action {
@@ -262,6 +303,7 @@ export component ApplicationEntries inherits VerticalLayout {
     in property <bool> single-column;
     in property <int> mobile-column-cap: 2;
     in-out property <bool> preferred-list;
+    in property <bool> external-view-switch;
     in property <bool> can-edit;
     in property <string> revision;
     in property <string> filter;
@@ -303,12 +345,37 @@ export component ApplicationEntries inherits VerticalLayout {
         }
     }
     spacing: SharedDesign.sp-2;
-    if root.catalog.summary != "": FormLabel {
+    if !root.mobile && root.catalog.summary-parts.length > 0: SurfaceCard {
+        ink: root.ink;
+        home-card-style: desktop;
+        height: summary-row.preferred-height;
+        summary-row := FlexboxLayout {
+            x: 0px; y: 0px;
+            width: parent.width;
+            padding-left: SharedDesign.sp-3;
+            padding-right: SharedDesign.sp-3;
+            padding-top: SharedDesign.sp-2;
+            padding-bottom: SharedDesign.sp-2;
+            spacing-horizontal: SharedDesign.sp-4;
+            spacing-vertical: 4px;
+            cross-axis-alignment: center;
+            flex-direction: root.rtl ? row-reverse : row;
+            for piece[index] in root.catalog.summary-parts: Text {
+                text: piece;
+                color: index == 0 ? root.ink.fg : index == 3 ? root.ink.ok : index == 4 ? root.ink.warn : root.ink.flow;
+                font-size: 13px * root.text-scale;
+                font-weight: 650;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+    }
+    if (root.mobile || root.catalog.summary-parts.length == 0) && root.catalog.summary != "": FormLabel {
         ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         text: root.catalog.summary;
         accessible-role: text; accessible-label: self.text;
     }
-    if !root.single-column: ViewSwitch {
+    if !root.single-column && !root.external-view-switch: ViewSwitch {
         ink: root.ink;
         text-scale: root.text-scale;
         rtl: root.rtl;
@@ -318,9 +385,18 @@ export component ApplicationEntries inherits VerticalLayout {
         list-mode: root.list-mode;
         requested(list) => { root.preferred-list = list; }
     }
-    if root.data.status == PageStatus.ready && root.data.rows.length == 0: FormLabel {
+    if root.mobile && root.data.status == PageStatus.ready && root.data.rows.length == 0: FormLabel {
         text: root.data.empty;
         ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+    }
+    if !root.mobile && root.data.status == PageStatus.ready && root.data.rows.length == 0: Text {
+        text: root.data.empty;
+        color: root.ink.fg-dim;
+        font-size: 13px * root.text-scale;
+        height: 80px * root.text-scale;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
     }
     if root.data.status == PageStatus.ready && root.data.rows.length > 0: Flickable {
         property <int> reset: root.scroll-reset;
@@ -365,7 +441,7 @@ export component ApplicationEntries inherits VerticalLayout {
 }
 
 export enum RoutingEntityKind { network, application, dns-server, dns-group, dns-default, resource, region-routing, traffic-mode }
-export enum RoutingFieldKind { text, lines, choice, toggle, ordered }
+export enum RoutingFieldKind { text, lines, choice, toggle, ordered, wifi-names }
 export struct RoutingMemberChoice { id: string, label: string, checked: bool }
 
 export enum RoutingWifiAction { read, permission, settings }
@@ -435,6 +511,7 @@ export struct RoutingEntityField {
     selected: int,
     checked: bool,
     members: [RoutingMemberChoice],
+    wifi-names: [string],
     visibility-last-choice: int,
     visibility-field: int,
     visibility-choice: int,
@@ -474,28 +551,50 @@ export component DnsDefaultCard inherits SurfaceCard {
     height: content.preferred-height;
 
     content := VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
         padding: SharedDesign.sp-3;
         spacing: SharedDesign.sp-2;
-        for field in root.fields: VerticalLayout {
+        for field[index] in root.fields: VerticalLayout {
             spacing: SharedDesign.sp-2;
-            FormLabel {
-                text: field.label;
-                ink: root.ink;
-                rtl: root.rtl;
-                text-scale: root.text-scale;
+            if index > 0: Rectangle {
+                height: 1px;
+                background: root.ink.card-surface-edge;
             }
-            ComboBox {
-                property <int> published-index: field.selected;
-                model: field.choices.labels;
-                current-index: self.published-index;
-                changed published-index => { self.current-index = self.published-index; }
-                accessible-label: field.label;
-                enabled: !root.busy;
-                selected(_) => {
-                    let index = self.current-index;
-                    self.current-index = self.published-index;
-                    if index >= 0 && index < field.choices.ids.length && index != self.published-index {
-                        root.requested(field.id, field.choices.ids[index], field.choices.ids[self.published-index]);
+            FlexboxLayout {
+                private property <bool> stacked: self.width < 310px * root.text-scale;
+                private property <length> field-width: self.stacked ? self.width :
+                    self.width * (root.home-card-style == mobile ? 0.53 : 0.58);
+                flex-direction: self.stacked ? column : root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                cross-axis-alignment: self.stacked ? stretch : center;
+                spacing: SharedDesign.sp-2;
+                FormLabel {
+                    width: parent.stacked ? parent.width :
+                        parent.width - parent.field-width - parent.spacing;
+                    text: field.label;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                    font-weight: 600;
+                }
+                ComboBox {
+                    width: parent.field-width;
+                    ink: root.ink; rtl: root.rtl;
+                    property <int> published-index: field.selected;
+                    model: field.choices.labels;
+                    current-index: self.published-index;
+                    changed published-index => { self.current-index = self.published-index; }
+                    accessible-label: field.label;
+                    accessible-description: field.text;
+                    enabled: !root.busy;
+                    selected(_) => {
+                        let index = self.current-index;
+                        self.current-index = self.published-index;
+                        if index >= 0 && index < field.choices.ids.length && index != self.published-index {
+                            root.requested(field.id, field.choices.ids[index], field.choices.ids[self.published-index]);
+                        }
                     }
                 }
             }
@@ -523,6 +622,9 @@ export component RoutingEntityEditor inherits SurfaceCard {
     in property <string> feedback;
     in property <bool> busy;
     in property <bool> rtl;
+    in property <bool> mobile;
+    out property <length> content-height: root.confirm-discard ? discard-panel.preferred-height + 2px :
+        header.height + form.preferred-height + (root.external-actions ? 0px : footer.height) + 2px;
     in property <float> text-scale: 1;
     in property <string> process-picker-label;
     in property <string> package-picker-label;
@@ -538,7 +640,9 @@ export component RoutingEntityEditor inherits SurfaceCard {
     pure callback application-selected-conditions(RoutingEntityDraft) -> [RoutingSelectedCondition];
     pure callback remove-application-condition(string, string) -> string;
     in property <RoutingWifiModel> wifi;
-    pure callback wifi-overlap(string, bool, string) -> string;
+    in property <Labels> labels;
+    pure callback wifi-overlap(string, bool, [string]) -> string;
+    callback wifi-import(string);
     callback wifi-action(RoutingWifiAction);
     callback wifi-selected(string);
     pure callback icon-initial(string) -> string;
@@ -594,23 +698,38 @@ export component RoutingEntityEditor inherits SurfaceCard {
             return reject;
         }
     }
+    home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
+    background: root.mobile ? root.ink.surface-2 : root.ink.material-card;
+    header := EditorDialogHeader {
+        x: 1px; y: 1px; width: root.width - 2px;
+        visible: !root.confirm-discard;
+        title: root.draft.title;
+        glyph: root.draft.kind == RoutingEntityKind.network ? @image-url("../design-system/mobile-glyphs/networks.svg") :
+            root.draft.kind == RoutingEntityKind.application ? @image-url("../design-system/mobile-glyphs/apps.svg") :
+            @image-url("../design-system/mobile-glyphs/dns.svg");
+        close-label: root.cancel-label;
+        close-enabled: !root.busy;
+        show-close: !root.external-actions;
+        mobile: root.mobile; rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
+        close-requested => { root.close(); }
+    }
     Flickable {
+        x: 1px; width: root.width - 2px;
+        y: header.y + header.height;
+        height: max(0px, root.height - self.y - (root.external-actions ? 0px : footer.height) - 1px);
         visible: !root.confirm-discard;
         content-width: self.width;
         content-height: max(self.height, form.preferred-height);
         interactive: self.content-height > self.height;
         form := VerticalLayout {
+            x: 0px; y: 0px;
             width: parent.width;
-            padding: SharedDesign.sp-3;
+            height: self.preferred-height;
+            padding-left: root.mobile ? 15px : 17px;
+            padding-right: self.padding-left;
+            padding-top: root.mobile ? 12px : 16px;
+            padding-bottom: self.padding-top;
             alignment: start;
-            FormLabel {
-                height: self.preferred-height + SharedDesign.sp-2;
-                ink: root.ink;
-                rtl: root.rtl;
-                text-scale: root.text-scale;
-                text: root.draft.title;
-                font-size: 17px * root.text-scale;
-            }
             for field[index] in root.draft.fields: field-container := Rectangle {
                 property <bool> conditions-anchor: root.draft.kind == RoutingEntityKind.application &&
                     root.draft.application-condition-fields.length > 0 && index == root.draft.application-condition-fields[0];
@@ -620,7 +739,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
                     root.show-application-condition(field));
                 property <bool> active: self.applicable && (self.conditions-anchor || self.field-visible);
                 visible: self.active;
-                height: self.active ? editor.preferred-height + SharedDesign.sp-2 : 0px;
+                height: self.active ? editor.preferred-height + 14px : 0px;
                 editor := VerticalLayout {
                     height: self.preferred-height;
                     spacing: SharedDesign.sp-2;
@@ -676,11 +795,28 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             accessible-label: self.text;
                         }
                     }
-                    if field-container.field-visible && field.kind != RoutingFieldKind.toggle: FormLabel {
+                    if field-container.field-visible && root.draft.kind == RoutingEntityKind.network && field.id == "name": FlexboxLayout {
+                        flex-direction: root.rtl ? row-reverse : row;
+                        flex-wrap: no-wrap;
+                        spacing: 3px;
+                        FormLabel {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            text: field.label; font-weight: 620;
+                        }
+                        Text {
+                            text: "*"; color: root.ink.warn;
+                            font-size: 12px * root.text-scale;
+                            accessible-role: none;
+                        }
+                    }
+                    if field-container.field-visible && field.kind != RoutingFieldKind.toggle && field.kind != RoutingFieldKind.wifi-names &&
+                        !(root.draft.kind == RoutingEntityKind.network && field.id == "name"): FormLabel {
                         ink: root.ink;
                         rtl: root.rtl;
                         text-scale: root.text-scale;
                         text: field.label;
+                        font-size: 12px * root.text-scale;
+                        font-weight: 620;
                     }
                     if field.id == "iconMethod": Rectangle {
                         property <string> method: field.selected >= 0 && field.selected < field.choices.ids.length ? field.choices.ids[field.selected] : "";
@@ -714,14 +850,18 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             }
                         }
                     }
-                    if field.kind == RoutingFieldKind.text && field.id != "iconOnline": LineEdit {
+                    if field.kind == RoutingFieldKind.text && field.id != "iconOnline": FormField {
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                         text: field.text;
                         enabled: !root.busy;
                         read-only: field.read-only;
                         placeholder-text: root.draft.kind == RoutingEntityKind.dns-server && field.id == "port" &&
                             field.visibility-field >= 0 ?
                             root.dns-port(root.choice-id(root.draft.fields[field.visibility-field])) :
-                            root.draft.kind == RoutingEntityKind.dns-server && field.id == "path" ? "/dns-query" : "";
+                            root.draft.kind == RoutingEntityKind.dns-server && field.id == "path" ? "/dns-query" :
+                            root.draft.kind == RoutingEntityKind.network && field.id == "name" ? root.labels.scene-name-placeholder : "";
+                        accessible-description: root.draft.kind == RoutingEntityKind.network && field.id == "name" ?
+                            root.labels.scene-name-required : "";
                         accessible-label: field.label;
                         edited(text) => {
                             root.draft.fields[index].text = text;
@@ -754,26 +894,40 @@ export component RoutingEntityEditor inherits SurfaceCard {
                         text-scale: root.text-scale;
                         activated => { root.picker(RoutingPickerAction.preview-icon, "iconUrl"); }
                     }
-                    if field-container.field-visible && field.kind == RoutingFieldKind.lines: TextEdit {
-                        text: field.text;
-                        height: 70px * root.text-scale;
-                        enabled: !root.busy;
-                        read-only: field.read-only;
-                        accessible-label: field.label;
-                        edited => {
-                            if !field.read-only {
-                                root.draft.fields[index].text = self.text;
-                                root.mark-dirty();
-                            }
-                        }
-                    }
-                    if field.id == "ssids" && root.draft.kind == RoutingEntityKind.network: VerticalLayout {
+                    if field.kind == RoutingFieldKind.wifi-names: wifi-fields := VerticalLayout {
                         spacing: SharedDesign.sp-2;
                         property <string> overlap: root.wifi-overlap(
                             root.draft.id,
                             index + 1 < root.draft.fields.length && root.draft.fields[index + 1].id == "enabled" &&
                                 root.draft.fields[index + 1].checked,
-                            field.text);
+                            field.wifi-names);
+                        private property <int> focus-row: -1;
+                        private property <bool> import-open;
+                        private property <bool> help-open;
+                        FlexboxLayout {
+                            flex-direction: root.rtl ? row-reverse : row;
+                            flex-wrap: no-wrap;
+                            cross-axis-alignment: center;
+                            spacing: 4px;
+                            FormLabel {
+                                text: field.label; font-weight: 620;
+                                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            }
+                            RegionHelp {
+                                ink: root.ink; text-scale: root.text-scale;
+                                accessible-label: field.label;
+                                accessible-description: root.labels.scene-wifi-hint;
+                                accessible-expanded: wifi-fields.help-open;
+                                handle-escape: wifi-fields.help-open;
+                                escape-requested => { wifi-fields.help-open = false; }
+                                activated => { wifi-fields.help-open = !wifi-fields.help-open; }
+                            }
+                        }
+                        if self.help-open: FormLabel {
+                            text: root.labels.scene-wifi-hint;
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            color: root.ink.fg-dim;
+                        }
                         if self.overlap != "": FormLabel {
                             text: parent.overlap;
                             color: root.ink.warn;
@@ -785,6 +939,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             property <[string]> values: list == 0 ? root.wifi.connected : root.wifi.saved;
                             property <string> heading: list == 0 ? root.wifi.connected-label : root.wifi.saved-label;
                             if self.values.length > 1: ComboBox {
+                                ink: root.ink; rtl: root.rtl;
                                 enabled: !root.wifi.busy && !root.busy;
                                 model: parent.values;
                                 current-index: 0;
@@ -798,12 +953,17 @@ export component RoutingEntityEditor inherits SurfaceCard {
                         for message in root.wifi.messages: FormLabel {
                             text: message;
                             ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            color: root.ink.fg-dim;
                         }
-                        if root.wifi.refresh-label != "": Action {
-                            label: root.wifi.refresh-label;
-                            enabled: !root.wifi.busy && !root.busy;
-                            ink: root.ink; elide: true; text-scale: root.text-scale;
-                            activated => { root.wifi-action(RoutingWifiAction.read); }
+                        if root.wifi.refresh-label != "": HorizontalLayout {
+                            alignment: root.rtl ? end : start;
+                            Action {
+                                label: root.wifi.refresh-label;
+                                preferred-width: self.label-preferred-width;
+                                enabled: !root.wifi.busy && !root.busy;
+                                ink: root.ink; elide: true; text-scale: root.text-scale;
+                                activated => { root.wifi-action(RoutingWifiAction.read); }
+                            }
                         }
                         if root.wifi.permission-label != "": Action {
                             label: root.wifi.permission-label;
@@ -817,8 +977,109 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             ink: root.ink; elide: true; text-scale: root.text-scale;
                             activated => { root.wifi-action(RoutingWifiAction.settings); }
                         }
+                        if field.wifi-names.length == 0: FormLabel {
+                            text: root.labels.scene-wifi-empty;
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            color: root.ink.fg-dim;
+                        }
+                        for name[row] in field.wifi-names: FlexboxLayout {
+                            flex-direction: root.rtl ? row-reverse : FlexboxLayoutDirection.row;
+                            flex-wrap: no-wrap;
+                            cross-axis-alignment: center;
+                            spacing: SharedDesign.sp-2;
+                            FormField {
+                                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                placeholder-text: root.labels.scene-wifi-placeholder;
+                                accessible-label: field.label;
+                                text: name; enabled: !root.busy;
+                                init => { if row == wifi-fields.focus-row { self.focus(); } }
+                                edited(text) => {
+                                    field.wifi-names[row] = text;
+                                    root.mark-dirty();
+                                }
+                            }
+                            Action {
+                                label: "×";
+                                accessible-label: root.labels.scene-wifi-remove + " " + name;
+                                enabled: !root.busy;
+                                ink: root.ink; text-scale: root.text-scale;
+                                width: self.height;
+                                activated => {
+                                    wifi-fields.focus-row = -1;
+                                    add-wifi.focus();
+                                    field.wifi-names.remove(row);
+                                    root.mark-dirty();
+                                }
+                            }
+                        }
+                        FlexboxLayout {
+                            spacing: SharedDesign.sp-2;
+                            flex-direction: root.rtl ? row-reverse : row;
+                            add-wifi := Action {
+                                label: root.labels.scene-wifi-add;
+                                preferred-width: self.label-preferred-width;
+                                enabled: !root.busy;
+                                ink: root.ink; text-scale: root.text-scale;
+                                activated => {
+                                    wifi-fields.focus-row = field.wifi-names.length;
+                                    field.wifi-names.push("");
+                                    root.mark-dirty();
+                                }
+                            }
+                            Action {
+                                label: root.labels.scene-wifi-import;
+                                preferred-width: self.label-preferred-width;
+                                accessible-expanded: wifi-fields.import-open;
+                                enabled: !root.busy;
+                                ink: root.ink; text-scale: root.text-scale;
+                                activated => { wifi-fields.import-open = !wifi-fields.import-open; }
+                            }
+                        }
+                        if self.import-open: VerticalLayout {
+                            spacing: SharedDesign.sp-2;
+                            import-text := TextEdit {
+                                font-size: 13px * root.text-scale;
+                                enabled: !root.busy;
+                                height: 70px * root.text-scale;
+                                accessible-label: root.labels.scene-wifi-import;
+                                init => { self.focus(); }
+                                edited => { root.mark-dirty(); }
+                            }
+                            FormLabel {
+                                text: root.labels.scene-wifi-import-hint;
+                                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                color: root.ink.fg-dim;
+                            }
+                            Action {
+                                label: root.labels.scene-wifi-add;
+                                preferred-width: self.label-preferred-width;
+                                enabled: !root.busy && import-text.text != "";
+                                ink: root.ink; text-scale: root.text-scale;
+                                activated => {
+                                    wifi-fields.focus-row = -1;
+                                    root.wifi-import(import-text.text);
+                                    wifi-fields.import-open = false;
+                                    add-wifi.focus();
+                                }
+                            }
+                        }
+                    }
+                    if field-container.field-visible && field.kind == RoutingFieldKind.lines: TextEdit {
+                        font-size: 13px * root.text-scale;
+                        text: field.text;
+                        height: 70px * root.text-scale;
+                        enabled: !root.busy;
+                        read-only: field.read-only;
+                        accessible-label: field.label;
+                        edited => {
+                            if !field.read-only {
+                                root.draft.fields[index].text = self.text;
+                                root.mark-dirty();
+                            }
+                        }
                     }
                     if field.kind == RoutingFieldKind.choice: ComboBox {
+                        ink: root.ink; rtl: root.rtl;
                         model: field.choices.labels;
                         current-index: field.selected;
                         enabled: !root.busy;
@@ -840,6 +1101,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             height: 34px * root.text-scale;
                             spacing: SharedDesign.sp-2;
                             CheckBox {
+                                ink: root.ink; rtl: root.rtl;
                                 horizontal-stretch: 1;
                                 text: member.label;
                                 checked: member.checked;
@@ -861,7 +1123,30 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             }
                         }
                     }
-                    if field.kind == RoutingFieldKind.toggle: CheckBox {
+                    if field.kind == RoutingFieldKind.toggle && root.draft.kind == RoutingEntityKind.network: FlexboxLayout {
+                        flex-direction: root.rtl ? row-reverse : row;
+                        flex-wrap: no-wrap;
+                        cross-axis-alignment: center;
+                        alignment: space-between;
+                        spacing: SharedDesign.sp-2;
+                        FormLabel {
+                            text: field.label;
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            font-weight: 600;
+                        }
+                        SavedSwitch {
+                            ink: root.ink; rtl: root.rtl;
+                            saved: field.checked;
+                            enabled: !root.busy;
+                            accessible-label: field.label;
+                            requested(checked) => {
+                                root.draft.fields[index].checked = checked;
+                                root.mark-dirty();
+                            }
+                        }
+                    }
+                    if field.kind == RoutingFieldKind.toggle && root.draft.kind != RoutingEntityKind.network: CheckBox {
+                        ink: root.ink; rtl: root.rtl;
                         text: field.label;
                         checked: field.checked;
                         enabled: !root.busy;
@@ -881,20 +1166,6 @@ export component RoutingEntityEditor inherits SurfaceCard {
                 accessible-label: root.feedback;
                 text: root.feedback;
                 color: root.ink.warn;
-            }
-            if !root.external-actions: HorizontalLayout {
-                spacing: SharedDesign.sp-2;
-                padding-bottom: SharedDesign.sp-2;
-                for index in 2: Action {
-                    property <bool> saving: (root.rtl ? 1 - index : index) == 1;
-                    label: self.saving ? root.draft.confirm-label : root.cancel-label;
-                    primary: self.saving;
-                    enabled: !root.busy;
-                    ink: root.ink;
-                    elide: true;
-                    text-scale: root.text-scale;
-                    activated => { if self.saving { root.save(); } else { root.close(); } }
-                }
             }
             if root.draft.delete-notice != "" && (root.confirm-delete || root.draft.delete-label == ""): FormLabel {
                 height: self.preferred-height + SharedDesign.sp-2;
@@ -920,15 +1191,31 @@ export component RoutingEntityEditor inherits SurfaceCard {
             }
         }
     }
-    if root.confirm-discard: RoutingDiscardConfirmation {
-        ink: root.ink;
-        rtl: root.rtl;
-        text-scale: root.text-scale;
-        discard-title: root.discard-title;
-        discard-message: root.discard-message;
-        discard-label: root.discard-label;
-        cancel-label: root.cancel-label;
-        close => { root.close(); }
-        discard => { root.discard(); }
+    footer := EditorDialogFooter {
+        x: 1px; width: root.width - 2px;
+        y: root.height - self.height - 1px;
+        visible: !root.confirm-discard && !root.external-actions;
+        mobile: root.mobile; rtl: root.rtl; ink: root.ink;
+        for saving in [root.rtl, !root.rtl]: EditorDialogAction {
+            mobile: root.mobile; ink: root.ink; text-scale: root.text-scale;
+            label: saving ? root.draft.confirm-label : root.cancel-label;
+            primary: saving;
+            enabled: !root.busy;
+            activated => { if saving { root.save(); } else { root.close(); } }
+        }
+    }
+    discard-panel := VerticalLayout {
+        x: 1px; y: 1px; width: root.width - 2px; height: root.height - 2px;
+        if root.confirm-discard: RoutingDiscardConfirmation {
+            ink: root.ink;
+            rtl: root.rtl;
+            text-scale: root.text-scale;
+            discard-title: root.discard-title;
+            discard-message: root.discard-message;
+            discard-label: root.discard-label;
+            cancel-label: root.cancel-label;
+            close => { root.close(); }
+            discard => { root.discard(); }
+        }
     }
 }

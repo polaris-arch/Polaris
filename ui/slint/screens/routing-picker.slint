@@ -1,4 +1,5 @@
-import { LineEdit, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
+import { SearchField } from "../design-system/controls.slint";
 import { Action } from "application-pages.slint";
 import { FormLabel } from "routing-editor.slint";
 import { SharedDesign } from "../design-system/tokens.slint";
@@ -119,12 +120,12 @@ export component RoutingPicker inherits SurfaceCard {
                 activated => { root.requested(self.is-external ? RoutingPickerAction.external : RoutingPickerAction.builtin, ""); }
             }
         }
-        if root.data.placeholder != "": LineEdit {
+        if root.data.placeholder != "": SearchField {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             height: max(36px, 34px * root.text-scale);
             text: root.data.search;
             placeholder-text: root.data.placeholder;
             accessible-label: root.data.placeholder;
-            font-size: 13px * root.text-scale;
             enabled: !root.data.busy;
             edited(value) => { root.requested(RoutingPickerAction.search, value); }
         }

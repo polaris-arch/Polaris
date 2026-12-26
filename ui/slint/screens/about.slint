@@ -1,8 +1,9 @@
 import { Palette as NativePalette } from "std-widgets.slint";
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
-import { SurfaceCard } from "../design-system/surface-card.slint";
+import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 import { SlintAttribution } from "../design-system/slint-attribution.slint";
 import { Action } from "application-pages.slint";
+import { DesktopSettingsAction, DesktopSettingsModel } from "desktop-settings.slint";
 
 export enum AboutLink { releases, issues, license, notice }
 
@@ -21,123 +22,360 @@ export struct AboutMobileCopy {
     license-details: [string],
 }
 
+component AboutCopy inherits Text {
+    wrap: word-wrap;
+    accessible-role: text;
+    accessible-label: self.text;
+}
+
+component AboutAction inherits Action {
+    in property <image> glyph;
+    in property <bool> rtl;
+    horizontal-label-padding: 24px;
+    in property <length> fitting-width;
+    width: min(root.label-preferred-width, root.fitting-width);
+    elide: true;
+    Image {
+        x: root.rtl ? parent.width - self.width - 6px : 6px;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: self.width;
+        source: root.glyph;
+        colorize: root.enabled ? root.ink.fg : root.ink.fg-faint;
+        accessible-role: none;
+    }
+}
+
 export component AboutSettings inherits VerticalLayout {
     in property <Labels> labels;
     in property <Palette> ink;
     in property <bool> rtl;
     in property <float> text-scale: 1;
+    in property <bool> mobile;
+    in property <bool> desktop;
     in property <AboutMobileCopy> mobile-copy;
     in property <[AboutLinkRow]> mobile-links;
-    callback link-requested(AboutLink);
+    in property <DesktopSettingsModel> preferences;
+    in property <string> update-feedback;
     // Build-selected identity, not a claim about the installed or running binary.
     in property <string> bundled-core;
-    spacing: SharedDesign.sp-3;
+    callback link-requested(AboutLink);
+    callback desktop-requested(DesktopSettingsAction, bool, string);
+
+    private property <string> version: root.desktop ? root.preferences.version : root.mobile-copy.version;
+    private property <string> intro: root.desktop ? root.preferences.about-intro : root.mobile-copy.intro;
+    private property <string> privacy: root.desktop ? root.preferences.about-privacy : root.mobile-copy.privacy;
+    // The host publishes release/issue actions before the two notice actions.
+    private property <int> license-start: max(0, root.mobile-links.length - 2);
+    private property <string> general-error: root.group-error(0, root.license-start);
+    private property <string> license-error: root.group-error(root.license-start, root.mobile-links.length);
+    private property <color> danger: SharedDesign.destructive(root.ink).fg;
+
+    pure function group-error(start: int, end: int) -> string {
+        if start >= end { return ""; }
+        if root.mobile-links[start].error != "" { return root.mobile-links[start].error; }
+        return start + 1 < end ? root.mobile-links[start + 1].error : "";
+    }
+
+    pure function glyph(link: AboutLink) -> image {
+        return link == AboutLink.releases ? @image-url("../design-system/mobile-glyphs/update.svg") :
+            link == AboutLink.license ? @image-url("../design-system/mobile-glyphs/logs.svg") :
+            @image-url("../design-system/mobile-glyphs/about.svg");
+    }
+
+    spacing: root.mobile ? SharedDesign.sp-3 : 20px;
     alignment: start;
+
     SurfaceCard {
         ink: root.ink;
+        home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
         height: identity.preferred-height;
+
         identity := VerticalLayout {
-            padding: SharedDesign.sp-3;
+            x: 0px;
+            width: parent.width;
+            padding: root.mobile ? SharedDesign.sp-3 : 22px;
             spacing: SharedDesign.sp-2;
+
             HorizontalLayout {
                 alignment: center;
-                Image {
-                    width: 64px;
+                Rectangle {
+                    width: root.mobile ? 64px : 76px;
                     height: self.width;
-                    source: @image-url("../../../assets/branding/polaris-logo.svg");
-                    accessible-role: none;
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: parent.width * 1.24;
+                        height: self.width;
+                        source: @image-url("../../../assets/branding/polaris-logo.svg");
+                        accessible-role: none;
+                    }
                 }
             }
-            Text {
-                text: root.labels.about-tagline;
+            AboutCopy {
+                text: "Polaris";
                 color: root.ink.fg;
-                vertical-alignment: center;
-                horizontal-alignment: root.rtl ? right : left;
-                font-size: 15px * root.text-scale;
-                wrap: word-wrap;
-                accessible-role: text;
-                accessible-label: self.text;
+                horizontal-alignment: center;
+                font-family: SharedDesign.display-font;
+                font-size: (root.mobile ? 20px : 26px) * root.text-scale;
+                font-weight: 650;
             }
-            if root.mobile-copy.version != "": Text {
-                text: root.mobile-copy.version;
+            AboutCopy {
+                text: root.version == "" ? "—" : root.version;
                 color: root.ink.fg-dim;
-                horizontal-alignment: root.rtl ? right : left;
-                font-size: 13px * root.text-scale;
+                horizontal-alignment: center;
+                font-size: 12px * root.text-scale;
                 font-family: "monospace";
-                wrap: word-wrap;
-                accessible-role: text;
-                accessible-label: self.text;
+                wrap: char-wrap;
             }
-            Text {
+            AboutCopy {
                 text: root.labels.about-core + " · " + root.labels.about-core-bundled + ": "
                     + (root.bundled-core != "" ? root.bundled-core : "—");
                 color: root.ink.fg-dim;
-                vertical-alignment: center;
-                horizontal-alignment: root.rtl ? right : left;
-                font-size: 13px * root.text-scale;
-                wrap: word-wrap;
-                accessible-role: text;
-                accessible-label: self.text;
+                horizontal-alignment: center;
+                font-size: 12px * root.text-scale;
+                wrap: char-wrap;
             }
-        }
-    }
-    if root.mobile-copy.version != "": VerticalLayout {
-        spacing: SharedDesign.sp-2;
-        for detail in [root.mobile-copy.intro, root.mobile-copy.privacy, root.mobile-copy.uninstall-note]: Text {
-            text: detail;
-            color: root.ink.fg-dim;
-            font-size: 13px * root.text-scale;
-            horizontal-alignment: root.rtl ? right : left;
-            wrap: word-wrap;
-        }
-    }
-    HorizontalLayout {
-        alignment: root.rtl ? end : start;
-        Rectangle {
-            height: 116px;
-            width: 280px;
-            border-radius: SharedDesign.r-lg;
-            border-color: root.ink.line;
-            border-width: 1px;
-            // The upstream widget chooses its artwork using the native theme.
-            // Keep its small surface in that theme even with an app override.
-            background: NativePalette.background;
-            SlintAttribution {}
-        }
-    }
-    if root.mobile-links.length > 0: VerticalLayout {
-        spacing: SharedDesign.sp-2;
-        for row in root.mobile-links: VerticalLayout {
-            spacing: SharedDesign.sp-2;
-            if row.link == AboutLink.license: VerticalLayout {
-                spacing: SharedDesign.sp-2;
-                for detail in root.mobile-copy.license-details: Text {
-                    text: detail;
+            if !root.mobile: AboutCopy {
+                text: root.labels.about-tagline;
+                color: root.ink.fg;
+                horizontal-alignment: center;
+                font-size: 15px * root.text-scale;
+                font-weight: 600;
+            }
+            if root.intro != "": HorizontalLayout {
+                alignment: center;
+                AboutCopy {
+                    text: root.intro;
+                    width: min(parent.width, 410px * root.text-scale);
                     color: root.ink.fg-dim;
-                    font-size: 13px * root.text-scale;
-                    horizontal-alignment: root.rtl ? right : left;
-                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    font-size: (root.mobile ? 14px : 13px) * root.text-scale;
                 }
             }
-            Action {
-                label: row.label;
-                ink: root.ink;
-                enabled: row.enabled;
-                text-scale: root.text-scale;
-                height: max(44px, 44px * root.text-scale);
-                min-width: 0px;
-                elide: true;
-                activated => { root.link-requested(row.link); }
+            if root.mobile && root.privacy != "": AboutCopy {
+                text: root.privacy;
+                color: root.ink.fg-dim;
+                horizontal-alignment: center;
+                font-size: 12px * root.text-scale;
             }
-            if row.error != "": Text {
-                text: row.error;
+
+            if root.desktop && root.preferences.about-links.length > 0: FlexboxLayout {
+                flex-direction: root.rtl ? row-reverse : row;
+                alignment: center;
+                cross-axis-alignment: center;
+                spacing: 10px;
+                for item in root.preferences.about-links: AboutAction {
+                    fitting-width: root.width - 44px;
+                    label: item.label;
+                    glyph: root.glyph(item.action == DesktopSettingsAction.releases ? AboutLink.releases
+                        : item.action == DesktopSettingsAction.license ? AboutLink.license : AboutLink.notice);
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                    enabled: !root.preferences.busy;
+                    activated => { root.desktop-requested(item.action, false, ""); }
+                }
+            }
+            if root.mobile && root.mobile-links.length > 0: FlexboxLayout {
+                flex-direction: root.rtl ? row-reverse : row;
+                alignment: center;
+                spacing: SharedDesign.sp-2;
+                for index in root.license-start: AboutAction {
+                    private property <AboutLinkRow> link-data: root.mobile-links[index];
+                    fitting-width: root.width - 2 * SharedDesign.sp-3;
+                    label: self.link-data.label;
+                    glyph: root.glyph(self.link-data.link);
+                    enabled: self.link-data.enabled;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                    height: 44px * root.text-scale;
+                    activated => { root.link-requested(self.link-data.link); }
+                }
+            }
+            if root.mobile && root.general-error != "": AboutCopy {
+                text: root.general-error;
                 color: root.ink.warn;
-                font-size: 13px * root.text-scale;
-                wrap: word-wrap;
-                horizontal-alignment: root.rtl ? right : left;
-                accessible-role: text;
-                accessible-label: self.text;
+                horizontal-alignment: center;
+                font-size: 12px * root.text-scale;
+            }
+
+            if !root.mobile && root.privacy != "": AboutCopy {
+                text: root.privacy;
+                color: root.ink.fg-dim;
+                horizontal-alignment: center;
+                font-size: 12px * root.text-scale;
+            }
+            if root.mobile && root.mobile-copy.uninstall-note != "": AboutCopy {
+                text: root.mobile-copy.uninstall-note;
+                color: root.ink.fg-dim;
+                horizontal-alignment: center;
+                font-size: 12px * root.text-scale;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: min(160px, parent.width);
+                    height: 96px;
+                    border-radius: SharedDesign.r-sm;
+                    // The attribution artwork follows the native theme.
+                    background: (NativePalette.color-scheme == ColorScheme.dark && root.ink.bg == SharedDesign.light.bg)
+                        || (NativePalette.color-scheme != ColorScheme.dark && root.ink.bg == SharedDesign.dark.bg)
+                        ? NativePalette.background : transparent;
+                    SlintAttribution {}
+                }
             }
         }
+    }
+
+    if root.mobile && (root.mobile-copy.license-details.length > 0 || root.mobile-links.length > 0): SurfaceCard {
+        ink: root.ink;
+        home-card-style: HomeCardStyle.mobile;
+        height: license-body.preferred-height;
+        license-body := VerticalLayout {
+            x: 0px;
+            width: parent.width;
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            for detail[index] in root.mobile-copy.license-details: AboutCopy {
+                text: detail;
+                color: index == 0 ? root.ink.fg : root.ink.fg-dim;
+                font-size: (index == 0 ? 14px : 13px) * root.text-scale;
+                font-weight: index == 0 ? 600 : 400;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            FlexboxLayout {
+                flex-direction: root.rtl ? row-reverse : row;
+                spacing: SharedDesign.sp-2;
+                for index in root.mobile-links.length - root.license-start: AboutAction {
+                    private property <AboutLinkRow> link-data: root.mobile-links[root.license-start + index];
+                    fitting-width: root.width - 2 * SharedDesign.sp-3;
+                    label: self.link-data.label;
+                    glyph: root.glyph(self.link-data.link);
+                    enabled: self.link-data.enabled;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    text-scale: root.text-scale;
+                    height: 44px * root.text-scale;
+                    activated => { root.link-requested(self.link-data.link); }
+                }
+            }
+            if root.license-error != "": AboutCopy {
+                text: root.license-error;
+                color: root.ink.warn;
+                horizontal-alignment: root.rtl ? right : left;
+                font-size: 12px * root.text-scale;
+            }
+        }
+    }
+
+    if root.desktop && root.preferences.uninstall.title != "": Rectangle {
+        border-radius: SharedDesign.r;
+        border-width: 1px;
+        border-color: root.danger.with-alpha(0.32);
+        background: root.danger.with-alpha(0.075);
+        height: removal.preferred-height;
+
+        removal := VerticalLayout {
+            padding: SharedDesign.sp-4;
+            spacing: SharedDesign.sp-2;
+            Rectangle {
+                height: removal-row.preferred-height;
+                removal-row := FlexboxLayout {
+                    x: 0px;
+                    width: parent.width;
+                    private property <bool> side-by-side: self.width >= 470px * root.text-scale;
+                    private property <length> action-width: self.side-by-side ?
+                        min(uninstall-action.label-preferred-width, 220px * root.text-scale) : self.width;
+                    flex-direction: self.side-by-side ? (root.rtl ? row-reverse : row) : column;
+                    flex-wrap: no-wrap;
+                    cross-axis-alignment: self.side-by-side ? center : stretch;
+                    spacing: SharedDesign.sp-3;
+                    VerticalLayout {
+                        width: removal-row.side-by-side ?
+                            removal-row.width - removal-row.action-width - SharedDesign.sp-3 : removal-row.width;
+                        spacing: 2px;
+                        AboutCopy {
+                            text: root.preferences.uninstall.title;
+                            color: root.danger;
+                            font-size: 13px * root.text-scale;
+                            font-weight: 600;
+                            horizontal-alignment: root.rtl ? right : left;
+                        }
+                        AboutCopy {
+                            text: root.preferences.uninstall.description;
+                            color: root.ink.fg-dim;
+                            font-size: 12px * root.text-scale;
+                            horizontal-alignment: root.rtl ? right : left;
+                        }
+                    }
+                    uninstall-action := Action {
+                        label: root.preferences.uninstall.action;
+                        ink: SharedDesign.destructive(root.ink);
+                        primary: root.preferences.uninstall.armed;
+                        filled: root.preferences.uninstall.armed;
+                        text-scale: root.text-scale;
+                        elide: true;
+                        width: removal-row.action-width;
+                        enabled: !root.preferences.busy && !root.preferences.uninstall.busy;
+                        activated => { root.desktop-requested(DesktopSettingsAction.uninstall, false, ""); }
+                    }
+                }
+            }
+            if root.preferences.uninstall.feedback != "": AboutCopy {
+                text: root.preferences.uninstall.feedback;
+                color: root.ink.warn;
+                font-size: 13px * root.text-scale;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            if root.preferences.uninstall.verdict != "": AboutCopy {
+                text: root.preferences.uninstall.verdict;
+                color: root.ink.fg;
+                font-size: 13px * root.text-scale;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            for step in root.preferences.uninstall.steps: VerticalLayout {
+                spacing: 2px;
+                AboutCopy {
+                    text: step.status;
+                    color: step.tone == 2 ? root.ink.warn : step.tone == 1 ? root.ink.ok : root.ink.fg-dim;
+                    font-size: 12px * root.text-scale;
+                    horizontal-alignment: root.rtl ? right : left;
+                }
+                AboutCopy {
+                    text: step.name;
+                    color: root.ink.fg;
+                    font-size: 13px * root.text-scale;
+                    horizontal-alignment: root.rtl ? right : left;
+                }
+                if step.detail != "": AboutCopy {
+                    text: step.detail;
+                    color: root.ink.fg-dim;
+                    font-size: 12px * root.text-scale;
+                    horizontal-alignment: root.rtl ? right : left;
+                }
+            }
+            if root.preferences.uninstall.exit-hint != "": AboutCopy {
+                text: root.preferences.uninstall.exit-hint;
+                color: root.ink.warn;
+                font-size: 13px * root.text-scale;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+        }
+    }
+
+    if root.desktop && root.update-feedback != "": AboutCopy {
+        text: root.update-feedback;
+        color: root.ink.fg-dim;
+        font-size: 13px * root.text-scale;
+        horizontal-alignment: root.rtl ? right : left;
+    }
+    if root.desktop && root.preferences.feedback != "": AboutCopy {
+        text: root.preferences.feedback;
+        color: root.ink.warn;
+        font-size: 13px * root.text-scale;
+        horizontal-alignment: root.rtl ? right : left;
     }
 }

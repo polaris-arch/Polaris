@@ -138,7 +138,7 @@ test('the iOS product uses the UIKit entry and native VPN service', () => {
   assert.match(scene, /activityTabs\.addTarget\(self, action: #selector\(selectActivity\)/);
   assert.match(original('app/src/slint_ios/surface.rs'), /dashboard\.set_external_activity_tabs\(true\)/);
   assert.match(original('ui/slint/screens/dashboard.slint'),
-    /if root\.viewport\.mobile && !root\.external-activity-tabs &&\s+\(root\.page == ApplicationPage\.connections \|\| root\.page == ApplicationPage\.logs\):/);
+    /owns-activity-tabs: root\.viewport\.mobile && !root\.external-activity-tabs &&\s+\(root\.page == ApplicationPage\.connections \|\| root\.page == ApplicationPage\.logs\);/);
   assert.match(scene, /func revealIfReady\([\s\S]+guard active, protectedDataAvailable, readyFrame/);
   assert.match(scene, /guard let self, active, protectedDataAvailable,\s+generation == receipt/);
 });

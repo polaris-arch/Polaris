@@ -12,7 +12,7 @@ use crate::{
         subscription_scheduler::{automatic_update_interval_hours, now_ms, rfc3339_to_epoch_ms},
         AppRuntime,
     },
-    slint_host::{services::Services, words},
+    slint_host::{relative_update, services::Services, words},
 };
 
 #[derive(Default)]
@@ -226,17 +226,6 @@ impl SavedSummary {
             remove: text("subDeleteTitle").into(),
         }
     }
-}
-
-fn relative_update(lang: Lang, time: u64, now: u64) -> String {
-    let hours = now.saturating_sub(time) / 3_600_000;
-    let (key, count) = match hours {
-        0 => ("relJustNow", 0),
-        1..=23 => ("relHoursAgo", hours),
-        24..=47 => ("relYesterday", 0),
-        _ => ("relDaysAgo", hours / 24),
-    };
-    words(lang, "common", key).replace("{{count}}", &count.to_string())
 }
 
 fn utc_expiry_date(seconds: u64) -> Option<String> {

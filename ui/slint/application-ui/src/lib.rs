@@ -205,10 +205,22 @@ impl HomeApplicationState {
         boundary_before: bool,
         clear_history: bool,
     ) {
-        if self
-            .traffic
-            .observe_rates_with_discontinuity(sample, boundary_before, clear_history)
-        {
+        self.observe_status_with_discontinuity(sample, None, boundary_before, clear_history);
+    }
+
+    pub fn observe_status_with_discontinuity(
+        &mut self,
+        sample: RateSample,
+        active_connections: Option<u32>,
+        boundary_before: bool,
+        clear_history: bool,
+    ) {
+        if self.traffic.observe_status_with_discontinuity(
+            sample,
+            active_connections,
+            boundary_before,
+            clear_history,
+        ) {
             self.view_revision = self.view_revision.wrapping_add(1);
         }
     }
@@ -234,7 +246,11 @@ impl HomeApplicationState {
     /// Use the same runtime clock as the source. Advancing the display does
     /// not insert samples, talk to the runtime, or change the active lease.
     pub fn view_since_at(&self, cursor: &mut HomeViewCursor, now_ms: u64) -> Option<HomeViewModel> {
-        let key = (self.view_revision, self.traffic.clock_key(now_ms));
+        let key = (
+            self.view_revision,
+            self.traffic.clock_key(now_ms),
+            self.traffic.current_active_connections(now_ms),
+        );
         if cursor.last == Some(key) {
             return None;
         }
@@ -266,6 +282,7 @@ impl HomeApplicationState {
             pending: self.pending,
             upload_text: rate_text(trend.current.map(|rates| rates.upload_bps)),
             download_text: rate_text(trend.current.map(|rates| rates.download_bps)),
+            active_connections: self.traffic.current_active_connections(now_ms),
             upload_path: trend.upload_path,
             download_path: trend.download_path,
             traffic_axis_upper,
@@ -273,7 +290,7 @@ impl HomeApplicationState {
     }
 }
 
-type ViewKey = (u64, Option<(u64, bool, usize)>);
+type ViewKey = (u64, Option<(u64, bool, usize)>, Option<u32>);
 
 /// A renderer-specific receipt, recreated when the view is reopened.
 #[derive(Default)]
@@ -343,6 +360,7 @@ pub struct HomeViewModel {
     pub pending: PendingApplication,
     pub upload_text: String,
     pub download_text: String,
+    pub active_connections: Option<u32>,
     pub upload_path: String,
     pub download_path: String,
     /// Same window/scale as the paths. None is not a measured axis.
@@ -552,20 +570,22 @@ mod tests {
     fn delayed_or_out_of_order_stats_cannot_overwrite_good_data() {
         let mut s = HomeApplicationState::default();
         s.observe_core(running(3, 4), ExitLabel::Unknown);
-        s.observe_rates(rate(3, 9, Some((10, 20))));
-        s.observe_rates(rate(2, 90, Some((11, 22))));
-        s.observe_rates(rate(3, 8, Some((12, 24))));
-        s.observe_rates(rate(3, 9, None));
+        s.observe_status_with_discontinuity(rate(3, 9, Some((10, 20))), Some(7), false, false);
+        s.observe_status_with_discontinuity(rate(2, 90, Some((11, 22))), Some(99), false, false);
+        s.observe_status_with_discontinuity(rate(3, 8, Some((12, 24))), Some(99), false, false);
+        s.observe_status_with_discontinuity(rate(3, 9, None), None, true, true);
         assert_eq!(s.view().upload_text, "10 B/s");
+        assert_eq!(s.view().active_connections, Some(7));
     }
     #[test]
     fn core_identity_change_clears_prior_rates() {
         let mut s = HomeApplicationState::default();
         s.observe_core(running(3, 4), ExitLabel::Unknown);
-        s.observe_rates(rate(3, 9, Some((10, 20))));
+        s.observe_status_with_discontinuity(rate(3, 9, Some((10, 20))), Some(7), false, false);
         s.observe_core(running(4, 5), ExitLabel::Unknown);
-        s.observe_rates(rate(3, 10, Some((30, 40))));
+        s.observe_status_with_discontinuity(rate(3, 10, Some((30, 40))), Some(99), false, false);
         assert_eq!(s.view().upload_text, "—");
+        assert_eq!(s.view().active_connections, None);
         s.observe_rates(rate(4, 11, Some((50, 60))));
         assert_eq!(s.view().download_text, "60 B/s");
     }
@@ -573,13 +593,29 @@ mod tests {
     fn unmeasured_and_valid_zero_are_distinct() {
         let mut s = HomeApplicationState::default();
         s.observe_core(running(3, 4), ExitLabel::Unknown);
-        s.observe_rates(rate(3, 10, None));
+        s.observe_status_with_discontinuity(rate(3, 10, None), Some(0), true, false);
         assert_eq!(s.view().upload_text, "—");
-        s.observe_rates(rate(3, 11, Some((0, 0))));
+        let mut cursor = HomeViewCursor::default();
+        assert_eq!(
+            s.view_since_at(&mut cursor, 2010)
+                .unwrap()
+                .active_connections,
+            Some(0)
+        );
+        // Even with no measured chart points, expiry must publish a new caption.
+        assert_eq!(
+            s.view_since_at(&mut cursor, 2011)
+                .unwrap()
+                .active_connections,
+            None
+        );
+        s.observe_status_with_discontinuity(rate(3, 2020, Some((0, 0))), Some(2), false, false);
         assert_eq!(s.view().upload_text, "0 B/s");
+        assert_eq!(s.view().active_connections, Some(2));
         s.clear_unmeasured();
-        s.observe_rates(rate(3, 9, Some((10, 20))));
+        s.observe_status_with_discontinuity(rate(3, 2019, Some((10, 20))), Some(9), false, false);
         assert_eq!(s.view().upload_text, "—");
+        assert_eq!(s.view().active_connections, None);
     }
     #[test]
     fn repeated_status_and_receipt_do_not_allocate_new_view_models() {

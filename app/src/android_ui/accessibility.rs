@@ -114,6 +114,10 @@ impl Surface {
         }
     }
 
+    pub(super) fn needs_frame(&self) -> bool {
+        self.generation.get() != 0 && self.tracked.is_dirty()
+    }
+
     pub(super) fn capture(&self, host: &Host, ui: &Dashboard, frame: PreparedFrame) -> bool {
         if self.generation.get() == 0 {
             return false;
@@ -266,6 +270,7 @@ fn context<'a>(
 ) -> slint_accessibility::Context<'a> {
     slint_accessibility::Context {
         window: ui.window(),
+        rtl: ui.get_rtl(),
         scope: scope.item_id(),
         panes,
         // AndroidNativeViewport already subtracts the IME from every pane.

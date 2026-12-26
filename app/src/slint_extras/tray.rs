@@ -11,13 +11,13 @@ use std::time::{Duration, Instant};
 use polaris_config_engine::user_config::auto_select::AutoSelectTarget;
 use polaris_config_engine::user_config::dns_constants::{BLOCK_SERVER_ID, DIRECT_SERVER_ID};
 use polaris_slint_desktop_surface::pages::PageIntent;
-use polaris_slint_desktop_update_window::{TrayFrame, TrayPresentation, TrayRow};
+use polaris_slint_desktop_update_window::{TrayFrame, TrayLatency, TrayPresentation, TrayRow};
 use polaris_system_integration::tray_overlay::placement::{
     overlay_xy, resolve_tray_edge, PhysicalRect, ScreenArea, TrayEdge,
 };
 use slint::winit_030::winit::{event::WindowEvent, window::WindowAttributes};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
-use slint::{ComponentHandle, Model, ModelRc, PhysicalPosition, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::app_tray::{
     parse_menu_action, read_native_tray_menu_model, tray_node_measurement, MenuAction,
@@ -486,13 +486,29 @@ impl TrayHost {
                 };
                 let edge =
                     resolve_tray_edge(Some(anchor.icon), anchor.screen, anchor.work, preferred);
-                let size = (
-                    (268.0 * anchor.scale).round() as u32,
-                    (680.0 * anchor.scale).round() as u32,
+                let preferred_size = (
+                    (f64::from(window.get_menu_width()) * anchor.scale).round() as u32,
+                    (f64::from(window.get_menu_height()) * anchor.scale).round() as u32,
                 );
                 let gap = ((if cfg!(windows) { 12.0 } else { 1.0 }) * anchor.scale).round() as i32;
+                let size = anchor.work.fit_menu(preferred_size, gap.max(1));
                 let (x, y) = overlay_xy(Some(anchor.icon), anchor.work, size, gap.max(1), edge);
-                window.window().set_position(PhysicalPosition::new(x, y));
+                #[cfg(target_os = "macos")]
+                {
+                    use slint::{LogicalPosition, LogicalSize};
+                    window
+                        .window()
+                        .set_size(LogicalSize::new(size.0 as f32, size.1 as f32));
+                    window
+                        .window()
+                        .set_position(LogicalPosition::new(x as f32, y as f32));
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    use slint::{PhysicalPosition, PhysicalSize};
+                    window.window().set_size(PhysicalSize::new(size.0, size.1));
+                    window.window().set_position(PhysicalPosition::new(x, y));
+                }
             }
             window.on_keyboard_move({
                 let weak = feedback.clone();
@@ -1474,6 +1490,7 @@ fn apply_frame(window: &TrayPresentation, next: TrayFrame) {
             && left.iter().zip(right.iter()).all(|(a, b)| {
                 a.name == b.name
                     && a.detail == b.detail
+                    && a.latency == b.latency
                     && a.action == b.action
                     && a.checked == b.checked
                     && a.enabled == b.enabled
@@ -1550,44 +1567,72 @@ fn frame(
     .flatten()
     .unwrap_or_default();
     let observation = |id: &str| tray_node_measurement(measurements, &status, id);
-    let node_detail = |id: &str| -> String {
+    let node_detail = |id: &str| -> (String, TrayLatency) {
         match observation(id) {
             Some(Measurement::Measured {
                 milliseconds,
                 expires_at,
-            }) if *expires_at > now => format!("{milliseconds} ms"),
+            }) if *expires_at > now => {
+                let level = match *milliseconds {
+                    0..=79 => TrayLatency::Fast,
+                    80..=149 => TrayLatency::Medium,
+                    150..=299 => TrayLatency::Slow,
+                    _ => TrayLatency::Failed,
+                };
+                (format!("{milliseconds} ms"), level)
+            }
             Some(Measurement::Failed {
                 timed_out,
                 expires_at,
-            }) if *expires_at > now => if *timed_out {
-                words(lang, "nodes", "timeout")
-            } else {
-                words(lang, "measurement", "failed")
-            }
-            .into(),
-            Some(Measurement::Skipped(_)) => words(lang, "measurement", "notIncluded").into(),
-            Some(Measurement::Unconfirmed) => words(lang, "measurement", "unavailable").into(),
+            }) if *expires_at > now => (
+                if *timed_out {
+                    words(lang, "nodes", "timeout")
+                } else {
+                    words(lang, "measurement", "failed")
+                }
+                .into(),
+                TrayLatency::Failed,
+            ),
+            Some(Measurement::Skipped(_)) => (
+                words(lang, "measurement", "notIncluded").into(),
+                TrayLatency::None,
+            ),
+            Some(Measurement::Unconfirmed) => (
+                words(lang, "measurement", "unavailable").into(),
+                TrayLatency::None,
+            ),
             Some(
                 Measurement::Measured { .. } | Measurement::Failed { .. } | Measurement::Expired,
-            ) => words(lang, "measurement", "expired").into(),
-            Some(Measurement::Unmeasured) | None => String::new(),
+            ) => (
+                words(lang, "measurement", "expired").into(),
+                TrayLatency::None,
+            ),
+            Some(Measurement::Unmeasured) => (
+                words(lang, "measurement", "unmeasured").into(),
+                TrayLatency::None,
+            ),
+            None => (String::new(), TrayLatency::None),
         }
     };
-    let node_row = |id: &str, name: String| TrayRow {
-        detail: node_detail(id).into(),
-        is_node: true,
-        flag: node_flag(&name).unwrap_or_else(fallback_flag),
-        protocol: observations
-            .and_then(|report| report.protocols.get(id))
-            .map(String::as_str)
-            .unwrap_or_default()
-            .into(),
-        ..row(
-            name,
-            format!("{MENU_ID_SELECT}{id}"),
-            true,
-            selected == Some(id),
-        )
+    let node_row = |id: &str, name: String| {
+        let (detail, latency) = node_detail(id);
+        TrayRow {
+            detail: detail.into(),
+            latency,
+            is_node: true,
+            flag: node_flag(&name).unwrap_or_else(fallback_flag),
+            protocol: observations
+                .and_then(|report| report.protocols.get(id))
+                .map(String::as_str)
+                .unwrap_or_default()
+                .into(),
+            ..row(
+                name,
+                format!("{MENU_ID_SELECT}{id}"),
+                true,
+                selected == Some(id),
+            )
+        }
     };
     let has_real_nodes = !source.node_groups.is_empty();
     let startable = has_real_nodes || matches!(selected, Some(DIRECT_SERVER_ID | BLOCK_SERVER_ID));
@@ -1771,12 +1816,8 @@ fn frame(
         };
         nodes.push(TrayRow {
             group: true,
-            ..row(
-                format!("{label} ({})", group.total),
-                format!("@group:{encoded}"),
-                true,
-                expanded,
-            )
+            detail: group.total.to_string().into(),
+            ..row(label, format!("@group:{encoded}"), true, expanded)
         });
         if expanded {
             if group.truncated() {

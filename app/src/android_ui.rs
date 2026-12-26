@@ -23,13 +23,17 @@ use std::{
     time::Duration,
 };
 
+use i_slint_core::window::{WindowInner, WindowKind};
 use jni::{
     jni_sig, jni_str,
     objects::{JClass, JIntArray, JObject, JString},
     refs::Global,
     sys, EnvUnowned, JavaVM,
 };
-use polaris_application_ui::mobile_chrome::{DockEdge, Rect, NAVIGATION_MARGIN};
+use polaris_application_ui::mobile_chrome::{
+    chrome_backing, BackdropEvidence, BackingOwner, DockEdge, Rect, Transparency,
+    NAVIGATION_MARGIN, NAVIGATION_TABS, NAVIGATION_TAP,
+};
 use polaris_slint_desktop_surface::{
     pages::{self, MobileHomeGeometry},
     ApplicationViewport, Dashboard, MobileNavigation,
@@ -897,6 +901,12 @@ impl WindowPublication {
         self.accessibility.invalidate(host);
     }
 
+    fn needs_redraw(&self, native_update: bool) -> bool {
+        self.prepared.get().is_some_and(|frame| {
+            native_update || self.delivered.get() != Some(frame) || self.accessibility.needs_frame()
+        })
+    }
+
     fn publish_home_layout(
         &self,
         ui: &Dashboard,
@@ -907,7 +917,7 @@ impl WindowPublication {
         let input = viewport::HomeLayoutInput {
             geometry,
             text_scale,
-            rtl: ui.get_language() == 4,
+            rtl: ui.get_rtl(),
             running,
         };
         if !input.should_publish(&self.home_layout) {
@@ -945,7 +955,7 @@ fn place_navigation(
         .map(|(pane, _, _)| pane)
         .or(tabletop_dock)
         .unwrap_or(reading);
-    let bounds = physical_to_logical(navigation_pane, scale);
+    let mut bounds = physical_to_logical(navigation_pane, scale);
     let mut pane = bounds;
     let (edge, dock) = match rail {
         Some((_, offset, height)) => {
@@ -974,8 +984,32 @@ fn place_navigation(
             } else {
                 0.0
             };
-            let width = bounds.width.min(500.0);
-            let height = 64.0_f32.min((bounds.height - end_margin) / 3.0);
+            // The portrait capsule keeps its width when its companion appears.
+            let compact = tabletop_dock.is_some()
+                || (surface.panes.len() == 1
+                    && !surface.tabletop
+                    && !surface.book_tracks
+                    && !surface.portrait_split
+                    && bounds.height > bounds.width
+                    && bounds.width >= 320.0);
+            let (width_limit, height_limit) = if compact {
+                (248.0, 52.0_f32)
+            } else {
+                (500.0, 64.0)
+            };
+            let height = height_limit.min((bounds.height - end_margin) / 3.0);
+            // Inset the capsule and its companion together. A narrow pane
+            // spends the gutter before shrinking any of the five tap targets.
+            let min_tabs = if compact {
+                width_limit
+            } else {
+                NAVIGATION_TABS as f32 * NAVIGATION_TAP
+            };
+            let minimum = min_tabs + NAVIGATION_MARGIN + height;
+            let gutter = ((bounds.width - minimum) / 2.0).clamp(0.0, NAVIGATION_MARGIN);
+            bounds.x += gutter;
+            bounds.width -= 2.0 * gutter;
+            let width = bounds.width.min(width_limit);
             pane.height -= height;
             (
                 DockEdge::Bottom,
@@ -988,7 +1022,14 @@ fn place_navigation(
             )
         }
     };
-    if let Err(error) = pages::set_mobile_navigation(ui, edge, bounds, dock, rtl) {
+    // The Android host renders the page and the dock on one Skia surface.
+    let transparency = if surface.allow_blur {
+        Transparency::Allowed
+    } else {
+        Transparency::ReducedOrUnknown
+    };
+    let backing = chrome_backing(BackingOwner::App, BackdropEvidence::Supported, transparency);
+    if let Err(error) = pages::set_mobile_navigation(ui, edge, bounds, dock, rtl, backing) {
         log::warn!("Android mobile navigation geometry rejected: {error:?}");
         return None;
     }
@@ -1051,7 +1092,7 @@ fn apply_window(
             .map(|&pane| physical_to_logical(pane, scale))
             .collect(),
     );
-    let rtl = ui.get_language() == 4;
+    let rtl = ui.get_rtl();
     let Some(pane) = viewport.reading_pane(rtl) else {
         receipts.prepared.set(None);
         clear_window(ui, receipts, physical.height);
@@ -1138,7 +1179,6 @@ fn apply_window(
         locked,
         dark: ui.get_effective_dark(),
     }));
-    ui.window().request_redraw();
     Ok(())
 }
 
@@ -1444,6 +1484,11 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
                     receipts.invalidate(&host);
                 }
                 settings.sync(&ui);
+                // Slint redraws changed visual properties. A native surface update,
+                // frame receipt, or accessibility refresh can also need a draw.
+                if receipts.needs_redraw(native_update) {
+                    ui.window().request_redraw();
+                }
             }
             if let Some(frame) = receipts.rendered.take() {
                 if receipts.prepared.get() == Some(frame) && host.frame_presented(frame).is_ok() {
@@ -1471,9 +1516,21 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
             let back_requested = back_ticket > 0
                 && foreground.get()
                 && host.privacy_ticket().ok() == Some(back_ticket);
-            if back_requested && !ui.invoke_application_back() {
-                if let Err(error) = host.background_from_root(back_ticket) {
-                    log::error!("Android root Back failed: {error}");
+            if back_requested {
+                // Embedded Slint popups sit above the page and own the first Back.
+                let window = WindowInner::from_pub(ui.window());
+                let popup = window
+                    .active_popups()
+                    .iter()
+                    .rev()
+                    .find(|p| !matches!(p.window_kind, WindowKind::ToolTip))
+                    .map(|p| p.popup_id);
+                if let Some(id) = popup {
+                    window.close_popup(id);
+                } else if !ui.invoke_application_back() {
+                    if let Err(error) = host.background_from_root(back_ticket) {
+                        log::error!("Android root Back failed: {error}");
+                    }
                 }
             }
             let accepts_taildrop = !back_requested

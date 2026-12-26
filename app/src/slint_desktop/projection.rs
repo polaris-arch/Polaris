@@ -69,14 +69,16 @@ pub(crate) fn observe_rate(
             generation,
             observed_at_ms,
             measured,
+            active_connections,
             boundary_before,
             clear_history,
-        }) => state.observe_rates_with_discontinuity(
+        }) => state.observe_status_with_discontinuity(
             RateSample {
                 generation,
                 observed_at_ms,
                 measured,
             },
+            active_connections,
             boundary_before,
             clear_history,
         ),

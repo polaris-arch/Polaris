@@ -20,7 +20,7 @@ component WindowButton inherits Rectangle {
     border-radius: SharedDesign.r-sm;
     border-width: keyboard.has-focus ? 2px : 0px;
     border-color: root.ink.flow;
-    background: pointer.has-hover ? (root.close-button ? #bf293c : root.ink.surface-2) : transparent;
+    background: pointer.has-hover ? (root.close-button ? #bf293c : root.ink.surface-3) : transparent;
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.activated(); }
@@ -72,9 +72,9 @@ export component DesktopWindowFrame inherits Rectangle {
             }
             if event.button == PointerEventButton.right {
                 if event.kind == PointerEventKind.down {
-                    root.requested(DesktopWindowAction.system-menu-press, self.x + self.mouse-x, self.y + self.mouse-y);
+                    root.requested(DesktopWindowAction.system-menu-press, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                 } else if event.kind == PointerEventKind.up {
-                    root.requested(DesktopWindowAction.system-menu, self.x + self.mouse-x, self.y + self.mouse-y);
+                    root.requested(DesktopWindowAction.system-menu, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                 }
             }
         }
@@ -88,12 +88,10 @@ export component DesktopWindowFrame inherits Rectangle {
         double-clicked => { root.requested(DesktopWindowAction.toggle-maximized, 0px, 0px); }
     }
     controls := Rectangle {
-        x: root.width - self.width - 9px;
+        x: root.width - self.width - SharedDesign.sp-2;
         y: 3px;
         width: 104px;
         height: 30px;
-        border-radius: SharedDesign.r-sm;
-        background: root.ink.surface;
         HorizontalLayout {
             padding: 2px;
             spacing: 2px;

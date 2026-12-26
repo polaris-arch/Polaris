@@ -59,6 +59,25 @@ pub(super) fn publish(ui: &Dashboard, config: &Value, owner: &AppRuntime) {
             "regionRoutingSub"
         }),
         reverse_explanation: t("backHomeTip"),
+        priority: ModelRc::new(VecModel::from(
+            [
+                "chainCustom",
+                "chainApp",
+                "chainMesh",
+                "chainLan",
+                "chainSmart",
+                "chainDefault",
+            ]
+            .map(t)
+            .to_vec(),
+        )),
+        priority_description: t("routingPriority"),
+        title_help: words(lang, "common", "viewDetails")
+            .replace("{{title}}", t("regionRouting").as_str())
+            .into(),
+        reverse_help: words(lang, "common", "viewDetails")
+            .replace("{{title}}", t("backHome").as_str())
+            .into(),
         choices: ModelRc::new(VecModel::from(
             ALL_REGIONS
                 .iter()

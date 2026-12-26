@@ -172,20 +172,39 @@ pub(super) fn change(
     Ok(changed)
 }
 
-pub(super) fn rows(config: &Value, lang: Lang, state: &State) -> Vec<Row> {
+pub(super) fn rows(config: &Value, lang: Lang, state: &State, mobile: bool) -> Vec<Row> {
     let text = |path: &[&str]| words(lang, path);
+    let dns = |key| text(&["settings", "dns", key]);
     let pool = enabled_pool(config);
     let custom = inventory(config);
     let selected = |id: &str| pool.iter().any(|item| item == id);
-    let mut rows = vec![Row {
-        kind: Kind::Summary,
-        description: text(&["settings", "dns", "raceUpstreamsDesc"]).into(),
-        value: if pool.is_empty() {
-            text(&["settings", "dns", "raceEmptyFallback"]).into()
-        } else {
-            Default::default()
-        },
-        ..Default::default()
+    let mut fallback = Vec::new();
+    let mut rows = vec![if mobile {
+        Row {
+            kind: Kind::Summary,
+            description: dns("raceUpstreamsDesc").into(),
+            value: if pool.is_empty() {
+                dns("raceEmptyFallback").into()
+            } else {
+                Default::default()
+            },
+            ..Default::default()
+        }
+    } else {
+        Row {
+            field: Field::NodeResolverMode,
+            kind: Kind::Summary,
+            title: dns("raceUpstreams").into(),
+            description: dns("raceUpstreamsDesc").into(),
+            value: format!(
+                "{}   \u{2066}{}/{}\u{2069}",
+                dns("tierRace"),
+                encrypted_count(&pool, custom),
+                MAX_TIER1_UPSTREAMS
+            )
+            .into(),
+            ..Default::default()
+        }
     }];
     for (id, label) in SINGLE_NODE_RESOLVERS.into_iter().zip([
         "nodeResolverAli",
@@ -200,6 +219,18 @@ pub(super) fn rows(config: &Value, lang: Lang, state: &State) -> Vec<Row> {
             true,
         );
         row.entry_id = id.into();
+        if let Some(ip) = builtin_upstream(id).and_then(|upstream| upstream.ip) {
+            row.title = if id == "ali" {
+                format!("{} DoH", dns("brandAli")).into()
+            } else {
+                "DNSPod DoH".into()
+            };
+            row.value = ip.into();
+            row.description = dns("builtinTag").into();
+        } else if !mobile {
+            fallback.push(row);
+            continue;
+        }
         rows.push(row);
     }
     for entry in custom {
@@ -211,7 +242,8 @@ pub(super) fn rows(config: &Value, lang: Lang, state: &State) -> Vec<Row> {
             .iter()
             .find(|draft| draft.field == Field::NodeResolverEdit && draft.entry_id == id)
             .map_or(spec, |draft| draft.value.as_str());
-        rows.push(Row {
+        let upstream = (!builtin_shadow).then(|| parse(id, spec)).flatten();
+        let row = Row {
             field: Field::NodeResolverEdit,
             kind: Kind::Resolver,
             entry_id: id.into(),
@@ -219,10 +251,15 @@ pub(super) fn rows(config: &Value, lang: Lang, state: &State) -> Vec<Row> {
             value: value.into(),
             enabled: true,
             checked: !builtin_shadow && selected(id),
-            selection_enabled: !builtin_shadow && (selected(id) || parse(id, spec).is_some()),
+            selection_enabled: !builtin_shadow && (selected(id) || upstream.is_some()),
             remove_label: text(&["common", "delete"]).into(),
             ..Default::default()
-        });
+        };
+        if !mobile && upstream.is_some_and(|upstream| upstream.tier == 2) {
+            fallback.push(row);
+        } else {
+            rows.push(row);
+        }
     }
     for id in pool.iter().filter(|id| {
         builtin_upstream(id).is_none()
@@ -248,6 +285,22 @@ pub(super) fn rows(config: &Value, lang: Lang, state: &State) -> Vec<Row> {
         true,
         state,
     ));
+    if !mobile {
+        rows.push(Row {
+            field: Field::NodeResolverMode,
+            kind: Kind::Summary,
+            value: format!("{}   ·   {}", dns("tierFallback"), dns("noQuotaTag")).into(),
+            ..Default::default()
+        });
+        rows.extend(fallback);
+        if pool.is_empty() {
+            rows.push(Row {
+                kind: Kind::Summary,
+                description: dns("raceEmptyFallback").into(),
+                ..Default::default()
+            });
+        }
+    }
     rows
 }
 

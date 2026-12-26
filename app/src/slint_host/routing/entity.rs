@@ -470,7 +470,13 @@ fn network_draft(config: &Value, id: &str, lang: Lang) -> Result<Draft, &'static
     let existing = existing(config, super::NETWORK_PROFILES, "id", id)?;
     let name = existing.map_or("", |profile| text(&profile["name"]));
     let enabled = existing.is_none_or(|profile| profile["enabled"].as_bool() != Some(false));
-    let ssids = existing.map_or_else(String::new, |profile| list_text(&profile["match"]["ssids"]));
+    let wifi_names = existing
+        .and_then(|profile| profile["match"]["ssids"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(SharedString::from)
+        .collect::<Vec<_>>();
     let references = ["route", "dns"]
         .into_iter()
         .filter_map(|plane| configured_rules_in_order(config, plane))
@@ -488,7 +494,11 @@ fn network_draft(config: &Value, id: &str, lang: Lang) -> Result<Draft, &'static
         .into(),
         fields: vec![
             field("name", text(&labels["name"]), name),
-            lines("ssids", text(&labels["ssids"]), ssids),
+            RoutingEntityField {
+                kind: RoutingFieldKind::WifiNames,
+                wifi_names: ModelRc::new(VecModel::from(wifi_names)),
+                ..field("ssids", text(&labels["ssids"]), "")
+            },
             toggle("enabled", text(&labels["enabled"]), enabled),
         ],
         delete_allowed: true,
@@ -515,9 +525,9 @@ fn apply_network(
         return Err("ROUTING_NAME_REQUIRED");
     }
     let ssids: Vec<_> = fields
-        .get("ssids")
-        .lines()
-        .filter(|ssid| !ssid.is_empty())
+        .0
+        .iter()
+        .filter_map(|(key, value)| (key == "ssids" && !value.is_empty()).then_some(value.as_str()))
         .collect();
     if ssids.is_empty()
         || ssids.iter().any(|ssid| !is_valid_wifi_ssid(ssid))

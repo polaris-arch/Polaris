@@ -1,4 +1,4 @@
-import { LineEdit } from "std-widgets.slint";
+import { SearchField } from "../design-system/controls.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { CompactTopology } from "topology/topology.slint";
 import { StudyHost, StudyLabels, StudyPhase } from "topology/types.slint";
@@ -196,7 +196,8 @@ export component HomeConnectionFlow inherits Rectangle {
             font-size: 10.5px;
             vertical-alignment: center;
         }
-        LineEdit {
+        SearchField {
+            ink: root.ink; rtl: root.rtl;
             width: 240px;
             text: root.query;
             placeholder-text: root.labels.search;

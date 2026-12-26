@@ -128,6 +128,7 @@ pub(super) struct Viewport {
     pub surface: (u32, u32),
     pub text_scale: f32,
     pub dark: bool,
+    pub allow_blur: bool,
     pub portrait_side: i32,
     pub tabletop: bool,
     tabletop_hinge: Option<Rect>,
@@ -154,7 +155,7 @@ impl Viewport {
             || !(-1..=1).contains(&wire[7])
             || !text_scale.is_finite()
             || text_scale <= 0.0
-            || !(0..=15).contains(&wire[9])
+            || !(0..=31).contains(&wire[9])
             || count != regions.len() / 5
             || regions.len() % 5 != 0
         {
@@ -194,6 +195,7 @@ impl Viewport {
             surface,
             text_scale,
             dark: wire[9] & 1 != 0,
+            allow_blur: wire[9] & 16 != 0,
             portrait_side: wire[7],
             tabletop,
             tabletop_hinge,
@@ -418,15 +420,17 @@ mod tests {
     #[test]
     fn portrait_split_survives_a_landscape_shaped_ime_surface() {
         let mut values = wire(410, &[]);
-        values[9] = 8;
+        values[9] = 8 | 16;
         let split = Viewport::read(&values, (800, 600)).unwrap();
         assert!(split.portrait_split);
+        assert!(split.allow_blur);
         assert!(!split.keyboard_visible);
 
         values[2] = 430;
         values[9] = 8 | 4;
         let ime = Viewport::read(&values, (800, 430)).unwrap();
         assert!(ime.portrait_split);
+        assert!(!ime.allow_blur);
         assert!(ime.keyboard_visible);
         assert_eq!(ime.reading_pane(false).unwrap().bottom, 410);
 

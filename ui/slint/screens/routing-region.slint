@@ -1,6 +1,6 @@
 import { Action, SavedSwitch } from "application-pages.slint";
 import { SharedDesign } from "../design-system/tokens.slint";
-import { SurfaceCard } from "../design-system/surface-card.slint";
+import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 
 export struct RegionRoutingModel {
     available: bool,
@@ -14,6 +14,86 @@ export struct RegionRoutingModel {
     reverse-explanation: string,
     choices: [string],
     choice-labels: [string],
+    priority: [string],
+    priority-description: string,
+    title-help: string,
+    reverse-help: string,
+}
+
+export component RegionHelp inherits Action {
+    width: root.height;
+    height: max(28px, 22px * root.text-scale);
+    background: transparent;
+    border-width: root.has-keyboard-focus ? 1px : 0px;
+    Rectangle {
+        width: 13px * root.text-scale;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-color: root.ink.fg-dim;
+        border-width: 1px;
+        Text {
+            text: "i";
+            color: root.ink.fg-dim;
+            font-size: 9px * root.text-scale;
+            font-weight: 700;
+            accessible-role: none;
+        }
+    }
+}
+
+export component RoutingPriorityFlow inherits SurfaceCard {
+    in property <[string]> steps;
+    in property <string> description;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    private property <bool> compact: root.home-card-style == HomeCardStyle.mobile;
+    background: transparent;
+    border-radius: SharedDesign.r-sm;
+    height: chain.preferred-height;
+    accessible-role: groupbox;
+    accessible-label: root.description;
+    chain := FlexboxLayout {
+        x: 0px; y: 0px; width: parent.width;
+        padding: root.compact ? 4px : SharedDesign.sp-2;
+        padding-left: root.compact ? 2px : self.padding;
+        padding-right: self.padding-left;
+        spacing: root.compact ? 2px : 4px;
+        cross-axis-alignment: center;
+        cross-axis-line-alignment: start;
+        flex-direction: root.rtl ? row-reverse : row;
+        for item[index] in root.steps: FlexboxLayout {
+            spacing: root.compact ? 1px : 4px;
+            flex-direction: root.rtl ? row-reverse : row;
+            flex-wrap: no-wrap;
+            cross-axis-alignment: center;
+            Rectangle {
+                height: caption.preferred-height + (root.compact ? 8px : 10px);
+                width: min(caption.preferred-width + (root.compact ? 18px : 20px),
+                    max(1px, chain.width - 2 * chain.padding-left -
+                        (index < root.steps.length - 1 ? 18px * root.text-scale : 0px)));
+                border-radius: root.compact ? self.height / 2 : SharedDesign.r-sm;
+                border-width: 1px;
+                border-color: root.ink.flow.mix(root.ink.line, 0.25);
+                background: index == 0 ? root.ink.flow-weak : root.ink.surface-2;
+                caption := Text {
+                    x: root.compact ? 9px : 10px;
+                    width: max(1px, parent.width - 2 * self.x);
+                    text: item;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    font-size: (root.compact ? 11px : 12px) * root.text-scale;
+                    font-weight: 600;
+                    color: index == 0 ? root.ink.flow : root.ink.fg-dim;
+                }
+            }
+            if index < root.steps.length - 1: Text {
+                text: root.rtl ? "‹" : "›";
+                font-size: 12px * root.text-scale;
+                color: root.ink.fg-dim;
+                accessible-role: none;
+            }
+        }
+    }
 }
 
 export component RegionRoutingCard inherits SurfaceCard {
@@ -22,74 +102,144 @@ export component RegionRoutingCard inherits SurfaceCard {
     in property <bool> rtl;
     in property <float> text-scale: 1;
     callback requested(string, string);
+    private property <bool> show-help;
+    private property <bool> show-reverse-help;
+    changed model => {
+        if !root.model.enabled { root.show-reverse-help = false; }
+    }
     height: contents.preferred-height;
 
     contents := VerticalLayout {
-        padding: SharedDesign.sp-3;
+        padding: SharedDesign.sp-4;
         spacing: SharedDesign.sp-2;
-        HorizontalLayout {
+        FlexboxLayout {
+            alignment: space-between;
+            cross-axis-alignment: center;
+            flex-direction: root.rtl ? row-reverse : row;
+            flex-wrap: no-wrap;
             spacing: SharedDesign.sp-2;
-            if root.rtl: SavedSwitch {
-                text: ""; accessible-label: root.model.title;
-                saved: root.model.enabled; enabled: !root.busy;
-                requested(value) => { root.requested("enabled", value ? "true" : "false"); }
+            FlexboxLayout {
+                flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                cross-axis-alignment: center;
+                spacing: 4px;
+                Text {
+                    text: root.model.title; color: root.ink.fg; font-weight: 700;
+                    font-size: 14px * root.text-scale; wrap: word-wrap;
+                    horizontal-alignment: root.rtl ? right : left;
+                }
+                RegionHelp {
+                    ink: root.ink; text-scale: root.text-scale;
+                    accessible-label: root.model.title-help;
+                    accessible-description: root.model.explanation;
+                    accessible-expanded: root.show-help;
+                    handle-escape: root.show-help;
+                    escape-requested => { root.show-help = false; }
+                    activated => { root.show-help = !root.show-help; }
+                }
             }
-            Text {
-                text: root.model.title; color: root.ink.fg; font-weight: 600;
-                font-size: 14px * root.text-scale; horizontal-stretch: 1; wrap: word-wrap;
-                horizontal-alignment: root.rtl ? right : left;
-                vertical-alignment: center;
-            }
-            if !root.rtl: SavedSwitch {
-                text: ""; accessible-label: root.model.title;
+            SavedSwitch {
+                ink: root.ink; rtl: root.rtl;
+                accessible-label: root.model.title;
                 saved: root.model.enabled; enabled: !root.busy;
                 requested(value) => { root.requested("enabled", value ? "true" : "false"); }
             }
         }
-        if root.model.enabled: Text {
-            text: root.model.explanation; color: root.ink.fg-dim;
-            font-size: 13px * root.text-scale; wrap: word-wrap;
+        if root.model.priority.length > 0: RoutingPriorityFlow {
+            steps: root.model.priority;
+            description: root.model.priority-description;
+            ink: root.ink;
+            home-card-style: root.home-card-style;
+            rtl: root.rtl;
+            text-scale: root.text-scale;
+        }
+        if root.show-help: Text {
+            text: root.model.explanation + "\n\n" + root.model.priority-description;
+            color: root.ink.fg-dim;
+            font-size: 13px * root.text-scale;
+            wrap: word-wrap;
             horizontal-alignment: root.rtl ? right : left;
         }
         if root.model.enabled: Text {
             text: root.model.location-label; color: root.ink.fg;
             font-size: 13px * root.text-scale;
+            font-weight: 600;
             horizontal-alignment: root.rtl ? right : left;
         }
-        if root.model.enabled: HorizontalLayout {
-            spacing: SharedDesign.sp-2;
-            for i in root.model.choices.length: Action {
-                property <int> index: root.rtl ? root.model.choices.length - i - 1 : i;
-                property <string> id: root.model.choices[self.index];
-                label: root.model.choice-labels[self.index];
-                ink: root.ink; enabled: !root.busy; primary: self.id == root.model.region;
-                elide: true; text-scale: root.text-scale;
-                accessible-role: radio-button;
-                accessible-checkable: true;
-                accessible-checked: self.primary;
-                activated => { root.requested("region", self.id); }
+        if root.model.enabled: FlexboxLayout {
+            alignment: space-between;
+            flex-direction: root.home-card-style == mobile ? column : root.rtl ? row-reverse : row;
+            cross-axis-alignment: root.home-card-style == mobile ? stretch : center;
+            spacing: SharedDesign.sp-3;
+            SurfaceCard {
+                preferred-width: choices.preferred-width;
+                min-width: 0px;
+                cross-axis-self-alignment: root.home-card-style != mobile ? auto : root.rtl ? end : start;
+                height: choices.preferred-height;
+                border-radius: SharedDesign.r-sm;
+                ink: root.ink;
+                accessible-role: groupbox;
+                accessible-label: root.model.location-label;
+                choices := HorizontalLayout {
+                    padding: 3px;
+                    spacing: 2px;
+                    for i in root.model.choices.length: Action {
+                        property <int> index: root.rtl ? root.model.choices.length - i - 1 : i;
+                        property <string> id: root.model.choices[self.index];
+                        label: root.model.choice-labels[self.index];
+                        ink: root.ink; enabled: !root.busy; primary: self.id == root.model.region;
+                        as-tab: root.home-card-style == mobile;
+                        elide: true; text-scale: root.text-scale;
+                        border-width: self.has-keyboard-focus ? 1px : 0px;
+                        background: self.primary && !self.as-tab ? root.ink.flow-weak : transparent;
+                        preferred-width: self.label-preferred-width;
+                        accessible-role: radio-button;
+                        accessible-checkable: true;
+                        accessible-checked: self.primary;
+                        activated => { root.requested("region", self.id); }
+                    }
+                }
+            }
+            FlexboxLayout {
+                flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                alignment: root.home-card-style == mobile ? stretch : end;
+                cross-axis-alignment: center;
+                spacing: SharedDesign.sp-2;
+                Text {
+                    text: root.model.reverse-label; color: root.ink.fg;
+                    font-size: 13px * root.text-scale; font-weight: 600; wrap: word-wrap;
+                    horizontal-alignment: root.rtl ? right : left;
+                    vertical-alignment: center;
+                    layout-order: root.home-card-style == mobile ? -2 : 0;
+                }
+                if root.home-card-style == mobile: Rectangle { horizontal-stretch: 1; }
+
+                SavedSwitch {
+                    ink: root.ink; rtl: root.rtl;
+                    accessible-label: root.model.reverse-label;
+                    accessible-description: root.model.reverse-explanation;
+                    horizontal-stretch: 0;
+                    layout-order: root.home-card-style == mobile ? 2 : 0;
+                    saved: root.model.reverse; enabled: !root.busy;
+                    requested(value) => { root.requested("reverse", value ? "true" : "false"); }
+                }
+                RegionHelp {
+                    ink: root.ink; text-scale: root.text-scale;
+                    accessible-label: root.model.reverse-help;
+                    accessible-description: root.model.reverse-explanation;
+                    accessible-expanded: root.show-reverse-help;
+                    layout-order: root.home-card-style == mobile ? -1 : 0;
+                    handle-escape: root.show-reverse-help;
+                    escape-requested => { root.show-reverse-help = false; }
+                    activated => { root.show-reverse-help = !root.show-reverse-help; }
+                }
             }
         }
-        if root.model.enabled: HorizontalLayout {
-            spacing: SharedDesign.sp-2;
-            if root.rtl: SavedSwitch {
-                text: ""; accessible-label: root.model.reverse-label;
-                accessible-description: root.model.reverse-explanation;
-                saved: root.model.reverse; enabled: !root.busy;
-                requested(value) => { root.requested("reverse", value ? "true" : "false"); }
-            }
-            Text {
-                text: root.model.reverse-label; color: root.ink.fg;
-                font-size: 13px * root.text-scale; horizontal-stretch: 1; wrap: word-wrap;
-                horizontal-alignment: root.rtl ? right : left;
-                vertical-alignment: center;
-            }
-            if !root.rtl: SavedSwitch {
-                text: ""; accessible-label: root.model.reverse-label;
-                accessible-description: root.model.reverse-explanation;
-                saved: root.model.reverse; enabled: !root.busy;
-                requested(value) => { root.requested("reverse", value ? "true" : "false"); }
-            }
+        if root.model.enabled && root.show-reverse-help: Text {
+            text: root.model.reverse-explanation; color: root.ink.fg-dim;
+            font-size: 13px * root.text-scale; wrap: word-wrap;
+            horizontal-alignment: root.rtl ? right : left;
         }
     }
 }
@@ -110,8 +260,22 @@ export struct TrafficModeModel {
     staged-revision: string,
 }
 
+component ModeSettingsButton inherits Action {
+    in property <string> hint;
+    accessible-label: root.hint;
+    width: 26px;
+    height: self.width;
+    Image {
+        source: @image-url("../design-system/mobile-glyphs/general.svg");
+        width: 15px; height: self.width;
+        colorize: root.ink.fg-dim;
+    }
+    Tooltip { Text { text: root.hint; } }
+}
+
 export component TrafficModeSelector inherits SurfaceCard {
     in property <TrafficModeModel> model;
+    in property <bool> stacked;
     in property <bool> controls-visible: true;
     in property <bool> busy;
     in property <bool> rtl;
@@ -122,18 +286,23 @@ export component TrafficModeSelector inherits SurfaceCard {
     private property <bool> details-open;
     in property <[string]> modes: ["smart", "global", "direct"];
 
+    private property <bool> grouped: root.home-card-style == desktop;
     height: content.preferred-height;
+    background: root.grouped ? transparent : root.ink.material-card;
+    border-width: root.grouped ? 0px : 1px;
+    drop-shadow-color: root.grouped ? transparent : root.ink.material-card-shadow;
+    inner-shadow-color: root.grouped ? transparent : root.ink.material-card-rim;
     accessible-role: groupbox;
     accessible-label: root.model.title;
     content := VerticalLayout {
-        padding: SharedDesign.sp-3;
+        padding: root.grouped || root.stacked ? 0px : SharedDesign.sp-3;
         spacing: SharedDesign.sp-2;
         HorizontalLayout {
             spacing: SharedDesign.sp-2;
-            if root.rtl && root.settings-label != "": Action {
-                label: root.settings-label;
-                preferred-width: self.label-preferred-width;
-                ink: root.ink; text-scale: root.text-scale; elide: true;
+            alignment: root.rtl ? end : start;
+            if root.rtl && root.settings-label != "": ModeSettingsButton {
+                hint: root.settings-label;
+                ink: root.ink;
                 activated => { root.open-settings(); }
             }
             if root.rtl && root.model.reverse-badge != "": Action {
@@ -145,7 +314,7 @@ export component TrafficModeSelector inherits SurfaceCard {
             }
             Text {
                 text: root.model.title; color: root.ink.fg; font-weight: 600;
-                font-size: 14px * root.text-scale; horizontal-stretch: 1; wrap: word-wrap;
+                font-size: 13px * root.text-scale; horizontal-stretch: root.grouped ? 0 : 1; wrap: word-wrap;
                 horizontal-alignment: root.rtl ? right : left;
                 vertical-alignment: center;
             }
@@ -156,10 +325,9 @@ export component TrafficModeSelector inherits SurfaceCard {
                 ink: root.ink; text-scale: root.text-scale;
                 activated => { root.details-open = !root.details-open; }
             }
-            if !root.rtl && root.settings-label != "": Action {
-                label: root.settings-label;
-                preferred-width: self.label-preferred-width;
-                ink: root.ink; text-scale: root.text-scale; elide: true;
+            if !root.rtl && root.settings-label != "": ModeSettingsButton {
+                hint: root.settings-label;
+                ink: root.ink;
                 activated => { root.open-settings(); }
             }
         }
@@ -168,18 +336,32 @@ export component TrafficModeSelector inherits SurfaceCard {
             font-size: 13px * root.text-scale; wrap: word-wrap;
             horizontal-alignment: root.rtl ? right : left;
         }
-        if root.controls-visible: HorizontalLayout {
-            spacing: SharedDesign.sp-2;
-            for i in root.model.labels.length: Action {
-                property <int> index: root.rtl ? root.model.labels.length - i - 1 : i;
-                property <string> value: root.modes[self.index];
-                label: root.model.labels[self.index];
-                ink: root.ink; enabled: !root.busy; primary: root.model.mode == self.value;
-                elide: true; text-scale: root.text-scale;
-                accessible-role: radio-button;
-                accessible-checkable: true;
-                accessible-checked: self.primary;
-                activated => { root.requested(self.value); }
+        if root.controls-visible: Rectangle {
+            height: max(38px, tabs.preferred-height + 4px);
+            border-radius: SharedDesign.r-sm;
+            border-color: root.ink.line;
+            border-width: root.grouped ? 1px : 0px;
+            tabs := FlexboxLayout {
+                flex-direction: root.stacked ? column : row;
+                flex-wrap: no-wrap;
+                alignment: stretch;
+                cross-axis-alignment: stretch;
+                padding: root.grouped ? 2px : 0px;
+                spacing: root.grouped ? 0px : SharedDesign.sp-2;
+                for i in root.model.labels.length: Action {
+                    as-tab: root.grouped;
+                    min-height: root.stacked ? 44px : 32px;
+                    horizontal-stretch: 1;
+                    property <int> index: root.rtl && !root.stacked ? root.model.labels.length - i - 1 : i;
+                    property <string> value: root.modes[self.index];
+                    label: root.model.labels[self.index];
+                    ink: root.ink; enabled: !root.busy; primary: root.model.mode == self.value;
+                    elide: true; text-scale: root.text-scale;
+                    accessible-role: radio-button;
+                    accessible-checkable: true;
+                    accessible-checked: self.primary;
+                    activated => { root.requested(self.value); }
+                }
             }
         }
     }

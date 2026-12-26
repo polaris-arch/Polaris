@@ -70,6 +70,8 @@ pub(super) struct NodeEditor {
     interfaces: Option<oneshot::Receiver<Vec<system::NetworkInterfaceInfo>>>,
     language: Option<Lang>,
     identity_entry: identity::IdentityEntry,
+    #[cfg(desktop)]
+    desktop_add_context: Option<(Lang, bool)>,
 }
 
 struct CustomProbeRequest {
@@ -209,6 +211,17 @@ fn button(lang: Lang, action: Action, text: Key, primary: bool) -> Button {
         primary,
         ..Default::default()
     }
+}
+
+fn add_entries(has_subscriptions: bool) -> impl Iterator<Item = (Action, Key, bool)> {
+    [
+        (Action::Create, "nodes.manualAdd", true),
+        (Action::Mesh, "nodes.meshAddAccess", false),
+        (Action::ImportNodes, "nodes.manualImport", false),
+        (Action::AddSubscription, "nodes.addSubscription", false),
+    ]
+    .into_iter()
+    .filter(move |(action, _, _)| *action != Action::AddSubscription || has_subscriptions)
 }
 
 fn read_at<T>(
@@ -370,6 +383,18 @@ impl NodeEditor {
         let state = runtime(owner);
         let lang = i18n::runtime_lang(Some(&state));
         self.publish_batch(ui, &state, lang);
+        #[cfg(desktop)]
+        {
+            let has_subscriptions = ui.get_subscription_editor_available();
+            let context = Some((lang, has_subscriptions));
+            if self.desktop_add_context != context {
+                self.desktop_add_context = context;
+                let actions = add_entries(has_subscriptions)
+                    .map(|(action, text, primary)| button(lang, action, text, primary))
+                    .collect::<Vec<_>>();
+                ui.set_node_desktop_add_actions(ModelRc::new(VecModel::from(actions)));
+            }
+        }
         if !matches!(self.page, Some(Screen::Identity(_))) {
             self.identity_entry.refresh(ui, owner, executor, lang);
         }
@@ -770,6 +795,18 @@ impl NodeEditor {
                 }
             }
         }
+        // The desktop submenu is presentation only. Enter the same Add state
+        // just for dispatch, after all the usual owner and privacy checks.
+        let desktop_add = cfg!(desktop)
+            && intent.key == "desktop-add-menu"
+            && self.page.is_none()
+            && self.batch.is_none()
+            && add_entries(ui.get_subscription_editor_available())
+                .any(|(offered, _, _)| action == offered);
+        if desktop_add {
+            self.revision = state.config().saved_revision();
+            self.page = Some(Screen::Add);
+        }
         if action == Action::Mesh && matches!(self.page, Some(Screen::Add)) {
             self.clear(ui);
             return Some(PageIntent::Mesh(MeshIntent {
@@ -805,7 +842,10 @@ impl NodeEditor {
             match self.apply(owner, executor, lang, displayed, intent) {
                 Ok(false) => return None,
                 Ok(true) => {}
-                Err(error) if self.page.is_none() => {
+                Err(error) if self.page.is_none() || desktop_add => {
+                    if desktop_add {
+                        self.clear(ui);
+                    }
                     ui.set_action_feedback(label(lang, error).into());
                     return None;
                 }
@@ -1263,11 +1303,10 @@ impl NodeEditor {
             match page {
                 Screen::Add => {
                     model.heading = tr("nodes.add");
-                    add(Action::Create, "nodes.manualAdd", true);
-                    add(Action::Mesh, "nodes.meshAddAccess", false);
-                    add(Action::ImportNodes, "nodes.manualImport", false);
-                    if ui.get_subscription_editor_available() {
-                        add(Action::AddSubscription, "nodes.addSubscription", false);
+                    for (action, name, primary) in
+                        add_entries(ui.get_subscription_editor_available())
+                    {
+                        add(action, name, primary);
                     }
                 }
                 Screen::Menu(node) => {

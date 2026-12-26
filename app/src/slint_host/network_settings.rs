@@ -1868,12 +1868,12 @@ pub(super) fn dns_protection_copy(lang: Lang) -> DnsProtectionModel {
     let title = dns("systemRules");
     let custom_title = words(lang, &["rules", "chainCustom"]);
     let arrow = if lang == Lang::Fa { " ← " } else { " → " };
-    let chain = [
+    let priority_steps = [
         dns("systemStage"),
         custom_title,
         words(lang, &["rules", "chainDefault"]),
     ]
-    .join(arrow);
+    .map(Into::into);
     let summary = dns("systemRuleSummary");
     let details = [
         ("systemRuleNodeTitle", "systemRuleNodeAction"),
@@ -1888,7 +1888,8 @@ pub(super) fn dns_protection_copy(lang: Lang) -> DnsProtectionModel {
     });
     DnsProtectionModel {
         title: title.into(),
-        priority: format!("{} · {chain}", dns("priority")).into(),
+        priority: dns("priority").into(),
+        priority_steps: ModelRc::new(VecModel::from(Vec::from(priority_steps))),
         custom_title: custom_title.into(),
         help_label: words(lang, &["common", "viewDetails"])
             .replace("{{title}}", title)
@@ -1954,7 +1955,8 @@ fn project(
     displaced_resolvers: &[String],
 ) -> NetworkSettingsModel {
     let text = |path: &[&str]| words(lang, path);
-    let tun = effective_mode(view, platform).is_tun();
+    let mode = effective_mode(view, platform);
+    let tun = mode.is_tun();
     let mobile = matches!(platform, Platform::Android | Platform::Ios);
     let dns_policy = dns_v2(view);
     let dns_rules_label = text(&["rules", "dnsWorkspace", "rulesTab"]);
@@ -2017,19 +2019,18 @@ fn project(
     let ipv6 = view["enableIPv6"].as_bool() == Some(true);
     let warn_ipv6 = tun && ipv6 && !fake_ip(view);
     let mut tun_rows = vec![
-        input_row(
-            Field::Mtu,
-            Kind::Text,
-            "MTU",
-            if tun {
-                text(&["settings", "tun", "mtuDesc"])
-            } else {
-                requires_tun
-            },
-            mtu,
-            true,
-            state,
-        ),
+        Row {
+            notice: requires_tun.into(),
+            ..input_row(
+                Field::Mtu,
+                Kind::Text,
+                "MTU",
+                text(&["settings", "tun", "mtuDesc"]),
+                mtu,
+                true,
+                state,
+            )
+        },
         Row {
             notice: requires_tun.into(),
             ineffective: !tun,
@@ -2041,18 +2042,17 @@ fn project(
                 true,
             )
         },
-        choice_row(
-            Field::Nat,
-            text(&["settings", "tun", "natType"]),
-            if tun {
-                text(&["settings", "tun", "natTypeDesc"])
-            } else {
-                requires_tun
-            },
-            nat,
-            &nat_labels,
-            true,
-        ),
+        Row {
+            notice: requires_tun.into(),
+            ..choice_row(
+                Field::Nat,
+                text(&["settings", "tun", "natType"]),
+                text(&["settings", "tun", "natTypeDesc"]),
+                nat,
+                &nat_labels,
+                true,
+            )
+        },
         Row {
             notice: if warn_ipv6 {
                 text(&["settings", "network", "ipv6NodeFakeIpHint"]).into()
@@ -2118,20 +2118,24 @@ fn project(
     let preview_explains_linux = state.tun_preview.explains_linux();
     #[cfg(not(desktop))]
     let preview_explains_linux = false;
-    tun_rows.push(list_row(
-        Field::Inbound,
-        text(&["settings", "tun", "inboundExcludeFold"]),
-        if platform == Platform::Linux && !preview_explains_linux {
+    let inbound = Row {
+        notice: if platform == Platform::Linux && !preview_explains_linux {
             text(&["settings", "tun", "inboundLinuxNote"])
-        } else if !tun {
-            requires_tun
         } else {
-            text(&["settings", "tun", "inboundExcludeHint"])
-        },
-        array_text(&view["tunConfig"]["inboundExcludeCidrs"]),
-        true,
-        state,
-    ));
+            requires_tun
+        }
+        .into(),
+        ..list_row(
+            Field::Inbound,
+            text(&["settings", "tun", "inboundExcludeFold"]),
+            text(&["settings", "tun", "inboundExcludeHint"]),
+            array_text(&view["tunConfig"]["inboundExcludeCidrs"]),
+            true,
+            state,
+        )
+    };
+    let tun_options_end = tun_rows.len();
+    tun_rows.push(inbound);
 
     if tun && matches!(platform, Platform::Linux | Platform::Mac) {
         tun_rows.push(Row {
@@ -2234,10 +2238,11 @@ fn project(
                 true,
             )
         };
-        dns_rows.insert(0, system_dns);
-    }
-    if mobile {
-        dns_rows.extend(fake_ip_filter_rows(view, lang, state));
+        if mobile {
+            dns_rows.insert(0, system_dns);
+        } else {
+            dns_rows.push(system_dns);
+        }
     }
     legacy_dns::append_rows(&mut dns_rows, view, lang, state);
     dns_rows.push(toggle_row(
@@ -2247,17 +2252,20 @@ fn project(
         view["dnsConfig"]["optimisticCache"].as_bool() == Some(true),
         true,
     ));
-    dns_rows.push(input_row(
-        Field::DnsTimeout,
-        Kind::Text,
-        text(&["settings", "advanced", "dnsTimeout"]),
-        text(&["settings", "advanced", "dnsTimeoutDesc"]),
-        view["dnsConfig"]["dnsTimeoutMs"]
-            .as_f64()
-            .map_or_else(String::new, |timeout| timeout.to_string()),
-        true,
-        state,
-    ));
+    dns_rows.push(Row {
+        placeholder: text(&["common", "default"]).into(),
+        ..input_row(
+            Field::DnsTimeout,
+            Kind::Text,
+            text(&["settings", "advanced", "dnsTimeout"]),
+            text(&["settings", "advanced", "dnsTimeoutDesc"]),
+            view["dnsConfig"]["dnsTimeoutMs"]
+                .as_f64()
+                .map_or_else(String::new, |timeout| timeout.to_string()),
+            true,
+            state,
+        )
+    });
     let race = node_resolver_race(view);
     let mut resolver_rows = vec![choice_row(
         Field::NodeResolverMode,
@@ -2285,7 +2293,7 @@ fn project(
         ));
     }
     if race {
-        resolver_rows.extend(node_resolvers::rows(view, lang, state));
+        resolver_rows.extend(node_resolvers::rows(view, lang, state, mobile));
     }
     let doh = view["blockBrowserDoh"].as_bool() == Some(true);
     let mut browser_rows = vec![toggle_row(
@@ -2370,7 +2378,8 @@ fn project(
             ..Default::default()
         });
     }
-    let mut groups = vec![
+    let tun_details = (!mobile).then(|| tun_rows.split_off(tun_options_end));
+    let [interfaces_group, network_group, advanced_group, tun_group, dns_group, node_resolver_group, browser_doh_group, bypass_group] = [
         state.interfaces.group(lang, view),
         group(
             text(&["settings", "nav", "network"]),
@@ -2435,14 +2444,18 @@ fn project(
             ],
         ),
         NetworkSettingGroup {
-            show_mesh_evidence: true,
+            show_mesh_evidence: mobile,
             ..group_in(
                 Section::Tun,
                 text(&["settings", "tun", "takeoverBlock"]),
                 tun_rows,
             )
         },
-        group_in(Section::Dns, "DNS", dns_rows),
+        group_in(
+            Section::Dns,
+            text(&["settings", "dns", "resolverBlock"]),
+            dns_rows,
+        ),
         group_in(
             Section::Dns,
             text(&["settings", "dns", "nodeResolverBlock"]),
@@ -2481,49 +2494,66 @@ fn project(
             )
         },
     ];
+    let mut groups = vec![interfaces_group];
+    if !mobile {
+        groups.push(group(
+            text(&["settings", "advanced", "localPort"]),
+            vec![
+                input_row(
+                    Field::MixedPort,
+                    Kind::Text,
+                    text(&["settings", "network", "mixedPort"]),
+                    "",
+                    saved_proxy_port(view).to_string(),
+                    true,
+                    state,
+                ),
+                toggle_row(
+                    Field::AllowLan,
+                    text(&["settings", "network", "allowLan"]),
+                    "",
+                    view["allowLan"].as_bool() == Some(true),
+                    true,
+                ),
+            ],
+        ));
+    }
+    groups.extend([tun_group, bypass_group]);
+    if let Some(mut details) = tun_details {
+        let advanced = details.split_off(1);
+        groups.push(group_in(Section::Tun, "", details));
+        groups.push(NetworkSettingGroup {
+            show_mesh_evidence: true,
+            ..group_in(Section::Tun, "", advanced)
+        });
+    }
     #[cfg(desktop)]
     if !mobile {
-        groups.insert(
-            2,
-            NetworkSettingGroup {
-                section: Section::Tun,
-                ..state.tunnel_conflicts.group(lang)
-            },
-        );
-        groups.insert(
-            2,
+        groups.extend([
             NetworkSettingGroup {
                 section: Section::Tun,
                 ..state.tun_preview.group(lang)
             },
-        );
+            NetworkSettingGroup {
+                section: Section::Tun,
+                ..state.tunnel_conflicts.group(lang)
+            },
+        ]);
     }
-    if !mobile {
-        groups.insert(
-            1,
-            group(
-                text(&["settings", "advanced", "localPort"]),
-                vec![
-                    input_row(
-                        Field::MixedPort,
-                        Kind::Text,
-                        text(&["settings", "network", "mixedPort"]),
-                        "",
-                        saved_proxy_port(view).to_string(),
-                        true,
-                        state,
-                    ),
-                    toggle_row(
-                        Field::AllowLan,
-                        text(&["settings", "network", "allowLan"]),
-                        "",
-                        view["allowLan"].as_bool() == Some(true),
-                        true,
-                    ),
-                ],
-            ),
-        );
+    groups.extend([
+        network_group,
+        advanced_group,
+        dns_group,
+        node_resolver_group,
+    ]);
+    if mobile {
+        groups.push(group_in(
+            Section::Dns,
+            text(&["settings", "advanced", "fakeIpFilter"]),
+            fake_ip_filter_rows(view, lang, state).collect(),
+        ));
     }
+    groups.push(browser_doh_group);
     groups.push(speed_preferences::group(lang, view, platform, state));
     let dashboard_enabled = !mobile && view["singboxDashboard"].as_bool() == Some(true);
     if !mobile {
@@ -2572,6 +2602,21 @@ fn project(
         ));
     }
     let mut data = project_feedback(lang, platform, state, &groups);
+    if !mobile {
+        let name = match mode {
+            ProxyModeType::Tun => "TUN",
+            ProxyModeType::SystemProxy => text(&["settings", "tun", "interceptSystemProxy"]),
+            ProxyModeType::Manual => text(&["settings", "tun", "interceptManual"]),
+        };
+        data.takeover = Row {
+            kind: Kind::Summary,
+            title: text(&["settings", "tun", "currentIntercept"])
+                .replace("{{mode}}", name)
+                .into(),
+            value: text(&["settings", "tun", "switchOnHome"]).into(),
+            ..Default::default()
+        };
+    }
     data.groups = ModelRc::new(VecModel::from(groups));
     data.dashboard_enabled = dashboard_enabled;
     data.revert = state
@@ -3505,7 +3550,7 @@ mod tests {
             revision: 2,
             ..stamp
         });
-        let rows = node_resolvers::rows(&saved, Lang::EnUS, &state);
+        let rows = node_resolvers::rows(&saved, Lang::EnUS, &state, true);
         let add = rows.last().unwrap();
         assert_eq!(state.drafts.len(), 1);
         assert_eq!(add.entries.row_count(), 1);
@@ -3578,8 +3623,12 @@ mod tests {
             let inbound = row(&model, field).unwrap();
             assert!(inbound.enabled);
             assert_eq!(
-                inbound.description.as_str(),
+                inbound.notice.as_str(),
                 words(Lang::EnUS, &["settings", "tun", "inboundLinuxNote"])
+            );
+            assert_eq!(
+                inbound.description.as_str(),
+                words(Lang::EnUS, &["settings", "tun", "inboundExcludeHint"])
             );
 
             let mut add = request(field, "2001:db8::1");
@@ -3618,8 +3667,11 @@ mod tests {
         ] {
             let control = row(&model, field).unwrap();
             assert!(control.enabled);
+            assert!(!control.notice.is_empty());
             if matches!(field, Field::StrictRoute | Field::AutoRoute) {
-                assert!(control.ineffective && !control.notice.is_empty());
+                assert!(control.ineffective);
+            } else {
+                assert_ne!(control.description, control.notice);
             }
             assert!(matches!(
                 change(&mut saved, &request(field, value), Platform::Win),

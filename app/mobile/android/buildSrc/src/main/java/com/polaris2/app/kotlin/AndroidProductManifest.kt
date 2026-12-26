@@ -31,16 +31,20 @@ internal object AndroidProductManifest {
         require(main.android("exported") == "false" && main.android("launchMode") == "singleTask") {
             "Only the installed launcher alias may publicly launch PolarisNativeActivity"
         }
-        val nativeLibrary = main.children("meta-data").singleOrNull { it.android("name") == "android.app.lib_name" }
-        require(nativeLibrary?.android("value") == AndroidProductLibrary.FILE_NAME.removePrefix("lib").removeSuffix(".so") &&
-            main.children("meta-data").none { it.android("name") == "android.app.func_name" }) {
-            "The product NativeActivity must load polaris_lib through ANativeActivity_onCreate"
-        }
         val aliases = app.children("activity-alias")
         val alias = requireNotNull(aliases.singleOrNull()) { "The product needs one installed launcher alias" }
         require(alias.android("name") == ".MainActivity" && alias.android("targetActivity") == ".PolarisNativeActivity" &&
             alias.android("exported") == "true") {
             "The installed .MainActivity component must point to the product NativeActivity"
+        }
+        val expected = AndroidProductLibrary.FILE_NAME.removePrefix("lib").removeSuffix(".so")
+        for (entry in listOf(main, alias)) {
+            val metadata = entry.children("meta-data")
+            val nativeLibrary = metadata.singleOrNull { it.android("name") == "android.app.lib_name" }
+            require(nativeLibrary?.android("value") == expected &&
+                metadata.none { it.android("name") == "android.app.func_name" }) {
+                "${entry.android("name")} must load $expected through ANativeActivity_onCreate"
+            }
         }
         val launchers = (activities + alias).flatMap { activity ->
             activity.children("intent-filter").mapNotNull { filter ->

@@ -12,9 +12,11 @@ use std::time::{Duration, Instant};
 use crate::commands::misc::peek_home_proxy_ip;
 #[cfg(mobile)]
 use polaris_slint_desktop_surface::HomeAnalysisCopy;
-use polaris_slint_desktop_surface::{Dashboard, PageData, PageRow, PageStatus};
 #[cfg(desktop)]
-use polaris_slint_desktop_surface::{HomeDetails, HomeDohNotice};
+use polaris_slint_desktop_surface::HomeDohNotice;
+use polaris_slint_desktop_surface::{
+    Dashboard, HomeDetails, HomeServiceBadge, PageData, PageRow, PageStatus, ServiceTone,
+};
 use polaris_stats_engine::{host_name_of, outbound_of, StatsAggregator};
 use polaris_unlock::{ServiceId, UnlockSnapshot, UnlockStatus};
 use slint::{ModelRc, VecModel};
@@ -174,12 +176,11 @@ impl HomeDetailsView {
         }
         ui.set_home_details(HomeDetails {
             available: true,
-            detection,
             doh_notice,
             composition,
             rule_hits,
             host_traffic,
-            ..Default::default()
+            ..detection
         });
     }
     fn read_activity(
@@ -532,13 +533,74 @@ fn format_bytes(bytes: u128) -> String {
     }
 }
 
+const HOME_SERVICES: [(ServiceId, &str, &str); 7] = [
+    (
+        ServiceId::Chatgpt,
+        "ChatGPT",
+        include_str!("../../../assets/branding/apps/chatgpt.svg"),
+    ),
+    (
+        ServiceId::Claude,
+        "Claude",
+        include_str!("../../../assets/branding/apps/claude.svg"),
+    ),
+    (
+        ServiceId::Gemini,
+        "Gemini",
+        include_str!("../../../assets/branding/apps/gemini.svg"),
+    ),
+    (
+        ServiceId::Netflix,
+        "Netflix",
+        include_str!("../../../assets/branding/apps/netflix.svg"),
+    ),
+    (
+        ServiceId::Disney,
+        "Disney+",
+        include_str!("../../../assets/branding/apps/disney.svg"),
+    ),
+    (
+        ServiceId::Tiktok,
+        "TikTok",
+        include_str!("../../../assets/branding/apps/tiktok.svg"),
+    ),
+    (
+        ServiceId::Spotify,
+        "Spotify",
+        include_str!("../../../assets/branding/apps/spotify.svg"),
+    ),
+];
+
+thread_local! {
+    static MUTED_SERVICE_ICONS: [slint::Image; HOME_SERVICES.len()] =
+        HOME_SERVICES.map(|(_, _, asset)| muted_service_icon(asset));
+}
+
+fn muted_service_icon(asset: &str) -> slint::Image {
+    // Render the existing multicolor logo with the same saturation-only filter
+    // as the original service tile, preserving transparency and internal detail.
+    let Some(open) = asset.find('>') else {
+        return slint::Image::default();
+    };
+    let Some(close) = asset.rfind("</svg>") else {
+        return slint::Image::default();
+    };
+    let svg = format!(
+        r#"{0}<defs><filter id="muted-service" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/></filter></defs><g filter="url(#muted-service)">{1}</g></svg>"#,
+        &asset[..=open],
+        &asset[open + 1..close],
+    );
+    slint::Image::load_from_svg_data(svg.as_bytes()).unwrap_or_default()
+}
+
 pub(super) fn detection_page(
     lang: Lang,
     snapshot: Option<&UnlockSnapshot>,
     ip: Option<&HomeProxyIp>,
-) -> PageData {
+) -> HomeDetails {
     let unavailable = words(lang, "mobileHome", "noSamples");
     let mut rows = Vec::new();
+    let mut services = Vec::with_capacity(ServiceId::ALL.len());
     let exit = ip
         .map(|ip| (ip.ip.to_string(), ip.region.as_deref()))
         .or_else(|| {
@@ -558,19 +620,10 @@ pub(super) fn detection_page(
         });
     }
     let labels = &locale_catalog(lang)["home"]["unlockStatus"];
-    for (id, name) in [
-        (ServiceId::Chatgpt, "ChatGPT"),
-        (ServiceId::Claude, "Claude"),
-        (ServiceId::Gemini, "Gemini"),
-        (ServiceId::Netflix, "Netflix"),
-        (ServiceId::Disney, "Disney+"),
-        (ServiceId::Tiktok, "TikTok"),
-        (ServiceId::Spotify, "Spotify"),
-    ] {
-        let Some(result) = snapshot.and_then(|snapshot| snapshot.results.get(id.as_str())) else {
-            continue;
-        };
-        let key = match result.status {
+    for (index, (id, name, _)) in HOME_SERVICES.into_iter().enumerate() {
+        let result = snapshot.and_then(|snapshot| snapshot.results.get(id.as_str()));
+        let status = result.map_or(UnlockStatus::Idle, |r| r.status);
+        let key = match status {
             UnlockStatus::Idle => "idle",
             UnlockStatus::Checking => "checking",
             UnlockStatus::Ok => "ok",
@@ -579,15 +632,41 @@ pub(super) fn detection_page(
             UnlockStatus::Restricted => "restricted",
             UnlockStatus::Timeout => "timeout",
         };
+        let value = labels[key].as_str().unwrap_or(unavailable);
+        services.push(HomeServiceBadge {
+            id: id.as_str().into(),
+            caption: match result
+                .and_then(|r| r.region.as_deref())
+                .filter(|r| !r.is_empty())
+            {
+                Some(region) => format!("{name} · {value} · {region}").into(),
+                None => format!("{name} · {value}").into(),
+            },
+            muted_icon: if matches!(
+                status,
+                UnlockStatus::Idle | UnlockStatus::Timeout | UnlockStatus::Blocked
+            ) {
+                MUTED_SERVICE_ICONS.with(|icons| icons[index].clone())
+            } else {
+                slint::Image::default()
+            },
+            tone: match status {
+                UnlockStatus::Ok => ServiceTone::Available,
+                UnlockStatus::Idle => ServiceTone::Neutral,
+                UnlockStatus::Checking => ServiceTone::Checking,
+                _ => ServiceTone::Attention,
+            },
+        });
+        let Some(result) = result else { continue };
         rows.push(PageRow {
             id: id.as_str().into(),
             title: name.into(),
             detail: result.region.as_deref().unwrap_or_default().into(),
-            value: labels[key].as_str().unwrap_or(unavailable).into(),
+            value: value.into(),
             ..Default::default()
         });
     }
-    PageData {
+    let detection = PageData {
         status: PageStatus::Ready,
         empty: if snapshot.is_some() {
             unavailable
@@ -596,6 +675,21 @@ pub(super) fn detection_page(
         }
         .into(),
         rows: ModelRc::new(VecModel::from(rows)),
+        ..Default::default()
+    };
+    HomeDetails {
+        detection,
+        services: ModelRc::new(VecModel::from(services)),
+        last_check: snapshot
+            .and_then(|s| s.checked_at)
+            .map_or_else(Default::default, |checked| {
+                super::relative_update(
+                    lang,
+                    checked,
+                    crate::runtime::subscription_scheduler::now_ms(),
+                )
+                .into()
+            }),
         ..Default::default()
     }
 }
@@ -628,7 +722,7 @@ mod tests {
             ip: "2001:db8::11".parse().unwrap(),
             region: Some("TW".into()),
         };
-        let view = detection_page(Lang::EnUS, None, Some(&ip));
+        let view = detection_page(Lang::EnUS, None, Some(&ip)).detection;
         assert_eq!(view.rows.row_count(), 1);
         let rendered = view.rows.row_data(0).unwrap();
         assert_eq!(rendered.detail.as_str(), "2001:db8::11");

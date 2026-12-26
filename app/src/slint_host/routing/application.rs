@@ -178,6 +178,7 @@ pub(super) fn publish(
         policy_label: t("policy").into(),
         policy_groups: model(policy_groups),
         summary: summary.join(" · ").into(),
+        summary_parts: model(summary.into_iter().map(SharedString::from).collect()),
     });
 }
 

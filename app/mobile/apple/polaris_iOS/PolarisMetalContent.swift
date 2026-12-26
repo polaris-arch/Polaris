@@ -1,3 +1,4 @@
+import QuartzCore
 import UIKit
 
 private func releaseRenderView(_ address: UInt) {
@@ -382,6 +383,11 @@ private final class PolarisTextInput: NSObject, UITextViewDelegate, @MainActor U
 
 @MainActor
 final class PolarisMetalContent: UIView {
+    private final class RenderView: UIView {
+        // Keep one backing layer across WGPU surface mounts.
+        override class var layerClass: AnyClass { CAMetalLayer.self }
+    }
+
     private final class TouchView: UIView {
         weak var owner: PolarisMetalContent?
         private var primary: UITouch?
@@ -458,7 +464,7 @@ final class PolarisMetalContent: UIView {
 
     private enum PostureLayout: Equatable { case current, awaitingScene, awaitingContent }
 
-    private let renderView = UIView()
+    private let renderView = RenderView()
     private let touchView = TouchView()
     private let textInput = PolarisTextInput()
     private var windowFocused = false
@@ -473,6 +479,7 @@ final class PolarisMetalContent: UIView {
 
     private(set) var attachment: UInt64 = 0
     private(set) var needsRecovery = false
+    var onWindowAttached: (() -> Void)?
     var onFirstFrame: (() -> Void)?
     var onFrame: (() -> Void)?
     var onFailure: (() -> Void)?
@@ -657,6 +664,7 @@ final class PolarisMetalContent: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         updateWindowFocus()
+        if window != nil { onWindowAttached?() }
         reconcileGeometry()
     }
 
@@ -713,6 +721,8 @@ final class PolarisMetalContent: UIView {
         guard let wanted else { return }
         // Retire the previous drawable and pointer before publishing a new frame.
         renderView.frame = wanted.frame
+        // WGPU takes the Metal layer's contents scale from this view's backing layer.
+        renderView.contentScaleFactor = wanted.scale
         touchView.frame = wanted.frame
         epoch &+= 1
         let size = wanted.frame.size

@@ -189,6 +189,7 @@ pub(super) fn project_home(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use polaris_stats_engine::TrafficStats;
 
     #[test]
     fn terminal_fault_is_only_from_a_confirmed_stopped_structured_receipt() {
@@ -483,26 +484,29 @@ mod tests {
 
     #[test]
     fn reprime_uses_the_session_stamp_but_never_claims_a_measured_zero() {
+        let stats = TrafficStats::zeroed();
         assert_eq!(
-            SlintRateObservation::from_timing(None, (0, 0), false, None),
+            SlintRateObservation::from_timing(None, &stats, false, None),
             SlintRateObservation::Unmeasured
         );
         assert_eq!(
-            SlintRateObservation::from_timing(Some((4, 7, true)), (0, 0), false, None),
+            SlintRateObservation::from_timing(Some((4, 7, true)), &stats, false, None),
             SlintRateObservation::Timed {
                 generation: 4,
                 observed_at_ms: 7,
                 measured: None,
+                active_connections: Some(0),
                 boundary_before: false,
                 clear_history: false,
             }
         );
         assert_eq!(
-            SlintRateObservation::from_timing(Some((4, 8, false)), (0, 0), true, None),
+            SlintRateObservation::from_timing(Some((4, 8, false)), &stats, true, None),
             SlintRateObservation::Timed {
                 generation: 4,
                 observed_at_ms: 8,
                 measured: Some((0, 0)),
+                active_connections: Some(0),
                 boundary_before: true,
                 clear_history: false,
             }
@@ -531,12 +535,19 @@ mod tests {
                 false,
             ),
         ] {
+            let stats = TrafficStats {
+                upload_speed: rates.0,
+                download_speed: rates.1,
+                active_connections: 2,
+                ..TrafficStats::zeroed()
+            };
             assert_eq!(
-                SlintRateObservation::from_timing(timing, rates, true, stamp),
+                SlintRateObservation::from_timing(timing, &stats, true, stamp),
                 SlintRateObservation::Timed {
                     generation: expected_stamp.0,
                     observed_at_ms: expected_stamp.1,
                     measured: expected_rate,
+                    active_connections: timing.map(|_| 2),
                     boundary_before: true,
                     clear_history,
                 }

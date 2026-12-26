@@ -32,7 +32,6 @@ targets:
       - path: assets
         buildPhase: resources
         type: folder
-      - path: LaunchScreen.storyboard
       - path: ../../../platform/ios/ui/DuoSheetPlacement.swift
       - path: ../../../platform/ios/ui/SceneAppearanceObservation.swift
       - path: ../../../platform/ios/ui/ViewportGeometry.swift
@@ -55,7 +54,9 @@ targets:
         CFBundleLocalizations: [en, zh-Hans, zh-Hant, ru, fa]
         NSFaceIDUsageDescription: Polaris uses Face ID to unlock the app when the privacy lock is on.
         PolarisAppGroup: $(POLARIS_APP_GROUP)
-        UILaunchStoryboardName: LaunchScreen
+        UILaunchScreen:
+          UIImageName: LaunchBrand
+          UIImageRespectsSafeAreaInsets: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations:

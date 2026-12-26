@@ -152,11 +152,10 @@ android {
     buildToolsVersion = "37.0.0"
     // Use the same pinned NDK for AGP's native processing and the Rust build.
     val pinnedNdk = productRoot.resolve("scripts/android-rust-ndk.version").readText().trim()
+    ndkVersion = pinnedNdk
     val selectedNdk = listOf("NDK_HOME", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT")
         .firstNotNullOfOrNull { providers.environmentVariable(it).orNull?.takeIf(String::isNotBlank) }
-    if (selectedNdk == null) {
-        ndkVersion = pinnedNdk
-    } else {
+    if (selectedNdk != null) {
         val directory = File(selectedNdk).canonicalFile
         val revision = Properties().apply {
             File(directory, "source.properties").inputStream().use { load(it) }

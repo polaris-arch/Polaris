@@ -22,7 +22,8 @@ export component BuiltinRepairPrompt inherits SurfaceCard {
     accessible-label: root.data.title;
     border-color: root.ink.warn;
 
-    VerticalLayout {
+    height: content.preferred-height;
+    content := VerticalLayout {
         padding: SharedDesign.sp-2;
         spacing: SharedDesign.sp-2;
         FormLabel {
@@ -40,6 +41,7 @@ export component BuiltinRepairPrompt inherits SurfaceCard {
             for position in 2: Action {
                 property <bool> primary-action: (root.rtl ? 1 - position : position) == 1;
                 ink: root.ink; text-scale: root.text-scale; elide: true;
+                preferred-width: self.label-preferred-width;
                 label: self.primary-action ? root.data.confirm-label : root.data.dismiss-label;
                 primary: self.primary-action;
                 enabled: !root.data.busy;

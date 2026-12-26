@@ -527,6 +527,7 @@ fn model(snapshot: &Snapshot) -> DesktopSettingsModel {
     };
     let mut display = Vec::new();
     let mut general = Vec::new();
+    let mut privacy = Vec::new();
     let mut update = Vec::new();
     if let Some(config) = &snapshot.preferences {
         display.push(item(
@@ -585,7 +586,7 @@ fn model(snapshot: &Snapshot) -> DesktopSettingsModel {
                 log.disabled,
             );
             setting.disabled = !log.editable;
-            general.push(setting);
+            privacy.push(setting);
         }
         update.push(item(
             DownloadUpdates,
@@ -601,7 +602,11 @@ fn model(snapshot: &Snapshot) -> DesktopSettingsModel {
     DesktopSettingsModel {
         ready: snapshot.preferences.is_some(),
         busy: snapshot.busy,
+        startup_title: text("settings.general.groupStartup"),
+        privacy_title: text("settings.general.groupPrivacy"),
+        window_title: text("settings.display.groupWindowNotify"),
         general_choices: ModelRc::new(VecModel::from(general)),
+        privacy_choices: ModelRc::new(VecModel::from(privacy)),
         display_choices: ModelRc::new(VecModel::from(display)),
         close_behavior_label: text("settings.display.closeBehavior"),
         close_behavior_detail: text("settings.display.closeBehaviorDesc"),
@@ -628,6 +633,7 @@ fn model(snapshot: &Snapshot) -> DesktopSettingsModel {
         unavailable: text("common.unknown"),
         retry: text("common.retry"),
         update_heading: text("settings.nav.update"),
+        app_version_heading: text("settings.update.appVersionCard"),
         check_update: text("settings.about.checkUpdate"),
         reinstall_current: text("settings.update.reinstallCurrent"),
         reinstall_tip: text("settings.update.reinstallCurrentTip"),

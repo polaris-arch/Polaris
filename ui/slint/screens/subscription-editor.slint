@@ -1,4 +1,5 @@
-import { CheckBox, ComboBox, LineEdit } from "std-widgets.slint";
+import { CheckBox, ComboBox, FormField } from "../design-system/controls.slint";
+import { LineEdit } from "std-widgets.slint";
 import { Action } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
@@ -234,25 +235,33 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                     Caption {
                         text: parent.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                     }
-                    LineEdit {
-                        property <bool> initial-focus: !root.model.busy && ((index == 0 &&
-                            (root.model.entry == SubscriptionEntry.standard || root.model.entry == SubscriptionEntry.name ||
-                                root.model.entry == SubscriptionEntry.add-from-nodes)) ||
-                            (index == 1 && root.model.entry == SubscriptionEntry.url));
+                    if index == 1: LineEdit {
+                        font-size: 13px * root.text-scale;
+                        property <bool> initial-focus: !root.model.busy && root.model.entry == SubscriptionEntry.url;
                         init => { if self.initial-focus { self.focus(); } }
                         changed initial-focus => { if self.initial-focus { self.focus(); } }
-                        input-type: index == 1 && !root.show-url ? InputType.password : InputType.text;
+                        input-type: root.show-url ? InputType.text : InputType.password;
                         enabled: !root.model.busy;
                         accessible-label: parent.title;
-                        text: index == 0 ? root.draft.name : index == 1 ? root.draft.url :
-                            root.draft.user-agent;
+                        text: root.draft.url;
+                        edited(text) => {
+                            root.draft.url = text;
+                            root.draft.preview-generation = root.draft.preview-generation + 1;
+                        }
+                    }
+                    if index != 1: FormField {
+                        property <bool> initial-focus: !root.model.busy && index == 0 &&
+                            (root.model.entry == SubscriptionEntry.standard || root.model.entry == SubscriptionEntry.name ||
+                                root.model.entry == SubscriptionEntry.add-from-nodes);
+                        init => { if self.initial-focus { self.focus(); } }
+                        changed initial-focus => { if self.initial-focus { self.focus(); } }
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        enabled: !root.model.busy;
+                        accessible-label: parent.title;
+                        text: index == 0 ? root.draft.name : root.draft.user-agent;
                         edited(text) => {
                             if index == 0 { root.draft.name = text; }
-                            if index == 1 {
-                                root.draft.url = text;
-                                root.draft.preview-generation = root.draft.preview-generation + 1;
-                            }
-                            if index == 2 {
+                            else {
                                 root.draft.user-agent = text;
                                 root.draft.preview-generation = root.draft.preview-generation + 1;
                             }
@@ -303,6 +312,7 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 }
                 CheckBox {
+                    ink: root.ink; rtl: root.rtl;
                     enabled: !root.model.busy;
                     text: root.model.auto-update;
                     checked: root.draft.auto-update;
@@ -313,6 +323,7 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 }
                 CheckBox {
+                    ink: root.ink; rtl: root.rtl;
                     enabled: !root.model.busy && !root.model.proxy-override;
                     text: root.model.via-proxy;
                     checked: root.model.proxy-override ? root.model.effective-via-proxy : root.draft.via-proxy;
@@ -334,6 +345,7 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 }
                 ComboBox {
+                    ink: root.ink; rtl: root.rtl;
                     accessible-label: root.model.bind-interface;
                     model: root.model.interface-labels;
                     current-index: root.model.interface-index;
@@ -349,6 +361,7 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 }
                 CheckBox {
+                    ink: root.ink; rtl: root.rtl;
                     enabled: !root.model.busy;
                     text: root.model.periodic-speed-test;
                     checked: root.draft.periodic-speed-test;
@@ -372,7 +385,8 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                         text: root.model.speed-test-interval;
                         ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                     }
-                    LineEdit {
+                    FormField {
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                         accessible-label: root.model.speed-test-interval;
                         enabled: !root.model.busy;
                         text: root.draft.speed-test-interval;
@@ -422,6 +436,7 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 }
                 replacement := ComboBox {
+                    ink: root.ink; rtl: root.rtl;
                     visible: root.model.requires-replacement;
                     enabled: root.model.requires-replacement && !root.model.busy;
                     height: self.visible ? self.preferred-height : 0px;

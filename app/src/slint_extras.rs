@@ -97,7 +97,6 @@ pub(crate) struct DesktopExtraPorts {
     pub(crate) app_cache_dir: PathBuf,
     appearance: Arc<dyn Fn() -> DesktopAppearance + Send + Sync>,
     pub(crate) monitor: PopupMonitorLookup,
-    pub(crate) tray_anchor: tray_system::TrayAnchorLookup,
     pub(crate) open_releases: Arc<dyn Fn(String) -> Result<(), String> + Send + Sync>,
     pub(crate) navigate: Arc<dyn Fn(TrayMainTarget) + Send + Sync>,
     pub(crate) tray_action: Arc<dyn Fn(MenuAction) + Send + Sync>,
@@ -170,30 +169,11 @@ impl DesktopExtraPorts {
                 .or_else(|| loop_.available_monitors().next())
                 .map(popup_monitor)
         });
-        let tray_anchor = Arc::new(
-            move |loop_: &ActiveEventLoop, icon: polaris_system_integration::tray_overlay::placement::PhysicalRect| {
-                let x = icon.x + icon.w / 2.0;
-                let y = icon.y + icon.h / 2.0;
-                let monitor = loop_.available_monitors().find(|monitor| {
-                    let origin = monitor.position();
-                    let size = monitor.size();
-                    x >= f64::from(origin.x) && x < f64::from(origin.x) + f64::from(size.width)
-                        && y >= f64::from(origin.y) && y < f64::from(origin.y) + f64::from(size.height)
-                }).or_else(|| loop_.primary_monitor()).or_else(|| loop_.available_monitors().next())?;
-                let monitor = popup_monitor(monitor);
-                let screen = polaris_system_integration::tray_overlay::placement::ScreenArea::from_origin_size(
-                    (monitor.left, monitor.top), (monitor.width, monitor.height),
-                );
-                let work = tray_work_area(icon).unwrap_or(screen);
-                Some(tray::TrayAnchor { icon, screen, work, scale: monitor.scale })
-            },
-        );
         Self {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             app_cache_dir,
             appearance,
             monitor,
-            tray_anchor,
             open_releases: Arc::new(open_releases),
             navigate: Arc::new(navigate),
             tray_action: Arc::new(tray_action),
@@ -211,6 +191,42 @@ fn popup_monitor(monitor: MonitorHandle) -> PhysicalPopupMonitor {
         height: size.height,
         scale: monitor.scale_factor(),
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn tray_anchor(
+    loop_: &ActiveEventLoop,
+    icon: polaris_system_integration::tray_overlay::placement::PhysicalRect,
+) -> Option<tray::TrayAnchor> {
+    let x = icon.x + icon.w / 2.0;
+    let y = icon.y + icon.h / 2.0;
+    let monitor = loop_
+        .available_monitors()
+        .find(|monitor| {
+            let origin = monitor.position();
+            let size = monitor.size();
+            x >= f64::from(origin.x)
+                && x < f64::from(origin.x) + f64::from(size.width)
+                && y >= f64::from(origin.y)
+                && y < f64::from(origin.y) + f64::from(size.height)
+        })
+        .or_else(|| loop_.primary_monitor())
+        .or_else(|| loop_.available_monitors().next())?;
+    let monitor = popup_monitor(monitor);
+    let screen = polaris_system_integration::tray_overlay::placement::ScreenArea::from_origin_size(
+        (monitor.left, monitor.top),
+        (monitor.width, monitor.height),
+    );
+    #[cfg(windows)]
+    let work = tray_work_area(icon).unwrap_or(screen);
+    #[cfg(not(windows))]
+    let work = screen;
+    Some(tray::TrayAnchor {
+        icon,
+        screen,
+        work,
+        scale: monitor.scale,
+    })
 }
 
 #[cfg(windows)]
@@ -245,13 +261,6 @@ fn tray_work_area(
         bottom: work.bottom,
     };
     (read != 0 && area.is_usable()).then_some(area)
-}
-
-#[cfg(not(windows))]
-fn tray_work_area(
-    _icon: polaris_system_integration::tray_overlay::placement::PhysicalRect,
-) -> Option<polaris_system_integration::tray_overlay::placement::ScreenArea> {
-    None
 }
 
 pub(crate) struct DesktopExtras {
@@ -340,7 +349,7 @@ impl DesktopExtras {
                 other => (ports.tray_action)(other),
             }),
         });
-        let system_tray = match tray_system::SystemTray::install(&tray, ports.tray_anchor) {
+        let system_tray = match tray_system::SystemTray::install(&tray) {
             Ok(tray) => Some(tray),
             Err(error) => {
                 log::warn!("system tray unavailable: {error}");

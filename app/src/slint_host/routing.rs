@@ -698,8 +698,14 @@ fn project(config: &Value, copy: &Copy, lang: Lang) -> RoutingPages {
             dns.and_then(|sources| rules(config, &sources, true, copy, lang)),
             &copy.no_rules,
         ),
-        dns_servers: page(dns_entities("dnsServers", true), &copy.no_rules),
-        dns_groups: page(dns_entities("dnsServerGroups", false), &copy.no_rules),
+        dns_servers: page(
+            dns_entities("dnsServers", true),
+            &super::words(lang, "mobileRules", "dnsServersEmpty").into(),
+        ),
+        dns_groups: page(
+            dns_entities("dnsServerGroups", false),
+            &entity::text(&labels["dnsWorkspace"]["groupsEmpty"]).into(),
+        ),
         networks: page(networks, &copy.no_networks),
         resources: resource_loading.clone(),
         resources_builtin: resource_loading.clone(),

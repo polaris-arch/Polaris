@@ -1,0 +1,355 @@
+import { ListView } from "std-widgets.slint";
+import { Action, PageData, PageStatus } from "application-pages.slint";
+import { ActivityOperationsLocales, ConnectionColumnNavigation } from "activity.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+
+export struct ConnectionTableRow {
+    id: string,
+    close: string,
+    transport: string,
+    host: string,
+    source: string,
+    destination: string,
+    rule: string,
+    route: string,
+    download: string,
+    upload: string,
+    total: string,
+    duration: string,
+    ended-date: string,
+    ended-time: string,
+    process: string,
+    process-path: string,
+}
+
+struct ConnectionColumn { sort: int, end: float }
+
+component ConnectionCellText inherits Text {
+    in property <Palette> ink;
+    in property <string> full-text;
+    overflow: elide;
+    accessible-role: text;
+    accessible-label: self.text;
+
+    if root.full-text != "" && root.full-text != "—" &&
+        (root.full-text != root.text || root.preferred-width > root.width): Tooltip {
+        Rectangle {
+            width: min(360px, contents.preferred-width + 18px);
+            height: contents.preferred-height + 12px;
+            background: root.ink.surface;
+            border-radius: SharedDesign.r-sm;
+            border-width: 1px;
+            border-color: root.ink.line;
+            contents := Text {
+                width: parent.width - 18px;
+                text: root.full-text;
+                font-size: root.font-size;
+                color: root.ink.fg;
+                horizontal-alignment: root.horizontal-alignment;
+                wrap: char-wrap;
+            }
+        }
+    }
+}
+
+export component ConnectionDesktopTable inherits SurfaceCard {
+    in property <PageData> page;
+    in property <[ConnectionTableRow]> rows;
+    in property <bool> ended;
+    in property <bool> suspended;
+    in property <bool> rtl;
+    in property <int> lang;
+    in property <float> text-scale: 1;
+    in property <int> sort-index;
+    in property <bool> sort-descending;
+    in property <int> page-index;
+    in property <string> loading;
+    in property <string> unavailable;
+    callback sort-requested(int);
+    callback sort-direction-requested();
+    callback inspect(string);
+    callback close-requested(string);
+    in-out property <length> column-scroll-x <=> list.content-x;
+    callback column-navigation-changed(ConnectionColumnNavigation);
+
+    private property <bool> populated: root.page.status == PageStatus.ready && root.rows.length > 0;
+    private property <length> header-height: 34px * root.text-scale;
+    private property <length> row-height: 53px * root.text-scale;
+    private property <length> table-width: max(list.visible-width, 920px * root.text-scale);
+    // Cumulative widths keep the rendered columns and page stops on the same boundaries.
+    private property <[ConnectionColumn]> columns: root.ended ?
+        [{sort: 5, end: 54}, {sort: 1, end: 199}, {sort: 2, end: 324},
+         {sort: 3, end: 449}, {sort: 4, end: 574}, {sort: 6, end: 650},
+         {sort: 7, end: 714}, {sort: 8, end: 819}, {sort: 9, end: 920}] :
+        [{sort: 0, end: 28}, {sort: 5, end: 82}, {sort: 1, end: 207},
+         {sort: 2, end: 317}, {sort: 3, end: 427}, {sort: 4, end: 537},
+         {sort: 10, end: 657}, {sort: 6, end: 729}, {sort: 7, end: 791}, {sort: 9, end: 920}];
+    private property <length> scroll-range: root.table-width - list.visible-width;
+    private property <length> previous-scroll-range;
+    private property <ConnectionColumnNavigation> column-navigation: {
+        overflow: root.populated && !root.suspended && list.visible-width > 0px && root.scroll-range > 1px,
+        previous: root.column-page-target(false),
+        next: root.column-page-target(true),
+    };
+    private property <[string]> headings: [
+        "", ActivityOperationsLocales.copies[root.lang].host, ActivityOperationsLocales.copies[root.lang].destination,
+        ActivityOperationsLocales.copies[root.lang].rule, ActivityOperationsLocales.copies[root.lang].route,
+        ActivityOperationsLocales.copies[root.lang].transport, ActivityOperationsLocales.copies[root.lang].total,
+        ActivityOperationsLocales.copies[root.lang].duration, ActivityOperationsLocales.copies[root.lang].ended-at,
+        ActivityOperationsLocales.copies[root.lang].process, ActivityOperationsLocales.copies[root.lang].speed,
+    ];
+    home-card-style: desktop;
+    border-radius: SharedDesign.r;
+    visible: !root.suspended;
+    vertical-stretch: root.suspended || !root.populated ? 0 : 1;
+    min-height: root.suspended ? 0px : root.populated ? root.header-height + root.row-height : 100px * root.text-scale;
+    preferred-height: self.min-height;
+    max-height: root.suspended || !root.populated ? self.min-height :
+        root.header-height + root.row-height * root.rows.length + 14px;
+
+    pure function column-edge(index: int) -> length {
+        return index <= 0 ? 0px : root.table-width * root.columns[index - 1].end / 920;
+    }
+
+    pure function edge-at-or-before(position: length) -> int {
+        // The active table has ten columns and the ended table has nine.
+        let first = position >= root.column-edge(5) ? 5 : 0;
+        let second = position >= root.column-edge(first + 3) ? first + 3 : first;
+        let third = position >= root.column-edge(second + 1) ? second + 1 : second;
+        return third < root.columns.length && position >= root.column-edge(third + 1) ? third + 1 : third;
+    }
+
+    pure function column-page-target(forward: bool) -> length {
+        let viewport = list.visible-width;
+        let offset = clamp(root.rtl ? root.scroll-range + list.content-x : -list.content-x, 0px, root.scroll-range);
+        let start = root.edge-at-or-before(offset - 1px);
+        let first = root.column-edge(start) < offset - 1px ? start + 1 : start;
+        let last = root.edge-at-or-before(offset + viewport + 1px);
+        // Keep the first or last fully visible column as an overlap when it allows progress.
+        let overlap = forward ? root.column-edge(last - 1) : root.column-edge(first + 1) - viewport;
+        let target = forward ?
+            (last > first && overlap > offset + 1px ? overlap : offset + viewport) :
+            (last > first && overlap < offset - 1px ? overlap : offset - viewport);
+        let bounded = clamp(target, 0px, root.scroll-range);
+        return root.rtl ? bounded - root.scroll-range : -bounded;
+    }
+
+    function reveal-column(left: length, span: length) {
+        let next = clamp(list.content-x, -left, -left + max(0px, list.visible-width - span));
+        list.content-x = clamp(next, -root.scroll-range, 0px);
+    }
+
+    function reset-list() {
+        list.content-y = 0px;
+        list.content-x = root.rtl ? -root.scroll-range : 0px;
+    }
+
+    init => {
+        root.reset-list();
+        root.previous-scroll-range = root.scroll-range;
+        root.column-navigation-changed(root.column-navigation);
+    }
+    changed column-navigation => { root.column-navigation-changed(root.column-navigation); }
+    changed scroll-range => {
+        let resize = root.rtl ? root.previous-scroll-range - root.scroll-range : 0px;
+        list.content-x = clamp(list.content-x + resize, -root.scroll-range, 0px);
+        root.previous-scroll-range = root.scroll-range;
+    }
+    changed rtl => { root.reset-list(); }
+    changed ended => { root.reset-list(); }
+    changed page-index => { list.content-y = 0px; }
+    changed sort-index => { list.content-y = 0px; }
+    changed sort-descending => { list.content-y = 0px; }
+
+    if !root.populated: Text {
+        x: SharedDesign.sp-3;
+        y: 0px;
+        width: max(0px, parent.width - 2 * self.x);
+        height: parent.height;
+        text: root.page.status == PageStatus.loading ? root.loading :
+            root.page.status == PageStatus.unavailable ? root.unavailable : root.page.empty;
+        color: root.ink.fg-dim;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-size: 13px * root.text-scale;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+    if root.populated: Rectangle {
+        x: 1px; y: 1px;
+        width: list.width;
+        height: root.header-height;
+        clip: true;
+        border-radius: SharedDesign.r;
+        background: root.ink.fg.mix(root.ink.material-card, 0.08);
+        FlexboxLayout {
+            x: list.content-x;
+            y: 0px;
+            width: root.table-width;
+            height: parent.height;
+            flex-direction: root.rtl ? row-reverse : row;
+            flex-wrap: no-wrap;
+            for column[index] in root.columns: Rectangle {
+                width: root.column-edge(index + 1) - root.column-edge(index);
+                height: root.header-height;
+                if column.sort != 0: Action {
+                    property <bool> sorted: root.sort-index == column.sort;
+                    ink: root.ink;
+                    border-width: self.has-keyboard-focus ? 1px : 0px;
+                    background: transparent;
+                    width: parent.width;
+                    height: parent.height;
+                    accessible-label: root.headings[column.sort];
+                    accessible-description: !self.sorted ? "" : root.sort-descending ?
+                        ActivityOperationsLocales.copies[root.lang].descending : ActivityOperationsLocales.copies[root.lang].ascending;
+                    changed has-keyboard-focus => {
+                        if self.has-keyboard-focus { root.reveal-column(parent.x, parent.width); }
+                    }
+                    activated => {
+                        if !self.sorted { root.sort-requested(column.sort); }
+                        else if root.sort-descending { root.sort-requested(0); }
+                        else { root.sort-direction-requested(); }
+                    }
+                    Text {
+                        x: root.rtl && parent.sorted ? 14px : 6px;
+                        width: max(0px, parent.width - (parent.sorted ? 20px : 12px));
+                        text: root.headings[column.sort];
+                        color: parent.sorted ? root.ink.flow : root.ink.fg-dim;
+                        font-size: 10.5px * root.text-scale;
+                        font-weight: 650;
+                        horizontal-alignment: root.rtl ? right : left;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        accessible-role: none;
+                    }
+                    if self.sorted: Text {
+                        x: root.rtl ? 3px : parent.width - self.width - 3px;
+                        y: 0px;
+                        width: 11px;
+                        height: parent.height;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        text: root.sort-descending ? "↓" : "↑";
+                        color: root.ink.flow;
+                        font-size: 11px * root.text-scale;
+                        accessible-role: none;
+                    }
+                }
+            }
+        }
+    }
+    list := ListView {
+        x: 1px;
+        y: root.header-height + 1px;
+        width: max(0px, root.width - 2px);
+        height: max(0px, root.height - self.y - 1px);
+        visible: root.populated;
+        content-width: root.table-width;
+        horizontal-scrollbar-policy: as-needed;
+        for entry in root.rows: connection := Rectangle {
+            property <[string]> values: [
+                "", entry.host, entry.destination, entry.rule, entry.route, entry.transport, entry.total,
+                entry.duration, "", entry.process,
+            ];
+            width: root.table-width;
+            height: root.row-height;
+            Action {
+                width: parent.width;
+                height: parent.height;
+                ink: root.ink;
+                background: self.has-keyboard-focus ? root.ink.surface-2 : transparent;
+                border-width: self.has-keyboard-focus ? 1px : 0px;
+                enabled: entry.id != "";
+                accessible-label: ActivityOperationsLocales.copies[root.lang].details + " · " + entry.host;
+                activated => { root.inspect(entry.id); }
+            }
+            FlexboxLayout {
+                flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                for column[index] in root.columns: Rectangle {
+                    width: root.column-edge(index + 1) - root.column-edge(index);
+                    height: root.row-height;
+                    if column.sort == 0 && entry.close != "": Action {
+                        label: "×";
+                        accessible-label: entry.close + " · " + entry.host;
+                        ink: root.ink;
+                        background: transparent;
+                        border-width: self.has-keyboard-focus ? 1px : 0px;
+                        min-width: 0px;
+                        width: parent.width;
+                        height: min(32px * root.text-scale, parent.height);
+                        text-scale: root.text-scale;
+                        changed has-keyboard-focus => {
+                            if self.has-keyboard-focus { root.reveal-column(parent.x, parent.width); }
+                        }
+                        activated => { root.close-requested(entry.id); }
+                    }
+                    if column.sort == 10 && entry.download != "": VerticalLayout {
+                        x: 8px;
+                        width: max(0px, parent.width - 16px);
+                        height: parent.height;
+                        alignment: center;
+                        for rate[index] in [entry.download, entry.upload]: Text {
+                            text: rate;
+                            color: index == 0 ? root.ink.dn : root.ink.up;
+                            font-size: 11px * root.text-scale;
+                            font-weight: 600;
+                            horizontal-alignment: root.rtl ? right : left;
+                            overflow: elide;
+                            accessible-role: text;
+                            accessible-label: self.text;
+                        }
+                    }
+                    if (column.sort == 1 && entry.source != "") ||
+                        (column.sort == 8 && entry.ended-time != ""): VerticalLayout {
+                        x: 8px;
+                        width: max(0px, parent.width - 16px);
+                        height: parent.height;
+                        alignment: center;
+                        spacing: 2px;
+                        ConnectionCellText {
+                            ink: root.ink;
+                            text: column.sort == 1 ? entry.host : entry.ended-date;
+                            full-text: column.sort == 1 ? entry.host : entry.ended-date + " " + entry.ended-time;
+                            color: column.sort == 1 ? root.ink.fg : root.ink.fg-dim;
+                            font-size: 12px * root.text-scale;
+                            font-weight: column.sort == 1 ? 600 : 400;
+                            horizontal-alignment: root.rtl ? right : left;
+                        }
+                        ConnectionCellText {
+                            ink: root.ink;
+                            text: column.sort == 1 ? entry.source : entry.ended-time;
+                            full-text: column.sort == 1 ? entry.source : entry.ended-date + " " + entry.ended-time;
+                            color: root.ink.fg-faint;
+                            font-size: 10.5px * root.text-scale;
+                            horizontal-alignment: root.rtl ? right : left;
+                        }
+                    }
+                    if column.sort != 0 && (column.sort != 10 || entry.download == "") &&
+                        (column.sort != 1 || entry.source == "") &&
+                        (column.sort != 8 || entry.ended-time == ""): ConnectionCellText {
+                        ink: root.ink;
+                        x: 8px;
+                        width: max(0px, parent.width - 16px);
+                        text: column.sort == 10 || connection.values[column.sort] == "" ? "—" : connection.values[column.sort];
+                        full-text: column.sort == 9 ? entry.process-path :
+                            column.sort >= 1 && column.sort <= 4 ? self.text : "";
+                        color: column.sort == 1 ? root.ink.fg : root.ink.fg-dim;
+                        font-size: 12px * root.text-scale;
+                        font-weight: column.sort == 1 ? 600 : 400;
+                        horizontal-alignment: root.rtl ? right : left;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            Rectangle {
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: root.ink.hair;
+            }
+        }
+    }
+}

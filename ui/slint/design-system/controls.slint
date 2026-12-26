@@ -1,0 +1,429 @@
+import { ListView } from "std-widgets.slint";
+import { Popovers } from "popovers.slint";
+import { ChromeBox } from "mobile-chrome.slint";
+import { Labels, Palette, SharedDesign } from "tokens.slint";
+
+export component FormField inherits Rectangle {
+    in property <Palette> ink: SharedDesign.light;
+    in property <bool> rtl;
+    in property <bool> enabled: true;
+    in property <bool> read-only;
+    in property <image> leading-icon;
+    in property <float> text-scale: Popovers.scale;
+    in property <string> placeholder-text;
+    in-out property <string> text <=> editor.text;
+    out property <bool> has-focus: editor.has-focus;
+    callback edited(string);
+    callback accepted(string);
+    callback key-pressed(KeyEvent) -> EventResult;
+    key-pressed(event) => { return reject; }
+
+    private property <Labels> copy: SharedDesign.labels[Popovers.language];
+    private property <bool> has-icon: root.leading-icon.width > 0;
+    private property <length> leading-inset: root.has-icon ? 34px : 11px;
+    private property <bool> can-clear: root.enabled && !root.read-only && root.has-focus && root.text != "";
+    private property <length> trailing-inset: root.can-clear ? 30px : 11px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    min-width: 48px;
+    min-height: max(Popovers.mobile ? 40px : root.has-icon ? 32px : 37px, 25px * root.text-scale);
+    border-radius: SharedDesign.r-sm;
+    border-width: root.has-focus ? 1.5px : 1px;
+    border-color: root.has-focus ? root.ink.flow : root.enabled ? root.ink.control-edge : root.ink.line;
+    background: root.enabled ? root.ink.material-field : root.ink.surface-2;
+    forward-focus: editor;
+    accessible-role: text-input;
+    accessible-enabled: root.enabled;
+    accessible-read-only: root.read-only;
+    accessible-value <=> root.text;
+    accessible-placeholder-text: root.placeholder-text;
+    accessible-action-set-value(value) => {
+        if root.enabled && !root.read-only {
+            root.text = value;
+            root.edited(value);
+        }
+    }
+    accessible-action-set-selection-offsets(anchor, focus) => {
+        editor.set-selection-offsets(anchor, focus);
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.text;
+        clicked => { editor.focus(); }
+    }
+    if root.has-icon: Image {
+        x: root.rtl ? parent.width - self.width - 11px : 11px;
+        width: 15px;
+        height: self.width;
+        source: root.leading-icon;
+        colorize: root.ink.fg-faint;
+        accessible-role: none;
+    }
+    text-viewport := Rectangle {
+        x: root.rtl ? root.trailing-inset : root.leading-inset;
+        width: max(1px, root.width - root.leading-inset - root.trailing-inset);
+        clip: true;
+        Text {
+            x: 0px; y: 0px;
+            width: parent.width;
+            height: parent.height;
+            text: root.text == "" && editor.preedit-text == "" ? root.placeholder-text : "";
+            color: root.ink.fg-faint;
+            font-size: 13px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+        ContextMenuArea {
+            enabled: root.enabled;
+            Menu {
+                if !root.read-only: MenuItem { title: root.copy.edit-undo; activated => { editor.undo(); } }
+                if !root.read-only: MenuItem { title: root.copy.edit-redo; activated => { editor.redo(); } }
+                if !root.read-only: MenuSeparator { }
+                if !root.read-only: MenuItem { title: root.copy.edit-cut; enabled: editor.has-selection; activated => { editor.cut(); } }
+                MenuItem { title: root.copy.edit-copy; enabled: editor.has-selection; activated => { editor.copy(); } }
+                if !root.read-only: MenuItem { title: root.copy.edit-paste; activated => { editor.paste(); } }
+                MenuSeparator { }
+                MenuItem { title: root.copy.edit-select-all; enabled: root.text != ""; activated => { editor.select-all(); } }
+            }
+            editor := TextInput {
+                private property <length> scroll-x;
+                x: clamp(self.scroll-x, min(0px, parent.width - self.width - self.text-cursor-width), 0px);
+                width: max(parent.width - self.text-cursor-width, self.preferred-width);
+                color: root.enabled ? root.ink.fg : root.ink.fg-faint;
+                selection-background-color: root.ink.flow;
+                selection-foreground-color: root.ink.on-flow;
+                font-size: 13px * root.text-scale;
+                horizontal-alignment: root.rtl ? right : left;
+                vertical-alignment: center;
+                enabled: root.enabled;
+                read-only: root.read-only;
+                accessible-role: none;
+                cursor-position-changed(position) => {
+                    let viewport-end = max(0px, text-viewport.width - self.text-cursor-width);
+                    if position.x + self.x < 0px {
+                        self.scroll-x = -position.x;
+                    } else if position.x + self.x > viewport-end {
+                        self.scroll-x = viewport-end - position.x;
+                    }
+                }
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+                key-pressed(event) => { return root.key-pressed(event); }
+            }
+        }
+    }
+    if root.can-clear: TouchArea {
+        x: root.rtl ? 2px : root.width - self.width - 2px;
+        width: 26px;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.copy.edit-clear;
+        accessible-action-default => { root.clear(); }
+        clicked => { root.clear(); }
+        Text {
+            text: "×";
+            font-size: 17px * root.text-scale;
+            color: root.ink.fg-dim;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    function clear() {
+        root.text = "";
+        root.edited("");
+        editor.focus();
+    }
+}
+
+export component SearchField inherits FormField {
+    leading-icon: @image-url("mobile-glyphs/search.svg");
+}
+
+// Keep the tap target independent of the small visual track and checkbox.
+export component CheckBox inherits Rectangle {
+    in property <Palette> ink: SharedDesign.light;
+    in property <bool> rtl;
+    in property <bool> enabled: true;
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <bool> sliding;
+    out property <bool> has-focus: keys.has-focus;
+    callback toggled();
+    private property <length> mark-width: root.sliding ? 36px : 17px;
+    private property <length> gap: root.text == "" ? 0px : 8px;
+    min-width: root.mark-width + root.gap;
+    preferred-width: root.min-width + label.preferred-width;
+    min-height: max(28px, label.preferred-height);
+    horizontal-stretch: root.text == "" ? 0 : 1;
+    vertical-stretch: 0;
+    forward-focus: keys;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked <=> root.checked;
+    accessible-action-default => { root.toggle(); }
+
+    function toggle() {
+        if root.enabled {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+    track := Rectangle {
+        width: root.mark-width;
+        height: root.sliding ? 20px : 17px;
+        x: root.rtl ? root.width - self.width : 0px;
+        border-radius: root.sliding ? 10px : 4px;
+        border-width: 1px;
+        border-color: root.checked || (tap.has-hover && root.enabled) ? root.ink.flow : root.ink.control-edge;
+        background: root.checked ? root.ink.flow : root.sliding ? root.ink.surface-3 : root.ink.material-field;
+        opacity: root.enabled ? 1 : 0.56;
+        if keys.has-focus: Rectangle {
+            x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
+            border-radius: parent.border-radius + 3px;
+            border-width: 1.5px; border-color: root.ink.flow;
+        }
+        if root.sliding: Rectangle {
+            width: 16px;
+            height: self.width;
+            border-radius: 8px;
+            x: root.checked != root.rtl ? parent.width - self.width - 2px : 2px;
+            background: root.checked ? root.ink.on-flow : root.ink.fg-dim;
+            drop-shadow-offset-y: 1px; drop-shadow-blur: 2px; drop-shadow-color: #0003;
+            animate x { duration: 160ms; easing: ease; }
+        }
+        if !root.sliding && root.checked: Path {
+            width: 12px; height: 12px;
+            viewbox-width: 12; viewbox-height: 12;
+            commands: "M 1 6 L 4.5 9.5 L 11 2.5";
+            stroke-width: 1.8px; stroke: root.ink.on-flow;
+        }
+    }
+    label := Text {
+        x: root.rtl ? 0px : root.mark-width + root.gap;
+        width: max(0px, root.width - root.mark-width - root.gap);
+        text: root.text;
+        accessible-role: none;
+        horizontal-alignment: root.rtl ? right : left;
+        vertical-alignment: center;
+        font-size: 13px;
+        color: root.enabled ? root.ink.fg : root.ink.fg-faint;
+        overflow: elide;
+    }
+    tap := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.toggle(); }
+    }
+    keys := FocusScope {
+        width: 0px;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.Space || e.text == Key.Return {
+                if !e.repeat { root.toggle(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+export component Switch inherits CheckBox {
+    sliding: true;
+    accessible-role: switch;
+}
+
+
+component ComboOptionLabel inherits Text {
+    in property <bool> selected;
+    font-size: 13px * Popovers.scale;
+    font-weight: root.selected ? 600 : 400;
+    wrap: Popovers.mobile ? char-wrap : no-wrap;
+    overflow: Popovers.mobile ? clip : elide;
+    accessible-role: none;
+}
+
+// One value and one selection callback. On mobile, put the option card in
+// the active pane instead of asking a desktop popup to fit below the field.
+export component ComboBox inherits Rectangle {
+    in property <Palette> ink: SharedDesign.light;
+    in property <bool> rtl;
+    in property <image> leading-icon;
+    in property <bool> enabled: true;
+    in property <[string]> model;
+    in-out property <int> current-index;
+    out property <bool> has-focus: keys.has-focus || menu.is-open;
+    callback selected(string);
+    private property <int> highlight;
+    private property <length> row-size: max(Popovers.mobile ? 44px : 32px, 24px * Popovers.scale);
+    private property <length> inset: root.leading-icon.width > 0 ? 32px : 11px;
+
+    min-width: 60px;
+    min-height: max(Popovers.mobile ? 40px : 32px, 23px * Popovers.scale);
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+    border-radius: SharedDesign.r-sm;
+    border-width: root.has-focus ? 1.5px : 1px;
+    border-color: root.has-focus ? root.ink.flow : !root.enabled ? root.ink.line : root.ink.control-edge;
+    background: root.enabled ? root.ink.material-trigger : root.ink.surface-2;
+    forward-focus: keys;
+    accessible-role: combobox;
+    accessible-enabled: root.enabled;
+    accessible-value: value.text;
+    accessible-expandable: true;
+    accessible-expanded: menu.is-open;
+    accessible-action-default => { root.open(); }
+    accessible-action-expand => { root.open(); }
+
+    function open() {
+        if root.enabled && root.model.length > 0 {
+            keys.focus();
+            root.highlight = clamp(root.current-index, 0, root.model.length - 1);
+            menu.show();
+        }
+    }
+    function pick(index: int) {
+        if root.enabled && index >= 0 && index < root.model.length {
+            menu.close();
+            keys.focus();
+            root.current-index = index;
+            root.selected(root.model[index]);
+        }
+    }
+    changed enabled => { if !root.enabled { menu.close(); } }
+
+    if root.leading-icon.width > 0: Image {
+        x: root.rtl ? parent.width - 25px : 10px;
+        width: 15px; height: self.width;
+        colorize: root.ink.fg-dim; source: root.leading-icon;
+        accessible-role: none;
+    }
+    value := Text {
+        x: root.rtl ? 28px : root.inset;
+        width: max(0px, root.width - root.inset - 28px);
+        text: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
+        color: root.enabled ? root.ink.fg : root.ink.fg-faint;
+        horizontal-alignment: root.rtl ? right : left;
+        vertical-alignment: center;
+        font-size: 13px * Popovers.scale;
+        overflow: elide;
+        accessible-role: none;
+    }
+    Image {
+        x: root.rtl ? 7px : parent.width - self.width - 7px;
+        width: 15px; height: self.width;
+        source: @image-url("mobile-glyphs/back-rtl.svg");
+        colorize: root.ink.fg-dim;
+        transform-rotation: menu.is-open ? -90deg : 90deg;
+        accessible-role: none;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.open(); }
+        if value.preferred-width > value.width: Rectangle { Tooltip { Text { text: value.text; } } }
+    }
+    keys := FocusScope {
+        width: 0px;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.Space || e.text == Key.Return { root.open(); return accept; }
+            if e.text == Key.UpArrow || e.text == Key.DownArrow {
+                root.pick(clamp(root.current-index + (e.text == Key.UpArrow ? -1 : 1), 0, root.model.length - 1));
+                return accept;
+            }
+            return reject;
+        }
+    }
+    // Short mobile lists need their actual wrapped height. A longer list
+    // already reaches the viewport cap and leaves all measuring to ListView.
+    private property <bool> fit-mobile-options: Popovers.mobile &&
+        root.model.length <= Popovers.mobile-option-rows;
+    mobile-option-measure := VerticalLayout {
+        // Keep the measurement outside the trigger’s implicit vertical layout.
+        y: 0px;
+        visible: false;
+        width: max(0px, Popovers.mobile-options-width - 12px);
+        for option in (root.fit-mobile-options ? root.model : []): Rectangle {
+            min-height: max(root.row-size, measure-label.preferred-height + 12px);
+            measure-label := ComboOptionLabel {
+                width: max(0px, parent.width - 35px);
+                text: option;
+                // Reserve the selected weight so the menu never jumps after a choice.
+                selected: true;
+            }
+        }
+    }
+    private property <ChromeBox> bounds: Popovers.options({
+        x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
+    }, (root.fit-mobile-options ? mobile-option-measure.preferred-height : root.row-size * root.model.length)
+        + 12px, root.rtl);
+    menu := PopupWindow {
+        close-policy: close-on-click-outside;
+        x: root.bounds.x; y: root.bounds.y;
+        width: root.bounds.w; height: root.bounds.h;
+        Rectangle {
+            background: root.ink.panel;
+            border-color: root.ink.panel-edge; border-width: 1px;
+            border-radius: Popovers.mobile ? SharedDesign.r-lg : SharedDesign.r-md;
+            drop-shadow-color: #02040840; drop-shadow-offset-y: 3px; drop-shadow-blur: 10px;
+            FocusScope {
+                init => { self.focus(); }
+                key-pressed(e) => {
+                    if e.text == Key.Escape { menu.close(); keys.focus(); return accept; }
+                    if e.text == Key.Return || e.text == Key.Space { root.pick(root.highlight); return accept; }
+                    if e.text == Key.UpArrow || e.text == Key.DownArrow {
+                        root.highlight = clamp(root.highlight + (e.text == Key.UpArrow ? -1 : 1), 0, root.model.length - 1);
+                        list.ensure-row-visible(root.highlight, instant);
+                        return accept;
+                    }
+                    return reject;
+                }
+                list := ListView {
+                    x: 6px; y: 6px;
+                    width: max(0px, parent.width - 12px);
+                    height: max(0px, parent.height - 12px);
+                    accessible-label: root.accessible-label;
+                    init => { self.ensure-row-visible(root.highlight, instant); }
+                    for option[i] in root.model: Rectangle {
+                        height: Popovers.mobile ? max(root.row-size, option-label.preferred-height + 12px)
+                            : root.row-size;
+                        border-radius: SharedDesign.r-sm;
+                        background: i == root.highlight ? root.ink.flow-weak : pointer.has-hover ? root.ink.action-hover : transparent;
+                        accessible-role: list-item;
+                        accessible-item-selectable: true;
+                        accessible-item-selected: root.current-index == i;
+                        accessible-label: option;
+                        accessible-action-default => { root.pick(i); }
+                        option-label := ComboOptionLabel {
+                            x: root.rtl ? 26px : 9px;
+                            width: max(0px, parent.width - 35px);
+                            text: option;
+                            selected: root.current-index == i;
+                            color: self.selected ? root.ink.flow-hi : root.ink.fg;
+                            vertical-alignment: center;
+                            horizontal-alignment: root.rtl ? right : left;
+                        }
+                        if root.current-index == i: Path {
+                            x: root.rtl ? 7px : parent.width - 20px;
+                            width: 13px; height: 13px;
+                            viewbox-width: 12; viewbox-height: 12;
+                            commands: "M 1 6 L 4.5 9.5 L 11 2.5";
+                            stroke: root.ink.flow; stroke-width: 1.8px;
+                        }
+                        pointer := TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => { root.pick(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

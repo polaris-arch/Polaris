@@ -47,7 +47,6 @@
 		DA96BBC3D1023C44801DCA1A /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A9C99B002D9CD032DA34C654 /* Network.framework */; };
 		ED020FA958FCEF1029A4CC53 /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = F224D739BF8A09BFDE0B3363 /* libapp.a */; };
 		F087C37718AAC88425232F1C /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0BB6679EF75822907DF4577 /* MetalKit.framework */; };
-		F0ECB8E4625516EA9DF09C0A /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 1214D7AA2F4B85899CFA6D88 /* LaunchScreen.storyboard */; };
 		808B83C6C121AC94962FEDB2 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 5629A758C7874284DD7B7592 /* InfoPlist.strings */; };
 		1CF78258D94088ADF7DAC52E /* VpnEvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CF0A17467266328FA7E6CF2 /* VpnEvidence.swift */; };
 		321009C477D5DF4B75595DE3 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BB462002E248B8563D089F8A /* SwiftUI.framework */; };
@@ -132,7 +131,6 @@
 		0470208751411CE4860AFB1B /* polaris_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = polaris_iOS.entitlements; sourceTree = "<group>"; };
 		0CA7AA900CC100C71D04085E /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
 		116DBEDC4EC991B84E095402 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
-		1214D7AA2F4B85899CFA6D88 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		1A7D902A19FD7C468D282D54 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		2F23D802915B6AC7B3236694 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
 		331D8873C7873ADDDF6BA71C /* polaris_PacketTunnel.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = polaris_PacketTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -263,7 +261,6 @@
 			children = (
 				0CA7AA900CC100C71D04085E /* assets */,
 				8C160D99DFD6ABFC30863688 /* Assets.xcassets */,
-				1214D7AA2F4B85899CFA6D88 /* LaunchScreen.storyboard */,
 				F88CE875159830F8C67C7AAB /* PacketTunnel */,
 				FAE6A7BBA4A3B70E85AC2DA1 /* polaris_iOS */,
 				DD607F56B836C23C4F9891DC /* Sources */,
@@ -440,7 +437,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				5F73E39DD73E19D99593FD0C /* Assets.xcassets in Resources */,
-				F0ECB8E4625516EA9DF09C0A /* LaunchScreen.storyboard in Resources */,
 				808B83C6C121AC94962FEDB2 /* InfoPlist.strings in Resources */,
 				B8FD5A100141B96B00000020 /* PolarisNative.strings in Resources */,
 				67D7C13087D75201CCB86FE0 /* assets in Resources */,

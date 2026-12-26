@@ -59,6 +59,8 @@ struct HomeReceipt {
     exit_ip: Option<HomeProxyIp>,
     activity: HomeActivity,
     #[cfg(target_os = "android")]
+    home_tab_fault: bool,
+    #[cfg(target_os = "android")]
     quick_connect: Option<(u64, QuickConnectDisposition)>,
     #[cfg(target_os = "android")]
     android_system_observation: Option<AndroidSystemObservation>,
@@ -89,7 +91,7 @@ pub(super) struct MobileHome {
     view: HomeApplicationState,
     cursor: HomeViewCursor,
     connection: Option<ConnectionAction>,
-    rendered_detection: Option<(Lang, Option<UnlockSnapshot>, Option<HomeProxyIp>)>,
+    rendered_detection: Option<(Lang, Option<UnlockSnapshot>, Option<HomeProxyIp>, u64)>,
     rendered_activity: Option<(Lang, HomeActivity, Option<u64>)>,
     receipt: Option<HomeReceipt>,
     pending_read: Option<oneshot::Receiver<(u64, Option<HomeReceipt>)>>,
@@ -303,6 +305,16 @@ impl MobileHome {
     }
 
     fn publish(&mut self, ui: &Dashboard, connection: ConnectionAction, can_apply: bool) {
+        #[cfg(target_os = "android")]
+        {
+            let fault = self
+                .receipt
+                .as_ref()
+                .is_some_and(|receipt| receipt.home_tab_fault);
+            if ui.get_mobile_home_tab_fault() != fault {
+                ui.set_mobile_home_tab_fault(fault);
+            }
+        }
         let now_ms = traffic_now_ms(self);
         if let Some(view) = self.view.view_since_at(&mut self.cursor, now_ms) {
             ui.set_home(binding::model(&view));
@@ -333,21 +345,31 @@ impl MobileHome {
                     .as_ref()
                     .filter(|(epoch, _)| *epoch == current.unlock().epoch())
                     .map(|(_, snapshot)| snapshot.clone());
+                let age_minutes = snapshot
+                    .as_ref()
+                    .and_then(|s| s.checked_at)
+                    .map_or(0, |at| {
+                        crate::runtime::subscription_scheduler::now_ms().saturating_sub(at) / 60_000
+                    });
                 (
                     i18n::runtime_lang(Some(current)),
                     snapshot,
                     receipt.exit_ip.clone(),
+                    age_minutes,
                 )
             });
         if candidate == self.rendered_detection {
             return;
         }
         let mut details = ui.get_home_details();
-        details.detection = candidate
+        let detected = candidate
             .as_ref()
-            .map_or_else(PageData::default, |(lang, snapshot, ip)| {
+            .map_or_else(HomeDetails::default, |(lang, snapshot, ip, _)| {
                 detection_page(*lang, snapshot.as_ref(), ip.as_ref())
             });
+        details.detection = detected.detection;
+        details.services = detected.services;
+        details.last_check = detected.last_check;
         self.rendered_detection = candidate;
         ui.set_home_details(details);
     }
@@ -393,6 +415,7 @@ impl MobileHome {
                     measured,
                     boundary_before,
                     clear_history,
+                    ..
                 }) => self.view.observe_rates_with_discontinuity(
                     RateSample {
                         generation,
@@ -727,6 +750,15 @@ async fn read_home(
                 detection,
                 exit_ip,
                 activity,
+                #[cfg(target_os = "android")]
+                home_tab_fault: system_phase_known
+                    && !status.running
+                    && !status.starting
+                    && !status.lifecycle_busy
+                    && match status.android_system_vpn {
+                        Some(phase) => phase == AndroidSystemVpnPhase::Unavailable,
+                        None => status.error_code.is_some(),
+                    },
                 #[cfg(target_os = "android")]
                 quick_connect,
                 #[cfg(target_os = "android")]

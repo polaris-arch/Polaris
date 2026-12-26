@@ -49,6 +49,11 @@ pub fn model(view: &HomeViewModel) -> HomeModel {
         pending_nodes,
         upload: view.upload_text.as_str().into(),
         download: view.download_text.as_str().into(),
+        active_connections: view
+            .active_connections
+            .map(|count| count.to_string())
+            .unwrap_or_default()
+            .into(),
         upload_path: view.upload_path.as_str().into(),
         download_path: view.download_path.as_str().into(),
         traffic_axis_upper: view

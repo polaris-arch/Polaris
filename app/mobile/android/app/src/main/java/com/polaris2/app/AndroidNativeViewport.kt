@@ -1,6 +1,7 @@
 package com.polaris2.app
 
 import android.app.Activity
+import android.app.UiModeManager
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.View
@@ -13,6 +14,7 @@ import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowMetricsCalculator
 import io.polarisarch.platform.geometry.ContentSafeInsets
 import io.polarisarch.platform.geometry.FoldViewportProjection
+import java.util.function.Consumer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -34,6 +36,14 @@ internal class AndroidNativeViewport(
     private var observationReady = false
     private var tabletop = false
     private var started = false
+    private var allowBlur = false
+    // Use the system blur switch as an opt-out, even though Skia draws in one window.
+    private val blurChanged = Consumer<Boolean> { enabled ->
+        val highContrast = Build.VERSION.SDK_INT >= 34 &&
+            (activity.getSystemService(UiModeManager::class.java)?.contrast ?: 0f) > 0f
+        allowBlur = enabled && !highContrast
+        refresh()
+    }
 
     // A reader on the native loop receives one immutable publication.
     @Volatile var snapshot: IntArray = IntArray(0)
@@ -44,6 +54,9 @@ internal class AndroidNativeViewport(
         started = true
         decor.viewTreeObserver.addOnPreDrawListener(beforeDraw)
         displayManager?.registerDisplayListener(this, null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            activity.windowManager.addCrossWindowBlurEnabledListener(blurChanged)
+        }
         ViewCompat.requestApplyInsets(decor)
         refresh()
     }
@@ -52,6 +65,9 @@ internal class AndroidNativeViewport(
         started = false
         if (decor.viewTreeObserver.isAlive) decor.viewTreeObserver.removeOnPreDrawListener(beforeDraw)
         displayManager?.unregisterDisplayListener(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            activity.windowManager.removeCrossWindowBlurEnabledListener(blurChanged)
+        }
         invalidateGeometry()
     }
 
@@ -157,7 +173,8 @@ internal class AndroidNativeViewport(
         wire[9] = (if (AndroidUiEnvironment.isResourceDark(config.uiMode)) 1 else 0) or
             (if (tabletop) 2 else 0) or
             (if (rootInsets.isVisible(WindowInsetsCompat.Type.ime())) 4 else 0) or
-            (if (fold.isPortraitSplit(current, activity.isInMultiWindowMode)) 8 else 0)
+            (if (fold.isPortraitSplit(current, activity.isInMultiWindowMode)) 8 else 0) or
+            (if (allowBlur) 16 else 0)
         wire[10] = regions.size
         regions.forEachIndexed { index, region ->
             val field = HEADER + index * STRIDE

@@ -34,6 +34,16 @@ impl ScreenArea {
     pub fn is_usable(self) -> bool {
         self.right > self.left && self.bottom > self.top
     }
+
+    /// Fit the menu itself before positioning it. Scrolling belongs to the
+    /// rows, so the footer must remain inside the selected monitor's work area.
+    pub fn fit_menu(self, preferred: (u32, u32), gap: i32) -> (u32, u32) {
+        let available = |extent: i32| (extent - 2 * gap).max(1) as u32;
+        (
+            preferred.0.min(available(self.right - self.left)),
+            preferred.1.min(available(self.bottom - self.top)),
+        )
+    }
 }
 
 /// 托盘所在的系统边缘；浮层朝相反方向（工作区内部）展开。

@@ -4,7 +4,7 @@ use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use polaris_updater::popup::{PopupSession, PopupTransport, UpdateErrCode, UpdatePopupState};
 use slint::{
     platform::{Key, PointerEventButton, WindowEvent},
-    ComponentHandle,
+    ComponentHandle, Model,
 };
 
 use super::*;
@@ -13,6 +13,111 @@ struct NoTransport;
 impl PopupTransport for NoTransport {
     fn send_state(&self, _: polaris_updater::popup::PopupPublication<'_>) -> Result<(), String> {
         Ok(())
+    }
+}
+
+#[test]
+fn tray_keeps_quit_and_back_in_view_with_keyboard_and_pointer() {
+    i_slint_backend_testing::init_no_event_loop();
+    for (dark, rtl, open, back, quit) in [
+        (false, false, "All Nodes", "Back", "Quit Polaris"),
+        (true, true, "همه گره‌ها", "بازگشت", "خروج از Polaris"),
+    ] {
+        let tray = TrayPresentation::new().unwrap();
+        let row = |name: &str, action: &str| TrayRow {
+            name: name.into(),
+            action: action.into(),
+            enabled: true,
+            ..TrayRow::default()
+        };
+        let mut menu = vec![row(open, "@nodes")];
+        let mut nodes = vec![row(back, "@back")];
+        for index in 0..30 {
+            menu.push(row(&format!("Action {index}"), "action"));
+            nodes.push(row(&format!("Node {index}"), "node"));
+        }
+        menu.push(row(quit, "tray_quit"));
+        tray.set_frame(TrayFrame {
+            status: "Polaris".into(),
+            description: "Network".into(),
+            menu: ModelRc::new(VecModel::from(menu)),
+            nodes: ModelRc::new(VecModel::from(nodes)),
+            ..TrayFrame::default()
+        });
+        tray.set_dark(dark);
+        tray.set_rtl(rtl);
+        tray.window().set_size(LogicalSize::new(268., 290.));
+        tray.show().unwrap();
+        tray.invoke_reset_menu();
+
+        let button = |label| {
+            let mut buttons = ElementQuery::from_root(&tray)
+                .match_accessible_role(AccessibleRole::Button)
+                .match_accessible_label(label)
+                .find_all();
+            assert_eq!(buttons.len(), 1, "{label}");
+            let button = buttons.pop().unwrap();
+            let pos = button.absolute_position();
+            let size = button.size();
+            assert!(pos.x >= 0. && pos.x + size.width <= 268., "{label}");
+            assert!(pos.y >= 0. && pos.y + size.height <= 290., "{label}");
+            button
+        };
+        let intents = Rc::new(RefCell::new(Vec::new()));
+        let received = intents.clone();
+        tray.on_action(move |action| received.borrow_mut().push(action.to_string()));
+        let tray_weak = tray.as_weak();
+        tray.on_keyboard_move(move |_, movement| {
+            let view = tray_weak.unwrap();
+            let frame = view.get_frame();
+            let count = if view.get_show_nodes() {
+                frame.nodes
+            } else {
+                frame.menu
+            }
+            .row_count();
+            view.invoke_focus_menu_row(if movement == 2 { count as i32 - 1 } else { 0 });
+        });
+        let key = |key: Key| {
+            tray.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            tray.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        };
+        let quit_y = button(quit).absolute_position().y;
+        key(Key::End);
+        key(Key::Return);
+        assert_eq!(*intents.borrow(), ["tray_quit"]);
+        button("Action 0").mock_single_click(PointerEventButton::Left);
+        key(Key::End);
+        key(Key::Return);
+        assert_eq!(*intents.borrow(), ["tray_quit", "action", "tray_quit"]);
+
+        key(Key::Home);
+        key(Key::Return);
+        assert!(tray.get_show_nodes());
+        let back_y = button(back).absolute_position().y;
+        key(Key::End);
+        key(Key::Space);
+        assert_eq!(
+            *intents.borrow(),
+            ["tray_quit", "action", "tray_quit", "node"]
+        );
+        assert_eq!(button(back).absolute_position().y, back_y);
+        key(Key::Home);
+        key(Key::Return);
+        assert!(!tray.get_show_nodes());
+        assert_eq!(button(quit).absolute_position().y, quit_y);
+
+        button(open).mock_single_click(PointerEventButton::Left);
+        assert!(tray.get_show_nodes());
+        button(back).mock_single_click(PointerEventButton::Left);
+        assert!(!tray.get_show_nodes());
+        button(quit).mock_single_click(PointerEventButton::Left);
+        assert_eq!(
+            *intents.borrow(),
+            ["tray_quit", "action", "tray_quit", "node", "tray_quit"]
+        );
     }
 }
 

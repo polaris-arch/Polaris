@@ -176,6 +176,19 @@ use crate::i18n::Lang;
 use serde_json::Value;
 use std::sync::OnceLock;
 
+fn relative_update(lang: Lang, time: u64, now: u64) -> String {
+    let minutes = now.saturating_sub(time) / 60_000;
+    let hours = minutes / 60;
+    let (key, count) = match hours {
+        0 if minutes == 0 => ("relJustNow", 0),
+        0 => ("relMinutesAgo", minutes),
+        1..=23 => ("relHoursAgo", hours),
+        24..=47 => ("relYesterday", 0),
+        _ => ("relDaysAgo", hours / 24),
+    };
+    words(lang, "common", key).replace("{{count}}", &count.to_string())
+}
+
 pub(crate) fn locale_catalog(lang: Lang) -> &'static Value {
     static CATALOG: [OnceLock<Value>; 5] = [const { OnceLock::new() }; 5];
     let (index, source) = match lang {

@@ -31,6 +31,43 @@ fn custom_app(runtime: &AppRuntime, name: &str) -> RoutingEntityEdit {
 }
 
 #[test]
+fn network_scene_draft_and_save_keep_each_wifi_name_literal() {
+    use slint::Model;
+
+    let names = [
+        " Office ",
+        "office",
+        "Lab\r\nGuest",
+        "01234567890123456789012345678901",
+    ];
+    let mut config = json!({ "networkProfiles": [{
+        "id": "office",
+        "name": "Old name",
+        "enabled": true,
+        "match": { "ssids": names }
+    }] });
+    let draft = network_draft(&config, "office", Lang::EnUS).unwrap();
+    let wifi = &draft.fields[1].wifi_names;
+    assert!(wifi
+        .iter()
+        .map(|name| name.to_string())
+        .eq(names.map(str::to_owned)));
+
+    let fields = [
+        ("name".to_owned(), "New name".to_owned()),
+        ("enabled".into(), "true".into()),
+    ]
+    .into_iter()
+    .chain(wifi.iter().map(|name| ("ssids".into(), name.to_string())))
+    .collect::<Vec<_>>();
+    assert_eq!(
+        apply_network(&mut config, "office", Some(FieldValues(&fields)), None),
+        Ok(true)
+    );
+    assert_eq!(config["networkProfiles"][0]["match"]["ssids"], json!(names));
+}
+
+#[test]
 fn application_edits_require_a_local_condition_and_preserve_foreign_identities() {
     for (platform, local_field, local_value) in [
         (Platform::Ios, "geositeTags", "github"),

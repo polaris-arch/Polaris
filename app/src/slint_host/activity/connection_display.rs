@@ -7,6 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(desktop)]
+use polaris_slint_desktop_surface::ConnectionTableRow;
 use polaris_slint_desktop_surface::PageRow;
 use polaris_stats_engine::{created_at_to_rfc3339, ConnectionEntry};
 
@@ -280,6 +282,21 @@ pub(super) fn traffic(entry: &ConnectionEntry) -> String {
     }
 }
 
+fn title(entry: &ConnectionEntry) -> &str {
+    match host(entry) {
+        "" => "—",
+        name => name,
+    }
+}
+
+fn close_action<'a>(entry: &ConnectionEntry, closed_at: Option<i64>, close: &'a str) -> &'a str {
+    if closed_at.is_some() || entry.id.is_empty() {
+        ""
+    } else {
+        close
+    }
+}
+
 pub(super) fn row(
     entry: ConnectionEntry,
     closed_at: Option<i64>,
@@ -287,11 +304,6 @@ pub(super) fn row(
     rate: Option<ConnectionRate>,
     observed_ms: u64,
 ) -> PageRow {
-    let title = match host(&entry) {
-        "" => "—",
-        name => name,
-    }
-    .to_owned();
     let target = destination(&entry);
     let chain = entry.chains.join(" → ");
     let ended = closed_at
@@ -300,7 +312,7 @@ pub(super) fn row(
     let age = age_ms(&entry, closed_at, observed_ms)
         .map(format_age)
         .unwrap_or_default();
-    let rate = rate
+    let speed = rate
         .filter(|_| closed_at.is_none())
         .map(format_rate)
         .unwrap_or_default();
@@ -312,25 +324,71 @@ pub(super) fn row(
         &chain,
         &ended,
         &age,
-        &rate,
+        &speed,
     ]
     .into_iter()
     .filter(|part| !part.is_empty())
     .collect::<Vec<_>>()
     .join(" · ");
-    let value = traffic(&entry);
-    let action = if closed_at.is_some() || entry.id.is_empty() {
-        ""
-    } else {
-        close
-    };
     PageRow {
-        id: entry.id.into(),
-        title: title.into(),
+        title: title(&entry).into(),
         detail: detail.into(),
-        value: value.into(),
-        action: action.into(),
+        value: traffic(&entry).into(),
+        action: close_action(&entry, closed_at, close).into(),
+        id: entry.id.into(),
         ..Default::default()
+    }
+}
+
+#[cfg(desktop)]
+pub(super) fn table_row(
+    entry: &ConnectionEntry,
+    closed_at: Option<i64>,
+    close: &str,
+    rate: Option<ConnectionRate>,
+    observed_ms: u64,
+) -> ConnectionTableRow {
+    let ended = closed_at
+        .and_then(created_at_to_rfc3339)
+        .unwrap_or_default();
+    let (ended_date, ended_time) = ended.split_once('T').unwrap_or(("", ""));
+    let rate = rate.filter(|_| closed_at.is_none());
+    ConnectionTableRow {
+        id: entry.id.as_str().into(),
+        close: close_action(entry, closed_at, close).into(),
+        transport: transport(entry).into(),
+        host: title(entry).into(),
+        source: entry
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.source_ip.as_deref())
+            .unwrap_or_default()
+            .into(),
+        destination: destination(entry).into(),
+        rule: rule(entry).into(),
+        route: entry.chains.join(" → ").into(),
+        download: rate
+            .map(|rate| format!("↓ {} B/s", rate.received))
+            .unwrap_or_default()
+            .into(),
+        upload: rate
+            .map(|rate| format!("↑ {} B/s", rate.sent))
+            .unwrap_or_default()
+            .into(),
+        total: traffic(entry).into(),
+        duration: age_ms(entry, closed_at, observed_ms)
+            .map(format_age)
+            .unwrap_or_default()
+            .into(),
+        ended_date: ended_date.into(),
+        ended_time: ended_time.into(),
+        process: process_name(entry).into(),
+        process_path: entry
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.process_path.as_deref())
+            .unwrap_or_default()
+            .into(),
     }
 }
 
@@ -367,12 +425,18 @@ mod tests {
         #[cfg(desktop)]
         {
             let rate = rates.directional_rate(&entry);
-            assert!(row(entry.clone(), None, "", rate, 0)
-                .detail
-                .contains("↓ 200 B/s · ↑ 50 B/s"));
-            assert!(!row(entry.clone(), Some(1), "", rate, 0)
-                .detail
-                .contains("B/s"));
+            let visible = row(entry.clone(), None, "Close", rate, 0);
+            assert!(visible.detail.contains("↓ 200 B/s · ↑ 50 B/s"));
+            let table = table_row(&entry, None, "Close", rate, 0);
+            assert_eq!(table.close, "Close");
+            assert_eq!(table.download, "↓ 200 B/s");
+            assert_eq!(table.upload, "↑ 50 B/s");
+            let closed = row(entry.clone(), Some(1), "Close", rate, 0);
+            assert!(!closed.detail.contains("B/s"));
+            let table = table_row(&entry, Some(1), "Close", rate, 0);
+            assert_eq!(table.close, "");
+            assert_eq!(table.download, "");
+            assert_eq!(table.upload, "");
         }
         entry.start = Some("replacement".into());
         entry.download = Some(900);
@@ -440,6 +504,12 @@ mod tests {
         };
         assert_eq!(destination(&entry), "[2001:db8::10]:443");
         assert_eq!(process_name(&entry), "Example.EXE");
+        #[cfg(desktop)]
+        {
+            let table = table_row(&entry, None, "", None, 0);
+            assert_eq!(table.process, "Example.EXE");
+            assert_eq!(table.process_path, r"C:\Apps\Example.EXE");
+        }
         assert!(matches(&entry, "[2001:db8::10]:443"));
         assert!(matches(&entry, "udp/tun"));
         assert!(matches(&entry, "example.exe"));

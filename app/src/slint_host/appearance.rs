@@ -55,6 +55,13 @@ pub fn bind(ui: &polaris_slint_desktop_surface::Dashboard, receipt: SlintAppeara
             dismiss: text("localNetworkDismiss"),
         });
     }
+    #[cfg(mobile)]
+    ui.set_mobile_activity_overview_label(
+        super::locale_catalog(receipt.language)["mobileConnections"]["seg"]["overview"]
+            .as_str()
+            .unwrap_or_default()
+            .into(),
+    );
     ui.set_language(match receipt.language {
         Lang::ZhCN => 0,
         Lang::EnUS => 1,

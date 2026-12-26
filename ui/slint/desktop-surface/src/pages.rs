@@ -13,8 +13,8 @@ use crate::{
     SubscriptionDraft,
 };
 use polaris_application_ui::mobile_chrome::{
-    companion_dock, dock_targets, navigation, DockEdge, GeometryError, NavigationInput,
-    NavigationPlan, Rect,
+    companion_dock, content_fades, dock_targets, navigation, ChromeBacking, DockEdge,
+    GeometryError, NavigationInput, NavigationPlan, Rect, VerticalUnderlays,
 };
 use slint::{ComponentHandle, Model, ModelExt, ModelRc, VecModel};
 
@@ -186,38 +186,40 @@ impl RoutingEntityEdit {
     }
 
     fn from_draft(draft: &RoutingEntityDraft) -> Option<Self> {
-        let fields = draft
+        let mut fields = Vec::new();
+        for field in draft
             .fields
             .iter()
-            .filter_map(|field| {
-                // An alternate field is kept open for editing, but hidden options
-                // never become input to the selected entity kind.
-                if !field_applies(draft, &field) {
-                    return None;
-                }
-                let value = match field.kind {
-                    RoutingFieldKind::Text | RoutingFieldKind::Lines => {
-                        Some(field.text.to_string())
-                    }
-                    RoutingFieldKind::Toggle => Some(field.checked.to_string()),
-                    RoutingFieldKind::Ordered => Some(
+            .filter(|field| field_applies(draft, field))
+        {
+            // A hidden alternative is kept editable but never submitted.
+            let value = match field.kind {
+                RoutingFieldKind::Text | RoutingFieldKind::Lines => field.text.to_string(),
+                RoutingFieldKind::Toggle => field.checked.to_string(),
+                RoutingFieldKind::Ordered => field
+                    .members
+                    .iter()
+                    .filter(|member| member.checked)
+                    .map(|member| member.id.to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                RoutingFieldKind::Choice => field
+                    .choices
+                    .ids
+                    .row_data(usize::try_from(field.selected).unwrap_or(usize::MAX))?
+                    .to_string(),
+                RoutingFieldKind::WifiNames => {
+                    fields.extend(
                         field
-                            .members
+                            .wifi_names
                             .iter()
-                            .filter(|member| member.checked)
-                            .map(|member| member.id.to_string())
-                            .collect::<Vec<_>>()
-                            .join("\n"),
-                    ),
-                    RoutingFieldKind::Choice => field
-                        .choices
-                        .ids
-                        .row_data(usize::try_from(field.selected).unwrap_or(usize::MAX))
-                        .map(|id| id.to_string()),
-                };
-                Some(value.map(|value| (field.id.to_string(), value)))
-            })
-            .collect::<Option<_>>()?;
+                            .map(|name| (field.id.to_string(), name.to_string())),
+                    );
+                    continue;
+                }
+            };
+            fields.push((field.id.to_string(), value));
+        }
         Some(Self {
             identity: RoutingEntityIdentity::from_draft(draft)?,
             fields,
@@ -1089,6 +1091,7 @@ pub fn set_mobile_navigation(
     bounds: Rect,
     dock: Rect,
     rtl: bool,
+    backing: ChromeBacking,
 ) -> Result<(), GeometryError> {
     let normal = match mobile_dock(edge, dock, rtl) {
         Ok(normal) => normal,
@@ -1103,8 +1106,25 @@ pub fn set_mobile_navigation(
             .map(|compact| (compact, chrome_box(launcher)))
     });
     let (compact, launcher) = companion.unwrap_or_else(|| (normal.clone(), ChromeBox::default()));
+    let backdrop = backing == ChromeBacking::RealBackdrop;
+    let bottom_fade = if backdrop && edge == DockEdge::Bottom {
+        let cover = Rect {
+            x: bounds.x,
+            width: bounds.width,
+            ..dock
+        };
+        let underlays = VerticalUnderlays {
+            top: None,
+            bottom: Some(cover),
+        };
+        content_fades(bounds, underlays)?[1].map(|fade| chrome_box(fade.strip))
+    } else {
+        None
+    };
     ui.set_mobile_navigation(MobileNavigation {
         mounted: true,
+        backdrop,
+        bottom_fade: bottom_fade.unwrap_or_default(),
         normal,
         compact,
         launcher,

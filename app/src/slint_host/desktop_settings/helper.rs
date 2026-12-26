@@ -359,6 +359,8 @@ impl HelperView {
         };
         let mut model = DesktopHelperSettings {
             title: text("title"),
+            subtitle: text("daemonDesc"),
+            diagnostics_title: text("diagnosticsTitle"),
             back: super::locale_text(lang, "settings.nav.display").into(),
             visible: state.open,
             busy: state.busy,
@@ -389,6 +391,7 @@ impl HelperView {
             })
         };
         if state.migration && state.may_migrate(platform) {
+            model.status_tone = 3;
             model.status = text(if platform == Platform::Linux {
                 "linuxStopAndUpgradeTitle"
             } else {
@@ -406,29 +409,34 @@ impl HelperView {
                 ..Row::default()
             });
         } else {
-            action(ReadHelper, "recheck", false);
             if state.cleanup_pending() {
                 model.status = text("uninstallFail");
+                model.status_tone = 3;
             } else if let Some(status) = &state.status {
                 if !status.supported {
                     model.status = text("unsupportedTitle");
                 } else if status.background_disabled {
                     model.status = text("btmTitle");
+                    model.status_tone = 3;
                     model.detail = text("btmDesc");
                     if platform == Platform::Mac {
                         action(CopyHelperLoginItems, "btmCopyPath", true);
                     }
                 } else if admission_unavailable(status) {
                     model.status = text("coreState.unavailable");
+                    model.status_tone = 3;
                     if core_needs_app_update(status) {
                         model.detail = text("coreAdmissionSupportHint");
                     }
                 } else if status.upgradeable {
                     model.status = text("statusUpgradeable");
+                    model.status_tone = 3;
                 } else if status.needs_repair {
                     model.status = text("statusNeedsRepair");
+                    model.status_tone = 3;
                 } else if status.ready {
                     model.status = text("statusInstalled");
+                    model.status_tone = 2;
                 } else if status.installed {
                     model.status = text("checkInstallation");
                 } else {
@@ -449,7 +457,9 @@ impl HelperView {
                 }
             } else if state.busy {
                 model.status = text("statusChecking");
+                model.status_tone = 1;
             }
+            action(ReadHelper, "recheck", false);
             if state.may_uninstall() {
                 let armed = state.uninstall_until.is_some();
                 action(
@@ -464,7 +474,7 @@ impl HelperView {
             }
             if !state.cleanup_pending() {
                 if let Some(status) = &state.status {
-                    action(CopyHelperDiagnostics, "copyDiagnostics", false);
+                    model.copy_diagnostics = text("copyDiagnostics");
                     model.observations = ModelRc::new(VecModel::from(observations(status, text)));
                 }
                 if state.error.is_some() || state.feedback == Some("installFail") {

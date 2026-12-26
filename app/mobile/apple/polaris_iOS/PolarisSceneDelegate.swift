@@ -64,6 +64,9 @@ final class PolarisSceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
         let window = PolarisSceneWindow(windowScene: scene)
+        // Floating keyboards occlude controls without resizing the Slint canvas.
+        window.keyboardLayoutGuide.followsUndockedKeyboard = true
+        window.keyboardLayoutGuide.usesBottomSafeArea = false
         let content = PolarisSceneContent()
         self.window = window
         window.appActivity = { [weak content] in content?.recordActivity() }
@@ -340,8 +343,16 @@ private final class PolarisPageMenu: UITableViewController {
         let selected: Bool
     }
 
+    private struct MenuSizeKey: Equatable {
+        let widthLimit: CGFloat
+        let title: String
+        let contentSizeCategory: UIContentSizeCategory
+        let legibilityWeight: UILegibilityWeight
+    }
+
     private var rows: [Row]
     private let perform: (Row.Action) -> Void
+    private var measuredMenu: (key: MenuSizeKey, size: CGSize)?
 
     init(rows: [Row], perform: @escaping (Row.Action) -> Void) {
         self.rows = rows
@@ -355,7 +366,51 @@ private final class PolarisPageMenu: UITableViewController {
     func applyRows(_ rows: [Row]) {
         guard self.rows != rows else { return }
         self.rows = rows
+        measuredMenu = nil
         tableView.reloadData()
+    }
+
+    func preferredMenuSize(in space: CGSize, title: String, traits: UITraitCollection) -> CGSize {
+        let category = traits.preferredContentSizeCategory
+        let widthLimit = category.isAccessibilityCategory ? space.width : min(space.width, 300)
+        let key = MenuSizeKey(widthLimit: widthLimit, title: title, contentSizeCategory: category,
+                              legibilityWeight: traits.legibilityWeight)
+        let size: CGSize
+        if let measuredMenu, measuredMenu.key == key {
+            size = measuredMenu.size
+        } else {
+            size = measureMenu(widthLimit: widthLimit, title: title, traits: traits)
+            measuredMenu = (key, size)
+        }
+        // The current pane still bounds the popover when only the anchor's height changes.
+        return CGSize(width: size.width, height: min(space.height, size.height))
+    }
+
+    private func measureMenu(widthLimit: CGFloat, title: String, traits: UITraitCollection) -> CGSize {
+        let primary = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+        let secondary = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits)
+        let rowInsets = rows.map { row in
+            // Account for the grouped table margins, the cell padding and any accessories.
+            64 + (row.action.symbol == nil ? 0 : primary.lineHeight + 12)
+                + (row.selected ? 28 : 0)
+        }
+        let rowWidths = zip(rows, rowInsets).map { row, insets in
+            insets + max((row.title as NSString).size(withAttributes: [.font: primary]).width,
+                         (row.detail as NSString).size(withAttributes: [.font: secondary]).width)
+        }
+        let headerWidth = (title as NSString).size(withAttributes: [.font: primary]).width + 112
+        let wantedWidth = ceil(max(192, headerWidth, rowWidths.max() ?? 0))
+        let width = min(wantedWidth, widthLimit)
+        let bodyHeight = zip(rows, rowInsets).reduce(CGFloat.zero) { height, item in
+            let (row, insets) = item
+            let line = CGSize(width: max(1, width - insets), height: .greatestFiniteMagnitude)
+            let titleHeight = (row.title as NSString).boundingRect(
+                with: line, options: .usesLineFragmentOrigin, attributes: [.font: primary], context: nil).height
+            let detailHeight = (row.detail as NSString).boundingRect(
+                with: line, options: .usesLineFragmentOrigin, attributes: [.font: secondary], context: nil).height
+            return height + max(52, ceil(titleHeight + detailHeight) + 24)
+        }
+        return CGSize(width: width, height: 88 + bodyHeight)
     }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
@@ -371,6 +426,7 @@ private final class PolarisPageMenu: UITableViewController {
         content.textProperties.numberOfLines = 0
         if !row.enabled { content.textProperties.color = .secondaryLabel }
         content.secondaryText = row.detail.isEmpty ? nil : row.detail
+        content.secondaryTextProperties.numberOfLines = 0
         content.image = row.action.symbol.flatMap { UIImage(systemName: $0) }
         cell.contentConfiguration = content
         cell.selectionStyle = row.enabled ? .default : .none
@@ -390,7 +446,7 @@ private final class PolarisPageMenu: UITableViewController {
 
 @MainActor
 final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
-                                 UIAdaptivePresentationControllerDelegate, UIGestureRecognizerDelegate {
+                                 UIPopoverPresentationControllerDelegate, UIGestureRecognizerDelegate {
     private let metal = PolarisMetalContent()
     private let cover = UIView()
     private let notice = UILabel()
@@ -439,6 +495,11 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private var nativeBack: UIBarButtonItem?
     private var settingNativeBack = false
     private var contentConstraints: [NSLayoutConstraint] = []
+    private lazy var dockedKeyboardBottom: NSLayoutConstraint = {
+        let constraint = metal.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+        constraint.priority = .defaultHigh
+        return constraint
+    }()
     private var guideTop: NSLayoutConstraint?
     private var guideBottom: NSLayoutConstraint?
     private var guideLeft: NSLayoutConstraint?
@@ -475,9 +536,10 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private var canSelectDestination: Bool {
-        canInteractWithApp && presentedViewController == nil
+        guard let window = view.window else { return false }
+        return canInteractWithApp && presentedViewController == nil
             && ViewportGeometry.keyboardVisibleBottom(in: view.bounds,
-                keyboardFrame: view.keyboardLayoutGuide.layoutFrame) == view.bounds.height
+                keyboardFrame: view.convert(window.keyboardLayoutGuide.layoutFrame, from: window)) == view.bounds.height
             && polaris_ios_surface_destination_allowed(id)
     }
 
@@ -579,13 +641,14 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         } else {
             viewControllers = pages
         }
-        view.keyboardLayoutGuide.followsUndockedKeyboard = true
+        view.keyboardLayoutGuide.followsUndockedKeyboard = false
         view.keyboardLayoutGuide.usesBottomSafeArea = false
         activityTabs.selectedSegmentIndex = 0
         activityTabs.translatesAutoresizingMaskIntoConstraints = false
         activityTabs.addTarget(self, action: #selector(selectActivity), for: .valueChanged)
         metal.addGestureRecognizer(detailBackGesture)
         configureCover()
+        metal.onWindowAttached = { [weak self] in self?.view.setNeedsLayout() }
         metal.onFirstFrame = { [weak self] in self?.readyFrame = true; self?.revealIfReady() }
         metal.onFrame = { [weak self] in self?.framePresented() }
         metal.onFailure = { [weak self] in self?.surfaceFailed() }
@@ -651,10 +714,10 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     // Keep the whole window covered even when Metal cannot attach. Only the
     // message and retry action move into the unobstructed reading pane.
     private func updateCoverGuide() {
-        guard !cover.isHidden, !cover.bounds.isEmpty else { return }
+        guard !cover.isHidden, !cover.bounds.isEmpty, let window = cover.window else { return }
         let safe = cover.safeAreaLayoutGuide.layoutFrame
         var regions = ActiveReservedViewportRegion.capture(in: cover)
-        let keyboard = cover.convert(view.keyboardLayoutGuide.layoutFrame, from: view)
+        let keyboard = cover.convert(window.keyboardLayoutGuide.layoutFrame, from: window)
         // A horizontal fold must not select a larger pane already hidden by the keyboard.
         if !keyboard.isEmpty {
             regions.insert(.init(kind: .occlusion, frame: keyboard), at: 0)
@@ -887,19 +950,19 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private func moveContent(to controller: UIViewController?) {
         guard let page = controller?.view, metal.superview !== page else { return }
         metal.finishComposition()
+        dockedKeyboardBottom.isActive = false
         NSLayoutConstraint.deactivate(contentConstraints)
         activityTrack = nil
         activityTabs.removeFromSuperview()
         metal.removeFromSuperview()
         page.addSubview(metal)
         metal.translatesAutoresizingMaskIntoConstraints = false
-        page.keyboardLayoutGuide.followsUndockedKeyboard = false
         let safe = page.safeAreaLayoutGuide
         let left = metal.leftAnchor.constraint(equalTo: safe.leftAnchor)
         let right = metal.rightAnchor.constraint(equalTo: safe.rightAnchor)
         let lowerLimit = metal.bottomAnchor.constraint(lessThanOrEqualTo: safe.bottomAnchor)
-        let bottom = metal.bottomAnchor.constraint(equalTo: page.keyboardLayoutGuide.topAnchor)
-        bottom.priority = .defaultHigh
+        let bottom = metal.bottomAnchor.constraint(equalTo: safe.bottomAnchor)
+        bottom.priority = .defaultLow
         guideLeft = left
         guideRight = right
         guideBottom = lowerLimit
@@ -924,8 +987,12 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func updateContentGuide() {
-        guard #available(iOS 27.0, *), let page = metal.superview, page.window === view.window,
-              let window = page.window, let source = contentLayoutGuide.owningView,
+        guard let page = metal.superview, let window = page.window, window === view.window,
+              metal.isDescendant(of: view) else { return }
+        // The tab's keyboard guide can collapse at the top during a rotation.
+        // Use the scene's docked guide once the selected page shares its hierarchy.
+        if !dockedKeyboardBottom.isActive { dockedKeyboardBottom.isActive = true }
+        guard #available(iOS 27.0, *), let source = contentLayoutGuide.owningView,
               source.window === window else { return }
         let safe = page.safeAreaLayoutGuide.layoutFrame
         let unobscured = safe.intersection(page.convert(contentLayoutGuide.layoutFrame, from: source))
@@ -954,16 +1021,24 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         guard #available(iOS 27.1, *), !settingNativeBack else { return }
         settingNativeBack = true
         defer { settingNativeBack = false }
-        guard canInteractWithApp, let navigation = settingsNavigation,
-              let page = navigation.topViewController?.viewIfLoaded, let window = page.window, window === view.window,
-              metal.superview === page, polaris_ios_surface_has_settings_back(id) else {
+        guard canInteractWithApp, selectedTab?.identifier == Self.destinationKeys.last,
+              polaris_ios_surface_has_settings_back(id) else {
             removeSettingsBack()
+            return
+        }
+        guard let navigation = settingsNavigation, let page = navigation.topViewController?.viewIfLoaded,
+              let window = page.window, window === view.window, metal.superview === page else {
+            // Replacing the tabs can temporarily detach the selected settings page.
+            // Keep its companion while UIKit reattaches the page.
+            polaris_ios_surface_set_settings_back(id, false)
             return
         }
 
         let title = localized("navBack")
         let edge = traitCollection.verticalBarEdge
-        if edge == .leading || edge == .trailing {
+        let safe = page.safeAreaLayoutGuide.layoutFrame
+        // In a narrow window, a sixth tab sends Settings to UIKit's More list.
+        if edge == .leading || edge == .trailing || safe.width < 600 {
             setCompanion(nil, identifier: Self.settingsBackIdentifier)
             if nativeBack == nil {
                 let item = UIBarButtonItem(title: title, image: UIImage(systemName: "chevron.backward"),
@@ -975,6 +1050,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             }
             nativeBack?.accessibilityLabel = title
             if navigation.isNavigationBarHidden { navigation.setNavigationBarHidden(false, animated: false) }
+            navigation.navigationBar.layoutIfNeeded()
             let frame = nativeBack?.frame(in: page) ?? .zero
             let visible = navigation.navigationBar.window === window && !frame.isEmpty && !frame.isInfinite &&
                 !ActiveReservedViewportRegion.capture(in: page).contains(where: { $0.frame.intersects(frame) })
@@ -984,7 +1060,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
 
         clearBackNavigationBar()
-        let safe = page.safeAreaLayoutGuide.layoutFrame
         let tapTarget: CGFloat = 48
         let band = CGRect(x: safe.minX, y: safe.maxY - tapTarget, width: safe.width, height: tapTarget)
         // Match the supported native bottom-slot admission. The system must also
@@ -1024,7 +1099,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private func clearBackNavigationBar() {
         guard nativeBack != nil else { return }
         nativeBack = nil
-        settingsNavigation?.setNavigationBarHidden(true, animated: false)
+        if pageMenuNavigation !== settingsNavigation {
+            settingsNavigation?.setNavigationBarHidden(true, animated: false)
+        }
         pages[4].navigationItem.setLeftBarButton(nil, animated: false)
     }
 
@@ -1117,12 +1194,12 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         var visibleLauncher = false
         var placedNetworkCard = false
         defer {
+            if let sheet = pageMenuSheet { placePageMenu(sheet) }
             polaris_ios_surface_set_page_menu(id, visibleLauncher)
             if !placedNetworkCard { _ = polaris_ios_surface_set_network_card_actions(id, false) }
             settingPageMenu = false
         }
         if let sheet = pageMenuSheet {
-            placePageMenu(sheet)
             if case .presented = pageMenuPhase, let menu = pageMenuContent {
                 let rows = currentPageMenuRows()
                 if pageMenuRoute == polaris_ios_surface_selected_page(id), !rows.isEmpty {
@@ -1248,7 +1325,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
         guard let item = pageMenuItem else { return }
         let frame = item.frame(in: page) ?? .zero
-        let keyboard = page.convert(view.keyboardLayoutGuide.layoutFrame, from: view)
+        let keyboard = page.convert(window.keyboardLayoutGuide.layoutFrame, from: window)
         // The close control must be in real UIKit chrome, outside the Slint body.
         let placed = row.enabled && navigation.navigationBar.window === window &&
             !frame.isEmpty && !frame.isInfinite && window.bounds.contains(window.convert(frame, from: page)) &&
@@ -1297,7 +1374,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
         pairedPageRows = rows
         let frames = pairedPageItems.compactMap { $0.frame(in: page) }
-        let keyboard = page.convert(view.keyboardLayoutGuide.layoutFrame, from: view)
+        let keyboard = page.convert(window.keyboardLayoutGuide.layoutFrame, from: window)
         let visible = navigation.navigationBar.window === window && frames.count == 2 &&
             !frames[0].intersects(frames[1]) && frames.allSatisfy { frame in
                 !frame.isEmpty && !frame.isInfinite && window.bounds.contains(window.convert(frame, from: page)) &&
@@ -1397,8 +1474,20 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let card = SheetCardController()
         let menu = PolarisPageMenu(rows: rows) { [weak self] action in self?.performPageMenu(action) }
         let navigation = UINavigationController(rootViewController: card)
-        navigation.modalPresentationStyle = .formSheet
-        navigation.presentationController?.delegate = self
+        if rows.count <= 6, let anchor = pageMenuAnchor {
+            navigation.modalPresentationStyle = .popover
+            if let popover = navigation.popoverPresentationController {
+                popover.delegate = self
+                // UIKit can replace the native button across a size transition.
+                // Keep a host-view anchor and update it from the current launcher.
+                popover.sourceView = view
+                popover.sourceRect = anchor.frame
+                popover.permittedArrowDirections = [.up, .down]
+            }
+        } else {
+            navigation.modalPresentationStyle = .formSheet
+            navigation.presentationController?.delegate = self
+        }
         navigation.view.accessibilityViewIsModal = true
         navigation.view.semanticContentAttribute = view.semanticContentAttribute
         navigation.navigationBar.semanticContentAttribute = view.semanticContentAttribute
@@ -1438,6 +1527,10 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     @available(iOS 27.1, *)
     private func placePageMenu(_ navigation: UINavigationController) {
         if case .dismissing = pageMenuPhase { return }
+        if let popover = navigation.popoverPresentationController {
+            placePagePopover(popover, navigation: navigation)
+            return
+        }
         guard let sheet = navigation.sheetPresentationController, view.window != nil else { return }
         let safe = view.safeAreaLayoutGuide.layoutFrame
         guard !safe.isEmpty, !safe.isInfinite, view.bounds.contains(safe) else { return }
@@ -1471,6 +1564,31 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             navigation.preferredContentSize = CGSize(width: 560, height: 350)
             sheet.detents = [.medium()]
         }
+    }
+
+    private func placePagePopover(_ popover: UIPopoverPresentationController, navigation: UINavigationController) {
+        guard let menu = pageMenuContent, let card = navigation.topViewController as? SheetCardController,
+              let anchor = pageMenuItem?.frame(in: view) ?? tab(forIdentifier: Self.pageMenuIdentifier)?.frame(in: view),
+              !anchor.isEmpty, !anchor.isInfinite else { return }
+        let regions = ActiveReservedViewportRegion.capture(in: view).filter { $0.kind == .division }
+        let anchorPoint = CGPoint(x: anchor.midX, y: anchor.midY)
+        let safe = view.safeAreaLayoutGuide.layoutFrame
+        // A system bar can host the source beyond the content safe area.
+        let frame = safe.contains(anchorPoint) ? safe : view.bounds
+        let panes = ViewportGeometry.contentPanes(in: frame, avoiding: regions,
+            leftToRight: view.effectiveUserInterfaceLayoutDirection != .rightToLeft).panes
+        guard let pane = panes.first(where: { $0.contains(anchorPoint) }) else { return }
+        let usable = pane.insetBy(dx: 8, dy: 8)
+        let height = max(anchor.minY - usable.minY, usable.maxY - anchor.maxY) - 12
+        guard usable.width > 0, height > 0 else { return }
+        let margins = UIEdgeInsets(top: usable.minY - view.bounds.minY, left: usable.minX - view.bounds.minX,
+                                  bottom: view.bounds.maxY - usable.maxY, right: view.bounds.maxX - usable.maxX)
+        if popover.popoverLayoutMargins != margins { popover.popoverLayoutMargins = margins }
+        if popover.sourceRect != anchor { popover.sourceRect = anchor }
+        let size = menu.preferredMenuSize(in: CGSize(width: usable.width, height: height),
+                                          title: localized("navMore"), traits: traitCollection)
+        if card.pageWidth.constant != size.width { card.pageWidth.constant = size.width }
+        if navigation.preferredContentSize != size { navigation.preferredContentSize = size }
     }
 
     func openApplicationSettings(attachment: UInt64, completion: @escaping @Sendable (Bool) -> Void) {
@@ -1600,6 +1718,11 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             if !restoredKeyboardFocus { activityTabs.setNeedsFocusUpdate() }
             UIAccessibility.post(notification: .layoutChanged, argument: activityTabs)
         }
+    }
+
+    func adaptivePresentationStyle(for controller: UIPresentationController,
+                                   traitCollection: UITraitCollection) -> UIModalPresentationStyle {
+        controller is UIPopoverPresentationController ? .none : .automatic
     }
 
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {

@@ -6,12 +6,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(not(target_os = "macos"))]
 use polaris_system_integration::tray_overlay::placement::PhysicalRect;
 #[cfg(not(target_os = "linux"))]
 use slint::winit_030::invoke_from_active_event_loop;
-use slint::{winit_030::winit::event_loop::ActiveEventLoop, Timer, TimerMode};
+use slint::{Timer, TimerMode};
 
-use super::tray::{TrayAnchor, TrayHost};
+use super::tray::TrayHost;
 use crate::i18n::Lang;
 #[cfg(not(target_os = "linux"))]
 use crate::tray::tooltip_text;
@@ -29,9 +30,6 @@ mod windows;
 use macos::NativeTray;
 #[cfg(target_os = "windows")]
 use windows::NativeTray;
-
-pub(crate) type TrayAnchorLookup =
-    Arc<dyn Fn(&ActiveEventLoop, PhysicalRect) -> Option<TrayAnchor> + Send + Sync>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Visual {
@@ -121,17 +119,20 @@ impl SystemTray {
 
     /// Call on the running Slint desktop loop. The platform operates on its
     /// own existing UI APIs and forwards only typed clicks to Slint.
-    pub(super) fn install(host: &Arc<TrayHost>, anchor: TrayAnchorLookup) -> Result<Self, String> {
+    pub(super) fn install(host: &Arc<TrayHost>) -> Result<Self, String> {
         let initial = Visual::read(host).ok_or("tray runtime unavailable")?;
         #[cfg(not(target_os = "linux"))]
         {
             let weak = Arc::downgrade(host);
-            let icon = NativeTray::new(initial, move |rect| {
+            let icon = NativeTray::new(initial, move |activation| {
                 let weak = weak.clone();
-                let anchor = anchor.clone();
-                let _ = invoke_from_active_event_loop(move |loop_| {
+                let _ = invoke_from_active_event_loop(move |_loop| {
                     let Some(host) = weak.upgrade() else { return };
-                    if let Err(error) = host.toggle(anchor(loop_, rect)) {
+                    #[cfg(windows)]
+                    let anchor = super::tray_anchor(_loop, activation);
+                    #[cfg(target_os = "macos")]
+                    let anchor = Some(activation);
+                    if let Err(error) = host.toggle(anchor) {
                         log::warn!("unable to show tray: {error}");
                     }
                 });
@@ -160,6 +161,6 @@ impl SystemTray {
             })
         }
         #[cfg(target_os = "linux")]
-        linux::install(host, initial, anchor)
+        linux::install(host, initial)
     }
 }

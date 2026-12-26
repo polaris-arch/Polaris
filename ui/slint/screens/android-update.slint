@@ -1,5 +1,7 @@
 import { Action, SavedChoice, SavedSwitch } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+import { DesktopSettingRule } from "desktop-settings.slint";
 
 export enum AndroidUpdateAction {
     check, download, install, confirm, cancel, reinstall, releases, skip,
@@ -36,7 +38,7 @@ export struct AndroidUpdateModel {
 component UpdateText inherits Text {
     in property <bool> rtl;
     in property <float> text-scale;
-    font-size: 16px * root.text-scale;
+    font-size: 14px * root.text-scale;
     min-width: 0px;
     wrap: word-wrap;
     height: self.preferred-height;
@@ -44,92 +46,122 @@ component UpdateText inherits Text {
 }
 
 component SavedUpdatePreference inherits HorizontalLayout {
+    in property <Palette> ink;
+    in property <bool> rtl;
     in property <AndroidUpdatePreference> preference;
     in property <bool> editable;
     callback requested(bool);
+    horizontal-stretch: root.preference.action == AndroidUpdateAction.testing ? 1 : 0;
     if root.preference.action == AndroidUpdateAction.testing: SavedChoice {
+        ink: root.ink; rtl: root.rtl;
         saved: root.preference.checked ? 1 : 0;
         accessible-label: root.preference.label;
+        accessible-description: root.preference.detail;
+        min-width: 0px;
         model: [root.preference.stable-label, root.preference.testing-label];
         enabled: root.editable;
         requested(index) => { root.requested(index == 1); }
     }
     if root.preference.action != AndroidUpdateAction.testing: SavedSwitch {
+        ink: root.ink; rtl: root.rtl;
         saved: root.preference.checked;
         accessible-label: root.preference.label;
+        accessible-description: root.preference.detail;
         enabled: root.editable;
         requested(value) => { root.requested(value); }
     }
 }
 
-export component AndroidUpdateSettings inherits VerticalLayout {
+export component AndroidUpdateSettings inherits SurfaceCard {
     in property <AndroidUpdateModel> model;
-    in property <Palette> ink;
     in property <bool> rtl;
     in property <bool> general-only;
     in property <float> text-scale: 1;
     callback requested(AndroidUpdateAction, bool);
-    alignment: start;
+
     vertical-stretch: 0;
     min-width: 0px;
-    spacing: SharedDesign.sp-3;
+    preferred-height: body.preferred-height;
 
-    if !root.general-only && root.model.current != "": UpdateText {
-        text: root.model.current; color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
-    }
-    if !root.general-only && root.model.target != "": UpdateText {
-        text: root.model.target; color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
-    }
-    if !root.general-only && root.model.status != "": UpdateText {
-        text: root.model.status; color: root.model.problem ? root.ink.warn : root.ink.fg;
-        rtl: root.rtl; text-scale: root.text-scale;
-    }
-    if !root.general-only && root.model.confirmation != "": UpdateText {
-        text: root.model.confirmation; color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
-    }
-
-    for button in (root.general-only ? [] : root.model.buttons): Action {
-        ink: root.ink;
-        label: button.label;
-        text-scale: root.text-scale;
-        height: max(48px, 44px * root.text-scale);
-        elide: true;
-        min-width: 0px;
-        enabled: !root.model.busy || button.action == AndroidUpdateAction.toggle-progress;
-        primary: button.action == AndroidUpdateAction.download || button.action == AndroidUpdateAction.install
-            || button.action == AndroidUpdateAction.confirm;
-        activated => { root.requested(button.action, false); }
-    }
-    for preference in (root.general-only == root.model.general-preferences ? root.model.preferences : []): VerticalLayout {
+    body := VerticalLayout {
+        padding: SharedDesign.sp-3;
         spacing: SharedDesign.sp-2;
-        HorizontalLayout {
-            spacing: SharedDesign.sp-2;
-            if root.rtl: SavedUpdatePreference {
-                preference: preference;
-                editable: !root.model.preferences-busy;
-                requested(value) => { root.requested(preference.action, value); }
-            }
-            UpdateText {
-                text: preference.label;
-                color: root.ink.fg;
-                rtl: root.rtl;
-                text-scale: root.text-scale;
-                horizontal-stretch: 1;
-            }
-            if !root.rtl: SavedUpdatePreference {
-                preference: preference;
-                editable: !root.model.preferences-busy;
-                requested(value) => { root.requested(preference.action, value); }
-            }
+        alignment: start;
+
+        if !root.general-only && root.model.current != "": UpdateText {
+            text: root.model.current; color: root.ink.fg-dim; rtl: root.rtl; text-scale: root.text-scale;
+            font-size: 13px * root.text-scale;
         }
-        UpdateText {
-            text: preference.detail;
-            color: root.ink.fg-dim;
-            rtl: root.rtl;
+        if !root.general-only && root.model.target != "": UpdateText {
+            text: root.model.target; color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
+        }
+        if !root.general-only && root.model.status != "": UpdateText {
+            text: root.model.status; color: root.model.problem ? root.ink.warn : root.ink.fg;
+            rtl: root.rtl; text-scale: root.text-scale;
+        }
+        if !root.general-only && root.model.confirmation != "": UpdateText {
+            text: root.model.confirmation; color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
+        }
+        for button in (root.general-only ? [] : root.model.buttons): Action {
+            ink: root.ink;
+            label: button.label;
             text-scale: root.text-scale;
+            height: max(48px, 44px * root.text-scale);
+            elide: true;
+            min-width: 0px;
+            enabled: !root.model.busy || button.action == AndroidUpdateAction.toggle-progress;
+            primary: button.action == AndroidUpdateAction.download || button.action == AndroidUpdateAction.install
+                || button.action == AndroidUpdateAction.confirm;
+            activated => { root.requested(button.action, false); }
         }
-    }
-    if root.general-only == root.model.general-preferences && root.model.preference-error != "": UpdateText {
-        text: root.model.preference-error; color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;
+        for preference[index] in (root.general-only == root.model.general-preferences ? root.model.preferences : []): VerticalLayout {
+            if index > 0 || (!root.general-only && root.model.buttons.length > 0): DesktopSettingRule { ink: root.ink; }
+            row := VerticalLayout {
+                private property <bool> choice: preference.action == AndroidUpdateAction.testing;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: row.choice ? SharedDesign.sp-2 : 0px;
+                HorizontalLayout {
+                    min-height: row.choice ? 0px : 44px * root.text-scale;
+                    spacing: row.choice ? 0px : SharedDesign.sp-2;
+                    for index in 2: HorizontalLayout {
+                        private property <bool> control: root.rtl ? index == 0 : index == 1;
+                        horizontal-stretch: self.control ? 0 : 1;
+                        if !self.control: VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            UpdateText {
+                                text: preference.label; color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
+                                font-weight: 500;
+                            }
+                            if !row.choice && preference.detail != "": UpdateText {
+                                text: preference.detail; color: root.ink.fg-dim; rtl: root.rtl; text-scale: root.text-scale;
+                                font-size: 13px * root.text-scale;
+                            }
+                        }
+                        if self.control && !row.choice: SavedUpdatePreference {
+                            ink: root.ink; rtl: root.rtl;
+                            preference: preference;
+                            editable: !root.model.preferences-busy;
+                            requested(value) => { root.requested(preference.action, value); }
+                        }
+                    }
+                }
+                if row.choice: SavedUpdatePreference {
+                    ink: root.ink; rtl: root.rtl;
+                    preference: preference;
+                    editable: !root.model.preferences-busy;
+                    requested(value) => { root.requested(preference.action, value); }
+                }
+                if row.choice && preference.detail != "": UpdateText {
+                    text: preference.detail; color: root.ink.fg-dim; rtl: root.rtl; text-scale: root.text-scale;
+                    font-size: 13px * root.text-scale;
+                }
+            }
+        }
+        if root.general-only == root.model.general-preferences && root.model.preference-error != "": UpdateText {
+            text: root.model.preference-error; color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;
+            font-size: 13px * root.text-scale;
+        }
     }
 }
