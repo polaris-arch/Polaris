@@ -1681,9 +1681,10 @@ fn install_restart_required_code_is_the_wire_contract() {
     let settings =
         crate::test_support::crate_code("slint_host/desktop_settings/update_transfer.rs");
     let outcome = crate::commands::guard_scan::top_level_fn_body(&settings, "fn install_outcome(");
+    let outcome = outcome.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         outcome.contains(&format!(
-            "Some(\"{INSTALL_RESTART_REQUIRED}\") => \"settings.update.installRestartRequired\""
+            "Some(\"{INSTALL_RESTART_REQUIRED}\") => {{ Outcome::Message(\"settings.update.installRestartRequired\") }}"
         )),
         "桌面设置必须为需要重启的安装失败显示专门文案"
     );

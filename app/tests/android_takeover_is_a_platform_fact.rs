@@ -25,7 +25,8 @@
 //! （去不去调系统代理、是否等待出口校正、挂不挂出口夺取闸），彼此不同类、多数要真核才观测得到。
 //!
 //! 故等价形态取在**源码面**：判据不是「这几处站点对不对」，而是
-//! **「取材面里每一处按接管方式分流的判据，都在同一条语句里使用 `effective` 或运行快照的 `applied_proxy_mode_type`」**。
+//! **「取材面里每一处按接管方式分流的判据，都使用 `effective` 或运行快照的 `applied_proxy_mode_type`」**。
+//! 默认在同一条语句里认定。网络设置投影中的局部生效值按实际绑定与使用位置核对。
 //! 新加一处读裸值 ⇒ 不在豁免表里 ⇒ 自动红，与那道门的强制力同构。
 //!
 //! 正面断言（三档各自产出什么）由另一半承担：`runtime/proxy/tests/android_takeover.rs`
@@ -242,9 +243,21 @@ fn every_takeover_mode_decision_reads_the_effective_value() {
         files.len()
     );
 
+    let mut registered: BTreeMap<(String, String), usize> = BTreeMap::new();
+    for (path, snippet, count, _why) in RAW_READ_EXEMPTIONS {
+        *registered
+            .entry(((*path).to_owned(), (*snippet).to_owned()))
+            .or_default() += *count;
+    }
+
     let mut found: BTreeMap<(String, String), usize> = BTreeMap::new();
     for (rel, source) in &files {
         let code = mask_comments_and_strings(source);
+        if rel == NATIVE_NETWORK_SETTINGS {
+            for (snippet, count) in network_settings_effective_mode_reads(&code) {
+                registered.insert((rel.clone(), snippet.to_owned()), count);
+            }
+        }
         for at in decision_sites(&code) {
             let snippet = folded_statement(&code, at);
             *found.entry((rel.clone(), snippet)).or_default() += 1;
@@ -263,13 +276,6 @@ fn every_takeover_mode_decision_reads_the_effective_value() {
         "只扫到 {total} 处按接管方式分流的判据（下限 {DECISION_FLOOR}）—— \
          取材面塌了（路径 / 掩码 / 语句配平任一坏掉都长这样），不是全仓真的只剩这么几处"
     );
-
-    let mut registered: BTreeMap<(String, String), usize> = BTreeMap::new();
-    for (path, snippet, count, _why) in RAW_READ_EXEMPTIONS {
-        *registered
-            .entry(((*path).to_owned(), (*snippet).to_owned()))
-            .or_default() += *count;
-    }
 
     let violations: Vec<String> = found
         .iter()
@@ -300,6 +306,37 @@ fn every_takeover_mode_decision_reads_the_effective_value() {
             "`RAW_READ_EXEMPTIONS` 里的 {path} 已经找不到这条判据 —— 删掉这条豁免。（原理由：{why}）\n      {snippet}"
         );
     }
+}
+
+/// Account for the two consumers of `project`'s immutable effective mode binding.
+fn network_settings_effective_mode_reads(code: &str) -> Vec<(&'static str, usize)> {
+    const TUN_CHECK: &str = "let tun = mode.is_tun()";
+    const DESKTOP_SUMMARY: &str = "ProxyModeType::Tun => , ProxyModeType::SystemProxy => text(&[ , , ]), ProxyModeType::Manual => text(&[ , , ]),";
+    let Some((body, _)) = code
+        .split_once("\nfn project(")
+        .and_then(|(_, project)| project.split_once("\n}\n"))
+    else {
+        return Vec::new();
+    };
+    let Some((_, rest)) = body.split_once(&format!(
+        "\n    let mode = effective_mode(view, platform);\n    {TUN_CHECK};"
+    )) else {
+        return Vec::new();
+    };
+    let mut reads = vec![(TUN_CHECK, 1)];
+    // Between the binding and desktop summary, `mode` has no other uses or shadowing.
+    if let Some((before, arms)) =
+        rest.split_once("\n    if !mobile {\n        let name = match mode {")
+    {
+        if !before
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|token| token == "mode")
+            && folded_statement(arms, 0) == DESKTOP_SUMMARY
+        {
+            reads.push((DESKTOP_SUMMARY, 3));
+        }
+    }
+    reads
 }
 
 /// 面②：从原始 JSON 读 `proxyModeType` 的每一处都必须登记。
