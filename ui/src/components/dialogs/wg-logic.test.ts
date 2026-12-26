@@ -477,6 +477,12 @@ describe('WireGuard optional numeric edit contract', () => {
     expect(saved.wireguardSettings?.reserved).toEqual([1, 2, 3]);
     expect(base.wireguardSettings?.mtu).toBe(1420);
   });
+  it('keeps inherited transport defaults absent on a route-only edit', () => {
+    const node = { ...base, wireguardSettings: { ...base.wireguardSettings!, persistentKeepalive: undefined, mtu: undefined } };
+    const saved = buildWgServer('WG', { ...draftFromServer(node), alwaysRouteSubnets: false }, node);
+    expect(saved.wireguardSettings).not.toHaveProperty('mtu');
+    expect(saved.wireguardSettings).not.toHaveProperty('persistentKeepalive');
+  });
   it('preserves explicit zero and accepts subsequent edits', () => {
     const draft = draftFromServer(base);
     expect(buildWgServer('WG', { ...draft, mtu: 0, persistentKeepalive: 0 }, base).wireguardSettings)

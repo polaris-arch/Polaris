@@ -1177,6 +1177,8 @@ async fn restart_requiring_save_rebuilds_automatically() {
         .expect("the exact Save keeps its receipt");
     assert_eq!(result.status, "applied");
     assert!(result.auto_rebuilt);
+    assert_eq!(result.runtime_generation, Some(owner.generation));
+    assert_eq!(result.selection_intent_generation, Some(owner.intent));
     assert_eq!(
         result
             .reasons
@@ -1387,6 +1389,19 @@ async fn background_resource_save_restart_stays_pending() {
     assert!(rpc.failed_plan_reply.lock().unwrap().is_none());
     assert!(rt.pending_changes().pending_apply);
     assert_eq!(queued_rebuild(&rt), None);
+
+    // Waiting for a Tailscale writer must not turn the same Save into consent.
+    *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
+    let mut deferred = tailscale_deferred(BusyReason::StateBusy, &["ts".into()]);
+    let mut events = rt.runtime_apply_events.subscribe();
+    rt.schedule_tailscale_replay(&mut deferred, owner, false);
+    tokio::time::timeout(Duration::from_secs(5), events.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(rpc.failed_plan_reply.lock().unwrap().is_none());
+    assert_eq!(queued_rebuild(&rt), None);
+    assert!(rt.pending_changes().pending_apply);
     server.abort();
 }
 
@@ -1622,6 +1637,93 @@ async fn hot_config_edit_withdraws_only_the_requested_saved_node_change() {
         assert_eq!(rt.pending_changes().pending_apply, unrelated_save);
         assert_eq!(rt.core_generation(), generation);
         assert!(rt.pending_force_restart.read().unwrap().is_none());
+    }
+}
+
+#[test]
+fn mesh_route_edit_keeps_pending_listener_ports() {
+    let (rt, _dir) = crate::runtime::proxy::tests::test_runtime_on(Platform::Mac);
+    let owner = StagedSaveOwner::capture(&rt, rt.config.saved_revision());
+    let scope = |before: &Value, after: &Value| {
+        rt.hot_config_edit_projection(before, Some((after, HotEditSource::Editor)), owner)
+    };
+    let subnet = json!(["10.42.0.0/16"]);
+    let policy = json!({"mode": "block"});
+    for (protocol, field, value) in [
+        (
+            "tailscale",
+            "tailscaleSettings",
+            json!({
+                "routes": subnet, "acceptRoutes": true, "alwaysRouteSubnets": false,
+                "advertiseRoutes": ["10.43.0.0/16"], "ephemeral": false, "sshServer": false,
+                "exitNodeAllowLanAccess": false,
+            }),
+        ),
+        (
+            "wireguard",
+            "wireguardSettings",
+            json!({"allowedIPs": subnet, "alwaysRouteSubnets": false, "allowInternet": true}),
+        ),
+        ("openconnect", "meshRoutes", subnet.clone()),
+        ("openvpn-client", "meshRoutes", subnet.clone()),
+        ("masque-client", "meshRoutes", subnet.clone()),
+        ("ikev2-client", "meshRoutes", subnet.clone()),
+        ("tailscale", "meshInboundPolicy", policy),
+    ] {
+        let mut running = runnable_config_fixture();
+        running["mixedPort"] = json!(40980);
+        running["controlPort"] = json!(40982);
+        running["servers"] = json!([
+            {"id": "mesh", "name": "Mesh", "protocol": protocol, "address": "192.0.2.1", "port": 443}
+        ]);
+        if field == "tailscaleSettings" {
+            running["servers"][0][field] = json!({"reverseMesh":false, "resolveByName":false});
+        }
+        if protocol == "openconnect" {
+            running["servers"][0]["openconnectSettings"] = json!({
+                "server":"192.0.2.1:443", "flavor":"anyconnect", "username":"demo",
+                "password":"demo", "no_udp":false
+            });
+        }
+        *rt.current_config.write().unwrap() = Some(running.clone());
+        *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+        *rt.switch_snapshot.write().unwrap() = Some(super::super::hot_switch::SwitchSnapshot {
+            fingerprints: crate::runtime::node_fingerprints::modified_table_json(&running),
+            ..Default::default()
+        });
+        let mut saved = running.clone();
+        saved["mixedPort"] = json!(40981);
+        saved["httpPort"] = json!(40983);
+        saved["controlPort"] = json!(40984);
+        let mut edited = saved.clone();
+        edited["servers"][0][field] = value;
+        if protocol == "openconnect" {
+            edited["servers"][0]["openconnectSettings"]
+                .as_object_mut()
+                .unwrap()
+                .remove("no_udp");
+        }
+        let Ok(Some((base, projected))) = scope(&saved, &edited) else {
+            panic!("{protocol} {field} should reach Core Plan with live ports");
+        };
+        assert_eq!(base, running);
+        assert_eq!(projected, with_listener_ports(&edited, &running).unwrap());
+        assert_eq!(rt.current_config_snapshot(), Some(running));
+
+        let mut saved_with_other_debt = saved.clone();
+        saved_with_other_debt["servers"][0]["address"] = json!("192.0.2.2");
+        let mut edited_with_other_debt = edited.clone();
+        edited_with_other_debt["servers"][0]["address"] = json!("192.0.2.2");
+        assert!(matches!(
+            scope(&saved_with_other_debt, &edited_with_other_debt),
+            Err(HotConfigEditOutcome::BlockedByPending)
+        ));
+
+        edited["servers"][0]["port"] = json!(444);
+        assert!(matches!(
+            scope(&saved, &edited),
+            Err(HotConfigEditOutcome::BlockedByPending)
+        ));
     }
 }
 
@@ -4268,6 +4370,21 @@ async fn unknown_receipt_needs_expiry_or_exact_unapplied_rejection() {
         "unconfirmed"
     );
     let expired = Instant::now();
+    // The same rollback receipt may only propose an automatic rebuild when
+    // the original operation had that authority.
+    let observe_only = async |deadline| {
+        let mut manual = pending.clone();
+        manual.auto_rebuild = false;
+        rt.runtime_config_apply.lock().unwrap().pending = Some(manual);
+        let observed = rt
+            .runtime_apply_status_inner(id.clone(), Some((owner, deadline)))
+            .await;
+        assert_eq!(observed.status, "unconfirmed");
+        assert!(observed.restart_confirmation.is_none());
+        assert!(rt.runtime_config_apply.lock().unwrap().restart.is_none());
+        rt.runtime_config_apply.lock().unwrap().pending = Some(pending.clone());
+    };
+    observe_only(expired).await;
     let restart = rt
         .runtime_apply_status_inner(id.clone(), Some((owner, expired)))
         .await;
@@ -4281,6 +4398,7 @@ async fn unknown_receipt_needs_expiry_or_exact_unapplied_rejection() {
         ..Default::default()
     });
     *rpc.status.lock().unwrap() = native_retirement_status(abort);
+    observe_only(before_deadline).await;
     let restart = rt
         .runtime_apply_status_inner(id.clone(), Some((owner, before_deadline)))
         .await;

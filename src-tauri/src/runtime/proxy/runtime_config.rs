@@ -904,6 +904,7 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         result: &mut RuntimeApplyResult,
         owner: StagedSaveOwner,
+        auto_rebuild: bool,
     ) {
         if result.status != "deferred" {
             return;
@@ -964,8 +965,8 @@ impl ProxyRuntime {
                         saved,
                         None,
                         Some(owner),
-                        false,
                         true,
+                        auto_rebuild,
                         RuntimeApplyRejectionFeedback::None,
                     ))
                     .await;
@@ -990,12 +991,15 @@ impl ProxyRuntime {
                     me.push_pending_changes();
                 }
             };
-            let result =
+            let result = if auto_rebuild {
                 Box::pin(me.apply_required_restart_from(
                     result,
                     Some(TailscaleRebuildOrigin::Replay(ticket)),
                 ))
-                .await;
+                .await
+            } else {
+                result
+            };
             if !matches!(
                 result.status,
                 "hotApplied" | "applied" | "unconfirmed" | "hotDurabilityPending"
@@ -3958,6 +3962,7 @@ impl ProxyRuntime {
         if rule_edit {
             publication.publish(owner, scope);
         }
+        let full_save = !exact || runtime_candidate == candidate;
         let mut result = Box::pin(self.apply_runtime_candidate_with_policy(
             runtime_candidate,
             Some(&candidate),
@@ -3971,7 +3976,11 @@ impl ProxyRuntime {
             drop(_serial);
             return Some(Box::pin(self.apply_required_restart(result)).await);
         }
-        self.schedule_tailscale_replay(&mut result, owner);
+        // A scoped edit may contain only part of the saved graph. The replay
+        // reads that graph in full, so it must not consume unrelated edits.
+        if full_save {
+            self.schedule_tailscale_replay(&mut result, owner, auto_rebuild);
+        }
         let current_owner =
             current() && self.selector_operation_is_current(owner.generation, owner.intent);
         if current_owner
@@ -4079,6 +4088,8 @@ impl ProxyRuntime {
             // Only the subscription reconciler owns membership, validators and
             // the fallback selection when a refresh removes the selected node.
             HotEditSource::Subscription => &["servers", "subscriptions", "selectedServerId"],
+            // Ordinary node edits and route changes to existing mesh endpoints
+            // use the live listener ports and still need Core admission.
             HotEditSource::Editor
                 if changed("servers")
                     && crate::commands::server::is_manual_server_edit(before, after) =>
@@ -4506,6 +4517,7 @@ impl ProxyRuntime {
                         self.schedule_tailscale_replay(
                             &mut result,
                             StagedSaveOwner { revision, ..owner },
+                            auto_rebuild,
                         );
                         return Ok(HotConfigEditOutcome::Saved {
                             runtime_apply: Some(Box::new(result)),
@@ -7173,6 +7185,7 @@ impl ProxyRuntime {
             let me = Arc::clone(self);
             let transaction_id = transaction_id.clone();
             let tailscale_claim = pending.tailscale_claim.clone();
+            let auto_rebuild = pending.auto_rebuild;
             if let Ok(mut state) = self.runtime_config_apply.lock() {
                 state.unsettled_polls += 1;
             }
@@ -7188,7 +7201,7 @@ impl ProxyRuntime {
                     let settled = me
                         .runtime_apply_status_inner(transaction_id.clone(), Some((owner, deadline)))
                         .await;
-                    if settled.restart_confirmation.is_some() {
+                    if auto_rebuild && settled.restart_confirmation.is_some() {
                         let origin = TailscaleRebuildOrigin::Transaction {
                             id: transaction_id.clone(),
                             replay: settled.tailscale_replay,
@@ -8919,7 +8932,8 @@ impl ProxyRuntime {
             Err(_) => return RuntimeApplyResult::status("rejected"),
         };
         let mut result = Box::pin(self.apply_runtime_candidate(candidate, false)).await;
-        self.schedule_tailscale_replay(&mut result, owner);
+        // The desktop Apply command also owns any required restart after a delayed replay.
+        self.schedule_tailscale_replay(&mut result, owner, true);
         result
     }
 
@@ -9073,6 +9087,8 @@ impl ProxyRuntime {
         self.schedule_restart_for_generation(choice.generation);
         let mut result = RuntimeApplyResult::status("applied");
         result.apply_id = Some(id);
+        result.runtime_generation = Some(choice.generation);
+        result.selection_intent_generation = Some(choice.intent);
         self.runtime_native_result(result)
     }
 
@@ -9399,7 +9415,7 @@ impl ProxyRuntime {
         let owner = pending.staged_save_owner();
         let feedback = pending.rejection_feedback;
         let result = self.reconcile_runtime_operation(&client, &pending).await;
-        if let Some((admitted, deadline)) = abort_recovery {
+        if let Some((admitted, deadline)) = abort_recovery.filter(|_| pending.auto_rebuild) {
             if let Some(abort) = result.reasons.iter().find(|reason| {
                 reason.code == "ABORTED_DEGRADED"
                     || (Instant::now() >= deadline && reason.code == "ABORTING_UNAPPLIED")
