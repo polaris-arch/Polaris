@@ -363,7 +363,13 @@ body {
    */
 }
 
-/* 空槽零高度零 DOM 影响，与桌面"差集为空即 return null"同口径。 */
+.m-pending-slot {
+  display: grid;
+  gap: var(--sp-2);
+  padding-block: var(--sp-2);
+}
+
+/* An empty slot reserves no space. */
 .m-pending-slot:empty {
   display: none;
 }
@@ -534,18 +540,23 @@ body {
  * 文字与动作优先同行，窄屏或大字时自然换行；高度由实际内容决定。
  */
 .m-pending {
+  --m-pending-inset: var(--page-inset);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px var(--sp-2);
-  padding: 2px var(--page-inset);
-  border-top: 1px solid hsl(var(--line));
+  gap: var(--sp-1) var(--sp-2);
+  min-width: 0;
+  margin-left: max(var(--m-rail-gap-l, var(--m-pending-inset)), calc((100% - 1120px) / 2 + var(--m-rail-gap-l, var(--m-pending-inset))));
+  margin-right: max(var(--m-rail-gap-r, var(--m-pending-inset)), calc((100% - 1120px) / 2 + var(--m-rail-gap-r, var(--m-pending-inset))));
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--material-edge);
+  border-radius: var(--r);
   background: var(--material-float, hsl(var(--surface-2)));
   box-sizing: border-box;
 }
 
 .m-pending-err {
-  border-top-color: hsl(var(--err) / 0.45);
+  border-color: hsl(var(--err) / 0.45);
   background: hsl(var(--err-weak));
 }
 
@@ -555,6 +566,7 @@ body {
   font-size: 0.8125rem;
   line-height: 1.4;
   color: hsl(var(--fg));
+  overflow-wrap: anywhere;
 }
 
 .m-pending-title { display: flex; align-items: center; gap: var(--sp-1); }
@@ -571,6 +583,7 @@ body {
 
 /* 文字区即明细入口（同桌面 `.pb-tx`）：按钮外观归零，排版沿用 `.m-pending-text`。 */
 button.m-pending-text {
+  min-height: var(--tap-min);
   margin: 0;
   padding: 0;
   border: 0;
@@ -621,6 +634,8 @@ button.m-pending-text {
   position: relative;
   isolation: isolate;
   min-height: var(--tap-min);
+  min-width: 0;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -633,6 +648,8 @@ button.m-pending-text {
   font: inherit;
   font-size: 0.8125rem;
   font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
@@ -939,7 +956,7 @@ button.m-pending-text {
   min-width: 0;
   padding-left: var(--safe-l);
   padding-right: var(--safe-r);
-  background: hsl(var(--surface));
+  background: hsl(var(--bg));
 }
 
 :root[data-mobile-os='ios'] .m-nav {
@@ -1101,7 +1118,9 @@ button.m-pending-text {
   margin-top: var(--ios-region-top);
   margin-bottom: 0;
 }
-:root:is([data-mobile-os='ios'], [data-mobile-os='android']) .m-pending-slot[data-ios-reserved-adjusted] .m-pending { flex-wrap: wrap; }
+:root:is([data-mobile-os='ios'], [data-mobile-os='android']) .m-pending-slot[data-ios-reserved-adjusted] .m-pending {
+  --m-pending-inset: var(--sp-2);
+}
 :root[data-mobile-os='ios'] .m-toast-host[data-ios-reserved-adjusted] {
   left: var(--ios-region-left);
   right: auto;

@@ -37,7 +37,7 @@ function ownsSaveRecovery(save: SavedRuntimeApply | null, owner: RuntimeCoreReco
     && save.selectionIntentGeneration === owner.selectionIntentGeneration;
 }
 
-function currentSavedRejection(save: SavedRuntimeApply): boolean {
+function isCurrentSave(save: SavedRuntimeApply): boolean {
   const { completedSaveRevision, baseVersion } = useStagedConfigStore.getState();
   const live = useAppStore.getState().proxyStatus;
   const intent = save.selectionIntentGeneration ?? -1;
@@ -133,11 +133,11 @@ export function useRuntimeApplyReconciliation(
   const reportSavedRejection = (save: SavedRuntimeApply, result: PendingApplyResult, owner?: RuntimeCoreRecovery) => {
     const ownsView = (state: ApplyState) => mounted.current && !attemptRef.current
       && (owner ? sameCore(state, owner) : (state.mainGeneration ?? 0) <= (save.runtimeGeneration ?? 0));
-    const current = () => ownsView(latest.current) && currentSavedRejection(save);
+    const current = () => ownsView(latest.current) && isCurrentSave(save);
     const message = () => configRejectionText('home.pendingSavedApplyRejected', result.reasons, text);
     const report = () => setApply((state) => {
       if (!ownsView(state)) return state;
-      const currentSave = currentSavedRejection(save);
+      const currentSave = isCurrentSave(save);
       const showRejection = currentSave && hasPendingWork(useAppStore.getState().pendingChanges);
       if (!currentSave && !owner) return state;
       return preserveNativeRetirements(mergeNativeRetirements(state, result.nativeRetirements), {
@@ -181,7 +181,12 @@ export function useRuntimeApplyReconciliation(
       || (apply.coreRecovery?.runtimeGeneration === generation
         && (apply.coreRecovery?.selectionIntentGeneration ?? -1) > savedIntent);
     if (generation === undefined || generation !== observed || !status.running || olderLifecycle || newerIntent
-        || savedRuntimeApply.status === 'rejected' && !currentSavedRejection(savedRuntimeApply)) {
+        || savedRuntimeApply.status === 'rejected' && !isCurrentSave(savedRuntimeApply)) {
+      setApply((state) => mergeNativeRetirements(state, savedRuntimeApply.nativeRetirements));
+      return;
+    }
+    if (savedRuntimeApply.status === 'applied' && savedRuntimeApply.autoRebuilt) {
+      if (isCurrentSave(savedRuntimeApply)) toast.info(text('home.pendingReconnectScheduled'));
       setApply((state) => mergeNativeRetirements(state, savedRuntimeApply.nativeRetirements));
       return;
     }

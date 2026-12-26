@@ -117,9 +117,10 @@ describe('applyOutcome（spec §2.5 Q8：applied 不再报成功）', () => {
   // C-8：`applied` 只意味着 schedule_restart() 已排程，重启成没成走 proxyStarted/proxyError。
   // 变异对照：把 applied 腿改回 `{phase:'idle', toast:{kind:'success',…}}` → 本条转红。
   // 这正是 Q8 表第三行点名的洞：「排程了但核没起来」时旧实现会报「已应用」。
-  it('applied / deferred → 进 applying 态，且不弹 toast', () => {
+  it('tracks a scheduled restart and leaves deferred work to the pending snapshot', () => {
     expect(applyOutcome('applied')).toEqual({ phase: 'applying', toast: null });
-    expect(applyOutcome('deferred')).toEqual({ phase: 'applying', toast: null });
+    expect(applyOutcome('deferred')).toEqual({ phase: 'idle', toast: null });
+    expect(pendingPhaseOf(applyOutcome('deferred').phase, PENDING_ONE)).toBe('pending');
   });
 
   // skipped = 核未运行，没有重启在飞 → 不进 applying（否则条会卡在「应用中…」等一个永不到来的
@@ -273,6 +274,8 @@ describe('composeBarView：A=clean 那四行', () => {
   it('clean × applying → 「应用中…」+ 按钮在位但禁用', () => {
     const v = composeBarView(barInput({ pendingPhase: 'applying' }));
     expect(v).toMatchObject({ visible: true, err: false, titleKey: 'home.pendingApplying' });
+    expect(composeBarView(barInput({ pendingPhase: 'applying', reconnectScheduled: true })).titleKey)
+      .toBe('home.pendingReconnectScheduled');
     expect(v.actions).toEqual([{ id: 'apply', disabled: true }]);
   });
 
@@ -331,6 +334,8 @@ describe('composeBarView：A=staged 那三行 + 一格 spec 缺口', () => {
   it('staged × applying → [重置][保存] 可用、[立即应用] 禁用', () => {
     const input = { stagedPhase: 'staged' as StagedPhase, pendingPhase: 'applying' as PendingPhase, stagedCount: 2 };
     expect(composeBarView(barInput(input)).titleKey).toBe('home.pendingApplyingWithStaged');
+    expect(composeBarView(barInput({ ...input, reconnectScheduled: true })).titleKey)
+      .toBe('home.pendingReconnectScheduledWithStaged');
     expect(ids(input)).toEqual(['reset', 'save', 'apply']);
     expect(disabledIds(input)).toEqual(['apply']);
   });
@@ -485,7 +490,7 @@ describe('applyStateOnLifecycle ownership', () => {
     expect(applyStateOnLifecycle(observed, { ...event, phase, mainGeneration: 13 }, t))
       .toEqual({ phase: phase === 'ready' ? 'idle' : 'failed', reason: null, mainGeneration: 13 });
   });
-  it('tracks an unattributed start without completing a deferred Apply or lowering its floor', () => {
+  it('tracks an unattributed start without completing a scheduled restart or lowering its floor', () => {
     const observed = applyStateOnLifecycle(current, { ...event, kind: 'start', phase: 'ready', applyId: undefined, mainGeneration: 12 }, t)!;
     expect(observed).toEqual({ ...current, mainGeneration: 12 });
     expect(applyStateOnLifecycle(observed, { ...event, phase: 'ready', applyId: 8, mainGeneration: 11 }, t)).toBeNull();

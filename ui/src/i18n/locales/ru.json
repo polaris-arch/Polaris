@@ -456,6 +456,8 @@
     "pendingApplyFailedReason": "Не удалось применить: {{reason}}",
     "pendingApplying": "Применение…",
     "pendingApplyingWithStaged": "Применение… (несохранённых: {{count}})",
+    "pendingReconnectScheduled": "Повторное подключение запланировано",
+    "pendingReconnectScheduledWithStaged": "Повторное подключение запланировано (несохранённых: {{count}})",
     "pendingBarConfigOnly": "Изменение конфигурации ожидает применения",
     "pendingBarTitle": "Ожидают применения: {{count}}",
     "pendingDetailTip": "Нажмите, чтобы просмотреть ожидающие применения изменения",

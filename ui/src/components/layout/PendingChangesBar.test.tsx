@@ -27,15 +27,8 @@ const h = vi.hoisted(() => ({
     applyRequested: null as { savedRevision: number; generation: number; intent: number } | null, setApplyRequested: vi.fn(),
   },
 }));
-vi.mock('react', async original => ({
-  ...await original<typeof import('react')>(),
-  useState: (initial: unknown) => {
-    const i = h.stateIndex++;
-    if (!(i in h.states)) h.states[i] = typeof initial === 'function' ? initial() : initial;
-    return [h.states[i], (next: unknown) => { h.states[i] = typeof next === 'function' ? next(h.states[i]) : next; }];
-  },
-  useRef: (initial: unknown) => h.refs[h.refIndex++] ??= { current: initial },
-  useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) => {
+vi.mock('react', async original => {
+  const trackEffect = (effect: () => void | (() => void), deps?: readonly unknown[]) => {
     const i = h.effectIndex++, previous = h.effects[i];
     if (previous && deps && previous.deps && deps.length === previous.deps.length
       && deps.every((value, j) => Object.is(value, previous.deps![j]))) return;
@@ -44,12 +37,24 @@ vi.mock('react', async original => ({
       const cleanup = effect();
       h.effects[i] = { deps: deps?.slice(), cleanup: cleanup || undefined };
     });
-  },
-}));
+  };
+  return {
+    ...await original<typeof import('react')>(),
+    useState: (initial: unknown) => {
+      const i = h.stateIndex++;
+      if (!(i in h.states)) h.states[i] = typeof initial === 'function' ? initial() : initial;
+      return [h.states[i], (next: unknown) => { h.states[i] = typeof next === 'function' ? next(h.states[i]) : next; }];
+    },
+    useRef: (initial: unknown) => h.refs[h.refIndex++] ??= { current: initial },
+    useEffect: trackEffect,
+    useLayoutEffect: trackEffect,
+  };
+});
 vi.mock('react-i18next', async (importOriginal) => {
   const { default: { home, logs } } = await import('@/i18n/locales/en-US.json');
   const messages: Record<string, string> = {
     'home.pendingSavedChanges': home.pendingSavedChanges,
+    'home.pendingReconnectScheduled': home.pendingReconnectScheduled,
     'home.pendingSavedLogLevel': home.pendingSavedLogLevel,
     'home.pendingSavedLogLevelActive': home.pendingSavedLogLevelActive,
     'home.pendingSavedMoreChanges': home.pendingSavedMoreChanges,
@@ -186,6 +191,19 @@ beforeEach(() => {
   h.hostRead.mockRejectedValue(new Error('Host status unavailable'));
 });
 afterEach(() => { unmount(); if (vi.isFakeTimers()) vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it('announces a scheduled reconnect only for the current Save and never claims completion', () => {
+  h.completedSaveRevision = 1;
+  h.baseVersion = 'saved-config';
+  const receipt: SavedRuntimeApply = { ok: true, status: 'applied', autoRebuilt: true, applyId: 2,
+    runtimeGeneration: 7, selectionIntentGeneration: 9, saveRevision: 1, configVersion: 'saved-config' };
+  h.savedRuntimeApply = receipt;
+  renderBar();
+  h.savedRuntimeApply = { ...receipt, runtimeGeneration: 6 };
+  renderBar();
+  expect(toast.info).toHaveBeenCalledExactlyOnceWith('Reconnect scheduled');
+  expect(toast.success).not.toHaveBeenCalled();
+});
 
 it.each([
   [7, 'committed', 'debug', 'Current core log level is DEBUG'],
@@ -396,6 +414,22 @@ it('finishes persistence recovery while a scoped exit route still needs Apply', 
   button('home.pendingRetryBtn');
   expect(markup()).not.toContain('home.pendingRetryPersistenceBtn');
   expect(toast.success).not.toHaveBeenCalled();
+});
+
+it('keeps a deferred Apply pending until the native pending snapshot clears', async () => {
+  h.applyNow.mockResolvedValueOnce({ saved: true, status: 'deferred', pendingApply: true,
+    reasons: [{ code: 'tailscaleRetirementPending', path: 'endpoints.tailscale.node' }] });
+  click('home.pendingApplyBtn');
+  await microtasks();
+  expect(markup()).toContain('home.pendingBarTitle');
+  expect(markup()).not.toContain('home.pendingApplyFailed');
+
+  h.app.pendingChanges = { added: [], modified: [], removed: [], restartDeferred: false };
+  expect(renderBar()).toBeNull();
+  expect(h.applyNow).toHaveBeenCalledTimes(1);
+  expect(h.coreRead).not.toHaveBeenCalled();
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
 });
 
 it('keeps route work pending after the attributed restart reaches ready', async () => {
