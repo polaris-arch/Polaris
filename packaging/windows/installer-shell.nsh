@@ -1,7 +1,7 @@
 !include "Integration.nsh"
-!include "Win/RestartManager.nsh"
-!include "Win/COM.nsh"
-!include "Win/Propkey.nsh"
+!include "Win\RestartManager.nsh"
+!include "Win\COM.nsh"
+!include "Win\Propkey.nsh"
 
 ; Register only the installed image. The stock ShutdownFile helper has no
 ; opportunity to ask for confirmation between discovering a lock and closing it.
