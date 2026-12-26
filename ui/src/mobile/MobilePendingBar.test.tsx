@@ -257,6 +257,21 @@ it('polls the original Save recovery owner after a prior explicit Apply was canc
 });
 
 describe('mobile pending restart and write feedback', () => {
+  it('keeps deferred work visible without requiring a restart apply ID', async () => {
+    h.applyNow.mockResolvedValueOnce({ saved: true, status: 'deferred', pendingApply: true,
+      reasons: [{ code: 'tailscaleRetirementPending', path: 'endpoints.tailscale.node-1' }] });
+    click('home.pendingApplyBtn');
+    await microtasks();
+    expect(markup(renderBar())).toContain('home.pendingSavedStillNeedsApply');
+    expect(markup(renderBar())).not.toContain('home.pendingApplyFailed');
+
+    h.app.pendingChanges = { added: [], modified: [], removed: [], restartDeferred: false };
+    expect(renderBar()).toBeNull();
+    expect(h.applyNow).toHaveBeenCalledTimes(1);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it('reports a failed revert and offers confirmation again without entering apply retry', async () => {
     h.app.pendingChanges = { ...h.app.pendingChanges, savedSettingsRevertToken: 'original' };
     h.revertSaved.mockResolvedValueOnce(false);

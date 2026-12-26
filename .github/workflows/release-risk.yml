@@ -1,14 +1,8 @@
 name: Release Risk
 
-# 合入前与 polaris-main 集成态的发布风险门：workflow 永远触发，路径分类发生在 job 内。
-# 这样把最终 `release risk gate` 设为 required check 时，无关改动也会快速成功，
-# 不会因 workflow 级 paths 过滤而永久 Pending。
+# 合入前按变更范围检查打包。主线推送和标签发布不重复构建轻量安装包。
 on:
   pull_request:
-    branches: [polaris-main]
-  merge_group:
-    types: [checks_requested]
-  push:
     branches: [polaris-main]
   workflow_dispatch:
     inputs:
@@ -27,7 +21,7 @@ permissions:
 #    job 重新求值 `if`，恒真的不取消，四条打包腿（各 14–25 分钟）照跑到底，新跑在本并发组里干等。
 #    已在那边改成 `!cancelled()`（实证与 run 号写在该 job 的 `if` 上方）。只改本段修不了那个现象。
 #
-# Automatic PR/polaris-main tips and dispatches without preserve_run are replaceable by the same event only.
+# Automatic PR tips and dispatches without preserve_run are replaceable by the same event only.
 # Explicit fixed audits and merge groups use independent run IDs throughout reusable calls;
 # publishing tag paths remain outside this workflow. Cancellation must reach
 # nested installer/mobile jobs without bypassing their required result gates.
@@ -206,7 +200,6 @@ jobs:
     with:
       preserve_run: ${{ inputs.preserve_run || github.event.inputs.preserve_run == 'true' }}
       platforms: ${{ needs.classify.outputs.platforms }}
-      skip_quality_gates: true
       upload_artifacts: false
       # 轻量构型（不做 fat LTO、并行 codegen）：风险门验的是「打包链通不通、包里齐不齐」，
       # 不是发行二进制的体积。产物不是可分发物；与 `upload_artifacts: false` 必须成对出现

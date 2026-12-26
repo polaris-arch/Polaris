@@ -43,6 +43,15 @@ describe('NodeMenu initial render (not a browser lifecycle substitute)', () => {
     expect(html).toContain('role="option"');
     expect(html).toContain('Loop A');
   });
+  it('includes a distant selected node in the first render without mounting the entire group', () => {
+    const servers = Array.from({ length: 185 }, (_, index) => ({
+      ...props.servers[0], id: `node-${index}`, name: `Loop ${index}`,
+    }));
+    const html = renderToStaticMarkup(<NodeMenu {...props} servers={servers} selectedServerId="node-184" />);
+    expect(html).toContain('aria-selected="true"');
+    expect(html).toContain('Loop 184');
+    expect(html).not.toContain('>Loop 0<');
+  });
   it('keeps unconfirmed selection collapsed instead of guessing a group', () => {
     const html = renderToStaticMarkup(<NodeMenu {...props} selectedServerId={null} />);
     expect(html).toContain('aria-expanded="false"');

@@ -226,8 +226,8 @@ Release builds for Android and iOS use `com.polarisarch.polaris`. Debug builds u
 
 Build the mobile bindings with the pinned sing-box-polaris source, Go and gomobile/gobind. Verify the component and its original receipt before the App consumes them. See the [source contract](../scripts/mobile-core/source-contract.json) and the [mobile core build guide](../scripts/mobile-core/README.md) for input versions and full arguments.
 
-- **Android bindings**: API 24 AAR, Java 17 (CI pins 17.0.21+100000002), and stable NDK r30 (complete source revision 30.0.16248370). The AAR contains ARM64, ARMv7, x86 and x86_64; this does not widen the two-ARM-ABI signed APK scope.
-- **Android App**: Gradle uses JDK 21 and currently SDK/Build Tools 37 / 37.0.0. Rust uses 27.3.13750724 pinned by [android-rust-ndk.version](../scripts/android-rust-ndk.version), separately from the binding NDK. The App minimum is API 24.
+- **Android bindings**: API 26 AAR, Java 17 (CI pins 17.0.21+100000002), and stable NDK r30 (complete source revision 30.0.16248370). The AAR contains ARM64, ARMv7, x86 and x86_64; this does not widen the two-ARM-ABI signed APK scope.
+- **Android App** uses JDK 21, SDK 37 and Build Tools 37.0.0 with a minimum API level of 26. Use the [NDK pinned for Rust](../scripts/android-rust-ndk.version) for the Rust build.
 - For local Android component builds, first run `node scripts/mobile-core/producer.mjs android` with explicit source, Go, gomobile, gobind, SDK, NDK, JDK, work and cache paths. Then run `node scripts/mobile-core/mobile-consumption.mjs materialize-android` to verify the component and receipt and write the App inputs. Hosted CI runs `node scripts/mobile-core/android-ci.mjs` to check source and tools and prepare empty work slots, then invokes the Node producer and consumer directly and rebuilds the component on every run.
 - **iOS / iPadOS**: see [iOS source builds](ios-source-build.md) for the source entry, pinned Xcode/SDK, ARM64 device/simulator targets and personal signing requirements.
 
@@ -285,23 +285,10 @@ The inventory covers `bundle.resources`. It does not cover ELF files or system l
 
 Develop on `dev` and promote the accepted commit to `polaris-main`. Create release tags from accepted `polaris-main` commits.
 
-- **`ci.yml`** — the Rust gate; its job is "is the change correct". Three parallel jobs:
-  - `fmt + clippy (<os>)`: formatting and clippy (`-D warnings`); the Linux job also runs rustdoc and resolves the Cronet sources.
-  - `cross-target clippy + android face` (Linux only): clippy for the four cross targets (Windows / macOS / Android / iOS), plus `cargo check -p polaris` for the Android target. Packages with C dependencies are exempt on some targets (see `scripts/cross-target-exempt.json`), so this job does not replace native tests.
-  - `build + test (<os>)`: `cargo build` and `cargo test`. The macOS job also runs the iOS Swift host tests for VPN lifecycle, monitor sessions and evidence handling.
-
-  Triggers and platforms:
-  - Pushes to `dev` and `polaris-main` run Linux native lint and tests plus the cross-target clippy. The separate native DNS workflow still runs on its existing hosts when the commit selects a formal Core. Documentation-only pushes do not trigger CI.
-  - Pushes to `work/**`, pull requests targeting `polaris-main`, merge queue checks, and releases run the full three-platform matrix. The release calls this workflow through `package.yml` and requires all three platforms to pass.
-  - To verify native changes on a candidate already on `dev`, use `gh workflow run ci.yml --ref dev`. Add `-f os=windows-2025` or `-f os=macos-26` for a targeted check. Reuse completed verification on the same commit.
-
-  Setting `fmt + clippy (<os>)` and `build + test (<os>)` for the three platforms, plus `cross-target clippy + android face`, as required checks is recommended.
-- **`ui.yml`** — frontend gate: `pnpm run build` (tsc + vite build), vitest, and Playwright; triggered on pushes to `dev` and `polaris-main`, pull requests targeting `polaris-main`, and merge queue checks.
-- **`release-risk.yml`** — release-risk gate: triggered on pull requests targeting `polaris-main`, the merge queue, and pushes to `polaris-main`; it classifies the changed paths inside a job and calls `package.yml` and `android.yml` only for affected platforms. Ordinary desktop and Android risk checks use light builds: installers/APKs are not uploaded or distributable.
-  Manual risk checks compare the selected branch with `polaris-main` and run independently of packaging. Use Package’s `platform` input to diagnose a specific desktop installer.
-  CI, Package, and Release Risk can run in parallel on the same commit.
-  Use direct manual CI when controlled Core lifecycle evidence is required. Pass `preserve_run` to keep a manual run.
-- **`package.yml`** — release engineering: four legs (Linux / Windows / macOS arm64 / macOS x64) running fetch + `tauri build` + artifact verification. Triggered by tags (`v*`), manually, or by a call from `release-risk.yml`; its built-in `ci` gate runs only on tags and `polaris-main`. The release profile produces distributable installers; the light risk profile validates only the packaging chain. For a tag release it creates the draft, uploads the desktop assets and calls `android.yml` to upload the signed APKs. After reconciliation it follows the tag's publication intent.
+- **`ci.yml`** runs on Linux for `dev` pushes and on all three desktop platforms for `work/**` pushes, pull requests to the main branch and merge groups. Manual runs accept an `os` filter and run native DNS diagnostics for formal Core selections.
+- **`ui.yml`** builds the frontend and runs Vitest and browser tests on `dev` pushes, pull requests to the main branch and merge groups.
+- **`release-risk.yml`** checks affected packages on pull requests. Manual runs compare the selected branch with the main branch. Light builds are for diagnostics only.
+- **`package.yml`** builds desktop installers and signed APKs directly on `v*` tags. All four desktop builds must succeed before draft creation. After adding the three signed APKs, the workflow checks the tag, version and digests, then follows the tag's draft setting. Main branch pushes do not repeat the light builds. Manual runs can select a `platform` or request controlled Windows checks with an exact main branch commit in `windows_system_candidate`.
 - **`android.yml`** — call-only or manual: builds a release-profile APK and runs artifact-level checks; release calls produce three formally signed APKs.
 
 Build the iOS / iPadOS App, PacketTunnel and Libbox component on a local Mac. See [iOS source builds](ios-source-build.md) for device and simulator builds and signing.

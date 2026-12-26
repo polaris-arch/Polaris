@@ -1194,13 +1194,13 @@ test('the normal mobile declaration worker supplies exact Android and Apple bind
     ' ' + source.linkerFlags + ' -s -w -buildid=polaris-mobile-' + '4'.repeat(64));
   assert.deepEqual(Object.keys(platforms), ['android', 'apple']);
   const paths = { gomobile: '/fixture/工具 bin/gomobile', output: '/fixture/output name',
-    minimumAPI: '24', bootclasspath: '/fixture/android sdk/android.jar', ldflags };
+    minimumAPI: '26', bootclasspath: '/fixture/android sdk/android.jar', ldflags };
   for (const [platform, { argv, facts }] of Object.entries(platforms)) {
     const profile = source[platform];
     assert.deepEqual(argv.map(part => typeof part === 'string' ? part : paths[part.input]), [
       paths.gomobile, 'bind', '-o', paths.output, '-target', profile.targets.join(','), '-libname=box',
       '-trimpath', '-buildvcs=false', '-work', '-x', '-ldflags', ldflags, '-tags', profile.tags.join(','),
-      ...(platform === 'android' ? ['-androidapi', '24', '-bootclasspath', paths.bootclasspath, '-javapkg=io.nekohasekai'] :
+      ...(platform === 'android' ? ['-androidapi', '26', '-bootclasspath', paths.bootclasspath, '-javapkg=io.nekohasekai'] :
         ['-iosversion', '18.5']), './experimental/libbox',
     ]);
     assert.deepEqual(facts, { schema: 'polaris-mobile-bind-input-v1', platform, targets: profile.targets, tags: profile.tags,

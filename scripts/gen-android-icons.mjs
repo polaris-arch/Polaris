@@ -70,7 +70,7 @@ const DENSITIES = [
   ['xxhdpi', 3],
   ['xxxhdpi', 4],
 ];
-/** legacy 启动图标的 dp 基线（API 24/25 没有自适应图标，走这五档方图/圆图）。 */
+/** legacy 启动图标的 dp 基线（保留五档方图/圆图）。 */
 const LEGACY_DP = 48;
 /** 自适应图标画布的 dp 基线（前景层与单色层都画在 108dp 上）。 */
 const ADAPTIVE_DP = 108;

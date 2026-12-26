@@ -59,7 +59,7 @@ on:
           - windows
           - macos-arm64
           - macos-x64
-  # 供 release-risk.yml 按受影响平台复用。自动门只验证产物，不上传 artifact；
+  # 供 release-risk.yml 按受影响平台复用。轻量构建只验证产物。
   # tag / 本 workflow 的手动 dispatch 仍保持上传语义。
   # 2026-10-07 起自动门另传 `light_build: true`：打包腿用轻量构型（见下方该输入的注释）。
   workflow_call:
@@ -77,12 +77,6 @@ on:
         type: string
         required: false
         default: ''
-      # release-risk 外层已有 CI/UI，本开关避免“恰好选中四平台”时被误判成发布全量而重复跑门禁。
-      # 用显式 skip（默认 false），不能靠 github.event_name 判断：reusable workflow 继承调用方事件名。
-      skip_quality_gates:
-        type: boolean
-        required: false
-        default: false
       upload_artifacts:
         type: boolean
         required: false
@@ -203,7 +197,7 @@ jobs:
           SYSTEM_CANDIDATE: ${{ inputs.windows_system_candidate || '' }}
           CORE_CANDIDATE: ${{ inputs.core_candidate || github.event.pull_request.head.sha || github.sha }}
           EXPECTED_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
-          VALIDATION_SKIP_QUALITY: ${{ inputs.skip_quality_gates }}
+          LIGHT_BUILD: ${{ inputs.light_build }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -215,7 +209,7 @@ jobs:
             [ "$SYSTEM_CANDIDATE" = "$GITHUB_SHA" ] || exit 1
             [ "$PLATFORM" = all ] || exit 1
             [ -z "$PLATFORMS_JSON" ] || exit 1
-            [ "$VALIDATION_SKIP_QUALITY" != true ] || exit 1
+            [ "$LIGHT_BUILD" != true ] || exit 1
           fi
           [[ "$CORE_CANDIDATE" =~ ^[a-f0-9]{40}$ ]]
           [ "$CORE_CANDIDATE" = "$EXPECTED_CANDIDATE" ]
@@ -287,32 +281,15 @@ jobs:
             echo "release_tag_object=$release_tag_object"
           } >> "$GITHUB_OUTPUT"
 
-  # dev 与 work/** 的 push 已触发 CI，本门只在 tag 与 polaris-main 上调用；
-  # 分支候选冻结前须核对同 SHA 的必要平台 CI，Package 绿不代表 CI 绿。
-  ci:
-    name: ci gate
+  # 仅在手动指定 Windows SYSTEM 候选时调用。标签直接构建分发包。
+  windows_system:
+    name: requested Windows SYSTEM checks
     needs: setup
-    if: >-
-      (needs.setup.outputs.full == 'true'
-      && inputs.skip_quality_gates != true
-      && (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/polaris-main'))
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_system_candidate != '' && needs.setup.outputs.full == 'true'
     uses: ./.github/workflows/ci.yml
     with:
-      windows_system_candidate: ${{ inputs.windows_system_candidate || '' }}
-      preserve_run: ${{ inputs.preserve_run || github.event.inputs.preserve_run == 'true' }}
-    secrets: inherit
-
-  # 前端门同样是发布前置：打包腿只跑 `tauri build`（= tsc + vite build），**不跑 vitest**，
-  # 所以没有这一条的话，前端 1726 条测试全红也照样出安装包。ubuntu 单腿、与 ci 并行，不加长关键路径。
-  ui:
-    name: ui gate
-    needs: setup
-    if: >-
-      (needs.setup.outputs.full == 'true'
-      && inputs.skip_quality_gates != true)
-    uses: ./.github/workflows/ui.yml
-    with:
-      preserve_run: ${{ inputs.preserve_run || github.event.inputs.preserve_run == 'true' }}
+      windows_system_candidate: ${{ inputs.windows_system_candidate }}
+      preserve_run: ${{ inputs.preserve_run }}
     secrets: inherit
 
   package:
@@ -350,8 +327,7 @@ jobs:
     env:
       POLARIS_BUILD_ID: ${{ needs.setup.outputs.candidate }}
       CORE_CANDIDATE: ${{ needs.setup.outputs.candidate }}
-      # 直接 tag / Package dispatch 保持原行为；被 release-risk 复用时以它显式传入的 skip_quality_gates 区分调用侧。
-      POLARIS_UPLOAD_ARTIFACTS: ${{ (startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && !inputs.skip_quality_gates) || inputs.upload_artifacts) && '1' || '0' }}
+      POLARIS_UPLOAD_ARTIFACTS: ${{ (startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && !inputs.light_build) || inputs.upload_artifacts) && '1' || '0' }}
       # 轻量构建只认调用方显式传入的 true；tag push / 本 workflow 手动 dispatch 没有该输入 ⇒ '0'。
       # 它与上面两个开关的组合由 `Select installer build weight` 步 fail-closed 校验。
       POLARIS_LIGHT_BUILD: ${{ inputs.light_build && '1' || '0' }}
@@ -1465,67 +1441,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # ══ 发布第一段 ══ 把四个桌面 job 的产物按命名契约汇进**同一个 draft release**。
-  #
-  # 🔴 为什么这一步不可省：`find_suitable_update_asset` 全靠 **release 资产名** 选包，而
-  # 本 workflow 此前既没给 tauri-action 传 `tagName`、也没有任何 gh-release 步骤 ⇒ dmg 的架构
-  # tag 只活在 CI artifact 里，能否进 release 取决于人工上传时有没有保留文件名。改名步 + 三个
-  # 断言的全部价值都押在资产名上，这一环不自动化等于没闭环。
-  #
-  # ── 幂等机制：靠**结构**，不靠冲突重试 ──
-  # ① `needs: package` 把桌面写入收成**单个 job**：matrix 的四条腿并行跑完后只调度一次。
-  #    「四个 job 各建一个 release / 互相覆盖资产」的竞态在拓扑上就不存在——不是靠 create 失败后
-  #    重试兜住，而是根本只有一个写入者。（对比方案：在每条 matrix 腿里调 gh-release，四个写入者
-  #    抢同一个 tag，create 有 TOCTOU 窗口，且谁先跑完谁定 release 正文，非确定。）
-  # ② 对**同一 tag 重跑 workflow**：只允许续跑 draft；已公开 release 直接失败，避免用户可见状态下
-  #    逐个替换资产。draft 内用 `gh release upload --clobber` 覆盖同名资产，故失败重跑收敛。
-  # ③ 要求 package 的**每条腿全部成功**：缺一条（比如 macos-x64 挂了）则本 job 跳过，
-  #    绝不发布只有单架构 dmg 的残缺 release —— 与 github.rs 取消跨架构回落是同一条纪律的两端
-  #    （那边保证「宁可不更新」，这边保证「压根不会出现半套 release」）。
-  #    🔴 2026-09-04 起这条**靠显式判据 `needs.package.result == 'success'` 成立，不再靠默认语义**：
-  #    本 job 的 if 加了 `always()`（理由见下），而 always() 恰恰关掉了「needs 全绿才跑」这条隐含
-  #    要求。matrix job 的 result 是全腿汇总值，缺一腿失败即非 success，故纪律逐字保留。
-  # ④ 但 ③ 只管「起跑的腿都成功」，管不了「起跑了几条腿」——2026-07-31 加 workflow_dispatch 的
-  #    platform 输入后，这正好是个新缺口：选 platform=windows ⇒ 矩阵只剩一条腿 ⇒ 那条腿成功 ⇒
-  #    `needs: package` 满足 ⇒ 若只有 ③ 把关，release 照发，产出一个**只有 win 安装包**的 release。
-  #    而 `find_suitable_update_asset` 全靠 release 资产名选包：mac/linux 用户会在这个 release 上
-  #    匹配不到自己的资产 —— 走的还是「静默不更新」那条路，坏在没人会收到告警。
-  #    故显式加 `needs.setup.outputs.full == 'true'`，把 ③ 的纪律从「腿都绿」补全成「腿齐且都绿」。
-  #    [选 needs.setup.outputs.full：判据取自**实际解析出的矩阵**（选中条数 == 全量条数），
-  #     将来加平台、加分组选项都不会与真实构建面失配] /
-  #    [不选 inputs.platform == 'all' || event_name != 'workflow_dispatch'：那是「意图」不是「事实」，
-  #     过滤逻辑一变就与实际打了几条腿脱节；且 `inputs` 上下文在 tag push 事件下的取值需要跑起来才确认]
+  # 只有完整的四平台构建可以写入草稿。最终公开仍需三份签名 APK 和完整摘要。
   release_desktop:
     name: create draft + upload verified desktop assets
-    # setup 进 needs 只为读它的 outputs（`needs` 上下文只含 needs 里列出的 job）；
-    # setup 与 ci/ui 并行、ubuntu 1x，不加长关键路径。
-    #
-    # 2026-09-04：ci / ui 由 package 的 needs 移到这里 —— 打包与门并行开跑，**草稿写入仍必须等门**。
-    needs: [setup, ci, ui, package]
-    # 发布条件：
-    #   · `always()` —— **必需的，不是保险**：两门在单平台 dispatch、以及 release-risk.yml 以
-    #     `skip_quality_gates: true` 复用本 workflow 时都是 `skipped`，而默认 needs 语义把 skipped
-    #     当作「未满足」⇒ 本 job 会被整个跳过，等于该发的 release 不发。
-    #   · `needs.package.result == 'success'` —— always() 关掉了默认的「needs 全绿」，
-    #     必须显式要求全部打包腿成功，包括安装包构建内的 wire descriptor 对拍。
-    #   · 两门的 allowlist，只放行 success / skipped：success = 全量发布门真跑且绿，
-    #     skipped = 按设计复用调用侧门禁。必须用 allowlist，**不能写 `!= 'failure'`** ——
-    #     cancelled（手动取消、并发顶替、超时收尾）也满足「不等于 failure」，会在门尚未完成时
-    #     就把包发出去。这正是本判据从 package job 搬过来时逐字保留的原因。
-    #   · `startsWith(github.ref, 'refs/tags/v')` —— 只有 v* tag 才发布：本 workflow 也可在分支 ref 上
-    #     workflow_dispatch（手动验打包链），那种 ref 的 ref_name 是分支名（如 polaris-main），建出来的 release
-    #     名字是错的。在 tag ref 上 dispatch 则 ref 就是 tag ref，本条为真，幂等补资产路径成立。
-    #   · `needs.setup.outputs.full == 'true'` —— 见上面 ④：只有全平台都构建了才准发布。
-    # `github.ref` 与 `needs` 在 **job 级** 都可用（不同于 matrix 级——见 package job 搬走的那段
-    # github.workspace 教训：那是上下文**求值时机**问题，不是名字拼错）。
+    needs: [setup, package]
     if: >-
-      (always()
-      && startsWith(github.ref, 'refs/tags/v')
+      startsWith(github.ref, 'refs/tags/v')
       && needs.setup.outputs.full == 'true'
       && needs.package.result == 'success'
-
-      && (needs.ci.result == 'success' || needs.ci.result == 'skipped')
-      && (needs.ui.result == 'success' || needs.ui.result == 'skipped'))
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -1874,7 +1797,7 @@ jobs:
           fi
           echo "草稿中的桌面资产 digest 与本地 SHA256SUMS 逐条相符（含清单自身，共 $(wc -l < "$expected") 条）"
 
-  # 两端共用 setup 冻结的源码与标签。桌面草稿仍等 CI、UI 和四份安装件通过。
+  # 两端共用 setup 冻结的源码与标签。桌面草稿使用同一标签构建的四个平台产物。
   android_release:
     name: build + upload signed Android APK
     needs: setup

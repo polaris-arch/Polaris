@@ -164,7 +164,7 @@ android {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         // Tauri uses its identifier for Kotlin generation and JNI. This ID is for installation.
         applicationId = "com.polarisarch.polaris"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")

@@ -51,7 +51,9 @@ export function useDesktopTakeoverChange(hasConfig: boolean) {
         }
         if (request !== takeoverPreviewRequest.current) return;
         if (owner) useAppStore.getState().setApplyRequested(owner);
-        if (!expectedOwner && status === 'saved' && changed && !pendingApply && !corrected && canAnnounce()) {
+        if (result.autoRebuilt && canAnnounce()) {
+          toast.info(i18n.t('home.pendingReconnectScheduled'));
+        } else if (!expectedOwner && status === 'saved' && changed && !pendingApply && !corrected && canAnnounce()) {
           const label = INTERCEPT_OPTS.find((option) => option.v === v)?.labelKey;
           if (label) toast.success(i18n.t('common.savedValue', { value: i18n.t(label) }));
         }

@@ -65,7 +65,7 @@ class PolarisBackupAgent : BackupAgent() {
         super.onFullBackup(data)
     }
 
-    // key-value 备份的两个抽象方法：`fullBackupOnly="true"` 下平台不走这条（minSdk 24 ≥ 23）。
+    // 声明 fullBackupOnly="true" 后平台不调用以下两个键值备份方法。
     // 写成空实现而不是转调任何东西：万一某个平台版本走到这里，也是什么都不交出去。
     override fun onBackup(
         oldState: ParcelFileDescriptor?,

@@ -23,7 +23,7 @@ test('formal binding plan retains configured targets, BuildID and clean explicit
   assert.ok(argv.includes('android/arm64,android/arm,android/386,android/amd64'));
   assert.ok(argv.some(arg => arg.endsWith('-buildid=polaris-mobile-' + fingerprint)));
   assert.deepEqual(argv.slice(argv.indexOf('-androidapi'), argv.indexOf('-androidapi') + 4), [
-    '-androidapi', '24', '-bootclasspath', '/sdk/android.jar',
+    '-androidapi', '26', '-bootclasspath', '/sdk/android.jar',
   ]);
   assert.ok(apple.argv.includes('ios/arm64,iossimulator/arm64'));
   assert.throws(() => bindCommand('android', source, '/tool/gomobile', '/bad', fingerprint), /bootclasspath required/);

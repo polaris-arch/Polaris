@@ -434,6 +434,8 @@
     "pendingApplyFailedReason": "应用失败：{{reason}}",
     "pendingApplying": "应用中…",
     "pendingApplyingWithStaged": "应用中…（{{count}} 项待保存）",
+    "pendingReconnectScheduled": "已安排重新连接",
+    "pendingReconnectScheduledWithStaged": "已安排重新连接（{{count}} 项待保存）",
     "pendingBarConfigOnly": "配置变更待应用",
     "pendingBarTitle": "{{count}} 项待应用",
     "pendingDetailTip": "点击查看待应用的改动",

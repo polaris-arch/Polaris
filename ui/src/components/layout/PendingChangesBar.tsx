@@ -16,9 +16,7 @@
  * 硬塞成一个状态机会得到 16 个态里 8 个不可达（spec 原话）。故文案与按钮集全部由纯函数
  * `composeBarView(A, B)` 派生，本组件只负责「取两个维度的值 + 把动作接回去」。
  *
- * **`.show` 必须显式挂**：docked 基线是 `height:0; overflow:hidden`（折叠态），`.show` 才给 36px。
- * 内联时代靠 `#s-home > .pending-bar{height:auto}` 顶掉这条，搬出 `#s-home` 后那条 override 不再命中本条
- * ⇒ 不挂 `.show` 就是一条**恒不可见**的条。由 style-invariants 门钉住。
+ * `.show` uses the content height so localized labels and actions can wrap.
  *
  * # 「应用中…」的收场不由 `applyPendingChanges` 的返回值定（C-8 / spec §2.5 Q8）
  *
@@ -35,7 +33,7 @@
  * 结果，不累积历史失败。
  */
 
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/store/app-store';
 import { dispatchSavedApply, useStagedConfigStore, type ApplyNowResult } from '@/store/staged-config-store';
@@ -248,6 +246,7 @@ export default function PendingChangesBar() {
   const view = composeBarView({
     stagedPhase: stagedPhaseOf(saveStatus, stagedEntries.length),
     pendingPhase: pendingPhaseOf(apply.phase, pending),
+    reconnectScheduled: apply.applyId !== undefined,
     stagedCount: stagedEntries.length,
     pendingCount: n,
     applyError: apply.reason,
@@ -511,7 +510,22 @@ export default function PendingChangesBar() {
       useAppStore.getState().setApplyRequested(null);
     }
   }, [applyRequested, apply.phase, apply.host?.phase, apply.host?.superseded]);
-  if (!view.visible && restartPrompt === null && impactChoice.prompt === null) return conflictDialog;
+  const barVisible = view.visible || restartPrompt !== null || impactChoice.prompt !== null;
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const win = bar?.closest<HTMLElement>('.win');
+    if (!bar || !win) return;
+
+    const syncHeight = () => win.style.setProperty('--pending-bar-h', `${bar.getBoundingClientRect().height}px`);
+    syncHeight();
+    const observer = new ResizeObserver(syncHeight);
+    observer.observe(bar, { box: 'border-box' });
+    return () => {
+      observer.disconnect();
+      win.style.removeProperty('--pending-bar-h');
+    };
+  }, [barVisible]);
+  if (!barVisible) return conflictDialog;
 
   /** 转圈只挂在「正在跑的那颗」上：保存在飞 → 保存钮，重启在飞 → 立即应用钮。 */
   const spins = (id: BarActionId): boolean =>
@@ -570,11 +584,8 @@ export default function PendingChangesBar() {
           );
         })}
       </div>
-      {/* 明细列表（原型 `.pd-pop`/`.pd-row`/`.pd-h`）。
-          **向上弹**（原型 :3308 `top = r.top - pop.height - 6`）：条 docked 在窗口底部贴状态栏，
-          向下弹整块出屏。用 `bottom:calc(100% + 6px)` 表达，无需测量。 */}
       {detailOpen && (
-        <div className="pd-pop" style={{ bottom: 'calc(100% + 6px)', left: 0 }} role="group">
+        <div className="pd-pop" role="group">
           {view.titleKey === 'home.pendingNativeCleanupUnknown' && (
             <div className="card-sub" style={{ padding: '6px 8px', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
               <b>{t(view.titleKey)}</b>

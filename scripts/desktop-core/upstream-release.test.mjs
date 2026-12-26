@@ -14,19 +14,22 @@ import { digest, desktopSourceGoVersion } from './source-graph.mjs';
 import { consumeRelease, verifyPackagedRelease, RELEASE_TARGETS, validateReleaseContract, releasePayloadMembers, publicBytes, verifyReleaseCore, releaseInstallationContract, UPSTREAM_INSTALLATION_DOMAIN } from './release-consumer.mjs';
 import { selectedCoreManifest } from '../lib/core-identity.mjs';
 import { upstreamMetadata, upstreamPayloadPins, contractPublicAssets, developmentIndex } from './upstream-release.mjs';
-import { desktopSourcePolicy, libboxTags, readReleaseIndex, renderNotice } from './import-release.mjs';
+import { coreSourcePolicy, libboxTags, readReleaseIndex, renderNotice } from './import-release.mjs';
 import { developmentArchive, developmentArtifactName, developmentRows } from './development-artifacts.mjs';
 
-test('desktop import records only the declared neighbor capability of its Core source', () => {
+test('Core import records only the declared hot DNS fields in its pinned source', () => {
   const old = { goVersion: '1.27.4' };
   const field = 'add("dns.rules", "predefined-neighbor-server-v1", "LOCAL_REPLACE", "single-neighbor-snapshot")';
-  assert.deepEqual(desktopSourcePolicy('1.27.4', ''), old);
-  assert.deepEqual(desktopSourcePolicy('1.27.4', `\t// ${field}`), old);
-  assert.deepEqual(desktopSourcePolicy('1.27.4', `/*\n${field}\n*/`), old);
-  assert.deepEqual(desktopSourcePolicy('1.27.4', field.replace('dns.rules', 'route.rules')), old);
-  assert.deepEqual(desktopSourcePolicy('1.27.4', field.replace('LOCAL_REPLACE', 'PENDING_ADAPTER')), old);
-  assert.deepEqual(desktopSourcePolicy('1.27.4', `\t${field}\n`),
+  assert.deepEqual(coreSourcePolicy('1.27.4', ''), old);
+  assert.deepEqual(coreSourcePolicy('1.27.4', `\t// ${field}`), old);
+  assert.deepEqual(coreSourcePolicy('1.27.4', `/*\n${field}\n*/`), old);
+  assert.deepEqual(coreSourcePolicy('1.27.4', field.replace('dns.rules', 'route.rules')), old);
+  assert.deepEqual(coreSourcePolicy('1.27.4', field.replace('LOCAL_REPLACE', 'PENDING_ADAPTER')), old);
+  assert.deepEqual(coreSourcePolicy('1.27.4', `\t${field}\n`),
     { ...old, runtimeCapabilities: ['predefined-neighbor-server-v1'] });
+  const proxy = 'add("dns.proxy_ipv4_only", "tun-proxy-ipv4-only-v1", "LOCAL_REPLACE", "tun-dns-only")';
+  assert.deepEqual(coreSourcePolicy('1.27.4', `${field}\n\t${proxy}`),
+    { ...old, runtimeCapabilities: ['predefined-neighbor-server-v1', 'tun-proxy-ipv4-only-v1'] });
 });
 test('mobile import reads every libbox tag group in source order and refuses non-literal tags', () => {
   const source = '\tsharedTags = append(sharedTags, "with_a", "with_b")\n\t// sharedTags = append(sharedTags, "old")\n'

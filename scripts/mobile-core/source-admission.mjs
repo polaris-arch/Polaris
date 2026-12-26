@@ -27,9 +27,12 @@ const exactList = (value, expected) => Array.isArray(value) && value.length === 
 const hex = (value, width) => typeof value === 'string' && value.length === width && /^[0-9a-f]+$/.test(value);
 
 function validateSourcePolicy(policy, source) {
+  const declared = Object.hasOwn(policy ?? {}, 'runtimeCapabilities');
   review(closed(policy, ['schema', 'sourceCommit', 'sourceTree', 'goDirective', 'goVersion', 'toolchain',
-    'vendors']) &&
+    'vendors', ...(declared ? ['runtimeCapabilities'] : [])]) &&
     policy.schema === 'polaris-reviewed-kernel-source-v4', 'complete explicit declaration required');
+  if (declared) review(Array.isArray(policy.runtimeCapabilities) && policy.runtimeCapabilities.every(
+    (name) => ['predefined-neighbor-server-v1', 'tun-proxy-ipv4-only-v1'].includes(name)), 'unknown runtime capability');
   for (const key of ['sourceCommit', 'sourceTree']) {
     review(hex(policy[key], 40) && policy[key] === source[key], key + ' differs');
   }
@@ -74,9 +77,9 @@ export function validateMobileSource(value) {
   demand(typeof value.linkerFlags === 'string' && /^\S+(?: \S+)*$/.test(value.linkerFlags), 'Core linker flags required');
   const { android, apple } = value;
   demand(object(android) && exactList(android.targets, ['android/arm64', 'android/arm', 'android/386', 'android/amd64']) &&
-    exactList(android.abis, ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64']) && android.minimumAPI === 24 &&
+    exactList(android.abis, ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64']) && android.minimumAPI === 26 &&
     android.minimumLoadAlignment === 16384 && android.javaMajor === 17 && android.legacyAPI21Enabled === false,
-  'formal Android requires one API24/four-ABI AAR and no legacy variant');
+  'formal Android requires one API26/four-ABI AAR and no legacy variant');
   demand(object(apple) && exactList(apple.targets, ['ios/arm64', 'iossimulator/arm64']) &&
     exactList(apple.slices, ['ios-arm64', 'ios-arm64-simulator']) && apple.minimumOS === apple.appMinimumOS &&
     apple.appMinimumOS === '18.5' && apple.macOSTvOSIncluded === false,
@@ -314,7 +317,7 @@ export function bindingPlans(source) {
     const facts = { schema: 'polaris-mobile-bind-input-v1', platform, targets: profile.targets, tags: profile.tags,
       gomobileVersion: source.gomobileVersion, gobindVersion: source.gobindVersion, artifactAcceptance: false };
     const summary = { sourceOverlay: 0, actualToolIdentityRequiredBeforeExecution: true,
-      requiredOutputChecks: android ? ['four exact ABI native ELF', 'API24 Android ident', '16KiB PT_LOAD',
+      requiredOutputChecks: android ? ['four exact ABI native ELF', 'API26 Android ident', '16KiB PT_LOAD',
         'complete JNI/Java API', 'actual Go BuildInfo/module/replacement', 'actual BuildID and source/tool input binding',
         'final APK/R8/alignment'] : ['two exact arm64 iOS platform slices', 'static archives and generated Objective-C/Swift API',
         'source/module/runtime inputs', 'actual SDK/compiler identities and BuildID', 'final App/PacketTunnel static-link provenance'] };

@@ -26,21 +26,11 @@ name: CI
 #     超出后按最久未用淘汰；若观察到缓存频繁 miss，先查这里。
 #   · 全矩阵事件下 windows / macos 各起两个 job（lint、test），两边都要冷编同一批 C 依赖。
 #
-# ── 反馈架构（2026-08-26 按公开仓实况更新）──
-#    标准 GitHub-hosted runner 对公开仓不计分钟额度；仍需控制等待、并发与无信息量重跑。
-#    此前每次 push main = 3-OS CI + 4 平台 Package 并行，反馈噪声与 artifact 体积都过高。
-#   · push dev / polaris-main（快速反馈）：矩阵 job 只跑 ubuntu-22.04 一条腿 —— 最便宜、最快反馈；
-#   · pull_request / workflow_dispatch / 被 package.yml workflow_call（发布）：完整 3-OS 矩阵；
-#   · work/** push 同样跑满 3-OS，是该候选 SHA 唯一的一份 CI：package.yml 的 `ci` gate
-#     只在 tag 与 polaris-main 上调回本 workflow；
-#   · 发布质量不降级：tag 发布经 package.yml 的 `ci` gate job 调回本 workflow 跑满 3-OS，
-#     CI 不绿不发布（见 package.yml jobs.release）。2026-09-04 起打包腿与本门**并行**开跑：
-#     门拦的是 release job，不是 package job —— 门红时安装包会被构建出来但发不出去。
-# GitHub 侧分支保护已按用户要求移除；本 workflow、UI 与 release-risk 的实际验证门仍保留。
-# 合入使用准确候选的完整必要反馈；普通源码 CI 不代系统、设备或受控运行验收。
+# 开发和合并前运行源码检查。正式标签只触发 Package。
+# 手动请求 Windows SYSTEM 检查时，Package 可传入完整候选 SHA。
 on:
   push:
-    branches: [polaris-main, dev, 'work/**']
+    branches: [dev, 'work/**']
     # 纯文档改动不碰任何判据面，push 直跑是纯浪费。注意 paths-ignore 只在**全部**改动文件命中时跳过。
     # 只对 push 生效：PR 不加，避免将来设 required checks 后文档 PR 卡在 pending。
     #
@@ -85,7 +75,7 @@ on:
           - ubuntu-22.04
           - windows-2025
           - macos-26
-  # 供 package.yml 复用作发布前置门（与打包并行跑，门不绿则 release job 不起），零重复定义。
+  # 仅供 Package 显式请求 Windows SYSTEM 检查。
   workflow_call:
     inputs:
       windows_system_candidate:
@@ -139,7 +129,7 @@ jobs:
           node-version: '26'
       - name: Identify translation-only branch pushes
         id: copy
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/polaris-main')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
         working-directory: .
         shell: bash
         env:
@@ -166,7 +156,8 @@ jobs:
               throw Error('SYSTEM acceptance requires an explicit exact final App SHA, formal source and hosted Windows scope');
           }
           NODE
-      - name: Admit explicit native DNS ordinary CI selection
+      - name: Admit manual native DNS selection
+        if: github.event_name == 'workflow_dispatch'
         id: native_dns_admission
         shell: bash
         run: |
@@ -195,8 +186,8 @@ jobs:
 
   native_dns_candidate_gates:
     needs: cheap_format
-    # Committed formal defaults use the same caller/App SHA and three-host gate plan.
-    if: needs.cheap_format.outputs.locales_only != 'true' && needs.cheap_format.outputs.native_dns_formal == 'true'
+    # Native DNS diagnostics require a manual CI run.
+    if: github.event_name == 'workflow_dispatch' && needs.cheap_format.outputs.native_dns_formal == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/native-dns-candidate.yml
@@ -514,7 +505,7 @@ jobs:
       # 为什么 android 需要 NDK 而 msvc / darwin 不需要（**实测三点，别从「clippy 不链接」推断**）：
       #   · 只设 ANDROID_NDK_HOME / NDK_HOME ⇒ `zstd-sys` 的 cc-rs 报
       #     `failed to find tool "aarch64-linux-android-clang"` —— NDK 只提供带 API 号的
-      #     `aarch64-linux-android24-clang`，没有这个不带号的名字 ⇒ rc=101
+      #     `aarch64-linux-android26-clang`，没有这个不带号的名字 ⇒ rc=101
       #   · 只把 NDK 的 toolchain bin 放进 PATH ⇒ 过了 zstd-sys，倒在 `btls-sys`
       #     （BoringSSL 的 CMake 子构建要从 ANDROID_NDK_ROOT 找 toolchain 文件）⇒ rc=101
       #   · 两者都给 ⇒ rc=0（本机实测 `-p polaris-unlock-transport` 38s）
@@ -555,8 +546,9 @@ jobs:
             echo "ANDROID_NDK_ROOT=$ndk"
             echo "ANDROID_NDK_BIN=$bin"
             # btls-sys 0.5.6 runs bindgen with an unversioned triple, which NDK r30 headers reject;
-            # 24 is the app's minSdk. Same value as scripts/build-android-apk.mjs. Remove once btls-sys fixes it upstream.
-            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android24"
+            # Match the app minimum in scripts/build-android-apk.mjs.
+            min_sdk=$(node -p 'require("./src-tauri/tauri.android.conf.json").bundle.android.minSdkVersion')
+            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android$min_sdk"
           } >> "$GITHUB_ENV"
           echo "NDK: $ndk"
 

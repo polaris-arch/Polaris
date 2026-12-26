@@ -660,6 +660,7 @@ api.proxy.onLifecycleReady = async listener => {
 };
 api.proxy.applyPendingChanges = async token => { test.applyTokens = [...(test.applyTokens ?? []), token]; test.applyCalls++; return new Promise(resolve => { test.receipt = resolve; }); };
 api.proxy.confirmRuntimeImpact = async token => { test.impactTokens = [...(test.impactTokens ?? []), token]; return new Promise(resolve => { test.receipt = resolve; }); };
+api.proxy.cancelRuntimeRestart = async token => { test.cancelledRestartTokens = [...(test.cancelledRestartTokens ?? []), token]; };
 api.proxy.cancelRuntimeImpact = async token => { test.cancelledImpactTokens = [...(test.cancelledImpactTokens ?? []), token]; return { ok: true, status: 'cancelled' }; };
 api.proxy.retryRuntimePersistence = async transactionId => { test.persistenceTransactions = [...(test.persistenceTransactions ?? []), transactionId]; return new Promise((resolve, reject) => { test.retryReceipt = resolve; test.retryReject = reject; }); };
 api.proxy.runtimeApplyStatus = async transactionId => { test.runtimeStatusReads = (test.runtimeStatusReads ?? 0) + 1; test.runtimeTransactions = [...(test.runtimeTransactions ?? []), transactionId]; return new Promise(resolve => { test.statusReceipt = resolve; }); };
@@ -1344,13 +1345,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await page.close();
   }));
 
-  it('node menu reveals the selected row on opening and leaves other groups collapsed', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
-    const page = await browser.newPage({ locale: 'en-US' });
+  it.for([
+    { reducedMotion: 'no-preference', count: 30, selected: 29 },
+    { reducedMotion: 'reduce', count: 185, selected: 40 },
+    { reducedMotion: 'reduce', count: 185, selected: 184 },
+  ] as const)('node menu reveals row $selected with $reducedMotion and leaves other groups collapsed', async ({ reducedMotion, count, selected }, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'en-US', reducedMotion, viewport: { width: 980, height: 760 } });
     await openFixture(page, origin + '/__transactions?mode=node-menu');
     await page.evaluate(`window.__transactions.menuPatch({
-      servers:Array.from({length:30},(_,i)=>({id:'node-'+i,name:'Loop '+i,protocol:'socks',address:'127.0.0.1',port:1,subscriptionId:i===0?'other':'fixture'})),
+      servers:Array.from({length:${count}},(_,i)=>({id:'node-'+i,name:'Loop '+i,protocol:'socks',address:'127.0.0.1',port:1,subscriptionId:i===0?'other':'fixture'})),
       subscriptions:[{id:'other',name:'Other group',url:'https://other.invalid'},{id:'fixture',name:'Selected group',url:'https://fixture.invalid'}],
-      selectedServerId:'node-29'
+      selectedServerId:'node-${selected}'
     })`);
     const menu = page.locator('#node-menu');
     const selectionVisible = () => menu.evaluate(el => {
@@ -1774,6 +1779,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       expect(await page.getByRole('dialog').textContent()).not.toContain('secret-never-render');
       expect(await page.evaluate('window.__transactions.applyCalls')).toBe(1);
       await page.getByRole('button', { name: 'Keep Current Connection', exact: true }).click();
+      await page.getByRole('button', { name: 'Restart and Apply', exact: true }).waitFor({ state: 'detached' });
+      expect(await page.evaluate('window.__transactions.cancelledRestartTokens')).toEqual(['bound-1']);
       expect(await page.evaluate('window.__transactions.applyCalls')).toBe(1);
       await page.locator(button).click();
       await page.waitForFunction('window.__transactions.applyCalls === 2');
@@ -1903,7 +1910,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await openFixture(page, origin + '/__transactions?mode=' + mode);
       await page.locator(button).click();
       await page.waitForFunction('typeof window.__transactions.receipt === "function"');
-      await page.evaluate('window.__transactions.receipt({ok:true,status:"deferred",applyId:7})');
+      await page.evaluate('window.__transactions.receipt({ok:true,status:"applied",applyId:7})');
       await page.waitForFunction('typeof window.__transactions.fallback === "function"');
       await page.evaluate('window.__transactions.fallback()');
       await page.locator(errorBar).waitFor();

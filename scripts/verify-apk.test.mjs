@@ -254,7 +254,7 @@ fi
     assert.ifError(child.error);
     assert.equal(child.status, 0, child.stderr);
     assert.deepEqual(child.stdout.trimEnd().split('\n'), [
-      realpathSync(join(fixture.path, 'tauri')), '--target=aarch64-linux-android24', 'android', 'build', ...expected,
+      realpathSync(join(fixture.path, 'tauri')), '--target=aarch64-linux-android26', 'android', 'build', ...expected,
     ]);
   }
   // CI's unsigned stage1 relies on the build's failure status reaching the caller.
@@ -1352,7 +1352,7 @@ test('16 KB alignment checks every LOAD, including dependency libraries', () => 
   assert.equal(elfPageAlignment(so.subarray(0, 70)).ok, false);
 });
 
-function androidNote(api = 24) {
+function androidNote(api = 26) {
   const note = Buffer.alloc(24);
   note.writeUInt32LE(8, 0);
   note.writeUInt32LE(4, 4);
@@ -1403,14 +1403,14 @@ test('AAR ELF CLI preserves all ABI receipt rows and rejects malformed member by
     const raw = aarElf(abi, Buffer.concat([androidNote(), Buffer.alloc(5)]));
     const child = inspect(raw, abi);
     assert.equal(child.status, 0, child.stderr);
-    assert.deepEqual(JSON.parse(child.stdout), { ptLoad: [load], androidAPI: 24 });
+    assert.deepEqual(JSON.parse(child.stdout), { ptLoad: [load], androidAPI: 26 });
     const dependency = inspect(aarElf(abi), abi, 'dependency');
     assert.equal(dependency.status, 0, dependency.stderr);
     assert.deepEqual(JSON.parse(dependency.stdout), { ptLoad: [load, load] });
   }
 
   const abi = DEFAULT_ABI;
-  rejected(aarElf(abi, androidNote(23)), abi, /Android API differs/);
+  rejected(aarElf(abi, androidNote(24)), abi, /Android API differs/);
   rejected(aarElf(abi), abi, /one actual Android ident API note required/);
   rejected(aarElf(abi, Buffer.concat([androidNote(), androidNote()])), abi, /one actual Android ident API note required/);
   const foreign = androidNote();

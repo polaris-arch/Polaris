@@ -118,7 +118,6 @@ const CI_ENTRIES = [
   { label: 'push work branch', event_name: 'push', ref: 'refs/heads/work/ci-task-branch-validation-20261108', os: '' },
   { label: 'pull_request', event_name: 'pull_request', ref: 'refs/pull/7/merge', os: '' },
   { label: 'merge_group', event_name: 'merge_group', ref: 'refs/heads/gh-readonly-queue/polaris-main/pr-7', os: '' },
-  { label: 'tag push 经 package.yml workflow_call', event_name: 'push', ref: 'refs/tags/v1.0.0', os: '' },
   { label: 'package.yml 手动 dispatch 经 workflow_call（payload 无 os）', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: '' },
   { label: 'ci dispatch os=all', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: 'all' },
   { label: 'ci dispatch os=ubuntu-22.04', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: 'ubuntu-22.04' },
@@ -156,7 +155,6 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
       'push work branch': all,
       pull_request: all,
       merge_group: all,
-      'tag push 经 package.yml workflow_call': all,
       // run 32357370395 的真实失败形态：这一格若算出 [""]，job 永久 pending。
       'package.yml 手动 dispatch 经 workflow_call（payload 无 os）': all,
       'ci dispatch os=all': all,
@@ -193,7 +191,7 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
     }
   });
 
-  it('打包腿与质量门并行：package 不得把 ci/ui 写进 needs（写了就退回串行）', () => {
+  it('标签直接打包，草稿只依赖完整的桌面构建，公开还需 Android 产物', () => {
     const pkg = workflow('package.yml');
     const pkgJob = executable(jobBlock(pkg, 'package'));
     expect(pkgJob).toContain('needs: setup');
@@ -208,11 +206,13 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
         expect(runInNewContext(condition, context), JSON.stringify({ cancelled, setup })).toBe(expected);
       }
     }
-    // needs 即等待。package 一旦能读到 needs.ci/needs.ui，就说明它在等两门，并行拓扑已被推翻。
-    expect(
-      pkgJob,
-      'package job 引用了 needs.ci / needs.ui —— 它又串回门后面了',
-    ).not.toMatch(/needs\.(ci|ui)\./);
+    expect(pkgJob).not.toMatch(/needs\.(ci|ui)\./);
+    expect(pkg).not.toMatch(/^  (ci|ui):/m);
+    expect(executable(jobBlock(pkg, 'windows_system'))).toContain("inputs.windows_system_candidate != ''");
+    const desktop = executable(jobBlock(pkg, 'release_desktop'));
+    expect(desktop).toContain('needs: [setup, package]');
+    expect(desktop).toContain("needs.package.result == 'success'");
+    expect(desktop).toContain("needs.setup.outputs.full == 'true'");
     const signing = executable(jobBlock(workflow('android.yml'), 'release-apk'));
     const draft = jobBlock(pkg, 'release_desktop').match(/^    name: (.+)$/m)![1];
     expect(signing).toContain('select(.name == "' + draft + '")');
@@ -251,7 +251,7 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
       ...base, SYSTEM_CANDIDATE: candidate, GITHUB_SHA: candidate,
       GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REPOSITORY: 'polaris-arch/Polaris',
       GITHUB_REF: 'refs/heads/polaris-main', PLATFORM: 'all', PLATFORMS_JSON: '',
-      VALIDATION_SKIP_QUALITY: 'false',
+      LIGHT_BUILD: 'false',
     };
     const systemCases: [string, Record<string, string>, number][] = [
       ['SYSTEM exact candidate', {}, 0],
@@ -263,7 +263,7 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
       ['SYSTEM tag', { GITHUB_REF: 'refs/tags/v1.0.0' }, 1],
       ['SYSTEM narrowed platform', { PLATFORM: 'windows' }, 1],
       ['SYSTEM custom matrix', { PLATFORMS_JSON: '["windows"]' }, 1],
-      ['SYSTEM skipped quality gates', { VALIDATION_SKIP_QUALITY: 'true' }, 1],
+      ['SYSTEM light build', { LIGHT_BUILD: 'true' }, 1],
     ];
     for (const [name, changed, status] of systemCases) {
       const result = spawnSync('bash', ['-c', script], { env: { ...process.env, ...system, ...changed }, encoding: 'utf8' });

@@ -225,8 +225,8 @@ Android 和 iOS 的正式包使用 `com.polarisarch.polaris`，调试包使用 `
 
 先用固定的 sing-box-polaris 源码、Go 和 gomobile/gobind 生成移动端绑定组件，再通过组件及原始收据的核验供 App 使用。输入版本和完整参数见 [source-contract.json](../scripts/mobile-core/source-contract.json) 和 [移动内核构建说明](../scripts/mobile-core/README.md)。
 
-- **Android 绑定组件**：API 24 AAR，Java 17（CI 固定 17.0.21+100000002）、稳定 NDK r30（完整来源版本 30.0.16248370）。AAR 含 ARM64、ARMv7、x86、x86_64 四种 ABI；这不扩大正式 APK 的两种 ARM ABI 范围。
-- **Android App**：Gradle 使用 JDK 21，SDK/Build Tools 当前为 37 / 37.0.0；Rust 使用 [android-rust-ndk.version](../scripts/android-rust-ndk.version) 固定的 27.3.13750724，不能与绑定组件 NDK 混用。App 最低 API 24。
+- **Android 绑定组件**：API 26 AAR，Java 17（CI 固定 17.0.21+100000002）、稳定 NDK r30（完整来源版本 30.0.16248370）。AAR 含 ARM64、ARMv7、x86、x86_64 四种 ABI；这不扩大正式 APK 的两种 ARM ABI 范围。
+- **Android App** 使用 JDK 21、SDK 37 和 Build Tools 37.0.0，最低支持 API 26。Rust 使用 [android-rust-ndk.version](../scripts/android-rust-ndk.version) 指定的 NDK。
 - 本地构建 Android 组件时，先运行 `node scripts/mobile-core/producer.mjs android`，显式提供源码、Go、gomobile、gobind、SDK、NDK、JDK、工作目录和缓存路径。再运行 `node scripts/mobile-core/mobile-consumption.mjs materialize-android`，核验组件和收据后写入 App 输入。托管 CI 通过 `node scripts/mobile-core/android-ci.mjs` 检查源码与工具并准备空的工作槽位，再直接调用 Node 生产和消费入口，每轮重建组件。
 - **iOS / iPadOS**：源构建入口、固定 Xcode/SDK、ARM64 设备与模拟器目标及个人签名条件见 [iOS 源码构建](ios-source-build.md)。
 
@@ -289,33 +289,10 @@ node scripts/verify-packaging.mjs inventory --label linux --root target/release/
 
 后续开发在 `dev` 进行，候选验收通过后合入 `polaris-main`。发行标签从已验收并合入主线的提交创建。
 
-- **`ci.yml`** — Rust 门禁，职责 = 「改动是否正确」。三个并行 job：
-  - `fmt + clippy (<os>)`：格式与 clippy（`-D warnings`）；Linux 任务还运行 rustdoc 与 Cronet 来源解析。
-  - `cross-target clippy + android face`（只在 Linux）：对 Windows / macOS / Android / iOS 四个交叉目标跑
-    clippy，并对 Android 目标 `cargo check -p polaris`。
-    带 C 依赖的包在部分目标上被豁免（见 `scripts/cross-target-exempt.json`），它不能代替原生平台测试。
-  - `build + test (<os>)`：`cargo build` 与 `cargo test`。macOS 任务也运行两组 iOS Swift 宿主测试，覆盖 VPN 生命周期、监控会话与回执逻辑。
-
-  触发与平台：
-  - 推送 `dev` 或 `polaris-main` 时跑 Linux 原生 lint、测试及交叉 clippy（纯文档改动不触发）。
-    提交选用正式 Core 时，独立的原生 DNS 检查仍按现有主机矩阵运行。
-  - 推送 `work/**`、提交目标为 `polaris-main` 的 PR、进入合并队列或发布时跑完整三平台矩阵。
-    发布经 `package.yml` 调用，三平台通过后才可发布。
-  - 如需验证 `dev` 候选的平台改动，使用 `gh workflow run ci.yml --ref dev`；只确认一个平台时加
-    `-f os=windows-2025` 或 `-f os=macos-26`。同一提交已有相应验证时沿用回执。
-
-  建议把三平台的 `fmt + clippy (<os>)`、`build + test (<os>)` 与
-  `cross-target clippy + android face` 设为 required checks。
-- **`ui.yml`** — 前端门禁：`pnpm run build`（tsc + vite build）、vitest、Playwright；推送 `dev` 或 `polaris-main`、目标为 `polaris-main` 的 PR、进入合并队列时触发。
-- **`release-risk.yml`** — 发布风险门：目标为 `polaris-main` 的 PR、进入合并队列或推送 `polaris-main` 时触发，在 job 内按改动路径分类，
-  只对受影响的面调用 `package.yml` 和 `android.yml`。常规桌面与 Android 风险检查使用轻量构型，安装包 / APK 不上传、不可分发。
-  手动风险检查比较所选分支与 `polaris-main` 的差异，可独立于打包运行。定位桌面打包问题时，可以用 Package 的 `platform` 选择目标平台。
-  CI、Package 和 Release Risk 可在同一提交上并行运行。
-  需要受控 Core 生命周期回执时，使用直接手动触发的 CI。
-  需要保留手动运行时传 `preserve_run`。
-- **`package.yml`** — 发布工程：Linux / Windows / macOS arm64 / macOS x64 分别获取资源、运行 `tauri build` 并校验产物。
-  触发 = tag（`v*`）/ 手动 / 被 `release-risk.yml` 调用；内置的 `ci` gate 只在 tag 与 `polaris-main` 上运行。发行构型用于构建可分发安装包；风险门轻量构型只验证打包链。tag 发布时建草稿 release、
-  上传桌面资产，再调用 `android.yml` 上传签名 APK。全量对账后按标签决定是否保留草稿验收。
+- **`ci.yml`** 在 `dev` 和 `work/**` 推送、面向主线的 PR 和合并队列运行。开发分支跑 Linux，工作分支、PR 和合并队列跑三平台。手动运行时可用 `os` 选择单个平台。正式内核的原生 DNS 诊断由手动 CI 触发。
+- **`ui.yml`** 在 `dev` 推送、面向主线的 PR 和合并队列运行前端构建、Vitest 和浏览器测试。
+- **`release-risk.yml`** 在 PR 上按改动范围检查打包。手动运行可比较所选分支和主线。轻量构建产物不供分发。
+- **`package.yml`** 收到 `v*` 标签后直接构建桌面安装包和签名 APK。四个桌面平台全部成功后写入草稿，合并三份签名 APK 并核对标签、版本和文件摘要后，按标签决定是否公开。主线推送不会重复构建轻量安装包。手动运行可用 `platform` 选择目标平台，或传入完整主线提交 `windows_system_candidate` 请求受控 Windows 检查。
 - **`android.yml`** — 只被调用或手动触发：构建 release-profile APK 并做产物级检查；发布调用时产出三份正式签名 APK。
 
 iOS / iPadOS 的 App、PacketTunnel 和 Libbox 组件均由本机 Mac 构建。设备与模拟器的构建及签名入口见 [iOS 源码构建](ios-source-build.md)。

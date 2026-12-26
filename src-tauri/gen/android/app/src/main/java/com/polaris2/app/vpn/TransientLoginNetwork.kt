@@ -65,8 +65,7 @@ internal class TransientLoginNetwork(private val requireExactClose: Boolean = fa
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
                 connectivity.registerBestMatchingNetworkCallback(request, callback, handler)
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> connectivity.requestNetwork(request, callback, handler)
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> connectivity.registerNetworkCallback(request, callback, handler)
-            else -> connectivity.registerNetworkCallback(request, callback)
+            else -> connectivity.registerNetworkCallback(request, callback, handler)
         }
         registered = true
         val active = connectivity.activeNetwork

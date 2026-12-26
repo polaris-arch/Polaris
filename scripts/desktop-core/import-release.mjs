@@ -31,13 +31,16 @@ const SOURCE_START = '════ 对应源码 / Corresponding Source ═══
 const LIBBOX_BUILD_SOURCE = 'cmd/internal/build_libbox/main.go';
 const RUNTIME_CAPABILITIES_SOURCE = 'internal/boxruntime/runtime_capabilities.go';
 
-export function desktopSourcePolicy(goVersion, runtimeSource) {
+export function coreSourcePolicy(goVersion, runtimeSource) {
   // Read the exact runtime field declared by the pinned Core source. An old
   // Core has no such declaration and retains its existing lock shape.
-  const variant = 'predefined-neighbor-server-v1';
-  const declared = /^[ \t]*add\(\s*"dns\.rules"\s*,\s*"predefined-neighbor-server-v1"\s*,\s*"LOCAL_REPLACE"\s*,/m;
+  const declared = /^[ \t]*add\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"LOCAL_REPLACE"\s*,/gm;
+  const fields = new Map([...runtimeSource.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(declared)]
+    .map(([, path, variant]) => [path, variant]));
   const policy = { goVersion };
-  if (declared.test(runtimeSource.replace(/\/\*[\s\S]*?\*\//g, ''))) policy.runtimeCapabilities = [variant];
+  const capabilities = [['dns.rules', 'predefined-neighbor-server-v1'], ['dns.proxy_ipv4_only', 'tun-proxy-ipv4-only-v1']]
+    .filter(([path, variant]) => fields.get(path) === variant).map(([, variant]) => variant);
+  if (capabilities.length) policy.runtimeCapabilities = capabilities;
   return policy;
 }
 
@@ -206,16 +209,16 @@ async function importSource(source) {
     return Buffer.from(api(`git/blobs/${found.sha}`).content, 'base64');
   };
   let contract;
+  const runtimeSource = tree.tree.some((entry) => entry.path === RUNTIME_CAPABILITIES_SOURCE && entry.type === 'blob')
+    ? blob(RUNTIME_CAPABILITIES_SOURCE).toString('utf8') : '';
   if (platforms) {
     const url = `https://github.com/${REPO}/archive/${sourceCommit}.tar.gz`, response = await fetch(url);
     demand(response.ok, `Source archive HTTP ${response.status}`);
     const archive = Buffer.from(await response.arrayBuffer());
-    const runtimeSource = tree.tree.some((entry) => entry.path === RUNTIME_CAPABILITIES_SOURCE && entry.type === 'blob')
-      ? blob(RUNTIME_CAPABILITIES_SOURCE).toString('utf8') : '';
     contract = validateReleaseContract({ schema: 'polaris-upstream-native-release-consumer-v1',
       providerContract: 'polaris-upstream-native-release-v1', repository: REPO, repositoryId: source.repositoryId,
       ...(isDevelopmentSource(source) ? { sourceKind: source.sourceKind } : { releaseId: source.releaseId, tagObject }),
-      version, tag, sourceCommit, sourceTree, sourcePolicy: desktopSourcePolicy(platforms.linux.goVersion.slice(2), runtimeSource),
+      version, tag, sourceCommit, sourceTree, sourcePolicy: coreSourcePolicy(platforms.linux.goVersion.slice(2), runtimeSource),
       sourceArchive: { name: `sing-box-polaris-${sourceCommit}.tar.gz`, url, bytes: archive.length, sha256: digest(archive) },
       assetIndex: source.assetIndex, producer: source.producer,
       legalFiles: isDevelopmentSource(source) ? developmentLegalFiles(archive, tree.tree) : source.legalFiles, platforms });
@@ -224,7 +227,7 @@ async function importSource(source) {
   const required = (module) => new RegExp(`^\\t${module.replaceAll('.', '\\.')} (\\S+)`, 'm').exec(text)?.[1];
   const vendors = Object.fromEntries([...text.matchAll(/^replace (\S+) => (\.\/third_party\/\S+)$/gm)].map(([, module, path]) => [module, {
     version: required(module), replacementPath: path }]));
-  const sourcePolicy = { schema: 'polaris-reviewed-kernel-source-v4', sourceCommit, sourceTree, goVersion: toolchain?.slice(2),
+  const sourcePolicy = { schema: 'polaris-reviewed-kernel-source-v4', sourceCommit, sourceTree, ...coreSourcePolicy(toolchain?.slice(2), runtimeSource),
     goDirective: /^go (\S+)$/m.exec(text)?.[1], toolchain, vendors };
   const mobile = JSON.parse(readFileSync(join(ROOT, MOBILE_PATH), 'utf8'));
   const libbox = blob(LIBBOX_BUILD_SOURCE).toString(), gomobile = required('github.com/sagernet/gomobile');
