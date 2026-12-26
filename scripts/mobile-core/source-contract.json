@@ -1,13 +1,13 @@
 {
   "schema": "polaris-mobile-fork-input-v1",
-  "state": "reviewed-source-tag-bound; exact App mobile component receipts and acceptance pending",
+  "state": "development-commit-bound; exact App mobile component receipts and acceptance pending",
   "role": "mobile",
   "repository": "polaris-arch/sing-box-polaris",
   "repositoryId": 1421657509,
   "sourceURL": "https://github.com/polaris-arch/sing-box-polaris",
-  "version": "1.15.0-polaris-beta.1",
-  "sourceCommit": "45780fda3c12e2aefd5955cbfbe8b43dc148f6ed",
-  "sourceTree": "cb992f21114966cc95eff2099dbba44499a0479e",
+  "version": "1.15.0-polaris-beta.1.dev.2",
+  "sourceCommit": "e66e91e21dd653cf711149870fc643ef3de6b873",
+  "sourceTree": "28f5e3d4de44240fcfc690c78a460c6edf2cbe16",
   "goModule": "github.com/sagernet/sing-box",
   "sourceOverlay": 0,
   "patches": [],
@@ -62,7 +62,7 @@
       "ts_omit_synology",
       "ts_omit_bird"
     ],
-    "outputName": "polaris-box-1.15.0-polaris-beta.1-android.aar",
+    "outputName": "polaris-box-1.15.0-polaris-beta.1.dev.2-android.aar",
     "javaPackage": "io.nekohasekai",
     "libname": "box",
     "legacyAPI21Enabled": false
@@ -109,7 +109,7 @@
     ],
     "libname": "box",
     "frameworkName": "Libbox.xcframework",
-    "outputName": "polaris-box-1.15.0-polaris-beta.1-ios-xcframework.zip",
+    "outputName": "polaris-box-1.15.0-polaris-beta.1.dev.2-ios-xcframework.zip",
     "linkage": "static; build-time verified App and PacketTunnel link",
     "macOSTvOSIncluded": false
   },
@@ -123,9 +123,13 @@
   },
   "sourcePolicy": {
     "schema": "polaris-reviewed-kernel-source-v4",
-    "sourceCommit": "45780fda3c12e2aefd5955cbfbe8b43dc148f6ed",
-    "sourceTree": "cb992f21114966cc95eff2099dbba44499a0479e",
+    "sourceCommit": "e66e91e21dd653cf711149870fc643ef3de6b873",
+    "sourceTree": "28f5e3d4de44240fcfc690c78a460c6edf2cbe16",
     "goVersion": "1.27.5",
+    "runtimeCapabilities": [
+      "predefined-neighbor-server-v1",
+      "tun-proxy-ipv4-only-v1"
+    ],
     "goDirective": "1.27.0",
     "toolchain": "go1.27.5",
     "vendors": {
@@ -191,6 +195,5 @@
       }
     }
   },
-  "sourceTag": "v1.15.0-polaris-beta.1",
-  "sourceTagObject": "3601c677627dd4fc964e249ea56ede9d113027dc"
+  "sourceKind": "development"
 }
