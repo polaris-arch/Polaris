@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { appleRustCommand, targetFor, verifyAppleRustArchiveDefinitions } from './apple-rust.mjs';
-import { verifyAppleArchiveSigningTeam, verifyAppleSwiftLinkmapDefinitions } from './build-apple-app.mjs';
-import { appleReleaseIdentity, appleResourceInputs, readAppleReleaseIdentity, verifyAppleAppSceneManifest,
+import { developmentSigningSettings, verifyAppleArchiveSigningTeam, verifyAppleSwiftLinkmapDefinitions } from './build-apple-app.mjs';
+import { appleDevelopmentIdentity, appleReleaseIdentity, appleResourceInputs, readAppleReleaseIdentity, verifyAppleAppSceneManifest,
   verifyAppleBundleIdentities, verifyAppleResources } from './mobile-consumption.mjs';
 
 const original = name => readFileSync(new URL('../../' + name, import.meta.url), 'utf8');
@@ -21,6 +22,32 @@ test('iOS release identity comes from the checked-in native project and its gene
     'POLARIS_BUNDLE_ID = ' + product.identifier + '.wrong;')), /native iOS release product identity differs/);
   assert.throws(() => appleReleaseIdentity(yml.replace('bundleIdPrefix: ' + product.identifier,
     'bundleIdPrefix: ' + product.identifier + '.wrong'), pbx), /native iOS release product identity differs/);
+});
+
+test('development signing opts into the checked-in Debug identity and distinct device profiles', () => {
+  const yml = original(project + 'project.yml');
+  const pbx = original(project + 'polaris.xcodeproj/project.pbxproj');
+  const development = appleDevelopmentIdentity(yml, pbx);
+  assert.equal(development.identifier, product.identifier + '.debug');
+  assert.throws(() => appleDevelopmentIdentity(yml, pbx.replace('POLARIS_BUNDLE_ID = ' + development.identifier + ';',
+    'POLARIS_BUNDLE_ID = ' + development.identifier + '.wrong;')), /development product identity differs/);
+  assert.equal(developmentSigningSettings({}), null);
+  const app = randomUUID();
+  const tunnel = randomUUID();
+  const controls = randomUUID();
+  const options = { development: true, 'signing-team': 'EXAMPLETEAM',
+    'development-app-profile': app, 'development-tunnel-profile': tunnel, 'development-controls-profile': controls };
+  const settings = developmentSigningSettings(options);
+  assert.deepEqual(settings.product, development);
+  assert.deepEqual(settings.profiles, { app: app.toUpperCase(), extension: tunnel.toUpperCase(),
+    quickControls: controls.toUpperCase() });
+  assert.match(settings.config, /CODE_SIGN_STYLE = Manual/);
+  assert.match(settings.config, /\$\(POLARIS_DEVELOPMENT_PROFILE_\$\(TARGET_NAME\)\)/);
+  assert.throws(() => developmentSigningSettings({ ...options, development: false }), /require --development/);
+  assert.throws(() => developmentSigningSettings({ ...options, simulator: true }), /requires a device build/);
+  assert.throws(() => developmentSigningSettings({ ...options, 'signing-team': undefined }), /explicit signing team/);
+  assert.throws(() => developmentSigningSettings({ ...options, 'development-app-profile': tunnel }), /distinct/);
+  assert.throws(() => developmentSigningSettings({ ...options, 'development-controls-profile': undefined }), /profile UUIDs/);
 });
 
 test('actual iOS carrier never accepts a foreign App, PacketTunnel or QuickControls identity', () => {

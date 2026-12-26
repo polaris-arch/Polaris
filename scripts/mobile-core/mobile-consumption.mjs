@@ -139,9 +139,30 @@ export function appleReleaseIdentity(project, generatedProject) {
     packetTunnel: identifier + '.PacketTunnel', quickControls: identifier + '.QuickControls' };
 }
 
-export function readAppleReleaseIdentity() {
+function readAppleProjectIdentity(identity) {
   const read = name => utf8.decode(pinned(join(ROOT, APPLE_PROJECT, name), 1024 ** 2).bytes);
-  return appleReleaseIdentity(read('project.yml'), read('polaris.xcodeproj/project.pbxproj'));
+  return identity(read('project.yml'), read('polaris.xcodeproj/project.pbxproj'));
+}
+
+export function readAppleReleaseIdentity() {
+  return readAppleProjectIdentity(appleReleaseIdentity);
+}
+
+export function appleDevelopmentIdentity(project, generatedProject) {
+  const release = appleReleaseIdentity(project, generatedProject);
+  const debug = [...project.matchAll(/^settings:\r?\n(?:(?: {2}base:| {4}[^\r\n]+)\r?\n)* {2}configs:\r?\n {4}debug:\r?\n {6}POLARIS_BUNDLE_ID: ([a-z0-9]+(?:\.[a-z0-9]+)+)\r?$/gmu)];
+  const generated = [...generatedProject.matchAll(/^\t{2}[A-F0-9]{24} \/\* debug \*\/ = \{\r?\n([\s\S]*?)^\t{2}\};\r?$/gmu)]
+    .filter(([, body]) => /^\t{3}isa = XCBuildConfiguration;\r?$/mu.test(body) && /^\t{3}name = debug;\r?$/mu.test(body))
+    .flatMap(([, body]) => [...body.matchAll(/^\t{4}POLARIS_BUNDLE_ID = ([a-z0-9]+(?:\.[a-z0-9]+)+);\r?$/gmu)]);
+  const identifier = release.identifier + '.debug';
+  demand(debug.length === 1 && debug[0][1] === identifier && generated.length === 1
+    && generated[0][1] === identifier, 'native iOS development product identity differs');
+  return { identifier, group: 'group.' + identifier,
+    packetTunnel: identifier + '.PacketTunnel', quickControls: identifier + '.QuickControls' };
+}
+
+export function readAppleDevelopmentIdentity() {
+  return readAppleProjectIdentity(appleDevelopmentIdentity);
 }
 
 export function appleResourceInputs() {
@@ -410,8 +431,9 @@ export async function tailnetNativeIdentity(path, simulator, sdkVersion, run) {
 }
 
 export async function inspectAppleCarrier({
-  ipa, linkPath, linkSha, linkmap, receiptPath, scratch, derived, simulatorArch, runner, run, inspectionProgress,
+  ipa, linkPath, linkSha, linkmap, receiptPath, scratch, derived, simulatorArch, developmentSigning, runner, run, inspectionProgress,
 }) {
+  demand(!developmentSigning || !simulatorArch, 'iOS development signing requires a device carrier');
   demand(simulatorArch === undefined || simulatorArch === null || simulatorArch === 'arm64',
     'formal Apple supports only device-arm64 and sim-arm64');
   runner = await nativeRunner(runner);
@@ -426,7 +448,7 @@ export async function inspectAppleCarrier({
   const current = await appIdentity({ runner, run });
   demand(equal(current, link.App) && equal(appleResources(), link.resources),
     'App source/resources changed after link context was frozen');
-  const identity = readAppleReleaseIdentity();
+  const identity = developmentSigning ? readAppleDevelopmentIdentity() : readAppleReleaseIdentity();
   const source = readMobileSource();
   const selectedTarget = simulatorArch ? 'ios-arm64-simulator' : 'ios-arm64';
   const [cpu, platform] = APPLE[selectedTarget];
@@ -488,6 +510,10 @@ export async function inspectAppleCarrier({
         // The widget's load command must agree with its own bundle deployment target.
         ['quickControls', quickRoot, quick, undefined],
       ]) {
+        if (developmentSigning) {
+          const profile = archive.member(path + 'embedded.mobileprovision');
+          demand(equal(memberPin(profile), developmentSigning[name]?.embeddedProfile), 'development ZIP profile differs: ' + name);
+        }
         const raw = archive.member(path + info.CFBundleExecutable);
         const parsed = container(raw, batch.observe, {
           iosDeviceHost: name === 'app' && !simulatorArch, iosQuickControls: name === 'quickControls',

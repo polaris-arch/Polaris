@@ -7,7 +7,8 @@ import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { canonical, decode, load, require as demand, ROOT } from './fork-input.mjs';
 import { filePin, parsePlist, readPinned, readReceipt, receiptDigest } from './component-admission.mjs';
-import { appleLink, inspectAppleCarrier, materializeAppleResources, TAILNET_POLICY } from './mobile-consumption.mjs';
+import { appleLink, inspectAppleCarrier, materializeAppleResources, readAppleDevelopmentIdentity,
+  TAILNET_POLICY } from './mobile-consumption.mjs';
 import { createNativeRunner, nativeCapacity, nativeEnvironment, privateDir, progressWrite } from './native-runner.mjs';
 import { resolveAppleDeveloper } from './producer.mjs';
 import { pinned } from './source-admission.mjs';
@@ -18,6 +19,11 @@ const SCRIPT_ROOT = join(ROOT, 'scripts/mobile-core');
 const TOOLS = ['source', 'go', 'gomobile', 'gobind'];
 const REQUIRED = [...TOOLS, 'work', 'cache'];
 const SDK_BY_SLOT = new Map([['device-arm64', 'iphoneos'], ['sim-arm64', 'iphonesimulator']]);
+const DEVELOPMENT_TARGETS = [
+  ['app', 'polaris_iOS', 'development-app-profile', 'identifier'],
+  ['extension', 'polaris_PacketTunnel', 'development-tunnel-profile', 'packetTunnel'],
+  ['quickControls', 'polaris_QuickControls', 'development-controls-profile', 'quickControls'],
+];
 const APPLE_PHASES = new Set(['component-build-or-revalidate', 'component-link-input',
   'rust-target-build', 'host-swift-controls', 'app-extension-archive', 'final-carrier-inspection']);
 const APP_LINKMAP = 'Polaris-App-LinkMap.txt';
@@ -124,6 +130,51 @@ export async function verifyAppleArchiveSigningTeam(app, packetTunnel, quickCont
   }
 }
 
+export function developmentSigningSettings(args) {
+  const requested = DEVELOPMENT_TARGETS.map(([, , option]) => args[option]);
+  if (!args.development) {
+    demand(requested.every(value => value === undefined), 'development profile options require --development');
+    return null;
+  }
+  demand(!args.simulator && /^[0-9A-Za-z]+$/u.test(args['signing-team'] ?? ''),
+    '--development requires a device build and an explicit signing team');
+  demand(requested.every(value => /^[A-F0-9]{8}(?:-[A-F0-9]{4}){3}-[A-F0-9]{12}$/iu.test(value ?? ''))
+    && new Set(requested.map(value => value.toUpperCase())).size === DEVELOPMENT_TARGETS.length,
+  'three distinct development provisioning profile UUIDs required');
+  const product = readAppleDevelopmentIdentity();
+  const profiles = Object.fromEntries(DEVELOPMENT_TARGETS.map(([role, , option]) => [role, args[option].toUpperCase()]));
+  const config = ['CODE_SIGN_STYLE = Manual', 'CODE_SIGN_IDENTITY = Apple Development',
+    'POLARIS_BUNDLE_ID = ' + product.identifier,
+    'PROVISIONING_PROFILE_SPECIFIER = $(POLARIS_DEVELOPMENT_PROFILE_$(TARGET_NAME))',
+    ...DEVELOPMENT_TARGETS.map(([role, target]) => 'POLARIS_DEVELOPMENT_PROFILE_' + target + ' = ' + profiles[role])];
+  return { product, profiles, config: config.join('\n') + '\n' };
+}
+
+export async function verifyDevelopmentSigning(bundles, development, team, { run, scratch }) {
+  const signing = {};
+  for (const [index, [role, , , productKey]] of DEVELOPMENT_TARGETS.entries()) {
+    const bundle = bundles[index];
+    const profile = join(bundle, 'embedded.mobileprovision');
+    const observed = (await run(['/bin/bash', '-o', 'pipefail', '-c',
+      '/usr/bin/security cms -D -i "$1" | /usr/bin/plutil -extract UUID raw -o - -',
+      'polaris-development-profile', profile])).trim().toUpperCase();
+    demand(observed === development.profiles[role], 'embedded development profile differs: ' + role);
+    const entitlements = await run(['/usr/bin/codesign', '--display', '--entitlements', '-', '--xml', bundle]);
+    const ent = await parsePlist(Buffer.from(entitlements), { run, scratch });
+    const bundleId = development.product[productKey];
+    const appId = ent['application-identifier'];
+    demand(typeof appId === 'string' && appId.slice(appId.indexOf('.') + 1) === bundleId
+      && ent['com.apple.developer.team-identifier'] === team
+      && ent['get-task-allow'] === true
+      && same(ent['com.apple.security.application-groups'] ?? [], [development.product.group])
+      && ent['com.apple.developer.networking.networkextension']?.includes('packet-tunnel-provider')
+      && (role === 'quickControls' || ent['com.apple.developer.networking.wifi-info'] === true),
+    'archived development entitlements differ: ' + role);
+    signing[role] = { bundleIdentifier: bundleId, profileUuid: observed, embeddedProfile: filePin(profile) };
+  }
+  return signing;
+}
+
 function linkmaps(root) {
   const result = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
@@ -151,10 +202,12 @@ export function verifyAppleSwiftLinkmapDefinitions(bytes) {
 async function main() {
   const { values: args } = parseArgs({ options: {
     ...Object.fromEntries([...REQUIRED, 'developer', 'simulator-arch', 'signing-team', 'component-work', 'rust-target',
-      'slot', 'progress-fd'].map(name => [name, { type: 'string' }])),
+      'slot', 'progress-fd', ...DEVELOPMENT_TARGETS.map(([, , option]) => option)].map(name => [name, { type: 'string' }])),
     simulator: { type: 'boolean' },
+    development: { type: 'boolean' },
   } });
   demand(REQUIRED.every(name => args[name]), 'explicit source, tools, work and cache are required');
+  const development = developmentSigningSettings(args);
   verifyBrandSource(ROOT);
   demand(process.platform === 'darwin', 'Apple App producer requires the selected Mac host');
   demand(args['simulator-arch'] === undefined || args['simulator-arch'] === 'arm64', 'unsupported simulator architecture');
@@ -254,6 +307,11 @@ async function main() {
       args.simulator ? 'generic/platform=iOS Simulator' : 'generic/platform=iOS',
       '-archivePath', archive, 'archive', 'LD_GENERATE_MAP_FILE=YES'];
     if (args.simulator) command.push('ARCHS=arm64', 'ONLY_ACTIVE_ARCH=YES');
+    if (development) {
+      const config = join(root, 'development-signing.xcconfig');
+      writeFileSync(config, development.config, { flag: 'wx', mode: 0o600 });
+      command.splice(1, 0, '-xcconfig', config);
+    }
     if (args['signing-team']) {
       demand(!args.simulator && /^[0-9A-Za-z]+$/u.test(args['signing-team']), 'explicit device signing team differs');
       command.push('DEVELOPMENT_TEAM=' + args['signing-team']);
@@ -265,11 +323,16 @@ async function main() {
     const extensions = childrenWithSuffix(join(apps[0], 'PlugIns'), '.appex')
       .filter(path => basename(path) !== 'PolarisQuickControls.appex');
     demand(extensions.length === 1 && lstatSync(extensions[0]).isDirectory(), 'one actual PacketTunnel archive required');
+    let developmentSigning;
     if (args['signing-team']) {
       const quickControls = join(apps[0], 'PlugIns', 'PolarisQuickControls.appex');
       demand(lstatSync(quickControls, { throwIfNoEntry: false })?.isDirectory(), 'actual QuickControls archive required');
-      await verifyAppleArchiveSigningTeam(apps[0], extensions[0], quickControls, args['signing-team'],
-        command => run(command, { env }));
+      const signingRun = command => run(command, { env });
+      await verifyAppleArchiveSigningTeam(apps[0], extensions[0], quickControls, args['signing-team'], signingRun);
+      if (development) {
+        developmentSigning = await verifyDevelopmentSigning([apps[0], extensions[0], quickControls],
+          development, args['signing-team'], { run: signingRun, scratch: privateDir(join(root, 'development-signing')) });
+      }
     }
     const info = await parsePlist(pinned(join(extensions[0], 'Info.plist'), 65536).bytes,
       { run, scratch: privateDir(join(root, 'carrier-plist')) });
@@ -286,13 +349,14 @@ async function main() {
     demand(tunnelMaps.length === 1, 'one actual extension link map required');
     const { bytes: appMapBytes, pin: appMapPin } = readPinned(appMaps[0]);
     const swiftBridgeDefinitions = verifyAppleSwiftLinkmapDefinitions(appMapBytes);
-    const ipa = join(root, 'polaris-box-' + value.version + '-app-link-probe.ipa');
+    const suffix = development ? '-development' : '-app-link-probe';
+    const ipa = join(root, 'polaris-box-' + value.version + suffix + '.ipa');
     demand(!lstatSync(ipa, { throwIfNoEntry: false }), 'existing carrier must not be overwritten');
     await zipApp(apps[0], root, ipa, runner);
     const final = await timed('final-carrier-inspection', () => inspectAppleCarrier({
       ipa, linkPath: link, linkSha: filePin(link).sha256, linkmap: tunnelMaps[0], receiptPath,
       scratch: privateDir(join(root, 'final-check')), derived, simulatorArch: args.simulator ? 'arm64' : undefined,
-      run: (argv, options) => run(argv, { env, ...options }), runner,
+      developmentSigning, run: (argv, options) => run(argv, { env, ...options }), runner,
     }));
     const rustReceipts = childrenWithSuffix(root, '.json').filter(path => basename(path).startsWith('rust-'));
     demand(rustReceipts.length === 1, 'one actual Rust target receipt required');
@@ -313,6 +377,7 @@ async function main() {
     final.rustInput = { receipt: rustReceipts[0], ...filePin(rustReceipts[0]) };
     demand(same(filePin(appMaps[0]), appMapPin), 'actual App link map changed');
     final.appLinkmap = { ...appMapPin, swiftBridgeDefinitions };
+    if (developmentSigning) final.developmentSigning = developmentSigning;
     final.fingerprint = receiptDigest(final);
     const output = join(root, 'app-carrier.json');
     demand(!lstatSync(output, { throwIfNoEntry: false }), 'final carrier receipt already frozen');

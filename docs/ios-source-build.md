@@ -30,4 +30,13 @@ App、PacketTunnel 和共享 Libbox 组件的最低版本均为 iOS 18.5。支�
 
 真机安装需要具备 Network Extension 能力的 Apple Developer Program 账号、与分发方式相符的描述文件，以及开发签名所需的已注册设备。正式版与 TestFlight 使用 `com.polarisarch.polaris`。Xcode 工程为 Debug 保留独立标识 `com.polarisarch.polaris.debug`。在同一配置内，主 App、PacketTunnel 和 QuickControls 使用同一 Team 和 `group.<主 App 的 Bundle ID>`。两个扩展的 ID 分别追加 `.PacketTunnel` 和 `.QuickControls`。修改 `app/mobile/apple/project.yml` 后，在该目录运行 `xcodegen generate` 并核对三个目标。`--signing-team` 只选择 Team，不会生成描述文件。不要提交证书、描述文件或构建产物。更换标识时按[移动端配置迁移](build-and-package.md#移动端配置迁移)导出和导入。
 
-原生构建脚本当前生成 Release 配置下的真机或模拟器归档。完整的 Debug 构建还需要让同一构建脚本按 Debug 配置生成并核验 Rust 静态库、PacketTunnel 链接输入及三个目标的标识。
+生产器默认使用 Release 配置与正式标识。真机开发验收可在同一命令后添加 `--development`、`--signing-team` 及三个本机描述文件 UUID：
+
+```sh
+  --development --signing-team "$APPLE_TEAM" \
+  --development-app-profile "$APP_PROFILE_UUID" \
+  --development-tunnel-profile "$TUNNEL_PROFILE_UUID" \
+  --development-controls-profile "$CONTROLS_PROFILE_UUID"
+```
+
+开发包沿用 Release 优化构建和原生链接核验，Bundle ID 与 App Group 取自项目现有 Debug 配置。Xcode 手动选择本机描述文件，并用 Apple Development 签名。生产器核验三件承载的 Team、签名权限、嵌入描述文件及打包字节。设备须已列入这三份描述文件。
