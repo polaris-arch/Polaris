@@ -6,6 +6,11 @@ export const FIRST_ROWS = 24;
 // Server rendering has no layout; React warns about layout effects there.
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
+function openingRange(index: number) {
+  const start = Math.max(0, index - FIRST_ROWS / 2);
+  return { start, end: start + FIRST_ROWS, above: 0, below: 0 };
+}
+
 /**
  * Renders the rows of a long list within one screen of the visible part, so its cost does not grow
  * with the number of rows. Padding on the list stands in for the others, at the height they had
@@ -14,11 +19,12 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
  * The rows must be the last children of the list, which must be inside an element matching
  * `scroller`. Rows come and go in blocks of whole lines.
  */
-export function useRowWindow(list: RefObject<HTMLElement | null>, scrollerSelector: string, rows: readonly unknown[], columns: number) {
+export function useRowWindow(list: RefObject<HTMLElement | null>, scrollerSelector: string, rows: readonly unknown[], columns: number, initialRow = -1) {
   const total = rows.length;
   const size = columns * Math.ceil(6 / columns);
   const blocks = Math.ceil(total / size);
-  const [range, setRange] = useState({ start: 0, end: FIRST_ROWS, above: 0, below: 0 });
+  const positioned = useRef(false);
+  const [range, setRange] = useState(() => openingRange(initialRow));
   const [width, setWidth] = useState(0);
   const last = Math.min(Math.ceil(range.end / size), blocks);
   const first = Math.min(Math.floor(range.start / size), Math.max(0, last - 1));
@@ -71,6 +77,14 @@ export function useRowWindow(list: RefObject<HTMLElement | null>, scrollerSelect
   useIsomorphicLayoutEffect(() => {
     const found = find();
     if (!found || end <= start) return;
+    // Render the target before scrolling, even when configuration arrives after mount.
+    // Estimating a jump and then centering in a second effect can queue conflicting
+    // windows when the browser clamps scrollTop while replacing the old rows.
+    const opening = !positioned.current && initialRow >= 0 && initialRow < total;
+    if (opening && (initialRow < start || initialRow >= end)) {
+      setRange(openingRange(initialRow));
+      return;
+    }
     const { element, scroller } = found;
     const rewrapped = measured.columns !== columns || measured.width !== element.clientWidth;
     if (rewrapped) Object.assign(measured, { columns, width: element.clientWidth, heights: [] });
@@ -102,7 +116,12 @@ export function useRowWindow(list: RefObject<HTMLElement | null>, scrollerSelect
     const block = Math.min(Math.floor(measured.row / size), blocks - 1);
     const shift = measured.row && heightOf(0, block) + height(block) * (measured.row / size - block)
       - (rewrapped ? find()!.top : measured.top);
-    if (Math.abs(shift) > 0.01) scroller.scrollBy({ top: shift, behavior: 'instant' });
+    if (opening) {
+      positioned.current = true;
+      const target = row(initialRow).getBoundingClientRect();
+      scroller.scrollTop += target.top - scroller.getBoundingClientRect().top - scroller.clientTop
+        - (scroller.clientHeight - target.height) / 2;
+    } else if (Math.abs(shift) > 0.01) scroller.scrollBy({ top: shift, behavior: 'instant' });
     // Rows are there before they scroll into view, except after a jump or a very fast fling.
     if (measured.last && !rewrapped && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const view = scroller.getBoundingClientRect();
@@ -117,7 +136,7 @@ export function useRowWindow(list: RefObject<HTMLElement | null>, scrollerSelect
     }
     Object.assign(measured, { first, last });
     place();
-  }, [find, measured, rows, total, blocks, size, columns, width, first, last, start, end, linesOf, height, heightOf, place]);
+  }, [find, measured, rows, initialRow, total, blocks, size, columns, width, first, last, start, end, linesOf, height, heightOf, place]);
 
   useEffect(() => {
     const scroller = list.current?.closest<HTMLElement>(scrollerSelector);

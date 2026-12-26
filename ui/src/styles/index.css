@@ -291,7 +291,9 @@ body {
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    /* Even a tiny nonzero duration transitions the default "all", so virtual lists
+       read stale padding while measuring and can repeatedly reset their range. */
+    transition: none !important;
   }
 }
 

@@ -30,7 +30,7 @@ import { HomeExitText } from './HomeExitText';
  * 识别不到 → 不画（不回退地球：原型的 globe 兜底会让「没识别出来」看起来像「在某个未知国家」）。
  */
 
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ServerConfig, SubscriptionConfig } from '@/contracts/types';
 import { groupServersBySubscription, defaultOpenGroupIds, sortServersByName } from '@/domain/server-grouping';
@@ -184,26 +184,12 @@ function OpenNodeMenu({
       : sortServersByName(g.servers);
     return [{ g, isOpen }, ...(isOpen ? [{ g, controls: true as const }, ...sorted().map((s) => ({ s }))] : [])];
   }), [filteredGroups, searching, openGroups, latencySort, latencies]);
-  const menuRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const { start, end, style, reveal } = useRowWindow(listRef, '.node-menu', items, 1);
-  const revealedSelection = useRef(false);
-  useLayoutEffect(() => {
-    if (revealedSelection.current) return;
-    const menu = menuRef.current;
-    const selected = menu?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!menu || !selected) {
-      const index = directOn ? -1 : items.findIndex((item) => 's' in item && item.s.id === selectedServerId);
-      if (index >= 0) reveal(index);
-      return;
-    }
-    const row = selected.getBoundingClientRect();
-    const bounds = menu.getBoundingClientRect();
-    // Center within this menu so its sticky search/footer cannot cover the row.
-    // Reveal once per opening (including async hydration), not while browsing.
-    menu.scrollTop += row.top - bounds.top - menu.clientTop - (menu.clientHeight - row.height) / 2;
-    revealedSelection.current = true;
-  }, [items, directOn, selectedServerId, start, end, reveal]);
+  const selectedIndex = useMemo(
+    () => items.findIndex(item => 's' in item && item.s.id === selectedServerId),
+    [items, selectedServerId],
+  );
+  const { start, end, style } = useRowWindow(listRef, '.node-menu', items, 1, selectedIndex);
 
   const scheduleReveal = useRevealAfterCommit();
   const toggleGroup = (id: string) => {
@@ -224,7 +210,7 @@ function OpenNodeMenu({
 
 
   return (
-    <div ref={menuRef} className="node-menu" id="node-menu" role="listbox" aria-label={t('home.nodesMenu')}>
+    <div className="node-menu" id="node-menu" role="listbox" aria-label={t('home.nodesMenu')}>
       <div className="nm-search" hidden={totalCount < 8}>
         <input
           className="input"

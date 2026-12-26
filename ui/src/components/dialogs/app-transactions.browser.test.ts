@@ -1344,13 +1344,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await page.close();
   }));
 
-  it('node menu reveals the selected row on opening and leaves other groups collapsed', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
-    const page = await browser.newPage({ locale: 'en-US' });
+  it.for([
+    { reducedMotion: 'no-preference', count: 30, selected: 29 },
+    { reducedMotion: 'reduce', count: 185, selected: 40 },
+    { reducedMotion: 'reduce', count: 185, selected: 184 },
+  ] as const)('node menu reveals row $selected with $reducedMotion and leaves other groups collapsed', async ({ reducedMotion, count, selected }, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'en-US', reducedMotion, viewport: { width: 980, height: 760 } });
     await openFixture(page, origin + '/__transactions?mode=node-menu');
     await page.evaluate(`window.__transactions.menuPatch({
-      servers:Array.from({length:30},(_,i)=>({id:'node-'+i,name:'Loop '+i,protocol:'socks',address:'127.0.0.1',port:1,subscriptionId:i===0?'other':'fixture'})),
+      servers:Array.from({length:${count}},(_,i)=>({id:'node-'+i,name:'Loop '+i,protocol:'socks',address:'127.0.0.1',port:1,subscriptionId:i===0?'other':'fixture'})),
       subscriptions:[{id:'other',name:'Other group',url:'https://other.invalid'},{id:'fixture',name:'Selected group',url:'https://fixture.invalid'}],
-      selectedServerId:'node-29'
+      selectedServerId:'node-${selected}'
     })`);
     const menu = page.locator('#node-menu');
     const selectionVisible = () => menu.evaluate(el => {
