@@ -8,7 +8,7 @@
   "bundle": {
     "iOS": {
       "minimumSystemVersion": "18.5",
-      "bundleVersion": "1.0.2"
+      "bundleVersion": "1.0.3"
     },
     "resources": [
       "../resources/data/",
