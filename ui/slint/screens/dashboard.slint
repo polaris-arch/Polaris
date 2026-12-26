@@ -454,6 +454,8 @@ export component Dashboard inherits Window {
         if !root.backup-settings-open { root.backup-requested(BackupAction.leave); }
         root.mobile-system-settings-context();
     }
+    private property <length> backup-height;
+    changed backup-step => { workspace.content-y = 0px; }
     private property <int> backup-step: !root.backup-settings-open ? 0
         : !root.backup-data.preview ? 1 : root.backup-data.discarding ? 4 : root.backup-data.confirming ? 3 : 2;
     in property <bool> full-navigation;
@@ -721,7 +723,11 @@ export component Dashboard inherits Window {
         root.node-focus-trigger = NodePageFocus.none;
         root.restore-node-focus = false;
         if root.page != ApplicationPage.settings { root.backup-settings-open = false; }
-        if root.page != ApplicationPage.nodes { root.home-mesh-id = ""; }
+        if root.page != ApplicationPage.nodes {
+            root.home-mesh-id = "";
+            root.node-search-open = false;
+            root.node-tools-open = false;
+        }
         if root.page != ApplicationPage.nodes && root.node-editor-model.open {
             root.node-editor-requested(NodeEditorAction.discard, "", "");
         }
@@ -764,7 +770,7 @@ export component Dashboard inherits Window {
             return true;
         }
         if root.page == ApplicationPage.nodes && root.node-editor-model.open {
-            root.restore-node-focus = false;
+            root.restore-node-focus = root.node-focus-trigger == NodePageFocus.card-edit;
             root.node-editor-requested(NodeEditorAction.cancel, "", "");
             return true;
         }
@@ -787,6 +793,16 @@ export component Dashboard inherits Window {
         if root.page == ApplicationPage.nodes && root.node-batch.active && !root.privacy-covered {
             root.node-editor-requested(NodeEditorAction.batch-close, "", "");
             return true;
+        }
+        if root.viewport.mobile && root.page == ApplicationPage.nodes {
+            if root.node-search-open || root.node-search != "" {
+                root.dismiss-node-search();
+                return true;
+            }
+            if root.node-tools-open {
+                root.node-tools-open = false;
+                return true;
+            }
         }
         if root.backup-settings-open {
             if !root.backup-data.busy {
@@ -885,7 +901,8 @@ export component Dashboard inherits Window {
     private property <bool> quick-nodes: root.launcher-available && root.page == ApplicationPage.nodes &&
         !root.node-editor-model.open && !root.mesh-editor-open && !root.subscription-editor-open &&
         !root.taildrop-open && !root.node-identity-conflicted && !root.node-batch.active &&
-        (root.node-add-label != "" || root.node-list-tools.sorts.ids.length > 0 || root.all-nodes-test-label != "" ||
+        (root.node-search-enabled || root.node-add-label != "" || root.node-list-tools.sorts.ids.length > 0 ||
+            root.all-nodes-test-label != "" ||
             root.node-subscriptions-label != "" || root.node-measure-visible-label != "" ||
             root.home-node-controls.measure-group-label != "" || root.node-batch-label != "");
     private property <string> node-subscriptions-label: root.subscription-editor-available &&
@@ -989,6 +1006,57 @@ export component Dashboard inherits Window {
     changed home-picker-available => {
         if !root.home-picker-available { root.home-picker-open = false; }
     }
+    // Use one picker above the dashboard. It must not change the height or
+    // scroll position of the connection card behind it.
+    private property <ChromeBox> exit-anchor;
+    private property <ChromeBox> exit-pane: root.unobscured-dialog-pane(root.exit-anchor);
+    private property <ChromeBox> exit-position: Popovers.place(root.exit-anchor, max(280px, root.exit-anchor.w),
+        min(430px, root.height * 0.62), root.rtl);
+    private property <bool> exit-visible: exit-menu.is-open;
+    changed exit-visible => {
+        if !root.exit-visible { root.home-picker-open = false; }
+    }
+    changed home-picker-open => {
+        if root.home-picker-open { exit-menu.show(); }
+        else if exit-menu.is-open { exit-menu.close(); }
+    }
+    exit-menu := PopupWindow {
+        x: root.mobile-home ? 0px : root.exit-anchor.x + root.exit-position.x;
+        y: root.mobile-home ? 0px : root.exit-anchor.y + root.exit-position.y;
+        width: root.mobile-home ? root.width : root.exit-position.w;
+        height: root.mobile-home ? root.height : exit-picker.height;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: root.mobile-home ? #0006 : transparent;
+            if root.mobile-home: TouchArea {
+                clicked => { exit-menu.close(); }
+            }
+            exit-picker := HomeExitPicker {
+                width: root.mobile-home ? min(640px, root.exit-pane.w) : parent.width;
+                x: root.mobile-home ? root.exit-pane.x + (root.exit-pane.w - self.width) / 2 : 0px;
+                y: root.mobile-home ? root.exit-pane.y + root.exit-pane.h - self.height : 0px;
+                mobile: root.mobile-home;
+                available-height: root.mobile-home ? root.exit-pane.h * 0.70 : root.exit-position.h;
+                ink: root.ink;
+                nodes: root.home-node-controls;
+                copy: root.copy;
+                rtl: root.rtl;
+                close-label: root.home-details.analysis.close;
+                text-scale: max(1, root.viewport.text-scale);
+                dismiss => { exit-menu.close(); }
+                manage-nodes => {
+                    exit-menu.close();
+                    root.navigate-main(ApplicationPage.nodes);
+                }
+                selected(id) => { root.select-home-node(id); }
+                auto-selected(id) => { root.auto-scope-requested(ApplicationPage.home, id); }
+                measure-all-requested => { root.measure-all-nodes-requested(); }
+                sort-requested(value) => { root.node-sort-requested(value); }
+                search-edited(query) => { root.home-picker-search-edited(query); }
+                group-toggled(id) => { root.home-picker-group-toggled(id); }
+            }
+        }
+    }
     callback home-picker-opened();
     callback home-picker-search-edited(string);
     callback home-picker-group-toggled(string);
@@ -1082,6 +1150,34 @@ export component Dashboard inherits Window {
     in property <string> node-empty;
     in property <PageStatus> node-status;
     in property <bool> node-search-enabled;
+    in property <bool> external-node-tools;
+    private property <bool> node-search-open;
+    private property <bool> node-tools-open;
+    private property <int> node-search-focus-request;
+    private property <bool> can-open-node-tools: root.viewport.mobile && root.page == ApplicationPage.nodes &&
+        !root.privacy-covered && !root.pending-model.open && !root.vpn-auth-open &&
+        !root.node-editor-model.open && !root.mesh-editor-open && !root.subscription-editor-open &&
+        !root.taildrop-open && !root.node-identity-conflicted;
+
+    public function open-node-search() -> bool {
+        if !root.can-open-node-tools || !root.node-search-enabled { return false; }
+        root.quick-actions-open = false;
+        root.node-search-open = true;
+        root.node-search-focus-request += 1;
+        return true;
+    }
+
+    function dismiss-node-search() {
+        root.node-search-open = false;
+        if root.node-search != "" { root.node-search-edited(""); }
+    }
+
+    public function open-node-tools() -> bool {
+        if !root.can-open-node-tools || !root.external-node-tools ||
+            root.node-status != PageStatus.ready { return false; }
+        root.node-tools-open = true;
+        return true;
+    }
     in property <bool> node-select-enabled;
     in property <bool> node-selection-requires-confirmation;
     in property <string> node-selection-context;
@@ -1158,6 +1254,10 @@ export component Dashboard inherits Window {
     private property <bool> routing-dns-defaults-visible: root.routing-dns-rules-visible && root.routing-dns-defaults.length > 0;
     out property <bool> desktop-dns-protection-visible:
         root.routing-dns-rules-visible && !root.viewport.mobile;
+    private property <length> desktop-empty-height: clamp(root.height * 0.28, 132px, 218px);
+    private property <length> routing-inbox-empty-height: root.viewport.mobile ? 70px : root.desktop-empty-height;
+    private property <PageData> active-rule-page: root.routing-section == RoutingSection.dns ?
+        root.routing-pages.dns : root.routing-pages.traffic;
     private property <length> dns-protection-height;
     private property <length> dns-default-height;
     private property <bool> routing-traffic-visible:
@@ -1391,6 +1491,8 @@ export component Dashboard inherits Window {
     callback move-routing-rule(RoutingRuleDraft, int, string);
     in property <RoutingPages> routing-pages;
     in property <[string]> routing-resource-source-labels;
+    in property <string> routing-resource-loading;
+    in property <string> routing-resource-load-error;
     in property <string> routing-resource-source-label;
     in property <string> routing-resource-settings-label;
     in property <string> routing-resource-auto-label;
@@ -1628,8 +1730,8 @@ export component Dashboard inherits Window {
     private property <length> rail-width: root.compact-rail-width + (148px - root.compact-rail-width) * root.rail-expansion;
     out property <length> mac-button-inset: SharedDesign.sp-2 + root.compact-rail-width / 2;
     private property <length> rail-margin: root.desktop-rail ? SharedDesign.sp-2 : SharedDesign.sp-4;
-    private property <length> rail-space: root.has-main-rail ?
-        root.rail-width + root.rail-margin + (root.desktop-rail ? SharedDesign.sp-6 : SharedDesign.sp-4) : root.page-inline-gutter;
+    private property <length> rail-space: root.page-inline-gutter +
+        (root.has-main-rail ? root.rail-width + root.rail-margin : 0px);
     private property <bool> ended-connections: root.connection-activity-enabled &&
         root.connection-activity-scope == ConnectionActivityScope.ended;
     private property <bool> legacy-log-open: root.page == ApplicationPage.logs && root.activity-paging.archive.available;
@@ -1649,7 +1751,6 @@ export component Dashboard inherits Window {
     private property <length> page-inline-gutter: root.android-portrait-split && root.settings-open &&
         root.page == ApplicationPage.settings && root.width < 526px * max(1, root.viewport.text-scale)
         ? SharedDesign.sp-3 : SharedDesign.sp-4;
-    private property <length> outer-gutter: root.desktop-rail ? SharedDesign.sp-6 : root.page-inline-gutter;
     private property <length> settings-content-width: root.page-width - 2 * root.page-inline-gutter;
     private property <bool> mobile-settings-split: root.mobile-settings &&
         root.settings-content-width >= 42 * 16px * max(1, root.viewport.text-scale);
@@ -1666,7 +1767,7 @@ export component Dashboard inherits Window {
     // The catalogue and detail already have navigation labels. Only the
     // fallback back action needs space when neither host nor dock provides one.
     private property <bool> settings-header: !root.settings-rail && (!root.mobile-settings || root.show-settings-back);
-    private property <length> mobile-settings-heading-height;
+    private property <length> settings-heading-height;
     private property <length> settings-catalogue-width:
         min(root.settings-content-width * 0.25, 256px * max(1, root.viewport.text-scale));
     private property <length> settings-detail-inset:
@@ -1777,8 +1878,8 @@ export component Dashboard inherits Window {
         width: root.width;
         height: root.height;
         visible: !root.privacy-covered && !root.mobile-home;
-        padding-left: root.page-left + (root.rail-on-right ? root.outer-gutter : root.rail-space);
-        padding-right: root.width - root.page-right + (root.rail-on-right ? root.rail-space : root.outer-gutter);
+        padding-left: root.page-left + (root.rail-on-right ? root.page-inline-gutter : root.rail-space);
+        padding-right: root.width - root.page-right + (root.rail-on-right ? root.rail-space : root.page-inline-gutter);
         padding-top: (root.desktop-window-frame-enabled || root.mac-sidebar ? 40px : SharedDesign.sp-4)
             + root.viewport.inset-top;
         padding-bottom: root.rail-margin + (root.pending-height > 0px ?
@@ -1856,7 +1957,7 @@ export component Dashboard inherits Window {
                 y: 0px;
                 width: parent.width - root.settings-detail-inset;
                 // Extend only the scrolling viewport. The last item still clears the dock.
-                property <length> underlay: root.content-scrolls && !root.backup-settings-open ?
+                property <length> underlay: root.content-scrolls ?
                     root.dock-underlay : 0px;
                 height: max(0px, parent.height - root.routing-add-reserve) + self.underlay;
                 // Only short viewports scroll: leave existing full-height layout intact.
@@ -1868,13 +1969,13 @@ export component Dashboard inherits Window {
                         (root.legacy-log-open ? root.legacy-log-notice-height + SharedDesign.sp-3 : 0px) +
                         136px * max(1, root.viewport.text-scale) + SharedDesign.sp-3 :
                     root.legacy-log-open ? 630px * max(1, root.viewport.text-scale) :
-                    root.backup-settings-open ? 0px : root.settings-open
+                    root.backup-settings-open ? root.backup-height +
+                        (root.settings-header ? root.settings-heading-height + SharedDesign.sp-3 : 0px) : root.settings-open
                     ? (!root.settings-header ? 0px : root.viewport.mobile && root.page != ApplicationPage.update ?
-                              root.mobile-settings-heading-height : 33px) +
+                              root.settings-heading-height : 33px) +
                           (root.about-open ? root.about-height : root.network-settings-open ? 128px :
                               root.show-display-settings ? root.appearance-height : 0px)
                           + SharedDesign.sp-3
-                          + ((root.about-open && root.desktop-settings-available) ? 32px + SharedDesign.sp-3 : 0px)
                           + (!root.about-open && !root.grouped-settings &&
                               (root.full-navigation || root.external-navigation) ? 34px + SharedDesign.sp-3 : 0px)
                           + (root.desktop-settings-available && root.page == ApplicationPage.settings && !root.network-settings-open ?
@@ -1899,6 +2000,9 @@ export component Dashboard inherits Window {
                         + (root.routing-dns-rules-visible ?
                             (root.dns-protection.title == "" ? 0px : root.dns-protection-height + SharedDesign.sp-3) +
                             (root.routing-dns-defaults-visible ? root.dns-default-height + SharedDesign.sp-3 : 0px) : 0px)
+                        + ((root.routing-dns-rules-visible || root.routing-traffic-visible) &&
+                            root.active-rule-page.status == PageStatus.ready && root.active-rule-page.rows.length == 0 ?
+                            max(0px, root.routing-inbox-empty-height - 126px) : 0px)
                         + (root.routing-traffic-visible ? root.routing-region-height + SharedDesign.sp-3 : 0px)
                         + (root.pending-visible ? (root.compact ? 78px : 52px) + SharedDesign.sp-3 : 0px);
                 content-width: self.width;
@@ -1922,23 +2026,36 @@ export component Dashboard inherits Window {
                         model: root.mesh-model;
                         route-evidence: root.mesh-route-evidence;
                         draft <=> root.mesh-draft;
-                        requested(action, id, draft) => { root.mesh-action(action, id, draft); }
+                        requested(action, id, draft) => {
+                            if root.node-focus-trigger == NodePageFocus.card-edit &&
+                                (action == MeshAction.close || action == MeshAction.save) {
+                                root.restore-node-focus = true;
+                            }
+                            root.mesh-action(action, id, draft);
+                        }
                     }
-                    if root.page == ApplicationPage.nodes && !root.taildrop-open && !root.mesh-editor-open && root.subscription-editor-open: SubscriptionEditor {
-                        ink: root.ink;
-                        rtl: root.rtl;
-                        text-scale: max(1, root.viewport.text-scale);
-                        model: root.subscription-model;
-                        draft <=> root.subscription-draft;
-                        requested(action, id, draft, index) => {
-                            root.restore-node-focus = false;
-                            root.subscription-action(action, id, draft, index);
+                    if root.page == ApplicationPage.nodes && !root.taildrop-open && !root.mesh-editor-open && root.subscription-editor-open: Rectangle {
+                        horizontal-stretch: 1;
+                        SubscriptionEditor {
+                            x: (parent.width - self.width) / 2;
+                            y: 0px;
+                            width: root.viewport.mobile || !root.subscription-draft.open ? parent.width : min(540px, parent.width);
+                            height: parent.height;
+                            ink: root.ink;
+                            rtl: root.rtl;
+                            text-scale: max(1, root.viewport.text-scale);
+                            model: root.subscription-model;
+                            draft <=> root.subscription-draft;
+                            requested(action, id, draft, index) => {
+                                root.restore-node-focus = false;
+                                root.subscription-action(action, id, draft, index);
+                            }
+                            escaped(action, id, draft) => {
+                                root.restore-node-focus = action == SubscriptionAction.close;
+                                root.subscription-action(action, id, draft, -1);
+                            }
+                            open-update-settings => { root.navigate-main(ApplicationPage.update); }
                         }
-                        escaped(action, id, draft) => {
-                            root.restore-node-focus = action == SubscriptionAction.close;
-                            root.subscription-action(action, id, draft, -1);
-                        }
-                        open-update-settings => { root.navigate-main(ApplicationPage.update); }
                     }
                     if root.viewport.mobile && root.page == ApplicationPage.nodes && !root.taildrop-open && !root.mesh-editor-open &&
                         !root.subscription-editor-open &&
@@ -1995,6 +2112,12 @@ export component Dashboard inherits Window {
                             root.remember-node-trigger(NodePageFocus.more, id);
                             root.node-editor-requested(NodeEditorAction.more, id, "");
                         }
+                        editor-requested(action, id) => {
+                            if action == NodeEditorAction.edit {
+                                root.remember-node-trigger(NodePageFocus.card-edit, id);
+                            }
+                            root.node-editor-requested(action, id, "");
+                        }
                         subscription-label: root.node-subscriptions-label;
                         subscriptions-requested => {
                             root.remember-node-trigger(NodePageFocus.subscriptions, "");
@@ -2010,11 +2133,11 @@ export component Dashboard inherits Window {
                         }
                         subscription-update-settings => { root.navigate-main(ApplicationPage.update); }
                         scope-summary: root.node-identity-conflicted ? "" : root.node-summary;
-                        empty-add: root.node-status == PageStatus.ready && root.node-empty != "" &&
-                            root.node-search == "" && root.node-protocol-filter == 0 && !root.node-scope.starts-with("sub:");
+                        empty-height: root.viewport.mobile ? 126px : root.desktop-empty-height;
                         tunnel-health: root.node-identity-conflicted ? "" : root.home-node-controls.tunnel-health;
                         rows: root.node-status == PageStatus.ready && !root.node-identity-conflicted ? root.node-rows : [];
                         has-route-badges: root.node-has-route-badges;
+                        empty-ready: root.node-status == PageStatus.ready && !root.node-identity-conflicted;
                         empty-message: root.node-identity-conflicted ? "" : root.node-status == PageStatus.loading ? root.copy.loading :
                             root.node-status == PageStatus.unavailable ? root.copy.unknown :
                             root.node-empty == "" ? root.copy.node-empty : root.node-empty;
@@ -2031,6 +2154,13 @@ export component Dashboard inherits Window {
                         active-scope: root.node-scope;
                         search: root.node-search;
                         search-label: root.node-search-enabled && !root.node-identity-conflicted ? root.copy.search : "";
+                        external-tools: root.external-node-tools;
+                        mobile-search-open: root.node-search-open;
+                        mobile-tools-open: root.node-tools-open;
+                        search-focus-request: root.node-search-focus-request;
+                        open-search => { root.open-node-search(); }
+                        close-search => { root.dismiss-node-search(); }
+                        close-tools => { root.node-tools-open = false; }
                         tools: root.node-list-tools;
                         can-locate: root.node-locate-id != "";
                         reveal-index <=> root.node-reveal-index;
@@ -2181,6 +2311,8 @@ export component Dashboard inherits Window {
                             home-card-style: root.viewport.mobile ? mobile : desktop;
                             height: max(44px, 33px * max(1, root.viewport.text-scale)) + SharedDesign.sp-2;
                             sections := PageTabs {
+                                x: 4px;
+                                width: max(0px, parent.width - 2 * self.x);
                                 tab-count: root.routing-sections.length;
                                 rtl: root.rtl;
                                 content-width: max(self.width, segments.preferred-width);
@@ -2189,9 +2321,9 @@ export component Dashboard inherits Window {
                                     y: 0px;
                                     width: sections.content-width;
                                     height: parent.height;
-                                    padding: 4px;
                                     spacing: 2px;
                                     for index in root.routing-sections.length: PageTab {
+                                        height: sections.height;
                                         property <RoutingSection> section: root.routing-sections[
                                             root.rtl ? root.routing-sections.length - 1 - index : index];
                                         property <PageData> page-data: self.section == RoutingSection.traffic ? root.routing-pages.traffic :
@@ -2235,16 +2367,30 @@ export component Dashboard inherits Window {
                             }
                             logs-requested => { root.page = ApplicationPage.logs; }
                         }
-                        if root.owns-activity-tabs && !root.connection-activity-enabled: HorizontalLayout {
-                            alignment: root.rtl ? end : start;
-                            spacing: SharedDesign.sp-2;
-                            for index in 2: Action {
-                                property <ApplicationPage> target: (root.rtl ? 1 - index : index) == 0 ?
-                                    ApplicationPage.connections : ApplicationPage.logs;
-                                ink: root.ink;
-                                label: root.page-label(self.target);
-                                primary: root.page == self.target;
-                                activated => { root.page = self.target; }
+                        if root.owns-activity-tabs && !root.connection-activity-enabled: SurfaceCard {
+                            ink: root.ink;
+                            home-card-style: mobile;
+                            height: max(46px, 33px * max(1, root.viewport.text-scale));
+                            HorizontalLayout {
+                                padding-left: SharedDesign.sp-2;
+                                padding-right: SharedDesign.sp-2;
+                                alignment: root.rtl ? end : start;
+                                spacing: SharedDesign.sp-2;
+                                for index in 2: Action {
+                                    property <ApplicationPage> target: (root.rtl ? 1 - index : index) == 0 ?
+                                        ApplicationPage.connections : ApplicationPage.logs;
+                                    ink: root.ink;
+                                    label: root.page-label(self.target);
+                                    primary: root.page == self.target;
+                                    height: parent.height;
+                                    as-tab: true;
+                                    elide: true;
+                                    text-scale: max(1, root.viewport.text-scale);
+                                    accessible-role: tab;
+                                    accessible-item-selectable: true;
+                                    accessible-item-selected: self.primary;
+                                    activated => { root.page = self.target; }
+                                }
                             }
                         }
                         if root.page == ApplicationPage.connections && root.connection-activity-enabled &&
@@ -2329,13 +2475,15 @@ export component Dashboard inherits Window {
                             filter-requested(level, source) => { root.activity-log-filter-requested(level, source); }
                         }
                         if root.page == ApplicationPage.routing && root.routing-section == RoutingSection.dns &&
-                            root.routing-dns-editor-enabled: SurfaceCard {
+                            root.routing-dns-editor-enabled: dns-tab-card := SurfaceCard {
                             ink: root.ink;
                             home-card-style: root.viewport.mobile ? mobile : desktop;
                             border-radius: SharedDesign.r;
-                            height: max(root.viewport.mobile ? 46px : 40px, dns-tabs.preferred-height + SharedDesign.sp-2);
+                            property <length> tab-min-height: root.viewport.mobile ? 46px : 40px;
+                            height: max(self.tab-min-height, dns-tabs.preferred-height);
                             dns-tabs := FlexboxLayout {
                                 x: SharedDesign.sp-2;
+                                y: 0px;
                                 width: max(0px, parent.width - 2 * self.x);
                                 height: self.preferred-height;
                                 flex-direction: root.rtl ? row-reverse : row;
@@ -2350,7 +2498,7 @@ export component Dashboard inherits Window {
                                     as-tab: true;
                                     elide: true;
                                     custom-caption: true;
-                                    height: max(32px, dns-caption.preferred-height + 12px);
+                                    height: max(dns-tab-card.tab-min-height, dns-caption.preferred-height + 12px);
                                     dns-caption := Text {
                                         width: parent.width - parent.horizontal-label-padding;
                                         text: parent.label;
@@ -2598,6 +2746,7 @@ export component Dashboard inherits Window {
                             catalog: root.application-catalog;
                             ink: root.ink; rtl: root.rtl; text-scale: max(1, root.viewport.text-scale);
                             mobile: root.viewport.mobile;
+                            search-empty-height: root.desktop-empty-height;
                             mobile-column-cap: max(1, root.viewport.mobile-column-cap);
                             single-column: root.viewport.mobile && (root.viewport.force-single-column ||
                                 root.android-portrait-split ||
@@ -2644,6 +2793,8 @@ export component Dashboard inherits Window {
                             sort-descending: root.connection-activity-descending;
                             loading: root.copy.loading;
                             unavailable: root.copy.unknown;
+                            empty-hint: root.activity-paging.empty-hint;
+                            empty-search: root.activity-paging.empty-search;
                             sort-requested(index) => { root.activity-sort-requested(index); }
                             sort-direction-requested => { root.activity-sort-direction-requested(); }
                             inspect(id) => { root.activity-inspect-requested(id); }
@@ -2668,8 +2819,11 @@ export component Dashboard inherits Window {
                                     ? root.routing-scene-statuses.dns : [];
                             rtl: root.rtl;
                             text-scale: max(1, root.viewport.text-scale);
-                            loading: root.copy.loading;
-                            unavailable: root.copy.unknown;
+                            property <bool> resources-page: self.routing-list && root.routing-section == RoutingSection.resources;
+                            loading: self.resources-page && root.routing-resource-loading != "" ?
+                                root.routing-resource-loading : root.copy.loading;
+                            unavailable: self.resources-page && root.routing-resource-load-error != "" ?
+                                root.routing-resource-load-error : root.copy.unknown;
                             actions-enabled: !root.routing-form-open &&
                                 ((root.page == ApplicationPage.connections && (root.connection-details-open ? !root.routing-edit-busy : !root.ended-connections)) ||
                                 (root.page == ApplicationPage.routing && (root.routing-section == RoutingSection.resources ?
@@ -2679,8 +2833,14 @@ export component Dashboard inherits Window {
                             rule-list: self.routing-list && (root.routing-section == RoutingSection.traffic ||
                                 (root.routing-section == RoutingSection.dns && root.routing-dns-workspace == DnsWorkspace.rules));
                             mobile-list: root.viewport.mobile;
-                            centered-empty-height: self.routing-list && root.routing-section == RoutingSection.networks ?
-                                (root.viewport.mobile ? 70px : clamp(root.height * 0.28, 132px, 218px)) : 0px;
+                            centered-empty-inbox: !root.viewport.mobile &&
+                                (self.rule-list || (self.routing-list && root.routing-section == RoutingSection.networks));
+                            centered-empty-height: !self.routing-list ? 0px :
+                                self.rule-list || root.routing-section == RoutingSection.networks ? root.routing-inbox-empty-height :
+                                self.resources-page ? (root.viewport.mobile ? 70px : 132px) :
+                                root.routing-section == RoutingSection.dns &&
+                                    (root.viewport.mobile || root.routing-dns-workspace == DnsWorkspace.groups) ? 70px : 0px;
+                            centered-empty-text-size: self.resources-page && !root.viewport.mobile ? 16px : 13px;
                             rule-direct: root.routing-copy.direct;
                             rule-proxy: root.routing-copy.proxy;
                             rule-block: root.routing-copy.block;
@@ -2710,6 +2870,12 @@ export component Dashboard inherits Window {
                             highlight-log-text(message, query) => { return root.log-text-highlight(message, query); }
                             user-left-end => { root.activity-operation-requested(ActivityOperation.pause-log-follow); }
                             measure-log-viewport: root.page == ApplicationPage.logs;
+                            activity-empty-hint: self.measure-log-viewport ||
+                                (root.page == ApplicationPage.connections && root.viewport.mobile &&
+                                    root.connection-activity-enabled && !root.connection-details-open)
+                                ? root.activity-paging.empty-hint : "";
+                            activity-empty-search: root.activity-paging.empty-search;
+                            activity-empty-height: root.desktop-empty-height;
                             log-viewport-capacity-changed(capacity) => {
                                 root.measured-log-viewport-capacity = capacity;
                             }
@@ -2858,8 +3024,8 @@ export component Dashboard inherits Window {
                         if root.settings-header: HorizontalLayout {
                             height: root.viewport.mobile ? max(44px, title.preferred-height + 6px) :
                                 root.backup-settings-open ? max(36px, 35px * root.viewport.text-scale) : 33px;
-                            init => { if root.viewport.mobile { root.mobile-settings-heading-height = self.height; } }
-                            changed height => { if root.viewport.mobile { root.mobile-settings-heading-height = self.height; } }
+                            init => { root.settings-heading-height = self.height; }
+                            changed height => { root.settings-heading-height = self.height; }
                             if root.show-settings-back && !root.rtl: MobileSettingsBack {
                                 back-label: root.copy.back;
                                 available-width: root.settings-content-width;
@@ -2943,20 +3109,10 @@ export component Dashboard inherits Window {
                             mobile: root.viewport.mobile;
                             desktop: root.desktop-settings-available;
                             preferences: root.desktop-preferences;
-                            update-feedback: root.update.status == PageStatus.ready ? root.update.empty : "";
                             desktop-requested(action, enabled, text) => { root.desktop-settings-requested(action, enabled, text); }
                             mobile-copy: root.mobile-about-copy;
                             mobile-links: root.mobile-about-links;
                             link-requested(link) => { root.mobile-about-link-requested(link); }
-                        }
-                        if root.about-open && root.desktop-settings-available: HorizontalLayout {
-                            alignment: root.rtl ? start : end;
-                            Action {
-                                label: root.update.status == PageStatus.loading ? root.copy.loading : root.copy.check-update;
-                                enabled: root.update-check-enabled && !root.desktop-update-transfer.busy;
-                                ink: root.ink;
-                                activated => { root.check-for-update(); }
-                            }
                         }
                         if !root.grouped-settings && !root.backup-settings-open && !root.about-open &&
                             (root.full-navigation || root.external-navigation): HorizontalLayout {
@@ -2974,6 +3130,8 @@ export component Dashboard inherits Window {
                             init => { root.appearance-height = self.preferred-height; }
                             changed preferred-height => { root.appearance-height = self.preferred-height; }
                             labels: root.labels;
+                            language-help: root.settings-rail && root.mac-sidebar
+                                ? root.labels.appearance-language-help-mac : root.labels.appearance-language-help;
                             ink: root.ink;
                             rtl: root.rtl;
                             text-scale: max(1, root.viewport.text-scale);
@@ -3069,38 +3227,28 @@ export component Dashboard inherits Window {
                             elide: true;
                             activated => { root.show-backup(true); }
                         }
-                        if root.backup-settings-open: backup-scroll := Flickable {
-                            property <int> step: root.backup-step;
-                            changed step => { self.content-y = 0px; }
-                            property <int> scroll-reset: root.destination-scroll-reset;
-                            changed scroll-reset => { self.content-y = 0px; }
-                            vertical-stretch: 1;
-                            content-width: self.width;
-                            content-height: max(self.height, backup-pane.preferred-height);
-                            interactive: self.content-height > self.height;
-                            backup-pane := BackupSettings {
-                                x: 0px;
-                                y: 0px;
-                                width: backup-scroll.width;
-                                height: self.preferred-height;
-                                mobile: root.viewport.mobile;
-                                ink: root.ink;
-                                rtl: root.rtl;
-                                text-scale: max(1, root.viewport.text-scale);
-                                copy: root.backup-copy;
-                                data: root.backup-data;
-                                requested(action) => {
-                                    let leave = action == BackupAction.confirm-discard && root.backup-data.leave-after-discard;
-                                    let next = root.after-discard;
-                                    root.after-discard = AfterDiscard.stay;
-                                    root.backup-requested(action);
-                                    if leave && !root.backup-data.preview {
-                                        root.show-backup(false);
-                                        root.finish-discard(next);
-                                    }
+                        if root.backup-settings-open: BackupSettings {
+                            // Use the settings viewport, including when the detail pane narrows on fold.
+                            height: self.preferred-height;
+                            init => { root.backup-height = self.preferred-height; }
+                            changed preferred-height => { root.backup-height = self.preferred-height; }
+                            mobile: root.viewport.mobile;
+                            ink: root.ink;
+                            rtl: root.rtl;
+                            text-scale: max(1, root.viewport.text-scale);
+                            copy: root.backup-copy;
+                            data: root.backup-data;
+                            requested(action) => {
+                                let leave = action == BackupAction.confirm-discard && root.backup-data.leave-after-discard;
+                                let next = root.after-discard;
+                                root.after-discard = AfterDiscard.stay;
+                                root.backup-requested(action);
+                                if leave && !root.backup-data.preview {
+                                    root.show-backup(false);
+                                    root.finish-discard(next);
                                 }
-                                toggled(id) => { root.backup-choice-toggled(id); }
                             }
+                            toggled(id) => { root.backup-choice-toggled(id); }
                         }
                         if !root.backup-settings-open && !root.about-open && !root.network-settings-open && root.desktop-settings-available: DesktopDisplaySettings {
                             general: root.show-general-settings;
@@ -3244,7 +3392,6 @@ export component Dashboard inherits Window {
                         }
                     }
                     if root.home-open: home-scroll := Flickable {
-                        property <bool> show-details;
                         min-height: 0px;
                         preferred-height: 0px;
                         max-height: root.height;
@@ -3299,12 +3446,19 @@ export component Dashboard inherits Window {
                                     desktop-card: deck.expanded;
                                     height: deck.dual ? deck.height : deck.exit-height;
                                     details: root.home-details;
-                                    check-label: root.home-network-check-enabled ? root.copy.check-now : "";
+                                    // The desktop radar combines two independent requests. A stopped
+                                    // tunnel or a service cooldown still permits current-node latency.
+                                    private property <bool> check-exit: root.home-network-check-enabled && !root.home-network-check-cooling;
+                                    private property <bool> test-current: root.home-node-controls.current-measurable-id != "";
+                                    check-label: self.check-exit ? root.copy.check-now : root.copy.measure-current-node;
                                     details-label: root.copy.network-check;
-                                    show-details <=> home-scroll.show-details;
                                     check-notice: root.home-network-check-notice;
-                                    can-check: root.home-network-check-enabled && !root.home-network-check-busy && !root.home-network-check-cooling;
-                                    check-network => { root.network-check-requested(); }
+                                    can-check: !root.home-network-check-busy && !root.home-node-controls.measurement-busy &&
+                                        (self.test-current || self.check-exit);
+                                    check-network => {
+                                        if (self.test-current) { root.measure-current-node-requested(root.home-node-controls.current-measurable-id); }
+                                        if (self.check-exit) { root.network-check-requested(); }
+                                    }
                                     home-card-style: desktop;
                                     ink: root.ink;
                                     labels: root.labels;
@@ -3314,6 +3468,7 @@ export component Dashboard inherits Window {
                                     picker-enabled: root.home-node-controls.picker-enabled;
                                     picker-open: root.home-picker-open;
                                     picker-label: root.copy.switch-node;
+                                    picker-position(box) => { root.exit-anchor = box; }
                                     toggle-picker => { root.toggle-home-picker(); }
                                     connection-action: root.home-actions.connection;
                                     connection-label: root.home-actions.connection == ConnectionAction.connect ? root.copy.connect :
@@ -3367,16 +3522,6 @@ export component Dashboard inherits Window {
                                         }
                                     }
                                 }
-                            }
-                            if home-scroll.show-details: HomeDataCard {
-                                home-card-style: desktop;
-                                ink: root.ink;
-                                rtl: root.rtl;
-                                text-scale: max(1, root.viewport.text-scale);
-                                title: root.copy.network-check;
-                                data: root.home-details.detection;
-                                loading: root.copy.loading;
-                                unavailable: root.copy.unknown;
                             }
                             if root.home-network-check-notice != "": Text {
                                 text: root.home-network-check-notice;
@@ -3440,20 +3585,6 @@ export component Dashboard inherits Window {
                                 action-label: root.home-details.doh-notice.action;
                                 attention: self.action-label != "";
                                 activated => { root.open-home-setting(SettingsPane.dns); }
-                            }
-                            if root.home-picker-open && root.home-node-controls.picker-enabled: HomeExitPicker {
-                                ink: root.ink;
-                                nodes: root.home-node-controls;
-                                copy: root.copy;
-                                rtl: root.rtl;
-                                text-scale: max(1, root.viewport.text-scale);
-                                selected(id) => { root.select-home-node(id); }
-                                auto-selected(id) => { root.auto-scope-requested(ApplicationPage.home, id); }
-                                measure-current-requested(id) => { root.measure-current-node-requested(id); }
-                                measure-all-requested => { root.measure-all-nodes-requested(); }
-                                sort-requested(value) => { root.node-sort-requested(value); }
-                                search-edited(query) => { root.home-picker-search-edited(query); }
-                                group-toggled(id) => { root.home-picker-group-toggled(id); }
                             }
                             if root.pending-visible: PendingBanner {
                                 ink: root.ink; labels: root.labels; compact: root.compact; rtl: root.rtl;
@@ -3746,7 +3877,7 @@ export component Dashboard inherits Window {
             width: lane.width;
             dock-underlay: lane.x < root.mobile-navigation.bottom-fade.x + root.mobile-navigation.bottom-fade.w &&
                 lane.x + lane.width > root.mobile-navigation.bottom-fade.x &&
-                !root.home-picker-open && root.home-breakdown-lane < 0 && root.home-rule-lane < 0
+                root.home-breakdown-lane < 0 && root.home-rule-lane < 0
                 ? root.dock-underlay : 0px;
             height: root.home-lane-height(lane.x, lane.y, lane.width, lane.height) + self.dock-underlay;
             cards: lane.cards;
@@ -3806,14 +3937,10 @@ export component Dashboard inherits Window {
             rtl: root.rtl;
             text-scale: max(1, root.viewport.text-scale);
             connection-requested(action) => { root.connection-requested(action); }
+            picker-position(box) => { root.exit-anchor = box; }
             toggle-picker => { root.toggle-home-picker(); }
-            selected(id) => { root.select-home-node(id); }
-            auto-selected(id) => { root.auto-scope-requested(ApplicationPage.home, id); }
             measure-current-requested(id) => { root.measure-current-node-requested(id); }
             measure-all-requested => { root.measure-all-nodes-requested(); }
-            sort-requested(value) => { root.node-sort-requested(value); }
-            picker-search-edited(query) => { root.home-picker-search-edited(query); }
-            picker-group-toggled(id) => { root.home-picker-group-toggled(id); }
             rule-hit-requested(id) => { root.home-rule-hit-requested(id); }
             network-check-requested => { root.network-check-requested(); }
         }
@@ -3920,7 +4047,11 @@ export component Dashboard inherits Window {
                 model: root.node-editor-model;
                 source <=> root.node-import-draft;
                 requested(action, id, value) => {
-                    if action != NodeEditorAction.change { root.restore-node-focus = false; }
+                    if action != NodeEditorAction.change {
+                        root.restore-node-focus = root.node-focus-trigger == NodePageFocus.card-edit &&
+                            (action == NodeEditorAction.cancel || action == NodeEditorAction.save ||
+                                action == NodeEditorAction.discard);
+                    }
                     root.node-editor-requested(action, id, value);
                 }
                 escaped => { root.escape-node-dialog(); }
@@ -4140,6 +4271,14 @@ export component Dashboard inherits Window {
                         root.remember-node-trigger(NodePageFocus.none, "");
                         root.node-editor-requested(NodeEditorAction.add, "", "");
                     }
+                }
+                if root.node-search-enabled: QuickAction {
+                    preferred-width: max(86px, self.label-preferred-width);
+                    horizontal-stretch: 1;
+                    ink: root.ink;
+                    text-scale: quick-panel.scale;
+                    label: root.copy.search;
+                    activated => { root.open-node-search(); }
                 }
                 if root.node-subscriptions-label != "": QuickAction {
                     preferred-width: max(86px, self.label-preferred-width);

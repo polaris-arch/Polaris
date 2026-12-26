@@ -39,6 +39,7 @@ export struct RoutingRuleGuide {
 
 export struct RoutingRuleCopy {
     add: string,
+    new-title: string,
     edit: string,
     save: string,
     cancel: string,
@@ -261,13 +262,13 @@ export component RoutingRuleEditor inherits SurfaceCard {
     clip: true;
     accessible-role: groupbox;
     accessible-label: root.confirm-discard ? root.copy.discard-title :
-        root.draft.id == "" ? root.copy.add : root.copy.edit;
+        root.draft.id == "" ? root.copy.new-title : root.copy.edit;
     home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
     background: root.mobile ? root.ink.surface-2 : root.ink.material-card;
     header := EditorDialogHeader {
         x: 1px; y: 1px; width: root.width - 2px;
         visible: !root.confirm-discard;
-        title: root.draft.id == "" ? root.copy.add : root.copy.edit;
+        title: root.draft.id == "" ? root.copy.new-title : root.copy.edit;
         glyph: @image-url("../design-system/mobile-glyphs/rules.svg");
         close-label: root.copy.cancel;
         close-enabled: !root.busy;

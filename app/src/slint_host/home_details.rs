@@ -619,29 +619,36 @@ pub(super) fn detection_page(
             ..Default::default()
         });
     }
-    let labels = &locale_catalog(lang)["home"]["unlockStatus"];
+    let home = &locale_catalog(lang)["home"];
+    let labels = &home["unlockStatus"];
     for (index, (id, name, _)) in HOME_SERVICES.into_iter().enumerate() {
         let result = snapshot.and_then(|snapshot| snapshot.results.get(id.as_str()));
         let status = result.map_or(UnlockStatus::Idle, |r| r.status);
-        let key = match status {
-            UnlockStatus::Idle => "idle",
-            UnlockStatus::Checking => "checking",
-            UnlockStatus::Ok => "ok",
-            UnlockStatus::Partial => "partial",
-            UnlockStatus::Blocked => "blocked",
-            UnlockStatus::Restricted => "restricted",
-            UnlockStatus::Timeout => "timeout",
+        let (key, tone) = match status {
+            UnlockStatus::Idle => ("idle", ServiceTone::Idle),
+            UnlockStatus::Checking => ("checking", ServiceTone::Checking),
+            UnlockStatus::Ok => ("ok", ServiceTone::Available),
+            UnlockStatus::Partial => ("partial", ServiceTone::Partial),
+            UnlockStatus::Blocked => ("blocked", ServiceTone::Blocked),
+            UnlockStatus::Restricted => ("restricted", ServiceTone::Restricted),
+            UnlockStatus::Timeout => ("timeout", ServiceTone::Timeout),
         };
         let value = labels[key].as_str().unwrap_or(unavailable);
+        let region = result
+            .filter(|_| !matches!(status, UnlockStatus::Idle | UnlockStatus::Checking))
+            .and_then(|result| result.region.as_deref())
+            .filter(|region| !region.is_empty());
         services.push(HomeServiceBadge {
             id: id.as_str().into(),
-            caption: match result
-                .and_then(|r| r.region.as_deref())
-                .filter(|r| !r.is_empty())
-            {
-                Some(region) => format!("{name} · {value} · {region}").into(),
-                None => format!("{name} · {value}").into(),
+            name: name.into(),
+            status: match region {
+                Some(region) => format!("{value} · {}", region.to_uppercase()).into(),
+                None => value.into(),
             },
+            reason: home["unlockStatusReason"][key]
+                .as_str()
+                .unwrap_or_default()
+                .into(),
             muted_icon: if matches!(
                 status,
                 UnlockStatus::Idle | UnlockStatus::Timeout | UnlockStatus::Blocked
@@ -650,12 +657,7 @@ pub(super) fn detection_page(
             } else {
                 slint::Image::default()
             },
-            tone: match status {
-                UnlockStatus::Ok => ServiceTone::Available,
-                UnlockStatus::Idle => ServiceTone::Neutral,
-                UnlockStatus::Checking => ServiceTone::Checking,
-                _ => ServiceTone::Attention,
-            },
+            tone,
         });
         let Some(result) = result else { continue };
         rows.push(PageRow {
@@ -727,6 +729,47 @@ mod tests {
         let rendered = view.rows.row_data(0).unwrap();
         assert_eq!(rendered.detail.as_str(), "2001:db8::11");
         assert_eq!(rendered.value.as_str(), "TW");
+    }
+
+    #[test]
+    fn service_badges_distinguish_failure_reasons_and_hide_region_while_checking() {
+        let mut snapshot = UnlockSnapshot::default();
+        for (service, status) in [
+            (ServiceId::Chatgpt, UnlockStatus::Blocked),
+            (ServiceId::Claude, UnlockStatus::Restricted),
+            (ServiceId::Gemini, UnlockStatus::Timeout),
+            (ServiceId::Netflix, UnlockStatus::Checking),
+        ] {
+            snapshot.results.insert(
+                service.as_str().into(),
+                polaris_unlock::UnlockResult::with_region(status, Some("us".into())),
+            );
+        }
+        let view = detection_page(Lang::EnUS, Some(&snapshot), None);
+        let home = &locale_catalog(Lang::EnUS)["home"];
+        for (index, (tone, reason)) in [
+            (ServiceTone::Blocked, "blocked"),
+            (ServiceTone::Restricted, "restricted"),
+            (ServiceTone::Timeout, "timeout"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let badge = view.services.row_data(index).unwrap();
+            assert_eq!(badge.tone, tone);
+            assert_eq!(
+                badge.reason.as_str(),
+                home["unlockStatusReason"][reason].as_str().unwrap()
+            );
+            assert!(badge.status.ends_with(" · US"));
+        }
+        let checking = view.services.row_data(3).unwrap();
+        assert_eq!(checking.tone, ServiceTone::Checking);
+        assert!(checking.reason.is_empty());
+        assert_eq!(
+            checking.status.as_str(),
+            home["unlockStatus"]["checking"].as_str().unwrap()
+        );
     }
 
     #[test]

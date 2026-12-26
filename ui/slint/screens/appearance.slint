@@ -69,6 +69,7 @@ component ChoiceRow inherits VerticalLayout {
     callback selected(int);
     if root.desktop-layout: DesktopChoiceSetting {
         label: root.label;
+        detail: root.detail;
         choices: root.choices;
         selection: root.selection;
         ink: root.ink;
@@ -122,6 +123,7 @@ component ChoiceRow inherits VerticalLayout {
 
 export component DisplaySettings inherits VerticalLayout {
     in property <Labels> labels;
+    in property <string> language-help: root.labels.appearance-language-help;
     in property <Palette> ink;
     in property <bool> rtl;
     in property <float> text-scale: 1;
@@ -172,7 +174,7 @@ export component DisplaySettings inherits VerticalLayout {
             }
             if root.editable && root.saved.available: ChoiceRow {
                 label: root.labels.appearance-language;
-                detail: root.labels.appearance-language-help;
+                detail: root.language-help;
                 ink: root.ink;
                 rtl: root.rtl;
                 text-scale: root.text-scale;

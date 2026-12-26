@@ -185,6 +185,7 @@ mod checks {
             ..HomeNodeControls::default()
         });
         app.set_home_picker_open(true);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         let picker = labeled(&app, label);
         assert_eq!(picker.accessible_checked(), Some(true));
         picker.invoke_accessible_default_action();
@@ -227,6 +228,7 @@ mod checks {
         labeled(&app, "Stop test").invoke_accessible_default_action();
         app.set_page(ApplicationPage::Home);
         app.set_home_picker_open(true);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         labeled(&app, "Stop test").invoke_accessible_default_action();
         assert_eq!((clicks.get(), other.get()), (1, 2));
     }
@@ -546,6 +548,7 @@ mod checks {
         };
         app.set_home_node_controls(controls);
         app.set_home_picker_open(true);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         let weak = app.as_weak();
         app.on_home_picker_search_edited(move |query| {
             assert_eq!(query, "  PaRis");
@@ -561,6 +564,7 @@ mod checks {
         original.set_accessible_value("  PaRis");
         assert!(app.get_home_node_controls().picker_searching);
         set_lanes(HomeCard::TrafficChart, HomeCard::Current);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         let rebuilt = labeled(&app, "Search nodes…");
         assert!(rebuilt.absolute_position().x >= 370.0);
         assert_eq!(rebuilt.accessible_value().as_deref(), Some("  PaRis"));
@@ -622,6 +626,7 @@ mod checks {
             sent.set(sent.get() + 1);
         });
         app.set_home_picker_open(true);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
 
         let blocked = labeled(&app, "Block");
         assert_eq!(blocked.accessible_enabled(), Some(false));
@@ -676,6 +681,7 @@ mod checks {
         });
         app.on_node_select_requested(|_| panic!("Auto is a routing scope"));
         app.set_home_picker_open(true);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         labeled(&app, "Auto · Waiting for confirmation").invoke_accessible_default_action();
         assert_eq!(scopes.get(), 1);
         assert!(app.get_home_picker_open());
@@ -1413,6 +1419,22 @@ mod checks {
         button("Update").invoke_accessible_default_action();
         assert_eq!(app.get_page(), ApplicationPage::Update);
         assert!(!app.get_backup_settings_open());
+        app.set_desktop_preferences(DesktopSettingsModel {
+            check_update: "Check for Updates".into(),
+            ..Default::default()
+        });
+        app.set_update_check_enabled(true);
+        let checked = Rc::new(Cell::new(false));
+        let called = checked.clone();
+        app.on_check_for_update(move || called.set(true));
+        button("Check for Updates").invoke_accessible_default_action();
+        assert!(checked.get());
+        app.set_update(PageData {
+            status: PageStatus::Ready,
+            empty: "No update available".into(),
+            ..Default::default()
+        });
+        labeled(&app, "No update available");
         let notes = "First line\nSecond line";
         let notes_label = "Release Notes · v1.2.3";
         let contains = |label| {
@@ -1499,21 +1521,12 @@ mod checks {
             &app,
             "sing-box Core · Bundled Version: v1.15.0-polaris-alpha.16.18",
         );
-        // Exercise the desktop-only actions with the About footer in view.
         app.window().set_size(PhysicalSize::new(1060, 975));
         app.set_desktop_settings_enabled(true);
-        app.set_update_check_enabled(true);
-        let checked = Rc::new(Cell::new(false));
-        let called = checked.clone();
-        app.on_check_for_update(move || called.set(true));
-        labeled(&app, "Check for Updates").invoke_accessible_default_action();
-        assert!(checked.get());
-        app.set_update(PageData {
-            status: PageStatus::Ready,
-            empty: "No update available".into(),
-            ..Default::default()
-        });
-        labeled(&app, "No update available");
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Check for Updates")
+            .find_first()
+            .is_none());
         app.set_desktop_settings_enabled(false);
         let display = labeled(&app, "Display");
         display.invoke_accessible_default_action();
@@ -1803,6 +1816,13 @@ mod checks {
     fn saved_caption_reaches_existing_home_exit_only_when_confirmed_stopped() {
         use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState};
         let app = set_up(1, 1060);
+        app.set_full_navigation(true);
+        app.set_home_node_controls(HomeNodeControls {
+            current_display_name: "香港 02".into(),
+            current_display_address: "example.net:443".into(),
+            current_measurable_id: "hk-2".into(),
+            ..Default::default()
+        });
         let has_label = |label: &str| {
             ElementQuery::from_root(&app)
                 .match_accessible_label(label)
@@ -1815,9 +1835,20 @@ mod checks {
         app.set_home(binding::model(&state.view()));
         assert!(has_label("香港 02") && has_label("Disconnected"));
         assert!(!has_label("old runtime"));
+        assert!(has_label("example.net:443"));
+        let measurements = Rc::new(Cell::new(0));
+        let seen = measurements.clone();
+        app.on_measure_current_node_requested(move |id| {
+            assert_eq!(id, "hk-2");
+            seen.set(seen.get() + 1);
+        });
+        app.on_network_check_requested(|| panic!("a stopped tunnel has no exit to probe"));
+        labeled(&app, "Test Current").invoke_accessible_default_action();
+        assert_eq!(measurements.get(), 1);
 
         state.observe_saved_stopped_exit(ExitLabel::Direct);
         app.set_home(binding::model(&state.view()));
+        assert!(!has_label("example.net:443"));
         assert!(has_label("Direct"));
         assert!(!has_label("Direct (No Chain)"));
         state.observe_saved_stopped_exit(ExitLabel::Blocked);
@@ -1829,17 +1860,26 @@ mod checks {
         app.set_home(binding::model(&state.view()));
         assert!(!has_label("Blocked") && !has_label("late saved"));
 
-        state.observe_core(
-            CorePhase::Running(CoreRun {
-                generation: 5,
-                pid: 7,
-                started_at: 9,
-            }),
-            ExitLabel::Direct,
-        );
+        let running = CorePhase::Running(CoreRun {
+            generation: 5,
+            pid: 7,
+            started_at: 9,
+        });
+        state.observe_core(running, ExitLabel::Direct);
         app.set_home(binding::model(&state.view()));
         assert!(has_label("Direct (No Chain)"));
         assert!(!has_label("Disconnected"));
+        state.observe_core(running, ExitLabel::Named("香港 02".into()));
+        app.set_home(binding::model(&state.view()));
+        app.set_home_network_check_enabled(true);
+        let checks = Rc::new(Cell::new(0));
+        let seen = checks.clone();
+        app.on_network_check_requested(move || seen.set(seen.get() + 1));
+        labeled(&app, "Check").invoke_accessible_default_action();
+        assert_eq!((measurements.get(), checks.get()), (2, 1));
+        app.set_home_network_check_cooling(true);
+        labeled(&app, "Test Current").invoke_accessible_default_action();
+        assert_eq!((measurements.get(), checks.get()), (3, 1));
     }
 
     #[test]
@@ -2925,6 +2965,64 @@ mod checks {
             .match_accessible_label("Helper")
             .find_first()
             .is_none());
+    }
+
+    #[test]
+    fn backup_actions_scroll_into_the_safe_pane_after_folding() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        let app = set_up(1, 951);
+        app.window().set_size(PhysicalSize::new(951, 669));
+        app.set_external_navigation(true);
+        app.set_external_settings_back(true);
+        app.set_settings_enabled(true);
+        app.set_backup_enabled(true);
+        let viewport = ApplicationViewport {
+            mobile: true,
+            text_scale: 1.0,
+            inset_top: 34.,
+            inset_bottom: 34.,
+            ..Default::default()
+        };
+        app.set_viewport(viewport.clone());
+        app.set_page(ApplicationPage::Settings);
+        app.set_backup_copy(BackupCopy {
+            title: "Backup".into(),
+            select_all: "Select all".into(),
+            export_button: "Export selection".into(),
+            import_button: "Import…".into(),
+            ..Default::default()
+        });
+        app.set_backup_data(BackupModel {
+            choices: slint::ModelRc::new(slint::VecModel::from(vec![
+                BackupChoiceRow::default();
+                10
+            ])),
+            warning: "Contains sensitive data".into(),
+            can_submit: true,
+            ..Default::default()
+        });
+        labeled(&app, "Backup").invoke_accessible_default_action();
+        assert!(app.get_backup_settings_open());
+        mock_elapsed_time(350);
+        labeled(&app, "Export selection");
+        app.set_viewport(ApplicationViewport {
+            inset_end: 511.5,
+            ..viewport
+        });
+        mock_elapsed_time(350);
+        let all = labeled(&app, "Select all");
+        let before = all.absolute_position().y;
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(120., 416.),
+            delta_x: 0.,
+            delta_y: -350.,
+        });
+        mock_elapsed_time(500);
+        assert!(all.absolute_position().y < before);
+        for button in [labeled(&app, "Export selection"), labeled(&app, "Import…")] {
+            assert!(button.size().height >= 44.);
+            assert!(button.absolute_position().y + button.size().height <= 635.);
+        }
     }
 
     #[test]

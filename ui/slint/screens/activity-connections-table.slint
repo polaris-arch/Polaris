@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Action, PageData, PageStatus } from "application-pages.slint";
+import { Action, ActivityEmptyContent, PageData, PageStatus } from "application-pages.slint";
 import { ActivityOperationsLocales, ConnectionColumnNavigation } from "activity.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
@@ -66,6 +66,8 @@ export component ConnectionDesktopTable inherits SurfaceCard {
     in property <int> page-index;
     in property <string> loading;
     in property <string> unavailable;
+    in property <string> empty-hint;
+    in property <bool> empty-search;
     callback sort-requested(int);
     callback sort-direction-requested();
     callback inspect(string);
@@ -74,6 +76,8 @@ export component ConnectionDesktopTable inherits SurfaceCard {
     callback column-navigation-changed(ConnectionColumnNavigation);
 
     private property <bool> populated: root.page.status == PageStatus.ready && root.rows.length > 0;
+    private property <bool> has-empty-result: root.page.status == PageStatus.ready &&
+        !root.populated && root.empty-hint != "";
     private property <length> header-height: 34px * root.text-scale;
     private property <length> row-height: 53px * root.text-scale;
     private property <length> table-width: max(list.visible-width, 920px * root.text-scale);
@@ -103,7 +107,8 @@ export component ConnectionDesktopTable inherits SurfaceCard {
     border-radius: SharedDesign.r;
     visible: !root.suspended;
     vertical-stretch: root.suspended || !root.populated ? 0 : 1;
-    min-height: root.suspended ? 0px : root.populated ? root.header-height + root.row-height : 100px * root.text-scale;
+    min-height: root.suspended ? 0px : root.populated ? root.header-height + root.row-height :
+        root.has-empty-result ? max(126px, empty-size.preferred-height) : 100px * root.text-scale;
     preferred-height: self.min-height;
     max-height: root.suspended || !root.populated ? self.min-height :
         root.header-height + root.row-height * root.rows.length + 14px;
@@ -162,7 +167,14 @@ export component ConnectionDesktopTable inherits SurfaceCard {
     changed sort-index => { list.content-y = 0px; }
     changed sort-descending => { list.content-y = 0px; }
 
-    if !root.populated: Text {
+    empty-size := ActivityEmptyContent {
+        visible: root.has-empty-result;
+        label: root.page.empty;
+        hint: root.empty-hint;
+        search: root.empty-search;
+        ink: root.ink; text-scale: root.text-scale;
+    }
+    if !root.populated && !root.has-empty-result: Text {
         x: SharedDesign.sp-3;
         y: 0px;
         width: max(0px, parent.width - 2 * self.x);

@@ -164,6 +164,7 @@ pub(super) fn publish(
         search_placeholder: words(lang, "common", "search").into(),
         category_label: t("categoryFilter").into(),
         empty_label: t("empty").into(),
+        empty_search_hint: words(lang, "connections", "emptySearchHint").into(),
         conditions_label: words(lang, "rules", "conditions").into(),
         match_note: match_note(platform, process_limited, lang).into(),
         cards_label: locale_catalog(lang)["appPolicy"]["view"]["cards"]
@@ -464,12 +465,17 @@ pub(super) fn filtered(ui: &Dashboard) -> (PageData, ModelRc<RoutingAppBadge>) {
     let (rows, badges) = rows
         .map(|entry| (entry.row, entry.badge))
         .unzip::<_, _, Vec<_>, Vec<_>>();
+    let search_empty = rows.is_empty() && !query.is_empty() && catalog.rows.row_count() > 0;
     (
         PageData {
             status: PageStatus::Ready,
             empty: catalog.empty_label,
+            summary: if search_empty {
+                catalog.empty_search_hint
+            } else {
+                SharedString::default()
+            },
             rows: model(rows),
-            ..PageData::default()
         },
         model(badges),
     )

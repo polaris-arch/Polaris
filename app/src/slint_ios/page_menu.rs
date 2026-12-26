@@ -30,6 +30,8 @@ enum Action {
         id: String,
     },
     AddNode,
+    SearchNodes,
+    NodeTools,
     MeasureCurrent {
         id: String,
     },
@@ -170,7 +172,9 @@ pub(super) fn available(ui: &Dashboard) -> bool {
         ApplicationPage::Home => home_page(ui),
         ApplicationPage::Nodes if node_page(ui) => {
             let controls = ui.get_home_node_controls();
-            !ui.get_node_add_label().is_empty()
+            ui.get_node_search_enabled()
+                || ui.get_node_status() == PageStatus::Ready
+                || !ui.get_node_add_label().is_empty()
                 || (!controls.measurement_busy
                     && (controls.measure_all_enabled || !controls.current_measurable_id.is_empty()))
         }
@@ -265,6 +269,23 @@ fn rows(ui: &Dashboard, lang: Lang) -> Vec<Row> {
     };
     match ui.get_page() {
         ApplicationPage::Nodes => {
+            if ui.get_node_search_enabled() {
+                add(
+                    Action::SearchNodes,
+                    crate::slint_host::words(lang, "common", "search").to_owned(),
+                    String::new(),
+                    true,
+                );
+            }
+            if ui.get_node_status() == PageStatus::Ready {
+                let labels = ui.get_node_list_labels();
+                add(
+                    Action::NodeTools,
+                    format!("{} · {}", labels.protocol, labels.sort),
+                    String::new(),
+                    true,
+                );
+            }
             let add_label = ui.get_node_add_label();
             if !add_label.is_empty() {
                 add(Action::AddNode, add_label.to_string(), String::new(), true);
@@ -404,6 +425,8 @@ pub(super) fn perform(ui: &Dashboard, encoded: &str) -> bool {
             ui.invoke_node_editor_requested(NodeEditorAction::Add, "".into(), "".into())
         }
         Action::MeasureCurrent { id } => ui.invoke_measure_current_node_requested(id.into()),
+        Action::SearchNodes => return ui.invoke_open_node_search(),
+        Action::NodeTools => return ui.invoke_open_node_tools(),
         Action::MeasureAll => ui.invoke_measure_all_nodes_requested(),
         Action::ResourceLibrary => {
             ui.invoke_routing_picker_requested(RoutingPickerAction::OpenResources, "".into())

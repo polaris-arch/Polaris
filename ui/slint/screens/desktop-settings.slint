@@ -295,6 +295,7 @@ export component DesktopChoiceSetting inherits Rectangle {
         && root.width >= measure.preferred-width + 128px * root.text-scale + SharedDesign.sp-2;
     private property <length> control-width: root.use-segments ? measure.preferred-width :
         min(180px * root.text-scale, root.width * 0.52);
+    private property <length> picker-height: 36px * root.text-scale;
 
     measure := HorizontalLayout {
         visible: false;
@@ -313,7 +314,8 @@ export component DesktopChoiceSetting inherits Rectangle {
         }
     }
 
-    height: max(40px * root.text-scale, title.preferred-height);
+    height: max(title.preferred-height, 2 * SharedDesign.sp-2 +
+        (root.use-segments ? max(38px, measure.preferred-height + 12px) : root.picker-height));
     title := DesktopSettingTitle {
         x: root.rtl ? root.control-width + SharedDesign.sp-2 : 0px;
         width: max(0px, root.width - root.control-width - SharedDesign.sp-2);
@@ -356,6 +358,7 @@ export component DesktopChoiceSetting inherits Rectangle {
         ink: root.ink; rtl: root.rtl;
         x: root.rtl ? 0px : root.width - self.width;
         width: root.control-width;
+        height: root.picker-height;
         model: root.choices;
         saved: root.selection;
         enabled: root.enabled;

@@ -1,6 +1,6 @@
 import { CheckBox, ComboBox, FormField } from "../design-system/controls.slint";
 import { LineEdit } from "std-widgets.slint";
-import { Action } from "application-pages.slint";
+import { Action, WrappingSettingsAction } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 
@@ -282,14 +282,14 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                 }
                 HorizontalLayout {
                     spacing: SharedDesign.sp-2;
-                    for position in 2: Action {
-                        property <bool> copying: (root.rtl ? 1 - position : position) == 1;
-                        visible: !self.copying || root.draft.id != "";
-                        width: self.visible ? self.preferred-width : 0px;
+                    for position in (root.draft.id == "" ? 1 : 2): WrappingSettingsAction {
+                        property <bool> copying: root.draft.id != "" && position == (root.rtl ? 0 : 1);
+                        min-width: 44px;
+                        height: max(32px, self.wrapped-label-height + 12px);
                         ink: root.ink;
                         label: self.copying ? root.model.copy-url :
                             root.show-url ? root.model.hide-url : root.model.show-url;
-                        enabled: !root.model.busy; text-scale: root.text-scale; elide: true;
+                        enabled: !root.model.busy; text-scale: root.text-scale;
                         activated => {
                             if self.copying {
                                 root.requested(SubscriptionAction.copy-url, root.draft.id, root.draft, -1);

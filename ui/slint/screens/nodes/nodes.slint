@@ -13,7 +13,7 @@ import { NodePaint, NodeVisuals } from "node-visuals.slint";
 import { NodeEditorButton } from "../node-editor.slint";
 
 export enum NodePageFocus {
-    none, add, empty-add, more, subscriptions, recovery, subscription-edit, subscription-remove, subscription-menu
+    none, add, more, subscriptions, recovery, subscription-edit, subscription-remove, subscription-menu, card-edit
 }
 
 export struct NodeBatchCheck {
@@ -67,6 +67,10 @@ export struct NodeRowView {
     group-heading: bool,
     group-open: bool,
     auto-choice: bool,
+    desktop-copy-link: bool,
+    desktop-duplicate: bool,
+    desktop-edit: bool,
+    desktop-hide-more: bool,
 }
 
 export struct NodeSubscriptionSummary {
@@ -98,10 +102,13 @@ component SubscriptionSummaryCaption inherits Text {
     in property <Palette> ink;
     in property <bool> rtl;
     in property <float> scale;
+    in property <bool> compact;
     color: root.ink.fg;
     horizontal-alignment: root.rtl ? right : left;
-    font-size: 12px * root.scale;
-    wrap: word-wrap;
+    font-size: (root.compact ? 11px : 12px) * root.scale;
+    wrap: root.compact ? no-wrap : word-wrap;
+    overflow: root.compact ? elide : clip;
+    if root.compact && root.preferred-width > root.width: Tooltip { Text { text: root.text; } }
 }
 
 component SubscriptionSummaryMenu inherits Action {
@@ -208,32 +215,40 @@ component SubscriptionSummaryCard inherits SurfaceCard {
     callback focus-restored();
     accessible-role: groupbox;
     accessible-label: root.data.name;
+    background: root.mobile ? root.ink.surface : root.ink.material-card;
+    border-color: root.mobile ? root.ink.line : root.ink.card-surface-edge;
+    border-radius: root.mobile ? SharedDesign.r-lg : SharedDesign.r;
+    private property <color> status-ink: root.data.status-tone == 1 ? root.ink.warn :
+        root.data.status-tone == 2 ? root.ink.ok : root.ink.fg-dim;
+    private property <NodePaint> paint: root.ink.bg == SharedDesign.dark.bg ? NodeVisuals.dark : NodeVisuals.light;
 
     VerticalLayout {
-        padding: SharedDesign.sp-2;
+        padding: root.mobile ? SharedDesign.sp-2 : SharedDesign.sp-3;
+        padding-left: root.mobile ? SharedDesign.sp-2 : 14px;
+        padding-right: root.mobile ? SharedDesign.sp-2 : 14px;
         spacing: SharedDesign.sp-2;
-        SubscriptionSummaryCaption {
+        if root.mobile: SubscriptionSummaryCaption {
             ink: root.ink; rtl: root.rtl; scale: root.scale;
             text: root.data.name + " · " + root.data.node-count;
             font-weight: 600;
         }
-        if root.data.status != "": SubscriptionSummaryCaption {
+        if root.mobile && root.data.status != "": SubscriptionSummaryCaption {
             ink: root.ink; rtl: root.rtl; scale: root.scale;
             text: root.data.status;
             color: root.data.status-tone == 1 ? root.ink.warn : root.data.status-tone == 2 ? root.ink.ok : root.ink.fg;
         }
-        if root.data.hint != "": SubscriptionSummaryCaption {
+        if root.mobile && root.data.hint != "": SubscriptionSummaryCaption {
             ink: root.ink; rtl: root.rtl; scale: root.scale;
             text: root.data.hint; color: root.ink.fg-dim;
         }
-        if root.data.refreshed != "" || root.data.expiry != "": SubscriptionSummaryCaption {
+        if root.mobile && (root.data.refreshed != "" || root.data.expiry != ""): SubscriptionSummaryCaption {
             ink: root.ink; rtl: root.rtl; scale: root.scale;
             text: root.data.refreshed != "" && root.data.expiry != "" ?
                 root.data.refreshed + " · " + root.data.expiry :
                 root.data.refreshed != "" ? root.data.refreshed : root.data.expiry;
             color: root.ink.fg-dim;
         }
-        if root.data.quota != "": VerticalLayout {
+        if root.mobile && root.data.quota != "": VerticalLayout {
             spacing: SharedDesign.sp-2;
             SubscriptionSummaryCaption {
                 ink: root.ink; rtl: root.rtl; scale: root.scale;
@@ -253,51 +268,241 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                 }
             }
         }
-        if root.data.failure != "": SubscriptionSummaryCaption {
+        if root.mobile && root.data.failure != "": SubscriptionSummaryCaption {
             ink: root.ink; rtl: root.rtl; scale: root.scale;
             text: root.data.failure; color: root.ink.warn;
         }
         HorizontalLayout {
+            cross-axis-alignment: center;
             spacing: SharedDesign.sp-2;
-            for position in (root.mobile ? 2 : 4): item := HorizontalLayout {
-                property <int> index: root.rtl ? (root.mobile ? 1 : 3) - position : position;
-                property <bool> more: self.index == (root.mobile ? 1 : 3);
-                if !item.more: Action {
-                    ink: root.ink;
-                    label: item.index == 0 ? root.data.refresh : item.index == 1 ? root.data.edit : root.data.remove;
-                    enabled: !root.data.busy && root.data.revision != "";
-                    elide: true; text-scale: root.scale;
-                    init => {
-                        if self.enabled && ((item.index == 1 && root.restore-focus == NodePageFocus.subscription-edit) ||
-                            (item.index == 2 && root.restore-focus == NodePageFocus.subscription-remove)) {
-                            self.focus();
-                            root.focus-restored();
-                        }
-                    }
-                    activated => {
-                        root.requested(item.index == 0 ? SubscriptionAction.refresh : item.index == 1 ? SubscriptionAction.edit :
-                            SubscriptionAction.prepare-removal, root.data.id, root.data.revision,
-                            item.index == 1 ? NodePageFocus.subscription-edit : NodePageFocus.subscription-remove);
+            if !root.mobile: FlexboxLayout {
+                layout-order: root.rtl ? 1 : 0;
+                min-width: 0px;
+                horizontal-stretch: 1;
+                flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                cross-axis-alignment: center;
+                spacing: SharedDesign.sp-2;
+                SubscriptionSummaryCaption {
+                    ink: root.ink; rtl: root.rtl; scale: root.scale;
+                    text: root.data.name;
+                    font-size: 13.5px * root.scale;
+                    font-weight: 640;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    min-width: 0px;
+                    max-width: 280px * root.scale;
+                }
+                Rectangle {
+                    height: 18px * root.scale;
+                    width: count.preferred-width + 14px;
+                    background: root.paint.surface-3;
+                    border-radius: 999px;
+                    count := Text {
+                        text: root.data.node-count;
+                        color: root.ink.fg-dim;
+                        font-size: 10px * root.scale;
+                        font-weight: 650;
                     }
                 }
-                if item.more: SubscriptionSummaryMenu {
-                    data: root.data;
-                    ink: root.ink;
-                    label: root.data.more;
-                    enabled: !root.data.busy && root.data.revision != "";
-                    elide: true; text-scale: root.scale; rtl: root.rtl; mobile: root.mobile;
-                    available-width: root.width;
-                    interval-available: root.interval-available;
-                    init => {
-                        if self.enabled && root.restore-focus == NodePageFocus.subscription-menu {
-                            self.focus();
-                            root.focus-restored();
+                if root.data.status != "": Rectangle {
+                    height: 18px * root.scale;
+                    min-width: 0px;
+                    preferred-width: status-content.preferred-width;
+                    max-width: 220px * root.scale;
+                    border-radius: 999px;
+                    background: root.data.status-tone == 1 ? root.ink.warn-weak :
+                        root.data.status-tone == 2 ? root.paint.ok-weak : root.paint.surface-3;
+                    accessible-role: text;
+                    accessible-label: root.data.status;
+                    accessible-description: root.data.hint;
+                    status-content := FlexboxLayout {
+                        flex-direction: root.rtl ? row-reverse : row;
+                        flex-wrap: no-wrap;
+                        cross-axis-alignment: center;
+                        spacing: 4px;
+                        padding-left: 7px;
+                        padding-right: 7px;
+                        Image {
+                            width: 11px * root.scale;
+                            height: self.width;
+                            source: root.data.status-tone == 0 ? @image-url("subscription-glyphs/clock.svg") :
+                                @image-url("subscription-glyphs/refresh.svg");
+                            colorize: root.status-ink;
+                        }
+                        Text {
+                            text: root.data.status;
+                            overflow: elide;
+                            min-width: 0px;
+                            color: root.status-ink;
+                            font-size: 10px * root.scale;
+                            font-weight: 650;
+                            accessible-role: none;
                         }
                     }
-                    requested(action, id, revision) => { root.requested(action, id, revision, NodePageFocus.subscription-menu); }
-                    open-update-settings => { root.open-update-settings(); }
+                    if root.data.hint != "": Tooltip {
+                        Text { text: root.data.hint; max-width: 320px; wrap: word-wrap; }
+                    }
                 }
             }
+            HorizontalLayout {
+                layout-order: !root.mobile && root.rtl ? 0 : 1;
+                spacing: root.mobile ? SharedDesign.sp-2 : 4px;
+                horizontal-stretch: root.mobile ? 1 : 0;
+                for position in (root.mobile ? 2 : 4): item := HorizontalLayout {
+                    property <int> index: root.rtl ? (root.mobile ? 1 : 3) - position : position;
+                    property <bool> more: self.index == (root.mobile ? 1 : 3);
+                    property <bool> refresh: self.index == 0;
+                    if !item.more: Action {
+                        ink: root.ink;
+                        label: item.index == 0 ? root.data.refresh : item.index == 1 ? root.data.edit : root.data.remove;
+                        enabled: !root.data.busy && root.data.revision != "";
+                        elide: true; text-scale: root.scale;
+                        min-width: root.mobile ? 44px : item.refresh ? self.label-preferred-width + 4px : 28px;
+                        preferred-width: root.mobile ? 44px :
+                            item.refresh ? self.label-preferred-width + 4px : 28px;
+                        custom-caption: !root.mobile;
+                        border-width: root.mobile || item.refresh || self.has-keyboard-focus ? 1px : 0px;
+                        if !root.mobile: FlexboxLayout {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            flex-direction: root.rtl ? row-reverse : row;
+                            flex-wrap: no-wrap;
+                            alignment: center;
+                            cross-axis-alignment: center;
+                            spacing: 5px;
+                            padding-left: 5px;
+                            padding-right: 5px;
+                            Image {
+                                width: 14px * root.scale;
+                                height: self.width;
+                                source: item.refresh ? @image-url("subscription-glyphs/refresh.svg") :
+                                    item.index == 1 ? @image-url("subscription-glyphs/edit.svg") :
+                                    @image-url("subscription-glyphs/delete.svg");
+                                colorize: root.data.busy || root.data.revision == "" ? root.ink.fg-faint :
+                                    item.index == 2 ? SharedDesign.destructive(root.ink).fg :
+                                    item.refresh ? root.ink.fg : root.ink.fg-dim;
+                            }
+                            if item.refresh: Text {
+                                text: root.data.refresh;
+                                color: root.data.busy ? root.ink.fg-faint : root.ink.fg;
+                                font-size: 11px * root.scale;
+                                font-weight: 600;
+                                overflow: elide;
+                                min-width: 0px;
+                                accessible-role: none;
+                            }
+                        }
+                        if !root.mobile && !item.refresh: Tooltip { Text { text: item.index == 1 ? root.data.edit : root.data.remove; } }
+                        init => {
+                            if self.enabled && ((item.index == 1 && root.restore-focus == NodePageFocus.subscription-edit) ||
+                                (item.index == 2 && root.restore-focus == NodePageFocus.subscription-remove)) {
+                                self.focus();
+                                root.focus-restored();
+                            }
+                        }
+                        activated => {
+                            root.requested(item.index == 0 ? SubscriptionAction.refresh : item.index == 1 ? SubscriptionAction.edit :
+                                SubscriptionAction.prepare-removal, root.data.id, root.data.revision,
+                                item.index == 1 ? NodePageFocus.subscription-edit : NodePageFocus.subscription-remove);
+                        }
+                    }
+                    if item.more: SubscriptionSummaryMenu {
+                        data: root.data;
+                        ink: root.ink;
+                        label: root.data.more;
+                        enabled: !root.data.busy && root.data.revision != "";
+                        elide: true; text-scale: root.scale; rtl: root.rtl; mobile: root.mobile;
+                        min-width: root.mobile ? 44px : 28px;
+                        preferred-width: root.mobile ? 44px : 28px;
+                        custom-caption: !root.mobile;
+                        border-width: root.mobile || self.has-keyboard-focus ? 1px : 0px;
+                        if !root.mobile: Image {
+                            width: 14px * root.scale;
+                            height: self.width;
+                            source: @image-url("../../design-system/mobile-glyphs/more.svg");
+                            colorize: root.data.busy || root.data.revision == "" ? root.ink.fg-faint : root.ink.fg-dim;
+                        }
+                        if !root.mobile: Tooltip { Text { text: root.data.more; } }
+                        available-width: root.width;
+                        interval-available: root.interval-available;
+                        init => {
+                            if self.enabled && root.restore-focus == NodePageFocus.subscription-menu {
+                                self.focus();
+                                root.focus-restored();
+                            }
+                        }
+                        requested(action, id, revision) => { root.requested(action, id, revision, NodePageFocus.subscription-menu); }
+                        open-update-settings => { root.open-update-settings(); }
+                    }
+                }
+            }
+        }
+        if !root.mobile && (root.data.refreshed != "" || root.data.quota != "" || root.data.expiry != ""): FlexboxLayout {
+            height: 16px * root.scale;
+            flex-direction: root.rtl ? row-reverse : row;
+            flex-wrap: no-wrap;
+            cross-axis-alignment: center;
+            spacing-horizontal: 14px;
+            spacing-vertical: 6px;
+            if root.data.refreshed != "": FlexboxLayout {
+                min-width: 0px;
+                flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                cross-axis-alignment: center;
+                spacing: 5px;
+                Image {
+                    width: 12px * root.scale;
+                    height: self.width;
+                    colorize: root.ink.fg-faint;
+                    source: @image-url("subscription-glyphs/clock.svg");
+                }
+                SubscriptionSummaryCaption {
+                    ink: root.ink; rtl: root.rtl; scale: root.scale;
+                    compact: true;
+                    min-width: 0px;
+                    text: root.data.refreshed; color: root.ink.fg-dim;
+                }
+            }
+            if root.data.quota != "": FlexboxLayout {
+                min-width: 0px;
+                flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                cross-axis-alignment: center;
+                spacing: 7px;
+                SubscriptionSummaryCaption {
+                    ink: root.ink; rtl: root.rtl; scale: root.scale;
+                    compact: true;
+                    min-width: 0px;
+                    text: root.data.quota;
+                    color: root.data.usage-warn ? root.ink.warn : root.ink.fg-dim;
+                }
+                Rectangle {
+                    width: min(74px, root.width * 0.12);
+                    height: 5px;
+                    background: root.ink.line;
+                    border-radius: 2.5px;
+                    Rectangle {
+                        width: parent.width * root.data.ratio;
+                        x: root.rtl ? parent.width - self.width : 0px;
+                        height: 100%;
+                        border-radius: 2.5px;
+                        background: root.data.usage-warn ? root.ink.warn : root.ink.flow;
+                    }
+                }
+            }
+            if root.data.expiry != "": SubscriptionSummaryCaption {
+                ink: root.ink; rtl: root.rtl; scale: root.scale;
+                compact: true;
+                min-width: 0px;
+                text: root.data.expiry; color: root.ink.fg-dim;
+            }
+        }
+        if !root.mobile && root.data.failure != "": SubscriptionSummaryCaption {
+            ink: root.ink; rtl: root.rtl; scale: root.scale;
+            text: root.data.failure; font-size: 11px * root.scale; color: root.ink.warn;
         }
     }
 }
@@ -445,6 +650,82 @@ component NodeRowMore inherits Action {
     changed restoring => { if root.restoring { root.focus(); root.focus-restored(); } }
 }
 
+export struct NodeListLabels {
+    desktop-copy-link: string,
+    desktop-duplicate: string,
+    desktop-edit: string,
+    desktop-measure: string,
+    desktop-current: string,
+    close-search: string,
+    empty-search-hint: string,
+    locate: string,
+    locate-hint: string,
+    view: string,
+    cards: string,
+    list: string,
+    protocol: string,
+    sort: string,
+    speed-group: string,
+    speed-all: string,
+    speed-stop: string,
+}
+
+enum NodeToolGlyph { add, cards, list, locate, batch, speed, stop, create, mesh, import-file, feed, duplicate, select-exit, more }
+
+component NodeToolIcon inherits Path {
+    in property <NodeToolGlyph> glyph;
+    width: 15px;
+    height: self.width;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke-width: 1.8px;
+    accessible-role: none;
+    commands: root.glyph == NodeToolGlyph.add ? "M12 5v14 M5 12h14" :
+        root.glyph == NodeToolGlyph.cards ? "M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z" :
+        root.glyph == NodeToolGlyph.list ? "M8 6h13 M8 12h13 M8 18h13 M3.5 6h1 M3.5 12h1 M3.5 18h1" :
+        root.glyph == NodeToolGlyph.locate ? "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0 -16z M12 2v4 M12 18v4 M2 12h4 M18 12h4 M12 9v6 M9 12h6" :
+        root.glyph == NodeToolGlyph.batch ? "M9 11l3 3L22 4 M21 12v7q0 2 -2 2H5q-2 0 -2 -2V5q0 -2 2 -2h11" :
+        root.glyph == NodeToolGlyph.speed ? "M13 2L4 14h7l-1 8 10-12h-7z" :
+        root.glyph == NodeToolGlyph.stop ? "M6 6h12v12H6z" :
+        root.glyph == NodeToolGlyph.create ? "M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" :
+        root.glyph == NodeToolGlyph.mesh ? "M9 15l6-6 M8 8a3 3 0 1 0 -3 3 M16 16a3 3 0 1 0 3 -3" :
+        root.glyph == NodeToolGlyph.import-file ? "M12 3v11 M8 10l4 4 4-4 M4 15v3q0 2 2 2h12q2 0 2-2v-3" :
+        root.glyph == NodeToolGlyph.duplicate ? "M9 9h10v10H9z M5 15V5h10" :
+        root.glyph == NodeToolGlyph.select-exit ? "M21 12a9 9 0 1 1 -18 0a9 9 0 1 1 18 0 M8 12l3 3 5-6" :
+        "M4 11a9 9 0 0 1 9 9 M4 4a16 16 0 0 1 16 16";
+}
+
+component NodeCardButton inherits Action {
+    in property <NodeToolGlyph> glyph;
+    in property <string> hint: root.label;
+    in property <bool> restoring;
+    in property <bool> highlighted;
+    callback focus-restored();
+    height: root.width;
+    min-width: 0px;
+    custom-caption: true;
+    as-tab: true;
+    border-color: root.has-keyboard-focus ? root.ink.flow : transparent;
+    accessible-description: root.hint == root.label ? "" : root.hint;
+    Tooltip { Text { text: root.hint; max-width: 320px; wrap: word-wrap; } }
+    if root.glyph == NodeToolGlyph.more: Image {
+        width: 18px;
+        height: self.width;
+        colorize: root.ink.fg-dim;
+        source: @image-url("../../design-system/mobile-glyphs/more.svg");
+        accessible-role: none;
+    }
+    if root.glyph != NodeToolGlyph.more: NodeToolIcon {
+        glyph: root.glyph;
+        stroke: !root.enabled ? root.ink.fg-faint.with-alpha(0.45) :
+            root.highlighted ? root.ink.warn : root.ink.fg-dim;
+    }
+    // A disabled icon must not hand its click to the card's exit action.
+    if !root.enabled: TouchArea { clicked => {} }
+    init => { if root.restoring { root.focus(); root.focus-restored(); } }
+    changed restoring => { if root.restoring { root.focus(); root.focus-restored(); } }
+}
+
 component NodeTile inherits SurfaceCard {
     in property <NodeRowView> node-data;
     in property <Palette> colors;
@@ -457,6 +738,9 @@ component NodeTile inherits SurfaceCard {
     in property <bool> dark;
     in property <float> text-scale: 1;
     in property <bool> stack-actions;
+    in property <bool> show-source: true;
+    in property <NodeListLabels> labels;
+    in property <bool> desktop-actions-at-side;
     in property <length> action-height: 32px;
     in property <string> select-label;
     in property <bool> confirm-selecting;
@@ -464,17 +748,28 @@ component NodeTile inherits SurfaceCard {
     in property <string> measure-label;
     in property <string> more-label;
     in property <bool> restore-more-focus;
+    in property <bool> restore-edit-focus;
     callback focus-restored();
     in property <bool> batch-active;
     in property <bool> batch-checked: root.node-data.batch-selected;
     callback batch-toggle(string);
     callback more-requested(string);
+    callback editor-requested(NodeEditorAction, string);
     callback select-requested(bool);
     callback measure-requested(string);
     private property <length> edge: root.handset-row ? 10px : root.compact ? 13px : 14px;
+    private property <length> desktop-icon: 27px;
+    private property <string> desktop-measure: root.measure-label != "" ? root.measure-label : root.labels.desktop-measure;
+    private property <string> desktop-select: root.select-label != "" ? root.select-label :
+        root.node-data.selection-already-current ? root.labels.desktop-current : "";
+    private property <int> desktop-action-count: (root.desktop-measure != "" ? 1 : 0) +
+        (root.node-data.desktop-copy-link ? 1 : 0) + (root.node-data.desktop-duplicate ? 1 : 0) +
+        (root.node-data.desktop-edit ? 1 : 0) + (root.desktop-select != "" ? 1 : 0) + (root.more-label != "" ? 1 : 0);
+    private property <length> desktop-action-width: max(0px, (root.desktop-icon + 2px) * root.desktop-action-count - 2px);
     private property <length> touch-size: 44px;
     private property <length> tail-width: root.handset-row ?
-        root.touch-size * (root.batch-active ? 1 : (root.measure-label != "" ? 1 : 0) + (root.more-label != "" ? 1 : 0)) : 0px;
+        root.touch-size * (root.batch-active ? 1 : (root.measure-label != "" ? 1 : 0) + (root.more-label != "" ? 1 : 0)) :
+        root.desktop-actions-at-side && !root.batch-active ? root.desktop-action-width + 12px : 0px;
     private property <length> copy-x: root.edge + (root.rtl ? root.tail-width : 0px);
     private property <bool> compact-status: root.handset-row &&
         (root.node-data.invalid-reason == "" || root.confirm-selecting);
@@ -483,7 +778,11 @@ component NodeTile inherits SurfaceCard {
 
     private property <bool> stack-selection: root.stack-actions && root.select-label != "" &&
         (root.measure-label != "" || root.more-label != "");
-    private property <length> action-inset: root.handset-row ? 0px : root.action-height + 7px +
+    private property <bool> has-actions: root.mobile ?
+        (root.select-label != "" || root.measure-label != "" || root.more-label != "") :
+        root.desktop-action-count > 0 && !root.batch-active;
+    private property <length> action-inset: root.handset-row || (root.desktop-actions-at-side && !root.batch-active) ?
+        0px : root.action-height + 7px +
         (root.stack-selection ? root.action-height + SharedDesign.sp-2 : 0px);
     accessible-role: list-item;
     accessible-id: node-data.id;
@@ -584,7 +883,8 @@ component NodeTile inherits SurfaceCard {
             y: 0px;
             width: max(0px, top.width - top.dot-gutter - top.heading-trail);
             height: 20px * root.text-scale;
-            text: root.node-data.name + (root.node-data.source == "" ? "" : " · " + root.node-data.source);
+            text: root.node-data.name +
+                (!root.show-source || root.node-data.source == "" ? "" : " · " + root.node-data.source);
             color: root.node-data.invalid-reason == "" ? root.colors.fg : root.colors.fg-dim;
             font-size: 13.5px * root.text-scale;
             font-weight: root.handset-row ? 500 : 650;
@@ -655,8 +955,8 @@ component NodeTile inherits SurfaceCard {
         x: root.copy-x + (root.compact-status && root.rtl && top.pill-width > 0px ? top.pill-width + 6px : 0px);
         y: top.y + top.height + (root.compact ? 4px : 8px);
         width: max(0px, top.width - (root.compact-status && top.pill-width > 0px ? top.pill-width + 6px : 0px));
-        height: max(0px, root.height - self.y - 8px - ((root.select-label != "" ||
-            root.measure-label != "" || root.more-label != "") ? root.action-inset - 3px : 0px));
+        height: max(0px, root.height - self.y - 8px -
+            (root.has-actions ? (root.mobile ? root.action-inset - 3px : max(0px, root.action-inset - 3px)) : 0px));
         cross-axis-alignment: start;
         cross-axis-line-alignment: start;
         flex-direction: root.rtl ? row-reverse : row;
@@ -835,7 +1135,7 @@ component NodeTile inherits SurfaceCard {
         accessible-label: root.node-data.name;
         toggled => { root.batch-toggle(root.node-data.id); }
     }
-    if !root.compact && !root.mobile && (root.select-label != "" || root.measure-label != "" || root.more-label != ""): Rectangle {
+    if !root.compact && !root.mobile && root.has-actions: Rectangle {
         x: root.edge;
         y: root.height - root.action-inset - 4px;
         width: top.width;
@@ -867,7 +1167,67 @@ component NodeTile inherits SurfaceCard {
         focus-restored => { root.focus-restored(); }
         activated => { root.more-requested(root.node-data.id); }
     }
-    if !root.handset-row && (root.select-label != "" || root.measure-label != "" || root.more-label != ""): HorizontalLayout {
+    if !root.mobile && root.has-actions: FlexboxLayout {
+        x: root.desktop-actions-at-side ? (root.rtl ? root.edge : root.width - root.edge - self.width) : root.edge;
+        y: root.desktop-actions-at-side ? (root.height - self.height) / 2 : root.height - root.action-inset;
+        width: root.desktop-actions-at-side ? root.desktop-action-width : top.width;
+        height: root.action-height;
+        flex-direction: root.rtl ? row-reverse : row;
+        flex-wrap: no-wrap;
+        cross-axis-alignment: center;
+        spacing: 2px;
+        if root.desktop-measure != "": NodeCardButton {
+            width: root.desktop-icon;
+            glyph: NodeToolGlyph.speed;
+            ink: root.colors;
+            label: root.desktop-measure;
+            hint: !self.enabled && root.node-data.measurement-detail != "" ? root.node-data.measurement-detail : self.label;
+            enabled: root.measure-label != "";
+            activated => { self.focus(); root.measure-requested(root.node-data.id); }
+        }
+        if root.node-data.desktop-copy-link: NodeCardButton {
+            width: root.desktop-icon;
+            glyph: NodeToolGlyph.mesh;
+            ink: root.colors;
+            label: root.labels.desktop-copy-link;
+            activated => { self.focus(); root.editor-requested(NodeEditorAction.copy-link, root.node-data.id); }
+        }
+        if root.node-data.desktop-duplicate: NodeCardButton {
+            width: root.desktop-icon;
+            glyph: NodeToolGlyph.duplicate;
+            ink: root.colors;
+            label: root.labels.desktop-duplicate;
+            activated => { self.focus(); root.editor-requested(NodeEditorAction.duplicate, root.node-data.id); }
+        }
+        if root.node-data.desktop-edit: NodeCardButton {
+            width: root.desktop-icon;
+            glyph: NodeToolGlyph.create;
+            ink: root.colors;
+            label: root.labels.desktop-edit;
+            restoring: root.restore-edit-focus;
+            focus-restored => { root.focus-restored(); }
+            activated => { self.focus(); root.editor-requested(NodeEditorAction.edit, root.node-data.id); }
+        }
+        if root.desktop-select != "": NodeCardButton {
+            width: root.desktop-icon;
+            glyph: NodeToolGlyph.select-exit;
+            ink: root.colors;
+            label: root.desktop-select;
+            enabled: root.select-label != "";
+            highlighted: root.confirm-selecting;
+            activated => { self.focus(); root.select-requested(true); }
+        }
+        if root.more-label != "": NodeCardButton {
+            width: root.desktop-icon;
+            glyph: NodeToolGlyph.more;
+            ink: root.colors;
+            label: root.more-label;
+            restoring: root.restore-more-focus;
+            focus-restored => { root.focus-restored(); }
+            activated => { self.focus(); root.more-requested(root.node-data.id); }
+        }
+    }
+    if root.mobile && !root.handset-row && root.has-actions: HorizontalLayout {
         x: root.edge;
         y: root.height - root.action-inset;
         width: top.width;
@@ -903,7 +1263,7 @@ component NodeTile inherits SurfaceCard {
             activated => { root.select-requested(true); }
         }
     }
-    if !root.handset-row && root.stack-selection: Action {
+    if root.mobile && !root.handset-row && root.stack-selection: Action {
         x: root.edge;
         y: root.height - root.action-height - 7px;
         width: top.width;
@@ -913,19 +1273,6 @@ component NodeTile inherits SurfaceCard {
         text-scale: root.text-scale;
         activated => { root.select-requested(true); }
     }
-}
-
-export struct NodeListLabels {
-    locate: string,
-    locate-hint: string,
-    view: string,
-    cards: string,
-    list: string,
-    protocol: string,
-    sort: string,
-    speed-group: string,
-    speed-all: string,
-    speed-stop: string,
 }
 
 export struct NodeListTools {
@@ -988,8 +1335,6 @@ export component NodeFilters inherits HorizontalLayout {
 
 enum NodeToolCommand { subscriptions, locate, batch, measure-group, measure-all }
 
-enum NodeToolGlyph { add, cards, list, locate, batch, speed, stop, create, mesh, import-file, feed }
-
 component NodeToolButton inherits Action {
     in property <string> title;
     in property <NodeToolGlyph> glyph;
@@ -1015,24 +1360,9 @@ component NodeToolButton inherits Action {
         flex-wrap: no-wrap;
         alignment: root.menu-item ? start : center;
         cross-axis-alignment: center;
-        Path {
-            width: 15px;
-            height: self.width;
-            viewbox-width: 24;
-            viewbox-height: 24;
+        NodeToolIcon {
+            glyph: root.glyph;
             stroke: !root.enabled ? root.ink.fg-faint : root.primary ? root.ink.flow : root.ink.fg-dim;
-            stroke-width: 1.8px;
-            commands: root.glyph == NodeToolGlyph.add ? "M12 5v14 M5 12h14" :
-                root.glyph == NodeToolGlyph.cards ? "M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z" :
-                root.glyph == NodeToolGlyph.list ? "M8 6h13 M8 12h13 M8 18h13 M3.5 6h1 M3.5 12h1 M3.5 18h1" :
-                root.glyph == NodeToolGlyph.locate ? "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0 -16z M12 2v4 M12 18v4 M2 12h4 M18 12h4 M12 9v6 M9 12h6" :
-                root.glyph == NodeToolGlyph.batch ? "M9 11l3 3L22 4 M21 12v7q0 2 -2 2H5q-2 0 -2 -2V5q0 -2 2 -2h11" :
-                root.glyph == NodeToolGlyph.speed ? "M13 2L4 14h7l-1 8 10-12h-7z" :
-                root.glyph == NodeToolGlyph.stop ? "M6 6h12v12H6z" :
-                root.glyph == NodeToolGlyph.create ? "M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" :
-                root.glyph == NodeToolGlyph.mesh ? "M9 15l6-6 M8 8a3 3 0 1 0 -3 3 M16 16a3 3 0 1 0 3 -3" :
-                root.glyph == NodeToolGlyph.import-file ? "M12 3v11 M8 10l4 4 4-4 M4 15v3q0 2 2 2h12q2 0 2-2v-3" :
-                "M4 11a9 9 0 0 1 9 9 M4 4a16 16 0 0 1 16 16";
         }
         Text {
             text: root.title;
@@ -1052,7 +1382,6 @@ component DesktopNodeAddButton inherits NodeToolButton {
     in property <length> pane-width;
     in property <length> pane-height;
     in property <length> panel-width;
-    in-out property <bool> open-request;
     callback chosen(NodeEditorAction);
     height: max(36px, 17px * root.text-scale + 12px);
     highlighted: add-menu.is-open;
@@ -1081,15 +1410,6 @@ component DesktopNodeAddButton inherits NodeToolButton {
         interval: 1ms;
         running: false;
         triggered => { self.stop(); keyboard-add.focus(); }
-    }
-    show-from-empty := Timer {
-        interval: 1ms;
-        running: root.open-request;
-        triggered => {
-            root.open-request = false;
-            keyboard-add.focus();
-            add-menu.show();
-        }
     }
     add-menu := PopupWindow {
         close-policy: close-on-click-outside;
@@ -1189,8 +1509,10 @@ export component NodesPane inherits Rectangle {
     in property <string> expand-tools-label;
     in property <string> collapse-tools-label;
     in property <string> scope-summary;
+    in property <bool> empty-ready;
     in property <string> empty-message;
-    in property <bool> empty-add;
+    private property <bool> filtered: root.search != "" || root.tools.protocol != 0;
+    in property <length> empty-height;
     in property <string> tunnel-health;
     in property <string> recovery-text;
     in property <string> recovery-label;
@@ -1219,8 +1541,20 @@ export component NodesPane inherits Rectangle {
     in property <string> active-scope;
     in property <string> search;
     in property <string> search-label;
+    in property <bool> external-tools;
+    in property <bool> mobile-search-open;
+    in property <bool> mobile-tools-open;
+    in property <int> search-focus-request;
+    callback open-search();
+    callback close-search();
+    callback close-tools();
     in property <NodeListTools> tools;
-    private property <bool> inline-tools: root.mobile && !root.quick-actions && root.tools.sorts.ids.length > 0;
+    private property <bool> inline-actions: root.mobile && !root.quick-actions &&
+        (!root.external-tools || root.mobile-tools-open);
+    private property <bool> inline-tools: root.inline-actions && root.tools.sorts.ids.length > 0;
+    private property <bool> inline-search: !root.external-tools && !root.quick-actions && root.search-label != "";
+    private property <bool> search-visible: root.mobile && root.search-label != "" &&
+        (root.mobile-search-open || root.search != "");
     in property <string> measure-group-label;
     in property <string> measure-visible-label;
     in property <string> measure-all-label;
@@ -1237,6 +1571,7 @@ export component NodesPane inherits Rectangle {
     in property <string> measure-label;
     in property <string> more-label;
     callback more-requested(string);
+    callback editor-requested(NodeEditorAction, string);
     in property <string> subscription-label;
     in property <NodeSubscriptionSummary> subscription-summary;
     callback subscription-group-action(SubscriptionAction, string, string, NodePageFocus);
@@ -1249,8 +1584,6 @@ export component NodesPane inherits Rectangle {
     in property <[NodeEditorButton]> desktop-add-actions;
     private property <bool> desktop-add: !root.mobile && root.add-label != "" &&
         root.desktop-add-actions.length > 0 && !root.batch.active;
-    private property <bool> open-add-on-show;
-    private property <bool> desktop-add-from-empty;
     callback add-requested(NodePageFocus);
     callback desktop-add-requested(NodeEditorAction, NodePageFocus);
     callback subscriptions-requested();
@@ -1319,14 +1652,17 @@ export component NodesPane inherits Rectangle {
     private property <length> tile-action-height: max(32px, 16px * root.text-scale + 12px);
     private property <bool> handset-row: root.mobile && root.list-mode && !root.stack-actions &&
         root.tile-width >= 272px * root.text-scale;
+    private property <bool> desktop-inline-list: !root.mobile && root.list-mode && !root.batch.active &&
+        root.tile-width >= 470px * root.text-scale;
     // Keep a second badge line for route evidence. Large text keeps the stacked actions.
-    private property <length> tile-height: root.handset-row ? (root.has-route-badges ? 80px : 58px) * root.text-scale :
+    private property <length> tile-height: root.handset-row || root.desktop-inline-list ?
+        (root.has-route-badges ? 80px : 58px) * root.text-scale :
         ((list-mode ? (stack-actions ? 104px : 74px) : mobile ? 122px : 141px)
         + (((has-route-badges && tile-width < 260px * root.text-scale) ||
             (!list-mode && !mobile && tile-width < 212px * root.text-scale)) ? 22px : 0px)
         + ((list-mode || mobile) && (batch.active || select-label != "" || measure-label != "" || more-label != "") ? 36px : 0px))
         * root.text-scale + 22px * (root.text-scale - 1)
-        + ((root.stack-actions && root.select-label != "" && (root.measure-label != "" || root.more-label != ""))
+        + ((root.mobile && root.stack-actions && root.select-label != "" && (root.measure-label != "" || root.more-label != ""))
             ? root.tile-action-height + SharedDesign.sp-2 : 0px);
     private property <bool> desktop-tools: !root.mobile && (root.search-label != "" || root.add-label != "" ||
         root.subscription-label != "" || root.tools.sorts.ids.length > 0 || root.batch.open-label != "" ||
@@ -1389,9 +1725,9 @@ export component NodesPane inherits Rectangle {
             tabs := PageTabs {
                 tab-count: root.scopes.length;
                 x: SharedDesign.sp-2;
-                y: 1px;
+                y: 0px;
                 width: max(0px, parent.width - 2 * self.x);
-                height: parent.height - 2 * self.y;
+                height: parent.height;
                 content-width: max(self.width, scopes.preferred-width);
                 rtl: root.right-to-left;
                 scopes := HorizontalLayout {
@@ -1402,6 +1738,7 @@ export component NodesPane inherits Rectangle {
                     alignment: root.right-to-left ? end : start;
                     spacing: SharedDesign.sp-2;
                     for index in root.scopes.length: PageTab {
+                        height: tabs.height;
                         property <NodeScope> scope: root.scopes[root.right-to-left ? root.scopes.length - 1 - index : index];
                         ink: root.colors;
                         viewport-width: tabs.width;
@@ -1419,12 +1756,40 @@ export component NodesPane inherits Rectangle {
                 }
             }
         }
-        if root.mobile && !root.quick-actions && !root.batch.active &&
-            (root.add-label != "" || root.subscription-label != ""): HorizontalLayout {
-            alignment: root.right-to-left ? start : end;
+        if root.inline-actions && !root.batch.active &&
+            (root.add-label != "" || root.subscription-label != "" || root.inline-search ||
+                root.mobile-tools-open): FlexboxLayout {
+            flex-direction: root.right-to-left ? row-reverse : row;
+            alignment: end;
             spacing: SharedDesign.sp-2;
+            if root.mobile-tools-open: Action {
+                text-scale: root.text-scale;
+                label: root.collapse-tools-label;
+                elide: true;
+                preferred-width: min(parent.width, self.label-preferred-width);
+                ink: root.colors;
+                height: max(44px, 25px * root.text-scale);
+                handle-escape: true;
+                escape-requested => { root.close-tools(); }
+                activated => { root.close-tools(); }
+                init => { self.focus(); }
+            }
+            if root.inline-search && !root.search-visible: Action {
+                width: 44px;
+                height: 44px;
+                ink: root.colors;
+                accessible-label: root.search-label;
+                activated => { root.open-search(); }
+                Image {
+                    width: 18px;
+                    height: 18px;
+                    source: @image-url("../../design-system/mobile-glyphs/search.svg");
+                    colorize: root.colors.fg;
+                    accessible-role: none;
+                }
+            }
             for index in 2: Action {
-                property <bool> add: (index == 1) != root.right-to-left;
+                property <bool> add: index == 1;
                 property <NodePageFocus> trigger: self.add ? NodePageFocus.add : NodePageFocus.subscriptions;
                 accessible-label: self.add ? root.add-label : root.subscription-label;
                 visible: self.accessible-label != "";
@@ -1464,27 +1829,56 @@ export component NodesPane inherits Rectangle {
             accessible-role: text;
             accessible-label: self.text;
         }
-        if root.mobile && root.search-label != "": HorizontalLayout {
+        if root.search-visible: FlexboxLayout {
             spacing: SharedDesign.sp-2;
+            flex-direction: root.right-to-left ? row-reverse : row;
+            flex-wrap: no-wrap;
             SearchField {
                 ink: root.colors; rtl: root.right-to-left; text-scale: root.text-scale;
+                input-font-size: 16px * root.text-scale;
+                width: max(0px, parent.width - 44px - SharedDesign.sp-2);
+                height: max(44px, 25px * root.text-scale);
                 text: root.search;
                 placeholder-text: root.search-label;
                 accessible-label: root.search-label;
+                property <int> focus-request: root.search-focus-request;
+                init => { if root.mobile-search-open { self.focus(); } }
+                changed focus-request => { self.focus(); }
                 edited(query) => { root.reset-confirmation(); root.search-edited(query); }
                 changed has-focus => { if self.has-focus { root.reset-confirmation(); } }
+                key-pressed(event) => {
+                    if event.text == Key.Escape { root.close-search(); return accept; }
+                    return reject;
+                }
             }
-            if !root.quick-actions && root.tools.labels.locate != "": Action {
+            Action {
+                ink: root.colors;
+                label: "×";
+                accessible-label: root.tools.labels.close-search;
+                width: 44px;
+                height: max(44px, 25px * root.text-scale);
+                text-scale: root.text-scale;
+                handle-escape: true;
+                escape-requested => { root.close-search(); }
+                activated => { root.close-search(); }
+            }
+        }
+        if root.inline-actions &&
+            (root.tools.labels.locate != "" || (root.inline-tools && root.mobile-columns > 1)): FlexboxLayout {
+            spacing: SharedDesign.sp-2;
+            flex-direction: root.right-to-left ? row-reverse : row;
+            if root.tools.labels.locate != "": Action {
                 ink: root.colors;
                 label: root.tools.labels.locate;
                 enabled: root.can-locate;
+                text-scale: root.text-scale;
                 accessible-label: root.tools.labels.locate-hint;
                 activated => { root.reset-confirmation(); root.locate-requested(); }
             }
-            if root.inline-tools && (!root.mobile || root.mobile-columns > 1): ViewSwitch {
+            if root.inline-tools && root.mobile-columns > 1: ViewSwitch {
                 ink: root.colors;
                 rtl: root.right-to-left;
-                text-scale: max(1, root.mobile-font-size / 16px);
+                text-scale: root.text-scale;
                 label: root.tools.labels.view;
                 cards-label: root.tools.labels.cards;
                 list-label: root.tools.labels.list;
@@ -1513,8 +1907,9 @@ export component NodesPane inherits Rectangle {
                 root.auto-choice-requested(root.auto-choice.id);
             }
         }
-        if !root.quick-actions && ((root.mobile && (root.batch.open-label != "" ||
-            root.measure-all-label != "" || root.measure-visible-label != "" || root.measure-group-label != "")) ||
+        if !root.quick-actions && (((root.inline-actions || (root.mobile && root.batch.active)) &&
+            (root.batch.open-label != "" || root.measure-all-label != "" ||
+                root.measure-visible-label != "" || root.measure-group-label != "")) ||
             (!root.mobile && root.batch.active && root.batch.open-label != "")): HorizontalLayout {
             alignment: root.right-to-left ? end : start;
             spacing: SharedDesign.sp-2;
@@ -1588,7 +1983,7 @@ export component NodesPane inherits Rectangle {
                 }
             }
         }
-        if root.scope-summary != "" && (root.mobile || root.search != "" || root.tools.protocol != 0 || root.batch.active): Text {
+        if !root.mobile && root.scope-summary != "" && (root.filtered || root.batch.active): Text {
             text: root.scope-summary;
             color: root.colors.fg-dim;
             font-size: 12px;
@@ -1596,42 +1991,63 @@ export component NodesPane inherits Rectangle {
         }
     }
 
-    if root.rows.length == 0 && (root.recovery-label == "" || root.empty-message != ""): Rectangle {
+    if root.empty-ready && root.rows.length == 0 && root.empty-message != "": SurfaceCard {
         x: 0px;
         y: header.y + header.height + (root.mobile ? SharedDesign.sp-3 : SharedDesign.sp-4);
         width: root.grid-width;
-        height: max(64px, content.preferred-height);
-        background: root.paint.card-face;
-        border-radius: SharedDesign.r;
-        content := FlexboxLayout {
-            padding: SharedDesign.sp-3;
-            spacing: SharedDesign.sp-2;
-            flex-direction: root.right-to-left ? row-reverse : row;
-            alignment: stretch;
-            Text {
-                text: root.empty-message;
-                wrap: word-wrap;
-                color: root.colors.fg-dim;
-                horizontal-stretch: 1;
-                horizontal-alignment: root.right-to-left ? right : left;
-                vertical-alignment: center;
-            }
-            if root.empty-add && root.desktop-add && root.recovery-label == "": Action {
-                ink: root.colors;
-                label: root.add-label;
-                text-scale: root.text-scale;
-                preferred-width: self.label-preferred-width;
-                min-height: root.mobile ? 44px : 32px;
-                horizontal-stretch: 0;
-                property <bool> returning-focus: root.restore-focus == NodePageFocus.empty-add;
-                init => { if self.returning-focus { self.focus(); root.focus-restored(); } }
-                changed returning-focus => { if self.returning-focus { self.focus(); root.focus-restored(); } }
-                activated => {
-                    root.desktop-add-from-empty = true;
-                    root.open-add-on-show = true;
-                    if !tools-panel.is-open { tools-panel.show(); }
+        height: max(root.empty-height, empty-content.preferred-height);
+        home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
+        ink: root.colors;
+        empty-content := VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 15px;
+            padding-bottom: 15px;
+            alignment: center;
+            spacing: 5px;
+            Rectangle {
+                height: 28px;
+                Image {
+                    width: 24px;
+                    height: 24px;
+                    x: (parent.width - self.width) / 2;
+                    source: root.filtered ? @image-url("../../design-system/mobile-glyphs/search.svg") :
+                        @image-url("../../design-system/mobile-glyphs/empty-result-inbox.svg");
+                    colorize: root.colors.fg-faint;
+                    accessible-role: none;
                 }
             }
+            Text {
+                text: root.empty-message;
+                font-size: 14px * root.text-scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                color: root.colors.fg-dim;
+            }
+            if root.filtered && root.tools.labels.empty-search-hint != "": Text {
+                text: root.tools.labels.empty-search-hint;
+                font-size: 11.5px * root.text-scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                color: root.colors.fg-faint;
+            }
+        }
+    }
+    if !root.empty-ready && root.rows.length == 0 && root.empty-message != "": Rectangle {
+        x: 0px;
+        y: header.y + header.height + (root.mobile ? SharedDesign.sp-3 : SharedDesign.sp-4);
+        width: root.grid-width;
+        height: max(64px, content.preferred-height + 2 * SharedDesign.sp-3);
+        background: root.paint.card-face;
+        border-radius: SharedDesign.r;
+        content := Text {
+            x: SharedDesign.sp-3;
+            width: max(0px, parent.width - 2 * self.x);
+            text: root.empty-message;
+            wrap: word-wrap;
+            color: root.colors.fg-dim;
+            horizontal-alignment: root.right-to-left ? right : left;
+            vertical-alignment: center;
         }
     }
     // Keep the first fully visible node at its old offset across a list/grid
@@ -1702,10 +2118,13 @@ export component NodesPane inherits Rectangle {
                 rtl: root.right-to-left;
                 compact: root.list-mode;
                 handset-row: root.handset-row;
+                desktop-actions-at-side: root.desktop-inline-list;
                 mobile: root.mobile;
                 dark: root.dark;
                 text-scale: root.text-scale;
-                stack-actions: root.stack-actions;
+                stack-actions: root.mobile && root.stack-actions;
+                show-source: root.mobile || root.active-scope == "all" || root.active-scope == "";
+                labels: root.tools.labels;
                 action-height: root.tile-action-height;
                 confirm-selecting: root.selection-requires-confirmation && root.selection-armed(row);
                 batch-active: root.batch.active && row.id != "" && !row.auto-choice && !row.group-heading;
@@ -1716,10 +2135,12 @@ export component NodesPane inherits Rectangle {
                     !self.confirm-selecting ? root.select-label : row.selection-apply-label != "" ?
                     row.selection-apply-label : root.confirm-select-label;
                 measure-label: !root.batch.active && index < root.measurable-ids.length && root.measurable-ids[index] == row.id ? root.measure-label : "";
-                more-label: root.batch.active ? "" : root.more-label;
+                more-label: root.batch.active || (!root.mobile && row.desktop-hide-more) ? "" : root.more-label;
                 restore-more-focus: root.restore-focus == NodePageFocus.more && root.restore-focus-id == row.id;
+                restore-edit-focus: root.restore-focus == NodePageFocus.card-edit && root.restore-focus-id == row.id;
                 focus-restored => { root.focus-restored(); }
                 more-requested(id) => { root.reset-confirmation(); root.more-requested(id); }
+                editor-requested(action, id) => { root.reset-confirmation(); root.editor-requested(action, id); }
                 select-requested(via-button) => { root.select-node(row, via-button); }
                 measure-requested(id) => { root.reset-confirmation(); root.measure-requested(id); }
             }
@@ -1740,14 +2161,12 @@ export component NodesPane inherits Rectangle {
         accessible-expanded: tools-panel.is-open;
         background: root.dark && tools-panel.is-open ? #202d3b : root.colors.surface;
         property <bool> returning-focus: self.visible &&
-            (root.restore-focus == NodePageFocus.add || root.restore-focus == NodePageFocus.subscriptions ||
-                (root.restore-focus == NodePageFocus.empty-add && !root.empty-add));
+            (root.restore-focus == NodePageFocus.add || root.restore-focus == NodePageFocus.subscriptions);
         init => { if self.returning-focus { self.focus(); root.focus-restored(); } }
         changed returning-focus => { if self.returning-focus { self.focus(); root.focus-restored(); } }
         activated => {
             if tools-panel.is-open { root.dismiss-tools(); }
             else {
-                root.desktop-add-from-empty = false;
                 root.reset-confirmation();
                 tools-panel.show();
             }
@@ -1781,10 +2200,7 @@ export component NodesPane inherits Rectangle {
 
     private property <bool> tools-open: tools-panel.is-open;
     changed tools-open => {
-        if !root.tools-open {
-            root.open-add-on-show = false;
-            if root.search != "" { root.search-edited(""); }
-        }
+        if !root.tools-open && root.search != "" { root.search-edited(""); }
     }
 
     tools-panel := PopupWindow {
@@ -1832,10 +2248,8 @@ export component NodesPane inherits Rectangle {
                             pane-width: root.grid-width;
                             pane-height: root.height;
                             panel-width: tools-panel.width;
-                            open-request <=> root.open-add-on-show;
                             chosen(action) => {
-                                let opener = root.desktop-add-from-empty ? NodePageFocus.empty-add : NodePageFocus.add;
-                                root.desktop-add-requested(action, opener);
+                                root.desktop-add-requested(action, NodePageFocus.add);
                                 root.dismiss-tools();
                             }
                         }

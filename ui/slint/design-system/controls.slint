@@ -10,6 +10,7 @@ export component FormField inherits Rectangle {
     in property <bool> read-only;
     in property <image> leading-icon;
     in property <float> text-scale: Popovers.scale;
+    in property <length> input-font-size: 13px * root.text-scale;
     in property <string> placeholder-text;
     in-out property <string> text <=> editor.text;
     out property <bool> has-focus: editor.has-focus;
@@ -70,7 +71,7 @@ export component FormField inherits Rectangle {
             height: parent.height;
             text: root.text == "" && editor.preedit-text == "" ? root.placeholder-text : "";
             color: root.ink.fg-faint;
-            font-size: 13px * root.text-scale;
+            font-size: root.input-font-size;
             horizontal-alignment: root.rtl ? right : left;
             vertical-alignment: center;
             overflow: elide;
@@ -95,7 +96,7 @@ export component FormField inherits Rectangle {
                 color: root.enabled ? root.ink.fg : root.ink.fg-faint;
                 selection-background-color: root.ink.flow;
                 selection-foreground-color: root.ink.on-flow;
-                font-size: 13px * root.text-scale;
+                font-size: root.input-font-size;
                 horizontal-alignment: root.rtl ? right : left;
                 vertical-alignment: center;
                 enabled: root.enabled;

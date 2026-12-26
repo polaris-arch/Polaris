@@ -8,6 +8,13 @@ mod form;
 mod identity;
 mod schema;
 mod staged;
+
+pub(super) fn protocol_title(id: &str) -> Option<&'static str> {
+    schema::PROTOCOLS
+        .iter()
+        .find(|protocol| protocol.id == id)
+        .map(|protocol| protocol.title.as_str())
+}
 pub(super) use batch::fallback_options;
 pub(super) use form::{
     choice, detour_options, inherited_proxy_interface, interface_options, Options,
@@ -64,6 +71,7 @@ pub(super) struct NodeEditor {
     confirm_discard: bool,
     import_format: ImportFormat,
     notice: Option<Key>,
+    card_action: bool,
     import_failure: Option<ImportFailure>,
     request: Option<oneshot::Receiver<Result<Completion, Key>>>,
     custom_probe: Option<CustomProbeRequest>,
@@ -251,7 +259,10 @@ fn saved_row<'a>(config: &'a Value, id: &str) -> Option<&'a Value> {
 
 impl Selected {
     fn read(config: &Value, id: &str) -> Option<Self> {
-        let row = saved_row(config, id)?;
+        Self::from_row(saved_row(config, id)?)
+    }
+
+    fn from_row(row: &Value) -> Option<Self> {
         let name = row["name"].as_str()?.to_owned();
         let manual = row["subscriptionId"].as_str().is_none_or(str::is_empty);
         let protocol = row["protocol"].as_str()?;
@@ -259,7 +270,7 @@ impl Selected {
         let subscription_mesh = MeshProtocol::from_subscription(row).is_some();
         let ordinary = schema::PROTOCOLS.iter().any(|item| item.id == protocol);
         Some(Self {
-            id: id.into(),
+            id: row["id"].as_str()?.to_owned(),
             name,
             mesh,
             subscription_mesh,
@@ -268,6 +279,34 @@ impl Selected {
             can_clone: server::cloneable_server(row),
             draft: None,
         })
+    }
+}
+
+#[cfg(desktop)]
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct CardActions {
+    pub copy_link: bool,
+    pub duplicate: bool,
+    pub edit: bool,
+    pub more: bool,
+}
+
+#[cfg(desktop)]
+pub(super) fn card_actions(
+    row: &Value,
+    kind: Option<polaris_config_engine::user_config::server_config::Protocol>,
+) -> CardActions {
+    let Some(node) = Selected::from_row(row) else {
+        return CardActions::default();
+    };
+    // The codec decides which protocols have a share URL. Encode only on click.
+    let copy_link =
+        node.mesh.is_none() && kind.is_some_and(polaris_net_stack::share_link::supports_share_url);
+    CardActions {
+        copy_link,
+        duplicate: node.can_clone,
+        edit: node.editable,
+        more: node.removable || node.mesh == Some(MeshProtocol::Tailscale),
     }
 }
 
@@ -365,6 +404,15 @@ impl NodeEditor {
         ui.set_node_batch(Default::default());
     }
 
+    fn finish_card_action(&mut self, ui: &Dashboard, lang: Lang, message: Option<Key>) {
+        self.page = None;
+        self.card_action = false;
+        self.notice = None;
+        if let Some(key) = message {
+            ui.set_action_feedback(label(lang, key).into());
+        }
+    }
+
     pub fn refresh(&mut self, ui: &Dashboard, owner: &Owner, executor: &Handle, visible: bool) {
         if ui.get_privacy_covered() || ui.get_page() != ApplicationPage::Nodes {
             if self.page.is_some() || self.batch.is_some() {
@@ -451,6 +499,10 @@ impl NodeEditor {
                     self.request = None;
                     update = true;
                     match result.unwrap_or(Err(SAVE_FAILED)) {
+                        Err(key) if self.card_action => {
+                            self.finish_card_action(ui, lang, Some(key));
+                            return;
+                        }
                         Err(key) => self.notice = Some(key),
                         Ok(Completion::IdentityPreview(revision, preview)) => {
                             if let Some(Screen::Identity(form)) = self.page.as_mut() {
@@ -719,6 +771,37 @@ impl NodeEditor {
                 }
             }
         }
+        let desktop_card = cfg!(desktop)
+            && self.page.is_none()
+            && self.batch.is_none()
+            && matches!(action, Action::CopyLink | Action::Duplicate | Action::Edit);
+        if desktop_card {
+            if !ui.get_node_rows().iter().any(|row| {
+                row.id.as_str() == intent.key
+                    && match action {
+                        Action::CopyLink => row.desktop_copy_link,
+                        Action::Duplicate => row.desktop_duplicate,
+                        Action::Edit => row.desktop_edit,
+                        _ => false,
+                    }
+            }) {
+                return None;
+            }
+            match read_at(&state, displayed, |config| {
+                Selected::read(config, &intent.key)
+            }) {
+                Ok(node) => {
+                    // Enter the existing action state without presenting its menu.
+                    self.revision = displayed;
+                    self.page = Some(Screen::Menu(node));
+                    self.card_action = true;
+                }
+                Err(key) => {
+                    ui.set_action_feedback(label(lang, key).into());
+                    return None;
+                }
+            }
+        }
         #[cfg(mobile)]
         if action == Action::Connect {
             if matches!(self.page, Some(Screen::Menu(_))) && mobile_connect_offered(ui) {
@@ -840,8 +923,25 @@ impl NodeEditor {
         }
         if action != Action::Cancel {
             match self.apply(owner, executor, lang, displayed, intent) {
+                Ok(_) if desktop_card && action == Action::CopyLink => {
+                    let message = self.notice.unwrap_or("common.copyFail");
+                    self.finish_card_action(ui, lang, Some(message));
+                    return None;
+                }
+                Ok(false) if desktop_card => {
+                    self.finish_card_action(ui, lang, None);
+                    return None;
+                }
                 Ok(false) => return None,
-                Ok(true) => {}
+                Ok(true) => {
+                    if desktop_card && action == Action::Edit {
+                        self.card_action = false;
+                    }
+                }
+                Err(error) if desktop_card => {
+                    self.finish_card_action(ui, lang, Some(error));
+                    return None;
+                }
                 Err(error) if self.page.is_none() || desktop_add => {
                     if desktop_add {
                         self.clear(ui);
@@ -1256,6 +1356,9 @@ impl NodeEditor {
     }
 
     fn render(&mut self, ui: &Dashboard, lang: Lang) {
+        if self.card_action {
+            return;
+        }
         let Some(page) = self.page.as_ref() else {
             return;
         };

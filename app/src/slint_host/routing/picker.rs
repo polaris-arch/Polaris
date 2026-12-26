@@ -50,6 +50,8 @@ pub(super) fn publish_copy(ui: &Dashboard, owner: &AppRuntime) {
             .map(|key| labels[key].as_str().unwrap_or_default().into())
             .to_vec(),
     )));
+    ui.set_routing_resource_loading(words(lang, "resources", "loading").into());
+    ui.set_routing_resource_load_error(words(lang, "resources", "loadError").into());
     ui.set_routing_resource_source_label(words(lang, "resources", "srcFilter").into());
     ui.set_routing_resource_settings_label(words(lang, "resources", "autoUpdateSettings").into());
     ui.set_routing_resource_auto_label(words(lang, "resources", "autoUpdateOnLabel").into());

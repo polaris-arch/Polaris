@@ -530,20 +530,6 @@ fn model(snapshot: &Snapshot) -> DesktopSettingsModel {
     let mut privacy = Vec::new();
     let mut update = Vec::new();
     if let Some(config) = &snapshot.preferences {
-        display.push(item(
-            Notifications,
-            "settings.general.desktopNotifications",
-            Some("settings.general.desktopNotificationsDesc"),
-            config.desktop_notifications,
-        ));
-        if cfg!(any(target_os = "macos", windows)) {
-            display.push(item(
-                KeepTrayWarm,
-                "settings.general.keepTrayMenuWarm",
-                Some("settings.general.keepTrayMenuWarmDesc"),
-                config.keep_tray_warm,
-            ));
-        }
         display.extend([
             item(
                 RememberWindow,
@@ -552,12 +538,26 @@ fn model(snapshot: &Snapshot) -> DesktopSettingsModel {
                 config.remember_window_size,
             ),
             item(
+                Notifications,
+                "settings.general.desktopNotifications",
+                Some("settings.general.desktopNotificationsDesc"),
+                config.desktop_notifications,
+            ),
+            item(
                 AutoLightweight,
                 "settings.general.autoLightweightMode",
                 Some("settings.general.autoLightweightModeDesc"),
                 config.auto_lightweight_mode,
             ),
         ]);
+        if cfg!(any(target_os = "macos", windows)) {
+            display.push(item(
+                KeepTrayWarm,
+                "settings.general.keepTrayMenuWarm",
+                Some("settings.general.keepTrayMenuWarmDesc"),
+                config.keep_tray_warm,
+            ));
+        }
         general.extend([
             item(
                 SilentStart,

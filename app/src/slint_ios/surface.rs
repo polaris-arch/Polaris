@@ -826,6 +826,10 @@ impl Surface {
         let ui = &self.dashboard;
         let home = visible && ui.get_page() == ApplicationPage::Home;
         let routing = visible && ui.get_page() == ApplicationPage::Routing;
+        let nodes = visible && ui.get_page() == ApplicationPage::Nodes;
+        if ui.get_external_node_tools() != nodes {
+            ui.set_external_node_tools(nodes);
+        }
         if ui.get_external_home_routing() != home {
             ui.set_external_home_routing(home);
         }

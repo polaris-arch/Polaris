@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use polaris_config_engine::user_config::server_config::{lands_in_endpoints, Protocol};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::{
@@ -368,7 +369,7 @@ fn add(cfg: &mut Value, fields: Map<String, Value>) -> Result<usize, String> {
 }
 
 pub(crate) fn cloneable_server(server: &Value) -> bool {
-    serde_json::from_value::<super::ServerConfig>(server.clone())
+    super::ServerConfig::deserialize(server)
         .is_ok_and(|typed| !polaris_config_engine::warp::is_warp_server(&typed))
 }
 

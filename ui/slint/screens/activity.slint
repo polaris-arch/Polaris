@@ -77,6 +77,8 @@ export struct ActivityPaging {
     archive: ActivityLogArchive,
     confirmation: bool,
     confirm-operation: ActivityOperation,
+    empty-hint: string,
+    empty-search: bool,
 }
 
 struct ActivityLabels {
@@ -253,6 +255,8 @@ export component MobileActivityTabs inherits SurfaceCard {
     height: max(44px, 33px * root.text-scale) + SharedDesign.sp-2;
 
     tabs := PageTabs {
+        x: 4px;
+        width: max(0px, parent.width - 2 * self.x);
         tab-count: 4;
         rtl: root.rtl;
         content-width: max(self.width, segments.preferred-width);
@@ -262,9 +266,9 @@ export component MobileActivityTabs inherits SurfaceCard {
             x: 0px;
             width: tabs.content-width;
             height: parent.height;
-            padding: 4px;
             spacing: 2px;
             for index in 4: PageTab {
+                height: tabs.height;
                 property <int> ordinal: root.rtl ? 3 - index : index;
                 property <bool> log-tab: self.ordinal == 3;
                 property <ConnectionActivityScope> target: self.ordinal == 0 ? ConnectionActivityScope.top :
@@ -323,33 +327,40 @@ export component ConnectionActivityControls inherits Rectangle {
         spacing: SharedDesign.sp-2;
         if root.show-tabs: SurfaceCard {
             ink: root.ink;
-            home-card-style: root.desktop-layout ? desktop : standard;
-            background: root.desktop-layout ? root.ink.material-card : transparent;
-            border-width: root.desktop-layout ? 1px : 0px;
-            tab-row := HorizontalLayout {
-                padding-left: (root.desktop-layout ? 8px : 0px) +
-                    (root.show-column-navigation && root.rtl ? 64px : 0px);
-                padding-right: (root.desktop-layout ? 8px : 0px) +
-                    (root.show-column-navigation && !root.rtl ? 64px : 0px);
-                padding-top: root.desktop-layout ? 3px : 0px;
-                padding-bottom: root.desktop-layout ? 3px : 0px;
-                alignment: root.rtl ? end : start;
-                spacing: root.desktop-layout ? 4px : SharedDesign.sp-2;
-                for index in (root.show-top ? 3 : 2): Action {
-                    property <int> count: root.show-top ? 3 : 2;
-                    property <int> ordinal: root.rtl ? self.count - 1 - index : index;
-                    property <ConnectionActivityScope> target: self.ordinal == self.count - 1 ?
-                        ConnectionActivityScope.ended : self.ordinal == self.count - 2 ?
-                        ConnectionActivityScope.active : ConnectionActivityScope.top;
-                    ink: root.ink;
-                    label: self.target == ConnectionActivityScope.active ? root.copy.active :
-                        self.target == ConnectionActivityScope.top ? root.top-label : root.copy.ended;
-                    as-tab: root.desktop-layout;
-                    primary: root.scope == self.target;
-                    accessible-checkable: true;
-                    accessible-checked: self.primary;
-                    text-scale: root.text-scale;
-                    activated => { root.scope-requested(self.target); }
+            home-card-style: root.desktop-layout ? desktop : mobile;
+            height: max(root.desktop-layout ? 40px : 46px, 33px * root.text-scale);
+            tabs := PageTabs {
+                x: 8px + (root.show-column-navigation && root.rtl ? 64px : 0px);
+                y: 0px;
+                width: max(0px, parent.width - 16px - (root.show-column-navigation ? 64px : 0px));
+                height: parent.height;
+                tab-count: root.show-top ? 3 : 2;
+                rtl: root.rtl;
+                content-width: max(self.width, tab-row.preferred-width);
+                accessible-role: tab-list;
+                tab-row := HorizontalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: tabs.content-width;
+                    height: tabs.height;
+                    alignment: root.rtl ? end : start;
+                    spacing: root.desktop-layout ? 4px : SharedDesign.sp-2;
+                    for index in tabs.tab-count: PageTab {
+                        property <int> ordinal: root.rtl ? tabs.tab-count - 1 - index : index;
+                        property <ConnectionActivityScope> target: self.ordinal == tabs.tab-count - 1 ?
+                            ConnectionActivityScope.ended : self.ordinal == tabs.tab-count - 2 ?
+                            ConnectionActivityScope.active : ConnectionActivityScope.top;
+                        ink: root.ink;
+                        label: self.target == ConnectionActivityScope.active ? root.copy.active :
+                            self.target == ConnectionActivityScope.top ? root.top-label : root.copy.ended;
+                        primary: root.scope == self.target;
+                        height: tabs.height;
+                        text-scale: root.text-scale;
+                        viewport-width: tabs.width;
+                        keyboard-focus-changed(focused) => { tabs.track-focus(index, focused); }
+                        reveal(left, span, focused) => { tabs.reveal(left, span, focused); }
+                        activated => { root.scope-requested(self.target); }
+                    }
                 }
             }
             if root.show-column-navigation: HorizontalLayout {

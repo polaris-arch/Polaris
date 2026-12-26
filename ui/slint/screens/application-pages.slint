@@ -28,14 +28,14 @@ export component Action inherits Rectangle {
     border-radius: SharedDesign.r-sm;
     border-width: (root.as-tab || root.disclosure) && !focus.has-focus ? 0px : 1px;
     border-color: focus.has-focus || primary ? root.ink.flow : root.disclosure ? transparent : root.ink.action-edge;
-    background: root.as-tab ? (pointer.has-hover && root.enabled ? root.ink.surface-2 : transparent) :
+    background: root.as-tab ? (pointer.has-hover && root.enabled && !root.primary ? root.ink.surface-2 : transparent) :
         !root.enabled ? root.ink.surface-2 : pointer.pressed ? root.ink.action-pressed :
         root.filled ? root.ink.flow : root.primary ? root.ink.flow-weak :
         pointer.has-hover ? root.ink.action-hover : root.disclosure ? transparent : root.ink.material-card;
     if root.as-tab && root.primary: Rectangle {
         width: min(parent.width * 0.8, caption.preferred-width + 22px);
         x: (parent.width - self.width) / 2;
-        y: parent.height - 4px;
+        y: parent.height - self.height - 1px;
         height: 2px;
         border-radius: 1px;
         background: root.ink.flow;
@@ -90,6 +90,24 @@ export component Action inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-label: label;
     accessible-action-default => { if root.enabled { root.activated(); } }
+}
+
+export component WrappingSettingsAction inherits Action {
+    in property <bool> wrap-label: true;
+    out property <length> wrapped-label-height: wrapped-caption.preferred-height;
+
+    custom-caption: root.wrap-label;
+    wrapped-caption := Text {
+        visible: root.wrap-label;
+        text: root.label;
+        width: max(0px, root.width - root.horizontal-label-padding);
+        color: root.enabled ? root.ink.fg : root.ink.fg-faint;
+        font-size: 13px * root.text-scale;
+        font-weight: 520;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        accessible-role: none;
+    }
 }
 
 export component PageTabs inherits Flickable {
@@ -762,6 +780,51 @@ component LogResultLine inherits Rectangle {
     }
 }
 
+export component ActivityEmptyContent inherits VerticalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> search;
+    in property <Palette> ink;
+    in property <float> text-scale: 1;
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 15px;
+    padding-bottom: 15px;
+    spacing: 5px;
+    alignment: center;
+
+    Rectangle {
+        height: 28px;
+        Image {
+            width: 24px;
+            height: 24px;
+            source: root.search ? @image-url("../design-system/mobile-glyphs/search.svg") :
+                @image-url("../design-system/mobile-glyphs/empty-result-inbox.svg");
+            colorize: root.ink.fg-faint;
+            accessible-role: none;
+        }
+    }
+    Text {
+        text: root.label;
+        color: root.ink.fg;
+        font-size: 13px * root.text-scale;
+        font-weight: 600;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+    Text {
+        text: root.hint;
+        color: root.ink.fg-faint;
+        font-size: 11.5px * root.text-scale;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+}
+
 export component PageRows inherits Rectangle {
     in property <int> scroll-reset;
     in property <[RoutingAppBadge]> app-badges;
@@ -781,6 +844,8 @@ export component PageRows inherits Rectangle {
     in property <bool> rule-list;
     in property <bool> mobile-list;
     in property <length> centered-empty-height;
+    in property <bool> centered-empty-inbox;
+    in property <length> centered-empty-text-size: 13px;
     private property <bool> centered-empty: root.centered-empty-height > 0px &&
         root.data.status == PageStatus.ready && root.data.rows.length == 0;
     in property <string> title;
@@ -828,6 +893,11 @@ export component PageRows inherits Rectangle {
     pure callback highlight-log-text(string, string) -> LogTextHighlight;
     callback user-left-end();
     in property <bool> measure-log-viewport;
+    in property <string> activity-empty-hint;
+    in property <bool> activity-empty-search;
+    in property <length> activity-empty-height;
+    private property <bool> activity-empty: root.activity-empty-hint != "" &&
+        root.data.status == PageStatus.ready && root.data.rows.length == 0;
     callback log-viewport-capacity-changed(int);
     private property <length> log-padding: root.mobile-list ? SharedDesign.sp-2 : SharedDesign.sp-3;
     private property <int> log-viewport-capacity: root.measure-log-viewport
@@ -838,7 +908,8 @@ export component PageRows inherits Rectangle {
         root.log-viewport-capacity-changed(root.log-viewport-capacity);
     }
 
-    max-height: root.routing-list ? row-layout.preferred-height : 1000000px;
+    max-height: root.routing-list || (root.activity-empty && !root.measure-log-viewport)
+        ? row-layout.preferred-height : 1000000px;
 
     if root.routing-list: SurfaceCard {
         ink: root.ink;
@@ -888,10 +959,10 @@ export component PageRows inherits Rectangle {
             wrap: word-wrap;
         }
         if root.centered-empty: VerticalLayout {
-            min-height: max(0px, root.centered-empty-height - 2 * row-layout.padding);
+            min-height: max(0px, root.centered-empty-height - (root.rule-list ? 0px : 2 * row-layout.padding));
             alignment: center;
             spacing: SharedDesign.sp-2;
-            if !root.mobile-list: Rectangle {
+            if root.centered-empty-inbox: Rectangle {
                 height: 24px;
                 Image {
                     width: 24px;
@@ -905,12 +976,24 @@ export component PageRows inherits Rectangle {
             Text {
                 text: root.data.empty;
                 color: root.ink.fg-dim;
-                font-size: 13px * root.text-scale;
+                font-size: root.centered-empty-text-size * root.text-scale;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
         }
-        if !root.centered-empty && !root.measure-log-viewport &&
+        if root.activity-empty && !root.measure-log-viewport: SurfaceCard {
+            ink: root.ink;
+            home-card-style: mobile;
+            drop-shadow-color: transparent;
+            min-height: max(root.activity-empty-height, empty-content.preferred-height);
+            empty-content := ActivityEmptyContent {
+                label: root.data.empty;
+                hint: root.activity-empty-hint;
+                search: root.activity-empty-search;
+                ink: root.ink; text-scale: root.text-scale;
+            }
+        }
+        if !root.activity-empty && !root.centered-empty && !root.measure-log-viewport &&
             (root.data.status != PageStatus.ready || root.data.rows.length == 0): Text {
             text: root.data.status == PageStatus.loading ? root.loading :
                 root.data.status == PageStatus.unavailable ? root.unavailable : root.data.empty;
@@ -921,8 +1004,16 @@ export component PageRows inherits Rectangle {
         }
         if root.measure-log-viewport && root.data.rows.length == 0: Rectangle {
             vertical-stretch: 1;
-            if root.data.status == PageStatus.loading ||
-                (root.data.status == PageStatus.ready && root.data.empty != ""): Text {
+            if root.activity-empty: ActivityEmptyContent {
+                y: 0px;
+                height: min(parent.height, max(root.activity-empty-height, self.preferred-height));
+                label: root.data.empty;
+                hint: root.activity-empty-hint;
+                search: root.activity-empty-search;
+                ink: root.ink; text-scale: root.text-scale;
+            }
+            if !root.activity-empty && (root.data.status == PageStatus.loading ||
+                (root.data.status == PageStatus.ready && root.data.empty != "")): Text {
                 text: root.data.status == PageStatus.loading ? root.loading : root.data.empty;
                 color: root.ink.fg-dim;
                 font-size: 12px * root.text-scale;

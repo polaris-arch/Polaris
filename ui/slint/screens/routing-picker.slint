@@ -107,17 +107,31 @@ export component RoutingPicker inherits SurfaceCard {
                 }
             }
         }
-        if root.data.builtin-label != "" && root.data.all-sources-label == "": HorizontalLayout {
-            spacing: SharedDesign.sp-2;
-            for tab in 2: Action {
-                property <bool> is-external: (root.rtl ? 1 - tab : tab) == 1;
-                label: self.is-external ? root.data.external-label : root.data.builtin-label;
-                enabled: !root.data.busy;
-                primary: self.is-external == root.data.external;
-                ink: root.ink;
-                elide: true;
-                text-scale: root.text-scale;
-                activated => { root.requested(self.is-external ? RoutingPickerAction.external : RoutingPickerAction.builtin, ""); }
+        if root.data.builtin-label != "" && root.data.all-sources-label == "": SurfaceCard {
+            ink: root.ink;
+            background: root.ink.material-card;
+            border-radius: SharedDesign.r-sm;
+            drop-shadow-color: transparent;
+            height: max(38px, 30px * root.text-scale);
+            HorizontalLayout {
+                padding-left: 7px;
+                padding-right: 7px;
+                spacing: 2px;
+                for tab in 2: Action {
+                    property <bool> is-external: (root.rtl ? 1 - tab : tab) == 1;
+                    label: self.is-external ? root.data.external-label : root.data.builtin-label;
+                    enabled: !root.data.busy;
+                    primary: self.is-external == root.data.external;
+                    ink: root.ink;
+                    elide: true;
+                    as-tab: true;
+                    height: parent.height;
+                    text-scale: root.text-scale;
+                    accessible-role: AccessibleRole.tab;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: self.primary;
+                    activated => { root.requested(self.is-external ? RoutingPickerAction.external : RoutingPickerAction.builtin, ""); }
+                }
             }
         }
         if root.data.placeholder != "": SearchField {

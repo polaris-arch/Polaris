@@ -1,6 +1,6 @@
 import { CheckBox, ComboBox, FormField, SearchField } from "../design-system/controls.slint";
 import { ListView, ScrollView, TextEdit } from "std-widgets.slint";
-import { Action, ViewSwitch, PageBadge, PageData, PageRow, PageStatus, RoutingAppBadge, SavedSwitch } from "application-pages.slint";
+import { Action, ActivityEmptyContent, ViewSwitch, PageBadge, PageData, PageRow, PageStatus, PageTab, PageTabs, RoutingAppBadge, SavedSwitch } from "application-pages.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
 import { FormLabel, RoutingChoices, RoutingDiscardConfirmation } from "routing-editor.slint";
 import { RoutingPickerAction } from "routing-picker.slint";
@@ -33,6 +33,7 @@ export struct ApplicationCatalog {
     search-placeholder: string,
     category-label: string,
     empty-label: string,
+    empty-search-hint: string,
     conditions-label: string,
     match-note: string,
     cards-label: string,
@@ -300,6 +301,7 @@ export component ApplicationEntries inherits VerticalLayout {
     in property <float> text-scale: 1;
     in property <bool> rtl;
     in property <bool> mobile;
+    in property <length> search-empty-height: 132px;
     in property <bool> single-column;
     in property <int> mobile-column-cap: 2;
     in-out property <bool> preferred-list;
@@ -344,6 +346,7 @@ export component ApplicationEntries inherits VerticalLayout {
             root.reset-confirmation();
         }
     }
+    alignment: root.data.status == PageStatus.ready && root.data.rows.length == 0 ? start : stretch;
     spacing: SharedDesign.sp-2;
     if !root.mobile && root.catalog.summary-parts.length > 0: SurfaceCard {
         ink: root.ink;
@@ -385,18 +388,37 @@ export component ApplicationEntries inherits VerticalLayout {
         list-mode: root.list-mode;
         requested(list) => { root.preferred-list = list; }
     }
-    if root.mobile && root.data.status == PageStatus.ready && root.data.rows.length == 0: FormLabel {
-        text: root.data.empty;
-        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-    }
-    if !root.mobile && root.data.status == PageStatus.ready && root.data.rows.length == 0: Text {
-        text: root.data.empty;
-        color: root.ink.fg-dim;
-        font-size: 13px * root.text-scale;
-        height: 80px * root.text-scale;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        wrap: word-wrap;
+    if root.data.status == PageStatus.ready && root.data.rows.length == 0: SurfaceCard {
+        property <bool> search-empty: root.data.summary != "";
+        ink: root.ink;
+        home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
+        background: self.search-empty ? root.ink.material-card : transparent;
+        border-width: self.search-empty || root.mobile ? 1px : 0px;
+        drop-shadow-color: transparent;
+        inner-shadow-color: transparent;
+        height: self.search-empty ? max(root.search-empty-height, search-content.preferred-height) :
+            max(root.mobile ? 70px : 80px * root.text-scale, empty-label.preferred-height + 2 * SharedDesign.sp-3);
+        search-content := ActivityEmptyContent {
+            visible: parent.search-empty;
+            label: root.data.empty;
+            hint: root.data.summary;
+            search: true;
+            text-scale: root.text-scale;
+            ink: root.ink;
+        }
+        empty-label := Text {
+            visible: !parent.search-empty;
+            text: root.data.empty;
+            x: SharedDesign.sp-3;
+            width: max(0px, parent.width - 2 * self.x);
+            color: root.ink.fg-dim;
+            font-size: 13px * root.text-scale;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
     }
     if root.data.status == PageStatus.ready && root.data.rows.length > 0: Flickable {
         property <int> reset: root.scroll-reset;
@@ -755,17 +777,39 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             accessible-role: text;
                             accessible-label: self.text;
                         }
-                        HorizontalLayout {
-                            spacing: SharedDesign.sp-2;
-                            for tab in root.draft.application-condition-tabs.length: Action {
-                                property <int> choice: root.rtl ? root.draft.application-condition-tabs.length - tab - 1 : tab;
-                                ink: root.ink; text-scale: root.text-scale; elide: true;
-                                label: root.draft.application-condition-tabs[self.choice];
-                                primary: root.active-application-condition == self.choice;
-                                accessible-checkable: true;
-                                accessible-checked: self.primary;
-                                enabled: !root.busy;
-                                activated => { root.active-application-condition = self.choice; }
+                        if root.draft.application-condition-tabs.length > 0: SurfaceCard {
+                            ink: root.ink;
+                            background: root.ink.material-card;
+                            border-radius: SharedDesign.r-sm;
+                            drop-shadow-color: transparent;
+                            height: max(38px, 30px * root.text-scale);
+                            tabs := PageTabs {
+                                x: 7px;
+                                width: max(0px, parent.width - 2 * self.x);
+                                rtl: root.rtl;
+                                tab-count: root.draft.application-condition-tabs.length;
+                                content-width: max(self.width, segments.preferred-width);
+                                segments := HorizontalLayout {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: tabs.content-width;
+                                    height: tabs.height;
+                                    spacing: 2px;
+                                    for tab in root.draft.application-condition-tabs.length: PageTab {
+                                        property <int> choice: root.rtl ? tabs.tab-count - tab - 1 : tab;
+                                        ink: root.ink; text-scale: root.text-scale;
+                                        label: root.draft.application-condition-tabs[self.choice];
+                                        primary: root.active-application-condition == self.choice;
+                                        enabled: !root.busy;
+                                        height: tabs.height;
+                                        horizontal-stretch: 1;
+                                        horizontal-label-padding: SharedDesign.sp-2;
+                                        viewport-width: tabs.width;
+                                        keyboard-focus-changed(focused) => { tabs.track-focus(tab, focused); }
+                                        reveal(left, span, focused) => { tabs.reveal(left, span, focused); }
+                                        activated => { root.active-application-condition = self.choice; }
+                                    }
+                                }
                             }
                         }
                         property <[RoutingSelectedCondition]> selected-conditions: root.application-selected-conditions(root.draft);

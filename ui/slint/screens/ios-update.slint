@@ -1,6 +1,6 @@
 import { SharedDesign } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
-import { Action } from "application-pages.slint";
+import { WrappingSettingsAction } from "application-pages.slint";
 
 export struct IosUpdateModel {
     title: string,
@@ -20,34 +20,65 @@ export component IosUpdateSettings inherits SurfaceCard {
 
     height: body.preferred-height;
     body := VerticalLayout {
+        x: 0px;
+        width: parent.width;
         padding: SharedDesign.sp-3;
         spacing: SharedDesign.sp-2;
-        Text {
-            text: root.data.version;
-            color: root.ink.fg-dim;
-            font-size: 12px * root.text-scale;
-            horizontal-alignment: root.rtl ? right : left;
+        VerticalLayout {
+            spacing: 2px;
+            Text {
+                text: root.data.title;
+                color: root.ink.fg;
+                font-size: 14px * root.text-scale;
+                font-weight: 500;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            Text {
+                text: root.data.source;
+                color: root.ink.fg-dim;
+                font-size: 12px * root.text-scale;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+            if root.data.feedback != "": Text {
+                text: root.data.feedback;
+                color: root.ink.warn;
+                font-size: 13px * root.text-scale;
+                wrap: word-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+            }
         }
-        Text {
-            text: root.data.source;
-            color: root.ink.fg;
-            font-size: 14px * root.text-scale;
-            wrap: word-wrap;
-            horizontal-alignment: root.rtl ? right : left;
-        }
-        if root.data.action != "": Action {
-            label: root.data.action;
-            enabled: !root.data.opening;
-            ink: root.ink;
-            text-scale: root.text-scale;
-            activated => { root.open-store(); }
-        }
-        if root.data.feedback != "": Text {
-            text: root.data.feedback;
-            color: root.ink.warn;
-            font-size: 13px * root.text-scale;
-            wrap: word-wrap;
-            horizontal-alignment: root.rtl ? right : left;
+        FlexboxLayout {
+            flex-direction: root.rtl ? row-reverse : row;
+            alignment: end;
+            cross-axis-alignment: center;
+            spacing: SharedDesign.sp-2;
+            Rectangle {
+                width: min(parent.width, version.preferred-width + 16px);
+                height: version.preferred-height + 8px;
+                border-width: 1px;
+                border-color: root.ink.line;
+                border-radius: 4px;
+                version := Text {
+                    text: root.data.version;
+                    width: max(0px, parent.width - 16px);
+                    color: root.ink.fg-dim;
+                    font-size: 12px * root.text-scale;
+                    wrap: char-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+            if root.data.action != "": WrappingSettingsAction {
+                label: root.data.action;
+                enabled: !root.data.opening;
+                ink: root.ink;
+                text-scale: root.text-scale;
+                width: min(parent.width, self.label-preferred-width);
+                elide: true;
+                height: max(32px, self.wrapped-label-height + 12px);
+                activated => { root.open-store(); }
+            }
         }
     }
 }

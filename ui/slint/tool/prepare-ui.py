@@ -78,6 +78,7 @@ keys = {
     "appearance": ("settings", "nav", "appearance"),
     "appearance-language": ("settings", "appearance", "language"),
     "appearance-language-help": ("settings", "display", "languageDesc"),
+    "appearance-language-help-mac": ("settings", "display", "languageDescMac"),
     "appearance-theme": ("settings", "appearance", "theme"),
     "appearance-system": ("settings", "appearance", "system"),
     "appearance-light": ("settings", "appearance", "light"),

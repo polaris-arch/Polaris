@@ -1,6 +1,6 @@
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
-import { Action, SavedSwitch } from "application-pages.slint";
+import { Action, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
 
 export enum BackupAction {
     pick, pick-previous, export-file, toggle-all, review, confirm, cancel,
@@ -330,22 +330,27 @@ export component BackupSettings inherits VerticalLayout {
                     font-size: 13px * root.text-scale;
                 }
                 FlexboxLayout {
+                    private property <bool> compact-buttons: root.mobile && !root.data.preview;
                     private property <bool> side-by-side: self.width >= 320px * root.text-scale;
                     private property <length> action-width: self.side-by-side ?
                         (self.width - SharedDesign.sp-2) / 2 : self.width;
-                    flex-direction: !self.side-by-side ? column : root.rtl ? row-reverse : row;
+                    flex-direction: !self.compact-buttons && !self.side-by-side ? column :
+                        root.rtl ? row-reverse : row;
                     cross-axis-alignment: stretch;
                     spacing: SharedDesign.sp-2;
-                    Action {
+                    WrappingSettingsAction {
                         label: root.data.discarding ? root.copy.discard-button
                             : root.data.preview ? root.copy.restore : root.copy.export-button;
                         ink: root.ink;
                         text-scale: root.text-scale;
                         primary: root.data.preview;
                         filled: root.data.preview && !root.data.discarding;
-                        height: max(root.mobile ? 44px : 36px, 32px * root.text-scale);
-                        width: parent.action-width;
+                        height: max(root.mobile ? 44px : 36px, 32px * root.text-scale,
+                            self.wrap-label ? self.wrapped-label-height + 12px : 0px);
+                        width: parent.compact-buttons ? min(parent.width, self.label-preferred-width)
+                            : parent.action-width;
                         elide: true;
+                        wrap-label: parent.compact-buttons;
                         enabled: (root.data.discarding || root.data.can-submit) && !root.data.busy;
                         activated => {
                             root.requested(root.data.discarding ? BackupAction.confirm-discard
@@ -353,15 +358,18 @@ export component BackupSettings inherits VerticalLayout {
                                 : root.data.confirming ? BackupAction.confirm : BackupAction.review);
                         }
                     }
-                    Action {
+                    WrappingSettingsAction {
                         label: root.data.preview ? root.copy.cancel : root.copy.import-button;
                         ink: root.ink;
                         text-scale: root.text-scale;
-                        primary: !root.data.preview;
-                        filled: !root.data.preview;
-                        height: max(root.mobile ? 44px : 36px, 32px * root.text-scale);
-                        width: parent.action-width;
+                        primary: !root.data.preview && !parent.compact-buttons;
+                        filled: self.primary;
+                        height: max(root.mobile ? 44px : 36px, 32px * root.text-scale,
+                            self.wrap-label ? self.wrapped-label-height + 12px : 0px);
+                        width: parent.compact-buttons ? min(parent.width, self.label-preferred-width)
+                            : parent.action-width;
                         elide: true;
+                        wrap-label: parent.compact-buttons;
                         enabled: !root.data.busy;
                         activated => { root.requested(root.data.preview ? BackupAction.cancel : BackupAction.pick); }
                     }

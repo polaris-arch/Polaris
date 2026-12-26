@@ -11,7 +11,7 @@ use super::{
     catalog::{SlintSavedNode, SlintSavedNodes},
     locale_catalog,
     mesh_evidence::{MeshEvidenceView, NodeRouteEvidence},
-    node_presentation::{fallback_flag, node_flag},
+    node_presentation::node_flag,
     services::Services,
     view::Owner,
     words,
@@ -49,6 +49,7 @@ pub(super) struct NodeSelection<'a> {
     pub status: &'a crate::runtime::proxy::ProxyStatus,
     pub allowed: bool,
     pub pending: Option<Arc<HashSet<String>>>,
+    pub measuring: &'a [String],
 }
 
 #[derive(Default)]
@@ -106,6 +107,10 @@ struct HomePicker {
 }
 
 impl HomePicker {
+    fn toolbar_visible(node_count: usize, mobile: bool) -> bool {
+        mobile || node_count >= 8
+    }
+
     fn matching(&self, query: &str, node: &SlintSavedNode) -> bool {
         query.is_empty()
             || node.name.to_lowercase().contains(query)
@@ -634,7 +639,7 @@ impl NodeView {
             self.revision,
         );
         if self.dirty {
-            self.publish(ui, &runtime, lang, mesh_evidence);
+            self.publish(ui, &runtime, lang, mesh_evidence, selection.measuring);
             self.dirty = false;
         }
     }
@@ -675,12 +680,15 @@ impl NodeView {
         runtime: &AppRuntime,
         lang: Lang,
         mesh_evidence: &MeshEvidenceView,
+        measuring: &[String],
     ) {
         self.current_latency_expires_at = None;
         let catalog = locale_catalog(lang);
         let locate = std::mem::take(&mut self.locate_requested);
         ui.set_node_search(self.search.as_str().into());
-        ui.set_node_list_labels(NodeListLabels {
+        let list_labels = NodeListLabels {
+            close_search: words(lang, "common", "closeSearch").into(),
+            empty_search_hint: words(lang, "connections", "emptySearchHint").into(),
             locate: words(lang, "nodes", "locate").into(),
             locate_hint: words(lang, "nodes", "locateCurrentHint").into(),
             sort: words(lang, "nodes", "sortBy").into(),
@@ -703,7 +711,18 @@ impl NodeView {
                 .as_str()
                 .unwrap_or_default()
                 .into(),
-        });
+            ..Default::default()
+        };
+        #[cfg(desktop)]
+        let list_labels = NodeListLabels {
+            desktop_copy_link: words(lang, "nodes", "copyLink").into(),
+            desktop_duplicate: words(lang, "nodes", "clone").into(),
+            desktop_edit: words(lang, "common", "edit").into(),
+            desktop_measure: words(lang, "nodes", "speedTest").into(),
+            desktop_current: words(lang, "nodes", "useCurrent").into(),
+            ..list_labels
+        };
+        ui.set_node_list_labels(list_labels);
         let Some(saved) = self.catalog.as_ref() else {
             ui.set_node_status(PageStatus::Unavailable);
             ui.set_node_rows(ModelRc::default());
@@ -777,10 +796,16 @@ impl NodeView {
         if !picker_open {
             self.home_picker = HomePicker::default();
         }
+        let picker_toolbar = HomePicker::toolbar_visible(saved.nodes.len(), cfg!(mobile));
+        if !picker_toolbar {
+            self.home_picker.query.clear();
+            self.home_picker.address_hits = None;
+        }
         let picker_query = self.home_picker.query.trim().to_lowercase();
         let picker_searching = !picker_query.is_empty();
         if picker_searching && self.home_picker.address_hits.is_none() {
-            self.home_picker.address_hits = self.matching_addresses(runtime, &picker_query, false);
+            self.home_picker.address_hits =
+                self.matching_addresses(runtime, &picker_query, cfg!(mobile));
         }
         let invalid_by_id = self
             .invalid_nodes
@@ -876,20 +901,6 @@ impl NodeView {
         // The picker and batch scope are independent from the Nodes page filter.
         let mut choices = Vec::with_capacity(saved.nodes.len() + group_names.len() + 2);
         self.auto_choices.clear();
-        if saved.auto_feature_enabled && !saved.nodes.is_empty() {
-            let choice = home_auto_choice(
-                &mut self.auto_choices,
-                &self.confirmed_auto,
-                saved,
-                lang,
-                AutoSelectTarget::Global,
-                "auto:global".into(),
-            );
-            if self.scope == "all" {
-                page_auto_choice = choice.clone();
-            }
-            choices.push(picker_auto_choice(choice, lang));
-        }
         let current_label = |current| -> SharedString {
             if current {
                 words(lang, "nodes", "currentExit").into()
@@ -909,11 +920,26 @@ impl NodeView {
         } else {
             ""
         };
+        let picker_current = if self.generation.is_some() {
+            self.confirmed.as_deref()
+        } else {
+            self.saved_special_exit.or(saved.saved_exit_id.as_deref())
+        };
         for id in [DIRECT_SERVER_ID, BLOCK_SERVER_ID] {
             let current = self.confirmed.as_deref() == Some(id);
             choices.push(NodeRowView {
                 id: id.into(),
-                name: special_exit_label(id, lang).unwrap_or_default().into(),
+                name: words(
+                    lang,
+                    "home",
+                    if id == DIRECT_SERVER_ID {
+                        "routingDirect"
+                    } else {
+                        "routingBlock"
+                    },
+                )
+                .into(),
+                selection_already_current: picker_current == Some(id),
                 confirmed_runtime_exit: current,
                 current_label: current_label(current),
                 saved_label: saved_label(self.saved_special_exit == Some(id)),
@@ -925,6 +951,20 @@ impl NodeView {
                 ..Default::default()
             });
         }
+        if saved.auto_feature_enabled && !saved.nodes.is_empty() {
+            let choice = home_auto_choice(
+                &mut self.auto_choices,
+                &self.confirmed_auto,
+                saved,
+                lang,
+                AutoSelectTarget::Global,
+                "auto:global".into(),
+            );
+            if self.scope == "all" {
+                page_auto_choice = choice.clone();
+            }
+            choices.push(picker_auto_choice(choice, lang));
+        }
         self.home_picker.measurable.clear();
         self.all_measurable.clear();
         self.group_measurable.clear();
@@ -933,6 +973,7 @@ impl NodeView {
         let mut current_display_latency = SharedString::default();
         let mut current_display_protocol = SharedString::default();
         let now = crate::runtime::subscription_scheduler::now_ms();
+        let testing = measuring.iter().map(String::as_str).collect::<HashSet<_>>();
         for node in &saved.nodes {
             let (_, group) = membership(node);
             saved_groups[group] = true;
@@ -941,20 +982,18 @@ impl NodeView {
             });
             let current = self.confirmed.as_ref() == Some(&node.id);
             let saved_choice = saved.saved_exit_id.as_ref() == Some(&node.id);
-            let measurement = self
-                .display
-                .as_ref()
-                .and_then(|v| v.rows.get(&node.id))
-                .map(|row| {
-                    if current {
-                        &row.current
-                    } else {
-                        &row.candidate
-                    }
-                });
+            let measurement_row = self.display.as_ref().and_then(|v| v.rows.get(&node.id));
+            let measurement = measurement_row.map(|row| {
+                if current {
+                    &row.current
+                } else {
+                    &row.candidate
+                }
+            });
             let measurement_block = node.measurement_block_reason(self.generation.is_some());
             let measurable = measurement_block.is_none();
             let allowed = self.display.is_some() && measurable;
+            let checking = measurable && testing.contains(node.id.as_str());
             if allowed && display_node.is_some() {
                 self.all_measurable.push(node.id.clone());
             }
@@ -968,17 +1007,15 @@ impl NodeView {
             } else {
                 (words(lang, "measurement", "notIncluded").into(), 0)
             };
-            let latency_ms = match measurement.filter(|_| measurable) {
-                Some(Measurement::Measured {
-                    milliseconds,
-                    expires_at,
-                }) if *expires_at > now => Some(*milliseconds),
-                _ => None,
-            };
-            if current {
+            let latency_ms = fresh_latency_ms(measurement.filter(|_| measurable), now);
+            if picker_current == Some(node.id.as_str()) {
                 current_display_name = node.name.as_str().into();
-                current_display_protocol = node.protocol.to_ascii_uppercase().into();
+                current_display_protocol = picker_protocol(&node.protocol);
                 match measurement.filter(|_| measurable) {
+                    _ if checking => {
+                        current_display_latency =
+                            words(lang, "mobileHome", "latencyChecking").into();
+                    }
                     Some(
                         Measurement::Measured { expires_at, .. }
                         | Measurement::Failed { expires_at, .. },
@@ -986,23 +1023,51 @@ impl NodeView {
                         current_display_latency = status.clone();
                         self.current_latency_expires_at = Some(*expires_at);
                     }
+                    _ if cfg!(desktop) => current_display_latency = status.clone(),
                     _ => {}
                 }
             }
-            if picker_open && self.home_picker.matching(&picker_query, node) {
+            let picker_node = if cfg!(mobile) {
+                display_node
+            } else {
+                Some(node)
+            };
+            if let Some(picker_node) = picker_node
+                .filter(|node| picker_open && self.home_picker.matching(&picker_query, node))
+            {
                 if allowed && display_node.is_some() {
                     self.home_picker.measurable.push(node.id.clone());
                 }
-                let mut picker = node_row(node, lang, group_names[group], current, saved_choice);
-                picker.protocol = node.protocol.to_ascii_uppercase().into();
-                picker.status = status.clone();
-                picker.status_tone = status_tone;
+                let picker_group = membership(picker_node).1;
+                let mut picker = node_row(
+                    picker_node,
+                    lang,
+                    group_names[picker_group],
+                    current,
+                    saved_choice,
+                );
+                picker.protocol = picker_protocol(&picker_node.protocol);
+                picker.selection_already_current = picker_current == Some(node.id.as_str());
                 picker.saved_label = saved_label(saved_choice);
-                if !picker.has_flag {
-                    picker.has_flag = true;
-                    picker.flag = fallback_flag();
+                picker.has_flag &= cfg!(desktop);
+                // A measurement of the current exit is not a candidate measurement,
+                // even when both rows refer to the same saved node.
+                let candidate = measurement_row.map(|row| &row.candidate);
+                let (candidate_status, candidate_tone) = if checking {
+                    (words(lang, "mobileHome", "latencyChecking").into(), 0)
+                } else if measurable {
+                    latency(candidate, self.display.is_some(), now, lang)
+                } else {
+                    (words(lang, "measurement", "notIncluded").into(), 0)
+                };
+                picker.status = candidate_status;
+                picker.status_tone = candidate_tone;
+                if let Some(reason) = invalid_by_id.get(node.id.as_str()) {
+                    picker.invalid_label = words(lang, "nodes", "nodeInvalid").into();
+                    picker.invalid_reason = invalid::text(lang, reason).into();
                 }
-                picker_groups[group].push((picker, latency_ms));
+                let candidate_ms = fresh_latency_ms(candidate.filter(|_| measurable), now);
+                picker_groups[picker_group].push((picker, candidate_ms));
             }
 
             let Some(display_node) = display_node else {
@@ -1026,6 +1091,14 @@ impl NodeView {
             }
             let (tailnet_label, tailnet_live) = self.tailnet_badges.label(&node.id, lang);
             let mut row = node_row(display_node, lang, source, current, saved_choice);
+            #[cfg(desktop)]
+            {
+                row.protocol = displayed_node_protocol(&display_node.protocol).into();
+                row.desktop_copy_link = node.card_actions.copy_link;
+                row.desktop_duplicate = node.card_actions.duplicate;
+                row.desktop_edit = node.card_actions.edit;
+                row.desktop_hide_more = !node.card_actions.more;
+            }
             row.selection_already_current =
                 saved.auto_target.is_none() && (saved_choice || current);
             if let Some(pending) = &self.pending_selection {
@@ -1078,14 +1151,25 @@ impl NodeView {
                 let (sub, group) = membership(node);
                 group_counts[group] += 1;
                 let source = group_names[group];
+                if cfg!(mobile) && picker_open && self.home_picker.matching(&picker_query, node) {
+                    // Draft rows are visible only. Switching still checks the saved revision,
+                    // and the measurable IDs are collected from saved nodes above.
+                    let mut picker = staged_node_row(node, lang, source);
+                    picker.protocol = picker_protocol(&node.protocol);
+                    picker.has_flag = false;
+                    picker_groups[group].push((picker, None));
+                }
                 if !in_scope(sub, group) {
                     continue;
                 }
                 active_group_has_nodes = true;
                 protocols.insert(node.protocol.to_ascii_lowercase());
                 if matches_filters(node, source) {
-                    let mut row = node_row(node, lang, source, false, false);
-                    row.pending_label = words(lang, "home", "stagedOnlyBadge").into();
+                    let mut row = staged_node_row(node, lang, source);
+                    #[cfg(desktop)]
+                    {
+                        row.protocol = displayed_node_protocol(&node.protocol).into();
+                    }
                     if node_page {
                         row.status = words(lang, "measurement", "notIncluded").into();
                         row.measurement_detail =
@@ -1145,13 +1229,13 @@ impl NodeView {
                 (row, action)
             })
             .unzip();
-        let picker_current = self
-            .confirmed
-            .as_deref()
-            .or(self.saved_special_exit)
-            .or(saved.saved_exit_id.as_deref());
-        let picker_current_group = picker_current.and_then(|id| {
+        let picker_catalog = if cfg!(mobile) {
+            self.effective_catalog.as_ref().unwrap_or(saved)
+        } else {
             saved
+        };
+        let picker_current_group = picker_current.and_then(|id| {
+            picker_catalog
                 .nodes
                 .iter()
                 .find(|node| node.id == id)
@@ -1159,11 +1243,11 @@ impl NodeView {
         });
         let mut picker_has_match = false;
         for (index, (label, mut rows)) in group_names.into_iter().zip(picker_groups).enumerate() {
-            if !saved_groups[index] {
+            let has_match = !rows.is_empty();
+            if !saved_groups[index] && !has_match {
                 continue;
             }
             let group_id = scopes[index + 1].id.as_str();
-            let has_match = !rows.is_empty();
             let open = picker_open
                 && self.home_picker.group_open(
                     group_id,
@@ -1181,7 +1265,7 @@ impl NodeView {
                     ..Default::default()
                 });
             }
-            if saved.auto_feature_enabled {
+            if saved_groups[index] && saved.auto_feature_enabled {
                 let (target, id) = match index {
                     0 => (AutoSelectTarget::Manual, "auto:manual".into()),
                     1 => (AutoSelectTarget::Mesh, "auto:mesh".into()),
@@ -1247,16 +1331,29 @@ impl NodeView {
             ""
         };
         ui.set_home_node_controls(HomeNodeControls {
-            sort_label: sort_label.into(),
+            sort_label: if picker_toolbar { sort_label } else { "" }.into(),
             sort_latency,
             picker_enabled: self.selectable,
-            picker_search_label: words(lang, "home", "searchNodesPlaceholder").into(),
-            picker_query: self.home_picker.query.as_str().into(),
-            picker_empty_label: if picker_searching && !picker_has_match {
-                words(lang, "nodes", "emptyFiltered").into()
+            picker_title: words(lang, "home", "nodesMenu").into(),
+            latency_label: words(lang, "home", "latencyShort").into(),
+            manage_label: words(lang, "home", "manageNodesArrow").into(),
+            picker_search_label: if picker_toolbar {
+                words(lang, "home", "searchNodesPlaceholder")
             } else {
-                SharedString::default()
-            },
+                ""
+            }
+            .into(),
+            picker_query: self.home_picker.query.as_str().into(),
+            picker_empty_label: if picker_open && !picker_has_match {
+                if cfg!(mobile) {
+                    words(lang, "mobileHome", "noMatchingNode")
+                } else {
+                    words(lang, "nodes", "emptyFiltered")
+                }
+            } else {
+                ""
+            }
+            .into(),
             picker_searching,
             block_reason: block_reason.into(),
             ios_read_only: self.ios_read_only,
@@ -1265,6 +1362,30 @@ impl NodeView {
             choices: ModelRc::new(VecModel::from(choices)),
             current_measurable_id,
             current_display_name,
+            current_display_address: if cfg!(desktop) {
+                match picker_current {
+                    Some(DIRECT_SERVER_ID) => words(lang, "home", "directExitAddr").into(),
+                    Some(BLOCK_SERVER_ID) => words(lang, "home", "blockExitAddr").into(),
+                    Some(id) => project_unlocked_ui_view(|| {
+                        runtime.config().with_current(|saved| {
+                            if runtime.config().saved_revision() != self.revision {
+                                return None;
+                            }
+                            let node = saved["servers"]
+                                .as_array()?
+                                .iter()
+                                .find(|node| node["id"].as_str() == Some(id))?;
+                            Some(exit_address(node))
+                        })
+                    })
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default(),
+                    None => SharedString::default(),
+                }
+            } else {
+                SharedString::default()
+            },
             current_display_latency,
             current_display_protocol,
             tunnel_health: self.tunnel_health.unwrap_or_default().into(),
@@ -1276,7 +1397,7 @@ impl NodeView {
                 },
             measurement_busy: busy,
             stoppable_run: self.stoppable.as_deref().unwrap_or_default().into(),
-            stop_label: words(lang, "nodes", "stopTest").into(),
+            stop_label: words(lang, "common", "stop").into(),
             measure_group_label: if self.group_measurable.is_empty() {
                 ""
             } else {
@@ -1397,6 +1518,23 @@ fn choices_model(ids: Vec<SharedString>, labels: Vec<SharedString>) -> RoutingCh
     }
 }
 
+fn exit_address(node: &Value) -> SharedString {
+    let address = node["address"].as_str().unwrap_or_default().trim();
+    if address.is_empty() {
+        return node["tailscaleSettings"]["exitNode"]
+            .as_str()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or("—")
+            .into();
+    }
+    let port = node["port"]
+        .as_u64()
+        .filter(|port| *port != 0)
+        .map(|port| port.to_string());
+    super::activity::connection_display::endpoint(address, port.as_deref()).into()
+}
+
 fn address_matches(config: &Value, query: &str) -> HashSet<String> {
     config["servers"]
         .as_array()
@@ -1461,6 +1599,12 @@ fn node_row(
     }
 }
 
+fn staged_node_row(node: &SlintSavedNode, lang: Lang, source: &str) -> NodeRowView {
+    let mut row = node_row(node, lang, source, false, false);
+    row.pending_label = words(lang, "home", "stagedOnlyBadge").into();
+    row
+}
+
 fn set_mesh_route_badge(row: &mut NodeRowView, evidence: Option<&NodeRouteEvidence>, lang: Lang) {
     let (label, detail, blocked) = NodeRouteEvidence::node_badge(evidence, row.id.as_str(), lang);
     row.mesh_route_label = label.into();
@@ -1497,10 +1641,40 @@ fn home_auto_choice(
 
 fn picker_auto_choice(mut choice: NodeRowView, lang: Lang) -> NodeRowView {
     if choice.confirmed_runtime_exit {
+        choice.selection_already_current = true;
         choice.saved_label = words(lang, "common", "saved").into();
         choice.confirmed_runtime_exit = false;
     }
     choice
+}
+
+fn displayed_node_protocol(protocol: &str) -> &str {
+    match protocol {
+        "wireguard" => "WireGuard",
+        "tailscale" => "Tailscale",
+        "naive" => "Naive",
+        "hysteria" => "Hysteria",
+        _ => super::node_editor::protocol_title(protocol).unwrap_or(protocol),
+    }
+}
+
+fn picker_protocol(protocol: &str) -> SharedString {
+    match protocol {
+        "masque-client" => "MASQUE".into(),
+        "ikev2-client" => "IKEv2".into(),
+        _ if cfg!(mobile) => displayed_node_protocol(protocol).into(),
+        _ => protocol.to_ascii_uppercase().into(),
+    }
+}
+
+fn fresh_latency_ms(value: Option<&Measurement>, now: u64) -> Option<u32> {
+    match value {
+        Some(Measurement::Measured {
+            milliseconds,
+            expires_at,
+        }) if *expires_at > now => Some(*milliseconds),
+        _ => None,
+    }
 }
 
 fn latency(
@@ -1546,6 +1720,10 @@ mod tests {
 
     #[test]
     fn home_picker_searches_the_saved_node_and_preserves_group_choices() {
+        assert!(!HomePicker::toolbar_visible(7, false));
+        assert!(HomePicker::toolbar_visible(8, false));
+        assert!(HomePicker::toolbar_visible(0, true));
+
         let config = json!({
             "subscriptions": [],
             "servers": [
@@ -1572,5 +1750,56 @@ mod tests {
         assert!(picker.group_open("sub:current", false, false));
         assert!(picker.group_open("sub:late", false, true));
         assert!(!picker.group_open("sub:late", false, false));
+    }
+
+    #[test]
+    fn home_picker_searches_staged_rows_and_labels_their_pending_state() {
+        let saved = json!({
+            "subscriptions": [],
+            "servers": [{"id":"kept", "name":"Paris", "address":"old.example", "protocol":"wireguard"}]
+        });
+        let effective = json!({
+            "subscriptions": [],
+            "servers": [
+                {"id":"kept", "name":"Madrid", "address":"edited.example", "protocol":"wireguard"},
+                {"id":"added", "name":"Rome", "address":"new.example", "protocol":"tailscale"}
+            ]
+        });
+        let effective_nodes = SlintSavedNodes::project(&effective).unwrap();
+        let [edited, added] = effective_nodes.nodes.as_slice() else {
+            panic!("expected the edited and staged-only nodes");
+        };
+        let mut picker = HomePicker {
+            address_hits: Some(address_matches(&effective, "edited.example")),
+            ..Default::default()
+        };
+        assert!(picker.matching("edited.example", edited));
+        picker.address_hits = None;
+        assert!(picker.matching("madrid", edited));
+        assert!(!picker.matching("paris", edited));
+        assert!(address_matches(&saved, "new.example").is_empty());
+        picker.address_hits = Some(address_matches(&effective, "new.example"));
+        assert!(!picker.matching("new.example", edited));
+        assert!(picker.matching("new.example", added));
+        picker.address_hits = None;
+        assert!(picker.matching("tailscale", added));
+
+        let row = staged_node_row(added, Lang::EnUS, "Mesh");
+        assert_eq!(row.id.as_str(), "added");
+        assert_eq!(
+            row.pending_label.as_str(),
+            words(Lang::EnUS, "home", "stagedOnlyBadge")
+        );
+        assert!(!row.confirmed_runtime_exit);
+        assert!(!row.selection_already_current);
+        assert!(row.saved_label.is_empty());
+    }
+
+    #[test]
+    fn home_shows_the_selected_endpoint_or_tailnet_exit() {
+        let v6 = json!({"address":"2001:db8::1", "port":443});
+        assert_eq!(exit_address(&v6).as_str(), "[2001:db8::1]:443");
+        let ts = json!({"tailscaleSettings":{"exitNode":"office"}});
+        assert_eq!(exit_address(&ts).as_str(), "office");
     }
 }

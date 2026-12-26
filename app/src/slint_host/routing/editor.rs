@@ -73,7 +73,8 @@ pub(super) fn publish_copy(ui: &Dashboard, owner: &AppRuntime) {
     let common = |key| SharedString::from(words(lang, "common", key));
     let labels = &locale_catalog(lang)["rules"];
     ui.set_routing_rule_copy(RoutingRuleCopy {
-        add: t("addNew"),
+        add: t("add"),
+        new_title: t("newTitle"),
         edit: t("editTitle"),
         save: common("save"),
         cancel: common("cancel"),

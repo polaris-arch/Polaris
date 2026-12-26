@@ -325,6 +325,8 @@ private final class PolarisPageMenu: UITableViewController {
             var symbol: String? {
                 switch kind {
                 case "add_node", "add_routing": id == "resources" ? "link" : "plus"
+                case "search_nodes": "magnifyingglass"
+                case "node_tools": "line.3.horizontal.decrease.circle"
                 case "resource_library": "books.vertical"
                 case "page": direction == -1 ? "chevron.backward" : "chevron.forward"
                 case "dismiss_details": "chevron.up"
@@ -1684,7 +1686,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 return
             }
             let accepted = submitPageMenuAction(action)
-            if accepted && ["add_node", "add_routing", "resource_library", "dismiss_details"].contains(action.kind) {
+            if accepted && ["add_node", "search_nodes", "node_tools", "add_routing", "resource_library", "dismiss_details"].contains(action.kind) {
                 return
             }
         }

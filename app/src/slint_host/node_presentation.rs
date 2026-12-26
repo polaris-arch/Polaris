@@ -213,6 +213,7 @@ pub(crate) fn node_flag(name: &str) -> Option<Image> {
     image(Some(region_code(name)?))
 }
 
+#[cfg(desktop)]
 pub(crate) fn fallback_flag() -> Image {
     image(None).unwrap_or_default()
 }

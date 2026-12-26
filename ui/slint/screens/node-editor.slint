@@ -1,6 +1,6 @@
 import { TextEdit } from "std-widgets.slint";
 import { FormField } from "../design-system/controls.slint";
-import { Action, SavedCheckBox } from "application-pages.slint";
+import { Action, PageTab, PageTabs, SavedCheckBox } from "application-pages.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
 import { MeshField, MeshFields } from "mesh-editor.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
@@ -166,23 +166,37 @@ export component NodeEditor inherits FocusScope {
                 }
             }
             if root.model.sections.length > 0: SurfaceCard {
-                height: tabs.preferred-height;
+                height: max(38px, 30px * root.text-scale);
                 ink: root.ink;
                 background: root.ink.surface;
                 border-radius: SharedDesign.r-sm;
-                tabs := HorizontalLayout {
-                    spacing: SharedDesign.sp-2;
-                    padding: 2px;
-                    for position in root.model.sections.length: Action {
-                        property <NodeEditorButton> tab: root.model.sections[root.rtl ?
-                            root.model.sections.length - position - 1 : position];
-                        ink: root.ink; label: tab.label; as-tab: true;
-                        primary: tab.primary; enabled: !root.model.busy;
-                        height: max(34px, 28px * root.text-scale);
-                        elide: true; text-scale: root.text-scale;
-                        activated => {
-                            body.content-y = 0px;
-                            root.requested(tab.action, tab.key, "");
+                tabs := PageTabs {
+                    x: 2px;
+                    width: max(0px, parent.width - 2 * self.x);
+                    rtl: root.rtl;
+                    tab-count: root.model.sections.length;
+                    content-width: max(self.width, segments.preferred-width);
+                    segments := HorizontalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: tabs.content-width;
+                        height: tabs.height;
+                        spacing: SharedDesign.sp-2;
+                        for position in root.model.sections.length: PageTab {
+                            property <NodeEditorButton> tab: root.model.sections[root.rtl ?
+                                root.model.sections.length - position - 1 : position];
+                            ink: root.ink; label: tab.label;
+                            primary: tab.primary; enabled: !root.model.busy;
+                            height: tabs.height;
+                            horizontal-stretch: 1;
+                            text-scale: root.text-scale;
+                            viewport-width: tabs.width;
+                            keyboard-focus-changed(focused) => { tabs.track-focus(position, focused); }
+                            reveal(left, span, focused) => { tabs.reveal(left, span, focused); }
+                            activated => {
+                                body.content-y = 0px;
+                                root.requested(tab.action, tab.key, "");
+                            }
                         }
                     }
                 }

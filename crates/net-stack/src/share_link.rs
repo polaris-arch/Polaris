@@ -1482,6 +1482,30 @@ fn push_security_params(q: &mut QueryString, c: &ServerConfig, mode: &SecurityMo
     }
 }
 
+type ShareUrlEncoder = fn(&ServerConfig) -> Result<String, String>;
+
+fn share_url_encoder(protocol: Protocol) -> Option<ShareUrlEncoder> {
+    Some(match protocol {
+        Protocol::Vless => encode_vless,
+        Protocol::Vmess => encode_vmess,
+        Protocol::Trojan => encode_trojan,
+        Protocol::Shadowsocks => encode_shadowsocks,
+        Protocol::Hysteria2 => encode_hysteria2,
+        Protocol::Tuic => encode_tuic,
+        Protocol::Anytls => encode_anytls,
+        Protocol::Snell => encode_snell,
+        Protocol::Socks => |config| Ok(encode_socks(config)),
+        Protocol::Http => |config| Ok(encode_http(config)),
+        Protocol::Naive => encode_naive,
+        _ => return None,
+    })
+}
+
+/// Reports URI grammar support without encoding node data.
+pub fn supports_share_url(protocol: Protocol) -> bool {
+    share_url_encoder(protocol).is_some()
+}
+
 /// 生成节点分享链接（上游 `ProtocolParser.generateUrl` 等价）。
 ///
 /// 支持 vless/vmess/trojan/ss/hysteria2/tuic/anytls/snell/socks/http(s)/naive。
@@ -1525,6 +1549,9 @@ pub fn encode_share_url(c: &ServerConfig) -> Result<String, String> {
             }
         }
     }
+    if let Some(encode) = share_url_encoder(c.protocol) {
+        return encode(c);
+    }
     match c.protocol {
         // hysteria v1 野外确有 `hysteria://` 文法，但**各家不兼容**（auth/upmbps/obfs 的键名与
         // 大小写各写各的），编一个只有本仓认得的链等于制造一条假的互操作承诺。
@@ -1541,23 +1568,10 @@ pub fn encode_share_url(c: &ServerConfig) -> Result<String, String> {
         Protocol::Tailcat => Err("tailcat 无 server/port，本期不支持分享链接".into()),
         Protocol::Hysteria => Err("hysteria (v1) 无标准分享链接文法".into()),
         Protocol::Tor => Err("tor 无 server/port，分享链接的前提不成立".into()),
-        Protocol::Vless => encode_vless(c),
-        Protocol::Vmess => encode_vmess(c),
-        Protocol::Trojan => encode_trojan(c),
-        Protocol::Shadowsocks => encode_shadowsocks(c),
-        Protocol::Hysteria2 => encode_hysteria2(c),
-        Protocol::Tuic => encode_tuic(c),
-        Protocol::Anytls => encode_anytls(c),
-        Protocol::Snell => encode_snell(c),
-        Protocol::Socks => Ok(encode_socks(c)),
-        Protocol::Http => Ok(encode_http(c)),
-        Protocol::Naive => encode_naive(c),
-        Protocol::Wireguard | Protocol::Tailscale | Protocol::Ssh | Protocol::Custom => {
-            Err(format!(
-                "{:?} 协议无标准分享链接形态，无法生成 share URL",
-                c.protocol
-            ))
-        }
+        _ => Err(format!(
+            "{:?} 协议无标准分享链接形态，无法生成 share URL",
+            c.protocol
+        )),
     }
 }
 

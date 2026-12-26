@@ -1367,6 +1367,23 @@ impl ActivityView {
                 );
                 let mut paging = ui.get_activity_paging();
                 paging.can_pause = !ended && (status.running || observed);
+                if rows.total == 0 && (ended || status.running || observed || self.paused) {
+                    let searching = !self.query.trim().is_empty();
+                    let hint = if searching {
+                        "emptySearchHint"
+                    } else if self.exact_rule.is_some() {
+                        ""
+                    } else if ended {
+                        "emptyClosedHint"
+                    } else {
+                        "emptyActiveHint"
+                    };
+                    if !hint.is_empty() {
+                        paging.empty_hint = words(lang, "connections", hint).into();
+                        paging.empty_search = searching;
+                    }
+                }
+                let search_empty = paging.empty_search;
                 paging.can_copy_subject =
                     can_copy && self.rule_picker.is_none() && !self.detail_subjects.is_empty();
                 if self.rule_picker.as_ref().is_some_and(|picker| {
@@ -1398,7 +1415,7 @@ impl ActivityView {
                     self.close_ids
                         .extend(rows.entries.iter().map(|(entry, _)| entry.id.clone()));
                 }
-                let empty = if rows.has_entries {
+                let empty = if rows.has_entries || search_empty {
                     copy.no_match
                 } else if ended {
                     copy.no_closed
@@ -1684,13 +1701,24 @@ impl ActivityView {
         paging.log_redact_label = words(lang, "logs", "redact").into();
         paging.log_redact_hint = words(lang, "logs", "redactTip").into();
         paging.capture = capture;
+        let searching = !self.log_query.trim().is_empty();
+        let no_results = total == 0 && (has_rows || searching);
+        if total == 0 {
+            paging.empty_search = searching;
+            paging.empty_hint = if no_results {
+                words(lang, "logs", "noMatchesHint")
+            } else if cfg!(mobile) {
+                super::locale_catalog(lang)["mobileConnections"]["logs"]["emptyBody"]
+                    .as_str()
+                    .unwrap_or("")
+            } else {
+                words(lang, "logs", "emptyHint")
+            }
+            .into();
+        }
         ui.set_activity_paging(paging);
         let data = ready(
-            if total == 0 && (has_rows || !self.log_query.is_empty()) {
-                no_matches
-            } else {
-                no_logs
-            },
+            if no_results { no_matches } else { no_logs },
             self.log_display
                 .snapshot()
                 .into_iter()

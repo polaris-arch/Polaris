@@ -56,7 +56,6 @@ export component AboutSettings inherits VerticalLayout {
     in property <AboutMobileCopy> mobile-copy;
     in property <[AboutLinkRow]> mobile-links;
     in property <DesktopSettingsModel> preferences;
-    in property <string> update-feedback;
     // Build-selected identity, not a claim about the installed or running binary.
     in property <string> bundled-core;
     callback link-requested(AboutLink);
@@ -366,12 +365,6 @@ export component AboutSettings inherits VerticalLayout {
         }
     }
 
-    if root.desktop && root.update-feedback != "": AboutCopy {
-        text: root.update-feedback;
-        color: root.ink.fg-dim;
-        font-size: 13px * root.text-scale;
-        horizontal-alignment: root.rtl ? right : left;
-    }
     if root.desktop && root.preferences.feedback != "": AboutCopy {
         text: root.preferences.feedback;
         color: root.ink.warn;

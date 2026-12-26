@@ -790,6 +790,7 @@ impl View {
                     } else {
                         None
                     };
+                let measurement = self.measurement.borrow();
                 nodes.refresh(
                     ui,
                     &self.owner,
@@ -799,6 +800,7 @@ impl View {
                         status: &status,
                         allowed: session_writable,
                         pending: pending_selection,
+                        measuring: measurement.as_ref().map_or(&[], |run| &run.requested),
                     },
                     (self.mesh.borrow().route_evidence(), mesh_evidence_changed),
                 );

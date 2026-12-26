@@ -251,7 +251,7 @@ pub(crate) fn publish(
     #[cfg(desktop)]
     editor::refresh_process_note(ui, process_limited, lang);
     entity::publish_dns_defaults(ui, display, owner);
-    let mut pages = project(display, &Copy::read(ui), lang);
+    let mut pages = project(display, &Copy::read(ui, lang), lang);
     pages.saved_revision = revision.to_string().into();
     pages.saved_version = config_version(&saved).into();
     pages.staged_revision = staged_revision.to_string().into();
@@ -321,10 +321,10 @@ struct Copy {
 }
 
 impl Copy {
-    fn read(ui: &Dashboard) -> Self {
+    fn read(ui: &Dashboard, lang: Lang) -> Self {
         let t = |key| ui.invoke_routing_text(key);
         Self {
-            no_rules: t(RoutingText::NoRules),
+            no_rules: super::words(lang, "rules", "empty").into(),
             no_networks: t(RoutingText::NoNetworks),
             unnamed_network: t(RoutingText::UnnamedNetwork),
             toggle: t(RoutingText::Toggle),
@@ -941,6 +941,7 @@ pub(crate) fn publish_resources(
     {
         return false;
     }
+    let lang = runtime_lang(Some(owner));
     let mut current = ui.get_routing_pages();
     if current.saved_revision != receipt.revision.to_string()
         || current.saved_version != receipt.version
@@ -953,14 +954,13 @@ pub(crate) fn publish_resources(
         };
         current = project(
             effective.as_ref().unwrap_or(&config),
-            &Copy::read(ui),
-            runtime_lang(Some(owner)),
+            &Copy::read(ui, lang),
+            lang,
         );
         current.saved_revision = revision.to_string().into();
         current.saved_version = receipt.version.as_str().into();
         current.staged_revision = receipt.staged_revision.to_string().into();
     }
-    let lang = runtime_lang(Some(owner));
     let t = |key| ui.invoke_routing_text(key);
     let builtin = t(RoutingText::ResourceBuiltin);
     let external = t(RoutingText::ResourceExternal);

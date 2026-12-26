@@ -32,6 +32,8 @@ pub struct SlintSavedNode {
     pub(crate) mesh_routes: bool,
     pub(crate) local_only: bool,
     custom_endpoint: bool,
+    #[cfg(desktop)]
+    pub(super) card_actions: super::node_editor::CardActions,
 }
 
 impl SlintSavedNode {
@@ -176,6 +178,8 @@ impl SlintSavedNodes {
                     .as_ref()
                     .map_or_else(|| kind.is_some_and(is_mesh_protocol), is_mesh_node),
                 local_only,
+                #[cfg(desktop)]
+                card_actions: super::node_editor::card_actions(row, kind),
             });
         }
         // Keep orphan and empty-id membership facts intact for the actual
