@@ -60,9 +60,8 @@ impl LogView {
                 continue;
             };
             let level = match level {
-                daemon::LogLevel::Panic | daemon::LogLevel::Fatal | daemon::LogLevel::Error => {
-                    "error"
-                }
+                daemon::LogLevel::Fatal => "fatal",
+                daemon::LogLevel::Panic | daemon::LogLevel::Error => "error",
                 daemon::LogLevel::Warn => "warn",
                 daemon::LogLevel::Info => "info",
                 daemon::LogLevel::Debug => "debug",

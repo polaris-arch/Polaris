@@ -39,21 +39,32 @@ impl TrayUpdateCheckFailure {
 pub(crate) async fn check_for_tray_update<F>(
     state: &crate::runtime::AppRuntime,
     current: String,
+    expected_channel: Option<bool>,
     present_popup: impl FnOnce(Arc<UpdaterRuntime>, UpdatePopupState) -> F,
 ) -> Result<TrayUpdateCheckReceipt, TrayUpdateCheckFailure>
 where
     F: std::future::Future<Output = Result<(), String>>,
 {
-    let include_prerelease = state
-        .config()
-        .load_full()
-        .map(|config| crate::commands::updater::app_update_channel_is_prerelease(&config))
-        .unwrap_or(false);
+    let channel = || {
+        state
+            .config()
+            .with_current(crate::commands::updater::app_update_channel_is_prerelease)
+            .map_err(|_| TrayUpdateCheckFailure::CheckFailed)
+    };
+    let include_prerelease = channel()?;
+    if expected_channel.is_some_and(|expected| expected != include_prerelease) {
+        return Err(TrayUpdateCheckFailure::CheckFailed);
+    }
     let request = crate::commands::updater::AppUpdateCheckRequest::newer(
         current.clone(),
         Some(include_prerelease),
     );
     let resp = crate::commands::updater::run_app_update_check(state, request).await;
+    // A saved channel change while the settings request was in flight must
+    // not open a reminder for the previous channel.
+    if channel()? != include_prerelease {
+        return Err(TrayUpdateCheckFailure::CheckFailed);
+    }
     if !resp.success {
         log::warn!(
             "托盘检查更新失败: {}",

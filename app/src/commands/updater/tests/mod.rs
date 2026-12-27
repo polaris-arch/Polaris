@@ -976,7 +976,10 @@ fn every_internal_update_check_preserves_channel_and_disables_current_version_re
             .collect::<String>()
             .replace(",)", ")");
         assert!(
-            compact.contains("app_update_channel_is_prerelease(&config)"),
+            compact.contains("app_update_channel_is_prerelease(&config)")
+                || compact.contains(
+                    "with_current(crate::commands::updater::app_update_channel_is_prerelease)"
+                ),
             "{file}"
         );
         assert!(
@@ -1239,7 +1242,7 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     assert!(!owned[await_check..].contains("popup_state()"));
     assert_eq!(
         owned
-            .matches("u.dismiss_popup_action(admitted, popup.action)")
+            .matches("u.dismiss_popup_action(admitted, popup.action, ||")
             .count(),
         1
     );

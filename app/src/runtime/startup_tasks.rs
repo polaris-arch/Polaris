@@ -472,6 +472,13 @@ pub(crate) async fn run_startup_update<Present, PresentResult, Download, Downloa
     if let Err(error) = present_popup(popup).await {
         log::warn!("更新提醒弹窗打开失败: {error}");
     }
+    // The channel or automatic download preference may change while the offer is shown.
+    let Ok(config) = state.config().load_full() else {
+        return;
+    };
+    if crate::commands::updater::app_update_channel_is_prerelease(&config) != include_prerelease {
+        return;
+    }
     let Some((file_name, info)) =
         startup_download_candidate(&config, data.get("updateInfo").cloned())
     else {

@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { ComboBox, SearchField } from "../design-system/controls.slint";
-import { Action, ActionNotice, ApplicationLabels, NoticeAction, PageStatus, PageTab, PageTabs } from "application-pages.slint";
+import { Action, DesktopDockAction, ActionNotice, ApplicationLabels, NoticeAction, PageStatus, PageTab, PageTabs } from "application-pages.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 import { ChromeBox, MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
@@ -1171,7 +1171,15 @@ export component ActivityLogDock inherits Rectangle {
     private property <length> launcher-space: root.desktop-menu ? root.launcher-size + SharedDesign.sp-2 : 0px;
     height: max(root.desktop-menu ? root.launcher-size : 28px, status.preferred-height);
     vertical-stretch: 0;
+    private property <bool> menu-open: menu.is-open;
     changed desktop-menu => { if !root.desktop-menu { menu.close(); } }
+    changed menu-open => {
+        if !root.menu-open && (root.search != "" ||
+            (root.data.confirmation && root.data.confirm-operation == ActivityOperation.clear-logs)) {
+            root.search = "";
+            root.search-edited("");
+        }
+    }
 
     status := FlexboxLayout {
         flex-direction: root.rtl ? row-reverse : row;
@@ -1270,43 +1278,28 @@ export component ActivityLogDock inherits Rectangle {
             }
         }
     }
-    launcher := Action {
+    launcher := DesktopDockAction {
         visible: root.desktop-menu;
         enabled: root.desktop-menu;
-        x: root.rtl ? 0px : root.width - self.width;
-        y: (root.height - self.height) / 2;
-        width: root.launcher-size;
+        rtl: root.rtl;
+        dock-width: root.width;
+        dock-height: root.height;
         height: root.launcher-size;
-        border-radius: self.width / 2;
         ink: root.ink;
-        background: root.ink.material-card;
-        border-color: self.has-keyboard-focus ? root.ink.flow : root.ink.card-surface-edge;
-        drop-shadow-offset-y: 2px;
-        drop-shadow-blur: 4px;
-        drop-shadow-color: root.ink.desktop-card-shadow;
         accessible-id: "polaris.logs.actions";
         accessible-label: menu.is-open ? root.close-label : root.open-label;
-        accessible-expanded: menu.is-open;
+        expanded: menu.is-open;
         activated => {
             if menu.is-open { menu.close(); }
             else { menu.show(); }
-        }
-        Image {
-            width: 18px;
-            height: 18px;
-            colorize: root.ink.fg;
-            source: menu.is-open ? @image-url("../design-system/mobile-glyphs/back-rtl.svg") :
-                @image-url("../design-system/mobile-glyphs/more.svg");
-            transform-rotation: menu.is-open ? 90deg : 0deg;
-            accessible-role: none;
         }
     }
     menu := PopupWindow {
         close-policy: close-on-click-outside;
         width: min(root.width, 282px * root.text-scale);
         height: max(0px, min(menu-content.preferred-height + 2px, root.absolute-position.y - 2 * SharedDesign.sp-2));
-        x: root.rtl ? 0px : root.width - self.width;
-        y: -self.height - SharedDesign.sp-2;
+        x: root.rtl ? launcher.x : launcher.x + launcher.width - self.width;
+        y: launcher.y - self.height - SharedDesign.sp-2;
         SurfaceCard {
             ink: root.ink;
             home-card-style: desktop;
@@ -1369,6 +1362,8 @@ export component ActivityLogDock inherits Rectangle {
                             text-scale: root.text-scale;
                             ink: root.ink;
                             operation-requested(operation) => {
+                                // Copy the filtered view before dismissal resets its query.
+                                root.operation-requested(operation);
                                 if operation == ActivityOperation.copy-logs ||
                                     operation == ActivityOperation.export-logs ||
                                     operation == ActivityOperation.export-diagnostic ||
@@ -1376,7 +1371,6 @@ export component ActivityLogDock inherits Rectangle {
                                     menu.close();
                                     launcher.focus();
                                 }
-                                root.operation-requested(operation);
                             }
                         }
                         if root.show-pagination && root.show-pagination-controls && root.data.pages > 1: VerticalLayout {
@@ -1683,8 +1677,11 @@ export component ConnectionRankings inherits Flickable {
                     ink: root.ink; text-scale: root.text-scale;
                 }
             }
-            if !root.mobile: HorizontalLayout {
+            if !root.mobile: FlexboxLayout {
                 height: (desktop-empty && !hosts ? 29px : 32px) * root.text-scale;
+                flex-wrap: no-wrap;
+                alignment: space-between;
+                cross-axis-alignment: center;
                 spacing: SharedDesign.sp-2;
                 if root.rtl && index == 0: RankingLimit {
                     data: root.data;
@@ -1702,7 +1699,7 @@ export component ConnectionRankings inherits Flickable {
                 }
                 Text {
                     text: index == 0 ? root.data.hosts-title : root.data.outbounds-title;
-                    horizontal-stretch: 1;
+                    min-width: 0px;
                     wrap: root.desktop-layout ? no-wrap : word-wrap;
                     overflow: root.desktop-layout ? elide : clip;
                     color: root.ink.fg;

@@ -641,7 +641,11 @@ fn duplicate_rule_value(source: &Value, suffix: &str) -> Result<Value, &'static 
     Ok(Value::Object(copy))
 }
 
-pub(crate) async fn delete_rule(owner: &AppRuntime, identity: RoutingRuleIdentity) -> WriteResult {
+pub(crate) async fn delete_rule(
+    owner: &AppRuntime,
+    identity: RoutingRuleIdentity,
+    staged_revision: u64,
+) -> WriteResult {
     let id = identity.id.clone();
     let plane = plane(identity.section)?;
     let (mut config, revision) = owner.config().published_config().ok_or(CONFLICT)?;
@@ -651,7 +655,7 @@ pub(crate) async fn delete_rule(owner: &AppRuntime, identity: RoutingRuleIdentit
     if !contains_rule(&config, plane, &id) {
         let staged =
             overlay_runtime_staged_settings(owner, &mut config).map_err(staged_write_error)?;
-        if !contains_rule(&config, plane, &id) {
+        if staged.revision != staged_revision || !contains_rule(&config, plane, &id) {
             return Err(CONFLICT);
         }
         let collection = if plane == "route" {
@@ -673,7 +677,13 @@ pub(crate) async fn delete_rule(owner: &AppRuntime, identity: RoutingRuleIdentit
         .map_err(staged_write_error)?;
         return Ok(WriteReceipt::Reverted);
     }
-    write(owner, identity, RuntimeRuleChange::Delete { id }, None).await
+    write(
+        owner,
+        identity,
+        RuntimeRuleChange::Delete { id },
+        Some(staged_revision),
+    )
+    .await
 }
 
 fn contains_rule(config: &Value, plane: &str, id: &str) -> bool {
@@ -1701,7 +1711,11 @@ mod tests {
                     saved_version: config_version(&saved),
                 };
                 assert!(matches!(
-                    delete_rule(&owner, anchor).await,
+                    delete_rule(&owner, anchor.clone(), staged.revision.wrapping_add(1)).await,
+                    Err(CONFLICT)
+                ));
+                assert!(matches!(
+                    delete_rule(&owner, anchor, staged.revision).await,
                     Ok(WriteReceipt::Reverted)
                 ));
                 effective = saved.clone();

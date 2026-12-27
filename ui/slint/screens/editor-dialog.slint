@@ -158,8 +158,8 @@ export component MobileInfo inherits Action {
     in property <string> close-label;
     in property <bool> blur-sheet;
     in property <bool> rtl;
-    width: 44px;
-    height: self.width;
+    width: root.label == "" ? 44px : self.label-preferred-width;
+    height: 44px;
     border-width: self.has-keyboard-focus ? 1px : 0px;
     background: explanation.is-open ? root.ink.flow-weak : transparent;
     accessible-label: root.title;
@@ -172,6 +172,7 @@ export component MobileInfo inherits Action {
         explanation.show();
     }
     glyph := Image {
+        visible: root.label == "";
         source: @image-url("../design-system/mobile-glyphs/about.svg");
         x: root.rtl ? root.width - self.width - root.icon-inset : root.icon-inset;
         width: 18px; height: self.width;

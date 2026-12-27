@@ -7,7 +7,8 @@ use polaris_config_engine::user_config::{
     auto_select::{pin_from, AutoSelectPin},
     builtin_geo_rulesets::builtin_geo_rulesets,
     network_profile::{is_valid_wifi_ssid, NetworkProfile},
-    rule::{Rule, RuleAction, RuleDnsAnswerMode, RuleDnsResolver},
+    rule::{Rule, RuleAction, RuleCondition, RuleDnsAnswerMode, RuleDnsResolver},
+    rule_conditions,
 };
 use polaris_helper_proto::Platform;
 use polaris_slint_desktop_surface::{
@@ -28,8 +29,8 @@ use crate::{
         },
         rules::{
             apply_prepared_resource_removal, configured_rules_in_order,
-            inspect_resources_for_config, refresh_resource_for_runtime, rule_toggle_state,
-            toggle_rule_in_candidate, RuleResourceListItem,
+            inspect_resources_for_config, referenced_resource_check, refresh_resource_for_runtime,
+            rule_toggle_state, toggle_rule_in_candidate, RuleResourceListItem,
         },
     },
     i18n::{runtime_lang, Lang},
@@ -255,7 +256,7 @@ pub(crate) fn publish(
     #[cfg(desktop)]
     editor::refresh_process_note(ui, process_limited, lang);
     entity::publish_dns_defaults(ui, display, owner);
-    let mut pages = project(display, &Copy::read(ui, lang), lang);
+    let mut pages = project(&saved, effective.as_ref(), &Copy::read(ui, lang), lang);
     pages.saved_revision = revision.to_string().into();
     pages.saved_version = config_version(&saved).into();
     pages.staged_revision = staged_revision.to_string().into();
@@ -375,12 +376,22 @@ fn name_by_id<'a>(config: &'a Value, collection: &str, id: &str) -> Option<&'a s
         .as_str()
 }
 
+fn rule_enabled(rule: &Rule, dns: bool) -> bool {
+    rule.enabled
+        && if dns {
+            rule.dns_effect().is_some()
+        } else {
+            rule.route_action().is_some()
+        }
+}
+
 fn rules(
     config: &Value,
     sources: &[&Value],
     dns: bool,
     copy: &Copy,
     lang: Lang,
+    needs_resources: &mut bool,
 ) -> Option<Vec<PageRow>> {
     let plane = if dns { "dns" } else { "route" };
     let auto_enabled = polaris_store::auto_select::enabled(config);
@@ -396,12 +407,12 @@ fn rules(
         .map(|source| {
             let rule: Rule = serde_json::from_value(source.clone()).ok()?;
             let toggle_state = rule_toggle_state(&rule, plane);
-            let enabled = rule.enabled
-                && if dns {
-                    rule.dns_effect().is_some()
-                } else {
-                    rule.route_action().is_some()
-                };
+            let enabled = rule_enabled(&rule, dns);
+            if enabled && !*needs_resources {
+                *needs_resources = rule_conditions(&rule)
+                    .iter()
+                    .any(|c| c.depends_on_rule_set_files());
+            }
             let conditions = if let Some(conditions) = &rule.conditions {
                 conditions
                     .iter()
@@ -550,18 +561,45 @@ fn traffic_rule_destination(
     super::words(lang, "rules", "targetDefaultProxy").to_owned()
 }
 
-fn rows(
-    config: &Value,
+// Scene and DNS collections are staged together. A newly staged row has
+// no saved identity for a single-row toggle or deletion.
+fn entity_rows(
+    saved: &Value,
+    effective: Option<&Value>,
     key: &str,
+    lang: Lang,
     project: impl Fn(&Value) -> Option<PageRow>,
 ) -> Option<Vec<PageRow>> {
-    match config.get(key) {
-        None => Some(Vec::new()),
-        Some(value) => value.as_array()?.iter().map(project).collect(),
-    }
+    let Some(items) = effective.unwrap_or(saved).get(key) else {
+        return Some(Vec::new());
+    };
+    let ids = effective.map(|_| {
+        saved[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| row["id"].as_str())
+            .collect::<std::collections::HashSet<_>>()
+    });
+    items
+        .as_array()?
+        .iter()
+        .map(|item| {
+            let mut row = project(item)?;
+            if ids
+                .as_ref()
+                .is_some_and(|ids| !ids.contains(row.id.as_str()))
+            {
+                row.action = SharedString::default();
+                row.value = super::words(lang, "home", "stagedOnlyBadge").into();
+            }
+            Some(row)
+        })
+        .collect()
 }
 
-fn project(config: &Value, copy: &Copy, lang: Lang) -> RoutingPages {
+fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) -> RoutingPages {
+    let config = effective.unwrap_or(saved);
     let traffic = configured_rules_in_order(config, "route");
     let dns = configured_rules_in_order(config, "dns");
     let labels = &super::locale_catalog(lang)["rules"];
@@ -573,7 +611,7 @@ fn project(config: &Value, copy: &Copy, lang: Lang) -> RoutingPages {
             }
         }
     }
-    let networks = rows(config, NETWORK_PROFILES, |network| {
+    let networks = entity_rows(saved, effective, NETWORK_PROFILES, lang, |network| {
         let network: NetworkProfile = serde_json::from_value(network.clone()).ok()?;
         let ssids = network
             .criteria
@@ -607,7 +645,7 @@ fn project(config: &Value, copy: &Copy, lang: Lang) -> RoutingPages {
     let dns_settings = &super::locale_catalog(lang)["settings"]["dns"];
     let dns_references = entity::dns_reference_index(config);
     let dns_entities = |key: &str, server: bool| {
-        rows(config, key, |row| {
+        entity_rows(saved, effective, key, lang, |row| {
             let id = row["id"].as_str()?;
             let name = if server {
                 entity::dns_server_name(config, id, lang)
@@ -684,13 +722,16 @@ fn project(config: &Value, copy: &Copy, lang: Lang) -> RoutingPages {
             })
         })
     };
+    let mut needs_resources = false;
     RoutingPages {
         traffic: page(
-            traffic.and_then(|sources| rules(config, &sources, false, copy, lang)),
+            traffic.and_then(|sources| {
+                rules(config, &sources, false, copy, lang, &mut needs_resources)
+            }),
             &copy.no_rules,
         ),
         dns: page(
-            dns.and_then(|sources| rules(config, &sources, true, copy, lang)),
+            dns.and_then(|sources| rules(config, &sources, true, copy, lang, &mut needs_resources)),
             &copy.no_rules,
         ),
         dns_servers: page(
@@ -702,6 +743,9 @@ fn project(config: &Value, copy: &Copy, lang: Lang) -> RoutingPages {
             &entity::text(&labels["dnsWorkspace"]["groupsEmpty"]).into(),
         ),
         networks: page(networks, &copy.no_networks),
+        rules_need_resources: needs_resources,
+        missing_resource_tip: super::words(lang, "rules", "resourceMissingTip").into(),
+        open_resources_label: super::words(lang, "appAdd", "gotoResources").into(),
         // Count configured rows for the tab without opening every rule file.
         resource_count: (builtin_geo_rulesets().len()
             + config["ruleResources"].as_array().map_or(0, Vec::len))
@@ -905,25 +949,69 @@ fn toggle_network(
     Ok(())
 }
 
-/// Run this bounded, local resource read on the existing host worker. The
-/// regular resource owner supplies file usability and reference counts.
+fn missing_resource_rows(
+    config: &Value,
+    plane: &str,
+    available: &mut impl FnMut(&RuleCondition, bool) -> bool,
+) -> Vec<String> {
+    let dns = plane == "dns";
+    configured_rules_in_order(config, plane)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|source| {
+            let Ok(rule) = Rule::deserialize(source) else {
+                return String::new();
+            };
+            if rule_enabled(&rule, dns)
+                && rule_conditions(&rule)
+                    .iter()
+                    .any(|condition| !available(condition, dns))
+            {
+                rule.id
+            } else {
+                String::new()
+            }
+        })
+        .collect()
+}
+
+/// Run the dependency read and any resource library inspection on the existing worker.
 pub(crate) struct ResourceReceipt {
     revision: u64,
     version: String,
     staged_revision: u64,
-    items: Option<Vec<RuleResourceListItem>>,
+    missing_traffic: Vec<String>,
+    missing_dns: Vec<String>,
+    // Outer None leaves the library model alone. Inner None is a failed library read.
+    library: Option<Option<Vec<RuleResourceListItem>>>,
 }
 
 pub(crate) fn read_resources(owner: &AppRuntime) -> Option<ResourceReceipt> {
+    read_resource_state(owner, true)
+}
+
+pub(crate) fn read_resource_warnings(owner: &AppRuntime) -> Option<ResourceReceipt> {
+    read_resource_state(owner, false)
+}
+
+fn read_resource_state(owner: &AppRuntime, library: bool) -> Option<ResourceReceipt> {
     let (mut config, revision) = owner.config().published_config()?;
     let version = config_version(&config);
     let staged = overlay_runtime_staged_settings(owner, &mut config).ok()?;
-    let items = inspect_resources_for_config(owner, config);
+    let (missing_traffic, missing_dns) = referenced_resource_check(owner.config().dir(), &config)
+        .map_or_else(Default::default, |mut available| {
+            (
+                missing_resource_rows(&config, "route", &mut available),
+                missing_resource_rows(&config, "dns", &mut available),
+            )
+        });
     Some(ResourceReceipt {
         revision,
         version,
         staged_revision: staged.revision,
-        items,
+        missing_traffic,
+        missing_dns,
+        library: library.then(|| inspect_resources_for_config(owner, config)),
     })
 }
 
@@ -952,21 +1040,22 @@ pub(crate) fn publish_resources(
         let Ok(effective) = effective_routing(owner, &config) else {
             return false;
         };
-        current = project(
-            effective.as_ref().unwrap_or(&config),
-            &Copy::read(ui, lang),
-            lang,
-        );
+        current = project(&config, effective.as_ref(), &Copy::read(ui, lang), lang);
         current.saved_revision = revision.to_string().into();
         current.saved_version = receipt.version.as_str().into();
         current.staged_revision = receipt.staged_revision.to_string().into();
     }
-    let t = |key| ui.invoke_routing_text(key);
-    let builtin = t(RoutingText::ResourceBuiltin);
-    let external = t(RoutingText::ResourceExternal);
-    let reference_count = t(RoutingText::ResourceReferences);
-    current.resources = match receipt.items {
-        Some(mut items) => {
+    let warning_model = |ids: Vec<String>| {
+        ModelRc::new(VecModel::from(
+            ids.into_iter().map(SharedString::from).collect::<Vec<_>>(),
+        ))
+    };
+    current.resources = match receipt.library {
+        Some(Some(mut items)) => {
+            let t = |key| ui.invoke_routing_text(key);
+            let builtin = t(RoutingText::ResourceBuiltin);
+            let external = t(RoutingText::ResourceExternal);
+            let reference_count = t(RoutingText::ResourceReferences);
             let mobile = ui.get_viewport().mobile;
             if !mobile {
                 items.sort_by_cached_key(|item| item.resource.name.to_lowercase());
@@ -1053,10 +1142,14 @@ pub(crate) fn publish_resources(
                 all: rows(None),
                 builtin: rows(Some(true)),
                 external: rows(Some(false)),
+                ..Default::default()
             }
         }
-        None => RoutingResourcePage::default(),
+        Some(None) => RoutingResourcePage::default(),
+        None => current.resources,
     };
+    current.resources.missing_traffic = warning_model(receipt.missing_traffic);
+    current.resources.missing_dns = warning_model(receipt.missing_dns);
     if owner.config().saved_revision() != revision
         || owner.config().staged_settings_revision() != Some(receipt.staged_revision)
     {
@@ -1118,6 +1211,30 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn only_enabled_rules_with_a_missing_dependency_get_a_warning() {
+        let config = json!({
+            "trafficRules": [
+                {"id":"one","enabled":true,"action":"direct","type":"geosite","values":["CN"],
+                 "conditions":[{"type":"geosite","values":["CN"]},{"type":"ruleSet","values":["res:removed"]}]},
+                {"id":"off","enabled":false,"action":"proxy","type":"ruleSet","values":["res:removed"]},
+                {"id":"two","enabled":true,"action":"proxy","type":"geoip","values":["US"]}
+            ],
+            "dnsRules":[{"id":"dns","enabled":true,"action":"proxy","type":"ruleSet","values":["res:removed"],
+                "effects":{"dns":{"action":{"type":"server","serverId":"east"}}}}]
+        });
+        let mut available =
+            |condition: &RuleCondition, _| condition.resource_ids().all(|id| id != "removed");
+        assert_eq!(
+            missing_resource_rows(&config, "route", &mut available),
+            ["one", "", ""]
+        );
+        assert_eq!(
+            missing_resource_rows(&config, "dns", &mut available),
+            ["dns"]
+        );
+    }
+
+    #[test]
     fn routing_pages_show_saved_targets_and_references() {
         let mut config = json!({
             "autoSelectEnabled": true,
@@ -1161,9 +1278,10 @@ mod tests {
             proxy: "Proxy".into(),
             block: "Block".into(),
         };
-        let pages = project(&config, &copy, Lang::EnUS);
+        let pages = project(&config, None, &copy, Lang::EnUS);
         assert_eq!(pages.resource_count as usize, builtin_geo_rulesets().len());
         assert_eq!(pages.resources.status, PageStatus::Loading);
+        assert!(!pages.rules_need_resources);
         let node = pages.traffic.rows.row_data(0).unwrap();
         assert!(node.detail.contains("Node East"));
         let auto = pages.traffic.rows.row_data(1).unwrap();
@@ -1187,13 +1305,32 @@ mod tests {
         let scene = pages.networks.rows.row_data(0).unwrap();
         assert!(scene.detail.contains("Used by 1 traffic and 2 DNS rules"));
 
+        let saved = serde_json::json!({"dnsServers": [{"id": "east"}]});
+        let pending = project(&saved, Some(&config), &copy, Lang::EnUS);
+        for row in [
+            pending.networks.rows.row_data(0).unwrap(),
+            pending.dns_servers.rows.row_data(0).unwrap(),
+            pending.dns_groups.rows.row_data(0).unwrap(),
+        ] {
+            assert!(row.action.is_empty());
+            assert_eq!(row.value, "Unsaved");
+        }
+        assert_eq!(
+            pending.dns_servers.rows.row_data(1).unwrap().action,
+            "Toggle"
+        );
+
+        config["dnsRules"][0]["type"] = json!("ruleSet");
+        config["dnsRules"][0]["values"] = json!(["res:local"]);
+        assert!(project(&config, None, &copy, Lang::EnUS).rules_need_resources);
+
         config["autoSelectEnabled"] = json!(false);
         config["ruleResources"] = json!([{"id": "custom"}]);
         config["autoSelectPins"] = json!([
             {"target": {"scope": "subscription", "subscriptionId": "sub-east"},
              "serverId": "node-east"}
         ]);
-        let pages = project(&config, &copy, Lang::EnUS);
+        let pages = project(&config, None, &copy, Lang::EnUS);
         assert_eq!(
             pages.resource_count as usize,
             builtin_geo_rulesets().len() + 1

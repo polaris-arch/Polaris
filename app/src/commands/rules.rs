@@ -26,8 +26,8 @@ pub(crate) use resources::{
     apply_prepared_resource_removal, cancel_inflight as cancel_rule_resource_refresh,
     import_resource_for_runtime, import_resources_for_runtime, inspect_resources_for_config,
     list_resources_for_config, native_resource_choices, native_resource_references,
-    prepare_registered_resource_delete, read_cached_catalog, refresh_resource_for_runtime,
-    refresh_resources_for_runtime, RuleResourceListItem,
+    prepare_registered_resource_delete, read_cached_catalog, referenced_resource_check,
+    refresh_resource_for_runtime, refresh_resources_for_runtime, RuleResourceListItem,
 };
 pub(crate) use resources::{
     cached_catalog_fetched_at, refresh_catalog, remove_builtin_rule_resource_files,

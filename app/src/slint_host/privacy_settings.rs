@@ -109,6 +109,10 @@ impl PrivacySettings {
         if self.pending {
             return None;
         }
+        if action == Action::PrivacyRetry && self.needs_retry() {
+            self.failure = None;
+            return Some(Operation::Read);
+        }
         let (enabled, has_password) = (self.snapshot.enabled?, self.snapshot.has_password?);
         let operation = match action {
             Action::PrivacyToggle if desired != enabled => {
@@ -181,8 +185,22 @@ impl PrivacySettings {
         Some(operation)
     }
 
+    fn needs_retry(&self) -> bool {
+        self.observed && (self.snapshot.enabled.is_none() || self.snapshot.has_password.is_none())
+    }
+
     pub(crate) fn rows(self, lang: Lang) -> Vec<MobileSettingRow> {
         let copy = |key| general(lang, key);
+        if self.needs_retry() {
+            return vec![MobileSettingRow {
+                action: Action::PrivacyRetry,
+                title: copy("autoPrivacyMode").into(),
+                control: super::words(lang, "common", "retry").into(),
+                enabled: !self.pending,
+                error: self.error(lang, Action::PrivacyToggle).into(),
+                ..Default::default()
+            }];
+        }
         let mut rows = vec![MobileSettingRow {
             action: Action::PrivacyToggle,
             title: copy("autoPrivacyMode").into(),
@@ -277,10 +295,7 @@ impl PrivacySettings {
             Some(Failure::AuthFailed) => privacy["unlockFailed"].as_str(),
             Some(Failure::Rejected) => fallback,
             Some(Failure::Canceled) => None,
-            None if action == Action::PrivacyToggle
-                && self.observed
-                && (self.snapshot.enabled.is_none() || self.snapshot.has_password.is_none()) =>
-            {
+            None if action == Action::PrivacyToggle && self.needs_retry() => {
                 labels["mobileSettings"]["general"]["privacyPasswordReadFailed"].as_str()
             }
             None => None,
@@ -438,4 +453,39 @@ fn general(lang: Lang, key: &str) -> &'static str {
     locale_catalog(lang)["settings"]["general"][key]
         .as_str()
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_privacy_read_retries_in_place_without_requesting_a_toggle() {
+        let mut settings = PrivacySettings::default();
+        assert!(!settings.rows(Lang::EnUS)[0].enabled);
+        settings.observed = true;
+        settings.snapshot.enabled = Some(true);
+        let row = &settings.rows(Lang::EnUS)[0];
+        assert!(row.action == Action::PrivacyRetry && row.enabled && !row.switch);
+        assert!(!row.control.is_empty() && !row.error.is_empty());
+        assert!(matches!(
+            settings.request(row.action, false, "", ""),
+            Some(Operation::Read)
+        ));
+        settings.pending = true;
+        assert!(settings.request(row.action, false, "", "").is_none());
+        Receipt {
+            snapshot: Snapshot {
+                enabled: Some(true),
+                has_password: Some(true),
+                system: false,
+            },
+            failure: None,
+        }
+        .publish(&mut settings);
+        let restored = &settings.rows(Lang::EnUS)[0];
+        assert!(restored.switch && restored.enabled && restored.checked);
+        assert!(restored.error.is_empty());
+        assert!(settings.request(row.action, false, "", "").is_none());
+    }
 }

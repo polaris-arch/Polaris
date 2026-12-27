@@ -20,9 +20,11 @@ pub(crate) use ipinfo::{
     mark_native_ipinfo_proxy_blocked, schedule_native_ipinfo_refresh, NativeIpinfoEvent,
     NativeIpinfoPublisher,
 };
-pub(crate) use ipinfo::{peek_home_proxy_ip, HomeProxyIp};
 #[cfg(desktop)]
-pub(crate) use ipinfo::{peek_native_exit_ip, schedule_native_network_recovery_refresh};
+pub(crate) use ipinfo::{
+    peek_desktop_direct_exit, peek_native_exit_ip, schedule_native_network_recovery_refresh,
+};
+pub(crate) use ipinfo::{peek_home_proxy_ip, HomeProxyIp};
 pub(crate) use logs::{
     clear_runtime_logs, finish_activity_log_export, prepare_activity_log_export,
     ActivityLogExportKind,

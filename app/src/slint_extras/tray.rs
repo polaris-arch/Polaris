@@ -1289,7 +1289,7 @@ impl TrayHost {
         let host = self.clone();
         drop(self.executor.spawn(async move {
             use crate::tray::TrayUpdateCheckReceipt;
-            let result = host.popup.check_for_update().await;
+            let result = host.popup.check_for_update(None).await;
             if from_system_menu {
                 if let Some(runtime) = host.runtime.upgrade() {
                     let lang = i18n::runtime_lang(Some(&runtime));
@@ -1750,16 +1750,8 @@ fn frame(
         ),
         block,
     ];
-    let auto_intent = runtime
-        .config()
-        .with_current(|config| {
-            polaris_store::auto_select::enabled(config)
-                .then(|| polaris_store::auto_select::target(config))
-        })
-        .ok()
-        .flatten();
     let auto_group = |target: AutoSelectTarget| {
-        let selected = auto_intent.as_ref()?;
+        let selected = &source.auto.selected;
         let actual = observations
             .filter(|_| status.running)
             .and_then(|report| {
@@ -1781,16 +1773,14 @@ fn frame(
         Some(TrayRow {
             detail: detail.into(),
             auto: true,
-            ..row(
-                words(lang, "autoSelect", "auto").into(),
-                action,
-                true,
-                same_scope,
-            )
+            ..row(source.auto.label(lang, &target), action, true, same_scope)
         })
     };
-    if has_real_nodes {
+    if !source.auto.groups.is_empty() {
         nodes.extend(auto_group(AutoSelectTarget::Global));
+        if source.auto.manual_at_top() {
+            nodes.extend(auto_group(AutoSelectTarget::Manual));
+        }
     }
     let mut has_management_link = false;
     for group in &source.node_groups {
@@ -1824,7 +1814,9 @@ fn frame(
                 has_management_link = true;
                 nodes.push(add(key::TRAY_MANAGE_IN_MAIN, "tray_manage_nodes", true));
             }
-            nodes.extend(auto_group(target));
+            if source.auto.groups.contains(&target) {
+                nodes.extend(auto_group(target));
+            }
             nodes.extend(
                 group
                     .nodes
@@ -1833,7 +1825,7 @@ fn frame(
             );
         }
     }
-    if auto_intent.is_some() && status.running {
+    if !source.auto.groups.is_empty() && status.running {
         nodes.push(TrayRow {
             auto: true,
             ..row(

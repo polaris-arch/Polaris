@@ -40,7 +40,7 @@ pub struct LogRecord {
     pub seq: u64,
     /// Unix epoch 毫秒（与落盘行同源）。
     pub ts_ms: u128,
-    /// 级别标签（`error`/`warn`/`info`/`debug`/`trace`）。
+    /// 级别标签（`fatal`/`error`/`warn`/`info`/`debug`/`trace`）。
     pub level: &'static str,
     /// 来源 target（渲染端 `LogEntry.source`）。
     pub target: String,
@@ -104,8 +104,9 @@ pub const SPEEDTEST_CORE_TARGET: &str = "speedtest-core";
 const SPEEDTEST_CORE_RING_FLOOR: Level = Level::Warn;
 
 /// `log::Level` → 稳定小写标签（渲染端 `LogLevel` 词汇；`trace` 的 `debug` 归并由 `misc.rs` 做）。
-fn level_tag(l: Level) -> &'static str {
+fn level_tag(l: Level, core_fatal: bool) -> &'static str {
     match l {
+        Level::Error if core_fatal => "fatal",
         Level::Error => "error",
         Level::Warn => "warn",
         Level::Info => "info",
@@ -260,7 +261,7 @@ fn truncate_ui_message(message: String) -> String {
 /// 准入判据 [`ring_admits`] 放在**这里**而不是调用点，与 [`ui_source`] 同一口径：判据落在闭合的
 /// 位置，将来无论谁从哪里往环里写都绕不过它；放在调用点就要靠每个新调用点自觉，漏一处又是一轮
 /// 被冲干净的环。被挡下的行不取 seq —— 号是环内游标，没进环就不该占号。
-fn push_ring(ts_ms: u128, level: Level, target: &str, message: String) {
+fn push_ring(ts_ms: u128, level: Level, target: &str, message: String, core_fatal: bool) {
     if !ring_admits(target, level, log::max_level()) {
         return;
     }
@@ -276,7 +277,7 @@ fn push_ring(ts_ms: u128, level: Level, target: &str, message: String) {
             LogRecord {
                 seq,
                 ts_ms,
-                level: level_tag(level),
+                level: level_tag(level, core_fatal),
                 target: ui_source(target).to_string(),
                 message: truncate_ui_message(message),
             },
@@ -346,7 +347,23 @@ impl log::Log for PolarisLogger {
     }
 
     fn log(&self, record: &Record<'_>) {
-        if !self.enabled(record.metadata()) {
+        self.write(record, false);
+    }
+
+    fn flush(&self) {
+        for slot in [&self.app_file, &self.core_file] {
+            if let Ok(mut guard) = slot.lock() {
+                if let Some(state) = guard.as_mut() {
+                    let _ = state.flush();
+                }
+            }
+        }
+    }
+}
+
+impl PolarisLogger {
+    fn write(&self, record: &Record<'_>, core_fatal: bool) {
+        if !log::Log::enabled(self, record.metadata()) {
             return;
         }
         let ts = SystemTime::now()
@@ -378,17 +395,25 @@ impl log::Log for PolarisLogger {
             }
         }
         // The native Logs page and dashboard read this bounded ring.
-        push_ring(ts, record.level(), record.target(), message);
+        push_ring(ts, record.level(), record.target(), message, core_fatal);
     }
+}
 
-    fn flush(&self) {
-        for slot in [&self.app_file, &self.core_file] {
-            if let Ok(mut guard) = slot.lock() {
-                if let Some(state) = guard.as_mut() {
-                    let _ = state.flush();
-                }
-            }
-        }
+/// The Core's explicit FATAL level is retained in the UI ring. The shared
+/// sink still writes it at Error, preserving the file and stderr format.
+pub(crate) fn core_fatal(target: &str, message: &str) {
+    if Level::Error > log::STATIC_MAX_LEVEL {
+        return;
+    }
+    if let Some(logger) = LOGGER.get() {
+        logger.write(
+            &Record::builder()
+                .target(target)
+                .level(Level::Error)
+                .args(format_args!("{message}"))
+                .build(),
+            true,
+        );
     }
 }
 

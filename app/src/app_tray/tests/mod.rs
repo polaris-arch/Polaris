@@ -256,6 +256,7 @@ fn native_tray_model_projects_the_same_fields_in_the_same_owner_read_order() {
                 mode: Some("global".to_string()),
                 mode_type: Some("system".to_string()),
                 selected_server_id: Some("fixture".to_string()),
+                auto: Default::default(),
                 node_groups: groups.clone(),
             }
         },
@@ -277,6 +278,7 @@ fn native_tray_model_projects_the_same_fields_in_the_same_owner_read_order() {
             mode: "global".to_string(),
             mode_type: "system".to_string(),
             selected_server_id: Some("fixture".to_string()),
+            auto: Default::default(),
             node_groups: groups,
             lang,
         }
@@ -494,6 +496,7 @@ fn native_tray_presenter_preserves_actions_and_authoritative_checks() {
         mode: "smart".into(),
         mode_type: "systemProxy".into(),
         selected_server_id: Some("test-node".into()),
+        auto: Default::default(),
         node_groups: vec![TrayMenuGroup {
             total: 1,
             label: TrayMenuGroupLabel::Subscription {
@@ -604,6 +607,63 @@ fn native_tray_presenter_preserves_actions_and_authoritative_checks() {
             &MenuAction::Takeover("manual"),
         ]
     );
+}
+
+#[test]
+fn auto_choices_follow_exit_membership_across_home_and_tray() {
+    use crate::slint_host::catalog::SlintSavedNodes;
+    use polaris_config_engine::user_config::auto_select::{eligible_members, AutoSelectTarget::*};
+
+    let mut config = serde_json::json!({
+        "autoSelectEnabled": true,
+        "subscriptions": [{"id":"sub", "name":"Feed"}],
+        "servers": [
+            {"id":"local","name":"Local only","protocol":"tailscale"},
+            {"id":"lan","name":"LAN","protocol":"wireguard","wireguardSettings":{"allowInternet":false}}
+        ]
+    });
+    let compare = |value: &serde_json::Value| {
+        let saved = SlintSavedNodes::project(value).unwrap();
+        let tray =
+            tray_menu_config_projection(value, &ProxyStatus::default(), NodeSort::Name, |_| None);
+        assert_eq!(tray.auto, saved.auto);
+        let typed = serde_json::from_value(value.clone()).unwrap();
+        for scope in [
+            Global,
+            Manual,
+            Mesh,
+            Subscription {
+                subscription_id: "sub".into(),
+            },
+        ] {
+            let offered = if scope == Global {
+                !saved.auto.groups.is_empty()
+            } else {
+                saved.auto.groups.contains(&scope)
+            };
+            assert_eq!(
+                offered,
+                saved.auto.enabled && !eligible_members(&typed, &scope).is_empty(),
+                "{scope:?}"
+            );
+        }
+        saved
+    };
+    assert!(compare(&config).auto.groups.is_empty());
+    config["servers"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id":"vpn","name":"VPN","protocol":"openconnect","subscriptionId":"sub"
+        }));
+    assert!(!compare(&config).auto.manual_at_top());
+    config["subscriptions"] = serde_json::json!([]);
+    let saved = compare(&config);
+    assert!(saved.nodes[2].endpoint && saved.auto.manual_at_top());
+    config["servers"][2]["meshRoutes"] = serde_json::json!(["192.0.2.0/24"]);
+    assert!(compare(&config).auto.groups.contains(&Mesh));
+    config["autoSelectEnabled"] = false.into();
+    assert!(compare(&config).auto.groups.is_empty());
 }
 
 #[test]

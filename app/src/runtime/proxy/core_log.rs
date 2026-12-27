@@ -165,7 +165,7 @@ impl ProxyRuntime {
                         if me.gate.generation() != my_gen {
                             continue; // 交给循环顶的守卫统一退场（含闸门复位）
                         }
-                        // 流已活 → stderr 转发腿让位（它继续跑 FATAL 分类，只是不再转发）。
+                        // 流接管普通日志。stderr 继续做真因分类，FATAL 转发遵循本代运行策略。
                         if let Some(h) = &pipe_handoff {
                             h.store(true, Ordering::SeqCst);
                         }
@@ -199,12 +199,12 @@ impl ProxyRuntime {
                         let floor = core_log_privacy_floor(me.privacy_mode_active());
                         let max = log::max_level();
                         for m in &frame.messages {
-                            let level = core_log_level(m.level);
+                            let (level, fatal) = core_log_level(m.level);
                             if !core_log_admits(level, floor, max) {
                                 filtered += 1;
                                 continue;
                             }
-                            forwarded += u64::from(forward_core_log_line(level, &m.message));
+                            forwarded += u64::from(forward_core_log_line(level, fatal, &m.message));
                         }
                     }
                     // ReconnectingStream 正常永不返 None（断开即重连）；真返 None = 内部终止 → 退场。
@@ -263,14 +263,14 @@ impl ProxyRuntime {
                             let floor = core_log_privacy_floor(me.privacy_mode_active());
                             let max = log::max_level();
                             for m in &frame.messages {
-                                let level = core_log_level(m.level);
+                                let (level, fatal) = core_log_level(m.level);
                                 if core_log_admits(level, floor, max) {
                                     // A history frame can contain many lines.
                                     // Keep the log sink outside the NE owner locks.
                                     if !proof.is_current(&me) {
                                         break;
                                     }
-                                    forward_core_log_line(level, &m.message);
+                                    forward_core_log_line(level, fatal, &m.message);
                                 }
                             }
                         }
@@ -360,20 +360,44 @@ impl ProxyRuntime {
     }
 }
 
-fn forward_core_log_line(level: log::Level, message: &str) -> bool {
+fn forward_core_log_line(level: log::Level, fatal: bool, message: &str) -> bool {
     let text = strip_core_log_decoration(message);
     if text.is_empty() {
         return false;
     }
-    log::log!(target: crate::logging::SING_BOX_TARGET, level, "{text}");
+    if fatal {
+        crate::logging::core_fatal(crate::logging::SING_BOX_TARGET, &text);
+    } else {
+        log::log!(target: crate::logging::SING_BOX_TARGET, level, "{text}");
+    }
     true
 }
 
 /// 核 stderr 转发腿 ⇄ `SubscribeLog` 流的交接闸。
 ///
-/// `false` = 流还没活，stderr 那条腿负责把核日志喂进 sink；`true` = 流已收到首帧并接管，
-/// stderr 腿只保留 FATAL 分类、**不再转发**（否则直起腿每行会进两遍环形缓冲）。
+/// 收到首帧后置位，普通日志改由管理流转发。
 pub(crate) type CoreLogHandoff = Arc<AtomicBool>;
+
+/// A pipe must not retain its runtime or borrow a successor's log policy.
+#[derive(Clone)]
+pub(crate) struct MainLogPipe {
+    pub(super) handoff: CoreLogHandoff,
+    pub(super) owner: std::sync::Weak<ProxyRuntime>,
+    pub(super) generation: u64,
+}
+
+impl MainLogPipe {
+    pub(super) fn forwards(&self, stderr: bool, is_fatal: bool) -> bool {
+        // Core exits after writing FATAL to stderr, before notifying subscribers.
+        !self.handoff.load(Ordering::SeqCst)
+            || (stderr
+                && is_fatal
+                && self
+                    .owner
+                    .upgrade()
+                    .is_some_and(|owner| owner.core_log_relay_enabled(self.generation)))
+    }
+}
 
 /// helper 启动日志的会话边界。`identity=None` 表示起核前没有可识别的 current 文件。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -448,10 +472,8 @@ fn log_file_identity(_metadata: &std::fs::Metadata) -> Option<u128> {
 /// （`service/api/server.go`），此前的每一行——**包括 #332 那类 TUN 装地址失败的 FATAL**——
 /// 结构性地不在流里。那一段只有 stderr 这一条路。
 ///
-/// 交接由 `handoff` 表达（见 [`CoreLogHandoff`]）：流一收到首帧就置位，本腿随即停止转发但
-/// **继续跑 [`classify_core_fatal_line`]** —— 核可以在就绪之后仍以 `log.Fatal` 死掉，那条行同样
-/// 只走 stderr（包级 `std` logger 的 writer 恒是 `os.Stderr`，见调用处注释）。
-/// `handoff` 为 `None` = 本腿经 helper 起核、压根没有管道（helper 把核输出重定向进启动日志文件）。
+/// 交接后，只有本代允许的主核 stderr FATAL 可以转发，真因分类仍独立运行。
+/// 瞬态核没有管理流，传 `None`。helper 起核时由 helper 自己排空管道。
 ///
 /// 逐行转发；凭据脱敏统一由 `logging.rs::PolarisLogger` 在落盘/环形缓冲之前完成。这里不另复制一份
 /// 协议黑名单，否则 stderr 与 `SubscribeLog` 两条腿会很快漂出不同安全口径。
@@ -469,7 +491,7 @@ pub(crate) fn pipe_to_log<R>(
     stream: R,
     target: &'static str,
     fatal: Option<CoreFatalSlot>,
-    handoff: Option<CoreLogHandoff>,
+    handoff: Option<MainLogPipe>,
 ) where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
 {
@@ -481,7 +503,7 @@ pub(crate) fn pipe_to_log_with_secrets<R>(
     stream: R,
     target: &'static str,
     fatal: Option<CoreFatalSlot>,
-    handoff: Option<CoreLogHandoff>,
+    handoff: Option<MainLogPipe>,
     secrets: Vec<String>,
 ) where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
@@ -497,7 +519,7 @@ pub(crate) fn pipe_to_log_with_secrets_owned<R>(
     stream: R,
     target: &'static str,
     fatal: Option<CoreFatalSlot>,
-    handoff: Option<CoreLogHandoff>,
+    handoff: Option<MainLogPipe>,
     secrets: Vec<String>,
 ) -> tokio::task::JoinHandle<std::io::Result<()>>
 where
@@ -522,10 +544,22 @@ where
             } else {
                 singbox_line_level(&line)
             };
-            // 已交接给 SubscribeLog 流 → 不转发（分类照跑：就绪后的 log.Fatal 仍只走 stderr）。
-            // 瞬态核没有那条流，`handoff` 恒 `None` ⇒ 恒转发。
-            if !handoff.as_ref().is_some_and(|h| h.load(Ordering::SeqCst)) {
-                log::log!(target: target, level, "{line}");
+            let is_fatal = level == log::Level::Error
+                && if record.truncated {
+                    stderr_is_fatal(&String::from_utf8_lossy(&record.bytes))
+                } else {
+                    stderr_is_fatal(&line)
+                };
+            // Only the main stderr reader owns the startup cause slot.
+            if handoff
+                .as_ref()
+                .is_none_or(|pipe| pipe.forwards(fatal.is_some(), is_fatal))
+            {
+                if is_fatal {
+                    crate::logging::core_fatal(target, &line);
+                } else {
+                    log::log!(target: target, level, "{line}");
+                }
             }
             let Some(slot) = fatal.as_ref() else { continue };
             let kind = if record.truncated && secrets.is_empty() {
@@ -669,19 +703,19 @@ pub(crate) fn redact_known_process_secrets(raw: &str, secrets: &[String]) -> Str
 
 /// 核侧 `LogLevel`（七档、0=PANIC 最严重）→ 本仓 sink 的 `log::Level`（五档）。
 ///
-/// panic/fatal 无对应档，归 `Error`（本层最高档，与 [`crate::logging`] 的 `parse_level` 对 `fatal`
-/// 的处置同口径）。**未知级号归 `Info` 而不是丢弃**：上游扩枚举时宁可级别偏保守，也不能把一行核日志
-/// 静默吃掉——日志页是排障的最后一根线。
-pub(super) fn core_log_level(raw: i32) -> log::Level {
+/// `log` 的过滤和落盘仍使用五档，另保留上游 FATAL 供 UI 筛选。
+/// 未知级号归 Info，避免漏掉上游新增档位的日志。
+pub(super) fn core_log_level(raw: i32) -> (log::Level, bool) {
     use polaris_singbox_grpc::daemon::LogLevel;
-    match LogLevel::try_from(raw) {
+    let sink_level = match LogLevel::try_from(raw) {
         Ok(LogLevel::Panic | LogLevel::Fatal | LogLevel::Error) => log::Level::Error,
         Ok(LogLevel::Warn) => log::Level::Warn,
         Ok(LogLevel::Info) => log::Level::Info,
         Ok(LogLevel::Debug) => log::Level::Debug,
         Ok(LogLevel::Trace) => log::Level::Trace,
         Err(_) => log::Level::Info,
-    }
+    };
+    (sink_level, raw == LogLevel::Fatal as i32)
 }
 
 /// 隐私锁下的核日志级别下限（纯函数）。比它更啰嗦的行一律丢弃。
@@ -974,6 +1008,31 @@ pub(super) fn settle_start_failure(
             (base_msg, code::STARTUP_FAILED)
         }
     }
+}
+
+/// Read FATAL from the Core's formatter header, never from the diagnostic text.
+pub(super) fn stderr_is_fatal(line: &str) -> bool {
+    let plain = strip_ansi(line);
+    let mut words = plain.split_ascii_whitespace();
+    let Some(mut token) = words.next() else {
+        return false;
+    };
+    if token.len() == 5
+        && matches!(token.as_bytes()[0], b'+' | b'-')
+        && token.as_bytes()[1..].iter().all(u8::is_ascii_digit)
+    {
+        token = words.next().unwrap_or_default();
+        if let [_, _, _, _, b'-', _, _, b'-', _, _] = token.as_bytes() {
+            token = words.nth(1).unwrap_or_default();
+        }
+    }
+    token == "FATAL"
+        || token
+            .strip_prefix("FATAL[")
+            .and_then(|seconds| seconds.strip_suffix(']'))
+            .is_some_and(|seconds| {
+                !seconds.is_empty() && seconds.bytes().all(|byte| byte.is_ascii_digit())
+            })
 }
 
 /// sing-box 日志行 → `log::Level`（行内自带的级别 token）。

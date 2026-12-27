@@ -1957,20 +1957,15 @@ pub(crate) async fn dispatch_popup_input(
             // W8：popup.version 是原始 tag（AppUpdateInfo.version 含 `v`），与比较侧
             // strip_v 后的口径不同 ⇒ 存前必须过同一个归一化点（stored_skip_version）。
             // Store the admitted invitation's version, never reread a replacement.
-            match u.dismiss_popup_action(admitted, popup.action) {
-                Ok(true) => {}
-                Ok(false) => {
-                    return Ok(ApiResponse::ok(
-                        json!({ "handled": false, "reason": "stale-publication" }),
-                    ))
-                }
-                Err(e) => return Ok(ApiResponse::err(e)),
+            match u.dismiss_popup_action(admitted, popup.action, || {
+                store_skipped_version(state, popup.version.as_deref())
+            }) {
+                Ok(true) => Ok(ApiResponse::ok(json!({ "handled": true }))),
+                Ok(false) => Ok(ApiResponse::ok(
+                    json!({ "handled": false, "reason": "stale-publication" }),
+                )),
+                Err(e) => Ok(ApiResponse::err(e)),
             }
-            let r = store_skipped_version(state, popup.version.as_deref());
-            Ok(match r {
-                Ok(()) => ApiResponse::ok(json!({ "handled": true })),
-                Err(e) => ApiResponse::err(e),
-            })
         }
         PreparedPopupIntent::Rechecked(popup, operation, checked) => {
             let updater = &state.updater;

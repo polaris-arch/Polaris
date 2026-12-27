@@ -2,7 +2,7 @@ import { CheckBox, ComboBox, SearchField } from "../../design-system/controls.sl
 // Read-only P140-oriented projection. Widths are logical pixels.
 import { ScrollView } from "std-widgets.slint";
 import { RoutingChoices } from "../routing-editor.slint";
-import { Action, ActionNotice, NoticeAction, NodeScope, CountedPageTab, PageTabs, ViewSwitch } from "../application-pages.slint";
+import { Action, DesktopDockAction, ActionNotice, NoticeAction, NodeScope, CountedPageTab, PageTabs, ViewSwitch } from "../application-pages.slint";
 import { NodeEditorAction } from "../node-editor.slint";
 import { SubscriptionAction } from "../subscription-editor.slint";
 import { Palette, SharedDesign } from "../../design-system/tokens.slint";
@@ -1583,7 +1583,7 @@ export component NodesPane inherits Rectangle {
     in property <[NodeRowView]> rows;
     in property <bool> has-route-badges;
     in property <[NodeScope]> scopes;
-    in property <NodeRowView> auto-choice;
+    in property <[NodeRowView]> auto-choices;
     in property <bool> auto-choice-enabled;
     callback auto-choice-requested(string);
     // Same order as rows. An omitted or mismatched ID grants no action.
@@ -1710,7 +1710,6 @@ export component NodesPane inherits Rectangle {
         root.subscription-label != "" || root.tools.sorts.ids.length > 0 || root.batch.open-label != "" ||
         root.measure-group-label != "" || root.measure-all-label != "");
     private property <length> launcher-size: 36px;
-    private property <length> launcher-y: max(0px, root.height - root.launcher-size);
     private property <length> grid-bottom: root.desktop-tools ? root.launcher-size : 0px;
     private property <length> rows-height: rows.length == 0 ? 0px
         : ceil(rows.length / columns) * (tile-height + tile-gap) - tile-gap;
@@ -1947,18 +1946,24 @@ export component NodesPane inherits Rectangle {
             sort-requested(id) => { root.reset-confirmation(); root.sort-requested(id); }
             protocol-requested(id) => { root.reset-confirmation(); root.protocol-requested(id); }
         }
-        if root.auto-choice.id != "" && !root.batch.active: Action {
-            ink: root.colors;
-            label: root.auto-choice.name + " · " + root.auto-choice.status;
-            primary: root.auto-choice.confirmed-runtime-exit;
-            text-scale: max(1, root.mobile-font-size / 16px);
-            elide: true;
-            enabled: root.auto-choice-enabled;
-            accessible-checkable: true;
-            accessible-checked: self.primary;
-            activated => {
-                root.reset-confirmation();
-                root.auto-choice-requested(root.auto-choice.id);
+        if root.auto-choices.length > 0 && !root.batch.active: HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            for item[index] in root.auto-choices: Action {
+                private property <NodeRowView> choice: root.right-to-left ? root.auto-choices[root.auto-choices.length - 1 - index] : item;
+                min-width: 0px;
+                horizontal-stretch: 1;
+                ink: root.colors;
+                label: self.choice.name + " · " + self.choice.status;
+                primary: self.choice.confirmed-runtime-exit;
+                text-scale: max(1, root.mobile-font-size / 16px);
+                elide: true;
+                enabled: root.auto-choice-enabled;
+                accessible-checkable: true;
+                accessible-checked: self.primary;
+                activated => {
+                    root.reset-confirmation();
+                    root.auto-choice-requested(self.choice.id);
+                }
             }
         }
         if !root.quick-actions && (((root.inline-actions || (root.mobile && root.batch.active)) &&
@@ -2216,20 +2221,17 @@ export component NodesPane inherits Rectangle {
             }
         }
     }
-    launcher := Action {
+    launcher := DesktopDockAction {
         visible: root.desktop-tools;
         enabled: root.desktop-tools;
-        x: root.right-to-left ? 0px : root.width - self.width;
-        y: root.launcher-y;
-        width: root.launcher-size;
+        rtl: root.right-to-left;
+        dock-width: root.width;
+        dock-height: root.height;
         height: root.launcher-size;
-        min-width: 0px;
         ink: root.colors;
-        border-radius: self.width / 2;
         accessible-id: "polaris.nodes.actions";
         accessible-label: tools-panel.is-open ? root.collapse-tools-label : root.expand-tools-label;
-        accessible-expanded: tools-panel.is-open;
-        background: root.dark && tools-panel.is-open ? #202d3b : root.colors.surface;
+        expanded: tools-panel.is-open;
         property <bool> returning-focus: self.visible &&
             (root.restore-focus == NodePageFocus.add || root.restore-focus == NodePageFocus.subscriptions);
         init => { if self.returning-focus { self.focus(); root.focus-restored(); } }
@@ -2240,16 +2242,6 @@ export component NodesPane inherits Rectangle {
                 root.reset-confirmation();
                 tools-panel.show();
             }
-        }
-        Image {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 18px;
-            height: 18px;
-            colorize: root.colors.fg;
-            transform-rotation: tools-panel.is-open ? -90deg : 0deg;
-            source: tools-panel.is-open ? @image-url("../../design-system/mobile-glyphs/back.svg") :
-                @image-url("../../design-system/mobile-glyphs/more.svg");
         }
     }
 
@@ -2276,9 +2268,9 @@ export component NodesPane inherits Rectangle {
     tools-panel := PopupWindow {
         close-policy: close-on-click-outside;
         width: min(root.grid-width, 216px * root.text-scale);
-        height: max(0px, min(commands.preferred-height + 2px, root.launcher-y - 2 * SharedDesign.sp-2));
-        x: root.right-to-left ? 0px : root.width - self.width;
-        y: root.launcher-y - self.height - SharedDesign.sp-2;
+        height: max(0px, min(commands.preferred-height + 2px, launcher.y - 2 * SharedDesign.sp-2));
+        x: root.right-to-left ? launcher.x : launcher.x + launcher.width - self.width;
+        y: launcher.y - self.height - SharedDesign.sp-2;
         SurfaceCard {
             ink: root.colors;
             home-card-style: desktop;

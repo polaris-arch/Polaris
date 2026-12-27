@@ -118,6 +118,8 @@ export component FormLabel inherits Text {
 }
 
 export component RoutingDiscardConfirmation inherits Flickable {
+    in property <bool> allow-discard: true;
+    in property <bool> busy;
 
     in property <Palette> ink;
     in property <bool> rtl;
@@ -139,6 +141,8 @@ export component RoutingDiscardConfirmation inherits Flickable {
         spacing: SharedDesign.sp-2;
         FormLabel {
             text: root.discard-title;
+            accessible-role: text;
+            accessible-label: self.text;
             ink: root.ink;
             rtl: root.rtl;
             text-scale: root.text-scale;
@@ -146,6 +150,8 @@ export component RoutingDiscardConfirmation inherits Flickable {
         }
         FormLabel {
             text: root.discard-message;
+            accessible-role: text;
+            accessible-label: self.text;
             ink: root.ink;
             rtl: root.rtl;
             text-scale: root.text-scale;
@@ -155,6 +161,8 @@ export component RoutingDiscardConfirmation inherits Flickable {
             spacing: SharedDesign.sp-2;
             for discard in [root.rtl, !root.rtl]: Action {
                 label: discard ? root.discard-label : root.cancel-label;
+                enabled: !root.busy && (!discard || root.allow-discard);
+                repeat-activation: false;
                 ink: root.ink;
                 text-scale: root.text-scale;
                 elide: true;

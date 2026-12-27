@@ -32,28 +32,40 @@ component RailButton inherits Rectangle {
         border-radius: 2px;
         background: root.ink.flow;
     }
+    private property <length> icon-size: root.brand ? 30px : 17px;
+    private property <length> inset: (root.brand ? 7px : 9px) * root.expansion +
+        (root.width - root.icon-size) / 2 * (1 - root.expansion);
+    private property <length> icon-x: root.rtl ? root.width - root.icon-size - root.inset : root.inset;
     if root.brand: Rectangle {
-        x: glyph.x; y: glyph.y;
-        width: glyph.width; height: glyph.height;
+        x: root.icon-x;
+        y: 4px;
+        width: root.icon-size;
+        height: self.width;
         border-radius: SharedDesign.r-sm;
         border-width: 1px;
-        border-color: root.ink.line;
-        background: root.ink.surface;
+        border-color: root.ink.bg == SharedDesign.dark.bg ? #9fa9b5 : #b2bcc6;
+        background: white;
+        Rectangle {
+            width: parent.width - 2px;
+            height: self.width;
+            border-radius: parent.border-radius - 1px;
+            clip: true;
+            // Show the 26px star without the launch icon's transparent inset and tile rim.
+            Image { source: root.glyph; width: 42px; height: self.width; }
+        }
     }
-    glyph := Image {
-        x: root.rtl ? root.width - self.width - self.offset : self.offset;
-        property <length> offset: self.inset * root.expansion + (root.width - self.width) / 2 * (1 - root.expansion);
-        property <length> inset: root.brand ? 6px : 9px;
-        width: root.brand ? 30px : 17px;
+    if !root.brand: Image {
+        x: root.icon-x;
+        width: root.icon-size;
         height: self.width;
         source: root.glyph;
-        colorize: root.brand ? transparent : root.foreground;
+        colorize: root.foreground;
         image-fit: contain;
     }
     caption := Text {
         visible: root.expansion > 0.5;
         opacity: clamp(2 * root.expansion - 1, 0, 1);
-        property <length> lead: root.brand ? 46px : root.tight ? 31px : 36px;
+        property <length> lead: root.brand ? 47px : root.tight ? 31px : 36px;
         // Measure against the expanded rail throughout the width animation.
         // This prevents a long title from reflowing on every animation frame.
         x: root.rtl ? parent.width - self.lead - self.width : self.lead;

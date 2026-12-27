@@ -91,6 +91,7 @@ impl MobileSettings {
                 (
                     Some(Section::General),
                     Action::PrivacyToggle
+                    | Action::PrivacyRetry
                     | Action::PasswordEdit
                     | Action::PrivacyLock
                     | Action::CredentialSubmit

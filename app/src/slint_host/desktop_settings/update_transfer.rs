@@ -4,7 +4,6 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
 use polaris_slint_desktop_surface::{Dashboard, DesktopSettingsAction, DesktopUpdateTransfer};
-use polaris_updater::popup::projection::PopupBody;
 use serde_json::Value;
 use tokio::runtime::Handle;
 
@@ -32,6 +31,10 @@ enum Outcome {
     Empty,
     Confirm(Confirmation),
     ManualOpened,
+    Checked {
+        prerelease: bool,
+        failed: bool,
+    },
     Message(&'static str),
     Failure(&'static str),
 }
@@ -88,6 +91,11 @@ impl UpdateView {
             }
             return;
         }
+        let prerelease = ui.get_desktop_preferences().channel == 1;
+        if matches!(state.outcome, Outcome::Checked { prerelease: checked, .. } if checked != prerelease)
+        {
+            state.outcome = Outcome::Empty;
+        }
         let transfer = self.popup.read_transfer();
         let updated_package = self
             .shown
@@ -99,7 +107,10 @@ impl UpdateView {
             && matches!(transfer, Some(Transfer::Downloading { .. }))
             && matches!(
                 state.outcome,
-                Outcome::ManualOpened | Outcome::Message(_) | Outcome::Failure(_)
+                Outcome::ManualOpened
+                    | Outcome::Checked { .. }
+                    | Outcome::Message(_)
+                    | Outcome::Failure(_)
             )
         {
             state.outcome = Outcome::Empty;
@@ -133,32 +144,21 @@ impl UpdateView {
         drop(state);
         let previous = ui.get_desktop_update_transfer();
         if let (true, Some(runtime)) = (check_enabled, self.popup.runtime.upgrade()) {
-            let updater = runtime.updater();
-            let _ = updater.read_popup_frame(None, |frame| {
-                let PopupBody::Remind {
-                    version: Some(version),
-                    ..
-                } = frame.body
-                else {
-                    return;
-                };
-                let Some(notes) = updater.custody.read_release_notes(version, |body| {
-                    if previous.release_notes.as_str() == body {
+            let _ = runtime
+                .updater()
+                .read_popup_notes(prerelease, |version, body| {
+                    if !model.visible {
+                        model.visible = true;
+                        model.status = locale_text(lang, "settings.update.foundNew").into();
+                    }
+                    let label = locale_text(lang, "settings.update.releaseNotes");
+                    model.release_notes_label = format!("{label} · {version}").into();
+                    model.release_notes = if previous.release_notes.as_str() == body {
                         previous.release_notes.clone()
                     } else {
                         body.into()
-                    }
-                }) else {
-                    return;
-                };
-                if !model.visible {
-                    model.visible = true;
-                    model.status = locale_text(lang, "settings.update.foundNew").into();
-                }
-                let label = locale_text(lang, "settings.update.releaseNotes");
-                model.release_notes_label = format!("{label} · {version}").into();
-                model.release_notes = notes;
-            });
+                    };
+                });
         }
         self.shown.replace(transfer);
         if previous != model {
@@ -166,7 +166,7 @@ impl UpdateView {
         }
     }
 
-    pub(super) fn intent(&self, action: DesktopSettingsAction) {
+    pub(super) fn intent(&self, action: DesktopSettingsAction, prerelease: bool) {
         use DesktopSettingsAction::*;
         let Ok(mut state) = self.state.lock() else {
             return;
@@ -206,7 +206,7 @@ impl UpdateView {
                     Some(Transfer::ManualPending { .. })
                 ) =>
             {
-                Operation::ClearManual
+                Operation::ClearManual(prerelease)
             }
             UpdateReleases => Operation::OpenReleases,
             RedownloadCurrent
@@ -238,7 +238,7 @@ impl UpdateView {
 
 enum Operation {
     Install(InstallOffer, bool),
-    ClearManual,
+    ClearManual(bool),
     OpenReleases,
     Redownload,
 }
@@ -248,17 +248,17 @@ async fn run(host: &Arc<PopupHost>, operation: Operation) -> Outcome {
         Operation::Install(offer, confirmed) => {
             install_outcome(host.install_offer(offer.clone(), confirmed).await, offer)
         }
-        Operation::ClearManual => {
+        Operation::ClearManual(prerelease) => {
             if let Err(error) = host.clear_manual_handoff() {
                 log::warn!("desktop updater could not clear the portable handoff: {error}");
                 return Outcome::Failure("settings.update.portableReminderClearFailed");
             }
-            match host.check_for_update().await {
+            match host.check_for_update(Some(prerelease)).await {
                 Ok(TrayUpdateCheckReceipt::PopupPresented) => Outcome::Empty,
-                Ok(TrayUpdateCheckReceipt::NoUpdate) => {
-                    Outcome::Message("settings.update.noUpdateAvailable")
-                }
-                Err(_) => Outcome::Failure("settings.update.failed"),
+                result => Outcome::Checked {
+                    prerelease,
+                    failed: result.is_err(),
+                },
             }
         }
         Operation::Redownload => match host.redownload_current().await {
@@ -391,8 +391,8 @@ fn project_model(
             }
         }
     }
-    match outcome {
-        Outcome::Empty => {}
+    let (key, failed) = match outcome {
+        Outcome::Empty => return model,
         Outcome::Confirm(confirmation) => {
             let advisory = &confirmation.advisory;
             model.visible = true;
@@ -415,6 +415,7 @@ fn project_model(
                 model.confirm = text("settings.update.advisory.continue");
             }
             model.cancel = text("common.cancel");
+            return model;
         }
         Outcome::ManualOpened => {
             model.visible = true;
@@ -422,24 +423,26 @@ fn project_model(
             model.status_failed = false;
             model.detail = text("settings.update.manualInstallerOpened");
             model.install = Default::default();
+            return model;
         }
-        Outcome::Message(key) | Outcome::Failure(key) => {
-            model.visible = true;
-            let failed = matches!(outcome, Outcome::Failure(_));
-            if model.status.is_empty() {
-                model.status = text(key);
-                model.status_failed = failed;
-            } else {
-                model.detail = text(key);
-                model.detail_failed = failed;
-            }
-            if matches!(
-                *key,
-                "settings.update.updateTrustRequired" | "settings.update.installRestartRequired"
-            ) {
-                model.install = Default::default();
-            }
-        }
+        Outcome::Checked { failed: true, .. } => ("settings.update.failed", true),
+        Outcome::Checked { failed: false, .. } => ("settings.update.noUpdateAvailable", false),
+        Outcome::Failure(key) => (*key, true),
+        Outcome::Message(key) => (*key, false),
+    };
+    model.visible = true;
+    if model.status.is_empty() {
+        model.status = text(key);
+        model.status_failed = failed;
+    } else {
+        model.detail = text(key);
+        model.detail_failed = failed;
+    }
+    if matches!(
+        key,
+        "settings.update.updateTrustRequired" | "settings.update.installRestartRequired"
+    ) {
+        model.install = Default::default();
     }
     model
 }

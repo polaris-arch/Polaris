@@ -52,7 +52,7 @@ export struct ApplicationCatalog {
     conditions-label: string,
     match-note: string,
     process-notice: string,
-    switch-on-home: string,
+    switch-to-tun: string,
     cards-label: string,
     list-label: string,
     view-label: string,
@@ -463,7 +463,7 @@ component ApplicationEntry inherits Rectangle {
                             }
                         }
                         property <length> edit-inset: root.can-edit ? 14px * root.text-scale : 0px;
-                        if root.can-edit: Image {
+                        if root.can-edit && (root.mobile || edit-action.pointer-over || edit-action.has-keyboard-focus): Image {
                             private property <length> after-name: min(app-name.preferred-width + 3px, parent.width - self.width);
                             x: !root.rtl ? self.after-name : root.mobile ? 0px : parent.width - self.width - self.after-name;
                             width: 11px * root.text-scale; height: self.width; colorize: root.ink.fg-dim;
@@ -583,8 +583,8 @@ export component ApplicationEntries inherits VerticalLayout {
     in property <bool> search-empty;
     in property <bool> inactive;
     in property <bool> smart-mode;
-    in property <bool> can-open-home;
-    callback open-home();
+    in property <bool> can-switch-to-tun;
+    callback switch-to-tun();
     in property <Palette> ink;
     in property <float> text-scale: 1;
     in property <bool> rtl;
@@ -694,13 +694,13 @@ export component ApplicationEntries inherits VerticalLayout {
     if !root.mobile && root.catalog.master-enabled && root.smart-mode && root.catalog.process-notice != "": ActionNotice {
         ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         message: root.catalog.process-notice;
-        if root.catalog.switch-on-home != "": NoticeAction {
+        if root.catalog.switch-to-tun != "": NoticeAction {
             ink: root.ink; text-scale: root.text-scale;
-            label: root.catalog.switch-on-home;
+            label: root.catalog.switch-to-tun;
             accessible-description: root.catalog.process-notice;
-            enabled: root.can-open-home;
+            enabled: root.can-switch-to-tun;
             primary: true;
-            activated => { root.open-home(); }
+            activated => { root.switch-to-tun(); }
         }
     }
     if root.groups.length == 0: SurfaceCard {

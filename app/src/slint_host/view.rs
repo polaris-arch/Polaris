@@ -161,6 +161,7 @@ struct View {
     page: Cell<Option<ApplicationPage>>,
     nodes: RefCell<NodeView>,
     node_selection_request: Arc<AtomicU64>,
+    resource_request: Arc<AtomicU64>,
     measurement: RefCell<Option<NodeMeasurementRequest>>,
     #[cfg(desktop)]
     measurement_recovery: RefCell<Option<RecoveryOffer>>,
@@ -376,6 +377,7 @@ impl View {
             page: Cell::default(),
             nodes: RefCell::default(),
             node_selection_request: Arc::default(),
+            resource_request: Arc::default(),
             measurement: RefCell::default(),
             #[cfg(desktop)]
             measurement_recovery: RefCell::default(),
@@ -464,6 +466,19 @@ impl View {
         }
         #[cfg(desktop)]
         {
+            let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
+            ui.on_activity_row_subjects(move |id, stamp| {
+                let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) else {
+                    return Default::default();
+                };
+                let rows = view.activity.borrow().row_subjects(
+                    &ui,
+                    &view.owner,
+                    id.as_str(),
+                    stamp.as_str(),
+                );
+                rows
+            });
             let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
             ui.on_coex_report_changed(move || {
                 if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {
@@ -730,8 +745,15 @@ impl View {
         self.read_network_result(ui, &owner, visible && ui.get_home_context_active(), lang);
         if !needs_nodes {
             self.nodes.borrow_mut().release();
+            #[cfg(desktop)]
+            if page != ApplicationPage::Nodes && ui.get_node_rows().row_count() != 0 {
+                ui.set_node_rows(Default::default());
+                ui.set_node_measurable_ids(Default::default());
+            }
         }
         if !visible {
+            #[cfg(desktop)]
+            super::home_details::publish_direct_exit(ui, false);
             refresh_node_editor();
             self.subscriptions.borrow_mut().refresh_node_summary(
                 ui,
@@ -792,6 +814,13 @@ impl View {
             };
             live.refresh(&self.owner, &self.executor, &status, demand);
             paint_window(ui, live.degraded(&status), lang);
+            super::home_details::publish_direct_exit(
+                ui,
+                !status.running
+                    && !status.starting
+                    && !status.lifecycle_busy
+                    && !status.network_offline,
+            );
             ui.set_copy_dashboard_connection_enabled(
                 page == ApplicationPage::Settings
                     && owner
@@ -839,9 +868,6 @@ impl View {
         match page {
             ApplicationPage::Routing if routing_changed || routing_takeover_changed => {
                 routing::publish(ui, &owner, &status, !routing_changed);
-                if routing_changed && ui.get_routing_section() == RoutingSection::Resources {
-                    self.read_resources(ui);
-                }
             }
             ApplicationPage::Home | ApplicationPage::Nodes if needs_nodes => {
                 let mut nodes = self.nodes.borrow_mut();
@@ -914,9 +940,13 @@ impl View {
             || self.services.scene_match_revision(),
             visible,
         );
-        self.repair_notice
+        let repaired = self
+            .repair_notice
             .borrow_mut()
-            .refresh(ui, &self.owner, &status, visible, lang);
+            .refresh(ui, &status, visible, lang);
+        if page == ApplicationPage::Routing && (routing_changed || repaired) {
+            self.read_resources(ui);
+        }
     }
 
     fn read_measurement_result(&self, ui: &Dashboard, visible: bool, lang: Lang) {
@@ -1192,6 +1222,7 @@ impl View {
             direct_generation,
         }));
         ui.set_home_network_check_busy(true);
+        ui.set_home_network_check_feedback("".into());
         let services = self.services.clone();
         #[cfg(target_os = "android")]
         if let Some(generation) = direct_generation {
@@ -1285,21 +1316,33 @@ impl View {
         };
         pending.take();
         ui.set_home_network_check_busy(false);
-        if let Some(message) = result.filter(|_| visible) {
-            ui.set_action_feedback(message.into());
-        }
+        ui.set_home_network_check_feedback(result.filter(|_| visible).unwrap_or_default().into());
     }
 
     fn read_resources(&self, ui: &Dashboard) {
         if ui.get_page() != ApplicationPage::Routing || ui.get_privacy_covered() {
             return;
         }
+        let library = ui.get_routing_section() == RoutingSection::Resources;
+        if !library && !ui.get_routing_pages().rules_need_resources {
+            return;
+        }
+        // A repair can replace files without changing the config revision.
+        let request = self.resource_request.clone();
+        let ticket = request.fetch_add(1, Ordering::Relaxed) + 1;
         let owner = self.owner.clone();
         let weak = ui.as_weak();
         self.executor.spawn_blocking(move || {
-            let receipt = routing::read_resources(&runtime(&owner));
+            let receipt = if library {
+                routing::read_resources(&owner)
+            } else {
+                routing::read_resource_warnings(&owner)
+            };
             let _ = weak.upgrade_in_event_loop(move |ui| {
-                if ui.get_page() == ApplicationPage::Routing && !ui.get_privacy_covered() {
+                if request.load(Ordering::Relaxed) == ticket
+                    && ui.get_page() == ApplicationPage::Routing
+                    && !ui.get_privacy_covered()
+                {
                     if let Some(receipt) = receipt {
                         routing::publish_resources(&ui, &runtime(&owner), receipt);
                     }
@@ -1385,6 +1428,8 @@ impl View {
             _ => None,
         };
         ui.set_routing_edit_busy(true);
+        let routing_section = ui.get_routing_section();
+        let dns_workspace = ui.get_routing_dns_workspace();
         let connection_activity = match &write {
             RoutingWrite::Activity(rule) => {
                 Some((ui.get_activity_paging().visit, rule.saved_message(lang)))
@@ -1477,7 +1522,13 @@ impl View {
             };
             let _ = weak.upgrade_in_event_loop(move |ui| {
                 ui.set_routing_edit_busy(false);
-                if ui.get_page() != destination || ui.get_privacy_covered() {
+                if ui.get_page() != destination
+                    || ui.get_privacy_covered()
+                    || (destination == ApplicationPage::Routing
+                        && (ui.get_routing_section() != routing_section
+                            || (routing_section == RoutingSection::Dns
+                                && ui.get_routing_dns_workspace() != dns_workspace)))
+                {
                     return;
                 }
                 if let Some((visit, saved_message)) = connection_activity {
@@ -1553,6 +1604,14 @@ impl View {
     }
 
     fn intent(self: &Rc<Self>, ui: &Dashboard, intent: PageIntent) {
+        // A dismissed search only releases view state, even if the privacy cover
+        // closed the popup. Keep any copy/export result visible.
+        #[cfg(desktop)]
+        if matches!(&intent, PageIntent::Activity(polaris_slint_desktop_surface::pages::ActivityIntent::LogSearch(query)) if query.is_empty())
+        {
+            self.activity.borrow_mut().set_log_search("");
+            return;
+        }
         if ui.get_pending_model().open && !matches!(&intent, PageIntent::Pending(_)) {
             return;
         }
@@ -1646,7 +1705,10 @@ impl View {
         let reader = runtime(&self.owner);
         let lang = i18n::runtime_lang(Some(&reader));
         let fail = words(lang, "errors", "operationFailed");
-        if !matches!(&intent, PageIntent::RecoverMeasurement(..)) {
+        if !matches!(
+            &intent,
+            PageIntent::RecoverMeasurement(..) | PageIntent::CheckNetwork
+        ) {
             ui.set_action_feedback("".into());
         }
         match intent {
@@ -1903,10 +1965,15 @@ impl View {
                 }
             }
             PageIntent::EditRoutingEntity { kind, id } => {
-                if !ui.get_routing_edit_busy()
-                    && routing::begin_entity_edit(ui, &reader, kind, &id).is_err()
-                {
-                    ui.set_action_feedback(fail.into());
+                if !ui.get_routing_edit_busy() {
+                    if let Err(reason) = routing::begin_entity_edit(ui, &reader, kind, &id) {
+                        let message = if reason == "CONFIG_WRITE_PENDING" {
+                            words(lang, "home", "stagedOnlyHint")
+                        } else {
+                            fail
+                        };
+                        ui.set_action_feedback(message.into());
+                    }
                 }
             }
             PageIntent::SaveRoutingEntity(edit)
@@ -1934,7 +2001,7 @@ impl View {
                 }
             }
             intent @ (PageIntent::SaveRoutingRule(_)
-            | PageIntent::DeleteRoutingRule(_)
+            | PageIntent::DeleteRoutingRule(..)
             | PageIntent::MoveRoutingRule { .. }
             | PageIntent::SaveRoutingEntity(_)
             | PageIntent::DeleteRoutingEntity(_)
@@ -1993,6 +2060,7 @@ impl View {
                 if !ui.get_update_check_enabled() {
                     return;
                 }
+                let channel = ui.get_desktop_preferences().channel;
                 ui.set_update_check_enabled(false);
                 let popup = self.extras.popup.clone();
                 ui.set_update(PageData {
@@ -2000,10 +2068,11 @@ impl View {
                     ..Default::default()
                 });
                 self.executor.spawn(async move {
-                    let result = popup.check_for_update().await;
+                    let result = popup.check_for_update(Some(channel == 1)).await;
                     let _ = weak.upgrade_in_event_loop(move |ui| {
                         ui.set_update_check_enabled(true);
                         let text = match result {
+                            _ if ui.get_desktop_preferences().channel != channel => String::new(),
                             Ok(crate::tray::TrayUpdateCheckReceipt::NoUpdate) => {
                                 i18n::t(lang, i18n::key::TRAY_NO_UPDATE_AVAILABLE)
                             }
@@ -2176,7 +2245,9 @@ fn network_text(lang: Lang, key: &str) -> &'static str {
 async fn write_routing(owner: &AppRuntime, action: PageIntent) -> routing::WriteResult {
     match action {
         PageIntent::SaveRoutingRule(edit) => routing::save_rule(owner, edit).await,
-        PageIntent::DeleteRoutingRule(identity) => routing::delete_rule(owner, identity).await,
+        PageIntent::DeleteRoutingRule(identity, stage) => {
+            routing::delete_rule(owner, identity, stage).await
+        }
         PageIntent::MoveRoutingRule {
             identity,
             delta,

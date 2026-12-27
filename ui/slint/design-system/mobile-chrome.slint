@@ -26,22 +26,14 @@ export component MobileScrollEdges inherits Rectangle {
         visible: self.width > 0px && self.height > 0px && self.distance > 0px;
         // A translucent parent isolates its children from the scrollport in Skia.
         private property <float> progress: clamp(self.distance / max(1px, self.height), 0, 1);
-        // Limit Skia's translucent layers to the strip and its blur sampling
-        // area (three times the largest sigma), leaving the gradient untouched.
-        if root.blur: bounds := Rectangle {
-            private property <length> radius: 8px;
-            private property <length> inset: 3 * self.radius;
-            x: -self.inset;
-            y: -self.inset;
-            width: strip.width + 2 * self.inset;
-            height: strip.height + 2 * self.inset;
-            clip: true;
-            for band in 3: Rectangle {
-                x: bounds.inset;
-                y: bounds.inset + (strip.at-top ? band : 3 - band) * self.height;
-                width: strip.width;
-                height: strip.height / 4;
-                backdrop-blur: band == 0 ? bounds.radius : band == 1 ? 2px : 0.5px;
+        // Keep the blur as the only drawing item under opacity. Skia can fade
+        // it directly without copying the scrollport into an offscreen layer.
+        for band in (root.blur ? 3 : 0): Rectangle {
+            width: strip.width;
+            height: strip.height / 4;
+            y: (strip.at-top ? band : 3 - band) * self.height;
+            Rectangle {
+                backdrop-blur: band == 0 ? 8px : band == 1 ? 2px : 0.5px;
                 opacity: strip.progress;
             }
         }

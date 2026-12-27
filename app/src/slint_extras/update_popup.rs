@@ -11,7 +11,8 @@ use polaris_application_ui::window_theme::SavedWindowTheme;
 use polaris_slint_desktop_update_window::{BoundPopupView, DisplayFrame, UpdateIntent};
 use polaris_updater::popup::action::PopupActionInput;
 use polaris_updater::popup::{
-    PopupPublication, PopupTransport, PopupWindowPresence, RuntimePopupSession, UpdatePopupState,
+    PopupAction, PopupPublication, PopupTransport, PopupWindowPresence, RuntimePopupSession,
+    UpdatePopupState,
 };
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
 #[cfg(target_os = "macos")]
@@ -73,6 +74,17 @@ pub(crate) struct PopupHost {
     pub(crate) presenting: tokio::sync::Mutex<()>,
 }
 
+fn action_error(action: PopupAction, lang: crate::i18n::Lang) -> Option<&'static str> {
+    let catalog = crate::slint_host::locale_catalog(lang);
+    match action {
+        PopupAction::Skip => catalog["mobileSettings"]["update"]["skipFailedPlain"].as_str(),
+        PopupAction::ViewLog | PopupAction::ManualDownload => {
+            catalog["settings"]["about"]["openExternalFail"].as_str()
+        }
+        _ => None,
+    }
+}
+
 impl PopupHost {
     fn dispatch(self: &Arc<Self>, input: PopupActionInput) {
         let Some(runtime) = self.runtime.upgrade() else {
@@ -80,7 +92,7 @@ impl PopupHost {
         };
         let effects = self.clone();
         drop(self.executor.spawn(async move {
-            let _ = crate::commands::updater::dispatch_popup_input(
+            let result = crate::commands::updater::dispatch_popup_input(
                 &runtime,
                 input,
                 effects.version.clone(),
@@ -88,6 +100,37 @@ impl PopupHost {
                 |url| (effects.open_releases)(url),
             )
             .await;
+            // Rechecks and downloads already publish their own progress and errors.
+            if !matches!(
+                input.action,
+                PopupAction::ViewLog | PopupAction::ManualDownload | PopupAction::Skip
+            ) {
+                return;
+            }
+            let failed = !result.is_ok_and(|reply| reply.success);
+            let _ = slint::invoke_from_event_loop(move || {
+                MOUNTED.with_borrow(|slot| {
+                    let Some(mounted) = slot else { return };
+                    let current = runtime
+                        .updater
+                        .read_popup_frame(Some(mounted.generation), |view| {
+                            view.action_receipt().request(input.action) == input
+                        });
+                    if current != Some(true) {
+                        return;
+                    }
+                    let window = mounted.panel.window();
+                    let mut model = window.get_model();
+                    model.action_error = if failed {
+                        action_error(input.action, mounted.appearance.lang)
+                            .unwrap_or_default()
+                            .into()
+                    } else {
+                        Default::default()
+                    };
+                    window.set_model(model);
+                });
+            });
         }));
     }
 
@@ -96,6 +139,7 @@ impl PopupHost {
     /// invitation from a checked channel with no applicable update.
     pub(crate) async fn check_for_update(
         self: &Arc<Self>,
+        expected_channel: Option<bool>,
     ) -> Result<crate::tray::TrayUpdateCheckReceipt, crate::tray::TrayUpdateCheckFailure> {
         let runtime = self
             .runtime
@@ -105,6 +149,7 @@ impl PopupHost {
         crate::tray::check_for_tray_update(
             &runtime,
             self.version.clone(),
+            expected_channel,
             move |updater, state| async move {
                 if !Arc::ptr_eq(&updater, expected) {
                     return Err("update check and popup owners differ".to_owned());
@@ -141,6 +186,15 @@ impl PopupHost {
     pub(crate) async fn present(self: &Arc<Self>, state: UpdatePopupState) -> Result<(), String> {
         let _presenting = self.presenting.lock().await;
         let runtime = self.runtime.upgrade().ok_or("updater has stopped")?;
+        if state.phase == polaris_updater::PopupPhase::Remind
+            && runtime
+                .config()
+                .with_current(crate::commands::updater::app_update_channel_is_prerelease)
+                .ok()
+                != Some(state.include_prerelease.unwrap_or(false))
+        {
+            return Err("update channel changed".into());
+        }
         let mut presence = None;
         let generation = runtime.updater.present_desktop_popup(state, |state| {
             let transport = Arc::new(Transport {
@@ -344,5 +398,23 @@ impl PopupTransport for Transport {
             });
         })
         .map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_action_failures_are_localized_without_replacing_download_errors() {
+        for lang in crate::i18n::SUPPORTED {
+            let link = action_error(PopupAction::ViewLog, lang).unwrap();
+            let skip = action_error(PopupAction::Skip, lang).unwrap();
+            assert!(!link.is_empty() && !skip.is_empty());
+            assert_ne!(link, skip);
+            assert_eq!(action_error(PopupAction::ManualDownload, lang), Some(link));
+            assert_eq!(action_error(PopupAction::Update, lang), None);
+            assert_eq!(action_error(PopupAction::Retry, lang), None);
+        }
     }
 }

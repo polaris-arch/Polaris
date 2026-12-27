@@ -12,6 +12,7 @@ export struct PendingDraftRow {
 export struct PendingModel {
     open: bool,
     busy: bool,
+    tracking-restart: bool,
     readonly-close: bool,
     can-apply: bool,
     can-revert: bool,
@@ -60,6 +61,35 @@ component PendingCopy inherits Text {
     font-size: 13px * root.text-scale;
 }
 
+// Keep keyboard navigation in the review even when Close is its only action.
+component ReviewScroller inherits FocusScope {
+    in property <length> body-height;
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    callback cancel();
+    capture-key-pressed(event) => {
+        if event.text == Key.Escape {
+            if !event.repeat { root.cancel(); }
+            return accept;
+        }
+        if !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+            if last.has-focus && event.text == Key.Tab && !event.modifiers.shift { first.focus(); }
+            if first.has-focus && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) {
+                last.focus();
+            }
+        }
+        return reject;
+    }
+    first := FocusScope { width: 0px; height: 0px; focus-on-click: false; }
+    Flickable {
+        content-width: self.width;
+        content-height: max(self.height, root.body-height);
+        interactive: self.height < self.content-height;
+        @children
+    }
+    last := FocusScope { width: 0px; height: 0px; focus-on-click: false; }
+}
+
 export component PendingReview inherits SurfaceCard {
     in property <PendingModel> data;
     in property <bool> external-close;
@@ -75,10 +105,10 @@ export component PendingReview inherits SurfaceCard {
     changed active => { if self.active { close-button.focus(); } }
     init => { if root.active { close-button.focus(); } }
 
-    Flickable {
-        content-width: self.width;
-        content-height: max(self.height, content.preferred-height);
-        interactive: self.height < self.content-height;
+    ReviewScroller {
+        enabled: root.active;
+        body-height: content.preferred-height;
+        cancel => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
         content := VerticalLayout {
             width: parent.width;
             alignment: start;
@@ -106,8 +136,6 @@ export component PendingReview inherits SurfaceCard {
                         primary: row.choice == (use-disk ? 2 : 1);
                         ink: root.ink; text-scale: root.text-scale;
                         enabled: !root.data.busy; elide: true;
-                        handle-escape: true;
-                        escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
                         activated => {
                             root.requested(use-disk ? PendingAction.keep-disk : PendingAction.keep-mine, root.data.ticket, index);
                         }
@@ -116,8 +144,6 @@ export component PendingReview inherits SurfaceCard {
                 if !root.data.resolving: Action {
                     label: root.data.discard-one; ink: root.ink; text-scale: root.text-scale;
                     enabled: !root.data.busy; elide: true;
-                    handle-escape: true;
-                    escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
                     activated => { root.requested(PendingAction.discard-row, root.data.ticket, index); }
                 }
             }
@@ -125,72 +151,52 @@ export component PendingReview inherits SurfaceCard {
                 label: root.data.save; ink: root.ink; text-scale: root.text-scale; primary: true;
                 filled: true;
                 enabled: root.data.can-save && !root.data.busy; elide: true;
-                handle-escape: true;
-                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
                 activated => { root.requested(PendingAction.save-draft, root.data.ticket, -1); }
             }
             if root.data.can-discard: Action {
                 label: root.data.discard; ink: root.ink; text-scale: root.text-scale;
                 enabled: !root.data.busy; elide: true;
-                handle-escape: true;
-                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
                 activated => { root.requested(PendingAction.discard-draft, root.data.ticket, -1); }
             }
             if root.data.can-apply: Action {
                 label: root.data.apply; ink: root.ink; text-scale: root.text-scale; primary: true;
                 filled: true;
                 enabled: !root.data.busy; elide: true;
-                handle-escape: true;
-                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
                 activated => { root.requested(PendingAction.apply, root.data.ticket, -1); }
             }
             if root.data.can-revert: Action {
                 label: root.data.revert; ink: root.ink; text-scale: root.text-scale;
                 enabled: !root.data.busy; elide: true;
-                handle-escape: true;
-                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
                 activated => { root.requested(PendingAction.revert, root.data.ticket, -1); }
             }
             if root.data.can-retry-persistence: Action {
                 label: root.data.retry-persistence; ink: root.ink; text-scale: root.text-scale;
                 enabled: !root.data.busy; elide: true;
-                handle-escape: true;
-                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
                 activated => { root.requested(PendingAction.retry-persistence, root.data.ticket, -1); }
             }
             if root.data.can-check-host: Action {
                 label: root.data.check-host; ink: root.ink; text-scale: root.text-scale;
                 enabled: !root.data.busy; elide: true;
-                handle-escape: true;
-                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
                 activated => { root.requested(PendingAction.check-host, root.data.ticket, -1); }
             }
             if root.data.can-review-host: Action {
                 label: root.data.review-host; ink: root.ink; text-scale: root.text-scale;
                 enabled: !root.data.busy; elide: true;
-                handle-escape: true;
-                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
                 activated => { root.requested(PendingAction.review-host, root.data.ticket, -1); }
             }
             if root.data.can-check-native: Action {
                 label: root.data.check-native; ink: root.ink; text-scale: root.text-scale;
                 enabled: !root.data.busy; elide: true;
-                handle-escape: true;
-                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
                 activated => { root.requested(PendingAction.check-native, root.data.ticket, -1); }
             }
             if root.data.can-confirm: Action {
                 label: root.data.confirm; ink: root.ink; text-scale: root.text-scale; primary: true;
                 filled: true;
                 enabled: !root.data.busy; elide: true;
-                handle-escape: true;
-                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
                 activated => { root.requested(PendingAction.confirm, root.data.ticket, -1); }
             }
             close-button := Action {
                 visible: !root.external-close;
-                handle-escape: true;
-                escape-requested => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
                 label: root.data.cancel; ink: root.ink; text-scale: root.text-scale; elide: true; enabled: root.active;
                 activated => { root.requested(PendingAction.cancel, root.data.ticket, -1); }
             }

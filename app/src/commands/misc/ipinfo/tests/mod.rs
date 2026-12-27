@@ -1153,7 +1153,12 @@ async fn stale_probe_leg_must_not_overwrite_newer_leg() {
     let (stop_ticket, stopped) = declare_scheduled_refresh(0);
     assert!(stopped["proxy"].is_null());
     #[cfg(desktop)]
-    assert_eq!(peek_native_exit_ip(true), None);
+    {
+        assert_eq!(peek_native_exit_ip(true), None);
+        let direct = peek_desktop_direct_exit().unwrap();
+        assert_eq!(direct.ip.to_string(), "9.9.9.9");
+        assert_eq!(direct.region.as_deref(), Some("CN"));
+    }
     assert!(diagnostic_exit_probe(stop_ticket, Some("observed")).is_none());
     assert_eq!(stopped, peek_ipinfo_snapshot());
     assert_eq!(stopped, cached_snapshot());

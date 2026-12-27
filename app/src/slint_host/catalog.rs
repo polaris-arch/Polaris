@@ -9,7 +9,7 @@ use polaris_config_engine::user_config::{
 use polaris_store::auto_select::{target, ENABLED_KEY, PINS_KEY};
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// Saved import order from the existing store, not the Nodes page's default
 /// locale-aware Name sort. Blank subscriptions remain in their saved order.
@@ -18,8 +18,83 @@ pub struct SlintSavedNodes {
     pub nodes: Vec<SlintSavedNode>,
     pub subscriptions: Vec<SlintNodeSubscription>,
     pub saved_exit_id: Option<String>,
-    pub(crate) auto_feature_enabled: bool,
-    pub(crate) auto_target: Option<AutoSelectTarget>,
+    pub(crate) auto: AutoChoices,
+}
+
+/// The editor groups by protocol. Auto instead follows the usable exits in
+/// config-engine's eligible_members, including endpoints without subnet routes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AutoChoices {
+    pub(crate) enabled: bool,
+    pub(crate) selected: Option<AutoSelectTarget>,
+    pub(crate) groups: BTreeSet<AutoSelectTarget>,
+    manual_section: bool,
+}
+
+impl AutoChoices {
+    pub(crate) fn new(config: &Value) -> Self {
+        Self {
+            enabled: polaris_store::auto_select::enabled(config),
+            selected: target(config),
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn include(
+        &mut self,
+        sub: Option<&str>,
+        endpoint: bool,
+        mesh: bool,
+        local_only: bool,
+    ) {
+        if !self.enabled || local_only {
+            return;
+        }
+        let scope = if let Some(id) = sub {
+            AutoSelectTarget::Subscription {
+                subscription_id: id.to_owned(),
+            }
+        } else if mesh {
+            AutoSelectTarget::Mesh
+        } else {
+            self.manual_section |= !endpoint;
+            AutoSelectTarget::Manual
+        };
+        self.groups.insert(scope);
+    }
+
+    pub(crate) fn label(&self, lang: crate::i18n::Lang, target: &AutoSelectTarget) -> String {
+        let auto = super::words(lang, "autoSelect", "auto");
+        if self.manual_at_top() {
+            let labels = &super::locale_catalog(lang)["autoSelect"]["scopeLabels"];
+            let scope = match target {
+                AutoSelectTarget::Manual => labels["manual"].as_str(),
+                AutoSelectTarget::Global => labels["global"].as_str(),
+                _ => None,
+            };
+            if let Some(name) = scope {
+                return format!("{auto} · {name}");
+            }
+        }
+        auto.to_owned()
+    }
+
+    pub(crate) fn manual_at_top(&self) -> bool {
+        !self.manual_section && self.groups.contains(&AutoSelectTarget::Manual)
+    }
+}
+
+pub(crate) fn endpoint_flags(row: &Value, kind: Option<Protocol>) -> (bool, bool) {
+    let typed = kind
+        .filter(|p| lands_in_endpoints(*p))
+        .and_then(|_| ServerConfig::deserialize(row).ok());
+    let mesh = typed
+        .as_ref()
+        .map_or_else(|| kind.is_some_and(is_mesh_protocol), is_mesh_node);
+    let local_only = typed
+        .as_ref()
+        .is_some_and(|server| !mesh_allows_internet(server));
+    (mesh, local_only)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -145,43 +220,6 @@ fn required(row: &Value, key: &str) -> Option<String> {
 
 impl SlintSavedNodes {
     pub(crate) fn project(config: &Value) -> Option<Self> {
-        let rows = config.get("servers")?.as_array()?;
-        let mut nodes = Vec::with_capacity(rows.len());
-        let mut ids = HashSet::with_capacity(rows.len());
-        for row in rows {
-            let id = row.get("id")?.as_str()?;
-            if id.trim().is_empty() || !ids.insert(id) {
-                return None;
-            }
-            let protocol = required(row, "protocol")?;
-            let kind = Protocol::deserialize(&row["protocol"]).ok();
-            let endpoint = kind.is_some_and(lands_in_endpoints);
-            // Resolve forwarding capabilities at the saved revision. Do not retain
-            // credentials in the presentation model or deserialize on every frame.
-            let typed_endpoint = if endpoint {
-                ServerConfig::deserialize(row).ok()
-            } else {
-                None
-            };
-            let local_only = typed_endpoint
-                .as_ref()
-                .is_some_and(|server| !mesh_allows_internet(server));
-            nodes.push(SlintSavedNode {
-                id: id.to_owned(),
-                name: required(row, "name")?,
-                custom_endpoint: protocol == "custom"
-                    && row["customSettings"]["isEndpoint"] == true,
-                protocol,
-                subscription_id: required(row, "subscriptionId"),
-                endpoint,
-                mesh_routes: typed_endpoint
-                    .as_ref()
-                    .map_or_else(|| kind.is_some_and(is_mesh_protocol), is_mesh_node),
-                local_only,
-                #[cfg(desktop)]
-                card_actions: super::node_editor::card_actions(row, kind),
-            });
-        }
         // Keep orphan and empty-id membership facts intact for the actual
         // query owner, which already has explicit legacy grouping rules.
         let subscriptions = config
@@ -195,6 +233,46 @@ impl SlintSavedNodes {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
+        let subscription_ids: HashSet<_> =
+            subscriptions.iter().map(|sub| sub.id.as_str()).collect();
+        let mut auto = AutoChoices::new(config);
+        let rows = config.get("servers")?.as_array()?;
+        let mut nodes = Vec::with_capacity(rows.len());
+        let mut ids = HashSet::with_capacity(rows.len());
+        for row in rows {
+            let id = row.get("id")?.as_str()?;
+            if id.trim().is_empty() || !ids.insert(id) {
+                return None;
+            }
+            let protocol = required(row, "protocol")?;
+            let kind = Protocol::deserialize(&row["protocol"]).ok();
+            let endpoint = kind.is_some_and(lands_in_endpoints);
+            // Resolve forwarding capabilities at the saved revision. Do not retain
+            // credentials in the presentation model or deserialize on every frame.
+            let (mesh_routes, local_only) = endpoint_flags(row, kind);
+            let subscription_id = required(row, "subscriptionId");
+            auto.include(
+                subscription_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty() && subscription_ids.contains(id)),
+                endpoint,
+                mesh_routes,
+                local_only,
+            );
+            nodes.push(SlintSavedNode {
+                id: id.to_owned(),
+                name: required(row, "name")?,
+                custom_endpoint: protocol == "custom"
+                    && row["customSettings"]["isEndpoint"] == true,
+                protocol,
+                subscription_id,
+                endpoint,
+                mesh_routes,
+                local_only,
+                #[cfg(desktop)]
+                card_actions: super::node_editor::card_actions(row, kind),
+            });
+        }
         // A stopped automatic selection has the same authority on Home, the
         // Nodes page and the current-node measurement action.
         let saved_exit_id = if config["selectionIntent"]["mode"].as_str() == Some("auto") {
@@ -209,8 +287,7 @@ impl SlintSavedNodes {
             nodes,
             subscriptions,
             saved_exit_id,
-            auto_feature_enabled: config[ENABLED_KEY].as_bool() == Some(true),
-            auto_target: target(config),
+            auto,
         })
     }
 }

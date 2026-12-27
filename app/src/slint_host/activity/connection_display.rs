@@ -343,6 +343,7 @@ pub(super) fn row(
 #[cfg(desktop)]
 pub(super) fn table_row(
     entry: &ConnectionEntry,
+    stamp: slint::SharedString,
     closed_at: Option<i64>,
     close: &str,
     rate: Option<ConnectionRate>,
@@ -355,6 +356,7 @@ pub(super) fn table_row(
     let rate = rate.filter(|_| closed_at.is_none());
     ConnectionTableRow {
         id: entry.id.as_str().into(),
+        stamp,
         close: close_action(entry, closed_at, close).into(),
         transport: transport(entry).into(),
         host: title(entry).into(),
@@ -427,13 +429,13 @@ mod tests {
             let rate = rates.directional_rate(&entry);
             let visible = row(entry.clone(), None, "Close", rate, 0);
             assert!(visible.detail.contains("↓ 200 B/s · ↑ 50 B/s"));
-            let table = table_row(&entry, None, "Close", rate, 0);
+            let table = table_row(&entry, Default::default(), None, "Close", rate, 0);
             assert_eq!(table.close, "Close");
             assert_eq!(table.download, "↓ 200 B/s");
             assert_eq!(table.upload, "↑ 50 B/s");
             let closed = row(entry.clone(), Some(1), "Close", rate, 0);
             assert!(!closed.detail.contains("B/s"));
-            let table = table_row(&entry, Some(1), "Close", rate, 0);
+            let table = table_row(&entry, Default::default(), Some(1), "Close", rate, 0);
             assert_eq!(table.close, "");
             assert_eq!(table.download, "");
             assert_eq!(table.upload, "");
@@ -506,7 +508,7 @@ mod tests {
         assert_eq!(process_name(&entry), "Example.EXE");
         #[cfg(desktop)]
         {
-            let table = table_row(&entry, None, "", None, 0);
+            let table = table_row(&entry, Default::default(), None, "", None, 0);
             assert_eq!(table.process, "Example.EXE");
             assert_eq!(table.process_path, r"C:\Apps\Example.EXE");
         }

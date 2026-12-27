@@ -1,4 +1,5 @@
 import { SearchField } from "../design-system/controls.slint";
+import { Popovers } from "../design-system/popovers.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { CompactTopology } from "topology/topology.slint";
 import { StudyHost, StudyLabels, StudyPhase } from "topology/types.slint";
@@ -141,9 +142,12 @@ export component HomeConnectionFlow inherits Rectangle {
     callback rule-requested(string);
     callback rule-choice-requested(string);
     callback dismiss-rule;
-    private property <length> canvas-width: max(0px, root.width - 2 * SharedDesign.sp-3);
+    private property <length> inset: SharedDesign.sp-4 + 1px;
+    private property <length> header-height: max(30px, 25px * Popovers.scale);
+    private property <length> graph-top: root.inset + root.header-height + 4px;
+    private property <length> canvas-width: max(0px, root.width - 2 * root.inset);
     out property <length> projection-width: root.wide ? root.canvas-width : 0px;
-    out property <length> canvas-height: max(0px, root.height - 52px);
+    out property <length> canvas-height: max(0px, root.height - root.graph-top - root.inset);
     private property <bool> wide: root.width > 540px;
     private property <bool> current-query: root.query == root.model.query;
     private property <string> hovered;
@@ -176,10 +180,10 @@ export component HomeConnectionFlow inherits Rectangle {
     }
 
     if root.wide: HorizontalLayout {
-        x: SharedDesign.sp-3;
-        y: SharedDesign.sp-2;
+        x: root.inset;
+        y: root.inset;
         width: root.canvas-width;
-        height: 30px;
+        height: root.header-height;
         spacing: 10px;
         Text {
             text: root.labels.compact.title;
@@ -199,6 +203,7 @@ export component HomeConnectionFlow inherits Rectangle {
         SearchField {
             ink: root.ink; rtl: root.rtl;
             width: 240px;
+            min-height: root.header-height;
             text: root.query;
             placeholder-text: root.labels.search;
             enabled: root.model.phase != StudyPhase.stopped;
@@ -208,8 +213,8 @@ export component HomeConnectionFlow inherits Rectangle {
     }
 
     if root.wide && root.active-model && root.model.nodes.length > 0: Rectangle {
-        x: SharedDesign.sp-3;
-        y: 42px;
+        x: root.inset;
+        y: root.graph-top;
         width: root.canvas-width;
         height: root.canvas-height;
         clip: true;
@@ -285,9 +290,9 @@ export component HomeConnectionFlow inherits Rectangle {
     }
     if root.plan-open: Rectangle {
         x: root.width / 2 - self.width / 2;
-        y: 40px;
-        width: min(parent.width - 24px, 430px);
-        height: parent.height - 52px;
+        y: root.graph-top;
+        width: min(root.canvas-width, 430px);
+        height: root.canvas-height;
         background: root.ink.surface;
         border-color: root.ink.line;
         border-width: 1px;

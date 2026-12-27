@@ -128,6 +128,8 @@ enum Surface {
     #[cfg(desktop)]
     Home,
     #[cfg(desktop)]
+    AppPolicy,
+    #[cfg(desktop)]
     DnsProtection,
     Settings,
 }
@@ -145,6 +147,10 @@ impl Surface {
         if ui.get_home_takeover_visible() {
             return Self::Home;
         }
+        #[cfg(desktop)]
+        if ui.get_application_takeover_visible() {
+            return Self::AppPolicy;
+        }
         Self::Hidden
     }
 
@@ -154,7 +160,9 @@ impl Surface {
         match self {
             Self::Settings => true,
             #[cfg(desktop)]
-            Self::Home => matches!(field, Field::Takeover | Field::Confirm | Field::Cancel),
+            Self::Home | Self::AppPolicy => {
+                matches!(field, Field::Takeover | Field::Confirm | Field::Cancel)
+            }
             #[cfg(desktop)]
             Self::DnsProtection => matches!(
                 field,
@@ -485,7 +493,7 @@ impl NetworkSettingsView {
             None
         };
         #[cfg(desktop)]
-        if surface == Surface::Home {
+        if matches!(surface, Surface::Home | Surface::AppPolicy) {
             let mut data = project_feedback(lang, platform(), &state, &[]);
             data.takeover = takeover_row(&view, lang, platform());
             data.takeover.title = words(lang, &["home", "takeoverMethod"]).into();
@@ -1287,7 +1295,11 @@ fn change(
 
     let (path, value) = match field {
         Field::Takeover if !mobile => {
-            let &(mode, _) = TAKEOVER_MODES.get(choice()?).ok_or(bad)?;
+            let mode = if input == "tun" {
+                ProxyModeType::Tun
+            } else {
+                TAKEOVER_MODES.get(choice()?).ok_or(bad)?.0
+            };
             if saved_mode(config) == mode {
                 return Ok(false);
             }
@@ -2971,6 +2983,39 @@ mod tests {
             value: input.to_owned(),
             submit: true,
             discard_draft: false,
+        }
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn application_policy_uses_the_takeover_edit_and_confirmation_path() {
+        for field in [Field::Takeover, Field::Confirm, Field::Cancel] {
+            assert!(Surface::AppPolicy.admits(field));
+        }
+        assert!(!Surface::AppPolicy.admits(Field::ClearSystemProxy));
+        for platform in [Platform::Linux, Platform::Win, Platform::Mac] {
+            let mut from_policy = json!({"proxyModeType":"systemProxy"});
+            let mut from_home = from_policy.clone();
+            let (_, index) = takeover_options(Lang::EnUS, ProxyModeType::Tun);
+            let intent = request(Field::Takeover, "tun");
+            assert!(matches!(
+                change(&mut from_policy, &intent, platform),
+                Ok(true)
+            ));
+            assert!(matches!(
+                change(
+                    &mut from_home,
+                    &request(Field::Takeover, &index.to_string()),
+                    platform
+                ),
+                Ok(true)
+            ));
+            assert_eq!(from_policy, from_home);
+            assert_eq!(from_policy["proxyModeType"], "tun");
+            assert!(matches!(
+                change(&mut from_policy, &intent, platform),
+                Ok(false)
+            ));
         }
     }
 

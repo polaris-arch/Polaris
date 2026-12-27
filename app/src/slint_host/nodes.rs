@@ -126,7 +126,23 @@ impl HomePicker {
             .open_groups
             .entry(id.to_owned())
             .or_insert(contains_current);
+        // The first running snapshot can arrive after we built the group headers.
+        if self.locate_on_open && contains_current {
+            *open = true;
+        }
         searching || *open
+    }
+
+    fn take_reveal(&mut self, rows: &[NodeRowView]) -> Option<usize> {
+        if !self.locate_on_open {
+            return None;
+        }
+        // Scope IDs can also be literal server IDs. Use the real row's selection.
+        let index = rows
+            .iter()
+            .position(|row| row.selection_already_current && !row.auto_choice)?;
+        self.locate_on_open = false;
+        Some(index)
     }
 }
 
@@ -212,7 +228,10 @@ impl NodeView {
                     && !ui.get_subscription_editor_open()
                     && !ui.get_mesh_editor_open()
                     && !ui.get_taildrop_open()
-                    && ui.get_node_auto_choice().id.as_str() == id => {}
+                    && ui
+                        .get_node_auto_choices()
+                        .iter()
+                        .any(|choice| choice.id.as_str() == id) => {}
             _ => return None,
         }
         Some(AutoScopeRequest {
@@ -220,6 +239,18 @@ impl NodeView {
             revision: self.revision,
             config_version: self.version.clone(),
         })
+    }
+
+    fn observed_pool_block(&self) -> Option<(&'static str, &'static str)> {
+        if !self.ios_read_only || self.ios_pool {
+            None
+        } else if self.ios_epoch.is_none() {
+            Some(("prerequisite", "readyUnknown"))
+        } else if self.confirmed.is_some() {
+            Some(("nodes", "speedTestOnlyActive"))
+        } else {
+            Some(("home", "nativeReconnectRequired"))
+        }
     }
 
     pub(super) fn measurement_scope(
@@ -269,13 +300,13 @@ impl NodeView {
             {
                 Some(self.group_measurable.clone())
             }
+            PageIntent::MeasureAllNodes if self.observed_pool_block().is_some() => None,
             PageIntent::MeasureAllNodes
                 if ui.get_home_context_active() && ui.get_home_picker_open() =>
             {
                 (!self.home_picker.measurable.is_empty())
                     .then(|| self.home_picker.measurable.clone())
             }
-            PageIntent::MeasureAllNodes if self.ios_epoch.is_some() && !self.ios_pool => None,
             PageIntent::MeasureAllNodes if !self.all_measurable.is_empty() => {
                 Some(self.all_measurable.clone())
             }
@@ -329,6 +360,9 @@ impl NodeView {
     }
 
     pub(super) fn search_home_picker(&mut self, query: &str) {
+        if !query.trim().is_empty() {
+            self.home_picker.locate_on_open = false;
+        }
         self.home_picker.query = query.to_owned();
         self.home_picker.address_hits = None;
         self.dirty = true;
@@ -434,6 +468,8 @@ impl NodeView {
             .ok()
             .flatten();
         if self.catalog.is_none() || previous != self.version {
+            self.confirmed_auto.clear();
+            self.auto_checked_at = None;
             self.release();
             self.display = None;
         }
@@ -599,7 +635,7 @@ impl NodeView {
             && self
                 .catalog
                 .as_ref()
-                .is_some_and(|catalog| catalog.auto_feature_enabled)
+                .is_some_and(|catalog| catalog.auto.enabled)
             && self
                 .auto_checked_at
                 .is_none_or(|at| at.elapsed() >= Duration::from_secs(1))
@@ -746,7 +782,7 @@ impl NodeView {
             ui.set_node_has_route_badges(false);
             ui.set_node_scopes(ModelRc::default());
             ui.set_node_has_subscriptions(false);
-            ui.set_node_auto_choice(NodeRowView::default());
+            ui.set_node_auto_choices(ModelRc::default());
             ui.set_node_locate_id(SharedString::default());
             ui.set_node_measurable_ids(ModelRc::default());
             ui.set_node_measure_enabled(false);
@@ -776,7 +812,6 @@ impl NodeView {
             .chain(saved.subscriptions.iter().map(|s| s.name.as_str()))
             .collect::<Vec<_>>();
         let mut picker_groups = vec![Vec::new(); group_names.len()];
-        let mut saved_groups = vec![false; group_names.len()];
         let mut scopes = vec![
             NodeScope {
                 id: "all".into(),
@@ -870,7 +905,7 @@ impl NodeView {
                     previous_locate.as_str() != node.id,
                 )
             }),
-            saved.auto_feature_enabled && saved.auto_target.is_some(),
+            saved.auto.enabled && saved.auto.selected.is_some(),
             locate,
         );
         if next_scope != self.scope {
@@ -910,6 +945,8 @@ impl NodeView {
                 .collect::<HashMap<_, _>>()
         });
         let node_page = ui.get_page() == ApplicationPage::Nodes;
+        // Home shares the catalog and measurements, but its picker has its own rows.
+        let list_needed = !cfg!(desktop) || node_page;
         let route_evidence = node_page
             .then(|| mesh_evidence.node_evidence(self.revision, &self.version, self.generation))
             .flatten();
@@ -918,9 +955,13 @@ impl NodeView {
         let mut group_counts = vec![0usize; group_names.len()];
         let mut protocols = BTreeSet::new();
         let mut active_group_has_nodes = false;
-        let mut page_auto_choice = NodeRowView::default();
+        let mut page_auto_choices = Vec::new();
         // The picker and batch scope are independent from the Nodes page filter.
-        let mut choices = Vec::with_capacity(saved.nodes.len() + group_names.len() + 2);
+        let mut choices = Vec::with_capacity(if cfg!(desktop) && !picker_open {
+            3 // Direct, Block and the optional global Auto choice.
+        } else {
+            saved.nodes.len() + group_names.len() + 2
+        });
         self.auto_choices.clear();
         let current_label = |current| -> SharedString {
             if current {
@@ -972,7 +1013,7 @@ impl NodeView {
                 ..Default::default()
             });
         }
-        if saved.auto_feature_enabled && !saved.nodes.is_empty() {
+        if !saved.auto.groups.is_empty() {
             let choice = home_auto_choice(
                 &mut self.auto_choices,
                 &self.confirmed_auto,
@@ -982,7 +1023,7 @@ impl NodeView {
                 "auto:global".into(),
             );
             if self.scope == "all" {
-                page_auto_choice = choice.clone();
+                page_auto_choices.push(choice.clone());
             }
             choices.push(picker_auto_choice(choice, lang));
         }
@@ -990,14 +1031,14 @@ impl NodeView {
         self.all_measurable.clear();
         self.group_measurable.clear();
         let mut current_measurable_id = SharedString::default();
+        let mut current_block = None;
+        let connect_first = cfg!(target_os = "android") && self.generation.is_none();
         let mut current_display_name = SharedString::default();
         let mut current_display_latency = SharedString::default();
         let mut current_display_protocol = SharedString::default();
         let now = crate::runtime::subscription_scheduler::now_ms();
         let testing = measuring.iter().map(String::as_str).collect::<HashSet<_>>();
         for node in &saved.nodes {
-            let (_, group) = membership(node);
-            saved_groups[group] = true;
             let display_node = effective_by_id.as_ref().map_or(Some(node), |effective| {
                 effective.get(node.id.as_str()).copied()
             });
@@ -1019,7 +1060,11 @@ impl NodeView {
                 self.all_measurable.push(node.id.clone());
             }
             if (current && measurable && (allowed || self.ios_epoch.is_some()))
-                || (allowed && self.generation.is_none() && self.selectable && saved_choice)
+                || (!connect_first
+                    && allowed
+                    && self.generation.is_none()
+                    && self.selectable
+                    && saved_choice)
             {
                 current_measurable_id = node.id.as_str().into();
             }
@@ -1030,6 +1075,7 @@ impl NodeView {
             };
             let latency_ms = fresh_latency_ms(measurement.filter(|_| measurable), now);
             if picker_current == Some(node.id.as_str()) {
+                current_block = measurement_block;
                 current_display_name = node.name.as_str().into();
                 current_display_protocol = picker_protocol(&node.protocol);
                 match measurement.filter(|_| measurable) {
@@ -1107,7 +1153,7 @@ impl NodeView {
             }
             let source = group_names[group];
             protocols.insert(display_node.protocol.to_ascii_lowercase());
-            if !matches_filters(display_node, source) {
+            if !list_needed || !matches_filters(display_node, source) {
                 continue;
             }
             let (tailnet_label, tailnet_live) = self.tailnet_badges.label(&node.id, lang);
@@ -1121,7 +1167,7 @@ impl NodeView {
                 row.desktop_hide_more = !node.card_actions.more;
             }
             row.selection_already_current =
-                saved.auto_target.is_none() && (saved_choice || current);
+                saved.auto.selected.is_none() && (saved_choice || current);
             if let Some(pending) = &self.pending_selection {
                 if pending.contains(&node.id) {
                     row.selection_apply_label = words(lang, "nodes", "useConfirmApply").into();
@@ -1185,7 +1231,7 @@ impl NodeView {
                 }
                 active_group_has_nodes = true;
                 protocols.insert(node.protocol.to_ascii_lowercase());
-                if matches_filters(node, source) {
+                if list_needed && matches_filters(node, source) {
                     let mut row = staged_node_row(node, lang, source);
                     #[cfg(desktop)]
                     {
@@ -1265,9 +1311,6 @@ impl NodeView {
         let mut picker_has_match = false;
         for (index, (label, mut rows)) in group_names.into_iter().zip(picker_groups).enumerate() {
             let has_match = !rows.is_empty();
-            if !saved_groups[index] && !has_match {
-                continue;
-            }
             let group_id = scopes[index + 1].id.as_str();
             let open = picker_open
                 && self.home_picker.group_open(
@@ -1286,7 +1329,7 @@ impl NodeView {
                     ..Default::default()
                 });
             }
-            if saved_groups[index] && saved.auto_feature_enabled {
+            if !saved.auto.groups.is_empty() {
                 let (target, id) = match index {
                     0 => (AutoSelectTarget::Manual, "auto:manual".into()),
                     1 => (AutoSelectTarget::Mesh, "auto:mesh".into()),
@@ -1300,7 +1343,7 @@ impl NodeView {
                         )
                     }
                 };
-                if target.valid() {
+                if saved.auto.groups.contains(&target) {
                     let choice = home_auto_choice(
                         &mut self.auto_choices,
                         &self.confirmed_auto,
@@ -1309,10 +1352,11 @@ impl NodeView {
                         target,
                         id,
                     );
-                    if group_id == self.scope {
-                        page_auto_choice = choice.clone();
+                    let at_top = index == 0 && saved.auto.manual_at_top();
+                    if group_id == self.scope || (at_top && self.scope == "all") {
+                        page_auto_choices.push(choice.clone());
                     }
-                    if open && has_match {
+                    if (at_top && !picker_searching) || (open && has_match) {
                         choices.push(picker_auto_choice(choice, lang));
                     }
                 }
@@ -1324,30 +1368,29 @@ impl NodeView {
                 choices.extend(rows.into_iter().map(|(row, _)| row));
             }
         }
-        let picker_reveal = if self.home_picker.locate_on_open && !picker_searching {
-            picker_current.and_then(|id| {
-                choices
-                    .iter()
-                    .position(|row| !row.group_heading && row.id.as_str() == id)
-            })
-        } else {
-            None
-        };
-        if picker_reveal.is_some() {
-            self.home_picker.locate_on_open = false;
-        }
+        let picker_reveal = self.home_picker.take_reveal(&choices);
         let sort_label = words(lang, "home", "sortByLatency");
         let sort_latency = self.sort == NodeSort::Latency;
         let busy = self.measuring || self.stoppable.is_some();
-        let pool_measurable = !self.ios_read_only || self.ios_pool;
-        let ios_measurement_notice = if self.ios_read_only {
-            if self.ios_epoch.is_none() {
-                words(lang, "prerequisite", "readyUnknown")
-            } else if current_measurable_id.is_empty() && !self.ios_pool {
-                words(lang, "nodes", "speedTestNoActiveExit")
-            } else {
-                ""
-            }
+        let pool_block = self.observed_pool_block();
+        // The current exit and the full pool can be unavailable for different reasons.
+        let current_measurement_notice = if connect_first {
+            words(lang, "mobileHome", "connectToTest")
+        } else if !current_measurable_id.is_empty() {
+            ""
+        } else if self.ios_read_only && self.ios_epoch.is_none() {
+            words(lang, "prerequisite", "readyUnknown")
+        } else if let Some(reason) = current_block {
+            words(lang, "nodes", reason)
+        } else if current_display_name.is_empty() || (self.ios_read_only && !self.ios_pool) {
+            words(lang, "nodes", "speedTestNoActiveExit")
+        } else {
+            ""
+        };
+        let all_measurement_notice = if let Some((section, key)) = pool_block {
+            words(lang, section, key)
+        } else if self.all_measurable.is_empty() && self.display.is_some() {
+            words(lang, "nodes", "noTestableNodes")
         } else {
             ""
         };
@@ -1378,7 +1421,8 @@ impl NodeView {
             picker_searching,
             block_reason: block_reason.into(),
             ios_read_only: self.ios_read_only,
-            ios_measurement_notice: ios_measurement_notice.into(),
+            current_measurement_notice: current_measurement_notice.into(),
+            all_measurement_notice: all_measurement_notice.into(),
             picker_reveal: picker_reveal.map_or(0, |index| (index + 1) as i32),
             choices: ModelRc::new(VecModel::from(choices)),
             current_measurable_id,
@@ -1410,7 +1454,7 @@ impl NodeView {
             current_display_latency,
             current_display_protocol,
             tunnel_health: self.tunnel_health.unwrap_or_default().into(),
-            measure_all_enabled: pool_measurable
+            measure_all_enabled: pool_block.is_none()
                 && if picker_open {
                     !self.home_picker.measurable.is_empty()
                 } else {
@@ -1481,11 +1525,16 @@ impl NodeView {
         if !ui.get_node_scopes().iter().eq(scopes.iter().cloned()) {
             ui.set_node_scopes(ModelRc::new(VecModel::from(scopes)));
         }
-        ui.set_node_auto_choice(if active_group_has_nodes {
-            page_auto_choice
-        } else {
-            NodeRowView::default()
-        });
+        if !active_group_has_nodes {
+            page_auto_choices.clear();
+        }
+        if !ui
+            .get_node_auto_choices()
+            .iter()
+            .eq(page_auto_choices.iter().cloned())
+        {
+            ui.set_node_auto_choices(ModelRc::new(VecModel::from(page_auto_choices)));
+        }
         ui.set_node_summary(format!("{} / {total}", rows.len()).into());
         ui.set_node_empty(
             words(
@@ -1649,11 +1698,12 @@ fn home_auto_choice(
         || words(lang, "autoSelect", "pendingNode").to_owned(),
         |node| format!("{} · {}", node.name, words(lang, "autoSelect", "tcpNode")),
     );
-    let selected = saved.auto_target.as_ref() == Some(&target);
+    let selected = saved.auto.selected.as_ref() == Some(&target);
+    let name = saved.auto.label(lang, &target);
     targets.insert(id.clone(), target);
     NodeRowView {
         id: id.into(),
-        name: words(lang, "autoSelect", "auto").into(),
+        name: name.into(),
         status: status.into(),
         auto_choice: true,
         confirmed_runtime_exit: selected,
@@ -1772,6 +1822,62 @@ mod tests {
         assert!(picker.group_open("sub:current", false, false));
         assert!(picker.group_open("sub:late", false, true));
         assert!(!picker.group_open("sub:late", false, false));
+    }
+
+    #[test]
+    fn observed_pool_uses_the_session_and_exit_separately() {
+        let mut view = NodeView::default();
+        assert_eq!(view.observed_pool_block(), None);
+        view.ios_read_only = true;
+        assert_eq!(
+            view.observed_pool_block(),
+            Some(("prerequisite", "readyUnknown"))
+        );
+        view.ios_epoch = Some("attached".into());
+        assert_eq!(
+            view.observed_pool_block(),
+            Some(("home", "nativeReconnectRequired"))
+        );
+        view.confirmed = Some("current".into());
+        assert_eq!(
+            view.observed_pool_block(),
+            Some(("nodes", "speedTestOnlyActive"))
+        );
+        view.ios_pool = true;
+        assert_eq!(view.observed_pool_block(), None);
+    }
+
+    #[test]
+    fn home_picker_reveals_the_first_confirmed_exit_once_even_with_a_scope_id() {
+        let mut view = NodeView::default();
+        view.open_home_picker();
+        let scope = NodeRowView {
+            id: "auto:manual".into(),
+            auto_choice: true,
+            selection_already_current: true,
+            ..Default::default()
+        };
+        let mut rows = vec![scope];
+        assert!(!view.home_picker.group_open("manual", false, false));
+        assert_eq!(view.home_picker.take_reveal(&rows), None);
+        assert!(view.home_picker.group_open("manual", true, false));
+        rows.push(NodeRowView {
+            id: "auto:manual".into(),
+            selection_already_current: true,
+            ..Default::default()
+        });
+        assert_eq!(view.home_picker.take_reveal(&rows), Some(1));
+        assert_eq!(view.home_picker.take_reveal(&rows), None);
+
+        view.open_home_picker();
+        assert!(view.home_picker.group_open("manual", true, false));
+        view.toggle_home_picker_group("manual");
+        assert!(!view.home_picker.group_open("manual", true, false));
+        assert_eq!(view.home_picker.take_reveal(&rows), None);
+        view.open_home_picker();
+        view.search_home_picker("query");
+        view.search_home_picker("");
+        assert_eq!(view.home_picker.take_reveal(&rows), None);
     }
 
     #[test]

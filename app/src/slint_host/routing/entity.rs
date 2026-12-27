@@ -88,6 +88,20 @@ pub(crate) fn begin_entity_edit(
     let saved_version = config_version(&config);
     let (effective, staged_revision) = effective_routing_snapshot(owner, &config)?;
     let display = effective.as_ref().unwrap_or(&config);
+    let collection = match kind {
+        RoutingEntityKind::DnsServer => Some("dnsServers"),
+        RoutingEntityKind::DnsGroup => Some("dnsServerGroups"),
+        RoutingEntityKind::Network => Some(super::NETWORK_PROFILES),
+        _ => None,
+    };
+    if let Some(key) = collection {
+        if effective.is_some()
+            && find(&config, key, "id", id).is_none()
+            && find(display, key, "id", id).is_some()
+        {
+            return Err("CONFIG_WRITE_PENDING");
+        }
+    }
     let pending_application = kind == RoutingEntityKind::Application
         && !id.is_empty()
         && APPLICATION_ROWS.iter().any(|&(collection, key)| {
@@ -402,18 +416,22 @@ fn prepare_entity_edit(
 ) -> Result<(EditorStage<'static>, Option<PreparedConfigEdit>), &'static str> {
     let stage = match identity.kind {
         RoutingEntityKind::Network => EditorStage::Scene(scene_stage_revision(owner)?),
-        RoutingEntityKind::Application => match identity.row_stage_revision {
-            Some(revision) => {
-                EditorStage::RoutingFromSnapshot(StagedRoutingScope::Application, revision)
-            }
-            None => EditorStage::Routing(StagedRoutingScope::Application),
-        },
+        RoutingEntityKind::Application => EditorStage::Routing(StagedRoutingScope::Application),
         RoutingEntityKind::DnsServer => EditorStage::Routing(StagedRoutingScope::DnsServers),
         RoutingEntityKind::DnsGroup => EditorStage::Routing(StagedRoutingScope::DnsServerGroups),
         RoutingEntityKind::Resource
         | RoutingEntityKind::DnsDefault
         | RoutingEntityKind::RegionRouting
         | RoutingEntityKind::TrafficMode => return Err(INVALID),
+    };
+    let stage = match (stage, identity.row_stage_revision) {
+        (EditorStage::Routing(scope), Some(revision)) => {
+            EditorStage::RoutingFromSnapshot(scope, revision)
+        }
+        (EditorStage::Scene(current), Some(expected)) if current != expected => {
+            return Err(CONFLICT)
+        }
+        (stage, _) => stage,
     };
     let cfg = owner.config();
     let (result, edit) = cfg

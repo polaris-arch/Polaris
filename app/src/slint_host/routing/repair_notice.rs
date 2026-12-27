@@ -1,8 +1,6 @@
 //! Acknowledge damaged built-ins through the same confirmed resource repair.
 
-use polaris_slint_desktop_surface::{
-    ApplicationPage, BuiltinRepairPromptData, Dashboard, RoutingSection,
-};
+use polaris_slint_desktop_surface::{BuiltinRepairPromptData, Dashboard};
 use slint::ComponentHandle;
 use tokio::{
     runtime::Handle,
@@ -33,13 +31,12 @@ impl Target {
 }
 
 type RepairResult = Result<bool, &'static str>;
-type Delivery = (RepairResult, Option<super::ResourceReceipt>);
 
 #[derive(Default)]
 pub(in crate::slint_host) struct RepairNotice {
     offer: Option<Target>,
     dismissed: Option<Vec<String>>,
-    pending: Option<oneshot::Receiver<Delivery>>,
+    pending: Option<oneshot::Receiver<RepairResult>>,
 }
 
 impl RepairNotice {
@@ -57,25 +54,21 @@ impl RepairNotice {
     pub(in crate::slint_host) fn refresh(
         &mut self,
         ui: &Dashboard,
-        owner: &Owner,
         status: &ProxyStatus,
         visible: bool,
         lang: Lang,
-    ) {
+    ) -> bool {
+        let mut repaired = false;
         if let Some(pending) = self.pending.as_mut() {
             let outcome = match pending.try_recv() {
                 Ok(outcome) => Some(outcome),
-                Err(TryRecvError::Closed) => Some((Err("RULE_RESOURCE_REPAIR_FAILED"), None)),
+                Err(TryRecvError::Closed) => Some(Err("RULE_RESOURCE_REPAIR_FAILED")),
                 Err(TryRecvError::Empty) => None,
             };
-            if let Some((outcome, receipt)) = outcome {
+            if let Some(outcome) = outcome {
                 self.pending = None;
                 if visible {
-                    if let Some(receipt) = receipt {
-                        if showing_resources(ui) {
-                            super::publish_resources(ui, owner, receipt);
-                        }
-                    }
+                    repaired = matches!(outcome, Ok(true));
                     let message = match outcome {
                         Ok(true) => words(lang, "resources", "resetBuiltinDone"),
                         Ok(false) => "",
@@ -119,6 +112,7 @@ impl RepairNotice {
         if ui.get_builtin_repair_prompt() != next {
             ui.set_builtin_repair_prompt(next);
         }
+        repaired
     }
 
     pub(in crate::slint_host) fn confirm(
@@ -139,34 +133,20 @@ impl RepairNotice {
         };
         let status = owner.proxy().status();
         if Target::current(&status).as_ref() != Some(&target) {
-            self.refresh(ui, owner, &status, true, runtime_lang(Some(owner)));
+            self.refresh(ui, &status, true, runtime_lang(Some(owner)));
             return;
         }
         let (send, receive) = oneshot::channel();
         self.pending = Some(receive);
-        self.refresh(ui, owner, &status, true, runtime_lang(Some(owner)));
-        let readback = showing_resources(ui);
+        self.refresh(ui, &status, true, runtime_lang(Some(owner)));
         let owner = owner.clone();
         executor.spawn(async move {
             let result =
                 super::entity::resource::repair_damaged(&owner, target.generation, &target.tags)
                     .await;
-            let receipt = if readback {
-                tokio::task::spawn_blocking(move || super::read_resources(&owner))
-                    .await
-                    .ok()
-                    .flatten()
-            } else {
-                None
-            };
-            let _ = send.send((result, receipt));
+            let _ = send.send(result);
         });
     }
-}
-
-fn showing_resources(ui: &Dashboard) -> bool {
-    ui.get_page() == ApplicationPage::Routing
-        && ui.get_routing_section() == RoutingSection::Resources
 }
 
 #[cfg(test)]

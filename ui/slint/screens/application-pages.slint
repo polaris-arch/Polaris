@@ -23,6 +23,9 @@ export component Action inherits Rectangle {
     in property <float> text-scale: 1;
     in property <Palette> ink: SharedDesign.light;
     in property <length> horizontal-label-padding: 12px;
+    in property <color> label-color: root.ink.fg;
+    in property <length> label-size: root.disclosure ? 15px : 13px;
+    in property <int> label-weight: root.as-tab && Popovers.mobile ? 580 : root.filled || root.primary ? 620 : 520;
     out property <length> label-preferred-width: caption.preferred-width + 2 * root.horizontal-label-padding;
     callback activated;
     in property <bool> handle-escape;
@@ -67,9 +70,9 @@ export component Action inherits Rectangle {
         horizontal-alignment: !root.disclosure ? center : root.disclosure-rtl ? right : left;
         vertical-alignment: center;
         color: !root.enabled ? root.ink.fg-faint : root.filled && !pointer.pressed ? root.ink.on-flow :
-            root.primary ? root.ink.flow : root.ink.fg;
-        font-size: (root.disclosure ? 15px : 13px) * root.text-scale;
-        font-weight: root.as-tab && Popovers.mobile ? 580 : root.filled || root.primary ? 620 : 520;
+            root.primary ? root.ink.flow : root.label-color;
+        font-size: root.label-size * root.text-scale;
+        font-weight: root.label-weight;
     }
     pointer := TouchArea {
         enabled: root.enabled;
@@ -78,6 +81,7 @@ export component Action inherits Rectangle {
     }
     out property <bool> has-keyboard-focus: focus.has-focus;
     out property <bool> pointer-over: pointer.has-hover;
+    out property <bool> pointer-down: pointer.pressed;
     forward-focus: focus;
     focus := FocusScope {
         x: 0px;
@@ -99,6 +103,48 @@ export component Action inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-label: label;
     accessible-action-default => { if root.enabled { root.activated(); } }
+}
+
+// The 16px page gutter and 12px footer gap leave the launcher 12px and 10px from the edges.
+export component DesktopDockAction inherits Action {
+    in property <bool> expanded;
+    in property <bool> add;
+    in property <bool> rtl;
+    in property <length> dock-width;
+    in property <length> dock-height;
+    x: root.rtl ? -4px : root.dock-width - self.width + 4px;
+    y: max(0px, root.dock-height - self.height + 2px);
+    private property <bool> dark: root.ink.bg == SharedDesign.dark.bg;
+    private property <bool> down: root.expanded || root.pointer-down;
+    private property <bool> hover: root.enabled && root.pointer-over && !root.down;
+    accessible-expanded: root.expanded;
+    width: self.height;
+    height: 36px;
+    min-width: 0px;
+    border-radius: self.height / 2;
+    border-color: root.has-keyboard-focus ? root.ink.flow : root.ink.fg.with-alpha(root.dark ? 0.22 : 0.17);
+    background: !root.enabled ? root.ink.surface-2 :
+        root.hover && root.dark ? root.ink.action-hover : root.ink.material-card;
+    inner-shadow-offset-y: 1px;
+    inner-shadow-color: root.down ? root.ink.desktop-card-shadow :
+        (root.dark ? #ffffff1a : #ffffff85);
+    drop-shadow-offset-y: root.down ? 1px : root.hover ? 5px : 4px;
+    drop-shadow-blur: root.down ? 2px : root.hover ? 11px : 9px;
+    drop-shadow-color: root.ink.desktop-card-shadow.with-alpha(
+        root.dark ? (root.down ? 0.28 : root.hover ? 0.44 : 0.40) :
+        (root.down ? 0.16 : root.hover ? 0.22 : 0.18));
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 18px;
+        height: self.width;
+        colorize: root.enabled ? root.ink.fg : root.ink.fg-faint;
+        source: root.expanded ? @image-url("../design-system/mobile-glyphs/back-rtl.svg") :
+            root.add ? @image-url("../design-system/mobile-glyphs/add.svg") :
+            @image-url("../design-system/mobile-glyphs/more.svg");
+        transform-rotation: root.expanded ? 90deg : 0deg;
+        accessible-role: none;
+    }
 }
 
 export component WrappingSettingsAction inherits Action {
@@ -388,6 +434,7 @@ export component PageBadge inherits Rectangle {
     in property <float> text-scale: 1;
     in property <image> image-override;
     in property <bool> desktop-policy-card;
+    in property <length> icon-inset: root.desktop-policy-card ? 3px : 2px;
     private property <image> icon: root.image-override.width > 0 ? root.image-override : root.app-icon(root.badge.id);
     private property <bool> light-ink: !root.desktop-policy-card && root.ink.bg == SharedDesign.dark.bg &&
         (root.badge.id == "github" || root.badge.id == "grok" || root.badge.id == "twitter" || root.badge.id == "x");
@@ -419,8 +466,8 @@ export component PageBadge inherits Rectangle {
     background: root.desktop-policy-card && root.icon.width > 0 ? white : root.ink.surface-2;
     if root.icon.width > 0: Image {
         source: root.icon;
-        width: root.width - (root.desktop-policy-card ? 6px : 4px);
-        height: root.height - (root.desktop-policy-card ? 6px : 4px);
+        width: max(0px, root.width - 2 * root.icon-inset);
+        height: max(0px, root.height - 2 * root.icon-inset);
         image-fit: contain;
         colorize: root.light-ink ? root.ink.fg : transparent;
     }
@@ -436,7 +483,10 @@ export component PageBadge inherits Rectangle {
 
 export enum RoutingSection { traffic, dns, networks, applications, resources }
 
+export enum DnsWorkspace { rules, servers, groups }
+
 struct RoutingDuplicateRequest {
+    dns-workspace: DnsWorkspace,
     section: RoutingSection,
     id: string,
     saved-revision: string,
@@ -447,6 +497,8 @@ struct RoutingDuplicateRequest {
 component RuleRowActions inherits Rectangle {
     in property <RoutingDuplicateRequest> source;
     in property <string> duplicate-label;
+    in property <string> delete-label;
+    callback delete-requested(RoutingDuplicateRequest);
     in property <string> edit-label;
     in property <bool> can-duplicate-request;
     in property <string> more-label;
@@ -495,6 +547,11 @@ component RuleRowActions inherits Rectangle {
         root.close-actions();
         root.requested(root.shown-source);
     }
+    function choose-delete() {
+        if !root.enabled || root.delete-label == "" || root.shown-source.id != root.source.id { return; }
+        root.close-actions();
+        root.delete-requested(root.shown-source);
+    }
     function choose-move(target: int) {
         root.close-actions();
         root.move-requested(root.shown-source, target - root.shown-index);
@@ -527,7 +584,7 @@ component RuleRowActions inherits Rectangle {
         }
     }
     reorder-opener := Action {
-        visible: !root.mobile && root.can-reorder;
+        visible: !root.mobile && (root.can-reorder || root.delete-label != "");
         enabled: root.enabled;
         accessible-label: root.more-label + " " + root.row-title;
         width: 34px;
@@ -570,6 +627,7 @@ component RuleRowActions inherits Rectangle {
                         if root.duplicates-in-menu && root.can-duplicate-request { root.choose-duplicate(); }
                         else if root.edit-in-menu { root.choose-edit(); }
                         else if root.can-reorder { root.choose-move(root.first-move == 0 ? 0 : 1); }
+                        else if !event.repeat { root.choose-delete(); }
                     }
                     return accept;
                 }
@@ -638,6 +696,17 @@ component RuleRowActions inherits Rectangle {
                     handle-escape: true;
                     escape-requested => { root.close-actions(); }
                     activated => { root.choose-move(self.target); }
+                }
+                if root.delete-label != "": Action {
+                    label: root.delete-label;
+                    enabled: root.enabled;
+                    repeat-activation: false;
+                    elide: true;
+                    ink: SharedDesign.destructive(root.ink);
+                    text-scale: root.text-scale;
+                    handle-escape: true;
+                    escape-requested => { root.close-actions(); }
+                    activated => { root.choose-delete(); }
                 }
             }
         }
@@ -803,6 +872,7 @@ component PageRowSwitch inherits VerticalLayout {
     in property <Palette> ink;
     in property <bool> rtl;
     in property <PageRow> entry;
+    in property <string> resource-warning;
     in property <bool> writable;
     callback row-requested(string, bool);
     horizontal-stretch: 0;
@@ -811,6 +881,7 @@ component PageRowSwitch inherits VerticalLayout {
         routing-track: true;
         ink: root.ink; rtl: root.rtl;
         saved: root.entry.checked;
+        accessible-description: root.resource-warning;
         accessible-label: root.entry.action != "" ? root.entry.action + " " + root.entry.title : root.entry.title;
         enabled: root.writable && root.entry.action != "";
         requested => { root.row-requested(root.entry.id, root.entry.checked); }
@@ -932,6 +1003,11 @@ export component ActivityEmptyContent inherits VerticalLayout {
 export component PageRows inherits Rectangle {
     in property <int> scroll-reset;
     in property <[RoutingMeshWarning]> mesh-warnings;
+    in property <[string]> missing-resources;
+    in property <string> missing-resource-tip;
+    in property <string> open-resources-label;
+    in property <bool> resource-link-enabled;
+    callback open-rule-resources();
     in property <[RoutingSceneStatus]> scene-statuses;
     in property <PageData> data;
     in property <Palette> ink;
@@ -959,10 +1035,21 @@ export component PageRows inherits Rectangle {
     in property <string> rule-proxy;
     in property <string> rule-block;
     private property <bool> narrow: root.routing-list && root.width < 520px * root.text-scale;
+    pure function resource-warning-for(index: int, entry: PageRow) -> string {
+        return root.rule-list && entry.checked && entry.id != "" &&
+            index < root.missing-resources.length && root.missing-resources[index] == entry.id ?
+            root.missing-resource-tip : "";
+    }
+    private property <length> resource-link-height: root.mobile-list ? 44px : 32px;
+    // One row otherwise caps the viewport before its warning and link.
     private property <length> routing-list-height: root.data.rows.length *
-        (root.mobile-list ? 102px : 68px) * root.text-scale;
+        (root.mobile-list ? 102px : 68px) * root.text-scale +
+        (root.data.rows.length == 1 && root.resource-warning-for(0, root.data.rows[0]) != "" ?
+            20px * root.text-scale + root.resource-link-height : 0px);
     callback row-action(string, bool);
     callback row-edit(string);
+    in property <string> row-delete-label;
+    callback row-delete(RoutingDuplicateRequest, string);
     in property <string> rule-duplicate-label;
     in property <string> more-rule-actions-label;
     in property <bool> mobile-rule-actions;
@@ -1036,9 +1123,10 @@ export component PageRows inherits Rectangle {
         padding: root.measure-log-viewport ? root.log-padding : root.desktop-rules ? 13px : root.routing-list ? SharedDesign.sp-3 : 0px;
         padding-top: root.desktop-rules ? 10px : root.mobile-traffic ? 9px : self.padding;
         padding-bottom: root.desktop-rules || root.mobile-traffic ? 1px : self.padding;
-        padding-left: root.measure-log-viewport ? (root.mobile-list ? 10px : SharedDesign.sp-4) : self.padding;
-        // The mobile overlay scrollbar sits in the log's trailing gutter.
-        padding-right: root.measure-log-viewport && root.mobile-list && root.data.rows.length > 0 ? 0px : self.padding-left;
+        padding-left: root.measure-log-viewport ? (root.mobile-list ? 10px : SharedDesign.sp-4 + 1px) : self.padding;
+        // Keep the 14px scrollbar in the log gutter, clear of wrapped text.
+        padding-right: root.measure-log-viewport && root.data.rows.length > 0 ?
+            (root.mobile-list ? 0px : 3px) : self.padding-left;
         spacing: root.desktop-rules ? 11px : root.mobile-traffic ? 6px : SharedDesign.sp-2;
         @children
         if !root.measure-log-viewport && root.data.summary != "": Text {
@@ -1171,7 +1259,7 @@ export component PageRows inherits Rectangle {
                 }
             }
             scrollable := ListView {
-                reserve-scrollbar: root.measure-log-viewport && root.mobile-list;
+                reserve-scrollbar: root.measure-log-viewport;
                 property <int> scroll-reset: root.scroll-reset;
                 changed scroll-reset => { self.scroll-by-key(0px); }
                 width: parent.width;
@@ -1202,18 +1290,21 @@ export component PageRows inherits Rectangle {
                     property <LogTextHighlight> log-text: root.log-query == ""
                         ? { active: false }
                         : root.highlight-log-text(row.title, root.log-query);
+                    property <string> resource-warning: root.resource-warning-for(index, row);
                     property <bool> has-mesh-warning: index < root.mesh-warnings.length
                         && root.mesh-warnings[index].id == row.id && root.mesh-warnings[index].label != "";
                     property <bool> has-scene-status: index < root.scene-statuses.length
                         && root.scene-statuses[index].id == row.id;
                     property <RoutingDuplicateRequest> duplicate-source: {
                         section: root.rule-duplicate-source.section,
+                        dns-workspace: root.rule-duplicate-source.dns-workspace,
                         id: row.id,
                         saved-revision: root.rule-duplicate-source.saved-revision,
                         saved-version: root.rule-duplicate-source.saved-version,
                         staged-revision: root.rule-duplicate-source.staged-revision
                     };
                     property <bool> can-edit: root.edit-label != "" && row.id != "" && (root.edit-without-row-action || row.action != "");
+                    property <bool> can-delete: self.can-edit && row.action != "" && root.row-delete-label != "";
                     property <bool> edit-in-menu: self.can-edit && root.rule-list && root.mobile-list;
                     property <bool> can-duplicate: root.rule-duplicate-label != "" && row.id != "" && row.action != "";
                     property <bool> has-grip: root.rule-reorder-enabled && root.data.rows.length > 1 && row.id != "";
@@ -1292,16 +1383,18 @@ export component PageRows inherits Rectangle {
                         padding-top: root.routing-list ? SharedDesign.sp-3 : SharedDesign.sp-2;
                         padding-bottom: root.routing-list ? SharedDesign.sp-3 : SharedDesign.sp-2;
                         spacing: SharedDesign.sp-2;
-                        if root.rtl && (row-container.can-duplicate || row-container.has-grip || row-container.edit-in-menu): RuleRowActions {
+                        if root.rtl && (row-container.can-duplicate || row-container.has-grip || row-container.edit-in-menu || row-container.can-delete): RuleRowActions {
                             source: row-container.duplicate-source; duplicate-label: root.rule-duplicate-label;
                             more-label: root.more-rule-actions-label; mobile: root.mobile-rule-actions; rtl: root.rtl;
-                            enabled: root.rule-duplicate-enabled || row-container.edit-in-menu; ink: root.ink; text-scale: root.text-scale;
+                            enabled: root.rule-duplicate-enabled || (row-container.edit-in-menu && root.actions-enabled); ink: root.ink; text-scale: root.text-scale;
                             move-labels: root.rule-move-labels; row-title: row.title;
                             index: index; count: root.data.rows.length; can-duplicate: row-container.can-duplicate;
                             edit-label: row-container.edit-in-menu ? root.edit-label : "";
                             edit-requested(id) => { root.row-edit(id); }
                             can-duplicate-request: root.rule-duplicate-enabled;
                             requested(source) => { root.row-duplicate(source); }
+                            delete-label: row-container.can-delete ? root.row-delete-label : "";
+                            delete-requested(source) => { root.row-delete(source, row.title); }
                             move-requested(source, delta) => { if root.rule-reorder-enabled { root.row-move(source, delta); } }
                         }
                         if !root.rtl && root.rule-list: Text {
@@ -1325,6 +1418,7 @@ export component PageRows inherits Rectangle {
                             alignment: root.mobile-list && root.row-switches ? center : stretch;
                             Action {
                                 label: root.edit-label;
+                                enabled: root.actions-enabled;
                                 preferred-width: self.label-preferred-width;
                                 elide: root.narrow;
                                 text-scale: root.routing-list ? root.text-scale : 1;
@@ -1336,6 +1430,7 @@ export component PageRows inherits Rectangle {
                         if root.rtl && root.row-switches && row.id != "": PageRowSwitch {
                             ink: root.ink; rtl: root.rtl;
                             entry: row;
+                            resource-warning: row-container.resource-warning;
                             writable: root.actions-enabled;
                             row-requested(id, checked) => { root.row-action(id, checked); }
                         }
@@ -1414,6 +1509,32 @@ export component PageRows inherits Rectangle {
                                 horizontal-alignment: root.rtl ? right : left;
                                 wrap: word-wrap;
                             }
+                            if row-container.resource-warning != "": VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: row-container.resource-warning;
+                                    color: root.ink.warn;
+                                    font-size: 12px * root.text-scale;
+                                    horizontal-alignment: root.rtl ? right : left;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                    accessible-label: self.text;
+                                }
+                                HorizontalLayout {
+                                    alignment: root.rtl ? end : start;
+                                    WrappingSettingsAction {
+                                        label: root.open-resources-label;
+                                        ink: root.ink; text-scale: root.text-scale;
+                                        elide: true;
+                                        preferred-width: self.label-preferred-width;
+                                        height: max(root.resource-link-height, self.wrapped-label-height + 12px);
+                                        enabled: root.resource-link-enabled;
+                                        accessible-label: root.open-resources-label + " " + row.title;
+                                        accessible-description: row-container.resource-warning;
+                                        activated => { root.open-rule-resources(); }
+                                    }
+                                }
+                            }
                             if row-container.has-mesh-warning: VerticalLayout {
                                 spacing: 2px;
                                 Text {
@@ -1468,6 +1589,7 @@ export component PageRows inherits Rectangle {
                         if !root.rtl && root.row-switches && row.id != "": PageRowSwitch {
                             ink: root.ink; rtl: root.rtl;
                             entry: row;
+                            resource-warning: row-container.resource-warning;
                             writable: root.actions-enabled;
                             row-requested(id, checked) => { root.row-action(id, checked); }
                         }
@@ -1487,6 +1609,7 @@ export component PageRows inherits Rectangle {
                             alignment: root.mobile-list && root.row-switches ? center : stretch;
                             Action {
                                 label: root.edit-label;
+                                enabled: root.actions-enabled;
                                 preferred-width: self.label-preferred-width;
                                 elide: root.narrow;
                                 text-scale: root.routing-list ? root.text-scale : 1;
@@ -1495,16 +1618,18 @@ export component PageRows inherits Rectangle {
                                 activated => { root.row-edit(row.id); }
                             }
                         }
-                        if !root.rtl && (row-container.can-duplicate || row-container.has-grip || row-container.edit-in-menu): RuleRowActions {
+                        if !root.rtl && (row-container.can-duplicate || row-container.has-grip || row-container.edit-in-menu || row-container.can-delete): RuleRowActions {
                             source: row-container.duplicate-source; duplicate-label: root.rule-duplicate-label;
                             more-label: root.more-rule-actions-label; mobile: root.mobile-rule-actions; rtl: root.rtl;
-                            enabled: root.rule-duplicate-enabled || row-container.edit-in-menu; ink: root.ink; text-scale: root.text-scale;
+                            enabled: root.rule-duplicate-enabled || (row-container.edit-in-menu && root.actions-enabled); ink: root.ink; text-scale: root.text-scale;
                             move-labels: root.rule-move-labels; row-title: row.title;
                             index: index; count: root.data.rows.length; can-duplicate: row-container.can-duplicate;
                             edit-label: row-container.edit-in-menu ? root.edit-label : "";
                             edit-requested(id) => { root.row-edit(id); }
                             can-duplicate-request: root.rule-duplicate-enabled;
                             requested(source) => { root.row-duplicate(source); }
+                            delete-label: row-container.can-delete ? root.row-delete-label : "";
+                            delete-requested(source) => { root.row-delete(source, row.title); }
                             move-requested(source, delta) => { if root.rule-reorder-enabled { root.row-move(source, delta); } }
                         }
                         if root.rtl && row-container.has-grip: RuleReorderGrip {
@@ -1953,8 +2078,6 @@ export component MobileActionPanel inherits FocusScope {
     last := FocusScope { width: 0px; height: 0px; focus-on-click: false; }
 }
 
-export enum DnsWorkspace { rules, servers, groups }
-
 export enum RoutingText {traffic, dns, profiles, apps, resources, no-rules, no-networks, apps-empty, resources-empty, app-routing, enabled, disabled, toggle, direct, proxy, block, unnamed-network, ssid-missing, resource-builtin, resource-external, resource-references, resource-unavailable, resource-update }
 
 export struct RoutingResourceRow {
@@ -1975,6 +2098,8 @@ export struct RoutingResourceRow {
 export struct RoutingResourcePage {
     status: PageStatus,
     empty: string,
+    missing-traffic: [string],
+    missing-dns: [string],
     all: [RoutingResourceRow],
     builtin: [RoutingResourceRow],
     external: [RoutingResourceRow],
@@ -1990,6 +2115,9 @@ export struct RoutingPages {
     dns-groups: PageData,
     networks: PageData,
     resource-count: int,
+    rules-need-resources: bool,
+    missing-resource-tip: string,
+    open-resources-label: string,
     resources: RoutingResourcePage,
 }
 

@@ -214,6 +214,13 @@ pub(crate) fn node_flag(name: &str) -> Option<Image> {
 }
 
 #[cfg(desktop)]
+pub(crate) fn exit_flag(code: &str) -> Option<Image> {
+    // An observed country must match the artwork directly, never a node name.
+    let (key, _) = art().bodies.get_key_value(&code.to_ascii_lowercase())?;
+    image(Some(key))
+}
+
+#[cfg(desktop)]
 pub(crate) fn fallback_flag() -> Image {
     image(None).unwrap_or_default()
 }

@@ -131,7 +131,7 @@ pub enum PendingRestartState {
     Awaiting,
     Ready,
     Failed,
-    CancelledByNewerStop,
+    Superseded,
 }
 
 impl PendingRestartExpectation {
@@ -166,11 +166,13 @@ impl PendingRestartExpectation {
         }) else {
             return PendingRestartState::Awaiting;
         };
-        if event.kind == "stop"
-            && event.phase == "stopped"
-            && live_generation > self.scheduled_generation
+        // The watch retains only the latest event. An explicit start can replace
+        // a stop between UI frames, but neither belongs to this Apply.
+        if live_generation > self.scheduled_generation
+            && ((event.kind == "stop" && event.phase == "stopped")
+                || (event.kind == "start" && event.apply_id.is_none()))
         {
-            return PendingRestartState::CancelledByNewerStop;
+            return PendingRestartState::Superseded;
         }
         if event.kind != "restart" || event.apply_id != Some(self.apply_id) {
             return PendingRestartState::Awaiting;
@@ -492,11 +494,26 @@ mod tests {
         );
         assert_eq!(
             owner.observe(6, Some(&event("stop", "stopped", None, 6))),
-            CancelledByNewerStop
+            Superseded
         );
         assert_eq!(
             owner.observe(5, Some(&event("restart", "ready", Some(8), 5))),
             Awaiting
+        );
+    }
+
+    #[test]
+    fn explicit_start_can_replace_the_stop_before_the_ui_observes_it() {
+        use PendingRestartState::*;
+        let mut owner =
+            PendingRestartExpectation::from_receipt("applied", Some(8), Some(3)).unwrap();
+        assert_eq!(
+            owner.observe(3, Some(&event("start", "ready", None, 3))),
+            Awaiting
+        );
+        assert_eq!(
+            owner.observe(5, Some(&event("start", "ready", None, 5))),
+            Superseded
         );
     }
 }

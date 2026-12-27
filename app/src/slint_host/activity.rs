@@ -9,7 +9,11 @@ mod log_capture;
 mod log_display;
 mod rankings;
 mod rule_targets;
-use rule_targets::{RuleMutation, RulePicker, RuleTarget};
+#[cfg(desktop)]
+use polaris_slint_desktop_surface::{
+    ConnectionSubject, ConnectionSubjectAction, ConnectionSubjectCommand,
+};
+use rule_targets::{PickerSurface, RuleMutation, RulePicker, RuleTarget};
 
 use polaris_config_engine::user_config::{rule::RuleType, rule_validate::validate_rule_value};
 use polaris_slint_desktop_surface::{
@@ -74,7 +78,8 @@ pub(crate) struct ActivityView {
     closes: close_state::CloseState,
     close_ids: Vec<String>,
     listed_ids: Vec<String>,
-    details: Option<String>,
+    // A row menu also pins the original connection while its picker is open.
+    details: Option<(String, Option<String>)>,
     detail_group: Option<ActivityRuleGroup>,
     detail_subjects: Vec<ActivityRuleSeed>,
     rule_picker: Option<RulePicker>,
@@ -409,13 +414,57 @@ impl ActivityView {
                     && self.listed_ids.contains(&id) =>
             {
                 self.reset_details();
-                self.details = Some(id);
+                self.details = Some((id, None));
+            }
+            #[cfg(mobile)]
+            ActivityIntent::RowSubject { .. } => return Ok(None),
+            #[cfg(desktop)]
+            ActivityIntent::RowSubject {
+                id,
+                stamp,
+                kind,
+                value,
+                action,
+            } => {
+                let Some(subject) = self
+                    .row_seeds(ui, owner, &id, &stamp)
+                    .into_iter()
+                    .find(|subject| subject.kind.as_id() == kind && subject.value == value)
+                else {
+                    return Ok(None);
+                };
+                match action {
+                    ConnectionSubjectAction::Copy => {
+                        if ui.get_activity_clipboard_enabled() {
+                            self.copy_subject(ui, owner, &subject.value);
+                        }
+                    }
+                    _ if !can_begin_rule(ui, owner) => return Ok(None),
+                    ConnectionSubjectAction::Create => {
+                        return Ok(Some(ActivityWrite::OpenRuleDraft(subject)));
+                    }
+                    ConnectionSubjectAction::Append | ConnectionSubjectAction::Remove => {
+                        let surface = if action == ConnectionSubjectAction::Remove {
+                            PickerSurface::Remove
+                        } else {
+                            PickerSurface::Append
+                        };
+                        let picker = RulePicker::open_activity(owner, subject, surface)
+                            .ok_or_else(|| {
+                                words(runtime_lang(Some(owner)), "rules", "editConflict").to_owned()
+                            })?;
+                        self.reset_details();
+                        self.details = Some((id, Some(stamp)));
+                        self.rule_picker = Some(picker);
+                    }
+                }
             }
             ActivityIntent::DismissDetails => {
                 if self.rule_picker.is_some() && ui.get_routing_edit_busy() {
                     return Ok(None);
                 }
-                if self.rule_picker.take().is_none() {
+                if self.rule_picker.take().is_none() || matches!(&self.details, Some((_, Some(_))))
+                {
                     self.reset_details();
                 }
                 self.rule_query.clear();
@@ -436,14 +485,7 @@ impl ActivityView {
                     )
                 })?;
                 if let Some(value) = copied {
-                    let key = if super::write_clipboard(&value).is_ok() {
-                        "copied"
-                    } else {
-                        "copyFailed"
-                    };
-                    ui.set_action_feedback(
-                        words(runtime_lang(Some(owner)), "connections", key).into(),
-                    );
+                    self.copy_subject(ui, owner, &value);
                 }
             }
             ActivityIntent::CreateRule(selected)
@@ -496,7 +538,8 @@ impl ActivityView {
                     .find(|subject| subject.kind.as_id() == selected)
                 {
                     self.rule_query.clear();
-                    self.rule_picker = RulePicker::open_activity(owner, subject.clone());
+                    self.rule_picker =
+                        RulePicker::open_activity(owner, subject.clone(), PickerSurface::Activity);
                     if self.rule_picker.is_none() {
                         return Err(
                             words(runtime_lang(Some(owner)), "rules", "editConflict").into()
@@ -570,14 +613,7 @@ impl ActivityView {
                 self.home_rule_picker = None;
                 ui.set_home_rule_plan(PageData::default());
             }
-            ActivityIntent::LogSearch(search) => {
-                let query = search.trim().to_lowercase();
-                if self.log_query != query {
-                    self.log_query = query;
-                    self.log_display.criteria_changed();
-                }
-                self.rewind();
-            }
+            ActivityIntent::LogSearch(search) => self.set_log_search(&search),
             ActivityIntent::LogFilter(level, source)
                 if (0..=4).contains(&level) && (0..=2).contains(&source) =>
             {
@@ -815,6 +851,163 @@ impl ActivityView {
         Ok(ids.and_then(|ids| self.closes.begin(generation, ids, CloseKind::Filtered)))
     }
 
+    fn copy_subject(&self, ui: &Dashboard, owner: &AppRuntime, value: &str) {
+        if self.privacy.is_none() || self.privacy != crate::commands::config::unlocked_ui_stamp() {
+            return;
+        }
+        let key = if super::write_clipboard(value).is_ok() {
+            "copied"
+        } else {
+            "copyFailed"
+        };
+        ui.set_action_feedback(words(runtime_lang(Some(owner)), "connections", key).into());
+    }
+
+    fn row_stamp(&self, entry: &ConnectionEntry, closed_at: Option<i64>) -> String {
+        let Some(generation) = self.core_generation else {
+            return String::new();
+        };
+        let visit = self.visit;
+        // The row already carries the connection ID separately.
+        let start = entry.start.as_deref().unwrap_or_default();
+        match (closed_at, &self.frozen) {
+            (Some(end), _) => format!("{visit}:{generation}:ended:{end}:{start}"),
+            (None, Some(snapshot)) => format!(
+                "{visit}:{generation}:paused:{}:{start}",
+                snapshot.observed_ms
+            ),
+            (None, None) => format!("{visit}:{generation}:active:{start}"),
+        }
+    }
+
+    // Resolve both menu opening and activation against the same source as the table.
+    // The displayed host, endpoint and process label are not rule values.
+    #[cfg(desktop)]
+    fn row_seeds(
+        &self,
+        ui: &Dashboard,
+        owner: &AppRuntime,
+        id: &str,
+        stamp: &str,
+    ) -> Vec<ActivityRuleSeed> {
+        let status = owner.proxy().status();
+        if id.is_empty()
+            || stamp.is_empty()
+            || self.page != Some(ApplicationPage::Connections)
+            || ui.get_page() != ApplicationPage::Connections
+            || !ui.get_connection_activity_enabled()
+            || ui.get_viewport().mobile
+            || ui.get_connection_activity_scope() != self.scope
+            || self.details.is_some()
+            || ui.get_privacy_covered()
+            || !ui
+                .get_connection_table_rows()
+                .iter()
+                .any(|row| row.id.as_str() == id && row.stamp.as_str() == stamp)
+            || !same_activity_generation(self.core_generation, self.privacy, &status)
+        {
+            return Vec::new();
+        }
+        let extract = |entry: &ConnectionEntry, end| {
+            (entry.id == id && self.row_stamp(entry, end) == stamp && self.matches_filter(entry))
+                .then(|| rule_subjects(entry, true))
+        };
+        let read = project_unlocked_ui_view(|| match self.scope {
+            ConnectionActivityScope::Ended => owner.stats().project_desktop_closed(|history| {
+                history
+                    .iter()
+                    .find_map(|row| extract(&row.entry, Some(row.closed_at)))
+            }),
+            ConnectionActivityScope::Active if !self.closes.excludes(id) => {
+                if self.paused {
+                    return Ok(self.frozen.as_ref().and_then(|snapshot| {
+                        snapshot
+                            .entries
+                            .iter()
+                            .find_map(|entry| extract(entry, None))
+                    }));
+                }
+                project_active(owner, status.main_generation, |table| {
+                    table.entry(id).and_then(|entry| extract(entry, None))
+                })
+                .map(Option::flatten)
+            }
+            _ => Ok(None),
+        });
+        if !same_activity_generation(self.core_generation, self.privacy, &owner.proxy().status()) {
+            return Vec::new();
+        }
+        read.ok().flatten().unwrap_or_default()
+    }
+
+    #[cfg(desktop)]
+    pub(super) fn row_subjects(
+        &self,
+        ui: &Dashboard,
+        owner: &AppRuntime,
+        id: &str,
+        stamp: &str,
+    ) -> ModelRc<ConnectionSubject> {
+        let edit = can_begin_rule(ui, owner);
+        let copy = ui.get_activity_clipboard_enabled();
+        if !edit && !copy {
+            return ModelRc::default();
+        }
+        let lang = runtime_lang(Some(owner));
+        let labels = &super::locale_catalog(lang)["connections"]["ruleSubjects"];
+        let subjects = self.row_seeds(ui, owner, id, stamp);
+        let removable = if edit {
+            rule_targets::removable_subjects(owner, &subjects)
+        } else {
+            Vec::new()
+        };
+        let rows = subjects
+            .into_iter()
+            .filter_map(|subject| {
+                use ConnectionSubjectAction::{Append, Copy, Create, Remove};
+                let label = match subject.kind {
+                    RuleType::Domain => "domain",
+                    RuleType::IpCidr => "ip",
+                    RuleType::ProcessName => "process",
+                    _ => return None,
+                };
+                let title = labels[label].as_str()?;
+                let mut commands = Vec::new();
+                if copy {
+                    commands.push(ConnectionSubjectCommand {
+                        label: words(lang, "connections", "copySubject")
+                            .replace("{{type}}", title)
+                            .into(),
+                        action: Copy,
+                    });
+                }
+                if edit {
+                    let mut add = |action, key| {
+                        commands.push(ConnectionSubjectCommand {
+                            label: words(lang, "rules", key).into(),
+                            action,
+                        })
+                    };
+                    if removable.contains(&subject.kind) {
+                        add(Append, "addExisting");
+                        add(Create, "addNew");
+                        add(Remove, "removeFromRule");
+                    } else {
+                        add(Create, "addNew");
+                        add(Append, "addExisting");
+                    }
+                }
+                Some(ConnectionSubject {
+                    id: subject.kind.as_id().into(),
+                    title: title.into(),
+                    value: subject.value.into(),
+                    commands: ModelRc::new(VecModel::from(commands)),
+                })
+            })
+            .collect::<Vec<_>>();
+        ModelRc::new(VecModel::from(rows))
+    }
+
     fn reset_details(&mut self) {
         self.details = None;
         self.detail_group = None;
@@ -874,12 +1067,31 @@ impl ActivityView {
         if self.scope != scope {
             self.scope = scope;
             self.exact_rule = None;
-            self.paused = false;
+            // Desktop keeps the user's pause choice, never the previous tab's rows.
+            if cfg!(mobile) {
+                self.paused = false;
+            }
             self.frozen = None;
+            self.listed_ids.clear();
             self.rates = Default::default();
             self.sort = 0;
             self.descending = false;
             self.rewind();
+        }
+    }
+
+    pub(super) fn set_log_search(&mut self, search: &str) {
+        let query = search.trim().to_lowercase();
+        if matches!(self.confirmation, Some((ActivityOperation::ClearLogs, _))) {
+            self.confirmation = None;
+            self.next_read = None;
+        }
+        if self.log_query != query {
+            self.log_query = query;
+            self.log_display.criteria_changed();
+            if self.page == Some(ApplicationPage::Logs) {
+                self.rewind();
+            }
         }
     }
 
@@ -1052,7 +1264,9 @@ impl ActivityView {
                     self.invalidate_connection_session();
                 }
             }
-            ui.set_connection_activity_paused(self.paused);
+            ui.set_connection_activity_paused(
+                self.paused && self.scope == ConnectionActivityScope::Active,
+            );
         }
         let now = Instant::now();
         self.closes.drain(now);
@@ -1441,6 +1655,7 @@ impl ActivityView {
                             let rate = self.rates.directional_rate(entry);
                             connection_display::table_row(
                                 entry,
+                                self.row_stamp(entry, *closed_at).into(),
                                 *closed_at,
                                 close,
                                 rate,
@@ -1475,6 +1690,11 @@ impl ActivityView {
                     }),
                 )
             }
+            #[cfg(desktop)]
+            Ok(Some(None)) if !ended && self.paused => ready(
+                words(runtime_lang(Some(owner)), "mobileConnections", "pausedNote"),
+                std::iter::empty(),
+            ),
             Ok(Some(None))
                 if !ended
                     && owner
@@ -1595,10 +1815,15 @@ impl ActivityView {
             });
         }
         let total = filtered.len();
-        let details = self.details.as_ref().and_then(|id| {
+        let details = self.details.as_ref().and_then(|(id, stamp)| {
             filtered
                 .iter()
-                .find(|(entry, _)| &entry.id == id)
+                .find(|(entry, at)| {
+                    &entry.id == id
+                        && stamp
+                            .as_ref()
+                            .is_none_or(|stamp| *stamp == self.row_stamp(entry, *at))
+                })
                 .map(|(entry, at)| ((*entry).clone(), *at))
         });
         let offset = self.index.min(total.div_ceil(PAGE_SIZE).saturating_sub(1)) * PAGE_SIZE;
@@ -2501,10 +2726,100 @@ mod page_tests {
     use super::*;
 
     #[test]
+    fn dismissing_log_search_releases_the_filter_and_clear_confirmation() {
+        let mut view = ActivityView {
+            page: Some(ApplicationPage::Logs),
+            log_query: "previous".into(),
+            index: 3,
+            ..Default::default()
+        };
+        view.set_log_search("");
+        assert!(view.log_query.is_empty());
+        assert_eq!(view.index, 0);
+        view.confirmation = Some((
+            ActivityOperation::ClearLogs,
+            Instant::now() + CONFIRM_WINDOW,
+        ));
+        view.next_read = Some(Instant::now() + ACTIVITY_INTERVAL);
+        view.set_log_search("");
+        assert!(view.confirmation.is_none() && view.next_read.is_none());
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn connection_menu_tracks_original_incarnation_without_requiring_a_start() {
+        let mut view = ActivityView {
+            core_generation: Some(7),
+            ..Default::default()
+        };
+        let mut entry = ConnectionEntry {
+            id: "same".into(),
+            ..Default::default()
+        };
+        let live = view.row_stamp(&entry, None);
+        assert!(!live.is_empty());
+        entry.download = Some(500);
+        assert_eq!(live, view.row_stamp(&entry, None));
+        view.frozen = Some(FrozenConnections {
+            close_generation: Some(7),
+            entries: vec![entry.clone()],
+            observed_ms: 45,
+        });
+        assert_ne!(live, view.row_stamp(&entry, None));
+        view.frozen = None;
+        entry.start = Some("replacement".into());
+        assert_ne!(live, view.row_stamp(&entry, None));
+        let ended = view.row_stamp(&entry, Some(42));
+        view.details = Some((entry.id.clone(), Some(ended.clone())));
+        assert!(view
+            .select_connections([(&entry, Some(42))], None, 0)
+            .details
+            .is_some());
+        assert!(view
+            .select_connections([(&entry, Some(43))], None, 0)
+            .details
+            .is_none());
+        view.core_generation = Some(8);
+        assert_ne!(ended, view.row_stamp(&entry, Some(42)));
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn switching_connection_tabs_keeps_pause_without_reusing_the_previous_rows() {
+        let mut view = ActivityView {
+            scope: ConnectionActivityScope::Active,
+            paused: true,
+            frozen: Some(FrozenConnections {
+                entries: vec![ConnectionEntry::default()],
+                close_generation: Some(7),
+                observed_ms: 42,
+            }),
+            listed_ids: vec!["old".into()],
+            details: Some(("old".into(), None)),
+            close_ids: vec!["old".into()],
+            close_generation: Some(7),
+            ..Default::default()
+        };
+        for scope in [
+            ConnectionActivityScope::Ended,
+            ConnectionActivityScope::Top,
+            ConnectionActivityScope::Active,
+        ] {
+            view.set_scope(scope);
+            assert!(view.paused);
+            assert!(view.frozen.is_none());
+            assert!(view.listed_ids.is_empty() && view.close_ids.is_empty());
+            assert!(view.details.is_none() && view.close_generation.is_none());
+        }
+        view.invalidate_connection_session();
+        assert!(!view.paused);
+    }
+
+    #[test]
     fn replacement_session_requires_a_fresh_confirmation_and_row_selection() {
         let mut view = ActivityView {
             listed_ids: vec!["old".into()],
-            details: Some("old".into()),
+            details: Some(("old".into(), None)),
             close_generation: Some(7),
             close_ids: vec!["old".into()],
             ..Default::default()

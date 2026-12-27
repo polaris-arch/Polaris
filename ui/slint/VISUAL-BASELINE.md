@@ -30,8 +30,8 @@ own window data.
 The desktop reference uses 28px controls with a 6px radius and 4px vertical
 insets in the 36px dock. An 8px gap separates the dock from the status bar.
 The focus outline fits inside the dock and localized labels determine button
-width. This reference applies to the desktop dock. Home and mobile use
-their own pending controls.
+width. Home uses the same desktop dock as the other pages. On mobile the
+controls follow the page gutters and stay clear of the keyboard.
 
 ## Charts and motion
 

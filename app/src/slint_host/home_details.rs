@@ -41,6 +41,38 @@ use crate::{
 #[cfg(desktop)]
 const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
+/// The status bar survives page changes. A direct result never supplies the proxy card.
+#[cfg(desktop)]
+pub(super) fn publish_direct_exit(ui: &Dashboard, stopped: bool) {
+    let exit = if stopped {
+        project_unlocked_ui_view(|| {
+            Ok::<_, std::convert::Infallible>(crate::commands::misc::peek_desktop_direct_exit())
+        })
+        .unwrap()
+    } else {
+        None
+    };
+    let (text, flag) = match exit {
+        Some(exit) => {
+            let region = exit.region.as_deref().unwrap_or_default();
+            let flag = super::node_presentation::exit_flag(region);
+            let text = if flag.is_none() && !region.is_empty() {
+                format!("{} {region}", exit.ip)
+            } else {
+                exit.ip.to_string()
+            };
+            (text, flag.unwrap_or_default())
+        }
+        None => Default::default(),
+    };
+    if ui.get_desktop_direct_address().as_str() != text {
+        ui.set_desktop_direct_address(text.into());
+    }
+    if ui.get_desktop_direct_flag() != flag {
+        ui.set_desktop_direct_flag(flag);
+    }
+}
+
 pub(super) fn publish_check_availability(ui: &Dashboard, owner: &AppRuntime, ready: bool) {
     let cooling = ready && manual_check_in_cooldown(owner);
     ui.set_home_network_check_enabled(ready);

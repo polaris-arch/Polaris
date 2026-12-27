@@ -4,7 +4,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use polaris_config_engine::user_config::{
     cidr::normalize_cidr,
-    rule::{CombineMode, Rule, RuleType},
+    rule::{CombineMode, Rule, RuleCondition, RuleType},
     rule_validate::validate_rule_value,
     rules::rule_conditions,
 };
@@ -12,6 +12,7 @@ use polaris_slint_desktop_surface::{
     pages::{RoutingRuleEdit, RoutingRuleIdentity},
     PageData, PageRow, RoutingConditionDraft, RoutingRuleDraft, RoutingSection,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
 use slint::{Model, ModelRc, VecModel};
 
@@ -28,6 +29,7 @@ use crate::{
 use super::{ready, ActivityRuleSeed};
 
 pub(super) struct RulePicker {
+    surface: PickerSurface,
     subject: ActivityRuleSeed,
     targets: Vec<RuleTarget>,
     saved_revision: u64,
@@ -60,9 +62,97 @@ enum ConditionChange {
 }
 
 #[derive(Clone, Copy)]
-enum PickerSurface {
+pub(super) enum PickerSurface {
     Home,
     Activity,
+    #[cfg(desktop)]
+    Append,
+    #[cfg(desktop)]
+    Remove,
+}
+
+impl PickerSurface {
+    fn includes_new(self) -> bool {
+        matches!(self, Self::Home | Self::Activity)
+    }
+
+    fn accepts(self, change: &ConditionChange) -> bool {
+        match self {
+            Self::Home => !matches!(change, ConditionChange::ReadOnly(..)),
+            Self::Activity => true,
+            #[cfg(desktop)]
+            Self::Append => matches!(
+                change,
+                ConditionChange::Append(..) | ConditionChange::ReadOnly(..)
+            ),
+            #[cfg(desktop)]
+            Self::Remove => matches!(
+                change,
+                ConditionChange::Remove(..) | ConditionChange::Edit(_)
+            ),
+        }
+    }
+}
+
+// Both the menu and the picker use the same saved and staged rule set.
+fn traffic_rules<'a>(
+    saved: &'a Value,
+    effective: Option<&'a Value>,
+) -> Option<impl Iterator<Item = (Rule, bool)> + 'a> {
+    let saved_rules: HashMap<_, _> = if effective.is_some() {
+        configured_rules_in_order(saved, "route")?
+            .into_iter()
+            .map(|rule| (rule["id"].as_str(), rule))
+            .collect()
+    } else {
+        HashMap::new()
+    };
+    Some(
+        configured_rules_in_order(effective.unwrap_or(saved), "route")?
+            .into_iter()
+            .filter_map(move |current| {
+                let rule = Rule::deserialize(current).ok()?;
+                rule_toggle_state(&rule, "route")?;
+                let pending = effective.is_some()
+                    && saved_rules.get(&current["id"].as_str()).copied() != Some(current);
+                Some((rule, pending))
+            }),
+    )
+}
+
+#[cfg(desktop)]
+pub(super) fn removable_subjects(
+    owner: &AppRuntime,
+    subjects: &[ActivityRuleSeed],
+) -> Vec<RuleType> {
+    if !subjects.iter().any(can_remove) {
+        return Vec::new();
+    }
+    project_unlocked_ui_view(|| {
+        let (saved, _) = owner.config().published_config().ok_or(())?;
+        let (effective, _) =
+            super::super::routing::effective_routing_snapshot(owner, &saved).map_err(|_| ())?;
+        let mut kinds = Vec::new();
+        for (rule, pending) in traffic_rules(&saved, effective.as_ref()).ok_or(())? {
+            if pending {
+                continue;
+            }
+            let conditions = rule_conditions(&rule);
+            for subject in subjects {
+                if !kinds.contains(&subject.kind)
+                    && matching_conditions(&rule, &conditions, subject)
+                        .next()
+                        .is_some()
+                {
+                    kinds.push(subject.kind);
+                }
+            }
+        }
+        Ok::<_, ()>(Some(kinds))
+    })
+    .ok()
+    .flatten()
+    .unwrap_or_default()
 }
 
 impl RulePicker {
@@ -70,41 +160,27 @@ impl RulePicker {
         Self::load(owner, subject, PickerSurface::Home)
     }
 
-    pub(super) fn open_activity(owner: &AppRuntime, subject: ActivityRuleSeed) -> Option<Self> {
-        project_unlocked_ui_view(|| {
-            Ok::<_, ()>(Self::load(owner, subject, PickerSurface::Activity))
-        })
-        .ok()
-        .flatten()
+    pub(super) fn open_activity(
+        owner: &AppRuntime,
+        subject: ActivityRuleSeed,
+        surface: PickerSurface,
+    ) -> Option<Self> {
+        project_unlocked_ui_view(|| Ok::<_, ()>(Self::load(owner, subject, surface)))
+            .ok()
+            .flatten()
     }
 
     fn load(owner: &AppRuntime, subject: ActivityRuleSeed, surface: PickerSurface) -> Option<Self> {
         let (saved, revision) = owner.config().published_config()?;
         let (effective, staged_revision) = match surface {
             PickerSurface::Home => (None, None),
-            PickerSurface::Activity => {
+            _ => {
                 let (effective, stage) =
                     super::super::routing::effective_routing_snapshot(owner, &saved).ok()?;
                 (effective, Some(stage))
             }
         };
-        let saved_rules: HashMap<_, _> = if effective.is_some() {
-            configured_rules_in_order(&saved, "route")?
-                .into_iter()
-                .map(|rule| (rule["id"].as_str(), rule))
-                .collect()
-        } else {
-            HashMap::new()
-        };
-        let targets = configured_rules_in_order(effective.as_ref().unwrap_or(&saved), "route")?
-            .into_iter()
-            .filter_map(|current| {
-                let rule = serde_json::from_value::<Rule>(current.clone()).ok()?;
-                rule_toggle_state(&rule, "route")?;
-                let pending = effective.is_some()
-                    && saved_rules.get(&current["id"].as_str()).copied() != Some(current);
-                Some((rule, pending))
-            })
+        let targets = traffic_rules(&saved, effective.as_ref())?
             .flat_map(|(rule, pending)| {
                 let mut targets = plans(&rule, &subject, revision);
                 if pending {
@@ -115,12 +191,10 @@ impl RulePicker {
                 }
                 targets
             })
-            .filter(|target| {
-                !matches!(surface, PickerSurface::Home)
-                    || !matches!(target.change, ConditionChange::ReadOnly(..))
-            })
+            .filter(|target| surface.accepts(&target.change))
             .collect();
         Some(Self {
+            surface,
             subject,
             targets,
             saved_revision: revision,
@@ -130,7 +204,7 @@ impl RulePicker {
     }
 
     pub(super) fn refreshed(&self, owner: &AppRuntime) -> Option<Self> {
-        Self::open_activity(owner, self.subject.clone())
+        Self::open_activity(owner, self.subject.clone(), self.surface)
     }
 
     pub(super) fn is_current(&self, owner: &AppRuntime) -> bool {
@@ -153,17 +227,18 @@ impl RulePicker {
 
     pub(super) fn choose(&self, id: &str) -> Option<ActivityRuleSeed> {
         let mut seed = self.subject.clone();
-        if id != "new" {
-            let index = id
-                .strip_prefix(self.target_prefix().as_str())?
-                .parse::<usize>()
-                .ok()?;
-            let target = self.targets.get(index)?;
-            if matches!(target.change, ConditionChange::ReadOnly(..)) {
-                return None;
-            }
-            seed.target = Some(target.clone());
+        if id == "new" {
+            return self.surface.includes_new().then_some(seed);
         }
+        let index = id
+            .strip_prefix(self.target_prefix().as_str())?
+            .parse::<usize>()
+            .ok()?;
+        let target = self.targets.get(index)?;
+        if matches!(target.change, ConditionChange::ReadOnly(..)) {
+            return None;
+        }
+        seed.target = Some(target.clone());
         Some(seed)
     }
 
@@ -298,9 +373,35 @@ impl RulePicker {
                 action: effect.label(lang).into(),
                 ..Default::default()
             });
-        let mut page = ready("", std::iter::once(new).chain(quick).chain(existing));
-        if no_match {
-            page.summary = words(lang, "rules", "pickNoMatch").into();
+        let new = self.surface.includes_new().then_some(new);
+        let mut page = ready(
+            words(
+                lang,
+                "rules",
+                if no_match { "pickNoMatch" } else { "pickEmpty" },
+            ),
+            new.into_iter().chain(quick).chain(existing),
+        );
+        match self.surface {
+            #[cfg(desktop)]
+            PickerSurface::Append | PickerSurface::Remove => {
+                let remove = matches!(self.surface, PickerSurface::Remove);
+                let label = words(
+                    lang,
+                    "rules",
+                    if remove {
+                        "removeFromRule"
+                    } else {
+                        "pickTitle"
+                    },
+                );
+                page.summary = format!("{label} · {}", self.subject.value).into();
+                if remove && self.targets.is_empty() {
+                    page.empty = words(lang, "rules", "removeRuleEmpty").into();
+                }
+            }
+            _ if no_match => page.summary = page.empty.clone(),
+            _ => {}
         }
         page
     }
@@ -477,25 +578,15 @@ fn plans(rule: &Rule, subject: &ActivityRuleSeed, saved_revision: u64) -> Vec<Ru
             make(change, Some(index))
         }));
     }
-    if !conditions
-        .first()
-        .is_some_and(|first| first.type_field == rule.type_field && first.values == rule.values)
-        || !can_remove(subject)
-    {
-        return options;
-    }
-    let removals: Vec<_> = conditions
-        .iter()
-        .enumerate()
-        .filter(|(_, condition)| condition.type_field == subject.kind)
-        .filter_map(|(index, condition)| {
+    let removals: Vec<_> = matching_conditions(rule, &conditions, subject)
+        .map(|(index, condition)| {
             let kept: Vec<_> = condition
                 .values
                 .iter()
                 .filter(|value| !equivalent(subject.kind, &subject.value, value))
                 .cloned()
                 .collect();
-            (kept.len() < condition.values.len()).then_some((index, kept))
+            (index, kept)
         })
         .collect();
     match removals.len() {
@@ -515,6 +606,25 @@ fn plans(rule: &Rule, subject: &ActivityRuleSeed, saved_revision: u64) -> Vec<Ru
         _ => options.push(make(ConditionChange::Edit("removeMultipleMatches"), None)),
     }
     options
+}
+
+fn matching_conditions<'a>(
+    rule: &Rule,
+    conditions: &'a [RuleCondition],
+    subject: &'a ActivityRuleSeed,
+) -> impl Iterator<Item = (usize, &'a RuleCondition)> {
+    let eligible = can_remove(subject)
+        && conditions.first().is_some_and(|first| {
+            first.type_field == rule.type_field && first.values == rule.values
+        });
+    conditions.iter().enumerate().filter(move |(_, condition)| {
+        eligible
+            && condition.type_field == subject.kind
+            && condition
+                .values
+                .iter()
+                .any(|v| equivalent(subject.kind, &subject.value, v))
+    })
 }
 
 fn compatible(subject: RuleType, condition: RuleType) -> bool {
@@ -568,6 +678,7 @@ mod tests {
         let subject = observed_host_rule_seed("next.example").unwrap();
         let rule = serde_json::from_value(source.clone()).unwrap();
         let picker = RulePicker {
+            surface: PickerSurface::Activity,
             targets: plans(&rule, &subject, 10),
             subject,
             saved_revision: 10,
@@ -588,6 +699,51 @@ mod tests {
         );
     }
 
+    #[cfg(desktop)]
+    #[test]
+    fn row_menu_separates_append_and_remove_and_keeps_only_exact_targets() {
+        let subject = observed_host_rule_seed("host.example").unwrap();
+        let rule = Rule {
+            id: "exact".into(),
+            type_field: RuleType::Domain,
+            values: vec!["host.example".into(), "other.example".into()],
+            ..Default::default()
+        };
+        for (surface, action) in [
+            (PickerSurface::Append, ""),
+            (PickerSurface::Remove, "Remove"),
+        ] {
+            let picker = RulePicker {
+                surface,
+                targets: plans(&rule, &subject, 10)
+                    .into_iter()
+                    .filter(|t| surface.accepts(&t.change))
+                    .collect(),
+                subject: subject.clone(),
+                saved_revision: 10,
+                saved_version: "ten".into(),
+                staged_revision: Some(2),
+            };
+            assert!(picker.choose("new").is_none());
+            let page = picker.page(Lang::EnUS, "");
+            let heading = if action.is_empty() {
+                "Add to Existing Rule"
+            } else {
+                "Remove from Rule"
+            };
+            assert_eq!(page.summary, format!("{heading} · host.example").as_str());
+            let rows = page.rows;
+            assert_eq!(rows.row_count(), 1);
+            let row = rows.row_data(0).unwrap();
+            assert_eq!(row.action, action);
+            assert_eq!(picker.choose(row.id.as_str()).is_some(), !action.is_empty());
+        }
+        let different = observed_host_rule_seed("sub.host.example").unwrap();
+        assert!(!plans(&rule, &different, 10)
+            .iter()
+            .any(|t| PickerSurface::Remove.accepts(&t.change)));
+    }
+
     #[test]
     fn exact_connection_removal_keeps_other_conditions_and_defers_protected_cases() {
         let mut source = json!({
@@ -601,6 +757,7 @@ mod tests {
         let subject = observed_host_rule_seed("2001:0db8::1").unwrap();
         let rule = serde_json::from_value(source.clone()).unwrap();
         let picker = RulePicker {
+            surface: PickerSurface::Activity,
             targets: plans(&rule, &subject, 10),
             subject: subject.clone(),
             saved_revision: 10,
@@ -655,6 +812,7 @@ mod tests {
         .flat_map(|rule| plans(rule, &subject, 10))
         .collect();
         let picker = RulePicker {
+            surface: PickerSurface::Activity,
             targets,
             subject,
             saved_revision: 10,
@@ -688,6 +846,7 @@ mod tests {
             ..Default::default()
         };
         let picker = RulePicker {
+            surface: PickerSurface::Home,
             targets: plans(&rule, &subject, 32),
             subject,
             saved_revision: 32,

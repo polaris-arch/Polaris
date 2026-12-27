@@ -45,21 +45,62 @@ fn updater_popup_action_closes_only_the_current_bound_presentation() {
     *runtime.popup.lock().unwrap() = Some(replacement);
 
     assert_eq!(
-        runtime.dismiss_popup_action(stale, PopupAction::Close),
+        runtime.dismiss_popup_action(stale, PopupAction::Close, || Ok(())),
         Ok(false)
     );
     assert_eq!(current.attempts.load(Relaxed), 0);
     assert_eq!(
-        runtime.dismiss_popup_action(fresh, PopupAction::Close),
+        runtime.dismiss_popup_action(fresh, PopupAction::Close, || Ok(())),
         Ok(true)
     );
     assert_eq!(
-        runtime.dismiss_popup_action(fresh, PopupAction::Close),
+        runtime.dismiss_popup_action(fresh, PopupAction::Close, || Ok(())),
         Ok(false)
     );
     assert_eq!(current.attempts.load(Relaxed), 1);
     assert_eq!(prior.attempts.load(Relaxed), 0);
     assert!(runtime.popup.lock().unwrap().is_none());
+}
+
+#[test]
+fn skip_failure_keeps_the_same_invitation_for_retry_and_rejects_stale_writes() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let tmp = TestDir::new("polaris-popup-skip-");
+    let runtime = rt(tmp.path());
+    let probe = Arc::new(PopupCloseProbe::default());
+    let mut session = RuntimePopupSession::new(probe.clone());
+    let _ = session.seed(UpdatePopupState::remind("v2", "v1"));
+    let receipt = session.view().unwrap().action_receipt();
+    *runtime.popup.lock().unwrap() = Some(session);
+
+    let skip = |result| runtime.dismiss_popup_action(receipt, PopupAction::Skip, || result);
+    assert_eq!(skip(Err("write".into())), Err("write".into()));
+    assert_eq!(probe.attempts.load(Relaxed), 0);
+    assert_eq!(skip(Ok(())), Ok(true));
+    assert_eq!(probe.attempts.load(Relaxed), 1);
+    assert_eq!(
+        runtime.dismiss_popup_action(receipt, PopupAction::Skip, || panic!("stale skip")),
+        Ok(false)
+    );
+}
+
+#[cfg(desktop)]
+#[test]
+fn release_notes_require_the_invitation_channel_even_for_the_same_version() {
+    let tmp = TestDir::new("polaris-popup-notes-");
+    let runtime = rt(tmp.path());
+    let mut session = RuntimePopupSession::new(Arc::new(PopupCloseProbe::default()));
+    let _ = session.seed(UpdatePopupState::remind_with_channel("v2", "v1", true));
+    *runtime.popup.lock().unwrap() = Some(session);
+    runtime
+        .custody
+        .select(serde_json::json!({"version": "v2", "releaseNotes": "notes"}))
+        .unwrap();
+    assert_eq!(runtime.read_popup_notes(false, |_, _| ()), None);
+    assert_eq!(
+        runtime.read_popup_notes(true, |version, body| format!("{version} {body}")),
+        Some("v2 notes".into())
+    );
 }
 
 #[test]

@@ -2,7 +2,10 @@
 //! runtime's private confirmation or recovery receipt can authorize a follow-up.
 use std::time::{Duration, Instant};
 
-use polaris_slint_desktop_surface::{pages::PendingIntent, Dashboard, PendingAction, PendingModel};
+use polaris_slint_desktop_surface::{
+    pages::{PageIntent, PendingIntent},
+    ConnectionAction, Dashboard, PendingAction, PendingModel,
+};
 use slint::{Model, ModelRc, SharedString, VecModel};
 use tokio::{runtime::Handle, sync::oneshot};
 
@@ -29,7 +32,8 @@ mod drafts;
 #[cfg(desktop)]
 use crate::runtime::proxy::runtime_config::host_effects::{effect_accepted, HostRetryOwner};
 
-const READY_DEADLINE: Duration = Duration::from_secs(90);
+// Deadline for the UI receipt only. An in-flight startup still owns the lifecycle.
+const READY_DEADLINE: Duration = Duration::from_secs(12);
 
 #[derive(Default)]
 pub(super) struct PendingView {
@@ -77,6 +81,10 @@ enum Completion {
 
 enum Status {
     ConnectionError(String),
+    RestartRetry {
+        generation: u64,
+        message: &'static str,
+    },
     Text(&'static str, &'static str),
     #[cfg(desktop)]
     Partial(&'static str, Vec<&'static str>),
@@ -150,13 +158,21 @@ impl PendingView {
             }
         }
         if let Some((expectation, since)) = self.restart.as_mut() {
+            let generation = owner.proxy().core_generation();
             let outcome = owner.proxy().observe_pending_restart(expectation);
-            let (key, settled) = restart_feedback(outcome, since.elapsed() >= READY_DEADLINE);
-            self.status = text(key);
-            if settled {
-                self.restart = None;
-                self.changed();
-            }
+            let elapsed = since.elapsed();
+            self.observe_restart(
+                outcome,
+                elapsed,
+                generation,
+                owner.proxy().core_lifecycle_busy(),
+            );
+        } else if self
+            .retry_generation()
+            .is_some_and(|g| g != owner.proxy().core_generation())
+        {
+            self.status = text("pendingHotConflict");
+            self.changed();
         }
 
         if self.request.is_none() && self.restart.is_none() && self.choice.is_none() {
@@ -179,12 +195,16 @@ impl PendingView {
         }
 
         if self.draft.sync(owner, ui.get_privacy_covered()) {
+            if self.retry_generation().is_some() && owner.config().has_staged_pending() {
+                self.status = Some(Status::Unsaved);
+            }
             self.changed();
         }
         self.refresh_review(owner, executor, ui.get_privacy_covered());
         let lang = i18n::runtime_lang(Some(owner));
         let live = actions::pending_mutation_allowed(owner);
-        let authority = !owner.config().has_staged_pending() && live;
+        let authority = !owner.config().has_staged_pending()
+            && (live || (self.retry_generation().is_some() && can_connect(ui, owner)));
         let key = (self.ticket, lang, authority, live);
         if self.painted != Some(key) {
             self.painted = Some(key);
@@ -192,8 +212,53 @@ impl PendingView {
         }
     }
 
+    fn retry_generation(&self) -> Option<u64> {
+        match self.status {
+            Some(Status::RestartRetry { generation, .. }) => Some(generation),
+            _ => None,
+        }
+    }
+
+    fn observe_restart(
+        &mut self,
+        outcome: PendingRestartState,
+        elapsed: Duration,
+        generation: u64,
+        busy: bool,
+    ) {
+        use PendingRestartState::*;
+        self.status = match outcome {
+            Awaiting if elapsed < READY_DEADLINE => {
+                self.status = text("pendingReconnectScheduled");
+                return;
+            }
+            Awaiting if busy => {
+                // Keep following the original claim until the startup settles.
+                if !matches!(self.status, Some(Status::Text(_, "pendingHotUnconfirmed"))) {
+                    self.status = text("pendingHotUnconfirmed");
+                    self.changed();
+                }
+                return;
+            }
+            Failed | Awaiting => Some(Status::RestartRetry {
+                generation,
+                message: if outcome == Failed {
+                    "pendingApplyFailed"
+                } else {
+                    "pendingHotUnconfirmed"
+                },
+            }),
+            Ready => text("pendingNativeSavedActive"),
+            Superseded => text("pendingHotConflict"),
+        };
+        self.restart = None;
+        self.changed();
+    }
+
     fn refresh_review(&mut self, owner: &AppRuntime, executor: &Handle, covered: bool) {
-        if !self.open || covered {
+        // An empty diff after teardown is not a restart receipt. Don't queue
+        // another summary in front of the user's explicit retry.
+        if !self.open || covered || self.retry_generation().is_some() {
             return;
         }
         #[cfg(desktop)]
@@ -280,6 +345,9 @@ impl PendingView {
         if intent.action == PendingAction::Cancel {
             self.draft.cancel();
             self.open = false;
+            if self.retry_generation().is_some() {
+                self.status = None;
+            }
             #[cfg(desktop)]
             {
                 self.takeover_corrected = false;
@@ -296,6 +364,37 @@ impl PendingView {
             self.refresh(ui, &state, executor);
             return;
         }
+        if self.open && intent.action == PendingAction::Apply && !intent.ticket.is_empty() {
+            if let Some(generation) = self.retry_generation() {
+                if generation != state.proxy().core_generation() {
+                    self.status = text("pendingHotConflict");
+                } else if state.config().has_staged_pending() {
+                    self.status = Some(Status::Unsaved);
+                } else if actions::pending_mutation_allowed(&state) {
+                    self.run(owner, executor, PendingOperation::apply(&state), false);
+                } else if can_connect(ui, &state) {
+                    self.status = text("pendingApplying");
+                    self.queue(owner, executor, async move |owner| {
+                        let state = runtime(&owner);
+                        if state.proxy().core_generation() != generation
+                            || state.proxy().core_lifecycle_busy()
+                        {
+                            return Completion::Draft(drafts::DraftResult::Failed(
+                                crate::commands::config::StagedSettingsError::Conflict,
+                            ));
+                        }
+                        Completion::Draft(drafts::DraftResult::Connection(
+                            Box::pin(actions::dispatch(&state, PageIntent::Connect))
+                                .await
+                                .map(|_| ()),
+                        ))
+                    });
+                }
+                self.changed();
+                self.refresh(ui, &state, executor);
+                return;
+            }
+        }
         if self.draft_intent(&intent, owner, executor) {
             self.changed();
             self.refresh(ui, &state, executor);
@@ -306,7 +405,8 @@ impl PendingView {
                 || !state.config().has_staged_pending());
         if intent.action == PendingAction::Review {
             self.open = true;
-            if self.restart.is_none() && self.choice.is_none() {
+            if self.restart.is_none() && self.choice.is_none() && self.retry_generation().is_none()
+            {
                 self.status = None;
                 self.summary_stamp = None;
             }
@@ -652,6 +752,7 @@ impl PendingView {
         let mut cancel = word("common", "close");
         let mut message = match self.status {
             Some(Status::ConnectionError(ref message)) => message.as_str().into(),
+            Some(Status::RestartRetry { message, .. }) => word("home", message),
             Some(Status::Text("home", key @ ("pendingApplying" | "pendingReconnectScheduled"))) => {
                 let count = self.draft.field_count();
                 if count == 0 {
@@ -742,9 +843,10 @@ impl PendingView {
         let can_review_host = action_ready && authority && self.host_retry.is_some();
         #[cfg(not(desktop))]
         let can_review_host = false;
+        let retry = self.retry_generation().is_some() && authority;
         let can_apply = action_ready
             && authority
-            && self.summary.as_ref().is_some_and(saved_work)
+            && (retry || self.summary.as_ref().is_some_and(saved_work))
             && (self.persistence.is_none() || self.summary.as_ref().is_some_and(has_saved_diff));
         #[cfg(desktop)]
         let can_apply = can_apply
@@ -753,6 +855,7 @@ impl PendingView {
         let mut model = PendingModel {
             open: self.open,
             busy,
+            tracking_restart: self.restart.is_some() || self.retry_generation().is_some(),
             can_apply,
             can_revert: action_ready
                 && authority
@@ -780,7 +883,18 @@ impl PendingView {
             confirm,
             cancel,
             details: ModelRc::new(VecModel::from(details)),
-            apply: word("home", "pendingApplyBtn"),
+            apply: if retry && !live {
+                word("mobileHome", "connect")
+            } else {
+                word(
+                    "home",
+                    if retry {
+                        "pendingRetryBtn"
+                    } else {
+                        "pendingApplyBtn"
+                    },
+                )
+            },
             revert: word("home", "pendingRevertSavedSettings"),
             retry_persistence: word("home", "pendingRetryPersistenceBtn"),
             check_host: word("home", "pendingCheckHostBtn"),
@@ -860,14 +974,10 @@ fn text(key: &'static str) -> Option<Status> {
     Some(Status::Text("home", key))
 }
 
-fn restart_feedback(outcome: PendingRestartState, expired: bool) -> (&'static str, bool) {
-    match outcome {
-        PendingRestartState::Awaiting if !expired => ("pendingReconnectScheduled", false),
-        PendingRestartState::Awaiting => ("pendingHotUnconfirmed", true),
-        PendingRestartState::Ready => ("pendingNativeSavedActive", true),
-        PendingRestartState::Failed => ("pendingApplyFailed", true),
-        PendingRestartState::CancelledByNewerStop => ("pendingHotConflict", true),
-    }
+fn can_connect(ui: &Dashboard, owner: &AppRuntime) -> bool {
+    ui.get_home_actions().connection == ConnectionAction::Connect
+        && !owner.proxy().core_running()
+        && !owner.proxy().core_lifecycle_busy()
 }
 
 fn restart_keys(receipt: &RuntimeApplyResult) -> Vec<&'static str> {
@@ -979,25 +1089,73 @@ mod tests {
     fn scheduled_reconnect_waits_for_a_terminal_receipt() {
         use PendingRestartState::*;
 
-        assert_eq!(
-            restart_feedback(Awaiting, false),
-            ("pendingReconnectScheduled", false)
-        );
-        assert_eq!(
-            restart_feedback(Awaiting, true),
-            ("pendingHotUnconfirmed", true)
-        );
-        assert_eq!(
-            restart_feedback(Ready, false),
-            ("pendingNativeSavedActive", true)
-        );
-        assert_eq!(
-            restart_feedback(Failed, false),
-            ("pendingApplyFailed", true)
-        );
-        assert_eq!(
-            restart_feedback(CancelledByNewerStop, false),
-            ("pendingHotConflict", true)
-        );
+        let mut view = PendingView::default();
+        view.observe_restart(Awaiting, Duration::from_secs(11), 7, true);
+        assert!(matches!(
+            view.status,
+            Some(Status::Text(_, "pendingReconnectScheduled"))
+        ));
+        view.observe_restart(Awaiting, Duration::from_secs(12), 7, true);
+        assert!(matches!(
+            view.status,
+            Some(Status::Text(_, "pendingHotUnconfirmed"))
+        ));
+        assert_eq!(view.retry_generation(), None);
+        view.observe_restart(Ready, Duration::from_secs(13), 7, false);
+        assert!(matches!(
+            view.status,
+            Some(Status::Text(_, "pendingNativeSavedActive"))
+        ));
+        assert_eq!(view.retry_generation(), None);
+        view.observe_restart(Superseded, Duration::from_secs(13), 8, false);
+        assert!(matches!(
+            view.status,
+            Some(Status::Text(_, "pendingHotConflict"))
+        ));
+        assert_eq!(view.retry_generation(), None);
+    }
+
+    #[test]
+    fn empty_diff_keeps_early_restart_failure_or_timeout_actionable() {
+        use PendingRestartState::*;
+        for (outcome, elapsed, key) in [
+            (Failed, Duration::ZERO, "pendingApplyFailed"),
+            (Awaiting, Duration::from_secs(12), "pendingHotUnconfirmed"),
+        ] {
+            let mut view = PendingView {
+                open: true,
+                ..Default::default()
+            };
+            view.observe_restart(outcome, elapsed, 7, false);
+            assert_eq!(view.retry_generation(), Some(7));
+            assert!(view.request.is_none());
+            assert!(!view.model(Lang::EnUS, false, false).can_apply);
+            let stopped = view.model(Lang::EnUS, true, false);
+            assert!(stopped.tracking_restart);
+            assert!(stopped.open && stopped.can_apply && !stopped.readonly_close);
+            assert_eq!(stopped.message.as_str(), words(Lang::EnUS, "home", key));
+            assert_eq!(
+                stopped.apply.as_str(),
+                words(Lang::EnUS, "mobileHome", "connect")
+            );
+            view.summary = Some(PendingChangesSummary {
+                added: vec![],
+                removed: vec![],
+                modified: vec![],
+                config_changes: vec![],
+                restart_deferred: false,
+                pending_apply: false,
+                saved_settings_revert_token: None,
+                saved_settings_revert_busy: false,
+                native_retirements: vec![],
+            });
+            let live = view.model(Lang::EnUS, true, true);
+            assert_eq!(live.message, stopped.message);
+            assert!(live.can_apply && !live.readonly_close);
+            assert_eq!(
+                live.apply.as_str(),
+                words(Lang::EnUS, "home", "pendingRetryBtn")
+            );
+        }
     }
 }

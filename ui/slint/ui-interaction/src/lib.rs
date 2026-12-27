@@ -543,29 +543,95 @@ mod checks {
             assert_eq!(id, "attached");
             seen.set(seen.get() + 1);
         });
+        app.on_measure_all_nodes_requested(|| panic!("no node pool is available"));
         app.on_home_node_select_requested(|_| panic!("the observed tunnel has no exit write"));
         app.on_network_check_requested(|| panic!("current measurement is not a network check"));
         labeled(&app, "Test Current").invoke_accessible_default_action();
         assert_eq!(current.get(), 1);
         assert!(!app.get_home_picker_open());
-        assert!(ElementQuery::from_root(&app)
-            .match_accessible_label("Test All")
-            .find_first()
-            .is_none());
+        let all = labeled(&app, "Test All");
+        assert_eq!(all.accessible_enabled(), Some(false));
+        all.invoke_accessible_default_action();
+        assert_eq!(current.get(), 1);
 
         app.set_home_node_controls(HomeNodeControls {
             ios_read_only: true,
-            ios_measurement_notice: "Waiting for the VPN".into(),
+            current_measurement_notice: "Waiting for the VPN".into(),
+            all_measurement_notice: "No testable nodes".into(),
             ..Default::default()
         });
-        assert!(ElementQuery::from_root(&app)
-            .match_accessible_label("Test Current")
-            .find_first()
-            .is_none());
-        assert!(ElementQuery::from_root(&app)
-            .match_accessible_label("Waiting for the VPN")
-            .find_first()
-            .is_some());
+        let mut details = app.get_home_details();
+        details.analysis.close = "Dismiss details".into();
+        details.mobile_connection_notice = "Waiting for the VPN".into();
+        app.set_home_details(details);
+        for (label, description) in [
+            ("Test Current", "Waiting for the VPN"),
+            ("Test All", "No testable nodes"),
+            ("Node Latency", "Waiting for the VPN"),
+        ] {
+            let reason = labeled(&app, label);
+            assert_eq!(
+                reason.accessible_description().as_deref(),
+                Some(description)
+            );
+            assert_eq!(reason.accessible_expanded(), Some(false));
+            reason.invoke_accessible_default_action();
+            assert_eq!(reason.accessible_expanded(), Some(true));
+            labeled(&app, description);
+            labeled(&app, "Dismiss details").invoke_accessible_default_action();
+            assert_eq!(reason.accessible_expanded(), Some(false));
+            assert_eq!(current.get(), 1);
+        }
+    }
+
+    #[test]
+    fn mobile_services_wrap_without_reordering_or_triggering_a_check() {
+        let app = set_up(1, 440);
+        app.on_network_check_requested(|| panic!("service details cannot trigger a check"));
+        let mut details = app.get_home_details();
+        details.analysis.close = "Dismiss details".into();
+        details.services = slint::ModelRc::new(slint::VecModel::from(
+            (0..7)
+                .map(|n| HomeServiceBadge {
+                    name: format!("Service {n}").into(),
+                    status: "Idle".into(),
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>(),
+        ));
+        app.set_home_details(details);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        let layout = |width| {
+            app.set_mobile_home_layout(HomeLayout {
+                ready: true,
+                lanes: [HomeLaneView {
+                    width,
+                    height: 510.0,
+                    cards: [HomeCard::UnlockDetection].into(),
+                    ..Default::default()
+                }]
+                .into(),
+            });
+            i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        };
+        let cell = |index| labeled(&app, &format!("Service {index} · Idle"));
+        let at = |index| cell(index).absolute_position();
+        layout(408.);
+        assert_eq!(cell(0).size(), slint::LogicalSize::new(44., 44.));
+        assert_eq!(at(6).x - at(0).x, 270.);
+        assert_eq!(at(6).y, at(0).y);
+        layout(345.);
+        assert_eq!(at(5).y, at(0).y);
+        assert_eq!(at(6).y - at(0).y, 45.);
+        assert_eq!(at(6).x, at(0).x);
+        cell(6).invoke_accessible_default_action();
+        labeled(&app, "Dismiss details").invoke_accessible_default_action();
+        app.set_language(4);
+        layout(408.);
+        assert_eq!(at(0).x - at(6).x, 270.);
     }
 
     #[test]
@@ -707,6 +773,124 @@ mod checks {
         assert_eq!(saved.accessible_checked(), Some(false));
         saved.invoke_accessible_default_action();
         assert_eq!(selections.get(), 1);
+    }
+
+    #[test]
+    fn home_picker_centers_an_interior_exit_and_reveals_an_expanded_group() {
+        use i_slint_backend_testing::{
+            set_motion_preference, testing_backend::mock_elapsed_time, MotionPreference,
+        };
+
+        let app = set_up(1, 980);
+        set_motion_preference(MotionPreference::Reduced);
+        let publish = |open: bool| {
+            let rows = (1..=185)
+                .filter(|i| open || !(96..=97).contains(i))
+                .map(|i| NodeRowView {
+                    id: format!("row-{i}").into(),
+                    name: format!("Exit {i}").into(),
+                    group_heading: i == 95 || i == 98,
+                    group_open: i == 95 && open,
+                    selection_already_current: i == 93,
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>();
+            app.set_home_node_controls(HomeNodeControls {
+                picker_enabled: true,
+                picker_search_label: "Search exits".into(),
+                manage_label: "Manage exits".into(),
+                choices: slint::ModelRc::new(slint::VecModel::from(rows)),
+                picker_reveal: if open { 0 } else { 93 },
+                ..Default::default()
+            });
+            mock_elapsed_time(0);
+        };
+        publish(false);
+        buttons(&app)
+            .into_iter()
+            .find(|e| {
+                e.accessible_label()
+                    .is_some_and(|s| s.starts_with("Switch Node · "))
+            })
+            .expect("desktop exit selector")
+            .invoke_accessible_default_action();
+        mock_elapsed_time(0);
+        let search = labeled(&app, "Search exits");
+        let top = search.absolute_position().y + search.size().height;
+        let bottom = labeled(&app, "Manage exits").absolute_position().y;
+        let current = labeled(&app, "Exit 93");
+        let center = current.absolute_position().y + current.size().height / 2.;
+        assert!(
+            (center - (top + bottom) / 2.).abs() <= 1.,
+            "{top} {center} {bottom}"
+        );
+        let called = Rc::new(Cell::new(false));
+        let sent = called.clone();
+        app.on_home_picker_group_toggled(move |id| {
+            assert_eq!(id, "row-95");
+            sent.set(true);
+        });
+        labeled(&app, "Exit 95").invoke_accessible_default_action();
+        assert!(called.get());
+        publish(true);
+        assert!(labeled(&app, "Exit 95").absolute_position().y >= top);
+        let last = labeled(&app, "Exit 97");
+        assert!(last.absolute_position().y + last.size().height <= bottom);
+    }
+
+    #[test]
+    fn home_picker_reveals_the_last_exit_on_open_or_late_confirmation_only_once() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        let app = set_up(1, 1060);
+        let publish = |reveal| {
+            let rows = (1..=72)
+                .map(|i| NodeRowView {
+                    id: format!("row-{i}").into(),
+                    name: format!("Exit {i}").into(),
+                    selection_already_current: i == reveal,
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>();
+            app.set_home_node_controls(HomeNodeControls {
+                picker_enabled: true,
+                choices: slint::ModelRc::new(slint::VecModel::from(rows)),
+                picker_reveal: reveal,
+                ..Default::default()
+            });
+            mock_elapsed_time(0);
+        };
+        let last_visible = || {
+            let _ = buttons(&app);
+            mock_elapsed_time(0);
+            ElementQuery::from_root(&app)
+                .match_accessible_label("Exit 72")
+                .find_first()
+                .filter(|row| {
+                    (0.0..=515.0 - row.size().height).contains(&row.absolute_position().y)
+                })
+        };
+        for confirmed in [true, false] {
+            publish(if confirmed { 72 } else { 0 });
+            app.set_home_picker_open(true);
+            mock_elapsed_time(0);
+            if !confirmed {
+                assert!(last_visible().is_none());
+                publish(72);
+            }
+            let last = last_visible().expect("current exit at the end of the picker");
+            // ElementHandle maps the row through its enclosing PopupWindow.
+            last.scroll(0., 480.);
+            mock_elapsed_time(250);
+            assert!(
+                last_visible().is_none(),
+                "manual scroll away, confirmed={confirmed}"
+            );
+            publish(0);
+            publish(72);
+            assert!(last_visible().is_none(), "do not steal the scroll position");
+            app.set_home_picker_open(false);
+            mock_elapsed_time(0);
+        }
     }
 
     #[test]
@@ -855,13 +1039,17 @@ mod checks {
                 ..Default::default()
             },
         ])));
-        app.set_node_auto_choice(NodeRowView {
-            id: "auto:mesh".into(),
-            name: "Auto".into(),
+        let choice = |id: &str, name: &str| NodeRowView {
+            id: id.into(),
+            name: name.into(),
             status: "Waiting for confirmation".into(),
             auto_choice: true,
             ..Default::default()
-        });
+        };
+        app.set_node_auto_choices(slint::ModelRc::new(slint::VecModel::from(vec![choice(
+            "auto:mesh",
+            "Auto",
+        )])));
         let scopes = Rc::new(std::cell::RefCell::new(Vec::new()));
         let sent = scopes.clone();
         app.on_auto_scope_requested(move |page, scope| {
@@ -887,12 +1075,22 @@ mod checks {
         assert_eq!(app.get_node_scope(), "mesh");
         assert_eq!(app.get_node_search(), "no visible node");
 
+        app.set_node_scope("all".into());
+        app.set_node_auto_choices(slint::ModelRc::new(slint::VecModel::from(vec![
+            choice("auto:global", "Auto · All"),
+            choice("auto:manual", "Auto · Manual"),
+        ])));
+        let manual = "Auto · Manual · Waiting for confirmation";
+        labeled(&app, "Auto · All · Waiting for confirmation").invoke_accessible_default_action();
+        labeled(&app, manual).invoke_accessible_default_action();
+        assert_eq!(&scopes.borrow()[2..], ["auto:global", "auto:manual"]);
+
         app.set_node_batch(NodeBatchView {
             active: true,
             ..Default::default()
         });
         assert!(ElementQuery::from_root(&app)
-            .match_accessible_label("Auto · Waiting for confirmation")
+            .match_accessible_label(manual)
             .find_all()
             .is_empty());
     }
@@ -1706,6 +1904,78 @@ mod checks {
     }
 
     #[test]
+    fn reconnect_notice_outlives_the_diff_without_offering_another_apply() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+
+        let app = set_up(1, 980);
+        publish_pending_node_changes(&app);
+        let before = labeled(&app, "Apply Now").absolute_position();
+        app.set_page(ApplicationPage::Nodes);
+        mock_elapsed_time(0);
+        assert_eq!(labeled(&app, "Apply Now").absolute_position(), before);
+        app.set_home(HomeModel::default());
+        app.set_pending_model(PendingModel {
+            tracking_restart: true,
+            message: "Reconnect scheduled".into(),
+            review: "Review".into(),
+            ..Default::default()
+        });
+        let cancels = Rc::new(Cell::new(0));
+        let received = cancels.clone();
+        app.on_pending_requested(move |action, ticket, _| {
+            assert_eq!(action, PendingAction::Cancel);
+            assert_eq!(ticket, "current");
+            received.set(received.get() + 1);
+        });
+        for mobile in [false, true] {
+            if mobile {
+                app.window().set_size(PhysicalSize::new(390, 700));
+                app.set_viewport(ApplicationViewport {
+                    mobile: true,
+                    ..Default::default()
+                });
+            }
+            mock_elapsed_time(0);
+            let review = labeled(&app, "Review");
+            assert!(review.absolute_position().y >= before.y);
+            assert!(
+                review.absolute_position().x + review.size().width
+                    < app.window().size().width as f32
+            );
+            labeled(&app, "Reconnect scheduled");
+            assert!(!buttons(&app)
+                .iter()
+                .any(|b| b.accessible_label().as_deref() == Some("Apply Now")));
+            let mut model = app.get_pending_model();
+            model.open = true;
+            model.ticket = "current".into();
+            model.cancel = "Close".into();
+            app.set_pending_model(model.clone());
+            mock_elapsed_time(0);
+            let _ = labeled(&app, "Close");
+            let start = cancels.get();
+            for key in [if mobile { Key::Backtab } else { Key::Tab }, Key::Escape] {
+                let text: slint::SharedString = key.into();
+                app.window()
+                    .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                app.window()
+                    .dispatch_event(WindowEvent::KeyReleased { text });
+                mock_elapsed_time(0);
+            }
+            assert_eq!(cancels.get(), start + 1);
+            model.open = false;
+            app.set_pending_model(model);
+            mock_elapsed_time(0);
+        }
+        app.set_pending_model(PendingModel::default());
+        mock_elapsed_time(0);
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Reconnect scheduled")
+            .find_first()
+            .is_none());
+    }
+
+    #[test]
     fn pointer_keyboard_and_accessibility_use_the_intended_callbacks() {
         let app = set_up(1, 1060);
         publish_pending_node_changes(&app);
@@ -1930,6 +2200,15 @@ mod checks {
         state.observe_core(CorePhase::Stopped, ExitLabel::Named("stale config".into()));
         app.set_home(binding::model(&state.view()));
         assert!(!has_label("stale config"));
+        let direct = "2001:db8::1";
+        app.set_desktop_direct_address(direct.into());
+        assert!(has_label(direct));
+        app.set_page(ApplicationPage::Nodes);
+        assert!(has_label(direct));
+        app.set_privacy_covered(true);
+        assert!(!has_label(direct));
+        app.set_privacy_covered(false);
+        app.set_page(ApplicationPage::Home);
 
         state.observe_core(
             CorePhase::Running(CoreRun {
@@ -1941,10 +2220,12 @@ mod checks {
         );
         app.set_home(binding::model(&state.view()));
         assert!(has_label("Confirmed outlet"));
+        assert!(!has_label(direct));
 
         state.observe_core(CorePhase::Unavailable, ExitLabel::Unknown);
         app.set_home(binding::model(&state.view()));
         assert!(!has_label("Confirmed outlet"));
+        assert!(!has_label(direct));
     }
 
     #[test]
@@ -3000,22 +3281,34 @@ mod checks {
             discard: "Discard".into(),
             ..Default::default()
         });
-        let tap_home = || {
+        let home_tab = || {
             ElementQuery::from_root(&app)
                 .match_accessible_role(AccessibleRole::Tab)
                 .match_accessible_label("Home")
                 .find_first()
-                .unwrap()
-                .mock_single_click(PointerEventButton::Left);
         };
-        // A node draft must survive tapping another tab.
+        let tap_home = || {
+            home_tab()
+                .unwrap()
+                .mock_single_click(PointerEventButton::Left)
+        };
+
+        // The node sheet unmounts the dock. Host navigation must also preserve the draft.
         app.set_page(ApplicationPage::Nodes);
-        let mut editor = app.get_node_editor_model();
-        editor.open = true;
-        app.set_node_editor_model(editor);
-        tap_home();
+        assert!(home_tab().is_some());
+        app.set_node_editor_model(NodeEditorModel {
+            open: true,
+            show_paste: true,
+            keep_import_draft: true,
+            ..Default::default()
+        });
+        app.set_node_import_draft("Unsubmitted".into());
+        assert!(home_tab().is_none());
+        assert!(!app.get_mobile_tab_allowed());
+        assert!(!app.invoke_navigate_main(ApplicationPage::Home));
         assert_eq!(app.get_page(), ApplicationPage::Nodes);
         assert!(app.get_node_editor_model().open);
+        assert_eq!(app.get_node_import_draft(), "Unsubmitted");
         app.set_node_editor_model(Default::default());
 
         // Closing a group editor clears its draft, not its last published model.
@@ -3098,8 +3391,16 @@ mod checks {
         assert!(app.get_network_settings_open());
         app.set_language(1);
 
+        // The expanded pane has 12 px gutters on each side. Keep the selected page
+        // at the 672 px split threshold and one pixel below it.
         app.set_viewport(ApplicationViewport {
-            inset_start: 225.0,
+            inset_start: 227.0,
+            ..app.get_viewport()
+        });
+        assert!(app.get_mobile_settings_index());
+        assert!(app.get_show_network_settings());
+        app.set_viewport(ApplicationViewport {
+            inset_start: 228.0,
             ..app.get_viewport()
         });
         assert!(app.get_mobile_settings_pushed());
@@ -3496,6 +3797,104 @@ mod checks {
     }
 
     #[test]
+    fn busy_rule_rows_block_writes_and_only_known_missing_resources_link_to_the_library() {
+        let app = set_up(2, 1000);
+        editable_rule_list(&app, false, 2);
+        let mut copy = app.get_routing_rule_copy();
+        copy.edit = "Edit".into();
+        app.set_routing_rule_copy(copy);
+        let toggle = labeled(&app, "Toggle Rule 0");
+        let edit = labeled(&app, "Edit Rule 0");
+        app.set_routing_edit_busy(true);
+        assert_eq!(toggle.accessible_enabled(), Some(false));
+        assert_eq!(edit.accessible_enabled(), Some(false));
+        app.set_routing_edit_busy(false);
+        assert_eq!(toggle.accessible_enabled(), Some(true));
+        assert_eq!(edit.accessible_enabled(), Some(true));
+        let mut pages = app.get_routing_pages();
+        let mut row = slint::Model::row_data(&pages.traffic.rows, 0).unwrap();
+        row.checked = true;
+        pages.traffic.rows = slint::ModelRc::new(slint::VecModel::from(vec![row]));
+        pages.missing_resource_tip = "Missing resource".into();
+        pages.open_resources_label = "Open resources".into();
+        app.set_routing_pages(pages.clone());
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Open resources Rule 0")
+            .find_first()
+            .is_none());
+        pages.resources.missing_traffic =
+            slint::ModelRc::new(slint::VecModel::from(vec!["rule-0".into()]));
+        app.set_routing_pages(pages);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert_eq!(
+            labeled(&app, "Toggle Rule 0")
+                .accessible_description()
+                .as_deref(),
+            Some("Missing resource")
+        );
+        labeled(&app, "Open resources Rule 0").invoke_accessible_default_action();
+        assert_eq!(app.get_routing_section(), RoutingSection::Resources);
+    }
+
+    #[test]
+    fn desktop_single_rule_removal_needs_confirmation_on_the_opened_publication() {
+        let app = set_up(2, 900);
+        editable_rule_list(&app, false, 1);
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            edit: "Edit".into(),
+            delete: "Delete rule".into(),
+            confirm_delete: "Confirm delete?".into(),
+            cancel: "Cancel".into(),
+            ..app.get_routing_rule_copy()
+        });
+        let weak = app.as_weak();
+        app.on_open_routing_rule(move |section, id| {
+            let ui = weak.upgrade().unwrap();
+            let pages = ui.get_routing_pages();
+            ui.set_routing_rule_draft(RoutingRuleDraft {
+                open: true,
+                id,
+                section,
+                saved_revision: pages.saved_revision,
+                saved_version: pages.saved_version,
+                staged_revision: pages.staged_revision,
+                ..Default::default()
+            });
+        });
+        let writes = Rc::new(Cell::new(0));
+        let seen = writes.clone();
+        app.on_delete_routing_rule(move |draft| {
+            assert_eq!(draft.id, "rule-0");
+            assert_eq!(draft.saved_revision, "8");
+            assert_eq!(draft.saved_version, "base");
+            assert_eq!(draft.staged_revision, "5");
+            seen.set(seen.get() + 1);
+        });
+        let click = |label: &str| labeled(&app, label).invoke_accessible_default_action();
+        click("More Rule 0");
+        let mut pages = app.get_routing_pages();
+        pages.staged_revision = "5".into();
+        app.set_routing_pages(pages);
+        click("Delete rule");
+        assert!(!app.get_routing_rule_draft().open);
+        click("More Rule 0");
+        click("Delete rule");
+        click("Cancel");
+        assert!(!app.get_routing_rule_draft().open);
+        click("More Rule 0");
+        click("Delete rule");
+        app.set_routing_edit_busy(true);
+        assert_eq!(
+            labeled(&app, "Confirm delete?").accessible_enabled(),
+            Some(false)
+        );
+        assert_eq!(writes.get(), 0);
+        app.set_routing_edit_busy(false);
+        click("Confirm delete?");
+        assert_eq!(writes.get(), 1);
+    }
+
+    #[test]
     fn native_rule_menu_keeps_focus_and_uses_its_opened_publication() {
         let app = set_up(2, 900);
         editable_rule_list(&app, false, 4);
@@ -3828,6 +4227,70 @@ mod checks {
     }
 
     #[test]
+    fn mobile_home_keeps_measurement_feedback_separate_from_network_cooldown() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        let app = set_up(1, 390);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Home);
+        app.set_home(HomeModel {
+            phase: 3,
+            ..Default::default()
+        });
+        app.set_mobile_home_layout(HomeLayout {
+            ready: true,
+            lanes: [HomeLaneView {
+                width: 370.0,
+                height: 490.0,
+                cards: [HomeCard::Current, HomeCard::UnlockDetection].into(),
+                ..Default::default()
+            }]
+            .into(),
+        });
+        app.set_action_feedback("Speed test complete".into());
+        app.set_home_network_check_feedback("Network check failed".into());
+        app.set_home_network_check_notice("Try later".into());
+        mock_elapsed_time(0);
+        labeled(&app, "Speed test complete");
+        labeled(&app, "Network check failed\nTry later");
+        app.set_home_network_check_feedback("".into());
+        mock_elapsed_time(0);
+        labeled(&app, "Speed test complete");
+        labeled(&app, "Try later");
+    }
+
+    #[test]
+    fn desktop_home_keeps_both_measurement_receipts_in_the_same_feedback() {
+        let app = set_up(1, 1000);
+        app.set_page(ApplicationPage::Home);
+        let flush = || i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let combined = "Speed test complete\nNetwork check failed";
+
+        app.set_action_feedback("Speed test complete".into());
+        app.set_home_network_check_feedback("Network check failed".into());
+        flush();
+        labeled(&app, combined);
+
+        app.set_action_feedback("".into());
+        flush();
+        labeled(&app, "Network check failed");
+        app.set_action_feedback("Speed test complete".into());
+        flush();
+        labeled(&app, combined);
+
+        app.set_home_network_check_feedback("".into());
+        flush();
+        labeled(&app, "Speed test complete");
+
+        app.set_home_network_check_feedback("Network check failed".into());
+        app.set_page(ApplicationPage::Nodes);
+        flush();
+        assert!(app.get_home_network_check_feedback().is_empty());
+    }
+
+    #[test]
     fn desktop_home_takeover_uses_the_published_selection_and_network_confirmation() {
         let app = set_up(2, 900);
         app.set_settings_enabled(true);
@@ -3996,6 +4459,56 @@ mod checks {
             delete_notice: "Two rules use this network scene.".into(),
             ..Default::default()
         });
+    }
+
+    #[test]
+    fn application_process_warning_switches_in_place_and_forwards_confirmation() {
+        let app = set_up(2, 1060);
+        app.set_desktop_settings_enabled(true);
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Applications);
+        app.set_traffic_mode(TrafficModeModel {
+            available: true,
+            mode: "smart".into(),
+            ..Default::default()
+        });
+        app.set_application_catalog(ApplicationCatalog {
+            ready: true,
+            master_enabled: true,
+            process_notice: "Process rules need a tunnel".into(),
+            switch_to_tun: "Switch to TUN".into(),
+            ..Default::default()
+        });
+        let mut data = NetworkSettingsModel::default();
+        data.takeover.enabled = true;
+        app.set_network_settings_data(data.clone());
+        let sent = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let captured = sent.clone();
+        app.on_network_setting_requested(move |field, _, value, submit, discard| {
+            assert!(submit && !discard);
+            captured.borrow_mut().push((field, value.to_string()));
+        });
+        assert!(app.get_application_takeover_visible());
+        labeled(&app, "Switch to TUN").invoke_accessible_default_action();
+        assert_eq!(app.get_page(), ApplicationPage::Routing);
+        assert_eq!(app.get_routing_section(), RoutingSection::Applications);
+        assert_eq!(
+            *sent.borrow(),
+            [(NetworkSettingField::Takeover, "tun".to_string())]
+        );
+        data.confirmation_title = "Change mode?".into();
+        data.confirmation_action = "Confirm switch".into();
+        data.cancel = "Cancel".into();
+        app.set_network_settings_data(data);
+        assert_eq!(
+            labeled(&app, "Switch to TUN").accessible_enabled(),
+            Some(false)
+        );
+        labeled(&app, "Confirm switch").invoke_accessible_default_action();
+        assert_eq!(
+            sent.borrow().last().unwrap().0,
+            NetworkSettingField::Confirm
+        );
     }
 
     #[test]
@@ -4392,6 +4905,41 @@ mod checks {
         labeled(&app, "Edit Custom").mock_single_click(PointerEventButton::Left);
         assert_eq!(edits.get(), 1);
         assert_eq!(writes.get(), 1);
+
+        app.set_routing_resource_delete_label("Delete".into());
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            more_actions: "More".into(),
+            confirm_delete: "Confirm delete?".into(),
+            cancel: "Cancel".into(),
+            ..Default::default()
+        });
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("More Built-in")
+            .find_first()
+            .is_none());
+        let weak = app.as_weak();
+        app.on_open_routing_entity(move |kind, id| {
+            assert_eq!(kind, RoutingEntityKind::DnsServer);
+            assert_eq!(id, "custom");
+            weak.upgrade()
+                .unwrap()
+                .set_routing_entity_draft(RoutingEntityDraft {
+                    open: true,
+                    kind,
+                    id,
+                    saved_revision: "8".into(),
+                    saved_version: "config".into(),
+                    delete_notice: "Referenced by group".into(),
+                    ..Default::default()
+                });
+        });
+        app.on_delete_routing_entity(|_| panic!("a referenced DNS server cannot be removed"));
+        labeled(&app, "More Custom").invoke_accessible_default_action();
+        labeled(&app, "Delete").invoke_accessible_default_action();
+        assert!(labeled(&app, "Referenced by group").size().height > 0.);
+        let confirm = labeled(&app, "Confirm delete?");
+        assert_eq!(confirm.accessible_enabled(), Some(false));
+        confirm.invoke_accessible_default_action();
     }
 
     #[test]
@@ -5342,7 +5890,15 @@ mod checks {
             .match_accessible_label("External sample")
             .find_first()
             .is_none());
-        labeled(&app, "Auto-update").invoke_accessible_default_action();
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let info = ElementQuery::from_root(&app)
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+            .match_accessible_label("Auto-update")
+            .find_first()
+            .expect("resource update policy button");
+        assert_eq!(info.accessible_expanded(), Some(false));
+        info.invoke_accessible_default_action();
+        assert_eq!(info.accessible_expanded(), Some(true));
         labeled(&app, "Automatic update every 48 hours");
         labeled(&app, "Resource update settings").invoke_accessible_default_action();
         assert_eq!(app.get_page(), ApplicationPage::Update);
@@ -5531,6 +6087,11 @@ mod checks {
         saved.log_redacted = false;
         app.set_activity_paging(saved);
         assert_eq!(labeled(&app, "Redact").accessible_checked(), Some(false));
+        let cleared = Rc::new(Cell::new(false));
+        let sent = cleared.clone();
+        app.on_activity_log_search_edited(move |query| sent.set(query.is_empty()));
+        app.set_activity_log_search("needle".into());
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         app.window().dispatch_event(WindowEvent::KeyPressed {
             text: Key::Escape.into(),
         });
@@ -5538,6 +6099,8 @@ mod checks {
             text: Key::Escape.into(),
         });
         assert_eq!(log_actions.accessible_expanded(), Some(false));
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert!(app.get_activity_log_search().is_empty() && cleared.get());
         let measure = |height| {
             app.window().set_size(PhysicalSize::new(900, height));
             // The test backend does not render. Traverse the visible rows so
@@ -5553,6 +6116,148 @@ mod checks {
         let tall = measure(1400);
         assert!(tall > 20, "tall capacity: {tall}");
         assert_eq!(measure(515), normal);
+    }
+
+    #[test]
+    fn desktop_connection_row_menu_targets_the_selected_ip_without_inspecting() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        use std::cell::RefCell;
+
+        let app = set_up(1, 1200);
+        app.set_connection_activity_enabled(true);
+        app.set_connection_activity_scope(ConnectionActivityScope::Active);
+        app.set_page(ApplicationPage::Connections);
+        app.set_connections(PageData {
+            status: PageStatus::Ready,
+            ..Default::default()
+        });
+        app.set_connection_table_rows(
+            [ConnectionTableRow {
+                id: "flow-7".into(),
+                stamp: "snapshot-3".into(),
+                host: "fixture.example".into(),
+                destination: "192.0.2.42:443".into(),
+                process: "Example.exe".into(),
+                ..Default::default()
+            }]
+            .into(),
+        );
+        app.on_activity_row_subjects(|id, stamp| {
+            if id != "flow-7" || stamp != "snapshot-3" {
+                return Default::default();
+            }
+            [
+                ("domain", "Domain", "fixture.example", "Copy domain"),
+                ("ipCidr", "IP", "192.0.2.42", "Copy IP"),
+                ("processName", "Process", "Example.exe", "Copy process"),
+            ]
+            .map(|(id, title, value, detail)| ConnectionSubject {
+                id: id.into(),
+                title: title.into(),
+                value: value.into(),
+                commands: {
+                    let command = |label: &str, action| ConnectionSubjectCommand {
+                        label: label.into(),
+                        action,
+                    };
+                    let mut commands = vec![
+                        command(detail, ConnectionSubjectAction::Copy),
+                        command("Create Rule", ConnectionSubjectAction::Create),
+                        command("Add to Existing Rule…", ConnectionSubjectAction::Append),
+                    ];
+                    if id == "ipCidr" {
+                        commands.push(command("Remove from Rule", ConnectionSubjectAction::Remove));
+                    }
+                    slint::ModelRc::new(slint::VecModel::from(commands))
+                },
+            })
+            .into()
+        });
+        let inspected = Rc::new(Cell::new(false));
+        let seen = inspected.clone();
+        app.on_activity_inspect_requested(move |_| seen.set(true));
+        let actions = Rc::new(RefCell::new(Vec::new()));
+        let sent = actions.clone();
+        app.on_activity_row_action_requested(move |id, stamp, kind, value, action| {
+            sent.borrow_mut().push((id, stamp, kind, value, action));
+        });
+
+        let choose_ip = |label: &str, action| {
+            mock_elapsed_time(0);
+            labeled(&app, "IP").mock_single_click(PointerEventButton::Left);
+            labeled(&app, "192.0.2.42");
+            labeled(&app, label).mock_single_click(PointerEventButton::Left);
+            mock_elapsed_time(0);
+            let calls = actions.take();
+            let [(id, stamp, kind, value, actual)] = calls.as_slice() else {
+                panic!("expected one {label} request, got {calls:?}");
+            };
+            assert_eq!((id.as_str(), stamp.as_str()), ("flow-7", "snapshot-3"));
+            assert_eq!((kind.as_str(), value.as_str()), ("ipCidr", "192.0.2.42"));
+            assert_eq!(*actual, action);
+            assert!(!inspected.get());
+            assert!(!app.get_connection_details_open());
+            assert!(ElementQuery::from_root(&app)
+                .match_accessible_label("Copy IP")
+                .find_first()
+                .is_none());
+        };
+        let row = labeled(&app, "Details · fixture.example");
+        mock_elapsed_time(0);
+        row.mock_single_click(PointerEventButton::Right);
+        choose_ip("Copy IP", ConnectionSubjectAction::Copy);
+
+        // The first action must return focus to the source row.
+        for key in [Key::Shift, Key::F10] {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        }
+        for key in [Key::F10, Key::Shift] {
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        }
+        choose_ip("Create Rule", ConnectionSubjectAction::Create);
+        row.mock_single_click(PointerEventButton::Right);
+        choose_ip("Add to Existing Rule…", ConnectionSubjectAction::Append);
+        row.mock_single_click(PointerEventButton::Right);
+        choose_ip("Remove from Rule", ConnectionSubjectAction::Remove);
+
+        // A refreshed history row can reuse an ID with a different close time.
+        app.set_connection_activity_scope(ConnectionActivityScope::Ended);
+        let history = |stamp: &str| ConnectionTableRow {
+            id: "flow-7".into(),
+            stamp: stamp.into(),
+            host: "fixture.example".into(),
+            close: "Close connection".into(),
+            ..Default::default()
+        };
+        app.set_connection_table_rows([history("snapshot-3")].into());
+        mock_elapsed_time(0);
+        labeled(&app, "Details · fixture.example").mock_single_click(PointerEventButton::Right);
+        mock_elapsed_time(0);
+        ElementQuery::from_root(&app)
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+            .match_accessible_label("Process")
+            .match_predicate(|element| {
+                element.accessible_description().as_deref() == Some("Example.exe")
+            })
+            .find_first()
+            .expect("process subject in menu")
+            .mock_single_click(PointerEventButton::Left);
+        mock_elapsed_time(0);
+        labeled(&app, "Copy process");
+        let present = |name: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(name)
+                .find_first()
+                .is_some()
+        };
+        assert!(!present("Close connection"));
+        assert!(!present("Remove from Rule"));
+        app.set_connection_table_rows([history("snapshot-4")].into());
+        mock_elapsed_time(0);
+        assert!(!present("Copy process"));
+        assert!(actions.borrow().is_empty());
     }
 
     #[test]
@@ -5669,9 +6374,22 @@ mod checks {
         labeled(&app, "Close search").invoke_accessible_default_action();
         assert!(host_field().is_none());
 
-        let open = labeled(&app, "View All (6)");
-        assert!(open.absolute_position().x >= 370.0);
-        open.invoke_accessible_default_action();
+        let open_ranking = || {
+            // The chart and composition precede the hosts card in the right lane.
+            let lane = app.get_mobile_home_layout().lanes.row_data(1).unwrap();
+            app.window().dispatch_event(WindowEvent::PointerScrolled {
+                position: LogicalPosition::new(
+                    lane.x + lane.width / 2.0,
+                    lane.y + lane.height / 2.0,
+                ),
+                delta_x: 0.0,
+                delta_y: -lane.height / 2.0,
+            });
+            let open = labeled(&app, "View All (6)");
+            assert!(open.absolute_position().x >= 370.0);
+            open.invoke_accessible_default_action();
+        };
+        open_ranking();
         let dismiss = labeled(&app, "Close");
         let x = dismiss.absolute_position().x;
         assert!(x >= 370.0 && x + dismiss.size().width <= 700.0);
@@ -5711,7 +6429,7 @@ mod checks {
 
         // Closing the search dismisses the IME and restores the available height.
         resize_lanes(440.0);
-        labeled(&app, "View All (6)").invoke_accessible_default_action();
+        open_ranking();
         labeled(&app, "Close");
         assert!(host_field().is_some());
         binding::set_mobile_home_layout(

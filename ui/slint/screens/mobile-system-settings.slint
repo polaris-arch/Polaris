@@ -8,7 +8,7 @@ import { DesktopSettingRule, DesktopSettingTitle, DesktopSettingsHeading } from 
 
 export enum MobileSettingAction {
     orientation, boot, vpn, wifi-permission, wifi-settings, security-settings, open-app-settings,
-    privacy-toggle, password-edit, privacy-lock, credential-submit, credential-cancel, notifications,
+    privacy-toggle, privacy-retry, password-edit, privacy-lock, credential-submit, credential-cancel, notifications,
     auto-connect, disable-log-file,
 }
 export enum MobileSettingsGroup { all, startup, privacy, notifications }
@@ -319,7 +319,9 @@ export component MobileSettingsPane inherits SurfaceCard {
 
     pure function has-divider(action: MobileSettingAction, index: int) -> bool {
         if root.group == MobileSettingsGroup.startup { return action != MobileSettingAction.auto-connect; }
-        if root.group == MobileSettingsGroup.privacy { return action != MobileSettingAction.privacy-toggle; }
+        if root.group == MobileSettingsGroup.privacy {
+            return action != MobileSettingAction.privacy-toggle && action != MobileSettingAction.privacy-retry;
+        }
         if root.group == MobileSettingsGroup.notifications { return action != MobileSettingAction.notifications; }
         return index > 0;
     }

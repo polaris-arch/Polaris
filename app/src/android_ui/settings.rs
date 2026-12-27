@@ -393,6 +393,9 @@ impl Settings {
                     state.feedback = Some((action, failure));
                 }
             }
+            Action::PrivacyRetry if privacy_on.is_none() || has_pass.is_none() => {
+                self.start(&mut state, Some(action), async { Ok(()) });
+            }
             Action::PrivacyToggle
                 if privacy_on.is_some() && privacy_on != Some(value) && has_pass.is_some() =>
             {
@@ -667,6 +670,12 @@ fn paint(ui: &Dashboard, state: &State, section: Section, lang: Lang, ready: boo
             .filter(|_| snapshot.has_password.is_some()),
         mobile("privacyPasswordReadFailed"),
     );
+    if state.observed && (snapshot.auto_privacy.is_none() || snapshot.has_password.is_none()) {
+        privacy_toggle.action = Action::PrivacyRetry;
+        privacy_toggle.switch = false;
+        privacy_toggle.control = common("retry").into();
+        privacy_toggle.enabled = ready;
+    }
     if privacy_toggle.error.is_empty()
         && snapshot.auto_privacy == Some(true)
         && snapshot.has_password == Some(false)

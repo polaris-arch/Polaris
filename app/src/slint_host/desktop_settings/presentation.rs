@@ -189,6 +189,13 @@ impl DesktopSettingsView {
                 .product
                 .helper_settings
                 .model(next.lang, self.owner.helper.platform());
+            // Retire a completed check only when the saved selection changes.
+            if ui.get_desktop_preferences().channel != settings.channel {
+                ui.set_update(polaris_slint_desktop_surface::PageData {
+                    status: polaris_slint_desktop_surface::PageStatus::Ready,
+                    ..Default::default()
+                });
+            }
             ui.set_desktop_preferences(settings);
             self.shown.replace(Some(next));
         }
@@ -323,7 +330,8 @@ impl DesktopSettingsView {
             InstallUpdate | ConfirmInstall | CancelInstall | ClearManualHandoff
             | UpdateReleases | RedownloadCurrent | ToggleUpdateProgress | CopyCoreDiagnostics => {
                 if active == Route::Update {
-                    self.update.intent(intent.action);
+                    self.update
+                        .intent(intent.action, ui.get_desktop_preferences().channel == 1);
                     self.update
                         .project(ui, true, i18n::runtime_lang(Some(&self.owner)));
                 }

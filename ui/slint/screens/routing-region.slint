@@ -287,7 +287,7 @@ export component RegionRoutingCard inherits SurfaceCard {
                 alignment: root.stacked ? stretch : end;
                 cross-axis-alignment: center;
                 spacing: root.desktop ? 6px : 4px;
-                min-height: root.desktop ? 0px : 54px;
+                min-height: root.desktop ? 0px : 56px;
                 Text {
                     text: root.model.reverse-label; color: root.ink.fg;
                     font-size: (root.desktop ? 13px : 15px) * root.text-scale; font-weight: 600; wrap: word-wrap;
@@ -404,8 +404,10 @@ export component TrafficModeSelector inherits SurfaceCard {
                 activated => { root.details-open = !root.details-open; }
             }
             Text {
-                text: root.model.title; color: root.ink.fg; font-weight: 600;
-                font-size: 13px * root.text-scale; horizontal-stretch: root.grouped ? 0 : 1; wrap: word-wrap;
+                text: root.model.title; color: root.ink.fg;
+                font-weight: root.grouped ? 640 : 600;
+                font-size: (root.grouped ? 11.5px : 13px) * root.text-scale;
+                horizontal-stretch: root.grouped ? 0 : 1; wrap: word-wrap;
                 horizontal-alignment: root.rtl ? right : left;
                 vertical-alignment: center;
             }
@@ -428,7 +430,7 @@ export component TrafficModeSelector inherits SurfaceCard {
             horizontal-alignment: root.rtl ? right : left;
         }
         if root.controls-visible: Rectangle {
-            height: max(38px, tabs.preferred-height + 4px);
+            height: max(38px, tabs.preferred-height + (root.grouped ? 2px : 4px));
             border-radius: SharedDesign.r-sm;
             border-color: root.ink.line;
             border-width: root.grouped ? 1px : 0px;
@@ -438,9 +440,14 @@ export component TrafficModeSelector inherits SurfaceCard {
                 alignment: stretch;
                 cross-axis-alignment: stretch;
                 padding: root.grouped ? 2px : 0px;
-                spacing: root.grouped ? 0px : SharedDesign.sp-2;
+                padding-left: root.grouped ? 4px : 0px;
+                padding-right: self.padding-left;
+                spacing: root.grouped ? 3px : SharedDesign.sp-2;
                 for i in root.model.labels.length: Action {
                     as-tab: root.grouped;
+                    compact-tab-marker: self.as-tab;
+                    label-size: root.grouped ? 12.5px : 13px;
+                    label-weight: (root.grouped ? 560 : 520) + (self.primary ? 100 : 0);
                     min-height: root.stacked ? 44px : 32px;
                     horizontal-stretch: 1;
                     property <int> index: root.rtl && !root.stacked ? root.model.labels.length - i - 1 : i;

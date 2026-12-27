@@ -8,6 +8,7 @@ use crate::runtime::{
     proxy::ProxyStatus,
     view_preferences::{compare_nodes, NodeSort},
 };
+use crate::slint_host::catalog::{endpoint_flags, AutoChoices};
 #[cfg(test)]
 use crate::ui_read::desktop_core::{tray_proxy_action, TrayProxyAction};
 use crate::{commands, i18n, runtime::AppRuntime};
@@ -28,6 +29,7 @@ pub(crate) struct TrayMenuModel {
     pub(crate) mode_type: String,
     pub(crate) selected_server_id: Option<String>,
     pub(crate) node_groups: Vec<TrayMenuGroup>,
+    pub(crate) auto: AutoChoices,
     pub(crate) lang: crate::i18n::Lang,
 }
 
@@ -65,6 +67,7 @@ pub(crate) struct TrayMenuConfigProjection {
     mode_type: Option<String>,
     selected_server_id: Option<String>,
     node_groups: Vec<TrayMenuGroup>,
+    auto: AutoChoices,
 }
 
 // Limit the number of menu items in each fold. Large subscriptions must not hide other groups.
@@ -104,6 +107,7 @@ pub(crate) fn tray_menu_config_projection(
     } else {
         config.get("selectedServerId").and_then(Value::as_str)
     };
+    let mut auto = AutoChoices::new(config);
     let mut manual = Vec::new();
     let mut mesh = Vec::new();
     let mut subscriptions = Vec::new();
@@ -143,15 +147,19 @@ pub(crate) fn tray_menu_config_projection(
         let Some(id) = field(server, "id") else {
             continue;
         };
-        let group = if let Some(&index) =
-            field(server, "subscriptionId").and_then(|id| subscription_index.get(id))
-        {
-            &mut subscriptions[index].1
-        } else if server
+        let subscription =
+            field(server, "subscriptionId").and_then(|id| subscription_index.get_key_value(id));
+        let kind = server
             .get("protocol")
-            .and_then(|p| Protocol::deserialize(p).ok())
-            .is_some_and(lands_in_endpoints)
-        {
+            .and_then(|p| Protocol::deserialize(p).ok());
+        let endpoint = kind.is_some_and(lands_in_endpoints);
+        if auto.enabled {
+            let (mesh, local_only) = endpoint_flags(server, kind);
+            auto.include(subscription.map(|(id, _)| *id), endpoint, mesh, local_only);
+        }
+        let group = if let Some((_, &index)) = subscription {
+            &mut subscriptions[index].1
+        } else if endpoint {
             &mut mesh
         } else {
             &mut manual
@@ -211,6 +219,7 @@ pub(crate) fn tray_menu_config_projection(
             .map(str::to_string),
         selected_server_id,
         node_groups,
+        auto,
     }
 }
 
@@ -322,6 +331,7 @@ fn observe_native_tray_menu_model(
         mode_type: projection.mode_type.unwrap_or_else(|| "tun".to_string()),
         selected_server_id: projection.selected_server_id,
         node_groups: projection.node_groups,
+        auto: projection.auto,
         lang: read_language(),
     };
     (model, status)

@@ -1,5 +1,9 @@
 use super::*;
 
+fn push_ring(ts_ms: u128, level: Level, target: &str, message: String) {
+    super::push_ring(ts_ms, level, target, message, false);
+}
+
 fn record(seq: u64, level: &'static str, target: &str, message: &str) -> LogRecord {
     LogRecord {
         seq,
@@ -28,8 +32,13 @@ fn search_applies_level_source_and_keeps_latest_results_in_time_order() {
     let records = VecDeque::from([
         record(1, "debug", "sing-box", "needle debug"),
         record(2, "warn", "app", "needle app"),
-        record(3, "error", "sing-box", "needle old"),
-        record(4, "fatal", "sing-box", "needle newest"),
+        record(3, level_tag(Level::Error, false), "sing-box", "needle old"),
+        record(
+            4,
+            level_tag(Level::Error, true),
+            "sing-box",
+            "needle newest",
+        ),
     ]);
 
     let found = collect_search(records.iter(), "needle", "warn", "sing-box", 2).unwrap();
@@ -37,6 +46,8 @@ fn search_applies_level_source_and_keeps_latest_results_in_time_order() {
         found.iter().map(|entry| entry.seq).collect::<Vec<_>>(),
         [3, 4]
     );
+    let fatal = collect_search(records.iter(), "", "fatal", "sing-box", 10).unwrap();
+    assert_eq!(fatal.iter().map(|entry| entry.seq).collect::<Vec<_>>(), [4]);
     assert!(collect_search(records.iter(), "", "invalid", "all", 10).is_err());
     assert!(collect_search(records.iter(), "", "debug", "kernel", 10).is_err());
 }
@@ -545,11 +556,12 @@ fn speedtest_core_info_flood_cannot_evict_the_existing_ui_log_ring() {
 fn speedtest_core_fatal_and_warn_still_reach_the_ring_on_the_default_level() {
     let _guard = RingLevelGuard::new(LevelFilter::Info);
 
-    push_ring(
+    super::push_ring(
         0,
         Level::Error,
         SPEEDTEST_CORE_TARGET,
         "FATAL start service: configure tun interface".into(),
+        true,
     );
     push_ring(
         0,
@@ -571,6 +583,7 @@ fn speedtest_core_fatal_and_warn_still_reach_the_ring_on_the_default_level() {
     );
 
     let (recs, _) = snapshot_with_cursor(None);
+    assert_eq!(recs.first().map(|entry| entry.level), Some("fatal"));
     let msgs: Vec<&str> = recs.iter().map(|r| r.message.as_str()).collect();
     assert_eq!(
         msgs,

@@ -5,9 +5,9 @@ use crate::CoexReportAction;
 use crate::PendingAction;
 use crate::{
     ActivityOperation, AndroidUpdateAction, AppearanceTheme, ApplicationPage, BackupAction,
-    ChromeBox, ConnectionAction, ConnectionActivityScope, Dashboard, DesktopSettingsAction,
-    MeshAction, MeshDraft, MobileDock, MobileNavigation, NetworkListAction, NetworkSettingField,
-    NodeEditorAction, NodeMeasurementRecoveryAction, RoutingConditionChoices,
+    ChromeBox, ConnectionAction, ConnectionActivityScope, ConnectionSubjectAction, Dashboard,
+    DesktopSettingsAction, MeshAction, MeshDraft, MobileDock, MobileNavigation, NetworkListAction,
+    NetworkSettingField, NodeEditorAction, NodeMeasurementRecoveryAction, RoutingConditionChoices,
     RoutingConditionDraft, RoutingEntityDraft, RoutingEntityField, RoutingEntityKind,
     RoutingFieldKind, RoutingPickerAction, RoutingRuleDraft, RoutingSection, SubscriptionAction,
     SubscriptionDraft,
@@ -323,7 +323,7 @@ pub enum PageIntent {
         id: String,
     },
     SaveRoutingRule(RoutingRuleEdit),
-    DeleteRoutingRule(RoutingRuleIdentity),
+    DeleteRoutingRule(RoutingRuleIdentity, u64),
     MoveRoutingRule {
         identity: RoutingRuleIdentity,
         delta: i32,
@@ -432,6 +432,13 @@ pub enum ActivityIntent {
     ReverseSort,
     Page(i32),
     Inspect(String),
+    RowSubject {
+        id: String,
+        stamp: String,
+        kind: String,
+        value: String,
+        action: ConnectionSubjectAction,
+    },
     CreateRule(String),
     SearchRule(String),
     CopySubject(String),
@@ -626,6 +633,16 @@ pub fn bind_page_intents(ui: &Dashboard, dispatch: impl Fn(PageIntent) + 'static
         send(PageIntent::Activity(ActivityIntent::Inspect(
             id.to_string(),
         )))
+    });
+    let send = dispatch.clone();
+    ui.on_activity_row_action_requested(move |id, stamp, kind, value, action| {
+        send(PageIntent::Activity(ActivityIntent::RowSubject {
+            id: id.to_string(),
+            stamp: stamp.to_string(),
+            kind: kind.to_string(),
+            value: value.to_string(),
+            action,
+        }))
     });
     let send = dispatch.clone();
     ui.on_activity_create_rule_requested(move |kind| {
@@ -823,8 +840,11 @@ pub fn bind_page_intents(ui: &Dashboard, dispatch: impl Fn(PageIntent) + 'static
     });
     let send = dispatch.clone();
     ui.on_delete_routing_rule(move |draft| {
-        if let Some(identity) = RoutingRuleIdentity::from_draft(&draft) {
-            send(PageIntent::DeleteRoutingRule(identity));
+        if let (Some(identity), Ok(stage)) = (
+            RoutingRuleIdentity::from_draft(&draft),
+            draft.staged_revision.parse(),
+        ) {
+            send(PageIntent::DeleteRoutingRule(identity, stage));
         }
     });
     let send = dispatch.clone();

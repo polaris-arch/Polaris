@@ -123,29 +123,48 @@ fn a_debug_line_whose_body_contains_info_is_upgraded_on_purpose() {
     );
 }
 
-/// 核侧七档 `LogLevel` → sink 五档：panic/fatal/error 并档 Error，其余逐一对应。
+/// 核侧七档映射到 sink 五档，同时保留 FATAL 的 UI 标记。
 ///
 /// **未知级号必须归 Info 而不是被丢掉**：上游扩枚举时宁可级别偏保守，也不能静默吃掉一行核日志。
 /// 打断 Debug 分支（落 Info）→ 「日志页选 DEBUG 却筛不出核的详情」那个 bug 原地复现 → 本测转红。
 #[test]
 fn core_log_level_maps_all_seven_upstream_levels() {
     use polaris_singbox_grpc::daemon::LogLevel as L;
-    assert_eq!(core_log_level(L::Panic as i32), log::Level::Error);
-    assert_eq!(core_log_level(L::Fatal as i32), log::Level::Error);
-    assert_eq!(core_log_level(L::Error as i32), log::Level::Error);
-    assert_eq!(core_log_level(L::Warn as i32), log::Level::Warn);
-    assert_eq!(core_log_level(L::Info as i32), log::Level::Info);
+    assert_eq!(core_log_level(L::Panic as i32), (log::Level::Error, false));
+    assert_eq!(core_log_level(L::Fatal as i32), (log::Level::Error, true));
+    assert_eq!(core_log_level(L::Error as i32), (log::Level::Error, false));
+    assert_eq!(core_log_level(L::Warn as i32), (log::Level::Warn, false));
+    assert_eq!(core_log_level(L::Info as i32), (log::Level::Info, false));
     assert_eq!(
         core_log_level(L::Debug as i32),
-        log::Level::Debug,
+        (log::Level::Debug, false),
         "DEBUG 必须如实标级，否则日志页 DEBUG 档筛不出核的详情"
     );
-    assert_eq!(core_log_level(L::Trace as i32), log::Level::Trace);
+    assert_eq!(core_log_level(L::Trace as i32), (log::Level::Trace, false));
     assert_eq!(
         core_log_level(99),
-        log::Level::Info,
+        (log::Level::Info, false),
         "上游扩了枚举 → 保守归 Info，绝不丢行"
     );
+}
+
+#[test]
+fn stderr_fatal_is_identified_by_the_core_formatter_header() {
+    for line in [
+        "FATAL start service",
+        "+0800 FATAL start service",
+        "-0500 2026-07-17 10:00:00 FATAL start service",
+        "\x1b[31mFATAL\x1b[0m[0004] start service",
+    ] {
+        assert!(stderr_is_fatal(line), "{line}");
+    }
+    for line in [
+        "+0800 2026-07-17 10:00:00 ERROR peer reported FATAL",
+        "WARN[0002] FATAL might occur",
+        "FATAL[invalid] unknown header",
+    ] {
+        assert!(!stderr_is_fatal(line), "{line}");
+    }
 }
 
 /// 隐私锁下限这道闸不受用户级别影响：级别拨到 debug（`max=Trace`）也不许 info 行落盘。
@@ -400,8 +419,8 @@ fn core_log_relay_and_stderr_pipe_hand_off_to_each_other() {
         "stdout / stderr 两条管道都要接进转发腿（漏一条 = 那条管道的读端被丢掉，诊断静默消失）"
     );
     assert!(
-        compact
-            .contains("pipe_to_log(stdout,SING_BOX_TARGET,None,Some(Arc::clone(&sink_handoff)),")
+        compact.contains("MainLogPipe{handoff:Arc::clone(&handoff),owner:Arc::downgrade(self),generation:my_gen,}")
+            && compact.contains("pipe_to_log(stdout,SING_BOX_TARGET,None,Some(sink_handoff.clone()))")
             && compact.contains(
                 "pipe_to_log(stderr,SING_BOX_TARGET,Some(sink_fatal),Some(sink_handoff),"
             ),
@@ -468,7 +487,7 @@ fn core_log_relay_applies_privacy_floor_per_frame_and_guards_reset_history() {
         body.find("if !core_log_admits(level, floor, max) {")
             .expect("预筛锚点消失")
             < body
-                .find("forward_core_log_line(level, &m.message)")
+                .find("forward_core_log_line(level, fatal, &m.message)")
                 .expect("转发锚点消失"),
         "级别预筛必须在剥除之前（放到之后 = 每条被丢的行照付两次堆分配，行为测试全绿）"
     );
@@ -486,7 +505,7 @@ fn core_log_relay_applies_privacy_floor_per_frame_and_guards_reset_history() {
     assert!(
         observed.find("core_log_admits(level, floor, max)").unwrap()
             < observed
-                .find("forward_core_log_line(level, &m.message)")
+                .find("forward_core_log_line(level, fatal, &m.message)")
                 .unwrap()
     );
     assert!(
@@ -526,11 +545,13 @@ fn pipe_to_log_yields_forwarding_on_handoff_but_never_yields_fatal_classificatio
     let body = &src[start..];
     let body = &body[..body.find("\n}\n").expect("pipe_to_log 函数体没闭合")];
 
+    let compact: String = body.split_whitespace().collect();
     assert!(
-        body.contains(
-            "if !handoff.as_ref().is_some_and(|h| h.load(Ordering::SeqCst)) {\n                log::log!(target: target, level, \"{line}\");"
-        ),
-        "转发必须被交接闸挡住（否则核就绪后每行进两遍环形缓冲，日志页整屏重影）"
+        compact.contains(concat!(
+            "ifhandoff.as_ref().is_none_or(|pipe|pipe.forwards(fatal.is_some(),is_fatal)){",
+            "ifis_fatal{crate::logging::core_fatal(target,&line);}else{log::log!("
+        )),
+        "交接后普通行和 FATAL 必须共用本管道的准入判定"
     );
     // 分类在闸**外**：缩进 12 空格 = 与 `if` 同层；被塞进 `if` 里就会变成 16 空格。
     assert!(
@@ -607,6 +628,30 @@ fn login_diagnostics_hide_exact_headscale_key_api_secret_and_auth_url() {
     );
 }
 
+#[test]
+fn handed_off_pipe_only_forwards_current_enabled_stderr_fatal() {
+    let (owner, _dir) = test_runtime();
+    let pipe = MainLogPipe {
+        handoff: Arc::new(AtomicBool::new(false)),
+        owner: Arc::downgrade(&owner),
+        generation: owner.gate.generation(),
+    };
+    assert!(pipe.forwards(false, false));
+    assert!(pipe.forwards(true, true));
+    pipe.handoff.store(true, Ordering::SeqCst);
+    assert!(!pipe.forwards(true, true)); // no running snapshot
+    *owner.current_config.write().unwrap() = Some(serde_json::json!({"disableLogFile": false}));
+    assert!(pipe.forwards(true, true));
+    assert!(!pipe.forwards(false, true));
+    assert!(!pipe.forwards(true, false));
+    *owner.current_config.write().unwrap() = Some(serde_json::json!({"disableLogFile": true}));
+    assert!(!pipe.forwards(true, true));
+    *owner.current_config.write().unwrap() = Some(serde_json::json!({"disableLogFile": false}));
+    assert!(pipe.forwards(true, true));
+    owner.gate.bump_generation();
+    assert!(!pipe.forwards(true, true));
+}
+
 #[tokio::test]
 async fn handed_off_pipe_still_classifies_normal_and_oversized_fatal_lines() {
     use tokio::io::AsyncWriteExt;
@@ -656,7 +701,11 @@ async fn handed_off_pipe_still_classifies_normal_and_oversized_fatal_lines() {
             reader,
             "fixture-core",
             Some(Arc::clone(&fatal)),
-            Some(Arc::new(AtomicBool::new(true))),
+            Some(MainLogPipe {
+                handoff: Arc::new(AtomicBool::new(true)),
+                owner: std::sync::Weak::new(),
+                generation: 0,
+            }),
             vec![],
         );
         let mut line = token.as_bytes().to_vec();

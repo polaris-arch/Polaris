@@ -1,5 +1,5 @@
-// Colors and dimensions follow ui/src/update-popup/style.css. This is a
-// reusable renderer; a host owns window positioning, lifetime and dispatch.
+// Palette and window sizes are recorded in baselines/dev-1964c385-popup.json.
+// The host owns window positioning, lifetime and dispatch.
 export enum UpdateIntent { close, skip, view-log, later, update, cancel, manual-download, retry }
 export enum UpdatePane { remind, progress, done, no-update, error }
 export struct UpdateButton { label: string, intent: UpdateIntent }
@@ -7,6 +7,7 @@ export struct UpdateModel {
     pane: UpdatePane,
     title: string,
     detail: string,
+    action-error: string,
     close-label: string,
     mirror: string,
     percentage: int,
@@ -178,9 +179,11 @@ export component DesktopUpdatePanel inherits Rectangle {
                     background: root.ink.accent;
                 }
             }
-            if root.model.detail != "" && root.model.pane != UpdatePane.progress: Text {
-                text: root.model.detail;
-                color: root.ink.dim;
+            if (root.model.detail != "" || root.model.action-error != "") && root.model.pane != UpdatePane.progress: Text {
+                text: root.model.action-error != "" ? root.model.action-error : root.model.detail;
+                color: root.model.action-error != "" ? root.ink.error-color : root.ink.dim;
+                accessible-role: text;
+                accessible-label: self.text;
                 font-size: 12px;
                 horizontal-alignment: root.model.rtl ? right : left;
                 wrap: root.model.pane == UpdatePane.error ? word-wrap : no-wrap;

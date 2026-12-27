@@ -396,6 +396,25 @@ impl UpdaterRuntime {
         session.view().as_ref().map(project)
     }
 
+    /// Only the active invitation can contribute release notes to the selected channel.
+    #[cfg(desktop)]
+    pub(crate) fn read_popup_notes<T>(
+        &self,
+        prerelease: bool,
+        read: impl FnOnce(&str, &str) -> T,
+    ) -> Option<T> {
+        let slot = self.popup.lock().ok()?;
+        let state = slot.as_ref()?.last_state()?;
+        if state.phase != polaris_updater::PopupPhase::Remind
+            || state.include_prerelease != Some(prerelease)
+        {
+            return None;
+        }
+        let version = state.version.as_deref()?;
+        self.custody
+            .read_release_notes(version, |body| read(version, body))
+    }
+
     /// A native build failure can only release the session it attempted to show.
     #[cfg(desktop)]
     pub(crate) fn abandon_failed_popup(&self, generation: u64) {
@@ -556,6 +575,7 @@ impl UpdaterRuntime {
         &self,
         receipt: PopupActionReceipt,
         action: PopupAction,
+        before_close: impl FnOnce() -> Result<(), String>,
     ) -> Result<bool, String> {
         let mut slot = self
             .popup
@@ -564,7 +584,10 @@ impl UpdaterRuntime {
         let Some(transport) = slot.as_ref().map(|session| Arc::clone(session.transport())) else {
             return Ok(false);
         };
-        receipt.dismiss(&mut slot, action, || transport.enqueue_close())
+        receipt.dismiss(&mut slot, action, || {
+            before_close()?;
+            transport.enqueue_close()
+        })
     }
 
     /// Schedule the original terminal receipt on the active host's executor.

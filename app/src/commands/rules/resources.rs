@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,11 +17,11 @@ use crate::runtime::subscription_scheduler::now_ms;
 use crate::runtime::AppRuntime;
 use polaris_config_engine::user_config::builtin_geo_rulesets::{
     builtin_geo_rulesets, builtin_id_for, find_builtin, is_bundled_geo_tag, is_valid_srs_file,
-    BuiltinGeoRuleSet, GeoCategory,
+    resolve_builtin_rule_set_ref_meta, BuiltinGeoRuleSet, GeoCategory,
 };
 use polaris_config_engine::user_config::rule::{
-    resource_file_usable, validate_resource_bytes, RuleResource, RuleResourceFormat,
-    RULE_RESOURCE_MAX_BYTES,
+    resource_file_usable, validate_resource_bytes, RuleCondition, RuleResource, RuleResourceFormat,
+    RuleType, RULE_RESOURCE_MAX_BYTES,
 };
 use polaris_config_engine::user_config::rule_resource_catalog::{find_catalog_item, mrd_raw_url};
 use polaris_config_engine::user_config::rule_resource_refs::RuleResourceRef;
@@ -134,6 +134,72 @@ pub(crate) fn inspect_resources_for_config(
     read_resource_rows(state, cfg, resource_payload_usable)
 }
 
+/// Check only dependencies referenced by enabled rules, with the same lookup
+/// and file predicates as the traffic and DNS builders. RuleSet IDs are exact:
+/// a bundled tag is not the same input as a downloaded item of that name.
+pub(crate) fn referenced_resource_check(
+    config_dir: &Path,
+    config: &Value,
+) -> Option<impl FnMut(&RuleCondition, bool) -> bool> {
+    let mut resources = HashMap::new();
+    if let Some(items) = config.get("ruleResources") {
+        for resource in serde_json::from_value::<Vec<RuleResource>>(items.clone()).ok()? {
+            resources.entry(resource.id.clone()).or_insert(resource);
+        }
+    }
+    let runtime_dir = builtin_runtime_dir(config_dir);
+    let resource_dir = config_dir.join("rule-resource");
+    let mut bundled_checks = HashMap::new();
+    let mut downloaded_checks = HashMap::new();
+    Some(move |condition: &RuleCondition, dns| {
+        let mut bundled_available = |file_name: &str| {
+            *bundled_checks
+                .entry(file_name.to_owned())
+                .or_insert_with(|| is_valid_srs_file(&runtime_dir.join(file_name)))
+        };
+        let mut downloaded_available = |id: &str, geo: bool| {
+            let Some(resource) = resources.get(id) else {
+                return false;
+            };
+            *downloaded_checks
+                .entry((resource.id.clone(), geo))
+                .or_insert_with(|| {
+                    let path = resource_dir.join(&resource.file_name);
+                    if geo {
+                        match resource.format {
+                            RuleResourceFormat::Binary => is_valid_srs_file(&path),
+                            RuleResourceFormat::Source => path.exists(),
+                        }
+                    } else {
+                        resource_file_usable(&path, resource.format)
+                    }
+                })
+        };
+        match condition.type_field {
+            RuleType::RuleSet => condition.resource_ids().all(|id| {
+                if let Some((tag, name)) = resolve_builtin_rule_set_ref_meta(id) {
+                    bundled_available(&name) || (dns && downloaded_available(&tag, false))
+                } else {
+                    downloaded_available(id, false)
+                }
+            }),
+            RuleType::Geoip if dns => true,
+            RuleType::Geosite | RuleType::Geoip => condition
+                .values
+                .iter()
+                .map(|value| value.trim())
+                .filter(|value| !value.is_empty())
+                .all(|value| {
+                    let kind = condition.type_field.as_id();
+                    let tag = format!("{kind}-{}", value.to_ascii_lowercase());
+                    find_builtin(&tag).is_some_and(|item| bundled_available(&item.file_name))
+                        || downloaded_available(&tag, true)
+                }),
+            _ => true,
+        }
+    })
+}
+
 fn read_resource_rows(
     state: &AppRuntime,
     cfg: Value,
@@ -142,7 +208,7 @@ fn read_resource_rows(
     let geo_meta = cfg.get("builtinGeoMeta").cloned().unwrap_or(Value::Null);
     let uc: UserConfig = serde_json::from_value(cfg).ok()?;
     let res_dir = state.config().dir().join("rule-resource");
-    let runtime_dir = builtin_runtime_dir(state);
+    let runtime_dir = builtin_runtime_dir(state.config().dir());
     let mut items: Vec<RuleResourceListItem> = uc
         .rule_resources
         .iter()
@@ -1087,8 +1153,8 @@ pub(crate) fn remove_builtin_rule_resource_files(
 
 /// 内置 geo 的运行时生效目录（`<userData>/rules`）。**必须与 `geo_seed` /
 /// `GenerateConfigDeps.runtime_rules_dir` 同源** —— 写别处等于更新静默无效。
-fn builtin_runtime_dir(state: &AppRuntime) -> std::path::PathBuf {
-    state.config().dir().join("rules")
+fn builtin_runtime_dir(config_dir: &Path) -> PathBuf {
+    config_dir.join("rules")
 }
 
 /// 内置 geo 的下载计划（分类字符串 / id / 原址三者的唯一拼装点）。
@@ -1145,7 +1211,7 @@ async fn update_builtin_with_sink(
         http,
         http,
         &plan,
-        &builtin_runtime_dir(state),
+        &builtin_runtime_dir(state.config().dir()),
         async |resource, staged, operation, stage| {
             let _publication = state.config().lock_builtin_rule_publication().await;
             // Land the file and its metadata between hot applies, never inside one's
@@ -1158,7 +1224,7 @@ async fn update_builtin_with_sink(
                 on_committed,
                 (
                     staged,
-                    &builtin_runtime_dir(state).join(&plan.file_name),
+                    &builtin_runtime_dir(state.config().dir()).join(&plan.file_name),
                     stage,
                 ),
                 operation,

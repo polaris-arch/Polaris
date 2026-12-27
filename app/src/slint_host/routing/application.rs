@@ -173,14 +173,14 @@ pub(super) fn publish(
         .map(|(label, count)| format!("{label} {count}")),
     );
     let match_note = match_note(platform, process_limited, lang);
-    let (process_notice, switch_on_home) = if process_limited && has_enabled_process_rule {
+    let (process_notice, switch_to_tun) = if process_limited && has_enabled_process_rule {
         let mut notice = format!("{match_note} {}", t("processResourceFallback"));
         if effective_mode(saved, platform).is_tun() {
             notice.push(' ');
             notice.push_str(words(lang, "home", "pendingSavedStillNeedsApply"));
             (notice, "")
         } else {
-            let action = locale_catalog(lang)["settings"]["tun"]["switchOnHome"]
+            let action = locale_catalog(lang)["settings"]["proxyMode"]["switchToTun"]
                 .as_str()
                 .unwrap_or_default();
             (notice, action)
@@ -205,7 +205,7 @@ pub(super) fn publish(
         conditions_label: words(lang, "rules", "conditions").into(),
         match_note: match_note.into(),
         process_notice: process_notice.into(),
-        switch_on_home: switch_on_home.into(),
+        switch_to_tun: switch_to_tun.into(),
         cards_label: locale_catalog(lang)["appPolicy"]["view"]["cards"]
             .as_str()
             .unwrap_or_default()

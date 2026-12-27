@@ -16,7 +16,7 @@ use super::core_binary::resolve_core_binary;
 use super::core_log::{
     config_log, config_on_degraded, initial_rule_source_ordinal, legacy_rule_source_ordinal,
     log_axes_from_config, pipe_to_log, settle_start_failure, CoreFatalKind, CoreFatalSlot,
-    CoreLogHandoff,
+    CoreLogHandoff, MainLogPipe,
 };
 use super::dns_takeover::dns_takeover_enabled;
 use super::lifecycle::{now_ms, sleep_unless_superseded_on};
@@ -2825,22 +2825,20 @@ impl ProxyRuntime {
                 // stdout 不接真因收集：sing-box 的 `log.Fatal` 走包级 `std` logger，其 writer 恒是
                 // **os.Stderr**（`log/export.go` 的 `init()`；`--disable-color` 分支 `cmd/sing-box/cmd.go:55`
                 // 换的也仍是 os.Stderr）。给 stdout 也接一份 = 白扫每一行。
-                // 两条腿共用同一个交接闸：核就绪后日志改由 `SubscribeLog` 流承担，本腿只剩起核期与
-                // FATAL 分类（见 `pipe_to_log` 文档）。
+                // 两条腿共用交接闸。只有 stderr 带真因槽，可在交接后按运行策略补发 FATAL。
                 let handoff: CoreLogHandoff = Arc::new(AtomicBool::new(false));
-                let sink_handoff = Arc::clone(&handoff);
+                let sink_handoff = MainLogPipe {
+                    handoff: Arc::clone(&handoff),
+                    owner: Arc::downgrade(self),
+                    generation: my_gen,
+                };
                 let sink_fatal = Arc::clone(&fatal_slot);
                 let mut req = crate::runtime::core_execution::run_request(
                     &binary,
                     crate::runtime::core_identity::ExecPurpose::RunMain,
                     &config_path,
                     StdioPolicy::drain(move |stdout, stderr| {
-                        pipe_to_log(
-                            stdout,
-                            SING_BOX_TARGET,
-                            None,
-                            Some(Arc::clone(&sink_handoff)),
-                        );
+                        pipe_to_log(stdout, SING_BOX_TARGET, None, Some(sink_handoff.clone()));
                         pipe_to_log(
                             stderr,
                             SING_BOX_TARGET,

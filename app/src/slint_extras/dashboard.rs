@@ -395,6 +395,7 @@ impl LogFilter {
 
 fn log_priority(value: &str) -> i32 {
     (match value {
+        "fatal" => LogLevel::Fatal,
         "error" => LogLevel::Error,
         "warn" => LogLevel::Warn,
         "info" => LogLevel::Info,
@@ -4030,6 +4031,12 @@ mod log_filter_tests {
             level: 1,
         };
         assert!(!filter.accepts(&warning, Some(LogLevel::Trace)));
+        let fatal = LogLine {
+            level: "fatal",
+            ..warning
+        };
+        assert!(LogFilter::default().accepts(&fatal, Some(LogLevel::Info)));
+        assert!(filter.accepts(&fatal, Some(LogLevel::Error)));
     }
 }
 

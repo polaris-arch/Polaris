@@ -740,6 +740,17 @@ pub(crate) fn peek_android_home_direct_ip(generation: u64) -> Option<HomeProxyIp
 }
 
 #[cfg(desktop)]
+pub(crate) fn peek_desktop_direct_exit() -> Option<HomeProxyIp> {
+    let state = ipinfo_state().lock().ok()?;
+    let direct = &state.visible["direct"];
+    let mut exit = home_ip(direct)?;
+    if exit.region.is_none() {
+        exit.region = direct["country"].as_str().map(str::to_owned);
+    }
+    Some(exit)
+}
+
+#[cfg(desktop)]
 pub(crate) fn peek_native_exit_ip(running: bool) -> Option<String> {
     let state = ipinfo_state().lock().ok()?;
     let leg = if running { "proxy" } else { "direct" };
