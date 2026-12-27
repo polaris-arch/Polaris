@@ -95,12 +95,20 @@ const RAW_JSON_FLOOR: usize = 4;
 /// 答不出来就不是豁免，是缺陷。
 type Exemption = (&'static str, &'static str, usize, &'static str);
 const NATIVE_NETWORK_SETTINGS: &str = "app/src/slint_host/network_settings.rs";
-const RAW_READ_EXEMPTIONS: &[Exemption] = &[(
-    NATIVE_NETWORK_SETTINGS,
-    "3] = [ (ProxyModeType::Tun, ), (ProxyModeType::SystemProxy, ), (ProxyModeType::Manual, ), ]",
-    3,
-    "Desktop choices, not a mode decision. Mobile displays the effective TUN mode and rejects edits.",
-)];
+const RAW_READ_EXEMPTIONS: &[Exemption] = &[
+    (
+        NATIVE_NETWORK_SETTINGS,
+        "3] = [ (ProxyModeType::Tun, ), (ProxyModeType::SystemProxy, ), (ProxyModeType::Manual, ), ]",
+        3,
+        "Desktop choices, not a mode decision. Mobile displays the effective TUN mode and rejects edits.",
+    ),
+    (
+        NATIVE_NETWORK_SETTINGS,
+        "ProxyModeType::Tun",
+        1,
+        "The desktop-only takeover editor maps an explicit tun action to its write value. Mobile rejects this edit.",
+    ),
+];
 
 /// 面②登记表：**从原始 JSON 读 `proxyModeType`** 的每一处。
 ///
@@ -198,7 +206,7 @@ const RAW_JSON_REGISTRY: &[RawJsonSite] = &[
         "app/src/app_tray.rs",
         "mode: config .get(\"proxyMode\") .and_then(serde_json::Value::as_str) .map(str::to_string), \
          mode_type: config .get(\"proxyModeType\") .and_then(serde_json::Value::as_str) \
-         .map(str::to_string), selected_server_id, node_groups,",
+         .map(str::to_string), selected_server_id, node_groups, auto,",
         1,
         "桌面托盘按配置显示接管方式的选中状态。此处只构建菜单模型，Android 不读取该值。",
     ),

@@ -1252,12 +1252,14 @@ impl HelperRuntime {
         };
         let Ok(manifest) = crate::runtime::core_identity::selected_manifest(platform) else {
             status.ready = false;
-            status.needs_repair = true;
+            // A missing App identity does not turn an absent helper into a broken one.
+            // Keep any partial-install evidence reported by the platform.
+            status.needs_repair |= status.installed;
             return;
         };
         let Ok(id) = manifest.id(polaris_updater::sha256_hex) else {
             status.ready = false;
-            status.needs_repair = true;
+            status.needs_repair |= status.installed;
             return;
         };
         let (state, admission) = if let Err(error) =
@@ -1945,12 +1947,21 @@ impl HelperRuntime {
         Ok((params, stage))
     }
 
+    fn pinned_core_id(&self) -> Result<polaris_helper_proto::core_manifest::CoreId, String> {
+        let platform = crate::runtime::core_identity::current_platform()?;
+        // Mock transports exercise the wire protocol before a carrier is built.
+        // Only NeverConnect and the in-memory daemon can use a content-only pin.
+        #[cfg(test)]
+        if self.never_connect {
+            return polaris_core_supervisor::selected_core::selected_installer_id(platform);
+        }
+        crate::runtime::core_identity::selected_id(platform)
+    }
+
     pub(crate) fn core_status(
         &self,
     ) -> Result<polaris_helper_proto::core_protocol::CoreStatus, String> {
-        let id = crate::runtime::core_identity::selected_id(
-            crate::runtime::core_identity::current_platform()?,
-        )?;
+        let id = self.pinned_core_id()?;
         query_core_status(&self.build_client()?, &id)
     }
 
@@ -1993,9 +2004,7 @@ impl HelperRuntime {
             fwd,
             parent_pid: ppid,
         };
-        let id = crate::runtime::core_identity::selected_id(
-            crate::runtime::core_identity::current_platform()?,
-        )?;
+        let id = self.pinned_core_id()?;
         let params = polaris_helper_proto::core_protocol::PinnedStartParams {
             id: id.clone(),
             runtime_directory: linux_runtime_directory_with_client(&client, &self.dir)?,

@@ -76,11 +76,14 @@ fn birth_daemon_runtime(
 }
 
 #[cfg(target_os = "linux")]
+fn mock_daemon_core_id() -> polaris_helper_proto::core_manifest::CoreId {
+    let platform = crate::runtime::core_identity::current_platform().unwrap();
+    polaris_core_supervisor::selected_core::selected_installer_id(platform).unwrap()
+}
+
+#[cfg(target_os = "linux")]
 fn pinned_birth_started_reply(pid: u32, birth: &str) -> String {
-    let id = crate::runtime::core_identity::selected_id(
-        crate::runtime::core_identity::current_platform().unwrap(),
-    )
-    .unwrap();
+    let id = mock_daemon_core_id();
     let target = exact_helper_target(pid, birth);
     format!(
         "{}\n",
@@ -1964,10 +1967,7 @@ async fn mock_daemon_exact_start_stop_start_uses_production_transport_and_custod
     );
     {
         let sent = frames.lock().unwrap();
-        let id = crate::runtime::core_identity::selected_id(
-            crate::runtime::core_identity::current_platform().unwrap(),
-        )
-        .unwrap();
+        let id = mock_daemon_core_id();
         let start = pinned_birth_start_frame(&id, &dir, &config_path);
         assert_eq!(
             sent.as_slice(),
@@ -2026,10 +2026,7 @@ async fn dead_exact_start_spawn_branch_releases_reserved_main_claim_after_stop_a
     assert!(!rt.child.lock().unwrap().has_helper_start());
     assert!(!rt.core_via_helper.load(Ordering::SeqCst));
     let sent = frames.lock().unwrap();
-    let id = crate::runtime::core_identity::selected_id(
-        crate::runtime::core_identity::current_platform().unwrap(),
-    )
-    .unwrap();
+    let id = mock_daemon_core_id();
     assert_eq!(
         sent.as_slice(),
         [
@@ -2043,10 +2040,7 @@ async fn dead_exact_start_spawn_branch_releases_reserved_main_claim_after_stop_a
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn pinned_helper_preserves_execution_refusal_and_distinguishes_missing_core() {
-    let id = crate::runtime::core_identity::selected_id(
-        crate::runtime::core_identity::current_platform().unwrap(),
-    )
-    .unwrap();
+    let id = mock_daemon_core_id();
     let id_text = id.as_str();
     let version = format!("OK {}\n", polaris_helper_proto::proto_version::CURRENT);
     for (mut replies, expected) in [
@@ -2124,10 +2118,7 @@ async fn pinned_helper_preserves_execution_refusal_and_distinguishes_missing_cor
 async fn unpinned_and_wrong_id_birth_receipts_are_rejected_and_exact_stopped() {
     let pid = u32::MAX; // checked_pid refuses this value without a host process probe.
     let birth = "00112233445566778899aabbccddeeff";
-    let selected = crate::runtime::core_identity::selected_id(
-        crate::runtime::core_identity::current_platform().unwrap(),
-    )
-    .unwrap();
+    let selected = mock_daemon_core_id();
     let wrong = if selected.as_str() == "b".repeat(64) {
         "a".repeat(64)
     } else {

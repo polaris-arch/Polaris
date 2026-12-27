@@ -5197,7 +5197,7 @@ fn selected_content_preflight_rechecks_current_daemon_before_start_custody() {
     }
     let helper = crate::test_support::crate_code("runtime/helper.rs");
     let status_body = method_body(&helper, "    pub(crate) fn core_status(");
-    assert!(status_body.contains("crate::runtime::core_identity::selected_id("));
+    assert!(status_body.contains("self.pinned_core_id()?"));
     assert!(status_body.contains("query_core_status(&self.build_client()?, &id)"));
     assert!(!helper.contains("Request::InstallCore"));
 }

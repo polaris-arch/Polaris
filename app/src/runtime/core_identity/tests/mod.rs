@@ -67,7 +67,10 @@ fn all_selected_desktop_rows_have_complete_content_identities() {
                 .len(),
             64
         );
-        if COMPILED_INSTALLATION == b"null" || platform == current_platform().unwrap() {
+        if COMPILED_INSTALLATION == br#"{"schema":"polaris-formal-desktop-unavailable-v1"}"# {
+            assert!(selected_manifest(platform).is_err());
+            assert!(selected_id(platform).is_err());
+        } else if COMPILED_INSTALLATION == b"null" || platform == current_platform().unwrap() {
             let manifest = selected_manifest(platform).expect("actual selected native row");
             assert_eq!(manifest.files.len(), formal.files.len());
             assert_eq!(selected_id(platform).unwrap().as_str().len(), 64);

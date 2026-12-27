@@ -1266,7 +1266,10 @@ fn production_start_selects_compiled_id_on_linux_and_native_desktop_birth_wire()
     );
     assert!(body.contains("Platform::Mac | Platform::Win => Request::NativeStartPinned(params)"));
     assert!(body.contains("Platform::Linux => Request::LinuxStartPinned(params)"));
-    assert!(body.contains("crate::runtime::core_identity::selected_id("));
+    assert!(body.contains("self.pinned_core_id()?"));
+    let source = crate_code("runtime/helper.rs");
+    let pin = impl_method_body(&source, "    fn pinned_core_id(");
+    assert!(pin.contains("crate::runtime::core_identity::selected_id(platform)"));
     assert!(body.contains("id: id.clone()"));
     assert!(body.contains("if actual == id"));
     assert!(!body.contains("Request::LinuxStartBirth("));
