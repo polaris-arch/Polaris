@@ -51,9 +51,27 @@ fn bottom_companion_reserves_the_trailing_slot_inside_the_lower_pane() {
         dock_targets(DockEdge::Bottom, centered, true)[0],
         targets[4]
     );
-    for (rtl, button_x) in [(false, 338.0), (true, 22.0)] {
+    let (size, y, left) = if cfg!(target_os = "ios") {
+        (52.0, 748.0, 22.0)
+    } else {
+        (48.0, 750.0, 26.0)
+    };
+    for (rtl, button_x) in [(false, 338.0), (true, left)] {
         let pair = companion_dock(DockEdge::Bottom, portrait, centered, rtl).unwrap();
-        assert_eq!(pair, (centered, rect(button_x, 748.0, 52.0, 52.0)));
+        assert_eq!(pair, (centered, rect(button_x, y, size, size)));
+        let (bounds, dock) = bottom_dock(rect(0.0, 0.0, 320.0, 600.0), true, 0.0);
+        let (tabs, button) = companion_dock(DockEdge::Bottom, bounds, dock, rtl).unwrap();
+        assert_eq!(tabs.width, 248.0);
+        assert_eq!(button.width, size);
+        assert_eq!(button.y + size / 2.0, dock.y + dock.height / 2.0);
+        assert_eq!(
+            if rtl {
+                tabs.x - button.right()
+            } else {
+                button.x - tabs.right()
+            },
+            8.0
+        );
     }
     let pane = rect(16.0, 288.0, 292.0, 150.0);
     let normal = rect(16.0, 366.0, 292.0, 64.0);

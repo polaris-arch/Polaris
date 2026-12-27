@@ -2046,6 +2046,9 @@ export component MobileActionPanel inherits FocusScope {
     private property <ChromeBox> area: root.navigation.bounds;
     private property <ChromeBox> anchor: root.navigation.launcher;
     private property <bool> side: root.anchor.y < root.navigation.compact.dock.y;
+    // A shorter companion stays centered. Its menu must still clear the capsule.
+    private property <length> menu-bottom: root.navigation.mounted && !root.side ?
+        root.navigation.compact.dock.y : root.anchor.y;
     private property <bool> on-left: root.anchor.x + root.anchor.w / 2 < root.area.x + root.area.w / 2;
     in property <length> gap: SharedDesign.sp-2;
     TouchArea {
@@ -2074,13 +2077,13 @@ export component MobileActionPanel inherits FocusScope {
         drop-shadow-color: Popovers.mobile ? root.ink.desktop-card-shadow : #02040833;
         width: max(0px, min(root.panel-width, root.area.w - (root.side ? root.anchor.w + root.gap : 0px) - 2 * root.gap));
         height: max(0px, min(body.preferred-height, (root.side ? root.area.h :
-            root.anchor.y - root.area.y) - 2 * root.gap));
+            root.menu-bottom - root.area.y) - 2 * root.gap));
         x: clamp(root.on-left ? root.anchor.x + (root.side ? root.anchor.w + root.gap : 0px) :
             root.anchor.x + root.anchor.w - self.width - (root.side ? root.anchor.w + root.gap : 0px),
             root.area.x + root.gap, max(root.area.x + root.gap, root.area.x + root.area.w - self.width - root.gap));
         y: root.side ? clamp(root.anchor.y, root.area.y + root.gap,
             max(root.area.y + root.gap, root.area.y + root.area.h - self.height - root.gap)) :
-            root.anchor.y - root.gap - self.height + 4px * (1 - root.opening);
+            root.menu-bottom - root.gap - self.height + 4px * (1 - root.opening);
         states [
             sheet when root.native-sheet: {
                 x: 0px; y: 0px; width: root.width; height: root.height;
