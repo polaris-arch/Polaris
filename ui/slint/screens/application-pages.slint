@@ -279,8 +279,7 @@ export component PageTab inherits Action {
     changed width => { self.follow-tab(); }
 }
 
-// Keep the label and its count together in the spoken name, but size them
-// separately in the mobile strip. Desktop tabs retain their original caption.
+// Keep the full spoken label. Only the title yields space to the count and status.
 export component CountedPageTab inherits PageTab {
     in property <bool> mobile;
     in property <bool> rtl;
@@ -290,38 +289,37 @@ export component CountedPageTab inherits PageTab {
     in property <length> trailing-inset: 10px;
     in property <length> caption-limit: content.preferred-width;
     compact-tab-marker: root.mobile;
-    custom-caption: root.mobile;
-    marker-left: root.mobile ? content.padding-left : 11px;
-    marker-right: root.mobile ? content.padding-right : 11px;
+    custom-caption: true;
+    marker-left: content.padding-left;
+    marker-right: content.padding-right;
     marker-color: root.mobile ? content.color : root.ink.flow;
-    min-width: root.mobile ? max(44px, min(root.caption-limit, content.preferred-width)) : root.label-preferred-width;
+    min-width: max(root.mobile ? 44px : 0px, min(root.caption-limit, content.preferred-width));
     preferred-width: root.min-width;
     accessible-description: root.detail;
     if !root.mobile && root.detail != "": Tooltip {
         Text { text: root.detail; max-width: 320px; wrap: word-wrap; }
     }
     content := FlexboxLayout {
-        visible: root.mobile;
         x: 0px; width: root.width;
         flex-direction: root.rtl ? row-reverse : row;
         flex-wrap: no-wrap;
         cross-axis-alignment: center;
         // Roboto's title and count are rounded up separately. Absorb the extra dp in their gap.
-        spacing: SharedDesign.sp-2 - (Platform.os == android && root.tab-count != "" ? 1px : 0px);
-        padding-left: root.rtl ? root.trailing-inset : 10px;
-        padding-right: root.rtl ? 10px : root.trailing-inset;
+        spacing: !root.mobile || (Platform.os == android && root.tab-count != "") ? 7px : SharedDesign.sp-2;
+        padding-left: !root.mobile ? 11px : root.rtl ? root.trailing-inset : 10px;
+        padding-right: !root.mobile ? 11px : root.rtl ? 10px : root.trailing-inset;
         property <color> color: !root.enabled ? root.ink.fg-faint :
             root.primary ? root.ink.flow-hi : root.ink.fg-dim;
         Text {
             text: root.tab-title;
             min-width: 0px;
             overflow: elide;
-            font-size: 13px * root.text-scale;
-            font-weight: SharedDesign.mobile-semibold;
+            font-size: (root.mobile ? 13px : 12.5px) * root.text-scale;
+            font-weight: root.mobile ? SharedDesign.mobile-semibold : 560;
             color: content.color;
             accessible-role: none;
         }
-        if root.tab-count != "": Text {
+        if root.mobile && root.tab-count != "": Text {
             text: root.tab-count;
             min-width: self.preferred-width;
             font-size: 11px * root.text-scale;
@@ -330,6 +328,14 @@ export component CountedPageTab inherits PageTab {
             accessible-role: none;
         }
         @children
+        if !root.mobile && root.tab-count != "": Text {
+            text: root.rtl ? root.tab-count + " ·" : "· " + root.tab-count;
+            min-width: self.preferred-width;
+            font-size: 12px * root.text-scale;
+            font-weight: 560;
+            color: root.primary ? root.ink.fg-dim : root.ink.fg-faint;
+            accessible-role: none;
+        }
     }
 }
 

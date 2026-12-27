@@ -1138,7 +1138,7 @@ mod checks {
         });
         let view = app.as_weak();
         app.on_node_scope_requested(move |id| view.unwrap().set_node_scope(id));
-        let long_name = "Subscription with a name much wider than the phone";
+        let long_name = ["Subscription with a name wider than the visible tab strip"; 4].join(" ");
         let groups = |count| {
             let mut tabs: Vec<_> = (0..count)
                 .map(|i| NodeScope {
@@ -1148,7 +1148,7 @@ mod checks {
                 })
                 .collect();
             if let Some(tab) = tabs.get_mut(1) {
-                tab.label = long_name.into();
+                tab.label = long_name.as_str().into();
                 tab.count = "12".into();
                 tab.failure = "Update failed".into();
             }
@@ -1168,7 +1168,7 @@ mod checks {
             mock_elapsed_time(0);
         };
         app.set_node_scope("0".into());
-        for (width, lang) in [(320, 2), (390, 2), (390, 4), (740, 2)] {
+        for (width, lang) in [(320, 2), (390, 2), (390, 4), (740, 2), (980, 4)] {
             app.set_viewport(ApplicationViewport {
                 mobile: width < 740,
                 ..Default::default()
@@ -1180,6 +1180,9 @@ mod checks {
             if width < 740 {
                 let tab = labeled(&app, &format!("{long_name}  12 · Update failed"));
                 assert!((44.0..=176.0).contains(&tab.size().width));
+            } else {
+                let tab = labeled(&app, &format!("{long_name} · 12 · Update failed"));
+                assert!(tab.size().width <= width as f32);
             }
             assert!(!visible("Earlier groups"));
             for (arrow, from, to) in [("Later groups", "0", "11"), ("Earlier groups", "11", "0")] {
