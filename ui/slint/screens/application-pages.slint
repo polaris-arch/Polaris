@@ -306,7 +306,8 @@ export component CountedPageTab inherits PageTab {
         flex-direction: root.rtl ? row-reverse : row;
         flex-wrap: no-wrap;
         cross-axis-alignment: center;
-        spacing: SharedDesign.sp-2;
+        // Roboto's title and count are rounded up separately. Absorb the extra dp in their gap.
+        spacing: SharedDesign.sp-2 - (Platform.os == android && root.tab-count != "" ? 1px : 0px);
         padding-left: root.rtl ? root.trailing-inset : 10px;
         padding-right: root.rtl ? 10px : root.trailing-inset;
         property <color> color: !root.enabled ? root.ink.fg-faint :
