@@ -249,8 +249,8 @@ impl Surface {
         let dashboard = dashboard?;
         dashboard.set_external_navigation(true);
         dashboard.set_routing_editor_covers_tabs(true);
-        // Include the chip's one-point border in the iOS text inset.
-        dashboard.set_mobile_priority_inset(9.0);
+        // Include the chip border in both axes, including wrapped lines.
+        dashboard.set_dense_priority_chips(false);
         dashboard.set_language(i32::from(super::polaris_ios_language()));
         dashboard.set_privacy_covered(true);
         let binding = bind(&dashboard).map_err(PlatformError::from)?;

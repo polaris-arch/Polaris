@@ -1869,7 +1869,7 @@ export component Dashboard inherits Window {
         }
     }
     in property <RegionRoutingModel> region-routing;
-    in property <length> mobile-priority-inset: 8px;
+    in property <bool> dense-priority-chips: true;
     in property <TrafficModeModel> traffic-mode;
     in property <bool> traffic-mode-writes-enabled;
     public function select-traffic-mode(mode: string) {
@@ -3100,7 +3100,7 @@ export component Dashboard inherits Window {
                             rtl: root.rtl;
                             text-scale: max(1, root.viewport.text-scale);
                             model: root.region-routing;
-                            mobile-priority-inset: root.mobile-priority-inset;
+                            dense-priority-chips: root.dense-priority-chips;
                             blur-sheet: root.mobile-navigation.backdrop;
                             busy: root.routing-edit-busy || !root.routing-writes-enabled;
                             requested(field, value) => {

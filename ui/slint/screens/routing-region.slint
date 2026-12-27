@@ -89,7 +89,7 @@ export component RoutingPriorityFlow inherits SurfaceCard {
     in property <[string]> steps;
     in property <string> description;
     in property <bool> dns-priority;
-    in property <length> mobile-label-inset: 9px;
+    in property <bool> dense-chips;
     in property <bool> rtl;
     in property <float> text-scale: 1;
     private property <bool> compact: root.home-card-style == HomeCardStyle.mobile;
@@ -122,7 +122,7 @@ export component RoutingPriorityFlow inherits SurfaceCard {
                 private property <int> shade: index == 0 ? 0 :
                     root.dns-priority ? (index == 1 ? 3 : 5) : min(index, 5);
                 private property <float> tint: root.step-fill[self.shade];
-                height: root.compact ? caption.preferred-height + (root.mobile-route ? 7px : 8px) :
+                height: root.compact ? caption.preferred-height + (root.dense-chips ? 7px : 8px) :
                     max(29px, caption.preferred-height + 12px);
                 width: min(caption.preferred-width + 2 * caption.x,
                     max(1px, chain.width - 2 * chain.padding-left -
@@ -132,13 +132,13 @@ export component RoutingPriorityFlow inherits SurfaceCard {
                 border-color: root.ink.flow.with-alpha(root.step-edge[self.shade]);
                 background: index == 0 ? root.ink.flow-weak : root.ink.flow.with-alpha(self.tint);
                 caption := Text {
-                    x: root.compact ? root.mobile-label-inset : 11px;
+                    x: root.compact ? (root.dense-chips ? 8px : 9px) : 11px;
                     width: max(1px, parent.width - 2 * self.x);
                     text: item;
                     wrap: word-wrap;
                     horizontal-alignment: center;
                     font-size: (root.compact ? 11px : 11.5px) * root.text-scale;
-                    font-weight: root.compact ? 600 : index == 0 ? 660 : 550;
+                    font-weight: root.compact ? SharedDesign.mobile-semibold : index == 0 ? 660 : 550;
                     color: index == 0 ? (root.compact ? root.ink.flow : root.ink.flow-hi) :
                         root.ink.flow-hi.mix(root.ink.fg-dim, parent.tint);
                 }
@@ -155,7 +155,7 @@ export component RoutingPriorityFlow inherits SurfaceCard {
 
 export component RegionRoutingCard inherits SurfaceCard {
     in property <RegionRoutingModel> model;
-    in property <length> mobile-priority-inset: 8px;
+    in property <bool> dense-priority-chips: true;
     in property <bool> blur-sheet;
     in property <bool> busy;
     in property <bool> rtl;
@@ -205,7 +205,7 @@ export component RegionRoutingCard inherits SurfaceCard {
         if root.model.priority.length > 0: RoutingPriorityFlow {
             steps: root.model.priority;
             description: root.model.priority-description;
-            mobile-label-inset: root.mobile-priority-inset;
+            dense-chips: root.dense-priority-chips;
             ink: root.ink;
             home-card-style: root.home-card-style;
             rtl: root.rtl;
@@ -294,7 +294,9 @@ export component RegionRoutingCard inherits SurfaceCard {
                 min-height: root.desktop ? 0px : 56px;
                 Text {
                     text: root.model.reverse-label; color: root.ink.fg;
-                    font-size: (root.desktop ? 13px : 15px) * root.text-scale; font-weight: 600; wrap: word-wrap;
+                    font-size: (root.desktop ? 13px : 15px) * root.text-scale;
+                    font-weight: root.desktop ? 600 : SharedDesign.mobile-semibold;
+                    wrap: word-wrap;
                     horizontal-alignment: root.rtl ? right : left;
                     vertical-alignment: center;
                     layout-order: root.home-card-style == mobile ? -2 : 0;
