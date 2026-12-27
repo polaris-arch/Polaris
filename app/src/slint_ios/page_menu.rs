@@ -171,14 +171,8 @@ pub(super) fn available(ui: &Dashboard) -> bool {
     }
     match ui.get_page() {
         ApplicationPage::Home => home_page(ui),
-        ApplicationPage::Nodes if node_page(ui) => {
-            let controls = ui.get_home_node_controls();
-            ui.get_node_search_enabled()
-                || ui.get_node_status() == PageStatus::Ready
-                || !ui.get_node_add_label().is_empty()
-                || (!controls.measurement_busy
-                    && (controls.measure_all_enabled || !controls.current_measurable_id.is_empty()))
-        }
+        // Keep inline subscription management until the native menu can open node tools.
+        ApplicationPage::Nodes => node_page(ui) && ui.get_node_status() == PageStatus::Ready,
         ApplicationPage::Routing if resource_page(ui) => {
             !ui.get_routing_add_label().is_empty()
                 || !ui.get_routing_library_label().is_empty()
@@ -278,21 +272,19 @@ fn rows(ui: &Dashboard, lang: Lang) -> Vec<Row> {
                     true,
                 );
             }
-            if ui.get_node_status() == PageStatus::Ready {
-                let labels = ui.get_node_list_labels();
-                add(
-                    Action::NodeTools,
-                    format!("{} · {}", labels.protocol, labels.sort),
-                    String::new(),
-                    true,
-                );
-                add(
-                    Action::LocateNode,
-                    labels.locate_hint.to_string(),
-                    String::new(),
-                    !ui.get_node_locate_id().is_empty(),
-                );
-            }
+            let labels = ui.get_node_list_labels();
+            add(
+                Action::NodeTools,
+                format!("{} · {}", labels.protocol, labels.sort),
+                String::new(),
+                true,
+            );
+            add(
+                Action::LocateNode,
+                labels.locate_hint.to_string(),
+                String::new(),
+                !ui.get_node_locate_id().is_empty(),
+            );
             let add_label = ui.get_node_add_label();
             if !add_label.is_empty() {
                 add(Action::AddNode, add_label.to_string(), String::new(), true);

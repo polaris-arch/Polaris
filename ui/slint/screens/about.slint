@@ -1,6 +1,6 @@
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
-import { SlintAttribution } from "../design-system/slint-attribution.slint";
+import { AboutSlint } from "../design-system/slint-attribution.slint";
 import { Action } from "application-pages.slint";
 import { DesktopSettingsAction, DesktopSettingsModel } from "desktop-settings.slint";
 
@@ -214,14 +214,10 @@ export component AboutSettings inherits VerticalLayout {
 
             HorizontalLayout {
                 alignment: center;
-                Rectangle {
+                AboutSlint {
                     width: min(160px, parent.width);
                     height: 96px;
-                    border-radius: SharedDesign.r-sm;
-                    // The standard widget owns its badge and link. Match its surround
-                    // to the same app palette as the other About content.
-                    background: root.ink.surface-2;
-                    SlintAttribution {}
+                    ink: root.ink;
                 }
             }
         }

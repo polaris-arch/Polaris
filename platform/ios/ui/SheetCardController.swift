@@ -4,6 +4,7 @@ import UIKit
 @MainActor
 final class SheetCardController: UIViewController {
     let slot = UIView()
+    var appearing: (() -> Void)?
     var close: (() -> Void)?
     private(set) lazy var pageWidth = slot.widthAnchor.constraint(lessThanOrEqualToConstant: 0)
 
@@ -28,5 +29,12 @@ final class SheetCardController: UIViewController {
         guard let close else { return super.accessibilityPerformEscape() }
         close()
         return true
+    }
+
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        let mount = appearing
+        appearing = nil
+        mount?()
     }
 }

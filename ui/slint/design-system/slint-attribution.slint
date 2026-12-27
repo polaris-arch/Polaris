@@ -1,13 +1,31 @@
-// SPDX-License-Identifier: MIT
-// Place this shared section inside the migrated About surface. Keep the
-// upstream artwork, version, and link, not a lookalike attribution.
-import { AboutSlint } from "std-widgets.slint";
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// Adapted from Slint 1.19.1 widgets/common/about-slint.slint.
+// The built-in file names describe the surrounding theme, not the badge fill.
+import { Palette, SharedDesign } from "tokens.slint";
 
-export component SlintAttribution inherits VerticalLayout {
-    alignment: start;
+export component AboutSlint {
+    in property <Palette> ink;
 
-    AboutSlint {
-        horizontal-stretch: 0;
-        vertical-stretch: 0;
+    VerticalLayout {
+        padding: SharedDesign.sp-2;
+        spacing: SharedDesign.sp-2;
+        alignment: center;
+        Image {
+            source: root.ink.bg == SharedDesign.dark.bg
+                ? @image-url("builtin:/common/MadeWithSlint-logo-light.svg")
+                : @image-url("builtin:/common/MadeWithSlint-logo-dark.svg");
+            height: 48px;
+            accessible-label: "#MadeWithSlint";
+        }
+        Text {
+            text: @tr("Version {}", "1.19.1") + "\nhttps://slint.dev/";
+            color: root.ink.fg-dim;
+            font-size: 10px;
+            horizontal-alignment: center;
+        }
+    }
+    TouchArea {
+        clicked => { Platform.open-url("https://slint.dev"); }
     }
 }

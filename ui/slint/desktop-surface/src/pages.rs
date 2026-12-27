@@ -13,8 +13,8 @@ use crate::{
     SubscriptionDraft,
 };
 use polaris_application_ui::mobile_chrome::{
-    companion_dock, content_fades, dock_targets, navigation, ChromeBacking, DockEdge,
-    GeometryError, NavigationInput, NavigationPlan, Rect, VerticalUnderlays,
+    companion_dock, dock_targets, navigation, ChromeBacking, DockEdge, GeometryError,
+    NavigationInput, NavigationPlan, Rect,
 };
 use slint::{ComponentHandle, Model, ModelExt, ModelRc, VecModel};
 
@@ -1084,7 +1084,7 @@ mod routing_condition_tests {
 pub use crate::binding::set_mobile_home_layout;
 pub use polaris_application_ui::home_adaptive::MobileHomeGeometry;
 
-/// Publish both tab layouts, in semantic tab order, from the current safe pane.
+/// Publish both tab layouts in semantic order and the measured top and bottom fade strips.
 pub fn set_mobile_navigation(
     ui: &Dashboard,
     edge: DockEdge,
@@ -1092,6 +1092,7 @@ pub fn set_mobile_navigation(
     dock: Rect,
     rtl: bool,
     backing: ChromeBacking,
+    fades: [Option<Rect>; 2],
 ) -> Result<(), GeometryError> {
     let normal = match mobile_dock(edge, dock, rtl) {
         Ok(normal) => normal,
@@ -1106,25 +1107,12 @@ pub fn set_mobile_navigation(
             .map(|compact| (compact, chrome_box(launcher)))
     });
     let (compact, launcher) = companion.unwrap_or_else(|| (normal.clone(), ChromeBox::default()));
-    let backdrop = backing == ChromeBacking::RealBackdrop;
-    let bottom_fade = if backdrop && edge == DockEdge::Bottom {
-        let cover = Rect {
-            x: bounds.x,
-            width: bounds.width,
-            ..dock
-        };
-        let underlays = VerticalUnderlays {
-            top: None,
-            bottom: Some(cover),
-        };
-        content_fades(bounds, underlays)?[1].map(|fade| chrome_box(fade.strip))
-    } else {
-        None
-    };
+    let [top_fade, bottom_fade] = fades.map(|fade| fade.map(chrome_box).unwrap_or_default());
     ui.set_mobile_navigation(MobileNavigation {
         mounted: true,
-        backdrop,
-        bottom_fade: bottom_fade.unwrap_or_default(),
+        backdrop: backing == ChromeBacking::RealBackdrop,
+        top_fade,
+        bottom_fade,
         normal,
         compact,
         launcher,

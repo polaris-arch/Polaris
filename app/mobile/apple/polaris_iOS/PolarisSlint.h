@@ -31,6 +31,9 @@ typedef struct {
     PolarisSlintRect book_first;
     PolarisSlintRect book_second;
     PolarisSlintRect network_card;
+    float scroll_top;
+    float scroll_bottom;
+    bool blur;
     bool folded;
     bool tabletop;
     bool left_to_right;
@@ -97,8 +100,12 @@ void polaris_ios_surface_set_activity_paging(uint64_t attachment, bool visible);
 bool polaris_ios_surface_set_pending_close(uint64_t attachment, const char * _Nullable ticket);
 bool polaris_ios_surface_set_network_card_actions(uint64_t attachment, bool visible);
 bool polaris_ios_surface_network_card_open(uint64_t attachment);
+// Zero when closed, negative while awaiting layout, otherwise the content height in points.
+float polaris_ios_surface_node_sheet_height(uint64_t attachment);
+void polaris_ios_surface_set_node_sheet(uint64_t attachment, bool hosted);
+bool polaris_ios_surface_cancel_node_sheet(uint64_t attachment);
 bool polaris_ios_page_menu_available(uint64_t attachment);
-void polaris_ios_surface_set_page_menu(uint64_t attachment, bool visible);
+bool polaris_ios_surface_set_page_menu(uint64_t attachment, bool visible, bool floating, float overlap);
 void polaris_ios_page_menu_read(uint64_t attachment, uintptr_t context,
                                 void (*_Nonnull receive)(uintptr_t, const char *_Nonnull));
 bool polaris_ios_page_menu_perform(uint64_t attachment, const char *_Nonnull action);

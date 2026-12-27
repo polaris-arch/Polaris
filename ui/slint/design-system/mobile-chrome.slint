@@ -6,6 +6,30 @@ export struct MobileTab { destination: MobileDestination, label: string, target:
 export struct MobileLauncher { label: string, target: ChromeBox, glyph: image, enabled: bool }
 export struct MobileChromeInk { solid-face: color, rim: color, icon: color, active-icon: color, marker: color, action-icon: color }
 
+// Place the edge after the scrollport and before foreground chrome. It has no input handler.
+export component MobileScrollEdges inherits Rectangle {
+    in property <ChromeBox> top-edge;
+    in property <ChromeBox> bottom-edge;
+    in property <length> scrolled;
+    in property <length> remaining;
+    in property <bool> blur;
+    in property <color> ink;
+
+    for index in 2: Rectangle {
+        private property <bool> at-top: index == 0;
+        private property <ChromeBox> edge: self.at-top ? root.top-edge : root.bottom-edge;
+        private property <length> distance: self.at-top ? root.scrolled : root.remaining;
+        x: max(0px, self.edge.x - root.absolute-position.x);
+        y: max(0px, self.edge.y - root.absolute-position.y);
+        width: min(root.width - self.x, self.edge.x + self.edge.w - root.absolute-position.x - self.x);
+        height: min(root.height - self.y, self.edge.y + self.edge.h - root.absolute-position.y - self.y);
+        visible: self.width > 0px && self.height > 0px && self.distance > 0px;
+        opacity: clamp(self.distance / max(1px, self.height), 0, 1);
+        backdrop-blur: root.blur ? 8px : 0px;
+        background: @linear-gradient(self.at-top ? 180deg : 0deg, root.ink.with-alpha(0.35), transparent);
+    }
+}
+
 component ChromeHitBox inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;

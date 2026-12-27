@@ -1509,6 +1509,12 @@ export component NodesPane inherits Rectangle {
     callback focus-restored();
     in property <int> scroll-reset;
     changed scroll-reset => { grid.content-y = 0px; }
+    in property <bool> scroll-page;
+    in property <length> page-scroll-y;
+    in property <length> page-visible-height;
+    callback scroll-page-to(length);
+    out property <length> minimum-scroll-height: root.list-y +
+        (root.rows.length > 0 ? root.rows-height + (root.list-mode ? 2px : 0px) : root.empty-content-height);
     in property <NodeBatchView> batch;
     callback batch-requested(NodeEditorAction, string);
     in property <string> heading;
@@ -1670,6 +1676,11 @@ export component NodesPane inherits Rectangle {
     private property <length> grid-bottom: root.desktop-tools ? root.launcher-size : 0px;
     private property <length> rows-height: rows.length == 0 ? 0px
         : ceil(rows.length / columns) * (tile-height + tile-gap) - tile-gap;
+    private property <length> list-y: header.height + (root.mobile ? SharedDesign.sp-3 : SharedDesign.sp-4);
+    private property <length> ready-empty-height;
+    private property <length> loading-empty-height;
+    private property <length> empty-content-height: root.empty-message == "" ? 0px :
+        root.empty-ready ? root.ready-empty-height : root.loading-empty-height;
     background: root.mobile ? self.colors.bg : transparent;
 
     if root.select-label != "": TouchArea {
@@ -1934,9 +1945,11 @@ export component NodesPane inherits Rectangle {
 
     if root.empty-ready && root.rows.length == 0 && root.empty-message != "": SurfaceCard {
         x: 0px;
-        y: header.y + header.height + (root.mobile ? SharedDesign.sp-3 : SharedDesign.sp-4);
+        y: root.list-y;
         width: root.grid-width;
         height: max(root.empty-height, empty-content.preferred-height);
+        init => { root.ready-empty-height = self.height; }
+        changed height => { root.ready-empty-height = self.height; }
         home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
         ink: root.colors;
         empty-content := VerticalLayout {
@@ -1976,9 +1989,11 @@ export component NodesPane inherits Rectangle {
     }
     if !root.empty-ready && root.rows.length == 0 && root.empty-message != "": Rectangle {
         x: 0px;
-        y: header.y + header.height + (root.mobile ? SharedDesign.sp-3 : SharedDesign.sp-4);
+        y: root.list-y;
         width: root.grid-width;
         height: max(64px, content.preferred-height + 2 * SharedDesign.sp-3);
+        init => { root.loading-empty-height = self.height; }
+        changed height => { root.loading-empty-height = self.height; }
         background: root.paint.card-face;
         border-radius: SharedDesign.r;
         content := Text {
@@ -1997,11 +2012,16 @@ export component NodesPane inherits Rectangle {
     private property <length> previous-pitch;
     function keep-anchor() {
         let pitch = root.tile-height + root.tile-gap;
-        if root.previous-pitch > 0px && grid.content-y < 0px && root.reveal-index < 0 {
-            let line = ceil(-grid.content-y / root.previous-pitch);
-            let offset = grid.content-y + line * root.previous-pitch;
+        let list-offset = root.scroll-page ? min(0px, root.page-scroll-y + root.list-y) : grid.content-y;
+        if root.previous-pitch > 0px && list-offset < 0px && root.reveal-index < 0 {
+            let line = ceil(-list-offset / root.previous-pitch);
+            let offset = list-offset + line * root.previous-pitch;
             let top = floor(line * root.previous-columns / root.columns) * pitch;
-            grid.content-y = clamp(offset - top, grid.height - grid.content-height, 0px);
+            if root.scroll-page {
+                root.scroll-page-to(offset - top - root.list-y);
+            } else {
+                grid.content-y = clamp(offset - top, grid.height - grid.content-height, 0px);
+            }
         }
         root.previous-columns = root.columns;
         root.previous-pitch = pitch;
@@ -2020,7 +2040,11 @@ export component NodesPane inherits Rectangle {
         let index = root.reveal-index;
         if index >= 0 && index < root.rows.length {
             let top = floor(index / root.columns) * (root.tile-height + root.tile-gap);
-            grid.content-y = clamp((grid.height - root.tile-height) / 2 - top, grid.height - grid.content-height, 0px);
+            if root.scroll-page {
+                root.scroll-page-to((root.page-visible-height - root.tile-height) / 2 - top - root.list-y);
+            } else {
+                grid.content-y = clamp((grid.height - root.tile-height) / 2 - top, grid.height - grid.content-height, 0px);
+            }
             root.located-id = root.rows[index].id;
             locate-timeout.restart();
         }
@@ -2029,7 +2053,7 @@ export component NodesPane inherits Rectangle {
     Rectangle {
         visible: root.rows.length > 0;
         x: 0px;
-        y: header.y + header.height + (root.mobile ? SharedDesign.sp-3 : SharedDesign.sp-4);
+        y: root.list-y;
         width: root.grid-width;
         height: root.list-mode ? min(max(0px, root.height - self.y - root.grid-bottom), root.rows-height + 2px)
             : max(0px, root.height - self.y - root.grid-bottom);
@@ -2046,6 +2070,7 @@ export component NodesPane inherits Rectangle {
             height: max(0px, parent.height - 2 * self.y);
             content-width: self.width;
             content-height: max(self.height, root.rows-height);
+            interactive: !root.scroll-page;
             for row[index] in root.rows: NodeTile {
                 x: (root.right-to-left ? root.columns - 1 - Math.mod(index, root.columns) : Math.mod(index, root.columns))
                     * (root.tile-width + root.tile-gap);

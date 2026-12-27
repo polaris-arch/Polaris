@@ -31,8 +31,8 @@ use jni::{
     sys, EnvUnowned, JavaVM,
 };
 use polaris_application_ui::mobile_chrome::{
-    chrome_backing, BackdropEvidence, BackingOwner, DockEdge, Rect, Transparency,
-    NAVIGATION_MARGIN, NAVIGATION_TABS, NAVIGATION_TAP,
+    chrome_backing, content_fades, BackdropEvidence, BackingOwner, DockEdge, Rect, Transparency,
+    VerticalUnderlays, NAVIGATION_MARGIN, NAVIGATION_TABS, NAVIGATION_TAP,
 };
 use polaris_slint_desktop_surface::{
     pages::{self, MobileHomeGeometry},
@@ -938,6 +938,54 @@ fn physical_to_logical(rect: viewport::Rect, scale: f32) -> Rect {
     }
 }
 
+fn scroll_fades(
+    top_pane: Rect,
+    safe_top: f32,
+    bottom_pane: Rect,
+    bottom_cover_top: f32,
+) -> [Option<Rect>; 2] {
+    let top_cover = Rect {
+        height: safe_top - top_pane.y,
+        ..top_pane
+    };
+    let paint_bottom = bottom_pane.y + bottom_pane.height;
+    let bottom_cover = Rect {
+        y: bottom_cover_top,
+        height: paint_bottom - bottom_cover_top,
+        ..bottom_pane
+    };
+    let [top, _] = content_fades(
+        top_pane,
+        VerticalUnderlays {
+            top: (top_cover.height > 0.0).then_some(top_cover),
+            bottom: None,
+        },
+    )
+    .unwrap_or_default();
+    let [_, bottom] = content_fades(
+        bottom_pane,
+        VerticalUnderlays {
+            top: None,
+            bottom: (bottom_cover.height > 0.0).then_some(bottom_cover),
+        },
+    )
+    .unwrap_or_default();
+    [
+        top.map(|fade| Rect {
+            height: fade.strip.height.max(top_cover.height),
+            ..fade.strip
+        }),
+        bottom.map(|fade| {
+            let y = fade.strip.y.min(bottom_cover.y);
+            Rect {
+                y,
+                height: paint_bottom - y,
+                ..fade.strip
+            }
+        }),
+    ]
+}
+
 fn place_navigation(
     ui: &Dashboard,
     surface: &viewport::Viewport,
@@ -1022,6 +1070,27 @@ fn place_navigation(
             )
         }
     };
+    let reading_bounds = if rail.is_some() && navigation_pane == reading {
+        pane
+    } else {
+        physical_to_logical(reading, scale)
+    };
+    let top_pane = Rect {
+        x: reading_bounds.x,
+        width: reading_bounds.width,
+        ..physical_to_logical(surface.paint_pane(reading), scale)
+    };
+    // A tabletop dock keeps its lower-pane fade. In the rail layout the
+    // reading pane uses its own system inset at the bottom.
+    let (bottom_pane, bottom_cover_top) = if edge == DockEdge::Bottom {
+        (
+            physical_to_logical(surface.paint_pane(navigation_pane), scale),
+            dock.y,
+        )
+    } else {
+        (top_pane, reading.bottom as f32 / scale)
+    };
+    let fades = scroll_fades(top_pane, reading_bounds.y, bottom_pane, bottom_cover_top);
     // The Android host renders the page and the dock on one Skia surface.
     let transparency = if surface.allow_blur {
         Transparency::Allowed
@@ -1029,7 +1098,7 @@ fn place_navigation(
         Transparency::ReducedOrUnknown
     };
     let backing = chrome_backing(BackingOwner::App, BackdropEvidence::Supported, transparency);
-    if let Err(error) = pages::set_mobile_navigation(ui, edge, bounds, dock, rtl, backing) {
+    if let Err(error) = pages::set_mobile_navigation(ui, edge, bounds, dock, rtl, backing, fades) {
         log::warn!("Android mobile navigation geometry rejected: {error:?}");
         return None;
     }

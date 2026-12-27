@@ -1616,6 +1616,48 @@ impl NodeEditor {
     }
 }
 
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn hosted_node_sheet_leaves_cancel_to_the_live_editor() {
+    use polaris_slint_desktop_surface::ApplicationViewport;
+    use std::{cell::Cell, rc::Rc};
+
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = Dashboard::new().unwrap();
+    ui.set_viewport(ApplicationViewport {
+        mobile: true,
+        ..Default::default()
+    });
+    ui.set_page(ApplicationPage::Nodes);
+    assert_eq!(ui.get_node_sheet_height(), 0.0);
+
+    let requested = Rc::new(Cell::new(None));
+    let action = requested.clone();
+    ui.on_node_editor_requested(move |kind, _, _| action.set(Some(kind)));
+    let mut model = Model {
+        open: true,
+        busy: true,
+        ..Default::default()
+    };
+    ui.set_node_editor_model(model.clone());
+    ui.set_node_sheet_hosted(true);
+    assert!(ui.get_node_sheet_active());
+    assert!(!ui.invoke_escape_node_dialog());
+    assert_eq!(requested.take(), None);
+
+    model.busy = false;
+    ui.set_node_editor_model(model);
+    assert!(ui.invoke_escape_node_dialog());
+    assert_eq!(requested.take(), Some(Action::Cancel));
+    assert!(ui.get_node_editor_model().open);
+
+    ui.set_node_sheet_hosted(false);
+    assert!(!ui.get_node_sheet_active());
+    assert_ne!(ui.get_node_sheet_height(), 0.0);
+    ui.set_privacy_covered(true);
+    assert_eq!(ui.get_node_sheet_height(), 0.0);
+}
+
 #[cfg(test)]
 mod import_presentation_tests {
     use super::{import_preview, ApiResponse, ImportFailure, ImportFormat, Lang};

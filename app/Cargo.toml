@@ -120,7 +120,7 @@ nix = { version = "0.32", features = ["time"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 tempfile = "3"
-slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "unstable-fontique-012"] }
 i-slint-core = "=1.19.1"
 i-slint-renderer-skia = "=1.19.1"
 raw-window-handle = "0.6.2"

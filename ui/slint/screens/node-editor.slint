@@ -85,6 +85,7 @@ component EndpointField inherits VerticalLayout {
 export component NodeEditor inherits FocusScope {
     in property <Palette> ink: SharedDesign.light;
     in property <bool> mobile;
+    in property <bool> native-sheet;
     in property <NodeEditorModel> model;
     in property <bool> rtl;
     in property <float> text-scale: 1;
@@ -114,7 +115,7 @@ export component NodeEditor inherits FocusScope {
     }
     accessible-role: groupbox;
     accessible-label: root.model.heading;
-    SurfaceCard {
+    if !root.native-sheet: SurfaceCard {
         ink: root.ink;
         home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
         background: root.mobile ? root.ink.surface-2 : root.ink.material-card;

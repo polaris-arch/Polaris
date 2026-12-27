@@ -2,6 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { ComboBox, SearchField } from "../design-system/controls.slint";
 import { Action, ActionNotice, NoticeAction, PageStatus, PageTab, PageTabs } from "application-pages.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
+import { ChromeBox, MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 
 export enum ConnectionActivityScope { active, ended, top }
@@ -1185,6 +1186,9 @@ component RankingLine inherits Rectangle {
 
 export component ConnectionRankings inherits Flickable {
     in property <int> scroll-reset;
+    in property <length> bottom-clearance;
+    in property <ChromeBox> bottom-edge;
+    in property <bool> blur-edge;
     changed scroll-reset => { root.content-y = 0px; }
     in property <ActivityRankings> data;
     in property <Palette> ink;
@@ -1205,8 +1209,8 @@ export component ConnectionRankings inherits Flickable {
     private property <length> outbounds-height: root.card-heading + max(1, root.data.outbounds.length) * root.row-height +
         max(0, root.data.outbounds.length - 1) * root.desktop-divider;
     content-width: self.width;
-    content-height: root.wide ? max(root.hosts-height, root.outbounds-height) :
-        root.hosts-height + root.gap + root.outbounds-height;
+    content-height: root.bottom-clearance + (root.wide ? max(root.hosts-height, root.outbounds-height) :
+        root.hosts-height + root.gap + root.outbounds-height);
     interactive: self.content-height > self.height;
     vertical-stretch: 1;
 
@@ -1288,5 +1292,15 @@ export component ConnectionRankings inherits Flickable {
                 }
             }
         }
+    }
+    if root.bottom-clearance > 0px: MobileScrollEdges {
+        x: 0px;
+        y: -root.content-y;
+        width: root.width;
+        height: root.height;
+        bottom-edge: root.bottom-edge;
+        remaining: root.content-height - root.height + root.content-y;
+        blur: root.blur-edge;
+        ink: root.ink.bg;
     }
 }

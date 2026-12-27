@@ -31,11 +31,11 @@ final class PolarisDocumentTransfer: NSObject, UIDocumentPickerDelegate, UIAdapt
         self.settled = settled
     }
 
-    func show(in owner: PolarisSceneContent) {
+    func show(in owner: PolarisSceneContent, presenter: UIViewController? = nil) {
         if operation != .export {
             // The old import offers an all-files alternative. Rust still
             // validates the format and size for the selected feature.
-            show(UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false), in: owner)
+            show(UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false), in: presenter ?? owner)
             return
         }
         // Keep the finished file alive until the system completes even if the

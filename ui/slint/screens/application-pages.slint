@@ -1,7 +1,7 @@
 import { CheckBox, ComboBox, Switch } from "../design-system/controls.slint";
 import { ScrollView } from "std-widgets.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
-import { MobileChrome, MobileDestination, ChromeBox } from "../design-system/mobile-chrome.slint";
+import { MobileChrome, MobileDestination, ChromeBox, MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Popovers } from "../design-system/popovers.slint";
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
 
@@ -897,6 +897,9 @@ export component PageRows inherits Rectangle {
     in property <bool> routing-list;
     in property <bool> rule-list;
     in property <bool> mobile-list;
+    in property <length> activity-end-clearance;
+    in property <ChromeBox> activity-bottom-edge;
+    in property <bool> blur-activity-edge;
     in property <length> centered-empty-height;
     in property <bool> centered-empty-inbox;
     in property <length> centered-empty-text-size: 13px;
@@ -1202,8 +1205,17 @@ export component PageRows inherits Rectangle {
                         root.drag-y = y;
                         settle-drop.start();
                     }
-                    height: root.measure-log-viewport ? log-row.preferred-height : list-row.preferred-height;
-                    background: root.routing-list || root.measure-log-viewport ? transparent : root.ink.surface;
+                    // The last virtual item carries the same clearance as the page.
+                    // Keep its painted row and hit targets above the dock at the end.
+                    property <length> end-padding: index + 1 == root.data.rows.length ? root.activity-end-clearance : 0px;
+                    height: root.measure-log-viewport ? log-row.preferred-height : list-row.preferred-height + self.end-padding;
+                    background: root.routing-list || root.measure-log-viewport || self.end-padding > 0px
+                        ? transparent : root.ink.surface;
+                    if row-container.end-padding > 0px: Rectangle {
+                        y: 0px;
+                        height: list-row.preferred-height;
+                        background: root.ink.surface;
+                    }
                     if root.routing-list && index > 0: Rectangle {
                         y: 0px;
                         height: 1px;
@@ -1229,6 +1241,8 @@ export component PageRows inherits Rectangle {
                     }
                     list-row := HorizontalLayout {
                         visible: !root.measure-log-viewport;
+                        y: 0px;
+                        height: parent.height - row-container.end-padding;
                         padding: SharedDesign.sp-2;
                         padding-top: root.routing-list ? SharedDesign.sp-3 : SharedDesign.sp-2;
                         padding-bottom: root.routing-list ? SharedDesign.sp-3 : SharedDesign.sp-2;
@@ -1470,6 +1484,12 @@ export component PageRows inherits Rectangle {
                     }
                 }
             }
+            if root.activity-end-clearance > 0px: MobileScrollEdges {
+                bottom-edge: root.activity-bottom-edge;
+                remaining: scrollable.content-height - scrollable.visible-height + scrollable.content-y;
+                blur: root.blur-activity-edge;
+                ink: root.ink.bg;
+            }
         }
     }
 }
@@ -1708,6 +1728,8 @@ export struct MobileDock {
 export struct MobileNavigation {
     mounted: bool,
     backdrop: bool,
+    // Host-measured paint bounds in window coordinates. A zero-size edge is absent.
+    top-fade: ChromeBox,
     bottom-fade: ChromeBox,
     normal: MobileDock,
     compact: MobileDock,

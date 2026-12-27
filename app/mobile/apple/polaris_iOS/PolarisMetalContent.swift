@@ -451,6 +451,9 @@ final class PolarisMetalContent: UIView {
     private struct Geometry: Equatable {
         let window: ObjectIdentifier
         let frame: CGRect
+        let content: CGRect
+        let sideBar: Bool
+        let blur: Bool
         let body: CGRect
         let book: [CGRect]
         let networkCard: CGRect
@@ -476,17 +479,22 @@ final class PolarisMetalContent: UIView {
     private var geometryWindowFrame = CGRect.zero
     private var mountedFrameOutcome: UInt8?
     private var postureLayout: PostureLayout = .current
-    private var presented = false
+    private(set) var presented = false
     private var accessibleItems: [UInt64: PolarisAccessibleElement] = [:]
 
     private(set) var attachment: UInt64 = 0
     private(set) var needsRecovery = false
     var onWindowAttached: (() -> Void)?
+    var shouldDrawContent: (() -> Bool)?
     var onFirstFrame: (() -> Void)?
     var onFrame: (() -> Void)?
     var onFailure: (() -> Void)?
     var canReceiveInput = false { didSet { updateWindowFocus() } }
     var contentAdmission: (() -> Bool)?
+    // In the page's coordinates. A system sheet already fits its own safe area.
+    var pageContent: CGRect?
+    var tracksSheetPresses = false
+    private var pressOrigin: CGPoint?
 
     init() {
         super.init(frame: .zero)
@@ -516,12 +524,17 @@ final class PolarisMetalContent: UIView {
 
     func disconnect() {
         setActive(false)
+        retire()
         guard attachment != 0 else { return }
         polaris_ios_surface_destroy(attachment)
         attachment = 0
     }
 
-    func waitForNextFrame() { presented = false }
+    func waitForNextFrame() {
+        presented = false
+        // A layout transaction may have submitted a frame for the previous privacy state.
+        mountedFrameOutcome = nil
+    }
 
     func retryAfterFailure() {
         needsRecovery = false
@@ -541,6 +554,11 @@ final class PolarisMetalContent: UIView {
     }
 
     func finishComposition() { textInput.finishComposition() }
+
+    func takePressOrigin() -> CGPoint? {
+        defer { pressOrigin = nil }
+        return pressOrigin
+    }
 
     func forwardHardwareKey(_ key: UIKey) -> Bool {
         guard !textInput.isEditing else { return false }
@@ -649,9 +667,10 @@ final class PolarisMetalContent: UIView {
         updateWindowFocus()
         if active {
             reconcileGeometry()
-        } else {
-            retire()
         }
+        // Inactive scenes must stop submitting frames. Keep a drawable of the
+        // same viewport available for the return transition.
+        clock?.isPaused = !active
     }
 
     override func layoutSubviews() {
@@ -666,24 +685,31 @@ final class PolarisMetalContent: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         updateWindowFocus()
-        if window != nil { onWindowAttached?() }
+        guard window != nil else { retire(); return }
+        onWindowAttached?()
         reconcileGeometry()
     }
 
     private func sampleGeometry() -> Geometry? {
-        guard active, attachment != 0,
-              let window, let viewport = AttachedViewportInputs.capture(in: self, expecting: window),
-              let scene = viewport.scene, scene.activationState == .foregroundActive,
+        guard attachment != 0, let window,
+              let viewport = AttachedViewportInputs.capture(in: self, expecting: window), let scene = viewport.scene,
               !viewport.bounds.isEmpty else { return nil }
 
-        // The parent has already applied UIKit safe area and keyboard constraints.
-        // A reserved system division can still cross that content rect.
+        // Draw through the vertical insets, but lay out controls and resolve
+        // folds in the unobscured portion of the actual, keyboard-sized view.
         let frame = viewport.bounds
+        let content = pageContent.map { frame.intersection(convert($0, from: superview)) } ?? frame
+        guard !content.isEmpty else { return nil }
+        var sideBar = false
+        if #available(iOS 27.1, *) {
+            let edge = traitCollection.verticalBarEdge
+            sideBar = edge == .leading || edge == .trailing
+        }
         let regions = ActiveReservedViewportRegion.capture(in: self).filter { !$0.frame.intersection(frame).isNull }
         let divisions = regions.filter { $0.kind == .division }
         let horizontalFold = DuoSheetPlacement.horizontalFold(in: divisions.map(\.frame)[...])
         let leftToRight = effectiveUserInterfaceLayoutDirection != .rightToLeft
-        let layout = ViewportGeometry.contentPanes(in: frame, avoiding: regions, leftToRight: leftToRight)
+        let layout = ViewportGeometry.contentPanes(in: content, avoiding: regions, leftToRight: leftToRight)
         guard let body = layout.reading else { return nil }
         let bookPanes = layout.verticalDivision && horizontalFold == nil && layout.panes.count == 2 ? layout.panes : []
         var networkCard = CGRect.zero
@@ -698,8 +724,8 @@ final class PolarisMetalContent: UIView {
             case .trailing: networkCard = bookPanes.last ?? .zero
             case .automatic:
                 if let fold = horizontalFold {
-                    let below = CGRect(x: frame.minX, y: fold.maxY, width: frame.width,
-                                       height: max(0, frame.maxY - fold.maxY))
+                    let below = CGRect(x: content.minX, y: fold.maxY, width: content.width,
+                                       height: max(0, content.maxY - fold.maxY))
                     if !regions.contains(where: { !$0.frame.intersection(below).isEmpty }) { networkCard = below }
                 } else if !bookPanes.isEmpty {
                     networkCard = body
@@ -708,7 +734,8 @@ final class PolarisMetalContent: UIView {
             }
             if networkCard.width < 245 || networkCard.height < 3 * 48 { networkCard = .zero }
         }
-        return Geometry(window: ObjectIdentifier(window), frame: frame, body: body, book: bookPanes,
+        return Geometry(window: ObjectIdentifier(window), frame: frame, content: content, sideBar: sideBar,
+                        blur: !UIAccessibility.isReduceTransparencyEnabled, body: body, book: bookPanes,
                         networkCard: networkCard,
                         blocked: regions.map(\.frame), leftToRight: leftToRight, scale: scene.screen.scale,
                         textScale: UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traitCollection) / 17,
@@ -716,7 +743,7 @@ final class PolarisMetalContent: UIView {
     }
 
     private func reconcileGeometry() {
-        guard !needsRecovery else { return }
+        guard active, !needsRecovery, window?.windowScene?.activationState == .foregroundActive else { return }
         let wanted = sampleGeometry()
         guard wanted != geometry else { return }
         let previousGeometry = geometry
@@ -758,6 +785,8 @@ final class PolarisMetalContent: UIView {
             scale: Float(wanted.scale), text_scale: Float(wanted.textScale), body: logical(wanted.body),
             book_first: logical(wanted.book.first ?? .zero), book_second: logical(wanted.book.last ?? .zero),
             network_card: logical(wanted.networkCard),
+            scroll_top: wanted.sideBar ? Float(wanted.content.minY - wanted.frame.minY) : 0,
+            scroll_bottom: Float(wanted.frame.maxY - wanted.content.maxY), blur: wanted.blur,
             folded: wanted.folded, tabletop: wanted.tabletop, left_to_right: wanted.leftToRight)
         guard polaris_ios_surface_mount(attachment, epoch, viewport) else {
             NSLog("Polaris could not attach the Metal content surface")
@@ -795,11 +824,13 @@ final class PolarisMetalContent: UIView {
     }
 
     private func paint() {
-        guard let geometry, let window, geometry.window == ObjectIdentifier(window),
-              window.windowScene?.activationState == .foregroundActive else {
+        guard active, window?.windowScene?.activationState == .foregroundActive,
+              shouldDrawContent?() != false else { return }
+        guard let geometry, let window, geometry.window == ObjectIdentifier(window) else {
             retire()
             return
         }
+        guard window.windowScene?.activationState == .foregroundActive else { return }
         updateKeyboardOcclusion()
         let outcome = mountedFrameOutcome ?? polaris_ios_surface_frame(attachment, epoch)
         mountedFrameOutcome = nil
@@ -853,7 +884,9 @@ final class PolarisMetalContent: UIView {
     }
 
     private func isBlocked(_ point: CGPoint) -> Bool {
-        keyboardOcclusion.contains(point) || geometry?.blocked.contains { $0.contains(point) } == true
+        guard let geometry else { return true }
+        return !geometry.content.contains(point) || keyboardOcclusion.contains(point)
+            || geometry.blocked.contains { $0.contains(point) }
     }
 
     private func sendTouch(_ phase: UInt8, _ point: CGPoint) -> Bool {
@@ -863,6 +896,8 @@ final class PolarisMetalContent: UIView {
             if phase != 0 { _ = polaris_ios_surface_touch(attachment, epoch, 3, Float(point.x), Float(point.y)) }
             return false
         }
-        return polaris_ios_surface_touch(attachment, epoch, phase, Float(point.x), Float(point.y))
+        let handled = polaris_ios_surface_touch(attachment, epoch, phase, Float(point.x), Float(point.y))
+        if tracksSheetPresses, phase == 2, handled { pressOrigin = touchView.convert(point, to: window) }
+        return handled
     }
 }

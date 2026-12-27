@@ -309,6 +309,8 @@ export component ComboBox inherits Rectangle {
     in property <bool> rtl;
     in property <image> leading-icon;
     in property <bool> enabled: true;
+    // Supply the available width from outside the layout when the trigger may wrap.
+    in property <length> wrap-trigger-width;
     in property <[string]> model;
     // Opt in with stable IDs. An empty ID can itself mean the default policy.
     in property <[string]> option-ids;
@@ -323,7 +325,8 @@ export component ComboBox inherits Rectangle {
     private property <length> inset: root.leading-icon.width > 0 ? 32px : 11px;
 
     min-width: 60px;
-    min-height: max(Popovers.mobile ? 40px : 32px, 23px * Popovers.scale);
+    min-height: max(Popovers.mobile ? 40px : 32px, 23px * Popovers.scale,
+        root.wrap-trigger-width > 0px ? trigger-measure.preferred-height + 12px : 0px);
     vertical-stretch: 0;
     horizontal-stretch: 1;
     border-radius: SharedDesign.r-sm;
@@ -375,8 +378,17 @@ export component ComboBox inherits Rectangle {
         horizontal-alignment: root.rtl ? right : left;
         vertical-alignment: center;
         font-size: 13px * Popovers.scale;
-        overflow: elide;
+        wrap: root.wrap-trigger-width > 0px ? word-wrap : no-wrap;
+        overflow: root.wrap-trigger-width > 0px ? clip : elide;
         accessible-role: none;
+    }
+    trigger-measure := Text {
+        x: 0px; y: 0px;
+        visible: false;
+        width: max(0px, root.wrap-trigger-width - root.inset - 28px);
+        text: value.text;
+        font-size: value.font-size;
+        wrap: word-wrap;
     }
     Image {
         x: root.rtl ? 7px : parent.width - self.width - 7px;

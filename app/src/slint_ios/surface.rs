@@ -13,7 +13,7 @@ use i_slint_core::{
 };
 use i_slint_renderer_skia::{SkiaRenderer, SkiaSharedContext};
 use polaris_slint_desktop_surface::{
-    pages, ApplicationPage, ChromeBox, Dashboard, NodeEditorAction,
+    pages, ApplicationPage, ChromeBox, Dashboard, MobileNavigation, NodeEditorAction,
 };
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, UiKitWindowHandle, WindowHandle,
@@ -215,6 +215,18 @@ impl Surface {
                     copy_text,
                 }))
                 .map_err(|error| PlatformError::from(error.to_string()))?;
+                // Fontique skips Apple's hvgl fonts. Keep the system text face first
+                // and make Han glyphs available to every scene before its first layout.
+                use slint::fontique_012::{fontique, shared_collection};
+                let mut fonts = shared_collection();
+                let han =
+                    include_bytes!("../../../assets/typography/polaris-han/PolarisHan-Regular.otf");
+                let families =
+                    fonts.register_fonts(fontique::Blob::new(Arc::new(han.as_slice())), None);
+                fonts.append_fallbacks(
+                    fontique::FallbackKey::new(fontique::Script::from_bytes(*b"Hani"), None),
+                    families.iter().map(|(id, _)| *id),
+                );
                 installed.set(true);
             }
             Ok(())
@@ -301,6 +313,31 @@ impl Surface {
                     size: LogicalSize::new(width, height),
                 })?;
             self.dashboard.set_viewport(viewport.application());
+            // UIKit draws the tabs. Only the scroll edges are drawn by Slint.
+            // The side rail leaves a longer feather at the top. The bottom
+            // inset includes the home indicator or the full tab bar.
+            let edge = |inset: f32, depth: f32, bottom: bool| {
+                if inset <= 0.0 {
+                    return ChromeBox::default();
+                }
+                let h = depth.min(height);
+                ChromeBox {
+                    x: 0.0,
+                    y: if bottom { height - h } else { 0.0 },
+                    w: width,
+                    h,
+                }
+            };
+            self.dashboard.set_mobile_navigation(MobileNavigation {
+                top_fade: edge(viewport.scroll_top, 36.0 + 1.5 * viewport.scroll_top, false),
+                bottom_fade: edge(
+                    viewport.scroll_bottom,
+                    (viewport.scroll_bottom + 12.0).max(28.0),
+                    true,
+                ),
+                backdrop: viewport.blur,
+                ..Default::default()
+            });
             let card = viewport.network_card;
             self.dashboard.set_network_card_pane(ChromeBox {
                 x: card.x,
@@ -662,6 +699,8 @@ impl Surface {
             Some("polaris.vpn-auth")
         } else if self.dashboard.get_pending_model().open {
             Some("polaris.pending-review")
+        } else if self.dashboard.get_node_sheet_active() {
+            Some("polaris.node-editor")
         } else if self.dashboard.get_network_scene_card_open() {
             Some("polaris.routing-entity")
         } else {
@@ -818,12 +857,36 @@ impl Surface {
         self.dashboard.get_network_scene_card_open()
     }
 
+    pub(super) fn node_sheet_height(&self) -> f32 {
+        if super::polaris_ios_privacy_locked() {
+            return 0.0;
+        }
+        self.dashboard.get_node_sheet_height()
+    }
+
+    pub(super) fn set_node_sheet(&self, hosted: bool) {
+        if self.dashboard.get_node_sheet_hosted() != hosted {
+            self.dashboard.set_node_sheet_hosted(hosted);
+        }
+    }
+
+    pub(super) fn cancel_node_sheet(&self) -> bool {
+        !super::polaris_ios_privacy_locked()
+            && self.dashboard.get_node_sheet_active()
+            && self.dashboard.invoke_escape_node_dialog()
+    }
+
     pub(super) fn has_page_menu(&self) -> bool {
         super::page_menu::available(&self.dashboard)
     }
 
-    pub(super) fn set_page_menu(&self, visible: bool) {
+    pub(super) fn set_page_menu(&self, visible: bool, floating: bool, overlap: f32) -> bool {
         let ui = &self.dashboard;
+        let visible = visible && (!floating || ui.get_floating_page_menu_allowed());
+        let clearance = if visible && floating { overlap } else { 0.0 };
+        if ui.get_external_page_menu_clearance() != clearance {
+            ui.set_external_page_menu_clearance(clearance);
+        }
         let home = visible && ui.get_page() == ApplicationPage::Home;
         let routing = visible && ui.get_page() == ApplicationPage::Routing;
         let nodes = visible && ui.get_page() == ApplicationPage::Nodes;
@@ -836,6 +899,7 @@ impl Surface {
         if ui.get_external_routing_add() != routing {
             ui.set_external_routing_add(routing);
         }
+        visible
     }
 
     pub(super) fn page_menu(&self, lang: crate::i18n::Lang) -> Option<String> {

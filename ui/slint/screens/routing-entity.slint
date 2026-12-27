@@ -1,6 +1,6 @@
 import { CheckBox, ComboBox, FormField, SearchField } from "../design-system/controls.slint";
 import { ListView, ScrollView, TextEdit } from "std-widgets.slint";
-import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, ViewSwitch, PageBadge, PageData, PageRow, PageStatus, PageTab, PageTabs, RoutingAppBadge, SavedSwitch } from "application-pages.slint";
+import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, ViewSwitch, PageBadge, PageData, PageRow, PageStatus, PageTab, PageTabs, RoutingAppBadge, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
 import { FormLabel, RoutingChoices, RoutingDiscardConfirmation } from "routing-editor.slint";
 import { RoutingPickerAction } from "routing-picker.slint";
@@ -301,6 +301,7 @@ export component ApplicationEntries inherits VerticalLayout {
     in property <float> text-scale: 1;
     in property <bool> rtl;
     in property <bool> mobile;
+    in property <bool> scroll-page;
     in property <length> search-empty-height: 132px;
     in property <bool> single-column;
     in property <int> mobile-column-cap: 2;
@@ -425,9 +426,11 @@ export component ApplicationEntries inherits VerticalLayout {
         changed reset => { self.content-y = 0px; }
         vertical-stretch: 1;
         content-width: self.width;
-        content-height: max(self.height, ceil(root.data.rows.length / root.columns) *
-            (root.tile-height + SharedDesign.sp-2) - SharedDesign.sp-2);
-        interactive: self.content-height > self.height;
+        property <length> tiles-height: ceil(root.data.rows.length / root.columns) *
+            (root.tile-height + SharedDesign.sp-2) - SharedDesign.sp-2;
+        min-height: root.scroll-page ? self.tiles-height : 0px;
+        content-height: max(self.height, self.tiles-height);
+        interactive: !root.scroll-page && self.content-height > self.height;
         for row[index] in root.data.rows: ApplicationEntry {
             x: (root.rtl ? root.columns - 1 - Math.mod(index, root.columns) : Math.mod(index, root.columns)) *
                 (root.tile-width + SharedDesign.sp-2);
@@ -973,6 +976,8 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             property <string> heading: list == 0 ? root.wifi.connected-label : root.wifi.saved-label;
                             if self.values.length > 1: ComboBox {
                                 ink: root.ink; rtl: root.rtl;
+                                wrap-trigger-width: root.mobile ?
+                                    max(0px, form.width - form.padding-left - form.padding-right) : 0px;
                                 enabled: !root.wifi.busy && !root.busy;
                                 model: parent.values;
                                 current-index: 0;
@@ -1021,6 +1026,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             cross-axis-alignment: center;
                             spacing: SharedDesign.sp-2;
                             FormField {
+                                width: max(0px, parent.width - parent.spacing - remove-wifi.width);
                                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                                 placeholder-text: root.labels.scene-wifi-placeholder;
                                 accessible-label: field.label;
@@ -1031,7 +1037,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
                                     root.mark-dirty();
                                 }
                             }
-                            Action {
+                            remove-wifi := Action {
                                 label: "×";
                                 accessible-label: root.labels.scene-wifi-remove + " " + name;
                                 enabled: !root.busy;
@@ -1048,23 +1054,25 @@ export component RoutingEntityEditor inherits SurfaceCard {
                         FlexboxLayout {
                             spacing: SharedDesign.sp-2;
                             flex-direction: root.rtl ? row-reverse : row;
-                            add-wifi := Action {
+                            add-wifi := WrappingSettingsAction {
                                 label: root.labels.scene-wifi-add;
-                                preferred-width: self.label-preferred-width;
+                                width: min(parent.width, self.label-preferred-width);
+                                height: max(32px, self.wrapped-label-height + 12px);
                                 enabled: !root.busy;
-                                ink: root.ink; text-scale: root.text-scale;
+                                ink: root.ink; elide: true; text-scale: root.text-scale;
                                 activated => {
                                     wifi-fields.focus-row = field.wifi-names.length;
                                     field.wifi-names.push("");
                                     root.mark-dirty();
                                 }
                             }
-                            Action {
+                            WrappingSettingsAction {
                                 label: root.labels.scene-wifi-import;
-                                preferred-width: self.label-preferred-width;
+                                width: min(parent.width, self.label-preferred-width);
+                                height: max(32px, self.wrapped-label-height + 12px);
                                 accessible-expanded: wifi-fields.import-open;
                                 enabled: !root.busy;
-                                ink: root.ink; text-scale: root.text-scale;
+                                ink: root.ink; elide: true; text-scale: root.text-scale;
                                 activated => { wifi-fields.import-open = !wifi-fields.import-open; }
                             }
                         }

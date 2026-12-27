@@ -185,6 +185,9 @@ struct Viewport {
     book_first: UIKitRect,
     book_second: UIKitRect,
     network_card: UIKitRect,
+    scroll_top: f32,
+    scroll_bottom: f32,
+    blur: bool,
     folded: bool,
     tabletop: bool,
     left_to_right: bool,
@@ -467,8 +470,16 @@ extern "C" fn polaris_ios_page_menu_available(id: u64) -> bool {
 }
 
 #[no_mangle]
-extern "C" fn polaris_ios_surface_set_page_menu(id: u64, visible: bool) {
-    with_surface(id, |surface| surface.set_page_menu(visible));
+extern "C" fn polaris_ios_surface_set_page_menu(
+    id: u64,
+    visible: bool,
+    floating: bool,
+    overlap: f32,
+) -> bool {
+    with_surface(id, |surface| {
+        surface.set_page_menu(visible, floating, overlap)
+    })
+    .unwrap_or(false)
 }
 
 #[no_mangle]
@@ -517,6 +528,21 @@ extern "C" fn polaris_ios_surface_set_network_card_actions(id: u64, visible: boo
 #[no_mangle]
 extern "C" fn polaris_ios_surface_network_card_open(id: u64) -> bool {
     with_surface(id, Surface::network_card_open).unwrap_or(false)
+}
+
+#[no_mangle]
+extern "C" fn polaris_ios_surface_node_sheet_height(id: u64) -> f32 {
+    with_surface(id, Surface::node_sheet_height).unwrap_or(0.0)
+}
+
+#[no_mangle]
+extern "C" fn polaris_ios_surface_set_node_sheet(id: u64, hosted: bool) {
+    with_surface(id, |surface| surface.set_node_sheet(hosted));
+}
+
+#[no_mangle]
+extern "C" fn polaris_ios_surface_cancel_node_sheet(id: u64) -> bool {
+    with_surface(id, Surface::cancel_node_sheet).unwrap_or(false)
 }
 
 #[no_mangle]

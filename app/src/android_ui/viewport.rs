@@ -136,6 +136,7 @@ pub(super) struct Viewport {
     pub portrait_split: bool,
     pub book_tracks: bool,
     pub panes: Vec<Rect>,
+    paint_panes: Vec<Rect>,
 }
 
 impl Viewport {
@@ -164,6 +165,11 @@ impl Viewport {
         let tabletop = wire[9] & 2 != 0;
         let mut book_tracks = !regions.is_empty();
         let mut panes = vec![safe];
+        let mut paint_panes = vec![Rect {
+            top: 0,
+            bottom: height,
+            ..safe
+        }];
         let mut tabletop_hinge: Option<Rect> = None;
         for fields in regions.chunks_exact(5) {
             let flags = fields[0];
@@ -188,6 +194,10 @@ impl Viewport {
                 .into_iter()
                 .flat_map(|pane| pane.without(region))
                 .collect();
+            paint_panes = paint_panes
+                .into_iter()
+                .flat_map(|pane| pane.without(region))
+                .collect();
         }
         panes.retain(|pane| pane.area() > 0);
         panes.sort_by_key(|rect| (rect.left, rect.top));
@@ -203,7 +213,20 @@ impl Viewport {
             portrait_split: wire[9] & 8 != 0,
             book_tracks,
             panes,
+            paint_panes,
         })
+    }
+
+    pub fn paint_pane(&self, safe: Rect) -> Rect {
+        // Extend vertically only where a single drawable region contains the pane.
+        self.paint_panes
+            .iter()
+            .find(|pane| pane.intersect(safe) == safe)
+            .map_or(safe, |pane| Rect {
+                top: pane.top,
+                bottom: pane.bottom,
+                ..safe
+            })
     }
 
     pub fn tabletop_navigation_pane(&self, reading: Rect, scale: f32) -> Option<Rect> {

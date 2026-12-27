@@ -13,6 +13,7 @@ import { ActivityDetailsToolbar, ActivityFooter, ActivityLegacyLogNotice, Activi
     ActivityPaging, ActivityRankings, ConnectionActivityControls, ConnectionActivityScope, ConnectionColumnNavigation, ConnectionRankings, MobileActivityTabs } from "activity.slint";
 export { ActivityLogArchive, ActivityLogCapture, ActivityOperation, ActivityPaging, ActivityRankings, ActivityRankingRow, ConnectionActivityScope } from "activity.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
+import { MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Popovers } from "../design-system/popovers.slint";
 import { BuiltinRepairPrompt, BuiltinRepairPromptData } from "builtin-repair-prompt.slint";
 export { BuiltinRepairPromptData } from "builtin-repair-prompt.slint";
@@ -113,14 +114,16 @@ component MobileSettingsCatalogue inherits Flickable {
     in property <SettingsPane> current;
     in property <float> text-scale;
     in property <int> scroll-reset;
+    in property <length> start-clearance;
+    in property <length> end-clearance;
     callback selected(SettingsPane);
 
     changed scroll-reset => { self.content-y = 0px; }
     content-width: self.width;
-    content-height: max(self.height, card.height);
+    content-height: max(self.height, card.height + root.start-clearance + root.end-clearance);
     interactive: self.content-height > self.height;
     card := SurfaceCard {
-        x: 0px; y: 0px;
+        x: 0px; y: root.start-clearance;
         width: root.width;
         ink: root.ink;
         height: list.preferred-height;
@@ -401,6 +404,7 @@ export component Dashboard inherits Window {
     in property <bool> external-settings-back;
     in property <bool> external-home-routing;
     in property <bool> external-routing-add;
+    in property <length> external-page-menu-clearance;
     in property <bool> privacy-covered;
     in property <VpnAuthModel> vpn-auth;
     callback vpn-auth-edited(string, int, string);
@@ -804,10 +808,19 @@ export component Dashboard inherits Window {
     // insets and UIKit's docked keyboard already reduce the page geometry.
     in property <ChromeBox> mobile-keyboard-occlusion;
     in property <MobileNavigation> mobile-navigation;
-    private property <length> dock-underlay: root.mobile-navigation.bottom-fade.h > 0px &&
-        root.pending-height == 0px &&
-        abs(root.page-bottom - root.mobile-navigation.normal.dock.y) < 1px
-        ? root.mobile-navigation.normal.dock.h : 0px;
+    private property <bool> allow-scroll-underlay: root.viewport.mobile && root.pending-height == 0px &&
+        !root.keyboard-over-page && !root.privacy-covered && !root.editor-modal-open &&
+        !root.mobile-settings-pushed && !root.node-edit-active && !root.vpn-auth-open && !root.pending-model.open;
+
+    // The host qualifies the actual paint strips. Import only the strip touching this pane.
+    pure function scroll-edge(x: length, w: length, y: length, top: bool) -> ChromeBox {
+        let edge = top ? root.mobile-navigation.top-fade : root.mobile-navigation.bottom-fade;
+        if root.allow-scroll-underlay && edge.h > 0px && edge.w > 0px && edge.y <= y &&
+            edge.y + edge.h >= y && edge.x < x + w && edge.x + edge.w > x {
+            return edge;
+        }
+        return {};
+    }
     // A closed mesh editor keeps its last model until the next open.
     private property <bool> node-edit-active: root.page == ApplicationPage.nodes &&
         (root.node-editor-model.open || (root.mesh-editor-open && root.mesh-model.form-open) ||
@@ -819,6 +832,14 @@ export component Dashboard inherits Window {
         ((root.page != ApplicationPage.connections && root.page != ApplicationPage.logs) ||
             !root.activity-paging.confirmation) &&
         (!root.backup-settings-open || !(root.backup-data.preview || root.backup-data.busy));
+    // The compact launcher takes over the existing Home, node and rule-entry actions.
+    out property <bool> floating-page-menu-allowed: root.viewport.mobile && root.mobile-tab-allowed && !root.pending-visible &&
+        !root.builtin-repair-prompt.open && !root.editor-modal-open && !root.quick-actions-open &&
+        ((root.page == ApplicationPage.home && root.home-breakdown-lane < 0 && root.home-rule-lane < 0) ||
+            (root.page == ApplicationPage.nodes && root.can-open-node-tools) ||
+            (root.page == ApplicationPage.routing && root.routing-section != RoutingSection.resources));
+    private property <length> floating-page-menu-clearance:
+        root.floating-page-menu-allowed ? root.external-page-menu-clearance : 0px;
 
     // Pages without a launcher retain their inline controls until a panel opens.
     private property <bool> launcher-available: root.viewport.mobile && root.mobile-navigation.mounted &&
@@ -854,6 +875,9 @@ export component Dashboard inherits Window {
     private property <bool> show-activity-footer: root.connection-activity-enabled &&
         ((root.page == ApplicationPage.connections && !root.connection-details-open && !root.connection-top-open) ||
         root.page == ApplicationPage.logs);
+    private property <bool> activity-inline-footer: root.show-activity-footer && !root.quick-activity &&
+        (root.log-page ? root.viewport.mobile && root.activity-footer-actions :
+            root.activity-paging.pages > 1 || root.activity-footer-actions);
     private property <bool> activity-footer-actions:
         root.activity-paging.can-copy || root.activity-paging.can-clear ||
         root.activity-paging.can-close-filtered || root.activity-paging.can-close-all ||
@@ -1272,16 +1296,26 @@ export component Dashboard inherits Window {
         !root.routing-picker.busy && (root.routing-rule-open || (root.routing-entity-open && root.routing-ordinary-entity));
     private property <bool> routing-rule-editor-active: root.page == ApplicationPage.routing && root.routing-rule-draft.open;
     private property <bool> node-dialog-open: root.page == ApplicationPage.nodes && !root.taildrop-open && root.node-editor-model.open;
+    in property <bool> node-sheet-hosted;
+    private property <bool> node-sheet-available: root.viewport.mobile && root.node-dialog-open && !root.privacy-covered &&
+        !root.pending-model.open && !root.vpn-auth-open && !root.builtin-repair-prompt.open;
+    out property <bool> node-sheet-active: root.node-sheet-hosted && root.node-sheet-available;
+    private property <length> node-sheet-content-height;
+    // A negative result asks UIKit to wait for the conditional editor's first layout.
+    out property <length> node-sheet-height: !root.node-sheet-available ? 0px :
+        root.node-sheet-content-height > 0px ? root.node-sheet-content-height : -1px;
+    changed node-dialog-open => { if !root.node-dialog-open { root.node-sheet-content-height = 0px; } }
     private property <EditorLayer> editor-layer: root.node-dialog-open ? EditorLayer.node :
         root.page != ApplicationPage.routing ? EditorLayer.closed :
         root.routing-discard-open ? EditorLayer.discard : root.routing-picker-open ? EditorLayer.picker :
         root.routing-entity-open ? EditorLayer.entity : root.routing-rule-editor-active ? EditorLayer.rule : EditorLayer.closed;
     private property <bool> editor-modal-open: root.editor-layer != EditorLayer.closed;
     changed editor-modal-open => { if root.editor-modal-open { root.quick-actions-open = false; } }
-    function escape-node-dialog() {
-        if root.node-editor-model.busy { return; }
+    public function escape-node-dialog() -> bool {
+        if root.node-editor-model.busy { return false; }
         root.restore-node-focus = true;
         root.node-editor-requested(NodeEditorAction.cancel, "", "");
+        return true;
     }
     pure function editor-width(pane: ChromeBox, limit: length) -> length {
         let margin = root.viewport.mobile && pane.w <= 480px ? 8px : SharedDesign.sp-3;
@@ -1668,8 +1702,19 @@ export component Dashboard inherits Window {
     changed legacy-log-open => {
         if root.page == ApplicationPage.logs && !root.legacy-log-open { workspace.content-y = 0px; }
     }
-    private property <bool> content-scrolls: root.log-page || root.legacy-log-open || root.routing-dns-rules-visible ||
-        root.routing-traffic-visible ||
+    private property <length> mobile-node-content-height;
+    private property <length> mobile-routing-content-height;
+    private property <bool> mobile-routing-workspace: root.viewport.mobile && root.page == ApplicationPage.routing;
+    private property <bool> mobile-application-directory: root.viewport.mobile && root.application-catalog-visible;
+    private property <bool> mobile-connection-rows: root.viewport.mobile && root.page == ApplicationPage.connections &&
+        root.connection-activity-enabled && !root.connection-details-open && !root.connection-top-open && !root.activity-inline-footer;
+    private property <bool> mobile-connection-underlay: root.viewport.mobile &&
+        (root.connection-top-open || root.mobile-connection-rows);
+    private property <bool> mobile-node-directory: root.viewport.mobile && root.page == ApplicationPage.nodes &&
+        !root.taildrop-open && !root.mesh-editor-open && !root.subscription-editor-open;
+    private property <bool> content-scrolls: root.mobile-node-directory || root.mobile-routing-workspace ||
+        root.log-page || root.legacy-log-open ||
+        root.routing-dns-rules-visible || root.routing-traffic-visible ||
         root.page == ApplicationPage.settings || root.about-open ||
         root.mobile-update-visible || (root.desktop-settings-available && root.page == ApplicationPage.update);
     private property <length> page-left: root.rtl ? root.viewport.inset-end : root.viewport.inset-start;
@@ -1813,10 +1858,10 @@ export component Dashboard inherits Window {
         visible: !root.privacy-covered && !root.mobile-home;
         padding-left: root.page-left + (root.rail-on-right ? root.page-inline-gutter : root.rail-space);
         padding-right: root.width - root.page-right + (root.rail-on-right ? root.rail-space : root.page-inline-gutter);
-        padding-top: (root.desktop-window-frame-enabled || root.mac-sidebar ? 40px : SharedDesign.sp-4)
-            + root.viewport.inset-top;
-        padding-bottom: root.rail-margin + (root.pending-height > 0px ?
-            root.height - root.pending-top : root.viewport.inset-bottom);
+        padding-top: (root.viewport.mobile ? SharedDesign.sp-3 :
+            root.desktop-window-frame-enabled || root.mac-sidebar ? 40px : SharedDesign.sp-4) + root.viewport.inset-top;
+        padding-bottom: (root.viewport.mobile ? SharedDesign.sp-3 : root.rail-margin) + (root.pending-height > 0px ?
+            root.height - root.pending-top : root.viewport.inset-bottom + root.floating-page-menu-clearance);
         spacing: SharedDesign.sp-3;
         if !root.external-navigation && !root.desktop-rail: HorizontalLayout {
             alignment: root.rtl ? end : start;
@@ -1860,26 +1905,48 @@ export component Dashboard inherits Window {
         FocusScope {
             vertical-stretch: 1;
             focus-on-tab-navigation: false;
-            if root.mobile-settings: MobileSettingsCatalogue {
-                visible: root.mobile-settings-index;
-                accessible-role: groupbox;
-                accessible-label: root.labels.settings;
-                x: root.rtl ? parent.width - self.width : 0px;
-                y: 0px;
-                width: root.mobile-settings-split ? root.settings-catalogue-width : parent.width;
-                height: parent.height;
-                ink: root.ink;
-                rtl: root.rtl;
-                items: root.settings-items;
-                update: root.android-update;
-                dismiss-update => { root.android-update-requested(AndroidUpdateAction.dismiss, false); }
-                current: root.selected-setting;
-                enabled: root.mobile-settings-index && !root.mobile-system-settings-editor.active &&
-                    (!root.backup-settings-open || (!root.backup-data.preview && !root.backup-data.busy)) &&
-                    root.android-update.confirmation == "";
-                text-scale: max(1, root.viewport.text-scale);
-                scroll-reset: root.mobile-settings-pushed || root.mobile-settings-split ? 0 : root.destination-scroll-reset;
-                selected(pane) => { root.choose-setting(pane); }
+            property <ChromeBox> top-edge: root.scroll-edge(root.page-left, root.page-width, root.page-top, true);
+            property <ChromeBox> bottom-edge: root.scroll-edge(root.page-left, root.page-width, root.page-bottom, false);
+            property <length> top-clearance: self.top-edge.h > 0px ? self.absolute-position.y - self.top-edge.y : 0px;
+            property <length> bottom-clearance: self.bottom-edge.h > 0px ?
+                self.bottom-edge.y + self.bottom-edge.h - self.absolute-position.y - self.height : 0px;
+            if root.mobile-settings: Rectangle {
+                property <length> top-space: parent.top-clearance;
+                property <length> bottom-space: parent.bottom-clearance;
+                property <ChromeBox> top-edge: parent.top-edge;
+                property <ChromeBox> bottom-edge: parent.bottom-edge;
+                settings-catalogue := MobileSettingsCatalogue {
+                    visible: root.mobile-settings-index;
+                    accessible-role: groupbox;
+                    accessible-label: root.labels.settings;
+                    x: root.rtl ? parent.width - self.width : 0px;
+                    y: -self.start-clearance;
+                    width: root.mobile-settings-split ? root.settings-catalogue-width : parent.width;
+                    height: parent.height + self.start-clearance + self.end-clearance;
+                    start-clearance: parent.top-space;
+                    end-clearance: parent.bottom-space;
+                    ink: root.ink;
+                    rtl: root.rtl;
+                    items: root.settings-items;
+                    update: root.android-update;
+                    dismiss-update => { root.android-update-requested(AndroidUpdateAction.dismiss, false); }
+                    current: root.selected-setting;
+                    enabled: root.mobile-settings-index && !root.mobile-system-settings-editor.active &&
+                        (!root.backup-settings-open || (!root.backup-data.preview && !root.backup-data.busy)) &&
+                        root.android-update.confirmation == "";
+                    text-scale: max(1, root.viewport.text-scale);
+                    scroll-reset: root.mobile-settings-pushed || root.mobile-settings-split ? 0 : root.destination-scroll-reset;
+                    selected(pane) => { root.choose-setting(pane); }
+                }
+                if root.mobile-settings-index: MobileScrollEdges {
+                    x: settings-catalogue.x; y: settings-catalogue.y;
+                    width: settings-catalogue.width; height: settings-catalogue.height;
+                    top-edge: parent.top-edge; bottom-edge: parent.bottom-edge;
+                    scrolled: -settings-catalogue.content-y;
+                    remaining: settings-catalogue.content-height - settings-catalogue.height + settings-catalogue.content-y;
+                    blur: root.mobile-navigation.backdrop;
+                    ink: root.ink.bg;
+                }
             }
             workspace := Flickable {
                 visible: !root.mobile-settings-index || root.mobile-settings-split;
@@ -1887,15 +1954,19 @@ export component Dashboard inherits Window {
                 accessible-label: !root.mobile-settings ? "" : root.mobile-update-visible ?
                     root.mobile-update-title : root.setting-title(root.selected-setting);
                 x: root.rtl ? 0px : root.settings-detail-inset;
-                y: 0px;
+                y: -self.start-clearance;
                 width: parent.width - root.settings-detail-inset;
-                // Extend only the scrolling viewport. The last item still clears the dock.
-                property <length> underlay: root.content-scrolls ?
-                    root.dock-underlay : 0px;
-                height: max(0px, parent.height - root.routing-add-reserve) + self.underlay;
+                // Insets remain in the scroll content so the first and last controls clear chrome.
+                property <bool> paint-underlay: root.viewport.mobile && root.content-scrolls;
+                property <length> start-clearance: self.paint-underlay ? parent.top-clearance : 0px;
+                property <length> end-clearance: (self.paint-underlay || root.mobile-connection-underlay) && parent.bottom-edge.h > 0px
+                    ? parent.bottom-clearance : root.content-scrolls ? root.floating-page-menu-clearance : 0px;
+                property <ChromeBox> bottom-edge: parent.bottom-edge;
+                height: max(0px, parent.height - root.routing-add-reserve) + self.start-clearance + self.end-clearance;
                 // Only short viewports scroll: leave existing full-height layout intact.
                 // Keep the footer fixed and use the same cards/tokens in both cases.
-                property <length> content-minimum: root.log-page ?
+                property <length> content-minimum: root.mobile-node-directory ? root.mobile-node-content-height :
+                    root.mobile-routing-workspace ? root.mobile-routing-content-height : root.log-page ?
                     root.log-dock-height +
                         (root.viewport.mobile ? root.log-toolbar-height + SharedDesign.sp-3 : 0px) +
                         (root.log-stream-unavailable ? root.log-stream-notice-height + SharedDesign.sp-3 : 0px) +
@@ -1938,13 +2009,14 @@ export component Dashboard inherits Window {
                             max(0px, root.routing-inbox-empty-height - 126px) : 0px)
                         + (root.routing-traffic-visible ? root.routing-region-height + SharedDesign.sp-3 : 0px);
                 content-width: self.width;
-                content-height: root.content-scrolls ? max(self.height, self.content-minimum + self.underlay) : self.height;
+                content-height: root.content-scrolls ? max(self.height, self.content-minimum + self.start-clearance + self.end-clearance) : self.height;
                 interactive: root.content-scrolls && self.height < self.content-height;
                 HorizontalLayout {
                     x: 0px;
-                    y: 0px;
+                    y: workspace.start-clearance;
                     width: workspace.width;
-                    height: workspace.content-height - workspace.underlay;
+                    height: workspace.content-height - workspace.start-clearance -
+                        (root.mobile-connection-underlay ? 0px : workspace.end-clearance);
                     spacing: SharedDesign.sp-4;
                     if root.page == ApplicationPage.nodes && root.taildrop-open: TaildropPanel {
                         model: root.taildrop-model; ink: root.ink; rtl: root.rtl;
@@ -2005,6 +2077,14 @@ export component Dashboard inherits Window {
                         }
                     }
                     if root.page == ApplicationPage.nodes && !root.taildrop-open && !root.mesh-editor-open && !root.subscription-editor-open: NodesPane {
+                        init => { root.mobile-node-content-height = self.minimum-scroll-height; }
+                        changed minimum-scroll-height => { root.mobile-node-content-height = self.minimum-scroll-height; }
+                        scroll-page: root.mobile-node-directory;
+                        page-scroll-y: workspace.content-y;
+                        page-visible-height: workspace.height - workspace.start-clearance - workspace.end-clearance;
+                        scroll-page-to(next) => {
+                            workspace.content-y = clamp(next, workspace.height - workspace.content-height, 0px);
+                        }
                         restore-focus: root.restore-node-focus && !root.node-dialog-open ? root.node-focus-trigger : NodePageFocus.none;
                         restore-focus-id: root.node-focus-trigger-id;
                         focus-restored => { root.restore-node-focus = false; }
@@ -2113,6 +2193,12 @@ export component Dashboard inherits Window {
                     if root.page == ApplicationPage.routing || root.page == ApplicationPage.connections ||
                         root.page == ApplicationPage.logs || (root.settings-open && root.page == ApplicationPage.update): VerticalLayout {
                         spacing: SharedDesign.sp-3;
+                        // Preserve each virtual results window. Only cards already laid out
+                        // at their full height let the page use its preferred height.
+                        property <length> mobile-routing-height: root.mobile-application-directory ? self.preferred-height :
+                            root.mobile-routing-workspace ? self.min-height : 0px;
+                        init => { root.mobile-routing-content-height = self.mobile-routing-height; }
+                        changed mobile-routing-height => { root.mobile-routing-content-height = self.mobile-routing-height; }
                         if root.page == ApplicationPage.update ? !root.viewport.mobile && !root.desktop-settings-available :
                             root.page != ApplicationPage.routing && root.viewport.mobile &&
                             (root.connection-details-open || (!root.mobile-activity-tabs && !root.external-activity-tabs)): Text {
@@ -2641,6 +2727,9 @@ export component Dashboard inherits Window {
                         }
                         if root.connection-top-open: ConnectionRankings {
                             scroll-reset: root.destination-scroll-reset;
+                            bottom-clearance: root.mobile-connection-underlay ? workspace.end-clearance : 0px;
+                            bottom-edge: workspace.bottom-edge;
+                            blur-edge: root.mobile-navigation.backdrop;
                             data: root.activity-rankings;
                             ink: root.ink;
                             rtl: root.rtl;
@@ -2652,6 +2741,7 @@ export component Dashboard inherits Window {
                         }
                         if root.application-catalog-visible: ApplicationEntries {
                             scroll-reset: root.destination-scroll-reset;
+                            scroll-page: root.mobile-application-directory;
                             data: root.routing-pages.applications;
                             badges: root.routing-app-badges;
                             catalog: root.application-catalog;
@@ -2744,6 +2834,9 @@ export component Dashboard inherits Window {
                             rule-list: self.routing-list && (root.routing-section == RoutingSection.traffic ||
                                 (root.routing-section == RoutingSection.dns && root.routing-dns-workspace == DnsWorkspace.rules));
                             mobile-list: root.viewport.mobile;
+                            activity-end-clearance: root.mobile-connection-rows ? workspace.end-clearance : 0px;
+                            activity-bottom-edge: workspace.bottom-edge;
+                            blur-activity-edge: root.mobile-navigation.backdrop;
                             centered-empty-inbox: !root.viewport.mobile &&
                                 (self.rule-list || (self.routing-list && root.routing-section == RoutingSection.networks));
                             centered-empty-height: !self.routing-list ? 0px :
@@ -2913,9 +3006,7 @@ export component Dashboard inherits Window {
                             page-requested(direction) => { root.activity-page-requested(direction); }
                             operation-requested(operation) => { root.activity-operation-requested(operation); }
                         }
-                        if root.show-activity-footer && !root.quick-activity &&
-                            (root.log-page ? root.viewport.mobile && root.activity-footer-actions :
-                                root.activity-paging.pages > 1 || root.activity-footer-actions): ActivityFooter {
+                        if root.activity-inline-footer: ActivityFooter {
                             data: root.activity-paging;
                             show-pagination: !root.log-page;
                             show-pagination-controls: !root.external-activity-paging;
@@ -3559,6 +3650,15 @@ export component Dashboard inherits Window {
                     }
                 }
             }
+            if workspace.visible && workspace.paint-underlay: MobileScrollEdges {
+                x: workspace.x; y: workspace.y;
+                width: workspace.width; height: workspace.height;
+                top-edge: parent.top-edge; bottom-edge: parent.bottom-edge;
+                scrolled: -workspace.content-y;
+                remaining: workspace.content-height - workspace.height + workspace.content-y;
+                blur: root.mobile-navigation.backdrop;
+                ink: root.ink.bg;
+            }
             routing-launcher := Action {
                 visible: root.routing-add-reserve > 0px;
                 x: root.rtl ? workspace.x : workspace.x + workspace.width - self.width;
@@ -3779,14 +3879,17 @@ export component Dashboard inherits Window {
             right-gutter: index == (root.rtl ? 0 : root.mobile-home-layout.lanes.length - 1) ? root.page-inline-gutter : 0px;
             scroll-reset: root.destination-scroll-reset;
             x: lane.x;
-            y: lane.y;
+            y: lane.y - self.top-underlay;
             width: lane.width;
-            dock-underlay: lane.x < root.mobile-navigation.bottom-fade.x + root.mobile-navigation.bottom-fade.w &&
-                lane.x + lane.width > root.mobile-navigation.bottom-fade.x &&
-                root.home-breakdown-lane < 0 && root.home-rule-lane < 0
-                ? root.dock-underlay : 0px;
-            height: root.home-lane-height(lane.x, lane.y, lane.width, lane.height) + self.dock-underlay;
+            property <bool> show-edges: root.home-breakdown-lane < 0 && root.home-rule-lane < 0;
+            top-edge: self.show-edges ? root.scroll-edge(lane.x, lane.width, lane.y, true) : {};
+            bottom-edge: self.show-edges ? root.scroll-edge(lane.x, lane.width, lane.y + lane.height, false) : {};
+            top-underlay: self.top-edge.h > 0px ? lane.y - self.top-edge.y : 0px;
+            dock-underlay: self.bottom-edge.h > 0px ? self.bottom-edge.y + self.bottom-edge.h - lane.y - lane.height : 0px;
+            blur-edges: root.mobile-navigation.backdrop;
+            height: root.home-lane-height(lane.x, lane.y, lane.width, lane.height) + self.top-underlay + self.dock-underlay;
             cards: lane.cards;
+            page-menu-clearance: root.floating-page-menu-clearance;
             show-ios-vpn-recovery: index == 0 && root.ios-vpn-recovery.notice != "";
             ios-vpn-recovery: root.ios-vpn-recovery;
             ios-vpn-recovery-requested(action) => { root.ios-vpn-recovery-requested(action); }
@@ -3874,23 +3977,17 @@ export component Dashboard inherits Window {
             reset-requested => { root.reset-requested(); }
         }
     }
-    // Paint only when the visible scrollport extends underneath the dock.
-    if root.dock-underlay > 0px && !root.privacy-covered &&
-        (root.mobile-home ? root.mobile-home-layout.ready &&
-            root.home-breakdown-lane < 0 && root.home-rule-lane < 0 :
-            workspace.visible && workspace.underlay > 0px): Rectangle {
-        private property <ChromeBox> fade: root.mobile-navigation.bottom-fade;
-        x: fade.x; y: fade.y; width: fade.w; height: fade.h;
-        background: @linear-gradient(180deg, transparent, root.ink.bg.with-alpha(0.76));
-    }
     if root.editor-modal-open && !root.privacy-covered: ModalScrim {
         x: 0px; y: 0px; width: root.width; height: root.height;
+        background: root.node-sheet-active ? root.ink.surface-2 : #0006;
+        backdrop-blur: root.node-sheet-active ? 0px : 2px;
         layer := FocusScope {
             x: 0px; y: 0px; width: parent.width; height: parent.height;
             focus-on-click: false;
             focus-on-tab-navigation: false;
             accessible-role: groupbox;
-            accessible-id: root.routing-entity-open && !root.routing-picker-open ? "polaris.routing-entity" : "";
+            accessible-id: root.node-sheet-active ? "polaris.node-editor" :
+                root.routing-entity-open && !root.routing-picker-open ? "polaris.routing-entity" : "";
             property <ChromeBox> pane: root.network-scene-card-open ? root.network-card-body : root.page-dialog-pane;
             property <EditorLayer> active-editor: root.pending-model.open || root.vpn-auth-open ?
                 EditorLayer.closed : root.editor-layer;
@@ -3925,19 +4022,24 @@ export component Dashboard inherits Window {
                 focus-on-click: false;
             }
             if root.node-dialog-open: NodeEditor {
-                x: layer.pane.x + (layer.pane.w - self.width) / 2;
-                y: root.editor-top(layer.pane, self.height);
-                width: root.editor-width(layer.pane, 540px);
-                height: root.editor-height(layer.pane, self.content-height);
+                x: root.node-sheet-active ? 0px : layer.pane.x + (layer.pane.w - self.width) / 2;
+                y: root.node-sheet-active ? 0px : root.editor-top(layer.pane, self.height);
+                width: root.node-sheet-active ? root.width : root.editor-width(layer.pane, 540px);
+                height: root.node-sheet-active ? root.height : root.editor-height(layer.pane, self.content-height);
                 ink: root.ink;
                 mobile: root.viewport.mobile;
+                native-sheet: root.node-sheet-active;
                 rtl: root.rtl;
                 text-scale: max(1, root.viewport.text-scale);
                 model: root.node-editor-model;
                 source <=> root.node-import-draft;
+                init => { root.node-sheet-content-height = self.content-height; }
+                changed content-height => { root.node-sheet-content-height = self.content-height; }
                 requested(action, id, value) => {
                     if action != NodeEditorAction.change {
-                        root.restore-node-focus = root.node-focus-trigger == NodePageFocus.card-edit &&
+                        root.restore-node-focus = (root.node-focus-trigger == NodePageFocus.card-edit ||
+                            (root.node-sheet-active && (root.node-focus-trigger == NodePageFocus.more ||
+                                root.node-focus-trigger == NodePageFocus.add))) &&
                             (action == NodeEditorAction.cancel || action == NodeEditorAction.save ||
                                 action == NodeEditorAction.discard);
                     }
