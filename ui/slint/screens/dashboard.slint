@@ -202,6 +202,7 @@ component MobileSettingsCatalogue inherits Flickable {
                     label: link.title;
                     ink: root.ink;
                     custom-caption: true;
+                    focus-on-pointer: !root.split;
                     border-width: self.has-keyboard-focus ? 1px : 0px;
                     enabled: root.enabled;
                     primary: root.current == link.pane;
