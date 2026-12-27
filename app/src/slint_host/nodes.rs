@@ -1627,7 +1627,8 @@ fn staged_node_row(node: &SlintSavedNode, lang: Lang, source: &str) -> NodeRowVi
 }
 
 fn set_mesh_route_badge(row: &mut NodeRowView, evidence: Option<&NodeRouteEvidence>, lang: Lang) {
-    let (label, detail, blocked) = NodeRouteEvidence::node_badge(evidence, row.id.as_str(), lang);
+    let (label, detail, blocked) =
+        NodeRouteEvidence::node_badge(evidence, row.id.as_str(), lang, cfg!(mobile));
     row.mesh_route_label = label.into();
     row.mesh_route_detail = detail.into();
     row.mesh_route_blocked = blocked;

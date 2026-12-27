@@ -58,15 +58,47 @@ impl ReadContext {
 #[derive(Default)]
 pub(super) struct MeshEvidenceView {
     requested: Option<ReadContext>,
-    pending: Option<(ReadContext, oneshot::Receiver<Option<NodeRouteEvidence>>)>,
+    pending: Option<oneshot::Receiver<Option<NodeRouteEvidence>>>,
     evidence: Option<NodeRouteEvidence>,
-    refresh_requested: bool,
     painted: Option<(Lang, bool, bool, bool)>,
 }
 
 impl MeshEvidenceView {
     pub(super) fn request_refresh(&mut self) {
-        self.refresh_requested = true;
+        if self.pending.is_none() {
+            self.requested = None;
+        }
+    }
+
+    // Replacing a receiver also invalidates a late reply if the same context returns.
+    fn next_read(
+        &mut self,
+        context: ReadContext,
+    ) -> Option<oneshot::Sender<Option<NodeRouteEvidence>>> {
+        if self.requested == Some(context) {
+            let result = self.pending.as_mut()?.try_recv();
+            match result {
+                Ok(evidence) => {
+                    self.evidence = evidence;
+                    self.pending = None;
+                    if self.evidence.is_some() {
+                        return None;
+                    }
+                    // The worker observed a context change between two UI ticks.
+                }
+                Err(oneshot::error::TryRecvError::Empty) => return None,
+                Err(oneshot::error::TryRecvError::Closed) => {
+                    self.pending = None;
+                    return None;
+                }
+            }
+        }
+        self.evidence = None;
+        self.painted = None;
+        self.requested = Some(context);
+        let (tx, rx) = oneshot::channel();
+        self.pending = Some(rx);
+        Some(tx)
     }
 
     pub(super) fn refresh(
@@ -89,50 +121,28 @@ impl MeshEvidenceView {
         let context = (diagnostics || node_cards).then(|| ReadContext::capture(&state));
         let Some(context) = context.filter(|context| diagnostics || context.ready) else {
             self.requested = None;
-            self.refresh_requested = false;
+            self.pending = None;
             self.evidence = None;
             let previous = self.painted.take();
             if previous.is_some_and(|(_, _, _, diagnostics)| diagnostics) {
                 ui.set_mesh_route_evidence(MeshEvidenceModel::default());
                 ui.set_routing_mesh_warnings(RoutingMeshWarnings::default());
             }
-            // Keep the receiver until its read finishes, so opening a new
-            // surface cannot create a second in-flight report.
             return previous.is_some();
         };
 
         let previously_diagnostics = self
             .painted
             .is_some_and(|(_, _, _, diagnostics)| diagnostics);
-        if self.requested != Some(context) {
-            self.evidence = None;
-            self.painted = None;
-        }
-        if let Some((read_context, pending)) = &mut self.pending {
-            match pending.try_recv() {
-                Ok(evidence) => {
-                    if *read_context == context && self.requested == Some(context) {
-                        self.evidence = evidence;
-                        self.painted = None;
-                    }
-                    self.pending = None;
-                }
-                Err(oneshot::error::TryRecvError::Closed) => {
-                    self.pending = None;
-                }
-                Err(oneshot::error::TryRecvError::Empty) => {}
-            }
-        }
-        if self.pending.is_none() && (self.refresh_requested || self.requested != Some(context)) {
-            self.evidence = None;
-            self.refresh_requested = false;
-            self.requested = Some(context);
-            let (tx, rx) = oneshot::channel();
-            self.pending = Some((context, rx));
+        if let Some(mut tx) = self.next_read(context) {
             let owner = owner.clone();
             executor.spawn(async move {
                 let state = runtime(&owner);
-                let report = read_runtime_mesh_route_report(&state).await;
+                let report = tokio::select! {
+                    biased;
+                    () = tx.closed() => return,
+                    report = read_runtime_mesh_route_report(&state) => report,
+                };
                 let saved = state.config().current().ok();
                 let evidence = (ReadContext::capture(&state) == context)
                     .then(|| NodeRouteEvidence::bind(report, saved.as_ref(), context));
@@ -240,16 +250,24 @@ impl NodeRouteEvidence {
             .map_or(server_id, String::as_str)
     }
 
-    // An empty label represents a complete result without a blocker.
+    // An empty desktop label represents a complete result without a blocker.
     pub(super) fn node_badge(
         evidence: Option<&Self>,
         server_id: &str,
         lang: Lang,
+        mobile: bool,
     ) -> (&'static str, String, bool) {
+        let mobile_copy = || &locale_catalog(lang)["mobileMeshRouteEvidence"];
+        let summary = |key| leaf(&mobile_copy()["summary"], key);
+        let unknown_hint = || words(lang, "nodes", "meshRouteUnknownHint").to_owned();
         let unknown = || {
             (
-                words(lang, "nodes", "meshRouteUnknown"),
-                words(lang, "nodes", "meshRouteUnknownHint").to_owned(),
+                if mobile {
+                    summary("unknown")
+                } else {
+                    words(lang, "nodes", "meshRouteUnknown")
+                },
+                unknown_hint(),
                 false,
             )
         };
@@ -257,6 +275,12 @@ impl NodeRouteEvidence {
             return unknown();
         };
         let report = &evidence.bound.report;
+        let complete = report.total_candidate_count == report.snapshot.candidates.len()
+            && report.results.len() == report.snapshot.candidates.len()
+            && report.unknown_reasons.is_empty();
+        if mobile && !complete {
+            return unknown();
+        }
         let Some((index, candidate)) = report
             .snapshot
             .candidates
@@ -264,9 +288,13 @@ impl NodeRouteEvidence {
             .enumerate()
             .find(|(_, candidate)| candidate.server_id == server_id)
         else {
-            return if report.total_candidate_count == report.snapshot.candidates.len()
-                && report.unknown_reasons.is_empty()
-            {
+            return if mobile {
+                (
+                    summary("absent"),
+                    leaf(mobile_copy(), "layerBoundary").into(),
+                    false,
+                )
+            } else if complete {
                 Default::default()
             } else {
                 unknown()
@@ -279,14 +307,41 @@ impl NodeRouteEvidence {
         else {
             return unknown();
         };
-        if contains_bootstrap(result) {
-            return unknown();
-        }
         let incomplete = !candidate.unknown_reasons.is_empty()
             || !result.unknown_reasons.is_empty()
             || result.coverage == MeshRouteCoverage::Unknown
             || result.effective.is_none()
             || result.blocked_by.iter().any(|block| !block.confirmed);
+        // Keep a positive mobile summary only for complete, bound results.
+        // No requested ranges and zero remaining ranges are different states.
+        if mobile {
+            if incomplete {
+                return unknown();
+            }
+            if result.requested.is_empty() {
+                return (
+                    summary("noRequested"),
+                    leaf(mobile_copy(), "noRequested").into(),
+                    false,
+                );
+            }
+            if contains_bootstrap(result) {
+                return if result.blocked_by.is_empty() {
+                    unknown()
+                } else {
+                    (summary("bootstrapOverlap"), unknown_hint(), false)
+                };
+            }
+            if result.coverage == MeshRouteCoverage::Full && result.blocked_by.is_empty() {
+                return (
+                    summary("full"),
+                    leaf(&mobile_copy()["coverage"], "full").into(),
+                    false,
+                );
+            }
+        } else if contains_bootstrap(result) {
+            return unknown();
+        }
         let mut cidrs = Vec::new();
         let mut owners = Vec::new();
         for block in result.blocked_by.iter().filter(|block| block.confirmed) {
@@ -312,7 +367,12 @@ impl NodeRouteEvidence {
             detail.push(' ');
             detail.push_str(words(lang, "nodes", "meshRouteIncomplete"));
         }
-        (words(lang, "nodes", "meshRouteBlocked"), detail, true)
+        let label = if mobile {
+            summary(coverage_key(Some(result.coverage)))
+        } else {
+            words(lang, "nodes", "meshRouteBlocked")
+        };
+        (label, detail, true)
     }
 }
 
@@ -658,6 +718,47 @@ mod tests {
     }
 
     #[test]
+    fn a_pending_report_cannot_delay_or_replace_a_newer_read() {
+        let mut view = MeshEvidenceView::default();
+        let first = view.next_read(CONTEXT).unwrap();
+        view.request_refresh();
+        assert!(view.next_read(CONTEXT).is_none());
+        let revised = ReadContext {
+            route_revision: Some(2),
+            ..CONTEXT
+        };
+        let second = view.next_read(revised).unwrap();
+        assert!(first.is_closed());
+        let restarted = ReadContext {
+            generation: CONTEXT.generation + 1,
+            ..revised
+        };
+        let third = view.next_read(restarted).unwrap();
+        assert!(second.is_closed());
+        assert!(third.send(None).is_ok());
+        let retry = view.next_read(restarted).unwrap();
+        assert!(view.next_read(restarted).is_none());
+        assert!(!retry.is_closed());
+    }
+
+    #[test]
+    fn mobile_summary_includes_clear_and_zero_coverage_results() {
+        let lang = Lang::EnUS;
+        let copy = &locale_catalog(lang)["mobileMeshRouteEvidence"]["summary"];
+        let bound = bound(MeshRouteLoadEvidence::RuntimeCommitted, false, true);
+        let mut evidence = NodeRouteEvidence::bind(bound, Some(&serde_json::json!({})), CONTEXT);
+        let badge =
+            |e: &NodeRouteEvidence, id| NodeRouteEvidence::node_badge(Some(e), id, lang, true).0;
+        assert_eq!(badge(&evidence, "first"), leaf(copy, "full"));
+        assert_eq!(badge(&evidence, "later"), leaf(copy, "none"));
+        evidence.bound.report.results[1].requested.clear();
+        assert_eq!(badge(&evidence, "later"), leaf(copy, "noRequested"));
+        assert_eq!(badge(&evidence, "missing"), leaf(copy, "absent"));
+        evidence.bound.report.total_candidate_count += 1;
+        assert_eq!(badge(&evidence, "first"), leaf(copy, "unknown"));
+    }
+
+    #[test]
     fn applied_route_uses_the_same_saved_context_and_producer_results() {
         let model = displayed(
             bound(MeshRouteLoadEvidence::RuntimeCommitted, false, true),
@@ -692,13 +793,14 @@ mod tests {
         };
         let lang = Lang::EnUS;
         let evidence = view.node_evidence(CONTEXT.saved, "saved-config", Some(CONTEXT.generation));
-        let (label, detail, blocked) = NodeRouteEvidence::node_badge(evidence, "later", lang);
+        let (label, detail, blocked) =
+            NodeRouteEvidence::node_badge(evidence, "later", lang, false);
         assert_eq!(label, words(lang, "nodes", "meshRouteBlocked"));
         assert!(blocked && detail.contains("192.0.2.0/24") && detail.contains("Office VPN"));
         assert!(detail.ends_with(words(lang, "nodes", "meshRouteIncomplete")));
         assert!(!detail.contains("198.51.100.0/24"));
         assert_eq!(
-            NodeRouteEvidence::node_badge(evidence, "first", lang),
+            NodeRouteEvidence::node_badge(evidence, "first", lang, false),
             ("", String::new(), false)
         );
         for evidence in [
@@ -706,7 +808,7 @@ mod tests {
             view.node_evidence(CONTEXT.saved + 1, "saved-config", Some(CONTEXT.generation)),
             view.node_evidence(CONTEXT.saved, "saved-config", Some(CONTEXT.generation + 1)),
         ] {
-            let (label, _, blocked) = NodeRouteEvidence::node_badge(evidence, "later", lang);
+            let (label, _, blocked) = NodeRouteEvidence::node_badge(evidence, "later", lang, false);
             assert_eq!(label, words(lang, "nodes", "meshRouteUnknown"));
             assert!(!blocked);
         }

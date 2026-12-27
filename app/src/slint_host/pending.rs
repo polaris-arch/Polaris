@@ -144,7 +144,7 @@ impl PendingView {
                 self.request = None;
                 if !matches!(&complete, Completion::Summary(stamp, ..) if *stamp != PendingStamp::read(owner))
                 {
-                    self.complete(complete);
+                    self.complete(complete, owner);
                 }
                 self.changed();
             }
@@ -462,12 +462,12 @@ impl PendingView {
         });
     }
 
-    fn complete(&mut self, receipt: Completion) {
+    fn complete(&mut self, receipt: Completion, owner: &AppRuntime) {
         if !matches!(&receipt, Completion::Summary(..)) {
             self.summary_stamp = None;
         }
         match receipt {
-            Completion::Draft(result) => self.finish_draft(result),
+            Completion::Draft(result) => self.finish_draft(result, owner),
             Completion::Summary(_, summary, persistence) => {
                 self.persistence = persistence;
                 self.summary = Some(summary);
@@ -487,7 +487,7 @@ impl PendingView {
             Completion::Takeover(result) => match result {
                 Ok((receipt, corrected)) => {
                     self.takeover_corrected = corrected;
-                    self.complete(Completion::Apply(Ok(receipt), false));
+                    self.complete(Completion::Apply(Ok(receipt), false), owner);
                 }
                 Err(error) if error.code.as_deref() == Some("CONFIG_TAKEOVER_CONFLICT") => {
                     self.status = text("pendingHotConflict");
@@ -495,7 +495,7 @@ impl PendingView {
                 Err(error) if error.code.is_none() => {
                     self.status = text("pendingApplyFailed");
                 }
-                Err(error) => self.complete(Completion::Apply(Err(error), false)),
+                Err(error) => self.complete(Completion::Apply(Err(error), false), owner),
             },
             Completion::Apply(Err(error), _) => {
                 self.status = if error.code.as_deref() == Some("UNSAVED_CONFIG_CHANGES") {
@@ -608,10 +608,6 @@ impl PendingView {
                 self.summary = None;
                 self.status = text("pendingNativeSavedActive");
             }
-            "applied" if receipt.ok && !expected_restart && receipt.apply_id.is_none() => {
-                self.summary = None;
-                self.status = text("pendingNativeSavedActive");
-            }
             "hotDurabilityPending" => self.status = text("pendingHotDurabilityPending"),
             "hostEffectsPending" => self.status = text("pendingHostEffectsPending"),
             "hostEffectsFailed" => self.status = text("pendingHostEffectsFailed"),
@@ -631,7 +627,15 @@ impl PendingView {
             "conflict" | "superseded" => self.status = text("pendingHotConflict"),
             "blockedByStaged" => self.status = Some(Status::Unsaved),
             "cancelled" => self.status = None,
-            "skipped" | "deferred" => self.status = text("pendingBarConfigOnly"),
+            "deferred" => {
+                // The runtime owns the retry. Leave the stamped banner to track the
+                // remaining diff instead of pinning a stale message over it.
+                self.open = false;
+                self.summary = None;
+                self.status = None;
+            }
+            "skipped" => self.status = text("pendingBarConfigOnly"),
+            // A restart counts as applied only through its terminal receipt.
             _ => self.status = text("pendingHotUnconfirmed"),
         }
     }
@@ -782,7 +786,7 @@ impl PendingView {
             check_host: word("home", "pendingCheckHostBtn"),
             review_host: word("home", "pendingRetryHostBtn"),
             check_native: word("home", "pendingCheckNativeBtn"),
-            review: word("common", "viewDetails"),
+            review: word("home", "pendingDetailTipStaged"),
             ..Default::default()
         };
         if self.choice.is_none() && self.restart.is_none() {
@@ -962,6 +966,14 @@ fn revert_message(lang: Lang) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_action_uses_a_complete_label_in_each_locale() {
+        for lang in [Lang::ZhCN, Lang::ZhTW, Lang::EnUS, Lang::Ru, Lang::Fa] {
+            let model = PendingView::default().model(lang, false, false);
+            assert!(!model.review.is_empty() && !model.review.contains("{{"));
+        }
+    }
 
     #[test]
     fn scheduled_reconnect_waits_for_a_terminal_receipt() {

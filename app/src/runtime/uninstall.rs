@@ -765,8 +765,7 @@ pub struct SystemUninstallOps<'a, H: HelperUninstallOps, A: AutostartOps> {
 /// 等价形式，由 cfprefsd 自己落盘，故本函数**不返回失败**：它没有可失败的步骤，
 /// 而编造一条永不触发的失败分支比没有分支更糟（同 [`crate::app_language::write_apple_languages`]）。
 ///
-/// 清的是**整个域**而不只是 `AppleLanguages` 一个键：域里还会有 AppKit/WebKit 顺手写的窗口状态等键，
-/// 它们同样是 Polaris 留下的痕迹；且只删一个键的话 plist 文件本身会留下来。
+/// 同时清除语言偏好和系统保存的窗口状态，避免卸载后残留 Polaris 偏好文件。
 #[cfg(target_os = "macos")]
 fn clear_preferences_domain(lang: Lang, identifier: &str) -> StepOutcome {
     use objc2_foundation::{NSString, NSUserDefaults};

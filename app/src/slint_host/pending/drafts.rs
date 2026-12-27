@@ -9,6 +9,7 @@ use crate::commands::config::{
     StagedSettingsConflict, StagedSettingsDiscard, StagedSettingsError, StagedSettingsResolution,
     StagedSettingsSave, StagedSettingsSaveReceipt, StagedSettingsSnapshot,
 };
+use crate::runtime::proxy::runtime_config::{RuntimeApplyResult, StagedSaveOwner};
 use polaris_slint_desktop_surface::{pages::PageIntent, PendingDraftRow};
 
 #[derive(Default)]
@@ -189,13 +190,13 @@ impl DraftReview {
 pub(super) enum DraftResult {
     Conflict(StagedSettingsConflict, AfterSave),
     Discarded(bool),
-    Saved(Option<Box<crate::runtime::proxy::runtime_config::RuntimeApplyResult>>),
+    Saved(StagedSaveOwner, Option<Box<RuntimeApplyResult>>),
     Connection(Result<(), actions::PageActionError>),
     Failed(StagedSettingsError),
 }
 
 impl PendingView {
-    pub(super) fn finish_draft(&mut self, result: DraftResult) {
+    pub(super) fn finish_draft(&mut self, result: DraftResult, owner: &AppRuntime) {
         self.draft.cancel();
         self.summary = None;
         match result {
@@ -222,8 +223,27 @@ impl PendingView {
                     "pendingRevertedOne"
                 });
             }
-            DraftResult::Saved(Some(receipt)) => self.accept(*receipt, false),
-            DraftResult::Saved(None) => self.status = Some(Status::Text("common", "saved")),
+            DraftResult::Saved(saved, receipt) => {
+                // A later edit or selection can land between the worker and the UI tick.
+                // Retain recovery receipts under their own transaction owners.
+                match receipt {
+                    Some(reply)
+                        if matches!(reply.status, "hotApplied" | "rejected")
+                            && !reply.durability_pending()
+                            && (!saved.is_current(owner.proxy())
+                                || owner.config().has_staged_pending()) =>
+                    {
+                        self.status = text("pendingHotConflict")
+                    }
+                    Some(reply) => self.accept(*reply, false),
+                    None if owner.config().saved_revision() == saved.revision
+                        && !owner.config().has_staged_pending() =>
+                    {
+                        self.status = Some(Status::Text("common", "saved"))
+                    }
+                    None => self.status = text("pendingHotConflict"),
+                }
+            }
             DraftResult::Connection(Ok(())) => {
                 self.open = false;
                 self.status = None;
@@ -357,7 +377,7 @@ impl PendingView {
                         ));
                     }
                     match after {
-                        AfterSave::Finish => DraftResult::Saved(runtime_apply),
+                        AfterSave::Finish => DraftResult::Saved(saved, runtime_apply),
                         AfterSave::Apply => {
                             return Completion::Apply(
                                 Box::pin(actions::apply_pending(

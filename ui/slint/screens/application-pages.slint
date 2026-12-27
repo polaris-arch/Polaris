@@ -56,6 +56,7 @@ export component Action inherits Rectangle {
         source: root.disclosure-rtl ? @image-url("../design-system/mobile-glyphs/back.svg") :
             @image-url("../design-system/mobile-glyphs/back-rtl.svg");
     }
+    out property <color> caption-ink: caption.color;
     caption := Text {
         visible: !root.custom-caption;
         text: root.label;
@@ -109,9 +110,9 @@ export component WrappingSettingsAction inherits Action {
         visible: root.wrap-label;
         text: root.label;
         width: max(0px, root.width - root.horizontal-label-padding);
-        color: root.enabled ? root.ink.fg : root.ink.fg-faint;
+        color: root.caption-ink;
         font-size: 13px * root.text-scale;
-        font-weight: 520;
+        font-weight: root.filled || root.primary ? 620 : 520;
         wrap: word-wrap;
         horizontal-alignment: center;
         accessible-role: none;

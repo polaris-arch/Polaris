@@ -1,4 +1,4 @@
-import { Action } from "application-pages.slint";
+import { WrappingSettingsAction } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 
@@ -44,6 +44,10 @@ export struct PendingModel {
     review-host: string,
     check-native: string,
     review: string,
+}
+
+component Action inherits WrappingSettingsAction {
+    height: max(32px, self.wrapped-label-height + 12px);
 }
 
 component PendingCopy inherits Text {
