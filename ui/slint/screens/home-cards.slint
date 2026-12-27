@@ -1539,7 +1539,8 @@ export component TrafficRates inherits FlexboxLayout {
         vertical-alignment: center;
         horizontal-alignment: root.named && root.rtl ? right : left;
         wrap: root.named ? word-wrap : no-wrap;
-        font-family: root.named ? "" : SharedDesign.display-font;
+        // Only the English direction labels are covered by the bundled display face.
+        font-family: root.named && Popovers.language != 1 ? "" : SharedDesign.display-font;
         font-weight: root.status-bar ? 600 : 500;
         color: root.status-bar && self.value == "—" ? root.ink.fg-dim : self.down ? root.ink.dn : root.ink.up;
         font-size: root.size;
