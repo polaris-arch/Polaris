@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use polaris_config_engine::user_config::{
     auto_select::{pin_from, AutoSelectPin},
+    builtin_geo_rulesets::builtin_geo_rulesets,
     network_profile::{is_valid_wifi_ssid, NetworkProfile},
     rule::{Rule, RuleAction, RuleDnsAnswerMode, RuleDnsResolver},
 };
@@ -701,6 +702,10 @@ fn project(config: &Value, copy: &Copy, lang: Lang) -> RoutingPages {
             &entity::text(&labels["dnsWorkspace"]["groupsEmpty"]).into(),
         ),
         networks: page(networks, &copy.no_networks),
+        // Count configured rows for the tab without opening every rule file.
+        resource_count: (builtin_geo_rulesets().len()
+            + config["ruleResources"].as_array().map_or(0, Vec::len))
+            as i32,
         resources: RoutingResourcePage {
             status: PageStatus::Loading,
             ..RoutingResourcePage::default()
@@ -1157,6 +1162,8 @@ mod tests {
             block: "Block".into(),
         };
         let pages = project(&config, &copy, Lang::EnUS);
+        assert_eq!(pages.resource_count as usize, builtin_geo_rulesets().len());
+        assert_eq!(pages.resources.status, PageStatus::Loading);
         let node = pages.traffic.rows.row_data(0).unwrap();
         assert!(node.detail.contains("Node East"));
         let auto = pages.traffic.rows.row_data(1).unwrap();
@@ -1181,11 +1188,16 @@ mod tests {
         assert!(scene.detail.contains("Used by 1 traffic and 2 DNS rules"));
 
         config["autoSelectEnabled"] = json!(false);
+        config["ruleResources"] = json!([{"id": "custom"}]);
         config["autoSelectPins"] = json!([
             {"target": {"scope": "subscription", "subscriptionId": "sub-east"},
              "serverId": "node-east"}
         ]);
         let pages = project(&config, &copy, Lang::EnUS);
+        assert_eq!(
+            pages.resource_count as usize,
+            builtin_geo_rulesets().len() + 1
+        );
         let auto = pages.traffic.rows.row_data(1).unwrap();
         assert!(auto.detail.ends_with("Node East"));
         assert!(!auto.checked);

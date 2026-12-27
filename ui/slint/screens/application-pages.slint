@@ -413,7 +413,8 @@ component RuleRowActions inherits Rectangle {
     private property <int> first-move: root.shown-index > 0 ? 0 : 2;
     min-width: (opener.visible ? opener.width : 0px) + (reorder-opener.visible ? reorder-opener.width : 0px) +
         (opener.visible && reorder-opener.visible ? SharedDesign.sp-2 : 0px);
-    height: opener.height;
+    min-height: opener.height;
+    max-height: root.mobile ? 1000000px : opener.height;
     horizontal-stretch: 0;
 
     function open-actions() {
@@ -738,14 +739,22 @@ export component SavedChoice inherits ComboBox {
     }
 }
 
-component PageRowSwitch inherits SavedSwitch {
+component PageRowSwitch inherits VerticalLayout {
+    in property <Palette> ink;
+    in property <bool> rtl;
     in property <PageRow> entry;
     in property <bool> writable;
     callback row-requested(string, bool);
-    saved: root.entry.checked;
-    accessible-label: root.entry.action != "" ? root.entry.action + " " + root.entry.title : root.entry.title;
-    enabled: root.writable && root.entry.action != "";
-    requested => { root.row-requested(root.entry.id, root.entry.checked); }
+    horizontal-stretch: 0;
+    alignment: Popovers.mobile ? center : stretch;
+    SavedSwitch {
+        routing-track: true;
+        ink: root.ink; rtl: root.rtl;
+        saved: root.entry.checked;
+        accessible-label: root.entry.action != "" ? root.entry.action + " " + root.entry.title : root.entry.title;
+        enabled: root.writable && root.entry.action != "";
+        requested => { root.row-requested(root.entry.id, root.entry.checked); }
+    }
 }
 
 component RoutingRuleActionPill inherits Rectangle {
@@ -944,6 +953,7 @@ export component PageRows inherits Rectangle {
     in property <bool> routing-list;
     in property <bool> rule-list;
     in property <bool> mobile-list;
+    in property <bool> mobile-traffic;
     in property <length> activity-end-clearance;
     in property <ChromeBox> activity-bottom-edge;
     in property <bool> blur-activity-edge;
@@ -1029,11 +1039,11 @@ export component PageRows inherits Rectangle {
     }
     row-layout := VerticalLayout {
         padding: root.measure-log-viewport ? root.log-padding : root.desktop-rules ? 13px : root.routing-list ? SharedDesign.sp-3 : 0px;
-        padding-top: root.desktop-rules ? 10px : self.padding;
-        padding-bottom: root.desktop-rules ? 1px : self.padding;
+        padding-top: root.desktop-rules ? 10px : root.mobile-traffic ? 9px : self.padding;
+        padding-bottom: root.desktop-rules || root.mobile-traffic ? 1px : self.padding;
         padding-left: root.measure-log-viewport && !root.mobile-list ? SharedDesign.sp-4 : self.padding;
         padding-right: self.padding-left;
-        spacing: root.desktop-rules ? 11px : SharedDesign.sp-2;
+        spacing: root.desktop-rules ? 11px : root.mobile-traffic ? 6px : SharedDesign.sp-2;
         @children
         if !root.measure-log-viewport && root.data.summary != "": Text {
             text: root.data.summary;
@@ -1066,7 +1076,7 @@ export component PageRows inherits Rectangle {
                     x: (parent.width - self.width) / 2;
                     text: root.data.empty;
                     color: root.ink.fg-dim;
-                    font-size: (empty-box.rule-hint ? 12px : 13px) * root.text-scale;
+                    font-size: (empty-box.rule-hint ? 12px : root.mobile-traffic ? 14px : 13px) * root.text-scale;
                     line-height-factor: empty-box.rule-hint ? 1.17 : 1;
                     horizontal-alignment: center;
                     wrap: word-wrap;
@@ -1309,15 +1319,18 @@ export component PageRows inherits Rectangle {
                             drag-end(x, y) => { row-container.end-reorder(x, y); }
                             drag-cancel => { root.drag-index = -1; }
                         }
-                        if root.rtl && row-container.can-edit && !row-container.edit-in-menu: Action {
-                            label: root.edit-label;
+                        if root.rtl && row-container.can-edit && !row-container.edit-in-menu: VerticalLayout {
                             horizontal-stretch: root.routing-list ? 0 : 1;
-                            preferred-width: self.label-preferred-width;
-                            elide: root.narrow;
-                            text-scale: root.routing-list ? root.text-scale : 1;
-                            accessible-label: root.row-switches ? root.edit-label + " " + row.title : root.edit-label;
-                            ink: root.ink;
-                            activated => { root.row-edit(row.id); }
+                            alignment: root.mobile-list && root.row-switches ? center : stretch;
+                            Action {
+                                label: root.edit-label;
+                                preferred-width: self.label-preferred-width;
+                                elide: root.narrow;
+                                text-scale: root.routing-list ? root.text-scale : 1;
+                                accessible-label: root.row-switches ? root.edit-label + " " + row.title : root.edit-label;
+                                ink: root.ink;
+                                activated => { root.row-edit(row.id); }
+                            }
                         }
                         if root.rtl && root.row-switches && row.id != "": PageRowSwitch {
                             ink: root.ink; rtl: root.rtl;
@@ -1358,6 +1371,7 @@ export component PageRows inherits Rectangle {
                         }
                         VerticalLayout {
                             horizontal-stretch: 1;
+                            alignment: root.mobile-list && root.row-switches ? center : stretch;
                             spacing: 2px;
                             if row-container.log-text.active: StyledText {
                                 text: row-container.log-text.text;
@@ -1467,15 +1481,18 @@ export component PageRows inherits Rectangle {
                             handle-escape: root.handle-row-escape;
                             escape-requested => { root.row-escape(); }
                         }
-                        if !root.rtl && row-container.can-edit && !row-container.edit-in-menu: Action {
-                            label: root.edit-label;
+                        if !root.rtl && row-container.can-edit && !row-container.edit-in-menu: VerticalLayout {
                             horizontal-stretch: root.routing-list ? 0 : 1;
-                            preferred-width: self.label-preferred-width;
-                            elide: root.narrow;
-                            text-scale: root.routing-list ? root.text-scale : 1;
-                            accessible-label: root.row-switches ? root.edit-label + " " + row.title : root.edit-label;
-                            ink: root.ink;
-                            activated => { root.row-edit(row.id); }
+                            alignment: root.mobile-list && root.row-switches ? center : stretch;
+                            Action {
+                                label: root.edit-label;
+                                preferred-width: self.label-preferred-width;
+                                elide: root.narrow;
+                                text-scale: root.routing-list ? root.text-scale : 1;
+                                accessible-label: root.row-switches ? root.edit-label + " " + row.title : root.edit-label;
+                                ink: root.ink;
+                                activated => { root.row-edit(row.id); }
+                            }
                         }
                         if !root.rtl && (row-container.can-duplicate || row-container.has-grip || row-container.edit-in-menu): RuleRowActions {
                             source: row-container.duplicate-source; duplicate-label: root.rule-duplicate-label;
@@ -1761,7 +1778,7 @@ export struct MobileNavigation {
     bounds: ChromeBox,
 }
 
-// Existing app-owned mobile chrome. UIKit submits no mounted navigation.
+// One app-owned row for phone tabs and the independent page action.
 export component ApplicationMobileNavigation inherits Rectangle {
     in property <MobileNavigation> navigation;
     in property <ApplicationPage> page;
@@ -1770,6 +1787,7 @@ export component ApplicationMobileNavigation inherits Rectangle {
     in property <Palette> ink;
     in property <string> launcher-label;
     in property <bool> launcher-enabled;
+    in property <bool> launcher-expanded;
     in property <bool> back;
     in property <bool> add;
     in property <bool> rtl;
@@ -1811,6 +1829,7 @@ export component ApplicationMobileNavigation inherits Rectangle {
         launcher: {
             label: root.launcher-label,
             enabled: root.launcher-enabled,
+            expanded: root.launcher-expanded,
             target: root.launcher-label != "" ? root.navigation.launcher : {},
             glyph: root.back ? (root.rtl ? @image-url("../design-system/mobile-glyphs/back-rtl.svg") :
                 @image-url("../design-system/mobile-glyphs/back.svg")) :
@@ -1826,8 +1845,9 @@ export component ApplicationMobileNavigation inherits Rectangle {
             { destination: MobileDestination.connections, label: root.labels.connections, target: root.bar.targets[3], selected: root.current == 3 },
             { destination: MobileDestination.settings, label: root.labels.settings, target: root.bar.targets[4], selected: root.current == 4 },
         ];
-        ink: { solid-face: root.ink.surface, rim: root.ink.line, icon: root.ink.fg-dim,
-            active-icon: root.ink.flow, marker: root.ink.flow-weak, action-icon: root.ink.fg };
+        ink: { solid-face: root.ink.material-card, rim: root.ink.desktop-card-edge, icon: root.ink.fg-faint,
+            active-icon: root.ink.flow-hi, marker: root.ink.fg.with-alpha(0.09), action-icon: root.ink.fg,
+            shadow: root.ink.bg == SharedDesign.dark.bg ? transparent : #141e2826 };
         select(destination) => {
             root.navigate(destination == MobileDestination.home ? ApplicationPage.home :
                 destination == MobileDestination.nodes ? ApplicationPage.nodes :
@@ -1837,7 +1857,7 @@ export component ApplicationMobileNavigation inherits Rectangle {
     }
 }
 
-// The Android host has already resolved the physical edge, cutouts and hinge.
+// The host has already resolved the physical edge, cutouts and hinge.
 // Keep the actions in the same continuous pane as their launcher.
 export component MobileActionPanel inherits FocusScope {
     in property <bool> native-sheet;
@@ -1846,6 +1866,7 @@ export component MobileActionPanel inherits FocusScope {
     in property <length> panel-width;
     in property <Palette> ink;
     in property <string> label;
+    in property <string> close-label;
     in property <bool> keyboard-dismiss;
     callback dismiss();
     focus-on-tab-navigation: false;
@@ -1853,12 +1874,18 @@ export component MobileActionPanel inherits FocusScope {
     animate opening { duration: 150ms; easing: ease-out; }
     init => {
         root.opening = 1;
-        if root.keyboard-dismiss { root.focus(); }
+        if root.keyboard-dismiss { first.focus(); }
     }
     key-pressed(event) => {
         if root.keyboard-dismiss && event.text == Key.Escape {
             root.dismiss();
             return accept;
+        }
+        if !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+            if last.has-focus && event.text == Key.Tab && !event.modifiers.shift { first.focus(); }
+            if first.has-focus && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) {
+                last.focus();
+            }
         }
         return reject;
     }
@@ -1868,6 +1895,16 @@ export component MobileActionPanel inherits FocusScope {
     private property <bool> on-left: root.anchor.x + root.anchor.w / 2 < root.area.x + root.area.w / 2;
     private property <length> gap: SharedDesign.sp-2;
     TouchArea { clicked => { root.dismiss(); } }
+    // While the panel owns accessibility, expose the launcher at its real hit box.
+    // Native sheets already provide their own close button in the header.
+    if !root.native-sheet && root.anchor.w > 0px && root.anchor.h > 0px: TouchArea {
+        x: root.anchor.x; y: root.anchor.y; width: root.anchor.w; height: root.anchor.h;
+        accessible-role: button;
+        accessible-label: root.close-label;
+        accessible-action-default => { root.dismiss(); }
+        clicked => { root.dismiss(); }
+    }
+    first := FocusScope { width: 0px; height: 0px; focus-on-click: false; }
     panel := SurfaceCard {
         accessible-role: groupbox;
         accessible-label: root.label;
@@ -1911,6 +1948,7 @@ export component MobileActionPanel inherits FocusScope {
             }
         }
     }
+    last := FocusScope { width: 0px; height: 0px; focus-on-click: false; }
 }
 
 export enum DnsWorkspace { rules, servers, groups }
@@ -1949,6 +1987,7 @@ export struct RoutingPages {
     dns-servers: PageData,
     dns-groups: PageData,
     networks: PageData,
+    resource-count: int,
     resources: RoutingResourcePage,
 }
 

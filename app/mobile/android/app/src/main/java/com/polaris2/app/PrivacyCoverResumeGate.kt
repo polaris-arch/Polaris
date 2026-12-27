@@ -9,15 +9,31 @@ internal class PrivacyCoverResumeGate {
 
     private var sequence = 0
     private var pending: Ticket? = null
+    private val pendingDraws = ArrayDeque<Runnable>()
 
     val legacySequence: Int get() = sequence
 
-    fun begin(): Ticket = Ticket(++sequence).also { pending = it }
+    fun begin(): Ticket {
+        finishPendingDraws()
+        return Ticket(++sequence).also { pending = it }
+    }
 
     fun invalidate() {
         sequence++
         pending = null
+        finishPendingDraws()
     }
 
     fun admits(ticket: Ticket): Boolean = pending === ticket
+
+    fun finishAfterFrame(frameReady: Boolean, drawingFinished: Runnable) {
+        if (pending == null || frameReady) drawingFinished.run()
+        else pendingDraws.addLast(drawingFinished)
+    }
+
+    // Every framework callback must finish, including when its surface goes away
+    // before the renderer can deliver that resume's first frame.
+    fun finishPendingDraws() {
+        while (pendingDraws.isNotEmpty()) pendingDraws.removeFirst().run()
+    }
 }

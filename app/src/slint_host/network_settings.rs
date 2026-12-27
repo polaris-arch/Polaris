@@ -1891,6 +1891,7 @@ pub(super) fn dns_protection_copy(lang: Lang) -> DnsProtectionModel {
         priority: dns("priority").into(),
         priority_steps: ModelRc::new(VecModel::from(Vec::from(priority_steps))),
         custom_title: custom_title.into(),
+        close_label: words(lang, &["common", "close"]).into(),
         custom_help: words(lang, &["rules", "priorityTip"]).into(),
         help_label: words(lang, &["common", "viewDetails"])
             .replace("{{title}}", title)

@@ -453,6 +453,7 @@ final class PolarisMetalContent: UIView {
         let frame: CGRect
         let content: CGRect
         let safeBottom: CGFloat
+        let compactDock: Bool
         let sideBar: Bool
         let blur: Bool
         let body: CGRect
@@ -494,6 +495,7 @@ final class PolarisMetalContent: UIView {
     var contentAdmission: (() -> Bool)?
     // In the page's coordinates. A system sheet already fits its own safe area.
     var pageContent: CGRect?
+    var compactDock = false
     var sheetCoversTabBar = false
     var tracksSheetPresses = false
     private var pressOrigin: CGPoint?
@@ -570,6 +572,11 @@ final class PolarisMetalContent: UIView {
     override var accessibilityElements: [Any]? {
         get { collectAccessibility() }
         set {}
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        guard canUseContent, !textInput.isEditing else { return false }
+        return polaris_ios_surface_hardware_key(attachment, epoch, 8)
     }
 
     private var canUseContent: Bool {
@@ -738,7 +745,9 @@ final class PolarisMetalContent: UIView {
         }
         let safeFrame = convert(window.safeAreaLayoutGuide.layoutFrame, from: window)
         return Geometry(window: ObjectIdentifier(window), frame: frame, content: content,
-                        safeBottom: max(0, frame.maxY - safeFrame.maxY), sideBar: sideBar,
+                        safeBottom: max(0, frame.maxY - safeFrame.maxY),
+                        compactDock: compactDock && pageContent != nil && frame.maxY >= safeFrame.maxY,
+                        sideBar: sideBar,
                         blur: !UIAccessibility.isReduceTransparencyEnabled, body: body, book: bookPanes,
                         networkCard: networkCard,
                         blocked: regions.map(\.frame), leftToRight: leftToRight, scale: scene.screen.scale,
@@ -761,19 +770,8 @@ final class PolarisMetalContent: UIView {
             previousFrame.maxX == nextFrame.maxX && previousFrame.maxY == nextFrame.maxY &&
             previousFrame.minY != nextFrame.minY
         // Keep the old drawable at its old position until the replacement uses the new origin.
-        let transactionLayer = shiftsTop ? renderView.layer as? CAMetalLayer : nil
-        let previousTransactionMode = transactionLayer?.presentsWithTransaction
-        if let transactionLayer {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            transactionLayer.presentsWithTransaction = true
-        }
-        defer {
-            if let transactionLayer, let previousTransactionMode {
-                CATransaction.commit()
-                transactionLayer.presentsWithTransaction = previousTransactionMode
-            }
-        }
+        let transaction = shiftsTop ? beginPresentation() : nil
+        defer { transaction?() }
         // Retire the previous drawable and pointer before publishing a new frame.
         renderView.frame = wanted.frame
         // WGPU takes the Metal layer's contents scale from this view's backing layer.
@@ -789,9 +787,9 @@ final class PolarisMetalContent: UIView {
             scale: Float(wanted.scale), text_scale: Float(wanted.textScale), body: logical(wanted.body),
             book_first: logical(wanted.book.first ?? .zero), book_second: logical(wanted.book.last ?? .zero),
             network_card: logical(wanted.networkCard),
-            scroll_top: wanted.sideBar ? Float(wanted.content.minY - wanted.frame.minY) : 0,
+            scroll_top: (wanted.sideBar || wanted.compactDock) ? Float(wanted.content.minY - wanted.frame.minY) : 0,
             scroll_bottom: Float(wanted.frame.maxY - wanted.content.maxY),
-            safe_bottom: Float(wanted.safeBottom), blur: wanted.blur,
+            safe_bottom: Float(wanted.safeBottom), compact_dock: wanted.compactDock, blur: wanted.blur,
             folded: wanted.folded, tabletop: wanted.tabletop, left_to_right: wanted.leftToRight)
         guard polaris_ios_surface_mount(attachment, epoch, viewport) else {
             NSLog("Polaris could not attach the Metal content surface")
@@ -800,7 +798,7 @@ final class PolarisMetalContent: UIView {
         }
         geometry = wanted
         geometryWindowFrame = nextFrame
-        if transactionLayer != nil {
+        if transaction != nil {
             updateKeyboardOcclusion()
             // Let the usual display-link tick handle readiness and UIKit callbacks.
             mountedFrameOutcome = polaris_ios_surface_frame(attachment, epoch)
@@ -828,6 +826,20 @@ final class PolarisMetalContent: UIView {
         onFailure?()
     }
 
+    // Keep the drawable and UIKit changes in one commit when revealing a new
+    // surface or moving its origin. Ordinary frames use async presentation.
+    private func beginPresentation() -> (() -> Void)? {
+        guard let layer = renderView.layer as? CAMetalLayer else { return nil }
+        let previous = layer.presentsWithTransaction
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.presentsWithTransaction = true
+        return {
+            CATransaction.commit()
+            layer.presentsWithTransaction = previous
+        }
+    }
+
     private func paint() {
         guard active, window?.windowScene?.activationState == .foregroundActive,
               shouldDrawContent?() != false else { return }
@@ -837,6 +849,8 @@ final class PolarisMetalContent: UIView {
         }
         guard window.windowScene?.activationState == .foregroundActive else { return }
         updateKeyboardOcclusion()
+        let transaction = !presented && mountedFrameOutcome == nil ? beginPresentation() : nil
+        defer { transaction?() }
         let outcome = mountedFrameOutcome ?? polaris_ios_surface_frame(attachment, epoch)
         mountedFrameOutcome = nil
         switch outcome {

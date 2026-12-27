@@ -1,3 +1,5 @@
+import { SurfaceCard } from "../design-system/surface-card.slint";
+import { Popovers } from "../design-system/popovers.slint";
 import { Action } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 
@@ -147,4 +149,97 @@ export component EditorDialogAction inherits Action {
     horizontal-stretch: root.mobile ? 1 : 0;
     preferred-width: self.label-preferred-width;
     filled: root.primary;
+}
+
+export component MobileInfo inherits Action {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> close-label;
+    in property <bool> blur-sheet;
+    in property <bool> rtl;
+    width: 44px;
+    height: self.width;
+    border-width: self.has-keyboard-focus ? 1px : 0px;
+    background: explanation.is-open ? root.ink.flow-weak : transparent;
+    accessible-label: root.title;
+    accessible-description: root.detail;
+    accessible-expanded: explanation.is-open;
+    activated => { self.focus(); explanation.show(); }
+    Image {
+        source: @image-url("../design-system/mobile-glyphs/about.svg");
+        width: 18px; height: self.width;
+        colorize: root.ink.fg-dim;
+        accessible-role: none;
+    }
+
+    // A covering system prompt owns focus until it closes.
+    private property <bool> covered: Popovers.covered;
+    changed covered => { if root.covered && explanation.is-open { explanation.close(); } }
+    public function dismiss() {
+        explanation.close();
+        root.focus();
+    }
+    explanation := PopupWindow {
+        x: Popovers.pane.x - root.absolute-position.x;
+        y: Popovers.pane.y - root.absolute-position.y;
+        width: Popovers.pane.w;
+        height: Popovers.pane.h;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: root.ink.sheet-scrim;
+            backdrop-blur: root.blur-sheet ? 6px : 0px;
+            TouchArea { clicked => { root.dismiss(); } }
+            SurfaceCard {
+                width: min(parent.width, 640px);
+                height: min(body.preferred-height, parent.height);
+                x: (parent.width - self.width) / 2;
+                y: parent.height - self.height;
+                home-card-style: mobile;
+                ink: root.ink;
+                accessible-role: groupbox;
+                accessible-label: root.title;
+                TouchArea {}
+                FocusScope {
+                    init => { self.focus(); }
+                    key-pressed(event) => {
+                        if event.text == Key.Escape { root.dismiss(); return accept; }
+                        return reject;
+                    }
+                    Flickable {
+                        content-width: self.width;
+                        content-height: body.preferred-height;
+                        interactive: self.content-height > self.height;
+                        body := VerticalLayout {
+                            width: parent.width;
+                            height: self.preferred-height;
+                            padding-bottom: SharedDesign.sp-4;
+                            spacing: SharedDesign.sp-3;
+                            EditorDialogHeader {
+                                ink: root.ink; rtl: root.rtl; mobile: true;
+                                style: EditorDialogHeaderStyle.mobile-menu;
+                                text-scale: root.text-scale;
+                                title: root.title;
+                                close-label: root.close-label;
+                                close-requested => { root.dismiss(); }
+                            }
+                            HorizontalLayout {
+                                padding-left: SharedDesign.sp-4;
+                                padding-right: SharedDesign.sp-4;
+                                Text {
+                                    text: root.detail;
+                                    color: root.ink.fg;
+                                    font-size: 14px * root.text-scale;
+                                    horizontal-alignment: root.rtl ? right : left;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                    accessible-label: self.text;
+                                }
+                            }
+                            @children
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

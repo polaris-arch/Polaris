@@ -6,6 +6,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PrivacyCoverResumeGateTest {
+    @Test fun firstFrameReleasesAllRedrawsOnceAndLaterRedrawsFinishImmediately() {
+        val gate = PrivacyCoverResumeGate()
+        val completed = mutableListOf<Int>()
+        gate.begin()
+        gate.finishAfterFrame(false) { completed.add(1) }
+        gate.finishAfterFrame(false) { completed.add(2) }
+        assertTrue(completed.isEmpty())
+        gate.finishPendingDraws()
+        gate.finishAfterFrame(true) { completed.add(3) }
+        assertEquals(listOf(1, 2, 3), completed)
+        gate.invalidate()
+        assertEquals(3, completed.size)
+    }
+
+    @Test fun canceledOrReplacedResumeCannotLeaveAndroidWaitingForAnOldSurface() {
+        val gate = PrivacyCoverResumeGate()
+        var finished = 0
+        gate.begin()
+        gate.finishAfterFrame(false) { finished++ }
+        gate.invalidate()
+        assertEquals(1, finished)
+        gate.finishAfterFrame(false) { finished++ }
+        assertEquals(2, finished)
+        gate.begin()
+        gate.finishAfterFrame(false) { finished++ }
+        gate.begin()
+        assertEquals(3, finished)
+        gate.finishAfterFrame(false) { finished++ }
+        gate.finishPendingDraws()
+        gate.finishPendingDraws()
+        assertEquals(4, finished)
+    }
+
     @Test fun currentResumeTicketKeepsTheLegacySequence() {
         val gate = PrivacyCoverResumeGate()
         assertEquals(0, gate.legacySequence)

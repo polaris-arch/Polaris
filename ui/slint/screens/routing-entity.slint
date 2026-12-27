@@ -253,7 +253,7 @@ component ApplicationEntry inherits Rectangle {
     border-radius: SharedDesign.r-md;
     border-width: 1px;
     border-color: root.ink.card-surface-edge;
-    background: root.list-mode ? root.ink.surface : root.ink.surface-2.with-alpha(0.46);
+    background: root.list-mode ? root.ink.surface : root.ink.surface-2.with-alpha(root.mobile ? 0.46 : 0.48);
 
     contents := VerticalLayout {
         height: self.preferred-height;
@@ -437,28 +437,29 @@ export component ApplicationEntries inherits VerticalLayout {
             root.reset-confirmation();
         }
     }
-    alignment: root.groups.length == 0 ? start : stretch;
-    spacing: SharedDesign.sp-3;
+    alignment: root.scroll-page || root.groups.length == 0 ? start : stretch;
+    spacing: root.mobile ? SharedDesign.sp-3 : 14px;
     if !root.mobile && root.catalog.summary-parts.length > 0: SurfaceCard {
         ink: root.ink;
         home-card-style: desktop;
-        height: summary-row.preferred-height;
+        height: max(40px, summary-row.preferred-height);
         summary-row := FlexboxLayout {
-            x: 0px; y: 0px;
+            x: 0px; y: (parent.height - self.height) / 2;
+            height: self.preferred-height;
             width: parent.width;
-            padding-left: SharedDesign.sp-3;
-            padding-right: SharedDesign.sp-3;
+            padding-left: 20px;
+            padding-right: 20px;
             padding-top: SharedDesign.sp-2;
             padding-bottom: SharedDesign.sp-2;
-            spacing-horizontal: SharedDesign.sp-4;
+            spacing-horizontal: 25px;
             spacing-vertical: 4px;
             cross-axis-alignment: center;
             flex-direction: root.rtl ? row-reverse : row;
             for piece[index] in root.catalog.summary-parts: Text {
                 text: piece;
                 color: index == 0 ? root.ink.fg : index == 3 ? root.ink.ok : index == 4 ? SharedDesign.destructive(root.ink).fg : root.ink.flow;
-                font-size: 13px * root.text-scale;
-                font-weight: 650;
+                font-size: 12.5px * root.text-scale;
+                font-weight: 560;
                 accessible-role: text;
                 accessible-label: self.text;
             }
@@ -483,6 +484,14 @@ export component ApplicationEntries inherits VerticalLayout {
         ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         accent: root.ink.fg-dim;
         message: root.catalog.off-note;
+        states [
+            desktop when !root.mobile: {
+                type-size: 11.5px * root.text-scale;
+                vertical-padding: 11px;
+                border-color: root.ink.hair;
+                background: root.ink.surface-2.with-alpha(0.5);
+            }
+        ]
     }
     if !root.mobile && root.catalog.master-enabled && root.smart-mode && root.catalog.process-notice != "": ActionNotice {
         ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
@@ -545,7 +554,7 @@ export component ApplicationEntries inherits VerticalLayout {
                 home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
                 border-radius: SharedDesign.r-md;
                 height: section.preferred-height;
-                opacity: root.inactive ? 0.55 : 1;
+                opacity: root.inactive ? (root.mobile ? 0.55 : 0.5) : 1;
 
                 section := VerticalLayout {
                     x: 0px; y: 0px;

@@ -168,10 +168,10 @@ test('the iOS product uses the UIKit entry and native VPN service', () => {
   assert.match(scene, /Self\.ready = sandbox\?\.withCString \{ polaris_ios_start\(\$0\) \} \?\? polaris_ios_start\(nil\)/);
   assert.match(scene, /QuickConnectRequest\.claim\(/);
   assert.match(scene, /QuickConnectRequest\.complete\(handled: handled\)/);
-  assert.match(scene, /activityTabs\.addTarget\(self, action: #selector\(selectActivity\)/);
-  assert.match(original('app/src/slint_ios/surface.rs'), /dashboard\.set_external_activity_tabs\(true\)/);
+  // UIKit selects the destination. The four activity sections live in its content.
+  assert.match(scene, /let index = route == 5 \? 3 : route/);
   assert.match(original('ui/slint/screens/dashboard.slint'),
-    /owns-activity-tabs: root\.viewport\.mobile && !root\.external-activity-tabs &&\s+\(root\.page == ApplicationPage\.connections \|\| root\.page == ApplicationPage\.logs\);/);
+    /if root\.mobile-activity-tabs && !root\.connection-details-open: MobileActivityTabs \{/);
   assert.match(scene, /func revealIfReady\([\s\S]+guard active, protectedDataAvailable, readyFrame/);
   assert.match(scene, /guard let self, active, protectedDataAvailable,\s+generation == receipt/);
 });

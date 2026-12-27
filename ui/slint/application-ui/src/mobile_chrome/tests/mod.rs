@@ -37,8 +37,20 @@ fn bottom_marker_and_all_glyphs_follow_actual_tap_box_measurements() {
 
 #[test]
 fn bottom_companion_reserves_the_trailing_slot_inside_the_lower_pane() {
-    let portrait = rect(8.0, 0.0, 396.0, 800.0);
-    let centered = rect(82.0, 748.0, 248.0, 52.0);
+    let (portrait, centered) = bottom_dock(rect(0.0, 62.0, 412.0, 738.0), true, 0.0);
+    assert_eq!(portrait, rect(8.0, 62.0, 396.0, 738.0));
+    assert_eq!(centered, rect(82.0, 748.0, 248.0, 52.0));
+    let targets = dock_targets(DockEdge::Bottom, centered, false);
+    assert_eq!(targets[0].unwrap().x, 90.0);
+    assert_eq!(targets[4].unwrap().right(), 322.0);
+    assert!(targets
+        .iter()
+        .flatten()
+        .all(|r| { r.y == 752.0 && r.height == NAVIGATION_TAP && r.width >= NAVIGATION_TAP }));
+    assert_eq!(
+        dock_targets(DockEdge::Bottom, centered, true)[0],
+        targets[4]
+    );
     for (rtl, button_x) in [(false, 338.0), (true, 22.0)] {
         let pair = companion_dock(DockEdge::Bottom, portrait, centered, rtl).unwrap();
         assert_eq!(pair, (centered, rect(button_x, 748.0, 52.0, 52.0)));

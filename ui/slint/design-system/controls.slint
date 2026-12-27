@@ -153,13 +153,18 @@ export component CheckBox inherits Rectangle {
     in property <string> text;
     in-out property <bool> checked;
     in property <bool> sliding;
+    in property <bool> settings-track;
+    in property <bool> routing-track;
     out property <bool> has-focus: keys.has-focus;
     callback toggled();
-    private property <length> mark-width: root.sliding ? 36px : 17px;
+    private property <bool> mobile-switch: root.sliding && Popovers.mobile;
+    private property <bool> large-track: root.mobile-switch && root.settings-track;
+    private property <bool> routing-target: root.mobile-switch && root.routing-track && !root.settings-track;
+    private property <length> mark-width: !root.sliding ? 17px : root.large-track ? 44px : root.mobile-switch ? 34px : 36px;
     private property <length> gap: root.text == "" ? 0px : 8px;
-    min-width: root.mark-width + root.gap;
-    preferred-width: root.min-width + label.preferred-width;
-    min-height: max(28px, label.preferred-height);
+    min-width: root.routing-target ? 48px : root.mark-width + root.gap;
+    preferred-width: root.routing-target ? root.min-width : root.min-width + label.preferred-width;
+    min-height: root.routing-target ? 48px : max(root.large-track ? 44px : 28px, label.preferred-height);
     horizontal-stretch: root.text == "" ? 0 : 1;
     vertical-stretch: 0;
     forward-focus: keys;
@@ -178,12 +183,14 @@ export component CheckBox inherits Rectangle {
     }
     track := Rectangle {
         width: root.mark-width;
-        height: root.sliding ? 20px : 17px;
-        x: root.rtl ? root.width - self.width : 0px;
-        border-radius: root.sliding ? 10px : 4px;
+        height: !root.sliding ? 17px : root.large-track ? 26px : 20px;
+        x: root.routing-target ? (root.width - self.width) / 2 : root.rtl ? root.width - self.width : 0px;
+        border-radius: root.sliding ? self.height / 2 : 4px;
         border-width: 1px;
-        border-color: root.checked || (tap.has-hover && root.enabled) ? root.ink.flow : root.ink.control-edge;
-        background: root.checked ? root.ink.flow : root.sliding ? root.ink.surface-3 : root.ink.material-field;
+        border-color: root.mobile-switch ? root.ink.line :
+            root.checked || (tap.has-hover && root.enabled) ? root.ink.flow : root.ink.control-edge;
+        background: root.checked ? root.ink.flow : root.large-track ? root.ink.surface-2 :
+            root.sliding ? root.ink.surface-3 : root.ink.material-field;
         opacity: root.enabled ? 1 : 0.56;
         if keys.has-focus: Rectangle {
             x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
@@ -191,12 +198,14 @@ export component CheckBox inherits Rectangle {
             border-width: 1.5px; border-color: root.ink.flow;
         }
         if root.sliding: Rectangle {
-            width: 16px;
+            width: root.large-track ? 18px : root.mobile-switch ? 14px : 16px;
             height: self.width;
-            border-radius: 8px;
-            x: root.checked != root.rtl ? parent.width - self.width - 2px : 2px;
-            background: root.checked ? root.ink.on-flow : root.ink.fg-dim;
-            drop-shadow-offset-y: 1px; drop-shadow-blur: 2px; drop-shadow-color: #0003;
+            border-radius: self.width / 2;
+            private property <length> inset: (parent.height - self.height) / 2;
+            x: root.checked != root.rtl ? parent.width - self.width - self.inset : self.inset;
+            background: root.mobile-switch ? root.ink.bg : root.checked ? root.ink.on-flow : root.ink.fg-dim;
+            drop-shadow-offset-y: 1px; drop-shadow-blur: 2px;
+            drop-shadow-color: root.mobile-switch ? transparent : #0003;
             animate x { duration: 160ms; easing: ease; }
         }
         if !root.sliding && root.checked: Path {

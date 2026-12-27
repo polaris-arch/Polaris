@@ -188,6 +188,7 @@ struct Viewport {
     scroll_top: f32,
     scroll_bottom: f32,
     safe_bottom: f32,
+    compact_dock: bool,
     blur: bool,
     folded: bool,
     tabletop: bool,
@@ -195,6 +196,26 @@ struct Viewport {
 }
 
 impl Viewport {
+    fn fades(self) -> [Option<Rect>; 2] {
+        let edge = |inset: f32, depth: f32, bottom: bool| {
+            let height = depth.min(self.height);
+            (inset > 0.0).then_some(Rect {
+                x: 0.0,
+                y: if bottom { self.height - height } else { 0.0 },
+                width: self.width,
+                height,
+            })
+        };
+        [
+            edge(self.scroll_top, 36.0 + 1.5 * self.scroll_top, false),
+            edge(
+                self.scroll_bottom,
+                (self.scroll_bottom + 12.0).max(28.0),
+                true,
+            ),
+        ]
+    }
+
     fn application(self) -> ApplicationViewport {
         let left = self.body.x;
         let right = (self.width - self.body.x - self.body.width).max(0.0);
@@ -471,16 +492,8 @@ extern "C" fn polaris_ios_page_menu_available(id: u64) -> bool {
 }
 
 #[no_mangle]
-extern "C" fn polaris_ios_surface_set_page_menu(
-    id: u64,
-    anchor: UIKitRect,
-    floating: bool,
-    overlap: f32,
-) -> bool {
-    with_surface(id, |surface| {
-        surface.set_page_menu(anchor, floating, overlap)
-    })
-    .unwrap_or(false)
+extern "C" fn polaris_ios_surface_set_page_menu(id: u64, anchor: UIKitRect) -> bool {
+    with_surface(id, |surface| surface.set_page_menu(anchor)).unwrap_or(false)
 }
 
 #[no_mangle]
@@ -605,21 +618,6 @@ struct PolarisSlintAppearance {
 #[no_mangle]
 extern "C" fn polaris_ios_surface_appearance(id: u64) -> PolarisSlintAppearance {
     with_surface(id, Surface::appearance).unwrap_or_default()
-}
-
-#[no_mangle]
-extern "C" fn polaris_ios_tab_label(
-    id: u64,
-    index: usize,
-    context: usize,
-    receive: extern "C" fn(usize, *const c_char),
-) {
-    if let Some(label) = tab_page(index)
-        .and_then(|page| with_surface(id, |surface| surface.label(page)))
-        .and_then(|label| CString::new(label.as_str()).ok())
-    {
-        receive(context, label.as_ptr());
-    }
 }
 
 // UIKit deliberately drives these callbacks. The old AppRuntime and job

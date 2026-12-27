@@ -1,5 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Action, ChromeBox, PageStatus, RoutingResourcePage, RoutingResourceRow } from "application-pages.slint";
+import { MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Popovers } from "../design-system/popovers.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
@@ -12,6 +13,58 @@ component ResourceText inherits Text {
     min-width: 0px;
     accessible-role: text;
     accessible-label: root.text;
+}
+
+export component ResourceQuickAction inherits Rectangle {
+    in property <Palette> ink;
+    in property <float> text-scale;
+    in property <string> label;
+    in property <string> action-label: root.label;
+    in property <bool> enabled;
+    in property <image> icon;
+    in property <bool> rtl;
+    in property <bool> destructive;
+    callback activated();
+    private property <length> icon-gap: root.width < 96px * root.text-scale ? 4px : 8px;
+    private property <length> label-space: root.width - 24px - root.icon-gap;
+    private property <bool> stacked: root.label-space < 60px * root.text-scale ||
+        caption.preferred-width > 2 * root.label-space;
+    private property <color> foreground: !root.enabled ? root.ink.fg-faint :
+        root.destructive ? SharedDesign.destructive(root.ink).fg : root.ink.fg;
+    min-height: max(44px, caption.preferred-height + (root.stacked ? 28px : 8px));
+    preferred-height: self.min-height;
+    Action {
+        width: parent.width;
+        height: parent.height;
+        ink: root.ink;
+        enabled: root.enabled;
+        accessible-label: root.action-label;
+        activated => { root.activated(); }
+    }
+    FlexboxLayout {
+        flex-direction: root.stacked ? column : root.rtl ? row-reverse : row;
+        flex-wrap: no-wrap;
+        alignment: center;
+        cross-axis-alignment: center;
+        spacing: root.stacked ? 4px : root.icon-gap;
+        Image {
+            width: 16px;
+            height: self.width;
+            source: root.icon;
+            colorize: root.foreground;
+            accessible-role: none;
+        }
+        caption := Text {
+            width: min(self.preferred-width, max(0px, root.stacked ? root.width - 8px : root.label-space));
+            text: root.label;
+            horizontal-alignment: center;
+            color: root.foreground;
+            font-size: 12px * root.text-scale;
+            font-weight: 560;
+            wrap: word-wrap;
+            accessible-role: none;
+        }
+    }
 }
 
 component ResourceReferences inherits Rectangle {
@@ -135,6 +188,9 @@ export component RuleResourceList inherits Rectangle {
     in property <bool> mobile;
     in property <float> text-scale: 1;
     in property <length> end-clearance;
+    in property <length> page-remaining;
+    in property <ChromeBox> bottom-edge;
+    in property <bool> blur-edge;
     in property <[string]> columns;
     in property <string> loading;
     in property <string> load-error;
@@ -185,6 +241,10 @@ export component RuleResourceList inherits Rectangle {
     }
     list := ListView {
         visible: root.populated;
+        // The workspace reserves the lower inset outside this slot. Paint into it
+        // and keep the same inset on the final delegate so it can scroll clear.
+        y: 0px;
+        height: root.height + (root.mobile ? root.end-clearance : 0px);
         horizontal-scrollbar-policy: always-off;
         accessible-role: AccessibleRole.list;
 
@@ -434,5 +494,15 @@ export component RuleResourceList inherits Rectangle {
                 }
             }
         }
+    }
+    if root.populated && root.mobile && root.end-clearance > 0px: MobileScrollEdges {
+        y: list.y;
+        height: list.height;
+        bottom-edge: root.bottom-edge;
+        // In a short pane the outer scroller already supplies part of the fade.
+        remaining: min(list.content-height - list.height + list.content-y,
+            root.bottom-edge.h - root.page-remaining);
+        blur: root.blur-edge;
+        ink: root.ink.bg;
     }
 }

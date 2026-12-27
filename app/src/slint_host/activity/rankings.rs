@@ -19,6 +19,12 @@ pub(super) fn data(
 ) -> ActivityRankings {
     let copy = |key| words(lang, "connections", key);
     let mobile_copy = &locale_catalog(lang)["mobileConnections"];
+    let overview = |key: &str| mobile_copy["overview"][key].as_str().unwrap_or_default();
+    let hosts_title = if mobile {
+        overview("hostsTitle")
+    } else {
+        copy("topHostsTitle")
+    };
     let (status, empty) = activity.status_copy(lang);
     let aggregate = match activity {
         ActivityRead::Ready(aggregate) => aggregate,
@@ -61,18 +67,18 @@ pub(super) fn data(
             copy("topologyTab")
         }
         .into(),
-        hosts_title: if mobile {
-            mobile_copy["overview"]["hostsTitle"]
-                .as_str()
-                .unwrap_or_default()
+        hosts_title: hosts_title.into(),
+        unit_note: if mobile { overview("unitNote") } else { "" }.into(),
+        unit_note_label: if mobile {
+            words(lang, "common", "viewDetails")
+                .replace("{{title}}", hosts_title)
+                .into()
         } else {
-            copy("topHostsTitle")
-        }
-        .into(),
+            Default::default()
+        },
+        close_label: words(lang, "common", "close").into(),
         outbounds_title: if mobile {
-            mobile_copy["overview"]["outboundsTitle"]
-                .as_str()
-                .unwrap_or_default()
+            overview("outboundsTitle")
         } else {
             copy("topOutboundsTitle")
         }

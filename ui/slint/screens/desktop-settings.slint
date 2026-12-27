@@ -187,6 +187,7 @@ export component DesktopSettingsHeading inherits VerticalLayout {
 export component DesktopSettingHelp inherits Action {
     in property <string> setting-label;
     in property <string> detail;
+    in property <bool> mobile;
     in property <bool> expanded;
     callback toggled();
     callback dismissed();
@@ -207,7 +208,7 @@ export component DesktopSettingHelp inherits Action {
 
     Image {
         source: @image-url("../design-system/mobile-glyphs/about.svg");
-        width: 14px * root.text-scale;
+        width: (root.mobile ? 18px : 14px) * root.text-scale;
         height: self.width;
         colorize: root.ink.fg-dim;
     }
@@ -234,6 +235,7 @@ export component DesktopSettingHelp inherits Action {
 export component DesktopSettingTitle inherits VerticalLayout {
     in property <string> label;
     in property <string> detail;
+    in property <bool> mobile;
     in property <Palette> ink;
     in property <bool> rtl;
     in property <float> text-scale: 1;
@@ -254,6 +256,7 @@ export component DesktopSettingTitle inherits VerticalLayout {
             spacing: 2px;
             if root.rtl && root.detail != "": DesktopSettingHelp {
                 setting-label: root.label; detail: root.detail; ink: root.ink; text-scale: root.text-scale;
+                mobile: root.mobile;
                 expanded: root.help-open;
                 toggled => { root.help-open = !root.help-open; }
                 dismissed => { root.help-open = false; }
@@ -263,14 +266,15 @@ export component DesktopSettingTitle inherits VerticalLayout {
                 min-width: 0px;
                 horizontal-stretch: 1;
                 color: root.ink.fg;
-                font-size: 13px * root.text-scale;
-                font-weight: 600;
+                font-size: (root.mobile ? 14px : 13px) * root.text-scale;
+                font-weight: root.mobile ? 500 : 600;
                 horizontal-alignment: root.rtl ? right : left;
                 vertical-alignment: center;
                 wrap: word-wrap;
             }
             if !root.rtl && root.detail != "": DesktopSettingHelp {
                 setting-label: root.label; detail: root.detail; ink: root.ink; text-scale: root.text-scale;
+                mobile: root.mobile;
                 expanded: root.help-open;
                 toggled => { root.help-open = !root.help-open; }
                 dismissed => { root.help-open = false; }

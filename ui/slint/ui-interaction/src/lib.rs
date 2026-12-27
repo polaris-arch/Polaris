@@ -5465,6 +5465,7 @@ mod checks {
 
     #[test]
     fn mobile_home_breakdown_keeps_keyboard_focus_when_the_opening_lane_resizes() {
+        use i_slint_backend_testing::AccessibleRole;
         use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
         use slint::Model;
 
@@ -5497,6 +5498,7 @@ mod checks {
             analysis: HomeAnalysisCopy {
                 close: "Close".into(),
                 search_hosts: "Search hosts".into(),
+                close_search: "Close search".into(),
                 hosts_more: "View All (6)".into(),
                 ..Default::default()
             },
@@ -5516,6 +5518,17 @@ mod checks {
             ..Default::default()
         });
 
+        let host_field = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::TextInput)
+                .match_accessible_label("Search hosts")
+                .find_first()
+        };
+        labeled(&app, "Search hosts").invoke_accessible_default_action();
+        assert!(host_field().is_some());
+        labeled(&app, "Close search").invoke_accessible_default_action();
+        assert!(host_field().is_none());
+
         let open = labeled(&app, "View All (6)");
         assert!(open.absolute_position().x >= 370.0);
         open.invoke_accessible_default_action();
@@ -5529,7 +5542,9 @@ mod checks {
             app.window()
                 .dispatch_event(WindowEvent::KeyReleased { text });
         };
-        labeled(&app, "Search hosts").mock_single_click(PointerEventButton::Left);
+        host_field()
+            .expect("ranking search field")
+            .mock_single_click(PointerEventButton::Left);
         type_key("a".into());
         assert_eq!(app.get_home_host_query(), "a");
 
@@ -5542,7 +5557,7 @@ mod checks {
                 .height,
             240.0,
         );
-        let search = labeled(&app, "Search hosts");
+        let search = host_field().expect("ranking search survives keyboard resize");
         assert!(search.absolute_position().x >= 370.0);
         type_key("b".into());
         assert_eq!(app.get_home_host_query(), "ab");
@@ -5557,7 +5572,8 @@ mod checks {
         // Closing the search dismisses the IME and restores the available height.
         resize_lanes(440.0);
         labeled(&app, "View All (6)").invoke_accessible_default_action();
-        labeled(&app, "Search hosts");
+        labeled(&app, "Close");
+        assert!(host_field().is_some());
         binding::set_mobile_home_layout(
             &app,
             MobileHomeGeometry::Continuous(pane(14.0, 440.0)),
@@ -5567,8 +5583,13 @@ mod checks {
         .unwrap();
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         assert!(ElementQuery::from_root(&app)
-            .match_accessible_label("Search hosts")
+            .match_accessible_label("Close")
             .find_first()
             .is_none());
+        // The ranking closed, but the same filter remains editable on the card.
+        assert_eq!(app.get_home_host_query(), "ab");
+        assert!(app.invoke_application_back());
+        assert!(app.get_home_host_query().is_empty());
+        assert!(host_field().is_none());
     }
 }

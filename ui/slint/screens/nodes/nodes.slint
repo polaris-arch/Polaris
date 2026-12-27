@@ -1311,9 +1311,9 @@ component NodeToolCaption inherits FlexboxLayout {
     in property <bool> enabled: true;
     in property <bool> highlighted;
     in property <float> text-scale;
-    padding-left: 6px;
-    padding-right: 6px;
-    spacing: root.menu-item ? 8px : 6px;
+    padding-left: Popovers.mobile ? 3px : 6px;
+    padding-right: self.padding-left;
+    spacing: root.menu-item ? 8px : Popovers.mobile ? 4px : 6px;
     flex-direction: root.rtl ? row-reverse : row;
     flex-wrap: no-wrap;
     alignment: root.menu-item ? start : center;
@@ -1781,7 +1781,7 @@ export component NodesPane inherits Rectangle {
                         label: scope.label + (scope.count == "" ? "" : (root.mobile ? "  " : " · ") + scope.count)
                             + (scope.failure == "" ? "" : " · " + scope.failure);
                         primary: scope.id == root.active-scope;
-                        accessible-label: scope.label + (scope.failure == "" ? "" : " · " + scope.failure);
+                        accessible-label: self.label;
                         border-color: self.has-keyboard-focus ? root.colors.flow : root.colors.warn;
                         border-width: self.has-keyboard-focus || scope.failure != "" ? 1px : 0px;
                         keyboard-focus-changed(focused) => { tabs.track-focus(index, focused); }

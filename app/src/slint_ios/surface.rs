@@ -12,6 +12,7 @@ use i_slint_core::{
     InternalToken,
 };
 use i_slint_renderer_skia::{SkiaRenderer, SkiaSharedContext};
+use polaris_application_ui::mobile_chrome::{bottom_dock, ChromeBacking, DockEdge};
 use polaris_slint_desktop_surface::{
     pages, ApplicationPage, ChromeBox, Dashboard, MobileNavigation, NodeEditorAction,
 };
@@ -185,7 +186,6 @@ impl EventLoopProxy for MainQueue {
 pub(super) struct Surface {
     _binding: crate::slint_host::ApplicationBinding,
     mobile_settings: MobileSettings,
-    home_tab_error: Cell<bool>,
     dashboard: Dashboard,
     adapter: Rc<Adapter>,
     epoch: RefCell<ViewportEpoch>,
@@ -246,7 +246,7 @@ impl Surface {
         NEXT_ADAPTER.with(|slot| slot.borrow_mut().take());
         let dashboard = dashboard?;
         dashboard.set_external_navigation(true);
-        dashboard.set_external_activity_tabs(true);
+        dashboard.set_routing_editor_covers_tabs(true);
         dashboard.set_language(i32::from(super::polaris_ios_language()));
         dashboard.set_privacy_covered(true);
         let binding = bind(&dashboard).map_err(PlatformError::from)?;
@@ -257,7 +257,6 @@ impl Surface {
         Ok(Self {
             _binding: binding,
             mobile_settings,
-            home_tab_error: Cell::new(false),
             dashboard,
             adapter,
             epoch: RefCell::new(ViewportEpoch::default()),
@@ -267,7 +266,11 @@ impl Surface {
         })
     }
 
-    pub(super) fn mount(&self, epoch: u64, viewport: super::Viewport) -> Result<(), PlatformError> {
+    pub(super) fn mount(
+        &self,
+        epoch: u64,
+        mut viewport: super::Viewport,
+    ) -> Result<(), PlatformError> {
         let super::Viewport {
             width,
             height,
@@ -312,39 +315,52 @@ impl Surface {
                 .dispatch_event_with_result(WindowEvent::Resized {
                     size: LogicalSize::new(width, height),
                 })?;
+            if viewport.compact_dock {
+                // Use the same unobscured portrait row as Android. Leave iOS hit
+                // testing on the entire safe pane, including the dock itself.
+                let (bounds, dock) = bottom_dock(viewport.body.area(), true, 0.0);
+                viewport.body.height -= dock.height;
+                viewport.scroll_bottom += dock.height;
+                let backing = if viewport.blur {
+                    ChromeBacking::RealBackdrop
+                } else {
+                    ChromeBacking::SolidCurrentToken
+                };
+                pages::set_mobile_navigation(
+                    &self.dashboard,
+                    DockEdge::Bottom,
+                    bounds,
+                    dock,
+                    !viewport.left_to_right,
+                    backing,
+                    viewport.fades(),
+                )
+                .map_err(|_| PlatformError::from("invalid iOS bottom dock"))?;
+            } else {
+                let [top_fade, bottom_fade] = viewport.fades().map(|fade| {
+                    fade.map(|r| ChromeBox {
+                        x: r.x,
+                        y: r.y,
+                        w: r.width,
+                        h: r.height,
+                    })
+                    .unwrap_or_default()
+                });
+                self.dashboard.set_mobile_navigation(MobileNavigation {
+                    top_fade,
+                    bottom_fade,
+                    backdrop: viewport.blur,
+                    // A modal covers the tab bar, but keeps the home indicator clear.
+                    bounds: ChromeBox {
+                        x: 0.0,
+                        y: 0.0,
+                        w: width,
+                        h: (height - viewport.safe_bottom).max(0.0),
+                    },
+                    ..Default::default()
+                });
+            }
             self.dashboard.set_viewport(viewport.application());
-            // UIKit draws the tabs. Only the scroll edges are drawn by Slint.
-            // The side rail leaves a longer feather at the top. The bottom
-            // inset includes the home indicator or the full tab bar.
-            let edge = |inset: f32, depth: f32, bottom: bool| {
-                if inset <= 0.0 {
-                    return ChromeBox::default();
-                }
-                let h = depth.min(height);
-                ChromeBox {
-                    x: 0.0,
-                    y: if bottom { height - h } else { 0.0 },
-                    w: width,
-                    h,
-                }
-            };
-            self.dashboard.set_mobile_navigation(MobileNavigation {
-                top_fade: edge(viewport.scroll_top, 36.0 + 1.5 * viewport.scroll_top, false),
-                bottom_fade: edge(
-                    viewport.scroll_bottom,
-                    (viewport.scroll_bottom + 12.0).max(28.0),
-                    true,
-                ),
-                backdrop: viewport.blur,
-                // A modal covers the tab bar, but keeps the home indicator clear.
-                bounds: ChromeBox {
-                    x: 0.0,
-                    y: 0.0,
-                    w: width,
-                    h: (height - viewport.safe_bottom).max(0.0),
-                },
-                ..Default::default()
-            });
             let card = viewport.network_card;
             self.dashboard.set_network_card_pane(ChromeBox {
                 x: card.x,
@@ -711,7 +727,9 @@ impl Surface {
             Some("polaris.node-editor")
         } else if self.dashboard.get_quick_actions_open() {
             Some("polaris.page-tools")
-        } else if self.dashboard.get_network_scene_card_open() {
+        } else if self.dashboard.get_page() == ApplicationPage::Routing
+            && self.dashboard.get_routing_form_open()
+        {
             Some("polaris.routing-entity")
         } else {
             None
@@ -720,10 +738,12 @@ impl Surface {
         let book = [viewport.book_first, viewport.book_second];
         let mut body = viewport.body;
         // Match the sheet's hit area when it covers the native bottom tabs.
-        if scope == Some("polaris.node-editor") && !viewport.folded {
+        if viewport.compact_dock || (scope == Some("polaris.node-editor") && !viewport.folded) {
             body.height = viewport.height - viewport.safe_bottom - body.y;
         }
-        let panes = if scope == Some("polaris.routing-entity") {
+        let panes = if scope == Some("polaris.routing-entity")
+            && self.dashboard.get_network_scene_card_open()
+        {
             std::slice::from_ref(&viewport.network_card)
         } else if scope.is_none()
             && self.dashboard.get_page() == ApplicationPage::Home
@@ -798,11 +818,7 @@ impl Surface {
     }
 
     pub(super) fn destination_allowed(&self) -> bool {
-        let ui = &self.dashboard;
-        // UIKit asks before it changes tabs. Keep routing forms on their
-        // own page until the editor's close or discard action completes.
-        ui.get_mobile_tab_allowed()
-            && (ui.get_page() != ApplicationPage::Routing || !ui.get_routing_form_open())
+        self.dashboard.get_mobile_tab_allowed()
     }
 
     pub(super) fn navigate(&self, page: ApplicationPage) {
@@ -825,8 +841,9 @@ impl Surface {
 
     pub(super) fn set_home_tab_error(&self, ui: &Dashboard, error: bool) {
         if std::ptr::eq(ui.window(), self.dashboard.window())
-            && self.home_tab_error.replace(error) != error
+            && ui.get_mobile_home_tab_fault() != error
         {
+            ui.set_mobile_home_tab_fault(error);
             self.adapter.redraw.set(true);
         }
     }
@@ -837,7 +854,10 @@ impl Surface {
         }
         match self.dashboard.get_home().phase {
             3 => 1,
-            0 | 1 if self.home_tab_error.get() && self.selected_page() != ApplicationPage::Home => {
+            0 | 1
+                if self.dashboard.get_mobile_home_tab_fault()
+                    && self.selected_page() != ApplicationPage::Home =>
+            {
                 2
             }
             _ => 0,
@@ -902,12 +922,10 @@ impl Surface {
             && self.dashboard.invoke_toggle_page_tools(system_sheet)
     }
 
-    pub(super) fn set_page_menu(&self, anchor: UIKitRect, floating: bool, overlap: f32) -> bool {
+    pub(super) fn set_page_menu(&self, anchor: UIKitRect) -> bool {
         let ui = &self.dashboard;
-        let visible = anchor.width > 0.0
-            && anchor.height > 0.0
-            && (!floating || ui.get_floating_page_menu_allowed());
         let mut navigation = ui.get_mobile_navigation();
+        let visible = !navigation.mounted && anchor.width > 0.0 && anchor.height > 0.0;
         let launcher = if visible {
             ChromeBox {
                 x: anchor.x,
@@ -918,13 +936,9 @@ impl Surface {
         } else {
             ChromeBox::default()
         };
-        if navigation.launcher != launcher {
+        if !navigation.mounted && navigation.launcher != launcher {
             navigation.launcher = launcher;
             ui.set_mobile_navigation(navigation);
-        }
-        let clearance = if visible && floating { overlap } else { 0.0 };
-        if ui.get_external_page_menu_clearance() != clearance {
-            ui.set_external_page_menu_clearance(clearance);
         }
         let home = visible && ui.get_page() == ApplicationPage::Home;
         let routing = visible && ui.get_page() == ApplicationPage::Routing;
@@ -1057,10 +1071,6 @@ impl Surface {
             self.set_settings_back(false);
         }
         self.dashboard.invoke_application_back()
-    }
-
-    pub(super) fn label(&self, page: ApplicationPage) -> slint::SharedString {
-        self.dashboard.invoke_page_label(page)
     }
 
     pub(super) fn discard_mobile_credential(&self) {

@@ -37,6 +37,7 @@ export struct Palette {
     action-pressed: color,
     panel: color,
     panel-edge: color,
+    sheet-scrim: color,
 }
 export global SharedDesign {
     public pure function destructive(ink: Palette) -> Palette {
@@ -49,7 +50,7 @@ export global SharedDesign {
 
     out property <string> display-font: "Space Grotesk";
     out property <Palette> light: {
-        bg: #f2f5f9, surface: #fcfdff, surface-2: #e7ecf2,
+        bg: #f2f5f9, surface: #fcfdff, surface-2: #e7ecf2, sheet-scrim: #0b162433,
         line: #c7d0da, fg: #18212b, fg-dim: #3d4854,
         flow: #0062b2, flow-weak: #e2efff, ok: #006030,
         warn: #6c4700, warn-weak: #fceedb, dn: #00646a,
@@ -63,7 +64,7 @@ export global SharedDesign {
         panel-edge: #96a6b8,
     };
     out property <Palette> dark: {
-        bg: #0a1017, surface: #131a22, surface-2: #1d252d,
+        bg: #0a1017, surface: #131a22, surface-2: #1d252d, sheet-scrim: #05091147,
         line: #38414b, fg: #eef1f5, fg-dim: #c4cbd4,
         flow: #7ebbff, flow-weak: #172c42, ok: #90dca6,
         warn: #f0bd76, warn-weak: #35250c, dn: #65d2da,

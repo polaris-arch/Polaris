@@ -1,3 +1,4 @@
+import { MobileInfo } from "editor-dialog.slint";
 import { TextEdit } from "std-widgets.slint";
 import { FormField } from "../design-system/controls.slint";
 import { Action, NoticeAction, SavedChoice, SavedSwitch } from "application-pages.slint";
@@ -105,6 +106,7 @@ export struct DnsProtectionModel {
     priority-steps: [string],
     custom-title: string,
     custom-help: string,
+    close-label: string,
     help-label: string,
     help-intro: string,
     help-rules: [string],
@@ -629,6 +631,7 @@ component NetworkSettingControl inherits VerticalLayout {
                     alignment: root.rtl ? start : end;
                     SavedSwitch {
                         ink: root.ink; rtl: root.rtl;
+                        settings-track: true;
                         min-height: root.mobile ? 44px : 28px;
                         saved: root.data.checked;
                         accessible-label: root.data.title;
@@ -686,6 +689,7 @@ component NetworkSettingControl inherits VerticalLayout {
                     alignment: root.rtl ? start : end;
                     SavedSwitch {
                         ink: root.ink; rtl: root.rtl;
+                        settings-track: true;
                         saved: root.data.checked;
                         accessible-label: root.data.title + " · " + root.data.value;
                         enabled: root.data.selection-enabled && !root.busy;
@@ -997,6 +1001,7 @@ export component NetworkSettingsPane inherits VerticalLayout {
 
 export component DnsProtectionCard inherits VerticalLayout {
     in property <DnsProtectionModel> data;
+    in property <bool> blur-sheet;
     in property <Palette> ink;
     in property <bool> rtl;
     in property <float> text-scale: 1;
@@ -1073,9 +1078,38 @@ export component DnsProtectionCard inherits VerticalLayout {
                         text-scale: root.text-scale;
                         accessible-role: none;
                     }
-                    RegionHelp {
+                    if root.mobile: info := MobileInfo {
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        title: root.data.title; detail: root.data.help-intro;
+                        accessible-label: root.data.help-label;
+                        close-label: root.data.close-label;
+                        blur-sheet: root.blur-sheet;
+                        VerticalLayout {
+                            padding-left: SharedDesign.sp-4;
+                            padding-right: SharedDesign.sp-4;
+                            spacing: SharedDesign.sp-2;
+                            for rule in root.data.help-rules: SettingCopy {
+                                text: rule;
+                                palette: root.ink;
+                                rtl: root.rtl;
+                                text-scale: root.text-scale;
+                            }
+                            if root.can-open-settings: HorizontalLayout {
+                                alignment: root.rtl ? end : start;
+                                Action {
+                                    label: root.data.settings-link;
+                                    preferred-width: self.label-preferred-width;
+                                    ink: root.ink;
+                                    elide: true;
+                                    text-scale: root.text-scale;
+                                    activated => { info.dismiss(); root.open-settings(); }
+                                }
+                            }
+                        }
+                    }
+                    if !root.mobile: RegionHelp {
                         ink: root.ink;
-                        height: max(root.mobile ? 44px : 24px, 22px * root.text-scale);
+                        height: max(24px, 22px * root.text-scale);
                         text-scale: root.text-scale;
                         accessible-label: root.data.help-label;
                         accessible-expandable: true;
@@ -1086,28 +1120,17 @@ export component DnsProtectionCard inherits VerticalLayout {
                     }
                 }
             }
-            if root.help-open: SettingCopy {
+            if !root.mobile && root.help-open: SettingCopy {
                 text: root.data.help-intro;
                 palette: root.ink;
                 rtl: root.rtl;
                 text-scale: root.text-scale;
             }
-            for rule in root.help-open ? root.data.help-rules : []: SettingCopy {
+            for rule in !root.mobile && root.help-open ? root.data.help-rules : []: SettingCopy {
                 text: rule;
                 palette: root.ink;
                 rtl: root.rtl;
                 text-scale: root.text-scale;
-            }
-            if root.help-open && root.mobile && root.can-open-settings: HorizontalLayout {
-                alignment: root.rtl ? end : start;
-                Action {
-                    label: root.data.settings-link;
-                    preferred-width: self.label-preferred-width;
-                    ink: root.ink;
-                    elide: true;
-                    text-scale: root.text-scale;
-                    activated => { root.open-settings(); }
-                }
             }
         }
     }

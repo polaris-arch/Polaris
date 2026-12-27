@@ -31,8 +31,8 @@ use jni::{
     sys, EnvUnowned, JavaVM,
 };
 use polaris_application_ui::mobile_chrome::{
-    chrome_backing, content_fades, BackdropEvidence, BackingOwner, DockEdge, Rect, Transparency,
-    VerticalUnderlays, NAVIGATION_MARGIN, NAVIGATION_TABS, NAVIGATION_TAP,
+    bottom_dock, chrome_backing, content_fades, BackdropEvidence, BackingOwner, DockEdge, Rect,
+    Transparency, VerticalUnderlays, NAVIGATION_MARGIN,
 };
 use polaris_slint_desktop_surface::{
     pages::{self, MobileHomeGeometry},
@@ -1032,42 +1032,11 @@ fn place_navigation(
             } else {
                 0.0
             };
-            // The portrait capsule keeps its width when its companion appears.
-            let compact = tabletop_dock.is_some()
-                || (surface.panes.len() == 1
-                    && !surface.tabletop
-                    && !surface.book_tracks
-                    && !surface.portrait_split
-                    && bounds.height > bounds.width
-                    && bounds.width >= 320.0);
-            let (width_limit, height_limit) = if compact {
-                (248.0, 52.0_f32)
-            } else {
-                (500.0, 64.0)
-            };
-            let height = height_limit.min((bounds.height - end_margin) / 3.0);
-            // Inset the capsule and its companion together. A narrow pane
-            // spends the gutter before shrinking any of the five tap targets.
-            let min_tabs = if compact {
-                width_limit
-            } else {
-                NAVIGATION_TABS as f32 * NAVIGATION_TAP
-            };
-            let minimum = min_tabs + NAVIGATION_MARGIN + height;
-            let gutter = ((bounds.width - minimum) / 2.0).clamp(0.0, NAVIGATION_MARGIN);
-            bounds.x += gutter;
-            bounds.width -= 2.0 * gutter;
-            let width = bounds.width.min(width_limit);
-            pane.height -= height;
-            (
-                DockEdge::Bottom,
-                Rect {
-                    x: bounds.x + (bounds.width - width) / 2.0,
-                    y: bounds.y + bounds.height - height - end_margin,
-                    width,
-                    height,
-                },
-            )
+            let compact = tabletop_dock.is_some() || surface.compact_portrait_dock(bounds.width);
+            let dock;
+            (bounds, dock) = bottom_dock(bounds, compact, end_margin);
+            pane.height -= dock.height;
+            (DockEdge::Bottom, dock)
         }
     };
     let reading_bounds = if rail.is_some() && navigation_pane == reading {

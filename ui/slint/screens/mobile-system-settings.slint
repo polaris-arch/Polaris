@@ -1,5 +1,6 @@
 import { LineEdit } from "std-widgets.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { Popovers } from "../design-system/popovers.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 import { Action, SavedSwitch } from "application-pages.slint";
 import { AndroidUpdateAction, AndroidUpdateModel } from "android-update.slint";
@@ -82,6 +83,7 @@ component PreferenceControl inherits HorizontalLayout {
     horizontal-stretch: 0;
     if root.data.switch: SavedSwitch {
         ink: root.ink; rtl: root.rtl;
+        settings-track: true;
         accessible-label: root.data.title;
         accessible-description: root.data.description;
         min-height: root.desktop-layout ? 28px : 44px;
@@ -107,12 +109,13 @@ component PreferenceControl inherits HorizontalLayout {
         accessible-description: root.data.description;
         activated => { root.requested(); }
         caption := Text {
-            x: 8px;
-            width: max(0px, parent.width - 16px);
+            x: Popovers.mobile ? SharedDesign.sp-3 : SharedDesign.sp-2;
+            width: max(0px, parent.width - 2 * self.x);
             height: parent.height;
             text: root.data.control;
             color: root.data.enabled ? root.ink.fg : root.ink.fg-faint;
             font-size: 13px * root.text-scale;
+            font-weight: Popovers.mobile ? 500 : 400;
             horizontal-alignment: center;
             vertical-alignment: center;
             wrap: word-wrap;
@@ -134,12 +137,14 @@ export component PreferenceRow inherits VerticalLayout {
     private property <bool> show-description: root.desktop-layout ? !root.data.switch :
         root.data.action == MobileSettingAction.password-edit
         || root.data.action == MobileSettingAction.wifi-permission;
-    private property <length> action-width: min(root.available-width, max(44px, control-copy.preferred-width + 16px));
+    private property <length> action-width: min(root.available-width, max(44px,
+        control-copy.preferred-width + 2 * (Popovers.mobile ? SharedDesign.sp-3 : SharedDesign.sp-2)));
     private property <bool> stack-action: !root.desktop-layout && !root.data.switch &&
         root.available-width < root.action-width + 104px * root.text-scale + SharedDesign.sp-2;
     control-copy := Text {
         text: root.data.control;
         font-size: 13px * root.text-scale;
+        font-weight: Popovers.mobile ? 500 : 400;
         visible: false;
         height: 0px;
         accessible-role: none;
@@ -159,6 +164,7 @@ export component PreferenceRow inherits VerticalLayout {
                 DesktopSettingTitle {
                     label: root.data.title;
                     detail: root.show-description ? "" : root.data.description;
+                    mobile: Popovers.mobile;
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 }
                 if root.show-description && root.data.description != "": Text {
@@ -276,6 +282,12 @@ component AndroidCredentialForm inherits VerticalLayout {
     }
 }
 
+component MobileSettingRule inherits VerticalLayout {
+    in property <Palette> ink;
+    padding-top: 2px;
+    Rectangle { height: 1px; background: root.ink.hair; }
+}
+
 export component MobileSettingsPane inherits SurfaceCard {
     in property <string> title;
     in property <[MobileSettingRow]> rows;
@@ -318,31 +330,35 @@ export component MobileSettingsPane inherits SurfaceCard {
         x: 0px;
         y: 0px;
         width: parent.width;
-        padding-left: root.desktop-layout ? 18px : SharedDesign.sp-3;
-        padding-right: root.desktop-layout ? 18px : SharedDesign.sp-3;
-        padding-top: root.desktop-layout || root.title != "" ? SharedDesign.sp-3 : 4px;
-        padding-bottom: root.desktop-layout ? SharedDesign.sp-2 : 4px;
+        padding-left: root.desktop-layout ? 18px : Popovers.mobile ? 11px : SharedDesign.sp-3;
+        padding-right: self.padding-left;
+        padding-top: root.desktop-layout ? SharedDesign.sp-3 : root.title != "" ? self.padding-left : 4px;
+        padding-bottom: root.desktop-layout ? SharedDesign.sp-2 : Popovers.mobile ? 11px : 4px;
         if root.desktop-layout: DesktopSettingsHeading {
             label: root.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         }
-        if !root.desktop-layout && root.title != "": Text {
-            text: root.title;
-            color: root.ink.fg-dim;
-            font-size: 13px * root.text-scale;
-            font-weight: 600;
-            accessible-role: text;
-            accessible-label: root.title;
-            min-height: 26px * root.text-scale;
-            horizontal-alignment: root.rtl ? right : left;
-            vertical-alignment: center;
-            wrap: word-wrap;
+        if !root.desktop-layout && root.title != "": VerticalLayout {
+            padding-bottom: Popovers.mobile ? SharedDesign.sp-2 : 0px;
+            Text {
+                text: root.title;
+                color: root.ink.fg-dim;
+                font-size: (Popovers.mobile ? 12px : 13px) * root.text-scale;
+                font-weight: 600;
+                letter-spacing: Popovers.mobile ? 0.24px * root.text-scale : 0px;
+                accessible-role: text;
+                accessible-label: root.title;
+                min-height: (Popovers.mobile ? 14px : 26px) * root.text-scale;
+                horizontal-alignment: root.rtl ? right : left;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
         }
         for phase in (root.group == MobileSettingsGroup.startup || root.group == MobileSettingsGroup.privacy ? 2 : 1): VerticalLayout {
             if root.group == MobileSettingsGroup.startup && phase == 1
                 && root.startup-update.enabled && root.startup-update.general-preferences: VerticalLayout {
                 for preference in root.startup-update.preferences: VerticalLayout {
                     if preference.action == AndroidUpdateAction.auto-check: VerticalLayout {
-                        if root.rows.length > 0: DesktopSettingRule { ink: root.ink; }
+                        if root.rows.length > 0: MobileSettingRule { ink: root.ink; }
                         PreferenceRow {
                             data: { title: preference.label, description: preference.detail, switch: true,
                                 checked: preference.checked, enabled: !root.startup-update.preferences-busy };
@@ -361,7 +377,8 @@ export component MobileSettingsPane inherits SurfaceCard {
             }
             for item[index] in root.rows: VerticalLayout {
                 if root.show-row(item.action, phase): VerticalLayout {
-                    if root.has-divider(item.action, index): DesktopSettingRule { ink: root.ink; }
+                    if root.has-divider(item.action, index) && !Popovers.mobile: DesktopSettingRule { ink: root.ink; }
+                    if root.has-divider(item.action, index) && Popovers.mobile: MobileSettingRule { ink: root.ink; }
                     PreferenceRow {
                         data: item;
                         ink: root.ink;

@@ -63,6 +63,7 @@ component SavedUpdatePreference inherits HorizontalLayout {
         requested(index) => { root.requested(index == 1); }
     }
     if root.preference.action != AndroidUpdateAction.testing: SavedSwitch {
+        settings-track: true;
         ink: root.ink; rtl: root.rtl;
         saved: root.preference.checked;
         accessible-label: root.preference.label;

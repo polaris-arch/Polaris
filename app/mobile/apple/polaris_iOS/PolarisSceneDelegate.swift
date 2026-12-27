@@ -450,7 +450,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private let cover = UIView()
     private let notice = UILabel()
     private let action = UIButton(type: .system)
-    private let activityTabs = UISegmentedControl(items: ["", ""])
     private var monitor: NSObjectProtocol?
     private var protectedDataObservers: [NSObjectProtocol] = []
     private var documentTransfer: PolarisDocumentTransfer?
@@ -464,7 +463,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private var settingsNavigation: UINavigationController? { navigations.last }
     private weak var pageMenuNavigation: UINavigationController?
     private var pageMenuItem: UIBarButtonItem?
-    private var floatingPageMenuButton: UIButton?
     private var pendingCloseAction: PolarisPageMenu.Row.Action?
     private var pairedPageItems: [UIBarButtonItem] = []
     private var pairedPageRows: [PolarisPageMenu.Row] = []
@@ -534,10 +532,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         constraint.priority = .defaultHigh
         return constraint
     }()
-    private var guideTop: NSLayoutConstraint?
     private var guideLeft: NSLayoutConstraint?
     private var guideRight: NSLayoutConstraint?
-    private var activityTrack: (center: NSLayoutConstraint, left: NSLayoutConstraint, right: NSLayoutConstraint)?
     private var active = false
     private var foregroundPrepared = false
     private enum Privacy: UInt8 { case unknown, open, password, system }
@@ -701,9 +697,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
         view.keyboardLayoutGuide.followsUndockedKeyboard = false
         view.keyboardLayoutGuide.usesBottomSafeArea = false
-        activityTabs.selectedSegmentIndex = 0
-        activityTabs.translatesAutoresizingMaskIntoConstraints = false
-        activityTabs.addTarget(self, action: #selector(selectActivity), for: .valueChanged)
         metal.addGestureRecognizer(detailBackGesture)
         configureCover()
         metal.onWindowAttached = { [weak self] in self?.view.setNeedsLayout() }
@@ -975,15 +968,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             return
         }
         metal.finishComposition()
-        let route = index == 3 && activityTabs.selectedSegmentIndex == 1 ? 5 : index
-        polaris_ios_surface_navigate(id, UInt8(route))
+        polaris_ios_surface_navigate(id, UInt8(index))
         reflectSelectedDestination()
         updatePageCommands()
-    }
-
-    @objc private func selectActivity() {
-        guard canInteractWithApp, metal.superview === pages[3].viewIfLoaded else { return }
-        selectDestination(3)
     }
 
     /// The Rust page can change after a rule hit, a connection detail, or
@@ -1007,12 +994,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         } else if selectedIndex != index {
             selectedIndex = index
         }
-        if index == 3 {
-            let segment = route == 5 ? 1 : 0
-            if activityTabs.selectedSegmentIndex != segment {
-                activityTabs.selectedSegmentIndex = segment
-            }
-        }
         moveContent(to: pages[index])
     }
 
@@ -1021,8 +1002,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         metal.finishComposition()
         dockedKeyboardBottom.isActive = false
         NSLayoutConstraint.deactivate(contentConstraints)
-        activityTrack = nil
-        activityTabs.removeFromSuperview()
         metal.removeFromSuperview()
         page.addSubview(metal)
         metal.translatesAutoresizingMaskIntoConstraints = false
@@ -1037,21 +1016,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         guideLeft = left
         guideRight = right
         metal.pageContent = nil
-        contentConstraints = [left, right, lowerLimit, bottom]
-        if controller === pages[3] {
-            page.addSubview(activityTabs)
-            let top = activityTabs.topAnchor.constraint(equalTo: safe.topAnchor)
-            let center = activityTabs.centerXAnchor.constraint(equalTo: safe.centerXAnchor)
-            let left = activityTabs.leftAnchor.constraint(greaterThanOrEqualTo: safe.leftAnchor, constant: 12)
-            let right = activityTabs.rightAnchor.constraint(lessThanOrEqualTo: safe.rightAnchor, constant: -12)
-            guideTop = top
-            activityTrack = (center, left, right)
-            contentConstraints += [top, center, left, right,
-                                   metal.topAnchor.constraint(equalTo: activityTabs.bottomAnchor, constant: 8)]
-        } else {
-            guideTop = nil
-            contentConstraints.append(metal.topAnchor.constraint(equalTo: page.topAnchor))
-        }
+        contentConstraints = [left, right, lowerLimit, bottom,
+                              metal.topAnchor.constraint(equalTo: page.topAnchor)]
         updateContentGuide()
         NSLayoutConstraint.activate(contentConstraints)
     }
@@ -1062,6 +1028,19 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         // The tab's keyboard guide can collapse at the top during a rotation.
         // Use the scene's docked guide once the selected page shares its hierarchy.
         if !dockedKeyboardBottom.isActive { dockedKeyboardBottom.isActive = true }
+        // A full native tab bar has no adjacent action slot on a phone.
+        // Keep UIKit selection, but draw this row and its companion together.
+        let bounds = window.bounds
+        let regions = ActiveReservedViewportRegion.capture(in: page)
+        // UIKit can publish the sensor housing after the first layout. An
+        // occlusion ending at the top safe inset doesn't divide the content.
+        // Use the window safe area so hiding the tab bar cannot change the test.
+        let safeWindow = page.convert(window.safeAreaLayoutGuide.layoutFrame, from: window)
+        let compact = traitCollection.userInterfaceIdiom == .phone && !bounds.isEmpty &&
+            bounds.width < 600 && bounds.height >= bounds.width && !hasDuoHinge &&
+            !regions.contains { $0.kind == .division || !$0.frame.intersection(safeWindow).isEmpty }
+        if isTabBarHidden != compact { setTabBarHidden(compact, animated: false) }
+        metal.compactDock = compact
         let safe = page.safeAreaLayoutGuide.layoutFrame
         var unobscured = safe
         if #available(iOS 27.0, *), let source = contentLayoutGuide.owningView, source.window === window {
@@ -1079,19 +1058,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         // move. Wait for attached geometry before replacing these constraints.
         guard !unobscured.isEmpty, !unobscured.isInfinite else { return }
         metal.pageContent = unobscured
-        var offsets = [(guideTop, unobscured.minY - safe.minY),
-                       (guideLeft, unobscured.minX - safe.minX), (guideRight, unobscured.maxX - safe.maxX)]
-        if let activityTrack {
-            // The tab controller's content guide may still span an internal division.
-            let layout = ViewportGeometry.contentPanes(in: unobscured,
-                avoiding: ActiveReservedViewportRegion.capture(in: page),
-                leftToRight: metal.effectiveUserInterfaceLayoutDirection != .rightToLeft)
-            let track = layout.verticalDivision ? layout.reading ?? .zero : unobscured
-            let margin = min(12, track.width / 2)
-            offsets += [(activityTrack.center, track.midX - safe.midX),
-                        (activityTrack.left, track.minX - safe.minX + margin),
-                        (activityTrack.right, track.maxX - safe.maxX - margin)]
-        }
+        let offsets = [(guideLeft, unobscured.minX - safe.minX),
+                       (guideRight, unobscured.maxX - safe.maxX)]
         for (constraint, offset) in offsets where constraint?.constant != offset {
             constraint?.constant = offset
         }
@@ -1101,7 +1069,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         guard #available(iOS 27.1, *), !settingNativeBack else { return }
         settingNativeBack = true
         defer { settingNativeBack = false }
-        guard canInteractWithApp, selectedTab?.identifier == Self.destinationKeys.last,
+        guard !metal.compactDock, canInteractWithApp, selectedTab?.identifier == Self.destinationKeys.last,
               polaris_ios_surface_has_settings_back(id) else {
             removeSettingsBack()
             return
@@ -1248,10 +1216,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             if tabBar.accessibilityElementsHidden != blocked { tabBar.accessibilityElementsHidden = blocked }
             if tabBar.isUserInteractionEnabled == blocked { tabBar.isUserInteractionEnabled = !blocked }
         }
-        if activityTabs.superview != nil {
-            let enabled = canSelectDestination
-            if activityTabs.isEnabled != enabled { activityTabs.isEnabled = enabled }
-        }
         updateHomeTabBadge()
         updateSettingsBack()
         updatePageMenu()
@@ -1277,18 +1241,16 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         guard #available(iOS 27.1, *), !settingPageMenu else { return }
         settingPageMenu = true
         var visibleLauncher = false
-        var floatingPlacement: (frame: CGRect, overlap: CGFloat)?
         var placedNetworkCard = false
         let isHome = polaris_ios_surface_selected_page(id) == 0
         let menuReady = polaris_ios_page_menu_available(id)
         defer {
-            let source = floatingPlacement?.frame ?? (visibleLauncher ?
-                pageMenuItem?.frame(in: view) ?? tab(forIdentifier: Self.pageMenuIdentifier)?.frame(in: view) : nil)
+            let source = visibleLauncher ?
+                pageMenuItem?.frame(in: view) ?? tab(forIdentifier: Self.pageMenuIdentifier)?.frame(in: view) : nil
             let rect = source.map { metal.convert($0, from: view) } ?? .zero
             let anchor = PolarisSlintRect(x: Float(rect.minX), y: Float(rect.minY),
                                          width: Float(rect.width), height: Float(rect.height))
-            let placed = polaris_ios_surface_set_page_menu(id, anchor, floatingPlacement != nil,
-                Float(floatingPlacement?.overlap ?? 0))
+            let placed = polaris_ios_surface_set_page_menu(id, anchor)
             let home = placed && isHome
             if home != homeMenuPlaced {
                 homeMenuPlaced = home
@@ -1296,11 +1258,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 if !cover.isHidden && readyFrame && currentMode == .open {
                     metal.waitForNextFrame()
                 }
-            }
-            if let floatingPlacement, placed, menuReady, canInteractWithApp {
-                showFloatingPageMenuButton(at: floatingPlacement.frame)
-            } else if floatingPageMenuButton?.isHidden == false {
-                floatingPageMenuButton?.isHidden = true
             }
             if let sheet = pageMenuSheet { placePageMenu(sheet) }
             if !placedNetworkCard { _ = polaris_ios_surface_set_network_card_actions(id, false) }
@@ -1333,7 +1290,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             setCompanion(nil, identifier: Self.pageMenuIdentifier)
             return
         }
-        let title = localized("navMore")
         let edge = traitCollection.verticalBarEdge
         let safe = page.safeAreaLayoutGuide.layoutFrame
         let regions = ActiveReservedViewportRegion.capture(in: page)
@@ -1360,10 +1316,14 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             setCompanion(nil, identifier: Self.pageMenuIdentifier)
             return
         }
+        let route = polaris_ios_surface_selected_page(id)
+        let add = route == 2 && !metal.compactDock ?
+            readPageMenuRows().first(where: { $0.action.kind == "add_routing" }) : nil
+        let title = add?.title ?? localized("navMore")
+        let symbol = add?.action.symbol ?? "ellipsis"
         let wide = window.bounds.width > window.bounds.height && safe.width >= 600 && safe.height >= tap
         if vertical || wide || appSettings {
             setCompanion(nil, identifier: Self.pageMenuIdentifier)
-            let route = polaris_ios_surface_selected_page(id)
             if route == 3 || route == 5 {
                 let steps = readPageMenuRows().filter { $0.action.kind == "page" }
                 if steps.count == 2 {
@@ -1373,7 +1333,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             }
             if pageMenuNavigation !== navigation || pageMenuItem == nil || pendingCloseAction != nil {
                 clearPageMenuNavigation()
-                let item = UIBarButtonItem(title: title, image: UIImage(systemName: "ellipsis"),
+                let item = UIBarButtonItem(title: title, image: UIImage(systemName: symbol),
                                            primaryAction: UIAction { [weak self] _ in self?.showPageMenu() })
                 item.axisBehavior = .verticalPreferred
                 item.isEnabled = false
@@ -1383,12 +1343,16 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 pageMenuItem = item
                 navigation.view.layoutIfNeeded()
             }
+            if pageMenuItem?.title != title {
+                pageMenuItem?.title = title
+                pageMenuItem?.image = UIImage(systemName: symbol)
+            }
             pageMenuItem?.accessibilityLabel = title
             let frame = pageMenuItem?.frame(in: page) ?? .zero
             let visible = navigation.navigationBar.window === window && !frame.isEmpty &&
                 !frame.isInfinite && window.bounds.contains(window.convert(frame, from: page)) &&
                 !regions.contains(where: { $0.frame.intersects(frame) })
-            let enabled = visible && (appSettings || menuReady)
+            let enabled = visible && (appSettings || menuReady) && (add?.enabled ?? true)
             if pageMenuItem?.isEnabled != enabled { pageMenuItem?.isEnabled = enabled }
             visibleLauncher = visible
             return
@@ -1398,12 +1362,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let bottomBand = CGRect(x: safe.minX, y: safe.maxY - tap, width: safe.width, height: tap)
         let divisions = regions.filter { $0.kind == .division }.map(\.frame)
         let flat = divisions.isEmpty && traitCollection.verticalSizeClass == .regular
-        if safe.width < 600, flat, traitCollection.userInterfaceIdiom == .phone,
-           window.bounds.width <= window.bounds.height {
-            setCompanion(nil, identifier: Self.pageMenuIdentifier)
-            floatingPlacement = floatingPageMenuPlacement(in: page, window: window, regions: regions, tap: tap)
-            return
-        }
         let hinge = DuoSheetPlacement.horizontalFold(in: divisions[...])
         let tabletop = divisions.count == 1 && hinge.map {
             $0.minX <= safe.minX && $0.maxX >= safe.maxX &&
@@ -1416,79 +1374,15 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             return
         }
         let companion = tab(forIdentifier: Self.pageMenuIdentifier) ?? UITab(
-            title: title, image: UIImage(systemName: "ellipsis"), identifier: Self.pageMenuIdentifier
+            title: title, image: UIImage(systemName: symbol), identifier: Self.pageMenuIdentifier
         ) { _ in UIViewController() }
-        if companion.title != title { companion.title = title }
+        if companion.title != title {
+            companion.title = title
+            companion.image = UIImage(systemName: symbol)
+        }
+        if companion.isEnabled != (add?.enabled ?? true) { companion.isEnabled = add?.enabled ?? true }
         setCompanion(companion, identifier: Self.pageMenuIdentifier)
         visibleLauncher = companion.hasVisiblePlacement
-    }
-
-    @available(iOS 27.1, *)
-    private func floatingPageMenuPlacement(in page: UIView, window: UIWindow,
-                                           regions: [ActiveReservedViewportRegion], tap: CGFloat)
-        -> (frame: CGRect, overlap: CGFloat)? {
-        guard window.isKeyWindow, !isTabBarHidden, tabBar.isUserInteractionEnabled || !cover.isHidden,
-              presentedViewController == nil || presentedViewController === pageMenuSheet,
-              let guideView = contentLayoutGuide.owningView, guideView.window === window,
-              tabs.count == Self.destinationKeys.count else { return nil }
-        let keyboard = view.convert(window.keyboardLayoutGuide.layoutFrame, from: window)
-        guard ViewportGeometry.keyboardVisibleBottom(in: view.bounds, keyboardFrame: keyboard) == view.bounds.height else {
-            return nil
-        }
-        let tabFrames = tabs.compactMap { $0.frame(in: view) }
-        let barFrame = tabBar.convert(tabBar.bounds, to: view)
-        let bottomFrame: (CGRect) -> Bool = {
-            !$0.isEmpty && !$0.isInfinite && self.view.bounds.contains($0) && $0.midY > self.view.bounds.midY
-        }
-        let barTop: CGFloat
-        if tabFrames.count == tabs.count, tabFrames.allSatisfy(bottomFrame), let top = tabFrames.map(\.minY).min() {
-            barTop = top
-        } else if tabBar.window === window, !tabBar.isHidden, bottomFrame(barFrame) {
-            barTop = barFrame.minY
-        } else {
-            return nil
-        }
-
-        let gap: CGFloat = 8
-        let rootSafe = view.safeAreaLayoutGuide.layoutFrame
-        let pageSafe = view.convert(page.safeAreaLayoutGuide.layoutFrame, from: page)
-        let body = pageSafe.intersection(view.convert(contentLayoutGuide.layoutFrame, from: guideView))
-        guard !body.isEmpty, !body.isInfinite else { return nil }
-        let x = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
-            ? body.minX + gap : body.maxX - gap - tap
-        let bottom = min(rootSafe.maxY, barTop - gap)
-        let frame = CGRect(x: x, y: bottom - tap, width: tap, height: tap)
-        let pageFrame = page.convert(frame, from: view)
-        guard body.width >= tap + 2 * gap, frame.minY >= body.minY,
-              rootSafe.contains(frame), !frame.intersects(keyboard),
-              !regions.contains(where: { $0.frame.intersects(pageFrame) }) else { return nil }
-        return (frame, max(0, body.maxY - frame.minY))
-    }
-
-    @available(iOS 27.1, *)
-    private func showFloatingPageMenuButton(at frame: CGRect) {
-        let button: UIButton
-        if let existing = floatingPageMenuButton {
-            button = existing
-        } else {
-            var configuration = UIButton.Configuration.glass()
-            configuration.image = UIImage(systemName: "ellipsis")
-            configuration.cornerStyle = .capsule
-            button = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in
-                guard let self else { return }
-                updatePageMenu()
-                guard let launcher = floatingPageMenuButton, !launcher.isHidden else { return }
-                showPageMenu(from: launcher.frame)
-            })
-            button.accessibilityIdentifier = Self.pageMenuIdentifier
-            floatingPageMenuButton = button
-            view.addSubview(button)
-        }
-        let title = localized("navMore")
-        if button.accessibilityLabel != title { button.accessibilityLabel = title }
-        if button.frame != frame { button.frame = frame }
-        if button.isHidden { button.isHidden = false }
-        if view.subviews.last !== button { view.bringSubviewToFront(button) }
     }
 
     @available(iOS 27.1, *)
@@ -1858,14 +1752,14 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private func dismissNodeSheet(_ sheet: NodeSheet) {
         guard sheet.phase == .presented else { return }
         sheet.phase = .dismissing
-        // The editor model has already closed. Keep its last drawable with the
-        // UIKit sheet until the dismissal finishes, never across a privacy cover.
+        // The keyboard guide can collapse the editor slot during dismissal.
+        // Keep its last frame on the moving card, outside the clipped slot.
         if !sheet.interrupted, metal.superview === sheet.card.slot,
            let picture = metal.snapshotView(afterScreenUpdates: false) {
-            picture.frame = metal.frame
+            picture.frame = metal.convert(metal.bounds, to: sheet.card.view)
             picture.isUserInteractionEnabled = false
             picture.accessibilityElementsHidden = true
-            sheet.card.slot.addSubview(picture)
+            sheet.card.view.addSubview(picture)
         }
         metal.finishComposition()
         metal.canReceiveInput = false
@@ -1928,6 +1822,10 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
               polaris_ios_surface_destination_allowed(id) else { return }
         if polaris_ios_surface_toggle_page_tools(id, hasDuoHinge) { return }
         let rows = currentPageMenuRows()
+        if rows.count == 1, let row = rows.first, row.action.kind == "add_routing" {
+            if row.enabled { _ = submitPageMenuAction(row.action) }
+            return
+        }
         guard !rows.isEmpty else { return }
         let source = launcher ?? pageMenuItem?.frame(in: view)
         if let source, !source.isEmpty, !source.isInfinite, view.bounds.contains(source) {
@@ -2036,9 +1934,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func placePagePopover(_ popover: UIPopoverPresentationController, navigation: UINavigationController) {
-        let floating = floatingPageMenuButton.flatMap { $0.isHidden ? nil : $0.frame }
         guard let menu = pageMenuContent, let card = navigation.topViewController as? SheetCardController,
-              let anchor = floating ?? pageMenuItem?.frame(in: view) ?? tab(forIdentifier: Self.pageMenuIdentifier)?.frame(in: view),
+              let anchor = pageMenuItem?.frame(in: view) ?? tab(forIdentifier: Self.pageMenuIdentifier)?.frame(in: view),
               !anchor.isEmpty, !anchor.isInfinite else { return }
         let regions = ActiveReservedViewportRegion.capture(in: view).filter { $0.kind == .division }
         let anchorPoint = CGPoint(x: anchor.midX, y: anchor.midY)
@@ -2182,15 +2079,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         if let item, item.isEnabled, let bar = pageMenuNavigation?.navigationBar, bar.window === window {
             if !restoredKeyboardFocus { bar.setNeedsFocusUpdate() }
             UIAccessibility.post(notification: .layoutChanged, argument: item)
-        } else if let button = floatingPageMenuButton, !button.isHidden, button.window === window {
-            if !restoredKeyboardFocus { button.setNeedsFocusUpdate() }
-            UIAccessibility.post(notification: .layoutChanged, argument: button)
         } else if #available(iOS 27.1, *), tab(forIdentifier: Self.pageMenuIdentifier)?.hasVisiblePlacement == true {
             if !restoredKeyboardFocus { tabBar.setNeedsFocusUpdate() }
             UIAccessibility.post(notification: .layoutChanged, argument: tabBar)
-        } else if activityTabs.window === window, !activityTabs.isHidden {
-            if !restoredKeyboardFocus { activityTabs.setNeedsFocusUpdate() }
-            UIAccessibility.post(notification: .layoutChanged, argument: activityTabs)
         }
     }
 
@@ -2247,11 +2138,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         for navigation in navigations {
             navigation.navigationBar.semanticContentAttribute = view.semanticContentAttribute
         }
-        for (index, page) in [3, 5].enumerated() {
-            let reply = Reply()
-            polaris_ios_tab_label(id, page, UInt(bitPattern: Unmanaged.passUnretained(reply).toOpaque()), Reply.textResult)
-            activityTabs.setTitle(reply.text, forSegmentAt: index)
-        }
     }
 
     private func localized(_ key: String) -> String {
@@ -2282,7 +2168,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         polaris_ios_privacy_present(id, Privacy.unknown.rawValue, 0, 0)
         tabBar.accessibilityElementsHidden = true
         tabBar.isUserInteractionEnabled = false
-        activityTabs.isHidden = true
         updatePageCommands()
         cover.isAccessibilityElement = !retry
         cover.accessibilityLabel = retry ? nil : localized("loading")
@@ -2325,7 +2210,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let open = currentMode == .open
         tabBar.accessibilityElementsHidden = !open
         tabBar.isUserInteractionEnabled = open
-        activityTabs.isHidden = !open
         updatePageCommands()
         if open {
             promptedSystem = false

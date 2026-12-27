@@ -34,6 +34,7 @@ enum Scope {
     Vpn(SharedString),
     Pending(SharedString),
     NodeEditor,
+    RoutingEditor,
     PageTools,
 }
 
@@ -55,6 +56,10 @@ impl Scope {
             Self::NodeEditor
         } else if ui.get_quick_actions_open() {
             Self::PageTools
+        } else if ui.get_page() == polaris_slint_desktop_surface::ApplicationPage::Routing
+            && ui.get_routing_form_open()
+        {
+            Self::RoutingEditor
         } else {
             Self::Page(ui.get_page())
         })
@@ -67,6 +72,7 @@ impl Scope {
             Self::Vpn(_) => Some("polaris.vpn-auth"),
             Self::Pending(_) => Some("polaris.pending-review"),
             Self::NodeEditor => Some("polaris.node-editor"),
+            Self::RoutingEditor => Some("polaris.routing-entity"),
             Self::PageTools => Some("polaris.page-tools"),
         }
     }

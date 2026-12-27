@@ -138,6 +138,7 @@ pub(super) fn available(ui: &Dashboard) -> bool {
         ApplicationPage::Routing if ui.get_routing_section() == RoutingSection::Resources => {
             ui.get_resource_actions()
         }
+        ApplicationPage::Routing if ui.get_application_actions() => true,
         ApplicationPage::Routing => !ui.get_routing_add_label().is_empty(),
         ApplicationPage::Connections | ApplicationPage::Logs => {
             activity_list(ui, &ui.get_activity_paging()).is_some()
@@ -216,7 +217,7 @@ fn rows(ui: &Dashboard, lang: Lang) -> Vec<Row> {
         });
     };
     match ui.get_page() {
-        ApplicationPage::Routing if !ui.get_resource_actions() => {
+        ApplicationPage::Routing if !ui.get_resource_actions() && !ui.get_application_actions() => {
             let label = ui.get_routing_add_label();
             if !label.is_empty() {
                 let target =

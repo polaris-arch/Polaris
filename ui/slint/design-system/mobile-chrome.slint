@@ -3,8 +3,8 @@ export enum MobileDestination { home, nodes, rules, connections, settings }
 export enum MobileHomeBadge { hidden, connected, fault }
 export struct ChromeBox { x: length, y: length, w: length, h: length }
 export struct MobileTab { destination: MobileDestination, label: string, target: ChromeBox, selected: bool }
-export struct MobileLauncher { label: string, target: ChromeBox, glyph: image, enabled: bool }
-export struct MobileChromeInk { solid-face: color, rim: color, icon: color, active-icon: color, marker: color, action-icon: color }
+export struct MobileLauncher { label: string, target: ChromeBox, glyph: image, enabled: bool, expanded: bool }
+export struct MobileChromeInk { solid-face: color, rim: color, icon: color, active-icon: color, marker: color, action-icon: color, shadow: color }
 
 // Place the edge after the scrollport and before foreground chrome. It has no input handler.
 export component MobileScrollEdges inherits Rectangle {
@@ -46,6 +46,7 @@ component ChromeHitBox inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> selected;
     in property <bool> is-tab;
+    in property <bool> collapse;
     in property <image> glyph;
     in property <length> glyph-size;
     in property <color> ink;
@@ -62,7 +63,8 @@ component ChromeHitBox inherits Rectangle {
     accessible-action-default => { if root.enabled { root.activated(); } }
     Image {
         accessible-role: none;
-        source: root.glyph;
+        source: root.collapse ? @image-url("mobile-glyphs/back-rtl.svg") : root.glyph;
+        transform-rotation: root.collapse ? 90deg : 0deg;
         colorize: root.ink;
         animate colorize { duration: 120ms; easing: ease-out; }
         opacity: root.enabled ? 1 : 0.45;
@@ -134,6 +136,9 @@ export component MobileChrome inherits Rectangle {
         backdrop-blur: root.backdrop ? 16px : 0px;
         border-width: 1px;
         border-color: root.ink.rim;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: root.ink.shadow;
         background: root.backdrop ? root.ink.solid-face.with-alpha(0.42) : root.ink.solid-face;
         if root.backdrop: Rectangle {
             border-radius: parent.border-radius;
@@ -178,6 +183,8 @@ export component MobileChrome inherits Rectangle {
         width: root.launcher.target.w; height: root.launcher.target.h;
         label: root.launcher.label;
         enabled: root.launcher.enabled;
+        collapse: root.launcher.expanded;
+        accessible-expanded: root.launcher.expanded;
         glyph-size: root.glyph-size > 0px ? root.glyph-size : 22px;
         ink: root.ink.action-icon;
         glyph: root.launcher.glyph.width > 0 ? root.launcher.glyph : @image-url("mobile-glyphs/more.svg");

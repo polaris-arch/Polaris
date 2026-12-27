@@ -7,7 +7,11 @@ reading order. It does not override a physical dock position chosen by the syste
 
 The shell keeps scrolling content, the stationary dock, pending actions and
 floating controls separate. The selection plate follows the active tap box.
-Glyph size follows the smallest measured box. UIKit retains its own controls.
+Glyph size follows the smallest measured box. Ordinary portrait iPhones share
+the compact Android row. The five tabs and independent action button sit side
+by side. UIKit hides its own bar while this row is mounted and still tracks the
+selected destination. Duo and wider native layouts keep their UIKit controls.
+In both iOS layouts a routing editor keeps the current tab until it closes.
 
 ## Two independent paint decisions
 

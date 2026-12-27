@@ -1751,14 +1751,7 @@ impl ActivityView {
                     id: row.id.to_string().into(),
                     title: row.message.as_str().into(),
                     #[cfg(desktop)]
-                    detail: chrono::DateTime::parse_from_rfc3339(&row.timestamp)
-                        .map(|time| {
-                            time.with_timezone(&chrono::Local)
-                                .format("%H:%M:%S")
-                                .to_string()
-                        })
-                        .unwrap_or_else(|_| row.timestamp.clone())
-                        .into(),
+                    detail: log_display::desktop_time(&row.timestamp).into(),
                     #[cfg(not(desktop))]
                     detail: row
                         .timestamp

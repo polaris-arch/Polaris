@@ -275,7 +275,10 @@ impl ActivityRead<ActivitySummary> {
     #[cfg(mobile)]
     pub(super) fn analysis(&self, lang: Lang) -> HomeAnalysisCopy {
         let mut copy = HomeAnalysisCopy {
+            direct_description: words(lang, "home", "directExitAddr").into(),
+            sentinel_latency_reason: words(lang, "nodes", "speedTestSentinelExit").into(),
             close: words(lang, "common", "close").into(),
+            close_search: words(lang, "common", "closeSearch").into(),
             back: words(lang, "mobileRules", "back").into(),
             search_hosts: words(lang, "home", "searchTopology").into(),
             ..Default::default()
@@ -295,20 +298,33 @@ impl ActivityRead<ActivitySummary> {
         };
         copy.outbounds_more = more(summary.composition.len()).into();
         copy.rules_more = more(summary.rules.len()).into();
-        copy.hosts_more = if summary.hosts.len() <= HOST_PREVIEW_ROWS {
-            copy.search_hosts.clone()
-        } else if summary.host_count > summary.hosts.len() {
-            text("hostTrafficViewTop", summary.hosts.len()).into()
-        } else {
-            more(summary.hosts.len()).into()
-        };
+        if summary.hosts.len() > HOST_PREVIEW_ROWS {
+            copy.hosts_more = if summary.host_count > summary.hosts.len() {
+                text("hostTrafficViewTop", summary.hosts.len()).into()
+            } else {
+                more(summary.hosts.len()).into()
+            };
+        }
         let host_count = |shown: usize| {
             words(lang, "mobileHome", "hostTrafficCount")
                 .replace("{{shown}}", &shown.to_string())
                 .replace("{{total}}", &summary.host_count.to_string())
         };
         if summary.host_count > 0 {
-            copy.hosts_preview = host_count(summary.hosts.len().min(HOST_PREVIEW_ROWS)).into();
+            let shown = summary.hosts.len().min(HOST_PREVIEW_ROWS);
+            let total = summary.hosts[..shown]
+                .iter()
+                .try_fold(0u128, |total, (_, bytes)| {
+                    bytes.map(|bytes| total.saturating_add(bytes))
+                })
+                .map(format_bytes)
+                .unwrap_or_else(|| "—".into());
+            copy.hosts_preview = format!(
+                "{} · {} {total}",
+                host_count(shown),
+                words(lang, "mobileHome", "listedHostsTotal")
+            )
+            .into();
             copy.hosts_ranked = host_count(summary.hosts.len()).into();
         }
         copy
@@ -450,7 +466,11 @@ impl ActivitySummary {
         let rule_hits = PageData {
             status: PageStatus::Ready,
             empty: words(lang, "connections", "noActive").into(),
-            summary: words(lang, "connections", "active").into(),
+            summary: if cfg!(mobile) {
+                Default::default()
+            } else {
+                words(lang, "connections", "active").into()
+            },
             rows: ModelRc::new(VecModel::from(
                 self.rules
                     .iter()

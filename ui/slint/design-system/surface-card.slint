@@ -28,6 +28,7 @@ export component Notice inherits Rectangle {
     in property <string> message;
     in property <color> accent: root.ink.warn;
     in property <length> type-size: 12px * root.text-scale;
+    in property <length> vertical-padding: 8px;
 
     height: warning-content.preferred-height;
     border-width: 1px;
@@ -42,8 +43,8 @@ export component Notice inherits Rectangle {
         width: parent.width;
         padding-left: 12px;
         padding-right: 12px;
-        padding-top: 8px;
-        padding-bottom: 8px;
+        padding-top: root.vertical-padding;
+        padding-bottom: root.vertical-padding;
         flex-direction: root.rtl ? row-reverse : row;
         cross-axis-alignment: center;
         spacing: SharedDesign.sp-2;

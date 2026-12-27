@@ -34,6 +34,7 @@ typedef struct {
     float scroll_top;
     float scroll_bottom;
     float safe_bottom;
+    bool compact_dock;
     bool blur;
     bool folded;
     bool tabletop;
@@ -106,7 +107,7 @@ float polaris_ios_surface_node_sheet_height(uint64_t attachment);
 void polaris_ios_surface_set_node_sheet(uint64_t attachment, bool hosted);
 bool polaris_ios_surface_cancel_node_sheet(uint64_t attachment, bool tools_only);
 bool polaris_ios_page_menu_available(uint64_t attachment);
-bool polaris_ios_surface_set_page_menu(uint64_t attachment, PolarisSlintRect anchor, bool floating, float overlap);
+bool polaris_ios_surface_set_page_menu(uint64_t attachment, PolarisSlintRect anchor);
 bool polaris_ios_surface_toggle_page_tools(uint64_t attachment, bool system_sheet);
 void polaris_ios_page_menu_read(uint64_t attachment, uintptr_t context,
                                 void (*_Nonnull receive)(uintptr_t, const char *_Nonnull));
@@ -122,8 +123,6 @@ typedef struct {
     uint8_t language;
 } PolarisSlintAppearance;
 PolarisSlintAppearance polaris_ios_surface_appearance(uint64_t attachment);
-void polaris_ios_tab_label(uint64_t attachment, size_t index, uintptr_t context,
-                           void (*_Nonnull receiver)(uintptr_t, const char *_Nonnull));
 uint8_t polaris_ios_saved_theme(void);
 uint8_t polaris_ios_language(void);
 void polaris_ios_scene_activity(uint64_t attachment, uint8_t phase);

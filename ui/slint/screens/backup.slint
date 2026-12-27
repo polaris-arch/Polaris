@@ -120,6 +120,7 @@ component BackupChoice inherits Rectangle {
             width: selector.preferred-width;
             height: selector.preferred-height;
             selector := SavedSwitch {
+                settings-track: true;
                 saved: root.choice-data.selected;
                 enabled: root.enabled;
                 ink: root.ink;
@@ -384,6 +385,7 @@ export component BackupSettings inherits VerticalLayout {
                     }
                 }
                 if root.data.system-backup.available: SavedSwitch {
+                    settings-track: true;
                     saved: root.data.system-backup.checked;
                     ink: root.ink;
                     rtl: root.rtl;

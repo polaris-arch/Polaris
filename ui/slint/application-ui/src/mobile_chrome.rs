@@ -49,6 +49,36 @@ pub enum DockEdge {
 pub const NAVIGATION_TABS: usize = 5;
 pub const NAVIGATION_MARGIN: f32 = 8.0;
 pub const NAVIGATION_TAP: f32 = 44.0;
+const COMPACT_DOCK_HEIGHT: f32 = 52.0;
+
+/// Reserve one row for both the five destinations and the optional launcher.
+/// Use the host's unobscured pane, including its measured safe-area exclusions.
+pub fn bottom_dock(mut bounds: Rect, compact: bool, end_margin: f32) -> (Rect, Rect) {
+    let (width_limit, height_limit) = if compact {
+        (248.0, COMPACT_DOCK_HEIGHT)
+    } else {
+        (500.0, 64.0)
+    };
+    let height = height_limit.min((bounds.height - end_margin) / 3.0);
+    // Spend the gutter before shrinking any of the five tap targets.
+    let min_tabs = if compact {
+        width_limit
+    } else {
+        NAVIGATION_TABS as f32 * NAVIGATION_TAP
+    };
+    let minimum = min_tabs + NAVIGATION_MARGIN + height;
+    let gutter = ((bounds.width - minimum) / 2.0).clamp(0.0, NAVIGATION_MARGIN);
+    bounds.x += gutter;
+    bounds.width -= 2.0 * gutter;
+    let width = bounds.width.min(width_limit);
+    let dock = Rect {
+        x: bounds.x + (bounds.width - width) / 2.0,
+        y: bounds.bottom() - height - end_margin,
+        width,
+        height,
+    };
+    (bounds, dock)
+}
 
 /// Compute a compact dock and square launcher within the same continuous pane.
 pub fn companion_dock(edge: DockEdge, bounds: Rect, dock: Rect, rtl: bool) -> Option<(Rect, Rect)> {
@@ -106,7 +136,18 @@ pub fn companion_dock(edge: DockEdge, bounds: Rect, dock: Rect, rtl: bool) -> Op
 }
 
 /// Divide the measured dock into equal hit boxes in semantic destination order.
-pub fn dock_targets(edge: DockEdge, dock: Rect, rtl: bool) -> [Option<Rect>; NAVIGATION_TABS] {
+pub fn dock_targets(edge: DockEdge, mut dock: Rect, rtl: bool) -> [Option<Rect>; NAVIGATION_TABS] {
+    // Compact tabs sit inside the capsule's rim. Spend that padding first
+    // when a narrow pane would otherwise squeeze the five touch targets.
+    if edge == DockEdge::Bottom && dock.height <= COMPACT_DOCK_HEIGHT {
+        let inset = ((dock.width - NAVIGATION_TABS as f32 * NAVIGATION_TAP) / 2.0)
+            .clamp(0.0, NAVIGATION_MARGIN);
+        let vertical = ((dock.height - NAVIGATION_TAP) / 2.0).max(0.0);
+        dock.x += inset;
+        dock.y += vertical;
+        dock.width -= 2.0 * inset;
+        dock.height -= 2.0 * vertical;
+    }
     std::array::from_fn(|index| {
         let slot = if edge == DockEdge::Bottom && rtl {
             NAVIGATION_TABS - 1 - index

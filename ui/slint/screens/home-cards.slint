@@ -84,10 +84,13 @@ export component HomeTunnelHealth inherits Text {
 }
 
 export struct HomeAnalysisCopy {
+    direct-description: string,
+    sentinel-latency-reason: string,
     outbounds-more: string,
     rules-more: string,
     hosts-more: string,
     search-hosts: string,
+    close-search: string,
     hosts-preview: string,
     hosts-ranked: string,
     close: string,
@@ -125,6 +128,7 @@ export struct HomeDetails {
 }
 
 component ServiceStrip inherits Rectangle {
+    in property <bool> blur-sheet;
     in property <[HomeServiceBadge]> services;
     in property <Palette> ink;
     in property <bool> rtl;
@@ -244,7 +248,8 @@ component ServiceStrip inherits Rectangle {
         close-policy: close-on-click-outside;
 
         Rectangle {
-            background: #0006;
+            background: root.mobile ? root.ink.sheet-scrim : #0006;
+            backdrop-blur: root.blur-sheet ? 6px : 0px;
             TouchArea { clicked => { service-sheet.close(); } }
             SurfaceCard {
                 width: min(parent.width, 640px);
@@ -358,7 +363,7 @@ component MobileHomeInfo inherits MobileHomeTextAction {
     custom-caption: true;
     Image {
         source: @image-url("../design-system/mobile-glyphs/about.svg");
-        width: 15px;
+        width: 18px;
         height: self.width;
         colorize: root.ink.fg-dim;
         accessible-role: none;
@@ -376,6 +381,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         ((exit-caption.kind == 1 || exit-caption.kind == 2) && root.node-details.current-display-name == ""))
         ? root.node-details.current-display-address : "";
     private property <bool> is-mobile: root.home-card-style == mobile;
+    in property <string> direct-description;
     in property <string> connection-notice;
     in property <float> home-text-scale: 1;
     private property <string> protocol: root.display-current-metadata ? root.node-details.current-display-protocol : "";
@@ -425,8 +431,9 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         width: parent.width;
         height: self.preferred-height;
         padding: SharedDesign.sp-4;
+        padding-top: SharedDesign.sp-3;
         padding-bottom: SharedDesign.sp-2;
-        spacing: 4px;
+        spacing: 2px;
         FlexboxLayout {
             flex-direction: root.rtl ? row-reverse : row;
             cross-axis-alignment: center;
@@ -447,7 +454,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 ink: root.ink;
                 text-scale: root.home-text-scale;
                 custom-caption: true;
-                preferred-width: self.label-preferred-width + 22px;
+                preferred-width: self.label-preferred-width + 10px;
                 max-width: max(0px, root.width - 2 * SharedDesign.sp-4);
                 Path {
                     x: root.rtl ? parent.width - self.width - 6px : 6px;
@@ -474,7 +481,8 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             }
         }
         Rectangle {
-            height: max(44px, (self.width < 260px * root.home-text-scale ? 56px : 34px) * root.home-text-scale);
+            height: max(44px, exit-line.preferred-height,
+                (self.width < 260px * root.home-text-scale ? 56px : 34px) * root.home-text-scale);
             exit-line := FlexboxLayout {
                 x: root.rtl ? 52px : 0px;
                 width: max(0px, parent.width - 52px);
@@ -494,6 +502,16 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                     max-width: max(0px, root.width - 2 * SharedDesign.sp-4 - 52px);
                     horizontal-alignment: root.rtl ? right : left;
                     overflow: elide;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                }
+                if root.direct-description != "": Text {
+                    text: root.direct-description;
+                    color: root.ink.fg-faint;
+                    font-size: 11.5px * root.home-text-scale;
+                    width: min(self.preferred-width, exit-line.width);
+                    horizontal-alignment: root.rtl ? right : left;
+                    wrap: word-wrap;
                     accessible-role: text;
                     accessible-label: self.text;
                 }
@@ -1004,6 +1022,7 @@ component MobileHomeLatency inherits VerticalLayout {
             }
             if root.reason != "": MobileHomeInfo {
                 label: root.labels.home-node-latency;
+                accessible-description: root.reason;
                 accessible-expanded: root.reason-open;
                 ink: root.ink;
                 activated => { root.reason-open = !root.reason-open; }
@@ -1027,6 +1046,7 @@ component MobileHomeLatency inherits VerticalLayout {
                 preferred-width: self.label-preferred-width;
                 max-width: root.width;
                 label: root.nodes.stoppable-run != "" ? root.nodes.stop-label : root.copy.measure-all-nodes;
+                horizontal-label-padding: 6px;
                 text-scale: root.text-scale;
                 enabled: root.nodes.stoppable-run != "" || (root.nodes.measure-all-enabled && !root.nodes.measurement-busy);
                 activated => { root.measure-all-requested(); }
@@ -1579,6 +1599,8 @@ export struct HomeLayout {
     lanes: [HomeLaneView],
 }
 component MobileHomeNetworkCheck inherits SurfaceCard {
+    in property <bool> blur-sheet;
+    in property <bool> direct-route;
     in property <HomeDetails> details;
     in property <Labels> labels;
     in property <ApplicationCopy> copy;
@@ -1661,11 +1683,13 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
             flex-direction: root.rtl ? row-reverse : row;
             cross-axis-alignment: center;
             spacing: 6px;
-            for entry in [root.labels.home-exit-ip, root.exit-value,
-                root.has-ip ? root.details.detection.rows[0].value : ""]: Text {
+            for entry[index] in [root.labels.home-exit-ip, root.exit-value,
+                root.has-ip ? root.details.detection.rows[0].value : "",
+                root.direct-route ? root.labels.saved-direct-exit : ""]: Text {
                 visible: entry != "";
                 text: entry;
-                color: root.ink.fg;
+                color: index == 0 || index == 3 ? root.ink.fg-dim : root.ink.fg;
+                font-family: index == 1 && root.has-ip ? "monospace" : "";
                 font-size: 13px * root.text-scale;
                 max-width: max(0px, root.width - 2 * SharedDesign.sp-4);
                 overflow: elide;
@@ -1681,6 +1705,7 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
         if root.details.services.length > 0: ServiceStrip {
             height: 45px;
             mobile: true;
+            blur-sheet: root.blur-sheet;
             services: root.details.services;
             ink: root.ink;
             rtl: root.rtl;
@@ -1689,6 +1714,105 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
             text-scale: root.text-scale;
             checked-at: root.details.last-check;
             close-label: root.details.analysis.close;
+        }
+    }
+}
+
+component MobileHostHeading inherits VerticalLayout {
+    in property <HomeAnalysisCopy> analysis;
+    in property <string> title;
+    in property <bool> show-more;
+    in property <bool> restore-focus;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    in-out property <bool> searching;
+    in-out property <string> query;
+    callback more();
+    spacing: SharedDesign.sp-2;
+
+    function close-search() {
+        root.query = "";
+        root.searching = false;
+    }
+    changed searching => { if !root.searching { toggle.focus(); } }
+    changed restore-focus => { if root.restore-focus && !root.show-more { toggle.focus(); } }
+
+    FlexboxLayout {
+        flex-direction: root.rtl ? row-reverse : row;
+        alignment: space-between;
+        cross-axis-alignment: center;
+        spacing: 6px;
+        Text {
+            text: root.title;
+            color: root.ink.fg;
+            font-size: 16px * root.text-scale;
+            font-weight: 650;
+            width: min(self.preferred-width, max(0px, root.width - 50px));
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+            accessible-role: none;
+        }
+        toggle := MobileHomeTextAction {
+            width: 44px;
+            ink: root.ink;
+            enabled: root.analysis.search-hosts != "";
+            label: root.searching ? root.analysis.close-search : root.analysis.search-hosts;
+            accessible-expanded: root.searching;
+            custom-caption: true;
+            background: root.searching ? root.ink.flow-weak : transparent;
+            activated => {
+                if root.searching { root.close-search(); }
+                else { root.searching = true; }
+            }
+            Image {
+                width: 20px;
+                height: self.width;
+                source: root.searching ? @image-url("../design-system/mobile-glyphs/close.svg")
+                    : @image-url("../design-system/mobile-glyphs/search.svg");
+                colorize: root.searching ? root.ink.flow : root.ink.fg-dim;
+                accessible-role: none;
+            }
+        }
+        if root.searching: SearchField {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            preferred-width: min(240px, root.width);
+            height: max(44px, 25px * self.text-scale);
+            input-font-size: 16px * self.text-scale;
+            text <=> root.query;
+            placeholder-text: root.analysis.search-hosts;
+            accessible-label: root.analysis.search-hosts;
+            init => { if root.query == "" { self.focus(); } }
+            key-pressed(event) => {
+                if event.text == Key.Escape { root.close-search(); return accept; }
+                return reject;
+            }
+        }
+    }
+    if root.analysis.hosts-preview != "" || root.show-more: HorizontalLayout {
+        spacing: SharedDesign.sp-2;
+        if root.analysis.hosts-preview != "": Text {
+            text: root.analysis.hosts-preview;
+            font-size: 13px * root.text-scale;
+            color: root.ink.fg-dim;
+            horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            min-width: 0px;
+            horizontal-stretch: 1;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+        if root.show-more: MobileHomeTextAction {
+            in property <bool> restore: root.restore-focus;
+            changed restore => { if self.restore { self.focus(); } }
+            ink: root.ink;
+            text-scale: root.text-scale;
+            label: root.analysis.hosts-more;
+            layout-order: root.rtl ? -1 : 1;
+            width: min(self.label-preferred-width, root.width * 0.6);
+            primary: true;
+            activated => { root.more(); }
         }
     }
 }
@@ -1704,6 +1828,7 @@ export component HomeDataCard inherits SurfaceCard {
     in property <bool> action-enabled: true;
     in property <string> action-notice;
     in property <bool> row-actions;
+    in property <bool> mobile-hosts;
     in property <bool> flat;
     in property <int> preview-rows;
     in property <bool> restore-action-focus;
@@ -1715,8 +1840,11 @@ export component HomeDataCard inherits SurfaceCard {
     accessible-label: root.title;
     card-body := VerticalLayout {
         padding: SharedDesign.sp-3;
+        padding-left: root.home-card-style == mobile ? SharedDesign.sp-4 : self.padding;
+        padding-right: self.padding-left;
         spacing: SharedDesign.sp-2;
-        if root.title != "" || root.action-label != "": HorizontalLayout {
+        @children
+        if !root.mobile-hosts && (root.title != "" || root.action-label != ""): HorizontalLayout {
             spacing: SharedDesign.sp-2;
             if root.action-label != "" && root.rtl: Action {
                 in property <bool> restore-focus: root.restore-action-focus;
@@ -1776,10 +1904,11 @@ export component HomeDataCard inherits SurfaceCard {
             horizontal-alignment: root.rtl ? right : left;
             wrap: word-wrap;
         }
-        if root.data.status == PageStatus.ready: VerticalLayout {
+        if root.data.status == PageStatus.ready && (!root.mobile-hosts || root.data.rows.length > 0): VerticalLayout {
             for row[index] in root.data.rows: VerticalLayout {
                 if root.preview-rows <= 0 || index < root.preview-rows: Rectangle {
-                    height: details-row.preferred-height + SharedDesign.sp-2;
+                    height: max(details-row.preferred-height + SharedDesign.sp-2,
+                        root.mobile-hosts && root.row-actions && row.id != "" ? 44px : 0px);
                     details-row := HorizontalLayout {
                         spacing: SharedDesign.sp-2;
                         if root.rtl && row.value != "": Text {
@@ -1794,7 +1923,8 @@ export component HomeDataCard inherits SurfaceCard {
                                 color: root.ink.fg;
                                 font-size: 13px * root.text-scale;
                                 horizontal-alignment: root.rtl ? right : left;
-                                wrap: char-wrap;
+                                wrap: root.mobile-hosts ? no-wrap : char-wrap;
+                                overflow: root.mobile-hosts ? elide : clip;
                             }
                             if row.detail != "": Text {
                                 text: row.detail;
@@ -1937,6 +2067,7 @@ component HomeBreakdown inherits FocusScope {
                     more-data := HomeDataCard {
                         flat: true;
                         width: parent.width;
+                        mobile-hosts: root.kind == HomeCard.host-traffic-top;
                         data: root.kind == HomeCard.traffic-composition ? root.details.composition :
                             root.kind == HomeCard.rule-hits ? root.details.rule-hits : root.details.host-traffic;
                         action-notice: root.kind == HomeCard.host-traffic-top ? root.details.analysis.hosts-ranked : "";
@@ -1966,7 +2097,6 @@ export component MobileHomeLane inherits Rectangle {
     in property <ChromeBox> top-edge;
     in property <ChromeBox> bottom-edge;
     in property <bool> blur-edges;
-    in property <length> page-menu-clearance;
     in property <int> scroll-reset;
     changed scroll-reset => { cards-scroll.content-y = 0px; }
     in property <string> measurement-progress;
@@ -1988,6 +2118,7 @@ export component MobileHomeLane inherits Rectangle {
     callback traffic-mode-requested(string);
     in property <HomeDetails> details;
     in property <HomeCard> active-breakdown;
+    in-out property <bool> host-search-open;
     in-out property <string> host-query;
     callback open-breakdown(HomeCard);
     callback dismiss-breakdown();
@@ -2007,6 +2138,9 @@ export component MobileHomeLane inherits Rectangle {
     in property <bool> feedback-ok;
     private property <string> connection-notice: root.show-ios-vpn-recovery ? root.ios-vpn-recovery.notice :
         root.details.mobile-connection-notice;
+    private property <int> selected-exit-kind: root.home.stopped-fault != HomeStoppedFault.none ||
+        root.connection-notice != "" || root.home.waiting-for-network ? 0 :
+        root.home.phase == 1 ? root.home.saved-exit-kind : root.home.phase == 3 ? root.home.exit-kind : 0;
     in property <Labels> labels;
     in property <ApplicationCopy> copy;
     in property <Palette> ink;
@@ -2030,11 +2164,11 @@ export component MobileHomeLane inherits Rectangle {
         lane := VerticalLayout {
             width: parent.width;
             padding-top: SharedDesign.sp-3 + root.top-underlay;
-            padding-bottom: SharedDesign.sp-3 + root.dock-underlay + root.page-menu-clearance;
+            padding-bottom: SharedDesign.sp-3 + root.dock-underlay;
             padding-left: root.left-gutter;
             padding-right: root.right-gutter;
             alignment: start;
-            spacing: SharedDesign.sp-3;
+            spacing: 10px;
             if root.show-network-notice: ActionNotice {
                 ink: root.ink;
                 rtl: root.rtl;
@@ -2074,6 +2208,7 @@ export component MobileHomeLane inherits Rectangle {
                     picker-label: root.copy.switch-node;
                     toggle-picker => { root.toggle-picker(); }
                     connection-notice: root.connection-notice;
+                    direct-description: root.selected-exit-kind == 1 ? root.details.analysis.direct-description : "";
                     connection-action: root.ios-vpn-recovery.notice == "" &&
                         root.actions.connection != ConnectionAction.reconnect ? root.actions.connection
                         : ConnectionAction.unavailable;
@@ -2113,8 +2248,10 @@ export component MobileHomeLane inherits Rectangle {
                         show-current: (root.home.phase == 1 && root.home.saved-exit-kind == 3) ||
                             root.home.exit-kind == 3 || root.nodes.current-measurable-id != "";
                         latency: exit-card.latency;
-                        reason: root.nodes.ios-measurement-notice == root.connection-notice ? "" :
-                            root.nodes.ios-measurement-notice;
+                        reason: root.nodes.ios-measurement-notice != "" ?
+                            (root.nodes.ios-measurement-notice == root.connection-notice ? "" : root.nodes.ios-measurement-notice) :
+                            (root.selected-exit-kind == 1 || root.selected-exit-kind == 2) ?
+                                root.details.analysis.sentinel-latency-reason : "";
                         ink: root.ink;
                         rtl: root.rtl;
                         nodes: root.nodes;
@@ -2166,6 +2303,8 @@ export component MobileHomeLane inherits Rectangle {
                     height: max(224px, 164px + 60px * root.text-scale);
                 }
                 if card == HomeCard.unlock-detection: MobileHomeNetworkCheck {
+                    blur-sheet: root.blur-edges;
+                    direct-route: root.selected-exit-kind == 1;
                     details: root.details;
                     labels: root.labels;
                     copy: root.copy;
@@ -2190,11 +2329,21 @@ export component MobileHomeLane inherits Rectangle {
                     loading: root.copy.loading;
                     unavailable: root.copy.unknown;
                     action-label: card == HomeCard.traffic-composition ? root.details.analysis.outbounds-more :
-                        card == HomeCard.rule-hits ? root.details.analysis.rules-more :
-                        card == HomeCard.host-traffic-top ? root.details.analysis.hosts-more : "";
+                        card == HomeCard.rule-hits ? root.details.analysis.rules-more : "";
                     preview-rows: card == HomeCard.traffic-composition ? 3 : 5;
                     restore-action-focus: card == root.restore-breakdown-focus;
-                    action-notice: card == HomeCard.host-traffic-top ? root.details.analysis.hosts-preview : "";
+                    mobile-hosts: card == HomeCard.host-traffic-top;
+                    if card == HomeCard.host-traffic-top: MobileHostHeading {
+                        title: root.copy.host-traffic;
+                        analysis: root.details.analysis;
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        show-more: root.details.host-traffic.rows.length > parent.preview-rows
+                            && root.details.analysis.hosts-more != "";
+                        restore-focus: card == root.restore-breakdown-focus;
+                        searching <=> root.host-search-open;
+                        query <=> root.host-query;
+                        more => { root.open-breakdown(card); }
+                    }
                     row-actions: (card == HomeCard.rule-hits && root.rule-filter-enabled) ||
                         (card == HomeCard.host-traffic-top && root.host-rule-enabled);
                     row-requested(id) => {

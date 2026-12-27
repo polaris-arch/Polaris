@@ -21,6 +21,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.MotionEvent
+import android.view.SurfaceHolder
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -258,6 +259,19 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
         if (privacySecured) coverForPrivacy()
         nativeChanged()
         super.onPause()
+    }
+
+    override fun surfaceRedrawNeededAsync(holder: SurfaceHolder, drawingFinished: Runnable) {
+        // NativeActivity queues the redraw on the Slint thread. Its return does not
+        // mean that the new surface has a buffer for WindowManager to show.
+        super.surfaceRedrawNeeded(holder)
+        privacyResume.finishAfterFrame(renderedPrivacyLock != null, drawingFinished)
+    }
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        renderedPrivacyLock = null
+        privacyResume.finishPendingDraws()
+        super.surfaceDestroyed(holder)
     }
 
     override fun onStop() {
@@ -670,6 +684,7 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
             launchGeneration = null
             privacyCover?.let { (it.parent as? ViewGroup)?.removeView(it) }
             privacyCover = null
+            privacyResume.finishPendingDraws()
             if (!locked && unlockedFrame != ticket) {
                 unlockedFrame = ticket
                 nativeChanged()

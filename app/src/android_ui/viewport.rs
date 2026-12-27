@@ -229,6 +229,17 @@ impl Viewport {
             })
     }
 
+    pub fn compact_portrait_dock(&self, available_width: f32) -> bool {
+        // System bars can make a continuous portrait window's safe area wider than tall.
+        let (width, height) = self.surface;
+        self.panes.len() == 1
+            && !self.tabletop
+            && !self.book_tracks
+            && !self.portrait_split
+            && height > width
+            && available_width >= 320.0
+    }
+
     pub fn tabletop_navigation_pane(&self, reading: Rect, scale: f32) -> Option<Rect> {
         let hinge = self.tabletop_hinge?;
         if self.keyboard_visible || reading.bottom > hinge.top {
@@ -361,6 +372,23 @@ mod tests {
         assert_eq!(projected.panes.len(), 2);
         assert_eq!(projected.reading_pane(false).unwrap().right, 400);
         assert_eq!(projected.reading_pane(true).unwrap().left, 400);
+    }
+
+    #[test]
+    fn portrait_dock_uses_the_full_surface_before_system_bars() {
+        let mut values = wire(2094, &[]);
+        values[1..7].copy_from_slice(&[2076, 2152, 0, 128, 2076, 2094]);
+        let opened = Viewport::read(&values, (2076, 2152)).unwrap();
+        let pane = opened.reading_pane(false).unwrap();
+        assert!(pane.bottom - pane.top < pane.right - pane.left);
+        assert!(opened.compact_portrait_dock(852.0));
+        assert!(!opened.compact_portrait_dock(319.0));
+
+        values[9] = 8;
+        let split = Viewport::read(&values, (2076, 2152)).unwrap();
+        assert!(!split.compact_portrait_dock(426.0));
+        let landscape = Viewport::read(&wire(564, &[]), (800, 600)).unwrap();
+        assert!(!landscape.compact_portrait_dock(800.0));
     }
 
     #[test]

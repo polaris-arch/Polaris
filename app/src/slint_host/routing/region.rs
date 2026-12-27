@@ -72,6 +72,7 @@ pub(super) fn publish(ui: &Dashboard, config: &Value, owner: &AppRuntime) {
             .to_vec(),
         )),
         priority_description: t("routingPriority"),
+        close_label: words(lang, "common", "close").into(),
         title_help: words(lang, "common", "viewDetails")
             .replace("{{title}}", t("regionRouting").as_str())
             .into(),
