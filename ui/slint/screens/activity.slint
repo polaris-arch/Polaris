@@ -387,12 +387,13 @@ export component ConnectionActivityControls inherits Rectangle {
         spacing: SharedDesign.sp-2;
         if root.show-tabs: SurfaceCard {
             ink: root.ink;
-            home-card-style: root.desktop-layout ? desktop : mobile;
+            home-card-style: root.desktop-layout ? workspace : mobile;
             height: max(root.desktop-layout ? 40px : 46px, 33px * root.text-scale);
             tabs := PageTabs {
-                x: 8px + (root.show-column-navigation && root.rtl ? 64px : 0px);
+                private property <length> inset: root.desktop-layout ? 9px : SharedDesign.sp-2;
+                x: self.inset + (root.show-column-navigation && root.rtl ? 64px : 0px);
                 y: root.desktop-layout ? 1px : 0px;
-                width: max(0px, parent.width - 16px - (root.show-column-navigation ? 64px : 0px));
+                width: max(0px, parent.width - 2 * self.inset - (root.show-column-navigation ? 64px : 0px));
                 height: parent.height - 2 * self.y;
                 tab-count: root.show-top ? 3 : 2;
                 rtl: root.rtl;
@@ -404,7 +405,7 @@ export component ConnectionActivityControls inherits Rectangle {
                     width: tabs.content-width;
                     height: tabs.height;
                     alignment: root.rtl ? end : start;
-                    spacing: root.desktop-layout ? 4px : SharedDesign.sp-2;
+                    spacing: root.desktop-layout ? 3px : SharedDesign.sp-2;
                     for index in tabs.tab-count: PageTab {
                         compact-tab-marker: root.desktop-layout;
                         horizontal-label-padding: root.desktop-layout ? 11px : 12px;
@@ -412,7 +413,8 @@ export component ConnectionActivityControls inherits Rectangle {
                         property <ConnectionActivityScope> target: self.ordinal == tabs.tab-count - 1 ?
                             ConnectionActivityScope.ended : self.ordinal == tabs.tab-count - 2 ?
                             ConnectionActivityScope.active : ConnectionActivityScope.top;
-                        ink: root.ink;
+                        ink: root.desktop-layout ? SharedDesign.tab-ink(root.ink) : root.ink;
+                        states [ desktop when root.desktop-layout: { label-size: 12.5px; label-weight: 680; } ]
                         label: self.target == ConnectionActivityScope.active ? root.copy.active :
                             self.target == ConnectionActivityScope.top ? root.top-label : root.copy.ended;
                         primary: root.scope == self.target;
@@ -1434,33 +1436,26 @@ component RankingLimit inherits Rectangle {
     border-radius: SharedDesign.r-sm;
 
     HorizontalLayout {
-        padding: root.mobile ? 1px : 0px;
-        padding-left: root.desktop-layout || root.mobile ? 2px : 0px;
+        padding: root.desktop-layout ? 3px : root.mobile ? 1px : 0px;
+        padding-left: root.mobile ? 2px : self.padding;
         padding-right: self.padding-left;
-        spacing: root.mobile ? 2px : 0px;
-        for index in 3: option := Action {
+        spacing: root.desktop-layout ? 3px : root.mobile ? 2px : 0px;
+        for index in 3: Action {
             property <int> limit: root.rtl ? 15 - index * 5 : 5 + index * 5;
             label: "\{self.limit}";
             accessible-label: root.data.count-label + " " + self.limit;
             as-tab: true;
             compact-tab-marker: true;
-            custom-caption: root.desktop-layout;
             primary: root.data.limit == self.limit;
             accessible-checkable: true;
             accessible-checked: self.primary;
-            min-width: root.desktop-layout ? 34px * root.text-scale : 44px;
-            height: root.desktop-layout ? 32px * root.text-scale : 44px * root.text-scale;
-            horizontal-label-padding: root.desktop-layout ? 8px : 12px;
-            ink: root.mobile ? SharedDesign.tab-ink(root.ink) : root.ink;
+            min-width: root.desktop-layout ? self.label-preferred-width : 44px;
+            height: root.desktop-layout ? 32px * root.text-scale - 6px : 44px * root.text-scale;
+            horizontal-label-padding: root.desktop-layout ? 10px : 12px;
+            ink: root.mobile || root.desktop-layout ? SharedDesign.tab-ink(root.ink) : root.ink;
+            states [ desktop when root.desktop-layout: { label-size: 11.5px; label-weight: self.primary ? 660 : 560; } ]
             text-scale: root.text-scale;
             activated => { root.limit-requested(self.limit); }
-            if root.desktop-layout: Text {
-                text: option.label;
-                color: option.primary ? root.ink.flow : root.ink.fg-dim;
-                font-size: 11.5px * root.text-scale;
-                font-weight: 600;
-                accessible-role: none;
-            }
         }
     }
 }
@@ -1585,7 +1580,7 @@ export component ConnectionRankings inherits Flickable {
     private property <length> mobile-limit-height: 46px;
     private property <length> mobile-count-height: 19px;
     pure function section-height(rows: int, hosts: bool) -> length {
-        if root.desktop-layout && rows == 0 { return (hosts ? 94px : 91px) * root.text-scale; }
+        if root.desktop-layout && rows == 0 { return (hosts ? 95px : 92px) * root.text-scale; }
         let header = root.mobile ? 2 * 14px + 9px + (hosts ? root.mobile-limit-height : root.mobile-count-height + 1px) : root.card-heading;
         if root.mobile && rows == 0 { return header + root.empty-height; }
         return header + max(1, rows) * root.row-height + max(0, rows - 1) * root.desktop-divider;
@@ -1612,12 +1607,15 @@ export component ConnectionRankings inherits Flickable {
         property <bool> desktop-empty: root.desktop-layout && self.rows.length == 0;
         ink: root.ink;
         home-card-style: root.desktop-layout ? desktop : standard;
-        states [ joined when root.mobile: {
-            home-card-style: HomeCardStyle.mobile;
-            border-width: 0px;
-            inner-shadow-color: self.hosts ? root.ink.material-card-rim : root.ink.card-surface-edge;
-            drop-shadow-color: self.hosts ? root.ink.material-card-shadow : transparent;
-        } ]
+        states [
+            desktop when root.desktop-layout: { border-radius: SharedDesign.r; }
+            joined when root.mobile: {
+                home-card-style: HomeCardStyle.mobile;
+                border-width: 0px;
+                inner-shadow-color: self.hosts ? root.ink.material-card-rim : root.ink.card-surface-edge;
+                drop-shadow-color: self.hosts ? root.ink.material-card-shadow : transparent;
+            }
+        ]
         width: root.mobile ? root.mobile-width - 2 * root.inset : root.wide ? (root.width - root.gap) / 2 : root.width;
         x: root.mobile ? (root.width - self.width) / 2 : root.wide && (self.hosts == root.rtl) ? root.width - self.width : 0px;
         y: root.inset + (!root.wide && !self.hosts ? root.hosts-height + root.gap : 0px);
@@ -1722,7 +1720,7 @@ export component ConnectionRankings inherits Flickable {
             }
             Rectangle { height: root.mobile ? 9px : desktop-empty ? 12px : root.desktop-layout ? 6px : 0px; }
             if rows.length == 0: Text {
-                height: root.mobile ? root.empty-height : desktop-empty ? 16px * root.text-scale : root.row-height;
+                height: root.mobile ? root.empty-height : desktop-empty ? 17px * root.text-scale : root.row-height;
                 vertical-alignment: center;
                 wrap: root.mobile ? word-wrap : no-wrap;
                 text: root.data.status == PageStatus.loading ? root.loading :

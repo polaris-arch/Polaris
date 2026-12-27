@@ -638,9 +638,7 @@ export component ApplicationEntries inherits VerticalLayout {
         summary-card := SurfaceCard {
             y: 0px;
             ink: root.ink;
-            // The summary and card groups use the shared compact material rim and shadow.
-            home-card-style: HomeCardStyle.mobile;
-            border-radius: SharedDesign.r;
+            home-card-style: HomeCardStyle.workspace;
             height: max(40px, summary-row.preferred-height);
         }
         summary-row := FlexboxLayout {

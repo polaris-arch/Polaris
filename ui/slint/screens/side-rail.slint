@@ -1,5 +1,5 @@
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
-import { SurfaceCard } from "../design-system/surface-card.slint";
+import { DesktopNavigationCard } from "../design-system/surface-card.slint";
 import { ApplicationPage, RoutingSection } from "application-pages.slint";
 
 component RailButton inherits Rectangle {
@@ -139,7 +139,7 @@ export struct RailLink {
     pane: SettingsPane,
 }
 
-export component SideRail inherits SurfaceCard {
+export component SideRail inherits DesktopNavigationCard {
     in property <bool> mac-sidebar;
     in property <bool> tight-labels;
     in property <float> expansion: root.collapsed ? 0 : 1;
@@ -173,7 +173,6 @@ export component SideRail inherits SurfaceCard {
     ];
     in property <[RailLink]> settings-items;
 
-    home-card-style: desktop;
     Flickable {
         x: 0px; y: 0px;
         width: root.width;

@@ -12,7 +12,7 @@ import { AppearanceModel, AppearanceTheme, DisplaySettings } from "appearance.sl
 import { ActivityDetailsToolbar, ActivityFooter, ActivityLegacyLogNotice, ActivityLogControls, ActivityLogDock, ActivityLogStreamNotice, ActivityOperation, ActivityOperationsLocales,
     ActivityLocales, ActivityPaging, ActivityQuickActions, ActivityRankings, ConnectionActivityControls, ConnectionActivityScope, ConnectionColumnNavigation, ConnectionRankings, MobileActivityTabs } from "activity.slint";
 export { ActivityLogArchive, ActivityLogCapture, ActivityOperation, ActivityPaging, ActivityRankings, ActivityRankingRow, ConnectionActivityScope } from "activity.slint";
-import { HomeCardStyle, PageTabCard, SurfaceCard } from "../design-system/surface-card.slint";
+import { DesktopNavigationCard, HomeCardStyle, PageTabCard, SurfaceCard } from "../design-system/surface-card.slint";
 import { MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Popovers, SheetEdge } from "../design-system/popovers.slint";
 import { BuiltinRepairPrompt, BuiltinRepairPromptData } from "builtin-repair-prompt.slint";
@@ -2986,7 +2986,7 @@ export component Dashboard inherits Window {
                         if root.page == ApplicationPage.routing && root.routing-section == RoutingSection.dns &&
                             root.routing-dns-editor-enabled: dns-tab-card := SurfaceCard {
                             ink: root.ink;
-                            home-card-style: root.viewport.mobile ? mobile : desktop;
+                            home-card-style: root.viewport.mobile ? HomeCardStyle.mobile : HomeCardStyle.workspace;
                             border-radius: SharedDesign.r;
                             property <length> tab-min-height: root.viewport.mobile ? 46px : 38px;
                             height: max(self.tab-min-height, dns-tabs.preferred-height) + (root.viewport.mobile ? 0px : 2px);
@@ -3011,6 +3011,7 @@ export component Dashboard inherits Window {
                                     horizontal-label-padding: root.viewport.mobile ? SharedDesign.sp-2 : 11px;
                                     as-tab: true;
                                     compact-tab-marker: !root.viewport.mobile;
+                                    marker-color: root.viewport.mobile ? root.ink.flow : root.ink.flow-hi;
                                     elide: true;
                                     custom-caption: true;
                                     height: max(dns-tab-card.tab-min-height, dns-caption.preferred-height + 12px);
@@ -4373,11 +4374,9 @@ export component Dashboard inherits Window {
             apply-requested => { root.apply-requested(); }
             reset-requested => { root.reset-requested(); }
         }
-        if !root.viewport.mobile: status := SurfaceCard {
+        if !root.viewport.mobile: status := DesktopNavigationCard {
             height: 32px;
-            border-radius: SharedDesign.r;
             ink: root.ink;
-            home-card-style: desktop;
             property <bool> running: root.home.phase == 3 && !root.home.waiting-for-network;
             property <bool> details: self.width >= 520px && (self.running ||
                 (root.home.phase == 1 && root.home.stopped-fault == HomeStoppedFault.none));

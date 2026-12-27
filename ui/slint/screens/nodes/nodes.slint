@@ -1772,13 +1772,12 @@ export component NodesPane inherits Rectangle {
         }
         if root.scopes.length > 0: strip := PageTabCard {
             // Measure before reserving both slots, even when only one arrow is available.
-            property <length> inset: root.mobile ? 9px : SharedDesign.sp-2;
+            property <length> inset: 9px;
             property <length> arrow-slot: root.mobile ? 44px : 32px;
             property <bool> overflowing: scopes.preferred-width > self.width - 2 * self.inset + 1px;
             property <int> focus-edge: -1;
             ink: root.colors;
-            home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
-            border-radius: root.mobile ? SharedDesign.r-md : SharedDesign.r;
+            home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.workspace;
             height: root.mobile ? max(44px, 33px * root.text-scale) + 3px : max(40px, 32px * root.text-scale);
             tabs := PageTabs {
                 tab-count: root.scopes.length;

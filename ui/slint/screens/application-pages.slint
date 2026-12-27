@@ -292,7 +292,7 @@ export component CountedPageTab inherits PageTab {
     custom-caption: true;
     marker-left: content.padding-left;
     marker-right: content.padding-right;
-    marker-color: root.mobile ? content.color : root.ink.flow;
+    marker-color: content.color;
     min-width: max(root.mobile ? 44px : 0px, min(root.caption-limit, content.preferred-width));
     preferred-width: root.min-width;
     accessible-description: root.detail;
