@@ -10,11 +10,13 @@ export component Action inherits Rectangle {
     in property <bool> primary: false;
     in property <bool> filled;
     in property <bool> as-tab;
+    in property <bool> compact-tab-marker;
     in property <bool> custom-caption;
     in property <bool> enabled: true;
     in property <bool> elide;
     in property <bool> disclosure;
     in property <bool> disclosure-rtl;
+    in property <bool> disclosure-vertical;
     in property <bool> disclosure-expanded;
     in property <float> text-scale: 1;
     in property <Palette> ink: SharedDesign.light;
@@ -33,18 +35,21 @@ export component Action inherits Rectangle {
         root.filled ? root.ink.flow : root.primary ? root.ink.flow-weak :
         pointer.has-hover ? root.ink.action-hover : root.disclosure ? transparent : root.ink.material-card;
     if root.as-tab && root.primary: Rectangle {
-        width: min(parent.width * 0.8, caption.preferred-width + 22px);
+        width: root.compact-tab-marker ? max(0px, parent.width - 22px) :
+            min(parent.width * 0.8, caption.preferred-width + 22px);
         x: (parent.width - self.width) / 2;
-        y: parent.height - self.height - 1px;
+        y: parent.height - self.height - (root.compact-tab-marker ? 3px : 1px);
         height: 2px;
         border-radius: 1px;
         background: root.ink.flow;
     }
     if root.disclosure: Image {
-        x: root.disclosure-rtl ? 8px : parent.width - self.width - 8px;
-        width: 16px;
+        private property <length> inset: root.disclosure-vertical ? 0px : 8px;
+        x: root.disclosure-rtl ? self.inset : parent.width - self.width - self.inset;
+        width: root.disclosure-vertical ? 14px : 16px;
         height: self.width;
-        transform-rotation: root.disclosure-expanded ? (root.disclosure-rtl ? -90deg : 90deg) : 0deg;
+        transform-rotation: (root.disclosure-rtl ? -1 : 1) * (root.disclosure-vertical ?
+            (root.disclosure-expanded ? -90deg : 90deg) : root.disclosure-expanded ? 90deg : 0deg);
         colorize: root.ink.fg-dim;
         source: root.disclosure-rtl ? @image-url("../design-system/mobile-glyphs/back.svg") :
             @image-url("../design-system/mobile-glyphs/back-rtl.svg");
@@ -765,14 +770,16 @@ component RoutingRuleActionPill inherits Rectangle {
     }
 }
 
-component LogResultLine inherits Rectangle {
+component LogColumns inherits Rectangle {
     in property <PageRow> entry;
     in property <LogTextHighlight> highlight;
     in property <Palette> ink;
+    in property <color> severity-color;
     in property <bool> rtl;
-    in property <bool> mobile;
-    in property <float> text-scale: 1;
-    private property <length> type-size: (root.mobile ? 11px : 12px) * root.text-scale;
+    in property <string> font-family;
+    in property <float> text-scale;
+    private property <length> type-size: 11px * root.text-scale;
+    private property <length> text-top: 3px;
 
     private property <length> message-x: root.rtl ? 0px : timestamp.width + severity.width + 12px;
     private property <length> message-width: max(0px, root.width - timestamp.width - severity.width - 12px);
@@ -781,37 +788,34 @@ component LogResultLine inherits Rectangle {
         root.highlight.active ? marked.preferred-height : plain.preferred-height);
     timestamp := Text {
         x: root.rtl ? root.width - self.width : 0px;
-        y: 3px;
+        y: root.text-top;
         width: self.preferred-width;
         height: self.preferred-height;
         text: "[\{root.entry.detail}]";
-        font-family: "monospace";
+        font-family: root.font-family;
         font-size: root.type-size;
         color: root.ink.fg-faint;
     }
     severity := Text {
         x: root.rtl ? root.width - timestamp.width - self.width - 6px : timestamp.width + 6px;
-        y: 3px;
+        y: root.text-top;
         width: self.preferred-width;
         height: self.preferred-height;
         text: "\{root.entry.value}:";
-        font-family: "monospace";
+        font-family: root.font-family;
         font-size: root.type-size;
         font-weight: 600;
-        color: root.entry.value == "ERROR" || root.entry.value == "FATAL" ?
-            (root.ink.bg == SharedDesign.dark.bg ? #fdb0b0 : #940f29) :
-            root.entry.value == "WARN" ? root.ink.warn :
-            root.entry.value == "DEBUG" ? root.ink.fg-faint : root.ink.fg-dim;
+        color: root.severity-color;
     }
     marked := StyledText {
         visible: root.highlight.active;
         x: root.message-x;
-        y: 3px;
+        y: root.text-top;
         width: root.message-width;
         height: self.preferred-height;
         text: root.highlight.text;
         default-color: root.ink.fg;
-        default-font-family: "monospace";
+        default-font-family: root.font-family;
         default-font-size: root.type-size;
         horizontal-alignment: root.rtl ? right : left;
         accessible-role: text;
@@ -820,17 +824,61 @@ component LogResultLine inherits Rectangle {
     plain := Text {
         visible: !root.highlight.active;
         x: root.message-x;
-        y: 3px;
+        y: root.text-top;
         width: root.message-width;
         height: self.preferred-height;
         text: root.entry.title;
         color: root.ink.fg;
-        font-family: "monospace";
+        font-family: root.font-family;
         font-size: root.type-size;
         horizontal-alignment: root.rtl ? right : left;
         wrap: word-wrap;
         accessible-role: text;
         accessible-label: self.text;
+    }
+}
+
+component LogResultLine inherits VerticalLayout {
+    in property <PageRow> entry;
+    in property <LogTextHighlight> highlight;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> mobile;
+    in property <string> font-family;
+    in property <float> text-scale: 1;
+    private property <color> severity: root.entry.value == "ERROR" || root.entry.value == "FATAL" ?
+        (root.ink.bg == SharedDesign.dark.bg ? #fdb0b0 : #940f29) :
+        root.entry.value == "WARN" ? root.ink.warn :
+        root.entry.value == "DEBUG" ? root.ink.fg-faint : root.ink.fg-dim;
+
+    // Keep the prefix in the same paragraph so continuations use the full card
+    // width. Only the template carries markup, never the log message itself.
+    if !root.mobile: Rectangle {
+        height: max(21px * root.text-scale, line.preferred-height + 6px);
+        line := StyledText {
+            private property <styled-text> message: root.highlight.active ? root.highlight.text : @markdown("\{root.entry.title}");
+            y: 1px;
+            width: parent.width;
+            height: self.preferred-height;
+            text: @markdown("<font color='\{root.ink.fg-faint}'>[\{root.entry.detail}]</font> "
+                "<font color='\{root.severity}'>**\{root.entry.value}:**</font> \{self.message}");
+            default-color: root.ink.fg;
+            default-font-family: root.font-family;
+            default-font-size: 12px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            accessible-role: text;
+            accessible-label: root.entry.title;
+            accessible-description: "[\{root.entry.detail}] \{root.entry.value}";
+        }
+    }
+    if root.mobile: LogColumns {
+        entry: root.entry;
+        highlight: root.highlight;
+        ink: root.ink;
+        severity-color: root.severity;
+        rtl: root.rtl;
+        font-family: root.font-family;
+        text-scale: root.text-scale;
     }
 }
 
@@ -881,7 +929,6 @@ export component ActivityEmptyContent inherits VerticalLayout {
 
 export component PageRows inherits Rectangle {
     in property <int> scroll-reset;
-    in property <[RoutingAppBadge]> app-badges;
     in property <[RoutingMeshWarning]> mesh-warnings;
     in property <[RoutingSceneStatus]> scene-statuses;
     in property <PageData> data;
@@ -902,10 +949,9 @@ export component PageRows inherits Rectangle {
     in property <bool> blur-activity-edge;
     in property <length> centered-empty-height;
     in property <bool> centered-empty-inbox;
-    in property <length> centered-empty-text-size: 13px;
     private property <bool> centered-empty: root.centered-empty-height > 0px &&
         root.data.status == PageStatus.ready && root.data.rows.length == 0;
-    in property <string> title;
+    private property <bool> desktop-rules: root.rule-list && !root.mobile-list;
     in property <string> rule-direct;
     in property <string> rule-proxy;
     in property <string> rule-block;
@@ -947,6 +993,7 @@ export component PageRows inherits Rectangle {
     in property <bool> follow-end;
     in property <int> reading-page;
     in property <string> log-query;
+    in property <string> log-font-family: "monospace";
     pure callback highlight-log-text(string, string) -> LogTextHighlight;
     callback user-left-end();
     in property <bool> measure-log-viewport;
@@ -956,7 +1003,7 @@ export component PageRows inherits Rectangle {
     private property <bool> activity-empty: root.activity-empty-hint != "" &&
         root.data.status == PageStatus.ready && root.data.rows.length == 0;
     callback log-viewport-capacity-changed(int);
-    private property <length> log-padding: root.mobile-list ? SharedDesign.sp-2 : SharedDesign.sp-3;
+    private property <length> log-padding: root.mobile-list ? SharedDesign.sp-2 : 14px;
     private property <int> log-viewport-capacity: root.measure-log-viewport
         ? ceil(max(0px, root.height - 2 * root.log-padding) / (6px + 15px * root.text-scale)) + 2
         : 0;
@@ -971,6 +1018,8 @@ export component PageRows inherits Rectangle {
     if root.routing-list: SurfaceCard {
         ink: root.ink;
         home-card-style: root.mobile-list ? mobile : desktop;
+        border-radius: root.desktop-rules || root.mobile-list ? SharedDesign.r-md : SharedDesign.r-lg;
+        border-color: root.desktop-rules || root.mobile-list ? root.ink.card-surface-edge : root.ink.desktop-card-edge;
     }
     if root.measure-log-viewport: Rectangle {
         background: root.ink.material-card;
@@ -979,35 +1028,13 @@ export component PageRows inherits Rectangle {
         border-radius: SharedDesign.r-md;
     }
     row-layout := VerticalLayout {
-        padding: root.measure-log-viewport ? root.log-padding : root.routing-list ? SharedDesign.sp-3 : 0px;
-        spacing: SharedDesign.sp-2;
-        if root.title != "": FlexboxLayout {
-            cross-axis-alignment: center;
-            flex-direction: root.rtl ? row-reverse : row;
-            spacing: SharedDesign.sp-2;
-            Text {
-                text: root.title;
-                color: root.ink.fg;
-                font-size: 14px * root.text-scale;
-                font-weight: 700;
-                wrap: word-wrap;
-                horizontal-alignment: root.rtl ? right : left;
-                accessible-role: text;
-                accessible-label: self.text;
-            }
-            if root.rule-list && root.data.status == PageStatus.ready: Rectangle {
-                width: max(20px, row-count.preferred-width + 10px);
-                height: max(20px, row-count.preferred-height + 4px);
-                border-radius: self.height / 2;
-                background: root.ink.surface-2;
-                row-count := Text {
-                    text: "\{root.data.rows.length}";
-                    color: root.ink.fg-dim;
-                    font-size: 11px * root.text-scale;
-                    font-weight: 600;
-                }
-            }
-        }
+        padding: root.measure-log-viewport ? root.log-padding : root.desktop-rules ? 13px : root.routing-list ? SharedDesign.sp-3 : 0px;
+        padding-top: root.desktop-rules ? 10px : self.padding;
+        padding-bottom: root.desktop-rules ? 1px : self.padding;
+        padding-left: root.measure-log-viewport && !root.mobile-list ? SharedDesign.sp-4 : self.padding;
+        padding-right: self.padding-left;
+        spacing: root.desktop-rules ? 11px : SharedDesign.sp-2;
+        @children
         if !root.measure-log-viewport && root.data.summary != "": Text {
             text: root.data.summary;
             color: root.ink.fg-dim;
@@ -1015,12 +1042,14 @@ export component PageRows inherits Rectangle {
             horizontal-alignment: root.rtl ? right : left;
             wrap: word-wrap;
         }
-        if root.centered-empty: VerticalLayout {
+        if root.centered-empty: empty-box := VerticalLayout {
+            private property <bool> rule-hint: root.rule-list && root.centered-empty-inbox;
             min-height: max(0px, root.centered-empty-height - (root.rule-list ? 0px : 2 * row-layout.padding));
+            padding-bottom: self.rule-hint ? SharedDesign.sp-4 : 0px;
             alignment: center;
             spacing: SharedDesign.sp-2;
             if root.centered-empty-inbox: Rectangle {
-                height: 24px;
+                height: 28px;
                 Image {
                     width: 24px;
                     height: 24px;
@@ -1030,12 +1059,18 @@ export component PageRows inherits Rectangle {
                     accessible-role: none;
                 }
             }
-            Text {
-                text: root.data.empty;
-                color: root.ink.fg-dim;
-                font-size: root.centered-empty-text-size * root.text-scale;
-                horizontal-alignment: center;
-                wrap: word-wrap;
+            Rectangle {
+                height: hint.preferred-height;
+                hint := Text {
+                    width: empty-box.rule-hint ? min(parent.width, 280px * root.text-scale) : parent.width;
+                    x: (parent.width - self.width) / 2;
+                    text: root.data.empty;
+                    color: root.ink.fg-dim;
+                    font-size: (empty-box.rule-hint ? 12px : 13px) * root.text-scale;
+                    line-height-factor: empty-box.rule-hint ? 1.17 : 1;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
             }
         }
         if root.activity-empty && !root.measure-log-viewport: SurfaceCard {
@@ -1157,8 +1192,6 @@ export component PageRows inherits Rectangle {
                     property <LogTextHighlight> log-text: root.log-query == ""
                         ? { active: false }
                         : root.highlight-log-text(row.title, root.log-query);
-                    property <bool> has-badge: row.id != "" && index < root.app-badges.length
-                        && root.app-badges[index].id == row.id;
                     property <bool> has-mesh-warning: index < root.mesh-warnings.length
                         && root.mesh-warnings[index].id == row.id && root.mesh-warnings[index].label != "";
                     property <bool> has-scene-status: index < root.scene-statuses.length
@@ -1236,6 +1269,7 @@ export component PageRows inherits Rectangle {
                             ink: root.ink;
                             rtl: root.rtl;
                             mobile: root.mobile-list;
+                            font-family: root.log-font-family;
                             text-scale: root.text-scale;
                         }
                     }
@@ -1322,11 +1356,6 @@ export component PageRows inherits Rectangle {
                             horizontal-alignment: right;
                             vertical-alignment: center;
                         }
-                        if row-container.has-badge && !root.rtl: PageBadge {
-                            badge: root.app-badges[index];
-                            ink: root.ink;
-                            text-scale: root.text-scale;
-                        }
                         VerticalLayout {
                             horizontal-stretch: 1;
                             spacing: 2px;
@@ -1401,11 +1430,6 @@ export component PageRows inherits Rectangle {
                                 horizontal-alignment: root.rtl ? right : left;
                                 wrap: word-wrap;
                             }
-                        }
-                        if row-container.has-badge && root.rtl: PageBadge {
-                            badge: root.app-badges[index];
-                            ink: root.ink;
-                            text-scale: root.text-scale;
                         }
                         if !root.rtl && root.rule-list && !root.narrow && row.value != "": RoutingRuleActionPill {
                             value: row.value; direct: root.rule-direct; proxy: root.rule-proxy; block: root.rule-block;
@@ -1816,6 +1840,8 @@ export component ApplicationMobileNavigation inherits Rectangle {
 // The Android host has already resolved the physical edge, cutouts and hinge.
 // Keep the actions in the same continuous pane as their launcher.
 export component MobileActionPanel inherits FocusScope {
+    in property <bool> native-sheet;
+    out property <length> content-height: body.preferred-height;
     in property <MobileNavigation> navigation;
     in property <length> panel-width;
     in property <Palette> ink;
@@ -1842,12 +1868,12 @@ export component MobileActionPanel inherits FocusScope {
     private property <bool> on-left: root.anchor.x + root.anchor.w / 2 < root.area.x + root.area.w / 2;
     private property <length> gap: SharedDesign.sp-2;
     TouchArea { clicked => { root.dismiss(); } }
-    SurfaceCard {
+    panel := SurfaceCard {
         accessible-role: groupbox;
         accessible-label: root.label;
         ink: root.ink;
-        opacity: root.opening;
-        backdrop-blur: root.navigation.backdrop ? 12px : 0px;
+        opacity: root.native-sheet ? 1 : root.opening;
+        backdrop-blur: root.navigation.backdrop && !root.native-sheet ? 12px : 0px;
         background: root.navigation.backdrop ? root.ink.panel.with-alpha(0.86) : root.ink.panel;
         border-color: root.ink.panel-edge;
         drop-shadow-offset-y: 3px;
@@ -1862,6 +1888,15 @@ export component MobileActionPanel inherits FocusScope {
         y: root.side ? clamp(root.anchor.y, root.area.y + root.gap,
             max(root.area.y + root.gap, root.area.y + root.area.h - self.height - root.gap)) :
             root.anchor.y - root.gap - self.height + 4px * (1 - root.opening);
+        states [
+            sheet when root.native-sheet: {
+                x: 0px; y: 0px; width: root.width; height: root.height;
+                background: root.ink.surface;
+                border-width: 0px;
+                border-radius: 0px;
+                drop-shadow-color: transparent;
+            }
+        ]
         TouchArea { }
         Flickable {
             content-width: self.width;
@@ -1870,8 +1905,8 @@ export component MobileActionPanel inherits FocusScope {
             body := VerticalLayout {
                 width: parent.width;
                 height: self.preferred-height;
-                padding: 6px;
-                spacing: 6px;
+                padding: root.native-sheet ? 0px : 6px;
+                spacing: root.native-sheet ? 0px : 6px;
                 @children
             }
         }
@@ -1882,6 +1917,29 @@ export enum DnsWorkspace { rules, servers, groups }
 
 export enum RoutingText {traffic, dns, profiles, apps, resources, no-rules, no-networks, apps-empty, resources-empty, app-routing, enabled, disabled, toggle, direct, proxy, block, unnamed-network, ssid-missing, resource-builtin, resource-external, resource-references, resource-unavailable, resource-update }
 
+export struct RoutingResourceRow {
+    id: string,
+    title: string,
+    origin: string,
+    builtin: bool,
+    size: string,
+    updated: string,
+    available: bool,
+    reference-count: int,
+    references: string,
+    group: string,
+    group-count: int,
+    group-end: bool,
+}
+
+export struct RoutingResourcePage {
+    status: PageStatus,
+    empty: string,
+    all: [RoutingResourceRow],
+    builtin: [RoutingResourceRow],
+    external: [RoutingResourceRow],
+}
+
 export struct RoutingPages {
     saved-revision: string,
     saved-version: string,
@@ -1891,10 +1949,7 @@ export struct RoutingPages {
     dns-servers: PageData,
     dns-groups: PageData,
     networks: PageData,
-    applications: PageData,
-    resources: PageData,
-    resources-builtin: PageData,
-    resources-external: PageData,
+    resources: RoutingResourcePage,
 }
 
 export struct RoutingCopy {

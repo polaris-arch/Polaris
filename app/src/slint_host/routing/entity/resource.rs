@@ -94,11 +94,18 @@ pub(super) fn draft(config: &Value, id: &str, lang: Lang) -> Result<Draft, &'sta
 }
 
 fn reference_details(config: &Value, id: &str, lang: Lang) -> String {
-    native_resource_references(config, id)
+    let refs = native_resource_references(config, id);
+    let names = refs
         .iter()
         .map(|reference| reference_label(reference, lang))
         .collect::<Vec<_>>()
-        .join(" · ")
+        .join(" · ");
+    if refs.is_empty() || id.starts_with("builtin:") {
+        return names;
+    }
+    let warning =
+        words(lang, "resources", "deleteConfirmRefd").replace("{{count}}", &refs.len().to_string());
+    format!("{warning}\n{names}")
 }
 
 pub(in crate::slint_host::routing) fn reference_label(

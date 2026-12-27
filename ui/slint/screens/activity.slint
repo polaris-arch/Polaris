@@ -66,7 +66,12 @@ export struct ActivityPaging {
     can-pause: bool,
     log-count: int,
     log-lines-unit: string,
+    log-page-range: string,
     log-live-label: string,
+    log-scroll-label: string,
+    log-follow-label: string,
+    log-follow-hint: string,
+    log-source-app: string,
     log-retry-label: string,
     log-paused: bool,
     log-pending: int,
@@ -552,6 +557,7 @@ component LogCaptureControls inherits VerticalLayout {
     if root.capture.label != "": FlexboxLayout {
         flex-direction: !root.mobile && root.rtl ? row-reverse : row;
         flex-wrap: no-wrap;
+        alignment: root.mobile ? start : stretch;
         spacing: SharedDesign.sp-2;
         Text {
             text: root.capture.label;
@@ -564,7 +570,6 @@ component LogCaptureControls inherits VerticalLayout {
             ink: root.ink; rtl: root.rtl;
             accessible-label: root.capture.label;
             min-width: root.mobile ? 0px : 90px * root.text-scale;
-            horizontal-stretch: 1;
             enabled: root.capture.enabled;
             projected-index: root.capture.diagnostic ? 0 : root.capture.level;
             selected => { root.requested(capture-box.current-index); }
@@ -599,18 +604,18 @@ component LogResultFilters inherits FlexboxLayout {
     in property <int> source;
     in property <bool> diagnostic;
     in property <bool> rtl;
-    in property <bool> wide;
-    in property <float> text-scale;
+    in property <string> source-app;
+    in property <bool> mobile;
     callback requested(int, int);
 
     flex-direction: root.rtl ? row-reverse : row;
     flex-wrap: no-wrap;
+    alignment: root.mobile ? start : stretch;
     spacing: SharedDesign.sp-2;
     level-box := LogLevelPicker {
         ink: root.ink; rtl: root.rtl;
         accessible-label: root.copy.level;
-        min-width: root.wide ? 90px * root.text-scale : 0px;
-        horizontal-stretch: 1;
+        min-width: 0px;
         enabled: !root.diagnostic;
         projected-index: root.level;
         selected => { root.requested(level-box.current-index, root.source); }
@@ -618,10 +623,9 @@ component LogResultFilters inherits FlexboxLayout {
     source-box := ComboBox {
         ink: root.ink; rtl: root.rtl;
         accessible-label: root.copy.source;
-        min-width: root.wide ? 104px * root.text-scale : 0px;
-        horizontal-stretch: 1;
+        min-width: 0px;
         current-index: root.source;
-        model: [root.copy.all, "sing-box", "Polaris"];
+        model: [root.copy.all, "sing-box", root.source-app == "" ? "Polaris" : root.source-app];
         selected => { root.requested(root.level, source-box.current-index); }
     }
 }
@@ -630,6 +634,7 @@ export component ActivityLogControls inherits SurfaceCard {
     in-out property <string> search;
     in property <int> level;
     in property <int> source;
+    in property <string> source-app;
     in property <ActivityLogCapture> capture;
     in property <int> lang;
     in property <bool> rtl;
@@ -639,7 +644,6 @@ export component ActivityLogControls inherits SurfaceCard {
     callback filter-requested(int, int);
     callback capture-requested(int);
     private property <ActivityOperationsCopy> copy: ActivityOperationsLocales.copies[root.lang];
-    private property <bool> wide: !root.mobile && root.width >= 568px * root.text-scale;
     private property <bool> has-capture: root.capture.label != "" || root.capture.runtime-level != "";
 
     home-card-style: root.mobile ? standard : desktop;
@@ -649,48 +653,40 @@ export component ActivityLogControls inherits SurfaceCard {
     controls := VerticalLayout {
         x: 0px;
         y: 0px;
-        padding: root.mobile ? 0px : SharedDesign.sp-3;
-        spacing: SharedDesign.sp-2;
-        if root.wide: HorizontalLayout {
-            spacing: SharedDesign.sp-2;
-            for index in 3: VerticalLayout {
-                private property <int> field: root.rtl ? 2 - index : index;
-                horizontal-stretch: self.field == 1 ? 1 : 0;
-                alignment: center;
-                if self.field == 0 && root.has-capture: LogCaptureControls {
-                    capture: root.capture; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                    requested(value) => { root.capture-requested(value); }
-                }
-                if self.field == 1: SearchField {
-                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                    placeholder-text: root.copy.search-logs;
-                    accessible-label: root.copy.search-logs;
-                    text <=> root.search;
-                    edited(value) => { root.search-edited(value); }
-                }
-                if self.field == 2: LogResultFilters {
-                    ink: root.ink;
-                    level: root.level; source: root.source; diagnostic: root.capture.diagnostic;
-                    copy: root.copy; wide: true; rtl: root.rtl; text-scale: root.text-scale;
-                    requested(level, source) => { root.filter-requested(level, source); }
-                }
-            }
-        }
-        if !root.wide && root.has-capture: LogCaptureControls {
+        spacing: root.mobile ? SharedDesign.sp-2 : 7px;
+        if root.mobile && root.has-capture: LogCaptureControls {
             capture: root.capture; ink: root.ink; rtl: root.rtl; mobile: root.mobile; text-scale: root.text-scale;
             requested(value) => { root.capture-requested(value); }
         }
-        if !root.wide: SearchField {
+        SearchField {
             ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             placeholder-text: root.copy.search-logs;
             accessible-label: root.copy.search-logs;
             text <=> root.search;
             edited(value) => { root.search-edited(value); }
         }
-        if !root.wide: LogResultFilters {
+        if !root.mobile && root.has-capture: LogCaptureControls {
+            capture: root.capture; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            requested(value) => { root.capture-requested(value); }
+        }
+        if !root.mobile: HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            for index in 2: Text {
+                text: (index == 0) != root.rtl ? root.copy.level : root.copy.source;
+                color: root.ink.fg-dim;
+                font-size: 12px * root.text-scale;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                horizontal-alignment: root.rtl ? right : left;
+                wrap: word-wrap;
+                accessible-role: none;
+            }
+        }
+        LogResultFilters {
             ink: root.ink;
             level: root.level; source: root.source; diagnostic: root.capture.diagnostic;
-            copy: root.copy; rtl: !root.mobile && root.rtl; text-scale: root.text-scale;
+            source-app: root.source-app;
+            copy: root.copy; rtl: !root.mobile && root.rtl; mobile: root.mobile;
             requested(level, source) => { root.filter-requested(level, source); }
         }
         @children
@@ -700,6 +696,7 @@ export component ActivityLogControls inherits SurfaceCard {
 export component ActivityFooter inherits Rectangle {
     in property <ActivityPaging> data;
     in property <bool> logs;
+    in property <bool> log-menu;
     in property <bool> can-export;
     in property <bool> show-pagination-controls: true;
     in property <bool> show-pagination: true;
@@ -712,6 +709,7 @@ export component ActivityFooter inherits Rectangle {
     callback page-requested(int);
     callback operation-requested(ActivityOperation);
     private property <ActivityOperationsCopy> copy: ActivityOperationsLocales.copies[root.lang];
+    private property <length> action-gap: root.log-menu ? 4px : SharedDesign.sp-2;
 
     VerticalLayout {
         spacing: SharedDesign.sp-2;
@@ -746,14 +744,20 @@ export component ActivityFooter inherits Rectangle {
             flex-wrap: root.compact ? wrap : no-wrap;
             alignment: root.compact ? start : stretch;
             cross-axis-alignment: root.compact ? center : stretch;
-            spacing: SharedDesign.sp-2;
+            spacing: root.action-gap;
             if root.logs && root.data.log-controls-available: HorizontalLayout {
-                spacing: SharedDesign.sp-2;
+                spacing: root.action-gap;
                 horizontal-stretch: root.compact ? 0 : 1;
                 Action {
-                    label: root.data.log-paused ?
-                        (root.data.log-pending > 0 ? root.copy.resume-logs + " (" + root.data.log-pending + ")" : root.copy.resume-logs) :
-                        root.copy.pause-logs;
+                    private property <string> caption: root.log-menu && root.data.log-follow-label != "" ? root.data.log-follow-label :
+                        root.data.log-paused ? root.copy.resume-logs : root.copy.pause-logs;
+                    label: root.data.log-paused && root.data.log-pending > 0 ?
+                        self.caption + " (" + root.data.log-pending + ")" : self.caption;
+                    primary: root.log-menu && !root.data.log-paused;
+                    accessible-checkable: root.log-menu;
+                    accessible-checked: self.primary;
+                    accessible-description: root.data.log-follow-hint;
+                    text-scale: root.log-menu ? root.text-scale : 1;
                     ink: root.ink;
                     elide: !root.compact;
                     horizontal-stretch: root.compact ? 0 : 1;
@@ -774,11 +778,13 @@ export component ActivityFooter inherits Rectangle {
             }
             if root.logs && root.data.log-controls-available &&
                 (root.data.capture.diagnostic-label != "" || root.data.capture.directory-label != ""): HorizontalLayout {
-                spacing: SharedDesign.sp-2;
+                spacing: root.action-gap;
                 horizontal-stretch: root.compact ? 0 : 1;
                 if root.data.capture.diagnostic-label != "": Action {
                     label: root.data.capture.diagnostic-label;
                     primary: root.data.capture.diagnostic;
+                    accessible-checkable: root.log-menu;
+                    accessible-checked: root.log-menu && self.primary;
                     ink: root.ink;
                     elide: !root.compact;
                     horizontal-stretch: root.compact ? 0 : 1;
@@ -795,7 +801,7 @@ export component ActivityFooter inherits Rectangle {
                 }
             }
             if root.logs && root.can-export && root.data.log-controls-available: HorizontalLayout {
-                spacing: SharedDesign.sp-2;
+                spacing: root.action-gap;
                 horizontal-stretch: root.compact ? 0 : 1;
                 Action {
                     label: root.copy.export-logs;
@@ -814,10 +820,11 @@ export component ActivityFooter inherits Rectangle {
             }
             if root.data.can-copy || root.data.can-clear || root.data.can-close-filtered ||
                 root.data.can-close-all: HorizontalLayout {
-                spacing: SharedDesign.sp-2;
+                spacing: root.action-gap;
                 horizontal-stretch: root.compact ? 0 : 1;
                 if root.data.can-copy: Action {
-                    label: root.copy.copy;
+                    label: root.log-menu ? root.copy.copy-value : root.copy.copy;
+                    accessible-label: root.copy.copy;
                     ink: root.ink;
                     elide: !root.compact;
                     horizontal-stretch: root.compact ? 0 : 1;
@@ -899,24 +906,32 @@ export component ActivityLogDock inherits Rectangle {
         cross-axis-alignment: center;
         padding-left: root.rtl ? root.launcher-space : 0px;
         padding-right: root.rtl ? 0px : root.launcher-space;
-        spacing: SharedDesign.sp-2;
-        if root.data.log-controls-available && !root.data.log-paused && root.data.log-live-label != "": HorizontalLayout {
-            spacing: 5px;
+        spacing-horizontal: root.desktop-menu ? SharedDesign.sp-3 : SharedDesign.sp-2;
+        spacing-vertical: SharedDesign.sp-2;
+        if root.data.log-controls-available && (root.desktop-menu || !root.data.log-paused) &&
+            root.data.log-live-label != "": HorizontalLayout {
+            spacing: root.desktop-menu ? 7px : 5px;
             Rectangle {
-                width: 6px;
-                height: 6px;
-                border-radius: 3px;
-                background: root.ink.ok;
+                width: root.desktop-menu ? 11px : 6px;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: root.desktop-menu ? root.ink.ok.with-alpha(0.16) : root.ink.ok;
                 vertical-stretch: 0;
+                if root.desktop-menu: Rectangle {
+                    width: 7px;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: root.ink.ok;
+                }
             }
             Text {
                 text: root.data.log-live-label;
                 color: root.ink.fg-dim;
-                font-size: 12px * root.text-scale;
+                font-size: (root.desktop-menu ? 11.5px : 12px) * root.text-scale;
                 vertical-alignment: center;
             }
         }
-        if root.data.log-lines-unit != "": Text {
+        if !root.desktop-menu && root.data.log-lines-unit != "": Text {
             text: "\{root.data.log-count} \{root.data.log-lines-unit}";
             color: root.ink.fg;
             font-size: 12px * root.text-scale;
@@ -924,7 +939,38 @@ export component ActivityLogDock inherits Rectangle {
             accessible-role: text;
             accessible-label: self.text;
         }
-        if root.show-pagination && root.data.pages > 1: HorizontalLayout {
+        if root.desktop-menu && root.data.log-lines-unit != "" &&
+            (!root.show-pagination || root.data.pages <= 1): HorizontalLayout {
+            spacing: 3px * root.text-scale;
+            accessible-role: text;
+            accessible-label: "\{root.data.log-count} \{root.data.log-lines-unit}";
+            for index in 2: Text {
+                property <bool> count: (index == 0) != root.rtl;
+                text: self.count ? "\{root.data.log-count}" : root.data.log-lines-unit;
+                color: self.count ? root.ink.fg : root.ink.fg-dim;
+                font-weight: self.count ? 700 : 400;
+                font-size: 11.5px * root.text-scale;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+        }
+        if root.desktop-menu && root.data.log-controls-available && root.data.log-paused: Action {
+            label: root.data.log-scroll-label != "" ? root.data.log-scroll-label : root.copy.resume-logs;
+            accessible-description: root.data.log-follow-hint;
+            ink: root.ink;
+            text-scale: root.text-scale;
+            activated => { root.operation-requested(ActivityOperation.toggle-log-follow); }
+        }
+        if root.desktop-menu && root.show-pagination && root.data.pages > 1: Text {
+            text: root.data.log-page-range != "" ? root.data.log-page-range :
+                "\{root.data.page} / \{root.data.pages}";
+            color: root.ink.fg-faint;
+            font-size: 11px * root.text-scale;
+            vertical-alignment: center;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+        if !root.desktop-menu && root.show-pagination && root.data.pages > 1: HorizontalLayout {
             spacing: 4px;
             if root.show-pagination-controls: Action {
                 label: "‹";
@@ -962,6 +1008,10 @@ export component ActivityLogDock inherits Rectangle {
         border-radius: self.width / 2;
         ink: root.ink;
         background: root.ink.material-card;
+        border-color: self.has-keyboard-focus ? root.ink.flow : root.ink.card-surface-edge;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-blur: 4px;
+        drop-shadow-color: root.ink.desktop-card-shadow;
         accessible-id: "polaris.logs.actions";
         accessible-label: menu.is-open ? root.close-label : root.open-label;
         accessible-expanded: menu.is-open;
@@ -973,18 +1023,22 @@ export component ActivityLogDock inherits Rectangle {
             width: 18px;
             height: 18px;
             colorize: root.ink.fg;
-            source: @image-url("../design-system/mobile-glyphs/more.svg");
+            source: menu.is-open ? @image-url("../design-system/mobile-glyphs/back-rtl.svg") :
+                @image-url("../design-system/mobile-glyphs/more.svg");
+            transform-rotation: menu.is-open ? 90deg : 0deg;
+            accessible-role: none;
         }
     }
     menu := PopupWindow {
         close-policy: close-on-click-outside;
-        width: min(root.width, 440px * root.text-scale);
+        width: min(root.width, 282px * root.text-scale);
         height: max(0px, min(menu-content.preferred-height + 2px, root.absolute-position.y - 2 * SharedDesign.sp-2));
         x: root.rtl ? 0px : root.width - self.width;
         y: -self.height - SharedDesign.sp-2;
         SurfaceCard {
             ink: root.ink;
             home-card-style: desktop;
+            border-radius: SharedDesign.r;
             accessible-role: groupbox;
             accessible-label: root.open-label;
             FocusScope {
@@ -998,7 +1052,7 @@ export component ActivityLogDock inherits Rectangle {
                     }
                     return reject;
                 }
-                ScrollView {
+                menu-scroll := ScrollView {
                     x: 1px;
                     y: 1px;
                     width: parent.width - 2px;
@@ -1006,14 +1060,15 @@ export component ActivityLogDock inherits Rectangle {
                     horizontal-scrollbar-policy: always-off;
                     content-height: menu-content.preferred-height;
                     menu-content := VerticalLayout {
-                        width: parent.width;
+                        width: menu-scroll.visible-width;
                         height: self.preferred-height;
                         padding: SharedDesign.sp-2;
-                        spacing: SharedDesign.sp-2;
+                        spacing: 7px;
                         ActivityLogControls {
                             search <=> root.search;
                             level: root.level;
                             source: root.source;
+                            source-app: root.data.log-source-app;
                             capture: root.data.capture;
                             ink: root.ink;
                             lang: root.lang;
@@ -1021,13 +1076,20 @@ export component ActivityLogDock inherits Rectangle {
                             text-scale: root.text-scale;
                             background: transparent;
                             border-width: 0px;
+                            drop-shadow-color: transparent;
+                            inner-shadow-color: transparent;
                             search-edited(query) => { root.search-edited(query); }
                             filter-requested(level, source) => { root.filter-requested(level, source); }
                             capture-requested(level) => { root.capture-requested(level); }
                         }
+                        if root.data.log-controls-available || root.data.can-copy || root.data.can-clear: Rectangle {
+                            height: 1px;
+                            background: root.ink.desktop-card-edge;
+                        }
                         if root.data.log-controls-available || root.data.can-copy || root.data.can-clear: ActivityFooter {
                             data: root.data;
                             logs: true;
+                            log-menu: true;
                             can-export: root.can-export;
                             show-pagination: false;
                             lang: root.lang;
@@ -1043,6 +1105,30 @@ export component ActivityLogDock inherits Rectangle {
                                     launcher.focus();
                                 }
                                 root.operation-requested(operation);
+                            }
+                        }
+                        if root.show-pagination && root.show-pagination-controls && root.data.pages > 1: VerticalLayout {
+                            padding-top: 4px;
+                            spacing: 4px;
+                            Rectangle { height: 1px; background: root.ink.card-surface-edge; }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                for index in 2: Action {
+                                    property <bool> next: (index == 1) != root.rtl;
+                                    ink: root.ink;
+                                    accessible-label: self.next ? root.copy.next : root.copy.previous;
+                                    enabled: self.next ? root.data.page < root.data.pages : root.data.page > 1;
+                                    horizontal-stretch: 1;
+                                    activated => { root.page-requested(self.next ? 1 : -1); }
+                                    Image {
+                                        width: 17px;
+                                        height: self.width;
+                                        source: index == 0 ? @image-url("../design-system/mobile-glyphs/back.svg") :
+                                            @image-url("../design-system/mobile-glyphs/back-rtl.svg");
+                                        colorize: parent.enabled ? root.ink.fg-dim : root.ink.fg-faint;
+                                        accessible-role: none;
+                                    }
+                                }
                             }
                         }
                     }
@@ -1089,19 +1175,28 @@ component RankingLimit inherits Rectangle {
         padding-left: root.desktop-layout ? 2px : 0px;
         padding-right: root.desktop-layout ? 2px : 0px;
         spacing: root.desktop-layout ? 0px : SharedDesign.sp-2;
-        for index in 3: Action {
+        for index in 3: option := Action {
             property <int> limit: root.rtl ? 15 - index * 5 : 5 + index * 5;
             label: "\{self.limit}";
             accessible-label: root.data.count-label + " " + self.limit;
             as-tab: root.desktop-layout;
+            compact-tab-marker: root.desktop-layout;
+            custom-caption: root.desktop-layout;
             primary: root.data.limit == self.limit;
             accessible-checkable: true;
             accessible-checked: self.primary;
-            min-width: root.desktop-layout ? 32px * root.text-scale : self.label-preferred-width;
+            min-width: root.desktop-layout ? 34px * root.text-scale : self.label-preferred-width;
             horizontal-label-padding: root.desktop-layout ? 8px : 12px;
             ink: root.ink;
             text-scale: root.text-scale;
             activated => { root.limit-requested(self.limit); }
+            if root.desktop-layout: Text {
+                text: option.label;
+                color: option.primary ? root.ink.flow : root.ink.fg-dim;
+                font-size: 11.5px * root.text-scale;
+                font-weight: 600;
+                accessible-role: none;
+            }
         }
     }
 }
@@ -1109,16 +1204,19 @@ component RankingLimit inherits Rectangle {
 component RankingCount inherits Rectangle {
     in property <string> label;
     in property <Palette> ink;
+    in property <bool> desktop-layout;
     in property <float> text-scale;
+    height: (root.desktop-layout ? 20px : 32px) * root.text-scale;
     border-radius: SharedDesign.r-lg;
-    background: root.ink.flow-weak;
+    background: root.desktop-layout ? root.ink.surface-3 : root.ink.flow-weak;
     HorizontalLayout {
         padding-left: SharedDesign.sp-2;
         padding-right: SharedDesign.sp-2;
         Text {
             text: root.label;
-            color: root.ink.flow;
-            font-size: 12px * root.text-scale;
+            color: root.desktop-layout ? root.ink.fg-dim : root.ink.flow;
+            font-size: (root.desktop-layout ? 10.5px : 12px) * root.text-scale;
+            font-weight: root.desktop-layout ? 640 : 400;
             vertical-alignment: center;
         }
     }
@@ -1199,14 +1297,16 @@ export component ConnectionRankings inherits Flickable {
     in property <string> loading;
     callback limit-requested(int);
 
-    private property <bool> wide: self.width >= 610px * root.text-scale;
+    private property <bool> wide: self.width >= (root.desktop-layout ? 720px : 610px) * root.text-scale;
     private property <length> row-height: (root.desktop-layout ? 36px : 28px) * root.text-scale;
-    private property <length> gap: root.desktop-layout ? SharedDesign.sp-4 : SharedDesign.sp-3;
+    private property <length> gap: root.desktop-layout ? 14px : SharedDesign.sp-3;
     private property <length> card-heading: (root.desktop-layout ? 70px : 56px) * root.text-scale;
     private property <length> desktop-divider: root.desktop-layout ? 1px : SharedDesign.sp-2;
-    private property <length> hosts-height: root.card-heading + max(1, root.data.hosts.length) * root.row-height +
+    private property <length> hosts-height: root.desktop-layout && root.data.hosts.length == 0 ? 94px * root.text-scale :
+        root.card-heading + max(1, root.data.hosts.length) * root.row-height +
         max(0, root.data.hosts.length - 1) * root.desktop-divider;
-    private property <length> outbounds-height: root.card-heading + max(1, root.data.outbounds.length) * root.row-height +
+    private property <length> outbounds-height: root.desktop-layout && root.data.outbounds.length == 0 ? 91px * root.text-scale :
+        root.card-heading + max(1, root.data.outbounds.length) * root.row-height +
         max(0, root.data.outbounds.length - 1) * root.desktop-divider;
     content-width: self.width;
     content-height: root.bottom-clearance + (root.wide ? max(root.hosts-height, root.outbounds-height) :
@@ -1217,6 +1317,7 @@ export component ConnectionRankings inherits Flickable {
     for index in 2: SurfaceCard {
         property <bool> hosts: index == 0;
         property <[ActivityRankingRow]> rows: self.hosts ? root.data.hosts : root.data.outbounds;
+        property <bool> desktop-empty: root.desktop-layout && self.rows.length == 0;
         ink: root.ink;
         home-card-style: root.desktop-layout ? desktop : standard;
         width: root.wide ? (root.width - root.gap) / 2 : root.width;
@@ -1224,9 +1325,9 @@ export component ConnectionRankings inherits Flickable {
         y: !root.wide && !self.hosts ? root.hosts-height + root.gap : 0px;
         height: self.hosts ? root.hosts-height : root.outbounds-height;
         VerticalLayout {
-            padding: root.desktop-layout ? SharedDesign.sp-4 : SharedDesign.sp-3;
+            padding: desktop-empty ? 17px : root.desktop-layout ? SharedDesign.sp-4 : SharedDesign.sp-3;
             HorizontalLayout {
-                height: 32px * root.text-scale;
+                height: (desktop-empty && !hosts ? 29px : 32px) * root.text-scale;
                 spacing: SharedDesign.sp-2;
                 if root.rtl && index == 0: RankingLimit {
                     data: root.data;
@@ -1239,12 +1340,14 @@ export component ConnectionRankings inherits Flickable {
                 if root.rtl && index == 1: RankingCount {
                     label: root.data.limit-label;
                     ink: root.ink;
+                    desktop-layout: root.desktop-layout;
                     text-scale: root.text-scale;
                 }
                 Text {
                     text: index == 0 ? root.data.hosts-title : root.data.outbounds-title;
                     horizontal-stretch: 1;
-                    wrap: word-wrap;
+                    wrap: root.desktop-layout ? no-wrap : word-wrap;
+                    overflow: root.desktop-layout ? elide : clip;
                     color: root.ink.fg;
                     horizontal-alignment: root.rtl ? right : left;
                     vertical-alignment: center;
@@ -1262,18 +1365,19 @@ export component ConnectionRankings inherits Flickable {
                 if !root.rtl && index == 1: RankingCount {
                     label: root.data.limit-label;
                     ink: root.ink;
+                    desktop-layout: root.desktop-layout;
                     text-scale: root.text-scale;
                 }
             }
-            Rectangle { height: root.desktop-layout ? 6px : 0px; }
+            Rectangle { height: desktop-empty ? 12px : root.desktop-layout ? 6px : 0px; }
             if rows.length == 0: Text {
-                height: root.row-height;
+                height: desktop-empty ? 16px * root.text-scale : root.row-height;
                 vertical-alignment: center;
                 text: root.data.status == PageStatus.loading ? root.loading :
                     root.data.status == PageStatus.unavailable ? root.unavailable :
                     index == 0 ? root.data.empty : "—";
                 color: root.ink.fg-dim;
-                font-size: 13px * root.text-scale;
+                font-size: (desktop-empty ? 11.5px : 13px) * root.text-scale;
                 horizontal-alignment: root.rtl ? right : left;
             }
             for row[row-index] in rows: VerticalLayout {

@@ -80,7 +80,9 @@ pub(crate) enum Operation {
 impl Operation {
     fn action(&self) -> Action {
         match self {
-            Self::Read | Self::Toggle { .. } => Action::PrivacyToggle,
+            Self::Read | Self::Toggle { .. } | Self::Password { enable: true, .. } => {
+                Action::PrivacyToggle
+            }
             Self::Password { .. } => Action::PasswordEdit,
             Self::Lock => Action::PrivacyLock,
         }
@@ -162,8 +164,14 @@ impl PrivacySettings {
                     next: String::new(),
                     enable: false,
                 },
-                _ => {
-                    self.failure = Some((Action::PasswordEdit, Failure::PasswordRequired));
+                editor => {
+                    let target = match editor {
+                        Editor::Toggle(_) | Editor::Set { enable: true, .. } => {
+                            Action::PrivacyToggle
+                        }
+                        _ => Action::PasswordEdit,
+                    };
+                    self.failure = Some((target, Failure::PasswordRequired));
                     return None;
                 }
             },
@@ -190,24 +198,14 @@ impl PrivacySettings {
         let Some(has_password) = self.snapshot.has_password else {
             return rows;
         };
-        let enabled = self.snapshot.enabled == Some(true);
-        let (description, control) = match (has_password, enabled) {
-            (false, _) => (copy("privacyPasswordUnset"), copy("privacyPasswordSetBtn")),
-            (true, true) => (copy("privacyPasswordSet"), copy("privacyPasswordChange")),
-            (true, false) => (
-                copy("privacyPasswordClearHint"),
-                copy("privacyPasswordClear"),
-            ),
+        let Some(enabled) = self.snapshot.enabled else {
+            return rows;
         };
-        rows.push(MobileSettingRow {
-            action: Action::PasswordEdit,
-            title: copy("privacyPassword").into(),
-            description: description.into(),
-            control: control.into(),
-            enabled: !self.pending && self.snapshot.enabled.is_some(),
-            error: self.error(lang, Action::PasswordEdit).into(),
-            ..Default::default()
-        });
+        if let Some(mut row) = super::privacy_password_row(lang, enabled, has_password) {
+            row.enabled = !self.pending;
+            row.error = self.error(lang, Action::PasswordEdit).into();
+            rows.push(row);
+        }
         if enabled && has_password {
             rows.push(MobileSettingRow {
                 action: Action::PrivacyLock,

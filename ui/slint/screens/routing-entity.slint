@@ -1,6 +1,7 @@
 import { CheckBox, ComboBox, FormField, SearchField } from "../design-system/controls.slint";
 import { ListView, ScrollView, TextEdit } from "std-widgets.slint";
-import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, ViewSwitch, PageBadge, PageData, PageRow, PageStatus, PageTab, PageTabs, RoutingAppBadge, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
+import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, ViewSwitch, PageBadge, PageRow, PageTab, PageTabs, RoutingAppBadge, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
+import { DesktopSettingHelp } from "desktop-settings.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
 import { FormLabel, RoutingChoices, RoutingDiscardConfirmation } from "routing-editor.slint";
 import { RoutingPickerAction } from "routing-picker.slint";
@@ -8,13 +9,20 @@ import { RegionHelp } from "routing-region.slint";
 import { ChromeBox } from "../design-system/mobile-chrome.slint";
 import { Popovers } from "../design-system/popovers.slint";
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
-import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
+import { HomeCardStyle, Notice, SurfaceCard } from "../design-system/surface-card.slint";
 
 export struct ApplicationCatalogRow {
     row: PageRow,
     badge: RoutingAppBadge,
-    category: string,
+    match-summary: string,
+    extra-matches: int,
     search: string,
+}
+
+export struct ApplicationCatalogGroup {
+    id: string,
+    label: string,
+    rows: [ApplicationCatalogRow],
 }
 
 export struct ApplicationPolicyGroup {
@@ -27,7 +35,9 @@ export struct ApplicationCatalog {
     ready: bool,
     master-label: string,
     master-enabled: bool,
-    rows: [ApplicationCatalogRow],
+    groups: [ApplicationCatalogGroup],
+    total: int,
+    off-note: string,
     categories: RoutingChoices,
     search-label: string,
     search-placeholder: string,
@@ -36,6 +46,8 @@ export struct ApplicationCatalog {
     empty-search-hint: string,
     conditions-label: string,
     match-note: string,
+    process-notice: string,
+    switch-on-home: string,
     cards-label: string,
     list-label: string,
     view-label: string,
@@ -84,9 +96,37 @@ component ApplicationPolicyPicker inherits Action {
     in property <string> revision;
     in property <bool> rtl;
     in property <length> available-width;
+    private property <color> policy-ink: root.selected-id == "direct" ? root.ink.ok :
+        root.selected-id == "block" ? SharedDesign.destructive(root.ink).fg : root.ink.flow;
     callback chosen(string);
+    custom-caption: true;
+    border-width: root.has-keyboard-focus ? 1px : 0px;
+
+    Rectangle {
+        width: 6px; height: self.width;
+        x: root.rtl ? parent.width - self.width - 8px : 8px;
+        border-radius: self.width / 2; background: root.policy-ink;
+    }
+    Text {
+        x: 18px; width: max(0px, parent.width - 36px);
+        text: root.label;
+        color: root.policy-ink;
+        font-size: 12px * root.text-scale;
+        font-weight: 620;
+        horizontal-alignment: root.rtl ? right : left;
+        overflow: elide;
+        accessible-role: none;
+    }
+    Image {
+        x: root.rtl ? 8px : parent.width - self.width - 8px;
+        source: root.rtl ? @image-url("../design-system/mobile-glyphs/back.svg") :
+            @image-url("../design-system/mobile-glyphs/back-rtl.svg");
+        width: 10px; height: self.width; colorize: root.policy-ink;
+        transform-rotation: root.rtl ? -90deg : 90deg;
+    }
     private property <string> opened-revision;
     accessible-expanded: policies.is-open;
+    background: root.policy-ink.with-alpha(root.has-keyboard-focus || policies.is-open ? 0.19 : 0.11);
     activated => {
         if policies.is-open { root.dismiss(); return; }
         root.opened-revision = root.revision;
@@ -190,10 +230,11 @@ component ApplicationPolicyPicker inherits Action {
     }
 }
 
-component ApplicationEntry inherits SurfaceCard {
-    in property <PageRow> entry;
-    in property <RoutingAppBadge> badge;
+component ApplicationEntry inherits Rectangle {
+    in property <ApplicationCatalogRow> item;
+    in property <Palette> ink;
     in property <bool> list-mode;
+    in property <bool> mobile;
     in property <bool> rtl;
     in property <float> text-scale;
     in property <bool> can-edit;
@@ -207,80 +248,123 @@ component ApplicationEntry inherits SurfaceCard {
     callback edit();
     callback remove();
     callback change-policy(string);
-    border-radius: root.list-mode ? SharedDesign.r-sm : SharedDesign.r-lg;
-    private property <length> inset: SharedDesign.sp-2;
-    private property <length> content-width: max(0px, self.width - 2 * root.inset);
 
-    info := VerticalLayout {
-        x: root.inset + (root.rtl && root.list-mode ? operations.width + root.inset : 0px);
-        y: root.list-mode ? (root.height - self.height) / 2 : root.inset;
-        width: root.list-mode ? root.content-width - operations.width - root.inset : root.content-width;
+    height: contents.preferred-height;
+    border-radius: SharedDesign.r-md;
+    border-width: 1px;
+    border-color: root.ink.card-surface-edge;
+    background: root.list-mode ? root.ink.surface : root.ink.surface-2.with-alpha(0.46);
+
+    contents := VerticalLayout {
         height: self.preferred-height;
-        spacing: 3px;
-        HorizontalLayout {
-            spacing: SharedDesign.sp-2;
-            if !root.rtl: PageBadge { badge: root.badge; ink: root.ink; text-scale: root.text-scale; }
-            Text {
-                text: root.entry.title;
-                color: root.ink.fg; font-size: 13px * root.text-scale;
-                horizontal-alignment: root.rtl ? right : left; vertical-alignment: center;
-                overflow: elide; horizontal-stretch: 1;
-                accessible-role: text; accessible-label: self.text;
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 5px;
+        padding-bottom: 5px;
+        spacing: 4px;
+
+        Rectangle {
+            height: max(root.mobile ? 44px : 44px * root.text-scale, edit-action.preferred-height);
+            property <length> policy-width: min(144px * root.text-scale, self.width * 0.47);
+
+            edit-action := Action {
+                x: root.rtl ? parent.policy-width + SharedDesign.sp-2 : 0px;
+                width: max(0px, parent.width - parent.policy-width - SharedDesign.sp-2);
+                height: parent.height;
+                preferred-height: max(app-text.preferred-height, 32px * root.text-scale);
+                min-width: 0px;
+                background: transparent;
+                border-width: self.has-keyboard-focus ? 1px : 0px;
+                custom-caption: true;
+                enabled: root.can-edit;
+                accessible-label: self.enabled ? root.item.row.action + " " + root.item.row.title : root.item.row.title;
+                accessible-description: root.item.match-summary + " · " + root.item.row.detail;
+                activated => { root.edit(); }
+
+                PageBadge {
+                    x: root.rtl ? parent.width - self.width : 0px;
+                    width: 32px * root.text-scale;
+                    badge: root.item.badge; ink: root.ink; text-scale: root.text-scale;
+                }
+                app-text := VerticalLayout {
+                    x: root.rtl ? 0px : 32px * root.text-scale + SharedDesign.sp-2;
+                    width: max(0px, parent.width - 32px * root.text-scale - SharedDesign.sp-2);
+                    height: self.preferred-height;
+                    Rectangle {
+                        height: app-name.preferred-height;
+                        app-name := Text {
+                            x: root.rtl ? parent.edit-inset : 0px;
+                            width: max(0px, parent.width - parent.edit-inset);
+                            text: root.item.row.title;
+                            color: root.ink.fg; font-size: 13px * root.text-scale; font-weight: 650;
+                            horizontal-alignment: root.rtl ? right : left;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
+                        property <length> edit-inset: root.can-edit ? 14px * root.text-scale : 0px;
+                        if root.can-edit: Image {
+                            x: root.rtl ? 0px : min(app-name.preferred-width + 3px, parent.width - self.width);
+                            width: 11px * root.text-scale; height: self.width; colorize: root.ink.fg-dim;
+                            source: @image-url("nodes/subscription-glyphs/edit.svg");
+                            accessible-role: none;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        if root.rtl && root.item.extra-matches > 0: Text {
+                            text: "+" + root.item.extra-matches;
+                            color: root.ink.fg-dim; font-size: 11px * root.text-scale; font-weight: 650;
+                            accessible-role: none;
+                        }
+                        Text {
+                            text: root.item.match-summary;
+                            color: root.ink.fg-dim; font-size: 11px * root.text-scale;
+                            horizontal-alignment: root.rtl ? right : left;
+                            horizontal-stretch: 1; overflow: elide;
+                            accessible-role: none;
+                        }
+                        if !root.rtl && root.item.extra-matches > 0: Text {
+                            text: "+" + root.item.extra-matches;
+                            color: root.ink.fg-dim; font-size: 11px * root.text-scale; font-weight: 650;
+                            accessible-role: none;
+                        }
+                    }
+                }
             }
-            if root.rtl: PageBadge { badge: root.badge; ink: root.ink; text-scale: root.text-scale; }
+
+            if !root.can-edit || !root.item.badge.policy-editable: Text {
+                x: root.rtl ? 0px : parent.width - self.width;
+                width: parent.policy-width;
+                text: root.item.row.value;
+                color: root.ink.fg; font-size: 12px * root.text-scale;
+                horizontal-alignment: root.rtl ? left : right; vertical-alignment: center;
+                overflow: elide; accessible-role: text; accessible-label: self.text;
+            }
+            if root.can-edit && root.item.badge.policy-editable: ApplicationPolicyPicker {
+                x: root.rtl ? 0px : parent.width - self.width;
+                width: parent.policy-width;
+                height: root.mobile ? parent.height : max(24px, 23px * root.text-scale);
+                label: root.item.row.value;
+                accessible-label: root.policy-label + " " + root.item.row.title + " · " + root.item.row.value;
+                ink: root.ink; elide: true; text-scale: root.text-scale;
+                groups: root.policy-groups;
+                selected-id: root.item.badge.policy-id;
+                selected-group: root.item.badge.policy-group;
+                available-width: root.view-width;
+                rtl: root.rtl; revision: root.revision;
+                chosen(value) => { root.change-policy(value); }
+            }
         }
-        Text {
-            text: root.entry.detail;
-            color: root.ink.fg-dim; font-size: 12px * root.text-scale;
-            horizontal-alignment: root.rtl ? right : left; overflow: elide;
-            accessible-role: text; accessible-label: self.text;
-        }
-    }
-    operations := HorizontalLayout {
-        x: root.inset + (!root.rtl && root.list-mode ? info.width + root.inset : 0px);
-        y: root.list-mode ? (root.height - self.height) / 2 : root.height - self.height - root.inset;
-        width: root.list-mode ? min(350px * root.text-scale, root.content-width * 0.49) : root.content-width;
-        height: self.preferred-height;
-        spacing: SharedDesign.sp-2;
-        for position in (root.badge.removable ? 3 : 2): item := HorizontalLayout {
-                property <int> role: root.rtl ? (root.badge.removable ? 2 : 1) - position : position;
-                horizontal-stretch: self.role == 0 ? 1 : 0;
-                if item.role == 0 && (!root.can-edit || !root.badge.policy-editable): Text {
-                    text: root.entry.value;
-                    color: root.ink.fg; font-size: 12px * root.text-scale;
-                    horizontal-alignment: root.rtl ? right : left; vertical-alignment: center;
-                    overflow: elide; accessible-role: text; accessible-label: self.text;
-                }
-                if item.role == 0 && root.can-edit && root.badge.policy-editable: ApplicationPolicyPicker {
-                    label: root.entry.value;
-                    accessible-label: root.policy-label + " " + root.entry.title + " · " + root.entry.value;
-                    ink: root.ink; elide: true; text-scale: root.text-scale;
-                    groups: root.policy-groups;
-                    selected-id: root.badge.policy-id;
-                    selected-group: root.badge.policy-group;
-                    available-width: root.view-width;
-                    rtl: root.rtl; revision: root.revision;
-                    chosen(value) => { root.change-policy(value); }
-                }
-                if item.role == 1: Action {
-                    label: root.entry.action; enabled: root.can-edit;
-                    accessible-label: root.entry.action + " " + root.entry.title;
-                    elide: true; ink: root.ink; text-scale: root.text-scale;
-                    min-width: max(44px, min(80px * root.text-scale, operations.width * 0.26));
-                    preferred-width: min(self.label-preferred-width,
-                        operations.width * (root.badge.removable ? 0.32 : 0.48));
-                    activated => { root.edit(); }
-                }
-                if item.role == 2: Action {
-                    label: root.confirming ? root.confirm-label : root.delete-label;
-                    accessible-label: self.label + " " + root.entry.title;
-                    enabled: root.can-edit;
-                    elide: true; ink: root.ink; text-scale: root.text-scale;
-                    min-width: max(44px, min(125px * root.text-scale, operations.width * 0.36));
-                    background: root.confirming ? root.ink.warn-weak : root.ink.surface;
-                    border-color: root.confirming ? root.ink.warn : root.ink.line;
-                    activated => { root.remove(); }
-                }
+
+        if root.item.badge.removable: Action {
+            label: root.confirming ? root.confirm-label : root.delete-label;
+            accessible-label: self.label + " " + root.item.row.title;
+            enabled: root.can-edit;
+            elide: true; ink: root.ink; text-scale: root.text-scale;
+            height: max(root.mobile ? 44px : 28px, self.text-scale * 22px + 6px);
+            background: root.confirming ? root.ink.warn-weak : root.ink.surface;
+            border-color: root.confirming ? root.ink.warn : root.ink.line;
+            activated => { root.remove(); }
         }
     }
 }
@@ -294,9 +378,14 @@ struct ApplicationRemovalConfirmation {
 
 export component ApplicationEntries inherits VerticalLayout {
     in property <int> scroll-reset;
+    in property <length> end-clearance;
     in property <ApplicationCatalog> catalog;
-    in property <PageData> data;
-    in property <[RoutingAppBadge]> badges;
+    in property <[ApplicationCatalogGroup]> groups;
+    in property <bool> search-empty;
+    in property <bool> inactive;
+    in property <bool> smart-mode;
+    in property <bool> can-open-home;
+    callback open-home();
     in property <Palette> ink;
     in property <float> text-scale: 1;
     in property <bool> rtl;
@@ -318,12 +407,13 @@ export component ApplicationEntries inherits VerticalLayout {
 
     private property <ApplicationRemovalConfirmation> armed;
     private property <bool> list-mode: !root.single-column && root.preferred-list;
-    private property <bool> compact-list: root.list-mode && root.width >= 480px * root.text-scale;
+    private property <length> group-inset: 10px;
+    private property <length> group-width: max(0px, root.width - 2 * root.group-inset);
     private property <int> columns: root.single-column || root.list-mode ? 1 : max(1, min(
-        root.mobile ? root.mobile-column-cap : 8,
-        floor((root.width + SharedDesign.sp-2) / ((root.mobile ? 224px : 196px) * root.text-scale + SharedDesign.sp-2))));
-    private property <length> tile-width: max(0px, (root.width - (root.columns - 1) * SharedDesign.sp-2) / root.columns);
-    private property <length> tile-height: 20px + (root.compact-list ? 53px : 84px) * root.text-scale;
+        root.mobile ? root.mobile-column-cap : 3,
+        floor((root.group-width + SharedDesign.sp-2) / (238px * root.text-scale + SharedDesign.sp-2))));
+    private property <length> tile-width: max(0px,
+        (root.group-width - (root.columns - 1) * SharedDesign.sp-2) / root.columns);
     changed revision => { root.reset-stale-confirmation(); }
     changed filter => { root.reset-stale-confirmation(); }
     changed can-edit => { root.reset-stale-confirmation(); }
@@ -347,8 +437,8 @@ export component ApplicationEntries inherits VerticalLayout {
             root.reset-confirmation();
         }
     }
-    alignment: root.data.status == PageStatus.ready && root.data.rows.length == 0 ? start : stretch;
-    spacing: SharedDesign.sp-2;
+    alignment: root.groups.length == 0 ? start : stretch;
+    spacing: SharedDesign.sp-3;
     if !root.mobile && root.catalog.summary-parts.length > 0: SurfaceCard {
         ink: root.ink;
         home-card-style: desktop;
@@ -366,7 +456,7 @@ export component ApplicationEntries inherits VerticalLayout {
             flex-direction: root.rtl ? row-reverse : row;
             for piece[index] in root.catalog.summary-parts: Text {
                 text: piece;
-                color: index == 0 ? root.ink.fg : index == 3 ? root.ink.ok : index == 4 ? root.ink.warn : root.ink.flow;
+                color: index == 0 ? root.ink.fg : index == 3 ? root.ink.ok : index == 4 ? SharedDesign.destructive(root.ink).fg : root.ink.flow;
                 font-size: 13px * root.text-scale;
                 font-weight: 650;
                 accessible-role: text;
@@ -389,27 +479,43 @@ export component ApplicationEntries inherits VerticalLayout {
         list-mode: root.list-mode;
         requested(list) => { root.preferred-list = list; }
     }
-    if root.data.status == PageStatus.ready && root.data.rows.length == 0: SurfaceCard {
-        property <bool> search-empty: root.data.summary != "";
+    if !root.catalog.master-enabled && root.catalog.off-note != "": Notice {
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        accent: root.ink.fg-dim;
+        message: root.catalog.off-note;
+    }
+    if !root.mobile && root.catalog.master-enabled && root.smart-mode && root.catalog.process-notice != "": ActionNotice {
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        message: root.catalog.process-notice;
+        if root.catalog.switch-on-home != "": NoticeAction {
+            ink: root.ink; text-scale: root.text-scale;
+            label: root.catalog.switch-on-home;
+            accessible-description: root.catalog.process-notice;
+            enabled: root.can-open-home;
+            primary: true;
+            activated => { root.open-home(); }
+        }
+    }
+    if root.groups.length == 0: SurfaceCard {
         ink: root.ink;
         home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
-        background: self.search-empty ? root.ink.material-card : transparent;
-        border-width: self.search-empty || root.mobile ? 1px : 0px;
+        background: root.search-empty ? root.ink.material-card : transparent;
+        border-width: root.search-empty || root.mobile ? 1px : 0px;
         drop-shadow-color: transparent;
         inner-shadow-color: transparent;
-        height: self.search-empty ? max(root.search-empty-height, search-content.preferred-height) :
+        height: root.search-empty ? max(root.search-empty-height, search-content.preferred-height) :
             max(root.mobile ? 70px : 80px * root.text-scale, empty-label.preferred-height + 2 * SharedDesign.sp-3);
         search-content := ActivityEmptyContent {
-            visible: parent.search-empty;
-            label: root.data.empty;
-            hint: root.data.summary;
+            visible: root.search-empty;
+            label: root.catalog.empty-label;
+            hint: root.catalog.empty-search-hint;
             search: true;
             text-scale: root.text-scale;
             ink: root.ink;
         }
         empty-label := Text {
-            visible: !parent.search-empty;
-            text: root.data.empty;
+            visible: !root.search-empty;
+            text: root.catalog.empty-label;
             x: SharedDesign.sp-3;
             width: max(0px, parent.width - 2 * self.x);
             color: root.ink.fg-dim;
@@ -421,44 +527,92 @@ export component ApplicationEntries inherits VerticalLayout {
             accessible-label: self.text;
         }
     }
-    if root.data.status == PageStatus.ready && root.data.rows.length > 0: Flickable {
+    if root.groups.length > 0: Flickable {
         property <int> reset: root.scroll-reset;
         changed reset => { self.content-y = 0px; }
         vertical-stretch: 1;
         content-width: self.width;
-        property <length> tiles-height: ceil(root.data.rows.length / root.columns) *
-            (root.tile-height + SharedDesign.sp-2) - SharedDesign.sp-2;
-        min-height: root.scroll-page ? self.tiles-height : 0px;
-        content-height: max(self.height, self.tiles-height);
+        min-height: root.scroll-page ? directory.preferred-height : 0px;
+        content-height: max(self.height, directory.preferred-height + root.end-clearance);
         interactive: !root.scroll-page && self.content-height > self.height;
-        for row[index] in root.data.rows: ApplicationEntry {
-            x: (root.rtl ? root.columns - 1 - Math.mod(index, root.columns) : Math.mod(index, root.columns)) *
-                (root.tile-width + SharedDesign.sp-2);
-            y: floor(index / root.columns) * (root.tile-height + SharedDesign.sp-2);
-            width: root.tile-width;
-            height: root.tile-height;
-            entry: row;
-            badge: index < root.badges.length && root.badges[index].id == row.id ? root.badges[index] : { };
-            rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
-            list-mode: root.compact-list;
-            can-edit: root.can-edit;
-            confirming: root.is-confirming(row.id);
-            delete-label: root.delete-label;
-            confirm-label: root.confirm-label;
-            policy-label: root.catalog.policy-label;
-            policy-groups: root.catalog.policy-groups;
-            view-width: root.width;
-            revision: root.revision;
-            edit => { root.reset-confirmation(); root.edit(row.id); }
-            change-policy(value) => { root.reset-confirmation(); root.change-policy(row.id, value); }
-            remove => {
-                if root.is-confirming(row.id) {
-                    root.reset-confirmation();
-                    root.remove(row.id);
-                } else {
-                    root.reset-confirmation();
-                    root.armed = { id: row.id, revision: root.revision, filter: root.filter, list-mode: root.list-mode };
-                    confirm-timeout.start();
+        directory := VerticalLayout {
+            x: 0px; y: 0px;
+            width: parent.width;
+            height: self.preferred-height;
+            spacing: SharedDesign.sp-3;
+            for group in root.groups: SurfaceCard {
+                ink: root.ink;
+                home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
+                border-radius: SharedDesign.r-md;
+                height: section.preferred-height;
+                opacity: root.inactive ? 0.55 : 1;
+
+                section := VerticalLayout {
+                    x: 0px; y: 0px;
+                    width: parent.width;
+                    height: self.preferred-height;
+                    padding-left: root.group-inset;
+                    padding-right: root.group-inset;
+                    padding-top: 8px;
+                    padding-bottom: 10px;
+                    spacing: SharedDesign.sp-2;
+                    FlexboxLayout {
+                        flex-direction: root.rtl ? row-reverse : row;
+                        flex-wrap: no-wrap;
+                        cross-axis-alignment: center;
+                        spacing: SharedDesign.sp-2;
+                        Text {
+                            text: group.label;
+                            color: root.ink.fg-dim; font-size: 13px * root.text-scale; font-weight: 650;
+                            accessible-role: text;
+                            accessible-label: group.label + " " + group.rows.length;
+                        }
+                        Rectangle {
+                            width: max(18px, count-label.preferred-width + 8px);
+                            height: max(18px, count-label.preferred-height);
+                            border-radius: self.height / 2; background: root.ink.surface-2;
+                            count-label := Text {
+                                text: group.rows.length; color: root.ink.fg-dim;
+                                font-size: 11px * root.text-scale;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                        }
+                    }
+                    for line in ceil(group.rows.length / root.columns): line-row := HorizontalLayout {
+                        alignment: root.rtl ? end : start;
+                        spacing: SharedDesign.sp-2;
+                        property <int> count: min(root.columns, group.rows.length - line * root.columns);
+                        for position in line-row.count: ApplicationEntry {
+                            property <int> row-index: line * root.columns +
+                                (root.rtl ? line-row.count - 1 - position : position);
+                            item: group.rows[self.row-index];
+                            width: root.tile-width;
+                            rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
+                            list-mode: root.list-mode;
+                            mobile: root.mobile;
+                            can-edit: root.can-edit;
+                            confirming: root.is-confirming(self.item.row.id);
+                            delete-label: root.delete-label;
+                            confirm-label: root.confirm-label;
+                            policy-label: root.catalog.policy-label;
+                            policy-groups: root.catalog.policy-groups;
+                            view-width: root.width;
+                            revision: root.revision;
+                            edit => { root.reset-confirmation(); root.edit(self.item.row.id); }
+                            change-policy(value) => { root.reset-confirmation(); root.change-policy(self.item.row.id, value); }
+                            remove => {
+                                let id = self.item.row.id;
+                                if root.is-confirming(id) {
+                                    root.reset-confirmation();
+                                    root.remove(id);
+                                } else {
+                                    root.reset-confirmation();
+                                    root.armed = { id: id, revision: root.revision, filter: root.filter, list-mode: root.list-mode };
+                                    confirm-timeout.start();
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -556,35 +710,145 @@ export struct RoutingSelectedCondition {
     value: string,
 }
 
+component DnsRuleHelp inherits DesktopSettingHelp {
+    in property <bool> rtl;
+    expanded: explanation.is-open;
+    accessible-expandable: true;
+    accessible-expanded: explanation.is-open;
+    toggled => {
+        if explanation.is-open { root.dismiss(); }
+        else { explanation.show(); }
+    }
+    dismissed => { root.dismiss(); }
+
+    function dismiss() {
+        explanation.close();
+        root.focus();
+    }
+
+    explanation := PopupWindow {
+        close-policy: close-on-click-outside;
+        property <length> desired-width: 288px * root.text-scale;
+        property <ChromeBox> anchor: {
+            x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
+        };
+        property <length> text-width: max(0px, Popovers.place(self.anchor, self.desired-width, 0px, root.rtl).w - 20px);
+        property <ChromeBox> placement: Popovers.place(self.anchor, self.desired-width, copy.preferred-height + 20px, root.rtl);
+        x: placement.x;
+        y: placement.y;
+        width: placement.w;
+        height: placement.h;
+
+        SurfaceCard {
+            ink: root.ink;
+            ScrollView {
+                x: 10px; y: 10px;
+                width: max(0px, parent.width - 20px);
+                height: max(0px, parent.height - 20px);
+                horizontal-scrollbar-policy: always-off;
+                content-height: copy.preferred-height;
+                copy := Text {
+                    width: explanation.text-width;
+                    height: self.preferred-height;
+                    text: root.detail;
+                    color: root.ink.fg;
+                    font-size: 12px * root.text-scale;
+                    horizontal-alignment: root.rtl ? right : left;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                }
+            }
+        }
+        FocusScope {
+            width: 0px; height: 0px;
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.dismiss();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+    }
+}
+
+export component RuleListHeading inherits FlexboxLayout {
+    in property <string> title;
+    in property <string> detail;
+    in property <int> count;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> mobile;
+    in property <float> text-scale: 1;
+
+    cross-axis-alignment: center;
+    flex-direction: root.rtl ? row-reverse : row;
+    spacing: root.mobile ? SharedDesign.sp-2 : root.detail == "" ? 6px : 0px;
+    min-height: root.mobile ? 0px : 24px * root.text-scale;
+    Text {
+        text: root.title;
+        color: root.ink.fg;
+        font-size: 14px * root.text-scale;
+        font-weight: 700;
+        wrap: word-wrap;
+        horizontal-alignment: root.rtl ? right : left;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+    if root.detail != "": DnsRuleHelp {
+        setting-label: root.title;
+        detail: root.detail;
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+    }
+    if root.count >= 0: Rectangle {
+        width: max(root.mobile ? 20px : 22px, row-count.preferred-width + 10px);
+        height: max(root.mobile ? 20px : 19px, row-count.preferred-height + 4px);
+        border-radius: self.height / 2;
+        background: root.mobile ? root.ink.surface-2 : root.ink.surface-3;
+        row-count := Text {
+            text: "\{root.count}";
+            color: root.ink.fg-dim;
+            font-size: 11px * root.text-scale;
+            font-weight: 600;
+        }
+    }
+}
+
 export component DnsDefaultCard inherits SurfaceCard {
     in property <[RoutingEntityField]> fields;
     in property <bool> busy;
     in property <bool> rtl;
     in property <float> text-scale: 1;
+    private property <bool> mobile: root.home-card-style == HomeCardStyle.mobile;
     callback requested(string, string, string);
     height: content.preferred-height;
+    border-radius: SharedDesign.r-md;
+    border-color: root.ink.card-surface-edge;
 
     content := VerticalLayout {
         x: 0px;
         y: 0px;
         width: root.width;
-        padding: SharedDesign.sp-3;
-        spacing: SharedDesign.sp-2;
+        padding: root.mobile ? SharedDesign.sp-3 : 15px;
+        spacing: root.mobile ? SharedDesign.sp-2 : 10px;
         for field[index] in root.fields: VerticalLayout {
-            spacing: SharedDesign.sp-2;
+            spacing: content.spacing;
             if index > 0: Rectangle {
                 height: 1px;
                 background: root.ink.card-surface-edge;
             }
             FlexboxLayout {
-                private property <bool> stacked: self.width < 310px * root.text-scale;
+                private property <bool> stacked: root.mobile ? self.width < 310px * root.text-scale :
+                    root.width <= 720px * root.text-scale;
                 private property <length> field-width: self.stacked ? self.width :
-                    self.width * (root.home-card-style == mobile ? 0.53 : 0.58);
+                    root.mobile ? self.width * 0.53 : min(480px, self.width * 0.54);
                 flex-direction: self.stacked ? column : root.rtl ? row-reverse : row;
                 flex-wrap: no-wrap;
                 cross-axis-alignment: self.stacked ? stretch : center;
-                spacing: SharedDesign.sp-2;
-                FormLabel {
+                spacing: root.mobile || self.stacked ? SharedDesign.sp-2 : SharedDesign.sp-4;
+                if root.mobile: FormLabel {
                     width: parent.stacked ? parent.width :
                         parent.width - parent.field-width - parent.spacing;
                     text: field.label;
@@ -593,8 +857,33 @@ export component DnsDefaultCard inherits SurfaceCard {
                     text-scale: root.text-scale;
                     font-weight: 600;
                 }
+                if !root.mobile: title := FlexboxLayout {
+                    width: parent.stacked ? parent.width : parent.width - parent.field-width - parent.spacing;
+                    flex-direction: root.rtl ? row-reverse : row;
+                    flex-wrap: no-wrap;
+                    cross-axis-alignment: center;
+                    spacing: 3px;
+                    FormLabel {
+                        min-width: 0px;
+                        max-width: max(0px, title.width - (field.text == "" ? 0px : 24px * root.text-scale + title.spacing));
+                        text: field.label;
+                        ink: root.ink;
+                        rtl: root.rtl;
+                        text-scale: root.text-scale;
+                        font-size: 14px * root.text-scale;
+                        font-weight: 640;
+                    }
+                    if field.text != "": DnsRuleHelp {
+                        setting-label: field.label;
+                        detail: field.text;
+                        ink: root.ink;
+                        rtl: root.rtl;
+                        text-scale: root.text-scale;
+                    }
+                }
                 ComboBox {
                     width: parent.field-width;
+                    preferred-height: root.mobile ? self.min-height : 36px;
                     ink: root.ink; rtl: root.rtl;
                     property <int> published-index: field.selected;
                     model: field.choices.labels;
@@ -612,7 +901,7 @@ export component DnsDefaultCard inherits SurfaceCard {
                     }
                 }
             }
-            if field.text != "": Text {
+            if root.mobile && field.text != "": Text {
                 text: field.text;
                 font-size: 12px * root.text-scale;
                 color: root.ink.fg-dim;
@@ -625,6 +914,7 @@ export component DnsDefaultCard inherits SurfaceCard {
 
 export component RoutingEntityEditor inherits SurfaceCard {
     in-out property <RoutingEntityDraft> draft;
+    in property <bool> resource-removal;
     in property <bool> network-card;
     in property <bool> external-actions;
     in property <bool> guard-close;
@@ -668,7 +958,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
     callback move-member(int, int, int);
     in property <string> move-up-label;
     in property <string> move-down-label;
-    private property <bool> confirm-delete;
+    private property <bool> confirm-delete: root.resource-removal;
     private property <int> active-application-condition;
     function mark-dirty() {
         if root.guard-close && !root.draft.dirty { root.draft.dirty = true; }
@@ -691,7 +981,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
         return field.selected >= 0 && field.selected < field.choices.ids.length ? field.choices.ids[field.selected] : "";
     }
     changed draft => {
-        root.confirm-delete = false;
+        root.confirm-delete = root.resource-removal;
         root.active-application-condition = 0;
     }
     clip: true;
@@ -720,6 +1010,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
         title: root.draft.title;
         glyph: root.draft.kind == RoutingEntityKind.network ? @image-url("../design-system/mobile-glyphs/networks.svg") :
             root.draft.kind == RoutingEntityKind.application ? @image-url("../design-system/mobile-glyphs/apps.svg") :
+            root.draft.kind == RoutingEntityKind.resource ? @image-url("../design-system/mobile-glyphs/resources.svg") :
             @image-url("../design-system/mobile-glyphs/dns.svg");
         close-label: root.cancel-label;
         close-enabled: !root.busy;
@@ -751,7 +1042,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
                     (field.visibility-field < 0 || root.field-matches(root.draft.fields[field.visibility-field]));
                 property <bool> field-visible: self.applicable && (root.draft.kind != RoutingEntityKind.application ||
                     root.show-application-condition(field));
-                property <bool> active: self.applicable && (self.conditions-anchor || self.field-visible);
+                property <bool> active: !root.resource-removal && self.applicable && (self.conditions-anchor || self.field-visible);
                 visible: self.active;
                 height: self.active ? editor.preferred-height + 14px : 0px;
                 editor := VerticalLayout {
@@ -1221,7 +1512,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
             if root.draft.delete-label != "": Action {
                 label: root.confirm-delete ? root.draft.delete-confirm-label : root.draft.delete-label;
                 enabled: !root.busy;
-                ink: root.ink;
+                ink: root.resource-removal ? SharedDesign.destructive(root.ink) : root.ink;
                 elide: true;
                 text-scale: root.text-scale;
                 primary: root.confirm-delete;
@@ -1237,7 +1528,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
         y: root.height - self.height - 1px;
         visible: !root.confirm-discard && !root.external-actions;
         mobile: root.mobile; rtl: root.rtl; ink: root.ink;
-        for saving in [root.rtl, !root.rtl]: EditorDialogAction {
+        for saving in root.resource-removal ? [false] : [root.rtl, !root.rtl]: EditorDialogAction {
             mobile: root.mobile; ink: root.ink; text-scale: root.text-scale;
             label: saving ? root.draft.confirm-label : root.cancel-label;
             primary: saving;

@@ -691,12 +691,22 @@ impl NodeView {
             empty_search_hint: words(lang, "connections", "emptySearchHint").into(),
             locate: words(lang, "nodes", "locate").into(),
             locate_hint: words(lang, "nodes", "locateCurrentHint").into(),
-            sort: words(lang, "nodes", "sortBy").into(),
+            sort: if cfg!(mobile) {
+                words(lang, "mobileConnections", "sort")
+            } else {
+                words(lang, "nodes", "sortBy")
+            }
+            .into(),
             speed_group: catalog["nodes"]["speedScope"]["group"]
                 .as_str()
                 .unwrap_or_default()
                 .into(),
             speed_all: words(lang, "common", "all").into(),
+            speed_group_action: catalog["nodes"]["speedScope"]["groupAction"]
+                .as_str()
+                .unwrap_or_default()
+                .into(),
+            speed_visible_hint: words(lang, "nodes", "testVisibleHint").into(),
             speed_stop: words(lang, "common", "stop").into(),
             protocol: words(lang, "nodes", "mobileProtocolFilter").into(),
             view: catalog["nodes"]["view"]["aria"]
@@ -728,6 +738,7 @@ impl NodeView {
             ui.set_node_rows(ModelRc::default());
             ui.set_node_has_route_badges(false);
             ui.set_node_scopes(ModelRc::default());
+            ui.set_node_has_subscriptions(false);
             ui.set_node_auto_choice(NodeRowView::default());
             ui.set_node_locate_id(SharedString::default());
             ui.set_node_measurable_ids(ModelRc::default());
@@ -744,6 +755,7 @@ impl NodeView {
             return;
         };
         let scope_labels = &locale_catalog(lang)["autoSelect"]["scopeLabels"];
+        ui.set_node_has_subscriptions(!saved.subscriptions.is_empty());
         let local = scope_labels["manual"].as_str().unwrap_or_default();
         let mesh = scope_labels["mesh"].as_str().unwrap_or_default();
         let subscriptions: HashMap<_, _> = saved
@@ -1453,7 +1465,7 @@ impl NodeView {
             .iter_mut()
             .zip(std::iter::once(total).chain(group_counts))
         {
-            if count > 0 || scope.id == "mesh" {
+            if cfg!(mobile) || count > 0 || scope.id == "mesh" {
                 scope.count = count.to_string().into();
             }
         }

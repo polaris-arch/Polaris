@@ -159,6 +159,7 @@ export component DisplaySettings inherits VerticalLayout {
             spacing: root.desktop-layout || root.mobile ? 0px : 4px;
             if root.desktop-layout: DesktopSettingsHeading {
                 label: root.labels.appearance; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                padding-bottom: 4px;
             }
             if !root.desktop-layout: Text {
                 height: max((root.mobile ? 26px : 18px) * root.text-scale, self.preferred-height);

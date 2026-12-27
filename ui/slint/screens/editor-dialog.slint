@@ -1,6 +1,8 @@
 import { Action } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 
+export enum EditorDialogHeaderStyle { standard, mobile-menu, native-menu }
+
 export component EditorDialogHeader inherits Rectangle {
     in property <Palette> ink;
     in property <bool> mobile;
@@ -11,20 +13,39 @@ export component EditorDialogHeader inherits Rectangle {
     in property <string> title;
     in property <string> close-label;
     in property <image> glyph;
+    in property <EditorDialogHeaderStyle> style;
     callback close-requested();
+    private property <bool> menu: root.style != EditorDialogHeaderStyle.standard;
+    private property <bool> native-menu: root.style == EditorDialogHeaderStyle.native-menu;
     private property <length> inset: root.mobile ? 16px : 18px;
-    private property <length> close-size: root.mobile ? 44px : 28px;
-    height: max(heading.preferred-height, root.mobile ? 54px : 62px) + 1px;
+    private property <length> close-size: root.native-menu ? 48px : root.mobile ? 44px : 28px;
+    private property <length> heading-top: !root.mobile ? 16px :
+        root.native-menu ? 16px : root.menu ? 24px : 5px;
+    private property <length> heading-bottom: root.native-menu ? 14px :
+        root.menu ? 8px : root.heading-top;
+    private property <length> divider-height: root.native-menu ? 0px : 1px;
+    height: max(heading.preferred-height, root.menu ?
+        root.heading-top + root.close-size + root.heading-bottom : root.mobile ? 54px : 62px) + root.divider-height;
 
+    if root.style == EditorDialogHeaderStyle.mobile-menu: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 8px;
+        width: 36px;
+        height: 4px;
+        border-radius: 2px;
+        background: root.ink.hair;
+        accessible-role: none;
+    }
     heading := FlexboxLayout {
         width: parent.width;
+        height: root.menu ? parent.height - root.divider-height : parent.height;
         flex-direction: root.rtl ? row-reverse : row;
         flex-wrap: no-wrap;
         cross-axis-alignment: center;
         padding-left: root.inset + (root.show-close && root.rtl ? root.close-size + 11px : 0px);
         padding-right: root.inset + (root.show-close && !root.rtl ? root.close-size + 11px : 0px);
-        padding-top: root.mobile ? 5px : 16px;
-        padding-bottom: self.padding-top;
+        padding-top: root.heading-top;
+        padding-bottom: root.heading-bottom;
         spacing: 11px;
         if !root.mobile: Rectangle {
             width: 30px;
@@ -45,13 +66,14 @@ export component EditorDialogHeader inherits Rectangle {
             horizontal-alignment: root.rtl ? right : left;
             min-width: 0px;
             font-size: (root.mobile ? 16px : 14px) * root.text-scale;
-            font-weight: 660;
+            font-weight: root.menu ? 600 : 660;
             wrap: word-wrap;
         }
     }
     if root.show-close: Action {
         x: root.rtl ? root.inset : root.width - self.width - root.inset;
-        y: (root.height - self.height) / 2;
+        y: root.menu ? (root.height - root.divider-height - self.height +
+            root.heading-top - root.heading-bottom) / 2 : (root.height - self.height) / 2;
         ink: root.ink;
         enabled: root.close-enabled;
         text-scale: root.text-scale;
@@ -59,9 +81,25 @@ export component EditorDialogHeader inherits Rectangle {
         height: self.width;
         horizontal-label-padding: 0px;
         as-tab: true;
+        border-radius: root.native-menu ? self.width / 2 : SharedDesign.r-sm;
         accessible-label: root.close-label;
         activated => { root.close-requested(); }
-        for angle in [-45, 45]: Rectangle {
+        if root.native-menu: Rectangle {
+            width: parent.width - 2px;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 1px;
+            border-color: root.ink.action-edge;
+            background: root.ink.material-trigger;
+        }
+        if root.menu: Image {
+            width: root.native-menu ? 26px : 18px;
+            height: self.width;
+            source: @image-url("../design-system/mobile-glyphs/close.svg");
+            colorize: !root.close-enabled ? root.ink.fg-faint : root.native-menu ? root.ink.fg : root.ink.fg-dim;
+            accessible-role: none;
+        }
+        for angle in (root.menu ? [] : [-45, 45]): Rectangle {
             width: 13px;
             height: 1.3px;
             background: root.close-enabled ? root.ink.fg-dim : root.ink.fg-faint;
@@ -69,12 +107,12 @@ export component EditorDialogHeader inherits Rectangle {
             transform-rotation: angle * 1deg;
         }
     }
-    Rectangle {
+    if !root.native-menu: Rectangle {
         x: root.mobile ? 16px : 0px;
         width: root.width - 2 * self.x;
         y: root.height - 1px;
         height: 1px;
-        background: root.ink.line;
+        background: root.menu ? root.ink.card-surface-edge : root.ink.line;
     }
 }
 

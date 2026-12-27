@@ -187,6 +187,7 @@ struct Viewport {
     network_card: UIKitRect,
     scroll_top: f32,
     scroll_bottom: f32,
+    safe_bottom: f32,
     blur: bool,
     folded: bool,
     tabletop: bool,
@@ -472,14 +473,19 @@ extern "C" fn polaris_ios_page_menu_available(id: u64) -> bool {
 #[no_mangle]
 extern "C" fn polaris_ios_surface_set_page_menu(
     id: u64,
-    visible: bool,
+    anchor: UIKitRect,
     floating: bool,
     overlap: f32,
 ) -> bool {
     with_surface(id, |surface| {
-        surface.set_page_menu(visible, floating, overlap)
+        surface.set_page_menu(anchor, floating, overlap)
     })
     .unwrap_or(false)
+}
+
+#[no_mangle]
+extern "C" fn polaris_ios_surface_toggle_page_tools(id: u64, system_sheet: bool) -> bool {
+    with_surface(id, |surface| surface.toggle_page_tools(system_sheet)).unwrap_or(false)
 }
 
 #[no_mangle]
@@ -541,8 +547,8 @@ extern "C" fn polaris_ios_surface_set_node_sheet(id: u64, hosted: bool) {
 }
 
 #[no_mangle]
-extern "C" fn polaris_ios_surface_cancel_node_sheet(id: u64) -> bool {
-    with_surface(id, Surface::cancel_node_sheet).unwrap_or(false)
+extern "C" fn polaris_ios_surface_cancel_node_sheet(id: u64, tools_only: bool) -> bool {
+    with_surface(id, |surface| surface.cancel_node_sheet(tools_only)).unwrap_or(false)
 }
 
 #[no_mangle]

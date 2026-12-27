@@ -336,6 +336,13 @@ impl Surface {
                     true,
                 ),
                 backdrop: viewport.blur,
+                // A modal covers the tab bar, but keeps the home indicator clear.
+                bounds: ChromeBox {
+                    x: 0.0,
+                    y: 0.0,
+                    w: width,
+                    h: (height - viewport.safe_bottom).max(0.0),
+                },
                 ..Default::default()
             });
             let card = viewport.network_card;
@@ -662,7 +669,8 @@ impl Surface {
             .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
         matches!(handled, Ok(WindowEventDispatchResult::Accepted))
             || (code == 8
-                && self.dashboard.get_network_scene_card_open()
+                && (self.dashboard.get_network_scene_card_open()
+                    || self.dashboard.get_quick_actions_open())
                 && self.dashboard.invoke_application_back())
     }
 
@@ -699,8 +707,10 @@ impl Surface {
             Some("polaris.vpn-auth")
         } else if self.dashboard.get_pending_model().open {
             Some("polaris.pending-review")
-        } else if self.dashboard.get_node_sheet_active() {
+        } else if self.dashboard.get_node_sheet_available() {
             Some("polaris.node-editor")
+        } else if self.dashboard.get_quick_actions_open() {
+            Some("polaris.page-tools")
         } else if self.dashboard.get_network_scene_card_open() {
             Some("polaris.routing-entity")
         } else {
@@ -708,6 +718,11 @@ impl Surface {
         };
         let (viewport, _) = self.layout.get()?;
         let book = [viewport.book_first, viewport.book_second];
+        let mut body = viewport.body;
+        // Match the sheet's hit area when it covers the native bottom tabs.
+        if scope == Some("polaris.node-editor") && !viewport.folded {
+            body.height = viewport.height - viewport.safe_bottom - body.y;
+        }
         let panes = if scope == Some("polaris.routing-entity") {
             std::slice::from_ref(&viewport.network_card)
         } else if scope.is_none()
@@ -718,7 +733,7 @@ impl Surface {
         {
             &book[..]
         } else {
-            std::slice::from_ref(&viewport.body)
+            std::slice::from_ref(&body)
         };
         Some(run(super::accessibility::Context {
             window: &self.adapter.window,
@@ -870,9 +885,10 @@ impl Surface {
         }
     }
 
-    pub(super) fn cancel_node_sheet(&self) -> bool {
+    pub(super) fn cancel_node_sheet(&self, tools_only: bool) -> bool {
         !super::polaris_ios_privacy_locked()
-            && self.dashboard.get_node_sheet_active()
+            && (self.dashboard.get_node_tools_sheet()
+                || (!tools_only && self.dashboard.get_node_sheet_active()))
             && self.dashboard.invoke_escape_node_dialog()
     }
 
@@ -880,21 +896,48 @@ impl Surface {
         super::page_menu::available(&self.dashboard)
     }
 
-    pub(super) fn set_page_menu(&self, visible: bool, floating: bool, overlap: f32) -> bool {
+    pub(super) fn toggle_page_tools(&self, system_sheet: bool) -> bool {
+        self.destination_allowed()
+            && self.has_page_menu()
+            && self.dashboard.invoke_toggle_page_tools(system_sheet)
+    }
+
+    pub(super) fn set_page_menu(&self, anchor: UIKitRect, floating: bool, overlap: f32) -> bool {
         let ui = &self.dashboard;
-        let visible = visible && (!floating || ui.get_floating_page_menu_allowed());
+        let visible = anchor.width > 0.0
+            && anchor.height > 0.0
+            && (!floating || ui.get_floating_page_menu_allowed());
+        let mut navigation = ui.get_mobile_navigation();
+        let launcher = if visible {
+            ChromeBox {
+                x: anchor.x,
+                y: anchor.y,
+                w: anchor.width,
+                h: anchor.height,
+            }
+        } else {
+            ChromeBox::default()
+        };
+        if navigation.launcher != launcher {
+            navigation.launcher = launcher;
+            ui.set_mobile_navigation(navigation);
+        }
         let clearance = if visible && floating { overlap } else { 0.0 };
         if ui.get_external_page_menu_clearance() != clearance {
             ui.set_external_page_menu_clearance(clearance);
         }
         let home = visible && ui.get_page() == ApplicationPage::Home;
         let routing = visible && ui.get_page() == ApplicationPage::Routing;
-        let nodes = visible && ui.get_page() == ApplicationPage::Nodes;
+        // Hiding the launcher for its editor must not reinsert the inline
+        // controls into the list underneath the sheet.
+        let nodes = ui.get_page() == ApplicationPage::Nodes
+            && (visible || (ui.get_external_node_tools() && ui.get_node_editor_model().open));
         if ui.get_external_node_tools() != nodes {
             ui.set_external_node_tools(nodes);
         }
         if ui.get_external_home_routing() != home {
             ui.set_external_home_routing(home);
+            self.adapter.redraw.set(true);
         }
         if ui.get_external_routing_add() != routing {
             ui.set_external_routing_add(routing);

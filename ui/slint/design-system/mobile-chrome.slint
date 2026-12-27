@@ -25,8 +25,19 @@ export component MobileScrollEdges inherits Rectangle {
         height: min(root.height - self.y, self.edge.y + self.edge.h - root.absolute-position.y - self.y);
         visible: self.width > 0px && self.height > 0px && self.distance > 0px;
         opacity: clamp(self.distance / max(1px, self.height), 0, 1);
-        backdrop-blur: root.blur ? 8px : 0px;
-        background: @linear-gradient(self.at-top ? 180deg : 0deg, root.ink.with-alpha(0.35), transparent);
+        // Skia's backdrop filter has a rectangular clip. Taper its radius
+        // towards the text, leaving the inner quarter free of blur.
+        for band in (root.blur ? 3 : 0): Rectangle {
+            width: parent.width;
+            height: parent.height / 4;
+            y: (parent.at-top ? band : 3 - band) * self.height;
+            backdrop-blur: band == 0 ? 8px : band == 1 ? 4px : 1px;
+        }
+        Rectangle {
+            background: @linear-gradient(parent.at-top ? 180deg : 0deg,
+                root.ink.with-alpha(0.35), root.ink.with-alpha(0.22) 25%,
+                root.ink.with-alpha(0.07) 50%, transparent);
+        }
     }
 }
 

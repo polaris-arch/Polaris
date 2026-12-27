@@ -35,7 +35,8 @@ component AboutAction inherits Action {
     width: min(root.label-preferred-width, root.fitting-width);
     elide: true;
     Image {
-        x: root.rtl ? parent.width - self.width - 6px : 6px;
+        private property <length> inset: root.custom-caption ? 10px : 6px;
+        x: root.rtl ? parent.width - self.width - self.inset : self.inset;
         y: (parent.height - self.height) / 2;
         width: 14px;
         height: self.width;
@@ -97,9 +98,15 @@ export component AboutSettings inherits VerticalLayout {
 
             HorizontalLayout {
                 alignment: center;
+                padding-bottom: root.desktop ? SharedDesign.sp-2 : 0px;
                 Rectangle {
                     width: root.mobile ? 64px : 76px;
                     height: self.width;
+                    border-radius: 20px;
+                    background: root.desktop ? root.ink.material-card : transparent;
+                    drop-shadow-offset-y: root.desktop ? 6px : 0px;
+                    drop-shadow-blur: root.desktop ? 16px : 0px;
+                    drop-shadow-color: root.desktop ? root.ink.desktop-card-shadow : transparent;
                     Image {
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
@@ -107,6 +114,11 @@ export component AboutSettings inherits VerticalLayout {
                         height: self.width;
                         source: @image-url("../../../assets/branding/polaris-logo.svg");
                         accessible-role: none;
+                    }
+                    if root.desktop: Rectangle {
+                        border-radius: parent.border-radius;
+                        border-width: 1px;
+                        border-color: root.ink.hair;
                     }
                 }
             }
@@ -118,7 +130,7 @@ export component AboutSettings inherits VerticalLayout {
                 font-size: (root.mobile ? 20px : 26px) * root.text-scale;
                 font-weight: 650;
             }
-            AboutCopy {
+            if !root.desktop: AboutCopy {
                 text: root.version == "" ? "—" : root.version;
                 color: root.ink.fg-dim;
                 horizontal-alignment: center;
@@ -127,12 +139,13 @@ export component AboutSettings inherits VerticalLayout {
                 wrap: char-wrap;
             }
             AboutCopy {
-                text: root.labels.about-core + " · " + root.labels.about-core-bundled + ": "
+                text: (root.desktop ? (root.version == "" ? "—" : root.version) + "  ·  " : "")
+                    + root.labels.about-core + " · " + root.labels.about-core-bundled + ": "
                     + (root.bundled-core != "" ? root.bundled-core : "—");
                 color: root.ink.fg-dim;
                 horizontal-alignment: center;
-                font-size: 12px * root.text-scale;
-                wrap: char-wrap;
+                font-size: (root.desktop ? 12.5px : 12px) * root.text-scale;
+                wrap: root.desktop ? word-wrap : char-wrap;
             }
             if !root.mobile: AboutCopy {
                 text: root.labels.about-tagline;
@@ -145,7 +158,7 @@ export component AboutSettings inherits VerticalLayout {
                 alignment: center;
                 AboutCopy {
                     text: root.intro;
-                    width: min(parent.width, 410px * root.text-scale);
+                    width: min(parent.width, (root.desktop ? 400px : 410px) * root.text-scale);
                     color: root.ink.fg-dim;
                     horizontal-alignment: center;
                     font-size: (root.mobile ? 14px : 13px) * root.text-scale;
@@ -163,6 +176,8 @@ export component AboutSettings inherits VerticalLayout {
                 alignment: center;
                 cross-axis-alignment: center;
                 spacing: 10px;
+                padding-top: 10px;
+                padding-bottom: 10px;
                 for item in root.preferences.about-links: AboutAction {
                     fitting-width: root.width - 44px;
                     label: item.label;
@@ -172,6 +187,21 @@ export component AboutSettings inherits VerticalLayout {
                     rtl: root.rtl;
                     text-scale: root.text-scale;
                     enabled: !root.preferences.busy;
+                    custom-caption: true;
+                    width: min(link-label.preferred-width + 40px, self.fitting-width);
+                    drop-shadow-color: root.ink.desktop-card-shadow;
+                    drop-shadow-offset-y: 1px;
+                    drop-shadow-blur: 2px;
+                    link-label := Text {
+                        x: root.rtl ? 10px : 30px;
+                        width: max(0px, parent.width - 40px);
+                        text: item.label;
+                        font-size: 12px * root.text-scale;
+                        font-weight: 600;
+                        color: parent.enabled ? root.ink.fg : root.ink.fg-faint;
+                        overflow: elide;
+                        accessible-role: none;
+                    }
                     activated => { root.desktop-requested(item.action, false, ""); }
                 }
             }
@@ -289,6 +319,7 @@ export component AboutSettings inherits VerticalLayout {
                     VerticalLayout {
                         width: removal-row.side-by-side ?
                             removal-row.width - removal-row.action-width - SharedDesign.sp-3 : removal-row.width;
+                        height: self.preferred-height;
                         spacing: 2px;
                         AboutCopy {
                             text: root.preferences.uninstall.title;
@@ -306,6 +337,7 @@ export component AboutSettings inherits VerticalLayout {
                     }
                     uninstall-action := Action {
                         label: root.preferences.uninstall.action;
+                        accessible-description: root.preferences.uninstall.description;
                         ink: SharedDesign.destructive(root.ink);
                         primary: root.preferences.uninstall.armed;
                         filled: root.preferences.uninstall.armed;

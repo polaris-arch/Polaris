@@ -452,6 +452,7 @@ final class PolarisMetalContent: UIView {
         let window: ObjectIdentifier
         let frame: CGRect
         let content: CGRect
+        let safeBottom: CGFloat
         let sideBar: Bool
         let blur: Bool
         let body: CGRect
@@ -493,6 +494,7 @@ final class PolarisMetalContent: UIView {
     var contentAdmission: (() -> Bool)?
     // In the page's coordinates. A system sheet already fits its own safe area.
     var pageContent: CGRect?
+    var sheetCoversTabBar = false
     var tracksSheetPresses = false
     private var pressOrigin: CGPoint?
 
@@ -734,7 +736,9 @@ final class PolarisMetalContent: UIView {
             }
             if networkCard.width < 245 || networkCard.height < 3 * 48 { networkCard = .zero }
         }
-        return Geometry(window: ObjectIdentifier(window), frame: frame, content: content, sideBar: sideBar,
+        let safeFrame = convert(window.safeAreaLayoutGuide.layoutFrame, from: window)
+        return Geometry(window: ObjectIdentifier(window), frame: frame, content: content,
+                        safeBottom: max(0, frame.maxY - safeFrame.maxY), sideBar: sideBar,
                         blur: !UIAccessibility.isReduceTransparencyEnabled, body: body, book: bookPanes,
                         networkCard: networkCard,
                         blocked: regions.map(\.frame), leftToRight: leftToRight, scale: scene.screen.scale,
@@ -786,7 +790,8 @@ final class PolarisMetalContent: UIView {
             book_first: logical(wanted.book.first ?? .zero), book_second: logical(wanted.book.last ?? .zero),
             network_card: logical(wanted.networkCard),
             scroll_top: wanted.sideBar ? Float(wanted.content.minY - wanted.frame.minY) : 0,
-            scroll_bottom: Float(wanted.frame.maxY - wanted.content.maxY), blur: wanted.blur,
+            scroll_bottom: Float(wanted.frame.maxY - wanted.content.maxY),
+            safe_bottom: Float(wanted.safeBottom), blur: wanted.blur,
             folded: wanted.folded, tabletop: wanted.tabletop, left_to_right: wanted.leftToRight)
         guard polaris_ios_surface_mount(attachment, epoch, viewport) else {
             NSLog("Polaris could not attach the Metal content surface")
@@ -885,7 +890,12 @@ final class PolarisMetalContent: UIView {
 
     private func isBlocked(_ point: CGPoint) -> Bool {
         guard let geometry else { return true }
-        return !geometry.content.contains(point) || keyboardOcclusion.contains(point)
+        var content = geometry.content
+        // A Slint sheet draws over the hidden tab bar without changing UIKit's page guide.
+        if sheetCoversTabBar && !geometry.sideBar {
+            content.size.height = geometry.frame.maxY - geometry.safeBottom - content.minY
+        }
+        return !content.contains(point) || keyboardOcclusion.contains(point)
             || geometry.blocked.contains { $0.contains(point) }
     }
 

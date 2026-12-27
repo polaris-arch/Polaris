@@ -104,6 +104,7 @@ export struct DnsProtectionModel {
     priority: string,
     priority-steps: [string],
     custom-title: string,
+    custom-help: string,
     help-label: string,
     help-intro: string,
     help-rules: [string],
@@ -1006,17 +1007,23 @@ export component DnsProtectionCard inherits VerticalLayout {
     callback list-requested(NetworkSettingField, NetworkListAction, int, string);
     private property <bool> expanded;
     private property <bool> help-open;
+    padding-top: root.mobile ? 0px : 4px;
     spacing: !root.mobile && root.expanded ? SharedDesign.sp-2 : 0px;
 
     SurfaceCard {
         ink: root.ink;
         home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
         height: header.preferred-height;
+        border-radius: root.mobile ? SharedDesign.r-md : SharedDesign.r;
+        border-color: root.ink.card-surface-edge;
         header := VerticalLayout {
-            padding: SharedDesign.sp-3;
+            padding: root.mobile ? SharedDesign.sp-3 : 15px;
+            padding-top: root.mobile ? self.padding : 13px;
+            padding-bottom: root.mobile ? self.padding : 1px;
             spacing: SharedDesign.sp-2;
             SettingCopy {
                 text: root.data.priority;
+                min-height: root.mobile ? 0px : 17px * root.text-scale;
                 palette: root.ink;
                 color: root.ink.fg;
                 font-size: 12px * root.text-scale;
@@ -1034,13 +1041,14 @@ export component DnsProtectionCard inherits VerticalLayout {
                 text-scale: root.text-scale;
             }
             Rectangle {
-                height: max(root.mobile ? 44px : 32px, protection-row.preferred-height);
+                height: max(root.mobile ? 44px : 42px, protection-row.preferred-height);
                 if !root.mobile: Action {
                     width: parent.width;
                     height: parent.height;
                     ink: root.ink;
                     disclosure: true;
                     disclosure-rtl: root.rtl;
+                    disclosure-vertical: true;
                     disclosure-expanded: root.expanded;
                     accessible-label: root.data.title;
                     accessible-expandable: true;
@@ -1054,11 +1062,12 @@ export component DnsProtectionCard inherits VerticalLayout {
                     flex-wrap: no-wrap;
                     cross-axis-alignment: center;
                     cross-axis-line-alignment: center;
-                    spacing: 4px;
+                    spacing: root.mobile ? 4px : 3px;
                     SettingCopy {
                         text: root.data.title;
                         palette: root.ink;
-                        color: root.ink.fg;
+                        color: root.mobile ? root.ink.fg : root.ink.fg-dim;
+                        font-size: (root.mobile ? 13px : 12.5px) * root.text-scale;
                         font-weight: 600;
                         rtl: root.rtl;
                         text-scale: root.text-scale;
@@ -1066,7 +1075,7 @@ export component DnsProtectionCard inherits VerticalLayout {
                     }
                     RegionHelp {
                         ink: root.ink;
-                        height: max(root.mobile ? 44px : 28px, 22px * root.text-scale);
+                        height: max(root.mobile ? 44px : 24px, 22px * root.text-scale);
                         text-scale: root.text-scale;
                         accessible-label: root.data.help-label;
                         accessible-expandable: true;

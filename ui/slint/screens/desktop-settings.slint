@@ -184,7 +184,7 @@ export component DesktopSettingsHeading inherits VerticalLayout {
     DesktopSettingRule { ink: root.ink; }
 }
 
-component DesktopSettingHelp inherits Action {
+export component DesktopSettingHelp inherits Action {
     in property <string> setting-label;
     in property <string> detail;
     in property <bool> expanded;
@@ -310,8 +310,8 @@ export component DesktopChoiceSetting inherits Rectangle {
         padding: 3px;
         spacing: 2px;
         for label in (root.segmented ? root.choices : []): HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
+            padding-left: 14px;
+            padding-right: 14px;
             Text {
                 text: label;
                 font-size: 13px * root.text-scale;
@@ -338,6 +338,8 @@ export component DesktopChoiceSetting inherits Rectangle {
         height: buttons.preferred-height;
         ink: root.ink;
         border-radius: SharedDesign.r-sm;
+        border-color: root.ink.desktop-card-edge;
+        background: root.ink.material-card;
         accessible-role: groupbox;
         accessible-label: root.label;
         accessible-description: root.detail;
@@ -572,18 +574,35 @@ component DesktopHelperPane inherits VerticalLayout {
                 padding-right: 18px;
                 spacing: SharedDesign.sp-2;
 
-                if root.settings.status != "": FlexboxLayout {
-                    flex-direction: root.rtl ? row-reverse : row;
-                    flex-wrap: no-wrap;
-                    cross-axis-alignment: center;
-                    spacing: SharedDesign.sp-2;
-                    Rectangle {
-                        width: 7px; height: self.width; border-radius: self.width / 2;
-                        background: root.status-color;
-                    }
-                    ServiceCopy {
-                        text: root.settings.status; color: root.status-color; rtl: root.rtl;
-                        font-size: 13px * root.text-scale; font-weight: 650;
+                if root.settings.status != "": Rectangle {
+                    private property <bool> warning: root.settings.status-tone == 3
+                        && !root.settings.admission-warning && !root.settings.feedback-failed;
+                    height: summary.preferred-height;
+                    border-radius: SharedDesign.r-sm;
+                    border-width: self.warning ? 1px : 0px;
+                    border-color: root.ink.warn.with-alpha(0.35);
+                    background: self.warning ? root.ink.warn-weak : transparent;
+                    summary := VerticalLayout {
+                        padding: parent.warning ? SharedDesign.sp-3 : 0px;
+                        spacing: SharedDesign.sp-2;
+                        FlexboxLayout {
+                            flex-direction: root.rtl ? row-reverse : row;
+                            flex-wrap: no-wrap;
+                            cross-axis-alignment: center;
+                            spacing: SharedDesign.sp-2;
+                            Rectangle {
+                                width: 7px; height: self.width; border-radius: self.width / 2;
+                                background: root.status-color;
+                            }
+                            ServiceCopy {
+                                text: root.settings.status; color: root.status-color; rtl: root.rtl;
+                                font-size: 13px * root.text-scale; font-weight: 650;
+                            }
+                        }
+                        if root.settings.detail != "" && !root.settings.admission-warning: ServiceCopy {
+                            text: root.settings.detail; color: root.ink.fg-dim; rtl: root.rtl;
+                            text-scale: root.text-scale;
+                        }
                     }
                 }
                 if root.settings.admission-warning: ActionNotice {
@@ -596,10 +615,6 @@ component DesktopHelperPane inherits VerticalLayout {
                         enabled: !root.settings.busy && !item.disabled;
                         activated => { root.request(item.action); }
                     }
-                }
-                if root.settings.detail != "" && !root.settings.admission-warning: ServiceCopy {
-                    text: root.settings.detail; color: root.ink.fg-dim; rtl: root.rtl;
-                    text-scale: root.text-scale;
                 }
                 if root.settings.feedback-failed: ActionNotice {
                     message: root.settings.feedback; ink: root.ink; rtl: root.rtl;
@@ -623,7 +638,11 @@ component DesktopHelperPane inherits VerticalLayout {
                         ink: item.action == DesktopSettingsAction.uninstall-helper ?
                             SharedDesign.destructive(root.ink) : root.ink;
                         label: item.label;
-                        accessible-description: item.detail;
+                        accessible-description: item.action == DesktopSettingsAction.install-helper
+                            || item.action == DesktopSettingsAction.repair-helper
+                            || item.action == DesktopSettingsAction.confirm-helper-migration
+                            || item.action == DesktopSettingsAction.uninstall-helper
+                            ? root.settings.detail : item.detail;
                         text-scale: root.text-scale;
                         primary: item.checked;
                         enabled: !root.settings.busy && !item.disabled;
@@ -753,6 +772,7 @@ export component DesktopDisplaySettings inherits VerticalLayout {
             padding-left: 18px; padding-right: 18px; padding-top: 12px; padding-bottom: 8px;
             DesktopSettingsHeading {
                 label: root.preferences.window-title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                padding-bottom: 4px;
             }
             if root.preferences.ready: DesktopChoiceSetting {
                 label: root.preferences.close-behavior-label;
@@ -773,6 +793,7 @@ export component DesktopDisplaySettings inherits VerticalLayout {
                 if index > 0 || root.preferences.ready: DesktopSettingRule { ink: root.ink; }
                 SwitchSetting {
                     item: item; ink: root.ink; rtl: root.rtl; compact: true; text-scale: root.text-scale;
+                    min-height: 41px * root.text-scale;
                     enabled: root.preferences.ready && !root.preferences.busy && !item.disabled;
                     requested(enabled) => { root.request(item.action, enabled, ""); }
                 }
@@ -790,11 +811,13 @@ export component DesktopDisplaySettings inherits VerticalLayout {
             padding-left: 18px; padding-right: 18px; padding-top: 12px; padding-bottom: 8px;
             DesktopSettingsHeading {
                 label: root.preferences.graphics.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                padding-bottom: 4px;
             }
             for item[index] in root.preferences.graphics.choices: VerticalLayout {
                 if index > 0: DesktopSettingRule { ink: root.ink; }
                 SwitchSetting {
                     item: item; ink: root.ink; rtl: root.rtl; compact: true; text-scale: root.text-scale;
+                    min-height: 41px * root.text-scale;
                     enabled: root.preferences.ready && !root.preferences.busy;
                     requested(value) => { root.request(item.action, value, ""); }
                 }

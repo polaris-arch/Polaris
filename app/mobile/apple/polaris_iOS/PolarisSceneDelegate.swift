@@ -324,11 +324,7 @@ private final class PolarisPageMenu: UITableViewController {
 
             var symbol: String? {
                 switch kind {
-                case "add_node", "add_routing": id == "resources" ? "link" : "plus"
-                case "search_nodes": "magnifyingglass"
-                case "node_tools": "line.3.horizontal.decrease.circle"
-                case "locate_node": "scope"
-                case "resource_library": "books.vertical"
+                case "add_routing": "plus"
                 case "page": direction == -1 ? "chevron.backward" : "chevron.forward"
                 case "dismiss_details": "chevron.up"
                 case "pending_close": "xmark"
@@ -488,6 +484,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private var pageMenuAnchor: (bounds: CGRect, frame: CGRect)?
     private var pageMenuPosture: [CGRect] = []
     private var settingPageMenu = false
+    private var homeMenuPlaced = false
     @MainActor private final class NodeSheet {
         enum Phase: Equatable { case presenting, presented, dismissing }
 
@@ -497,6 +494,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let source: (bounds: CGRect, x: CGFloat)?
         var phase = Phase.presenting
         var interrupted = false
+        var afterDismiss: (() -> Void)?
         var height: CGFloat = 0
         var posture: [CGRect] = []
 
@@ -507,17 +505,18 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private var nodeSheet: NodeSheet?
     private var nodePagePicture: UIView?
     private var nodePagePictureStyle: UIUserInterfaceStyle?
+    private var nodePageBlur: UIViewPropertyAnimator?
     private var restoreNodeSheet = false
-    // Match SharedDesign.bg and SharedDesign.surface-2 while the GPU changes hosts.
-    private static let nodePageFill = UIColor { traits in
+    // The system rail and the Slint page share one canvas, including during host changes.
+    private static let pageFill = UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 10 / 255.0, green: 16 / 255.0, blue: 23 / 255.0, alpha: 1)
             : UIColor(red: 242 / 255.0, green: 245 / 255.0, blue: 249 / 255.0, alpha: 1)
     }
     private static let nodeSheetFill = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 29 / 255.0, green: 37 / 255.0, blue: 45 / 255.0, alpha: 1)
-            : UIColor(red: 231 / 255.0, green: 236 / 255.0, blue: 242 / 255.0, alpha: 1)
+            ? UIColor(red: 19 / 255.0, green: 26 / 255.0, blue: 34 / 255.0, alpha: 1)
+            : UIColor(red: 252 / 255.0, green: 253 / 255.0, blue: 1, alpha: 1)
     }
     private lazy var detailBackGesture: UIScreenEdgePanGestureRecognizer = {
         let gesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(completeDetailBack(_:)))
@@ -583,6 +582,22 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
 
     func confirmVpnAction(attachment: UInt64, title: String, message: String,
                                   cancel: String, confirm: String, destructive: Bool, reply: @escaping (Bool) -> Void) {
+        // A speed test can request consent after the grid closes in Slint but
+        // before UIKit finishes dismissing its sheet. Keep the same request.
+        if let sheet = nodeSheet, !sheet.interrupted, sheet.afterDismiss == nil,
+           attachment == id, canInteractWithApp, vpnActionReply == nil,
+           polaris_ios_surface_node_sheet_height(id) == 0 {
+            let token = generation
+            sheet.afterDismiss = { [weak self] in
+                guard let self, self.generation == token, polaris_ios_surface_selected_page(attachment) == 1 else {
+                    reply(false)
+                    return
+                }
+                self.confirmVpnAction(attachment: attachment, title: title, message: message,
+                                      cancel: cancel, confirm: confirm, destructive: destructive, reply: reply)
+            }
+            return
+        }
         guard attachment == id, canPresentPolarisDocument, vpnActionReply == nil else {
             reply(false)
             return
@@ -644,11 +659,12 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     override func viewDidLoad() {
         super.viewDidLoad()
         delegate = self
+        view.backgroundColor = Self.pageFill
         // Match the current mobile destination inventory and order.
         let icons = ["house", "server.rack", "arrow.triangle.branch", "waveform.path.ecg", "gearshape"]
         pages = icons.enumerated().map { index, symbol in
             let page = UIViewController()
-            page.view.backgroundColor = .systemBackground
+            page.view.backgroundColor = Self.pageFill
             page.tabBarItem = UITabBarItem(title: nil, image: UIImage(systemName: symbol), tag: index)
             return page
         }
@@ -670,6 +686,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 }
                 view.addInteraction(UIHingeInteraction { [weak self] _, update in
                     // The reserved division can change while the window keeps its bounds.
+                    if let self, self.hasDuoHinge, update.hinge == nil {
+                        _ = polaris_ios_surface_cancel_node_sheet(self.id, true)
+                    }
                     self?.hasDuoHinge = update.hinge != nil
                     self?.metal.tracksSheetPresses = update.hinge != nil
                     self?.invalidateSystemPosture()
@@ -1046,7 +1065,15 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let safe = page.safeAreaLayoutGuide.layoutFrame
         var unobscured = safe
         if #available(iOS 27.0, *), let source = contentLayoutGuide.owningView, source.window === window {
-            unobscured = safe.intersection(page.convert(contentLayoutGuide.layoutFrame, from: source))
+            let area = page.convert(contentLayoutGuide.layoutFrame, from: source).intersection(page.bounds)
+            unobscured = safe.intersection(area)
+            // A vertical bar already contains the status items. Its top safe
+            // inset is not an additional header on the adjacent page.
+            if #available(iOS 27.1, *), !unobscured.isEmpty,
+               traitCollection.verticalBarEdge != .unspecified {
+                unobscured.size.height = unobscured.maxY - area.minY
+                unobscured.origin.y = area.minY
+            }
         }
         // UIKit can temporarily report an empty guide during a fold or tab
         // move. Wait for attached geometry before replacing these constraints.
@@ -1212,9 +1239,14 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
 
     private func updatePageCommands() {
         if canInteractWithApp {
-            let networkCard = polaris_ios_surface_network_card_open(id)
-            if tabBar.accessibilityElementsHidden != networkCard { tabBar.accessibilityElementsHidden = networkCard }
-            if tabBar.isUserInteractionEnabled == networkCard { tabBar.isUserInteractionEnabled = !networkCard }
+            // Keep UIKit's layout guide stable while the Slint sheet covers the bar.
+            let covered = !hasDuoHinge && polaris_ios_surface_node_sheet_height(id) != 0
+            metal.sheetCoversTabBar = covered
+            let blocked = covered || polaris_ios_surface_network_card_open(id)
+            let opacity: CGFloat = covered ? 0 : 1
+            if tabBar.alpha != opacity { tabBar.alpha = opacity }
+            if tabBar.accessibilityElementsHidden != blocked { tabBar.accessibilityElementsHidden = blocked }
+            if tabBar.isUserInteractionEnabled == blocked { tabBar.isUserInteractionEnabled = !blocked }
         }
         if activityTabs.superview != nil {
             let enabled = canSelectDestination
@@ -1247,10 +1279,25 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         var visibleLauncher = false
         var floatingPlacement: (frame: CGRect, overlap: CGFloat)?
         var placedNetworkCard = false
+        let isHome = polaris_ios_surface_selected_page(id) == 0
+        let menuReady = polaris_ios_page_menu_available(id)
         defer {
-            let placed = polaris_ios_surface_set_page_menu(id, visibleLauncher || floatingPlacement != nil,
-                floatingPlacement != nil, Float(floatingPlacement?.overlap ?? 0))
-            if let floatingPlacement, placed, canInteractWithApp {
+            let source = floatingPlacement?.frame ?? (visibleLauncher ?
+                pageMenuItem?.frame(in: view) ?? tab(forIdentifier: Self.pageMenuIdentifier)?.frame(in: view) : nil)
+            let rect = source.map { metal.convert($0, from: view) } ?? .zero
+            let anchor = PolarisSlintRect(x: Float(rect.minX), y: Float(rect.minY),
+                                         width: Float(rect.width), height: Float(rect.height))
+            let placed = polaris_ios_surface_set_page_menu(id, anchor, floatingPlacement != nil,
+                Float(floatingPlacement?.overlap ?? 0))
+            let home = placed && isHome
+            if home != homeMenuPlaced {
+                homeMenuPlaced = home
+                // The first frame may still contain the inline mode selector.
+                if !cover.isHidden && readyFrame && currentMode == .open {
+                    metal.waitForNextFrame()
+                }
+            }
+            if let floatingPlacement, placed, menuReady, canInteractWithApp {
                 showFloatingPageMenuButton(at: floatingPlacement.frame)
             } else if floatingPageMenuButton?.isHidden == false {
                 floatingPageMenuButton?.isHidden = true
@@ -1275,10 +1322,10 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
         let pageCommands = polaris_ios_surface_destination_allowed(id)
         let appSettings = pageCommands && canOpenAppSettings
-        // Resolve the Home toolbar before the first visible frame. Input
-        // and accessibility remain covered until revealIfReady().
-        guard contentIsUnlocked, cover.isHidden || polaris_ios_surface_selected_page(id) == 0,
-              appSettings || polaris_ios_page_menu_available(id),
+        // Establish where the Home selector belongs before its live options arrive.
+        // The first frame containing modes must already know who draws the control.
+        guard contentIsUnlocked, cover.isHidden || isHome,
+              appSettings || menuReady || (isHome && pageCommands),
               let navigation = selectedTab?.viewController as? UINavigationController,
               let page = navigation.topViewController?.viewIfLoaded, let window = page.window,
               window === view.window, metal.superview === page else {
@@ -1341,7 +1388,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             let visible = navigation.navigationBar.window === window && !frame.isEmpty &&
                 !frame.isInfinite && window.bounds.contains(window.convert(frame, from: page)) &&
                 !regions.contains(where: { $0.frame.intersects(frame) })
-            if pageMenuItem?.isEnabled != visible { pageMenuItem?.isEnabled = visible }
+            let enabled = visible && (appSettings || menuReady)
+            if pageMenuItem?.isEnabled != enabled { pageMenuItem?.isEnabled = enabled }
             visibleLauncher = visible
             return
         }
@@ -1660,7 +1708,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         // UIKit keeps this picture in the page hierarchy and dims it itself.
         clearNodePagePicture()
         let picture = UIView(frame: metal.frame)
-        picture.backgroundColor = Self.nodePageFill
+        picture.backgroundColor = Self.pageFill
         picture.clipsToBounds = true
         picture.isUserInteractionEnabled = false
         picture.accessibilityElementsHidden = true
@@ -1668,6 +1716,17 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             snapshot.frame = picture.bounds
             picture.addSubview(snapshot)
             nodePagePictureStyle = view.traitCollection.userInterfaceStyle
+            if !UIAccessibility.isReduceTransparencyEnabled {
+                let veil = UIVisualEffectView(effect: nil)
+                veil.frame = picture.bounds
+                snapshot.addSubview(veil)
+                // UIKit supplies the dimming. Keep just the beginning of its material transition.
+                let blur = UIViewPropertyAnimator(duration: 1, curve: .linear) {
+                    veil.effect = UIBlurEffect(style: .systemUltraThinMaterial)
+                }
+                blur.fractionComplete = 0.10
+                nodePageBlur = blur
+            }
         }
         page.insertSubview(picture, aboveSubview: metal)
         nodePagePicture = picture
@@ -1689,7 +1748,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         card.close = { [weak self] in
             guard let self, nodeSheetAcceptsInput else { return }
             metal.finishComposition()
-            _ = polaris_ios_surface_cancel_node_sheet(id)
+            _ = polaris_ios_surface_cancel_node_sheet(id, false)
         }
         card.appearing = { [weak self, weak sheet] in
             guard let self, let sheet, nodeSheet === sheet, !sheet.interrupted else { return }
@@ -1799,11 +1858,21 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private func dismissNodeSheet(_ sheet: NodeSheet) {
         guard sheet.phase == .presented else { return }
         sheet.phase = .dismissing
+        // The editor model has already closed. Keep its last drawable with the
+        // UIKit sheet until the dismissal finishes, never across a privacy cover.
+        if !sheet.interrupted, metal.superview === sheet.card.slot,
+           let picture = metal.snapshotView(afterScreenUpdates: false) {
+            picture.frame = metal.frame
+            picture.isUserInteractionEnabled = false
+            picture.accessibilityElementsHidden = true
+            sheet.card.slot.addSubview(picture)
+        }
         metal.finishComposition()
         metal.canReceiveInput = false
         dismiss(animated: !sheet.interrupted) { [weak self, weak sheet] in
             guard let self, let sheet, nodeSheet === sheet else { return }
             nodeSheet = nil
+            defer { sheet.afterDismiss?() }
             guard id != 0 else { return }
             guard metal.superview === sheet.card.slot else {
                 clearNodePagePicture()
@@ -1821,6 +1890,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func clearNodePagePicture() {
+        nodePageBlur?.stopAnimation(true)
+        nodePageBlur = nil
         nodePagePicture?.removeFromSuperview()
         nodePagePicture = nil
         nodePagePictureStyle = nil
@@ -1840,6 +1911,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             }
         } else if pendingNodeSheet == nil {
             clearNodePagePicture()
+            if !cover.isHidden && contentIsUnlocked { updatePageMenu() }
         }
         revealIfReady()
     }
@@ -1854,6 +1926,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private func showPageMenu(from launcher: CGRect? = nil) {
         guard canPresentPolarisDocument, pageMenuSheet == nil,
               polaris_ios_surface_destination_allowed(id) else { return }
+        if polaris_ios_surface_toggle_page_tools(id, hasDuoHinge) { return }
         let rows = currentPageMenuRows()
         guard !rows.isEmpty else { return }
         let source = launcher ?? pageMenuItem?.frame(in: view)
@@ -2050,6 +2123,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         case .presented:
             pageMenuPhase = .dismissing
             let receipt = generation
+            // Opening a sheet is one transition, without a trip back through the list.
             sheet.dismiss(animated: interactive) { [weak self, weak sheet] in
                 guard let self, let sheet else { return }
                 finishPageMenu(sheet, performing: interactive && generation == receipt ? action : nil)
@@ -2081,7 +2155,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 return
             }
             let accepted = submitPageMenuAction(action)
-            if accepted && ["add_node", "search_nodes", "node_tools", "add_routing", "resource_library", "dismiss_details"].contains(action.kind) {
+            if accepted && ["add_routing", "dismiss_details"].contains(action.kind) {
                 return
             }
         }

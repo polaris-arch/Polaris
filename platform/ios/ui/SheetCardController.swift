@@ -14,13 +14,15 @@ final class SheetCardController: UIViewController {
         slot.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(slot)
         view.keyboardLayoutGuide.usesBottomSafeArea = false
-        // Folded, the status area and the buttons stand in a column beside the body.
-        let width = slot.widthAnchor.constraint(equalTo: view.safeAreaLayoutGuide.widthAnchor)
+        // With native controls the bar takes a column beside the body. The
+        // node editor renders its own header and uses the entire card.
+        let ownHeader = navigationController?.isNavigationBarHidden == true
+        let width = slot.widthAnchor.constraint(equalTo: ownHeader ? view.widthAnchor : view.safeAreaLayoutGuide.widthAnchor)
         width.priority = .defaultHigh
         NSLayoutConstraint.activate([
             slot.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             slot.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
-            slot.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+            slot.centerXAnchor.constraint(equalTo: ownHeader ? view.centerXAnchor : view.safeAreaLayoutGuide.centerXAnchor),
             width, pageWidth,
         ])
     }

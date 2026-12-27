@@ -565,7 +565,7 @@ fn app_draft(config: &Value, saved: &Value, id: &str, lang: Lang) -> Result<Draf
         choices.push("custom", text(&labels["title"]));
         for preset in all_presets_dto() {
             if find(config, "appRules", "appId", &preset.id).is_none() {
-                let name = catalog_label(catalog, &preset.label_key);
+                let name = builtin_preset_label(catalog, &preset.label_key);
                 choices.push(preset.id, name);
             }
         }
@@ -933,11 +933,15 @@ fn catalog_label<'a>(catalog: &'a Value, key: &str) -> &'a str {
     text(key.split('.').fold(catalog, |current, part| &current[part]))
 }
 
+pub(super) fn builtin_preset_label<'a>(catalog: &'a Value, key: &'a str) -> &'a str {
+    catalog["rules"]["apps"][key].as_str().unwrap_or(key)
+}
+
 pub(super) fn app_preset_label(id: &str, lang: Lang) -> Option<String> {
     let preset = all_presets_dto()
         .into_iter()
         .find(|preset| preset.id == id)?;
-    Some(catalog_label(locale_catalog(lang), &preset.label_key).into())
+    Some(builtin_preset_label(locale_catalog(lang), &preset.label_key).into())
 }
 
 pub(super) fn split_lines(value: &str) -> Vec<&str> {

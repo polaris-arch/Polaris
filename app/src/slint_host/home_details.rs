@@ -500,7 +500,7 @@ fn format_share(bytes: u128, total: u128) -> String {
     }
 }
 
-fn format_bytes(bytes: u128) -> String {
+pub(super) fn format_bytes(bytes: u128) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut unit = 0;
     let mut divisor = 1;

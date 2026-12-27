@@ -40,7 +40,7 @@
     "btmDesc": "若要恢復 TUN，請在「系統設定 → 一般 → 登入項目與擴充功能」允許 Polaris 在背景執行，再回到此頁重新檢查。",
     "loginItemsPath": "系統設定 › 一般 › 登入項目與擴充功能",
     "btmCopyPath": "複製登入項目設定路徑",
-    "repairDesc": "TUN 暫時無法啟動。請選擇「修復」，並依系統提示完成管理員授權。",
+    "repairDesc": "TUN 暫時無法啟動。請選擇「修復」並依提示完成系統管理員授權。修復後，助手隨系統啟動，結束 Polaris 後仍會在背景執行。",
     "repairAction": "修復",
     "actionError": {
       "partialCleanup": "解除安裝清理僅部分完成，受保護的服務檔案可能仍有殘留。請重新移除 Polaris 提權助手並授予管理員權限。",

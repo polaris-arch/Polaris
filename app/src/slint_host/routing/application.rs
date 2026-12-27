@@ -1,5 +1,5 @@
 //! Catalog and filter state for the application routing page.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use polaris_config_engine::user_config::{
     app_rules_preset::{all_presets_dto, get_app_preset_dto, AppPresetDto},
@@ -7,8 +7,8 @@ use polaris_config_engine::user_config::{
 };
 use polaris_helper_proto::Platform;
 use polaris_slint_desktop_surface::{
-    ApplicationCatalog, ApplicationCatalogRow, ApplicationPolicyGroup, Dashboard, PageData,
-    PageRow, PageStatus, RoutingAppBadge, RoutingSelectedCondition,
+    ApplicationCatalog, ApplicationCatalogGroup, ApplicationCatalogRow, ApplicationPolicyGroup,
+    Dashboard, PageRow, RoutingAppBadge, RoutingSelectedCondition,
 };
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelExt, ModelRc, SharedString, VecModel};
@@ -21,7 +21,11 @@ use crate::{
     },
 };
 
-use super::{editor::Choices, entity::app_icon, name_by_id};
+use super::{
+    editor::Choices,
+    entity::{app_icon, builtin_preset_label},
+    name_by_id,
+};
 
 const ALL: &str = "";
 
@@ -66,80 +70,88 @@ pub(super) fn publish(
         .flatten()
         .filter_map(|row| serde_json::from_value::<CustomAppPreset>(row.clone()).ok())
         .collect::<Vec<_>>();
-    let mut categories = BTreeMap::new();
-    for id in ["ai", "game", "social", "tools", "video"] {
-        categories.insert(id.to_owned(), category_label(lang, id).to_owned());
-    }
+    let mut by_category: HashMap<String, Vec<ApplicationCatalogRow>> =
+        ["ai", "game", "social", "tools", "video"]
+            .into_iter()
+            .map(|id| (id.to_owned(), Vec::new()))
+            .collect();
     let (policy_groups, group_by_policy) = policy_choices(saved, lang);
     let mut counts = [0; 4];
     let rules = config["appRules"].as_array().into_iter().flatten();
     let edit = ui.get_routing_rule_copy().edit;
-    let mut rows = builtins
-        .iter()
-        .map(|preset| (preset.clone(), true))
-        .chain(custom.iter().filter_map(|preset| {
-            if builtins.iter().any(|builtin| builtin.id == preset.id) {
-                return None;
-            }
-            if matches!(platform, Platform::Ios | Platform::Android)
-                && !has_local_match(platform, preset)
-            {
-                return None;
-            }
-            get_app_preset_dto(&preset.id, &custom).map(|preset| (preset, false))
-        }))
-        .map(|(preset, builtin)| {
-            let category = category_label(lang, &preset.category);
-            categories
-                .entry(preset.category.clone())
-                .or_insert_with(|| category.to_owned());
-            let rule = rules
-                .clone()
-                .find(|rule| rule["appId"].as_str() == Some(preset.id.as_str()));
-            let mut entry = project(
-                owner,
-                lang,
-                platform,
-                process_limited,
-                preset,
-                builtin,
-                rule,
-            );
-            entry.row.action = edit.clone();
-            entry.row.value = policy_label(config, rule, lang);
-            entry.badge.policy_editable = builtin
-                || saved["customAppPresets"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|row| row["id"].as_str() == Some(entry.badge.id.as_str()));
-            let id = policy_id(rule);
-            counts[summary_bucket(rule, &id)] += 1;
-            entry.badge.policy_group = group_by_policy
-                .get(id.as_str())
-                .cloned()
-                .unwrap_or_default();
-            entry.badge.policy_id = id.into();
-            entry
-        })
-        .collect::<Vec<_>>();
-    rows.sort_by_cached_key(|entry| {
-        (
-            category_label(lang, entry.category.as_str()).to_lowercase(),
-            entry.row.title.to_lowercase(),
-        )
-    });
-    let mut categories = categories.into_iter().collect::<Vec<_>>();
-    categories.sort_by_cached_key(|(_, label)| label.to_lowercase());
+    let mut total = 0;
+    let mut has_enabled_process_rule = false;
+    let presets =
+        builtins
+            .iter()
+            .map(|preset| (preset.clone(), true))
+            .chain(custom.iter().filter_map(|preset| {
+                if builtins.iter().any(|builtin| builtin.id == preset.id) {
+                    return None;
+                }
+                if matches!(platform, Platform::Ios | Platform::Android)
+                    && !has_local_match(platform, preset)
+                {
+                    return None;
+                }
+                get_app_preset_dto(&preset.id, &custom).map(|preset| (preset, false))
+            }));
+    for (preset, builtin) in presets {
+        let rows = by_category.entry(preset.category.clone()).or_default();
+        let rule = rules
+            .clone()
+            .find(|rule| rule["appId"].as_str() == Some(preset.id.as_str()));
+        if !preset.process_names.is_empty() && rule.is_some_and(|rule| rule["enabled"] == true) {
+            has_enabled_process_rule = true;
+        }
+        let mut entry = project(
+            owner,
+            lang,
+            platform,
+            process_limited,
+            preset,
+            builtin,
+            rule,
+        );
+        entry.row.action = edit.clone();
+        entry.row.value = policy_label(config, rule, lang);
+        entry.badge.policy_editable = builtin
+            || saved["customAppPresets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|row| row["id"].as_str() == Some(entry.badge.id.as_str()));
+        let id = policy_id(rule);
+        counts[summary_bucket(rule, &id)] += 1;
+        entry.badge.policy_group = group_by_policy
+            .get(id.as_str())
+            .cloned()
+            .unwrap_or_default();
+        entry.badge.policy_id = id.into();
+        rows.push(entry);
+        total += 1;
+    }
+    let mut categories = by_category.into_iter().collect::<Vec<_>>();
+    categories.sort_by_cached_key(|(id, _)| (category_label(lang, id).to_lowercase(), id.clone()));
     let mut choices = Choices::default();
     choices.push(ALL, category_label(lang, "all"));
-    for (id, label) in categories {
-        choices.push(id, label);
-    }
+    let groups = categories
+        .into_iter()
+        .map(|(id, mut rows)| {
+            let label = category_label(lang, &id);
+            choices.push(&id, label);
+            rows.sort_by_cached_key(|entry| entry.row.title.to_lowercase());
+            ApplicationCatalogGroup {
+                label: label.into(),
+                id: id.into(),
+                rows: model(rows),
+            }
+        })
+        .collect();
     let counts_labels = &locale_catalog(lang)["appPolicy"]["summary"];
     let mut summary = vec![format!(
         "{} {}",
-        rows.len(),
+        total,
         words(lang, "rules", "appCountUnit")
     )];
     summary.extend(
@@ -153,12 +165,30 @@ pub(super) fn publish(
         .zip(counts)
         .map(|(label, count)| format!("{label} {count}")),
     );
+    let match_note = match_note(platform, process_limited, lang);
+    let (process_notice, switch_on_home) = if process_limited && has_enabled_process_rule {
+        let mut notice = format!("{match_note} {}", t("processResourceFallback"));
+        if effective_mode(saved, platform).is_tun() {
+            notice.push(' ');
+            notice.push_str(words(lang, "home", "pendingSavedStillNeedsApply"));
+            (notice, "")
+        } else {
+            let action = locale_catalog(lang)["settings"]["tun"]["switchOnHome"]
+                .as_str()
+                .unwrap_or_default();
+            (notice, action)
+        }
+    } else {
+        Default::default()
+    };
     ui.set_application_catalog(ApplicationCatalog {
         ready: true,
         master_label: ui
             .invoke_routing_text(polaris_slint_desktop_surface::RoutingText::AppRouting),
         master_enabled: config["appRoutingEnabled"].as_bool() != Some(false),
-        rows: model(rows),
+        total,
+        groups: model(groups),
+        off_note: t("offNote").into(),
         categories: choices.model(),
         search_label: t("search").into(),
         search_placeholder: words(lang, "common", "search").into(),
@@ -166,7 +196,9 @@ pub(super) fn publish(
         empty_label: t("empty").into(),
         empty_search_hint: words(lang, "connections", "emptySearchHint").into(),
         conditions_label: words(lang, "rules", "conditions").into(),
-        match_note: match_note(platform, process_limited, lang).into(),
+        match_note: match_note.into(),
+        process_notice: process_notice.into(),
+        switch_on_home: switch_on_home.into(),
         cards_label: locale_catalog(lang)["appPolicy"]["view"]["cards"]
             .as_str()
             .unwrap_or_default()
@@ -181,6 +213,7 @@ pub(super) fn publish(
         summary: summary.join(" · ").into(),
         summary_parts: model(summary.into_iter().map(SharedString::from).collect()),
     });
+    publish_filter(ui);
 }
 
 fn project(
@@ -193,12 +226,9 @@ fn project(
     rule: Option<&Value>,
 ) -> ApplicationCatalogRow {
     let name = if builtin {
-        preset
-            .label_key
-            .split('.')
-            .fold(locale_catalog(lang), |labels, key| &labels[key])
-            .as_str()
-            .unwrap_or(&preset.label_key)
+        builtin_preset_label(locale_catalog(lang), &preset.label_key)
+    } else if preset.label_key.is_empty() {
+        &preset.id
     } else {
         &preset.label_key
     };
@@ -229,6 +259,29 @@ fn project(
     let identity_text = identities.join(" · ");
     if !identity_text.is_empty() {
         detail.push(&identity_text);
+    }
+    let localized_rules = &locale_catalog(lang)["rules"];
+    let mut matches = Vec::new();
+    if platform != Platform::Android && !identities.is_empty() {
+        matches.push(
+            localized_rules["cat"]["process"]
+                .as_str()
+                .unwrap_or_default(),
+        );
+    }
+    if !preset.geosite_tags.is_empty() {
+        matches.push(
+            localized_rules["cat"]["domain"]
+                .as_str()
+                .unwrap_or_default(),
+        );
+    }
+    if !preset.geoip_tags.is_empty() {
+        matches.push(
+            localized_rules["types"]["geoip"]["name"]
+                .as_str()
+                .unwrap_or_default(),
+        );
     }
     let search = format!(
         "{} {} {} {}",
@@ -264,7 +317,14 @@ fn project(
             removable: !builtin,
             ..RoutingAppBadge::default()
         },
-        category: preset.category.into(),
+        match_summary: if !identity_note.is_empty() && platform == Platform::Android {
+            identity_note.into()
+        } else if matches.is_empty() {
+            category.into()
+        } else {
+            matches[..matches.len().min(2)].join(" · ").into()
+        },
+        extra_matches: matches.len().saturating_sub(2) as i32,
         search: search.into(),
     }
 }
@@ -450,35 +510,32 @@ pub(super) fn policy_label(config: &Value, rule: Option<&Value>, lang: Lang) -> 
     }
 }
 
-pub(super) fn filtered(ui: &Dashboard) -> (PageData, ModelRc<RoutingAppBadge>) {
+fn publish_filter(ui: &Dashboard) {
     let catalog = ui.get_application_catalog();
-    if !catalog.ready {
-        return (PageData::default(), ModelRc::default());
-    }
     let query = ui.get_application_catalog_query().trim().to_lowercase();
     let category = ui.get_application_catalog_category();
     let known = catalog.categories.ids.iter().any(|id| id == category);
-    let rows = catalog.rows.iter().filter(|entry| {
-        (category == ALL || !known || entry.category == category)
-            && (query.is_empty() || entry.search.contains(query.as_str()))
-    });
-    let (rows, badges) = rows
-        .map(|entry| (entry.row, entry.badge))
-        .unzip::<_, _, Vec<_>, Vec<_>>();
-    let search_empty = rows.is_empty() && !query.is_empty() && catalog.rows.row_count() > 0;
-    (
-        PageData {
-            status: PageStatus::Ready,
-            empty: catalog.empty_label,
-            summary: if search_empty {
-                catalog.empty_search_hint
-            } else {
-                SharedString::default()
-            },
-            rows: model(rows),
-        },
-        model(badges),
-    )
+    let groups = catalog
+        .groups
+        .iter()
+        .filter(|group| category == ALL || !known || group.id == category)
+        .filter_map(|mut group| {
+            if !query.is_empty() {
+                group.rows = model(
+                    group
+                        .rows
+                        .iter()
+                        .filter(|entry| entry.search.contains(query.as_str()))
+                        .collect(),
+                );
+            }
+            (group.rows.row_count() != 0).then_some(group)
+        })
+        .collect::<Vec<_>>();
+    ui.set_application_catalog_search_empty(
+        groups.is_empty() && !query.is_empty() && catalog.total > 0,
+    );
+    ui.set_application_catalog_groups(model(groups));
 }
 
 pub(in crate::slint_host) fn attach(ui: &Dashboard) {
@@ -513,11 +570,7 @@ pub(in crate::slint_host) fn attach(ui: &Dashboard) {
     let weak = ui.as_weak();
     ui.on_application_catalog_filter_changed(move || {
         let Some(ui) = weak.upgrade() else { return };
-        let (applications, badges) = filtered(&ui);
-        let mut pages = ui.get_routing_pages();
-        pages.applications = applications;
-        ui.set_routing_app_badges(badges);
-        ui.set_routing_pages(pages);
+        publish_filter(&ui);
     });
 }
 

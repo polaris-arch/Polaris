@@ -40,7 +40,7 @@
     "btmDesc": "To restore TUN, allow Polaris to run in the background in System Settings → General → Login Items & Extensions. Then return here and check again.",
     "loginItemsPath": "System Settings › General › Login Items & Extensions",
     "btmCopyPath": "Copy the Login Items Path",
-    "repairDesc": "TUN cannot start right now. Choose Repair and follow the system prompts for administrator approval.",
+    "repairDesc": "TUN cannot start. Choose Repair and grant administrator access when prompted. The repaired helper starts with your system and keeps running after you quit Polaris.",
     "repairAction": "Repair",
     "actionError": {
       "partialCleanup": "Cleanup completed only partly. Protected service files may remain. Retry Polaris Privileged Helper removal with administrator authorization.",

@@ -33,8 +33,14 @@ pub(in crate::slint_host::routing) fn publish(ui: &Dashboard, config: &Value, ow
             let value = selected(config, id);
             let position = preserve_choice(&mut choices, &value, lang);
             let mut field = choice(id, label, choices, position);
-            if id == REAL_FALLBACK {
-                field.text = text(&labels["realQueryFallbackHint"]).into();
+            match id {
+                UNMATCHED if cfg!(desktop) => {
+                    let default_last =
+                        text(&locale_catalog(lang)["rules"]["dnsWorkspace"]["defaultLast"]);
+                    field.text = format!("{} · {default_last}", text(&labels["builtinTag"])).into();
+                }
+                REAL_FALLBACK => field.text = text(&labels["realQueryFallbackHint"]).into(),
+                _ => {}
             }
             fields.push(field);
         }

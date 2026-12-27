@@ -1,6 +1,6 @@
 use polaris_slint_desktop_surface::{
-    pages::SubscriptionSettingsIntent, ApplicationPage, Dashboard, SubscriptionSetting,
-    SubscriptionSettingsModel,
+    pages::SubscriptionSettingsIntent, ApplicationPage, Dashboard, RoutingSection,
+    SubscriptionSetting, SubscriptionSettingsModel,
 };
 use serde_json::Value;
 use slint::{ModelRc, SharedString, VecModel};
@@ -202,7 +202,11 @@ impl SubscriptionSettingsView {
                 Err(oneshot::error::TryRecvError::Empty) => {}
             }
         }
-        if ui.get_page() != ApplicationPage::Update || ui.get_privacy_covered() {
+        let page = ui.get_page();
+        let resource_policy_visible = page == ApplicationPage::Routing
+            && ui.get_routing_section() == RoutingSection::Resources;
+        if (page != ApplicationPage::Update && !resource_policy_visible) || ui.get_privacy_covered()
+        {
             if self.saved.is_some() {
                 self.clear(ui);
             }

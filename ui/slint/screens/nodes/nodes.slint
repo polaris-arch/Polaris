@@ -667,11 +667,13 @@ export struct NodeListLabels {
     protocol: string,
     sort: string,
     speed-group: string,
+    speed-group-action: string,
+    speed-visible-hint: string,
     speed-all: string,
     speed-stop: string,
 }
 
-export enum NodeToolGlyph { add, search, close, cards, list, locate, batch, speed, stop, create, mesh, import-file, feed, duplicate, select-exit, more }
+export enum NodeToolGlyph { add, search, close, cards, list, locate, batch, speed, stop, create, mesh, import-file, feed, duplicate, select-exit, more, filter, sort }
 
 component NodeToolIcon inherits Path {
     in property <NodeToolGlyph> glyph;
@@ -683,6 +685,8 @@ component NodeToolIcon inherits Path {
     accessible-role: none;
     commands: root.glyph == NodeToolGlyph.add ? "M12 5v14 M5 12h14" :
         root.glyph == NodeToolGlyph.search ? "M18 10.5a7.5 7.5 0 1 1 -15 0a7.5 7.5 0 1 1 15 0 M16 16l5 5" :
+        root.glyph == NodeToolGlyph.filter ? "M4 6h16M7 12h10M10 18h4" :
+        root.glyph == NodeToolGlyph.sort ? "M4 6h13M4 12h8M4 18h8M17 14v7M14 17l3 3 3-3" :
         root.glyph == NodeToolGlyph.close ? "M5 5l14 14 M5 19L19 5" :
         root.glyph == NodeToolGlyph.cards ? "M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z" :
         root.glyph == NodeToolGlyph.list ? "M8 6h13 M8 12h13 M8 18h13 M3.5 6h1 M3.5 12h1 M3.5 18h1" :
@@ -1298,6 +1302,38 @@ export global NodeGrid {
     }
 }
 
+component NodeToolCaption inherits FlexboxLayout {
+    in property <Palette> ink;
+    in property <NodeToolGlyph> glyph;
+    in property <string> title;
+    in property <bool> rtl;
+    in property <bool> menu-item;
+    in property <bool> enabled: true;
+    in property <bool> highlighted;
+    in property <float> text-scale;
+    padding-left: 6px;
+    padding-right: 6px;
+    spacing: root.menu-item ? 8px : 6px;
+    flex-direction: root.rtl ? row-reverse : row;
+    flex-wrap: no-wrap;
+    alignment: root.menu-item ? start : center;
+    cross-axis-alignment: center;
+    NodeToolIcon {
+        glyph: root.glyph;
+        stroke: !root.enabled ? root.ink.fg-faint : root.highlighted ? root.ink.flow : root.ink.fg-dim;
+    }
+    Text {
+        text: root.title;
+        color: !root.enabled ? root.ink.fg-faint : root.highlighted ? root.ink.flow : root.ink.fg;
+        font-size: 12px * root.text-scale;
+        font-weight: Popovers.mobile ? 400 : 550;
+        vertical-alignment: center;
+        overflow: elide;
+        min-width: 0px;
+        accessible-role: none;
+    }
+}
+
 component NodeListFilter inherits ComboBox {
     in property <NodeListTools> tools;
     in property <bool> sort;
@@ -1311,6 +1347,20 @@ component NodeListFilter inherits ComboBox {
     model: root.options.labels;
     option-ids: root.sort ? root.options.ids : [];
     default-id: "name";
+    states [
+        tile when root.custom-caption: {
+            min-height: max(44px, 32px * Popovers.scale);
+            border-color: root.has-focus ? root.ink.flow : root.ink.line;
+        }
+    ]
+    if root.custom-caption: NodeToolCaption {
+        ink: root.ink;
+        title: root.accessible-label;
+        glyph: root.sort ? NodeToolGlyph.sort : NodeToolGlyph.filter;
+        rtl: root.rtl;
+        text-scale: Popovers.scale;
+        highlighted: root.has-focus || root.choice > 0;
+    }
     current-index: root.choice;
     changed choice => { root.current-index = root.choice; }
     selected => {
@@ -1325,12 +1375,14 @@ component NodeListFilter inherits ComboBox {
 
 export component NodeFilters inherits HorizontalLayout {
     in property <Palette> ink;
+    in property <bool> tiles;
     in property <NodeListTools> tools;
     in property <bool> rtl;
     callback sort-requested(string);
     callback protocol-requested(string);
-    spacing: SharedDesign.sp-2;
+    spacing: root.tiles ? 4px : SharedDesign.sp-2;
     for index in 2: NodeListFilter {
+        custom-caption: root.tiles;
         ink: root.ink; rtl: root.rtl;
         tools: root.tools;
         sort: (index == 1) != root.rtl;
@@ -1357,29 +1409,13 @@ export component NodeToolButton inherits Action {
     border-width: root.menu-item && !root.has-keyboard-focus ? 0px : 1px;
     border-color: root.primary || root.has-keyboard-focus ? root.ink.flow :
         root.dark ? #44566a : root.ink.line;
-    FlexboxLayout {
-        x: 6px;
-        width: max(0px, root.width - 12px);
-        height: root.height;
-        spacing: root.menu-item ? 8px : 6px;
-        flex-direction: root.rtl ? row-reverse : row;
-        flex-wrap: no-wrap;
-        alignment: root.menu-item ? start : center;
-        cross-axis-alignment: center;
-        NodeToolIcon {
-            glyph: root.glyph;
-            stroke: !root.enabled ? root.ink.fg-faint : root.primary ? root.ink.flow : root.ink.fg-dim;
-        }
-        Text {
-            text: root.title;
-            color: !root.enabled ? root.ink.fg-faint : root.primary ? root.ink.flow : root.ink.fg;
-            font-size: 12px * root.text-scale;
-            font-weight: 550;
-            vertical-alignment: center;
-            overflow: elide;
-            min-width: 0px;
-            accessible-role: none;
-        }
+    NodeToolCaption {
+        ink: root.ink; rtl: root.rtl;
+        glyph: root.glyph; title: root.title;
+        text-scale: root.text-scale;
+        enabled: root.enabled;
+        highlighted: root.primary;
+        menu-item: root.menu-item;
     }
 }
 
@@ -1720,7 +1756,7 @@ export component NodesPane inherits Rectangle {
             ink: root.colors;
             home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
             border-radius: SharedDesign.r;
-            height: max(root.mobile ? 46px : 40px, 32px * root.text-scale);
+            height: max(root.mobile ? 48px : 40px, 32px * root.text-scale);
             tabs := PageTabs {
                 tab-count: root.scopes.length;
                 x: SharedDesign.sp-2;

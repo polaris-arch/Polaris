@@ -61,15 +61,15 @@ export component RoutingPriorityFlow inherits SurfaceCard {
     accessible-label: root.description;
     chain := FlexboxLayout {
         x: 0px; y: 0px; width: parent.width;
-        padding: root.compact ? 4px : SharedDesign.sp-2;
-        padding-left: root.compact ? 2px : self.padding;
+        padding: root.compact ? 4px : 9px;
+        padding-left: root.compact ? 2px : 14px;
         padding-right: self.padding-left;
-        spacing: root.compact ? 2px : 4px;
+        spacing: root.compact ? 2px : 6px;
         cross-axis-alignment: center;
         cross-axis-line-alignment: start;
         flex-direction: root.rtl ? row-reverse : row;
         for item[index] in root.steps: FlexboxLayout {
-            spacing: root.compact ? 1px : 4px;
+            spacing: root.compact ? 1px : 6px;
             flex-direction: root.rtl ? row-reverse : row;
             flex-wrap: no-wrap;
             cross-axis-alignment: center;
@@ -77,8 +77,8 @@ export component RoutingPriorityFlow inherits SurfaceCard {
                 private property <int> shade: index == 0 ? 0 :
                     root.dns-priority ? (index == 1 ? 3 : 5) : min(index, 5);
                 private property <float> tint: root.step-fill[self.shade];
-                height: caption.preferred-height + (root.compact ? 8px : 10px);
-                width: min(caption.preferred-width + (root.compact ? 18px : 20px),
+                height: root.compact ? caption.preferred-height + 8px : max(29px, caption.preferred-height + 12px);
+                width: min(caption.preferred-width + (root.compact ? 18px : 22px),
                     max(1px, chain.width - 2 * chain.padding-left -
                         (index < root.steps.length - 1 ? 18px * root.text-scale : 0px)));
                 border-radius: root.compact ? self.height / 2 : SharedDesign.r-sm;
@@ -86,20 +86,20 @@ export component RoutingPriorityFlow inherits SurfaceCard {
                 border-color: root.ink.flow.with-alpha(root.step-edge[self.shade]);
                 background: index == 0 ? root.ink.flow-weak : root.ink.flow.with-alpha(self.tint);
                 caption := Text {
-                    x: root.compact ? 9px : 10px;
+                    x: root.compact ? 9px : 11px;
                     width: max(1px, parent.width - 2 * self.x);
                     text: item;
                     wrap: word-wrap;
                     horizontal-alignment: center;
-                    font-size: (root.compact ? 11px : 12px) * root.text-scale;
-                    font-weight: 600;
+                    font-size: (root.compact ? 11px : 11.5px) * root.text-scale;
+                    font-weight: root.compact ? 600 : index == 0 ? 660 : 550;
                     color: index == 0 ? (root.compact ? root.ink.flow : root.ink.flow-hi) :
                         root.ink.flow-hi.mix(root.ink.fg-dim, parent.tint);
                 }
             }
             if index < root.steps.length - 1: Text {
                 text: root.rtl ? "‹" : "›";
-                font-size: 12px * root.text-scale;
+                font-size: (root.compact ? 12px : 13px) * root.text-scale;
                 color: root.ink.fg-faint;
                 accessible-role: none;
             }
@@ -115,14 +115,18 @@ export component RegionRoutingCard inherits SurfaceCard {
     callback requested(string, string);
     private property <bool> show-help;
     private property <bool> show-reverse-help;
+    private property <bool> desktop: root.home-card-style == HomeCardStyle.desktop;
     changed model => {
         if !root.model.enabled { root.show-reverse-help = false; }
     }
     height: contents.preferred-height;
+    border-radius: SharedDesign.r-md;
+    border-color: root.ink.card-surface-edge;
 
     contents := VerticalLayout {
-        padding: SharedDesign.sp-4;
-        spacing: SharedDesign.sp-2;
+        padding: root.desktop ? 17px : SharedDesign.sp-4;
+        padding-top: SharedDesign.sp-4;
+        spacing: root.desktop ? 4px : SharedDesign.sp-2;
         FlexboxLayout {
             alignment: space-between;
             cross-axis-alignment: center;
@@ -133,7 +137,7 @@ export component RegionRoutingCard inherits SurfaceCard {
                 flex-direction: root.rtl ? row-reverse : row;
                 flex-wrap: no-wrap;
                 cross-axis-alignment: center;
-                spacing: 4px;
+                spacing: root.desktop ? 0px : 4px;
                 Text {
                     text: root.model.title; color: root.ink.fg; font-weight: 700;
                     font-size: 14px * root.text-scale; wrap: word-wrap;
@@ -171,11 +175,16 @@ export component RegionRoutingCard inherits SurfaceCard {
             wrap: word-wrap;
             horizontal-alignment: root.rtl ? right : left;
         }
-        if root.model.enabled: Text {
-            text: root.model.location-label; color: root.ink.fg;
-            font-size: 13px * root.text-scale;
-            font-weight: 600;
-            horizontal-alignment: root.rtl ? right : left;
+        if root.model.enabled: VerticalLayout {
+            padding-top: root.desktop ? 10px : 0px;
+            padding-bottom: root.desktop ? 4px : 0px;
+            Text {
+                text: root.model.location-label; color: root.ink.fg;
+                min-height: root.desktop ? 17px * root.text-scale : 0px;
+                font-size: (root.desktop ? 11.5px : 13px) * root.text-scale;
+                font-weight: root.desktop ? 640 : 600;
+                horizontal-alignment: root.rtl ? right : left;
+            }
         }
         if root.model.enabled: FlexboxLayout {
             alignment: space-between;
@@ -188,22 +197,37 @@ export component RegionRoutingCard inherits SurfaceCard {
                 cross-axis-self-alignment: root.home-card-style != mobile ? auto : root.rtl ? end : start;
                 height: choices.preferred-height;
                 border-radius: SharedDesign.r-sm;
+                border-color: root.desktop ? root.ink.card-surface-edge : root.ink.line;
                 ink: root.ink;
                 accessible-role: groupbox;
                 accessible-label: root.model.location-label;
                 choices := HorizontalLayout {
-                    padding: 3px;
-                    spacing: 2px;
+                    padding: root.desktop ? 4px : 3px;
+                    spacing: root.desktop ? 3px : 2px;
                     for i in root.model.choices.length: Action {
                         property <int> index: root.rtl ? root.model.choices.length - i - 1 : i;
                         property <string> id: root.model.choices[self.index];
                         label: root.model.choice-labels[self.index];
                         ink: root.ink; enabled: !root.busy; primary: self.id == root.model.region;
                         as-tab: root.home-card-style == mobile;
+                        custom-caption: root.desktop;
                         elide: true; text-scale: root.text-scale;
                         border-width: self.has-keyboard-focus ? 1px : 0px;
                         background: self.primary && !self.as-tab ? root.ink.flow-weak : transparent;
-                        preferred-width: self.label-preferred-width;
+                        height: root.desktop ? max(30px, label-text.preferred-height + 12px) :
+                            max(32px, label-text.preferred-height + 12px);
+                        preferred-width: root.desktop ? label-text.preferred-width + 28px : self.label-preferred-width;
+                        label-text := Text {
+                            visible: root.desktop;
+                            text: parent.label;
+                            width: max(0px, parent.width - 8px);
+                            color: !parent.enabled ? root.ink.fg-faint : parent.primary ? root.ink.flow-hi : root.ink.fg-dim;
+                            font-size: (root.desktop ? 12px : 13px) * root.text-scale;
+                            font-weight: parent.primary ? 680 : 540;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
                         accessible-role: radio-button;
                         accessible-checkable: true;
                         accessible-checked: self.primary;
@@ -216,7 +240,7 @@ export component RegionRoutingCard inherits SurfaceCard {
                 flex-wrap: no-wrap;
                 alignment: root.home-card-style == mobile ? stretch : end;
                 cross-axis-alignment: center;
-                spacing: SharedDesign.sp-2;
+                spacing: root.desktop ? 6px : SharedDesign.sp-2;
                 Text {
                     text: root.model.reverse-label; color: root.ink.fg;
                     font-size: 13px * root.text-scale; font-weight: 600; wrap: word-wrap;

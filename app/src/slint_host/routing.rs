@@ -10,7 +10,8 @@ use polaris_config_engine::user_config::{
 };
 use polaris_helper_proto::Platform;
 use polaris_slint_desktop_surface::{
-    Dashboard, PageData, PageRow, PageStatus, RoutingPages, RoutingSection, RoutingText,
+    Dashboard, PageData, PageRow, PageStatus, RoutingPages, RoutingResourcePage,
+    RoutingResourceRow, RoutingSection, RoutingText,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -39,6 +40,7 @@ use crate::{
         runtime_config::{HotConfigEditOutcome, StagedSaveOwner},
         ProxyStatus,
     },
+    runtime::subscription_scheduler::{now_ms, rfc3339_to_epoch_ms},
     runtime::AppRuntime,
 };
 
@@ -236,7 +238,8 @@ pub(crate) fn publish(
     entity::publish_copy(ui, owner);
     picker::publish_copy(ui, owner);
     let Some((saved, revision)) = published else {
-        ui.set_routing_app_badges(ModelRc::default());
+        ui.set_application_catalog_groups(ModelRc::default());
+        ui.set_application_catalog_search_empty(false);
         ui.set_application_catalog(Default::default());
         ui.set_region_routing(Default::default());
         ui.set_traffic_mode(Default::default());
@@ -261,11 +264,8 @@ pub(crate) fn publish(
         && prior.staged_revision == pages.staged_revision
     {
         pages.resources = prior.resources;
-        pages.resources_builtin = prior.resources_builtin;
-        pages.resources_external = prior.resources_external;
     }
     application::publish(ui, &saved, display, owner, process_limited);
-    let (applications, badges) = application::filtered(ui);
     let category = ui.get_application_catalog_category();
     let categories = ui.get_application_catalog().categories;
     let index = categories
@@ -274,8 +274,6 @@ pub(crate) fn publish(
         .position(|id| id == category)
         .unwrap_or(0);
     ui.set_application_catalog_category_index(index as i32);
-    pages.applications = applications;
-    ui.set_routing_app_badges(badges);
     region::publish(ui, display, owner);
     region::publish_mode(
         ui,
@@ -685,10 +683,6 @@ fn project(config: &Value, copy: &Copy, lang: Lang) -> RoutingPages {
             })
         })
     };
-    let resource_loading = PageData {
-        status: PageStatus::Loading,
-        ..PageData::default()
-    };
     RoutingPages {
         traffic: page(
             traffic.and_then(|sources| rules(config, &sources, false, copy, lang)),
@@ -707,9 +701,10 @@ fn project(config: &Value, copy: &Copy, lang: Lang) -> RoutingPages {
             &entity::text(&labels["dnsWorkspace"]["groupsEmpty"]).into(),
         ),
         networks: page(networks, &copy.no_networks),
-        resources: resource_loading.clone(),
-        resources_builtin: resource_loading.clone(),
-        resources_external: resource_loading,
+        resources: RoutingResourcePage {
+            status: PageStatus::Loading,
+            ..RoutingResourcePage::default()
+        },
         ..RoutingPages::default()
     }
 }
@@ -965,19 +960,27 @@ pub(crate) fn publish_resources(
     let builtin = t(RoutingText::ResourceBuiltin);
     let external = t(RoutingText::ResourceExternal);
     let reference_count = t(RoutingText::ResourceReferences);
-    let unavailable = t(RoutingText::ResourceUnavailable);
-    let update = t(RoutingText::ResourceUpdate);
-    let rows: Option<Vec<_>> = receipt.items.map(|items| {
-        items
-            .into_iter()
-            .map(|item| {
-                let is_builtin = item.builtin;
-                let category = if is_builtin { &builtin } else { &external };
-                let refs = reference_count
-                    .as_str()
-                    .replace("{{count}}", &item.references.len().to_string());
-                let mut detail = format!("{category} · {refs}");
-                if !item.references.is_empty() {
+    current.resources = match receipt.items {
+        Some(mut items) => {
+            let mobile = ui.get_viewport().mobile;
+            if !mobile {
+                items.sort_by_cached_key(|item| item.resource.name.to_lowercase());
+            }
+            let mut entries = Vec::with_capacity(items.len());
+            let now = now_ms();
+            for item in items {
+                let count = item.references.len();
+                let mut references = match (item.builtin, count) {
+                    (true, _) => super::words(lang, "resources", "refSystemBaseline").to_owned(),
+                    (false, 0) => super::words(lang, "resources", "unreferenced").to_owned(),
+                    (false, _) => String::new(),
+                };
+                if count > 0 {
+                    if !references.is_empty() {
+                        references.push('\n');
+                    }
+                    references.push_str(&reference_count.replace("{{count}}", &count.to_string()));
+                    references.push('\n');
                     let names = item
                         .references
                         .iter()
@@ -985,47 +988,70 @@ pub(crate) fn publish_resources(
                         .map(|reference| entity::resource::reference_label(reference, lang))
                         .collect::<Vec<_>>()
                         .join(" · ");
-                    detail.push('\n');
-                    detail.push_str(&names);
-                    if item.references.len() > 3 {
-                        detail.push_str(" …");
+                    references.push_str(&names);
+                    if count > 3 {
+                        references.push_str(" …");
                     }
                 }
-                let availability = if item.file_exists {
-                    format!("{} B", item.resource.size).into()
-                } else {
-                    unavailable.clone()
-                };
-                (
-                    is_builtin,
-                    PageRow {
-                        id: item.resource.id.into(),
-                        title: item.resource.name.into(),
-                        detail: detail.into(),
-                        value: availability,
-                        action: update.clone(),
-                        ..PageRow::default()
+                let row = RoutingResourceRow {
+                    id: item.resource.id.into(),
+                    title: item.resource.name.into(),
+                    origin: if item.builtin { &builtin } else { &external }.clone(),
+                    builtin: item.builtin,
+                    size: if item.file_exists {
+                        super::home_details::format_bytes(item.resource.size.into()).into()
+                    } else {
+                        "—".into()
                     },
-                )
-            })
-            .collect()
-    });
-    let empty = t(RoutingText::ResourcesEmpty);
-    let filtered = |builtin| {
-        rows.as_ref().map(|items| {
-            items
-                .iter()
-                .filter(|(is_builtin, _)| *is_builtin == builtin)
-                .map(|(_, row)| row.clone())
-                .collect()
-        })
+                    updated: resource_updated_at(&item.resource.downloaded_at, now, lang),
+                    available: item.file_exists,
+                    reference_count: count as i32,
+                    references: references.into(),
+                    ..RoutingResourceRow::default()
+                };
+                entries.push((item.resource.category, row));
+            }
+            let rows = |filter: Option<bool>| {
+                // First occurrence after filtering determines card order. Mobile
+                // combines categories with the same display label (including lite).
+                let mut groups: Vec<(&str, Vec<RoutingResourceRow>)> = Vec::new();
+                for (category, row) in &entries {
+                    if filter.is_some_and(|builtin| row.builtin != builtin) {
+                        continue;
+                    }
+                    let label = match category.as_str() {
+                        "geoip" | "geoip-lite" => "GeoIP",
+                        "geosite" | "geosite-lite" => "Geosite",
+                        _ => super::words(lang, "resources", "categoryCustom"),
+                    };
+                    let key = if mobile { label } else { category.as_str() };
+                    if let Some((_, group)) = groups.iter_mut().find(|(name, _)| *name == key) {
+                        group.push(row.clone());
+                    } else {
+                        let mut first = row.clone();
+                        first.group = label.into();
+                        groups.push((key, vec![first]));
+                    }
+                }
+                let mut rows = Vec::new();
+                for (_, mut group) in groups {
+                    let count = group.len();
+                    group[0].group_count = count as i32;
+                    group[count - 1].group_end = true;
+                    rows.append(&mut group);
+                }
+                ModelRc::new(VecModel::from(rows))
+            };
+            RoutingResourcePage {
+                status: PageStatus::Ready,
+                empty: t(RoutingText::ResourcesEmpty),
+                all: rows(None),
+                builtin: rows(Some(true)),
+                external: rows(Some(false)),
+            }
+        }
+        None => RoutingResourcePage::default(),
     };
-    current.resources_builtin = page(filtered(true), &empty);
-    current.resources_external = page(filtered(false), &empty);
-    current.resources = page(
-        rows.map(|items| items.into_iter().map(|(_, row)| row).collect()),
-        &empty,
-    );
     if owner.config().saved_revision() != revision
         || owner.config().staged_settings_revision() != Some(receipt.staged_revision)
     {
@@ -1033,6 +1059,22 @@ pub(crate) fn publish_resources(
     }
     ui.set_routing_pages(current);
     true
+}
+
+fn resource_updated_at(value: &str, now: u64, lang: Lang) -> SharedString {
+    let Some(updated) = rfc3339_to_epoch_ms(value) else {
+        return "—".into();
+    };
+    let hours = now.saturating_sub(updated) / 3_600_000;
+    let (key, count) = match hours {
+        0 => return super::words(lang, "common", "relJustNow").into(),
+        1..=23 => ("relHoursAgo", hours),
+        24..=47 => return super::words(lang, "common", "relYesterday").into(),
+        _ => ("relDaysAgo", hours / 24),
+    };
+    super::words(lang, "common", key)
+        .replace("{{count}}", &count.to_string())
+        .into()
 }
 
 pub(crate) async fn refresh_resource(

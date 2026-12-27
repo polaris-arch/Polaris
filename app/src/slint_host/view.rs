@@ -208,6 +208,15 @@ pub(crate) fn bind_desktop(
     services: super::services::Services,
     geometry: Rc<super::desktop_settings::WindowGeometry>,
 ) -> Result<ApplicationBinding, String> {
+    // Slint looks up the family by name. Set it once for the desktop log view.
+    let log_font = if cfg!(target_os = "macos") {
+        "Menlo"
+    } else if cfg!(target_os = "windows") {
+        "Consolas"
+    } else {
+        "DejaVu Sans Mono"
+    };
+    ui.set_log_font_family(log_font.into());
     let binding = View::attach(
         ui,
         product.runtime.clone(),

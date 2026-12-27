@@ -33,6 +33,8 @@ enum Scope {
     Privacy,
     Vpn(SharedString),
     Pending(SharedString),
+    NodeEditor,
+    PageTools,
 }
 
 impl Scope {
@@ -49,6 +51,10 @@ impl Scope {
             Self::Vpn(vpn.ticket)
         } else if pending.open {
             Self::Pending(pending.ticket)
+        } else if ui.get_node_sheet_available() {
+            Self::NodeEditor
+        } else if ui.get_quick_actions_open() {
+            Self::PageTools
         } else {
             Self::Page(ui.get_page())
         })
@@ -60,6 +66,8 @@ impl Scope {
             Self::Privacy => Some("polaris.privacy"),
             Self::Vpn(_) => Some("polaris.vpn-auth"),
             Self::Pending(_) => Some("polaris.pending-review"),
+            Self::NodeEditor => Some("polaris.node-editor"),
+            Self::PageTools => Some("polaris.page-tools"),
         }
     }
 }

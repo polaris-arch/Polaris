@@ -4399,6 +4399,7 @@ dependencies = [
  "async-trait",
  "auto-launch",
  "block2 0.6.2",
+ "chrono",
  "dirs",
  "dispatch2",
  "embed-resource",

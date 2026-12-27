@@ -435,7 +435,7 @@ impl Settings {
                 };
                 let (current, next) = (current.to_owned(), next.to_owned());
                 let target = match editor {
-                    Editor::Toggle(_) => Action::PrivacyToggle,
+                    Editor::Toggle(_) | Editor::Set { enable: true, .. } => Action::PrivacyToggle,
                     _ => Action::PasswordEdit,
                 };
                 let admitted = self.privacy_admission();
@@ -726,30 +726,14 @@ fn paint(ui: &Dashboard, state: &State, section: Section, lang: Lang, ready: boo
     );
     log_file.enabled &= state.core_log.is_some_and(|log| log.editable);
     rows.push(log_file);
-    if snapshot.has_password.is_some() {
-        let has_password = snapshot.has_password == Some(true);
-        let enabled = snapshot.auto_privacy == Some(true);
-        let (detail, control) = match (has_password, enabled) {
-            (false, _) => (
-                general("privacyPasswordUnset"),
-                general("privacyPasswordSetBtn"),
-            ),
-            (true, true) => (
-                general("privacyPasswordSet"),
-                general("privacyPasswordChange"),
-            ),
-            (true, false) => (
-                general("privacyPasswordClearHint"),
-                general("privacyPasswordClear"),
-            ),
-        };
-        rows.push(button(
-            Action::PasswordEdit,
-            general("privacyPassword"),
-            detail,
-            control,
-            true,
-        ));
+    if let Some(has_password) = snapshot.has_password {
+        if let Some(mut row) = snapshot.auto_privacy.and_then(|enabled| {
+            crate::slint_host::privacy_password_row(lang, enabled, has_password)
+        }) {
+            row.enabled = ready;
+            row.error = error(Action::PasswordEdit, false, "").into();
+            rows.push(row);
+        }
         if snapshot.system_auth == Some(false) {
             rows.push(button(
                 Action::SecuritySettings,
@@ -759,7 +743,7 @@ fn paint(ui: &Dashboard, state: &State, section: Section, lang: Lang, ready: boo
                 true,
             ));
         }
-        if enabled && has_password {
+        if snapshot.auto_privacy == Some(true) && has_password {
             rows.push(button(
                 Action::PrivacyLock,
                 general("lockNow"),

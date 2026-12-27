@@ -1688,9 +1688,28 @@ impl ActivityView {
             total != 0 && ui.get_activity_clipboard_enabled(),
             page_size,
         );
+        let page_offset = self.index * page_size;
         #[cfg(desktop)]
         {
             paging.archive = archive;
+            paging.log_scroll_label = words(lang, "logs", "scrollToBottom").into();
+            paging.log_follow_label = words(lang, "logs", "follow").into();
+            let hint = if paging.log_paused {
+                "followTipOff"
+            } else {
+                "followTipOn"
+            };
+            paging.log_follow_hint = words(lang, "logs", hint).into();
+            paging.log_source_app = words(lang, "logs", "sourceApp").into();
+            if paging.pages > 1 {
+                let end = total - page_offset;
+                let start = end.saturating_sub(page_size) + 1;
+                paging.log_page_range = words(lang, "common", "pageStatus")
+                    .replace("{{start}}", &start.to_string())
+                    .replace("{{end}}", &end.to_string())
+                    .replace("{{total}}", &total.to_string())
+                    .into();
+            }
         }
         paging.log_count = total as i32;
         paging.log_lines_unit = lines_unit.into();
@@ -1723,7 +1742,7 @@ impl ActivityView {
                 .snapshot()
                 .into_iter()
                 .flat_map(|snapshot| &snapshot.rows)
-                .skip(self.index * page_size)
+                .skip(page_offset)
                 .take(page_size)
                 .collect::<Vec<_>>()
                 .into_iter()
@@ -1731,6 +1750,16 @@ impl ActivityView {
                 .map(|row| PageRow {
                     id: row.id.to_string().into(),
                     title: row.message.as_str().into(),
+                    #[cfg(desktop)]
+                    detail: chrono::DateTime::parse_from_rfc3339(&row.timestamp)
+                        .map(|time| {
+                            time.with_timezone(&chrono::Local)
+                                .format("%H:%M:%S")
+                                .to_string()
+                        })
+                        .unwrap_or_else(|_| row.timestamp.clone())
+                        .into(),
+                    #[cfg(not(desktop))]
                     detail: row
                         .timestamp
                         .strip_suffix('Z')

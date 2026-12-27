@@ -75,7 +75,6 @@ component SavedUpdatePreference inherits HorizontalLayout {
 export component AndroidUpdateSettings inherits SurfaceCard {
     in property <AndroidUpdateModel> model;
     in property <bool> rtl;
-    in property <bool> general-only;
     in property <float> text-scale: 1;
     callback requested(AndroidUpdateAction, bool);
 
@@ -88,18 +87,18 @@ export component AndroidUpdateSettings inherits SurfaceCard {
         spacing: SharedDesign.sp-2;
         alignment: start;
 
-        if !root.general-only && root.model.current != "": UpdateText {
+        if root.model.current != "": UpdateText {
             text: root.model.current; color: root.ink.fg-dim; rtl: root.rtl; text-scale: root.text-scale;
             font-size: 13px * root.text-scale;
         }
-        if !root.general-only && root.model.target != "": UpdateText {
+        if root.model.target != "": UpdateText {
             text: root.model.target; color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
         }
-        if !root.general-only && root.model.status != "": UpdateText {
+        if root.model.status != "": UpdateText {
             text: root.model.status; color: root.model.problem ? root.ink.warn : root.ink.fg;
             rtl: root.rtl; text-scale: root.text-scale;
         }
-        if !root.general-only && root.model.confirmation != "": ActionNotice {
+        if root.model.confirmation != "": ActionNotice {
             message: root.model.confirmation;
             ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             for button in root.model.buttons: NoticeAction {
@@ -110,7 +109,7 @@ export component AndroidUpdateSettings inherits SurfaceCard {
                 activated => { root.requested(button.action, false); }
             }
         }
-        for button in (root.general-only || root.model.confirmation != "" ? [] : root.model.buttons): Action {
+        for button in (root.model.confirmation != "" ? [] : root.model.buttons): Action {
             ink: root.ink;
             label: button.label;
             text-scale: root.text-scale;
@@ -123,8 +122,8 @@ export component AndroidUpdateSettings inherits SurfaceCard {
             filled: self.primary;
             activated => { root.requested(button.action, false); }
         }
-        for preference[index] in (root.general-only == root.model.general-preferences ? root.model.preferences : []): VerticalLayout {
-            if index > 0 || (!root.general-only && root.model.buttons.length > 0): DesktopSettingRule { ink: root.ink; }
+        for preference[index] in (root.model.general-preferences ? [] : root.model.preferences): VerticalLayout {
+            if index > 0 || root.model.buttons.length > 0: DesktopSettingRule { ink: root.ink; }
             row := VerticalLayout {
                 private property <bool> choice: preference.action == AndroidUpdateAction.testing;
                 padding-top: 6px;
@@ -168,7 +167,7 @@ export component AndroidUpdateSettings inherits SurfaceCard {
                 }
             }
         }
-        if root.general-only == root.model.general-preferences && root.model.preference-error != "": UpdateText {
+        if !root.model.general-preferences && root.model.preference-error != "": UpdateText {
             text: root.model.preference-error; color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;
             font-size: 13px * root.text-scale;
         }

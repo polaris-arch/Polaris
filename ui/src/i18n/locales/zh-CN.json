@@ -40,7 +40,7 @@
     "btmDesc": "要恢复 TUN，请在「系统设置 → 通用 → 登录项与扩展」允许 Polaris 在后台运行，再回到此页重新检测。",
     "loginItemsPath": "系统设置 › 通用 › 登录项与扩展",
     "btmCopyPath": "复制登录项设置路径",
-    "repairDesc": "TUN 暂不能启动。请选择「修复」，并按系统提示完成管理员授权。",
+    "repairDesc": "TUN 暂不能启动。请选择「修复」并按提示完成管理员授权。修复后，助手随系统启动，退出 Polaris 后仍在后台运行。",
     "repairAction": "修复",
     "actionError": {
       "partialCleanup": "卸载清理仅部分完成，受保护的服务文件可能仍有残留。请重新卸载 Polaris 提权助手并授予管理员权限。",

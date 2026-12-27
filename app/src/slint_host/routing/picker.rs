@@ -56,6 +56,15 @@ pub(super) fn publish_copy(ui: &Dashboard, owner: &AppRuntime) {
     ui.set_routing_resource_settings_label(words(lang, "resources", "autoUpdateSettings").into());
     ui.set_routing_resource_auto_label(words(lang, "resources", "autoUpdateOnLabel").into());
     ui.set_routing_resource_manual_label(words(lang, "resources", "autoUpdateOffLabel").into());
+    let columns = &super::super::locale_catalog(lang)["resources"]["col"];
+    ui.set_routing_resource_columns(ModelRc::new(VecModel::from(
+        ["name", "size", "updated"]
+            .map(|key| columns[key].as_str().unwrap_or_default().into())
+            .to_vec(),
+    )));
+    ui.set_routing_resource_reset_label(words(lang, "resources", "resetShort").into());
+    ui.set_routing_resource_edit_label(words(lang, "common", "edit").into());
+    ui.set_routing_resource_delete_label(words(lang, "common", "delete").into());
 }
 
 pub(crate) fn handle_picker(

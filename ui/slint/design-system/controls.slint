@@ -305,6 +305,7 @@ component ComboOptionContent inherits Rectangle {
 // One value and one selection callback. On mobile, put the option card in
 // the active pane instead of asking a desktop popup to fit below the field.
 export component ComboBox inherits Rectangle {
+    in property <bool> custom-caption;
     in property <Palette> ink: SharedDesign.light;
     in property <bool> rtl;
     in property <image> leading-icon;
@@ -371,6 +372,7 @@ export component ComboBox inherits Rectangle {
         accessible-role: none;
     }
     value := Text {
+        visible: !root.custom-caption;
         x: root.rtl ? 28px : root.inset;
         width: max(0px, root.width - root.inset - 28px);
         text: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
@@ -391,6 +393,7 @@ export component ComboBox inherits Rectangle {
         wrap: word-wrap;
     }
     Image {
+        visible: !root.custom-caption;
         x: root.rtl ? 7px : parent.width - self.width - 7px;
         width: 15px; height: self.width;
         source: @image-url("mobile-glyphs/back-rtl.svg");
@@ -402,7 +405,7 @@ export component ComboBox inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.open(); }
-        if value.preferred-width > value.width: Rectangle { Tooltip { Text { text: value.text; } } }
+        if !root.custom-caption && value.preferred-width > value.width: Rectangle { Tooltip { Text { text: value.text; } } }
     }
     keys := FocusScope {
         width: 0px;

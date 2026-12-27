@@ -377,6 +377,8 @@ pub enum NativeRateObservation {
         observed_at_ms: u64,
         measured: Option<(u64, u64)>,
         active_connections: Option<u32>,
+        #[cfg(target_os = "android")]
+        traffic_totals: Option<(u64, u64)>,
         boundary_before: bool,
         clear_history: bool,
     },
@@ -396,6 +398,8 @@ impl NativeRateObservation {
                 observed_at_ms,
                 measured: (!reprime).then_some((stats.upload_speed, stats.download_speed)),
                 active_connections: Some(stats.active_connections),
+                #[cfg(target_os = "android")]
+                traffic_totals: Some((stats.total_upload, stats.total_download)),
                 boundary_before,
                 clear_history: counter_rebase
                     .is_some_and(|(owner, at)| owner == generation && at <= observed_at_ms),
@@ -409,6 +413,8 @@ impl NativeRateObservation {
                 observed_at_ms,
                 measured: None,
                 active_connections: None,
+                #[cfg(target_os = "android")]
+                traffic_totals: None,
                 boundary_before: true,
                 clear_history: true,
             };

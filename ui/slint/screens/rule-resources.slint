@@ -1,0 +1,438 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Action, ChromeBox, PageStatus, RoutingResourcePage, RoutingResourceRow } from "application-pages.slint";
+import { Popovers } from "../design-system/popovers.slint";
+import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+
+component ResourceText inherits Text {
+    in property <bool> rtl;
+    horizontal-alignment: root.rtl ? right : left;
+    vertical-alignment: center;
+    overflow: elide;
+    min-width: 0px;
+    accessible-role: text;
+    accessible-label: root.text;
+}
+
+component ResourceReferences inherits Rectangle {
+    in property <RoutingResourceRow> entry;
+    in property <Palette> ink;
+    in property <bool> mobile;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    width: root.mobile ? max(44px, badge.width) : badge.width;
+    height: max(root.mobile ? 44px : 22px, badge.height);
+
+    trigger := Action {
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        border-width: self.has-keyboard-focus ? 1px : 0px;
+        background: transparent;
+        ink: root.ink;
+        accessible-label: root.entry.title + " · " + root.entry.references;
+        accessible-expanded: details.is-open;
+        activated => { details.show(); }
+
+        badge := Rectangle {
+            y: (trigger.height - self.height) / 2;
+            width: root.entry.reference-count > 0 ? links.preferred-width : 22px;
+            height: max(16px, links.preferred-height + 2px);
+            border-radius: self.height / 2;
+            background: root.mobile ? transparent : root.entry.reference-count > 0 ? root.ink.flow-weak : root.ink.surface-3;
+            if root.entry.builtin && root.entry.reference-count == 0: Path {
+                width: root.mobile ? 16px : 10px;
+                height: self.width;
+                viewbox-width: 16;
+                viewbox-height: 16;
+                stroke: root.mobile ? root.ink.flow-hi : root.ink.fg-dim;
+                stroke-width: root.mobile ? 1.2px : 1px;
+                commands: root.mobile ? "M8 2a6 6 0 1 1 0 12a6 6 0 1 1 0 -12 M2 8h12 M8 2c3 3 3 9 0 12" :
+                    "M8 2a6 6 0 1 1 0 12a6 6 0 1 1 0 -12 M2 8h12 M8 2c-3 3-3 9 0 12c3-3 3-9 0-12";
+                accessible-role: none;
+            }
+            links := FlexboxLayout {
+                flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                cross-axis-alignment: center;
+                padding-left: root.mobile ? 4px : 6px;
+                padding-right: self.padding-left;
+                spacing: root.mobile ? 4px : 3px;
+                if root.entry.reference-count > 0: Image {
+                    width: root.mobile ? 16px : 10px;
+                    height: self.width;
+                    source: @image-url("resource-glyphs/reference.svg");
+                    colorize: root.ink.flow-hi;
+                    accessible-role: none;
+                }
+                if root.entry.reference-count > 0: Text {
+                    text: "\{root.entry.reference-count}";
+                    color: root.ink.flow-hi;
+                    font-size: (root.mobile ? 12px : 10px) * root.text-scale;
+                    font-weight: 620;
+                    accessible-role: none;
+                }
+            }
+        }
+    }
+    details := PopupWindow {
+        close-policy: close-on-click-outside;
+        property <length> desired-width: 250px * root.text-scale;
+        property <ChromeBox> anchor: {
+            x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
+        };
+        property <length> detail-width: Popovers.place(self.anchor, self.desired-width, 0px, root.rtl).w;
+        property <ChromeBox> placement: Popovers.place(self.anchor, self.desired-width,
+            min(176px * root.text-scale, note.preferred-height + 20px), root.rtl);
+        x: placement.x;
+        y: placement.y;
+        width: placement.w;
+        height: placement.h;
+        SurfaceCard {
+            ink: root.ink;
+            home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
+            ScrollView {
+                x: 10px;
+                y: 10px;
+                width: max(0px, parent.width - 20px);
+                height: max(0px, parent.height - 20px);
+                horizontal-scrollbar-policy: always-off;
+                content-height: note.preferred-height;
+                note := ResourceText {
+                    width: max(0px, details.detail-width - 20px);
+                    height: self.preferred-height;
+                    text: root.entry.references;
+                    color: root.ink.fg;
+                    font-size: 12px * root.text-scale;
+                    rtl: root.rtl;
+                    overflow: clip;
+                    wrap: char-wrap;
+                }
+            }
+        }
+        FocusScope {
+            width: 0px;
+            height: 0px;
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    details.close();
+                    trigger.focus();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+    }
+}
+
+export component RuleResourceList inherits Rectangle {
+    in property <RoutingResourcePage> data;
+    in property <int> source;
+    in property <int> scroll-reset;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> mobile;
+    in property <float> text-scale: 1;
+    in property <length> end-clearance;
+    in property <[string]> columns;
+    in property <string> loading;
+    in property <string> load-error;
+    in property <string> unavailable-label;
+    in property <string> update-label;
+    in property <string> edit-label;
+    in property <string> reset-label;
+    in property <string> delete-label;
+    in property <bool> allow-update;
+    in property <bool> allow-edit;
+    callback update(string);
+    callback edit(string, bool);
+
+    private property <[RoutingResourceRow]> rows: root.source == 1 ? root.data.builtin :
+        root.source == 2 ? root.data.external : root.data.all;
+    private property <bool> populated: root.data.status == PageStatus.ready && root.rows.length > 0;
+    private property <bool> compact: root.mobile || root.width < 600px * root.text-scale;
+    private property <length> size-width: 92px * root.text-scale;
+    private property <length> updated-width: root.width > 780px * root.text-scale ? 144px * root.text-scale : 0px;
+    private property <length> actions-width: 60px;
+    private property <length> gutter: root.mobile ? 10px : 14px;
+    private property <length> target-size: root.mobile ? 44px : 27px;
+
+    horizontal-stretch: 1;
+    vertical-stretch: root.populated ? 1 : 0;
+    min-height: root.populated ? 96px : state-card.height;
+    max-height: root.populated ? 1000000px : state-card.height;
+    changed source => { list.content-y = 0px; }
+    changed scroll-reset => { list.content-y = 0px; }
+
+    state-card := SurfaceCard {
+        visible: !root.populated;
+        y: 0px;
+        height: max(root.data.status == PageStatus.ready ? (root.mobile ? 70px : 132px) : 46px,
+            state-text.preferred-height + 24px);
+        ink: root.ink;
+        home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
+        state-text := ResourceText {
+            width: max(0px, parent.width - 24px);
+            text: root.data.status == PageStatus.loading ? root.loading :
+                root.data.status == PageStatus.unavailable ? root.load-error : root.data.empty;
+            color: root.ink.fg-dim;
+            font-size: (!root.mobile && root.data.status == PageStatus.ready ? 16px : 13px) * root.text-scale;
+            horizontal-alignment: center;
+            overflow: clip;
+            wrap: word-wrap;
+        }
+    }
+    list := ListView {
+        visible: root.populated;
+        horizontal-scrollbar-policy: always-off;
+        accessible-role: AccessibleRole.list;
+
+        // The first and last virtual delegates carry the boundaries of each card.
+        for entry[index] in root.rows: item := Rectangle {
+            property <bool> group-start: entry.group-count > 0;
+            property <length> group-header: !self.group-start ? 0px : 1px + (root.mobile ? 47px : 34px) * root.text-scale;
+            property <length> column-header: self.group-start && !root.compact ? 32px * root.text-scale : 0px;
+            property <length> bottom-gap: (entry.group-end ? (root.mobile ? 9px : 8px) : 0px) +
+                (index + 1 == root.rows.length ? root.end-clearance : 0px);
+            property <length> row-height: max((root.mobile ? 79px : root.compact ? 56px : 52px) * root.text-scale,
+                row.preferred-height + (root.compact ? 10px : 0px));
+            height: self.group-header + self.column-header + self.row-height + self.bottom-gap;
+
+            Rectangle {
+                y: 0px;
+                height: item.height - item.bottom-gap;
+                background: root.ink.card-surface-edge;
+                border-top-left-radius: item.group-start ? SharedDesign.r-md : 0px;
+                border-top-right-radius: self.border-top-left-radius;
+                border-bottom-left-radius: entry.group-end ? SharedDesign.r-md : 0px;
+                border-bottom-right-radius: self.border-bottom-left-radius;
+
+                Rectangle {
+                    x: 1px;
+                    y: item.group-start ? 1px : 0px;
+                    width: parent.width - 2px;
+                    height: parent.height - self.y - 1px;
+                    border-top-left-radius: max(0px, parent.border-top-left-radius - 1px);
+                    border-top-right-radius: self.border-top-left-radius;
+                    border-bottom-left-radius: max(0px, parent.border-bottom-left-radius - 1px);
+                    border-bottom-right-radius: self.border-bottom-left-radius;
+                    background: root.ink.material-card;
+
+                    if item.group-start: Rectangle {
+                        y: 0px;
+                        height: item.group-header - 1px;
+                        border-top-left-radius: parent.border-top-left-radius;
+                        border-top-right-radius: self.border-top-left-radius;
+                        background: root.mobile ? transparent : root.ink.surface-2.mix(root.ink.material-card, 45%);
+                        FlexboxLayout {
+                            padding-left: root.gutter;
+                            padding-right: root.gutter;
+                            padding-top: root.mobile ? 5px : 2px;
+                            spacing: 8px;
+                            flex-wrap: no-wrap;
+                            flex-direction: root.rtl ? row-reverse : FlexboxLayoutDirection.row;
+                            cross-axis-alignment: center;
+                            accessible-role: text;
+                            accessible-label: "\{entry.group} · \{entry.group-count}";
+                            ResourceText {
+                                rtl: root.rtl;
+                                text: entry.group;
+                                font-size: (root.mobile ? 14px : 12px) * root.text-scale;
+                                font-weight: 650;
+                                color: root.mobile ? root.ink.fg : root.ink.fg-dim;
+                                accessible-role: none;
+                            }
+                            if !root.mobile: ResourceText {
+                                rtl: root.rtl;
+                                text: "\{entry.group-count}";
+                                font-family: "monospace";
+                                font-size: 11px * root.text-scale;
+                                color: root.ink.fg-dim;
+                                accessible-role: none;
+                            }
+                        }
+                        if !root.compact: Rectangle {
+                            y: parent.height - self.height;
+                            height: 1px;
+                            background: root.ink.card-surface-edge;
+                        }
+                    }
+                    if item.column-header > 0px: headers := FlexboxLayout {
+                        y: item.group-header - 1px;
+                        height: item.column-header;
+                        padding-left: root.gutter;
+                        padding-right: root.gutter;
+                        flex-wrap: no-wrap;
+                        flex-direction: root.rtl ? row-reverse : FlexboxLayoutDirection.row;
+                        for label[index] in root.columns: ResourceText {
+                            rtl: root.rtl;
+                            text: label.to-uppercase();
+                            color: root.ink.fg-dim;
+                            font-size: 11px * root.text-scale;
+                            font-weight: 600;
+                            letter-spacing: 0.55px;
+                            width: index == 1 ? root.size-width : index == 2 ? root.updated-width :
+                                max(0px, headers.width - 2 * root.gutter - root.size-width - root.updated-width - root.actions-width);
+                        }
+                        Rectangle { width: root.actions-width; }
+                    }
+                    row := FlexboxLayout {
+                        y: max(0px, item.group-header + item.column-header - (item.group-start ? 1px : 0px));
+                        width: parent.width;
+                        height: min(item.row-height, parent.height - self.y);
+                        padding-left: root.gutter;
+                        padding-right: root.gutter;
+                        flex-wrap: no-wrap;
+                        flex-direction: root.rtl ? row-reverse : FlexboxLayoutDirection.row;
+                        cross-axis-alignment: center;
+                        accessible-role: list-item;
+
+                        body := VerticalLayout {
+                            width: max(0px, row.width - 2 * root.gutter - row-actions.width - (root.mobile ? 8px : 0px) -
+                                (root.compact ? 0px : root.size-width + root.updated-width));
+                            spacing: root.mobile ? 4px : 1px;
+                            FlexboxLayout {
+                                flex-wrap: root.compact && body.width < root.target-size + origin.preferred-width +
+                                    44px + 2 * self.spacing ? wrap : no-wrap;
+                                flex-direction: root.rtl ? row-reverse : FlexboxLayoutDirection.row;
+                                cross-axis-alignment: center;
+                                spacing: root.mobile ? 4px : 7px;
+                                Action {
+                                    ink: root.ink;
+                                    enabled: root.allow-edit;
+                                    accessible-label: !root.allow-edit ? entry.title :
+                                        (entry.builtin ? root.reset-label : root.edit-label) + " · " + entry.title;
+                                    min-width: 0px;
+                                    preferred-width: max(root.target-size, title.preferred-width + (root.mobile ? 4px : 0px));
+                                    horizontal-stretch: 0;
+                                    height: max(root.target-size, title.preferred-height);
+                                    border-width: self.has-keyboard-focus ? 1px : 0px;
+                                    background: transparent;
+                                    activated => { root.edit(entry.id, false); }
+                                    title := ResourceText {
+                                        width: parent.width;
+                                        rtl: root.rtl;
+                                        text: entry.title;
+                                        color: root.ink.fg;
+                                        font-size: (root.mobile ? 13px : 12px) * root.text-scale;
+                                        font-weight: root.mobile ? 540 : 600;
+                                        accessible-role: none;
+                                    }
+                                }
+                                Rectangle {
+                                    width: origin.preferred-width + (root.mobile ? 0px : 14px);
+                                    height: origin.preferred-height + 4px;
+                                    border-radius: self.height / 2;
+                                    background: root.mobile ? transparent : root.ink.surface-3;
+                                    origin := Text {
+                                        text: entry.origin;
+                                        color: root.mobile ? root.ink.flow-hi : root.ink.fg-dim;
+                                        font-size: 11px * root.text-scale;
+                                        font-weight: 630;
+                                        accessible-role: text;
+                                        accessible-label: self.text;
+                                    }
+                                }
+                                if entry.builtin || entry.reference-count > 0: ResourceReferences {
+                                    entry: entry;
+                                    ink: root.ink;
+                                    text-scale: root.text-scale;
+                                    mobile: root.mobile;
+                                    rtl: root.rtl;
+                                }
+                                if !entry.builtin && entry.reference-count == 0: Rectangle {
+                                    width: root.mobile ? 34px : 20px;
+                                    height: 16px;
+                                    border-radius: self.height / 2;
+                                    border-width: 1px;
+                                    border-color: root.ink.line;
+                                    accessible-role: text;
+                                    accessible-label: entry.references;
+                                    Rectangle { width: 5px; height: 1px; background: root.ink.fg-faint; }
+                                }
+                                if !root.compact && !entry.available: ResourceText {
+                                    rtl: root.rtl;
+                                    text: root.unavailable-label;
+                                    color: root.ink.warn;
+                                    font-size: 11px * root.text-scale;
+                                }
+                            }
+                            if root.compact: FlexboxLayout {
+                                flex-direction: root.rtl ? row-reverse : FlexboxLayoutDirection.row;
+                                spacing-horizontal: 11px;
+                                spacing-vertical: 2px;
+                                for value[index] in [entry.available ? entry.size : root.unavailable-label, entry.updated]: ResourceText {
+                                    rtl: root.rtl;
+                                    width: min(body.width, self.preferred-width);
+                                    wrap: word-wrap;
+                                    overflow: clip;
+                                    text: root.columns.length > index + 1 && (index > 0 || entry.available) ?
+                                        root.columns[index + 1] + " " + value : value;
+                                    font-size: 12px * root.text-scale;
+                                    color: index == 0 && !entry.available ? root.ink.warn : root.ink.fg-dim;
+                                }
+                            }
+                        }
+
+                        if !root.compact: ResourceText {
+                            width: root.size-width;
+                            rtl: root.rtl;
+                            text: entry.size;
+                            color: root.ink.fg;
+                            font-family: "monospace";
+                            font-size: 12px * root.text-scale;
+                        }
+                        if !root.compact && root.updated-width > 0px: ResourceText {
+                            width: root.updated-width;
+                            rtl: root.rtl;
+                            text: entry.updated;
+                            color: root.ink.fg-dim;
+                            font-size: 12px * root.text-scale;
+                        }
+                        if root.mobile: Rectangle { width: 8px; }
+                        row-actions := FlexboxLayout {
+                            width: root.compact ? self.preferred-width : root.actions-width;
+                            flex-direction: root.rtl ? row-reverse : FlexboxLayoutDirection.row;
+                            flex-wrap: no-wrap;
+                            alignment: end;
+                            cross-axis-alignment: center;
+                            spacing: root.mobile ? 2px : 6px;
+                            for index in (root.allow-update ? 1 : 0) + (root.allow-edit && !entry.builtin ? 1 : 0): Action {
+                                private property <bool> remove: !root.allow-update || index > 0;
+                                ink: root.ink;
+                                width: root.target-size;
+                                height: root.target-size;
+                                border-width: self.has-keyboard-focus ? 1px : 0px;
+                                background: transparent;
+                                accessible-label: (self.remove ? root.delete-label : root.update-label) + " · " + entry.title;
+                                activated => {
+                                    if self.remove { root.edit(entry.id, true); }
+                                    else { root.update(entry.id); }
+                                }
+                                if root.mobile: Rectangle {
+                                    width: 42px;
+                                    height: 32px;
+                                    border-radius: SharedDesign.r-sm;
+                                    border-width: 1px;
+                                    border-color: root.ink.line;
+                                    background: root.ink.surface;
+                                }
+                                Image {
+                                    source: parent.remove ? @image-url("nodes/subscription-glyphs/delete.svg") :
+                                        root.mobile ? @image-url("nodes/subscription-glyphs/refresh.svg") :
+                                        @image-url("resource-glyphs/update.svg");
+                                    width: root.mobile ? 16px : 14px;
+                                    height: self.width;
+                                    colorize: parent.remove ? SharedDesign.destructive(root.ink).fg :
+                                        root.mobile ? root.ink.fg : root.ink.fg-dim;
+                                    accessible-role: none;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -24,7 +24,7 @@ use crate::runtime::proxy::AndroidSystemVpnPhase;
 
 use super::{
     catalog::{runtime_exit_label, saved_home_exit},
-    home_details::{detection_page, ActivitySummary, HomeActivity},
+    home_details::{detection_page, format_bytes, ActivitySummary, HomeActivity},
     view::{runtime, Owner},
 };
 use crate::{
@@ -34,7 +34,7 @@ use crate::{
     },
     i18n::{self, Lang},
     runtime::{
-        proxy::ProxyStatus,
+        proxy::{code, ProxyStatus},
         stats::{NativeMobileActivityLease, NativeMobileStatsLease},
         AppRuntime,
     },
@@ -53,6 +53,7 @@ struct HomeReceipt {
     saved_exit: Option<(u64, ExitLabel)>,
     network_offline: bool,
     connection: ConnectionAction,
+    startup_failed: bool,
     managed: bool,
     pending: Option<SlintPendingSnapshot>,
     detection: Option<(u64, UnlockSnapshot)>,
@@ -102,6 +103,8 @@ pub(super) struct MobileHome {
     host_query: String,
     stats: Option<NativeMobileStatsLease>,
     activity: Option<NativeMobileActivityLease>,
+    #[cfg(target_os = "android")]
+    traffic_totals: Option<(u64, u64, u64)>,
     #[cfg(target_os = "ios")]
     provider: ProviderTraffic,
 }
@@ -280,6 +283,7 @@ impl MobileHome {
         self.refresh_stats(&current, executor);
         self.publish_detection(ui, &current);
         self.publish_activity(ui, &current);
+        self.publish_card_readings(ui, &current);
         self.publish(ui, connection, can_apply);
 
         let now = Instant::now();
@@ -334,30 +338,28 @@ impl MobileHome {
     }
 
     fn publish_detection(&mut self, ui: &Dashboard, current: &AppRuntime) {
-        let candidate = ui
-            .get_home_context_active()
-            .then_some(self.receipt.as_ref())
-            .flatten()
-            .filter(|receipt| receipt.exit_is_current(current))
-            .map(|receipt| {
-                let snapshot = receipt
-                    .detection
-                    .as_ref()
-                    .filter(|(epoch, _)| *epoch == current.unlock().epoch())
-                    .map(|(_, snapshot)| snapshot.clone());
-                let age_minutes = snapshot
-                    .as_ref()
-                    .and_then(|s| s.checked_at)
-                    .map_or(0, |at| {
-                        crate::runtime::subscription_scheduler::now_ms().saturating_sub(at) / 60_000
-                    });
-                (
-                    i18n::runtime_lang(Some(current)),
-                    snapshot,
-                    receipt.exit_ip.clone(),
-                    age_minutes,
-                )
-            });
+        let candidate = ui.get_home_context_active().then(|| {
+            let receipt = self
+                .receipt
+                .as_ref()
+                .filter(|receipt| receipt.exit_is_current(current));
+            let snapshot = receipt
+                .and_then(|receipt| receipt.detection.as_ref())
+                .filter(|(epoch, _)| *epoch == current.unlock().epoch())
+                .map(|(_, snapshot)| snapshot.clone());
+            let age_minutes = snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.checked_at)
+                .map_or(0, |at| {
+                    crate::runtime::subscription_scheduler::now_ms().saturating_sub(at) / 60_000
+                });
+            (
+                i18n::runtime_lang(Some(current)),
+                snapshot,
+                receipt.and_then(|receipt| receipt.exit_ip.clone()),
+                age_minutes,
+            )
+        });
         if candidate == self.rendered_detection {
             return;
         }
@@ -387,6 +389,10 @@ impl MobileHome {
             .as_ref()
             .filter(|receipt| self.home_active && receipt.data_available(owner))
         else {
+            #[cfg(target_os = "android")]
+            {
+                self.traffic_totals = None;
+            }
             self.park_stats();
             return;
         };
@@ -415,17 +421,25 @@ impl MobileHome {
                     measured,
                     boundary_before,
                     clear_history,
+                    traffic_totals,
                     ..
-                }) => self.view.observe_rates_with_discontinuity(
-                    RateSample {
-                        generation,
-                        observed_at_ms,
-                        measured,
-                    },
-                    boundary_before,
-                    clear_history,
-                ),
-                Some(NativeRateObservation::Unmeasured) => self.view.clear_unmeasured(),
+                }) => {
+                    self.traffic_totals =
+                        traffic_totals.map(|(upload, download)| (generation, upload, download));
+                    self.view.observe_rates_with_discontinuity(
+                        RateSample {
+                            generation,
+                            observed_at_ms,
+                            measured,
+                        },
+                        boundary_before,
+                        clear_history,
+                    );
+                }
+                Some(NativeRateObservation::Unmeasured) => {
+                    self.traffic_totals = None;
+                    self.view.clear_unmeasured();
+                }
                 None => {}
             }
         }
@@ -440,6 +454,38 @@ impl MobileHome {
                 self.provider
                     .observe(&mut self.view, _receipt, exit, update.traffic_history);
             }
+        }
+    }
+
+    fn publish_card_readings(&self, ui: &Dashboard, current: &AppRuntime) {
+        let receipt = self.receipt.as_ref().filter(|_| self.home_active);
+        let notice = if receipt.is_some_and(|receipt| receipt.startup_failed) {
+            super::words(i18n::runtime_lang(Some(current)), "errors", "startupFailed")
+        } else {
+            ""
+        };
+        #[cfg(target_os = "android")]
+        let totals = self.traffic_totals;
+        #[cfg(target_os = "ios")]
+        let totals = self.provider.traffic_totals;
+        let (upload, download) = totals
+            .filter(|(generation, _, _)| {
+                receipt.is_some_and(|receipt| {
+                    receipt.generation == *generation && receipt.data_available(current)
+                })
+            })
+            .map_or_else(Default::default, |(_, upload, download)| {
+                (format_bytes(upload.into()), format_bytes(download.into()))
+            });
+        let mut details = ui.get_home_details();
+        if details.mobile_connection_notice.as_str() != notice
+            || details.mobile_upload_total.as_str() != upload
+            || details.mobile_download_total.as_str() != download
+        {
+            details.mobile_connection_notice = notice.into();
+            details.mobile_upload_total = upload.into();
+            details.mobile_download_total = download.into();
+            ui.set_home_details(details);
         }
     }
 
@@ -523,6 +569,7 @@ fn traffic_now_ms(home: &MobileHome) -> u64 {
 #[derive(Default)]
 struct ProviderTraffic {
     source_epoch: Option<String>,
+    traffic_totals: Option<(u64, u64, u64)>,
     clock: Option<(u64, Instant)>,
     baseline: Option<(u64, u64, u64)>,
     previous: Option<(u64, u64)>,
@@ -578,6 +625,8 @@ impl ProviderTraffic {
                     point.sequence != sequence.saturating_add(1) || at.saturating_sub(time) > 2_000
                 });
             self.previous = Some((point.sequence, at));
+            self.traffic_totals =
+                Some((history.generation, point.total_upload, point.total_download));
             let totals = (at, point.total_upload, point.total_download);
             let Some((base_at, base_upload, base_download)) = self.baseline else {
                 self.baseline = Some(totals);
@@ -745,6 +794,10 @@ async fn read_home(
                 exit_id,
                 saved_exit,
                 network_offline: status.network_offline,
+                startup_failed: !status.running
+                    && !status.starting
+                    && !status.lifecycle_busy
+                    && status.error_code.as_deref() == Some(code::STARTUP_FAILED),
                 managed: status.running,
                 pending,
                 detection,
@@ -1149,6 +1202,7 @@ mod tests {
             observed_epoch: Some("confirmed-provider".into()),
             connection: ConnectionAction::Unavailable,
             ios_status,
+            startup_failed: false,
         }
     }
 

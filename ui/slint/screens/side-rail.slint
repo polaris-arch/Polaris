@@ -10,18 +10,21 @@ component RailButton inherits Rectangle {
     in property <bool> selected;
     in property <bool> enabled: true;
     in property <bool> brand;
+    in property <bool> tight;
     in property <string> label;
     in property <image> glyph;
     callback activated();
 
-    height: root.brand ? 40px : 35px;
+    height: !root.visible ? 0px : root.brand ? 40px :
+        35px + max(0px, caption.preferred-height + 16px - 35px) * root.expansion;
     border-radius: SharedDesign.r-sm;
     border-width: focus.has-focus ? 2px : 0px;
     border-color: root.ink.flow;
-    background: root.selected ? root.ink.flow.mix(root.ink.material-card, 0.16) :
+    background: root.selected ? root.ink.flow.mix(root.ink.material-card,
+        root.ink.material-card == SharedDesign.dark.material-card ? 0.18 : 0.10) :
         pointer.has-hover ? root.ink.surface-2 : transparent;
     animate background { duration: 110ms; easing: ease-out; }
-    private property <color> foreground: root.selected ? root.ink.flow : root.brand || pointer.has-hover ?
+    private property <color> foreground: root.selected ? root.ink.flow-hi : root.brand || pointer.has-hover ?
         root.ink.fg : root.ink.fg-dim;
     if root.selected: Rectangle {
         x: root.rtl ? root.width + 7px : -10px;
@@ -29,7 +32,15 @@ component RailButton inherits Rectangle {
         border-radius: 2px;
         background: root.ink.flow;
     }
-    Image {
+    if root.brand: Rectangle {
+        x: glyph.x; y: glyph.y;
+        width: glyph.width; height: glyph.height;
+        border-radius: SharedDesign.r-sm;
+        border-width: 1px;
+        border-color: root.ink.line;
+        background: root.ink.surface;
+    }
+    glyph := Image {
         x: root.rtl ? root.width - self.width - self.offset : self.offset;
         property <length> offset: self.inset * root.expansion + (root.width - self.width) / 2 * (1 - root.expansion);
         property <length> inset: root.brand ? 6px : 9px;
@@ -40,11 +51,13 @@ component RailButton inherits Rectangle {
         image-fit: contain;
     }
     caption := Text {
-        visible: root.expansion > 0.35;
-        opacity: clamp((root.expansion - 0.35) / 0.65, 0, 1);
-        property <length> lead: root.brand ? 46px : 36px;
-        x: root.rtl ? 5px : self.lead;
-        width: max(0px, parent.width - self.lead - 5px);
+        visible: root.expansion > 0.5;
+        opacity: clamp(2 * root.expansion - 1, 0, 1);
+        property <length> lead: root.brand ? 46px : root.tight ? 31px : 36px;
+        // Measure against the expanded rail throughout the width animation.
+        // This prevents a long title from reflowing on every animation frame.
+        x: root.rtl ? parent.width - self.lead - self.width : self.lead;
+        width: 128px - self.lead - (root.tight ? 1px : 9px);
         text: root.brand ? "Polaris" : root.label;
         color: root.foreground;
         accessible-role: none;
@@ -52,8 +65,8 @@ component RailButton inherits Rectangle {
         vertical-alignment: center;
         font-family: root.brand ? SharedDesign.display-font : "";
         font-size: root.brand ? 17px : 13px;
-        font-weight: root.selected ? 640 : root.brand ? 600 : 520;
-        overflow: elide;
+        font-weight: root.selected ? 640 : root.brand ? 600 : 500;
+        wrap: root.brand ? no-wrap : word-wrap;
     }
     pointer := TouchArea {
         enabled: root.enabled;
@@ -87,18 +100,19 @@ component RailHeading inherits Rectangle {
     in property <float> expansion;
     in property <Palette> ink;
     in property <bool> rtl;
-    height: 12px + 20px * root.expansion;
-    Text {
+    height: 12px + max(20px, heading.preferred-height + 5px) * root.expansion;
+    heading := Text {
         visible: root.expansion > 0.5;
         opacity: max(0, 2 * root.expansion - 1);
-        x: 9px; y: 9px;
-        width: parent.width - 18px;
-        text: root.label;
-        color: root.ink.fg-faint;
+        x: 9px; y: 12px;
+        width: 110px;
+        text: root.label.to-uppercase();
+        color: root.ink.fg-dim;
         font-size: 10px;
         font-weight: 640;
+        letter-spacing: 1px;
         horizontal-alignment: root.rtl ? right : left;
-        overflow: elide;
+        wrap: word-wrap;
     }
 }
 
@@ -114,6 +128,8 @@ export struct RailLink {
 }
 
 export component SideRail inherits SurfaceCard {
+    in property <bool> mac-sidebar;
+    in property <bool> tight-labels;
     in property <float> expansion: root.collapsed ? 0 : 1;
     in property <Labels> labels;
     in property <bool> rtl;
@@ -158,7 +174,7 @@ export component SideRail inherits SurfaceCard {
             height: parent.content-height;
             padding-left: 10px;
             padding-right: 10px;
-            padding-top: root.full-navigation ? 39px : SharedDesign.sp-2;
+            padding-top: !root.full-navigation ? SharedDesign.sp-2 : root.mac-sidebar ? 39px : 21px;
             padding-bottom: SharedDesign.sp-3;
             spacing: 1px;
             if root.full-navigation: RailButton {
@@ -177,9 +193,9 @@ export component SideRail inherits SurfaceCard {
                     ink: root.ink; rtl: root.rtl; collapsed: root.collapsed;
                     expansion: root.expansion;
                     label: link.title;
+                    tight: root.tight-labels;
                     glyph: link.icon;
                     visible: root.full-navigation || link.page != ApplicationPage.nodes;
-                    height: self.visible ? 35px : 0px;
                     enabled: root.settings-rail || (root.full-navigation ?
                         (!root.node-edit-active && (link.page != ApplicationPage.routing || !root.routing-form-open)) :
                         (root.settings-enabled && link.page == ApplicationPage.home));
@@ -196,6 +212,7 @@ export component SideRail inherits SurfaceCard {
                 ink: root.ink; rtl: root.rtl; collapsed: root.collapsed;
                 expansion: root.expansion;
                 label: root.settings-rail ? root.labels.pref-app : root.labels.settings;
+                tight: root.tight-labels;
                 glyph: !root.settings-rail ? @image-url("../design-system/mobile-glyphs/settings.svg") :
                     root.rtl ? @image-url("../design-system/mobile-glyphs/back-rtl.svg") : @image-url("../design-system/mobile-glyphs/back.svg");
                 enabled: !root.node-edit-active && (root.full-navigation || root.settings-enabled);

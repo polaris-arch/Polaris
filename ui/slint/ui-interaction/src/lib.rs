@@ -1166,6 +1166,7 @@ mod checks {
     #[test]
     fn unreadable_settings_are_not_system_defaults_and_compact_rtl_can_return() {
         let app = set_up(4, 400);
+        app.set_full_navigation(true);
         app.set_settings_enabled(true);
         labeled(&app, "تنظیمات").invoke_accessible_default_action();
         labeled(&app, "زبان: —");
@@ -1177,14 +1178,8 @@ mod checks {
         });
         labeled(&app, "زبان: سیستم");
         labeled(&app, "پوسته: سیستم");
-        assert_eq!(buttons(&app).len(), 2);
-        let home = labeled(&app, "خانه");
-        assert!(
-            home.absolute_position().x < 100.0,
-            "RTL return belongs at left"
-        );
-        home.mock_single_click(PointerEventButton::Left);
-        labeled(&app, "تنظیمات");
+        labeled(&app, "خانه").invoke_accessible_default_action();
+        assert_eq!(app.get_page(), ApplicationPage::Home);
     }
 
     #[test]
@@ -1509,7 +1504,7 @@ mod checks {
             .match_accessible_label("#MadeWithSlint")
             .find_first()
             .is_none());
-        labeled(&app, "Settings").invoke_accessible_default_action();
+        app.invoke_show_settings(true);
         labeled(&app, "About").mock_single_click(PointerEventButton::Left);
         let credit = labeled(&app, "#MadeWithSlint");
         let origin = credit.absolute_position();
@@ -3978,15 +3973,40 @@ mod checks {
             policy_label: "Policy".into(),
             ..Default::default()
         });
-        app.set_routing_app_badges(ModelRc::new(VecModel::from(vec![
-            RoutingAppBadge {
-                id: "mine".into(),
-                removable: true,
-                ..Default::default()
-            },
-            RoutingAppBadge {
-                id: "builtin".into(),
-                policy_editable: true,
+        app.set_application_catalog_groups(ModelRc::new(VecModel::from(vec![
+            ApplicationCatalogGroup {
+                label: "Tools".into(),
+                rows: ModelRc::new(VecModel::from(vec![
+                    ApplicationCatalogRow {
+                        row: PageRow {
+                            id: "mine".into(),
+                            title: "My app".into(),
+                            action: "Edit".into(),
+                            ..Default::default()
+                        },
+                        badge: RoutingAppBadge {
+                            id: "mine".into(),
+                            removable: true,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                    ApplicationCatalogRow {
+                        row: PageRow {
+                            id: "builtin".into(),
+                            title: "Built-in app".into(),
+                            value: "Follow global".into(),
+                            action: "Edit".into(),
+                            ..Default::default()
+                        },
+                        badge: RoutingAppBadge {
+                            id: "builtin".into(),
+                            policy_editable: true,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                ])),
                 ..Default::default()
             },
         ])));
@@ -3994,25 +4014,6 @@ mod checks {
             saved_revision: "8".into(),
             saved_version: "base".into(),
             staged_revision: "3".into(),
-            applications: PageData {
-                status: PageStatus::Ready,
-                rows: ModelRc::new(VecModel::from(vec![
-                    PageRow {
-                        id: "mine".into(),
-                        title: "My app".into(),
-                        action: "Edit".into(),
-                        ..Default::default()
-                    },
-                    PageRow {
-                        id: "builtin".into(),
-                        title: "Built-in app".into(),
-                        value: "Follow global".into(),
-                        action: "Edit".into(),
-                        ..Default::default()
-                    },
-                ])),
-                ..Default::default()
-            },
             ..Default::default()
         });
         let count = Rc::new(Cell::new(0));
@@ -4104,25 +4105,30 @@ mod checks {
             summary: "1 app · Node 1".into(),
             ..Default::default()
         });
-        app.set_routing_app_badges(ModelRc::new(VecModel::from(vec![RoutingAppBadge {
-            id: "app".into(),
-            policy_editable: true,
-            policy_id: "node:feed".into(),
-            policy_group: "auto:subscription:feed".into(),
-            ..Default::default()
-        }])));
-        app.set_routing_pages(RoutingPages {
-            staged_revision: "3".into(),
-            applications: PageData {
-                status: PageStatus::Ready,
-                rows: ModelRc::new(VecModel::from(vec![PageRow {
-                    id: "app".into(),
-                    title: "My app".into(),
-                    value: "Shared name".into(),
+        app.set_application_catalog_groups(ModelRc::new(VecModel::from(vec![
+            ApplicationCatalogGroup {
+                label: "Tools".into(),
+                rows: ModelRc::new(VecModel::from(vec![ApplicationCatalogRow {
+                    row: PageRow {
+                        id: "app".into(),
+                        title: "My app".into(),
+                        value: "Shared name".into(),
+                        ..Default::default()
+                    },
+                    badge: RoutingAppBadge {
+                        id: "app".into(),
+                        policy_editable: true,
+                        policy_id: "node:feed".into(),
+                        policy_group: "auto:subscription:feed".into(),
+                        ..Default::default()
+                    },
                     ..Default::default()
                 }])),
                 ..Default::default()
             },
+        ])));
+        app.set_routing_pages(RoutingPages {
+            staged_revision: "3".into(),
             ..Default::default()
         });
         let saved = Rc::new(Cell::new(false));
@@ -5146,29 +5152,33 @@ mod checks {
             "External resources".into(),
         ])));
         app.set_routing_resource_settings_label("Resource update settings".into());
+        app.set_routing_resource_auto_label("Auto-update".into());
         app.set_subscription_settings(SubscriptionSettingsModel {
             available: true,
             title: "Shared update settings".into(),
+            rule_automatic_enabled: true,
+            rule_interval_selected: 0,
+            rule_interval_values: ModelRc::new(VecModel::from(vec!["48".into()])),
             rule_status: "Automatic update every 48 hours".into(),
             ..Default::default()
         });
-        let builtin = PageRow {
+        let builtin = RoutingResourceRow {
             title: "Bundled sample".into(),
             ..Default::default()
         };
-        let external = PageRow {
+        let external = RoutingResourceRow {
             title: "External sample".into(),
             ..Default::default()
         };
-        let list = |rows| PageData {
-            status: PageStatus::Ready,
-            rows: ModelRc::new(VecModel::from(rows)),
-            ..Default::default()
-        };
+        let list = |rows| ModelRc::new(VecModel::from(rows));
         app.set_routing_pages(RoutingPages {
-            resources: list(vec![builtin.clone(), external.clone()]),
-            resources_builtin: list(vec![builtin]),
-            resources_external: list(vec![external]),
+            resources: RoutingResourcePage {
+                status: PageStatus::Ready,
+                all: list(vec![builtin.clone(), external.clone()]),
+                builtin: list(vec![builtin]),
+                external: list(vec![external]),
+                ..Default::default()
+            },
             ..Default::default()
         });
 
@@ -5192,6 +5202,7 @@ mod checks {
             .match_accessible_label("External sample")
             .find_first()
             .is_none());
+        labeled(&app, "Auto-update").invoke_accessible_default_action();
         labeled(&app, "Automatic update every 48 hours");
         labeled(&app, "Resource update settings").invoke_accessible_default_action();
         assert_eq!(app.get_page(), ApplicationPage::Update);

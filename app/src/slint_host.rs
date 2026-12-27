@@ -173,6 +173,7 @@ pub(crate) fn initialize(
 }
 
 use crate::i18n::Lang;
+use polaris_slint_desktop_surface::{MobileSettingAction, MobileSettingRow};
 use serde_json::Value;
 use std::sync::OnceLock;
 
@@ -203,6 +204,30 @@ pub(crate) fn locale_catalog(lang: Lang) -> &'static Value {
 
 pub(crate) fn words(lang: Lang, section: &str, key: &str) -> &'static str {
     locale_catalog(lang)[section][key].as_str().unwrap_or("")
+}
+
+// The toggle owns first-time setup. When the lock is off, the only
+// independent password action is clearing an existing credential.
+pub(crate) fn privacy_password_row(
+    lang: Lang,
+    lock_enabled: bool,
+    has_password: bool,
+) -> Option<MobileSettingRow> {
+    let (detail, action) = match (lock_enabled, has_password) {
+        (false, false) => return None,
+        (false, true) => ("privacyPasswordClearHint", "privacyPasswordClear"),
+        (true, false) => ("privacyPasswordUnset", "privacyPasswordSetBtn"),
+        (true, true) => ("privacyPasswordSet", "privacyPasswordChange"),
+    };
+    let general = &locale_catalog(lang)["settings"]["general"];
+    let copy = |key: &str| general[key].as_str().unwrap_or_default().into();
+    Some(MobileSettingRow {
+        action: MobileSettingAction::PasswordEdit,
+        title: copy("privacyPassword"),
+        description: copy(detail),
+        control: copy(action),
+        ..Default::default()
+    })
 }
 
 // Only an explicit copy sends data. Mobile paste remains a separate user gesture.
