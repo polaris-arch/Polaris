@@ -1698,7 +1698,7 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
             }
         }
         if root.is-mobile: Rectangle {
-            height: 1px;
+            height: root.border-width;
             background: root.ink.card-surface-edge;
         }
         if root.is-mobile: FlexboxLayout {
@@ -2007,11 +2007,12 @@ export component HomeDataCard inherits SurfaceCard {
     callback activated();
     callback row-requested(string);
     height: card-body.preferred-height;
-    border-width: root.flat ? 0px : 1px;
+    states [ borderless when root.flat: { border-width: 0px; } ]
     accessible-role: groupbox;
     accessible-label: root.title;
     card-body := VerticalLayout {
         padding: SharedDesign.sp-3;
+        padding-top: root.home-card-style == mobile ? self.padding + root.border-width : self.padding;
         padding-left: root.home-card-style == mobile ? SharedDesign.sp-4 : self.padding;
         padding-right: self.padding-left;
         spacing: SharedDesign.sp-2;
@@ -2477,7 +2478,8 @@ export component MobileHomeLane inherits Rectangle {
                     download-total: root.details.mobile-download-total;
                     // Keep the plot at 24vw (5.5–6.5 rem) even in a two-lane
                     // window. Its footprint stays the same before the first sample.
-                    height: 70px + 60px * root.text-scale +
+                    // Reserve the same snapped stroke that separates the totals from the plot.
+                    height: 70px + self.border-width + 60px * root.text-scale +
                         clamp(root.viewport-width * 0.24, 88px * root.text-scale, 104px * root.text-scale);
                 }
                 if card == HomeCard.unlock-detection: MobileHomeNetworkCheck {
