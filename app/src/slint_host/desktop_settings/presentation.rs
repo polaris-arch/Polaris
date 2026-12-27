@@ -8,7 +8,7 @@ use polaris_slint_desktop_surface::{
     ApplicationPage, Dashboard, DesktopGraphicsSettings, DesktopSettingsAction as Action,
     DesktopSettingsModel, DesktopSettingsToggle,
 };
-use slint::{ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use tokio::runtime::Handle;
 
 use super::about_uninstall;
@@ -142,11 +142,44 @@ impl DesktopSettingsView {
             self.request_autostart_read();
         }
         self.project(ui, route);
+        self.project_update_banner(ui);
         self.update.project(
             ui,
             route == Route::Update,
             i18n::runtime_lang(Some(&self.owner)),
         );
+    }
+
+    fn offered_version(&self) -> Option<String> {
+        let (testing, version) = self.owner.updater().startup_update()?;
+        let prefs = read(&self.owner).ok()?;
+        (prefs.check_updates_on_start
+            && testing == (prefs.update_channel == super::UpdateChannel::Prerelease))
+            .then_some(version)
+    }
+
+    fn project_update_banner(&self, ui: &Dashboard) {
+        let old = ui.get_desktop_update_banner();
+        let Some(version) = self.offered_version() else {
+            if !old.version.is_empty() {
+                ui.set_desktop_update_banner(Default::default());
+            }
+            return;
+        };
+        let lang = i18n::runtime_lang(Some(&self.owner));
+        let text = |key| super::locale_text(lang, key);
+        let next = polaris_slint_desktop_surface::DesktopUpdateBanner {
+            title: text("settings.update.bannerTitle")
+                .replace("{{version}}", &version)
+                .into(),
+            version: version.into(),
+            open: text("settings.update.bannerAction").into(),
+            skip: text("settings.update.bannerSkip").into(),
+            dismiss: text("settings.update.bannerDismiss").into(),
+        };
+        if old != next {
+            ui.set_desktop_update_banner(next);
+        }
     }
 
     fn project(&self, ui: &Dashboard, route: Route) {
@@ -230,6 +263,36 @@ impl DesktopSettingsView {
         use Action::*;
         let active = route(ui);
         let (target, operation) = match intent.action {
+            DismissUpdateBanner | SkipUpdateBanner => {
+                let version = intent.text;
+                if self.offered_version().as_deref() != Some(version.as_str()) {
+                    return;
+                }
+                if intent.action == DismissUpdateBanner {
+                    self.owner.updater().dismiss_startup_update(&version);
+                } else if !ui.get_desktop_banner_saving() {
+                    ui.set_desktop_banner_saving(true);
+                    let runtime = self.owner.clone();
+                    let weak = ui.as_weak();
+                    drop(self.executor.spawn_blocking(move || {
+                        let reply = crate::commands::updater::skip_app_update(&runtime, &version);
+                        let _ = weak.upgrade_in_event_loop(move |ui| {
+                            ui.set_desktop_banner_saving(false);
+                            if !reply.success && ui.get_desktop_update_banner().version == version {
+                                let lang = i18n::runtime_lang(Some(&runtime));
+                                ui.set_action_feedback(
+                                    super::locale_text(
+                                        lang,
+                                        "mobileSettings.update.skipFailedPlain",
+                                    )
+                                    .into(),
+                                );
+                            }
+                        });
+                    }));
+                }
+                return;
+            }
             Notifications => (
                 Route::Preferences,
                 Operation::Save(Preference::DesktopNotifications(intent.enabled)),

@@ -548,6 +548,27 @@ fn bundled_core_version_uses_the_same_selected_build_as_http() {
     assert!(!bundled_core_version().is_empty());
 }
 
+#[cfg(desktop)]
+#[test]
+fn startup_banner_is_session_only_and_respects_skips_from_the_popup() {
+    let tmp = TestDir::new("polaris-updater-banner-");
+    let r = rt(tmp.path());
+    assert_eq!(r.startup_update(), None);
+    r.offer_startup_update(false, "v1.2");
+    r.dismiss_startup_update("v1.1");
+    assert_eq!(r.startup_update(), Some((false, "v1.2".to_owned())));
+    r.dismiss_startup_update("v1.2");
+    assert_eq!(r.startup_update(), None);
+    assert_eq!(r.state().skipped_version, None);
+    r.offer_startup_update(false, "v1.2");
+    r.mutate_state(|s| s.skipped_version = Some("1.2".into()))
+        .unwrap();
+    assert_eq!(r.startup_update(), None);
+    r.offer_startup_update(true, "v1.3-beta.1");
+    assert_eq!(r.startup_update(), Some((true, "v1.3-beta.1".to_owned())));
+    assert_eq!(rt(tmp.path()).startup_update(), None);
+}
+
 #[test]
 fn state_file_roundtrip_is_atomic_and_survives_reload() {
     let tmp = TestDir::new("polaris-updater-runtime-test-");

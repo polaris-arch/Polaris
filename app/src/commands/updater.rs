@@ -21,17 +21,17 @@ pub(crate) use uninstall_command::uninstall_desktop;
 // 仅供同 crate 的启动任务复用。
 #[cfg(desktop)]
 pub(crate) use app_update::github_app_updates_supported;
+#[cfg(target_os = "android")]
+pub(crate) use app_update::install_android_update;
 #[cfg(any(desktop, test))]
 pub(crate) use app_update::is_portable_layout;
-#[cfg(any(desktop, target_os = "android"))]
-pub(crate) use app_update::run_app_update_download;
 #[cfg(desktop)]
 pub(crate) use app_update::{dispatch_popup_input, install_desktop_update};
-#[cfg(target_os = "android")]
-pub(crate) use app_update::{install_android_update, skip_app_update};
 pub(crate) use app_update::{
     run_app_update_check, AppUpdateCheckRequest, GITHUB_FETCH_TIMEOUT_MS, MAX_GITHUB_JSON_BYTES,
 };
+#[cfg(any(desktop, target_os = "android"))]
+pub(crate) use app_update::{run_app_update_download, skip_app_update};
 pub(crate) use app_update_policy::app_update_channel_is_prerelease;
 use shared::fetch_releases_json;
 #[cfg(test)]

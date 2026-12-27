@@ -175,6 +175,7 @@ export component WrappingSettingsAction inherits Action {
 // Keep the action group together when a long translation needs a second row.
 export component ActionNotice inherits SurfaceCard {
     in property <string> message;
+    in property <bool> keep-actions-together;
     in property <length> message-preferred-width: 132px * root.text-scale;
     in property <bool> rtl;
     in property <float> text-scale: 1;
@@ -209,6 +210,7 @@ export component ActionNotice inherits SurfaceCard {
         }
         FlexboxLayout {
             flex-direction: root.rtl ? row-reverse : row;
+            flex-wrap: root.keep-actions-together ? no-wrap : wrap;
             cross-axis-alignment: center;
             spacing: 6px;
             horizontal-stretch: 0;

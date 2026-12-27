@@ -5,7 +5,7 @@ import { Notice, SurfaceCard } from "../design-system/surface-card.slint";
 export enum DesktopSettingsAction {
     notifications, keep-tray-warm, remember-window, silent-start, auto-connect, disable-log-file,
     auto-start, retry-auto-start, check-updates-on-start, download-updates, update-channel,
-    releases, issues, license, notice,
+    releases, issues, license, notice, dismiss-update-banner, skip-update-banner,
     install-update, confirm-install, cancel-install, clear-manual-handoff, update-releases, redownload-current, toggle-update-progress,
     copy-core-diagnostics, hardware-acceleration, window-effects, review-graphics-restart,
     confirm-graphics-restart, later-graphics-restart,
@@ -136,6 +136,14 @@ export struct DesktopCoreInfo {
     copy: string,
     copy-enabled: bool,
     copy-feedback: string,
+}
+
+export struct DesktopUpdateBanner {
+    version: string,
+    title: string,
+    open: string,
+    skip: string,
+    dismiss: string,
 }
 
 export struct DesktopUpdateTransfer {

@@ -1802,7 +1802,7 @@ fn store_skipped_version(state: &AppRuntime, version: Option<&str>) -> Result<()
     state.updater().mutate_state(|s| s.skipped_version = stored)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(desktop, target_os = "android"))]
 pub(crate) fn skip_app_update(state: &AppRuntime, version: &str) -> ApiResponse<()> {
     if version.trim().is_empty() {
         return ApiResponse::err("update_skip 需要非空 version");

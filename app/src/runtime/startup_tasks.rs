@@ -461,6 +461,10 @@ pub(crate) async fn run_startup_update<Present, PresentResult, Download, Downloa
             }
         };
     log::info!("发现新版本: {}", invitation.version());
+    #[cfg(desktop)]
+    state
+        .updater()
+        .offer_startup_update(include_prerelease, invitation.version());
     #[cfg(target_os = "android")]
     if let Some(info) = data.get("updateInfo") {
         state

@@ -39,11 +39,11 @@ import { DnsProtectionCard, DnsProtectionModel, NetworkListAction, NetworkSettin
 export { DnsProtectionModel, DnsTakeoverDetails, NetworkListAction, NetworkListEntry, NetworkSettingField, NetworkSettingGroup, NetworkSettingKind, NetworkSettingRow, NetworkSettingsModel, NetworkSettingsSection } from "network-settings.slint";
 import { CoexReport, CoexReportAction, CoexReportModel } from "coex-report.slint";
 export { CoexReportAction, CoexReportModel, CoexReportSection, CoexReportTable } from "coex-report.slint";
-import { DesktopDisplaySettings, DesktopSettingsAction, DesktopSettingsModel, DesktopUpdateSettings, DesktopUpdateTransfer, DesktopSettingRule, SwitchSetting } from "desktop-settings.slint";
+import { DesktopDisplaySettings, DesktopSettingsAction, DesktopSettingsModel, DesktopUpdateBanner, DesktopUpdateSettings, DesktopUpdateTransfer, DesktopSettingRule, SwitchSetting } from "desktop-settings.slint";
 import { IosUpdateModel, IosUpdateSettings } from "ios-update.slint";
 import { DesktopWindowFrame, DesktopWindowAction, DesktopWindowLabels } from "desktop-window-frame.slint";
 export { DesktopWindowAction, DesktopWindowLabels } from "desktop-window-frame.slint";
-export { DesktopCoreInfo, DesktopGraphicsSettings, DesktopHelperSettings, DesktopSettingsAction, DesktopSettingsModel, DesktopSettingsToggle, DesktopUninstallModel, DesktopUninstallStep, DesktopUpdateTransfer } from "desktop-settings.slint";
+export { DesktopCoreInfo, DesktopGraphicsSettings, DesktopHelperSettings, DesktopSettingsAction, DesktopSettingsModel, DesktopSettingsToggle, DesktopUninstallModel, DesktopUninstallStep, DesktopUpdateBanner, DesktopUpdateTransfer } from "desktop-settings.slint";
 export { IosUpdateModel } from "ios-update.slint";
 import { AboutSettings, AboutLink, AboutLinkRow, AboutMobileCopy } from "about.slint";
 export { AboutLink, AboutLinkRow, AboutMobileCopy } from "about.slint";
@@ -676,6 +676,8 @@ export component Dashboard inherits Window {
     private property <length> desktop-preferences-height;
     private property <length> desktop-update-height: 290px;
     in property <DesktopUpdateTransfer> desktop-update-transfer;
+    in property <DesktopUpdateBanner> desktop-update-banner;
+    in property <bool> desktop-banner-saving;
     callback desktop-settings-requested(DesktopSettingsAction, bool, string);
     callback open-helper-settings();
     open-helper-settings => {
@@ -2270,6 +2272,44 @@ export component Dashboard inherits Window {
         padding-bottom: (root.viewport.mobile ? SharedDesign.sp-3 : root.rail-margin) + (root.pending-height > 0px ?
             root.height - root.pending-top : root.viewport.inset-bottom);
         spacing: SharedDesign.sp-3;
+        // A layout child, below the frame and outside the page scroller.
+        if !root.viewport.mobile && root.desktop-update-banner.version != "": ActionNotice {
+            message: root.desktop-update-banner.title;
+            keep-actions-together: true;
+            ink: root.ink;
+            rtl: root.rtl;
+            text-scale: root.viewport.text-scale;
+            NoticeAction {
+                label: root.desktop-update-banner.open;
+                ink: root.ink;
+                label-weight: 620;
+                label-color: #301603;
+                background: self.pointer-down ? #f8761b : self.pointer-over ? #ff9a4d : #fc8931;
+                border-color: self.has-keyboard-focus ? root.ink.flow : transparent;
+                text-scale: root.viewport.text-scale;
+                activated => {
+                    if root.navigate-main(ApplicationPage.update) {
+                        root.desktop-settings-requested(DesktopSettingsAction.dismiss-update-banner,
+                            false, root.desktop-update-banner.version);
+                    }
+                }
+            }
+            NoticeAction {
+                label: root.desktop-update-banner.skip;
+                enabled: !root.desktop-banner-saving;
+                ink: root.ink;
+                text-scale: root.viewport.text-scale;
+                activated => { root.desktop-settings-requested(DesktopSettingsAction.skip-update-banner,
+                    false, root.desktop-update-banner.version); }
+            }
+            NoticeAction {
+                label: "×";
+                accessible-label: root.desktop-update-banner.dismiss;
+                ink: root.ink;
+                activated => { root.desktop-settings-requested(DesktopSettingsAction.dismiss-update-banner,
+                    false, root.desktop-update-banner.version); }
+            }
+        }
         if !root.external-navigation && !root.desktop-rail: HorizontalLayout {
             alignment: root.rtl ? end : start;
             height: 34px;

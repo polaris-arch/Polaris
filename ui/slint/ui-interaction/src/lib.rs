@@ -59,6 +59,47 @@ mod checks {
     }
 
     #[test]
+    fn desktop_update_banner_clears_window_controls_and_routes_the_offered_version() {
+        let app = set_up(1, 980);
+        app.set_desktop_window_frame_enabled(true);
+        app.set_desktop_settings_enabled(true);
+        app.set_desktop_update_banner(DesktopUpdateBanner {
+            version: "v1.2".into(),
+            title: "New version v1.2".into(),
+            open: "View update".into(),
+            skip: "Skip version".into(),
+            dismiss: "Dismiss offer".into(),
+        });
+        let sent = Rc::new(Cell::new(None));
+        let watch = sent.clone();
+        app.on_desktop_settings_requested(move |action, _, version| {
+            watch.set(Some((action, version.to_string())));
+        });
+        let open = labeled(&app, "View update");
+        assert!(open.absolute_position().y >= 33.);
+        assert_eq!(
+            open.absolute_position().y,
+            labeled(&app, "Dismiss offer").absolute_position().y
+        );
+        labeled(&app, "Skip version").invoke_accessible_default_action();
+        assert_eq!(
+            sent.take(),
+            Some((DesktopSettingsAction::SkipUpdateBanner, "v1.2".into()))
+        );
+        labeled(&app, "Dismiss offer").invoke_accessible_default_action();
+        assert_eq!(
+            sent.take(),
+            Some((DesktopSettingsAction::DismissUpdateBanner, "v1.2".into()))
+        );
+        open.invoke_accessible_default_action();
+        assert_eq!(app.get_page(), ApplicationPage::Update);
+        assert_eq!(
+            sent.take(),
+            Some((DesktopSettingsAction::DismissUpdateBanner, "v1.2".into()))
+        );
+    }
+
+    #[test]
     fn mobile_connections_overview_exposes_the_shared_top_count() {
         let app = set_up(1, 390);
         app.set_viewport(ApplicationViewport {

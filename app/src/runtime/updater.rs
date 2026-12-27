@@ -188,6 +188,9 @@ pub struct UpdaterRuntime {
     /// mini 更新弹窗会话（None = 弹窗未开）。
     #[cfg(any(desktop, test))]
     popup: Mutex<Option<RuntimePopupSession>>,
+    // Closing the mini window must not lose the startup offer. Dismissal is session-only.
+    #[cfg(desktop)]
+    startup_banner: Mutex<Option<(bool, String)>>,
     /// 本次进程发出的**最后一帧** App 更新进度（`update:progress` 的原样载荷）。
     ///
     /// 设置页的更新卡状态全在组件本地 state 里，初值 idle。窗口销毁重建 / 切页 / 轻量模式回收之后
@@ -237,6 +240,8 @@ impl UpdaterRuntime {
             core_version_probe: CoreVersionProbe::default(),
             #[cfg(any(desktop, test))]
             popup: Mutex::new(None),
+            #[cfg(desktop)]
+            startup_banner: Mutex::default(),
             #[cfg(any(desktop, target_os = "android", test))]
             progress: Arc::new(ProgressFeed::default()),
             #[cfg(target_os = "android")]
@@ -394,6 +399,28 @@ impl UpdaterRuntime {
             return None;
         }
         session.view().as_ref().map(project)
+    }
+
+    #[cfg(desktop)]
+    pub(crate) fn offer_startup_update(&self, prerelease: bool, version: &str) {
+        if let Ok(mut slot) = self.startup_banner.lock() {
+            *slot = Some((prerelease, version.to_owned()));
+        }
+    }
+
+    #[cfg(desktop)]
+    pub(crate) fn startup_update(&self) -> Option<(bool, String)> {
+        let (channel, version) = self.startup_banner.lock().ok()?.clone()?;
+        let skipped = self.state.lock().ok()?.skipped_version.as_deref()
+            == Some(polaris_updater::github::strip_v(&version));
+        (!skipped).then_some((channel, version))
+    }
+
+    #[cfg(desktop)]
+    pub(crate) fn dismiss_startup_update(&self, version: &str) {
+        if let Ok(mut slot) = self.startup_banner.lock() {
+            slot.take_if(|(_, offered)| offered == version);
+        }
     }
 
     /// Only the active invitation can contribute release notes to the selected channel.
