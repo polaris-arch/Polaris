@@ -41,6 +41,16 @@ mod checks {
             .unwrap_or_else(|| panic!("missing {label}"))
     }
 
+    // On compact screens the last tab can start outside the viewport with wider fonts.
+    fn scroll_row_right(app: &Dashboard, first: &ElementHandle) {
+        let start = first.absolute_position();
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(start.x + 8., start.y + first.size().height / 2.),
+            delta_x: -(app.window().size().width as f32),
+            delta_y: 0.,
+        });
+    }
+
     fn node_tools(app: &Dashboard) -> ElementHandle {
         ElementQuery::from_root(app)
             .match_predicate(|e| e.accessible_id().as_deref() == Some("polaris.nodes.actions"))
@@ -1734,6 +1744,7 @@ mod checks {
         });
         labeled(&app, "زبان: سیستم");
         labeled(&app, "پوسته: سیستم");
+        scroll_row_right(&app, &labeled(&app, "تنظیمات"));
         labeled(&app, "خانه").invoke_accessible_default_action();
         assert_eq!(app.get_page(), ApplicationPage::Home);
     }
@@ -6396,12 +6407,9 @@ mod checks {
             ..Default::default()
         });
 
-        assert_eq!(
-            labeled(&app, "All resource sources")
-                .accessible_description()
-                .as_deref(),
-            Some("2")
-        );
+        let all = labeled(&app, "All resource sources");
+        assert_eq!(all.accessible_description().as_deref(), Some("2"));
+        scroll_row_right(&app, &all);
         let external = labeled(&app, "External resources");
         assert_eq!(external.accessible_description().as_deref(), Some("1"));
         external.invoke_accessible_default_action();
