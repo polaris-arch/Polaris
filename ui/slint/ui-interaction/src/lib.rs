@@ -3113,6 +3113,8 @@ mod checks {
         assert!(!exists("Loading topology"));
 
         publish("assets", StudyPhase::Stopped);
+        labeled(&app, "Search topology").set_accessible_value("music");
+        assert_eq!(app.get_home_flow_query().as_str(), "music");
         assert!(exists("Proxy stopped"));
         assert!(!exists("Loading topology"));
 
