@@ -2337,12 +2337,13 @@ export component MobileHomeLane inherits Rectangle {
         interactive: self.content-height > self.height;
         lane := VerticalLayout {
             width: parent.width;
-            padding-top: SharedDesign.sp-3 + root.top-underlay;
+            padding-top: floor((SharedDesign.sp-3 + root.top-underlay) / 1phx) * 1phx;
             padding-bottom: SharedDesign.sp-3 + root.dock-underlay;
             padding-left: root.left-gutter;
             padding-right: root.right-gutter;
             alignment: start;
-            spacing: 10px;
+            // Use the same physical strokes as the two adjacent cards.
+            spacing: SharedDesign.sp-2 + 2 * max(1, floor(1px / 1phx)) * 1phx;
             if root.show-network-notice: ActionNotice {
                 ink: root.ink;
                 rtl: root.rtl;
