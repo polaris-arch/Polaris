@@ -3795,7 +3795,14 @@ mod checks {
         assert_eq!(display_at.x, network_at.x);
         assert!(display_at.y < network_at.y);
         assert_eq!(display.size().width, network.size().width);
-        assert!(display.size().width > 100.0);
+        // The split row fills the card up to its border, including the label gutters.
+        let catalogue = ElementQuery::from_root(&app)
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::Groupbox)
+            .match_accessible_label("Settings")
+            .find_first()
+            .unwrap();
+        assert_eq!(display_at.x, catalogue.absolute_position().x + 1.0);
+        assert_eq!(display.size().width, catalogue.size().width - 2.0);
         assert!(display_at.x + display.size().width < app.window().size().width as f32 / 2.0);
         display.mock_single_click(PointerEventButton::Left);
         assert!(app.get_show_display_settings());

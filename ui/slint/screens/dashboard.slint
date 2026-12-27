@@ -125,7 +125,10 @@ component MobileSettingsCatalogue inherits Flickable {
     in property <bool> rtl;
     in property <bool> enabled;
     in property <SettingsPane> current;
-    in property <length> row-gap;
+    in property <bool> split;
+    private property <length> row-gap: root.split ? 0px : 2px;
+    // In split view the row owns the gutters. Only its contents are inset.
+    private property <length> row-inset: root.split ? 10px : 0px;
     in property <float> text-scale;
     in property <int> scroll-reset;
     in property <length> start-clearance;
@@ -143,8 +146,12 @@ component MobileSettingsCatalogue inherits Flickable {
         home-card-style: mobile;
         height: list.preferred-height;
         list := VerticalLayout {
-            padding: 11px;
+            padding: 10px + card.border-width;
+            padding-left: self.padding - root.row-inset;
+            padding-right: self.padding-left;
             if root.update.available-title != "": FlexboxLayout {
+                padding-left: root.row-inset;
+                padding-right: root.row-inset;
                 alignment: stretch;
                 flex-direction: root.rtl ? row-reverse : row;
                 cross-axis-alignment: center;
@@ -174,20 +181,22 @@ component MobileSettingsCatalogue inherits Flickable {
             }
             for link[index] in root.items: VerticalLayout {
                 padding-top: index > 0 && link.pane != SettingsPane.helper ? root.row-gap : 0px;
-                if link.group != "": Text {
-                    text: link.group;
-                    color: root.ink.fg-dim;
-                    font-size: 12px * root.text-scale;
-                    font-weight: 600;
-                    letter-spacing: 0.24px * root.text-scale;
-                    horizontal-alignment: root.rtl ? right : left;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    height: max(22px * root.text-scale, self.preferred-height + 6px);
-                }
                 if link.group != "": VerticalLayout {
+                    padding-left: root.row-inset;
+                    padding-right: root.row-inset;
                     padding-bottom: root.row-gap;
-                    Rectangle { height: 1px; background: root.ink.desktop-card-edge; }
+                    Text {
+                        text: link.group;
+                        color: root.ink.fg-dim;
+                        font-size: 12px * root.text-scale;
+                        font-weight: 600;
+                        letter-spacing: 0.24px * root.text-scale;
+                        horizontal-alignment: root.rtl ? right : left;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        height: max(22px * root.text-scale, self.preferred-height + 6px);
+                    }
+                    Rectangle { height: card.border-width; background: root.ink.hair.with-alpha(0.42); }
                 }
                 if link.pane != SettingsPane.helper: Action {
                     label: link.title;
@@ -203,8 +212,8 @@ component MobileSettingsCatalogue inherits Flickable {
                     height: max(48px, item-title.preferred-height + 12px);
                     item-title := Text {
                         text: parent.label;
-                        x: root.rtl ? arrow.width + SharedDesign.sp-2 : 0px;
-                        width: max(0px, parent.width - arrow.width - SharedDesign.sp-2);
+                        x: root.row-inset + (root.rtl ? arrow.width + SharedDesign.sp-2 : 0px);
+                        width: max(0px, parent.width - 2 * root.row-inset - arrow.width - SharedDesign.sp-2);
                         horizontal-alignment: root.rtl ? right : left;
                         vertical-alignment: center;
                         wrap: word-wrap;
@@ -213,13 +222,14 @@ component MobileSettingsCatalogue inherits Flickable {
                         color: !parent.enabled ? root.ink.fg-faint : parent.primary ? root.ink.flow : root.ink.fg;
                         accessible-role: none;
                     }
-                    arrow := Image {
-                        x: root.rtl ? 0px : parent.width - self.width;
-                        width: 20px;
+                    arrow := Path {
+                        x: root.rtl ? root.row-inset : parent.width - self.width - root.row-inset;
+                        width: 18px;
                         height: self.width;
-                        source: root.rtl ? @image-url("../design-system/mobile-glyphs/back.svg") :
-                            @image-url("../design-system/mobile-glyphs/back-rtl.svg");
-                        colorize: root.ink.fg-dim;
+                        viewbox-width: 24; viewbox-height: 24;
+                        commands: root.rtl ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7";
+                        stroke: root.ink.fg-dim;
+                        stroke-width: 1.8px;
                         accessible-role: none;
                     }
                     activated => { root.selected(link.pane); }
@@ -2386,7 +2396,7 @@ export component Dashboard inherits Window {
                     update: root.android-update;
                     dismiss-update => { root.android-update-requested(AndroidUpdateAction.dismiss, false); }
                     current: root.selected-setting;
-                    row-gap: root.mobile-settings-split ? 0px : 2px;
+                    split: root.mobile-settings-split;
                     enabled: root.mobile-settings-index && !root.mobile-system-settings-editor.active &&
                         (!root.backup-settings-open || (!root.backup-data.preview && !root.backup-data.busy)) &&
                         root.android-update.confirmation == "";

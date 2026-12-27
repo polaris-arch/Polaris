@@ -301,8 +301,9 @@ component AndroidCredentialForm inherits VerticalLayout {
 
 component MobileSettingRule inherits VerticalLayout {
     in property <Palette> ink;
+    in property <length> stroke;
     padding-top: 2px;
-    Rectangle { height: 1px; background: root.ink.hair; }
+    Rectangle { height: root.stroke; background: root.ink.hair; }
 }
 
 export component MobileSettingsPane inherits SurfaceCard {
@@ -349,11 +350,11 @@ export component MobileSettingsPane inherits SurfaceCard {
         x: 0px;
         y: 0px;
         width: parent.width;
-        padding-left: root.desktop-layout ? 18px : Popovers.mobile ? 11px : SharedDesign.sp-3;
+        padding-left: root.desktop-layout ? 18px : Popovers.mobile ? 10px + root.border-width : SharedDesign.sp-3;
         padding-right: self.padding-left;
         padding-top: root.desktop-layout ? SharedDesign.sp-3 : root.title == "" ? 4px :
             Popovers.mobile ? 10px : self.padding-left;
-        padding-bottom: root.desktop-layout ? SharedDesign.sp-2 + root.border-width : Popovers.mobile ? 11px : 4px;
+        padding-bottom: root.desktop-layout ? SharedDesign.sp-2 + root.border-width : Popovers.mobile ? self.padding-left : 4px;
         if root.desktop-layout: DesktopSettingsHeading {
             padding-bottom: 4px;
             label: root.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
@@ -379,7 +380,7 @@ export component MobileSettingsPane inherits SurfaceCard {
                 && root.startup-update.enabled && root.startup-update.general-preferences: VerticalLayout {
                 for preference in root.startup-update.preferences: VerticalLayout {
                     if preference.action == AndroidUpdateAction.auto-check: VerticalLayout {
-                        if root.rows.length > 0: MobileSettingRule { ink: root.ink; }
+                        if root.rows.length > 0: MobileSettingRule { ink: root.ink; stroke: root.border-width; }
                         PreferenceRow {
                             data: { title: preference.label, description: preference.detail, switch: true,
                                 checked: preference.checked, enabled: !root.startup-update.preferences-busy };
@@ -399,7 +400,9 @@ export component MobileSettingsPane inherits SurfaceCard {
             for item[index] in root.rows: VerticalLayout {
                 if root.show-row(item.action, phase): VerticalLayout {
                     if root.has-divider(item.action, index) && !Popovers.mobile: DesktopSettingRule { ink: root.ink; }
-                    if root.has-divider(item.action, index) && Popovers.mobile: MobileSettingRule { ink: root.ink; }
+                    if root.has-divider(item.action, index) && Popovers.mobile: MobileSettingRule {
+                        ink: root.ink; stroke: root.border-width;
+                    }
                     PreferenceRow {
                         data: item;
                         ink: root.ink;
