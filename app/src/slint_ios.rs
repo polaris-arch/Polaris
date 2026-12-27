@@ -188,6 +188,7 @@ struct Viewport {
     top_fade_height: f32,
     scroll_bottom: f32,
     safe_bottom: f32,
+    rail_side: i8,
     compact_dock: bool,
     blur: bool,
     folded: bool,
@@ -269,8 +270,15 @@ extern "C" fn polaris_ios_surface_frame(id: u64, epoch: u64) -> u8 {
 }
 
 #[no_mangle]
-extern "C" fn polaris_ios_surface_touch(id: u64, epoch: u64, phase: u8, x: f32, y: f32) -> bool {
-    with_surface(id, |surface| surface.touch(epoch, phase, x, y)).unwrap_or(false)
+extern "C" fn polaris_ios_surface_touch(
+    id: u64,
+    epoch: u64,
+    phase: u8,
+    x: f32,
+    y: f32,
+    sample_age: f64,
+) -> bool {
+    with_surface(id, |surface| surface.touch(epoch, phase, x, y, sample_age)).unwrap_or(false)
 }
 
 #[repr(C)]

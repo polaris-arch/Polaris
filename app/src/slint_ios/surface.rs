@@ -5,10 +5,12 @@ use super::{
     ImeSnapshot, UIKitRect,
 };
 use i_slint_core::{
-    input::{InternalKeyEvent, KeyEventType},
+    animations::Instant,
+    input::{InternalKeyEvent, KeyEventType, TouchPhase},
     items::InputType,
+    lengths::LogicalPoint,
     renderer::DrawOutcome,
-    window::{InputMethodProperties, InputMethodRequest, WindowAdapterInternal},
+    window::{InputMethodProperties, InputMethodRequest, WindowAdapterInternal, WindowInner},
     InternalToken,
 };
 use i_slint_renderer_skia::{SkiaRenderer, SkiaSharedContext};
@@ -20,7 +22,7 @@ use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, UiKitWindowHandle, WindowHandle,
 };
 use slint::platform::{
-    Clipboard, EventLoopProxy, Key, Platform, PlatformError, PointerEventButton, Renderer,
+    Clipboard, EventLoopProxy, InternalEvent, Key, Platform, PlatformError, Renderer,
     WindowAdapter, WindowEvent, WindowEventDispatchResult,
 };
 use slint::{
@@ -247,6 +249,8 @@ impl Surface {
         let dashboard = dashboard?;
         dashboard.set_external_navigation(true);
         dashboard.set_routing_editor_covers_tabs(true);
+        // Include the chip's one-point border in the iOS text inset.
+        dashboard.set_mobile_priority_inset(9.0);
         dashboard.set_language(i32::from(super::polaris_ios_language()));
         dashboard.set_privacy_covered(true);
         let binding = bind(&dashboard).map_err(PlatformError::from)?;
@@ -361,6 +365,8 @@ impl Surface {
                 });
             }
             self.dashboard.set_system_bottom_inset(viewport.safe_bottom);
+            self.dashboard
+                .set_native_rail_side(viewport.rail_side.into());
             self.dashboard.set_viewport(viewport.application());
             let card = viewport.network_card;
             self.dashboard.set_network_card_pane(ChromeBox {
@@ -768,7 +774,7 @@ impl Surface {
         }))
     }
 
-    pub(super) fn touch(&self, epoch: u64, phase: u8, x: f32, y: f32) -> bool {
+    pub(super) fn touch(&self, epoch: u64, phase: u8, x: f32, y: f32, sample_age: f64) -> bool {
         if !self.can_input(epoch) || !x.is_finite() || !y.is_finite() {
             return false;
         }
@@ -786,23 +792,31 @@ impl Surface {
             }
             return false;
         }
-        let position = LogicalPosition::new(x, y);
-        let event = match phase {
-            0 => WindowEvent::PointerPressed {
-                position,
-                button: PointerEventButton::Left,
-            },
-            1 => WindowEvent::PointerMoved { position },
-            2 => WindowEvent::PointerReleased {
-                position,
-                button: PointerEventButton::Left,
-            },
-            3 => WindowEvent::PointerExited,
+        let window = &self.adapter.window;
+        let phase = match phase {
+            0 => TouchPhase::Started,
+            1 => TouchPhase::Moved,
+            2 => TouchPhase::Ended,
+            // Slint 1.19 synthesizes a release for a cancelled single touch,
+            // which could click the pressed control. Exit cancels its grab.
+            3 => {
+                return window
+                    .dispatch_event_with_result(WindowEvent::PointerExited)
+                    .is_ok()
+            }
             _ => return false,
         };
-        self.adapter
-            .window
-            .dispatch_event_with_result(event)
+        let now = Instant::now(WindowInner::from_pub(window).context());
+        let age = std::time::Duration::try_from_secs_f64(sample_age).unwrap_or_default();
+        window
+            .dispatch_event_with_result(WindowEvent::internal(InternalEvent::Touch {
+                // TouchView owns one primary contact. Ended also clears hover.
+                id: 0,
+                phase,
+                position: LogicalPoint::new(x, y),
+                event_time: Some(now - age),
+                history: Default::default(),
+            }))
             .is_ok()
     }
 

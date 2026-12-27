@@ -34,6 +34,7 @@ typedef struct {
     float top_fade_height;
     float scroll_bottom;
     float safe_bottom;
+    int8_t rail_side; // Physical edge after layout direction: -1 left, 0 absent, 1 right.
     bool compact_dock;
     bool blur;
     bool folded;
@@ -78,7 +79,7 @@ void polaris_ios_surface_destroy(uint64_t attachment);
 bool polaris_ios_surface_mount(uint64_t attachment, uint64_t epoch, PolarisSlintViewport viewport);
 void polaris_ios_surface_retire(uint64_t attachment, uint64_t epoch);
 uint8_t polaris_ios_surface_frame(uint64_t attachment, uint64_t epoch);
-bool polaris_ios_surface_touch(uint64_t attachment, uint64_t epoch, uint8_t phase, float x, float y);
+bool polaris_ios_surface_touch(uint64_t attachment, uint64_t epoch, uint8_t phase, float x, float y, double sampleAge);
 bool polaris_ios_surface_hardware_key(uint64_t attachment, uint64_t epoch, uint8_t key);
 typedef struct {
     uint64_t id;
@@ -134,7 +135,7 @@ bool polaris_ios_privacy_locked(void);
 bool polaris_ios_privacy_protected(void);
 bool polaris_ios_optional_alerts_enabled(void);
 void polaris_ios_post_optional_alert(const char *_Nonnull title, const char *_Nonnull body, bool requiresUnlocked);
-uint64_t polaris_ios_memory_footprint(void);
+uint64_t polaris_ios_memory_footprint(uint64_t *_Nonnull peak);
 void polaris_ios_privacy_read(uint64_t attachment, uintptr_t context,
                               void (*_Nonnull receiver)(uintptr_t, uint8_t, uint8_t, uint64_t));
 void polaris_ios_privacy_touch(uint64_t attachment);

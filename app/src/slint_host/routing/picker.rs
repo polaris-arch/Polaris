@@ -58,6 +58,8 @@ pub(super) fn publish_copy(ui: &Dashboard, owner: &AppRuntime) {
     ui.set_routing_resource_download_label(words(lang, "resources", "download").into());
     ui.set_routing_resource_url_label(words(lang, "resources", "urlDownload").into());
     ui.set_routing_resource_reset_all_label(words(lang, "resources", "resetBuiltin").into());
+    ui.set_routing_resource_reset_confirm(words(lang, "resources", "resetBuiltinConfirm").into());
+    ui.set_routing_resource_reset_impact(words(lang, "resources", "resetBuiltinImpact").into());
     ui.set_routing_resource_auto_label(words(lang, "resources", "autoUpdateOnLabel").into());
     ui.set_routing_resource_manual_label(words(lang, "resources", "autoUpdateOffLabel").into());
     let columns = &super::super::locale_catalog(lang)["resources"]["col"];

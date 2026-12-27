@@ -1,7 +1,7 @@
 import { MobileInfo } from "editor-dialog.slint";
 import { Action, ActionNotice, NoticeAction, SavedSwitch } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
-import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
+import { HomeCardStyle, PageTabCard, SurfaceCard } from "../design-system/surface-card.slint";
 
 export struct RegionRoutingModel {
     available: bool,
@@ -89,6 +89,7 @@ export component RoutingPriorityFlow inherits SurfaceCard {
     in property <[string]> steps;
     in property <string> description;
     in property <bool> dns-priority;
+    in property <length> mobile-label-inset: 9px;
     in property <bool> rtl;
     in property <float> text-scale: 1;
     private property <bool> compact: root.home-card-style == HomeCardStyle.mobile;
@@ -132,7 +133,7 @@ export component RoutingPriorityFlow inherits SurfaceCard {
                 border-color: root.ink.flow.with-alpha(root.step-edge[self.shade]);
                 background: index == 0 ? root.ink.flow-weak : root.ink.flow.with-alpha(self.tint);
                 caption := Text {
-                    x: root.mobile-route ? 8px : root.compact ? 9px : 11px;
+                    x: root.compact ? root.mobile-label-inset : 11px;
                     width: max(1px, parent.width - 2 * self.x);
                     text: item;
                     wrap: word-wrap;
@@ -155,6 +156,7 @@ export component RoutingPriorityFlow inherits SurfaceCard {
 
 export component RegionRoutingCard inherits SurfaceCard {
     in property <RegionRoutingModel> model;
+    in property <length> mobile-priority-inset: 8px;
     in property <bool> blur-sheet;
     in property <bool> busy;
     in property <bool> rtl;
@@ -204,6 +206,7 @@ export component RegionRoutingCard inherits SurfaceCard {
         if root.model.priority.length > 0: RoutingPriorityFlow {
             steps: root.model.priority;
             description: root.model.priority-description;
+            mobile-label-inset: root.mobile-priority-inset;
             ink: root.ink;
             home-card-style: root.home-card-style;
             rtl: root.rtl;
@@ -234,14 +237,14 @@ export component RegionRoutingCard inherits SurfaceCard {
             flex-direction: root.stacked ? column : root.rtl ? row-reverse : row;
             cross-axis-alignment: root.stacked ? stretch : root.desktop ? center : end;
             spacing: root.stacked ? 15px : SharedDesign.sp-3;
-            SurfaceCard {
+            PageTabCard {
                 preferred-width: choices.preferred-width;
                 min-width: 0px;
                 cross-axis-self-alignment: !root.stacked ? auto : root.rtl ? end : start;
                 height: choices.preferred-height;
                 border-radius: SharedDesign.r-sm;
                 home-card-style: root.desktop ? standard : mobile;
-                border-color: root.desktop ? root.ink.card-surface-edge : root.ink.action-edge;
+                enclosed: true;
                 ink: root.ink;
                 accessible-role: groupbox;
                 accessible-label: root.model.location-label;
@@ -257,6 +260,8 @@ export component RegionRoutingCard inherits SurfaceCard {
                         ink: root.ink; enabled: !root.busy; primary: self.id == root.model.region;
                         as-tab: root.home-card-style == mobile;
                         compact-tab-marker: self.as-tab;
+                        marker-color: label-text.color;
+                        flat-marker-base: self.as-tab;
                         custom-caption: true;
                         elide: true; text-scale: root.text-scale;
                         border-width: self.has-keyboard-focus ? 1px : 0px;
@@ -357,8 +362,8 @@ component ModeSettingsButton inherits Action {
     width: 26px;
     height: self.width;
     Image {
-        source: @image-url("../design-system/mobile-glyphs/general.svg");
-        width: 15px; height: self.width;
+        source: @image-url("../design-system/mobile-glyphs/target.svg");
+        width: 14px; height: 15px;
         colorize: root.ink.fg-dim;
     }
     Tooltip { Text { text: root.hint; } }

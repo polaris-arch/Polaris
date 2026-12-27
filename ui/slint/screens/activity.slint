@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { ComboBox, SearchField } from "../design-system/controls.slint";
 import { Action, DesktopDockAction, ActionNotice, ApplicationLabels, NoticeAction, PageStatus, PageTab, PageTabs } from "application-pages.slint";
-import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
+import { HomeCardStyle, PageTabCard, SurfaceCard } from "../design-system/surface-card.slint";
 import { ChromeBox, MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { MobileInfo } from "editor-dialog.slint";
@@ -103,10 +103,6 @@ struct ActivityLabels {
 }
 
 export global ActivityLocales {
-    public pure function tab-ink(ink: Palette) -> Palette {
-        return { fg: ink.fg-dim, flow: ink.flow-hi, surface-2: ink.surface-2 };
-    }
-
     in property <[ActivityLabels]> labels: [
         { active: "活动", ended: "已结束", search: "搜索连接", close-search: "关闭搜索", actions: "操作", pause: "暂停", resume: "恢复",
           paused-note: "已暂停：连接明细已退订，列表不再更新。" },
@@ -294,7 +290,7 @@ component ConnectionActivitySort inherits HorizontalLayout {
     }
 }
 
-export component MobileActivityTabs inherits SurfaceCard {
+export component MobileActivityTabs inherits PageTabCard {
     in property <ConnectionActivityScope> scope;
     in property <bool> logs;
     in property <string> overview-label;
@@ -311,7 +307,7 @@ export component MobileActivityTabs inherits SurfaceCard {
     height: max(44px, 33px * root.text-scale) + 3px;
 
     tabs := PageTabs {
-        x: SharedDesign.sp-2;
+        x: SharedDesign.sp-2 + parent.border-width;
         y: 2px;
         height: parent.height - 3px;
         width: max(0px, parent.width - 2 * self.x);
@@ -335,7 +331,7 @@ export component MobileActivityTabs inherits SurfaceCard {
                 label: self.log-tab ? root.logs-label : self.target == ConnectionActivityScope.top ? root.overview-label :
                     self.target == ConnectionActivityScope.active ? root.copy.active : root.copy.ended;
                 primary: self.log-tab ? root.logs : !root.logs && root.scope == self.target;
-                ink: ActivityLocales.tab-ink(root.ink);
+                ink: SharedDesign.tab-ink(root.ink);
                 compact-tab-marker: true;
                 text-scale: root.text-scale;
                 horizontal-label-padding: 10px;
@@ -1456,7 +1452,7 @@ component RankingLimit inherits Rectangle {
             min-width: root.desktop-layout ? 34px * root.text-scale : 44px;
             height: root.desktop-layout ? 32px * root.text-scale : 44px * root.text-scale;
             horizontal-label-padding: root.desktop-layout ? 8px : 12px;
-            ink: root.mobile ? ActivityLocales.tab-ink(root.ink) : root.ink;
+            ink: root.mobile ? SharedDesign.tab-ink(root.ink) : root.ink;
             text-scale: root.text-scale;
             activated => { root.limit-requested(self.limit); }
             if root.desktop-layout: Text {

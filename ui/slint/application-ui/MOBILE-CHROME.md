@@ -7,9 +7,11 @@ reading order. It does not override a physical dock position chosen by the syste
 
 The shell keeps scrolling content, the stationary dock, pending actions and
 floating controls separate. The selection plate follows the active tap box.
-Glyph size follows the smallest measured box. Ordinary portrait iPhones share
-the compact Android row. The five tabs and independent action button sit side
-by side. UIKit hides its own bar while this row is mounted and still tracks the
+Tab icons use the smallest measured tab. The action icon uses 36% of the
+button diameter after a 2 px inset on each side, bounded to 17–22 logical
+pixels. Ordinary portrait iPhones share the compact Android row. The five
+tabs and independent action button sit side by side. UIKit hides its own
+bar while this row is mounted and still tracks the
 selected destination. Duo and wider native layouts keep their UIKit controls.
 In both iOS layouts a routing editor keeps the current tab until it closes.
 

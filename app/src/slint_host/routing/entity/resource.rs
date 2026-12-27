@@ -16,20 +16,11 @@ pub(super) fn draft(config: &Value, id: &str, lang: Lang) -> Result<Draft, &'sta
     let labels = &locale_catalog(lang)["resources"];
     if let Some(tag) = id.strip_prefix("builtin:") {
         let title = text(&labels["resetBuiltinConfirm"]);
-        let title = if tag == "all" {
-            title.to_owned()
-        } else {
-            let builtin = find_builtin(tag).ok_or(CONFLICT)?;
-            format!("{title} · {}", builtin.tag)
-        };
+        let builtin = find_builtin(tag).ok_or(CONFLICT)?;
         return Ok(Draft {
-            title,
+            title: format!("{title} · {}", builtin.tag),
             fields: Vec::new(),
-            delete_notice: if tag == "all" {
-                String::new()
-            } else {
-                reference_details(config, id, lang)
-            },
+            delete_notice: reference_details(config, id, lang),
             delete_allowed: false,
         });
     }
@@ -121,6 +112,38 @@ pub(in crate::slint_host::routing) fn reference_label(
     &reference.label
 }
 
+pub(in crate::slint_host::routing) async fn reset(
+    owner: &AppRuntime,
+    identity: &RoutingEntityIdentity,
+    tag: &str,
+) -> Result<bool, &'static str> {
+    matching_snapshot(owner, identity)?;
+    let tags = if tag == "all" {
+        None
+    } else {
+        find_builtin(tag).ok_or(CONFLICT)?;
+        Some([tag.to_owned()])
+    };
+    let receipt = Box::pin(reset_builtin_rule_resources(
+        owner.config(),
+        &owner.proxy,
+        tag,
+        tags.as_ref().map(|tags| tags.as_slice()),
+    ))
+    .await
+    .map_err(repair_error)?;
+    let expected = tags.map_or_else(
+        || {
+            builtin_geo_rulesets()
+                .into_iter()
+                .map(|builtin| builtin.tag)
+                .collect()
+        },
+        |tags| tags.to_vec(),
+    );
+    read_repair(owner, &receipt, &expected, tag == "all")
+}
+
 pub(super) async fn save(
     owner: &AppRuntime,
     identity: RoutingEntityIdentity,
@@ -129,33 +152,6 @@ pub(super) async fn save(
 ) -> RuleWriteResult {
     let config = matching_snapshot(owner, &identity)?;
     let config_owner = owner.config();
-    if let Some(tag) = identity.id.strip_prefix("builtin:") {
-        let tags = if tag == "all" {
-            None
-        } else {
-            find_builtin(tag).ok_or(CONFLICT)?;
-            Some([tag.to_owned()])
-        };
-        let receipt = Box::pin(reset_builtin_rule_resources(
-            config_owner,
-            &owner.proxy,
-            tag,
-            tags.as_ref().map(|tags| tags.as_slice()),
-        ))
-        .await
-        .map_err(repair_error)?;
-        let expected = tags.map_or_else(
-            || {
-                builtin_geo_rulesets()
-                    .into_iter()
-                    .map(|builtin| builtin.tag)
-                    .collect()
-            },
-            |tags| tags.to_vec(),
-        );
-        read_repair(owner, &receipt, &expected, tag == "all")?;
-        return Ok(None);
-    }
     let fields = FieldValues(values);
     let catalog = fields.get("catalog");
     let source = fields.get("url").trim();
@@ -356,6 +352,23 @@ fn matching_snapshot(
 mod repair_tests {
     use super::repair_acknowledged;
     use serde_json::json;
+
+    #[test]
+    fn reset_all_is_inline_and_only_announces_verified_live_changes() {
+        use crate::slint_host::routing::repair_notice::feedback;
+        for lang in crate::i18n::SUPPORTED {
+            assert!(super::draft(&json!({}), "builtin:all", lang).is_err());
+            for key in ["resetBuiltinConfirm", "resetBuiltinImpact"] {
+                assert!(!super::words(lang, "resources", key).is_empty());
+            }
+            let done = feedback(lang, Ok(true));
+            assert!(!done.is_empty());
+            assert!(feedback(lang, Ok(false)).is_empty());
+            let unconfirmed = feedback(lang, Err("RULE_RESOURCE_REPAIR_UNCONFIRMED"));
+            assert!(!unconfirmed.is_empty());
+            assert_ne!(unconfirmed, done);
+        }
+    }
 
     #[test]
     fn reset_acknowledges_every_requested_resource_and_the_current_core() {

@@ -13,6 +13,10 @@ export component Action inherits Rectangle {
     in property <bool> repeat-activation: true;
     in property <bool> focus-on-pointer: !root.as-tab;
     in property <bool> compact-tab-marker;
+    in property <length> marker-left: Popovers.mobile ? 10px : 11px;
+    in property <length> marker-right: root.marker-left;
+    in property <color> marker-color: root.ink.flow;
+    in property <bool> flat-marker-base;
     in property <bool> custom-caption;
     in property <bool> enabled: true;
     in property <bool> elide;
@@ -40,13 +44,16 @@ export component Action inherits Rectangle {
         root.filled ? root.ink.flow : root.primary ? root.ink.flow-weak :
         pointer.has-hover ? root.ink.action-hover : root.disclosure ? transparent : root.ink.material-card;
     if root.as-tab && root.primary: Rectangle {
-        width: root.compact-tab-marker ? max(0px, parent.width - 22px) :
+        width: root.compact-tab-marker ? max(0px, parent.width - root.marker-left - root.marker-right) :
             min(parent.width * 0.8, caption.preferred-width + 22px);
-        x: (parent.width - self.width) / 2;
+        x: root.compact-tab-marker ? root.marker-left : (parent.width - self.width) / 2;
         y: parent.height - self.height - (root.compact-tab-marker ? 3px : 1px);
         height: 2px;
-        border-radius: 1px;
-        background: root.ink.flow;
+        border-top-left-radius: root.flat-marker-base ? self.height : self.height / 2;
+        border-top-right-radius: self.border-top-left-radius;
+        border-bottom-left-radius: root.flat-marker-base ? 0px : self.height / 2;
+        border-bottom-right-radius: self.border-bottom-left-radius;
+        background: root.marker-color;
     }
     if root.disclosure: Image {
         private property <length> inset: root.disclosure-vertical ? 0px : 8px;
@@ -282,6 +289,9 @@ export component CountedPageTab inherits PageTab {
     in property <length> caption-limit: content.preferred-width;
     compact-tab-marker: root.mobile;
     custom-caption: root.mobile;
+    marker-left: root.mobile ? content.padding-left : 11px;
+    marker-right: root.mobile ? content.padding-right : 11px;
+    marker-color: root.mobile ? content.color : root.ink.flow;
     min-width: root.mobile ? max(44px, min(root.caption-limit, content.preferred-width)) : root.label-preferred-width;
     preferred-width: root.min-width;
     accessible-description: root.detail;
@@ -1670,6 +1680,7 @@ export struct ApplicationCopy {
     search: string,
     loading: string,
     unknown: string,
+    activity-unavailable: string,
     node-empty: string,
     select-node: string,
     confirm-node: string,
@@ -1709,6 +1720,7 @@ export global ApplicationLabels {
             search: "搜索",
             loading: "加载中…",
             unknown: "未知",
+            activity-unavailable: "暂时无法读取",
             node-empty: "没有匹配的节点",
             select-node: "设为出口",
             confirm-node: "再点一次确认切换",
@@ -1745,6 +1757,7 @@ export global ApplicationLabels {
             search: "Search",
             loading: "Loading…",
             unknown: "Unknown",
+            activity-unavailable: "Data temporarily unavailable",
             node-empty: "No matching nodes",
             select-node: "Set as Exit",
             confirm-node: "Click Again to Confirm",
@@ -1781,6 +1794,7 @@ export global ApplicationLabels {
             search: "搜尋",
             loading: "載入中…",
             unknown: "未知",
+            activity-unavailable: "暫時無法讀取",
             node-empty: "沒有符合的節點",
             select-node: "設為出口",
             confirm-node: "再點一次確認切換",
@@ -1817,6 +1831,7 @@ export global ApplicationLabels {
             search: "Поиск",
             loading: "Загрузка…",
             unknown: "Неизвестно",
+            activity-unavailable: "Данные временно недоступны",
             node-empty: "Серверы не найдены",
             select-node: "Сделать выходом",
             confirm-node: "Нажмите ещё раз для подтверждения",
@@ -1853,6 +1868,7 @@ export global ApplicationLabels {
             search: "جستجو",
             loading: "در حال بارگذاری…",
             unknown: "نامشخص",
+            activity-unavailable: "فعلاً امکان خواندن داده‌ها نیست",
             node-empty: "سروری یافت نشد",
             select-node: "تنظیم به عنوان خروجی",
             confirm-node: "برای تأیید دوباره کلیک کنید",
@@ -1997,6 +2013,7 @@ export component MobileActionPanel inherits FocusScope {
     in property <string> close-label;
     in property <bool> keyboard-dismiss;
     callback dismiss();
+    callback background-pressed();
     focus-on-tab-navigation: false;
     private property <float> opening: 0;
     animate opening { duration: 150ms; easing: ease-out; }
@@ -2022,7 +2039,10 @@ export component MobileActionPanel inherits FocusScope {
     private property <bool> side: root.anchor.y < root.navigation.compact.dock.y;
     private property <bool> on-left: root.anchor.x + root.anchor.w / 2 < root.area.x + root.area.w / 2;
     in property <length> gap: SharedDesign.sp-2;
-    TouchArea { clicked => { root.dismiss(); } }
+    TouchArea {
+        pointer-event(event) => { if event.kind == PointerEventKind.down { root.background-pressed(); } }
+        clicked => { root.dismiss(); }
+    }
     // While the panel owns accessibility, expose the launcher at its real hit box.
     // Native sheets already provide their own close button in the header.
     if !root.native-sheet && root.anchor.w > 0px && root.anchor.h > 0px: TouchArea {
@@ -2061,11 +2081,20 @@ export component MobileActionPanel inherits FocusScope {
                 drop-shadow-color: transparent;
             }
         ]
-        TouchArea { }
         Flickable {
+            // Fill the system card, but keep the controls inside the usable pane.
+            x: root.native-sheet ? root.area.x : 0px;
+            y: root.native-sheet ? root.area.y : 0px;
+            width: root.native-sheet ? root.area.w : parent.width;
+            height: root.native-sheet ? root.area.h : parent.height;
             content-width: self.width;
             content-height: body.preferred-height;
             interactive: self.height < self.content-height;
+            TouchArea {
+                width: body.width;
+                height: body.height;
+                pointer-event(event) => { if event.kind == PointerEventKind.down { root.background-pressed(); } }
+            }
             body := VerticalLayout {
                 width: parent.width;
                 height: self.preferred-height;

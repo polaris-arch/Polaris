@@ -590,9 +590,6 @@ impl NodeEditor {
                                 }
                             };
                             self.clear(ui);
-                            if let Some(scope) = added_scope {
-                                ui.invoke_node_scope_requested(scope.into());
-                            }
                             let mut message = match receipt.status {
                                 ManualServerEditStatus::NativeCleanupUnknown => {
                                     words(lang, "home", "pendingNativeCleanupUnknown").to_owned()
@@ -648,7 +645,11 @@ impl NodeEditor {
                                 }
                                 message.push_str(label(lang, staged::discard_error(error)));
                             }
-                            ui.set_action_feedback(message.into());
+                            if let Some(scope) = added_scope {
+                                super::nodes::reveal_added_scope(ui, scope.into(), Some(message));
+                            } else {
+                                ui.set_action_feedback(message.into());
+                            }
                             return;
                         }
                     }
@@ -1512,6 +1513,7 @@ impl NodeEditor {
                     model.instructions = tr("import.landHint");
                     model.show_paste = true;
                     model.paste_label = tr("import.pasteLabel");
+                    model.paste_placeholder = tr("import.textPlaceholder");
                     model.import_format_hint = self.import_format.hint(lang, cfg!(desktop)).into();
                     add(Action::Preview, "import.parse", true);
                     if self.import_format == ImportFormat::SubscriptionLink
@@ -1614,6 +1616,57 @@ impl NodeEditor {
         model.controls = ModelRc::new(VecModel::from(controls));
         ui.set_node_editor_model(model);
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[tokio::test]
+async fn import_reveals_the_group_after_releasing_the_editor() {
+    use std::{cell::RefCell, rc::Rc, time::Duration};
+
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = Dashboard::new().unwrap();
+    ui.set_page(ApplicationPage::Nodes);
+    let dir = crate::test_support::TestDir::new("node-import-");
+    let owner = Owner::new(AppRuntime::new(dir.to_path_buf()).unwrap());
+    owner.config().load_full().unwrap();
+    let editor = Rc::new(RefCell::new(NodeEditor::default()));
+    let target = editor.clone();
+    let scope = Rc::new(RefCell::new(String::new()));
+    let selected = scope.clone();
+    ui.on_node_scope_requested(move |id| {
+        assert!(target.borrow().page.is_none());
+        selected.replace(id.to_string());
+    });
+
+    let lang = i18n::runtime_lang(Some(&owner));
+    let Ok(parsed) = preview(&owner, lang, "socks5://127.0.0.1:1080#local".into()).await else {
+        panic!("local node did not parse");
+    };
+    let receipt = server::edit_manual_server(
+        &owner,
+        owner.config().saved_revision(),
+        ManualServerEdit::Import(parsed.rows.clone()),
+        None,
+    )
+    .await
+    .unwrap();
+    let (tx, rx) = oneshot::channel();
+    assert!(tx
+        .send(Ok(Completion::Write(receipt, Action::CommitImport, None)))
+        .is_ok());
+    {
+        let mut editor = editor.borrow_mut();
+        editor.page = Some(Screen::Preview(parsed));
+        editor.request = Some(rx);
+        editor.render(&ui, lang);
+        assert!(ui.get_node_editor_model().open);
+        editor.refresh(&ui, &owner, &Handle::current(), true);
+        assert!(!ui.get_node_editor_model().open);
+        assert!(scope.borrow().is_empty());
+    }
+    i_slint_backend_testing::mock_elapsed_time(Duration::ZERO);
+    assert_eq!(scope.borrow().as_str(), "manual");
+    assert!(!ui.get_action_feedback().is_empty());
 }
 
 #[cfg(all(test, target_os = "linux"))]

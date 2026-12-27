@@ -400,6 +400,102 @@ mod checks {
     }
 
     #[test]
+    fn mobile_node_import_leaves_keyboard_closed_and_keeps_submit_outside_the_scroll() {
+        use slint::{ModelRc, VecModel};
+        let app = set_up(1, 400);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 2.176,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_sheet_hosted(true);
+        let control = |action, label: &str| NodeEditorButton {
+            action,
+            label: label.into(),
+            ..Default::default()
+        };
+        let mut model = NodeEditorModel {
+            open: true,
+            show_paste: true,
+            keep_import_draft: true,
+            heading: "Import".into(),
+            instructions: "Import to saved nodes".into(),
+            paste_label: "Paste links".into(),
+            close_label: "Cancel".into(),
+            controls: ModelRc::new(VecModel::from(vec![
+                control(NodeEditorAction::Preview, "Parse"),
+                control(NodeEditorAction::ReadFile, "File"),
+            ])),
+            ..Default::default()
+        };
+        let sent = Rc::new(Cell::new(None));
+        let observed = sent.clone();
+        app.on_node_editor_requested(move |action, _, text| observed.set(Some((action, text))));
+        app.set_node_editor_model(model.clone());
+        let key = || {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: "a".into() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: "a".into() });
+        };
+        key();
+        assert!(app.get_node_import_draft().is_empty());
+        let input = ElementQuery::from_root(&app)
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::TextInput)
+            .match_accessible_label("Paste links")
+            .find_first()
+            .unwrap();
+        input.mock_single_click(PointerEventButton::Left);
+        key();
+        assert_eq!(app.get_node_import_draft(), "a");
+        let preferred = app.get_node_sheet_height();
+        app.window().set_size(PhysicalSize::new(400, 378));
+        let file = labeled(&app, "File");
+        let parse = labeled(&app, "Parse");
+        assert!(file.absolute_position().y + file.size().height <= parse.absolute_position().y);
+        assert_eq!(app.get_node_sheet_height(), preferred);
+        // The status strip can overlap the native sheet after folding with the keyboard open.
+        let mut viewport = app.get_viewport();
+        viewport.inset_end = 60.;
+        app.set_viewport(viewport);
+        assert!(parse.absolute_position().x + parse.size().width <= 340.);
+        assert!(file.absolute_position().x + file.size().width <= 340.);
+        parse.mock_single_click(PointerEventButton::Left);
+        assert_eq!(sent.take(), Some((NodeEditorAction::Preview, "a".into())));
+
+        // A two-line validation message replaces the hint instead of pushing it under the header.
+        model.notice = "Paste links\nor a subscription".into();
+        app.set_node_editor_model(model.clone());
+        let notice = labeled(&app, "Paste links\nor a subscription");
+        assert!(notice.absolute_position().y + notice.size().height <= input.absolute_position().y);
+        let named = ElementQuery::from_root(&app)
+            .match_accessible_label("Paste links")
+            .find_all();
+        assert_eq!(named.len(), 1);
+        assert_eq!(input.accessible_label().as_deref(), Some("Paste links"));
+        model.notice = "".into();
+        model.show_paste = false;
+        model.summary = ModelRc::new(VecModel::from(vec!["Node".into(); 20]));
+        model.controls = ModelRc::new(VecModel::from(vec![
+            control(NodeEditorAction::ImportNodes, "Edit"),
+            control(NodeEditorAction::CommitImport, "Import 20"),
+        ]));
+        app.set_node_editor_model(model);
+        let commit = labeled(&app, "Import 20");
+        assert!(commit.absolute_position().y + commit.size().height <= 378.);
+        app.window().dispatch_event(WindowEvent::KeyPressRepeated {
+            text: Key::Return.into(),
+        });
+        assert_eq!(sent.take(), None);
+        commit.mock_single_click(PointerEventButton::Left);
+        assert_eq!(
+            sent.take(),
+            Some((NodeEditorAction::CommitImport, "".into()))
+        );
+    }
+
+    #[test]
     fn subscription_editor_initial_focus_and_escape_preserve_the_active_draft() {
         let app = set_up(2, 1060);
         app.set_page(ApplicationPage::Nodes);
@@ -1231,6 +1327,70 @@ mod checks {
     }
 
     #[test]
+    fn large_mobile_node_keeps_both_actions_in_the_visible_pane() {
+        let app = set_up(1, 669);
+        app.set_external_navigation(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            force_single_column: true,
+            text_scale: 2.176,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_measure_enabled(true);
+        app.set_node_more_label("More".into());
+        app.set_node_rows(slint::ModelRc::new(slint::VecModel::from(vec![
+            NodeRowView {
+                id: "first".into(),
+                name: "简体繁體混排 Polaris-Duo-0123456789-ABCDEFGHIJKLMN".into(),
+                protocol: "socks".into(),
+                status: "未測".into(),
+                ..Default::default()
+            },
+        ])));
+        app.set_node_measurable_ids(slint::ModelRc::new(slint::VecModel::from(vec![
+            "first".into()
+        ])));
+
+        for width in [669, 464] {
+            app.window().set_size(PhysicalSize::new(width, 300));
+            let badge = labeled(&app, "socks");
+            let test = labeled(&app, "Test");
+            let more = labeled(&app, "More");
+            for button in [&test, &more] {
+                assert!(button.size().height >= 44.);
+                assert!(button.absolute_position().y + button.size().height <= 300.);
+                assert!(
+                    button.absolute_position().x
+                        >= badge.absolute_position().x + badge.size().width
+                );
+            }
+            assert!(test.absolute_position().x + test.size().width <= more.absolute_position().x);
+        }
+        app.set_node_measurable_ids(Default::default());
+        app.set_node_rows(slint::ModelRc::new(slint::VecModel::from(vec![
+            NodeRowView {
+                id: "invalid".into(),
+                name: "Invalid".into(),
+                protocol: "socks".into(),
+                invalid_label: "Invalid node config, skipped at startup".into(),
+                invalid_reason: "Invalid configuration".into(),
+                ..Default::default()
+            },
+        ])));
+        let warning = labeled(&app, "Invalid configuration");
+        let protocol = labeled(&app, "socks");
+        assert!(
+            warning.absolute_position().x + warning.size().width <= protocol.absolute_position().x
+        );
+        assert!(
+            protocol.absolute_position().y + protocol.size().height
+                <= warning.absolute_position().y + warning.size().height
+        );
+    }
+
+    #[test]
     fn large_node_row_text_keeps_status_and_actions_reachable_in_a_narrow_pane() {
         let app = set_up(1, 320);
         app.window().set_size(PhysicalSize::new(320, 720));
@@ -1266,7 +1426,15 @@ mod checks {
         app.set_node_measurable_ids(slint::ModelRc::new(slint::VecModel::from(vec![
             slint::SharedString::from("candidate"),
         ])));
+        let measured = Rc::new(Cell::new(0));
+        let seen = measured.clone();
+        app.on_node_measure_requested(move |id| {
+            assert_eq!(id, "candidate");
+            seen.set(seen.get() + 1);
+        });
         let original_height = labeled(&app, name).size().height;
+        labeled(&app, "Test").mock_single_click(PointerEventButton::Left);
+        assert_eq!(measured.get(), 1);
 
         app.set_viewport(viewport(2.));
         let name = labeled(&app, name);
@@ -1297,6 +1465,8 @@ mod checks {
             assert_eq!(id, "candidate");
             sent.set(sent.get() + 1);
         });
+        measure.mock_single_click(PointerEventButton::Left);
+        assert_eq!(measured.get(), 2);
         select.mock_single_click(PointerEventButton::Left);
         assert_eq!(requests.get(), 0);
         labeled(&app, "Click Again to Confirm").mock_single_click(PointerEventButton::Left);
@@ -1660,6 +1830,7 @@ mod checks {
     fn desktop_sidebar_reaches_each_rule_section_and_retains_the_selection_when_collapsed() {
         let app = set_up(1, 1060);
         app.set_full_navigation(true);
+        app.set_desktop_window_frame_enabled(true);
         let collapsed = Rc::new(Cell::new(None));
         let readback = collapsed.clone();
         app.on_sidebar_toggled(move |value| readback.set(Some(value)));
@@ -1813,6 +1984,34 @@ mod checks {
         assert_eq!(app.get_selected_setting(), SettingsPane::Dns);
         button("Back to App").invoke_accessible_default_action();
         assert_eq!(app.get_page(), ApplicationPage::Home);
+    }
+
+    #[test]
+    fn desktop_window_drag_reaches_the_space_above_the_sidebar_and_main_pane() {
+        let app = set_up(1, 1060);
+        app.set_full_navigation(true);
+        app.set_desktop_window_frame_enabled(true);
+        let drags = Rc::new(Cell::new(0));
+        let seen = drags.clone();
+        app.on_desktop_window_action(move |action, _, _| {
+            assert_eq!(action, DesktopWindowAction::Drag);
+            seen.set(seen.get() + 1);
+        });
+        for x in [400., 42.] {
+            let count = drags.get();
+            let button = PointerEventButton::Left;
+            let mut position = LogicalPosition::new(x, 14.);
+            app.window()
+                .dispatch_event(WindowEvent::PointerPressed { position, button });
+            for dx in [8., 15.] {
+                position.x = x + dx;
+                app.window()
+                    .dispatch_event(WindowEvent::PointerMoved { position });
+            }
+            app.window()
+                .dispatch_event(WindowEvent::PointerReleased { position, button });
+            assert_eq!(drags.get(), count + 1, "drag at x={x}");
+        }
     }
 
     #[test]
@@ -3061,6 +3260,71 @@ mod checks {
     }
 
     #[test]
+    fn mobile_node_menu_uses_window_gutters_inside_the_safe_pane() {
+        let app = set_up(1, 412);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_editor_model(NodeEditorModel {
+            open: true,
+            controls: slint::ModelRc::new(slint::VecModel::from(vec![NodeEditorButton {
+                action: NodeEditorAction::Create,
+                label: "Create node".into(),
+                ..Default::default()
+            }])),
+            ..Default::default()
+        });
+        for (width, left, gutter) in [(412, 0., 16.), (720, 0., 20.), (852, 24., 24.)] {
+            app.window().set_size(PhysicalSize::new(width, 850));
+            app.set_viewport(ApplicationViewport {
+                mobile: true,
+                inset_start: left,
+                text_scale: 1.,
+                ..Default::default()
+            });
+            let row = labeled(&app, "Create node");
+            let pane = width as f32 - left;
+            let sheet = pane.min(640.);
+            assert_eq!(
+                row.absolute_position().x,
+                left + (pane - sheet) / 2. + gutter
+            );
+            assert_eq!(row.size().width, sheet - 2. * gutter);
+        }
+    }
+
+    #[test]
+    fn uikit_rail_reclaims_only_the_adjacent_node_gutter() {
+        let app = set_up(1, 382);
+        app.set_external_navigation(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            mobile_column_cap: 1,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_select_enabled(true);
+        app.set_node_selection_context("fixture".into());
+        app.set_node_rows(slint::ModelRc::new(slint::VecModel::from(vec![
+            NodeRowView {
+                id: "first".into(),
+                name: "First".into(),
+                ..Default::default()
+            },
+        ])));
+        let edges = |side| {
+            app.set_native_rail_side(side);
+            let row = labeled(&app, "First · Set as Exit");
+            let left = row.absolute_position().x;
+            (left, left + row.size().width)
+        };
+        let (left, right) = edges(0);
+        assert_eq!(edges(-1), (left - 8., right));
+        assert_eq!(edges(1), (left, right + 8.));
+        assert_eq!(edges(0), (left, right));
+    }
+
+    #[test]
     fn android_portrait_split_changes_node_columns_and_the_narrow_settings_gutter() {
         let app = set_up(1, 700);
         app.set_external_navigation(true);
@@ -3260,6 +3524,12 @@ mod checks {
         labeled(&app, "Locate current node").mock_single_click(PointerEventButton::Left);
         assert_eq!(located.get(), 1);
         assert_eq!(count("Add node"), 0);
+        assert!(app.invoke_toggle_page_tools(true));
+        app.set_node_sheet_hosted(true);
+        let mut viewport = app.get_viewport();
+        viewport.inset_start = 60.;
+        app.set_viewport(viewport);
+        assert!(labeled(&app, "Add node").absolute_position().x >= 60.);
     }
 
     #[test]
@@ -5819,6 +6089,183 @@ mod checks {
             *events.borrow(),
             [(RoutingPickerAction::OpenSets, "rule:3".to_owned())]
         );
+    }
+
+    fn resource_menu(mobile: bool) -> Dashboard {
+        let app = set_up(1, if mobile { 402 } else { 980 });
+        if mobile {
+            app.set_viewport(ApplicationViewport {
+                mobile: true,
+                ..Default::default()
+            });
+            let mut nav = mobile_bottom_navigation(431.);
+            nav.bounds.y = 0.;
+            nav.bounds.h = 504.;
+            app.set_mobile_navigation(nav);
+        }
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Resources);
+        app.set_routing_entity_editor_enabled(true);
+        app.set_routing_resource_editor_enabled(true);
+        app.set_routing_entity_add_labels(slint::ModelRc::from([
+            "".into(),
+            "".into(),
+            "Add".into(),
+        ]));
+        app.set_routing_library_label("Library".into());
+        app.set_routing_resource_download_label("Download".into());
+        app.set_routing_resource_url_label("Download from URL".into());
+        app.set_routing_update_all_label("Update all".into());
+        app.set_routing_reset_builtins_label("Reset".into());
+        app.set_routing_resource_reset_all_label("Reset built-ins".into());
+        app.set_routing_resource_reset_confirm("Reset built-in resources?".into());
+        app.set_routing_resource_reset_impact("Restores bundled versions".into());
+        app.set_routing_pages(RoutingPages {
+            saved_revision: "123".into(),
+            saved_version: "version".into(),
+            ..Default::default()
+        });
+        // Process the page/section change that dismisses any previous menu.
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        app
+    }
+
+    #[test]
+    fn desktop_resource_menu_pairs_actions_and_times_out_reset_in_place() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        let app = resource_menu(false);
+        let writes = Rc::new(Cell::new(0));
+        let count = writes.clone();
+        app.on_save_routing_entity(move |draft| {
+            assert_eq!(draft.id, "builtin:all");
+            count.set(count.get() + 1);
+        });
+        labeled(&app, "Expand quick actions").invoke_accessible_default_action();
+        let [library, download, update, reset] = [
+            "Library",
+            "Download from URL",
+            "Update all",
+            "Reset built-ins",
+        ]
+        .map(|name| labeled(&app, name).absolute_position());
+        assert!(library.x < download.x && library.y == download.y);
+        assert!(update.x < reset.x && update.y == reset.y && update.y > library.y);
+        let update_all = labeled(&app, "Update all");
+        let mut pages = app.get_routing_pages();
+        pages.resources.status = PageStatus::Ready;
+        app.set_routing_pages(pages.clone());
+        assert_eq!(update_all.accessible_enabled(), Some(false));
+        pages.resources.all = slint::ModelRc::from([RoutingResourceRow::default()]);
+        for status in [
+            PageStatus::Loading,
+            PageStatus::Unavailable,
+            PageStatus::Ready,
+        ] {
+            pages.resources.status = status;
+            app.set_routing_pages(pages.clone());
+            assert_eq!(
+                update_all.accessible_enabled(),
+                Some(status == PageStatus::Ready)
+            );
+        }
+        let arm = |step: &str| {
+            labeled(&app, "Reset built-ins").invoke_accessible_default_action();
+            mock_elapsed_time(0);
+            assert!(app.get_quick_actions_open(), "{step}");
+            assert!(!app.get_routing_entity_draft().open);
+            assert_eq!(writes.get(), 0);
+        };
+        arm("first activation");
+        mock_elapsed_time(2599);
+        let confirm = labeled(&app, "Reset built-in resources?");
+        assert_eq!(confirm.absolute_position().x, reset.x);
+        assert_eq!(
+            confirm.accessible_description().as_deref(),
+            Some("Restores bundled versions")
+        );
+        mock_elapsed_time(2);
+        arm("after timeout");
+        let confirm = labeled(&app, "Reset built-in resources?");
+        let pos = confirm.absolute_position();
+        let left = update_all.absolute_position().x + update_all.size().width;
+        assert!(left < pos.x);
+        let position =
+            LogicalPosition::new((pos.x + left) / 2., pos.y + confirm.size().height / 2.);
+        let button = PointerEventButton::Left;
+        app.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        app.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        mock_elapsed_time(0);
+        arm("after clicking the gap");
+        app.window().dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Escape.into(),
+        });
+        app.window().dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Escape.into(),
+        });
+        mock_elapsed_time(0);
+        assert!(!app.get_quick_actions_open());
+        labeled(&app, "Expand quick actions").invoke_accessible_default_action();
+        arm("after reopening");
+        pages.saved_revision = "124".into();
+        app.set_routing_pages(pages);
+        mock_elapsed_time(0);
+        arm("after a new publication");
+        labeled(&app, "Reset built-in resources?").invoke_accessible_default_action();
+        assert_eq!(writes.get(), 1);
+        assert!(!app.get_quick_actions_open());
+    }
+
+    #[test]
+    fn mobile_reset_clears_on_navigation_and_submits_the_current_page_once() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        let app = resource_menu(true);
+        let writes = Rc::new(Cell::new(0));
+        let count = writes.clone();
+        app.on_save_routing_entity(move |draft| {
+            assert_eq!(draft.kind, RoutingEntityKind::Resource);
+            assert_eq!(draft.id, "builtin:all");
+            assert!(!draft.open);
+            assert_eq!(draft.saved_revision, "123");
+            assert_eq!(draft.saved_version, "version");
+            count.set(count.get() + 1);
+        });
+        labeled(&app, "Expand quick actions").invoke_accessible_default_action();
+        mock_elapsed_time(200);
+        labeled(&app, "Reset built-ins").mock_single_click(PointerEventButton::Left);
+        assert!(app.get_quick_actions_open(), "first tap closed the menu");
+        assert!(labeled(&app, "Reset built-in resources?").size().height >= 44.);
+        app.set_routing_section(RoutingSection::Traffic);
+        mock_elapsed_time(0);
+        app.set_routing_section(RoutingSection::Resources);
+        mock_elapsed_time(0);
+        labeled(&app, "Expand quick actions").invoke_accessible_default_action();
+        mock_elapsed_time(200);
+        let reset = labeled(&app, "Reset built-ins");
+        reset.mock_single_click(PointerEventButton::Left);
+        assert_eq!(writes.get(), 0);
+        assert!(!app.get_routing_entity_draft().open);
+        labeled(&app, "Reset built-in resources?").mock_single_click(PointerEventButton::Left);
+        assert_eq!(writes.get(), 1);
+        assert!(!app.get_quick_actions_open());
+
+        // When the keyboard takes the dock, the same action is available inline.
+        app.set_mobile_navigation(MobileNavigation::default());
+        app.set_routing_resource_source_labels(slint::ModelRc::from([
+            "All".into(),
+            "Built-in".into(),
+            "External".into(),
+        ]));
+        mock_elapsed_time(0);
+        labeled(&app, "Reset built-ins").invoke_accessible_default_action();
+        labeled(&app, "Reset built-in resources?");
+        labeled(&app, "All").invoke_accessible_default_action();
+        mock_elapsed_time(0);
+        labeled(&app, "Reset built-ins").invoke_accessible_default_action();
+        assert_eq!(writes.get(), 1);
+        labeled(&app, "Reset built-in resources?").invoke_accessible_default_action();
+        assert_eq!(writes.get(), 2);
     }
 
     #[test]

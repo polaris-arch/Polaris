@@ -210,11 +210,6 @@ pub(crate) async fn save_entity(owner: &AppRuntime, edit: RoutingEntityEdit) -> 
         return super::region::save(owner, edit).await;
     }
     let identity = edit.identity;
-    if identity.kind == RoutingEntityKind::Resource {
-        return resource::save(owner, identity, &edit.fields, &|_| {})
-            .await
-            .map(WriteReceipt::Runtime);
-    }
     let fields = FieldValues(&edit.fields);
     if matches!(
         identity.kind,

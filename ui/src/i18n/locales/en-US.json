@@ -2779,6 +2779,7 @@
     "repairBuiltinSystemVpnActive": "Repair can’t be verified while the VPN is connected. Disconnect the VPN and try again",
     "resetBuiltin": "Reset Built-in Resources",
     "resetBuiltinConfirm": "Reset built-in resources?",
+    "resetBuiltinImpact": "This restores all bundled rule resources and cancels their pending updates. External resources stay unchanged.",
     "resetBuiltinDone": "Built-in resources reset",
     "resetBuiltinFailed": "Reset failed",
     "smartRouting": "Smart Routing",

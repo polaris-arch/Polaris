@@ -19,7 +19,8 @@ export component EditorDialogHeader inherits Rectangle {
     callback close-requested();
     private property <bool> menu: root.style != EditorDialogHeaderStyle.standard;
     private property <bool> native-menu: root.style == EditorDialogHeaderStyle.native-menu;
-    private property <length> inset: root.mobile ? 16px : 18px;
+    in property <length> mobile-inset: SharedDesign.sp-4;
+    private property <length> inset: root.mobile ? root.mobile-inset : 18px;
     private property <length> close-size: root.native-menu ? 48px : root.mobile ? 44px : 28px;
     private property <length> heading-top: !root.mobile ? 16px :
         root.native-menu ? 16px : root.menu ? 24px : 5px;
@@ -110,7 +111,7 @@ export component EditorDialogHeader inherits Rectangle {
         }
     }
     if !root.native-menu: Rectangle {
-        x: root.mobile ? 16px : 0px;
+        x: root.mobile ? root.mobile-inset : 0px;
         width: root.width - 2 * self.x;
         y: root.height - 1px;
         height: 1px;

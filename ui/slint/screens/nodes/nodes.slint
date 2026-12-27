@@ -8,7 +8,7 @@ import { SubscriptionAction } from "../subscription-editor.slint";
 import { Palette, SharedDesign } from "../../design-system/tokens.slint";
 import { ChromeBox } from "../../design-system/mobile-chrome.slint";
 import { Popovers } from "../../design-system/popovers.slint";
-import { SurfaceCard, HomeCardStyle } from "../../design-system/surface-card.slint";
+import { SurfaceCard, HomeCardStyle, PageTabCard } from "../../design-system/surface-card.slint";
 import { NodePaint, NodeVisuals } from "node-visuals.slint";
 import { NodeEditorButton } from "../node-editor.slint";
 
@@ -632,25 +632,6 @@ component NodeEvidenceDetails inherits Rectangle {
     }
 }
 
-component NodeRowMore inherits Action {
-    in property <bool> mobile;
-    in property <bool> compact-action;
-    in property <bool> restoring;
-    callback focus-restored();
-    width: 44px;
-    elide: true;
-    background: root.mobile && !root.compact-action ? root.ink.surface : transparent;
-    border-width: (root.mobile && !root.compact-action) || root.has-keyboard-focus ? 1px : 0px;
-    Image {
-        width: 20px;
-        height: self.width;
-        colorize: root.ink.fg;
-        source: @image-url("../../design-system/mobile-glyphs/more.svg");
-    }
-    init => { if root.restoring { root.focus(); root.focus-restored(); } }
-    changed restoring => { if root.restoring { root.focus(); root.focus-restored(); } }
-}
-
 export struct NodeListLabels {
     desktop-copy-link: string,
     desktop-duplicate: string,
@@ -679,11 +660,17 @@ export enum NodeToolGlyph { add, search, close, cards, list, locate, batch, spee
 
 component NodeToolIcon inherits Path {
     in property <NodeToolGlyph> glyph;
+    in property <bool> tile;
+    private property <bool> rounded: root.tile && (root.glyph == NodeToolGlyph.filter ||
+        root.glyph == NodeToolGlyph.sort || root.glyph == NodeToolGlyph.batch);
     width: 15px;
     height: self.width;
     viewbox-width: 24;
     viewbox-height: 24;
-    stroke-width: 1.8px;
+    // Slint measures stroke in logical pixels, the original icons in 24-unit view boxes.
+    stroke-width: root.tile ? root.width * (1.8 / 24) : 1.8px;
+    stroke-line-cap: root.rounded ? LineCap.round : LineCap.butt;
+    stroke-line-join: root.rounded ? LineJoin.round : LineJoin.miter;
     accessible-role: none;
     commands: root.glyph == NodeToolGlyph.add ? "M12 5v14 M5 12h14" :
         root.glyph == NodeToolGlyph.search ? "M18 10.5a7.5 7.5 0 1 1 -15 0a7.5 7.5 0 1 1 15 0 M16 16l5 5" :
@@ -692,9 +679,9 @@ component NodeToolIcon inherits Path {
         root.glyph == NodeToolGlyph.close ? "M5 5l14 14 M5 19L19 5" :
         root.glyph == NodeToolGlyph.cards ? "M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z" :
         root.glyph == NodeToolGlyph.list ? "M8 6h13 M8 12h13 M8 18h13 M3.5 6h1 M3.5 12h1 M3.5 18h1" :
-        root.glyph == NodeToolGlyph.locate ? "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0 -16z M12 2v4 M12 18v4 M2 12h4 M18 12h4 M12 9v6 M9 12h6" :
+        root.glyph == NodeToolGlyph.locate ? "M12 6a6 6 0 1 0 0 12a6 6 0 1 0 0 -12z M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0 -4z M12 2v4 M12 18v4 M2 12h4 M18 12h4" :
         root.glyph == NodeToolGlyph.batch ? "M9 11l3 3L22 4 M21 12v7q0 2 -2 2H5q-2 0 -2 -2V5q0 -2 2 -2h11" :
-        root.glyph == NodeToolGlyph.speed ? "M13 2L4 14h7l-1 8 10-12h-7z" :
+        root.glyph == NodeToolGlyph.speed ? "M13 2L4 14h6l-1 8 9-12h-6z" :
         root.glyph == NodeToolGlyph.stop ? "M6 6h12v12H6z" :
         root.glyph == NodeToolGlyph.create ? "M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" :
         root.glyph == NodeToolGlyph.mesh ? "M9 15l6-6 M8 8a3 3 0 1 0 -3 3 M16 16a3 3 0 1 0 3 -3" :
@@ -702,6 +689,31 @@ component NodeToolIcon inherits Path {
         root.glyph == NodeToolGlyph.duplicate ? "M9 9h10v10H9z M5 15V5h10" :
         root.glyph == NodeToolGlyph.select-exit ? "M21 12a9 9 0 1 1 -18 0a9 9 0 1 1 18 0 M8 12l3 3 5-6" :
         "M4 11a9 9 0 0 1 9 9 M4 4a16 16 0 0 1 16 16";
+}
+
+component MobileNodeAction inherits Action {
+    in property <bool> measure;
+    in property <bool> compact-action;
+    in property <bool> restoring;
+    callback focus-restored();
+    width: NodeGrid.action-width;
+    elide: true;
+    background: root.compact-action ? transparent : root.ink.surface;
+    border-width: !root.compact-action || root.has-keyboard-focus ? 1px : 0px;
+    if root.measure: NodeToolIcon {
+        glyph: NodeToolGlyph.speed;
+        width: 18px;
+        stroke: root.ink.fg;
+    }
+    if !root.measure: Image {
+        width: 20px;
+        height: self.width;
+        colorize: root.ink.fg;
+        source: @image-url("../../design-system/mobile-glyphs/more.svg");
+        accessible-role: none;
+    }
+    init => { if root.restoring { root.focus(); root.focus-restored(); } }
+    changed restoring => { if root.restoring { root.focus(); root.focus-restored(); } }
 }
 
 component NodeCardButton inherits Action {
@@ -766,7 +778,7 @@ component NodeTile inherits SurfaceCard {
     callback editor-requested(NodeEditorAction, string);
     callback select-requested(bool);
     callback measure-requested(string);
-    private property <length> edge: root.handset-row ? 10px : root.compact ? 13px : 14px;
+    private property <length> edge: root.handset-row ? NodeGrid.row-inset : root.compact ? 13px : 14px;
     private property <length> desktop-icon: 27px;
     private property <string> desktop-measure: root.measure-label != "" ? root.measure-label : root.labels.desktop-measure;
     private property <string> desktop-select: root.select-label != "" ? root.select-label :
@@ -775,7 +787,7 @@ component NodeTile inherits SurfaceCard {
         (root.node-data.desktop-copy-link ? 1 : 0) + (root.node-data.desktop-duplicate ? 1 : 0) +
         (root.node-data.desktop-edit ? 1 : 0) + (root.desktop-select != "" ? 1 : 0) + (root.more-label != "" ? 1 : 0);
     private property <length> desktop-action-width: max(0px, (root.desktop-icon + 2px) * root.desktop-action-count - 2px);
-    private property <length> touch-size: 44px;
+    private property <length> touch-size: NodeGrid.action-width;
     private property <length> tail-width: root.handset-row ?
         root.touch-size * (root.batch-active ? 1 : (root.measure-label != "" ? 1 : 0) + (root.more-label != "" ? 1 : 0)) :
         root.desktop-actions-at-side && !root.batch-active ? root.desktop-action-width + 12px : 0px;
@@ -970,11 +982,15 @@ component NodeTile inherits SurfaceCard {
         cross-axis-alignment: start;
         cross-axis-line-alignment: start;
         flex-direction: root.rtl ? row-reverse : row;
+        // Let the warning elide before it pushes the protocol below a compact row.
+        flex-wrap: root.handset-row && root.node-data.invalid-reason != "" &&
+            root.node-data.mesh-route-label == "" ? no-wrap : wrap;
         spacing-horizontal: 6px;
         spacing-vertical: 4px;
         if root.node-data.invalid-reason != "": invalid-trigger := Action {
             height: 23px * root.text-scale;
-            preferred-width: min(pills.width, 156px * root.text-scale);
+            preferred-width: min(root.handset-row && root.node-data.mesh-route-label != "" ?
+                pills.width / 2 : pills.width, 156px * root.text-scale);
             ink: root.colors;
             label: root.node-data.invalid-label;
             text-scale: root.text-scale;
@@ -1152,26 +1168,22 @@ component NodeTile inherits SurfaceCard {
         height: 1px;
         background: root.colors.hair;
     }
-    if root.handset-row && !root.batch-active && root.measure-label != "": Action {
+    if root.handset-row && !root.batch-active && root.measure-label != "": MobileNodeAction {
         x: root.rtl ? root.edge + (root.more-label != "" ? root.touch-size : 0px) : root.width - root.edge - root.tail-width;
         y: (root.height - self.height) / 2;
-        width: root.touch-size; height: root.touch-size;
+        height: root.touch-size;
         ink: root.colors;
-        label: root.measure-label;
-        horizontal-label-padding: 8px;
-        text-scale: root.text-scale;
-        elide: true;
-        background: transparent;
-        border-width: self.has-keyboard-focus ? 1px : 0px;
+        compact-action: true;
+        measure: true;
+        accessible-label: root.measure-label;
         activated => { root.measure-requested(root.node-data.id); }
     }
-    if root.handset-row && !root.batch-active && root.more-label != "": NodeRowMore {
+    if root.handset-row && !root.batch-active && root.more-label != "": MobileNodeAction {
         x: root.rtl ? root.edge : root.width - root.edge - self.width;
         y: (root.height - self.height) / 2;
         height: root.touch-size;
         ink: root.colors;
         compact-action: true;
-        mobile: true;
         accessible-label: root.more-label;
         restoring: root.restore-more-focus;
         focus-restored => { root.focus-restored(); }
@@ -1243,23 +1255,19 @@ component NodeTile inherits SurfaceCard {
         width: top.width;
         alignment: (root.mobile || root.compact) != root.rtl ? end : start;
         spacing: SharedDesign.sp-2;
-        if root.more-label != "": NodeRowMore {
+        if root.more-label != "": MobileNodeAction {
             ink: root.colors;
-            mobile: root.mobile;
             height: root.action-height;
             accessible-label: root.more-label;
             restoring: root.restore-more-focus;
             focus-restored => { root.focus-restored(); }
             activated => { root.more-requested(root.node-data.id); }
         }
-        if root.measure-label != "": Action {
-            elide: true;
+        if root.measure-label != "": MobileNodeAction {
             ink: root.colors;
-            label: root.measure-label;
-            background: !root.mobile ? transparent : root.colors.surface;
-            border-width: root.mobile || self.has-keyboard-focus ? 1px : 0px;
-            text-scale: root.text-scale;
-            preferred-width: !root.mobile || root.text-scale > 1 ? self.label-preferred-width : self.min-width;
+            height: root.action-height;
+            measure: true;
+            accessible-label: root.measure-label;
             activated => { root.measure-requested(root.node-data.id); }
         }
         if root.select-label != "" && !root.stack-selection: Action {
@@ -1296,6 +1304,8 @@ export struct NodeListTools {
 // Both the action panel and the inline controls use the actual pane's grid.
 export global NodeGrid {
     out property <length> gap: 12px;
+    out property <length> row-inset: 10px;
+    out property <length> action-width: 44px;
     public pure function columns(grid: length, cap: int, tabletop: bool, font: length, rem: length) -> int {
         if cap >= 3 && grid >= (tabletop ? 43 * rem : 45 * font + 2 * self.gap) { return 3; }
         if cap >= 2 && grid >= (tabletop ? 28 * rem : 30 * font + self.gap) { return 2; }
@@ -1314,14 +1324,20 @@ component NodeToolCaption inherits FlexboxLayout {
     in property <float> text-scale;
     padding-left: Popovers.mobile ? 3px : 6px;
     padding-right: self.padding-left;
-    spacing: root.menu-item ? 8px : Popovers.mobile ? 4px : 6px;
+    private property <bool> tile: Popovers.mobile && !root.menu-item;
+    private property <bool> small-glyph: root.glyph == NodeToolGlyph.locate || root.glyph == NodeToolGlyph.speed;
+    spacing: root.menu-item ? 8px : root.tile && root.glyph != NodeToolGlyph.add &&
+        root.glyph != NodeToolGlyph.filter && root.glyph != NodeToolGlyph.sort ? 4px : 6px;
     flex-direction: root.rtl ? row-reverse : row;
     flex-wrap: no-wrap;
     alignment: root.menu-item ? start : center;
     cross-axis-alignment: center;
     NodeToolIcon {
         glyph: root.glyph;
-        stroke: !root.enabled ? root.ink.fg-faint : root.highlighted ? root.ink.flow : root.ink.fg-dim;
+        tile: root.tile;
+        width: !root.tile || root.glyph == NodeToolGlyph.add ? 15px : root.small-glyph ? 14px : 17px;
+        stroke: !root.enabled ? root.ink.fg-faint : root.highlighted ? root.ink.flow :
+            root.tile ? root.ink.fg : root.ink.fg-dim;
     }
     Text {
         text: root.title;
@@ -1352,6 +1368,9 @@ component NodeListFilter inherits ComboBox {
         tile when root.custom-caption: {
             min-height: max(44px, 32px * Popovers.scale);
             border-color: root.has-focus ? root.ink.flow : root.ink.line;
+            drop-shadow-offset-y: 1px;
+            drop-shadow-blur: 1px;
+            drop-shadow-color: root.ink.desktop-card-shadow;
         }
     ]
     if root.custom-caption: NodeToolCaption {
@@ -1692,8 +1711,9 @@ export component NodesPane inherits Rectangle {
     private property <length> tile-width: max(0px, (grid-width - (columns - 1) * tile-gap) / columns);
     private property <bool> stack-actions: root.text-scale > 1 && root.tile-width < 350px * root.text-scale;
     private property <length> tile-action-height: max(32px, 16px * root.text-scale + 12px);
-    private property <bool> handset-row: root.mobile && root.list-mode && !root.stack-actions &&
-        root.tile-width >= 272px * root.text-scale;
+    // Only the node text scales. Both trailing icon buttons keep their touch width.
+    private property <bool> handset-row: root.mobile && root.list-mode &&
+        root.tile-width >= max(272px, 2 * (NodeGrid.row-inset + NodeGrid.action-width) + 9 * root.mobile-font-size);
     private property <bool> desktop-inline-list: !root.mobile && root.list-mode && !root.batch.active &&
         root.tile-width >= 470px * root.text-scale;
     // Keep a second badge line for route evidence. Large text keeps the stacked actions.
@@ -1754,14 +1774,14 @@ export component NodesPane inherits Rectangle {
                 activated => { root.reset-confirmation(); root.recovery-requested(); }
             }
         }
-        if root.scopes.length > 0: strip := SurfaceCard {
+        if root.scopes.length > 0: strip := PageTabCard {
             // Measure before reserving both slots, even when only one arrow is available.
             property <length> inset: root.mobile ? 9px : SharedDesign.sp-2;
             property <bool> overflowing: scopes.preferred-width > self.width - 2 * self.inset + 1px;
             property <int> focus-edge: -1;
             ink: root.colors;
             home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
-            border-radius: SharedDesign.r;
+            border-radius: root.mobile ? SharedDesign.r-md : SharedDesign.r;
             height: root.mobile ? max(44px, 33px * root.text-scale) + 3px : max(40px, 32px * root.text-scale);
             tabs := PageTabs {
                 tab-count: root.scopes.length;
@@ -2066,7 +2086,7 @@ export component NodesPane inherits Rectangle {
             padding-top: 15px;
             padding-bottom: self.padding-top + (self.desktop-inbox ? SharedDesign.sp-4 : 0px);
             alignment: center;
-            spacing: self.desktop-inbox ? SharedDesign.sp-2 : 5px;
+            spacing: root.mobile || self.desktop-inbox ? SharedDesign.sp-2 : 5px;
             Rectangle {
                 height: 28px;
                 Image {

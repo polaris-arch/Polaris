@@ -34,7 +34,7 @@ component WindowButton inherits Rectangle {
         viewbox-height: 12;
         commands: root.glyph;
         stroke: pointer.has-hover && root.close-button ? white : root.ink.fg-dim;
-        stroke-width: 1.1px;
+        stroke-width: 1.8px;
     }
     pointer := TouchArea { clicked => { keyboard.focus(); root.activated(); } }
     keyboard := FocusScope {
@@ -60,7 +60,8 @@ export component DesktopWindowFrame inherits Rectangle {
         x: 6px;
         y: 4px;
         width: max(0px, controls.x - self.x);
-        height: parent.height - self.y;
+        // Leave the brand toggle below the title strip fully clickable.
+        height: parent.height - 2 * self.y;
         property <length> origin-x;
         property <length> origin-y;
         property <bool> drag-started;
@@ -104,13 +105,13 @@ export component DesktopWindowFrame inherits Rectangle {
             WindowButton {
                 ink: root.ink;
                 label: root.maximized ? root.labels.restore : root.labels.maximize;
-                glyph: root.maximized ? "M2 4 H8 V10 H2 Z M4 4 V2 H10 V8 H8" : "M2 2 H10 V10 H2 Z";
+                glyph: root.maximized ? "M4.2 2.2h5.4v5.4H4.2Z M2.4 4v5.4h5.4" : "M2.4 2.4h7.2v7.2H2.4Z";
                 activated => { root.requested(DesktopWindowAction.toggle-maximized, 0px, 0px); }
             }
             WindowButton {
                 ink: root.ink;
                 label: root.labels.close;
-                glyph: "M2 2 L10 10 M10 2 L2 10";
+                glyph: "M3 3l6 6M9 3l-6 6";
                 close-button: true;
                 activated => { root.requested(DesktopWindowAction.close, 0px, 0px); }
             }

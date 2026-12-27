@@ -908,18 +908,7 @@ impl SubscriptionView {
                     if let Some(scope) = added_scope {
                         ui.set_subscription_editor_open(false);
                         let message = words(i18n::runtime_lang(Some(state)), "sub", "added");
-                        // Changing scope refreshes the shared View, which still
-                        // holds this SubscriptionView for the current refresh.
-                        let _ = ui.as_weak().upgrade_in_event_loop(move |ui| {
-                            if ui.get_page() == ApplicationPage::Nodes
-                                && !ui.get_privacy_covered()
-                                && !ui.get_subscription_editor_open()
-                                && !ui.get_node_editor_model().open
-                            {
-                                ui.invoke_node_scope_requested(scope.into());
-                                ui.set_action_feedback(message.into());
-                            }
-                        });
+                        super::nodes::reveal_added_scope(ui, scope, Some(message.to_owned()));
                     }
                 }
                 SubscriptionCreatePhase::Failed => {

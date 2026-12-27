@@ -772,16 +772,17 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         y: root.selector-y + (root.selector-h - self.height) / 2;
         width: 44px;
         height: self.width;
+        private property <bool> off: root.connection-action == ConnectionAction.connect && !root.fault;
         private property <color> power-ink: root.connection-action == ConnectionAction.disconnect ? root.ink.ok :
             root.connection-action == ConnectionAction.cancel-connect ? root.ink.warn :
-            root.ink.flow;
+            self.off ? root.ink.fg-dim : root.ink.flow;
         border-radius: self.width / 2;
         border-width: focus.has-focus ? 2px : 1px;
         border-color: focus.has-focus ? root.ink.flow :
-            root.stop-glyph ? self.power-ink.with-alpha(0.38) : root.ink.flow;
+            root.stop-glyph ? self.power-ink.with-alpha(0.38) : self.off ? root.ink.hair : root.ink.flow;
         background: root.connection-action == ConnectionAction.disconnect ? root.ink.ok.with-alpha(0.12) :
             root.connection-action == ConnectionAction.cancel-connect ? root.ink.warn-weak :
-            root.ink.flow-weak;
+            self.off ? root.ink.surface-3 : root.ink.flow-weak;
         accessible-role: button;
         accessible-label: root.connection-label;
         accessible-enabled: root.can-toggle;
@@ -1524,6 +1525,7 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
     private property <bool> is-mobile: root.home-card-style == mobile;
     vertical-stretch: 1;
     min-height: 168px;
+    private property <length> time-axis-height: 13px;
     private property <length> mobile-axis-width: 62px * min(1.25, root.text-scale);
     private property <bool> has-axis: root.home.traffic-axis-upper != ""
         && (root.home.upload-path != "" || root.home.download-path != "");
@@ -1628,6 +1630,9 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
                 accessible-label: "\{root.labels.traffic-chart} · \{root.labels.traffic-window} · 0 B/s – \{root.home.traffic-axis-upper}";
             }
             if root.home.upload-path == "" && root.home.download-path == "": flow-empty := Text {
+                // Mobile omits the empty time row. Keep its space below the label.
+                y: 0px;
+                height: max(0px, parent.height - (root.is-mobile ? root.time-axis-height : 0px));
                 text: root.labels.traffic-no-samples;
                 accessible-role: text;
                 accessible-label: self.text;
@@ -1639,7 +1644,7 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
             }
         }
         if !root.is-mobile || root.has-axis: Rectangle {
-            height: 13px;
+            height: root.time-axis-height;
             // Zero marks the end of the window in the native monotonic clock.
             if root.has-axis: time-axis := Rectangle {
                 x: plot.x;
@@ -2182,7 +2187,7 @@ component HomeBreakdown inherits FocusScope {
                             else { root.rule-requested(id); }
                         }
                         loading: root.copy.loading;
-                        unavailable: root.copy.unknown;
+                        unavailable: root.copy.activity-unavailable;
                         ink: root.ink;
                         rtl: root.rtl;
                         text-scale: root.text-scale;
@@ -2436,7 +2441,7 @@ export component MobileHomeLane inherits Rectangle {
                     data: card == HomeCard.traffic-composition ? root.details.composition :
                         card == HomeCard.rule-hits ? root.details.rule-hits : root.details.host-traffic;
                     loading: root.copy.loading;
-                    unavailable: root.copy.unknown;
+                    unavailable: root.copy.activity-unavailable;
                     action-label: card == HomeCard.traffic-composition ? root.details.analysis.outbounds-more :
                         card == HomeCard.rule-hits ? root.details.analysis.rules-more : "";
                     preview-rows: card == HomeCard.traffic-composition ? 3 : 5;

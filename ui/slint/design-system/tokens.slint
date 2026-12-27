@@ -40,6 +40,10 @@ export struct Palette {
     sheet-scrim: color,
 }
 export global SharedDesign {
+    public pure function tab-ink(ink: Palette) -> Palette {
+        return { fg: ink.fg-dim, flow: ink.flow-hi, surface-2: ink.surface-2 };
+    }
+
     public pure function destructive(ink: Palette) -> Palette {
         let danger = ink.bg == SharedDesign.dark.bg ? #ffaaa4 : #9d302d;
         return { flow: danger, on-flow: ink.bg, fg: danger,

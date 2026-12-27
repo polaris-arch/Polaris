@@ -412,7 +412,7 @@ final class PolarisMetalContent: UIView {
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
             guard primary == nil, let touch = touches.first, let owner else { return }
             let point = touch.location(in: self)
-            guard owner.beginTouch(at: point) else { return }
+            guard owner.beginTouch(at: point, timestamp: touch.timestamp) else { return }
             primary = touch
             lastPoint = point
         }
@@ -421,7 +421,7 @@ final class PolarisMetalContent: UIView {
             owner?.updateKeyboardOcclusion()
             guard let primary, touches.contains(primary) else { return }
             let point = primary.location(in: self)
-            if owner?.sendTouch(1, point) == true {
+            if owner?.sendTouch(1, point, timestamp: primary.timestamp) == true {
                 lastPoint = point
             } else {
                 cancel()
@@ -432,7 +432,7 @@ final class PolarisMetalContent: UIView {
             owner?.updateKeyboardOcclusion()
             guard let primary, touches.contains(primary) else { return }
             cancel()
-            _ = owner?.sendTouch(2, primary.location(in: self))
+            _ = owner?.sendTouch(2, primary.location(in: self), timestamp: primary.timestamp)
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -454,7 +454,7 @@ final class PolarisMetalContent: UIView {
         let content: CGRect
         let safeBottom: CGFloat
         let compactDock: Bool
-        let sideBar: Bool
+        let railSide: Int8
         let blur: Bool
         let body: CGRect
         let book: [CGRect]
@@ -717,15 +717,17 @@ final class PolarisMetalContent: UIView {
             content.size.height = frame.maxY - max(8, safeBottom - 12) - content.minY
         }
         guard !content.isEmpty else { return nil }
-        var sideBar = false
+        let leftToRight = effectiveUserInterfaceLayoutDirection != .rightToLeft
+        var railSide: Int8 = 0
         if #available(iOS 27.1, *) {
             let edge = traitCollection.verticalBarEdge
-            sideBar = edge == .leading || edge == .trailing
+            if edge == .leading || edge == .trailing {
+                railSide = (edge == .leading) == leftToRight ? -1 : 1
+            }
         }
         let regions = ActiveReservedViewportRegion.capture(in: self).filter { !$0.frame.intersection(frame).isNull }
         let divisions = regions.filter { $0.kind == .division }
         let horizontalFold = DuoSheetPlacement.horizontalFold(in: divisions.map(\.frame)[...])
-        let leftToRight = effectiveUserInterfaceLayoutDirection != .rightToLeft
         let layout = ViewportGeometry.contentPanes(in: content, avoiding: regions, leftToRight: leftToRight)
         guard let body = layout.reading else { return nil }
         let bookPanes = layout.verticalDivision && horizontalFold == nil && layout.panes.count == 2 ? layout.panes : []
@@ -753,7 +755,7 @@ final class PolarisMetalContent: UIView {
         }
         return Geometry(window: ObjectIdentifier(window), frame: frame, content: content,
                         safeBottom: safeBottom, compactDock: dock,
-                        sideBar: sideBar,
+                        railSide: railSide,
                         blur: !UIAccessibility.isReduceTransparencyEnabled, body: body, book: bookPanes,
                         networkCard: networkCard,
                         blocked: regions.map(\.frame), leftToRight: leftToRight, scale: scene.screen.scale,
@@ -792,14 +794,15 @@ final class PolarisMetalContent: UIView {
         // A side bar can move the status items off the page entirely. Its
         // top edge still fades even when there is no safe-area inset.
         let topInset = Float(wanted.content.minY - wanted.frame.minY)
-        let fadesTop = wanted.sideBar || (wanted.compactDock && topInset > 0)
+        let fadesTop = wanted.railSide != 0 || (wanted.compactDock && topInset > 0)
         let viewport = PolarisSlintViewport(width: Float(size.width), height: Float(size.height),
             scale: Float(wanted.scale), text_scale: Float(wanted.textScale), body: logical(wanted.body),
             book_first: logical(wanted.book.first ?? .zero), book_second: logical(wanted.book.last ?? .zero),
             network_card: logical(wanted.networkCard),
             top_fade_height: fadesTop ? 36 + 1.5 * topInset : 0,
             scroll_bottom: Float(wanted.frame.maxY - wanted.content.maxY),
-            safe_bottom: Float(wanted.safeBottom), compact_dock: wanted.compactDock, blur: wanted.blur,
+            safe_bottom: Float(wanted.safeBottom), rail_side: wanted.railSide,
+            compact_dock: wanted.compactDock, blur: wanted.blur,
             folded: wanted.folded, tabletop: wanted.tabletop, left_to_right: wanted.leftToRight)
         guard polaris_ios_surface_mount(attachment, epoch, viewport) else {
             NSLog("Polaris could not attach the Metal content surface")
@@ -905,32 +908,34 @@ final class PolarisMetalContent: UIView {
         touchView.cancel(under: rect)
     }
 
-    private func beginTouch(at point: CGPoint) -> Bool {
+    private func beginTouch(at point: CGPoint, timestamp: TimeInterval) -> Bool {
         updateKeyboardOcclusion()
         guard canUseContent, !isBlocked(point) else { return false }
         textInput.finishComposition()
-        return sendTouch(0, point)
+        return sendTouch(0, point, timestamp: timestamp)
     }
 
     private func isBlocked(_ point: CGPoint) -> Bool {
         guard let geometry else { return true }
         var content = geometry.content
         // A Slint sheet draws over the hidden tab bar without changing UIKit's page guide.
-        if sheetCoversTabBar && !geometry.sideBar {
+        if sheetCoversTabBar && geometry.railSide == 0 {
             content.size.height = geometry.frame.maxY - geometry.safeBottom - content.minY
         }
         return !content.contains(point) || keyboardOcclusion.contains(point)
             || geometry.blocked.contains { $0.contains(point) }
     }
 
-    private func sendTouch(_ phase: UInt8, _ point: CGPoint) -> Bool {
+    private func sendTouch(_ phase: UInt8, _ point: CGPoint, timestamp: TimeInterval? = nil) -> Bool {
         guard windowFocused, presented, let geometry, let window, geometry.window == ObjectIdentifier(window),
               window.windowScene?.activationState == .foregroundActive else { return false }
         if phase != 3 && (contentAdmission?() != true || isBlocked(point)) {
-            if phase != 0 { _ = polaris_ios_surface_touch(attachment, epoch, 3, Float(point.x), Float(point.y)) }
+            if phase != 0 { _ = polaris_ios_surface_touch(attachment, epoch, 3, Float(point.x), Float(point.y), 0) }
             return false
         }
-        let handled = polaris_ios_surface_touch(attachment, epoch, phase, Float(point.x), Float(point.y))
+        // UIKit and Slint have different clock origins. Pass only the delay since sampling.
+        let age = timestamp.map { max(0, CACurrentMediaTime() - $0) } ?? 0
+        let handled = polaris_ios_surface_touch(attachment, epoch, phase, Float(point.x), Float(point.y), age)
         if tracksSheetPresses, phase == 2, handled { pressOrigin = touchView.convert(point, to: window) }
         return handled
     }

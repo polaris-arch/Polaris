@@ -13,6 +13,14 @@ use crate::{
     slint_host::{view::Owner, words},
 };
 
+pub(super) fn feedback(lang: Lang, outcome: Result<bool, &'static str>) -> &'static str {
+    match outcome {
+        Ok(true) => words(lang, "resources", "resetBuiltinDone"),
+        Ok(false) => "",
+        Err(code) => super::super::view::edit_feedback(lang, Err(code)),
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 struct Target {
     generation: u64,
@@ -69,12 +77,7 @@ impl RepairNotice {
                 self.pending = None;
                 if visible {
                     repaired = matches!(outcome, Ok(true));
-                    let message = match outcome {
-                        Ok(true) => words(lang, "resources", "resetBuiltinDone"),
-                        Ok(false) => "",
-                        Err(code) => super::super::view::edit_feedback(lang, Err(code)),
-                    };
-                    ui.set_action_feedback(message.into());
+                    ui.set_action_feedback(feedback(lang, outcome).into());
                 }
             }
         }

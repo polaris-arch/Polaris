@@ -12,7 +12,7 @@ import { AppearanceModel, AppearanceTheme, DisplaySettings } from "appearance.sl
 import { ActivityDetailsToolbar, ActivityFooter, ActivityLegacyLogNotice, ActivityLogControls, ActivityLogDock, ActivityLogStreamNotice, ActivityOperation, ActivityOperationsLocales,
     ActivityLocales, ActivityPaging, ActivityQuickActions, ActivityRankings, ConnectionActivityControls, ConnectionActivityScope, ConnectionColumnNavigation, ConnectionRankings, MobileActivityTabs } from "activity.slint";
 export { ActivityLogArchive, ActivityLogCapture, ActivityOperation, ActivityPaging, ActivityRankings, ActivityRankingRow, ConnectionActivityScope } from "activity.slint";
-import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
+import { HomeCardStyle, PageTabCard, SurfaceCard } from "../design-system/surface-card.slint";
 import { MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Popovers, SheetEdge } from "../design-system/popovers.slint";
 import { BuiltinRepairPrompt, BuiltinRepairPromptData } from "builtin-repair-prompt.slint";
@@ -93,6 +93,9 @@ component NodeQuickAction inherits NodeToolButton {
     height: max(44px, self.text-scale * 32px);
     opacity: self.enabled ? 1 : 0.4;
     dark: root.ink.bg == SharedDesign.dark.bg;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 1px;
+    drop-shadow-color: Popovers.mobile && root.enabled ? root.ink.desktop-card-shadow : transparent;
     states [
         disabled when Popovers.mobile && !root.enabled: { background: transparent; border-width: 0px; }
         idle when Popovers.mobile && root.enabled && !root.primary && !root.highlighted: {
@@ -452,7 +455,8 @@ component RoutingResourceTabs inherits PageTabs {
     in property <[string]> labels;
     in property <[int]> counts;
     in property <string> group-label;
-    in-out property <int> selected;
+    in property <int> selected;
+    callback select(int);
     in property <Palette> ink;
     in property <float> text-scale;
     in property <bool> mobile;
@@ -463,11 +467,11 @@ component RoutingResourceTabs inherits PageTabs {
     tab-count: root.labels.length;
     accessible-role: tab-list;
     accessible-label: root.group-label;
-    if root.mobile: SurfaceCard {
+    if root.mobile: PageTabCard {
         ink: root.ink;
         home-card-style: HomeCardStyle.mobile;
         border-radius: SharedDesign.r-sm;
-        border-color: root.ink.action-edge;
+        enclosed: true;
     }
     segments := HorizontalLayout {
         x: 0px;
@@ -479,9 +483,10 @@ component RoutingResourceTabs inherits PageTabs {
             private property <int> source: root.rtl ? root.labels.length - index - 1 : index;
             private property <string> caption: root.labels[self.source];
             private property <int> count: self.source < root.counts.length ? root.counts[self.source] : -1;
-            ink: root.ink;
+            ink: root.mobile ? SharedDesign.tab-ink(root.ink) : root.ink;
             as-tab: root.mobile;
             compact-tab-marker: root.mobile;
+            flat-marker-base: root.mobile;
             viewport-width: root.width;
             label: self.count < 0 ? self.caption : root.mobile ?
                 "\{self.caption} \{self.count}" : "\{self.caption}  ·  \{self.count}";
@@ -498,7 +503,7 @@ component RoutingResourceTabs inherits PageTabs {
             background: self.primary && !root.mobile ? root.ink.flow-weak : transparent;
             keyboard-focus-changed(focused) => { root.track-focus(index, focused); }
             reveal(left, span, focused) => { root.reveal(left, span, focused); }
-            activated => { root.selected = self.source; }
+            activated => { root.select(self.source); }
         }
     }
 }
@@ -1026,6 +1031,7 @@ export component Dashboard inherits Window {
     in property <MobileNavigation> mobile-navigation;
     // A compact dock may draw closer to the edge than a sheet's controls.
     in property <length> system-bottom-inset;
+    in property <int> native-rail-side;
     private property <length> sheet-safe-bottom: min(root.height - root.system-bottom-inset,
         root.mobile-navigation.bounds.y + root.mobile-navigation.bounds.h);
     private property <bool> allow-scroll-underlay: root.viewport.mobile && root.pending-height == 0px &&
@@ -1080,11 +1086,16 @@ export component Dashboard inherits Window {
         !root.home-node-controls.measure-all-enabled ? "" : root.copy.measure-all-nodes;
     private property <bool> all-nodes-test-enabled: root.home-node-controls.stoppable-run != "" ||
         !root.home-node-controls.measurement-busy;
-    out property <bool> resource-actions: root.page == ApplicationPage.routing &&
-        root.routing-section == RoutingSection.resources && root.routing-resource-editor-enabled &&
-        !root.routing-form-open && root.routing-library-label != "";
-    private property <bool> desktop-list-launcher: !root.viewport.mobile &&
-        (root.resource-actions || root.application-catalog-visible) && !root.pending-model.open &&
+    private property <bool> resource-tools: root.page == ApplicationPage.routing &&
+        root.routing-section == RoutingSection.resources && root.routing-resource-editor-enabled && root.routing-library-label != "";
+    out property <bool> resource-actions: root.resource-tools && !root.routing-form-open;
+    private property <bool> can-update-all-resources: !root.routing-edit-busy &&
+        root.routing-pages.resources.status == PageStatus.ready && root.routing-pages.resources.all.length > 0;
+    // A modal hides the launcher without shrinking the list's last scrollable row.
+    private property <bool> desktop-list-layout: !root.viewport.mobile &&
+        (root.resource-tools || root.application-catalog-visible);
+    private property <bool> desktop-list-launcher: root.desktop-list-layout &&
+        !root.routing-form-open && !root.pending-model.open &&
         !root.builtin-repair-prompt.open && !root.vpn-auth-open && !root.privacy-covered;
     private property <bool> desktop-application-actions: root.desktop-list-launcher && root.application-catalog-visible;
     private property <bool> direct-add: root.launcher-available && root.routing-add-label != "" &&
@@ -1222,8 +1233,8 @@ export component Dashboard inherits Window {
     // scroll position of the connection card behind it.
     private property <ChromeBox> exit-anchor;
     private property <ChromeBox> exit-pane: root.unobscured-dialog-pane(root.exit-anchor);
-    private property <ChromeBox> exit-position: Popovers.place(root.exit-anchor, max(280px, root.exit-anchor.w),
-        min(430px, root.height * 0.62), root.rtl);
+    private property <ChromeBox> exit-position: Popovers.place-with-gap(root.exit-anchor, max(280px, root.exit-anchor.w),
+        min(430px, root.height * 0.62), root.rtl, SharedDesign.sp-2);
     private property <bool> exit-visible: exit-menu.is-open;
     changed exit-visible => {
         if !root.exit-visible { root.home-picker-open = false; }
@@ -1234,7 +1245,9 @@ export component Dashboard inherits Window {
     }
     exit-menu := PopupWindow {
         x: root.mobile-home ? 0px : root.exit-anchor.x + root.exit-position.x;
-        y: root.mobile-home ? 0px : root.exit-anchor.y + root.exit-position.y;
+        // Align the actual menu, not its maximum height, when opening upward.
+        y: root.mobile-home ? 0px : root.exit-anchor.y + root.exit-position.y +
+            (root.exit-position.y < 0px ? root.exit-position.h - self.height : 0px);
         width: root.mobile-home ? root.width : root.exit-position.w;
         height: root.mobile-home ? root.height : exit-picker.height;
         close-policy: close-on-click-outside;
@@ -1697,13 +1710,15 @@ export component Dashboard inherits Window {
         root.can-add-routing-entity ? root.routing-entity-add-labels[root.routing-entity-tab] : "";
     private property <bool> routing-add-inline:
         root.routing-add-label != "" && !root.external-routing-add && !root.quick-routing && !root.desktop-application-actions;
+    private property <bool> desktop-inline-add: root.routing-add-inline && !root.viewport.mobile;
     private property <length> routing-add-diameter: 36px;
     private property <length> routing-add-reserve:
-        (root.routing-add-inline && !root.viewport.mobile) || root.desktop-list-launcher ?
-            root.routing-add-diameter + SharedDesign.sp-3 : 0px;
-    // Let the directory paint through to the footer. Only the last row needs
-    // room to scroll clear of the floating menu.
-    private property <length> desktop-list-clearance: root.desktop-list-launcher ? root.routing-add-reserve : 0px;
+        root.desktop-inline-add || root.desktop-list-layout ? root.routing-add-diameter + SharedDesign.sp-3 : 0px;
+    // Extend the list and its trailing inset together, keeping the launcher fixed.
+    // Leave room above pending changes and keep the full gap above feedback.
+    private property <length> desktop-list-clearance: !root.desktop-list-layout ? 0px :
+        root.routing-add-reserve + (root.desktop-action-feedback != "" || root.exit-feedback != "" ? 0px :
+            root.pending-visible ? app.spacing - SharedDesign.sp-2 : app.spacing);
     private property <ChromeBox> desktop-action-area: {
         // Clamp the floating menu to the pane edge, not the inset list edge.
         x: workspace.absolute-position.x - (root.rtl ? root.page-inline-gutter : 0px),
@@ -1739,6 +1754,34 @@ export component Dashboard inherits Window {
     in property <string> routing-resource-download-label;
     in property <string> routing-resource-url-label;
     in property <string> routing-resource-reset-all-label;
+    in property <string> routing-resource-reset-confirm;
+    in property <string> routing-resource-reset-impact;
+    private property <bool> can-reset-resources: root.resource-actions && !root.routing-edit-busy &&
+        !root.privacy-covered && root.routing-pages.saved-revision != "" && root.routing-pages.saved-version != "";
+    private property <string> reset-context: root.can-reset-resources && (!root.quick-routing || root.quick-actions-open) ?
+        (root.quick-routing ? "menu:" : "inline:") + root.routing-pages.saved-revision + ":" +
+            root.routing-pages.saved-version + ":" + root.routing-pages.staged-revision : "";
+    private property <string> armed-reset;
+    private property <bool> confirming-reset: root.armed-reset != "" && root.armed-reset == root.reset-context;
+    changed reset-context => { if !root.confirming-reset { root.armed-reset = ""; } }
+    Timer {
+        interval: 2600ms;
+        running: root.armed-reset != "";
+        triggered => { root.armed-reset = ""; }
+    }
+    function request-resource-reset() {
+        if root.reset-context == "" { return; }
+        if !root.confirming-reset {
+            root.armed-reset = root.reset-context;
+            return;
+        }
+        root.armed-reset = "";
+        root.quick-actions-open = false;
+        root.save-routing-entity({
+            kind: RoutingEntityKind.resource, id: "builtin:all",
+            saved-revision: root.routing-pages.saved-revision, saved-version: root.routing-pages.saved-version
+        });
+    }
     in property <string> routing-resource-auto-label;
     in property <string> routing-resource-manual-label;
     in property <[string]> routing-resource-columns;
@@ -1750,6 +1793,7 @@ export component Dashboard inherits Window {
         if !root.routing-entity-open { root.routing-resource-delete-id = ""; }
     }
     private property <bool> routing-resource-policy-open;
+    changed routing-resource-policy-open => { root.armed-reset = ""; }
     private property <bool> mobile-resource-menu: root.viewport.mobile && root.resource-actions && root.quick-routing;
     // Only a floating launcher carries settings. A native side bar keeps the gear on the page.
     private property <bool> resource-settings-in-menu: root.launcher-available;
@@ -1809,6 +1853,7 @@ export component Dashboard inherits Window {
         }
     }
     in property <RegionRoutingModel> region-routing;
+    in property <length> mobile-priority-inset: 8px;
     in property <TrafficModeModel> traffic-mode;
     in property <bool> traffic-mode-writes-enabled;
     public function select-traffic-mode(mode: string) {
@@ -2023,8 +2068,7 @@ export component Dashboard inherits Window {
     private property <length> rail-width: root.compact-rail-width + (148px - root.compact-rail-width) * root.rail-expansion;
     out property <length> mac-button-inset: SharedDesign.sp-2 + root.compact-rail-width / 2;
     private property <length> rail-margin: root.desktop-rail ? SharedDesign.sp-2 : SharedDesign.sp-4;
-    private property <length> rail-space: root.page-inline-gutter +
-        (root.has-main-rail ? root.rail-width + root.rail-margin : 0px);
+    private property <length> rail-space: root.has-main-rail ? root.rail-width + root.rail-margin : 0px;
     private property <bool> ended-connections: root.connection-activity-enabled &&
         root.connection-activity-scope == ConnectionActivityScope.ended;
     private property <bool> legacy-log-open: root.page == ApplicationPage.logs && root.activity-paging.archive.available;
@@ -2062,7 +2106,13 @@ export component Dashboard inherits Window {
         max(SharedDesign.sp-3, (root.page-width - 800px) / 2) : root.expanded-page ||
         (root.android-portrait-split && root.settings-open && root.page == ApplicationPage.settings &&
          root.width < 526px * max(1, root.viewport.text-scale)) ? SharedDesign.sp-3 : SharedDesign.sp-4;
-    private property <length> page-content-width: root.page-width - 2 * root.page-inline-gutter;
+    // UIKit's rail already includes space on the edge facing the content.
+    // Keep the opposite edge, centered width cap and system insets intact.
+    private property <length> rail-gutter: root.page-inline-gutter > SharedDesign.sp-4 ?
+        root.page-inline-gutter : SharedDesign.sp-2;
+    private property <length> left-gutter: root.native-rail-side < 0 ? root.rail-gutter : root.page-inline-gutter;
+    private property <length> right-gutter: root.native-rail-side > 0 ? root.rail-gutter : root.page-inline-gutter;
+    private property <length> page-content-width: root.page-width - root.left-gutter - root.right-gutter;
     private property <bool> mobile-settings-split: root.mobile-settings &&
         root.page-content-width >= 42 * 16px * max(1, root.viewport.text-scale);
     changed mobile-settings-split => {
@@ -2212,8 +2262,8 @@ export component Dashboard inherits Window {
         height: root.height;
         // UIKit shows the captured page while this surface belongs to its sheet.
         visible: !root.privacy-covered && !root.mobile-home && !root.node-sheet-hosted;
-        padding-left: root.page-left + (root.rail-on-right ? root.page-inline-gutter : root.rail-space);
-        padding-right: root.width - root.page-right + (root.rail-on-right ? root.rail-space : root.page-inline-gutter);
+        padding-left: root.page-left + root.left-gutter + (root.rail-on-right ? 0px : root.rail-space);
+        padding-right: root.width - root.page-right + root.right-gutter + (root.rail-on-right ? root.rail-space : 0px);
         padding-top: (root.viewport.mobile ? SharedDesign.sp-3 : root.mac-sidebar ? 40px :
             root.desktop-window-frame-enabled ? 35px : SharedDesign.sp-4) + root.viewport.inset-top;
         padding-bottom: (root.viewport.mobile ? SharedDesign.sp-3 : root.rail-margin) + (root.pending-height > 0px ?
@@ -2691,10 +2741,9 @@ export component Dashboard inherits Window {
                                 }
                             }
                         }
-                        if root.page == ApplicationPage.routing && !root.desktop-rail: SurfaceCard {
+                        if root.page == ApplicationPage.routing && !root.desktop-rail: PageTabCard {
                             ink: root.ink;
                             home-card-style: root.viewport.mobile ? mobile : desktop;
-                            border-color: root.viewport.mobile ? root.ink.action-edge : root.ink.desktop-card-edge;
                             height: max(44px, 33px * max(1, root.viewport.text-scale)) +
                                 (root.viewport.mobile ? 3px : SharedDesign.sp-2);
                             sections := PageTabs {
@@ -2731,6 +2780,7 @@ export component Dashboard inherits Window {
                                         tab-title: self.title;
                                         tab-count: self.ready ? "\{self.count}" : "";
                                         trailing-inset: self.section == RoutingSection.applications ? 2px : 10px;
+                                        flat-marker-base: root.viewport.mobile;
                                         enabled: !root.routing-form-open;
                                         viewport-width: sections.width;
                                         primary: root.routing-section == self.section;
@@ -2997,6 +3047,7 @@ export component Dashboard inherits Window {
                             rtl: root.rtl;
                             text-scale: max(1, root.viewport.text-scale);
                             model: root.region-routing;
+                            mobile-priority-inset: root.mobile-priority-inset;
                             blur-sheet: root.mobile-navigation.backdrop;
                             busy: root.routing-edit-busy || !root.routing-writes-enabled;
                             requested(field, value) => {
@@ -3058,6 +3109,9 @@ export component Dashboard inherits Window {
                             home-card-style: root.viewport.mobile ? mobile : desktop;
                             border-radius: SharedDesign.r-md;
                             height: resource-controls.preferred-height;
+                            if root.confirming-reset && !root.quick-routing: TouchArea {
+                                pointer-event(event) => { if event.kind == PointerEventKind.down { root.armed-reset = ""; } }
+                            }
                             resource-controls := VerticalLayout {
                                 padding: 9px;
                                 padding-left: root.viewport.mobile ? 11px : 9px;
@@ -3077,7 +3131,11 @@ export component Dashboard inherits Window {
                                             root.routing-pages.resources.status == PageStatus.ready ? root.routing-pages.resources.external.length : -1,
                                         ];
                                         group-label: root.routing-resource-source-label;
-                                        selected <=> root.routing-resource-source;
+                                        selected: root.routing-resource-source;
+                                        select(value) => {
+                                            root.armed-reset = "";
+                                            root.routing-resource-source = value;
+                                        }
                                         ink: root.ink;
                                         rtl: root.rtl;
                                         mobile: root.viewport.mobile;
@@ -3154,17 +3212,32 @@ export component Dashboard inherits Window {
                                         root.routing-reset-builtins-label, root.routing-library-label]: Action {
                                         visible: caption != "";
                                         ink: root.ink;
-                                        label: caption;
+                                        private property <bool> confirming: index == 1 && root.confirming-reset;
+                                        label: self.confirming ? root.routing-resource-reset-confirm : caption;
+                                        label-color: index == 1 ? SharedDesign.destructive(root.ink).fg : root.ink.fg;
+                                        states [
+                                            confirm when self.confirming && root.viewport.mobile: {
+                                                background: self.label-color.with-alpha(0.10);
+                                                border-color: self.label-color;
+                                            }
+                                        ]
+                                        accessible-label: index == 1 && !self.confirming ? root.routing-resource-reset-all-label : self.label;
+                                        accessible-description: self.confirming ? root.routing-resource-reset-impact : "";
+                                        repeat-activation: index != 1;
+                                        changed has-keyboard-focus => {
+                                            if index == 1 && !self.has-keyboard-focus { root.armed-reset = ""; }
+                                        }
                                         preferred-width: self.label-preferred-width;
                                         horizontal-stretch: 0;
                                         elide: true;
                                         text-scale: max(1, root.viewport.text-scale);
-                                        enabled: !root.routing-edit-busy && caption != "";
+                                        enabled: caption != "" && (index == 0 ? root.can-update-all-resources :
+                                            index == 1 ? root.can-reset-resources : !root.routing-edit-busy);
                                         activated => {
                                             if index == 0 {
                                                 root.routing-picker-requested(RoutingPickerAction.update-all, "");
                                             } else if index == 1 {
-                                                root.open-routing-entity(RoutingEntityKind.resource, "builtin:all");
+                                                root.request-resource-reset();
                                             } else {
                                                 root.routing-picker-requested(RoutingPickerAction.open-resources, "");
                                             }
@@ -4166,7 +4239,7 @@ export component Dashboard inherits Window {
                                         title: card.title;
                                         data: card.data;
                                         loading: root.copy.loading;
-                                        unavailable: root.copy.unknown;
+                                        unavailable: root.copy.activity-unavailable;
                                         preview-rows: card.hosts ? 5 : 0;
                                         row-actions: card.rule-hits && root.home-rule-filter-enabled;
                                         row-requested(id) => { root.home-rule-hit-requested(id); }
@@ -4197,7 +4270,7 @@ export component Dashboard inherits Window {
                 list-mode: root.application-catalog-list;
             }
             routing-launcher := DesktopDockAction {
-                visible: root.routing-add-reserve > 0px;
+                visible: root.desktop-list-launcher || root.desktop-inline-add;
                 focus-on-pointer: false;
                 property <bool> return-focus;
                 rtl: root.rtl;
@@ -4429,8 +4502,8 @@ export component Dashboard inherits Window {
         for lane[index] in root.mobile-home-layout.lanes: MobileHomeLane {
             // The lane planner already reserves the gap between adjacent tracks.
             viewport-width: root.width;
-            left-gutter: index == (root.rtl ? root.mobile-home-layout.lanes.length - 1 : 0) ? root.page-inline-gutter : 0px;
-            right-gutter: index == (root.rtl ? 0 : root.mobile-home-layout.lanes.length - 1) ? root.page-inline-gutter : 0px;
+            left-gutter: index == (root.rtl ? root.mobile-home-layout.lanes.length - 1 : 0) ? root.left-gutter : 0px;
+            right-gutter: index == (root.rtl ? 0 : root.mobile-home-layout.lanes.length - 1) ? root.right-gutter : 0px;
             scroll-reset: root.destination-scroll-reset;
             x: lane.x;
             y: lane.y - self.top-underlay;
@@ -4515,7 +4588,7 @@ export component Dashboard inherits Window {
     // in that page and use the same receipt in either mobile host.
     mobile-pending-footer := Flickable {
         visible: root.pending-height > 0px;
-        x: root.page-left + root.page-inline-gutter;
+        x: root.page-left + root.left-gutter;
         y: root.pending-top;
         width: max(0px, root.page-content-width);
         height: root.pending-height;
@@ -4585,19 +4658,25 @@ export component Dashboard inherits Window {
                 // when it shares this pane, never through a fold or keyboard.
                 property <bool> bottom-sheet: self.mobile-add-menu && !root.node-sheet-active &&
                     !root.keyboard-over-page && !root.viewport.force-single-column;
+                // Match the window breakpoint; only placement uses the inset pane.
+                menu-inset: !self.bottom-sheet ? SharedDesign.sp-4 :
+                    root.width >= 840px * self.text-scale ? SharedDesign.sp-6 :
+                    root.width >= 600px * self.text-scale ? 20px : SharedDesign.sp-4;
                 bottom-inset: self.bottom-sheet && root.sheet-safe-bottom > 0px ?
                     max(0px, root.height - root.sheet-safe-bottom) : 0px;
-                x: root.node-sheet-active ? 0px : layer.pane.x + (layer.pane.w - self.width) / 2;
-                y: root.node-sheet-active ? 0px : self.bottom-sheet ? root.height - self.height :
+                // UIKit can still reserve a status region inside a presented Duo sheet.
+                x: layer.pane.x + (layer.pane.w - self.width) / 2;
+                y: root.node-sheet-active ? layer.pane.y : self.bottom-sheet ? root.height - self.height :
                     root.editor-top(layer.pane, self.height);
-                width: root.node-sheet-active ? root.width : self.bottom-sheet ? min(640px, layer.pane.w) :
+                width: root.node-sheet-active ? layer.pane.w : self.bottom-sheet ? min(640px, layer.pane.w) :
                     root.editor-width(layer.pane, 540px);
-                height: root.node-sheet-active ? root.height : self.bottom-sheet ?
+                height: root.node-sheet-active ? layer.pane.h : self.bottom-sheet ?
                     min(self.content-height, max(0px, root.height - layer.pane.y - SharedDesign.sp-3)) :
                     root.editor-height(layer.pane, self.content-height);
                 ink: root.ink;
                 mobile: root.viewport.mobile;
                 native-sheet: root.node-sheet-active;
+                native-rail: root.native-rail-side != 0;
                 rtl: root.rtl;
                 text-scale: max(1, root.viewport.text-scale);
                 model: root.node-editor-model;
@@ -4845,13 +4924,14 @@ export component Dashboard inherits Window {
         label: root.page-label(root.page);
         close-label: root.copy.collapse-actions;
         keyboard-dismiss: root.desktop-list-launcher || root.external-navigation;
+        background-pressed => { root.armed-reset = ""; }
         native-sheet: root.node-tools-sheet;
         init => { if self.native-sheet { root.tools-height = self.content-height; } }
         changed content-height => { if self.native-sheet { root.tools-height = self.content-height; } }
         private property <float> scale: max(1, root.viewport.text-scale);
         // Compact action menus use the launcher pane. Editors have their own larger surface.
-        panel-width: root.desktop-application-actions ? 216px * self.scale :
-            root.desktop-list-launcher || (root.quick-activity && root.activity-operations-open) ? 336px :
+        panel-width: root.desktop-list-launcher ? (root.resource-actions ? 198px : 216px) * self.scale :
+            root.quick-activity && root.activity-operations-open ? 336px :
             min(300px, (root.quick-home ? 152px : root.quick-nodes ? 202px : 208px) * self.scale);
         dismiss => {
             root.quick-actions-open = false;
@@ -5088,7 +5168,7 @@ export component Dashboard inherits Window {
                 root.add-routing-entry();
             }
         }
-        if root.mobile-resource-menu: resource-actions-panel := FlexboxLayout {
+        if root.resource-actions && root.quick-routing: resource-actions-panel := FlexboxLayout {
             flex-direction: root.rtl ? row-reverse : row;
             cross-axis-alignment: stretch;
             spacing: 4px;
@@ -5097,7 +5177,8 @@ export component Dashboard inherits Window {
                 width: resource-actions-panel.tile-width;
                 ink: root.ink; rtl: root.rtl; text-scale: quick-panel.scale;
                 label: root.routing-library-label;
-                icon: @image-url("resource-glyphs/catalog.svg");
+                icon: root.viewport.mobile ? @image-url("resource-glyphs/catalog.svg") :
+                    @image-url("resource-glyphs/desktop-library.svg");
                 enabled: !root.routing-edit-busy;
                 activated => {
                     root.quick-actions-open = false;
@@ -5109,7 +5190,8 @@ export component Dashboard inherits Window {
                 ink: root.ink; rtl: root.rtl; text-scale: quick-panel.scale;
                 label: root.routing-resource-download-label;
                 action-label: root.routing-resource-url-label;
-                icon: @image-url("../design-system/mobile-glyphs/update.svg");
+                icon: root.viewport.mobile ? @image-url("../design-system/mobile-glyphs/update.svg") :
+                    @image-url("resource-glyphs/download.svg");
                 enabled: !root.routing-edit-busy;
                 activated => {
                     root.quick-actions-open = false;
@@ -5121,8 +5203,9 @@ export component Dashboard inherits Window {
                 ink: root.ink; rtl: root.rtl; text-scale: quick-panel.scale;
                 label: root.routing-copy.resource-update;
                 action-label: root.routing-update-all-label;
-                icon: @image-url("resource-glyphs/update-all.svg");
-                enabled: !root.routing-edit-busy;
+                icon: root.viewport.mobile ? @image-url("resource-glyphs/update-all.svg") :
+                    @image-url("nodes/subscription-glyphs/refresh.svg");
+                enabled: root.can-update-all-resources;
                 activated => {
                     root.quick-actions-open = false;
                     root.routing-picker-requested(RoutingPickerAction.update-all, "");
@@ -5131,15 +5214,15 @@ export component Dashboard inherits Window {
             if root.routing-reset-builtins-label != "": ResourceQuickAction {
                 width: resource-actions-panel.tile-width;
                 ink: root.ink; rtl: root.rtl; text-scale: quick-panel.scale;
-                label: root.routing-reset-builtins-label;
-                action-label: root.routing-resource-reset-all-label;
-                icon: @image-url("resource-glyphs/reset.svg");
+                confirming: root.confirming-reset;
+                label: self.confirming ? root.routing-resource-reset-confirm : root.routing-reset-builtins-label;
+                action-label: self.confirming ? self.label : root.routing-resource-reset-all-label;
+                description: self.confirming ? root.routing-resource-reset-impact : "";
+                icon: root.viewport.mobile ? @image-url("resource-glyphs/reset.svg") :
+                    @image-url("resource-glyphs/desktop-reset.svg");
                 destructive: true;
-                enabled: !root.routing-edit-busy;
-                activated => {
-                    root.quick-actions-open = false;
-                    root.open-routing-entity(RoutingEntityKind.resource, "builtin:all");
-                }
+                enabled: root.can-reset-resources;
+                activated => { root.request-resource-reset(); }
             }
             if root.resource-settings-in-menu && root.subscription-settings.available: ResourceQuickAction {
                 width: resource-actions-panel.width;
@@ -5154,47 +5237,14 @@ export component Dashboard inherits Window {
                 }
             }
         }
-        if root.quick-routing && !root.mobile-resource-menu && !root.mobile-application-menu: VerticalLayout {
-            spacing: SharedDesign.sp-2;
-            if root.routing-add-label != "": QuickAction {
-                ink: root.ink;
-                text-scale: quick-panel.scale;
-                label: root.routing-add-label;
-                enabled: !root.routing-edit-busy;
-                activated => {
-                    root.quick-actions-open = false;
-                    root.add-routing-entry();
-                }
-            }
-            if root.resource-actions && root.routing-update-all-label != "": QuickAction {
-                ink: root.ink;
-                text-scale: quick-panel.scale;
-                label: root.routing-update-all-label;
-                enabled: !root.routing-edit-busy;
-                activated => {
-                    root.quick-actions-open = false;
-                    root.routing-picker-requested(RoutingPickerAction.update-all, "");
-                }
-            }
-            if root.resource-actions && root.routing-reset-builtins-label != "": QuickAction {
-                ink: root.ink;
-                text-scale: quick-panel.scale;
-                label: root.routing-reset-builtins-label;
-                enabled: !root.routing-edit-busy;
-                activated => {
-                    root.quick-actions-open = false;
-                    root.open-routing-entity(RoutingEntityKind.resource, "builtin:all");
-                }
-            }
-            if root.resource-actions: QuickAction {
-                ink: root.ink;
-                text-scale: quick-panel.scale;
-                label: root.routing-library-label;
-                enabled: !root.routing-edit-busy;
-                activated => {
-                    root.quick-actions-open = false;
-                    root.routing-picker-requested(RoutingPickerAction.open-resources, "");
-                }
+        if root.direct-add: QuickAction {
+            ink: root.ink;
+            text-scale: quick-panel.scale;
+            label: root.routing-add-label;
+            enabled: !root.routing-edit-busy;
+            activated => {
+                root.quick-actions-open = false;
+                root.add-routing-entry();
             }
         }
         if root.quick-activity && !root.activity-operations-open: ActivityQuickActions {
@@ -5329,9 +5379,9 @@ export component Dashboard inherits Window {
         system-requested => { root.privacy-unlock-system(); }
     }
     if root.desktop-window-frame-enabled: DesktopWindowFrame {
-        x: root.desktop-rail && !root.rtl ? root.rail-width + root.rail-margin : 0px;
+        x: 0px;
         y: 0px;
-        width: root.width - self.x;
+        width: root.width;
         ink: root.ink;
         labels: root.desktop-window-labels;
         maximized: root.desktop-window-maximized;

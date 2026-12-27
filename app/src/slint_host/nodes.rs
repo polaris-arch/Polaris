@@ -37,13 +37,33 @@ use polaris_slint_desktop_surface::{
     NodeScope, PageStatus, RoutingChoices,
 };
 use serde_json::Value;
-use slint::{Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::task::JoinHandle;
+
+/// A scope request refreshes the entire view. Let the editor that received the
+/// save result finish before that refresh borrows the editor again.
+pub(super) fn reveal_added_scope(ui: &Dashboard, scope: String, feedback: Option<String>) {
+    let weak = ui.as_weak();
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if ui.get_page() != ApplicationPage::Nodes
+            || ui.get_privacy_covered()
+            || ui.get_subscription_editor_open()
+            || ui.get_node_editor_model().open
+        {
+            return;
+        }
+        ui.invoke_node_scope_requested(scope.into());
+        if let Some(message) = feedback {
+            ui.set_action_feedback(message.into());
+        }
+    });
+}
 
 pub(super) struct NodeSelection<'a> {
     pub status: &'a crate::runtime::proxy::ProxyStatus,

@@ -26,15 +26,15 @@ export component MobileScrollEdges inherits Rectangle {
         visible: self.width > 0px && self.height > 0px && self.distance > 0px;
         // A translucent parent isolates its children from the scrollport in Skia.
         private property <float> progress: clamp(self.distance / max(1px, self.height), 0, 1);
-        // Keep the blur as the only drawing item under opacity. Skia can fade
-        // it directly without copying the scrollport into an offscreen layer.
+        // Fade the blur toward the page as well as with scroll distance.
+        // Keep opacity on the leaf so Skia blends with the original backdrop.
         for band in (root.blur ? 3 : 0): Rectangle {
             width: strip.width;
             height: strip.height / 4;
             y: (strip.at-top ? band : 3 - band) * self.height;
             Rectangle {
-                backdrop-blur: band == 0 ? 8px : band == 1 ? 2px : 0.5px;
-                opacity: strip.progress;
+                backdrop-blur: band == 0 ? 8px : band == 1 ? 2px : 1px;
+                opacity: strip.progress * (band == 0 ? 0.8 : band == 1 ? 0.6 : 0.3);
             }
         }
         Rectangle {
@@ -202,7 +202,8 @@ export component MobileChrome inherits Rectangle {
         enabled: root.launcher.enabled;
         collapse: root.launcher.expanded;
         accessible-expanded: root.launcher.expanded;
-        glyph-size: root.glyph-size > 0px ? root.glyph-size : 22px;
+        // Keep the 48px action artwork inside the compact row's 52px tap target.
+        glyph-size: clamp(17px, (min(self.width, self.height) - 4px) * 0.36, 22px);
         ink: root.ink.action-icon;
         glyph: root.launcher.glyph.width > 0 ? root.launcher.glyph : @image-url("mobile-glyphs/more.svg");
         activated => { root.launch(); }

@@ -15,9 +15,12 @@ export global Popovers {
     out property <length> mobile-options-width: min(288px, max(0px, Popovers.pane.w - 32px));
 
     public pure function place(anchor: ChromeBox, desired-width: length, desired-height: length, align-end: bool) -> ChromeBox {
+        return Popovers.place-with-gap(anchor, desired-width, desired-height, align-end, 4px);
+    }
+
+    public pure function place-with-gap(anchor: ChromeBox, desired-width: length, desired-height: length, align-end: bool, gap: length) -> ChromeBox {
         let area = Popovers.pane;
         let inset = Popovers.mobile ? 12px : 6px;
-        let gap = 4px;
         let width = min(desired-width, max(0px, area.w - 2 * inset));
         let left = area.x + inset;
         let right = left + max(0px, area.w - 2 * inset - width);

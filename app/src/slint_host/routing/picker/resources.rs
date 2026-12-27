@@ -326,6 +326,12 @@ fn transfer(
     Ok(())
 }
 
+fn running_core(status: &crate::runtime::proxy::ProxyStatus) -> Option<(u64, Option<u64>)> {
+    status
+        .running
+        .then_some((status.main_generation, status.start_time))
+}
+
 pub(crate) fn save_resource_with_progress(
     ui: &Dashboard,
     owner: &Owner,
@@ -348,13 +354,26 @@ pub(crate) fn save_resource_with_progress(
     }
     let lang = runtime_lang(Some(&state));
     let draft = ui.get_routing_entity_draft();
-    if !draft.open
-        || draft.id != edit.identity.id
-        || draft.saved_revision != edit.identity.saved_revision.to_string()
-    {
-        return Err(ENTITY_CHANGED);
-    }
-    let mut picker = base(lang, UPDATE, draft.title.as_str());
+    let title = if edit.identity.from_row && edit.identity.id == "builtin:all" {
+        // The inline confirmation carries the page revision into matching_snapshot.
+        if draft.open {
+            return Err(ENTITY_CHANGED);
+        }
+        words(lang, "resources", "resetBuiltin")
+    } else {
+        if !draft.open
+            || draft.id != edit.identity.id
+            || draft.saved_revision != edit.identity.saved_revision.to_string()
+        {
+            return Err(ENTITY_CHANGED);
+        }
+        draft.title.as_str()
+    };
+    let reset = edit.identity.id.strip_prefix("builtin:").map(|tag| {
+        let status = state.proxy().status();
+        (tag.to_owned(), running_core(&status))
+    });
+    let mut picker = base(lang, UPDATE, title);
     picker.busy = true;
     picker.transfer = true;
     picker.status = words(lang, "resources", "loading").into();
@@ -363,23 +382,33 @@ pub(crate) fn save_resource_with_progress(
     let owner = owner.clone();
     let weak = ui.as_weak();
     executor.spawn(async move {
-        let progress = progress(weak.clone(), lang, ticket.clone());
-        let repaired = edit.identity.id.starts_with("builtin:");
-        let result = super::super::entity::save_resource(&runtime(&owner), edit, &progress).await;
-        let saved = matches!(
-            result,
-            Ok(None
-                | Some(crate::runtime::proxy::runtime_config::HotConfigEditOutcome::Saved { .. }))
-        );
-        let text = super::super::super::view::edit_feedback(lang, result);
-        let readback = if repaired {
+        let (saved, text, readback) = if let Some((tag, _)) = &reset {
+            let result =
+                super::super::entity::resource::reset(&runtime(&owner), &edit.identity, tag).await;
+            let text = super::super::repair_notice::feedback(lang, result);
             let owner = owner.clone();
-            tokio::task::spawn_blocking(move || super::super::read_resources(&runtime(&owner)))
-                .await
-                .ok()
-                .flatten()
+            let readback =
+                tokio::task::spawn_blocking(move || super::super::read_resources(&runtime(&owner)))
+                    .await
+                    .ok()
+                    .flatten();
+            (result.is_ok(), text, readback)
         } else {
-            None
+            let progress = progress(weak.clone(), lang, ticket.clone());
+            let result =
+                super::super::entity::save_resource(&runtime(&owner), edit, &progress).await;
+            let saved = matches!(
+                result,
+                Ok(None
+                    | Some(
+                        crate::runtime::proxy::runtime_config::HotConfigEditOutcome::Saved { .. }
+                    ))
+            );
+            (
+                saved,
+                super::super::super::view::edit_feedback(lang, result),
+                None,
+            )
         };
         let _ = weak.upgrade_in_event_loop(move |ui| {
             if ui.get_routing_picker().ticket != ticket {
@@ -392,15 +421,23 @@ pub(crate) fn save_resource_with_progress(
             {
                 return;
             }
+            let mut announce = !text.is_empty();
             if saved {
                 ui.set_routing_entity_draft(Default::default());
                 let state = runtime(&owner);
-                super::super::publish(&ui, &state, &state.proxy().status(), false);
+                let status = state.proxy().status();
+                if let Some((_, submitted)) = reset {
+                    // A new Core may have come online while the resource files were replaced.
+                    announce &= submitted.is_some() && submitted == running_core(&status);
+                }
+                super::super::publish(&ui, &state, &status, false);
             }
             if let Some(readback) = readback {
                 super::super::publish_resources(&ui, &runtime(&owner), readback);
             }
-            ui.set_action_feedback(text.into());
+            if announce {
+                ui.set_action_feedback(text.into());
+            }
         });
     });
     Ok(())

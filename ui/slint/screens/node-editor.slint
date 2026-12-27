@@ -34,6 +34,7 @@ export struct NodeEditorModel {
     keep-import-draft: bool,
     import-format-hint: string,
     paste-label: string,
+    paste-placeholder: string,
     fields: [MeshField],
     controls: [NodeEditorButton],
     sections: [NodeEditorButton],
@@ -84,6 +85,7 @@ component EndpointField inherits VerticalLayout {
 
 component NodeEditorControl inherits Action {
     in property <bool> menu-row;
+    in property <bool> mobile;
     in property <bool> rtl;
     in property <NodeEditorButton> button;
 
@@ -93,6 +95,9 @@ component NodeEditorControl inherits Action {
     states [
         row when root.menu-row: {
             height: max(56px, row-label.preferred-height + SharedDesign.sp-2);
+        }
+        touch when root.mobile: {
+            height: max(44px, 25px * root.text-scale);
         }
     ]
     if root.menu-row: Image {
@@ -126,6 +131,8 @@ export component NodeEditor inherits FocusScope {
     in property <Palette> ink: SharedDesign.light;
     in property <bool> mobile;
     in property <bool> native-sheet;
+    in property <bool> native-rail;
+    in property <length> menu-inset: SharedDesign.sp-4;
     in property <length> bottom-inset;
     in property <NodeEditorModel> model;
     in property <bool> rtl;
@@ -136,18 +143,28 @@ export component NodeEditor inherits FocusScope {
     out property <bool> mobile-add-menu: root.mobile && root.model.controls.length > 0 &&
         root.model.controls[0].action == NodeEditorAction.create;
     out property <length> content-height: header.height + content.preferred-height +
-        (root.has-save ? footer.height : 0px) + 2 * root.frame-inset;
+        (footer.visible ? footer.height : 0px) + 2 * root.frame-inset;
     private property <length> frame-inset: root.mobile-add-menu ? 0px : 1px;
-    private property <bool> has-save: root.model.controls.length == 1 &&
-        root.model.controls[0].action == NodeEditorAction.save;
+    private property <int> last: root.model.controls.length - 1;
+    private property <int> submit-index: root.last < 0 ? -1 :
+        root.model.controls[0].action == NodeEditorAction.save ? 0 :
+        !root.mobile ? -1 :
+        root.model.controls[0].action == NodeEditorAction.preview ? 0 :
+        root.model.controls[root.last].action == NodeEditorAction.commit-import ? root.last : -1;
+    function invoke-control(button: NodeEditorButton) {
+        if button.action != NodeEditorAction.copy-link { body.content-y = 0px; }
+        root.requested(button.action, button.key, button.action == NodeEditorAction.preview ? root.source : "");
+    }
     private property <bool> base-fields: root.model.fields.length >= 2 &&
         root.model.fields[0].key == "name" && root.model.fields[1].key == "protocol";
     private property <bool> endpoint-fields: root.base-fields && root.model.fields.length >= 4 &&
         root.model.fields[2].key == "address" && root.model.fields[3].key == "port";
     private property <int> base-field-count: root.endpoint-fields ? 4 : root.base-fields ? 2 : 0;
-    private property <bool> pasting: root.model.show-paste && !root.model.busy;
-    init => { if !root.pasting { root.focus(); } }
-    changed pasting => { if !root.pasting { root.focus(); } }
+    private property <bool> mobile-paste: root.mobile && root.model.show-paste;
+    // On phones the sheet owns initial focus until the user selects the field.
+    private property <bool> focus-paste: !root.mobile && root.model.show-paste && !root.model.busy;
+    init => { if !root.focus-paste { root.focus(); } }
+    changed focus-paste => { if !root.focus-paste { root.focus(); } }
     focus-on-click: false;
     focus-on-tab-navigation: false;
     key-pressed(event) => {
@@ -163,6 +180,9 @@ export component NodeEditor inherits FocusScope {
         border-top-left-radius: 16px;
         border-top-right-radius: 16px;
         background: root.ink.surface;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: root.ink.desktop-card-shadow;
     }
     if !root.native-sheet && !root.mobile-add-menu: SurfaceCard {
         ink: root.ink;
@@ -175,6 +195,7 @@ export component NodeEditor inherits FocusScope {
         glyph: @image-url("../design-system/mobile-glyphs/nodes.svg");
         style: !root.mobile-add-menu ? EditorDialogHeaderStyle.standard :
             root.native-sheet ? EditorDialogHeaderStyle.native-menu : EditorDialogHeaderStyle.mobile-menu;
+        mobile-inset: root.menu-inset;
         close-label: root.model.close-label;
         close-enabled: !root.model.busy;
         mobile: root.mobile; rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
@@ -183,20 +204,22 @@ export component NodeEditor inherits FocusScope {
     body := Flickable {
         x: root.frame-inset; width: root.width - 2 * root.frame-inset;
         y: header.y + header.height;
-        height: max(0px, root.height - self.y - (root.has-save ? footer.height : 0px) - root.frame-inset);
+        height: max(0px, root.height - self.y - (footer.visible ? footer.height : 0px) - root.frame-inset);
         content-width: self.width;
-        content-height: max(self.height, content.preferred-height);
+        content-height: max(self.height, root.mobile-paste ?
+            content.min-height : content.preferred-height);
         interactive: self.content-height > self.height;
         content := VerticalLayout {
             width: body.width;
-            height: self.preferred-height;
+            height: min(self.preferred-height, body.content-height);
             y: 0px;
-            padding-left: root.mobile-add-menu ? SharedDesign.sp-4 : root.mobile ? 15px : 17px;
+            padding-left: root.mobile-add-menu ? root.menu-inset : root.mobile ? 15px : 17px;
             padding-right: self.padding-left;
             padding-top: root.mobile-add-menu ? 0px : root.mobile ? 12px : 16px;
-            padding-bottom: root.mobile-add-menu ? SharedDesign.sp-4 + root.bottom-inset : self.padding-top;
+            padding-bottom: root.mobile-add-menu ?
+                (root.native-rail ? SharedDesign.sp-2 : root.menu-inset) + root.bottom-inset : self.padding-top;
             alignment: start;
-            spacing: root.mobile-add-menu ? 0px : 14px;
+            spacing: root.mobile-add-menu ? 0px : root.mobile-paste ? 4px : 14px;
             if root.model.notice != "": EditorLine {
                 text: root.model.notice;
                 color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;
@@ -253,18 +276,25 @@ export component NodeEditor inherits FocusScope {
                     }
                 }
             }
-            if root.model.instructions != "": EditorLine {
-                text: root.model.instructions;
-                color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
+            // Keep one hint above the paste field. Its accessible name stays on the input.
+            if root.model.instructions != "" && (!root.mobile-paste || root.model.notice == ""): EditorLine {
+                text: root.mobile-paste ? root.model.paste-label : root.model.instructions;
+                color: root.mobile-paste ? root.ink.fg-dim : root.ink.fg;
+                rtl: root.rtl; text-scale: root.text-scale;
             }
             if root.model.show-paste: TextEdit {
                 font-size: 13px * root.text-scale;
-                property <bool> paste-ready: root.pasting;
+                placeholder-text: root.mobile ? root.model.paste-placeholder : "";
+                property <bool> paste-ready: root.focus-paste;
                 init => { if self.paste-ready { self.focus(); } }
                 changed paste-ready => { if self.paste-ready && root.has-focus { self.focus(); } }
                 text <=> root.source;
                 enabled: !root.model.busy;
-                height: 144px * root.text-scale;
+                // Keep the preferred sheet size independent of the keyboard.
+                // In a short viewport shrink the input before scrolling the form.
+                preferred-height: root.mobile ? 144px : 144px * root.text-scale;
+                min-height: root.mobile ? clamp(20px * root.text-scale + 12px, 48px, self.preferred-height) : self.preferred-height;
+                max-height: self.preferred-height;
                 accessible-label: root.model.paste-label;
                 edited => { root.requested(NodeEditorAction.change, "import-draft", self.text); }
             }
@@ -307,36 +337,34 @@ export component NodeEditor inherits FocusScope {
             for item in root.model.summary: EditorLine {
                 text: item; color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
             }
-            for index in (root.has-save ? 0 : root.model.controls.length): NodeEditorControl {
-                button: root.model.controls[index];
+            for index in (footer.visible ? root.last : root.model.controls.length): NodeEditorControl {
+                button: root.model.controls[root.submit-index == 0 ? index + 1 : index];
                 ink: root.ink;
-                min-height: root.mobile ? 44px : 32px;
+                mobile: root.mobile;
                 primary: !root.mobile-add-menu && self.button.primary;
                 enabled: !root.model.busy && !(root.model.block-primary && self.button.primary);
                 elide: true; text-scale: root.text-scale;
                 menu-row: root.mobile-add-menu;
                 rtl: root.rtl;
-                activated => {
-                    root.requested(self.button.action, self.button.key, self.button.action == NodeEditorAction.preview ? root.source : "");
-                    if self.button.action != NodeEditorAction.copy-link { body.content-y = 0px; }
-                }
+                activated => { root.invoke-control(self.button); }
             }
         }
     }
     footer := EditorDialogFooter {
         x: 1px; width: root.width - 2px;
         y: root.height - self.height - 1px;
-        visible: root.has-save;
+        visible: root.submit-index >= 0;
         mobile: root.mobile; rtl: root.rtl; ink: root.ink;
         for saving in [root.rtl, !root.rtl]: EditorDialogAction {
             mobile: root.mobile; ink: root.ink; text-scale: root.text-scale;
-            label: saving ? root.model.controls[0].label : root.model.close-label;
+            // Parse and Import share a focus target, but require separate presses.
+            repeat-activation: false;
+            label: saving && footer.visible ? root.model.controls[root.submit-index].label : root.model.close-label;
             primary: saving;
             enabled: !root.model.busy && (!saving || !root.model.block-primary);
             activated => {
                 if saving {
-                    root.requested(NodeEditorAction.save, root.model.controls[0].key, "");
-                    body.content-y = 0px;
+                    root.invoke-control(root.model.controls[root.submit-index]);
                 } else {
                     root.requested(NodeEditorAction.cancel, "", "");
                 }

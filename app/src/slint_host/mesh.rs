@@ -386,7 +386,7 @@ impl MeshView {
                 let id = login.id.clone();
                 self.open_form(ui, &state, lang, &id, Some(MeshProtocol::Tailscale));
                 if added && ui.get_page() == ApplicationPage::Nodes {
-                    ui.invoke_node_scope_requested("mesh".into());
+                    super::nodes::reveal_added_scope(ui, "mesh".into(), None);
                 }
             }
         }
@@ -1297,7 +1297,7 @@ impl MeshView {
                     && self.form.as_ref().is_some_and(|form| form.id.is_empty());
                 self.clear_form(ui);
                 if added && ui.get_page() == ApplicationPage::Nodes {
-                    ui.invoke_node_scope_requested("mesh".into());
+                    super::nodes::reveal_added_scope(ui, "mesh".into(), None);
                 }
                 if quick_exit || subscription {
                     ui.set_mesh_editor_open(false);
@@ -1449,7 +1449,7 @@ impl MeshView {
                 self.warp_done = result.is_ok();
                 self.registered_warp = result.is_err().then_some(attempt);
                 if self.warp_done && ui.get_page() == ApplicationPage::Nodes {
-                    ui.invoke_node_scope_requested("mesh".into());
+                    super::nodes::reveal_added_scope(ui, "mesh".into(), None);
                 }
                 Some(match result {
                     Ok(()) => ("warp", "doneSub"),

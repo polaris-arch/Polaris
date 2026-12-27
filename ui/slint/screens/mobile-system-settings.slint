@@ -84,6 +84,7 @@ component PreferenceControl inherits HorizontalLayout {
     if root.data.switch: SavedSwitch {
         ink: root.ink; rtl: root.rtl;
         settings-track: true;
+        trailing: Popovers.mobile;
         accessible-label: root.data.title;
         accessible-description: root.data.description;
         min-height: root.desktop-layout ? 28px : 44px;
@@ -102,12 +103,28 @@ component PreferenceControl inherits HorizontalLayout {
     if !root.data.switch && !root.desktop-layout: Action {
         min-width: root.mobile-action-width;
         max-width: self.min-width;
-        height: max(44px, caption.preferred-height + 12px);
+        height: max(44px, caption.preferred-height + 20px);
         ink: root.ink;
+        background: transparent;
+        border-width: self.enabled && self.has-keyboard-focus ? 2px : 0px;
+        focus-on-pointer: false;
         enabled: root.data.enabled;
         accessible-label: root.data.control;
         accessible-description: root.data.description;
         activated => { root.requested(); }
+        // Keep the 44px accessible target around the 36px button face.
+        if root.data.enabled: Rectangle {
+            y: 4px;
+            height: parent.height - 2 * self.y;
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: root.ink.action-edge;
+            background: parent.pointer-down ? root.ink.action-pressed :
+                parent.pointer-over ? root.ink.action-hover : root.ink.material-card;
+            drop-shadow-offset-y: 1px;
+            drop-shadow-blur: 2px;
+            drop-shadow-color: parent.pointer-down ? transparent : root.ink.material-card-shadow;
+        }
         caption := Text {
             x: Popovers.mobile ? SharedDesign.sp-3 : SharedDesign.sp-2;
             width: max(0px, parent.width - 2 * self.x);
@@ -334,7 +351,8 @@ export component MobileSettingsPane inherits SurfaceCard {
         width: parent.width;
         padding-left: root.desktop-layout ? 18px : Popovers.mobile ? 11px : SharedDesign.sp-3;
         padding-right: self.padding-left;
-        padding-top: root.desktop-layout ? SharedDesign.sp-3 : root.title != "" ? self.padding-left : 4px;
+        padding-top: root.desktop-layout ? SharedDesign.sp-3 : root.title == "" ? 4px :
+            Popovers.mobile ? 10px : self.padding-left;
         padding-bottom: root.desktop-layout ? SharedDesign.sp-2 + root.border-width : Popovers.mobile ? 11px : 4px;
         if root.desktop-layout: DesktopSettingsHeading {
             padding-bottom: 4px;

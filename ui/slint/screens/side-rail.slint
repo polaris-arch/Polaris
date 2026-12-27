@@ -15,8 +15,8 @@ component RailButton inherits Rectangle {
     in property <image> glyph;
     callback activated();
 
-    height: !root.visible ? 0px : root.brand ? 40px :
-        35px + max(0px, caption.preferred-height + 16px - 35px) * root.expansion;
+    height: !root.visible ? 0px : root.brand ? 39px :
+        35px + (max(1.5 * caption.font-size, caption.preferred-height) - 19px) * root.expansion;
     border-radius: SharedDesign.r-sm;
     border-width: focus.has-focus ? 2px : 0px;
     border-color: root.ink.flow;
@@ -33,7 +33,7 @@ component RailButton inherits Rectangle {
         background: root.ink.flow;
     }
     private property <length> icon-size: root.brand ? 30px : 17px;
-    private property <length> inset: (root.brand ? 7px : 9px) * root.expansion +
+    private property <length> inset: (root.brand ? 6px : 9px) * root.expansion +
         (root.width - root.icon-size) / 2 * (1 - root.expansion);
     private property <length> icon-x: root.rtl ? root.width - root.icon-size - root.inset : root.inset;
     if root.brand: Rectangle {
@@ -65,11 +65,11 @@ component RailButton inherits Rectangle {
     caption := Text {
         visible: root.expansion > 0.5;
         opacity: clamp(2 * root.expansion - 1, 0, 1);
-        property <length> lead: root.brand ? 47px : root.tight ? 31px : 36px;
+        property <length> lead: root.brand ? 46px : root.tight ? 31px : 36px;
         // Measure against the expanded rail throughout the width animation.
         // This prevents a long title from reflowing on every animation frame.
         x: root.rtl ? parent.width - self.lead - self.width : self.lead;
-        width: 128px - self.lead - (root.tight ? 1px : 9px);
+        width: 126px - self.lead - (root.tight ? 1px : 9px);
         text: root.brand ? "Polaris" : root.label;
         color: root.foreground;
         accessible-role: none;
@@ -116,7 +116,7 @@ component RailHeading inherits Rectangle {
     heading := Text {
         visible: root.expansion > 0.5;
         opacity: max(0, 2 * root.expansion - 1);
-        x: 9px; y: 12px;
+        x: 8px; y: 13px;
         width: 110px;
         text: root.label.to-uppercase();
         color: root.ink.fg-dim;
@@ -184,10 +184,10 @@ export component SideRail inherits SurfaceCard {
             x: 0px; y: 0px;
             width: root.width;
             height: parent.content-height;
-            padding-left: 10px;
-            padding-right: 10px;
+            padding-left: 11px;
+            padding-right: 11px;
             padding-top: !root.full-navigation ? SharedDesign.sp-2 : root.mac-sidebar ? 39px : 21px;
-            padding-bottom: SharedDesign.sp-3;
+            padding-bottom: SharedDesign.sp-3 + 2px;
             spacing: 1px;
             if root.full-navigation: RailButton {
                 ink: root.ink; rtl: root.rtl; collapsed: root.collapsed;

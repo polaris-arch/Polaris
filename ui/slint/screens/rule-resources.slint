@@ -24,21 +24,33 @@ export component ResourceQuickAction inherits Rectangle {
     in property <image> icon;
     in property <bool> rtl;
     in property <bool> destructive;
+    in property <bool> confirming;
+    in property <string> description;
     callback activated();
     private property <length> icon-gap: root.width < 96px * root.text-scale ? 4px : 8px;
     private property <length> label-space: root.width - 24px - root.icon-gap;
-    private property <bool> stacked: root.label-space < 60px * root.text-scale ||
-        caption.preferred-width > 2 * root.label-space;
+    private property <bool> stacked: !root.confirming && (root.label-space < 60px * root.text-scale ||
+        caption.preferred-width > 2 * root.label-space);
     private property <color> foreground: !root.enabled ? root.ink.fg-faint :
         root.destructive ? SharedDesign.destructive(root.ink).fg : root.ink.fg;
-    min-height: max(44px, caption.preferred-height + (root.stacked ? 28px : 8px));
+    min-height: max(Popovers.mobile ? 44px : 36px,
+        caption.preferred-height + (root.stacked ? 28px : Popovers.mobile ? 8px : 2px));
     preferred-height: self.min-height;
     Action {
         width: parent.width;
         height: parent.height;
         ink: root.ink;
+        states [
+            confirming when root.confirming && Popovers.mobile: {
+                background: root.foreground.with-alpha(0.10);
+                border-color: root.foreground;
+            }
+        ]
+        repeat-activation: !root.destructive;
+        focus-on-pointer: false;
         enabled: root.enabled;
         accessible-label: root.action-label;
+        accessible-description: root.description;
         activated => { root.activated(); }
     }
     FlexboxLayout {
@@ -47,15 +59,16 @@ export component ResourceQuickAction inherits Rectangle {
         alignment: center;
         cross-axis-alignment: center;
         spacing: root.stacked ? 4px : root.icon-gap;
-        Image {
-            width: 16px;
+        if !root.confirming: Image {
+            width: Popovers.mobile ? 16px : 15px;
             height: self.width;
             source: root.icon;
             colorize: root.foreground;
             accessible-role: none;
         }
         caption := Text {
-            width: min(self.preferred-width, max(0px, root.stacked ? root.width - 8px : root.label-space));
+            width: min(self.preferred-width, max(0px, root.confirming ? root.width - 4px :
+                root.stacked ? root.width - 8px : root.label-space));
             text: root.label;
             horizontal-alignment: center;
             color: root.foreground;

@@ -193,7 +193,7 @@ func polarisIOSPostOptionalAlert(_ title: UnsafePointer<CChar>, _ body: UnsafePo
 
 // Use the SDK's task layout. The sampler also runs off the main thread.
 @_cdecl("polaris_ios_memory_footprint")
-func polarisIOSMemoryFootprint() -> UInt64 {
+func polarisIOSMemoryFootprint(_ peak: UnsafeMutablePointer<UInt64>) -> UInt64 {
     var info = task_vm_info_data_t()
     let capacity = MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.stride
     var count = mach_msg_type_number_t(capacity)
@@ -202,7 +202,9 @@ func polarisIOSMemoryFootprint() -> UInt64 {
             task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
         }
     }
-    return result == KERN_SUCCESS ? info.phys_footprint : 0
+    guard result == KERN_SUCCESS else { return 0 }
+    peak.pointee = UInt64(max(0, info.ledger_phys_footprint_peak))
+    return info.phys_footprint
 }
 
 @_cdecl("polaris_ios_privacy_preference_changed")
@@ -1060,12 +1062,19 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         if #available(iOS 27.0, *), let source = contentLayoutGuide.owningView, source.window === window {
             let area = page.convert(contentLayoutGuide.layoutFrame, from: source).intersection(page.bounds)
             unobscured = safe.intersection(area)
-            // A vertical bar already contains the status items. Its top safe
-            // inset is not an additional header on the adjacent page.
-            if #available(iOS 27.1, *), !unobscured.isEmpty,
-               traitCollection.verticalBarEdge != .unspecified {
-                unobscured.size.height = unobscured.maxY - area.minY
-                unobscured.origin.y = area.minY
+            // Status items stay in the rail. The page still reaches the
+            // opposite screen corner, including when the rail mirrors in RTL.
+            if #available(iOS 27.1, *), !compact, !unobscured.isEmpty,
+               traitCollection.verticalBarEdge == .leading || traitCollection.verticalBarEdge == .trailing {
+                let leadingIsLeft = page.effectiveUserInterfaceLayoutDirection == .leftToRight
+                let railOnLeft = (traitCollection.verticalBarEdge == .leading) == leadingIsLeft
+                let sides = window.edgeInsets(for: .safeArea(cornerAdaptation: .horizontal))
+                let corner = min(window.edgeInsets(for: .safeArea(cornerAdaptation: .vertical)).top,
+                                 railOnLeft ? sides.right : sides.left)
+                let cornerTop = CGPoint(x: window.bounds.midX, y: window.bounds.minY + corner)
+                let top = max(area.minY, safeWindow.minY, page.convert(cornerTop, from: window).y)
+                unobscured.size.height = max(0, unobscured.maxY - top)
+                unobscured.origin.y = top
             }
         }
         // UIKit can temporarily report an empty guide during a fold or tab
