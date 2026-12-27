@@ -33,8 +33,8 @@ export { ApplicationCatalog, ApplicationCatalogGroup, ApplicationCatalogRow, App
 import { RoutingPicker, RoutingPickerAction, RoutingPickerData } from "routing-picker.slint";
 export { RoutingPickerAction, RoutingPickerData, RoutingPickerRow, RoutingPickerSource } from "routing-picker.slint";
 export { RoutingFieldKind, RoutingEntityDraft, RoutingEntityField, RoutingEntityKind, RoutingMemberChoice, RoutingSelectedCondition } from "routing-entity.slint";
-import { RoutingSceneWifiPermission, RoutingWifiAction, RoutingWifiModel, SceneWifiPermissionNotice } from "routing-entity.slint";
-export { RoutingSceneWifiPermission, RoutingWifiAction, RoutingWifiModel } from "routing-entity.slint";
+import { RoutingSceneWifiPermission, RoutingWifiAction, RoutingWifiModel, RoutingWifiOptions, SceneWifiPermissionNotice } from "routing-entity.slint";
+export { RoutingSceneWifiPermission, RoutingWifiAction, RoutingWifiModel, RoutingWifiOptions } from "routing-entity.slint";
 import { DnsProtectionCard, DnsProtectionModel, NetworkListAction, NetworkSettingField, NetworkSettingsModel, NetworkSettingsPane, NetworkSettingsSection } from "network-settings.slint";
 export { DnsProtectionModel, DnsTakeoverDetails, NetworkListAction, NetworkListEntry, NetworkSettingField, NetworkSettingGroup, NetworkSettingKind, NetworkSettingRow, NetworkSettingsModel, NetworkSettingsSection } from "network-settings.slint";
 import { CoexReport, CoexReportAction, CoexReportModel } from "coex-report.slint";
@@ -1465,6 +1465,7 @@ export component Dashboard inherits Window {
     in-out property <RoutingEntityDraft> routing-entity-draft;
     in-out property <int> routing-entity-visit;
     in property <RoutingWifiModel> routing-wifi;
+    pure callback routing-wifi-options(RoutingWifiModel, [string]) -> RoutingWifiOptions;
     in property <bool> routing-wifi-visible;
     callback routing-wifi-requested(RoutingWifiAction);
     callback routing-wifi-selected(string);
@@ -4813,6 +4814,7 @@ export component Dashboard inherits Window {
                 wifi: root.routing-wifi;
                 labels: root.labels;
                 wifi-overlap(id, enabled, names) => { return root.routing-scene-overlap(id, enabled, names); }
+                wifi-options(wifi, names) => { return root.routing-wifi-options(wifi, names); }
                 wifi-action(action) => { root.routing-wifi-requested(action); }
                 wifi-selected(name) => { root.routing-wifi-selected(name); }
                 wifi-import(text) => { root.routing-wifi-import(text); }

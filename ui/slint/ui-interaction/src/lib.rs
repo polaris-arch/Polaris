@@ -5433,13 +5433,11 @@ mod checks {
         assert_eq!(received.get(), 1);
     }
 
-    #[test]
-    fn short_network_scene_editor_scrolls_with_save_pinned() {
-        use i_slint_backend_testing::AccessibleRole;
+    fn wifi_editor(width: u32, height: u32) -> Dashboard {
         use slint::{Model, ModelRc, VecModel};
 
-        let app = set_up(1, 390);
-        app.window().set_size(PhysicalSize::new(390, 260));
+        let app = set_up(1, width);
+        app.window().set_size(PhysicalSize::new(width, height));
         app.set_viewport(ApplicationViewport {
             mobile: true,
             ..Default::default()
@@ -5458,13 +5456,60 @@ mod checks {
             },
         ]));
         app.set_routing_entity_draft(draft);
+        app.on_routing_wifi_options(|wifi, _| RoutingWifiOptions {
+            connected: VecModel::from_slice(&[RoutingMemberChoice {
+                id: " Lab ".into(),
+                label: "“ Lab ”".into(),
+                checked: false,
+            }]),
+            saved: RoutingChoices {
+                ids: VecModel::from_slice(&["".into(), " Guest ".into()]),
+                labels: VecModel::from_slice(&[wifi.saved_label, "“ Guest ”".into()]),
+            },
+        });
         app.set_routing_wifi(RoutingWifiModel {
+            connected_label: "Connected Wi-Fi".into(),
+            saved_label: "Saved Wi-Fi".into(),
             refresh_label: "Refresh Wi-Fi list".into(),
             permission_label: "Grant permission".into(),
             settings_label: "Open Settings".into(),
             ..Default::default()
         });
+        app
+    }
 
+    #[test]
+    fn network_scene_offers_current_wifi_directly_and_keeps_saved_names_literal() {
+        use i_slint_backend_testing::AccessibleRole;
+
+        let app = wifi_editor(320, 810);
+        let picked = Rc::new(Cell::new(slint::SharedString::default()));
+        let seen = picked.clone();
+        app.on_routing_wifi_selected(move |name| seen.set(name));
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let current = labeled(&app, "“ Lab ”");
+        assert_eq!(current.accessible_role(), Some(AccessibleRole::Button));
+        current.mock_single_click(PointerEventButton::Left);
+        assert_eq!(picked.take(), " Lab ");
+        let saved = labeled(&app, "Saved Wi-Fi");
+        assert_eq!(saved.accessible_role(), Some(AccessibleRole::Combobox));
+        saved.invoke_accessible_expand_action();
+        assert_eq!(saved.accessible_expanded(), Some(true));
+        for key in [Key::DownArrow, Key::Return] {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        }
+        assert_eq!(picked.take(), " Guest ");
+    }
+
+    #[test]
+    fn short_network_scene_editor_scrolls_with_save_pinned() {
+        use i_slint_backend_testing::AccessibleRole;
+        use slint::Model;
+
+        let app = wifi_editor(390, 260);
         let received = Rc::new(std::cell::RefCell::new(Vec::new()));
         let captured = received.clone();
         app.on_save_routing_entity(move |draft| {

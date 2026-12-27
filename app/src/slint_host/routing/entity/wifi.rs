@@ -7,12 +7,13 @@ use std::sync::{
 
 use polaris_config_engine::user_config::network_profile::is_valid_wifi_ssid;
 use polaris_slint_desktop_surface::{
-    ApplicationPage, Dashboard, RoutingEntityKind, RoutingFieldKind, RoutingWifiAction,
-    RoutingWifiModel,
+    ApplicationPage, Dashboard, RoutingEntityKind, RoutingFieldKind, RoutingMemberChoice,
+    RoutingWifiAction, RoutingWifiModel, RoutingWifiOptions,
 };
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelExt, ModelRc, SharedString, VecModel};
 use tokio::runtime::Handle;
 
+use super::Choices;
 use crate::{
     commands::rules::{
         open_scene_wifi_settings, read_scene_wifi_choices, scene_wifi_permission,
@@ -31,6 +32,7 @@ enum Reply {
 }
 
 pub(in crate::slint_host) fn attach(ui: &Dashboard, owner: Owner, executor: Handle) {
+    ui.on_routing_wifi_options(visible_choices);
     let serial = Arc::new(AtomicU64::new(0));
     let refresh_after_reply = Arc::new(AtomicBool::new(false));
     let weak = ui.as_weak();
@@ -119,8 +121,7 @@ pub(in crate::slint_host) fn attach(ui: &Dashboard, owner: Owner, executor: Hand
             || !wifi
                 .connected
                 .iter()
-                .skip(1)
-                .chain(wifi.saved.iter().skip(1))
+                .chain(wifi.saved.iter())
                 .any(|ssid| ssid == name)
         {
             return;
@@ -158,6 +159,35 @@ pub(in crate::slint_host) fn attach(ui: &Dashboard, owner: Owner, executor: Hand
         );
         mark_draft_dirty(&ui);
     });
+}
+
+fn visible_choices(wifi: RoutingWifiModel, names: ModelRc<SharedString>) -> RoutingWifiOptions {
+    names.model_tracker().track_row_count_changes();
+    let added: Vec<_> = (0..names.row_count())
+        .filter_map(|row| names.row_data_tracked(row))
+        .collect();
+    let connected = wifi.connected.iter().map(|name| {
+        let checked = added.contains(&name);
+        let label = if checked {
+            format!("“{name}” {}", wifi.added_label)
+        } else {
+            format!("“{name}”")
+        };
+        RoutingMemberChoice {
+            id: name,
+            label: label.into(),
+            checked,
+        }
+    });
+    let mut saved = Choices::default();
+    saved.push("", wifi.saved_label.as_str());
+    for name in wifi.saved.iter().filter(|name| !added.contains(name)) {
+        saved.push(name.as_str(), format!("“{name}”"));
+    }
+    RoutingWifiOptions {
+        connected: ModelRc::new(VecModel::from(connected.collect::<Vec<_>>())),
+        saved: saved.model(),
+    }
 }
 
 fn draft_wifi_names(ui: &Dashboard) -> Option<ModelRc<SharedString>> {
@@ -244,20 +274,13 @@ fn project(
     let saved = choices
         .saved
         .iter()
-        .filter(|name| is_valid_wifi_ssid(name) && !choices.connected.contains(name));
+        .filter(|name| !choices.connected.contains(name));
     RoutingWifiModel {
-        connected: model(
-            std::iter::once(connected_label).chain(
-                choices
-                    .connected
-                    .iter()
-                    .map(String::as_str)
-                    .filter(|ssid| is_valid_wifi_ssid(ssid)),
-            ),
-        ),
-        saved: model(std::iter::once(saved_label).chain(saved.map(String::as_str))),
+        connected: model(choices.connected.iter().map(String::as_str)),
+        saved: model(saved.map(String::as_str)),
         connected_label: connected_label.into(),
         saved_label: saved_label.into(),
+        added_label: label(lang, "wifiAlreadyAdded").into(),
         messages: ModelRc::new(VecModel::from(messages)),
         refresh_label: words(lang, "common", "refresh").into(),
         permission_label: if permission.may_request {
@@ -300,10 +323,43 @@ fn model<'a>(items: impl IntoIterator<Item = &'a str>) -> ModelRc<SharedString> 
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn connected_networks_keep_their_identity_and_saved_choices_follow_the_draft() {
+        let wifi = project(
+            Ok(WifiChoices {
+                connected: vec![" Lab ".into()],
+                saved: vec![" Lab ".into(), "Lab".into(), "office".into()],
+                ..Default::default()
+            }),
+            SceneWifiPermission::default(),
+            Lang::EnUS,
+        );
+        let names = std::rc::Rc::new(VecModel::from(vec!["office".into()]));
+        let options = || visible_choices(wifi.clone(), ModelRc::from(names.clone()));
+        let initial = options();
+        let current = initial.connected.row_data(0).unwrap();
+        assert_eq!(current.id, " Lab ");
+        assert!(!current.checked);
+        assert_eq!(initial.saved.ids.row_count(), 2);
+        assert_eq!(initial.saved.ids.row_data(1).unwrap(), "Lab");
+        assert_eq!(initial.saved.labels.row_data(1).unwrap(), "“Lab”");
+
+        names.push(current.id);
+        let added = options().connected.row_data(0).unwrap();
+        assert!(added.checked);
+        assert!(added.label.contains(label(Lang::EnUS, "wifiAlreadyAdded")));
+        names.set_row_data(1, "Lab".into());
+        assert!(!options().connected.row_data(0).unwrap().checked);
+        assert_eq!(options().saved.ids.row_count(), 1);
+        names.remove(0);
+        assert_eq!(options().saved.ids.row_data(1).unwrap(), "office");
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn returning_to_an_open_editor_only_reads_wifi_and_keeps_the_draft() {
-        use super::*;
         use polaris_slint_desktop_surface::{RoutingEntityDraft, RoutingEntityField};
         use std::{cell::Cell, rc::Rc};
 

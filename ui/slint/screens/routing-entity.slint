@@ -848,10 +848,16 @@ export struct RoutingMemberChoice { id: string, label: string, checked: bool }
 
 export enum RoutingWifiAction { read, permission, settings }
 
+export struct RoutingWifiOptions {
+    connected: [RoutingMemberChoice],
+    saved: RoutingChoices,
+}
+
 export struct RoutingWifiModel {
     busy: bool,
     connected-label: string,
     saved-label: string,
+    added-label: string,
     connected: [string],
     saved: [string],
     messages: [string],
@@ -1169,6 +1175,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
     in property <RoutingWifiModel> wifi;
     in property <Labels> labels;
     pure callback wifi-overlap(string, bool, [string]) -> string;
+    pure callback wifi-options(RoutingWifiModel, [string]) -> RoutingWifiOptions;
     callback wifi-import(string);
     callback wifi-action(RoutingWifiAction);
     callback wifi-selected(string);
@@ -1446,6 +1453,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
                     }
                     if field.kind == RoutingFieldKind.wifi-names: wifi-fields := VerticalLayout {
                         spacing: SharedDesign.sp-2;
+                        private property <RoutingWifiOptions> options: root.wifi-options(root.wifi, field.wifi-names);
                         property <string> overlap: root.wifi-overlap(
                             root.draft.id,
                             index + 1 < root.draft.fields.length && root.draft.fields[index + 1].id == "enabled" &&
@@ -1485,20 +1493,42 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             accessible-role: text;
                             accessible-label: self.text;
                         }
-                        for list in 2: VerticalLayout {
-                            property <[string]> values: list == 0 ? root.wifi.connected : root.wifi.saved;
-                            property <string> heading: list == 0 ? root.wifi.connected-label : root.wifi.saved-label;
-                            if self.values.length > 1: ComboBox {
-                                ink: root.ink; rtl: root.rtl;
-                                wrap-trigger-width: root.mobile ?
-                                    max(0px, form.width - form.padding-left - form.padding-right) : 0px;
-                                enabled: !root.wifi.busy && !root.busy;
-                                model: parent.values;
-                                current-index: 0;
-                                accessible-label: parent.heading;
-                                selected(name) => {
-                                    if self.current-index > 0 { root.wifi-selected(name); }
-                                    self.current-index = 0;
+                        if wifi-fields.options.connected.length > 0: FlexboxLayout {
+                            flex-direction: root.rtl ? row-reverse : row;
+                            flex-wrap: wrap;
+                            cross-axis-alignment: center;
+                            spacing: 4px;
+                            FormLabel {
+                                text: root.wifi.connected-label;
+                                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                color: root.ink.fg-dim;
+                                accessible-role: text;
+                                accessible-label: self.text;
+                            }
+                            for network in wifi-fields.options.connected: WrappingSettingsAction {
+                                label: network.label;
+                                width: min(parent.width, self.label-preferred-width);
+                                height: max(root.mobile ? 44px : 32px, self.wrapped-label-height + 12px);
+                                ink: root.ink; elide: true; text-scale: root.text-scale;
+                                enabled: !network.checked && !root.wifi.busy && !root.busy;
+                                focus-on-pointer: false;
+                                activated => { root.wifi-selected(network.id); }
+                            }
+                        }
+                        if wifi-fields.options.saved.ids.length > 1: ComboBox {
+                            ink: root.ink; rtl: root.rtl;
+                            wrap-trigger-width: root.mobile ?
+                                max(0px, form.width - form.padding-left - form.padding-right) : 0px;
+                            enabled: !root.wifi.busy && !root.busy;
+                            model: wifi-fields.options.saved.labels;
+                            current-index: 0;
+                            accessible-label: root.wifi.saved-label;
+                            selected(_) => {
+                                let name = wifi-fields.options.saved.ids[self.current-index];
+                                self.current-index = 0;
+                                if name != "" {
+                                    if self.model.length == 2 { add-wifi.focus(); }
+                                    root.wifi-selected(name);
                                 }
                             }
                         }
