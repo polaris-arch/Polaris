@@ -3,7 +3,7 @@ export enum MobileDestination { home, nodes, rules, connections, settings }
 export enum MobileHomeBadge { hidden, connected, fault }
 export struct ChromeBox { x: length, y: length, w: length, h: length }
 export struct MobileTab { destination: MobileDestination, label: string, target: ChromeBox, selected: bool }
-export struct MobileLauncher { label: string, target: ChromeBox, glyph: image, enabled: bool, expanded: bool }
+export struct MobileLauncher { label: string, detail: string, target: ChromeBox, glyph: image, enabled: bool, expanded: bool }
 export struct MobileChromeInk { solid-face: color, rim: color, icon: color, active-icon: color, marker: color, action-icon: color, shadow: color }
 
 // Place the edge after the scrollport and before foreground chrome. It has no input handler.
@@ -203,12 +203,24 @@ export component MobileChrome inherits Rectangle {
         x: root.launcher.target.x; y: root.launcher.target.y;
         width: root.launcher.target.w; height: root.launcher.target.h;
         label: root.launcher.label;
+        accessible-description: root.launcher.detail;
         enabled: root.launcher.enabled;
         collapse: root.launcher.expanded;
         accessible-expanded: root.launcher.expanded;
         glyph-size: root.launcher-glyph-size;
         ink: root.ink.action-icon;
         glyph: root.launcher.glyph.width > 0 ? root.launcher.glyph : @image-url("mobile-glyphs/more.svg");
+        if root.launcher.detail != "": Rectangle {
+            // Keep the 7px dot and its 2px outline inside the launcher’s existing hit target.
+            x: root.rtl ? 3px : parent.width - self.width - 3px;
+            y: 3px;
+            width: 11px; height: self.width;
+            border-radius: self.width / 2;
+            border-width: 2px;
+            border-color: root.ink.solid-face;
+            background: root.ink.active-icon;
+            accessible-role: none;
+        }
         activated => { root.launch(); }
     }
 }

@@ -3630,12 +3630,12 @@ mod checks {
             ..Default::default()
         });
         app.set_node_protocol_options(RoutingChoices {
-            ids: slint::ModelRc::from(["".into()]),
-            labels: slint::ModelRc::from(["All".into()]),
+            ids: slint::ModelRc::from(["".into(), "wireguard".into()]),
+            labels: slint::ModelRc::from(["All".into(), "WireGuard".into()]),
         });
         app.set_node_list_sort_options(RoutingChoices {
-            ids: slint::ModelRc::from(["name".into()]),
-            labels: slint::ModelRc::from(["Name".into()]),
+            ids: slint::ModelRc::from(["name".into(), "lat".into()]),
+            labels: slint::ModelRc::from(["Name".into(), "Latency".into()]),
         });
         app.set_node_locate_id("active".into());
         let weak = app.as_weak();
@@ -3644,6 +3644,24 @@ mod checks {
         dock.bounds.y = 0.;
         dock.bounds.h = 504.;
         app.set_mobile_navigation(dock);
+        // The trigger keeps its action name and describes non-default choices after dismissal.
+        let detail = || {
+            labeled(&app, "Expand quick actions")
+                .accessible_description()
+                .unwrap_or_default()
+        };
+        assert!(detail().is_empty());
+        app.set_node_protocol_filter(1);
+        assert_eq!(detail(), "Protocol WireGuard");
+        app.set_node_list_sort(1);
+        show();
+        assert!(app.invoke_application_back());
+        assert_eq!(detail(), "Protocol WireGuard · Sort Latency");
+        app.set_node_protocol_filter(0);
+        assert_eq!(detail(), "Sort Latency");
+        app.set_node_list_sort(0);
+        assert!(detail().is_empty());
+
         show();
         for (upper, lower) in [("Add node", "Protocol"), ("Search", "Sort")] {
             let a = labeled(&app, upper);

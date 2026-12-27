@@ -4927,6 +4927,13 @@ export component Dashboard inherits Window {
         add: root.direct-add;
         launcher-enabled: !root.direct-add || !root.routing-edit-busy;
         launcher-expanded: root.quick-actions-open;
+        launcher-detail: {
+            if !root.quick-nodes { return ""; }
+            let tools = root.node-list-tools;
+            let protocol = tools.protocol > 0 ? tools.labels.protocol + " " + tools.protocols.labels[tools.protocol] : "";
+            let sort = tools.sort > 0 ? tools.labels.sort + " " + tools.sorts.labels[tools.sort] : "";
+            return protocol == "" ? sort : sort == "" ? protocol : protocol + " · " + sort;
+        }
         launcher-label: root.quick-back ? root.copy.back : !root.quick-actions ? "" :
             root.direct-add ? root.routing-add-label :
             root.quick-actions-open ? root.copy.collapse-actions :

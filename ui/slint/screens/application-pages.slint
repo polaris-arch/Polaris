@@ -1937,6 +1937,7 @@ export component ApplicationMobileNavigation inherits Rectangle {
     in property <Labels> labels;
     in property <Palette> ink;
     in property <string> launcher-label;
+    in property <string> launcher-detail;
     in property <bool> launcher-enabled;
     in property <bool> launcher-expanded;
     in property <bool> back;
@@ -1979,6 +1980,7 @@ export component ApplicationMobileNavigation inherits Rectangle {
         launcher-glyph-size: root.navigation.launcher-glyph-size;
         launcher: {
             label: root.launcher-label,
+            detail: root.launcher-detail,
             enabled: root.launcher-enabled,
             expanded: root.launcher-expanded,
             target: root.launcher-label != "" ? root.navigation.launcher : {},
