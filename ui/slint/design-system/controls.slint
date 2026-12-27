@@ -29,7 +29,7 @@ export component FormField inherits Rectangle {
     min-width: 48px;
     min-height: max(Popovers.mobile ? 40px : root.has-icon ? 32px : 37px, 25px * root.text-scale);
     border-radius: SharedDesign.r-sm;
-    border-width: root.has-focus ? 1.5px : 1px;
+    border-width: root.has-focus && Popovers.mobile ? 1.5px : 1px;
     border-color: root.has-focus ? root.ink.flow : root.enabled ? root.ink.control-edge : root.ink.line;
     background: root.enabled ? root.ink.material-field : root.ink.surface-2;
     forward-focus: editor;
@@ -46,6 +46,15 @@ export component FormField inherits Rectangle {
     }
     accessible-action-set-selection-offsets(anchor, focus) => {
         editor.set-selection-offsets(anchor, focus);
+    }
+
+    if root.has-focus && !Popovers.mobile: Rectangle {
+        x: -2px; y: -2px;
+        width: root.width + 4px;
+        height: root.height + 4px;
+        border-radius: SharedDesign.r-sm + 2px;
+        border-width: 1px;
+        border-color: root.ink.ring;
     }
 
     TouchArea {
