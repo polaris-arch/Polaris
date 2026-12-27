@@ -392,9 +392,7 @@ component ApplicationEntry inherits Rectangle {
     height: contents.preferred-height;
     border-radius: root.desktop-list ? 0px : SharedDesign.r-md;
     border-width: root.desktop-list ? 0px : 1px;
-    // The desktop tile uses 65% of the edge color, the group frame 73%.
-    border-color: root.desktop-card ? root.ink.card-surface-edge.mix(root.ink.material-card, 65 / 73) :
-        root.ink.card-surface-edge;
+    border-color: root.desktop-card ? root.ink.card-surface-line : root.ink.card-surface-edge;
     background: root.desktop-list ? (edit-action.pointer-over || root.previewing ?
         (root.ink.bg == SharedDesign.dark.bg ? root.ink.flow-hi.with-alpha(0.23) :
             root.ink.flow.with-alpha(0.11)) : transparent) : root.list-mode ? root.ink.surface :
@@ -755,7 +753,7 @@ export component ApplicationEntries inherits VerticalLayout {
                     if root.desktop-list: Rectangle {
                         x: 1px; y: 1px; width: parent.width - 2px;
                         height: heading.height;
-                        background: root.ink.surface-2;
+                        background: SharedDesign.desktop-table-heading(root.ink);
                     }
                     section := VerticalLayout {
                         x: 0px; y: 0px;

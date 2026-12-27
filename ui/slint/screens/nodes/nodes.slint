@@ -2074,7 +2074,9 @@ export component NodesPane inherits Rectangle {
         init => { root.ready-empty-height = self.height; }
         changed height => { root.ready-empty-height = self.height; }
         home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
-        shadowless: root.mobile;
+        shadowless: true;
+        border-color: root.colors.card-surface-edge;
+        border-radius: root.mobile ? SharedDesign.r-md : SharedDesign.r;
         ink: root.colors;
         empty-content := VerticalLayout {
             private property <bool> desktop-inbox: !root.mobile && !root.filtered;

@@ -209,7 +209,7 @@ export component ConnectionDesktopTable inherits SurfaceCard {
         height: root.header-height;
         clip: true;
         border-radius: SharedDesign.r;
-        background: root.ink.fg.mix(root.ink.material-card, 0.08);
+        background: SharedDesign.desktop-table-heading(root.ink);
         FlexboxLayout {
             x: list.content-x;
             y: 0px;

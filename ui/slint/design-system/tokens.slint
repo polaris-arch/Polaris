@@ -24,6 +24,7 @@ export struct Palette {
     hair: color,
     material-card: color,
     card-surface-edge: color,
+    card-surface-line: color,
     desktop-card-edge: color,
     material-card-rim: color,
     material-card-shadow: color,
@@ -43,6 +44,10 @@ export struct Palette {
     sheet-scrim: color,
 }
 export global SharedDesign {
+    public pure function desktop-table-heading(ink: Palette) -> color {
+        return ink.fg.mix(ink.material-card, ink.bg == SharedDesign.dark.bg ? 10% : 7%);
+    }
+
     public pure function tab-ink(ink: Palette) -> Palette {
         return { fg: ink.fg-dim, flow: ink.flow-hi, surface-2: ink.surface-2 };
     }
@@ -67,7 +72,7 @@ export global SharedDesign {
         err: #940f29, err-weak: #ffebea,
         warn: #6c4700, warn-weak: #fceedb, dn: #00646a,
         up: #733f98, aurora: #006f5c, fg-faint: #4c5865,
-        hair: #b2bcc6, material-card: #ffffff, card-surface-edge: #d9e0e8,
+        hair: #b2bcc6, material-card: #ffffff, card-surface-edge: #d9e0e8, card-surface-line: #dde4ea,
         desktop-card-edge: #c7d0da8c, material-card-rim: transparent, material-card-shadow: #141e2814,
         desktop-card-rim: transparent, desktop-card-shadow: #141e2817, surface-3: #d9e0e9,
         control-edge: #677380, on-flow: #ffffff, flow-hi: #005297,
@@ -82,7 +87,7 @@ export global SharedDesign {
         err: #fdb0b0, err-weak: #3c1f1f,
         warn: #f0bd76, warn-weak: #35250c, dn: #65d2da,
         up: #d6b1f4, aurora: #64b9a3, fg-faint: #b0b7c0,
-        hair: #454f5a, material-card: #19232e, card-surface-edge: #354557,
+        hair: #454f5a, material-card: #19232e, card-surface-edge: #354557, card-surface-line: #324252,
         desktop-card-edge: #38414bc7, material-card-rim: #ffffff0a, material-card-shadow: transparent,
         desktop-card-rim: #ffffff0e, desktop-card-shadow: #02040833, surface-3: #28323c,
         control-edge: #828e9c, on-flow: #0d151e, flow-hi: #99c9ff,

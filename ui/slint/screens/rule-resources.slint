@@ -281,6 +281,12 @@ export component RuleResourceList inherits Rectangle {
                 border-bottom-left-radius: entry.group-end ? SharedDesign.r-md : 0px;
                 border-bottom-right-radius: self.border-bottom-left-radius;
 
+                if !root.mobile && !entry.group-end: Rectangle {
+                    x: 1px; y: parent.height - 1px;
+                    width: parent.width - 2px; height: 1px;
+                    background: root.ink.hair.mix(root.ink.material-card, 42%);
+                }
+
                 Rectangle {
                     x: 1px;
                     y: item.group-start ? 1px : 0px;
@@ -297,7 +303,7 @@ export component RuleResourceList inherits Rectangle {
                         height: item.group-header - 1px;
                         border-top-left-radius: parent.border-top-left-radius;
                         border-top-right-radius: self.border-top-left-radius;
-                        background: root.mobile ? transparent : root.ink.surface-2.mix(root.ink.material-card, 45%);
+                        background: root.mobile ? transparent : root.ink.surface-2.mix(root.ink.material-card, 54%);
                         FlexboxLayout {
                             padding-left: root.gutter;
                             padding-right: root.gutter;
@@ -328,7 +334,7 @@ export component RuleResourceList inherits Rectangle {
                         if !root.compact: Rectangle {
                             y: parent.height - self.height;
                             height: 1px;
-                            background: root.ink.card-surface-edge;
+                            background: root.mobile ? root.ink.card-surface-edge : root.ink.card-surface-line;
                         }
                     }
                     if item.column-header > 0px: headers := FlexboxLayout {
