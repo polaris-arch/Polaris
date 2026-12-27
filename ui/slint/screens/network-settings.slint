@@ -490,7 +490,7 @@ component NetworkSettingControl inherits VerticalLayout {
                     Text {
                         text: root.data.value;
                         color: root.ink.fg-dim;
-                        font-family: "monospace";
+                        font-family: SharedDesign.mono-font;
                         font-size: 12px * root.text-scale;
                     }
                     if !root.mobile: Rectangle {
@@ -584,7 +584,7 @@ component NetworkSettingControl inherits VerticalLayout {
                     height: 24px * root.text-scale;
                     min-width: 0px;
                     horizontal-alignment: root.rtl ? right : left;
-                    font-family: "monospace";
+                    font-family: SharedDesign.mono-font;
                     font-size: 13px * root.text-scale;
                     color: root.ink.fg;
                 }

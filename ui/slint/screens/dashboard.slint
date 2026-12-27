@@ -424,7 +424,7 @@ component RoutingApplicationControls inherits VerticalLayout {
         if root.mobile-menu: Image {
             x: root.rtl ? parent.width - 24px : 8px;
             width: 16px; height: self.width;
-            source: @image-url("../desktop-update-window/tray-glyphs/power.svg");
+            source: @image-url("../design-system/power.svg");
             colorize: root.enabled ? root.ink.fg : root.ink.fg-faint;
             accessible-role: none;
         }
@@ -517,6 +517,8 @@ component StatusDivider inherits Rectangle {
 
 export component Dashboard inherits Window {
     title: "Polaris";
+    in property <string> platform-font-family <=> self.default-font-family;
+    in-out property <string> mono-font-family <=> SharedDesign.mono-font;
     // UI-lane wake for an already accepted launcher intent; never an IPC receipt.
     callback launcher-wake();
     preferred-width: 980px;
@@ -1915,7 +1917,6 @@ export component Dashboard inherits Window {
     out property <int> activity-log-viewport-capacity: root.measured-log-viewport-capacity;
     private property <int> measured-log-viewport-capacity;
     in-out property <string> activity-log-search;
-    in property <string> log-font-family: "monospace";
     pure callback log-text-highlight(string, string) -> LogTextHighlight;
     in property <int> activity-log-level;
     in property <int> activity-log-source;
@@ -3335,7 +3336,6 @@ export component Dashboard inherits Window {
                         }
                         if root.desktop-connection-table && !root.privacy-covered: ConnectionDesktopTable {
                             page: root.connections;
-                            mono-family: root.log-font-family;
                             rows: root.connection-table-rows;
                             ended: root.ended-connections;
                             suspended: root.connection-details-open;
@@ -3483,7 +3483,6 @@ export component Dashboard inherits Window {
                                 ? root.activity-paging.page : 0;
                             log-query: root.page == ApplicationPage.logs && root.desktop-settings-available
                                 ? root.activity-log-search : "";
-                            log-font-family: root.log-font-family;
                             highlight-log-text(message, query) => { return root.log-text-highlight(message, query); }
                             user-left-end => { root.activity-operation-requested(ActivityOperation.pause-log-follow); }
                             measure-log-viewport: root.page == ApplicationPage.logs;
@@ -4048,7 +4047,6 @@ export component Dashboard inherits Window {
                                 height: deck.dual ? max(deck.exit-height, modes.preferred-height) :
                                     deck.exit-height + (deck.has-modes ? SharedDesign.sp-3 + modes.preferred-height : 0px);
                                 HomeCurrentExitCard {
-                                    mono-family: root.log-font-family;
                                     x: root.rtl ? deck.width - self.width : 0px;
                                     y: 0px;
                                     width: deck.dual ? (deck.width - deck.column-space) * 0.6 : deck.width;
@@ -4389,7 +4387,7 @@ export component Dashboard inherits Window {
                 ExitCaption {
                     home: root.home;
                     labels: root.labels;
-                    color: self.kind == 2 ? SharedDesign.destructive(root.ink).fg : root.ink.fg-dim;
+                    color: self.kind == 2 ? root.ink.err : root.ink.fg-dim;
                     font-size: 12px;
                     min-width: 0px;
                     overflow: elide;

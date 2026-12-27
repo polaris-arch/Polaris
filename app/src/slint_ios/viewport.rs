@@ -125,6 +125,23 @@ mod tests {
     }
 
     #[test]
+    fn live_resize_requires_a_new_frame_and_ignores_previous_input() {
+        let mut view = ViewportEpoch::default();
+        assert!(view.begin(1));
+        view.mount(1);
+        view.record(1, FrameOutcome::Submitted);
+        assert!(view.can_input(1, true));
+        assert!(view.begin(2));
+        assert!(!view.can_input(1, true));
+        view.mount(2);
+        assert!(!view.retire(1));
+        assert!(!view.can_input(2, true));
+        view.record(2, FrameOutcome::Submitted);
+        assert!(!view.begin(2));
+        assert!(view.can_input(2, true));
+    }
+
+    #[test]
     fn failed_new_mount_cannot_resurrect_old_epoch() {
         let mut view = ViewportEpoch::default();
         assert!(view.begin(1));

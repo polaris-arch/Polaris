@@ -100,8 +100,7 @@ export component RoutingPriorityFlow inherits SurfaceCard {
     background: root.ink.material-card;
     border-color: root.ink.card-surface-edge;
     border-radius: SharedDesign.r-sm;
-    inner-shadow-color: transparent;
-    drop-shadow-color: transparent;
+    shadowless: true;
     height: chain.preferred-height;
     accessible-role: groupbox;
     accessible-label: root.description;
@@ -274,7 +273,7 @@ export component RegionRoutingCard inherits SurfaceCard {
                             width: max(0px, parent.width - 8px);
                             color: !parent.enabled ? root.ink.fg-faint : parent.primary ? root.ink.flow-hi : root.ink.fg-dim;
                             font-size: (root.desktop ? 12px : 13px) * root.text-scale;
-                            font-weight: !root.desktop ? 580 : parent.primary ? 680 : 540;
+                            font-weight: !root.desktop ? SharedDesign.mobile-semibold : parent.primary ? 680 : 540;
                             horizontal-alignment: center;
                             overflow: elide;
                             accessible-role: none;

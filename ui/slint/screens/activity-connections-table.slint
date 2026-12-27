@@ -67,7 +67,6 @@ component ConnectionCellText inherits Text {
 
 export component ConnectionDesktopTable inherits SurfaceCard {
     in property <PageData> page;
-    in property <string> mono-family: "monospace";
     in property <[ConnectionTableRow]> rows;
     in property <bool> ended;
     in property <bool> suspended;
@@ -496,7 +495,7 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                             text: column.sort == 1 ? entry.host : entry.ended-date;
                             full-text: column.sort == 1 ? entry.host : entry.ended-date + " " + entry.ended-time;
                             color: column.sort == 1 ? root.ink.fg : root.ink.fg-dim;
-                            font-family: column.sort == 1 ? "" : root.mono-family;
+                            font-family: column.sort == 1 ? "" : SharedDesign.mono-font;
                             font-size: (column.sort == 1 ? 12px : 10.5px) * root.text-scale;
                             font-weight: column.sort == 1 ? 600 : 400;
                             horizontal-alignment: root.rtl ? right : left;
@@ -506,7 +505,7 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                             text: column.sort == 1 ? entry.source : entry.ended-time;
                             full-text: column.sort == 1 ? entry.source : entry.ended-date + " " + entry.ended-time;
                             color: root.ink.fg-faint;
-                            font-family: root.mono-family;
+                            font-family: SharedDesign.mono-font;
                             font-size: 10.5px * root.text-scale;
                             horizontal-alignment: root.rtl ? right : left;
                         }
@@ -522,7 +521,7 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                             column.sort >= 1 && column.sort <= 4 ? self.text : "";
                         property <bool> numeric: column.sort == 2 || column.sort == 6 || column.sort == 7 || column.sort == 8;
                         color: column.sort == 1 ? root.ink.fg : self.numeric ? root.ink.fg-faint : root.ink.fg-dim;
-                        font-family: self.numeric ? root.mono-family : "";
+                        font-family: self.numeric ? SharedDesign.mono-font : "";
                         font-size: (self.numeric ? 10.5px :
                             column.sort == 3 || column.sort == 4 || column.sort == 9 ? 11px : 12px) * root.text-scale;
                         font-weight: column.sort == 1 ? 600 : 400;

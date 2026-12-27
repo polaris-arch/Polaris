@@ -600,6 +600,7 @@
     "ruleResourcesMissing": "منابع قواعد موجود نیست — قواعد مسیریابی نادیده گرفته شد · آن‌ها را در صفحهٔ «منابع قواعد» دانلود کنید و دوباره وصل شوید",
     "searchNodesPlaceholder": "جستجوی نودها…",
     "nodesMenu": "فهرست نودها",
+    "nodesMenuReadOnly": "فهرست نودها · فقط خواندنی",
     "searchTopology": "جستجوی دامنه / IP / خروجی",
     "searchTopologyNoMatch": "نتیجه‌ای یافت نشد",
     "sortByLatency": "مرتب‌سازی بر اساس تأخیر",

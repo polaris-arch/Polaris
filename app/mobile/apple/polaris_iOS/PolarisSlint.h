@@ -65,6 +65,7 @@ typedef struct {
 } PolarisImeEdit;
 
 void polaris_ios_surface_focus(uint64_t attachment, bool active);
+void polaris_ios_surface_set_reduced_motion(uint64_t attachment, bool reduced);
 void polaris_ios_surface_keyboard(uint64_t attachment, PolarisSlintRect rect);
 void polaris_ios_ime_poll(uint64_t attachment, uint64_t after, uintptr_t context,
                          void (*_Nonnull receive)(uintptr_t, PolarisImeSnapshot));

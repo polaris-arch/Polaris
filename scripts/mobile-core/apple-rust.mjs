@@ -1,5 +1,5 @@
 // Formal Apple Cargo code is compiled under the archive parent's lease.
-import { constants, closeSync, createReadStream, createWriteStream, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync,
+import { constants, closeSync, cpSync, createReadStream, createWriteStream, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync,
   openSync, readSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -29,6 +29,7 @@ const CARGO_LOCK = join(ROOT, 'Cargo.lock');
 const XCODE_PROJECT = join(ROOT, 'app/mobile/apple');
 const RECEIPT_SCHEMA = 'polaris-formal-apple-rust-v3';
 const STATIC_ARCHIVE = Buffer.from('!<arch>\n');
+const TAILNET_LIBRARY = 'libpolaris_ios_tailnet_policy.dylib';
 const TARGETS = new Map([
   ['aarch64-apple-ios', { platform: 'iphoneos', slice: 'ios-arm64', platformCode: 2, bundlePlatform: 'iPhoneOS' }],
   ['aarch64-apple-ios-sim', { platform: 'iphonesimulator', slice: 'ios-arm64-simulator', platformCode: 7,
@@ -199,11 +200,9 @@ async function buildReserved(env, runner, value, root) {
   const command = appleRustCommand(tools.cargo.path, triple);
   await withCargoTimingReport(targetDir, root, triple, () => run(command, { cwd: join(ROOT, 'app'),
     env: cargoEnv, capture: 'none', log: join(root, 'original-rust-' + triple + '.log') }));
-  const tailnetCommand = [tools.cargo.path, 'rustc', '--locked', '--release', '--lib', '--package',
-    'polaris-ios-tailnet-policy', '--target', triple, '--',
-    '-C', 'link-arg=-Wl,-install_name,' + TAILNET_INSTALL_NAME, '-C', 'link-arg=-Wl,-application_extension'];
+  const tailnetCommand = tailnetRustCommand(tools.cargo.path, triple);
   await run(tailnetCommand, { env: cargoEnv, capture: 'none', log: join(root, 'original-tailnet-rust-' + triple + '.log') });
-  const tailnetLibrary = join(targetDir, triple, 'release/libpolaris_ios_tailnet_policy.dylib');
+  const tailnetLibrary = join(targetDir, triple, 'release', TAILNET_LIBRARY);
   const tailnetPin = filePin(tailnetLibrary);
   const tailnetIdentity = await tailnetNativeIdentity(tailnetLibrary, target.platformCode === 7, sdkVersion, native);
   const archive = join(targetDir, triple, 'release/libpolaris_lib.a');
@@ -267,6 +266,26 @@ export async function buildAppleRust(env = process.env) {
   await runner.withReservation(root, value, () => buildReserved(env, runner, value, root));
 }
 
+export function tailnetRustCommand(cargo, triple) {
+  return [cargo, 'rustc', '--locked', '--release', '--lib', '--package',
+    'polaris-ios-tailnet-policy', '--target', triple, '--',
+    ...(triple === 'aarch64-apple-ios' ? ['-C', 'debuginfo=line-tables-only', '-C', 'split-debuginfo=packed'] : []),
+    '-C', 'link-arg=-Wl,-install_name,' + TAILNET_INSTALL_NAME, '-C', 'link-arg=-Wl,-application_extension'];
+}
+
+// Xcode collects this directory on archive. Only the app embeds the shared framework.
+export async function stageTailnetSymbols(env, triple, uuid, run) {
+  if (triple !== 'aarch64-apple-ios' || env.ACTION !== 'install' || env.WRAPPER_EXTENSION !== 'app') return;
+  const source = join(env.POLARIS_APP_RUST_TARGET, triple, 'release', TAILNET_LIBRARY + '.dSYM');
+  const bundle = join(env.DWARF_DSYM_FOLDER_PATH, TAILNET_POLICY + '.framework.dSYM');
+  const dwarf = join(bundle, 'Contents/Resources/DWARF');
+  // Cargo can link the release dSYM to its build cache. The archive must stand alone.
+  cpSync(source, bundle, { recursive: true, dereference: true });
+  renameSync(join(dwarf, TAILNET_LIBRARY), join(dwarf, TAILNET_POLICY));
+  const identity = await run(['xcrun', 'dwarfdump', '--uuid', join(dwarf, TAILNET_POLICY)], { env });
+  demand(identity.startsWith('UUID: ' + uuid + ' (arm64) '), 'PacketTunnel policy dSYM UUID differs');
+}
+
 export async function verifyAppleRust(originalEnv = process.env) {
   // Xcode's build service does not carry the parent's registered descriptor.
   const env = { ...originalEnv };
@@ -302,6 +321,7 @@ export async function verifyAppleRust(originalEnv = process.env) {
     && equal(receipt.wireSelection, selection) && equal(receipt.wireArchive, withPath(wire, wirePin))
     && equal(filePin(wire), wirePin), 'actual selected Rust wire input differs');
   demand(toolPinsCurrent(receipt.tools), 'actual Cargo/Rust input changed before link');
+  await stageTailnetSymbols(env, triple, receipt.tailnetPolicy.uuid, runner.run);
 }
 
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

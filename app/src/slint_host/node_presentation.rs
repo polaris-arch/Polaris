@@ -1,5 +1,4 @@
-//! The flag art and alias manifest are shared with the legacy picker. A flag
-//! derived here labels a configured node name; it is not a measured exit.
+//! Node names may use aliases. Observed exits use only the reported region.
 use serde::Deserialize;
 use slint::Image;
 use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
@@ -213,14 +212,12 @@ pub(crate) fn node_flag(name: &str) -> Option<Image> {
     image(Some(region_code(name)?))
 }
 
-#[cfg(desktop)]
 pub(crate) fn exit_flag(code: &str) -> Option<Image> {
     // An observed country must match the artwork directly, never a node name.
     let (key, _) = art().bodies.get_key_value(&code.to_ascii_lowercase())?;
     image(Some(key))
 }
 
-#[cfg(desktop)]
 pub(crate) fn fallback_flag() -> Image {
     image(None).unwrap_or_default()
 }

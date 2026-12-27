@@ -11,7 +11,7 @@ use i_slint_core::{
     lengths::LogicalPoint,
     renderer::DrawOutcome,
     window::{InputMethodProperties, InputMethodRequest, WindowAdapterInternal, WindowInner},
-    InternalToken,
+    InternalToken, MotionPreference,
 };
 use i_slint_renderer_skia::{SkiaRenderer, SkiaSharedContext};
 use polaris_application_ui::mobile_chrome::{bottom_dock, ChromeBacking, DockEdge};
@@ -294,20 +294,31 @@ impl Surface {
         if physical.width == 0 || physical.height == 0 {
             return Err("empty UIKit surface".into());
         }
-        {
+        let reuse_surface = {
             let mut current = self.epoch.borrow_mut();
-            if current.mounted_epoch().is_some() || !current.begin(epoch) {
-                return Err("stale or unretired UIKit geometry".into());
+            let mounted = current.mounted_epoch().is_some();
+            if !current.begin(epoch) {
+                return Err("stale UIKit geometry".into());
             }
-        }
+            mounted
+        };
         let result = (|| {
-            self.adapter.renderer.set_window_handle(
-                self.adapter.view.clone(),
-                self.adapter.view.clone(),
-                physical,
-                None,
-                false,
-            )?;
+            // Rebinding a live layer drops Skia's text measurement dependencies.
+            // Resized below updates the drawable without losing those bindings.
+            if reuse_surface {
+                self.adapter
+                    .window
+                    .dispatch_event(WindowEvent::PointerExited);
+                self.set_network_card_actions(false);
+            } else {
+                self.adapter.renderer.set_window_handle(
+                    self.adapter.view.clone(),
+                    self.adapter.view.clone(),
+                    physical,
+                    None,
+                    false,
+                )?;
+            }
             self.adapter.size.set(physical);
             self.adapter
                 .window
@@ -460,6 +471,16 @@ impl Surface {
                 log::warn!("Polaris iOS Home geometry unavailable: {error:?}");
             }
         }
+    }
+
+    pub(super) fn set_reduced_motion(&self, reduced: bool) {
+        WindowInner::from_pub(&self.adapter.window)
+            .context()
+            .set_motion_preference(if reduced {
+                MotionPreference::Reduced
+            } else {
+                MotionPreference::NoPreference
+            });
     }
 
     pub(super) fn set_window_active(&self, active: bool) {

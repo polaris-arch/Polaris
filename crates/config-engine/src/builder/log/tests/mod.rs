@@ -21,29 +21,6 @@ fn system_proxy_no_output() {
     assert!(cfg.output.is_none(), "systemProxy 不写文件");
 }
 
-#[test]
-fn tun_linux_writes_output() {
-    let input = LogConfigInput {
-        proxy_mode_type: ProxyModeType::Tun,
-        ..Default::default()
-    };
-    let cfg = build_log_config(
-        &input,
-        &deps(false, Platform::Linux, Some("/fake/singbox.log")),
-    );
-    assert_eq!(cfg.output.as_deref(), Some("/fake/singbox.log"));
-}
-
-#[test]
-fn tun_mac_writes_output() {
-    let input = LogConfigInput {
-        proxy_mode_type: ProxyModeType::Tun,
-        ..Default::default()
-    };
-    let cfg = build_log_config(&input, &deps(false, Platform::Mac, Some("/fake/sb.log")));
-    assert_eq!(cfg.output.as_deref(), Some("/fake/sb.log"));
-}
-
 /// TUN 下**每一个** [`Platform`] 变体都必须写日志文件。
 ///
 /// # 为什么要有这条（它守的是一次「本次改动引入的回归」，不是旧缺陷）

@@ -9,7 +9,6 @@ import { Palette, SharedDesign } from "../../design-system/tokens.slint";
 import { ChromeBox } from "../../design-system/mobile-chrome.slint";
 import { Popovers } from "../../design-system/popovers.slint";
 import { SurfaceCard, HomeCardStyle, PageTabCard } from "../../design-system/surface-card.slint";
-import { NodePaint, NodeVisuals } from "node-visuals.slint";
 import { NodeEditorButton } from "../node-editor.slint";
 
 export enum NodePageFocus {
@@ -220,7 +219,6 @@ component SubscriptionSummaryCard inherits SurfaceCard {
     border-radius: root.mobile ? SharedDesign.r-lg : SharedDesign.r;
     private property <color> status-ink: root.data.status-tone == 1 ? root.ink.warn :
         root.data.status-tone == 2 ? root.ink.ok : root.ink.fg-dim;
-    private property <NodePaint> paint: root.ink.bg == SharedDesign.dark.bg ? NodeVisuals.dark : NodeVisuals.light;
 
     VerticalLayout {
         padding: root.mobile ? SharedDesign.sp-2 : SharedDesign.sp-3;
@@ -296,7 +294,7 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                 Rectangle {
                     height: 18px * root.scale;
                     width: count.preferred-width + 14px;
-                    background: root.paint.surface-3;
+                    background: root.ink.surface-3;
                     border-radius: 999px;
                     count := Text {
                         text: root.data.node-count;
@@ -312,7 +310,7 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                     max-width: 220px * root.scale;
                     border-radius: 999px;
                     background: root.data.status-tone == 1 ? root.ink.warn-weak :
-                        root.data.status-tone == 2 ? root.paint.ok-weak : root.paint.surface-3;
+                        root.data.status-tone == 2 ? root.ink.ok-weak : root.ink.surface-3;
                     accessible-role: text;
                     accessible-label: root.data.status;
                     accessible-description: root.data.hint;
@@ -751,7 +749,6 @@ component NodeTile inherits SurfaceCard {
     in property <NodeRowView> node-data;
     in property <Palette> colors;
     ink: colors;
-    in property <NodePaint> paint;
     in property <bool> rtl;
     in property <bool> compact;
     in property <bool> mobile;
@@ -824,7 +821,7 @@ component NodeTile inherits SurfaceCard {
     background: root.confirm-selecting ? root.colors.warn-weak :
         compact && (node-data.confirmed-runtime-exit || root.batch-checked)
         ? (node-data.confirmed-runtime-exit ? colors.flow-weak : colors.surface-2)
-        : paint.card-face;
+        : colors.material-card;
     border-width: compact ? 0px : 1px;
     border-color: root.confirm-selecting ? root.colors.warn : node-data.confirmed-runtime-exit ?
         colors.flow : (dark ? colors.line.with-alpha(0.78) : colors.line.with-alpha(0.55));
@@ -851,7 +848,7 @@ component NodeTile inherits SurfaceCard {
         y: 0;
         width: 3px;
         height: parent.height;
-        background: root.node-data.confirmed-runtime-exit ? root.colors.flow : root.paint.flow-hi;
+        background: root.node-data.confirmed-runtime-exit ? root.colors.flow : root.colors.flow-hi;
     }
 
     if !root.compact && root.node-data.has-flag: Image {
@@ -933,10 +930,10 @@ component NodeTile inherits SurfaceCard {
             height: 20px * root.text-scale;
             visible: root.node-data.status != "" && !root.plain-status;
             border-radius: 999px;
-            background: root.node-data.status-tone == 1 ? root.paint.ok-weak
+            background: root.node-data.status-tone == 1 ? root.colors.ok-weak
                 : root.node-data.status-tone == 2 ? root.colors.warn-weak
                 : root.node-data.status-tone == 3 ? root.colors.flow-weak
-                : root.node-data.status-tone == 4 ? root.paint.err-weak : root.paint.surface-3;
+                : root.node-data.status-tone == 4 ? root.colors.err-weak : root.colors.surface-3;
             if root.node-data.measurement-detail == "" || root.batch-active: Rectangle {
                 accessible-role: text;
                 accessible-id: root.node-data.id + "-status";
@@ -949,11 +946,11 @@ component NodeTile inherits SurfaceCard {
                 text: root.node-data.status;
                 font-size: (root.mobile ? 12px : 11px) * root.text-scale;
                 font-weight: root.mobile ? 400 : 680;
-                font-family: root.mobile ? "monospace" : "";
+                font-family: root.mobile ? SharedDesign.mono-font : "";
                 color: root.node-data.status-tone == 1 ? root.colors.ok
                     : root.node-data.status-tone == 2 ? root.colors.warn
-                    : root.node-data.status-tone == 3 ? root.paint.flow-hi
-                    : root.node-data.status-tone == 4 ? root.paint.err : root.colors.fg-faint;
+                    : root.node-data.status-tone == 3 ? root.colors.flow-hi
+                    : root.node-data.status-tone == 4 ? root.colors.err : root.colors.fg-faint;
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 overflow: elide;
@@ -1043,28 +1040,28 @@ component NodeTile inherits SurfaceCard {
             text-scale: root.text-scale;
             label: root.node-data.protocol;
             tag-id: root.node-data.id + "-protocol";
-            ink: root.paint.flow-hi; background: root.colors.flow-weak;
+            ink: root.colors.flow-hi; background: root.colors.flow-weak;
         }
         if root.node-data.pending-label != "": Tag {
             width: min(pills.width, self.natural-width);
             text-scale: root.text-scale;
             label: root.node-data.pending-label;
             tag-id: root.node-data.id + "-pending";
-            ink: root.colors.fg-dim; background: root.paint.surface-3;
+            ink: root.colors.fg-dim; background: root.colors.surface-3;
         }
         if root.node-data.current-label != "": Tag {
             width: min(pills.width, self.natural-width);
             text-scale: root.text-scale;
             label: root.node-data.current-label;
             tag-id: root.node-data.id + "-current";
-            ink: root.colors.ok; background: root.paint.ok-weak;
+            ink: root.colors.ok; background: root.colors.ok-weak;
         }
         if root.node-data.endpoint-label != "": Tag {
             width: min(pills.width, self.natural-width);
             text-scale: root.text-scale;
             label: root.node-data.endpoint-label;
             tag-id: root.node-data.id + "-endpoint";
-            ink: root.colors.fg-dim; background: root.paint.surface-3;
+            ink: root.colors.fg-dim; background: root.colors.surface-3;
         }
         if root.node-data.mesh-route-label != "": Tag {
             width: min(pills.width, self.natural-width);
@@ -1072,7 +1069,7 @@ component NodeTile inherits SurfaceCard {
             label: root.node-data.mesh-route-label;
             tag-id: root.batch-active ? root.node-data.id + "-mesh-route" : "";
             ink: root.node-data.mesh-route-blocked ? root.colors.warn : root.colors.fg-dim;
-            background: root.node-data.mesh-route-blocked ? root.colors.warn-weak : root.paint.surface-3;
+            background: root.node-data.mesh-route-blocked ? root.colors.warn-weak : root.colors.surface-3;
             if !root.batch-active: NodeEvidenceDetails {
                 label: root.node-data.mesh-route-label;
                 detail: root.node-data.mesh-route-detail;
@@ -1089,7 +1086,7 @@ component NodeTile inherits SurfaceCard {
             text-scale: root.text-scale;
             label: root.node-data.saved-label;
             tag-id: root.node-data.id + "-saved";
-            ink: root.colors.fg-dim; background: root.paint.surface-3;
+            ink: root.colors.fg-dim; background: root.colors.surface-3;
         }
         if root.node-data.tailnet-label != "": Tag {
             width: min(pills.width, self.natural-width);
@@ -1097,14 +1094,14 @@ component NodeTile inherits SurfaceCard {
             label: root.node-data.tailnet-label;
             tag-id: root.node-data.id + "-tailnet";
             ink: root.node-data.tailnet-live ? root.colors.ok : root.colors.fg-dim;
-            background: root.node-data.tailnet-live ? root.paint.ok-weak : root.paint.surface-3;
+            background: root.node-data.tailnet-live ? root.colors.ok-weak : root.colors.surface-3;
         }
         if root.node-data.batch-label != "": Tag {
             width: min(pills.width, self.natural-width);
             text-scale: root.text-scale;
             label: root.node-data.batch-label;
             tag-id: root.node-data.id + "-batch";
-            ink: root.colors.fg-dim; background: root.paint.surface-3;
+            ink: root.colors.fg-dim; background: root.colors.surface-3;
         }
         if root.plain-status: Text {
             width: min(pills.width, self.preferred-width);
@@ -1701,7 +1698,6 @@ export component NodesPane inherits Rectangle {
     preferred-width: 760px;
     preferred-height: 460px;
     private property <Palette> colors: self.dark ? SharedDesign.dark : SharedDesign.light;
-    private property <NodePaint> paint: self.dark ? NodeVisuals.dark : NodeVisuals.light;
     private property <length> grid-width: self.width;
     private property <length> card-gap: NodeGrid.gap;
     out property <bool> list-mode: preferred-list || (mobile && mobile-columns == 1);
@@ -1823,11 +1819,11 @@ export component NodesPane inherits Rectangle {
                             min-width: notice.preferred-width + 12px;
                             height: notice.preferred-height + 4px;
                             border-radius: self.height / 2;
-                            background: root.paint.err-weak;
+                            background: root.colors.err-weak;
                             notice := Text {
                                 text: scope-tab.scope.failure;
                                 font-size: 11px * root.text-scale;
-                                color: root.paint.err;
+                                color: root.colors.err;
                                 accessible-role: none;
                             }
                         }
@@ -2078,6 +2074,7 @@ export component NodesPane inherits Rectangle {
         init => { root.ready-empty-height = self.height; }
         changed height => { root.ready-empty-height = self.height; }
         home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
+        shadowless: root.mobile;
         ink: root.colors;
         empty-content := VerticalLayout {
             private property <bool> desktop-inbox: !root.mobile && !root.filtered;
@@ -2123,7 +2120,7 @@ export component NodesPane inherits Rectangle {
         height: max(64px, content.preferred-height + 2 * SharedDesign.sp-3);
         init => { root.loading-empty-height = self.height; }
         changed height => { root.loading-empty-height = self.height; }
-        background: root.paint.card-face;
+        background: root.colors.material-card;
         border-radius: SharedDesign.r;
         content := Text {
             x: SharedDesign.sp-3;
@@ -2186,7 +2183,7 @@ export component NodesPane inherits Rectangle {
         width: root.grid-width;
         height: root.list-mode ? min(max(0px, root.height - self.y - root.grid-bottom), root.rows-height + 2px)
             : max(0px, root.height - self.y - root.grid-bottom);
-        background: root.list-mode ? root.paint.card-face : transparent;
+        background: root.list-mode ? root.colors.material-card : transparent;
         border-width: root.list-mode ? 1px : 0px;
         border-color: root.colors.line;
         border-radius: root.list-mode ? SharedDesign.r : 0px;
@@ -2209,7 +2206,6 @@ export component NodesPane inherits Rectangle {
                 node-data: row;
                 located: root.located-id != "" && row.id == root.located-id;
                 colors: root.colors;
-                paint: root.paint;
                 rtl: root.right-to-left;
                 compact: root.list-mode;
                 handset-row: root.handset-row;

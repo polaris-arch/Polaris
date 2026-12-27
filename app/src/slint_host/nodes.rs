@@ -1417,8 +1417,18 @@ impl NodeView {
         ui.set_home_node_controls(HomeNodeControls {
             sort_label: if picker_toolbar { sort_label } else { "" }.into(),
             sort_latency,
-            picker_enabled: self.selectable,
-            picker_title: words(lang, "home", "nodesMenu").into(),
+            // An observed iOS tunnel may expose its catalog without granting exit writes.
+            picker_enabled: self.selectable || self.ios_read_only,
+            picker_title: words(
+                lang,
+                "home",
+                if self.ios_read_only {
+                    "nodesMenuReadOnly"
+                } else {
+                    "nodesMenu"
+                },
+            )
+            .into(),
             latency_label: words(lang, "home", "latencyShort").into(),
             manage_label: words(lang, "home", "manageNodesArrow").into(),
             picker_search_label: if picker_toolbar {
@@ -1446,6 +1456,12 @@ impl NodeView {
             picker_reveal: picker_reveal.map_or(0, |index| (index + 1) as i32),
             choices: ModelRc::new(VecModel::from(choices)),
             current_measurable_id,
+            current_display_flag: if cfg!(mobile) && !current_display_name.is_empty() {
+                node_flag(&current_display_name)
+                    .unwrap_or_else(super::node_presentation::fallback_flag)
+            } else {
+                Default::default()
+            },
             current_display_name,
             current_display_address: if cfg!(desktop) {
                 match picker_current {

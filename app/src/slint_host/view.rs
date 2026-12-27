@@ -340,17 +340,17 @@ impl View {
         services: super::services::Services,
         #[cfg(target_os = "android")] backup: Option<super::BackupView>,
     ) -> Result<ApplicationBinding, String> {
-        // Use the system monospace face in both the desktop and mobile log views.
-        let log_font = if cfg!(target_vendor = "apple") {
+        // Slint resolves family names literally, including on Android.
+        let mono_font = if cfg!(target_vendor = "apple") {
             "Menlo"
         } else if cfg!(target_os = "windows") {
             "Consolas"
         } else if cfg!(target_os = "android") {
-            "monospace"
+            "Droid Sans Mono"
         } else {
             "DejaVu Sans Mono"
         };
-        ui.set_log_font_family(log_font.into());
+        ui.set_mono_font_family(mono_font.into());
         #[cfg(mobile)]
         super::mobile_home::reset_details(ui, &owner);
         let view = Rc::new(Self {
@@ -2124,6 +2124,7 @@ impl View {
                 if from_home {
                     let controls = ui.get_home_node_controls();
                     let selectable = home_picker()
+                        && !controls.ios_read_only
                         && !controls.auto_selection_busy
                         && controls.choices.iter().any(|row| {
                             !row.group_heading

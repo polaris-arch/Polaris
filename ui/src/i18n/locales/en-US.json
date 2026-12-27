@@ -578,6 +578,7 @@
     "ruleResourcesMissing": "Rule resources missing — routing rules skipped · download them on the Rule Resources page and reconnect",
     "searchNodesPlaceholder": "Search nodes…",
     "nodesMenu": "Node List",
+    "nodesMenuReadOnly": "Node List · Read Only",
     "searchTopology": "Search domain / IP / outbound",
     "searchTopologyNoMatch": "No matches",
     "sortByLatency": "Sort by Latency",

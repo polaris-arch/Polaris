@@ -69,7 +69,7 @@ export component EditorDialogHeader inherits Rectangle {
             horizontal-alignment: root.rtl ? right : left;
             min-width: 0px;
             font-size: (root.mobile ? 16px : 14px) * root.text-scale;
-            font-weight: root.menu ? 600 : 660;
+            font-weight: root.menu ? SharedDesign.mobile-semibold : 660;
             wrap: word-wrap;
         }
     }
@@ -87,26 +87,30 @@ export component EditorDialogHeader inherits Rectangle {
         border-radius: root.native-menu ? self.width / 2 : SharedDesign.r-sm;
         accessible-label: root.close-label;
         activated => { root.close-requested(); }
-        if root.native-menu: Rectangle {
-            width: parent.width - 2px;
-            height: self.width;
-            border-radius: self.width / 2;
-            border-width: 1px;
-            border-color: root.ink.action-edge;
-            background: root.ink.material-trigger;
-        }
-        if root.menu: Image {
-            width: root.native-menu ? 26px : 18px;
+        states [
+            native when root.native-menu: {
+                border-width: self.has-keyboard-focus ? 1px : 0.5px;
+                border-color: self.has-keyboard-focus ? root.ink.flow : root.ink.fg.with-alpha(0.18);
+                background: self.pointer-down ? root.ink.action-pressed :
+                    @linear-gradient(180deg, root.ink.material-trigger, root.ink.surface);
+                drop-shadow-offset-y: 2px;
+                drop-shadow-blur: 5px;
+                drop-shadow-color: root.ink.material-card-shadow.transparentize(0.7);
+            }
+        ]
+        if root.style == EditorDialogHeaderStyle.mobile-menu: Image {
+            width: 18px;
             height: self.width;
             source: @image-url("../design-system/mobile-glyphs/close.svg");
-            colorize: !root.close-enabled ? root.ink.fg-faint : root.native-menu ? root.ink.fg : root.ink.fg-dim;
+            colorize: root.close-enabled ? root.ink.fg-dim : root.ink.fg-faint;
             accessible-role: none;
         }
-        for angle in (root.menu ? [] : [-45, 45]): Rectangle {
-            width: 13px;
-            height: 1.3px;
-            background: root.close-enabled ? root.ink.fg-dim : root.ink.fg-faint;
+        for angle in (root.style == EditorDialogHeaderStyle.mobile-menu ? [] : [-45, 45]): Rectangle {
+            width: root.native-menu ? 23px : 13px;
+            height: root.native-menu ? 2px : 1.3px;
+            background: !root.close-enabled ? root.ink.fg-faint : root.native-menu ? root.ink.fg : root.ink.fg-dim;
             border-radius: self.height / 2;
+            y: (parent.height - self.height) / 2 + (root.native-menu ? 0.5px : 0px);
             transform-rotation: angle * 1deg;
         }
     }

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { appleRustCommand, targetFor, verifyAppleRustArchiveDefinitions } from './apple-rust.mjs';
+import { appleRustCommand, stageTailnetSymbols, tailnetRustCommand, targetFor, verifyAppleRustArchiveDefinitions } from './apple-rust.mjs';
 import { developmentSigningSettings, verifyAppleArchiveSigningTeam, verifyAppleSwiftLinkmapDefinitions } from './build-apple-app.mjs';
 import { appleDevelopmentIdentity, appleReleaseIdentity, appleResourceInputs, readAppleReleaseIdentity, verifyAppleAppSceneManifest,
   verifyAppleBundleIdentities, verifyAppleResources } from './mobile-consumption.mjs';
@@ -141,10 +142,32 @@ test('formal iOS builds use the native Cargo archive for the admitted Xcode dest
     assert.equal(targetFor(platform, 'arm64', 'release'), triple);
     assert.deepEqual(appleRustCommand(cargo, triple), [cargo, 'rustc', '--locked', '--release',
       '--timings', '--lib', '--package', 'polaris', '--target', triple, '--crate-type', 'staticlib']);
+    const policy = tailnetRustCommand(cargo, triple);
+    assert.equal(policy.includes('debuginfo=line-tables-only'), platform === 'iphoneos');
+    assert.equal(policy.includes('split-debuginfo=packed'), platform === 'iphoneos');
     assert.throws(() => targetFor(platform, 'x86_64', 'release'), /unsupported actual App platform\/architecture/);
     assert.throws(() => targetFor(platform, 'arm64', 'debug'), /requires release configuration/);
   }
   assert.throws(() => targetFor('macosx', 'arm64', 'release'), /unsupported actual App platform\/architecture/);
+});
+
+test('device archive keeps policy symbols after the linked Cargo cache is removed', async t => {
+  const root = mkdtempSync(resolve(tmpdir(), 'policy-dsym-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const triple = 'aarch64-apple-ios', lib = 'libpolaris_ios_tailnet_policy.dylib';
+  const cache = resolve(root, 'cache'), out = resolve(root, 'dSYMs'), dwarf = 'Contents/Resources/DWARF';
+  const env = { POLARIS_APP_RUST_TARGET: root, DWARF_DSYM_FOLDER_PATH: out, ACTION: 'install', WRAPPER_EXTENSION: 'app' };
+  mkdirSync(resolve(cache, dwarf), { recursive: true });
+  mkdirSync(resolve(root, triple, 'release'), { recursive: true });
+  symlinkSync(cache, resolve(root, triple, 'release', lib + '.dSYM'), 'junction');
+  writeFileSync(resolve(cache, dwarf, lib), 'symbols');
+  const uuid = randomUUID().toUpperCase();
+  const probe = async () => 'UUID: ' + uuid + ' (arm64) PolarisTailnetPolicy';
+  await assert.rejects(stageTailnetSymbols(env, triple, randomUUID(), probe), /dSYM UUID differs/);
+  await stageTailnetSymbols(env, triple, uuid, probe);
+  assert.equal(readFileSync(resolve(cache, dwarf, lib), 'utf8'), 'symbols');
+  rmSync(cache, { recursive: true });
+  assert.equal(readFileSync(resolve(out, 'PolarisTailnetPolicy.framework.dSYM', dwarf, 'PolarisTailnetPolicy'), 'utf8'), 'symbols');
 });
 
 test('the iOS product uses the UIKit entry and native VPN service', () => {

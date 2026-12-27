@@ -327,6 +327,11 @@ extern "C" fn polaris_ios_surface_focus(id: u64, active: bool) {
 }
 
 #[no_mangle]
+extern "C" fn polaris_ios_surface_set_reduced_motion(id: u64, reduced: bool) {
+    with_surface(id, |surface| surface.set_reduced_motion(reduced));
+}
+
+#[no_mangle]
 extern "C" fn polaris_ios_surface_keyboard(id: u64, rect: UIKitRect) {
     if [rect.x, rect.y, rect.width, rect.height]
         .into_iter()

@@ -66,6 +66,8 @@ impl GraphicsStartup {
     }
 
     pub(super) fn configure_window(self, ui: &Dashboard) {
+        #[cfg(target_os = "macos")]
+        sync_motion();
         ui.set_native_material_requested(self.wants_material());
         // Observe the host independently of the app's override on the widget palette.
         ui.on_system_dark(|| {
@@ -73,6 +75,14 @@ impl GraphicsStartup {
             SlintContext::current().is_some_and(|ctx| ctx.color_scheme(None) == ColorScheme::Dark)
         });
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn sync_motion() {
+    let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+    polaris_slint_desktop_surface::appearance::set_reduced_motion(
+        workspace.accessibilityDisplayShouldReduceMotion(),
+    );
 }
 
 #[cfg(target_os = "windows")]

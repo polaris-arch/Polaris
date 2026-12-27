@@ -384,6 +384,7 @@ impl MobileHome {
                 detection_page(*lang, snapshot.as_ref(), ip.as_ref())
             });
         details.detection = detected.detection;
+        details.exit_flag = detected.exit_flag;
         details.services = detected.services;
         details.last_check = detected.last_check;
         self.rendered_detection = candidate;

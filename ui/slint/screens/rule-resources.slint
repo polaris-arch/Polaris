@@ -319,7 +319,7 @@ export component RuleResourceList inherits Rectangle {
                             if !root.mobile: ResourceText {
                                 rtl: root.rtl;
                                 text: "\{entry.group-count}";
-                                font-family: "monospace";
+                                font-family: SharedDesign.mono-font;
                                 font-size: 11px * root.text-scale;
                                 color: root.ink.fg-dim;
                                 accessible-role: none;
@@ -453,7 +453,7 @@ export component RuleResourceList inherits Rectangle {
                             rtl: root.rtl;
                             text: entry.size;
                             color: root.ink.fg;
-                            font-family: "monospace";
+                            font-family: SharedDesign.mono-font;
                             font-size: 12px * root.text-scale;
                         }
                         if !root.compact && root.updated-width > 0px: ResourceText {

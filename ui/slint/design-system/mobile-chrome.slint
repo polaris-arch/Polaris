@@ -121,6 +121,7 @@ export component MobileChrome inherits Rectangle {
     in property <ChromeBox> marker;
     in property <[MobileTab]> tabs;
     in property <length> glyph-size;
+    in property <length> launcher-glyph-size;
     in property <MobileLauncher> launcher;
     in property <MobileChromeInk> ink;
     in property <MobileHomeBadge> home-badge;
@@ -173,7 +174,10 @@ export component MobileChrome inherits Rectangle {
             border-radius: self.width / 2;
             background: root.ink.marker;
         }
-        for tab in root.tabs: ChromeHitBox {
+        // Destinations keep their slots. Replacing the layout model mid-tap
+        // must not destroy the pressed TouchArea before release.
+        for index in root.tabs.length: ChromeHitBox {
+            private property <MobileTab> tab: root.tabs[index];
             accessible-role: AccessibleRole.tab;
             x: tab.target.x - root.dock.x; y: tab.target.y - root.dock.y;
             width: tab.target.w; height: tab.target.h;
@@ -202,8 +206,7 @@ export component MobileChrome inherits Rectangle {
         enabled: root.launcher.enabled;
         collapse: root.launcher.expanded;
         accessible-expanded: root.launcher.expanded;
-        // Keep the 48px action artwork inside the compact row's 52px tap target.
-        glyph-size: clamp(17px, (min(self.width, self.height) - 4px) * 0.36, 22px);
+        glyph-size: root.launcher-glyph-size;
         ink: root.ink.action-icon;
         glyph: root.launcher.glyph.width > 0 ? root.launcher.glyph : @image-url("mobile-glyphs/more.svg");
         activated => { root.launch(); }

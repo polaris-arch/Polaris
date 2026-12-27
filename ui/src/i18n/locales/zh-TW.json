@@ -578,6 +578,7 @@
     "ruleResourcesMissing": "規則資源缺失，分流規則本次已跳過 · 請到「規則資源」頁下載後重新連線",
     "searchNodesPlaceholder": "搜尋節點…",
     "nodesMenu": "節點清單",
+    "nodesMenuReadOnly": "節點清單 · 唯讀",
     "searchTopology": "搜尋網域 / IP / 出口節點",
     "searchTopologyNoMatch": "無相符結果",
     "sortByLatency": "按延遲排序",

@@ -221,6 +221,7 @@ pub(super) fn bind(
         match event {
             WindowEvent::Focused(false) => window_was_away = true,
             WindowEvent::Focused(true) if std::mem::take(&mut window_was_away) => {
+                super::desktop::graphics::sync_motion();
                 ui.set_routing_scene_wifi_resume(
                     ui.get_routing_scene_wifi_resume().wrapping_add(1),
                 );

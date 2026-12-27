@@ -309,7 +309,7 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                 }
                 if root.current-preview && root.model.preview-result != "": Notice {
                     message: root.model.preview-result;
-                    accent: root.model.preview-failed ? SharedDesign.destructive(root.ink).fg : root.ink.ok;
+                    accent: root.model.preview-failed ? root.ink.err : root.ink.ok;
                     type-size: 13px * root.text-scale;
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 }

@@ -65,7 +65,6 @@ export struct ApplicationCatalog {
 
 component ApplicationPolicyPicker inherits Action {
     in property <bool> desktop-card;
-    in property <color> block-ink;
     in property <[ApplicationPolicyGroup]> groups;
     in property <string> selected-id;
     in property <string> selected-group;
@@ -73,7 +72,7 @@ component ApplicationPolicyPicker inherits Action {
     in property <bool> rtl;
     in property <length> available-width;
     private property <color> policy-ink: root.selected-id == "direct" ? root.ink.ok :
-        root.selected-id == "block" ? root.block-ink : root.ink.flow;
+        root.selected-id == "block" ? root.ink.err : root.ink.flow;
     private property <color> label-ink: root.desktop-card && root.selected-id != "direct" && root.selected-id != "block" ?
         root.ink.flow-hi : root.policy-ink;
     callback chosen(string);
@@ -240,7 +239,7 @@ component ApplicationDetails inherits VerticalLayout {
                 x: root.rtl ? parent.width - self.width - 6px : 6px;
                 text: condition.kind;
                 color: root.ink.flow-hi;
-                font-family: "monospace";
+                font-family: SharedDesign.mono-font;
                 font-size: 10.5px * root.text-scale;
                 font-weight: 640;
             }
@@ -249,7 +248,7 @@ component ApplicationDetails inherits VerticalLayout {
                 width: max(0px, parent.width - kind.width - 16px);
                 text: condition.value;
                 color: root.ink.fg-dim;
-                font-family: "monospace";
+                font-family: SharedDesign.mono-font;
                 font-size: 10.5px * root.text-scale;
                 wrap: char-wrap;
                 horizontal-alignment: root.rtl ? right : left;
@@ -371,7 +370,6 @@ component ApplicationEntry inherits Rectangle {
     callback preview(ChromeBox, bool);
     callback leave-preview();
     in property <Palette> ink;
-    in property <color> block-ink;
     in property <bool> list-mode;
     in property <bool> mobile;
     private property <bool> desktop-card: !root.mobile && !root.list-mode;
@@ -486,7 +484,7 @@ component ApplicationEntry inherits Rectangle {
                         Text {
                             text: root.desktop-list ? root.item.process-preview : root.item.match-summary;
                             color: root.desktop-list ? root.ink.fg-faint : root.ink.fg-dim;
-                            font-family: root.desktop-list ? "monospace" : "";
+                            font-family: root.desktop-list ? SharedDesign.mono-font : "";
                             font-size: (root.desktop-list ? 10.5px : 11px) * root.text-scale;
                             horizontal-alignment: root.rtl ? right : left;
                             horizontal-stretch: 1; overflow: elide;
@@ -535,7 +533,6 @@ component ApplicationEntry inherits Rectangle {
             }
             if root.can-edit && root.item.badge.policy-editable: ApplicationPolicyPicker {
                 desktop-card: !root.mobile;
-                block-ink: root.block-ink;
                 x: root.rtl ? 0px : parent.width - self.width;
                 width: parent.policy-width;
                 height: root.mobile ? parent.height : max(24px, 23px * root.text-scale);
@@ -606,8 +603,6 @@ export component ApplicationEntries inherits VerticalLayout {
     private property <ApplicationRemovalConfirmation> armed;
     private property <bool> list-mode: !root.single-column && root.preferred-list;
     private property <bool> desktop-list: !root.mobile && root.list-mode;
-    private property <color> block-ink: !root.mobile ?
-        (root.ink.bg == SharedDesign.dark.bg ? #fdb0b0 : #940f29) : SharedDesign.destructive(root.ink).fg;
     private property <length> group-inset: root.desktop-list ? 1px : root.mobile ? 10px : 11px;
     private property <length> group-width: max(0px, root.width - 2 * root.group-inset);
     private property <int> columns: root.single-column || root.list-mode ? 1 : max(1, min(
@@ -665,7 +660,7 @@ export component ApplicationEntries inherits VerticalLayout {
             for piece[index] in root.catalog.summary-parts: Text {
                 text: piece;
                 color: index == 0 ? root.ink.fg : index == 3 ? root.ink.ok :
-                    index == 4 ? root.block-ink : root.ink.flow-hi;
+                    index == 4 ? root.ink.err : root.ink.flow-hi;
                 font-size: 12.5px * root.text-scale;
                 font-weight: 560;
                 accessible-role: text;
@@ -708,8 +703,7 @@ export component ApplicationEntries inherits VerticalLayout {
         home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
         background: root.search-empty ? root.ink.material-card : transparent;
         border-width: root.search-empty || root.mobile ? 1px : 0px;
-        drop-shadow-color: transparent;
-        inner-shadow-color: transparent;
+        shadowless: true;
         height: root.search-empty ? max(root.search-empty-height, search-content.preferred-height) :
             max(root.mobile ? 70px : 80px * root.text-scale, empty-label.preferred-height + 2 * SharedDesign.sp-3);
         search-content := ActivityEmptyContent {
@@ -815,7 +809,6 @@ export component ApplicationEntries inherits VerticalLayout {
                                 previewing: root.preview-id == self.item.row.id;
                                 width: root.tile-width;
                                 rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
-                                block-ink: root.block-ink;
                                 list-mode: root.list-mode;
                                 mobile: root.mobile;
                                 can-edit: root.can-edit;

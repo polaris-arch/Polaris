@@ -59,6 +59,7 @@ export struct HomeNodeControls {
     all-measurement-notice: string,
     current-measurable-id: string,
     current-display-name: string,
+    current-display-flag: image,
     current-display-address: string,
     current-display-latency: string,
     current-display-protocol: string,
@@ -119,6 +120,7 @@ export struct HomeDetails {
     available: bool,
     analysis: HomeAnalysisCopy,
     detection: PageData,
+    exit-flag: image,
     composition: PageData,
     rule-hits: PageData,
     host-traffic: PageData,
@@ -127,6 +129,23 @@ export struct HomeDetails {
     mobile-connection-notice: string,
     mobile-upload-total: string,
     mobile-download-total: string,
+}
+
+component HomeFlag inherits Rectangle {
+    in property <image> artwork;
+    border-width: 1px;
+    Rectangle {
+        x: root.border-width; y: root.border-width;
+        width: parent.width - 2 * self.x; height: parent.height - 2 * self.y;
+        border-radius: root.border-radius - root.border-width;
+        clip: true;
+        Image {
+            source: root.artwork;
+            width: parent.width; height: parent.height;
+            image-fit: cover;
+            accessible-role: none;
+        }
+    }
 }
 
 component ServiceStrip inherits Rectangle {
@@ -167,7 +186,7 @@ component ServiceStrip inherits Rectangle {
             (58px * i + (i >= 3 ? 29px : 0px)) * root.desktop-scale;
         property <bool> muted: service.muted-icon.width > 0;
         property <color> tone: service.tone == ServiceTone.available ? (root.mobile ? root.ink.aurora : root.ink.ok) :
-            service.tone == ServiceTone.blocked ? SharedDesign.destructive(root.ink).fg :
+            service.tone == ServiceTone.blocked ? root.ink.err :
             service.tone == ServiceTone.partial || service.tone == ServiceTone.restricted ? root.ink.warn :
             service.tone == ServiceTone.checking ? root.ink.flow : root.ink.fg-faint;
         property <string> caption: service.name + " · " + service.status;
@@ -369,6 +388,14 @@ component ServiceStrip inherits Rectangle {
     }
 }
 
+component HomePowerGlyph inherits Image {
+    in property <bool> stop;
+    width: 22px;
+    height: self.width;
+    source: root.stop ? @image-url("../design-system/mobile-glyphs/stop.svg") :
+        @image-url("../design-system/power.svg");
+}
+
 component HomeStatusPill inherits Rectangle {
     in property <string> label;
     in property <color> ink;
@@ -405,7 +432,6 @@ component MobileHomeTextAction inherits Action {
 
 export component HomeCurrentExitCard inherits SurfaceCard {
     in property <HomeModel> home;
-    in property <string> mono-family: "monospace";
     in property <Labels> labels;
     in property <bool> rtl;
     in property <HomeNodeControls> node-details;
@@ -427,10 +453,10 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         (root.home.waiting-for-network ? root.labels.waiting-for-network : root.labels.running) :
         root.home.phase == 2 ? root.labels.starting :
         root.home.phase == 1 ? root.labels.stopped : "";
-    private property <color> phase-ink: root.fault ? SharedDesign.destructive(root.ink).fg : root.home.phase == 3 && !root.home.waiting-for-network ? root.ink.ok :
+    private property <color> phase-ink: root.fault ? root.ink.err : root.home.phase == 3 && !root.home.waiting-for-network ? root.ink.ok :
         (root.home.phase >= 2 ? root.ink.warn : root.ink.fg-dim);
-    private property <color> phase-fill: root.fault ? root.phase-ink.with-alpha(0.1) : root.home.phase == 3 && !root.home.waiting-for-network ?
-        root.ink.ok.with-alpha(0.12) : (root.home.phase >= 2 ? root.ink.warn-weak : root.ink.surface-2);
+    private property <color> phase-fill: root.fault ? root.ink.err-weak : root.home.phase == 3 && !root.home.waiting-for-network ?
+        root.ink.ok-weak : (root.home.phase >= 2 ? root.ink.warn-weak : root.ink.surface-2);
     private property <bool> stop-glyph: root.connection-action == ConnectionAction.disconnect ||
         root.connection-action == ConnectionAction.cancel-connect;
     in property <string> title: root.labels.exit-node;
@@ -467,12 +493,15 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         padding: SharedDesign.sp-4;
         padding-top: SharedDesign.sp-3;
         padding-bottom: SharedDesign.sp-2;
-        FlexboxLayout {
-            flex-direction: root.rtl ? row-reverse : row;
-            cross-axis-alignment: center;
-            alignment: space-between;
-            spacing: SharedDesign.sp-2;
-            Text {
+        header := Rectangle {
+            property <bool> stacked: heading.width + SharedDesign.sp-2 + picker-action.width > self.width;
+            height: self.stacked ? heading.height + SharedDesign.sp-2 + picker-action.height :
+                max(heading.height, picker-action.height);
+            heading := Text {
+                x: root.rtl ? parent.width - self.width : 0px;
+                y: header.stacked ? 0px : (header.height - self.height) / 2;
+                width: min(parent.width, self.preferred-width);
+                height: self.preferred-height;
                 text: root.title;
                 color: root.ink.fg;
                 font-size: 16px * root.home-text-scale;
@@ -480,48 +509,64 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 wrap: word-wrap;
                 accessible-role: none;
             }
-            MobileHomeTextAction {
+            picker-action := MobileHomeTextAction {
+                x: root.rtl != header.stacked ? 0px : header.width - self.width;
+                y: header.stacked ? header.height - self.height : (header.height - self.height) / 2;
                 label: root.picker-label;
                 enabled: root.picker-enabled;
                 accessible-expanded: root.picker-open;
                 ink: root.ink;
                 text-scale: root.home-text-scale;
                 custom-caption: true;
-                preferred-width: self.label-preferred-width + 10px;
-                max-width: max(0px, root.width - 2 * SharedDesign.sp-4);
+                // Size from the visible caption when the VPN observation changes it.
+                width: min(header.width, picker-caption.preferred-width + 32px);
+                height: max(44px, 32px * root.home-text-scale, picker-caption.preferred-height);
                 Path {
-                    x: root.rtl ? parent.width - self.width - 6px : 6px;
-                    width: 17px;
+                    x: root.rtl ? parent.width - self.width - 4px : 4px;
+                    width: 18px;
                     height: self.width;
                     viewbox-width: 24;
                     viewbox-height: 24;
                     stroke: root.ink.fg-dim;
-                    stroke-width: 1.8px;
-                    commands: "M4.5 4 H19.5 Q21 4 21 5.5 V9.5 Q21 11 19.5 11 H4.5 Q3 11 3 9.5 V5.5 Q3 4 4.5 4 Z M4.5 13 H19.5 Q21 13 21 14.5 V18.5 Q21 20 19.5 20 H4.5 Q3 20 3 18.5 V14.5 Q3 13 4.5 13 Z M7 7.5 H7.5 M7 16.5 H7.5";
+                    stroke-width: self.width * 1.8 / 24;
+                    commands: "M4.5 4 H19.5 Q21 4 21 5.5 V9.5 Q21 11 19.5 11 H4.5 Q3 11 3 9.5 V5.5 Q3 4 4.5 4 Z M4.5 13 H19.5 Q21 13 21 14.5 V18.5 Q21 20 19.5 20 H4.5 Q3 20 3 18.5 V14.5 Q3 13 4.5 13 Z M7 7.5 h.01 M7 16.5 h.01";
                 }
-                Text {
+                picker-caption := Text {
                     x: root.rtl ? 4px : 28px;
                     width: max(0px, parent.width - 32px);
                     height: parent.height;
                     text: root.picker-label;
                     font-size: 13px * root.home-text-scale;
+                    font-weight: 500;
                     color: root.picker-enabled ? root.ink.fg-dim : root.ink.fg-faint;
                     horizontal-alignment: root.rtl ? right : left;
                     vertical-alignment: center;
-                    overflow: elide;
+                    wrap: word-wrap;
                 }
                 activated => { root.toggle-picker(); }
             }
         }
-        Rectangle {
+        lead := Rectangle {
+            private property <bool> observed: root.home.phase == 3 && root.details.exit-flag.width > 0;
+            private property <bool> show-flag: !root.fault && exit-caption.kind == 3 &&
+                (self.observed || (root.display-current-metadata && root.node-details.current-display-flag.width > 0));
+            private property <length> flag-space: self.show-flag ? 44px : 0px;
             // Use the power button's two 2px gutters for short notices too.
             // Wrapped text can still grow the row without clipping.
             height: max(48px, exit-line.preferred-height + notice.height,
                 (self.width < 260px * root.home-text-scale ? 56px : 34px) * root.home-text-scale + 4px);
+            if lead.show-flag: HomeFlag {
+                width: 34px; height: self.width;
+                x: root.rtl ? parent.width - self.width : 0px;
+                y: (exit-line.height - self.height) / 2;
+                border-radius: 8px;
+                border-color: root.ink.line;
+                artwork: lead.observed ? root.details.exit-flag : root.node-details.current-display-flag;
+            }
             exit-line := FlexboxLayout {
-                x: root.rtl ? 52px : 0px;
+                x: root.rtl ? 52px : lead.flag-space;
                 y: 0px;
-                width: max(0px, parent.width - 52px);
+                width: max(0px, parent.width - 52px - lead.flag-space);
                 height: parent.height - notice.height;
                 flex-direction: root.rtl ? row-reverse : row;
                 cross-axis-alignment: center;
@@ -531,11 +576,11 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                     labels: root.labels;
                     text: root.fault || self.kind == 0 ? (root.home.phase < 0 ? "—" : root.labels.home-exit-unconfirmed) :
                         self.kind == 1 ? root.labels.saved-direct-exit : self.kind == 2 ? root.labels.blocked-exit : self.caption;
-                    color: self.kind == 2 ? SharedDesign.destructive(root.ink).fg : root.ink.fg;
+                    color: self.kind == 2 ? root.ink.err : root.ink.fg;
                     font-size: 20px * root.home-text-scale;
                     font-weight: 650;
                     min-width: 0px;
-                    max-width: max(0px, root.width - 2 * SharedDesign.sp-4 - 52px);
+                    max-width: exit-line.width;
                     horizontal-alignment: root.rtl ? right : left;
                     overflow: elide;
                     accessible-role: text;
@@ -556,21 +601,21 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                     ink: root.ink.flow;
                     background: root.ink.flow-weak;
                     scale: root.home-text-scale;
-                    max-width: max(0px, root.width - 2 * SharedDesign.sp-4 - 52px);
+                    max-width: exit-line.width;
                 }
                 if root.phase-label != "": HomeStatusPill {
                     label: root.phase-label;
                     ink: root.phase-ink;
                     background: root.phase-fill;
                     scale: root.home-text-scale;
-                    max-width: max(0px, root.width - 2 * SharedDesign.sp-4 - 52px);
+                    max-width: exit-line.width;
                 }
             }
             Action {
                 label: root.picker-label;
                 enabled: root.picker-enabled;
-                x: exit-line.x;
-                width: exit-line.width;
+                x: root.rtl ? 52px : 0px;
+                width: exit-line.width + lead.flag-space;
                 y: 0px;
                 height: max(44px, exit-line.height);
                 background: transparent;
@@ -605,19 +650,14 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 height: self.width;
                 ink: root.ink;
                 border-radius: SharedDesign.r;
-                border-color: self.has-keyboard-focus ? root.ink.flow : root.ink.line;
+                border-color: self.has-keyboard-focus ? root.ink.flow :
+                    root.connection-action == ConnectionAction.disconnect ? root.ink.ok.with-alpha(0.38) : root.ink.line;
                 background: root.fault || root.stop-glyph ? root.phase-fill : root.ink.surface-2;
-                Path {
-                    width: 20px;
-                    height: 20px;
-                    viewbox-width: 24;
-                    viewbox-height: 24;
-                    stroke: root.fault || root.stop-glyph ? root.phase-ink : root.ink.fg;
-                    stroke-width: 1.8px;
-                    commands: root.stop-glyph ? "M9 6 H15 Q18 6 18 9 V15 Q18 18 15 18 H9 Q6 18 6 15 V9 Q6 6 9 6 Z" :
-                        "M12 2 L12 11 M6.3 5.7 A9 9 0 1 0 17.7 5.7";
+                HomePowerGlyph {
+                    stop: root.stop-glyph;
+                    colorize: root.fault || root.stop-glyph ? root.phase-ink : root.ink.fg;
                 }
-                opacity: self.enabled ? 1 : 0.65;
+                opacity: self.enabled ? 1 : 0.62;
                 activated => { root.toggle-connection(); }
             }
         }
@@ -692,7 +732,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             exit-caption := ExitCaption {
                 home: root.home;
                 labels: root.labels;
-                color: self.kind == 2 ? SharedDesign.destructive(root.ink).fg : root.ink.fg;
+                color: self.kind == 2 ? root.ink.err : root.ink.fg;
                 horizontal-stretch: root.desktop-card ? 1 : 0;
                 min-width: 0px;
                 max-width: parent.width;
@@ -726,7 +766,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         if root.address != "": Text {
             text: root.address;
             font-size: 11.5px;
-            font-family: root.mono-family;
+            font-family: SharedDesign.mono-font;
             color: root.ink.fg-faint;
             horizontal-alignment: root.rtl ? right : left;
             overflow: elide;
@@ -780,7 +820,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         border-width: focus.has-focus ? 2px : 1px;
         border-color: focus.has-focus ? root.ink.flow :
             root.stop-glyph ? self.power-ink.with-alpha(0.38) : self.off ? root.ink.hair : root.ink.flow;
-        background: root.connection-action == ConnectionAction.disconnect ? root.ink.ok.with-alpha(0.12) :
+        background: root.connection-action == ConnectionAction.disconnect ? root.ink.ok-weak :
             root.connection-action == ConnectionAction.cancel-connect ? root.ink.warn-weak :
             self.off ? root.ink.surface-3 : root.ink.flow-weak;
         accessible-role: button;
@@ -788,15 +828,8 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         accessible-enabled: root.can-toggle;
         accessible-action-default => { if root.can-toggle { root.toggle-connection(); } }
         forward-focus: focus;
-        Path {
-            width: 22px;
-            height: self.width;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            stroke: parent.power-ink;
-            stroke-width: 1.8px;
-            stroke-line-cap: round;
-            commands: "M12 3 V12 M6.5 6.8 A7 7 0 1 0 15.4 6.8";
+        HomePowerGlyph {
+            colorize: parent.power-ink;
         }
         TouchArea {
             enabled: root.can-toggle;
@@ -893,8 +926,8 @@ component HomePickerRow inherits Action {
         min(root.width * (root.data.auto-choice ? 0.52 : 0.33), status-text.preferred-width);
     private property <color> state-ink: root.data.status-tone == 1 ? root.ink.ok : root.data.status-tone == 2 ? root.ink.warn :
         root.data.status-tone == 3 ? root.ink.flow : root.data.status-tone == 4 ?
-        SharedDesign.destructive(root.ink).fg : root.ink.fg-faint;
-    private property <color> name-ink: root.block ? SharedDesign.destructive(root.ink).fg :
+        root.ink.err : root.ink.fg-faint;
+    private property <color> name-ink: root.block ? root.ink.err :
         root.data.invalid-reason != "" ? root.ink.fg-faint : root.primary ? root.ink.flow-hi :
         root.group ? root.ink.fg-dim : root.ink.fg;
 
@@ -1357,7 +1390,8 @@ export component HomeExitPicker inherits SurfaceCard {
                 text-scale: root.text-scale;
                 // On mobile the disabled Block row opens its explanation.
                 enabled: (root.mobile && self.explains-block) || (node.group-heading ? !root.nodes.picker-searching :
-                    node.id != "" && node.invalid-reason == "" && !root.nodes.auto-selection-busy);
+                    !root.nodes.ios-read-only && node.id != "" && node.invalid-reason == "" &&
+                    !root.nodes.auto-selection-busy);
                 init => {
                     if root.initial-focus-pending && self.enabled && !self.explains-block &&
                         (root.reveal-index == index || (root.reveal-index < 0 &&
@@ -1585,7 +1619,7 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
                     horizontal-stretch: 0;
                     for label in (root.has-axis ? [root.home.traffic-axis-upper, "0"] : []): rate-tick := Text {
                         text: label;
-                        font-family: "monospace";
+                        font-family: SharedDesign.mono-font;
                         font-size: 11px * min(1.25, root.text-scale);
                         color: root.ink.fg-faint;
                         overflow: elide;
@@ -1655,7 +1689,7 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
                     x: clamp(parent.width * index / (time-axis.ticks.length - 1) - self.width / 2, 0px, parent.width - self.width);
                     y: 0px;
                     text: label;
-                    font-family: "monospace";
+                    font-family: SharedDesign.mono-font;
                     font-size: 11px;
                     color: root.ink.fg-faint;
                     accessible-role: none;
@@ -1793,13 +1827,41 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
             flex-direction: root.rtl ? row-reverse : row;
             cross-axis-alignment: center;
             spacing: 6px;
-            for entry[index] in [root.labels.home-exit-ip, root.exit-value,
-                root.has-ip ? root.details.detection.rows[0].value : "",
-                root.direct-route ? root.labels.saved-direct-exit : ""]: Text {
-                visible: entry != "";
-                text: entry;
-                color: index == 0 || index == 3 ? root.ink.fg-dim : root.ink.fg;
-                font-family: index == 1 ? "monospace" : "";
+            Text {
+                text: root.labels.home-exit-ip;
+                color: root.ink.fg-dim;
+                font-size: 13px * root.text-scale;
+                max-width: max(0px, root.width - 2 * SharedDesign.sp-4);
+                overflow: elide;
+            }
+            Text {
+                text: root.exit-value;
+                color: root.ink.fg;
+                font-family: SharedDesign.mono-font;
+                font-size: 13px * root.text-scale;
+                max-width: max(0px, root.width - 2 * SharedDesign.sp-4);
+                wrap: root.has-ip ? char-wrap : no-wrap;
+                overflow: root.has-ip ? clip : elide;
+            }
+            if root.has-ip && root.details.detection.rows[0].value != "": HorizontalLayout {
+                spacing: 6px;
+                if root.details.exit-flag.width > 0: HomeFlag {
+                    width: 19px; height: 13px;
+                    border-radius: 2px;
+                    border-color: root.ink.line;
+                    artwork: root.details.exit-flag;
+                }
+                Text {
+                    text: root.details.detection.rows[0].value;
+                    color: root.ink.fg;
+                    font-size: 13px * root.text-scale;
+                    max-width: max(0px, root.width - 2 * SharedDesign.sp-4 - (root.details.exit-flag.width > 0 ? 25px : 0px));
+                    overflow: elide;
+                }
+            }
+            if root.direct-route: Text {
+                text: root.labels.saved-direct-exit;
+                color: root.ink.fg-dim;
                 font-size: 13px * root.text-scale;
                 max-width: max(0px, root.width - 2 * SharedDesign.sp-4);
                 overflow: elide;
@@ -2313,9 +2375,10 @@ export component MobileHomeLane inherits Rectangle {
                     rtl: root.rtl;
                     home: root.home;
                     node-details: root.nodes;
+                    details: root.details;
                     picker-enabled: root.nodes.picker-enabled;
                     picker-open: root.picker-open;
-                    picker-label: root.copy.switch-node;
+                    picker-label: root.nodes.ios-read-only ? root.nodes.picker-title : root.copy.switch-node;
                     toggle-picker => { root.toggle-picker(); }
                     connection-notice: root.connection-notice;
                     direct-description: root.selected-exit-kind == 1 ? root.details.analysis.direct-description : "";

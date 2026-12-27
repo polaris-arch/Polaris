@@ -514,6 +514,10 @@ final class PolarisMetalContent: UIView {
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (content: PolarisMetalContent, _) in
             content.invalidateGeometry()
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(updateMotionPreference(_:)),
+            name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(transparencyChanged(_:)),
+            name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
     }
 
     @available(*, unavailable)
@@ -675,11 +679,21 @@ final class PolarisMetalContent: UIView {
         self.active = active
         updateWindowFocus()
         if active {
+            updateMotionPreference()
             reconcileGeometry()
         }
         // Inactive scenes must stop submitting frames. Keep a drawable of the
         // same viewport available for the return transition.
         clock?.isPaused = !active
+    }
+
+    @objc private func updateMotionPreference(_ notification: Notification? = nil) {
+        guard active, attachment != 0 else { return }
+        polaris_ios_surface_set_reduced_motion(attachment, UIAccessibility.isReduceMotionEnabled)
+    }
+
+    @objc private func transparencyChanged(_ notification: Notification) {
+        invalidateGeometry()
     }
 
     override func layoutSubviews() {
@@ -770,17 +784,21 @@ final class PolarisMetalContent: UIView {
         let previousGeometry = geometry
         let previousFrame = geometryWindowFrame
         let wasPresented = presented
-        retire()
-        guard let wanted, let window else { return }
+        guard let wanted, let window else { retire(); return }
+        let sameLayer = previousGeometry?.window == wanted.window && previousGeometry?.scale == wanted.scale
+        if sameLayer {
+            // The view still owns the same Metal layer. Only the hit map and frame are stale.
+            resetFrame()
+        } else {
+            retire()
+        }
         let nextFrame = convert(wanted.frame, to: window)
-        let shiftsTop = wasPresented && previousGeometry?.window == wanted.window &&
-            previousGeometry?.scale == wanted.scale && previousFrame.minX == nextFrame.minX &&
+        let shiftsTop = wasPresented && sameLayer && previousFrame.minX == nextFrame.minX &&
             previousFrame.maxX == nextFrame.maxX && previousFrame.maxY == nextFrame.maxY &&
             previousFrame.minY != nextFrame.minY
         // Keep the old drawable at its old position until the replacement uses the new origin.
         let transaction = shiftsTop ? beginPresentation() : nil
         defer { transaction?() }
-        // Retire the previous drawable and pointer before publishing a new frame.
         renderView.frame = wanted.frame
         // WGPU takes the Metal layer's contents scale from this view's backing layer.
         renderView.contentScaleFactor = wanted.scale
@@ -816,6 +834,7 @@ final class PolarisMetalContent: UIView {
             // Let the usual display-link tick handle readiness and UIKit callbacks.
             mountedFrameOutcome = polaris_ios_surface_frame(attachment, epoch)
         }
+        guard clock == nil else { return }
         let target = Clock()
         target.content = self
         let link = CADisplayLink(target: target, selector: #selector(Clock.tick(_:)))
@@ -823,14 +842,18 @@ final class PolarisMetalContent: UIView {
         clock = link
     }
 
+    private func resetFrame() {
+        mountedFrameOutcome = nil
+        touchView.cancel()
+        presented = false
+    }
+
     private func retire() {
         clock?.invalidate()
         clock = nil
-        mountedFrameOutcome = nil
-        touchView.cancel()
+        resetFrame()
         if geometry != nil { polaris_ios_surface_retire(attachment, epoch) }
         geometry = nil
-        presented = false
     }
 
     private func failSurface() {

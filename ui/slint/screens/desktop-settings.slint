@@ -1087,13 +1087,13 @@ export component DesktopUpdateSettings inherits VerticalLayout {
                     spacing: SharedDesign.sp-2;
                     if root.transfer.status != "": ServiceCopy {
                         text: root.transfer.status;
-                        color: root.transfer.status-failed ? SharedDesign.destructive(root.ink).fg : root.ink.fg;
+                        color: root.transfer.status-failed ? root.ink.err : root.ink.fg;
                         rtl: root.rtl;
                         font-size: 13px * root.text-scale; font-weight: 650;
                     }
                     if root.transfer.detail != "": ServiceCopy {
                         text: root.transfer.detail;
-                        color: root.transfer.detail-failed ? SharedDesign.destructive(root.ink).fg : root.ink.fg-dim;
+                        color: root.transfer.detail-failed ? root.ink.err : root.ink.fg-dim;
                         rtl: root.rtl; text-scale: root.text-scale;
                     }
                     if root.transfer.percentage >= 0: Rectangle {

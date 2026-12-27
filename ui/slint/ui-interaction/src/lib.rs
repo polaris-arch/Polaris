@@ -650,6 +650,54 @@ mod checks {
         all.invoke_accessible_default_action();
         assert_eq!(current.get(), 1);
 
+        // The saved catalog can be browsed without choosing an exit on the observed tunnel.
+        let row = |id: &str, name: &str| NodeRowView {
+            id: id.into(),
+            name: name.into(),
+            ..Default::default()
+        };
+        app.on_auto_scope_requested(|_, _| panic!("an observed tunnel has no Auto write"));
+        let opened = Rc::new(Cell::new(false));
+        let seen = opened.clone();
+        app.on_home_picker_group_toggled(move |id| seen.set(id == "manual"));
+        let searched = Rc::new(Cell::new(false));
+        let seen = searched.clone();
+        app.on_home_picker_search_edited(move |query| seen.set(query == "Paris"));
+        app.set_home_node_controls(HomeNodeControls {
+            picker_enabled: true,
+            ios_read_only: true,
+            picker_title: "Node List · Read Only".into(),
+            picker_search_label: "Search nodes…".into(),
+            choices: slint::ModelRc::new(slint::VecModel::from(vec![
+                row("__direct__", "Direct"),
+                row("__block__", "Block"),
+                NodeRowView {
+                    auto_choice: true,
+                    ..row("auto:global", "Auto")
+                },
+                NodeRowView {
+                    group_heading: true,
+                    ..row("manual", "Manual")
+                },
+                row("paris", "Paris"),
+            ])),
+            ..app.get_home_node_controls()
+        });
+        labeled(&app, "Node List · Read Only").invoke_accessible_default_action();
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert!(app.get_home_picker_open());
+        for name in ["Direct", "Block", "Auto", "Paris"] {
+            let choice = labeled(&app, name);
+            assert_eq!(choice.accessible_enabled(), Some(false));
+            choice.invoke_accessible_default_action();
+        }
+        labeled(&app, "Manual").invoke_accessible_default_action();
+        labeled(&app, "Search nodes…").set_accessible_value("Paris");
+        assert!(opened.get() && searched.get());
+        assert_eq!(current.get(), 1);
+        app.set_home_picker_open(false);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+
         app.set_home_node_controls(HomeNodeControls {
             ios_read_only: true,
             current_measurement_notice: "Waiting for the VPN".into(),
@@ -3426,6 +3474,37 @@ mod checks {
             normal: bar,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn mobile_tab_keeps_its_press_when_the_host_republishes_the_dock() {
+        use i_slint_core::{input::TouchPhase, lengths::LogicalPoint};
+        use slint::platform::InternalEvent;
+
+        let app = set_up(1, 402);
+        app.set_external_navigation(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            inset_bottom: 84.,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        let touch = |phase| {
+            app.window()
+                .dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+                    id: 0,
+                    position: LogicalPoint::new(103., 490.), // Nodes, 5px above the bottom edge.
+                    phase,
+                    event_time: None,
+                    history: Default::default(),
+                }));
+        };
+        app.set_mobile_navigation(mobile_bottom_navigation(431.));
+        touch(TouchPhase::Started);
+        app.set_mobile_navigation(mobile_bottom_navigation(431.));
+        assert_eq!(app.get_page(), ApplicationPage::Home);
+        touch(TouchPhase::Ended);
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
     }
 
     #[test]

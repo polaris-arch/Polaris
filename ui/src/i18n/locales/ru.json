@@ -600,6 +600,7 @@
     "ruleResourcesMissing": "Отсутствуют ресурсы правил — правила маршрутизации пропущены · загрузите их на странице «Ресурсы правил» и переподключитесь",
     "searchNodesPlaceholder": "Поиск узлов…",
     "nodesMenu": "Список узлов",
+    "nodesMenuReadOnly": "Узлы · Только просмотр",
     "searchTopology": "Поиск домена / IP / узла",
     "searchTopologyNoMatch": "Совпадений нет",
     "sortByLatency": "Сортировать по задержке",

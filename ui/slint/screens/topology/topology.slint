@@ -139,20 +139,18 @@ export component CompactTopology inherits Rectangle {
             y: 60px;
             width: parent.width - 24px;
             height: parent.height - 72px;
-            Path {
-                x: parent.width / 2 - 15px;
+            Image {
+                x: (parent.width - self.width) / 2;
                 y: max(6px, parent.height / 2 - 54px);
-                width: 30px;
-                height: 28px;
-                viewbox-width: 24;
-                viewbox-height: 24;
-                stroke: root.ink.fg-faint;
-                stroke-width: 1.8px;
-                commands: "M3 12h4l3 7 4-14 3 7h4";
+                width: 34px;
+                height: 34px;
+                source: @image-url("../../design-system/mobile-glyphs/connections.svg");
+                colorize: root.ink.fg-faint;
+                opacity: 0.6;
             }
             Text {
                 x: 10px;
-                y: parent.height / 2 - 17px;
+                y: parent.height / 2 - 12px;
                 width: parent.width - 20px;
                 height: 24px;
                 text: root.labels.stopped;
@@ -166,7 +164,7 @@ export component CompactTopology inherits Rectangle {
             }
             Text {
                 x: 10px;
-                y: parent.height / 2 + 11px;
+                y: parent.height / 2 + 17px;
                 width: parent.width - 20px;
                 height: 42px;
                 text: root.labels.stopped-detail;

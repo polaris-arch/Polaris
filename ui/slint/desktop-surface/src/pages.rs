@@ -1135,6 +1135,13 @@ pub fn set_mobile_navigation(
         bottom_fade,
         normal,
         compact,
+        // The compact iPhone row uses the original 20pt artwork. Android
+        // scales the artwork inside the same hit box with a 2dp inset.
+        launcher_glyph_size: if cfg!(target_os = "ios") {
+            20.0
+        } else {
+            ((launcher.w.min(launcher.h) - 4.0) * 0.36).clamp(17.0, 22.0)
+        },
         launcher,
         bounds: chrome_box(bounds),
     });

@@ -662,6 +662,11 @@ pub(super) fn detection_page(
                 .filter(|egress| !egress.ip.is_empty())?;
             Some((egress.ip.clone(), egress.region.as_deref()))
         });
+    #[cfg(mobile)]
+    let exit_flag = exit
+        .as_ref()
+        .and_then(|(_, region)| region.and_then(super::node_presentation::exit_flag))
+        .unwrap_or_default();
     if let Some((address, region)) = exit {
         rows.push(PageRow {
             id: "exit-ip".into(),
@@ -733,6 +738,8 @@ pub(super) fn detection_page(
     };
     HomeDetails {
         detection,
+        #[cfg(mobile)]
+        exit_flag,
         services: ModelRc::new(VecModel::from(services)),
         last_check: snapshot
             .and_then(|s| s.checked_at)

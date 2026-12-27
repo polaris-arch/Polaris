@@ -1,7 +1,6 @@
 package com.polaris2.app
 
 import android.Manifest
-import android.animation.ValueAnimator
 import android.app.KeyguardManager
 import android.app.NativeActivity
 import android.content.ContentResolver
@@ -782,8 +781,6 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
         authCancellation = null
         reply?.invoke(if (current.get() === this && !isDestroyed && !isFinishing) failure else "canceled")
     }
-
-    fun usesReducedMotion(): Boolean = !ValueAnimator.areAnimatorsEnabled()
 
     private external fun nativeChanged()
     private external fun nativeBack(ticket: Long)

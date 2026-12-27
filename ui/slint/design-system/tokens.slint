@@ -12,6 +12,9 @@ export struct Palette {
     flow: color,
     flow-weak: color,
     ok: color,
+    ok-weak: color,
+    err: color,
+    err-weak: color,
     warn: color,
     warn-weak: color,
     dn: color,
@@ -52,11 +55,16 @@ export global SharedDesign {
             action-pressed: danger.with-alpha(0.18), fg-faint: ink.fg-faint };
     }
 
+    in-out property <string> mono-font: "monospace";
     out property <string> display-font: "Space Grotesk";
+    // A regular-only fallback needs more than a 200 weight step for Skia
+    // to render a semibold caption. Keep the smaller numeric count separate.
+    out property <int> mobile-semibold: 620;
     out property <Palette> light: {
         bg: #f2f5f9, surface: #fcfdff, surface-2: #e7ecf2, sheet-scrim: #0b162433,
         line: #c7d0da, fg: #18212b, fg-dim: #3d4854,
-        flow: #0062b2, flow-weak: #e2efff, ok: #006030,
+        flow: #0062b2, flow-weak: #e2efff, ok: #006030, ok-weak: #e2f6e7,
+        err: #940f29, err-weak: #ffebea,
         warn: #6c4700, warn-weak: #fceedb, dn: #00646a,
         up: #733f98, aurora: #006f5c, fg-faint: #4c5865,
         hair: #b2bcc6, material-card: #ffffff, card-surface-edge: #d9e0e8,
@@ -70,7 +78,8 @@ export global SharedDesign {
     out property <Palette> dark: {
         bg: #0a1017, surface: #131a22, surface-2: #1d252d, sheet-scrim: #05091147,
         line: #38414b, fg: #eef1f5, fg-dim: #c4cbd4,
-        flow: #7ebbff, flow-weak: #172c42, ok: #90dca6,
+        flow: #7ebbff, flow-weak: #172c42, ok: #90dca6, ok-weak: #152f1e,
+        err: #fdb0b0, err-weak: #3c1f1f,
         warn: #f0bd76, warn-weak: #35250c, dn: #65d2da,
         up: #d6b1f4, aurora: #64b9a3, fg-faint: #b0b7c0,
         hair: #454f5a, material-card: #19232e, card-surface-edge: #354557,

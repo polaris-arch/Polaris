@@ -141,6 +141,14 @@ impl Drop for Worker {
     }
 }
 
+fn sync_motion(settings: &gtk::Settings) {
+    // GTK lives on the tray thread. Only the setting crosses into Slint.
+    let reduced = !settings.is_gtk_enable_animations();
+    let _ = slint::invoke_from_event_loop(move || {
+        polaris_slint_desktop_surface::appearance::set_reduced_motion(reduced);
+    });
+}
+
 pub(super) fn install(host: &Arc<TrayHost>, initial: Visual) -> Result<SystemTray, String> {
     let nodes = RefCell::new(crate::slint_extras::tray::TrayNodesView::default());
     let initial_model = nodes
@@ -163,6 +171,10 @@ pub(super) fn install(host: &Arc<TrayHost>, initial: Visual) -> Result<SystemTra
                     return;
                 }
             };
+            if let Some(settings) = gtk::Settings::default() {
+                sync_motion(&settings);
+                settings.connect_gtk_enable_animations_notify(sync_motion);
+            }
             let dispatch: Rc<dyn Fn(Action)> = Rc::new(move |action| {
                 let weak = weak.clone();
                 let _ = invoke_from_active_event_loop(move |loop_| {

@@ -1625,6 +1625,8 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
     .map_err(|error| error.to_string())?;
 
     let ui = Dashboard::new().map_err(|error| error.to_string())?;
+    // Prefer Android's regular sans face before fontique's wider Roboto Flex.
+    ui.set_platform_font_family("Roboto".into());
     ui.set_external_navigation(true);
     ui.set_privacy_covered(true);
     clear_window(&ui, &receipts, 0);

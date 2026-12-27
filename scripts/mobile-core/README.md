@@ -219,6 +219,10 @@ with the admitted link context, explicit Cargo target, locked dependencies
 and frozen native Xcode project. It
 uses `cargo rustc --lib --crate-type staticlib` only for this iOS archive stage;
 the shared Cargo manifest retains Android's cdylib and the other library types.
+Device builds emit a separate dSYM for the Rust policy framework. The App
+archive phase checks its arm64 UUID against the compiled library and stages
+`PolarisTailnetPolicy.framework.dSYM` in the archive's `dSYMs` directory.
+Keep the matching archive for each uploaded build.
 The Rust receipt binds the UIKit startup, Slint surface, notification
 preference and QuickControls routing definitions in the Rust archive. The
 Xcode verification phase checks the receipt against the frozen source and

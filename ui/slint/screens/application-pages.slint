@@ -29,7 +29,7 @@ export component Action inherits Rectangle {
     in property <length> horizontal-label-padding: 12px;
     in property <color> label-color: root.ink.fg;
     in property <length> label-size: root.disclosure ? 15px : 13px;
-    in property <int> label-weight: root.as-tab && Popovers.mobile ? 580 : root.filled || root.primary ? 620 : 520;
+    in property <int> label-weight: root.as-tab && Popovers.mobile ? SharedDesign.mobile-semibold : root.filled || root.primary ? 620 : 520;
     out property <length> label-preferred-width: caption.preferred-width + 2 * root.horizontal-label-padding;
     callback activated;
     in property <bool> handle-escape;
@@ -314,7 +314,7 @@ export component CountedPageTab inherits PageTab {
             min-width: 0px;
             overflow: elide;
             font-size: 13px * root.text-scale;
-            font-weight: 580;
+            font-weight: SharedDesign.mobile-semibold;
             color: content.color;
             accessible-role: none;
         }
@@ -929,7 +929,7 @@ component LogResultLine inherits Rectangle {
     in property <string> font-family;
     in property <float> text-scale: 1;
     private property <color> severity: root.entry.value == "ERROR" || root.entry.value == "FATAL" ?
-        (root.ink.bg == SharedDesign.dark.bg ? #fdb0b0 : #940f29) :
+        root.ink.err :
         root.entry.value == "WARN" ? root.ink.warn :
         root.entry.value == "DEBUG" || root.entry.value == "TRACE" ? root.ink.fg-faint : root.ink.fg-dim;
 
@@ -1093,7 +1093,6 @@ export component PageRows inherits Rectangle {
     in property <bool> follow-end;
     in property <int> reading-page;
     in property <string> log-query;
-    in property <string> log-font-family: "monospace";
     pure callback highlight-log-text(string, string) -> LogTextHighlight;
     callback user-left-end();
     in property <bool> measure-log-viewport;
@@ -1180,7 +1179,7 @@ export component PageRows inherits Rectangle {
         if root.activity-empty && !root.measure-log-viewport: SurfaceCard {
             ink: root.ink;
             home-card-style: mobile;
-            drop-shadow-color: transparent;
+            shadowless: true;
             // The mobile minimum covers the content, excluding padding and the rim.
             min-height: max(root.activity-empty-height + empty-content.padding-top +
                 empty-content.padding-bottom + 2 * self.border-width, empty-content.preferred-height);
@@ -1381,7 +1380,7 @@ export component PageRows inherits Rectangle {
                             ink: root.ink;
                             rtl: root.rtl;
                             mobile: root.mobile-list;
-                            font-family: root.log-font-family;
+                            font-family: SharedDesign.mono-font;
                             text-scale: root.text-scale;
                         }
                     }
@@ -1917,6 +1916,7 @@ export struct MobileNavigation {
     normal: MobileDock,
     compact: MobileDock,
     launcher: ChromeBox,
+    launcher-glyph-size: length,
     bounds: ChromeBox,
 }
 
@@ -1955,9 +1955,8 @@ export component ApplicationMobileNavigation inherits Rectangle {
         home-badge: root.home-connected ? MobileHomeBadge.connected :
             root.home-fault && root.page != ApplicationPage.home ? MobileHomeBadge.fault : MobileHomeBadge.hidden;
         home-status-label: root.home-connected ? root.labels.running : root.labels.unavailable;
-        home-status-ink: root.home-connected ? root.ink.ok : (root.ink.bg == SharedDesign.dark.bg ? #ffb3af : #a72020);
-        home-status-face: root.home-connected ? (root.ink.bg == SharedDesign.dark.bg ? #1b362a : #e0f3e6) :
-            (root.ink.bg == SharedDesign.dark.bg ? #492b2d : #fbe9e7);
+        home-status-ink: root.home-connected ? root.ink.ok : root.ink.err;
+        home-status-face: root.home-connected ? root.ink.ok-weak : root.ink.err-weak;
         dock: root.bar.dock;
         marker: {
             let from = root.bar.markers[floor(root.tab-position)];
@@ -1968,6 +1967,7 @@ export component ApplicationMobileNavigation inherits Rectangle {
                 y: from.y + (to.y - from.y) * progress, w: target.w, h: target.h };
         }
         glyph-size: root.bar.glyph-size;
+        launcher-glyph-size: root.navigation.launcher-glyph-size;
         launcher: {
             label: root.launcher-label,
             enabled: root.launcher-enabled,

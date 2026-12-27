@@ -1337,8 +1337,7 @@ export component ActivityLogDock inherits Rectangle {
                             text-scale: root.text-scale;
                             background: transparent;
                             border-width: 0px;
-                            drop-shadow-color: transparent;
-                            inner-shadow-color: transparent;
+                            shadowless: true;
                             search-edited(query) => { root.search-edited(query); }
                             filter-requested(level, source) => { root.filter-requested(level, source); }
                             capture-requested(level) => { root.capture-requested(level); }
@@ -1580,6 +1579,7 @@ export component ConnectionRankings inherits Flickable {
     private property <length> desktop-divider: root.desktop-layout ? 1px : SharedDesign.sp-2;
     // Mobile presents two sections of one card, including on an unfolded screen.
     // The limit selector has a 44px target; the second header is a read-only count.
+    private property <length> inset: root.mobile ? 1px : 0px;
     private property <length> mobile-width: min(root.width, 880px);
     private property <length> empty-height: 48px + 16px * root.text-scale;
     private property <length> mobile-limit-height: 46px;
@@ -1593,7 +1593,7 @@ export component ConnectionRankings inherits Flickable {
     private property <length> hosts-height: root.section-height(root.data.hosts.length, true);
     private property <length> outbounds-height: root.section-height(root.data.outbounds.length, false);
     content-width: self.width;
-    content-height: root.bottom-clearance + (root.wide ? max(root.hosts-height, root.outbounds-height) :
+    content-height: root.bottom-clearance + 2 * root.inset + (root.wide ? max(root.hosts-height, root.outbounds-height) :
         root.hosts-height + root.gap + root.outbounds-height);
     interactive: self.content-height > self.height;
     vertical-stretch: 1;
@@ -1602,10 +1602,9 @@ export component ConnectionRankings inherits Flickable {
         ink: root.ink;
         home-card-style: HomeCardStyle.mobile;
         width: root.mobile-width;
-        height: root.hosts-height + root.outbounds-height;
+        height: root.content-height - root.bottom-clearance;
         x: (root.width - self.width) / 2;
         y: 0px;
-        Rectangle { y: root.hosts-height; height: 1px; background: root.ink.card-surface-edge; }
     }
     for index in 2: SurfaceCard {
         property <bool> hosts: index == 0;
@@ -1614,12 +1613,14 @@ export component ConnectionRankings inherits Flickable {
         ink: root.ink;
         home-card-style: root.desktop-layout ? desktop : standard;
         states [ joined when root.mobile: {
-            background: transparent;
+            home-card-style: HomeCardStyle.mobile;
             border-width: 0px;
+            inner-shadow-color: self.hosts ? root.ink.material-card-rim : root.ink.card-surface-edge;
+            drop-shadow-color: self.hosts ? root.ink.material-card-shadow : transparent;
         } ]
-        width: root.mobile ? root.mobile-width : root.wide ? (root.width - root.gap) / 2 : root.width;
+        width: root.mobile ? root.mobile-width - 2 * root.inset : root.wide ? (root.width - root.gap) / 2 : root.width;
         x: root.mobile ? (root.width - self.width) / 2 : root.wide && (self.hosts == root.rtl) ? root.width - self.width : 0px;
-        y: !root.wide && !self.hosts ? root.hosts-height + root.gap : 0px;
+        y: root.inset + (!root.wide && !self.hosts ? root.hosts-height + root.gap : 0px);
         height: self.hosts ? root.hosts-height : root.outbounds-height;
         VerticalLayout {
             padding: root.mobile ? 14px : desktop-empty ? 17px : root.desktop-layout ? SharedDesign.sp-4 : SharedDesign.sp-3;
@@ -1641,7 +1642,7 @@ export component ConnectionRankings inherits Flickable {
                     flex-wrap: no-wrap;
                     flex-direction: root.rtl ? row-reverse : row;
                     cross-axis-alignment: center;
-                    max-width: root.mobile-width - 28px;
+                    max-width: parent.width;
                     spacing: 2px;
                     Text {
                         text: hosts ? root.data.hosts-title : root.data.outbounds-title;
