@@ -142,6 +142,8 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
         // AOSP's NativeContentView is present synchronously. Slint may attach an
         // input-method proxy later, so always retain the original content.
         val surface = checkNotNull(content.getChildAt(0))
+        // Let Tab enter the app surface before Slint's text input proxy.
+        surface.isFocusable = true
         WindowCompat.setDecorFitsSystemWindows(window, false)
         @Suppress("DEPRECATION")
         with(window) {
