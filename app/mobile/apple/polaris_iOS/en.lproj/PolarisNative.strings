@@ -12,6 +12,7 @@
 "navConnections" = "Connections";
 "navSettings" = "Settings";
 "navBack" = "Back";
+"navRoutingStrategy" = "Routing Mode";
 "navMore" = "More";
 "navClose" = "Close";
 "openAppSettings" = "Open App Settings";

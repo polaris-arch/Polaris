@@ -128,6 +128,24 @@ testShell('desktop package selection rejects a malformed or different candidate 
   }
 });
 
+testShell('Windows SYSTEM checks require a full manual package for the exact main commit', () => {
+  const script = workflowShell('Resolve platform matrix');
+  const matrix = script.indexOf('\nall=');
+  assert.ok(matrix > 0);
+  const sha = 'a'.repeat(40);
+  const env = {
+    EXPECTED_CANDIDATE: sha, CORE_CANDIDATE: sha, SYSTEM_CANDIDATE: sha, GITHUB_SHA: sha,
+    GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REPOSITORY: 'polaris-arch/Polaris',
+    GITHUB_REF: 'refs/heads/polaris-main', PLATFORM: 'all', PLATFORMS_JSON: '', LIGHT_BUILD: 'false',
+  };
+  for (const change of [{}, { LIGHT_BUILD: 'true' }, { PLATFORM: 'windows' },
+    { GITHUB_EVENT_NAME: 'push' }, { SYSTEM_CANDIDATE: 'b'.repeat(40) }]) {
+    const result = spawnSync('bash', ['-c', script.slice(0, matrix)], { env: { ...env, ...change }, encoding: 'utf8' });
+    assert.ifError(result.error);
+    assert.equal(result.status, Object.keys(change).length ? 1 : 0, result.stderr);
+  }
+});
+
 testShell('release risk rejects failed or skipped selected legs', () => {
   const risk = readFileSync(join(root, '.github/workflows/release-risk.yml'), 'utf8');
   const script = workflowShell('Require every selected release-risk leg', risk);

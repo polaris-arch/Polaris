@@ -242,26 +242,24 @@ linuxdeploy 附带的系统库不在此检查范围内。Windows 的 `payload` �
     带 C 依赖的包在部分目标上被豁免（见 `scripts/cross-target-exempt.json`），它不能代替原生平台测试。
   - `build + test (<os>)`：`cargo build` 与 `cargo test`。macOS 任务还核对 iOS 的 VPN 生命周期、监控会话和快捷连接回执。
 
-  触发与平台：
-  - 推送 `dev` 或 `polaris-main` 时跑 Linux 原生 lint、测试及交叉 clippy（纯文档改动不触发）。
-    锁定开发构建或正式 Core 时，原生 DNS 检查使用同一 App 提交。纯翻译推送只核对格式和翻译。
-  - 推送 `work/**`、提交目标为 `polaris-main` 的 PR、进入合并队列或发布时跑完整三平台矩阵。
-    发布经 `package.yml` 调用，三平台通过后才可发布。
+  **触发方式与平台**
+  - `dev` 推送运行 Linux 原生检查和跨目标 clippy。纯翻译推送只查格式和翻译，纯文档推送不触发 CI。
+  - `work/**` 推送、目标为 `polaris-main` 的 PR 和合并队列运行三平台矩阵。手动触发 CI 时，原生 DNS 检查按入选的 App 提交执行。
   - 如需验证 `dev` 候选的平台改动，使用 `gh workflow run ci.yml --ref dev`；只确认一个平台时加
     `-f os=windows-2025` 或 `-f os=macos-26`。同一提交已有相应验证时沿用回执。
 
   建议把三平台的 `clippy (<os>)`、`build + test (<os>)` 与
   `cross-target clippy + android face` 设为 required checks。
 - **`ui.yml`** — 检查共用品牌素材与第三方许可，并运行展示模型、桌面主窗、更新窗和 Slint 交互测试。
-  仅改翻译的分支推送检查原生翻译目录。工作流支持分支推送、PR、合并队列和手动运行，并供 Package 调用。
-- **`release-risk.yml`** — 发布风险门：目标为 `polaris-main` 的 PR、进入合并队列或推送 `polaris-main` 时触发，在 job 内按改动路径分类，
+  由 `dev` 推送、目标为 `polaris-main` 的 PR、合并队列或手动操作触发。仅改翻译时，分支推送只检查原生翻译目录。
+- **`release-risk.yml`** 支持目标为 `polaris-main` 的 PR、合并队列和手动检查。按改动路径分类，
   只对受影响的面调用 `package.yml` 和 `android.yml`。常规桌面与 Android 风险检查使用轻量构型，安装包 / APK 不上传、不可分发。
   手动风险检查比较所选分支与 `polaris-main` 的差异，可独立于打包运行。定位桌面打包问题时，可以用 Package 的 `platform` 选择目标平台。
   CI、Package 和 Release Risk 可在同一提交上并行运行。
   需要受控 Core 生命周期回执时，使用直接手动触发的 CI。
   需要保留手动运行时传 `preserve_run`。
 - **`package.yml`** — 发布工程：Linux / Windows / macOS arm64 / macOS x64 分别获取资源、使用 Cargo 编译、打包原生应用并校验产物。
-  可由标签（`v*`）、手动操作或 `release-risk.yml` 触发。内置 CI 只在标签与 `polaris-main` 上运行。
+  可由标签（`v*`）、手动操作或 `release-risk.yml` 触发。只有手动选择全平台并指定 Windows SYSTEM 候选提交时才复用 CI。标签构建复用合入前的源码检查。
   发行构型生成可分发安装包，轻量构型只验证打包流程。标签发布时并行构建桌面包与 Android 包，
   依次上传桌面安装件与签名 APK。全量对账后按标签决定是否保留草稿验收。
 - **`android.yml`** — 只被调用或手动触发：构建 release-profile APK 并做产物级检查；发布调用时产出三份正式签名 APK。

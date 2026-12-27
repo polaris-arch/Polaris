@@ -33,7 +33,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Arc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::runtime::Handle;
 
@@ -254,6 +254,78 @@ pub(crate) fn bind(
         #[cfg(target_os = "android")]
         backup,
     )
+}
+
+#[derive(Default)]
+struct MemoryProbe {
+    previous: Option<(Option<ApplicationPage>, Instant)>,
+}
+
+impl MemoryProbe {
+    fn due(&mut self, enabled: bool, page: Option<ApplicationPage>, now: Instant) -> bool {
+        if !enabled {
+            self.previous = None;
+            return false;
+        }
+        if let Some((last, at)) = self.previous {
+            if last == page && now.duration_since(at) < Duration::from_secs(5) {
+                return false;
+            }
+        }
+        self.previous = Some((page, now));
+        true
+    }
+
+    fn observe(&mut self, ui: &Dashboard, view: &View) {
+        let enabled = log::max_level() >= log::LevelFilter::Debug
+            && crate::logging::session_diagnostic_enabled();
+        let page = view.page.get();
+        if !self.due(enabled, page, Instant::now()) {
+            return;
+        }
+        let size = ui.window().size();
+        let scale = ui.window().scale_factor();
+        // Count existing projections only, without subscribing or reading any rows.
+        let context = if let Some(page) = page {
+            let flow = ui.get_home_flow();
+            format!(
+                "trigger_page={page:?} node_rows={} connection_list_rows={} table_rows={} log_rows={} flow_nodes={} flow_links={}",
+                ui.get_node_rows().row_count(),
+                ui.get_connections().rows.row_count(),
+                ui.get_connection_table_rows().row_count(),
+                ui.get_logs().rows.row_count(),
+                flow.nodes.row_count(),
+                flow.links.row_count()
+            )
+        } else {
+            "trigger_page=hidden".to_owned()
+        };
+        crate::logging::memory::record(
+            &view.executor,
+            format!(
+                "window_px={}x{} scale={scale} {context}",
+                size.width, size.height
+            ),
+        );
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn ui_memory_probe_uses_the_existing_session_and_samples_transitions() {
+    let mut probe = MemoryProbe::default();
+    let now = Instant::now();
+    let home = Some(ApplicationPage::Home);
+    assert!(!probe.due(false, home, now));
+    assert!(probe.due(true, home, now));
+    assert!(!probe.due(true, home, now + Duration::from_millis(250)));
+    assert!(probe.due(true, home, now + Duration::from_secs(5)));
+    let later = now + Duration::from_secs(6);
+    assert!(probe.due(true, Some(ApplicationPage::Logs), later));
+    assert!(probe.due(true, None, later));
+    assert!(!probe.due(true, None, later));
+    assert!(!probe.due(false, None, later));
+    assert!(probe.due(true, None, later));
 }
 
 impl View {
@@ -503,10 +575,12 @@ impl View {
         });
         routing::bind_application_catalog(ui);
         let timer = Timer::default();
+        let mut memory = MemoryProbe::default();
         let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
         timer.start(TimerMode::Repeated, Duration::from_millis(250), move || {
             if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {
                 view.refresh(&ui);
+                memory.observe(&ui, &view);
             }
         });
         Ok(ApplicationBinding {
@@ -2232,6 +2306,7 @@ struct NetworkRequest {
 
 impl Drop for View {
     fn drop(&mut self) {
+        crate::logging::memory::invalidate();
         if let Some(request) = self.network_check.take() {
             self.services.cancel_manual_network_check(&request.id);
         }

@@ -433,7 +433,6 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         padding: SharedDesign.sp-4;
         padding-top: SharedDesign.sp-3;
         padding-bottom: SharedDesign.sp-2;
-        spacing: 2px;
         FlexboxLayout {
             flex-direction: root.rtl ? row-reverse : row;
             cross-axis-alignment: center;
@@ -481,12 +480,15 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             }
         }
         Rectangle {
-            height: max(44px, exit-line.preferred-height,
-                (self.width < 260px * root.home-text-scale ? 56px : 34px) * root.home-text-scale);
+            // Use the power button's two 2px gutters for short notices too.
+            // Wrapped text can still grow the row without clipping.
+            height: max(48px, exit-line.preferred-height + notice.height,
+                (self.width < 260px * root.home-text-scale ? 56px : 34px) * root.home-text-scale + 4px);
             exit-line := FlexboxLayout {
                 x: root.rtl ? 52px : 0px;
+                y: 0px;
                 width: max(0px, parent.width - 52px);
-                height: parent.height;
+                height: parent.height - notice.height;
                 flex-direction: root.rtl ? row-reverse : row;
                 cross-axis-alignment: center;
                 spacing: SharedDesign.sp-2;
@@ -535,7 +537,8 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 enabled: root.picker-enabled;
                 x: exit-line.x;
                 width: exit-line.width;
-                height: exit-line.height;
+                y: 0px;
+                height: max(44px, exit-line.height);
                 background: transparent;
                 border-width: self.has-keyboard-focus ? 2px : 0px;
                 border-color: root.ink.flow;
@@ -544,6 +547,20 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 custom-caption: true;
                 min-width: 0px;
                 activated => { root.toggle-picker(); }
+            }
+            notice := Text {
+                x: exit-line.x;
+                y: exit-line.height;
+                width: exit-line.width;
+                height: self.text == "" ? 0px : self.preferred-height;
+                visible: self.text != "";
+                text: root.connection-notice;
+                color: root.fault ? root.phase-ink : root.ink.warn;
+                font-size: 13px * root.home-text-scale;
+                horizontal-alignment: root.rtl ? right : left;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: self.text;
             }
             Action {
                 label: root.connection-label;
@@ -570,16 +587,10 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 activated => { root.toggle-connection(); }
             }
         }
-        if root.connection-notice != "": Text {
-            text: root.connection-notice;
-            color: root.fault ? root.phase-ink : root.ink.warn;
-            font-size: 13px * root.home-text-scale;
-            horizontal-alignment: root.rtl ? right : left;
-            wrap: word-wrap;
-            accessible-role: text;
-            accessible-label: self.text;
+        VerticalLayout {
+            spacing: 2px;
+            @children
         }
-        @children
     }
     if root.desktop-card: HorizontalLayout {
         x: root.inset;

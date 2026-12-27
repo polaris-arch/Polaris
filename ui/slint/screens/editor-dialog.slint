@@ -152,6 +152,7 @@ export component EditorDialogAction inherits Action {
 }
 
 export component MobileInfo inherits Action {
+    in property <length> icon-inset: (root.width - glyph.width) / 2;
     in property <string> title;
     in property <string> detail;
     in property <string> close-label;
@@ -170,8 +171,9 @@ export component MobileInfo inherits Action {
         root.restore-focus = root.has-keyboard-focus;
         explanation.show();
     }
-    Image {
+    glyph := Image {
         source: @image-url("../design-system/mobile-glyphs/about.svg");
+        x: root.rtl ? root.width - self.width - root.icon-inset : root.icon-inset;
         width: 18px; height: self.width;
         colorize: root.ink.fg-dim;
         accessible-role: none;

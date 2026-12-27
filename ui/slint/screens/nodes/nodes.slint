@@ -1767,9 +1767,9 @@ export component NodesPane inherits Rectangle {
             tabs := PageTabs {
                 tab-count: root.scopes.length;
                 x: strip.overflowing ? (root.mobile ? 44px : 32px) : strip.inset;
-                y: root.mobile ? 2px : 0px;
+                y: root.mobile ? 2px : 1px;
                 width: max(0px, parent.width - 2 * self.x);
-                height: parent.height - (root.mobile ? 3px : 0px);
+                height: parent.height - (root.mobile ? 3px : 2px);
                 content-width: max(self.width, scopes.preferred-width);
                 rtl: root.right-to-left;
                 scopes := HorizontalLayout {
@@ -1780,6 +1780,8 @@ export component NodesPane inherits Rectangle {
                     alignment: root.right-to-left ? end : start;
                     spacing: root.mobile ? 4px : SharedDesign.sp-2;
                     for index in root.scopes.length: scope-tab := CountedPageTab {
+                        compact-tab-marker: true;
+                        horizontal-label-padding: root.mobile ? 12px : 11px;
                         height: tabs.height;
                         property <NodeScope> scope: root.scopes[root.right-to-left ? root.scopes.length - 1 - index : index];
                         mobile: root.mobile;
@@ -1811,6 +1813,8 @@ export component NodesPane inherits Rectangle {
                             }
                         }
                         property <bool> returning-focus: strip.focus-edge == index;
+                        // A held paging key must not select the tab that receives focus.
+                        repeat-activation: false;
                         changed returning-focus => {
                             if self.returning-focus { self.focus(); strip.focus-edge = -1; }
                         }
@@ -2051,12 +2055,13 @@ export component NodesPane inherits Rectangle {
         home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
         ink: root.colors;
         empty-content := VerticalLayout {
+            private property <bool> desktop-inbox: !root.mobile && !root.filtered;
             padding-left: 12px;
             padding-right: 12px;
             padding-top: 15px;
-            padding-bottom: 15px;
+            padding-bottom: self.padding-top + (self.desktop-inbox ? SharedDesign.sp-4 : 0px);
             alignment: center;
-            spacing: 5px;
+            spacing: self.desktop-inbox ? SharedDesign.sp-2 : 5px;
             Rectangle {
                 height: 28px;
                 Image {
@@ -2071,7 +2076,8 @@ export component NodesPane inherits Rectangle {
             }
             Text {
                 text: root.empty-message;
-                font-size: 14px * root.text-scale;
+                font-size: (empty-content.desktop-inbox ? 12px : 14px) * root.text-scale;
+                line-height-factor: empty-content.desktop-inbox ? 1.17 : 1;
                 horizontal-alignment: center;
                 wrap: word-wrap;
                 color: root.colors.fg-dim;

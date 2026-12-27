@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
+import android.os.Debug
 import android.os.Process
 import android.util.Log
 import com.polaris2.app.BuildConfig
@@ -76,6 +77,14 @@ object DebugDiagnostics {
             appendLine(copy.getString(R.string.android_diagnostic_android, Build.VERSION.RELEASE, Build.VERSION.SDK_INT))
             appendLine(copy.getString(R.string.android_diagnostic_device, Build.MANUFACTURER, Build.MODEL, Build.SUPPORTED_ABIS.joinToString()))
             appendLine(copy.getString(R.string.android_diagnostic_app, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
+            // Framework PSS includes graphics attributed outside the process maps.
+            val memory = Debug.MemoryInfo()
+            Debug.getMemoryInfo(memory)
+            append("android_memory total_pss_kib=${memory.totalPss}")
+            for (key in listOf("java-heap", "native-heap", "code", "stack", "graphics", "private-other", "system")) {
+                memory.getMemoryStat("summary.$key")?.toLongOrNull()?.let { append(" ${key}_kib=$it") }
+            }
+            appendLine()
             appendLine()
             appendLine(copy.getString(R.string.android_diagnostic_probe_heading))
             runCatching { "NIC_BIND_PROBE=" + InterfaceBindingDiagnostics.collect() }

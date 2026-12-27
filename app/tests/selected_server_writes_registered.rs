@@ -198,8 +198,7 @@ const WRITES: &[(&str, &[Site])] = &[
             (
                 Class::User,
                 "select_in_place",
-                "显式选择的唯一落盘点。server_switch_core 随后清意图；自动选择的首次落点与\
-                 「立即切换」随后置上或保留自动意图",
+                "手动选择的落盘点。server_switch_core_with_owner 在同一事务清除选择意图",
             ),
         ],
     ),
@@ -1472,10 +1471,9 @@ fn every_write_of_the_selected_server_is_registered_with_its_class_and_function(
     );
 }
 
-/// 「用户显式选择」那一个落盘点的三个调用方各自处置了意图：点节点的清掉，自动选择的置上，
-/// 立即切换的保留（不清、不改）。
+/// 手动选点和托盘共用写入事务，自动选择由原生组事务写入。
 #[test]
-fn the_single_explicit_write_has_three_callers_that_each_settle_the_intent() {
+fn explicit_selection_uses_the_manual_writer_or_native_auto_group() {
     let manifest = env!("CARGO_MANIFEST_DIR");
     let source = polaris_source_probe::crate_source_in(manifest, "commands/server.rs");
     let bare = mask_comments_and_strings(&source);
@@ -1487,8 +1485,8 @@ fn the_single_explicit_write_has_three_callers_that_each_settle_the_intent() {
     };
     assert_eq!(
         bare.matches("select_in_place(").count(),
-        4,
-        "一处定义加三处调用；新增调用方须先说明它如何处置选择意图"
+        2,
+        "一处定义加一处手动调用，新增调用方须登记如何处置选择意图"
     );
     let manual = body_of("fn server_switch_core_with_owner<F, O>(");
     let actions = polaris_source_probe::crate_source_in(manifest, "slint_host/actions.rs");
@@ -1542,19 +1540,12 @@ fn the_single_explicit_write_has_three_callers_that_each_settle_the_intent() {
         manual.contains("obj.remove(polaris_store::SELECTION_INTENT_KEY)"),
         "手动选择必须在同一次写里清意图"
     );
-    let enable = body_of("fn auto_select_enable_core(");
-    assert!(enable.contains("select_in_place("));
-    assert!(enable.contains("polaris_store::selection_intent_auto(subscription_id)"));
-    let now = body_of("fn auto_select_switch_now_core(");
-    assert!(now.contains("select_in_place("));
-    assert!(
-        !now.contains("SELECTION_INTENT_KEY") && !now.contains("selection_intent_auto"),
-        "立即切换不动意图"
-    );
-    // 两条显式命令的目标都取自裁决，不另取候选。
-    for body in [enable, now] {
-        assert!(body.contains("decide(cfg, "), "落点必须取自裁决");
-    }
+    let auto = actions
+        .find("async fn select_auto_scope(")
+        .expect("native auto selection");
+    let auto = &actions[fn_span(&actions, auto)];
+    assert!(auto.contains(".native_auto_select_default("));
+    assert!(auto.contains("polaris_store::auto_select::target("));
 }
 
 /// 通用写入口还在、名字没变。

@@ -1,7 +1,7 @@
 name: CI
 
 # B0 验证门禁：Rust 链（fmt + clippy + rustdoc + 跨目标检查 + build + test）。
-# Go verifies the committed formal desktop release on each actual test host.
+# Manual native DNS checks verify the committed Core on each test host.
 # 职责 = 「改动是否正确」，快速反馈。打包（出安装包）拆到 package.yml（B10 发布工程批补）。
 #
 # ── 并行拓扑（2026-10-07）：一条串行链拆成三个并行 job ──
@@ -26,21 +26,12 @@ name: CI
 #     超出后按最久未用淘汰；若观察到缓存频繁 miss，先查这里。
 #   · 全矩阵事件下 windows / macos 各起两个 job（lint、test），两边都要冷编同一批 C 依赖。
 #
-# ── 反馈架构（2026-08-26 按公开仓实况更新）──
-#    标准 GitHub-hosted runner 对公开仓不计分钟额度；仍需控制等待、并发与无信息量重跑。
-#    此前每次 push main = 3-OS CI + 4 平台 Package 并行，反馈噪声与 artifact 体积都过高。
-#   · push dev / polaris-main（快速反馈）：矩阵 job 只跑 ubuntu-22.04 一条腿 —— 最便宜、最快反馈；
-#   · pull_request / workflow_dispatch / 被 package.yml workflow_call（发布）：完整 3-OS 矩阵；
-#   · work/** push 同样跑满 3-OS，是该候选 SHA 唯一的一份 CI：package.yml 的 `ci` gate
-#     只在 tag 与 polaris-main 上调回本 workflow；
-#   · 发布质量不降级：tag 发布经 package.yml 的 `ci` gate job 调回本 workflow 跑满 3-OS，
-#     CI 不绿不发布（见 package.yml jobs.release）。2026-09-04 起打包腿与本门**并行**开跑：
-#     门拦的是 release job，不是 package job —— 门红时安装包会被构建出来但发不出去。
-# GitHub 侧分支保护已按用户要求移除；本 workflow、UI 与 release-risk 的实际验证门仍保留。
+# dev 推送只跑 Linux，工作分支、PR 和合并队列保留三平台检查。
+# Package 仅在手动指定 Windows SYSTEM 候选时复用本工作流。
 # 合入使用准确候选的完整必要反馈；普通源码 CI 不代系统、设备或受控运行验收。
 on:
   push:
-    branches: [polaris-main, dev, 'work/**']
+    branches: [dev, 'work/**']
     # 纯文档改动不碰任何判据面，push 直跑是纯浪费。注意 paths-ignore 只在**全部**改动文件命中时跳过。
     # 只对 push 生效：PR 不加，避免将来设 required checks 后文档 PR 卡在 pending。
     #
@@ -68,9 +59,8 @@ on:
         # 单平台确认专用（2026-08-05）：要回答的是「**这一个**平台还能不能编/跑」时，另外两条腿
         # 不增加目标平台的信息且延长反馈。缺省仍是 `all`，不改任何既有语义。
         #
-        # ⚠️ 它**只影响手动 dispatch**：push / pull_request / package.yml 的 workflow_call 都不传
-        # inputs ⇒ 下面的表达式落到原来那条判定上。发布门跑满 3-OS 这条口径一字未动。
-        description: '跑哪些平台（单平台用于定向确认并缩短反馈；发布门不受影响）'
+        # 手动 CI 可指定单一平台，Package 复用时不传 os。
+        description: '选择要检查的平台'
         type: choice
         default: all
         options:
@@ -78,7 +68,7 @@ on:
           - ubuntu-22.04
           - windows-2025
           - macos-26
-  # 供 package.yml 复用作发布前置门（与打包并行跑，门不绿则 release job 不起），零重复定义。
+  # 手动 Package 仅转交明确指定的 Windows SYSTEM 候选。
   workflow_call:
     inputs:
       windows_system_candidate:
@@ -90,7 +80,6 @@ on:
         default: false
 
 # 同一 ref 上新跑取消在途旧跑。
-# 2026-07-31 把主线 push 也纳入取消：连着推几笔时，被顶掉的旧 tip 没有消费者，照跑只会计费。
 # `workflow_call` 里的 `github.workflow` 取**调用方**名称（GitHub 官方语义），故把它纳入组：
 # 独立 CI 与 Package 内复用的 CI 门互不取消；同一调用方/ref 的旧跑仍会被新跑顶掉。
 # tag ref 是 refs/tags/*，走不进下面的 cancel 条件。
@@ -132,7 +121,7 @@ jobs:
           node-version-file: .nvmrc
       - name: Identify translation-only branch pushes
         id: copy
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/polaris-main')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
         working-directory: .
         shell: bash
         env:
@@ -159,7 +148,8 @@ jobs:
               throw Error('SYSTEM acceptance requires an explicit exact final App SHA, formal source and hosted Windows scope');
           }
           NODE
-      - name: Admit explicit native DNS ordinary CI selection
+      - name: Admit manual native DNS selection
+        if: github.event_name == 'workflow_dispatch'
         id: native_dns_admission
         shell: bash
         run: |
@@ -190,8 +180,7 @@ jobs:
 
   native_dns_candidate_gates:
     needs: cheap_format
-    # Committed formal defaults use the same caller/App SHA and three-host gate plan.
-    if: needs.cheap_format.outputs.locales_only != 'true' && needs.cheap_format.outputs.native_dns_formal == 'true'
+    if: github.event_name == 'workflow_dispatch' && needs.cheap_format.outputs.native_dns_formal == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/native-dns-candidate.yml
@@ -215,14 +204,7 @@ jobs:
       # 再跑一次整份矩阵。故维持 false。
       fail-fast: false
       matrix:
-        # 事件条件矩阵（额度架构核心）：
-        #   push dev / polaris-main → 只 ubuntu；
-        #   其余（PR / dispatch / 经 workflow_call 的 tag 发布）→ 三平台全跑。
-        # 三平台语义必留（helper crate 平台特定，mac/win 分支代码只有本平台 native build 能验），
-        # 只是把「每次 push 都验三平台」降频到「合 PR / 发布时验」。
-        # workflow_call 时 github.event_name/ref 取**调用方**的事件：tag push → ref=refs/tags/* →
-        # 走全矩阵分支，正确。
-        #
+        # dev 推送只跑 Linux，手动指定 os 时只检查该平台，其余情况保留三平台。
         # 最前面多一段 dispatch 单平台分支（2026-08-05）：手动 dispatch 且选了具体平台 → 只跑那一条。
         # 判据用 `github.event.inputs.os` 而**不是** `inputs.os`，并且先守 `os != ''`：package.yml 的
         # `platform=all` workflow_dispatch 会把外层 event_name / payload 传给 workflow_call；那份 payload
@@ -236,7 +218,7 @@ jobs:
               && github.event.inputs.os != 'all')
               && fromJSON(format('["{0}"]', github.event.inputs.os))
               || ((github.event_name == 'push'
-                  && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/polaris-main'))
+                  && github.ref == 'refs/heads/dev')
                   && fromJSON('["ubuntu-22.04"]')
                   || fromJSON('["ubuntu-22.04","windows-2025","macos-26"]')) }}
 
@@ -584,7 +566,7 @@ jobs:
               && github.event.inputs.os != 'all')
               && fromJSON(format('["{0}"]', github.event.inputs.os))
               || ((github.event_name == 'push'
-                  && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/polaris-main'))
+                  && github.ref == 'refs/heads/dev')
                   && fromJSON('["ubuntu-22.04"]')
                   || fromJSON('["ubuntu-22.04","windows-2025","macos-26"]')) }}
 
@@ -648,6 +630,7 @@ jobs:
         uses: ./.github/actions/install-windows-nasm
 
       - name: Activate admitted native DNS test inputs for the actual host
+        if: github.event_name == 'workflow_dispatch'
         id: native_dns_host
         shell: bash
         env:

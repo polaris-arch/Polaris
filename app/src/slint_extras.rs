@@ -54,10 +54,12 @@ pub(crate) fn focus_existing_window(window: &Window) {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) struct WaylandIdentity;
+pub(crate) struct LinuxWindowEvents {
+    pub software: bool,
+}
 
 #[cfg(target_os = "linux")]
-impl slint::winit_030::CustomApplicationHandler for WaylandIdentity {
+impl slint::winit_030::CustomApplicationHandler for LinuxWindowEvents {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) -> slint::winit_030::EventResult {
         use slint::winit_030::winit::platform::wayland::ActiveEventLoopExtWayland;
 
@@ -66,6 +68,31 @@ impl slint::winit_030::CustomApplicationHandler for WaylandIdentity {
         if event_loop.is_wayland() {
             if let Err(error) = slint::set_xdg_app_id("Polaris") {
                 log::warn!("Could not set the Wayland application ID: {error}");
+            }
+        }
+        slint::winit_030::EventResult::Propagate
+    }
+
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        _: slint::winit_030::winit::window::WindowId,
+        _: Option<&Window>,
+        window: Option<&slint::Window>,
+        event: &slint::winit_030::winit::event::WindowEvent,
+    ) -> slint::winit_030::EventResult {
+        use i_slint_core::lengths::{logical_size_from_api, LogicalRect};
+        use slint::winit_030::winit::{event::WindowEvent, platform::x11::ActiveEventLoopExtX11};
+
+        // X11 can discard the window pixels on minimize while Skia's software
+        // buffer still reports a valid age. Repaint once when exposed again.
+        if self.software && matches!(event, WindowEvent::Occluded(false)) && event_loop.is_x11() {
+            if let Some(window) = window {
+                let size = window.size().to_logical(window.scale_factor());
+                let rect = LogicalRect::from_size(logical_size_from_api(size));
+                let adapter = i_slint_core::window::WindowInner::from_pub(window).window_adapter();
+                adapter.renderer().mark_dirty_region(rect.into());
+                window.request_redraw();
             }
         }
         slint::winit_030::EventResult::Propagate

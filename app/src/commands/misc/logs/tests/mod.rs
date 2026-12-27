@@ -292,13 +292,15 @@ fn diagnostic_export_gateway_receives_redacted_vpn_config_and_unicode_identities
         singbox_config: json!({"endpoints": [{
             "type": "openvpn-client", "server": "vpn.example", "static_key": ["EXPORT_STATIC_BODY"]
         }]}),
-        app_log_tail: "İİ dial VPN.EXAMPLE through İSTANBUL VPN K".into(),
+        app_log_tail: with_export_memory("İİ dial VPN.EXAMPLE through İSTANBUL VPN K".into()),
         ..Default::default()
     };
     let markdown = polaris_stats_engine::assemble_diagnostic_report(&source);
     let payload = write_activity_export(&gateway, Some(saf_file_path()), &markdown);
     assert!(payload.unwrap().is_some());
     let exported = gateway.contents().expect("diagnostic bytes written");
+    assert!(exported.contains("app_memory scope=process"));
+    assert!(exported.contains("event=export"));
     for private in [
         "EXPORT_PRIVATE_BODY",
         "EXPORT_WRAP_BODY",

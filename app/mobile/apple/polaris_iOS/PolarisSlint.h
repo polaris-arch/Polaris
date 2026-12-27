@@ -134,6 +134,7 @@ bool polaris_ios_privacy_locked(void);
 bool polaris_ios_privacy_protected(void);
 bool polaris_ios_optional_alerts_enabled(void);
 void polaris_ios_post_optional_alert(const char *_Nonnull title, const char *_Nonnull body, bool requiresUnlocked);
+uint64_t polaris_ios_memory_footprint(void);
 void polaris_ios_privacy_read(uint64_t attachment, uintptr_t context,
                               void (*_Nonnull receiver)(uintptr_t, uint8_t, uint8_t, uint64_t));
 void polaris_ios_privacy_touch(uint64_t attachment);

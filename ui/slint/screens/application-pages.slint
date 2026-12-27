@@ -10,6 +10,7 @@ export component Action inherits Rectangle {
     in property <bool> primary: false;
     in property <bool> filled;
     in property <bool> as-tab;
+    in property <bool> repeat-activation: true;
     in property <bool> focus-on-pointer: !root.as-tab;
     in property <bool> compact-tab-marker;
     in property <bool> custom-caption;
@@ -87,7 +88,7 @@ export component Action inherits Rectangle {
                 return accept;
             }
             if (event.text == Key.Return || event.text == Key.Space) {
-                root.activated();
+                if !event.repeat || root.repeat-activation { root.activated(); }
                 return accept;
             }
             return reject;
@@ -1018,9 +1019,11 @@ export component PageRows inherits Rectangle {
 
     if root.routing-list: SurfaceCard {
         ink: root.ink;
-        home-card-style: root.mobile-list ? mobile : desktop;
-        border-radius: root.desktop-rules || root.mobile-list ? SharedDesign.r-md : SharedDesign.r-lg;
-        border-color: root.desktop-rules || root.mobile-list ? root.ink.card-surface-edge : root.ink.desktop-card-edge;
+        private property <bool> empty-scene: root.centered-empty && root.centered-empty-inbox && !root.rule-list;
+        home-card-style: root.mobile-list ? mobile : self.empty-scene ? standard : desktop;
+        background: root.ink.material-card;
+        border-radius: root.desktop-rules || root.mobile-list || self.empty-scene ? SharedDesign.r-md : SharedDesign.r-lg;
+        border-color: root.desktop-rules || root.mobile-list || self.empty-scene ? root.ink.card-surface-edge : root.ink.desktop-card-edge;
     }
     if root.measure-log-viewport: Rectangle {
         background: root.ink.material-card;
@@ -1047,7 +1050,7 @@ export component PageRows inherits Rectangle {
         if root.centered-empty: empty-box := VerticalLayout {
             private property <bool> rule-hint: root.rule-list && root.centered-empty-inbox;
             min-height: max(0px, root.centered-empty-height - (root.rule-list ? 0px : 2 * row-layout.padding));
-            padding-bottom: self.rule-hint ? SharedDesign.sp-4 : 0px;
+            padding-bottom: root.centered-empty-inbox ? SharedDesign.sp-4 : 0px;
             alignment: center;
             spacing: SharedDesign.sp-2;
             if root.centered-empty-inbox: Rectangle {

@@ -12,6 +12,7 @@
 "navConnections" = "اتصالات";
 "navSettings" = "تنظیمات";
 "navBack" = "بازگشت";
+"navRoutingStrategy" = "حالت مسیریابی";
 "navMore" = "بیشتر";
 "navClose" = "بستن";
 "openAppSettings" = "باز کردن تنظیمات برنامه";

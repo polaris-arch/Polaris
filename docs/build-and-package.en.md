@@ -251,20 +251,20 @@ Develop on `dev` and promote the accepted commit to `polaris-main`. Create relea
   - `cross-target clippy + android face` (Linux only): clippy for the four cross targets (Windows / macOS / Android / iOS), plus an NDK check of the Android application library and tests (`-p polaris --lib --tests`). Packages with C dependencies are exempt on some targets (see `scripts/cross-target-exempt.json`), so this job does not replace native tests.
   - `build + test (<os>)`: `cargo build` and `cargo test`. The macOS job also runs the iOS Swift host tests for VPN lifecycle, monitor sessions and QuickConnect receipts.
 
-  Triggers and platforms:
-  - Pushes to `dev` and `polaris-main` run Linux native lint and tests plus the cross-target clippy. The native DNS checks use the same App commit for development and released Core inputs. Translation-only pushes run formatting and language checks. Documentation-only pushes do not trigger CI.
-  - Pushes to `work/**`, pull requests targeting `polaris-main`, merge queue checks, and releases run the full three-platform matrix. The release calls this workflow through `package.yml` and requires all three platforms to pass.
+  **Triggers and platforms**
+  - Pushes to `dev` run native Linux lint and tests plus cross-target clippy. Translation-only pushes run formatting and language checks. Documentation-only pushes do not trigger CI.
+  - Pushes to `work/**`, pull requests targeting `polaris-main`, and merge queue checks run the full three-platform matrix. Manual CI runs use the admitted App commit for native DNS checks.
   - To verify native changes on a candidate already on `dev`, use `gh workflow run ci.yml --ref dev`. Add `-f os=windows-2025` or `-f os=macos-26` for a targeted check. Reuse completed verification on the same commit.
 
   Setting `clippy (<os>)` and `build + test (<os>)` for the three platforms, plus `cross-target clippy + android face`, as required checks is recommended.
 - **`ui.yml`** checks shared brand artwork and third-party licenses, then tests the presentation
   models, desktop surface, update window and component interactions. Translation-only branch pushes check the native translation catalogs.
-  The workflow runs on branch pushes, pull requests, merge queue checks, and manual runs. Package can also call it.
-- **`release-risk.yml`** — release-risk gate: triggered on pull requests targeting `polaris-main`, the merge queue, and pushes to `polaris-main`; it classifies the changed paths inside a job and calls `package.yml` and `android.yml` only for affected platforms. Ordinary desktop and Android risk checks use light builds: installers/APKs are not uploaded or distributable.
+  It runs on pushes to `dev`, pull requests targeting `polaris-main`, merge queue checks, and manual dispatches.
+- **`release-risk.yml`** runs on pull requests targeting `polaris-main`, merge queue checks, and manual dispatches. It selects affected platforms by path. The resulting light builds are for verification only and stay on the runner.
   Manual risk checks compare the selected branch with `polaris-main` and run independently of packaging. Use Package’s `platform` input to diagnose a specific desktop installer.
   CI, Package, and Release Risk can run in parallel on the same commit.
   Use direct manual CI when controlled Core lifecycle evidence is required. Pass `preserve_run` to keep a manual run.
-- **`package.yml`** fetches resources, compiles with Cargo, bundles the App and verifies the artifacts for Linux, Windows and both macOS architectures. Tags (`v*`), manual runs and calls from `release-risk.yml` can trigger it. Its built-in CI runs only for tags and `polaris-main`. The release profile produces distributable installers. The light profile checks only the packaging process. Tagged releases build desktop and Android packages in parallel, upload desktop assets to the draft before signed APKs, then verify the complete set before following the tag's publication intent.
+- **`package.yml`** fetches resources, compiles with Cargo, bundles the App and verifies the artifacts for Linux, Windows and both macOS architectures. Tags (`v*`), manual runs and calls from `release-risk.yml` can trigger it. Only a manual full-platform run with an explicit Windows SYSTEM candidate invokes CI. Tagged builds rely on the source checks completed before merge. The release profile produces distributable installers. The light profile checks only the packaging process. Tagged releases build desktop and Android packages in parallel, upload desktop assets to the draft before signed APKs, then verify the complete set before following the tag's publication intent.
 - **`android.yml`** — call-only or manual: builds a release-profile APK and runs artifact-level checks; release calls produce three formally signed APKs.
 
 Build the iOS / iPadOS App, PacketTunnel and Libbox component on a local Mac. See [iOS source builds](ios-source-build.md) for device and simulator builds and signing.

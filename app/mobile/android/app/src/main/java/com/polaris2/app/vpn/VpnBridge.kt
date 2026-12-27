@@ -3,8 +3,6 @@ package com.polaris2.app.vpn
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 internal const val ANDROID_CORE_START_FAILED = "STARTUP_FAILED"
 internal const val ANDROID_CORE_ADMISSION_CLOSED = "ANDROID_NATIVE_ADMISSION_CLOSED"
@@ -30,11 +28,6 @@ internal fun interface AndroidStopReply {
     fun complete(error: String?)
 }
 
-internal data class AndroidDrainObservation(
-    val processNonce: String,
-    val status: LegacyAdmissionFence.Status,
-)
-
 internal sealed interface MainStartSlot {
     val runId: String
     val nativeTicket: AndroidNativeAdmission.Ticket
@@ -56,7 +49,6 @@ internal data class MainStartRequest(
 ) : MainStartSlot
 
 internal object LegacySystemStartFence {
-    private val processNonce = UUID.randomUUID().toString()
     private val gate = LegacyAdmissionFence(
         detachPending = { VpnBridge.detachPendingForFence() },
         bridgeIdle = { VpnBridge.idleForFence() },
@@ -70,27 +62,6 @@ internal object LegacySystemStartFence {
     fun <Request, T> admitCurrentRequest(request: Request?, currentRequest: () -> Request?, action: () -> T): LegacyAdmissionFence.Admission<T?> =
         gate.admitCurrentRequest(request, currentRequest, action)
     fun requireOpen() = gate.requireOpen()
-
-    /** Internal primitive; a future coordinator must call this before publishing Preparing. */
-    fun beginAndDrain(id: String) {
-        val begun = gate.begin(id)
-        begun.pendingToReject?.let { pending ->
-            runCatching { pending.complete(AndroidStartOutcome.Rejected("android: legacy 起核被受管迁移屏障接管", ANDROID_CORE_START_FAILED)) }
-                .onFailure { Log.e("PolarisLegacyFence", "旧桥请求回执投递失败", it) }
-        }
-        begun.ownerToClose?.let { owner ->
-            Thread({
-                runCatching { owner.requestClose?.invoke() ?: error("exact close unavailable") }
-                    .onFailure { Log.e("PolarisLegacyFence", "确切主核关闭失败：${owner.attempt.runId}", it) }
-            }, "polaris-legacy-drain").start()
-        }
-    }
-
-    fun observe(id: String, waitSeconds: Long = 0): AndroidDrainObservation {
-        val status = if (waitSeconds == 0L) gate.status(id)
-        else gate.await(id, waitSeconds, TimeUnit.SECONDS)
-        return AndroidDrainObservation(processNonce, status)
-    }
 }
 
 /**

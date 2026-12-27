@@ -116,7 +116,6 @@ slint = { version = "=1.19.1", default-features = false, features = ["std", "com
 i-slint-core = { version = "=1.19.1", default-features = false }
 android_system_properties = "0.1.5"
 jni = { version = "0.22.4", default-features = false }
-ndk-context = "0.1.1"
 nix = { version = "0.32", features = ["time"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
@@ -128,6 +127,7 @@ raw-window-handle = "0.6.2"
 polaris-ios-services = { path = "../crates/ios-services" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+i-slint-core = { version = "=1.19.1", default-features = false }
 polaris-linux-instance = { path = "../crates/polaris-linux-instance" }
 gtk = "0.19"
 # 隐私锁系统认证调 polkit（P-D2），托盘和系统通知访问会话 D-Bus。
@@ -189,6 +189,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_Graphics_Gdi",
     "Win32_System_DataExchange",
     "Win32_System_Threading",
+    "Win32_System_ProcessStatus",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",

@@ -333,8 +333,9 @@ export component MobileSettingsPane inherits SurfaceCard {
         padding-left: root.desktop-layout ? 18px : Popovers.mobile ? 11px : SharedDesign.sp-3;
         padding-right: self.padding-left;
         padding-top: root.desktop-layout ? SharedDesign.sp-3 : root.title != "" ? self.padding-left : 4px;
-        padding-bottom: root.desktop-layout ? SharedDesign.sp-2 : Popovers.mobile ? 11px : 4px;
+        padding-bottom: root.desktop-layout ? SharedDesign.sp-2 + root.border-width : Popovers.mobile ? 11px : 4px;
         if root.desktop-layout: DesktopSettingsHeading {
+            padding-bottom: 4px;
             label: root.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         }
         if !root.desktop-layout && root.title != "": VerticalLayout {

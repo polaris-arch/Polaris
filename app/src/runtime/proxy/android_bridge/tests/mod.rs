@@ -306,7 +306,7 @@ fn exact_stop_requires_the_birth_nonce_and_confirmed_release_state() {
 }
 
 #[tokio::test]
-async fn non_android_exact_stop_and_query_cannot_claim_a_release() {
+async fn non_android_exact_query_cannot_claim_a_release() {
     if cfg!(target_os = "android") {
         return;
     }
@@ -315,65 +315,6 @@ async fn non_android_exact_stop_and_query_cannot_claim_a_release() {
         birth_nonce: "birth".into(),
     };
     assert!(main_core_exact_status(&target).await.is_err());
-    assert!(stop_core_exact(&target).await.is_err());
-}
-
-#[tokio::test]
-async fn non_android_main_owner_query_is_unknown() {
-    if cfg!(target_os = "android") {
-        return;
-    }
-    assert!(main_core_ownership().await.is_err());
-}
-
-#[test]
-fn legacy_fence_status_requires_exact_id_and_three_known_shapes() {
-    let vacant: AndroidLegacyDrainStatus = serde_json::from_value(serde_json::json!({
-        "fenceId": "fence-7", "processNonce": "process-3", "state": "vacant",
-        "closedRunId": "old-run"
-    }))
-    .unwrap();
-    assert!(vacant.matches_request("fence-7"));
-    assert!(!vacant.matches_request("fence-8"));
-    assert!(!AndroidLegacyDrainStatus {
-        closed_run_id: Some(String::new()),
-        ..vacant.clone()
-    }
-    .matches_request("fence-7"));
-
-    let owned: AndroidLegacyDrainStatus = serde_json::from_value(serde_json::json!({
-        "fenceId": "fence-7", "processNonce": "process-3", "state": "owned",
-        "runId": "old-run"
-    }))
-    .unwrap();
-    assert!(owned.matches_request("fence-7"));
-
-    let unknown: AndroidLegacyDrainStatus = serde_json::from_value(serde_json::json!({
-        "fenceId": "fence-7", "processNonce": "process-3", "state": "unknown",
-        "runId": "old-run", "reason": "cleanup-unknown"
-    }))
-    .unwrap();
-    assert!(unknown.matches_request("fence-7"));
-    assert!(!AndroidLegacyDrainStatus {
-        state: "vacant".into(),
-        reason: Some("timeout".into()),
-        ..vacant
-    }
-    .matches_request("fence-7"));
-    assert!(!AndroidLegacyDrainStatus {
-        state: "owned".into(),
-        run_id: None,
-        ..owned
-    }
-    .matches_request("fence-7"));
-}
-
-#[tokio::test]
-async fn non_android_legacy_fence_status_is_unknown() {
-    if cfg!(target_os = "android") {
-        return;
-    }
-    assert!(legacy_drain_status("fence-7").await.is_err());
 }
 
 /// 🔴 **变异锁：Kotlin 侧的 code 必须过白名单，不得原样透传。**

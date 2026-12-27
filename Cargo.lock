@@ -4414,7 +4414,6 @@ dependencies = [
  "jni 0.22.5",
  "log",
  "mac-notification-sys",
- "ndk-context",
  "nix 0.32.0",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",

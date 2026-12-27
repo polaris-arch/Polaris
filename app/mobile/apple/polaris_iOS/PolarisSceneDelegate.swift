@@ -191,6 +191,20 @@ func polarisIOSPostOptionalAlert(_ title: UnsafePointer<CChar>, _ body: UnsafePo
     }
 }
 
+// Use the SDK's task layout. The sampler also runs off the main thread.
+@_cdecl("polaris_ios_memory_footprint")
+func polarisIOSMemoryFootprint() -> UInt64 {
+    var info = task_vm_info_data_t()
+    let capacity = MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.stride
+    var count = mach_msg_type_number_t(capacity)
+    let result = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: capacity) {
+            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+    }
+    return result == KERN_SUCCESS ? info.phys_footprint : 0
+}
+
 @_cdecl("polaris_ios_privacy_preference_changed")
 func polarisIOSPrivacyPreferenceChanged(_ attachment: UInt64) {
     DispatchQueue.main.async {
@@ -1237,12 +1251,17 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
     }
 
+    private func pageMenuTitle(for route: UInt8) -> String {
+        localized(route == 0 ? "navRoutingStrategy" : "navMore")
+    }
+
     private func updatePageMenu() {
         guard #available(iOS 27.1, *), !settingPageMenu else { return }
         settingPageMenu = true
         var visibleLauncher = false
         var placedNetworkCard = false
-        let isHome = polaris_ios_surface_selected_page(id) == 0
+        let route = polaris_ios_surface_selected_page(id)
+        let isHome = route == 0
         let menuReady = polaris_ios_page_menu_available(id)
         defer {
             let source = visibleLauncher ?
@@ -1266,9 +1285,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         if let sheet = pageMenuSheet {
             if case .presented = pageMenuPhase, let menu = pageMenuContent {
                 let rows = currentPageMenuRows()
-                if pageMenuRoute == polaris_ios_surface_selected_page(id), !rows.isEmpty {
+                if pageMenuRoute == route, !rows.isEmpty {
                     menu.applyRows(rows)
-                    let title = localized("navMore")
+                    let title = pageMenuTitle(for: route)
                     if let item = sheet.topViewController?.navigationItem, item.title != title {
                         item.title = title
                     }
@@ -1316,11 +1335,10 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             setCompanion(nil, identifier: Self.pageMenuIdentifier)
             return
         }
-        let route = polaris_ios_surface_selected_page(id)
         let add = route == 2 && !metal.compactDock ?
             readPageMenuRows().first(where: { $0.action.kind == "add_routing" }) : nil
-        let title = add?.title ?? localized("navMore")
-        let symbol = add?.action.symbol ?? "ellipsis"
+        let title = add?.title ?? pageMenuTitle(for: route)
+        let symbol = add?.action.symbol ?? (isHome ? "arrow.triangle.branch" : "ellipsis")
         let wide = window.bounds.width > window.bounds.height && safe.width >= 600 && safe.height >= tap
         if vertical || wide || appSettings {
             setCompanion(nil, identifier: Self.pageMenuIdentifier)
@@ -1858,7 +1876,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         navigation.view.accessibilityViewIsModal = true
         navigation.view.semanticContentAttribute = view.semanticContentAttribute
         navigation.navigationBar.semanticContentAttribute = view.semanticContentAttribute
-        card.navigationItem.title = localized("navMore")
+        let route = polaris_ios_surface_selected_page(id)
+        card.navigationItem.title = pageMenuTitle(for: route)
         card.close = { [weak self] in self?.dismissPageMenu() }
         let close = UIBarButtonItem(image: UIImage(systemName: "xmark"),
                                     primaryAction: UIAction { [weak self] _ in self?.dismissPageMenu() })
@@ -1878,7 +1897,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         menu.didMove(toParent: card)
         pageMenuSheet = navigation
         pageMenuContent = menu
-        pageMenuRoute = polaris_ios_surface_selected_page(id)
+        pageMenuRoute = route
         pageMenuPhase = .presenting(nil)
         pageMenuPosture.removeAll()
         placePageMenu(navigation)
@@ -1953,7 +1972,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         if popover.popoverLayoutMargins != margins { popover.popoverLayoutMargins = margins }
         if popover.sourceRect != anchor { popover.sourceRect = anchor }
         let size = menu.preferredMenuSize(in: CGSize(width: usable.width, height: height),
-                                          title: localized("navMore"), traits: traitCollection)
+                                          title: card.navigationItem.title ?? "", traits: traitCollection)
         if card.pageWidth.constant != size.width { card.pageWidth.constant = size.width }
         if navigation.preferredContentSize != size { navigation.preferredContentSize = size }
     }

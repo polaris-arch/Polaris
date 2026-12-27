@@ -68,6 +68,7 @@ export component RoutingHeading inherits FlexboxLayout {
         horizontal-alignment: root.rtl ? right : left;
     }
     if root.mobile: MobileInfo {
+        icon-inset: 4px;
         ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         title: root.title; detail: root.detail; close-label: root.close-label;
         accessible-label: root.help-label;
@@ -108,12 +109,12 @@ export component RoutingPriorityFlow inherits SurfaceCard {
         padding: root.compact && root.dns-priority ? 4px : 9px;
         padding-left: root.mobile-route ? 11px : root.compact ? 2px : 14px;
         padding-right: self.padding-left;
-        spacing: root.mobile-route ? 3px : root.compact ? 2px : 6px;
+        spacing: root.mobile-route ? 4px : root.compact ? 2px : 6px;
         cross-axis-alignment: center;
         cross-axis-line-alignment: start;
         flex-direction: root.rtl ? row-reverse : row;
         for item[index] in root.steps: FlexboxLayout {
-            spacing: root.mobile-route ? 3px : root.compact ? 1px : 6px;
+            spacing: root.mobile-route ? 4px : root.compact ? 1px : 6px;
             flex-direction: root.rtl ? row-reverse : row;
             flex-wrap: no-wrap;
             cross-axis-alignment: center;
@@ -307,6 +308,7 @@ export component RegionRoutingCard inherits SurfaceCard {
                     requested(value) => { root.requested("reverse", value ? "true" : "false"); }
                 }
                 if !root.desktop: MobileInfo {
+                    icon-inset: SharedDesign.sp-2;
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                     title: root.model.reverse-label; detail: root.model.reverse-explanation;
                     close-label: root.model.close-label;

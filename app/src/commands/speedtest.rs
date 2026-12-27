@@ -481,7 +481,7 @@ impl<'a> PoolProbeAccess<'a> {
     }
 }
 
-/// Producer-owned result. JSON is only a projection at the event/API boundary.
+/// Producer-owned result. Only the ledger snapshot supplies node details to the UI.
 #[derive(Debug, Clone)]
 pub(crate) struct NodeResult {
     pub(crate) node_id: String,
@@ -505,6 +505,7 @@ impl NodeResult {
         }
     }
 
+    #[cfg(test)]
     fn to_json(&self) -> Value {
         result_payload_with_binding(
             &self.node_id,
@@ -529,18 +530,21 @@ pub(crate) fn round_results_json(results: &RoundResults) -> Value {
 /// Result events cannot be reconstructed from a serialized payload.
 // Synchronous stack-only dispatch avoids an allocation for every node result.
 #[allow(clippy::large_enum_variant)]
-pub(crate) enum MeasurementEvent {
-    Result(NodeResult),
+pub(crate) enum MeasurementEvent<R = NodeResult> {
+    Result(R),
     Other(Value),
 }
 
-/// JSON collectors remain usable at the final boundary (including existing test collectors).
-/// Production runs insert their typed stamping sink before this boundary.
+/// An admitted result is an internal receipt. Only progress and completion are UI events.
+pub(crate) type StampedEvent = MeasurementEvent<(NodeResult, ResultIdentity)>;
+
 pub(crate) trait MeasurementEvents: Send {
     fn emit(&mut self, event: &str, payload: Value);
     fn result(&mut self, result: NodeResult);
 }
 
+// Low-level tests inspect the typed producer's full binding evidence.
+#[cfg(test)]
 impl<F: FnMut(&str, Value) + Send + ?Sized> MeasurementEvents for F {
     fn emit(&mut self, event: &str, payload: Value) {
         self(event, payload);
@@ -563,10 +567,8 @@ impl<F: FnMut(&str, MeasurementEvent) + Send> MeasurementEvents for TypedEvents<
     }
 }
 
-/// 逐节点结果事件的载荷（三条腿共用同一个形状）。
-///
-/// `serverId` / `latency`（失败为 -1）是既有字段，取值不变；`status` / `failure` 与身份块里的
-/// `networkEpoch` 是新增的可选字段。身份块的其余键由 [`RunEvents::stamp`] 在发布那一刻补齐。
+/// 仅供驱动测试收集测量细节。
+#[cfg(test)]
 pub(crate) fn speed_test_result_payload(
     node_id: &str,
     measured: &Measured,
@@ -601,7 +603,7 @@ impl From<Measured> for Probed {
     }
 }
 
-/// [`speed_test_result_payload`] 加上 `binding` 块（新增的可选字段，旧消费方不读）。
+#[cfg(test)]
 pub(crate) fn result_payload_with_binding(
     node_id: &str,
     measured: &Measured,
@@ -716,6 +718,7 @@ impl RoutePolicy {
         }
     }
 
+    #[cfg(test)]
     const fn as_str(self) -> &'static str {
         match self {
             Self::SlotPin => "slot_pin",
@@ -745,6 +748,7 @@ pub(crate) enum BindingVerdict {
     Observed,
 }
 
+#[cfg(test)]
 impl BindingVerdict {
     const fn as_str(self) -> &'static str {
         match self {
@@ -816,6 +820,7 @@ impl Binding {
         self.record.as_ref().map(|record| record.outbound.as_str())
     }
 
+    #[cfg(test)]
     pub(crate) fn to_json(&self) -> Value {
         let mut block = json!({ "policy": self.policy.as_str() });
         if let Some(tag) = &self.requested_tag {
@@ -1157,12 +1162,8 @@ const fn network_epoch_changed(before: Option<u64>, after: Option<u64>) -> bool 
     matches!((before, after), (Some(a), Some(b)) if a != b)
 }
 
-/// 一轮运行的事件发布口：给三类事件盖序号，给逐节点结果补齐身份块，并守住流的形态。
-///
-/// - 序号在一轮内严格递增，终态带最后一个；终态之后的事件一律丢弃。
-/// - **只有手动运行**才在事件顶层带 `runId`、才发进度与终态。周期和后台测量只发逐节点结果，运行号放在
-///   身份块里：既有消费方把「顶层有 `runId`」当作「这是一轮前台任务」，会为它建进度条、并挡住下一次
-///   手动测速。出口伴测只写测量账本。
+/// 一轮内结果、进度和终态共用序号。结果先入账，只有手动运行向界面发进度和终态。
+/// 终态带最后一个序号，此后的事件一律丢弃。
 pub(crate) struct RunEvents {
     run_id: String,
     /// 既有的 `measurementContext`（只有持票据的运行才有）。
@@ -1304,8 +1305,8 @@ impl RunEvents {
         self
     }
 
-    /// 给一条事件盖章并将结果入账。返回 JSON 仅供需要发布的事件使用。
-    pub(crate) fn stamp(&mut self, event: &str, payload: MeasurementEvent) -> Option<Value> {
+    /// 返回逐节点准入回执，或带运行身份的手动进度和终态。
+    pub(crate) fn stamp(&mut self, event: &str, payload: MeasurementEvent) -> Option<StampedEvent> {
         if self.summary.is_some()
             || (event == EVENT_SPEED_TEST_RESULT) != matches!(&payload, MeasurementEvent::Result(_))
         {
@@ -1325,7 +1326,7 @@ impl RunEvents {
             return None;
         }
         self.identity.seq += 1;
-        let payload = if let MeasurementEvent::Result(result) = payload {
+        if let MeasurementEvent::Result(result) = payload {
             let mut identity = self.identity.clone();
             identity.node_fingerprint = self.fingerprints.get(&result.node_id).cloned();
             identity.network_epoch = result.network_epoch;
@@ -1333,7 +1334,6 @@ impl RunEvents {
             identity.measured_at = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-            // Record before projection, even when the external outlet is a no-op.
             let measured = result.measured.map_err(MeasureFailure::for_ledger);
             let connection_digest = self.connection_fingerprints.get(&result.node_id).cloned();
             let recorded = self.ledger.record_connection_in_epoch_at(
@@ -1370,29 +1370,26 @@ impl RunEvents {
             if system_path || self.identity.origin == SpeedTestOrigin::Companion {
                 return None;
             }
-            let mut payload = result.to_json();
-            payload["identity"] = identity.to_json();
-            payload
-        } else if let MeasurementEvent::Other(mut payload) = payload {
-            payload["seq"] = json!(self.identity.seq);
-            payload
-        } else {
+            return Some(MeasurementEvent::Result((result, identity)));
+        }
+        let MeasurementEvent::Other(mut payload) = payload else {
             return None;
         };
-        Some(if manual {
-            speed_test_measurement_payload(payload, &self.run_id, self.context.as_ref())
-        } else {
-            payload
-        })
+        payload["seq"] = json!(self.identity.seq);
+        Some(MeasurementEvent::Other(speed_test_measurement_payload(
+            payload,
+            &self.run_id,
+            self.context.as_ref(),
+        )))
     }
 
-    /// 先为测量事件标记运行身份，再交给调用方提供的事件接收器。
+    /// 逐节点回执留在测量层，界面只接收手动进度和终态。
     pub(crate) fn sink<'a>(
         &'a mut self,
         mut out: impl FnMut(&str, Value) + Send + 'a,
     ) -> impl MeasurementEvents + 'a {
         TypedEvents(move |event: &str, payload| {
-            if let Some(payload) = self.stamp(event, payload) {
+            if let Some(MeasurementEvent::Other(payload)) = self.stamp(event, payload) {
                 out(event, payload);
             }
         })
@@ -3509,7 +3506,7 @@ where
         return (RoundResults::new(), None);
     }
 
-    // 逐节点结果 + 进度（前端 onSpeedTestResult / onSpeedTestProgress 流式回填）。
+    // 逐节点结果入账后更新进度。
     let mut results = RoundResults::new();
     let (mut tested, mut ok) = (0, 0);
     record_measured(
@@ -4093,13 +4090,12 @@ pub(crate) struct ScheduledRoundDeps<'a> {
     pool_runtime: Option<(&'a ProxyRuntime, u64, Option<&'a str>)>,
 }
 
-/// **周期一轮的编排核**（热切 / 测量 / 事件出口全部注入，不碰宿主网络）。
+/// **周期一轮的编排核**（热切和测量注入，不碰宿主网络）。
 ///
-/// 与手动、故障切换共用同一套准入、槽编排、让位与发布口，不设旁路：
+/// 与手动、故障切换共用同一套准入、槽编排、让位与入账逻辑。
 /// - 以周期来源抢闸，抢不到即返回「忙」，不测任何节点；
 /// - 波前预筛与手动测速同一个函数，跳过的节点登记进账本；
-/// - 事件只经 [`RunEvents`] 盖章后发出，所以外面只看得到逐节点结果，顶层没有 `runId`；
-/// - 冻结判据接在盖章**之前**：被丢弃的结果既不发出也不入账。
+/// - 冻结判据接在盖章之前，只有通过准入的结果才写入本轮回执。
 pub(crate) async fn drive_scheduled_round<Sel, SelFut, Meas, MeasFut>(
     input: ScheduledRoundInput<'_>,
     deps: &ScheduledRoundDeps<'_>,
@@ -4107,7 +4103,6 @@ pub(crate) async fn drive_scheduled_round<Sel, SelFut, Meas, MeasFut>(
     network_epoch: &(dyn Fn() -> Option<u64> + Sync),
     select_slot: Sel,
     measure: Meas,
-    out: &mut (dyn FnMut(&str, Value) + Send),
 ) -> ScheduledRound
 where
     Sel: Fn(usize, String, Option<CapturedPoolGraph>) -> SelFut,
@@ -4230,7 +4225,7 @@ where
         // 冻结判据：只看逐节点结果之间的墙钟间隔（首条与准入时刻比）。进程被系统冻结后，在飞的
         // 测量解冻时会表现为超时；照常记账就是把一批好节点记成失败。
         let mut gated = TypedEvents(|event: &str, payload: MeasurementEvent| {
-            let admission = if let MeasurementEvent::Result(ref result) = payload {
+            if matches!(&payload, MeasurementEvent::Result(_)) {
                 // An inactive/reactivated device must not admit results from the old epoch.
                 if deps.ledger.foreground_epoch() != foreground_epoch {
                     guard.cancel().cancel(InterruptReason::Cancelled);
@@ -4251,15 +4246,9 @@ where
                     return;
                 }
                 last_event = now;
-                Some((result.node_id.clone(), result.measured.is_ok()))
-            } else {
-                None
-            };
-            if let Some(payload) = events.stamp(event, payload) {
-                if let Some((id, ok)) = admission {
-                    admitted.insert(id, ok);
-                }
-                out(event, payload);
+            }
+            if let Some(MeasurementEvent::Result((result, _))) = events.stamp(event, payload) {
+                admitted.insert(result.node_id, result.measured.is_ok());
             }
         });
         drive_pool_slots_traced(
@@ -4429,7 +4418,6 @@ pub(crate) async fn run_scheduled_round(
                 }
             }
         },
-        &mut |_, _| {},
     )
     .await
 }

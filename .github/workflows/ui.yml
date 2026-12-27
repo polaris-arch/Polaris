@@ -2,7 +2,7 @@ name: UI
 
 on:
   push:
-    branches: [polaris-main, dev]
+    branches: [dev]
     # Slint interaction tests and their shared Rust, artwork and locale inputs span the repository.
     paths-ignore:
       - '**.md'
@@ -19,15 +19,7 @@ on:
         description: '保留固定源码审计运行；不被后续普通手动运行取消'
         type: boolean
         default: false
-  # Package uses the same check in parallel with installer builds.
-  workflow_call:
-    inputs:
-      preserve_run:
-        type: boolean
-        default: false
 
-# 判据与 ci.yml 一致：调用方名称进入并发组，独立 UI 与 Package 内复用门互不取消；
-# 同一调用方/ref 的旧分支/PR 跑仍由新跑顶掉。
 # Automatic tips replace only tips of the same caller/ref. Fixed audits and
 # merge queue groups have run-specific identities; tags never cancel.
 concurrency:
@@ -50,7 +42,7 @@ jobs:
 
       - name: Identify translation-only branch pushes
         id: copy
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/polaris-main')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
         working-directory: .
         shell: bash
         env:

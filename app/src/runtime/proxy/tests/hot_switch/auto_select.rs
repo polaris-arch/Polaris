@@ -2,7 +2,7 @@
 //! Retired App-ranking policy stays covered by runtime::auto_select pure tests;
 //! production tests below exercise native group state through the existing PUT harness.
 use super::*;
-use crate::commands::server::{finish_placement_core, server_switch_core, Placement};
+use crate::commands::server::server_switch_core;
 use crate::runtime::auto_select::{Cause, Leg, SwitchRecord};
 use crate::runtime::auto_switch::HEARTBEAT_INTERVAL_MS;
 use crate::runtime::proxy::auto_switch::{run_heartbeat, HeartbeatLegs};
@@ -60,17 +60,6 @@ fn failover_record(from: &str, to: &str) -> SwitchRecord {
         from_latency_ms: None,
         to_latency_ms: Some(120),
         unverified: None,
-    }
-}
-
-fn explicit_placement(rt: &ProxyRuntime, target: &str) -> Placement {
-    Placement {
-        from: Some("node-a".into()),
-        to: target.into(),
-        latency_ms: 20,
-        cause: Cause::Better,
-        exit_changed: true,
-        intent_generation: rt.register_selector_intent(),
     }
 }
 
@@ -334,113 +323,68 @@ fn failover_best(verdict: Option<crate::runtime::auto_switch::ProbeVerdict>) -> 
 }
 
 #[tokio::test]
-async fn explicit_placement_runtime_error_does_not_record_a_switch() {
+async fn saved_selection_checks_intent_running_state_and_baseline_before_switching() {
     let (rt, _dir) = test_runtime();
     rt.config
         .save_full(&auto_config("node-b", Some("sub")))
         .unwrap();
-    mark_running(&rt); // No runtime baseline: the real switch path must return Err.
-    let saved = rt.config.current().unwrap();
-    let placement = explicit_placement(&rt, "node-b");
-    let result = serde_json::to_value(finish_placement_core(&rt, &saved, placement).await).unwrap();
-    assert_eq!(result["status"], "failed");
-    assert!(result["error"].as_str().unwrap().contains("当前配置基准"));
-    let slot = rt.auto_select.lock().unwrap();
-    assert_eq!(slot.select_switches, 0);
-    assert!(slot.last_switch.is_none());
+    let old = rt.register_selector_intent();
+    let current = rt.register_selector_intent();
+    assert_eq!(
+        rt.switch_selected_server_if_current("node-b", old)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        rt.switch_selected_server_if_current("node-b", current)
+            .await
+            .unwrap(),
+        Some(SwitchOutcome::NotRunning)
+    );
+    mark_running(&rt);
+    let intent = rt.register_selector_intent();
+    let error = rt
+        .switch_selected_server_if_current("node-b", intent)
+        .await
+        .unwrap_err();
+    assert!(error.contains("当前配置基准"));
 }
 
-#[tokio::test]
-async fn explicit_placement_superseded_or_stopped_does_not_record_a_switch() {
-    for superseded in [false, true] {
-        let (rt, _dir) = test_runtime();
-        rt.config
-            .save_full(&auto_config("node-b", Some("sub")))
-            .unwrap();
-        let saved = rt.config.current().unwrap();
-        let placement = explicit_placement(&rt, "node-b");
-        if superseded {
-            rt.register_selector_intent();
-        }
-        let result =
-            serde_json::to_value(finish_placement_core(&rt, &saved, placement).await).unwrap();
-        assert_eq!(
-            result["status"],
-            if superseded {
-                "superseded"
-            } else {
-                "notRunning"
-            }
-        );
+#[test]
+fn subscription_replacement_records_only_a_confirmed_hot_switch() {
+    use crate::commands::subscription::record_auto_exit_after_removal;
+
+    let (rt, _dir) = test_runtime();
+    let saved = auto_config("node-b", Some("sub"));
+    for outcome in [
+        None,
+        Some(SwitchOutcome::NotRunning),
+        Some(SwitchOutcome::Pending),
+        Some(SwitchOutcome::PendingReconciliation),
+        Some(SwitchOutcome::Deferred),
+        Some(SwitchOutcome::Rejected { saved_revision: 7 }),
+        Some(SwitchOutcome::SelectionUnconfirmed { saved_revision: 7 }),
+        Some(SwitchOutcome::NoOp),
+        Some(SwitchOutcome::Unchanged),
+    ] {
+        record_auto_exit_after_removal(&rt, &saved, Some("removed"), outcome);
         let slot = rt.auto_select.lock().unwrap();
-        assert_eq!(slot.select_switches, 0);
+        assert_eq!(slot.select_switches, 0, "{outcome:?}");
         assert!(slot.last_switch.is_none());
     }
-}
-
-#[tokio::test]
-async fn explicit_placement_deferred_does_not_record_but_applied_does() {
-    for deferred in [false, true] {
-        let (rt, _dir, sink, mut baseline) = explicit_selection_fixture();
-        if deferred {
-            baseline["proxyMode"] = serde_json::json!("direct");
-            mark_running_with_snapshot(&rt, &baseline);
-        }
-        if !deferred {
-            *sink.groups.lock().unwrap() = Some(vec![group(PROXY_SELECTOR_TAG, "Node B")]);
-        }
-        let target = if deferred { BLOCK_SERVER_ID } else { "node-b" };
-        let mut saved = baseline;
-        saved["selectedServerId"] = serde_json::json!(target);
-        rt.config.save_full(&saved).unwrap();
-        let placement = explicit_placement(&rt, target);
-        let result =
-            serde_json::to_value(finish_placement_core(&rt, &saved, placement).await).unwrap();
-        assert_eq!(
-            result["status"],
-            if deferred { "deferred" } else { "applied" }
-        );
-        let slot = rt.auto_select.lock().unwrap();
-        assert_eq!(slot.select_switches, u64::from(!deferred));
-        assert_eq!(slot.last_switch.is_some(), !deferred);
-        assert_eq!(sink.calls().is_empty(), deferred);
-    }
-}
-
-#[tokio::test]
-async fn explicit_placement_pending_does_not_record_a_switch() {
-    let (rt, _dir, _sink, baseline) = explicit_selection_fixture();
-    let mut saved = baseline;
-    saved["selectedServerId"] = serde_json::json!("node-b");
-    rt.config.save_full(&saved).unwrap();
-    rt.gate.begin();
-    let placement = explicit_placement(&rt, "node-b");
-    let result = serde_json::to_value(finish_placement_core(&rt, &saved, placement).await).unwrap();
-    assert_eq!(result["status"], "pending");
+    record_auto_exit_after_removal(
+        &rt,
+        &saved,
+        Some("removed"),
+        Some(SwitchOutcome::HotSwitched),
+    );
     let slot = rt.auto_select.lock().unwrap();
-    assert_eq!(slot.select_switches, 0);
-    assert!(slot.last_switch.is_none());
-}
-
-#[tokio::test]
-async fn explicit_placement_structural_change_defers_without_recording_or_implicit_restart() {
-    let (rt, _dir, sink, mut baseline) = explicit_selection_fixture();
-    baseline["proxyMode"] = serde_json::json!("smart");
-    mark_running_with_snapshot(&rt, &baseline);
-    *rt.startup_snapshot.write().unwrap() = Some(baseline.clone());
-    let runtime = rt.current_config_snapshot();
-    let mut saved = baseline;
-    saved["selectedServerId"] = serde_json::json!(BLOCK_SERVER_ID);
-    rt.config.save_full(&saved).unwrap();
-    let placement = explicit_placement(&rt, BLOCK_SERVER_ID);
-    let result = serde_json::to_value(finish_placement_core(&rt, &saved, placement).await).unwrap();
-    assert_eq!(result["status"], "pending");
-    let slot = rt.auto_select.lock().unwrap();
-    assert_eq!(slot.select_switches, 0);
-    assert!(slot.last_switch.is_none());
-    assert!(sink.calls().is_empty());
-    assert!(rt.pending_force_restart.read().unwrap().is_none());
-    assert_eq!(rt.current_config_snapshot(), runtime);
+    assert_eq!(slot.select_switches, 1);
+    let record = slot.last_switch.as_ref().unwrap();
+    assert_eq!(record.cause, Cause::WinnerRemoved);
+    assert_eq!(record.from_id.as_deref(), Some("removed"));
+    assert_eq!(record.to_id, "node-b");
 }
 
 #[tokio::test]
@@ -1008,10 +952,13 @@ async fn native_default_same_reference_is_noop_and_independent_rule_group_is_pre
         .await
         .unwrap();
     assert_eq!(status.actual_server_id.as_deref(), Some("node-c"));
+    let saved = rt.config.current().unwrap();
     assert_eq!(
-        rt.config.current().unwrap()["appRules"],
-        desired["appRules"]
+        polaris_store::auto_select::target(&saved),
+        Some(subscription_target())
     );
+    assert_eq!(saved["selectedServerId"], "node-a");
+    assert_eq!(saved["appRules"], desired["appRules"]);
     assert!(rt.pending_force_restart.read().unwrap().is_none());
 }
 
@@ -1762,6 +1709,16 @@ async fn native_enable_without_references_keeps_manual_default_and_app_http_owne
     config["autoSelectEnabled"] = serde_json::json!(false);
     rt.config.save_full(&config).unwrap();
     mark_running_with_snapshot(&rt, &config);
+    let intent = rt.selector_reconcile.intent_generation();
+    let before = rt.config.current().unwrap();
+    assert_eq!(
+        rt.native_auto_select_default(subscription_target())
+            .await
+            .unwrap_err(),
+        "AUTO_SELECT_SWITCHED_OFF"
+    );
+    assert_eq!(rt.config.current().unwrap(), before);
+    assert_eq!(rt.selector_reconcile.intent_generation(), intent);
     rt.native_auto_status().await;
     let status = rt.native_auto_set_enabled(true).await.unwrap();
     assert!(status.feature_enabled);
@@ -1774,19 +1731,16 @@ async fn native_enable_without_references_keeps_manual_default_and_app_http_owne
 
 #[tokio::test]
 async fn native_dirty_or_empty_scope_is_refused_before_intent_or_runtime_changes() {
-    for dirty in [false, true] {
+    for (id, dirty) in [("absent", false), ("other", false), ("sub", true)] {
         let (rt, _dir, sink, mut config) = native_fixture(Some(AutoSelectTarget::Global), true);
         if dirty {
             config["servers"][1]["port"] = serde_json::json!(19002);
         }
         rt.config.save_full(&config).unwrap();
         let before = rt.config.current().unwrap();
-        let target = if dirty {
-            subscription_target()
-        } else {
-            AutoSelectTarget::Subscription {
-                subscription_id: "absent".into(),
-            }
+        let intent = rt.selector_reconcile.intent_generation();
+        let target = AutoSelectTarget::Subscription {
+            subscription_id: id.into(),
         };
         assert_eq!(
             rt.native_auto_select_default(target).await.unwrap_err(),
@@ -1796,6 +1750,7 @@ async fn native_dirty_or_empty_scope_is_refused_before_intent_or_runtime_changes
                 "AUTO_SELECT_SCOPE_EMPTY"
             }
         );
+        assert_eq!(rt.selector_reconcile.intent_generation(), intent);
         assert_eq!(rt.config.current().unwrap(), before);
         assert!(sink.calls().is_empty());
     }
@@ -2435,12 +2390,25 @@ async fn native_enable_absent_graph_reports_deferred_without_restart_and_preserv
 }
 
 #[tokio::test]
-async fn native_stopped_enable_returns_saved_not_runtime_applied() {
+async fn native_stopped_enable_and_scope_selection_save_without_claiming_a_live_exit() {
     let (rt, _dir, _sink, _) = native_fixture(None, false);
     rt.status.write().unwrap().running = false;
     let status = rt.native_auto_set_enabled(true).await.unwrap();
     assert_eq!(status.apply_outcome, Some("saved"));
     assert_eq!(status.actual_server_id, None);
+
+    let before = rt.config.current().unwrap();
+    let status = rt
+        .native_auto_select_default(subscription_target())
+        .await
+        .unwrap();
+    assert_eq!(status.actual_server_id, None);
+    let saved = rt.config.current().unwrap();
+    assert_eq!(
+        polaris_store::auto_select::target(&saved),
+        Some(subscription_target())
+    );
+    assert_eq!(saved["selectedServerId"], before["selectedServerId"]);
 }
 
 #[tokio::test]

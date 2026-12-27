@@ -495,6 +495,14 @@ fn archive_legacy_log_if(
     Ok(copied)
 }
 
+fn with_export_memory(mut app_log: String) -> String {
+    // A separate reading survives log rotation and a disabled file sink.
+    app_log.push('\n');
+    app_log.push_str(&crate::logging::memory::sample());
+    app_log.push_str(" event=export");
+    app_log
+}
+
 async fn diagnostic_markdown(
     state: &AppRuntime,
     locale: DiagnosticLanguage,
@@ -622,7 +630,7 @@ async fn diagnostic_markdown(
         // #57：节点 outbound.server 恒为域名（不烧 IP）→ 无额外预解析 IP 需补脱敏。
         // 若未来引入 resolve-ahead，预解析出的节点 IP 必须从这里传入，否则明文漏进报告。
         extra_addresses: Vec::new(),
-        app_log_tail,
+        app_log_tail: with_export_memory(app_log_tail),
         singbox_log_tail,
         helper_log_tail,
         hint,

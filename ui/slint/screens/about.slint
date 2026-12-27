@@ -77,9 +77,10 @@ export component AboutSettings inherits VerticalLayout {
     }
 
     pure function glyph(link: AboutLink) -> image {
-        return link == AboutLink.releases ? @image-url("../design-system/mobile-glyphs/update.svg") :
-            link == AboutLink.license ? @image-url("../design-system/mobile-glyphs/logs.svg") :
-            @image-url("../design-system/mobile-glyphs/about.svg");
+        return link == AboutLink.releases ? @image-url("../design-system/mobile-glyphs/about-releases.svg") :
+            link == AboutLink.issues ? @image-url("../design-system/mobile-glyphs/about-issues.svg") :
+            link == AboutLink.license ? @image-url("../design-system/mobile-glyphs/about-license.svg") :
+            @image-url("../design-system/mobile-glyphs/about-notice.svg");
     }
 
     spacing: root.mobile ? SharedDesign.sp-3 : 20px;
@@ -182,6 +183,7 @@ export component AboutSettings inherits VerticalLayout {
                     fitting-width: root.width - 44px;
                     label: item.label;
                     glyph: root.glyph(item.action == DesktopSettingsAction.releases ? AboutLink.releases
+                        : item.action == DesktopSettingsAction.issues ? AboutLink.issues
                         : item.action == DesktopSettingsAction.license ? AboutLink.license : AboutLink.notice);
                     ink: root.ink;
                     rtl: root.rtl;

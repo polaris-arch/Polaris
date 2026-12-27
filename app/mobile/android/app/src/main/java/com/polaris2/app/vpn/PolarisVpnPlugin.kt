@@ -29,7 +29,6 @@ import com.polaris2.app.BuildConfig
 import io.nekohasekai.libbox.Libbox
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -81,11 +80,6 @@ class MainStartArgs {
     lateinit var runId: String
     lateinit var configDigest: String
     var claim: String? = null
-}
-
-@InvokeArg
-class LegacyFenceArgs {
-    lateinit var fenceId: String
 }
 
 @InvokeArg
@@ -143,18 +137,6 @@ private fun NativeCommandRequest.startReply() = AndroidStartReply { outcome ->
 
 private fun NativeCommandRequest.stopReply() = AndroidStopReply { error ->
     if (error == null) resolve() else reject(error, ANDROID_CORE_STOP_FAILED)
-}
-
-private fun drainObservationWire(observation: AndroidDrainObservation): JSONObject {
-    val status = observation.status
-    val result = JSONObject()
-        .put("fenceId", status.fenceId)
-        .put("processNonce", observation.processNonce)
-        .put("state", status.state)
-    status.runId?.let { result.put("runId", it) }
-    status.closedRunId?.let { result.put("closedRunId", it) }
-    status.reason?.let { result.put("reason", it) }
-    return result
 }
 
 @InvokeArg
@@ -858,15 +840,6 @@ internal class PolarisVpnPlugin(private val activity: PolarisNativeActivity) {
         invoke.resolve(JSONObject().put("adopted", VpnBridge.adoptSystemStart(target)))
     }
 
-    /** Main-core ownership only. Caller must also prove temporary owners absent under its gate. */
-    @Command
-    fun mainCoreOwnership(invoke: NativeCommandRequest) {
-        val (state, runId) = MainKernelAttemptRegistry.snapshot()
-        val result = JSONObject().put("state", state)
-        if (runId != null) result.put("runId", runId)
-        invoke.resolve(result)
-    }
-
     /** Exact-attempt fact only. A missing registry owner is not evidence that an old run exited. */
     @Command
     fun mainCoreExactStatus(invoke: NativeCommandRequest) {
@@ -908,46 +881,11 @@ internal class PolarisVpnPlugin(private val activity: PolarisNativeActivity) {
         }
     }
 
-    /** Future managed coordinator seam; never routes a mismatched target to the ordinary Stop path. */
-    @Command
-    fun stopMainCoreExact(invoke: NativeCommandRequest) {
-        val target = invoke.parseArgs(MainExactTargetArgs::class.java).target()
-        val selected = MainKernelAttemptRegistry.exactCloseTarget(target)
-        val owner = selected.owner
-        if (owner == null) {
-            invoke.resolve(exactResult(selected.result))
-            return
-        }
-        val worker = Thread({
-            val closeRequest = runCatching { owner.requestClose!!.invoke() }
-            if (closeRequest.isFailure) {
-                invoke.resolve(exactResult(MainKernelExactResult(target, "Unknown", "request-close-failed")))
-            } else {
-                val _ = runCatching { owner.attempt.released.get(8, TimeUnit.SECONDS) }
-                val observed = MainKernelAttemptRegistry.exactStatus(target)
-                // Native close and registry release, not the request itself, establish Closed.
-                val result = if (observed.state == "AlreadyGone" && owner.attempt.released.isDone)
-                    observed.copy(state = "Closed") else observed
-                invoke.resolve(exactResult(result))
-            }
-        }, "polaris-exact-main-stop")
-        runCatching { worker.start() }.onFailure {
-            invoke.resolve(exactResult(MainKernelExactResult(target, "Unknown", "close-worker-unavailable")))
-        }
-    }
-
     private fun exactResult(result: MainKernelExactResult): JSONObject = JSONObject()
         .put("runId", result.target.runId)
         .put("birthNonce", result.target.birthNonce)
         .put("state", result.state)
         .also { response -> result.reason?.let { response.put("reason", it) } }
-
-    /** Read-only status. Neither a missing ACK nor a timeout changes the gate or owner. */
-    @Command
-    fun legacyDrainStatus(invoke: NativeCommandRequest) {
-        val id = invoke.parseArgs(LegacyFenceArgs::class.java).fenceId
-        invoke.resolve(drainObservationWire(LegacySystemStartFence.observe(id)))
-    }
 
     /**
      * 写「开机自动连接」开关（Rust `auto_start_set` 的 Android 腿；真值住 Kotlin，因为开机那一刻

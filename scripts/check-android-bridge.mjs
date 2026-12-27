@@ -753,16 +753,15 @@ for (const [structName, rust] of rustStructs) {
     );
   }
 }
-// The fence factory is shared by one typed command. A local generic `Response`
-// in an unrelated call must never become its serde contract by name alone.
-const fenceFields = ['fenceId', 'processNonce', 'state', 'runId', 'closedRunId', 'reason'];
-const fenceResponse = rustStructs.get('AndroidLegacyDrainStatus');
-const fenceFactory = kotlinFnBody(pluginKtSrc, 'drainObservationWire');
-if (!fenceResponse || !fenceFactory || !sameSet(fenceResponse.wireFields, fenceFields) ||
-    !sameSet(allPutKeys(fenceFactory), fenceFields) ||
-    !rustCalls.some(call => call.command === 'legacyDrainStatus' && call.responseType === 'AndroidLegacyDrainStatus') ||
-    !(kotlinCommands.get('legacyDrainStatus')?.body ?? '').includes('invoke.resolve(drainObservationWire(LegacySystemStartFence.observe(id)))')) {
-  fail('A12 legacyDrainStatus must consume the exact six-field fence factory through its actual typed response');
+// The exact status command delegates its four-field response to an expression-bodied factory.
+const exactFields = ['runId', 'birthNonce', 'state', 'reason'];
+const exactResponse = rustStructs.get('AndroidExactStopReceipt');
+const exactFactory = /\bfun\s+exactResult\([^)]*\)\s*:\s*JSONObject\s*=\s*JSONObject\(\)(?:\s*\.[^\n]+)+/.exec(pluginKtSrc)?.[0];
+if (!exactResponse || !exactFactory || !sameSet(exactFields, exactResponse.wireFields) ||
+    !sameSet(exactFields, allPutKeys(exactFactory)) ||
+    !rustCalls.some(call => call.command === 'mainCoreExactStatus' && call.responseType === 'AndroidExactStopReceipt') ||
+    !(kotlinCommands.get('mainCoreExactStatus')?.body ?? '').includes('invoke.resolve(exactResult(MainKernelAttemptRegistry.exactStatus(target)))')) {
+  fail('A12 mainCoreExactStatus must return the exact attempt receipt through exactResult');
 }
 if (elementContracts < 1) {
   fail(
@@ -1959,14 +1958,18 @@ a14SelfCheck();
   if (!compact(kotlinFnBody(plugin, 'start')).includes(
       'nativeTicket,lifecycleEvents),invoke.startReply()))') ||
       !compact(kotlinFnBody(plugin, 'stop')).includes('VpnBridge.beginStop(invoke.stopReply())') ||
-      !compact(kotlinFnBody(plugin, 'legacyDrainStatus')).includes(
-        'invoke.resolve(drainObservationWire(LegacySystemStartFence.observe(id)))') ||
       !bridge.includes('internal const val ANDROID_CORE_START_FAILED = "STARTUP_FAILED"') ||
       !bridge.includes('internal const val ANDROID_CORE_ADMISSION_CLOSED = "ANDROID_NATIVE_ADMISSION_CLOSED"') ||
       !bridge.includes('internal const val ANDROID_CORE_STOP_FAILED = "ANDROID_CORE_STOP_FAILED"') ||
       !bridge.includes('private var pendingStart: AndroidStartReply? = null') ||
       !bridge.includes('private var pendingStop: AndroidStopReply? = null')) {
     fail('A23 the current command adapter must still acknowledge through the real service owner');
+  }
+  const serviceStart = compact(kotlinFnBody(box, 'onStartCommand') ?? '');
+  if (!serviceStart.includes('AndroidNativeMain.reserveSystem(systemRunId)') ||
+      !serviceStart.includes('LegacySystemStartFence.admitCurrentRequest(request,VpnBridge::currentStartRequest){') ||
+      !serviceStart.includes('request==null&&!VpnBridge.beginSystemStart(next)')) {
+    fail('A23 a system start must reserve a native ticket and claim the current request through the shared bridge');
   }
   const finishStart = compact(kotlinFnBody(bridge, 'finishStart'));
   if (!finishStart.includes('StartSettlement(pending,currentRequest,failed,systemAttempt!=null)}val(reply,startRequest,failure,wasSystemStarted)=settlement') ||

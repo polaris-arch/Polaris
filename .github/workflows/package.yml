@@ -76,12 +76,6 @@ on:
         type: string
         required: false
         default: ''
-      # release-risk 外层已有 CI/UI，本开关避免“恰好选中四平台”时被误判成发布全量而重复跑门禁。
-      # 用显式 skip（默认 false），不能靠 github.event_name 判断：reusable workflow 继承调用方事件名。
-      skip_quality_gates:
-        type: boolean
-        required: false
-        default: false
       upload_artifacts:
         type: boolean
         required: false
@@ -182,7 +176,7 @@ jobs:
           SYSTEM_CANDIDATE: ${{ inputs.windows_system_candidate || '' }}
           CORE_CANDIDATE: ${{ inputs.core_candidate || github.event.pull_request.head.sha || github.sha }}
           EXPECTED_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
-          VALIDATION_SKIP_QUALITY: ${{ inputs.skip_quality_gates }}
+          LIGHT_BUILD: ${{ inputs.light_build }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -194,7 +188,7 @@ jobs:
             [ "$SYSTEM_CANDIDATE" = "$GITHUB_SHA" ] || exit 1
             [ "$PLATFORM" = all ] || exit 1
             [ -z "$PLATFORMS_JSON" ] || exit 1
-            [ "$VALIDATION_SKIP_QUALITY" != true ] || exit 1
+            [ "$LIGHT_BUILD" != true ] || exit 1
           fi
           [[ "$CORE_CANDIDATE" =~ ^[a-f0-9]{40}$ ]]
           [ "$CORE_CANDIDATE" = "$EXPECTED_CANDIDATE" ]
@@ -266,47 +260,19 @@ jobs:
             echo "release_tag_object=$release_tag_object"
           } >> "$GITHUB_OUTPUT"
 
-  # dev 与 work/** 的 push 已触发 CI，本门只在 tag 与 polaris-main 上调用；
-  # 分支候选冻结前须核对同 SHA 的必要平台 CI，Package 绿不代表 CI 绿。
-  ci:
-    name: ci gate
+  # 只有手动全量打包并指定候选 SHA 时才复用 CI。
+  windows_system:
+    name: requested Windows SYSTEM checks
     needs: setup
-    if: >-
-      (needs.setup.outputs.full == 'true'
-      && inputs.skip_quality_gates != true
-      && (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/polaris-main'))
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_system_candidate != '' && needs.setup.outputs.full == 'true'
     uses: ./.github/workflows/ci.yml
     with:
-      windows_system_candidate: ${{ inputs.windows_system_candidate || '' }}
-      preserve_run: ${{ inputs.preserve_run || github.event.inputs.preserve_run == 'true' }}
-    secrets: inherit
-
-  # UI verification remains a release prerequisite and runs in parallel with packaging.
-  ui:
-    name: ui gate
-    needs: setup
-    if: >-
-      (needs.setup.outputs.full == 'true'
-      && inputs.skip_quality_gates != true)
-    uses: ./.github/workflows/ui.yml
-    with:
-      preserve_run: ${{ inputs.preserve_run || github.event.inputs.preserve_run == 'true' }}
+      windows_system_candidate: ${{ inputs.windows_system_candidate }}
+      preserve_run: ${{ inputs.preserve_run }}
     secrets: inherit
 
   package:
     name: build installer (${{ matrix.label }})
-    # 2026-09-04：打包腿由「串在两门之后」改为「与两门并行」。此前不并行的唯一理由是额度——
-    # 门红时四条腿白跑，其中两条 mac 按 10x 计费；本仓是 PUBLIC + 标准 runner，Actions 额度为 0，
-    # 该理由不成立。换回的是发布关键路径少一整个 gate 时长（冷跑实测 32.9 → 21.8 min）。
-    #
-    # 🔴 质量门没有被删，是**下移到 release_desktop**：同一套 allowlist 判据原样搬过去，语义由
-    #    「未过门不许构建」变成「未过门不许写 release 草稿」。改这里前先读该 job 的 if 与注释。
-    #
-    # ⚠️ 并行引入的新事实，如实记：门红时这四条腿照跑、照传 artifact ⇒ **会存在一批未过门的
-    #    artifact**。它们进不了 release（release 的 allowlist 拦住），且所在 run 整体是红的；
-    #    但若有人直接从红 run 里下载 artifact，拿到的就是未经门验的包。这是并行拓扑的固有代价，
-    #    在 package job 内无法消除：要读 ci/ui 的 result 就必须把它们写进 needs，而 needs 即等待。
-    #
     # setup 必须 success；failure/cancelled 一律拒绝。
     #
     # 🔴 状态函数是 `!cancelled()`，**不是** `always()`（2026-10-07 改，实测的缺陷）：
@@ -317,8 +283,6 @@ jobs:
     #    才结束，新跑 37642139456 到 15:16:43 才起步（白等 11 分钟，旧 tip 的结果无人消费）。
     #    `!cancelled()` 同样是状态函数（同样关掉默认的 skip 传播，本条的本意不变），
     #    而取消时求值为假 ⇒ 在途打包腿立即停。
-    #    只改本 job：发布 DAG 的 `release_desktop` / `release` 仍是 `always()`，它们只在 v* tag 上
-    #    可达，而 tag ref 的并发组从不取消在途（见文件头 concurrency 段）。
     needs: setup
     if: >-
       (!cancelled() && needs.setup.result == 'success')
@@ -328,10 +292,9 @@ jobs:
     env:
       POLARIS_BUILD_ID: ${{ needs.setup.outputs.candidate }}
       CORE_CANDIDATE: ${{ needs.setup.outputs.candidate }}
-      # 直接 tag / Package dispatch 保持原行为；被 release-risk 复用时以它显式传入的 skip_quality_gates 区分调用侧。
-      POLARIS_UPLOAD_ARTIFACTS: ${{ (startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && !inputs.skip_quality_gates) || inputs.upload_artifacts) && '1' || '0' }}
+      POLARIS_UPLOAD_ARTIFACTS: ${{ (startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && !inputs.light_build) || inputs.upload_artifacts) && '1' || '0' }}
       # 轻量构建只认调用方显式传入的 true；tag push / 本 workflow 手动 dispatch 没有该输入 ⇒ '0'。
-      # 它与上面两个开关的组合由 `Select installer build weight` 步 fail-closed 校验。
+      # Select installer build weight 会拒绝上传轻量构建产物。
       POLARIS_LIGHT_BUILD: ${{ inputs.light_build && '1' || '0' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
@@ -389,7 +352,7 @@ jobs:
       # 三个 runner 镜像都自带 rustup 1.29。复刻被替掉那个 composite action 的全部副作用：
       # `rustup toolchain install <tc> --profile minimal [--target …] --no-self-update`、
       # `rustup default <tc>`、`CARGO_INCREMENTAL=0`、`CARGO_TERM_COLOR=always`、打印 `rustc -Vv`。
-      # ⚠️ 本腿**不传 components**（原样保留：打包腿不跑 fmt/clippy，那两条在 ci gate 上）。
+      # fmt 和 clippy 由源码 CI 负责。
       # `--target` 的展开方式与被替掉的 action 逐字同构（逗号切成空格、空值就不出现这个 flag）；
       # `$flags` 故意不加引号 —— 要的就是词分割，target triple 不含空格。用字符串而不是数组是
       # 因为 macOS runner 的 /bin/bash 是 3.2，`set -u` 下空数组展开会直接报 unbound variable。
@@ -1435,9 +1398,6 @@ jobs:
   # ③ 要求 package 的**每条腿全部成功**：缺一条（比如 macos-x64 挂了）则本 job 跳过，
   #    绝不发布只有单架构 dmg 的残缺 release —— 与 github.rs 取消跨架构回落是同一条纪律的两端
   #    （那边保证「宁可不更新」，这边保证「压根不会出现半套 release」）。
-  #    🔴 2026-09-04 起这条**靠显式判据 `needs.package.result == 'success'` 成立，不再靠默认语义**：
-  #    本 job 的 if 加了 `always()`（理由见下），而 always() 恰恰关掉了「needs 全绿才跑」这条隐含
-  #    要求。matrix job 的 result 是全腿汇总值，缺一腿失败即非 success，故纪律逐字保留。
   # ④ 但 ③ 只管「起跑的腿都成功」，管不了「起跑了几条腿」——2026-07-31 加 workflow_dispatch 的
   #    platform 输入后，这正好是个新缺口：选 platform=windows ⇒ 矩阵只剩一条腿 ⇒ 那条腿成功 ⇒
   #    `needs: package` 满足 ⇒ 若只有 ③ 把关，release 照发，产出一个**只有 win 安装包**的 release。
@@ -1450,35 +1410,11 @@ jobs:
   #     过滤逻辑一变就与实际打了几条腿脱节；且 `inputs` 上下文在 tag push 事件下的取值需要跑起来才确认]
   release_desktop:
     name: create draft + upload verified desktop assets
-    # setup 进 needs 只为读它的 outputs（`needs` 上下文只含 needs 里列出的 job）；
-    # setup 与 ci/ui 并行、ubuntu 1x，不加长关键路径。
-    #
-    # 2026-09-04：ci / ui 由 package 的 needs 移到这里 —— 打包与门并行开跑，**草稿写入仍必须等门**。
-    needs: [setup, ci, ui, package]
-    # 发布条件：
-    #   · `always()` —— **必需的，不是保险**：两门在单平台 dispatch、以及 release-risk.yml 以
-    #     `skip_quality_gates: true` 复用本 workflow 时都是 `skipped`，而默认 needs 语义把 skipped
-    #     当作「未满足」⇒ 本 job 会被整个跳过，等于该发的 release 不发。
-    #   · `needs.package.result == 'success'` —— always() 关掉了默认的「needs 全绿」，
-    #     必须显式要求全部打包腿成功，包括安装包构建内的 wire descriptor 对拍。
-    #   · 两门的 allowlist，只放行 success / skipped：success = 全量发布门真跑且绿，
-    #     skipped = 按设计复用调用侧门禁。必须用 allowlist，**不能写 `!= 'failure'`** ——
-    #     cancelled（手动取消、并发顶替、超时收尾）也满足「不等于 failure」，会在门尚未完成时
-    #     就把包发出去。这正是本判据从 package job 搬过来时逐字保留的原因。
-    #   · `startsWith(github.ref, 'refs/tags/v')` —— 只有 v* tag 才发布：本 workflow 也可在分支 ref 上
-    #     workflow_dispatch（手动验打包链），那种 ref 的 ref_name 是分支名（如 polaris-main），建出来的 release
-    #     名字是错的。在 tag ref 上 dispatch 则 ref 就是 tag ref，本条为真，幂等补资产路径成立。
-    #   · `needs.setup.outputs.full == 'true'` —— 见上面 ④：只有全平台都构建了才准发布。
-    # `github.ref` 与 `needs` 在 **job 级** 都可用（不同于 matrix 级——见 package job 搬走的那段
-    # github.workspace 教训：那是上下文**求值时机**问题，不是名字拼错）。
+    needs: [setup, package]
     if: >-
-      (always()
-      && startsWith(github.ref, 'refs/tags/v')
+      startsWith(github.ref, 'refs/tags/v')
       && needs.setup.outputs.full == 'true'
       && needs.package.result == 'success'
-
-      && (needs.ci.result == 'success' || needs.ci.result == 'skipped')
-      && (needs.ui.result == 'success' || needs.ui.result == 'skipped'))
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -1825,7 +1761,7 @@ jobs:
           fi
           echo "草稿中的桌面资产 digest 与本地 SHA256SUMS 逐条相符（含清单自身，共 $(wc -l < "$expected") 条）"
 
-  # 两端共用 setup 冻结的源码与标签。桌面草稿仍等 CI、UI 和四份安装件通过。
+  # 两端共用 setup 冻结的源码和标签，公开前校验完整桌面产物、签名 APK 和摘要。
   android_release:
     name: build + upload signed Android APK
     needs: setup

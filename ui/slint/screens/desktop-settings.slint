@@ -716,8 +716,10 @@ export component DesktopDisplaySettings inherits VerticalLayout {
         height: startup-content.preferred-height;
         ink: root.ink;
         startup-content := VerticalLayout {
-            padding-left: 18px; padding-right: 18px; padding-top: 12px; padding-bottom: 8px;
+            padding-left: 18px; padding-right: 18px; padding-top: 12px;
+            padding-bottom: SharedDesign.sp-2 + parent.border-width;
             DesktopSettingsHeading {
+                padding-bottom: 4px;
                 label: root.preferences.startup-title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             }
             if root.preferences.auto-start-status >= 0: SwitchSetting {
@@ -756,6 +758,7 @@ export component DesktopDisplaySettings inherits VerticalLayout {
                 DesktopSettingRule { ink: root.ink; }
                 SwitchSetting {
                     item: item; ink: root.ink; rtl: root.rtl; compact: true; text-scale: root.text-scale;
+                    min-height: 41px * root.text-scale;
                     enabled: root.preferences.ready && !root.preferences.busy && !item.disabled;
                     requested(enabled) => { root.request(item.action, enabled, ""); }
                 }

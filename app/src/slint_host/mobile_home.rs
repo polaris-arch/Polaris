@@ -189,7 +189,9 @@ impl MobileHome {
                 self.provider = ProviderTraffic::default();
             }
             self.park_stats();
-            reset_details(ui, owner);
+            if !visible {
+                reset_details(ui, owner);
+            }
             self.publish(ui, ConnectionAction::Unavailable, false);
         }
         if !visible {

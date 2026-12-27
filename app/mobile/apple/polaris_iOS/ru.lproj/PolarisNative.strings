@@ -12,6 +12,7 @@
 "navConnections" = "Подключения";
 "navSettings" = "Настройки";
 "navBack" = "Назад";
+"navRoutingStrategy" = "Режим маршрутизации";
 "navMore" = "Ещё";
 "navClose" = "Закрыть";
 "openAppSettings" = "Открыть настройки приложения";

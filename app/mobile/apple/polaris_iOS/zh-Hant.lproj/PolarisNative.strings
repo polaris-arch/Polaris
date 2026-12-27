@@ -12,6 +12,7 @@
 "navConnections" = "連線";
 "navSettings" = "設定";
 "navBack" = "返回";
+"navRoutingStrategy" = "分流策略";
 "navMore" = "更多";
 "navClose" = "關閉";
 "openAppSettings" = "開啟 App 系統設定";

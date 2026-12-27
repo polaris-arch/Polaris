@@ -469,8 +469,11 @@ fn primary(
             .renderer_name(graphics.renderer_name().into())
             .with_winit_window_attributes_hook(crate::slint_extras::window_attributes);
         #[cfg(target_os = "linux")]
-        let selector =
-            selector.with_winit_custom_application_handler(crate::slint_extras::WaylandIdentity);
+        let selector = selector.with_winit_custom_application_handler(
+            crate::slint_extras::LinuxWindowEvents {
+                software: !graphics.preferences.hardware_acceleration,
+            },
+        );
         selector.select()
     };
     backend.inspect_err(|_| {
@@ -574,6 +577,7 @@ impl DesktopWindows {
         if self.mounted.borrow().is_some() {
             return Ok(());
         }
+        crate::logging::memory::invalidate();
         #[cfg(target_os = "macos")]
         let ui = titlebar::dashboard()?;
         #[cfg(not(target_os = "macos"))]
@@ -766,6 +770,21 @@ impl DesktopWindows {
                 .runtime
                 .mesh()
                 .retire_main_window_tailscale_drafts();
+            // The view timer was dropped with the window. Reusing the idle timer
+            // cancels this sample automatically if the main window is remounted.
+            if crate::logging::session_diagnostic_enabled() {
+                let executor = self.product.executor.clone();
+                let renderer = self.product.graphics.renderer_name();
+                self.idle
+                    .start(TimerMode::SingleShot, Duration::from_secs(5), move || {
+                        if crate::logging::session_diagnostic_enabled() {
+                            crate::logging::memory::record(
+                                &executor,
+                                format!("trigger_page=lightweight requested_renderer={renderer}"),
+                            );
+                        }
+                    });
+            }
         }
         #[cfg(target_os = "macos")]
         if lightweight {

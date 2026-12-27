@@ -459,6 +459,57 @@ mod checks {
     }
 
     #[test]
+    fn mobile_connection_notice_uses_the_power_row_before_growing() {
+        let app = set_up(0, 440);
+        let layout = |width, scale| {
+            app.set_viewport(ApplicationViewport {
+                mobile: true,
+                text_scale: scale,
+                ..Default::default()
+            });
+            app.set_mobile_home_layout(HomeLayout {
+                ready: true,
+                lanes: slint::ModelRc::new(slint::VecModel::from(vec![HomeLaneView {
+                    width,
+                    height: 510.0,
+                    cards: slint::ModelRc::new(slint::VecModel::from(vec![
+                        HomeCard::Current,
+                        HomeCard::UnlockDetection,
+                    ])),
+                    ..Default::default()
+                }])),
+            });
+        };
+        let show_notice = |notice: &str| {
+            let mut details = app.get_home_details();
+            details.mobile_connection_notice = notice.into();
+            app.set_home_details(details);
+            i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+            labeled(&app, "网络检测").absolute_position().y
+        };
+        layout(420.0, 1.0);
+        app.set_home(HomeModel {
+            phase: -1,
+            ..Default::default()
+        });
+        let first = show_notice("");
+        app.set_home(HomeModel {
+            phase: 0,
+            ..Default::default()
+        });
+        let notice = "无法确认连接已就绪，请检查连接后重试。";
+        assert_eq!(show_notice(notice), first);
+        let single = labeled(&app, notice).size().height;
+        assert!(single > 0.0);
+        layout(300.0, 1.5);
+        let long = notice.repeat(4);
+        let next = show_notice(&long);
+        let wrapped = labeled(&app, &long);
+        assert!(wrapped.size().height > single);
+        assert!(wrapped.absolute_position().y + wrapped.size().height <= next);
+    }
+
+    #[test]
     fn mobile_observed_current_measurement_is_independent_of_pool_and_node_writes() {
         let app = set_up(1, 390);
         app.set_viewport(ApplicationViewport {
@@ -708,16 +759,21 @@ mod checks {
         });
         let view = app.as_weak();
         app.on_node_scope_requested(move |id| view.unwrap().set_node_scope(id));
+        let long_name = "Subscription with a name much wider than the phone";
         let groups = |count| {
-            ModelRc::new(VecModel::from(
-                (0..count)
-                    .map(|i| NodeScope {
-                        id: format!("{i}").into(),
-                        label: format!("Subscription {i}").into(),
-                        ..Default::default()
-                    })
-                    .collect::<Vec<_>>(),
-            ))
+            let mut tabs: Vec<_> = (0..count)
+                .map(|i| NodeScope {
+                    id: format!("{i}").into(),
+                    label: format!("Subscription {i}").into(),
+                    ..Default::default()
+                })
+                .collect();
+            if let Some(tab) = tabs.get_mut(1) {
+                tab.label = long_name.into();
+                tab.count = "12".into();
+                tab.failure = "Update failed".into();
+            }
+            ModelRc::new(VecModel::from(tabs))
         };
         let visible = |label: &str| {
             ElementQuery::from_root(&app)
@@ -742,6 +798,10 @@ mod checks {
             app.set_language(lang);
             app.set_node_scopes(groups(12));
             mock_elapsed_time(0);
+            if width < 740 {
+                let tab = labeled(&app, &format!("{long_name}  12 · Update failed"));
+                assert!((44.0..=176.0).contains(&tab.size().width));
+            }
             assert!(!visible("Earlier groups"));
             for (arrow, from, to) in [("Later groups", "0", "11"), ("Earlier groups", "11", "0")] {
                 let control = labeled(&app, arrow);
@@ -757,6 +817,10 @@ mod checks {
                     press(Key::Return);
                 }
                 assert!(!visible(arrow));
+                for key in [Key::Return, Key::Space] {
+                    app.window()
+                        .dispatch_event(WindowEvent::KeyPressRepeated { text: key.into() });
+                }
                 assert_eq!(app.get_node_scope(), from);
                 press(Key::Space);
                 assert_eq!(app.get_node_scope(), to);

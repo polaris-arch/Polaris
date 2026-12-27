@@ -395,9 +395,9 @@ export component ConnectionActivityControls inherits Rectangle {
             height: max(root.desktop-layout ? 40px : 46px, 33px * root.text-scale);
             tabs := PageTabs {
                 x: 8px + (root.show-column-navigation && root.rtl ? 64px : 0px);
-                y: 0px;
+                y: root.desktop-layout ? 1px : 0px;
                 width: max(0px, parent.width - 16px - (root.show-column-navigation ? 64px : 0px));
-                height: parent.height;
+                height: parent.height - 2 * self.y;
                 tab-count: root.show-top ? 3 : 2;
                 rtl: root.rtl;
                 content-width: max(self.width, tab-row.preferred-width);
@@ -410,6 +410,8 @@ export component ConnectionActivityControls inherits Rectangle {
                     alignment: root.rtl ? end : start;
                     spacing: root.desktop-layout ? 4px : SharedDesign.sp-2;
                     for index in tabs.tab-count: PageTab {
+                        compact-tab-marker: root.desktop-layout;
+                        horizontal-label-padding: root.desktop-layout ? 11px : 12px;
                         property <int> ordinal: root.rtl ? tabs.tab-count - 1 - index : index;
                         property <ConnectionActivityScope> target: self.ordinal == tabs.tab-count - 1 ?
                             ConnectionActivityScope.ended : self.ordinal == tabs.tab-count - 2 ?

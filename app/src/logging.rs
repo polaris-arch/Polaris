@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use log::{Level, LevelFilter, Metadata, Record};
 use polaris_log_budget::{OpenMode, RotatingFile, DEFAULT_GENERATION_BYTES};
 
+pub(crate) mod memory;
 pub(crate) mod ui_lease;
 pub(crate) mod ui_read;
 
@@ -461,6 +462,7 @@ pub fn set_session_diagnostic(enabled: bool) -> bool {
         }
         (false, Some(previous)) => {
             *base = None;
+            memory::invalidate();
             log::set_max_level(previous);
             log::info!("会话诊断模式已关闭：日志恢复到 {previous}");
         }

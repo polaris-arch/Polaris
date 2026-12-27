@@ -173,7 +173,7 @@ fn prerequisite_speed_preparation_has_no_counts_and_measurement_context_survives
     let context = json!({"runId":"7","requestId":"7","mainGeneration":9,"startTime":100});
     for payload in [
         json!({"tested":1,"ok":1,"total":1}),
-        json!({"serverId":"node","latency":12}),
+        json!({"outcome":"interrupted","tested":1,"total":2,"pending":["node"]}),
         json!({"outcome":"completed","results":{"node":12}}),
     ] {
         let payload = speed_test_measurement_payload(payload, "7", Some(&context));
@@ -3026,8 +3026,8 @@ fn run_identity_is_monotonic_string_and_tag_preserves_existing_event_fields() {
     assert_eq!(second, "9007199254740993");
     for (event, payload) in [
         (
-            EVENT_SPEED_TEST_RESULT,
-            json!({"serverId":"fixture", "latency":-1}),
+            EVENT_SPEED_TEST_PROGRESS,
+            json!({"phase":"waitingForReady"}),
         ),
         (
             EVENT_SPEED_TEST_PROGRESS,
@@ -3246,7 +3246,7 @@ fn a_failed_result_carries_cause_but_no_milliseconds() {
 }
 
 // ══════════════════════════════════════════════════════════════════════════
-// 身份块、序号与流的形态（经生产同一个盖章出口 `RunEvents::sink` 收集事件）。
+// 身份块、序号与流的形态。逐节点证据取自 stamp，界面事件取自 sink。
 // ══════════════════════════════════════════════════════════════════════════
 
 const IDENTITY_KEYS: [&str; 14] = [
@@ -3295,9 +3295,27 @@ fn pool_events(origin: SpeedTestOrigin) -> RunEvents {
     .with_connection_fingerprints(fp_map(&[("a", "fp-a"), ("b", "fp-b"), ("c", "fp-c")]))
 }
 
-/// 跑一轮三节点的池路径，事件经盖章出口收集。
-async fn collect_pool_round(events: &mut RunEvents) -> Vec<(String, Value)> {
-    let mut collected: Vec<(String, Value)> = Vec::new();
+impl RunEvents {
+    // 直接检查盖章后的内部证据，包括不进入界面快照的绑定详情。
+    pub(crate) fn trace_sink<'a>(
+        &'a mut self,
+        mut observe: impl FnMut(&str, Value) + Send + 'a,
+    ) -> impl MeasurementEvents + 'a {
+        TypedEvents(
+            move |event: &str, payload| match self.stamp(event, payload) {
+                Some(MeasurementEvent::Result((result, identity))) => {
+                    let mut detail = result.to_json();
+                    detail["identity"] = identity.to_json();
+                    observe(event, detail);
+                }
+                Some(MeasurementEvent::Other(frame)) => observe(event, frame),
+                None => {}
+            },
+        )
+    }
+}
+
+async fn drive_three_nodes(emit: &mut dyn MeasurementEvents) {
     drive_pool_slots(
         &three_nodes(),
         2,
@@ -3312,9 +3330,17 @@ async fn collect_pool_round(events: &mut RunEvents) -> Vec<(String, Value)> {
                 Ok(120_u32)
             }
         }),
-        &mut events.sink(|ev: &str, payload: Value| collected.push((ev.to_string(), payload))),
+        emit,
         &[10000, 10001],
         &Readback::off(),
+    )
+    .await;
+}
+
+async fn collect_pool_round(events: &mut RunEvents) -> Vec<(String, Value)> {
+    let mut collected = Vec::new();
+    drive_three_nodes(
+        &mut events.trace_sink(|ev, payload| collected.push((ev.to_string(), payload))),
     )
     .await;
     collected
@@ -3340,7 +3366,7 @@ fn assert_identity_complete(payload: &Value) {
     assert!(identity["measuredAt"].as_u64().is_some_and(|ms| ms > 0));
 }
 
-/// 池路径：每条逐节点结果都带齐身份块，标 `connected` / `candidate`，手动运行顶层有 `runId`。
+/// 池路径：每条逐节点结果都带齐身份块，标 `connected` / `candidate`，手动终态带 `runId`。
 #[tokio::test]
 async fn pool_results_carry_a_complete_connected_identity() {
     let digest = "a".repeat(64);
@@ -3352,7 +3378,7 @@ async fn pool_results_carry_a_complete_connected_identity() {
     for payload in results {
         assert_identity_complete(payload);
         let identity = &payload["identity"];
-        assert_eq!(payload["runId"], json!("41"), "手动运行顶层带 runId");
+        assert_eq!(identity["run"], collected.last().unwrap().1["runId"]);
         assert_eq!(identity["run"], json!("41"));
         assert_eq!(identity["origin"], json!("manual"));
         assert_eq!(identity["path"], json!("candidate"));
@@ -3402,7 +3428,8 @@ async fn fallback_result_carries_a_system_path_identity() {
         &SpeedTestCancel::default(),
         &|| None,
         plain_once(|| async { Ok(88_u32) }),
-        &mut events.sink(|ev: &str, payload: Value| collected.push((ev.to_string(), payload))),
+        &mut events
+            .trace_sink(|ev: &str, payload: Value| collected.push((ev.to_string(), payload))),
         &system_probe(&Readback::off()),
     )
     .await;
@@ -3410,7 +3437,8 @@ async fn fallback_result_carries_a_system_path_identity() {
     assert_eq!(results.len(), 1);
     assert_identity_complete(results[0]);
     let identity = &results[0]["identity"];
-    assert_eq!(results[0]["runId"], json!("42"));
+    assert_eq!(identity["run"], json!("42"));
+    assert_eq!(identity["run"], collected.last().unwrap().1["runId"]);
     assert_eq!(identity["path"], json!("system"));
     assert_eq!(identity["context"], json!("connected"));
     assert_eq!(identity["nodeFingerprint"], Value::Null);
@@ -3495,25 +3523,50 @@ fn companion_result_records_identity_without_an_event() {
     assert_eq!(identity["connectionDigest"], "running-connection");
 }
 
-/// 非手动来源只发逐节点结果：进度与终态被盖章出口丢弃，结果顶层不带 `runId`。
+/// 后台逐节点结果只入账，不能触发前台进度或终态。
 #[tokio::test]
-async fn non_manual_runs_emit_results_only() {
-    let mut events = pool_events(SpeedTestOrigin::Schedule);
-    let collected = collect_pool_round(&mut events).await;
-    assert_eq!(collected.len(), 3, "只该有三条逐节点结果：{collected:?}");
-    for (event, payload) in &collected {
-        assert_eq!(event, EVENT_SPEED_TEST_RESULT);
-        assert!(payload.get("runId").is_none());
-        assert_eq!(payload["identity"]["run"], json!("41"));
-        assert_eq!(payload["identity"]["origin"], json!("schedule"));
+async fn non_manual_results_stay_in_the_ledger() {
+    let ledger = leaked_ledger();
+    let mut events = pool_events(SpeedTestOrigin::Schedule).with_ledger(ledger);
+    drive_three_nodes(&mut events.sink(|event, _| panic!("后台误发 {event}"))).await;
+    assert_eq!(ledger.len(), 3);
+    for id in ["a", "b", "c"] {
+        let entry = ledger
+            .candidate_entry(id, &ScheduleBench::url_digest())
+            .unwrap();
+        assert_eq!(entry.identity.run, 41);
+        assert_eq!(entry.identity.origin, SpeedTestOrigin::Schedule);
     }
 }
 
-/// 既有字段不变：去掉本次新增的可选键后，三类事件的载荷与改动前逐字相同。
+/// 手动测速只发布进度和终态。逐节点数值与序号留在账本。
 #[tokio::test]
-async fn existing_event_fields_are_unchanged_under_the_new_keys() {
-    let mut events = pool_events(SpeedTestOrigin::Manual);
-    let collected = collect_pool_round(&mut events).await;
+async fn manual_events_keep_progress_and_completion_without_node_details() {
+    let ledger = leaked_ledger();
+    let mut events = pool_events(SpeedTestOrigin::Manual).with_ledger(ledger);
+    let mut collected = Vec::new();
+    drive_three_nodes(&mut events.sink(|ev, payload| collected.push((ev.to_string(), payload))))
+        .await;
+    assert_eq!(ledger.len(), 3);
+    for (id, measured, seq) in [
+        ("a", Err(TIMED_OUT), 1),
+        ("b", Ok(120), 3),
+        ("c", Err(TIMED_OUT), 5),
+    ] {
+        let entry = ledger
+            .candidate_entry(id, &ScheduleBench::url_digest())
+            .unwrap();
+        assert_eq!(entry.measured, measured);
+        assert_eq!(entry.identity.seq, seq);
+        assert_eq!(entry.identity.run, 41);
+    }
+    assert_eq!(
+        collected
+            .iter()
+            .map(|(_, p)| p["seq"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        [2, 4, 6, 7]
+    );
     let legacy: Vec<(String, Value)> = collected
         .into_iter()
         .map(|(event, mut payload)| {
@@ -3521,9 +3574,7 @@ async fn existing_event_fields_are_unchanged_under_the_new_keys() {
             if event == EVENT_SPEED_TEST_DONE {
                 assert_eq!(object.remove("ok"), Some(json!(1)));
             }
-            for added in ["identity", "status", "failure", "seq", "binding"] {
-                object.remove(added);
-            }
+            object.remove("seq");
             (event, payload)
         })
         .collect();
@@ -3531,26 +3582,13 @@ async fn existing_event_fields_are_unchanged_under_the_new_keys() {
     assert_eq!(
         legacy,
         vec![
-            // 槽 0（a）立刻失败，槽 1（b）出值；逐节点一对 result + progress。
-            event(
-                EVENT_SPEED_TEST_RESULT,
-                json!({"serverId":"a","latency":-1,"runId":"41"})
-            ),
             event(
                 EVENT_SPEED_TEST_PROGRESS,
                 json!({"tested":1,"ok":0,"total":3,"runId":"41"})
             ),
             event(
-                EVENT_SPEED_TEST_RESULT,
-                json!({"serverId":"b","latency":120,"runId":"41"})
-            ),
-            event(
                 EVENT_SPEED_TEST_PROGRESS,
                 json!({"tested":2,"ok":1,"total":3,"runId":"41"})
-            ),
-            event(
-                EVENT_SPEED_TEST_RESULT,
-                json!({"serverId":"c","latency":-1,"runId":"41"})
             ),
             event(
                 EVENT_SPEED_TEST_PROGRESS,
@@ -3669,7 +3707,7 @@ async fn cancel_ends_the_round_promptly_with_no_fake_failures() {
                     std::future::pending::<Measured>().await // b 与补进来的 c 永不返回
                 }
             }),
-            &mut events.sink(|ev: &str, payload: Value| {
+            &mut events.trace_sink(|ev: &str, payload: Value| {
                 if ev == EVENT_SPEED_TEST_DONE {
                     dropped_at_done.store(dropped.load(Ordering::SeqCst), Ordering::SeqCst);
                     assert!(occupied.lock().unwrap().is_empty(), "动过的槽都已归还");
@@ -4003,7 +4041,8 @@ async fn a_network_change_voids_only_the_measurement_that_straddles_it() {
                 Ok(120_u32)
             }
         }),
-        &mut events.sink(|ev: &str, payload: Value| collected.push((ev.to_string(), payload))),
+        &mut events
+            .trace_sink(|ev: &str, payload: Value| collected.push((ev.to_string(), payload))),
         &[10000],
         &Readback::off(),
     )
@@ -4186,7 +4225,7 @@ async fn a_non_manual_round_still_finishes_and_summarises() {
     let mut events = pool_events(SpeedTestOrigin::Schedule);
     assert!(events.summary.is_none(), "对照：一轮开始前没有汇总");
     let collected = collect_pool_round(&mut events).await;
-    assert_eq!(collected.len(), 3, "对照：三条逐节点结果确实发了");
+    assert_eq!(collected.len(), 3, "三条逐节点结果均通过准入");
 
     let line = events
         .summary
@@ -4202,9 +4241,8 @@ async fn a_non_manual_round_still_finishes_and_summarises() {
     assert!(line.ends_with(" failed_nodes=a, c"), "汇总行：{line}");
 
     let late = MeasurementEvent::Result(NodeResult::new("c", &Ok(1), Some(5), None));
-    assert_eq!(
-        events.stamp(EVENT_SPEED_TEST_RESULT, late),
-        None,
+    assert!(
+        events.stamp(EVENT_SPEED_TEST_RESULT, late).is_none(),
         "终态之后不再放行任何事件"
     );
 }
@@ -4453,14 +4491,13 @@ impl ScheduleBench<'_> {
         (0..nodes).map(|n| format!("n{n}")).collect()
     }
 
-    /// 跑一轮。`measure` 按池端口给结果；事件经盖章出口收集。
+    /// 跑一轮，按池端口给结果，读回账本和调度回执。
     async fn run<Sel, SelFut, Meas, MeasFut>(
         &self,
         targets: &[String],
         concurrency: usize,
         select: Sel,
         measure: Meas,
-        collected: &mut Vec<(String, Value)>,
     ) -> ScheduledRound
     where
         Sel: Fn(usize, String) -> SelFut,
@@ -4506,7 +4543,6 @@ impl ScheduleBench<'_> {
             &|| None,
             |slot, tag, _| select(slot, tag),
             measure,
-            &mut |event, payload| collected.push((event.to_string(), payload)),
         )
         .await
     }
@@ -4523,14 +4559,12 @@ async fn scheduled_missing_pool_graph_retires_without_opening_readback() {
         let mut bench = ScheduleBench::new(1, 1);
         bench.pool_runtime = Some(&proxy);
         bench.superseded = superseded;
-        let mut events = Vec::new();
         let round = bench
             .run(
                 &bench.targets(1),
                 1,
                 |_, _| async { panic!("must not select a slot") },
                 |_| async { panic!("must not measure") },
-                &mut events,
             )
             .await;
         if superseded {
@@ -4539,7 +4573,7 @@ async fn scheduled_missing_pool_graph_retires_without_opening_readback() {
             assert!(matches!(round, ScheduledRound::PoolUnavailable));
         }
         assert_eq!(bench.readbacks_opened.load(Ordering::SeqCst), 0);
-        assert!(events.is_empty());
+        assert_eq!(bench.ledger.len(), 0);
     }
 }
 
@@ -4550,16 +4584,13 @@ fn ran(round: ScheduledRound) -> RoundReport {
     }
 }
 
-/// 周期一轮经生产发布口发出的事件只有逐节点结果：顶层没有 `runId`，没有进度与终态事件。
-/// 顶层带 `runId` 会被前端当成一轮前台任务（弹进度提示、挡住下一次手动测速）。
-/// **变异锁**：把这一轮的来源写成手动 → 本条转红。
+/// 周期回执与账本逐节点一致，记录保留实际来源、范围和运行号。
 #[tokio::test]
-async fn a_scheduled_round_publishes_only_per_node_results() {
+async fn a_scheduled_round_reports_only_admitted_ledger_results() {
     let bench = ScheduleBench::new(3, 2);
     // 请求里另有一个不在运行核里的节点：起测前跳过，不出现在任何事件里。
     let mut targets = bench.targets(3);
     targets.push("ghost".to_string());
-    let mut collected = Vec::new();
     let report = ran(bench
         .run(
             &targets,
@@ -4572,21 +4603,18 @@ async fn a_scheduled_round_publishes_only_per_node_results() {
                     Ok(120_u32)
                 }
             },
-            &mut collected,
         )
         .await);
 
-    assert_eq!(collected.len(), 3, "三个可测节点各一条结果，别无其它事件");
-    for (event, payload) in &collected {
-        assert_eq!(event, EVENT_SPEED_TEST_RESULT);
-        assert!(
-            payload.get("runId").is_none(),
-            "顶层不得带 runId：{payload}"
-        );
-        assert!(payload.get("measurementContext").is_none());
-        assert_eq!(payload["identity"]["origin"], "schedule");
-        assert_eq!(payload["identity"]["scope"], "s1,s2");
-        assert_eq!(payload["identity"]["run"], "1");
+    for id in bench.targets(3) {
+        let entry = bench
+            .ledger
+            .candidate_entry(&id, &ScheduleBench::url_digest())
+            .unwrap();
+        assert_eq!(entry.identity.origin, SpeedTestOrigin::Schedule);
+        assert_eq!(entry.identity.scope.as_deref(), Some("s1,s2"));
+        assert_eq!(entry.identity.run, 1);
+        assert_eq!(report.measured.get(&id), Some(&entry.measured.is_ok()));
     }
     assert_eq!(report.interrupted, None);
     assert_eq!(report.measured.len(), 3);
@@ -4616,7 +4644,6 @@ async fn a_scheduled_connect_binding_mismatch_keeps_the_node_pending_and_preserv
             ..identity(1, 1)
         },
     ));
-    let mut collected = Vec::new();
     let report = ran(bench
         .run(
             &bench.targets(2),
@@ -4632,13 +4659,19 @@ async fn a_scheduled_connect_binding_mismatch_keeps_the_node_pending_and_preserv
                     Ok(120)
                 }
             },
-            &mut collected,
         )
         .await);
     assert_eq!(report.unmeasured, ids(&["n0"]));
     assert_eq!(report.measured, BTreeMap::from([("n1".into(), true)]));
-    assert_eq!(collected.len(), 1);
-    assert_eq!(collected[0].1["serverId"], "n1");
+    assert_eq!(bench.ledger.len(), 2);
+    assert_eq!(
+        bench
+            .ledger
+            .candidate_entry("n1", &digest)
+            .unwrap()
+            .measured,
+        Ok(120)
+    );
     assert_eq!(
         bench
             .ledger
@@ -4656,7 +4689,6 @@ async fn a_manual_request_preempts_a_scheduled_round() {
     let bench = ScheduleBench::new(2, 2);
     let targets = bench.targets(2);
     let first_result = Arc::new(Notify::new());
-    let mut collected = Vec::new();
     let round = bench.run(
         &targets,
         16,
@@ -4672,7 +4704,6 @@ async fn a_manual_request_preempts_a_scheduled_round() {
                 }
             }
         },
-        &mut collected,
     );
     let manual = async {
         first_result.notified().await;
@@ -4685,7 +4716,7 @@ async fn a_manual_request_preempts_a_scheduled_round() {
     assert_eq!(report.measured, BTreeMap::from([("n0".to_string(), true)]));
     assert_eq!(report.unmeasured, vec!["n1".to_string()]);
     assert!(manual.is_some(), "周期一轮收口后手动请求拿到闸");
-    assert_eq!(collected.len(), 1, "被抢占的一轮同样不发终态事件");
+    assert_eq!(bench.ledger.len(), 1);
     let digest = ScheduleBench::url_digest();
     assert!(bench.ledger.candidate_entry("n0", &digest).is_some());
     assert!(
@@ -4700,7 +4731,6 @@ async fn a_scheduled_round_finds_the_gate_busy_and_measures_nothing() {
     let bench = ScheduleBench::new(2, 2);
     let manual = bench.gate.acquire(SpeedTestOrigin::Manual).await.unwrap();
     let touched = AtomicBool::new(false);
-    let mut collected = Vec::new();
     let round = bench
         .run(
             &bench.targets(2),
@@ -4710,12 +4740,11 @@ async fn a_scheduled_round_finds_the_gate_busy_and_measures_nothing() {
                 async { true }
             },
             |_| async { Ok(1_u32) },
-            &mut collected,
         )
         .await;
     assert_eq!(round, ScheduledRound::Busy(Some(SpeedTestOrigin::Manual)));
     assert!(!touched.load(Ordering::SeqCst));
-    assert!(collected.is_empty());
+    assert_eq!(bench.ledger.rejected_not_newer(), 0);
     assert_eq!(
         bench.readbacks_opened.load(Ordering::SeqCst),
         0,
@@ -4735,7 +4764,6 @@ async fn a_scheduled_round_finds_the_gate_busy_and_measures_nothing() {
             16,
             |_, _| async { true },
             |_| async { Ok(1_u32) },
-            &mut collected,
         )
         .await;
     assert!(matches!(ran, ScheduledRound::Ran(_)));
@@ -4753,7 +4781,6 @@ async fn a_gap_between_results_over_the_threshold_discards_the_rest_as_frozen() 
         let step = AtomicU64::new(0);
         let clock = Arc::clone(&bench.clock);
         let wall = Arc::clone(&bench.clock);
-        let mut collected: Vec<(String, Value)> = Vec::new();
         let round = drive_scheduled_round(
             ScheduledRoundInput {
                 core_binary_sha256: None,
@@ -4799,7 +4826,6 @@ async fn a_gap_between_results_over_the_threshold_discards_the_rest_as_frozen() 
                     }
                 })(slot, port, member)
             },
-            &mut |event, payload| collected.push((event.to_string(), payload)),
         )
         .await;
         let report = ran(round);
@@ -4809,7 +4835,7 @@ async fn a_gap_between_results_over_the_threshold_discards_the_rest_as_frozen() 
             assert_eq!(report.interrupted, Some(InterruptReason::Cancelled));
             assert_eq!(report.measured, BTreeMap::from([("n0".to_string(), true)]));
             assert_eq!(report.unmeasured, bench.targets(4)[1..].to_vec());
-            assert_eq!(collected.len(), 1, "16 秒那条及其后的都不发");
+            assert_eq!(bench.ledger.len(), 1, "16 秒那条及其后的都不入账");
             assert!(
                 bench.ledger.candidate_entry("n1", &digest).is_none(),
                 "冻结期间的超时不入账"
@@ -4834,18 +4860,17 @@ async fn a_gap_between_results_over_the_threshold_discards_the_rest_as_frozen() 
 async fn an_abort_requested_before_admission_is_honoured() {
     let bench = ScheduleBench::new(2, 2);
     bench.abort.abort();
-    let mut collected = Vec::new();
     let report = ran(bench
         .run(
             &bench.targets(2),
             16,
             |_, _| async { true },
             |_| async { Ok(1_u32) },
-            &mut collected,
         )
         .await);
     assert_eq!(report.interrupted, Some(InterruptReason::Cancelled));
-    assert!(report.measured.is_empty() && collected.is_empty());
+    assert!(report.measured.is_empty());
+    assert_eq!(bench.ledger.len(), 0);
     assert_eq!(report.unmeasured, bench.targets(2));
 }
 
@@ -4857,7 +4882,6 @@ async fn the_pool_width_is_the_actual_concurrency_not_the_pool_size() {
     let ports = Arc::new(Mutex::new(BTreeSet::new()));
     let in_flight = Arc::new(AtomicU64::new(0));
     let peak = Arc::new(AtomicU64::new(0));
-    let mut collected = Vec::new();
     let report = ran(bench
         .run(
             &bench.targets(20),
@@ -4883,7 +4907,6 @@ async fn the_pool_width_is_the_actual_concurrency_not_the_pool_size() {
                     Ok(100_u32)
                 }
             },
-            &mut collected,
         )
         .await);
     assert_eq!(report.width, 8);
@@ -5348,7 +5371,8 @@ async fn readback_round(
                 }
             }
         }),
-        &mut events.sink(|ev: &str, payload: Value| collected.push((ev.to_string(), payload))),
+        &mut events
+            .trace_sink(|ev: &str, payload: Value| collected.push((ev.to_string(), payload))),
         &[10000, 10001],
         readback,
     )
@@ -5747,7 +5771,8 @@ async fn readback_is_keyed_by_inbound_and_source_port() {
                 }
             }
         }),
-        &mut events.sink(|ev: &str, payload: Value| collected.push((ev.to_string(), payload))),
+        &mut events
+            .trace_sink(|ev: &str, payload: Value| collected.push((ev.to_string(), payload))),
         &[10000, 10001],
         &readback,
     )
@@ -6123,7 +6148,8 @@ async fn an_unverified_readback_publishes_the_same_value_and_stays_selectable() 
                     source_port: Some(port),
                 }
             }),
-            &mut events.sink(|ev: &str, payload: Value| collected.push((ev.to_string(), payload))),
+            &mut events
+                .trace_sink(|ev: &str, payload: Value| collected.push((ev.to_string(), payload))),
             &[10000, 10001],
             readback,
         )
@@ -6363,7 +6389,7 @@ impl SystemCase {
                     source_port: Some(40001),
                 }
             }),
-            &mut events.sink(|ev: &str, payload: Value| {
+            &mut events.trace_sink(|ev: &str, payload: Value| {
                 if ev == EVENT_SPEED_TEST_DONE {
                     closed_at_done.store(witness.closed.load(Ordering::SeqCst), Ordering::SeqCst);
                 }
@@ -7563,18 +7589,16 @@ async fn a_failed_tunnel_still_withdraws_its_registration() {
 #[tokio::test]
 async fn a_scheduled_round_with_nothing_testable_opens_no_readback() {
     let bench = ScheduleBench::new(2, 2);
-    let mut collected = Vec::new();
     let round = bench
         .run(
             &ids(&["not-in-the-pool"]),
             16,
             |_, _| async { true },
             |_| async { Ok(1_u32) },
-            &mut collected,
         )
         .await;
     assert!(matches!(round, ScheduledRound::Ran(_)));
-    assert!(collected.is_empty(), "对照：确实一个节点都没测");
+    assert_eq!(bench.ledger.len(), 0, "对照：确实一个节点都没测");
     assert_eq!(bench.readbacks_opened.load(Ordering::SeqCst), 0);
 }
 
@@ -7637,12 +7661,12 @@ fn typed_results_reject_json_result_injection_and_preserve_local_failure_contrac
         .is_none());
     let local = MeasureFailure::new(FailPhase::Connect, FailKind::Local);
     let binding = Binding::static_node_pin("tag-a", false, None);
-    let payload = events
-        .stamp(
-            EVENT_SPEED_TEST_RESULT,
-            MeasurementEvent::Result(NodeResult::new("a", &Err(local), Some(5), Some(&binding))),
-        )
-        .unwrap();
+    let Some(MeasurementEvent::Result((result, identity))) = events.stamp(
+        EVENT_SPEED_TEST_RESULT,
+        MeasurementEvent::Result(NodeResult::new("a", &Err(local), Some(5), Some(&binding))),
+    ) else {
+        panic!("expected typed admission");
+    };
     let entry = ledger
         .candidate_entry("a", &ScheduleBench::url_digest())
         .unwrap();
@@ -7655,15 +7679,20 @@ fn typed_results_reject_json_result_injection_and_preserve_local_failure_contrac
         entry.identity.seq, 1,
         "rejected JSON does not consume a sequence number"
     );
+    assert_eq!(result.measured, Err(local));
+    assert_eq!(result.binding.as_ref(), Some(&binding));
+    assert_eq!(identity, entry.identity);
+    assert_eq!(identity.network_epoch, Some(5));
+    assert_eq!(identity.run, 41);
     assert_eq!(
-        payload["failure"],
+        entry.measured.unwrap_err().to_json(),
         json!({"phase":"connect","kind":"transport"})
     );
+    let payload = result.to_json();
     assert_eq!(payload["latency"], -1);
     assert_eq!(payload["status"], "failed");
     assert_eq!(payload["binding"], binding.to_json());
-    assert_eq!(payload["identity"]["networkEpoch"], 5);
-    assert_eq!(payload["runId"], "41");
+    assert_eq!(payload["failure"], entry.measured.unwrap_err().to_json());
 }
 
 #[test]
@@ -7700,7 +7729,6 @@ fn typed_round_decisions_preserve_zero_failure_and_absence() {
 async fn a_foreground_epoch_change_drops_inflight_scheduled_results_before_the_ledger() {
     let bench = ScheduleBench::new(1, 1);
     let ledger = bench.ledger;
-    let mut collected = Vec::new();
     let ScheduledRound::Ran(report) = bench
         .run(
             &bench.targets(1),
@@ -7711,13 +7739,12 @@ async fn a_foreground_epoch_change_drops_inflight_scheduled_results_before_the_l
                 ledger.set_foreground_epoch(ledger.foreground_epoch() + 1);
                 Ok(17)
             },
-            &mut collected,
         )
         .await
     else {
         panic!("round admitted");
     };
-    assert!(collected.is_empty());
+    assert_eq!(ledger.len(), 0);
     assert!(report.measured.is_empty());
     assert_eq!(report.unmeasured, vec!["n0".to_owned()]);
     assert!(ledger
@@ -7740,7 +7767,11 @@ fn production_result_consumers_do_not_reparse_the_wire_projection() {
     assert!(stamp.contains("result.binding.as_ref().and_then(|binding|binding.verdict)"));
     assert!(!stamp.contains(".as_u64()"));
     let scheduled = compact_production_fn("pub(crate) async fn drive_scheduled_round<");
-    assert!(scheduled.contains("Some((result.node_id.clone(),result.measured.is_ok()))"));
+    assert!(scheduled.contains(
+        "ifletSome(MeasurementEvent::Result((result,_)))=events.stamp(event,payload){\
+         admitted.insert(result.node_id,result.measured.is_ok());"
+    ));
+    assert!(!stamp.contains(".to_json()"));
     assert!(!scheduled.contains(".as_i64()"));
 }
 

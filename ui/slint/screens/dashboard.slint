@@ -2879,7 +2879,7 @@ export component Dashboard inherits Window {
                                         width: max(0px, dns-tab.width - dns-tab.horizontal-label-padding);
                                         height: self.preferred-height;
                                         alignment: center;
-                                        spacing: 7px;
+                                        spacing: 9px;
                                         Text {
                                             text: root.routing-dns-labels[index];
                                             horizontal-alignment: center;
@@ -2891,9 +2891,9 @@ export component Dashboard inherits Window {
                                                 dns-tab.primary ? root.ink.flow-hi : root.ink.fg-dim;
                                             accessible-role: none;
                                         }
-                                        if dns-tab.show-count: Text {
-                                            text: "· " + dns-tab.page-data.rows.length;
-                                            layout-order: root.rtl ? -1 : 0;
+                                        for part in (dns-tab.show-count ? 2 : 0): Text {
+                                            text: part == 0 ? "·" : "\{dns-tab.page-data.rows.length}";
+                                            layout-order: root.rtl ? -1 - part : 1 + part;
                                             vertical-alignment: center;
                                             font-size: 12px * dns-tab.text-scale;
                                             font-weight: 560;
@@ -3731,6 +3731,7 @@ export component Dashboard inherits Window {
                                 SwitchSetting {
                                     item: item; ink: root.ink; rtl: root.rtl;
                                     compact: true;
+                                    min-height: 41px * self.text-scale;
                                     text-scale: max(1, root.viewport.text-scale);
                                     enabled: root.desktop-preferences.ready && !root.desktop-preferences.busy && !item.disabled;
                                     requested(enabled) => { root.desktop-settings-requested(item.action, enabled, ""); }
@@ -4131,7 +4132,7 @@ export component Dashboard inherits Window {
                         root.desktop-list-launcher ? @image-url("../design-system/mobile-glyphs/more.svg") :
                         @image-url("../design-system/mobile-glyphs/add.svg");
                     transform-rotation: self.collapse ? 90deg : 0deg;
-                    width: 24px;
+                    width: 18px;
                     height: self.width;
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;

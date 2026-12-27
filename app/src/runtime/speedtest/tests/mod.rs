@@ -4529,7 +4529,8 @@ async fn every_temp_core_result_is_marked_disconnected() {
                 Ok(50_u32)
             }
         },
-        &mut events.sink(|ev: &str, payload: Value| collected.push((ev.to_string(), payload))),
+        &mut events
+            .trace_sink(|ev: &str, payload: Value| collected.push((ev.to_string(), payload))),
     )
     .await;
     assert!(matches!(
@@ -4554,7 +4555,8 @@ async fn every_temp_core_result_is_marked_disconnected() {
         assert_eq!(identity["path"], json!("candidate"));
         let id = payload["serverId"].as_str().unwrap();
         assert_eq!(identity["nodeFingerprint"], json!(format!("fp-{id}")));
-        assert_eq!(payload["runId"], json!("9"));
+        assert_eq!(identity["run"], json!("9"));
+        assert_eq!(identity["run"], collected.last().unwrap().1["runId"]);
     }
     assert_eq!(
         collected
@@ -4894,7 +4896,7 @@ fn temporary_local_failure_keeps_typed_result_and_legacy_ledger_failure() {
     record_measured(
         &mut results,
         &mut progress,
-        &mut events.sink(|event, payload| collected.push((event.to_owned(), payload))),
+        &mut events.trace_sink(|event, payload| collected.push((event.to_owned(), payload))),
         "node",
         &local,
         Some(&binding),

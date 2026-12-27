@@ -15,7 +15,7 @@ export component MobileScrollEdges inherits Rectangle {
     in property <bool> blur;
     in property <color> ink;
 
-    for index in 2: Rectangle {
+    for index in 2: strip := Rectangle {
         private property <bool> at-top: index == 0;
         private property <ChromeBox> edge: self.at-top ? root.top-edge : root.bottom-edge;
         private property <length> distance: self.at-top ? root.scrolled : root.remaining;
@@ -24,19 +24,31 @@ export component MobileScrollEdges inherits Rectangle {
         width: min(root.width - self.x, self.edge.x + self.edge.w - root.absolute-position.x - self.x);
         height: min(root.height - self.y, self.edge.y + self.edge.h - root.absolute-position.y - self.y);
         visible: self.width > 0px && self.height > 0px && self.distance > 0px;
-        opacity: clamp(self.distance / max(1px, self.height), 0, 1);
-        // Rapidly taper the blur towards readable text. The continuous tint
-        // spans the last quarter too, where there is no backdrop filter.
-        for band in (root.blur ? 3 : 0): Rectangle {
-            width: parent.width;
-            height: parent.height / 4;
-            y: (parent.at-top ? band : 3 - band) * self.height;
-            backdrop-blur: band == 0 ? 8px : band == 1 ? 2px : 0.5px;
+        // A translucent parent isolates its children from the scrollport in Skia.
+        private property <float> progress: clamp(self.distance / max(1px, self.height), 0, 1);
+        // Limit Skia's translucent layers to the strip and its blur sampling
+        // area (three times the largest sigma), leaving the gradient untouched.
+        if root.blur: bounds := Rectangle {
+            private property <length> radius: 8px;
+            private property <length> inset: 3 * self.radius;
+            x: -self.inset;
+            y: -self.inset;
+            width: strip.width + 2 * self.inset;
+            height: strip.height + 2 * self.inset;
+            clip: true;
+            for band in 3: Rectangle {
+                x: bounds.inset;
+                y: bounds.inset + (strip.at-top ? band : 3 - band) * self.height;
+                width: strip.width;
+                height: strip.height / 4;
+                backdrop-blur: band == 0 ? bounds.radius : band == 1 ? 2px : 0.5px;
+                opacity: strip.progress;
+            }
         }
         Rectangle {
             background: @linear-gradient(parent.at-top ? 180deg : 0deg,
-                root.ink.with-alpha(0.35), root.ink.with-alpha(0.22) 25%,
-                root.ink.with-alpha(0.07) 50%, transparent);
+                root.ink.with-alpha(0.35 * parent.progress), root.ink.with-alpha(0.22 * parent.progress) 25%,
+                root.ink.with-alpha(0.07 * parent.progress) 50%, transparent);
         }
     }
 }
