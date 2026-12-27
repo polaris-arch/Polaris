@@ -734,7 +734,9 @@ fn paint(ui: &Dashboard, state: &State, section: Section, lang: Lang, ready: boo
             row.error = error(Action::PasswordEdit, false, "").into();
             rows.push(row);
         }
-        if snapshot.system_auth == Some(false) {
+        let enabling = matches!(state.editor, Some(Editor::Set { enable: true, .. }));
+        if snapshot.system_auth == Some(false) && (snapshot.auto_privacy == Some(true) || enabling)
+        {
             rows.push(button(
                 Action::SecuritySettings,
                 general("openLockSettings"),

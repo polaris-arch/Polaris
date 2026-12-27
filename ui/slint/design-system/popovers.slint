@@ -1,9 +1,12 @@
 import { ChromeBox } from "mobile-chrome.slint";
 
+export struct SheetEdge { bottom: length, safe-inset: length }
+
 // Coordinates refer to the usable pane of this window, not the physical display.
 // The host has already resolved hinges, safe areas and the software keyboard.
 export global Popovers {
     in-out property <ChromeBox> pane;
+    in-out property <SheetEdge> sheet-edge;
     in-out property <bool> mobile;
     in-out property <bool> covered;
     in-out property <float> scale: 1;

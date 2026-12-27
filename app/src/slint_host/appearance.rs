@@ -56,12 +56,13 @@ pub fn bind(ui: &polaris_slint_desktop_surface::Dashboard, receipt: SlintAppeara
         });
     }
     #[cfg(mobile)]
-    ui.set_mobile_activity_overview_label(
-        super::locale_catalog(receipt.language)["mobileConnections"]["seg"]["overview"]
-            .as_str()
-            .unwrap_or_default()
-            .into(),
-    );
+    {
+        let segments = &super::locale_catalog(receipt.language)["mobileConnections"]["seg"];
+        ui.set_mobile_activity_overview_label(
+            segments["overview"].as_str().unwrap_or_default().into(),
+        );
+        ui.set_mobile_activity_logs_label(segments["logs"].as_str().unwrap_or_default().into());
+    }
     ui.set_language(match receipt.language {
         Lang::ZhCN => 0,
         Lang::EnUS => 1,

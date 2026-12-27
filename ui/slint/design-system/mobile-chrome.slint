@@ -25,13 +25,13 @@ export component MobileScrollEdges inherits Rectangle {
         height: min(root.height - self.y, self.edge.y + self.edge.h - root.absolute-position.y - self.y);
         visible: self.width > 0px && self.height > 0px && self.distance > 0px;
         opacity: clamp(self.distance / max(1px, self.height), 0, 1);
-        // Skia's backdrop filter has a rectangular clip. Taper its radius
-        // towards the text, leaving the inner quarter free of blur.
+        // Rapidly taper the blur towards readable text. The continuous tint
+        // spans the last quarter too, where there is no backdrop filter.
         for band in (root.blur ? 3 : 0): Rectangle {
             width: parent.width;
             height: parent.height / 4;
             y: (parent.at-top ? band : 3 - band) * self.height;
-            backdrop-blur: band == 0 ? 8px : band == 1 ? 4px : 1px;
+            backdrop-blur: band == 0 ? 8px : band == 1 ? 2px : 0.5px;
         }
         Rectangle {
             background: @linear-gradient(parent.at-top ? 180deg : 0deg,
@@ -133,17 +133,30 @@ export component MobileChrome inherits Rectangle {
         x: box.x; y: box.y; width: box.w; height: box.h;
         visible: root.nav-mounted && box.w > 0px;
         border-radius: min(self.width, self.height) / 2;
-        backdrop-blur: root.backdrop ? 16px : 0px;
+        backdrop-blur: root.backdrop ? 12px : 0px;
         border-width: 1px;
         border-color: root.ink.rim;
-        drop-shadow-offset-y: 3px;
-        drop-shadow-blur: 8px;
-        drop-shadow-color: root.ink.shadow;
-        background: root.backdrop ? root.ink.solid-face.with-alpha(0.42) : root.ink.solid-face;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-blur: 9px;
+        drop-shadow-color: root.backdrop ? transparent : root.ink.shadow;
+        background: root.backdrop ? transparent : root.ink.solid-face;
+        // A shadow cast from a transparent rim bleeds inward over the blurred page.
+        // Scale the rounded ends to the button diameter and stretch only the straight sides.
+        if root.backdrop && box.w > 0px && box.h > 0px: Image {
+            private property <float> scale: min(parent.width, parent.height) / 52px;
+            width: parent.width / self.scale + 24px;
+            height: parent.height / self.scale + 24px;
+            transform-scale: self.scale;
+            source: @image-url("dock-lift.svg", nine-slice(38));
+            colorize: root.ink.shadow;
+            accessible-role: none;
+        }
         if root.backdrop: Rectangle {
-            border-radius: parent.border-radius;
-            background: @linear-gradient(155deg, root.ink.solid-face.with-alpha(0.68),
-                transparent 53%, root.ink.action-icon.with-alpha(0.035));
+            x: -0.5px; y: -0.5px;
+            width: parent.width + 1px; height: parent.height + 1px;
+            border-radius: parent.border-radius + 0.5px;
+            border-width: 0.5px;
+            border-color: root.ink.action-icon.with-alpha(0.14);
         }
     }
     if root.nav-mounted: nav-face := Rectangle {

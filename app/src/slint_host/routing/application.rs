@@ -7,8 +7,8 @@ use polaris_config_engine::user_config::{
 };
 use polaris_helper_proto::Platform;
 use polaris_slint_desktop_surface::{
-    ApplicationCatalog, ApplicationCatalogGroup, ApplicationCatalogRow, ApplicationPolicyGroup,
-    Dashboard, PageRow, RoutingAppBadge, RoutingSelectedCondition,
+    ApplicationCatalog, ApplicationCatalogGroup, ApplicationCatalogRow, ApplicationMatch,
+    ApplicationPolicyGroup, Dashboard, PageRow, RoutingAppBadge, RoutingSelectedCondition,
 };
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelExt, ModelRc, SharedString, VecModel};
@@ -122,6 +122,13 @@ pub(super) fn publish(
                 .flatten()
                 .any(|row| row["id"].as_str() == Some(entry.badge.id.as_str()));
         let id = policy_id(rule);
+        if rule.is_none_or(|r| r["enabled"] != false) && !matches!(id.as_str(), "direct" | "block")
+        {
+            entry.proxy_label = locale_catalog(lang)["appPolicy"]["action"]["proxy"]
+                .as_str()
+                .unwrap_or_default()
+                .into();
+        }
         counts[summary_bucket(rule, &id)] += 1;
         entry.badge.policy_group = group_by_policy
             .get(id.as_str())
@@ -209,6 +216,7 @@ pub(super) fn publish(
             .into(),
         view_label: t("viewAria").into(),
         policy_label: t("policy").into(),
+        target_label: t("target").into(),
         policy_groups: model(policy_groups),
         summary: summary.join(" · ").into(),
         summary_parts: model(summary.into_iter().map(SharedString::from).collect()),
@@ -256,7 +264,35 @@ fn project(
     if !identity_note.is_empty() {
         detail.push(identity_note);
     }
-    let identity_text = identities.join(" · ");
+    let (conditions, process_preview, identity_text) =
+        if matches!(platform, Platform::Android | Platform::Ios) {
+            (
+                ModelRc::default(),
+                SharedString::default(),
+                identities.join(" · "),
+            )
+        } else {
+            let preview = identities[..identities.len().min(2)].join(", ");
+            let matches = [
+                ("geosite", preset.geosite_tags.as_slice()),
+                ("geoip", preset.geoip_tags.as_slice()),
+                ("process", identities),
+            ]
+            .into_iter()
+            .flat_map(|(kind, values)| {
+                values.iter().map(move |value| ApplicationMatch {
+                    kind: kind.into(),
+                    value: value.as_str().into(),
+                })
+            })
+            .collect::<Vec<_>>();
+            let accessible = matches
+                .iter()
+                .map(|item| format!("{} {}", item.kind, item.value))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            (model(matches), preview.into(), accessible)
+        };
     if !identity_text.is_empty() {
         detail.push(&identity_text);
     }
@@ -325,6 +361,9 @@ fn project(
             matches[..matches.len().min(2)].join(" · ").into()
         },
         extra_matches: matches.len().saturating_sub(2) as i32,
+        conditions,
+        process_preview,
+        proxy_label: SharedString::default(),
         search: search.into(),
     }
 }

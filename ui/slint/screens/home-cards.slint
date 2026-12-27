@@ -647,7 +647,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             exit-caption := ExitCaption {
                 home: root.home;
                 labels: root.labels;
-                color: root.ink.fg;
+                color: self.kind == 2 ? SharedDesign.destructive(root.ink).fg : root.ink.fg;
                 horizontal-stretch: root.desktop-card ? 1 : 0;
                 min-width: 0px;
                 max-width: parent.width;
@@ -854,6 +854,7 @@ component HomePickerRow inherits Action {
         (root.data.current-label == "" ? "" : " · " + root.data.current-label) +
         (root.data.saved-label == "" ? "" : " · " + root.data.saved-label);
     accessible-description: root.data.invalid-reason;
+    focus-on-pointer: !root.mobile || !root.explains-block;
     accessible-checkable: !root.group && !(root.mobile && root.explains-block);
     accessible-checked: root.show-check;
     accessible-expandable: root.group;
@@ -1071,6 +1072,7 @@ export component HomeExitPicker inherits SurfaceCard {
     in property <bool> rtl;
     in property <bool> mobile;
     in property <length> available-height: 430px;
+    in property <length> bottom-inset;
     in property <string> close-label;
     callback dismiss();
     callback manage-nodes();
@@ -1092,11 +1094,13 @@ export component HomeExitPicker inherits SurfaceCard {
         max(root.mobile ? 40px : 32px, 25px * root.text-scale) + root.gap : 0px;
     private property <length> footer-height: root.mobile ? 0px : max(32px, 23px * root.text-scale) + root.gap;
     private property <length> row-height: max(root.mobile ? 44px : 32px, 19px * root.text-scale + 10px);
-    private property <length> fixed-height: 2 * root.inset + root.header-height + root.toolbar-height + root.footer-height;
+    private property <length> fixed-height: 2 * root.inset + root.bottom-inset +
+        root.header-height + root.toolbar-height + root.footer-height;
     private property <int> reveal-index: root.nodes.picker-reveal - 1;
     private property <bool> initial-focus-pending: root.mobile;
     private property <string> block-reason: root.nodes.block-reason;
     private property <string> block-caption;
+    private property <length> usable-height: max(0px, root.height - root.bottom-inset);
     changed block-reason => { if root.block-reason == "" { block-explanation.close(); } }
 
     function reveal-current() {
@@ -1115,6 +1119,7 @@ export component HomeExitPicker inherits SurfaceCard {
 
     VerticalLayout {
         padding: root.inset;
+        padding-bottom: root.inset + root.bottom-inset;
 
         if root.mobile: Rectangle {
             height: root.header-height;
@@ -1272,7 +1277,6 @@ export component HomeExitPicker inherits SurfaceCard {
                 activated => {
                     if self.explains-block {
                         if root.mobile {
-                            self.focus();
                             root.block-caption = node.name;
                             block-explanation.show();
                         }
@@ -1327,9 +1331,9 @@ export component HomeExitPicker inherits SurfaceCard {
 
     block-explanation := PopupWindow {
         width: max(0px, min(root.width - 2 * root.inset, 320px));
-        height: min(root.height, reason-panel.preferred-height);
+        height: min(root.usable-height, reason-panel.preferred-height);
         x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
+        y: (root.usable-height - self.height) / 2;
         close-policy: close-on-click-outside;
 
         SurfaceCard {
@@ -1389,7 +1393,8 @@ export component TrafficRates inherits HorizontalLayout {
     in property <bool> rtl;
     in property <length> size: 14px;
     in property <bool> named;
-    spacing: root.named ? SharedDesign.sp-2 : SharedDesign.sp-4;
+    in property <bool> status-bar;
+    spacing: root.status-bar ? 6px : root.named ? SharedDesign.sp-2 : SharedDesign.sp-4;
     alignment: root.rtl ? end : start;
     for index in 2: Text {
         private property <bool> down: (index == 0) != (root.named && root.rtl);
@@ -1401,8 +1406,8 @@ export component TrafficRates inherits HorizontalLayout {
         horizontal-alignment: root.named && root.rtl ? right : left;
         wrap: root.named ? word-wrap : no-wrap;
         font-family: root.named ? "" : SharedDesign.display-font;
-        font-weight: 500;
-        color: self.down ? root.ink.dn : root.ink.up;
+        font-weight: root.status-bar ? 600 : 500;
+        color: root.status-bar && self.value == "—" ? root.ink.fg-dim : self.down ? root.ink.dn : root.ink.up;
         font-size: root.size;
         accessible-role: text;
         accessible-label: self.direction + " " + self.value;
@@ -1428,7 +1433,9 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
         y: 0px;
         width: parent.width;
         height: parent.height;
-        padding: root.is-mobile ? SharedDesign.sp-4 : SharedDesign.sp-3;
+        padding: root.is-mobile ? SharedDesign.sp-3 + root.border-width : SharedDesign.sp-3;
+        padding-left: root.is-mobile ? SharedDesign.sp-4 : self.padding;
+        padding-right: self.padding-left;
         spacing: SharedDesign.sp-2;
         if !root.is-mobile: HorizontalLayout {
             alignment: root.rtl ? end : start;
@@ -1904,7 +1911,7 @@ export component HomeDataCard inherits SurfaceCard {
             horizontal-alignment: root.rtl ? right : left;
             wrap: word-wrap;
         }
-        if root.data.status == PageStatus.ready && (!root.mobile-hosts || root.data.rows.length > 0): VerticalLayout {
+        if root.data.status == PageStatus.ready && (root.home-card-style != mobile || root.data.rows.length > 0): VerticalLayout {
             for row[index] in root.data.rows: VerticalLayout {
                 if root.preview-rows <= 0 || index < root.preview-rows: Rectangle {
                     height: max(details-row.preferred-height + SharedDesign.sp-2,
@@ -2090,6 +2097,7 @@ component HomeBreakdown inherits FocusScope {
 }
 
 export component MobileHomeLane inherits Rectangle {
+    in property <length> viewport-width: root.width;
     in property <length> left-gutter;
     in property <length> right-gutter;
     in property <length> top-underlay;
@@ -2300,7 +2308,10 @@ export component MobileHomeLane inherits Rectangle {
                     text-scale: root.text-scale;
                     upload-total: root.details.mobile-upload-total;
                     download-total: root.details.mobile-download-total;
-                    height: max(224px, 164px + 60px * root.text-scale);
+                    // Keep the plot at 24vw (5.5–6.5 rem) even in a two-lane
+                    // window. Its footprint stays the same before the first sample.
+                    height: 70px + 60px * root.text-scale +
+                        clamp(root.viewport-width * 0.24, 88px * root.text-scale, 104px * root.text-scale);
                 }
                 if card == HomeCard.unlock-detection: MobileHomeNetworkCheck {
                     blur-sheet: root.blur-edges;

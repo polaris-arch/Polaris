@@ -330,12 +330,18 @@ struct PolarisLogger {
     core_file: Mutex<Option<RotatingFile>>,
 }
 
+fn sink_admits(target: &str, level: Level, max: LevelFilter) -> bool {
+    // zbus traces D-Bus authentication arguments at INFO. Keep handshake
+    // failures, but never format the exchange for stderr, files or the UI.
+    level <= max && (level <= Level::Warn || target != "zbus::connection::handshake::common")
+}
+
 impl log::Log for PolarisLogger {
     /// 判级取**全局** [`log::max_level`] 而非自身快照字段：级别要能随 `config.logLevel` 在运行期改
     /// （[`set_level`]），持一份构造期的副本会让 `set_max_level` 只改宏侧的前置门、改不动这里，
     /// 出现「宏放行了但 sink 自己按旧级别丢弃」的半生效。单一真值源 = `log::max_level()`。
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        metadata.level() <= log::max_level()
+        sink_admits(metadata.target(), metadata.level(), log::max_level())
     }
 
     fn log(&self, record: &Record<'_>) {

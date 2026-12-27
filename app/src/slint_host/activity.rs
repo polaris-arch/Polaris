@@ -1367,7 +1367,13 @@ impl ActivityView {
                 );
                 let mut paging = ui.get_activity_paging();
                 paging.can_pause = !ended && (status.running || observed);
-                if rows.total == 0 && (ended || status.running || observed || self.paused) {
+                if rows.total == 0
+                    && (ui.get_viewport().mobile
+                        || ended
+                        || status.running
+                        || observed
+                        || self.paused)
+                {
                     let searching = !self.query.trim().is_empty();
                     let hint = if searching {
                         "emptySearchHint"
@@ -1750,16 +1756,7 @@ impl ActivityView {
                 .map(|row| PageRow {
                     id: row.id.to_string().into(),
                     title: row.message.as_str().into(),
-                    #[cfg(desktop)]
-                    detail: log_display::desktop_time(&row.timestamp).into(),
-                    #[cfg(not(desktop))]
-                    detail: row
-                        .timestamp
-                        .strip_suffix('Z')
-                        .and_then(|stamp| stamp.split_once('T'))
-                        .and_then(|(_, time)| time.get(..8))
-                        .map_or_else(|| row.timestamp.clone(), |time| format!("{time}Z"))
-                        .into(),
+                    detail: log_display::local_time(&row.timestamp).into(),
                     value: row.level.to_uppercase().into(),
                     ..Default::default()
                 }),

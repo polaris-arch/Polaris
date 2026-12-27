@@ -317,7 +317,7 @@ export component MobileActivityTabs inherits SurfaceCard {
         width: max(0px, parent.width - 2 * self.x);
         tab-count: 4;
         rtl: root.rtl;
-        content-width: max(self.width, segments.preferred-width);
+        content-width: max(self.width, segments.min-width);
         accessible-role: tab-list;
         accessible-label: root.connections-label;
         segments := HorizontalLayout {
@@ -339,6 +339,9 @@ export component MobileActivityTabs inherits SurfaceCard {
                 compact-tab-marker: true;
                 text-scale: root.text-scale;
                 horizontal-label-padding: 10px;
+                // Spend the label padding before scrolling the whole strip.
+                min-width: max(44px, self.label-preferred-width - SharedDesign.sp-2);
+                preferred-width: max(44px, self.label-preferred-width);
                 viewport-width: tabs.width;
                 keyboard-focus-changed(focused) => { tabs.track-focus(index, focused); }
                 reveal(left, span, focused) => { tabs.reveal(left, span, focused); }

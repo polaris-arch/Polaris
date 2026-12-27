@@ -10,6 +10,7 @@ export component Action inherits Rectangle {
     in property <bool> primary: false;
     in property <bool> filled;
     in property <bool> as-tab;
+    in property <bool> focus-on-pointer: !root.as-tab;
     in property <bool> compact-tab-marker;
     in property <bool> custom-caption;
     in property <bool> enabled: true;
@@ -71,9 +72,10 @@ export component Action inherits Rectangle {
     pointer := TouchArea {
         enabled: root.enabled;
         mouse-cursor: MouseCursor.pointer;
-        clicked => { if !root.as-tab { focus.focus(); } root.activated(); }
+        clicked => { if root.focus-on-pointer { focus.focus(); } root.activated(); }
     }
     out property <bool> has-keyboard-focus: focus.has-focus;
+    out property <bool> pointer-over: pointer.has-hover;
     forward-focus: focus;
     focus := FocusScope {
         x: 0px;
@@ -220,6 +222,56 @@ export component PageTab inherits Action {
     changed width => { self.follow-tab(); }
 }
 
+// Keep the label and its count together in the spoken name, but size them
+// separately in the mobile strip. Desktop tabs retain their original caption.
+export component CountedPageTab inherits PageTab {
+    in property <bool> mobile;
+    in property <bool> rtl;
+    in property <string> tab-title;
+    in property <string> tab-count;
+    in property <string> detail;
+    in property <length> trailing-inset: 10px;
+    in property <length> caption-limit: content.preferred-width;
+    compact-tab-marker: root.mobile;
+    custom-caption: root.mobile;
+    min-width: root.mobile ? max(44px, min(root.caption-limit, content.preferred-width)) : root.label-preferred-width;
+    preferred-width: root.min-width;
+    accessible-description: root.detail;
+    if !root.mobile && root.detail != "": Tooltip {
+        Text { text: root.detail; max-width: 320px; wrap: word-wrap; }
+    }
+    content := FlexboxLayout {
+        visible: root.mobile;
+        x: 0px; width: root.width;
+        flex-direction: root.rtl ? row-reverse : row;
+        flex-wrap: no-wrap;
+        cross-axis-alignment: center;
+        spacing: SharedDesign.sp-2;
+        padding-left: root.rtl ? root.trailing-inset : 10px;
+        padding-right: root.rtl ? 10px : root.trailing-inset;
+        property <color> color: !root.enabled ? root.ink.fg-faint :
+            root.primary ? root.ink.flow-hi : root.ink.fg-dim;
+        Text {
+            text: root.tab-title;
+            min-width: 0px;
+            overflow: elide;
+            font-size: 13px * root.text-scale;
+            font-weight: 580;
+            color: content.color;
+            accessible-role: none;
+        }
+        if root.tab-count != "": Text {
+            text: root.tab-count;
+            min-width: self.preferred-width;
+            font-size: 11px * root.text-scale;
+            font-weight: 500;
+            color: content.color;
+            accessible-role: none;
+        }
+        @children
+    }
+}
+
 export component ViewSwitch inherits HorizontalLayout {
     in property <string> label;
     in property <string> cards-label;
@@ -274,6 +326,7 @@ export struct NodeScope {
     label: string,
     count: string,
     failure: string,
+    failure-detail: string,
 }
 
 export struct LogTextHighlight {
@@ -332,8 +385,9 @@ export component PageBadge inherits Rectangle {
     in property <Palette> ink;
     in property <float> text-scale: 1;
     in property <image> image-override;
+    in property <bool> desktop-policy-card;
     private property <image> icon: root.image-override.width > 0 ? root.image-override : root.app-icon(root.badge.id);
-    private property <bool> light-ink: root.ink.bg == SharedDesign.dark.bg &&
+    private property <bool> light-ink: !root.desktop-policy-card && root.ink.bg == SharedDesign.dark.bg &&
         (root.badge.id == "github" || root.badge.id == "grok" || root.badge.id == "twitter" || root.badge.id == "x");
 
     pure function app-icon(id: string) -> image {
@@ -358,18 +412,21 @@ export component PageBadge inherits Rectangle {
     width: 28px * root.text-scale;
     height: self.width;
     border-radius: SharedDesign.r-sm;
-    background: root.ink.surface-2;
+    border-width: root.desktop-policy-card ? 1px : 0px;
+    border-color: root.ink.line;
+    background: root.desktop-policy-card && root.icon.width > 0 ? white : root.ink.surface-2;
     if root.icon.width > 0: Image {
         source: root.icon;
-        width: root.width - 4px;
-        height: root.height - 4px;
+        width: root.width - (root.desktop-policy-card ? 6px : 4px);
+        height: root.height - (root.desktop-policy-card ? 6px : 4px);
         image-fit: contain;
         colorize: root.light-ink ? root.ink.fg : transparent;
     }
     if root.icon.width == 0: Text {
         text: root.badge.symbol;
-        color: root.ink.fg;
-        font-size: 14px * root.text-scale;
+        color: root.desktop-policy-card ? root.ink.fg-dim : root.ink.fg;
+        font-size: (root.desktop-policy-card ? 15px : 14px) * root.text-scale;
+        font-weight: root.desktop-policy-card ? 700 : 400;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -666,6 +723,7 @@ component RuleReorderGrip inherits Rectangle {
 // allowing a recognized row drag to take over the current touch gesture.
 component ListView inherits Rectangle {
     in property <bool> panning-enabled;
+    in property <bool> reserve-scrollbar;
     in property <bool> has-focus;
     out property <length> visible-width: viewport.width;
     out property <length> visible-height: viewport.height;
@@ -678,7 +736,7 @@ component ListView inherits Rectangle {
         // The widget style may reserve space inside the standard ScrollView.
         x: 0px;
         y: 0px;
-        width: root.width - scrollbar.width + scrollbar.visible-width;
+        width: root.width - scrollbar.width + (root.reserve-scrollbar ? 0px : scrollbar.visible-width);
         height: scrollbar.visible-height;
         interactive: root.panning-enabled;
         mouse-drag-pan-enabled: false;
@@ -779,75 +837,7 @@ component RoutingRuleActionPill inherits Rectangle {
     }
 }
 
-component LogColumns inherits Rectangle {
-    in property <PageRow> entry;
-    in property <LogTextHighlight> highlight;
-    in property <Palette> ink;
-    in property <color> severity-color;
-    in property <bool> rtl;
-    in property <string> font-family;
-    in property <float> text-scale;
-    private property <length> type-size: 11px * root.text-scale;
-    private property <length> text-top: 3px;
-
-    private property <length> message-x: root.rtl ? 0px : timestamp.width + severity.width + 12px;
-    private property <length> message-width: max(0px, root.width - timestamp.width - severity.width - 12px);
-
-    height: 6px + max(timestamp.preferred-height, severity.preferred-height,
-        root.highlight.active ? marked.preferred-height : plain.preferred-height);
-    timestamp := Text {
-        x: root.rtl ? root.width - self.width : 0px;
-        y: root.text-top;
-        width: self.preferred-width;
-        height: self.preferred-height;
-        text: "[\{root.entry.detail}]";
-        font-family: root.font-family;
-        font-size: root.type-size;
-        color: root.ink.fg-faint;
-    }
-    severity := Text {
-        x: root.rtl ? root.width - timestamp.width - self.width - 6px : timestamp.width + 6px;
-        y: root.text-top;
-        width: self.preferred-width;
-        height: self.preferred-height;
-        text: "\{root.entry.value}:";
-        font-family: root.font-family;
-        font-size: root.type-size;
-        font-weight: 600;
-        color: root.severity-color;
-    }
-    marked := StyledText {
-        visible: root.highlight.active;
-        x: root.message-x;
-        y: root.text-top;
-        width: root.message-width;
-        height: self.preferred-height;
-        text: root.highlight.text;
-        default-color: root.ink.fg;
-        default-font-family: root.font-family;
-        default-font-size: root.type-size;
-        horizontal-alignment: root.rtl ? right : left;
-        accessible-role: text;
-        accessible-label: root.entry.title;
-    }
-    plain := Text {
-        visible: !root.highlight.active;
-        x: root.message-x;
-        y: root.text-top;
-        width: root.message-width;
-        height: self.preferred-height;
-        text: root.entry.title;
-        color: root.ink.fg;
-        font-family: root.font-family;
-        font-size: root.type-size;
-        horizontal-alignment: root.rtl ? right : left;
-        wrap: word-wrap;
-        accessible-role: text;
-        accessible-label: self.text;
-    }
-}
-
-component LogResultLine inherits VerticalLayout {
+component LogResultLine inherits Rectangle {
     in property <PageRow> entry;
     in property <LogTextHighlight> highlight;
     in property <Palette> ink;
@@ -858,40 +848,40 @@ component LogResultLine inherits VerticalLayout {
     private property <color> severity: root.entry.value == "ERROR" || root.entry.value == "FATAL" ?
         (root.ink.bg == SharedDesign.dark.bg ? #fdb0b0 : #940f29) :
         root.entry.value == "WARN" ? root.ink.warn :
-        root.entry.value == "DEBUG" ? root.ink.fg-faint : root.ink.fg-dim;
+        root.entry.value == "DEBUG" || root.entry.value == "TRACE" ? root.ink.fg-faint : root.ink.fg-dim;
 
-    // Keep the prefix in the same paragraph so continuations use the full card
-    // width. Only the template carries markup, never the log message itself.
-    if !root.mobile: Rectangle {
-        height: max(21px * root.text-scale, line.preferred-height + 6px);
-        line := StyledText {
-            private property <styled-text> message: root.highlight.active ? root.highlight.text : @markdown("\{root.entry.title}");
-            y: 1px;
-            width: parent.width;
-            height: self.preferred-height;
-            text: @markdown("<font color='\{root.ink.fg-faint}'>[\{root.entry.detail}]</font> "
+    in property <bool> divider;
+    // A single paragraph lets continuations use the full card width. The
+    // message remains a styled value, never markdown from a log producer.
+    height: root.mobile ? max(16.5px * root.text-scale, line.preferred-height) + 8px + (root.divider ? 1px : 0px)
+        : max(21px * root.text-scale, line.preferred-height + 6px);
+    line := StyledText {
+        private property <styled-text> message: root.highlight.active ? root.highlight.text : @markdown("\{root.entry.title}");
+        y: root.mobile ? 4px : 1px;
+        width: parent.width;
+        height: self.preferred-height;
+        text: root.mobile ?
+            @markdown("<font color='\{root.ink.fg-faint}'>\{root.entry.detail}</font> "
+                "<font color='\{root.severity}'>**\{root.entry.value}**</font> \{self.message}") :
+            @markdown("<font color='\{root.ink.fg-faint}'>[\{root.entry.detail}]</font> "
                 "<font color='\{root.severity}'>**\{root.entry.value}:**</font> \{self.message}");
-            default-color: root.ink.fg;
-            default-font-family: root.font-family;
-            default-font-size: 12px * root.text-scale;
-            horizontal-alignment: root.rtl ? right : left;
-            accessible-role: text;
-            accessible-label: root.entry.title;
-            accessible-description: "[\{root.entry.detail}] \{root.entry.value}";
-        }
+        default-color: root.ink.fg;
+        default-font-family: root.font-family;
+        default-font-size: (root.mobile ? 11px : 12px) * root.text-scale;
+        horizontal-alignment: root.rtl ? right : left;
+        accessible-role: text;
+        accessible-label: root.mobile ? "\{root.entry.detail} \{root.entry.value} \{root.entry.title}" : root.entry.title;
+        accessible-description: root.mobile ? "" : "\{root.entry.detail} \{root.entry.value}";
     }
-    if root.mobile: LogColumns {
-        entry: root.entry;
-        highlight: root.highlight;
-        ink: root.ink;
-        severity-color: root.severity;
-        rtl: root.rtl;
-        font-family: root.font-family;
-        text-scale: root.text-scale;
+    if root.divider: Rectangle {
+        y: parent.height - self.height;
+        height: 1px;
+        background: root.ink.hair.with-alpha(0.42);
     }
 }
 
 export component ActivityEmptyContent inherits VerticalLayout {
+    in property <bool> mobile-connections;
     in property <string> label;
     in property <string> hint;
     in property <bool> search;
@@ -917,9 +907,9 @@ export component ActivityEmptyContent inherits VerticalLayout {
     }
     Text {
         text: root.label;
-        color: root.ink.fg;
-        font-size: 13px * root.text-scale;
-        font-weight: 600;
+        color: root.mobile-connections ? root.ink.fg-dim : root.ink.fg;
+        font-size: (root.mobile-connections ? 14px : 13px) * root.text-scale;
+        font-weight: root.mobile-connections ? 400 : 600;
         horizontal-alignment: center;
         wrap: word-wrap;
         accessible-role: text;
@@ -929,6 +919,7 @@ export component ActivityEmptyContent inherits VerticalLayout {
         text: root.hint;
         color: root.ink.fg-faint;
         font-size: 11.5px * root.text-scale;
+        line-height-factor: root.mobile-connections ? 1.2 : 1;
         horizontal-alignment: center;
         wrap: word-wrap;
         accessible-role: text;
@@ -1041,8 +1032,9 @@ export component PageRows inherits Rectangle {
         padding: root.measure-log-viewport ? root.log-padding : root.desktop-rules ? 13px : root.routing-list ? SharedDesign.sp-3 : 0px;
         padding-top: root.desktop-rules ? 10px : root.mobile-traffic ? 9px : self.padding;
         padding-bottom: root.desktop-rules || root.mobile-traffic ? 1px : self.padding;
-        padding-left: root.measure-log-viewport && !root.mobile-list ? SharedDesign.sp-4 : self.padding;
-        padding-right: self.padding-left;
+        padding-left: root.measure-log-viewport ? (root.mobile-list ? 10px : SharedDesign.sp-4) : self.padding;
+        // The mobile overlay scrollbar sits in the log's trailing gutter.
+        padding-right: root.measure-log-viewport && root.mobile-list && root.data.rows.length > 0 ? 0px : self.padding-left;
         spacing: root.desktop-rules ? 11px : root.mobile-traffic ? 6px : SharedDesign.sp-2;
         @children
         if !root.measure-log-viewport && root.data.summary != "": Text {
@@ -1087,8 +1079,11 @@ export component PageRows inherits Rectangle {
             ink: root.ink;
             home-card-style: mobile;
             drop-shadow-color: transparent;
-            min-height: max(root.activity-empty-height, empty-content.preferred-height);
+            // The mobile minimum covers the content, excluding padding and the rim.
+            min-height: max(root.activity-empty-height + empty-content.padding-top +
+                empty-content.padding-bottom + 2 * self.border-width, empty-content.preferred-height);
             empty-content := ActivityEmptyContent {
+                mobile-connections: true;
                 label: root.data.empty;
                 hint: root.activity-empty-hint;
                 search: root.activity-empty-search;
@@ -1172,6 +1167,7 @@ export component PageRows inherits Rectangle {
                 }
             }
             scrollable := ListView {
+                reserve-scrollbar: root.measure-log-viewport && root.mobile-list;
                 property <int> scroll-reset: root.scroll-reset;
                 changed scroll-reset => { self.scroll-by-key(0px); }
                 width: parent.width;
@@ -1275,6 +1271,7 @@ export component PageRows inherits Rectangle {
                         width: parent.width;
                         if root.measure-log-viewport: LogResultLine {
                             entry: row;
+                            divider: root.mobile-list && index + 1 < root.data.rows.length;
                             highlight: row-container.log-text;
                             ink: root.ink;
                             rtl: root.rtl;
@@ -1845,9 +1842,11 @@ export component ApplicationMobileNavigation inherits Rectangle {
             { destination: MobileDestination.connections, label: root.labels.connections, target: root.bar.targets[3], selected: root.current == 3 },
             { destination: MobileDestination.settings, label: root.labels.settings, target: root.bar.targets[4], selected: root.current == 4 },
         ];
-        ink: { solid-face: root.ink.material-card, rim: root.ink.desktop-card-edge, icon: root.ink.fg-faint,
+        ink: { solid-face: root.ink.material-card, rim: root.ink.bg == SharedDesign.dark.bg ?
+                #ffffff1a : #ffffff85, icon: root.ink.fg-faint,
             active-icon: root.ink.flow-hi, marker: root.ink.fg.with-alpha(0.09), action-icon: root.ink.fg,
-            shadow: root.ink.bg == SharedDesign.dark.bg ? transparent : #141e2826 };
+            shadow: root.ink.bg == SharedDesign.dark.bg ? (root.navigation.backdrop ? #000 : #0006) :
+                root.navigation.backdrop ? #141e2866 : #141e2826 };
         select(destination) => {
             root.navigate(destination == MobileDestination.home ? ApplicationPage.home :
                 destination == MobileDestination.nodes ? ApplicationPage.nodes :
@@ -1893,7 +1892,7 @@ export component MobileActionPanel inherits FocusScope {
     private property <ChromeBox> anchor: root.navigation.launcher;
     private property <bool> side: root.anchor.y < root.navigation.compact.dock.y;
     private property <bool> on-left: root.anchor.x + root.anchor.w / 2 < root.area.x + root.area.w / 2;
-    private property <length> gap: SharedDesign.sp-2;
+    in property <length> gap: SharedDesign.sp-2;
     TouchArea { clicked => { root.dismiss(); } }
     // While the panel owns accessibility, expose the launcher at its real hit box.
     // Native sheets already provide their own close button in the header.
@@ -1910,12 +1909,11 @@ export component MobileActionPanel inherits FocusScope {
         accessible-label: root.label;
         ink: root.ink;
         opacity: root.native-sheet ? 1 : root.opening;
-        backdrop-blur: root.navigation.backdrop && !root.native-sheet ? 12px : 0px;
-        background: root.navigation.backdrop ? root.ink.panel.with-alpha(0.86) : root.ink.panel;
+        background: root.ink.panel;
         border-color: root.ink.panel-edge;
-        drop-shadow-offset-y: 3px;
-        drop-shadow-blur: 12px;
-        drop-shadow-color: #02040833;
+        drop-shadow-offset-y: Popovers.mobile ? 1px : 3px;
+        drop-shadow-blur: Popovers.mobile ? 3px : 12px;
+        drop-shadow-color: Popovers.mobile ? root.ink.desktop-card-shadow : #02040833;
         width: max(0px, min(root.panel-width, root.area.w - (root.side ? root.anchor.w + root.gap : 0px) - 2 * root.gap));
         height: max(0px, min(body.preferred-height, (root.side ? root.area.h :
             root.anchor.y - root.area.y) - 2 * root.gap));
@@ -1942,7 +1940,7 @@ export component MobileActionPanel inherits FocusScope {
             body := VerticalLayout {
                 width: parent.width;
                 height: self.preferred-height;
-                padding: root.native-sheet ? 0px : 6px;
+                padding: root.native-sheet ? 0px : Popovers.mobile ? 7px : 6px;
                 spacing: root.native-sheet ? 0px : 6px;
                 @children
             }

@@ -1,6 +1,6 @@
-import { CheckBox, ComboBox, FormField, SearchField } from "../design-system/controls.slint";
+import { CheckBox, ComboBox, FormField } from "../design-system/controls.slint";
 import { ListView, ScrollView, TextEdit } from "std-widgets.slint";
-import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, ViewSwitch, PageBadge, PageRow, PageTab, PageTabs, RoutingAppBadge, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
+import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, PageBadge, PageRow, PageTab, PageTabs, RoutingAppBadge, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
 import { DesktopSettingHelp } from "desktop-settings.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
 import { FormLabel, RoutingChoices, RoutingDiscardConfirmation } from "routing-editor.slint";
@@ -11,11 +11,16 @@ import { Popovers } from "../design-system/popovers.slint";
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
 import { HomeCardStyle, Notice, SurfaceCard } from "../design-system/surface-card.slint";
 
+export struct ApplicationMatch { kind: string, value: string }
+
 export struct ApplicationCatalogRow {
     row: PageRow,
     badge: RoutingAppBadge,
     match-summary: string,
     extra-matches: int,
+    conditions: [ApplicationMatch],
+    process-preview: string,
+    proxy-label: string,
     search: string,
 }
 
@@ -52,44 +57,15 @@ export struct ApplicationCatalog {
     list-label: string,
     view-label: string,
     policy-label: string,
+    target-label: string,
     policy-groups: [ApplicationPolicyGroup],
     summary: string,
     summary-parts: [string],
 }
 
-export component ApplicationFilters inherits HorizontalLayout {
-    in property <Palette> ink;
-    in property <ApplicationCatalog> model;
-    in-out property <string> query;
-    in property <int> category;
-    in property <float> text-scale: 1;
-    in property <bool> rtl;
-    callback category-selected(int);
-
-    spacing: SharedDesign.sp-2;
-    if root.rtl: ComboBox {
-        ink: root.ink; rtl: root.rtl;
-        model: root.model.categories.labels;
-        current-index: root.category;
-        accessible-label: root.model.category-label;
-        selected => { root.category-selected(self.current-index); }
-    }
-    SearchField {
-        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-        text <=> root.query;
-        accessible-label: root.model.search-label;
-        placeholder-text: root.model.search-placeholder;
-    }
-    if !root.rtl: ComboBox {
-        ink: root.ink; rtl: root.rtl;
-        model: root.model.categories.labels;
-        current-index: root.category;
-        accessible-label: root.model.category-label;
-        selected => { root.category-selected(self.current-index); }
-    }
-}
-
 component ApplicationPolicyPicker inherits Action {
+    in property <bool> desktop-card;
+    in property <color> block-ink;
     in property <[ApplicationPolicyGroup]> groups;
     in property <string> selected-id;
     in property <string> selected-group;
@@ -97,9 +73,12 @@ component ApplicationPolicyPicker inherits Action {
     in property <bool> rtl;
     in property <length> available-width;
     private property <color> policy-ink: root.selected-id == "direct" ? root.ink.ok :
-        root.selected-id == "block" ? SharedDesign.destructive(root.ink).fg : root.ink.flow;
+        root.selected-id == "block" ? root.block-ink : root.ink.flow;
+    private property <color> label-ink: root.desktop-card && root.selected-id != "direct" && root.selected-id != "block" ?
+        root.ink.flow-hi : root.policy-ink;
     callback chosen(string);
     custom-caption: true;
+    border-radius: root.desktop-card ? 7px : SharedDesign.r-sm;
     border-width: root.has-keyboard-focus ? 1px : 0px;
 
     Rectangle {
@@ -110,23 +89,26 @@ component ApplicationPolicyPicker inherits Action {
     Text {
         x: 18px; width: max(0px, parent.width - 36px);
         text: root.label;
-        color: root.policy-ink;
-        font-size: 12px * root.text-scale;
-        font-weight: 620;
+        color: root.label-ink;
+        font-size: (root.desktop-card ? 11px : 12px) * root.text-scale;
+        font-weight: root.desktop-card ? 600 : 620;
         horizontal-alignment: root.rtl ? right : left;
         overflow: elide;
         accessible-role: none;
+        if !Popovers.mobile && self.preferred-width > self.width: Tooltip { Text { text: root.label; } }
     }
     Image {
         x: root.rtl ? 8px : parent.width - self.width - 8px;
         source: root.rtl ? @image-url("../design-system/mobile-glyphs/back.svg") :
             @image-url("../design-system/mobile-glyphs/back-rtl.svg");
-        width: 10px; height: self.width; colorize: root.policy-ink;
+        width: root.desktop-card ? 12px : 10px; height: self.width; colorize: root.label-ink;
         transform-rotation: root.rtl ? -90deg : 90deg;
     }
     private property <string> opened-revision;
     accessible-expanded: policies.is-open;
-    background: root.policy-ink.with-alpha(root.has-keyboard-focus || policies.is-open ? 0.19 : 0.11);
+    // Use the upper 8-bit step for the desktop 15% fill, as in the composited reference.
+    background: root.policy-ink.with-alpha(root.has-keyboard-focus || policies.is-open ? 0.19 :
+        root.desktop-card ? 39 / 255 : 0.11);
     activated => {
         if policies.is-open { root.dismiss(); return; }
         root.opened-revision = root.revision;
@@ -230,11 +212,171 @@ component ApplicationPolicyPicker inherits Action {
     }
 }
 
+// The same read-only content is available on hover and in a scrollable popover.
+component ApplicationDetails inherits VerticalLayout {
+    in property <ApplicationCatalogRow> item;
+    in property <string> target-label;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    spacing: 6px;
+    Text {
+        text: root.item.row.title;
+        font-size: 12px * root.text-scale;
+        font-weight: 600;
+        color: root.ink.fg;
+        horizontal-alignment: root.rtl ? right : left;
+        wrap: word-wrap;
+    }
+    if root.item.conditions.length > 0: FlexboxLayout {
+        flex-direction: root.rtl ? row-reverse : row;
+        spacing: 4px;
+        for condition in root.item.conditions: Rectangle {
+            width: min(root.width, kind.preferred-width + tag.preferred-width + 16px);
+            height: max(kind.preferred-height, tag.preferred-height) + 4px;
+            background: root.ink.surface-2;
+            border-radius: 5px;
+            kind := Text {
+                x: root.rtl ? parent.width - self.width - 6px : 6px;
+                text: condition.kind;
+                color: root.ink.flow-hi;
+                font-family: "monospace";
+                font-size: 10.5px * root.text-scale;
+                font-weight: 640;
+            }
+            tag := Text {
+                x: root.rtl ? 6px : kind.width + 10px;
+                width: max(0px, parent.width - kind.width - 16px);
+                text: condition.value;
+                color: root.ink.fg-dim;
+                font-family: "monospace";
+                font-size: 10.5px * root.text-scale;
+                wrap: char-wrap;
+                horizontal-alignment: root.rtl ? right : left;
+            }
+        }
+    }
+    Rectangle { height: 1px; background: root.ink.hair; }
+    FlexboxLayout {
+        flex-direction: root.rtl ? row-reverse : row;
+        spacing: 6px;
+        Text {
+            text: root.target-label;
+            color: root.ink.fg-dim;
+            font-size: 11px * root.text-scale;
+            vertical-alignment: center;
+        }
+        if root.item.proxy-label != "": Rectangle {
+            width: badge.preferred-width + 14px;
+            height: badge.preferred-height + 5px;
+            border-radius: self.height / 2;
+            background: root.ink.flow.with-alpha(0.14);
+            badge := Text {
+                text: root.item.proxy-label;
+                font-size: 11px * root.text-scale;
+                font-weight: 600;
+                color: root.ink.flow;
+            }
+        }
+        Text {
+            text: (root.item.proxy-label == "" ? "" : root.rtl ? "← " : "→ ") + root.item.row.value;
+            color: root.ink.fg;
+            font-size: 11px * root.text-scale;
+            horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// A single non-modal card serves the whole directory. Give the pointer time to
+// cross the gap from the summary to the scrollable list of conditions.
+export component ApplicationPreview inherits Rectangle {
+    in property <bool> available;
+    in property <string> target-label;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    in property <string> revision;
+    in property <string> filter;
+    in property <bool> list-mode;
+    private property <ApplicationCatalogRow> item;
+    out property <string> shown-id: root.open ? root.item.row.id : "";
+    private property <ChromeBox> anchor;
+    private property <bool> covered: !root.available || Popovers.covered;
+    private property <bool> open;
+    changed covered => { if self.covered { root.dismiss(); } }
+    changed revision => { root.dismiss(); }
+    changed filter => { root.dismiss(); }
+    changed list-mode => { root.dismiss(); }
+    changed width => { root.dismiss(); }
+    changed height => { root.dismiss(); }
+
+    public function dismiss() {
+        opening.stop(); leaving.stop();
+        root.open = false;
+        root.item = {};
+    }
+    public function show(item: ApplicationCatalogRow, anchor: ChromeBox, immediate: bool) {
+        if root.covered { return; }
+        leaving.stop();
+        root.item = item;
+        root.anchor = anchor;
+        if immediate { opening.stop(); root.open = true; }
+        else if !root.open { opening.start(); }
+    }
+    public function leave(id: string) {
+        if root.item.row.id == id {
+            opening.stop();
+            leaving.start();
+        }
+    }
+    opening := Timer { running: false; interval: 500ms; triggered => { self.stop(); root.open = true; } }
+    leaving := Timer { running: false; interval: 80ms; triggered => { root.dismiss(); } }
+
+    if root.open && !root.covered: card := SurfaceCard {
+        property <length> panel-width: min(300px * root.text-scale, max(0px, Popovers.pane.w - 12px));
+        property <ChromeBox> placement: Popovers.place(root.anchor, self.panel-width, details.preferred-height + 16px, root.rtl);
+        x: root.anchor.x + self.placement.x - root.absolute-position.x;
+        y: root.anchor.y + self.placement.y - root.absolute-position.y;
+        width: self.panel-width; height: self.placement.h;
+        ink: root.ink;
+        background: root.ink.surface-2;
+        border-radius: SharedDesign.r-sm;
+        border-color: root.ink.line;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: root.ink.desktop-card-shadow;
+        TouchArea {
+            changed has-hover => { if self.has-hover { leaving.stop(); } else { leaving.start(); } }
+            ScrollView {
+                x: 10px; y: 8px;
+                width: max(0px, parent.width - 20px);
+                height: max(0px, parent.height - 16px);
+                horizontal-scrollbar-policy: always-off;
+                content-height: details.preferred-height;
+                details := ApplicationDetails {
+                    width: max(0px, card.panel-width - 20px); height: self.preferred-height;
+                    item: root.item; target-label: root.target-label;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+            }
+        }
+    }
+}
+
 component ApplicationEntry inherits Rectangle {
     in property <ApplicationCatalogRow> item;
+    in property <string> conditions-label;
+    callback preview(ChromeBox, bool);
+    callback leave-preview();
     in property <Palette> ink;
+    in property <color> block-ink;
     in property <bool> list-mode;
     in property <bool> mobile;
+    private property <bool> desktop-card: !root.mobile && !root.list-mode;
+    private property <bool> desktop-list: !root.mobile && root.list-mode;
+    in property <bool> previewing;
     in property <bool> rtl;
     in property <float> text-scale;
     in property <bool> can-edit;
@@ -250,22 +392,30 @@ component ApplicationEntry inherits Rectangle {
     callback change-policy(string);
 
     height: contents.preferred-height;
-    border-radius: SharedDesign.r-md;
-    border-width: 1px;
-    border-color: root.ink.card-surface-edge;
-    background: root.list-mode ? root.ink.surface : root.ink.surface-2.with-alpha(root.mobile ? 0.46 : 0.48);
+    border-radius: root.desktop-list ? 0px : SharedDesign.r-md;
+    border-width: root.desktop-list ? 0px : 1px;
+    // The desktop tile uses 65% of the edge color, the group frame 73%.
+    border-color: root.desktop-card ? root.ink.card-surface-edge.mix(root.ink.material-card, 65 / 73) :
+        root.ink.card-surface-edge;
+    background: root.desktop-list ? (edit-action.pointer-over || root.previewing ?
+        (root.ink.bg == SharedDesign.dark.bg ? root.ink.flow-hi.with-alpha(0.23) :
+            root.ink.flow.with-alpha(0.11)) : transparent) : root.list-mode ? root.ink.surface :
+        root.ink.surface-2.with-alpha(root.mobile ? 0.46 : 0.48);
+    if root.desktop-list: Rectangle { y: 0px; height: 1px; background: root.ink.card-surface-edge; }
 
     contents := VerticalLayout {
         height: self.preferred-height;
-        padding-left: 10px;
-        padding-right: 10px;
-        padding-top: 5px;
-        padding-bottom: 5px;
+        padding-left: root.desktop-list ? 13px : root.desktop-card ? SharedDesign.sp-3 : 10px;
+        padding-right: self.padding-left;
+        padding-top: root.desktop-list ? 6px : 5px;
+        padding-bottom: self.padding-top;
         spacing: 4px;
 
         Rectangle {
-            height: max(root.mobile ? 44px : 44px * root.text-scale, edit-action.preferred-height);
-            property <length> policy-width: min(144px * root.text-scale, self.width * 0.47);
+            height: max(root.mobile ? 44px : (root.desktop-list ? 33px : 44px) * root.text-scale,
+                edit-action.preferred-height);
+            property <length> policy-width: min(144px * root.text-scale,
+                root.desktop-card ? max(44px, self.width - 104px * root.text-scale) : self.width * 0.47);
 
             edit-action := Action {
                 x: root.rtl ? parent.policy-width + SharedDesign.sp-2 : 0px;
@@ -281,49 +431,68 @@ component ApplicationEntry inherits Rectangle {
                 accessible-description: root.item.match-summary + " · " + root.item.row.detail;
                 activated => { root.edit(); }
 
-                PageBadge {
+                app-badge := PageBadge {
                     x: root.rtl ? parent.width - self.width : 0px;
-                    width: 32px * root.text-scale;
+                    width: (root.desktop-list ? 26px : 32px) * root.text-scale;
+                    desktop-policy-card: !root.mobile;
                     badge: root.item.badge; ink: root.ink; text-scale: root.text-scale;
                 }
-                app-text := VerticalLayout {
-                    x: root.rtl ? 0px : 32px * root.text-scale + SharedDesign.sp-2;
-                    width: max(0px, parent.width - 32px * root.text-scale - SharedDesign.sp-2);
+                app-text := Rectangle {
+                    property <length> inset: app-badge.width + (root.desktop-list ? 11px : SharedDesign.sp-2);
+                    x: root.rtl ? 0px : self.inset;
+                    width: max(0px, parent.width - self.inset);
+                    preferred-height: name-slot.height + (root.desktop-list ? 0px : summary.height);
                     height: self.preferred-height;
-                    Rectangle {
+                    name-slot := Rectangle {
+                        x: root.rtl ? parent.width - self.width : 0px;
+                        y: 0px;
+                        width: root.desktop-list ? min(parent.width, app-name.preferred-width + self.edit-inset) : parent.width;
                         height: app-name.preferred-height;
                         app-name := Text {
                             x: root.rtl ? parent.edit-inset : 0px;
                             width: max(0px, parent.width - parent.edit-inset);
                             text: root.item.row.title;
-                            color: root.ink.fg; font-size: 13px * root.text-scale; font-weight: 650;
+                            color: root.ink.fg;
+                            font-size: (root.mobile ? 13px : 12.5px) * root.text-scale;
+                            font-weight: root.desktop-list ? 600 : root.desktop-card ? 620 : 650;
                             horizontal-alignment: root.rtl ? right : left;
                             overflow: elide;
                             accessible-role: none;
+                            if !root.mobile && app-name.preferred-width > app-name.width: Tooltip {
+                                Text { text: root.item.row.title; max-width: 320px; wrap: word-wrap; }
+                            }
                         }
                         property <length> edit-inset: root.can-edit ? 14px * root.text-scale : 0px;
                         if root.can-edit: Image {
-                            x: root.rtl ? 0px : min(app-name.preferred-width + 3px, parent.width - self.width);
+                            private property <length> after-name: min(app-name.preferred-width + 3px, parent.width - self.width);
+                            x: !root.rtl ? self.after-name : root.mobile ? 0px : parent.width - self.width - self.after-name;
                             width: 11px * root.text-scale; height: self.width; colorize: root.ink.fg-dim;
                             source: @image-url("nodes/subscription-glyphs/edit.svg");
                             accessible-role: none;
                         }
                     }
-                    HorizontalLayout {
+                    summary := HorizontalLayout {
+                        property <length> indent: root.desktop-list ? name-slot.width + SharedDesign.sp-2 : 0px;
+                        x: root.rtl ? 0px : self.indent;
+                        y: root.desktop-list ? (parent.height - self.height) / 2 : name-slot.height;
+                        width: max(0px, parent.width - self.indent);
+                        height: self.preferred-height;
                         spacing: 4px;
-                        if root.rtl && root.item.extra-matches > 0: Text {
+                        if root.rtl && !root.desktop-list && root.item.extra-matches > 0: Text {
                             text: "+" + root.item.extra-matches;
                             color: root.ink.fg-dim; font-size: 11px * root.text-scale; font-weight: 650;
                             accessible-role: none;
                         }
                         Text {
-                            text: root.item.match-summary;
-                            color: root.ink.fg-dim; font-size: 11px * root.text-scale;
+                            text: root.desktop-list ? root.item.process-preview : root.item.match-summary;
+                            color: root.desktop-list ? root.ink.fg-faint : root.ink.fg-dim;
+                            font-family: root.desktop-list ? "monospace" : "";
+                            font-size: (root.desktop-list ? 10.5px : 11px) * root.text-scale;
                             horizontal-alignment: root.rtl ? right : left;
                             horizontal-stretch: 1; overflow: elide;
                             accessible-role: none;
                         }
-                        if !root.rtl && root.item.extra-matches > 0: Text {
+                        if !root.rtl && !root.desktop-list && root.item.extra-matches > 0: Text {
                             text: "+" + root.item.extra-matches;
                             color: root.ink.fg-dim; font-size: 11px * root.text-scale; font-weight: 650;
                             accessible-role: none;
@@ -332,6 +501,30 @@ component ApplicationEntry inherits Rectangle {
                 }
             }
 
+            if !root.mobile: inspect := Action {
+                property <bool> on-badge: root.list-mode || root.item.conditions.length == 0;
+                x: (self.on-badge ? app-badge.absolute-position.x : summary.absolute-position.x) - parent.absolute-position.x;
+                y: (self.on-badge ? app-badge.absolute-position.y : summary.absolute-position.y) - parent.absolute-position.y;
+                width: self.on-badge ? app-badge.width : summary.width;
+                height: self.on-badge ? app-badge.height : summary.height;
+                min-width: 0px;
+                custom-caption: true;
+                ink: root.ink;
+                focus-on-pointer: false;
+                border-width: self.has-keyboard-focus ? 1px : 0px;
+                background: transparent;
+                accessible-label: root.conditions-label + " · " + root.item.row.title;
+                accessible-description: root.item.row.detail + " · " + root.item.row.value;
+                property <ChromeBox> anchor: {
+                    x: self.absolute-position.x, y: self.absolute-position.y, w: self.width, h: self.height,
+                };
+                property <bool> previewing: self.pointer-over || self.has-keyboard-focus;
+                changed previewing => {
+                    if self.previewing { root.preview(self.anchor, self.has-keyboard-focus); }
+                    else { root.leave-preview(); }
+                }
+                activated => { root.preview(self.anchor, true); }
+            }
             if !root.can-edit || !root.item.badge.policy-editable: Text {
                 x: root.rtl ? 0px : parent.width - self.width;
                 width: parent.policy-width;
@@ -341,6 +534,8 @@ component ApplicationEntry inherits Rectangle {
                 overflow: elide; accessible-role: text; accessible-label: self.text;
             }
             if root.can-edit && root.item.badge.policy-editable: ApplicationPolicyPicker {
+                desktop-card: !root.mobile;
+                block-ink: root.block-ink;
                 x: root.rtl ? 0px : parent.width - self.width;
                 width: parent.policy-width;
                 height: root.mobile ? parent.height : max(24px, 23px * root.text-scale);
@@ -377,6 +572,10 @@ struct ApplicationRemovalConfirmation {
 }
 
 export component ApplicationEntries inherits VerticalLayout {
+    in property <string> preview-id;
+    callback preview(ApplicationCatalogRow, ChromeBox, bool);
+    callback leave-preview(string);
+    callback dismiss-preview();
     in property <int> scroll-reset;
     in property <length> end-clearance;
     in property <ApplicationCatalog> catalog;
@@ -394,8 +593,7 @@ export component ApplicationEntries inherits VerticalLayout {
     in property <length> search-empty-height: 132px;
     in property <bool> single-column;
     in property <int> mobile-column-cap: 2;
-    in-out property <bool> preferred-list;
-    in property <bool> external-view-switch;
+    in property <bool> preferred-list;
     in property <bool> can-edit;
     in property <string> revision;
     in property <string> filter;
@@ -407,7 +605,10 @@ export component ApplicationEntries inherits VerticalLayout {
 
     private property <ApplicationRemovalConfirmation> armed;
     private property <bool> list-mode: !root.single-column && root.preferred-list;
-    private property <length> group-inset: 10px;
+    private property <bool> desktop-list: !root.mobile && root.list-mode;
+    private property <color> block-ink: !root.mobile ?
+        (root.ink.bg == SharedDesign.dark.bg ? #fdb0b0 : #940f29) : SharedDesign.destructive(root.ink).fg;
+    private property <length> group-inset: root.desktop-list ? 1px : root.mobile ? 10px : 11px;
     private property <length> group-width: max(0px, root.width - 2 * root.group-inset);
     private property <int> columns: root.single-column || root.list-mode ? 1 : max(1, min(
         root.mobile ? root.mobile-column-cap : 3,
@@ -439,12 +640,18 @@ export component ApplicationEntries inherits VerticalLayout {
     }
     alignment: root.scroll-page || root.groups.length == 0 ? start : stretch;
     spacing: root.mobile ? SharedDesign.sp-3 : 14px;
-    if !root.mobile && root.catalog.summary-parts.length > 0: SurfaceCard {
-        ink: root.ink;
-        home-card-style: desktop;
-        height: max(40px, summary-row.preferred-height);
+    if !root.mobile && root.catalog.summary-parts.length > 0: Rectangle {
+        height: summary-card.height + 2px;
+        summary-card := SurfaceCard {
+            y: 0px;
+            ink: root.ink;
+            // The summary and card groups use the shared compact material rim and shadow.
+            home-card-style: HomeCardStyle.mobile;
+            border-radius: SharedDesign.r;
+            height: max(40px, summary-row.preferred-height);
+        }
         summary-row := FlexboxLayout {
-            x: 0px; y: (parent.height - self.height) / 2;
+            x: 0px; y: (summary-card.height - self.height) / 2;
             height: self.preferred-height;
             width: parent.width;
             padding-left: 20px;
@@ -457,7 +664,8 @@ export component ApplicationEntries inherits VerticalLayout {
             flex-direction: root.rtl ? row-reverse : row;
             for piece[index] in root.catalog.summary-parts: Text {
                 text: piece;
-                color: index == 0 ? root.ink.fg : index == 3 ? root.ink.ok : index == 4 ? SharedDesign.destructive(root.ink).fg : root.ink.flow;
+                color: index == 0 ? root.ink.fg : index == 3 ? root.ink.ok :
+                    index == 4 ? root.block-ink : root.ink.flow-hi;
                 font-size: 12.5px * root.text-scale;
                 font-weight: 560;
                 accessible-role: text;
@@ -470,16 +678,6 @@ export component ApplicationEntries inherits VerticalLayout {
         text: root.catalog.summary;
         accessible-role: text; accessible-label: self.text;
     }
-    if !root.single-column && !root.external-view-switch: ViewSwitch {
-        ink: root.ink;
-        text-scale: root.text-scale;
-        rtl: root.rtl;
-        label: root.catalog.view-label;
-        cards-label: root.catalog.cards-label;
-        list-label: root.catalog.list-label;
-        list-mode: root.list-mode;
-        requested(list) => { root.preferred-list = list; }
-    }
     if !root.catalog.master-enabled && root.catalog.off-note != "": Notice {
         ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         accent: root.ink.fg-dim;
@@ -487,9 +685,9 @@ export component ApplicationEntries inherits VerticalLayout {
         states [
             desktop when !root.mobile: {
                 type-size: 11.5px * root.text-scale;
-                vertical-padding: 11px;
+                vertical-padding: 10.5px;
                 border-color: root.ink.hair;
-                background: root.ink.surface-2.with-alpha(0.5);
+                background: root.ink.surface-2.with-alpha(128 / 255);
             }
         ]
     }
@@ -536,88 +734,113 @@ export component ApplicationEntries inherits VerticalLayout {
             accessible-label: self.text;
         }
     }
-    if root.groups.length > 0: Flickable {
-        property <int> reset: root.scroll-reset;
-        changed reset => { self.content-y = 0px; }
+    if root.groups.length > 0: Rectangle {
         vertical-stretch: 1;
-        content-width: self.width;
         min-height: root.scroll-page ? directory.preferred-height : 0px;
-        content-height: max(self.height, directory.preferred-height + root.end-clearance);
-        interactive: !root.scroll-page && self.content-height > self.height;
-        directory := VerticalLayout {
-            x: 0px; y: 0px;
-            width: parent.width;
-            height: self.preferred-height;
-            spacing: SharedDesign.sp-3;
-            for group in root.groups: SurfaceCard {
-                ink: root.ink;
-                home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
-                border-radius: SharedDesign.r-md;
-                height: section.preferred-height;
-                opacity: root.inactive ? (root.mobile ? 0.55 : 0.5) : 1;
+        Flickable {
+            property <int> reset: root.scroll-reset;
+            changed reset => { self.content-y = 0px; }
+            changed content-y => { root.dismiss-preview(); }
+            content-width: self.width;
+            content-height: max(self.height, directory.preferred-height + root.end-clearance);
+            interactive: !root.scroll-page && self.content-height > self.height;
+            directory := VerticalLayout {
+                x: 0px; y: 0px;
+                width: parent.width;
+                height: self.preferred-height;
+                spacing: SharedDesign.sp-3;
+                for group in root.groups: SurfaceCard {
+                    ink: root.ink;
+                    home-card-style: HomeCardStyle.mobile;
+                    clip: root.desktop-list;
+                    border-radius: SharedDesign.r-md;
+                    height: section.preferred-height;
+                    // The desktop dimmed group uses the lower half-alpha step.
+                    opacity: root.inactive ? (root.mobile ? 0.55 : 127 / 255) : 1;
 
-                section := VerticalLayout {
-                    x: 0px; y: 0px;
-                    width: parent.width;
-                    height: self.preferred-height;
-                    padding-left: root.group-inset;
-                    padding-right: root.group-inset;
-                    padding-top: 8px;
-                    padding-bottom: 10px;
-                    spacing: SharedDesign.sp-2;
-                    FlexboxLayout {
-                        flex-direction: root.rtl ? row-reverse : row;
-                        flex-wrap: no-wrap;
-                        cross-axis-alignment: center;
-                        spacing: SharedDesign.sp-2;
-                        Text {
-                            text: group.label;
-                            color: root.ink.fg-dim; font-size: 13px * root.text-scale; font-weight: 650;
-                            accessible-role: text;
-                            accessible-label: group.label + " " + group.rows.length;
-                        }
-                        Rectangle {
-                            width: max(18px, count-label.preferred-width + 8px);
-                            height: max(18px, count-label.preferred-height);
-                            border-radius: self.height / 2; background: root.ink.surface-2;
-                            count-label := Text {
-                                text: group.rows.length; color: root.ink.fg-dim;
-                                font-size: 11px * root.text-scale;
-                                horizontal-alignment: center; vertical-alignment: center;
+                    if root.desktop-list: Rectangle {
+                        x: 1px; y: 1px; width: parent.width - 2px;
+                        height: heading.height;
+                        background: root.ink.surface-2;
+                    }
+                    section := VerticalLayout {
+                        x: 0px; y: 0px;
+                        width: parent.width;
+                        height: self.preferred-height;
+                        padding-left: root.group-inset;
+                        padding-right: root.group-inset;
+                        padding-top: root.desktop-list ? 1px : root.mobile ? SharedDesign.sp-2 : 9px;
+                        padding-bottom: root.group-inset;
+                        spacing: root.desktop-list ? 0px : SharedDesign.sp-2;
+                        heading := FlexboxLayout {
+                            padding-top: root.desktop-list ? 8px : 0px;
+                            padding-bottom: self.padding-top;
+                            padding-left: root.desktop-list ? 13px : root.mobile ? 0px : 2px;
+                            padding-right: self.padding-left;
+                            flex-direction: root.rtl ? row-reverse : row;
+                            flex-wrap: no-wrap;
+                            cross-axis-alignment: center;
+                            spacing: SharedDesign.sp-2;
+                            Text {
+                                text: group.label;
+                                color: root.desktop-list ? root.ink.fg : root.ink.fg-dim;
+                                font-size: (!root.mobile ? 11.5px : 13px) * root.text-scale;
+                                font-weight: !root.mobile ? 680 : 650;
+                                letter-spacing: !root.mobile ? self.font-size * 0.01 : 0px;
+                                accessible-role: text;
+                                accessible-label: group.label + " " + group.rows.length;
+                            }
+                            Rectangle {
+                                width: max(18px, count-label.preferred-width + (!root.mobile ? 12px : 8px));
+                                height: max(!root.mobile ? 17px : 18px, count-label.preferred-height);
+                                border-radius: self.height / 2;
+                                background: !root.mobile ? root.ink.surface-3.with-alpha(0.7) : root.ink.surface-2;
+                                count-label := Text {
+                                    text: group.rows.length;
+                                    color: !root.mobile ? root.ink.fg-faint : root.ink.fg-dim;
+                                    font-size: (!root.mobile ? 10px : 11px) * root.text-scale;
+                                    font-weight: !root.mobile ? 640 : 400;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
                             }
                         }
-                    }
-                    for line in ceil(group.rows.length / root.columns): line-row := HorizontalLayout {
-                        alignment: root.rtl ? end : start;
-                        spacing: SharedDesign.sp-2;
-                        property <int> count: min(root.columns, group.rows.length - line * root.columns);
-                        for position in line-row.count: ApplicationEntry {
-                            property <int> row-index: line * root.columns +
-                                (root.rtl ? line-row.count - 1 - position : position);
-                            item: group.rows[self.row-index];
-                            width: root.tile-width;
-                            rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
-                            list-mode: root.list-mode;
-                            mobile: root.mobile;
-                            can-edit: root.can-edit;
-                            confirming: root.is-confirming(self.item.row.id);
-                            delete-label: root.delete-label;
-                            confirm-label: root.confirm-label;
-                            policy-label: root.catalog.policy-label;
-                            policy-groups: root.catalog.policy-groups;
-                            view-width: root.width;
-                            revision: root.revision;
-                            edit => { root.reset-confirmation(); root.edit(self.item.row.id); }
-                            change-policy(value) => { root.reset-confirmation(); root.change-policy(self.item.row.id, value); }
-                            remove => {
-                                let id = self.item.row.id;
-                                if root.is-confirming(id) {
-                                    root.reset-confirmation();
-                                    root.remove(id);
-                                } else {
-                                    root.reset-confirmation();
-                                    root.armed = { id: id, revision: root.revision, filter: root.filter, list-mode: root.list-mode };
-                                    confirm-timeout.start();
+                        for line in ceil(group.rows.length / root.columns): line-row := HorizontalLayout {
+                            alignment: root.rtl ? end : start;
+                            spacing: SharedDesign.sp-2;
+                            property <int> count: min(root.columns, group.rows.length - line * root.columns);
+                            for position in line-row.count: ApplicationEntry {
+                                property <int> row-index: line * root.columns +
+                                    (root.rtl ? line-row.count - 1 - position : position);
+                                item: group.rows[self.row-index];
+                                previewing: root.preview-id == self.item.row.id;
+                                width: root.tile-width;
+                                rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
+                                block-ink: root.block-ink;
+                                list-mode: root.list-mode;
+                                mobile: root.mobile;
+                                can-edit: root.can-edit;
+                                confirming: root.is-confirming(self.item.row.id);
+                                delete-label: root.delete-label;
+                                confirm-label: root.confirm-label;
+                                policy-label: root.catalog.policy-label;
+                                conditions-label: root.catalog.conditions-label;
+                                preview(anchor, immediate) => { root.preview(self.item, anchor, immediate); }
+                                leave-preview => { root.leave-preview(self.item.row.id); }
+                                policy-groups: root.catalog.policy-groups;
+                                view-width: root.width;
+                                revision: root.revision;
+                                edit => { root.reset-confirmation(); root.edit(self.item.row.id); }
+                                change-policy(value) => { root.reset-confirmation(); root.change-policy(self.item.row.id, value); }
+                                remove => {
+                                    let id = self.item.row.id;
+                                    if root.is-confirming(id) {
+                                        root.reset-confirmation();
+                                        root.remove(id);
+                                    } else {
+                                        root.reset-confirmation();
+                                        root.armed = { id: id, revision: root.revision, filter: root.filter, list-mode: root.list-mode };
+                                        confirm-timeout.start();
+                                    }
                                 }
                             }
                         }

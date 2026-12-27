@@ -153,6 +153,8 @@ export component CheckBox inherits Rectangle {
     in property <string> text;
     in-out property <bool> checked;
     in property <bool> sliding;
+    in property <bool> trailing;
+    private property <bool> mark-right: root.rtl != root.trailing;
     in property <bool> settings-track;
     in property <bool> routing-track;
     out property <bool> has-focus: keys.has-focus;
@@ -184,7 +186,7 @@ export component CheckBox inherits Rectangle {
     track := Rectangle {
         width: root.mark-width;
         height: !root.sliding ? 17px : root.large-track ? 26px : 20px;
-        x: root.routing-target ? (root.width - self.width) / 2 : root.rtl ? root.width - self.width : 0px;
+        x: root.routing-target ? (root.width - self.width) / 2 : root.mark-right ? root.width - self.width : 0px;
         border-radius: root.sliding ? self.height / 2 : 4px;
         border-width: 1px;
         border-color: root.mobile-switch ? root.ink.line :
@@ -216,7 +218,7 @@ export component CheckBox inherits Rectangle {
         }
     }
     label := Text {
-        x: root.rtl ? 0px : root.mark-width + root.gap;
+        x: root.mark-right ? 0px : root.mark-width + root.gap;
         width: max(0px, root.width - root.mark-width - root.gap);
         text: root.text;
         accessible-role: none;

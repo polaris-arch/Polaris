@@ -185,7 +185,7 @@ struct Viewport {
     book_first: UIKitRect,
     book_second: UIKitRect,
     network_card: UIKitRect,
-    scroll_top: f32,
+    top_fade_height: f32,
     scroll_bottom: f32,
     safe_bottom: f32,
     compact_dock: bool,
@@ -197,23 +197,21 @@ struct Viewport {
 
 impl Viewport {
     fn fades(self) -> [Option<Rect>; 2] {
-        let edge = |inset: f32, depth: f32, bottom: bool| {
+        let edge = |depth: f32, bottom: bool| {
             let height = depth.min(self.height);
-            (inset > 0.0).then_some(Rect {
+            (height > 0.0).then_some(Rect {
                 x: 0.0,
                 y: if bottom { self.height - height } else { 0.0 },
                 width: self.width,
                 height,
             })
         };
-        [
-            edge(self.scroll_top, 36.0 + 1.5 * self.scroll_top, false),
-            edge(
-                self.scroll_bottom,
-                (self.scroll_bottom + 12.0).max(28.0),
-                true,
-            ),
-        ]
+        let bottom = if self.scroll_bottom > 0.0 {
+            (self.scroll_bottom + 12.0).max(28.0)
+        } else {
+            0.0
+        };
+        [edge(self.top_fade_height, false), edge(bottom, true)]
     }
 
     fn application(self) -> ApplicationViewport {
@@ -402,14 +400,13 @@ extern "C" fn polaris_ios_ime_dismiss(id: u64, focus: u64) {
     with_surface(id, |surface| surface.ime_dismiss(focus));
 }
 
-fn tab_page(index: usize) -> Option<ApplicationPage> {
+fn tab_page(index: u8) -> Option<ApplicationPage> {
     match index {
         0 => Some(ApplicationPage::Home),
         1 => Some(ApplicationPage::Nodes),
         2 => Some(ApplicationPage::Routing),
         3 => Some(ApplicationPage::Connections),
         4 => Some(ApplicationPage::Settings),
-        5 => Some(ApplicationPage::Logs),
         _ => None,
     }
 }
@@ -421,14 +418,14 @@ extern "C" fn polaris_ios_surface_destination_allowed(id: u64) -> bool {
 
 #[no_mangle]
 extern "C" fn polaris_ios_surface_navigate(id: u64, index: u8) {
-    if let Some(page) = tab_page(index.into()) {
+    if let Some(page) = tab_page(index) {
         with_surface(id, |surface| surface.navigate(page));
     }
 }
 
 #[no_mangle]
 extern "C" fn polaris_ios_surface_reselect_destination(id: u64, index: u8) {
-    if let Some(page) = tab_page(index.into()) {
+    if let Some(page) = tab_page(index) {
         with_surface(id, |surface| surface.reselect_destination(page));
     }
 }

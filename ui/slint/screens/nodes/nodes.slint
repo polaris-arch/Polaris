@@ -2,7 +2,7 @@ import { CheckBox, ComboBox, SearchField } from "../../design-system/controls.sl
 // Read-only P140-oriented projection. Widths are logical pixels.
 import { ScrollView } from "std-widgets.slint";
 import { RoutingChoices } from "../routing-editor.slint";
-import { Action, ActionNotice, NoticeAction, NodeScope, PageTab, PageTabs, ViewSwitch } from "../application-pages.slint";
+import { Action, ActionNotice, NoticeAction, NodeScope, CountedPageTab, PageTabs, ViewSwitch } from "../application-pages.slint";
 import { NodeEditorAction } from "../node-editor.slint";
 import { SubscriptionAction } from "../subscription-editor.slint";
 import { Palette, SharedDesign } from "../../design-system/tokens.slint";
@@ -657,6 +657,8 @@ export struct NodeListLabels {
     desktop-edit: string,
     desktop-measure: string,
     desktop-current: string,
+    previous-groups: string,
+    next-groups: string,
     close-search: string,
     empty-search-hint: string,
     locate: string,
@@ -1294,8 +1296,7 @@ export struct NodeListTools {
 // Both the action panel and the inline controls use the actual pane's grid.
 export global NodeGrid {
     out property <length> gap: 12px;
-    public pure function columns(width: length, cap: int, tabletop: bool, font: length, rem: length) -> int {
-        let grid = max(0px, width - 2 * SharedDesign.sp-4);
+    public pure function columns(grid: length, cap: int, tabletop: bool, font: length, rem: length) -> int {
         if cap >= 3 && grid >= (tabletop ? 43 * rem : 45 * font + 2 * self.gap) { return 3; }
         if cap >= 2 && grid >= (tabletop ? 28 * rem : 30 * font + self.gap) { return 2; }
         return 1;
@@ -1576,6 +1577,7 @@ export component NodesPane inherits Rectangle {
     // never infers a hinge or a portrait software split from width alone.
     in property <bool> force-single-column;
     in property <int> mobile-columns: 1;
+    in property <bool> compact-section-gap;
     in property <length> mobile-font-size: 16px;
     private property <float> text-scale: max(1, root.mobile-font-size / 16px);
     in property <[NodeRowView]> rows;
@@ -1712,7 +1714,8 @@ export component NodesPane inherits Rectangle {
     private property <length> grid-bottom: root.desktop-tools ? root.launcher-size : 0px;
     private property <length> rows-height: rows.length == 0 ? 0px
         : ceil(rows.length / columns) * (tile-height + tile-gap) - tile-gap;
-    private property <length> list-y: header.height + (root.mobile ? SharedDesign.sp-3 : SharedDesign.sp-4);
+    private property <length> list-y: header.height + (root.compact-section-gap ? 10px :
+        root.mobile ? SharedDesign.sp-3 : SharedDesign.sp-4);
     private property <length> ready-empty-height;
     private property <length> loading-empty-height;
     private property <length> empty-content-height: root.empty-message == "" ? 0px :
@@ -1752,17 +1755,21 @@ export component NodesPane inherits Rectangle {
                 activated => { root.reset-confirmation(); root.recovery-requested(); }
             }
         }
-        if root.scopes.length > 0: SurfaceCard {
+        if root.scopes.length > 0: strip := SurfaceCard {
+            // Measure before reserving both slots, even when only one arrow is available.
+            property <length> inset: root.mobile ? 9px : SharedDesign.sp-2;
+            property <bool> overflowing: scopes.preferred-width > self.width - 2 * self.inset + 1px;
+            property <int> focus-edge: -1;
             ink: root.colors;
             home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
             border-radius: SharedDesign.r;
-            height: max(root.mobile ? 48px : 40px, 32px * root.text-scale);
+            height: root.mobile ? max(44px, 33px * root.text-scale) + 3px : max(40px, 32px * root.text-scale);
             tabs := PageTabs {
                 tab-count: root.scopes.length;
-                x: SharedDesign.sp-2;
-                y: 0px;
+                x: strip.overflowing ? (root.mobile ? 44px : 32px) : strip.inset;
+                y: root.mobile ? 2px : 0px;
                 width: max(0px, parent.width - 2 * self.x);
-                height: parent.height;
+                height: parent.height - (root.mobile ? 3px : 0px);
                 content-width: max(self.width, scopes.preferred-width);
                 rtl: root.right-to-left;
                 scopes := HorizontalLayout {
@@ -1771,10 +1778,16 @@ export component NodesPane inherits Rectangle {
                     width: tabs.content-width;
                     height: tabs.height;
                     alignment: root.right-to-left ? end : start;
-                    spacing: SharedDesign.sp-2;
-                    for index in root.scopes.length: PageTab {
+                    spacing: root.mobile ? 4px : SharedDesign.sp-2;
+                    for index in root.scopes.length: scope-tab := CountedPageTab {
                         height: tabs.height;
                         property <NodeScope> scope: root.scopes[root.right-to-left ? root.scopes.length - 1 - index : index];
+                        mobile: root.mobile;
+                        rtl: root.right-to-left;
+                        tab-title: scope.label;
+                        tab-count: scope.count;
+                        // Keep the count and update status visible even for a long subscription name.
+                        caption-limit: min(176px * root.text-scale, max(0px, strip.width - 88px));
                         ink: root.colors;
                         viewport-width: tabs.width;
                         text-scale: root.text-scale;
@@ -1782,13 +1795,62 @@ export component NodesPane inherits Rectangle {
                             + (scope.failure == "" ? "" : " · " + scope.failure);
                         primary: scope.id == root.active-scope;
                         accessible-label: self.label;
+                        detail: scope.failure-detail;
                         border-color: self.has-keyboard-focus ? root.colors.flow : root.colors.warn;
-                        border-width: self.has-keyboard-focus || scope.failure != "" ? 1px : 0px;
+                        border-width: self.has-keyboard-focus || (!root.mobile && scope.failure != "") ? 1px : 0px;
+                        if root.mobile && scope-tab.scope.failure != "": Rectangle {
+                            min-width: notice.preferred-width + 12px;
+                            height: notice.preferred-height + 4px;
+                            border-radius: self.height / 2;
+                            background: root.paint.err-weak;
+                            notice := Text {
+                                text: scope-tab.scope.failure;
+                                font-size: 11px * root.text-scale;
+                                color: root.paint.err;
+                                accessible-role: none;
+                            }
+                        }
+                        property <bool> returning-focus: strip.focus-edge == index;
+                        changed returning-focus => {
+                            if self.returning-focus { self.focus(); strip.focus-edge = -1; }
+                        }
                         keyboard-focus-changed(focused) => { tabs.track-focus(index, focused); }
                         reveal(left, span, focused) => { tabs.reveal(left, span, focused); }
                         activated => { root.reset-confirmation(); root.scope-requested(scope.id); }
                     }
                 }
+            }
+            for side in 2: arrow := Action {
+                property <bool> next: (side == 1) != root.right-to-left;
+                x: side == 0 ? 0px : parent.width - self.width;
+                width: root.mobile ? 44px : 28px;
+                height: root.mobile ? tabs.height : self.width;
+                ink: root.colors;
+                as-tab: true;
+                focus-on-pointer: true;
+                accessible-label: self.next ? root.tools.labels.next-groups : root.tools.labels.previous-groups;
+                enabled: strip.overflowing && (side == 0 ? tabs.content-x < -1px :
+                    tabs.content-x + tabs.content-width > tabs.width + 1px);
+                // Keep the focused arrow alive until the edge tab has taken focus.
+                visible: self.enabled || self.has-keyboard-focus;
+                changed enabled => {
+                    if !self.enabled && self.has-keyboard-focus {
+                        strip.focus-edge = side == 0 ? 0 : tabs.tab-count - 1;
+                    }
+                }
+                activated => {
+                    let distance = max(44px, tabs.width - 16px);
+                    tabs.scroll-to({ x: -tabs.content-x + (side == 0 ? -distance : distance), y: 0px },
+                        ScrollBehavior.instant);
+                }
+                Image {
+                    width: 16px; height: self.width;
+                    source: side == 0 ? @image-url("../../design-system/mobile-glyphs/back.svg") :
+                        @image-url("../../design-system/mobile-glyphs/back-rtl.svg");
+                    colorize: root.colors.fg-dim;
+                    accessible-role: none;
+                }
+                if !root.mobile: Tooltip { Text { text: arrow.accessible-label; } }
             }
         }
         if root.inline-actions && !root.batch.active &&

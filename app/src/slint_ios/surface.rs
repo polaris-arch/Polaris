@@ -360,6 +360,7 @@ impl Surface {
                     ..Default::default()
                 });
             }
+            self.dashboard.set_system_bottom_inset(viewport.safe_bottom);
             self.dashboard.set_viewport(viewport.application());
             let card = viewport.network_card;
             self.dashboard.set_network_card_pane(ChromeBox {
@@ -737,9 +738,13 @@ impl Surface {
         let (viewport, _) = self.layout.get()?;
         let book = [viewport.book_first, viewport.book_second];
         let mut body = viewport.body;
-        // Match the sheet's hit area when it covers the native bottom tabs.
-        if viewport.compact_dock || (scope == Some("polaris.node-editor") && !viewport.folded) {
+        // The compact dock can extend beyond the normal page guide. Its
+        // accessibility frame must reach the same edge as its touch targets.
+        if scope == Some("polaris.node-editor") && !viewport.folded {
             body.height = viewport.height - viewport.safe_bottom - body.y;
+        } else if viewport.compact_dock {
+            let bounds = self.dashboard.get_mobile_navigation().bounds;
+            body.height = bounds.y + bounds.h - body.y;
         }
         let panes = if scope == Some("polaris.routing-entity")
             && self.dashboard.get_network_scene_card_open()

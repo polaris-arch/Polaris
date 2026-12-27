@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="78" height="78" viewBox="0 0 78 78">
+  <!-- Preserve the transparent interior when stretching the straight edges. -->
+  <filter id="lift" filterUnits="userSpaceOnUse" x="0" y="0" width="78" height="78">
+    <feOffset in="SourceAlpha" dy="1"/>
+    <feGaussianBlur stdDeviation="1" result="near"/>
+    <feOffset in="SourceAlpha" dy="4"/>
+    <feGaussianBlur stdDeviation="4.5" result="far"/>
+    <feComposite in="near" in2="far" operator="arithmetic" k1="-0.16" k2="0.4" k3="0.45"/>
+    <feComposite in2="SourceAlpha" operator="out"/>
+  </filter>
+  <rect x="12" y="12" width="54" height="54" rx="26" filter="url(#lift)"/>
+</svg>

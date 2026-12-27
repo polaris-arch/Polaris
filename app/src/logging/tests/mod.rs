@@ -148,6 +148,18 @@ fn startup_level_reads_config_log_level() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn dbus_handshake_arguments_do_not_reach_the_log_sinks() {
+    let target = "zbus::connection::handshake::common";
+    for level in [Level::Info, Level::Debug, Level::Trace] {
+        assert!(!sink_admits(target, level, LevelFilter::Trace));
+    }
+    assert!(sink_admits(target, Level::Warn, LevelFilter::Info));
+    assert!(sink_admits(target, Level::Error, LevelFilter::Error));
+    assert!(!sink_admits(target, Level::Warn, LevelFilter::Error));
+    assert!(sink_admits("zbus::proxy", Level::Info, LevelFilter::Info));
+}
+
 /// UI 来源归一：sing-box 保留，其余（含裸调用的 Rust 模块路径）一律 app。
 /// 打断归一（直接返回 target）→ 本测转红，即「应用」筛选恒空的那个 bug。
 #[test]

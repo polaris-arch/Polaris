@@ -1027,15 +1027,19 @@ fn place_navigation(
             )
         }
         _ => {
+            let compact = tabletop_dock.is_some() || surface.compact_portrait_dock(bounds.width);
             let end_margin = if tabletop_dock.is_some() {
                 NAVIGATION_MARGIN
+            } else if compact && bounds.width < 600.0 {
+                // The phone capsule and its companion share the bottom gesture gap.
+                let inset = (surface.surface.1 as f32 - navigation_pane.bottom as f32) / scale;
+                inset.clamp(0.0, 4.0)
             } else {
                 0.0
             };
-            let compact = tabletop_dock.is_some() || surface.compact_portrait_dock(bounds.width);
             let dock;
             (bounds, dock) = bottom_dock(bounds, compact, end_margin);
-            pane.height -= dock.height;
+            pane.height = dock.y - pane.y;
             (DockEdge::Bottom, dock)
         }
     };

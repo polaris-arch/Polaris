@@ -31,7 +31,7 @@ typedef struct {
     PolarisSlintRect book_first;
     PolarisSlintRect book_second;
     PolarisSlintRect network_card;
-    float scroll_top;
+    float top_fade_height;
     float scroll_bottom;
     float safe_bottom;
     bool compact_dock;

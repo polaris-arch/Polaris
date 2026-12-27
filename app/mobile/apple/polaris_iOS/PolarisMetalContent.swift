@@ -707,7 +707,15 @@ final class PolarisMetalContent: UIView {
         // Draw through the vertical insets, but lay out controls and resolve
         // folds in the unobscured portion of the actual, keyboard-sized view.
         let frame = viewport.bounds
-        let content = pageContent.map { frame.intersection(convert($0, from: superview)) } ?? frame
+        let safeFrame = convert(window.safeAreaLayoutGuide.layoutFrame, from: window)
+        let safeBottom = max(0, frame.maxY - safeFrame.maxY)
+        let dock = compactDock && pageContent != nil && frame.maxY >= safeFrame.maxY
+        var content = pageContent.map { frame.intersection(convert($0, from: superview)) } ?? frame
+        // The compact capsule and its companion share one edge. Include the
+        // lower part in hit testing, without moving a keyboard or sheet inset.
+        if dock && content.maxY >= safeFrame.maxY {
+            content.size.height = frame.maxY - max(8, safeBottom - 12) - content.minY
+        }
         guard !content.isEmpty else { return nil }
         var sideBar = false
         if #available(iOS 27.1, *) {
@@ -743,10 +751,8 @@ final class PolarisMetalContent: UIView {
             }
             if networkCard.width < 245 || networkCard.height < 3 * 48 { networkCard = .zero }
         }
-        let safeFrame = convert(window.safeAreaLayoutGuide.layoutFrame, from: window)
         return Geometry(window: ObjectIdentifier(window), frame: frame, content: content,
-                        safeBottom: max(0, frame.maxY - safeFrame.maxY),
-                        compactDock: compactDock && pageContent != nil && frame.maxY >= safeFrame.maxY,
+                        safeBottom: safeBottom, compactDock: dock,
                         sideBar: sideBar,
                         blur: !UIAccessibility.isReduceTransparencyEnabled, body: body, book: bookPanes,
                         networkCard: networkCard,
@@ -783,11 +789,15 @@ final class PolarisMetalContent: UIView {
             PolarisSlintRect(x: Float(rect.minX - wanted.frame.minX), y: Float(rect.minY - wanted.frame.minY),
                              width: Float(rect.width), height: Float(rect.height))
         }
+        // A side bar can move the status items off the page entirely. Its
+        // top edge still fades even when there is no safe-area inset.
+        let topInset = Float(wanted.content.minY - wanted.frame.minY)
+        let fadesTop = wanted.sideBar || (wanted.compactDock && topInset > 0)
         let viewport = PolarisSlintViewport(width: Float(size.width), height: Float(size.height),
             scale: Float(wanted.scale), text_scale: Float(wanted.textScale), body: logical(wanted.body),
             book_first: logical(wanted.book.first ?? .zero), book_second: logical(wanted.book.last ?? .zero),
             network_card: logical(wanted.networkCard),
-            scroll_top: (wanted.sideBar || wanted.compactDock) ? Float(wanted.content.minY - wanted.frame.minY) : 0,
+            top_fade_height: fadesTop ? 36 + 1.5 * topInset : 0,
             scroll_bottom: Float(wanted.frame.maxY - wanted.content.maxY),
             safe_bottom: Float(wanted.safeBottom), compact_dock: wanted.compactDock, blur: wanted.blur,
             folded: wanted.folded, tabletop: wanted.tabletop, left_to_right: wanted.leftToRight)

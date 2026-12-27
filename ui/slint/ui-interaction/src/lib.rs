@@ -694,6 +694,82 @@ mod checks {
     }
 
     #[test]
+    fn node_group_paging_returns_focus_to_each_edge_without_selecting_it() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        use slint::{ModelRc, VecModel};
+
+        let app = set_up(2, 320);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_list_labels(NodeListLabels {
+            previous_groups: "Earlier groups".into(),
+            next_groups: "Later groups".into(),
+            ..Default::default()
+        });
+        let view = app.as_weak();
+        app.on_node_scope_requested(move |id| view.unwrap().set_node_scope(id));
+        let groups = |count| {
+            ModelRc::new(VecModel::from(
+                (0..count)
+                    .map(|i| NodeScope {
+                        id: format!("{i}").into(),
+                        label: format!("Subscription {i}").into(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>(),
+            ))
+        };
+        let visible = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        let press = |key: Key| {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+            mock_elapsed_time(0);
+        };
+        app.set_node_scope("0".into());
+        for (width, lang) in [(320, 2), (390, 2), (390, 4), (740, 2)] {
+            app.set_viewport(ApplicationViewport {
+                mobile: width < 740,
+                ..Default::default()
+            });
+            app.window().set_size(PhysicalSize::new(width, 844));
+            app.set_language(lang);
+            app.set_node_scopes(groups(12));
+            mock_elapsed_time(0);
+            assert!(!visible("Earlier groups"));
+            for (arrow, from, to) in [("Later groups", "0", "11"), ("Earlier groups", "11", "0")] {
+                let control = labeled(&app, arrow);
+                let edge = labeled(&app, &format!("Subscription {from}"));
+                let right = control.absolute_position().x > edge.absolute_position().x;
+                assert_eq!(right, (to == "11") != (lang == 4));
+                control.mock_single_click(PointerEventButton::Left);
+                mock_elapsed_time(0);
+                for _ in 0..24 {
+                    if !visible(arrow) {
+                        break;
+                    }
+                    press(Key::Return);
+                }
+                assert!(!visible(arrow));
+                assert_eq!(app.get_node_scope(), from);
+                press(Key::Space);
+                assert_eq!(app.get_node_scope(), to);
+            }
+            app.set_node_scopes(groups(1));
+            mock_elapsed_time(0);
+            assert!(!visible("Earlier groups") && !visible("Later groups"));
+            app.set_node_scopes(ModelRc::default());
+            mock_elapsed_time(0);
+        }
+    }
+
+    #[test]
     fn nodes_auto_choice_and_subscription_failure_keep_their_scope() {
         let app = set_up(1, 1060);
         app.set_page(ApplicationPage::Nodes);

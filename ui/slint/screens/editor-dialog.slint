@@ -164,7 +164,12 @@ export component MobileInfo inherits Action {
     accessible-label: root.title;
     accessible-description: root.detail;
     accessible-expanded: explanation.is-open;
-    activated => { self.focus(); explanation.show(); }
+    focus-on-pointer: false;
+    private property <bool> restore-focus;
+    activated => {
+        root.restore-focus = root.has-keyboard-focus;
+        explanation.show();
+    }
     Image {
         source: @image-url("../design-system/mobile-glyphs/about.svg");
         width: 18px; height: self.width;
@@ -177,13 +182,13 @@ export component MobileInfo inherits Action {
     changed covered => { if root.covered && explanation.is-open { explanation.close(); } }
     public function dismiss() {
         explanation.close();
-        root.focus();
+        if root.restore-focus { root.focus(); }
     }
     explanation := PopupWindow {
         x: Popovers.pane.x - root.absolute-position.x;
         y: Popovers.pane.y - root.absolute-position.y;
         width: Popovers.pane.w;
-        height: Popovers.pane.h;
+        height: max(Popovers.pane.h, Popovers.sheet-edge.bottom - Popovers.pane.y);
         close-policy: close-on-click-outside;
         Rectangle {
             background: root.ink.sheet-scrim;
@@ -212,7 +217,7 @@ export component MobileInfo inherits Action {
                         body := VerticalLayout {
                             width: parent.width;
                             height: self.preferred-height;
-                            padding-bottom: SharedDesign.sp-4;
+                            padding-bottom: SharedDesign.sp-4 + Popovers.sheet-edge.safe-inset;
                             spacing: SharedDesign.sp-3;
                             EditorDialogHeader {
                                 ink: root.ink; rtl: root.rtl; mobile: true;

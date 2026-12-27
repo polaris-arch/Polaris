@@ -109,6 +109,12 @@ pub(super) struct MobileHome {
     provider: ProviderTraffic,
 }
 
+// The service catalogue is local. It must occupy its normal row even when
+// there is no system observation yet. Never carry an old IP or test result.
+pub(super) fn reset_details(ui: &Dashboard, owner: &AppRuntime) {
+    ui.set_home_details(detection_page(i18n::runtime_lang(Some(owner)), None, None));
+}
+
 impl MobileHome {
     pub(super) fn pending_selection_nodes(
         &self,
@@ -183,7 +189,7 @@ impl MobileHome {
                 self.provider = ProviderTraffic::default();
             }
             self.park_stats();
-            ui.set_home_details(HomeDetails::default());
+            reset_details(ui, owner);
             self.publish(ui, ConnectionAction::Unavailable, false);
         }
         if !visible {
@@ -193,15 +199,20 @@ impl MobileHome {
         let current = runtime(owner);
         let proxy = current.proxy();
         let generation = proxy.core_generation();
+        // A pending first read is not an unavailable tunnel. Invalidate a
+        // previously observed generation immediately if it stops matching.
+        let mut observed = self.receipt.is_some();
         if let Some(read) = self.pending_read.as_mut() {
             match read.try_recv() {
                 Ok((visibility_epoch, candidate)) => {
                     self.pending_read = None;
                     if visibility_epoch == self.visibility_epoch {
+                        observed = true;
                         self.receipt = candidate.filter(|receipt| receipt.generation == generation);
                     }
                 }
                 Err(TryRecvError::Closed) => {
+                    observed = true;
                     self.pending_read = None;
                     self.receipt = None;
                 }
@@ -269,11 +280,12 @@ impl MobileHome {
                     self.view.invalidate_pending();
                 }
             }
-            None => {
+            None if observed => {
                 self.view
                     .observe_core(CorePhase::Unavailable, ExitLabel::Unknown);
                 self.view.invalidate_pending();
             }
+            None => {}
         }
         let query = ui.get_home_host_query().trim().to_lowercase();
         if self.host_query != query {

@@ -79,7 +79,7 @@ pub(super) struct NodeView {
     auto_choices: HashMap<String, AutoSelectTarget>,
     confirmed_auto: BTreeMap<AutoSelectTarget, String>,
     auto_checked_at: Option<Instant>,
-    failed_subscriptions: HashSet<String>,
+    failed_subscriptions: HashMap<String, Value>,
     current_latency_expires_at: Option<u64>,
     measuring: bool,
     stoppable: Option<String>,
@@ -361,7 +361,7 @@ impl NodeView {
     }
 
     pub(super) fn refresh_subscription_failures(&mut self, services: &Services) {
-        let failures = services.failed_subscription_ids();
+        let failures = services.subscription_failures();
         if self.failed_subscriptions != failures {
             self.failed_subscriptions = failures;
             self.dirty = true;
@@ -686,7 +686,14 @@ impl NodeView {
         let catalog = locale_catalog(lang);
         let locate = std::mem::take(&mut self.locate_requested);
         ui.set_node_search(self.search.as_str().into());
+        let (previous, next) = if cfg!(mobile) {
+            ("mobileGroupsPrevious", "mobileGroupsNext")
+        } else {
+            ("previousSubscriptions", "nextSubscriptions")
+        };
         let list_labels = NodeListLabels {
+            previous_groups: words(lang, "nodes", previous).into(),
+            next_groups: words(lang, "nodes", next).into(),
             close_search: words(lang, "common", "closeSearch").into(),
             empty_search_hint: words(lang, "connections", "emptySearchHint").into(),
             locate: words(lang, "nodes", "locate").into(),
@@ -787,15 +794,17 @@ impl NodeView {
                 ..Default::default()
             },
         ];
-        scopes.extend(saved.subscriptions.iter().map(|s| NodeScope {
-            id: format!("sub:{}", s.id).into(),
-            label: s.name.as_str().into(),
-            failure: if self.failed_subscriptions.contains(&s.id) {
-                words(lang, "nodes", "subUpdateFailed").into()
-            } else {
-                SharedString::default()
-            },
-            ..Default::default()
+        scopes.extend(saved.subscriptions.iter().map(|s| {
+            let mut scope = NodeScope {
+                id: format!("sub:{}", s.id).into(),
+                label: s.name.as_str().into(),
+                ..Default::default()
+            };
+            if let Some(frame) = self.failed_subscriptions.get(&s.id) {
+                scope.failure = words(lang, "nodes", "subUpdateFailed").into();
+                scope.failure_detail = super::subscriptions::failure_detail(lang, frame).into();
+            }
+            scope
         }));
         let search = self.search.trim().to_lowercase();
         if !search.is_empty()

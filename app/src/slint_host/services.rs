@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex, Weak,
@@ -493,14 +493,16 @@ impl Services {
         }
     }
 
-    pub(super) fn failed_subscription_ids(&self) -> HashSet<String> {
+    pub(super) fn subscription_failures(&self) -> HashMap<String, Value> {
         let Ok(activity) = self.events.subscription_activity.lock() else {
-            return HashSet::new();
+            return HashMap::new();
         };
         activity
             .iter()
-            .filter(|(_, state)| matches!(state, SubscriptionActivity::Failed(_)))
-            .map(|(id, _)| id.clone())
+            .filter_map(|(id, state)| match state {
+                SubscriptionActivity::Failed(frame) => Some((id.clone(), frame.clone())),
+                SubscriptionActivity::Progress(..) => None,
+            })
             .collect()
     }
 
@@ -578,7 +580,7 @@ impl SubscriptionEvents for NativeEvents {
             fields.retain(|key, _| {
                 matches!(
                     key.as_str(),
-                    "phase" | "done" | "total" | "errorKind" | "errorCode" | "httpStatus"
+                    "phase" | "done" | "total" | "errorKind" | "code" | "httpStatus"
                 )
             });
         }

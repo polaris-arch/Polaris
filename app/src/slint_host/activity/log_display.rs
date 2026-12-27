@@ -1,8 +1,7 @@
 //! Display, search and copy use the same approved log snapshot.
 use crate::logging::ui_read::{self, LogRead, LogSnapshot};
 
-#[cfg(desktop)]
-pub(super) fn desktop_time(stamp: &str) -> String {
+pub(super) fn local_time(stamp: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(stamp)
         .map(|time| {
             time.with_timezone(&chrono::Local)
@@ -113,10 +112,7 @@ impl LogDisplay {
             .rev()
             .filter(|row| row.id >= boundary)
             .map(|row| {
-                #[cfg(desktop)]
-                let stamp = desktop_time(&row.timestamp);
-                #[cfg(not(desktop))]
-                let stamp = &row.timestamp;
+                let stamp = local_time(&row.timestamp);
                 format!(
                     "[{}] {}: {}",
                     stamp,
