@@ -299,7 +299,7 @@ fn enabled_privacy_lock_requires_a_password() {
     assert_eq!(mgr.current().unwrap()["autoPrivacyMode"], false);
     let written = write_runtime_privacy_preference(&mgr, true, || {
         assert!(
-            PRIVACY_TRANSITION.try_lock().is_err(),
+            PRIVACY_TRANSITION.try_read().is_err(),
             "提交前必须在隐私状态锁内复核授权"
         );
         true

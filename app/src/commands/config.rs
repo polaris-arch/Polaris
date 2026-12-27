@@ -949,7 +949,8 @@ fn invalidate_unlock_on_exit_change(
 /// 日志与测速只读它的当前值，直接 `load`，不走 [`read_runtime_privacy_mode`] 的闲置判定。
 pub(crate) static PRIVACY_MODE: AtomicBool = AtomicBool::new(false);
 // Serializes validation, password replacement, mode transition and its event.
-static PRIVACY_TRANSITION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+// Concurrent view reads must not look like a lock transition to one another.
+static PRIVACY_TRANSITION: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 // Invalidation witness for foreground view reads, not a second privacy policy.
 // Like the latch itself, this is scoped to the current app process.
@@ -959,7 +960,7 @@ static UI_VIEW_PRIVACY_EPOCH: AtomicU64 = AtomicU64::new(0);
 /// A busy/poisoned transition is unavailable, not an unlocked default. The
 /// callback may only validate in-memory ownership, never emit or perform I/O.
 fn with_ui_view_privacy<R>(observe: impl FnOnce(u64, bool) -> R) -> Option<R> {
-    let _transition = PRIVACY_TRANSITION.try_lock().ok()?;
+    let _transition = PRIVACY_TRANSITION.try_read().ok()?;
     let epoch = UI_VIEW_PRIVACY_EPOCH.load(Ordering::Relaxed);
     (epoch != u64::MAX).then(|| observe(epoch, PRIVACY_MODE.load(Ordering::Relaxed)))
 }
@@ -1338,7 +1339,7 @@ pub(crate) fn generate_local_api_secret() -> Result<String, String> {
 /// Canonical config saves retain a supported legacy verifier before scrubbing plaintext on failure.
 fn backfill_secret_and_privacy(config: &ConfigManager) -> Result<(), String> {
     let _transition = PRIVACY_TRANSITION
-        .lock()
+        .write()
         .map_err(|_| "隐私锁状态不可用".to_string())?;
     let path = config.path();
     // 盘上旧明文密码：in-memory load 经 migrate 抹成 ""，故直读盘取明文（load 成功不落盘 → 盘上此刻仍留明文）。
@@ -1681,7 +1682,7 @@ pub(crate) fn read_runtime_privacy_mode(config: &ConfigManager) -> (ApiResponse<
     };
     let (due, mut deadline) = observe();
     if due {
-        let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
+        let Ok(_transition) = PRIVACY_TRANSITION.write() else {
             return (
                 ApiResponse::err_with_code("隐私锁状态不可用", "PRIVACY_STATE_UNAVAILABLE"),
                 0,
@@ -1718,7 +1719,7 @@ pub(crate) fn set_runtime_privacy_mode(
     value: bool,
     on_change: impl FnOnce(),
 ) -> Result<ApiResponse<()>, ()> {
-    let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
+    let Ok(_transition) = PRIVACY_TRANSITION.write() else {
         return Ok(ApiResponse::err_with_code(
             "隐私锁状态不可用",
             "PRIVACY_STATE_UNAVAILABLE",
@@ -1758,7 +1759,7 @@ pub(crate) async fn set_runtime_privacy_password(
     current: Option<&str>,
 ) -> ApiResponse<Value> {
     let result = {
-        let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
+        let Ok(_transition) = PRIVACY_TRANSITION.write() else {
             return ApiResponse::err_with_code("隐私锁状态不可用", "PRIVACY_STATE_UNAVAILABLE");
         };
         let locked = PRIVACY_MODE.load(Ordering::Relaxed);
@@ -1812,7 +1813,7 @@ fn write_runtime_privacy_preference(
     enabled: bool,
     still_authorized: impl FnOnce() -> bool,
 ) -> ApiResponse<()> {
-    let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
+    let Ok(_transition) = PRIVACY_TRANSITION.write() else {
         return ApiResponse::err_with_code("隐私锁状态不可用", "PRIVACY_STATE_UNAVAILABLE");
     };
     if !still_authorized() {
@@ -1888,7 +1889,7 @@ pub(crate) async fn unlock_runtime_with_password(
         Err(e) => return ApiResponse::err_with_code(e, "PRIVACY_CREDENTIAL_UNAVAILABLE"),
     };
     let result = (|| {
-        let _transition = PRIVACY_TRANSITION.lock().map_err(|_| {
+        let _transition = PRIVACY_TRANSITION.write().map_err(|_| {
             (
                 "隐私锁状态不可用".to_string(),
                 "PRIVACY_CREDENTIAL_UNAVAILABLE",
@@ -1933,7 +1934,7 @@ pub(crate) fn resolve_runtime_privacy_method(
         }
     };
     if method == Method::None {
-        let Ok(_transition) = PRIVACY_TRANSITION.lock() else {
+        let Ok(_transition) = PRIVACY_TRANSITION.write() else {
             return Err(ApiResponse::err_with_code(
                 "隐私锁状态不可用",
                 "PRIVACY_STATE_UNAVAILABLE",
@@ -2019,7 +2020,7 @@ pub(crate) async fn system_unlock_core(
         .await
         .map_err(|e| ("系统认证未通过", e.code()))?;
     let _transition = PRIVACY_TRANSITION
-        .lock()
+        .write()
         .map_err(|_| ("隐私锁状态不可用", "PRIVACY_STATE_UNAVAILABLE"))?;
     LAST_ACTIVE_MS.store(
         crate::runtime::subscription_scheduler::now_ms(),
