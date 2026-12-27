@@ -15,6 +15,8 @@ keys = {
     "logs": ("sidebar", "logs"),
     "settings": ("sidebar", "settings"),
     "default-option": ("common", "default"),
+    "choose-option": ("mobileActions", "chooseOption"),
+    "close": ("common", "close"),
     "edit-undo": ("native", "editUndo"),
     "edit-redo": ("native", "editRedo"),
     "edit-cut": ("native", "editCut"),

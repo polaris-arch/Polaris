@@ -1,3 +1,4 @@
+import { EditorDialogHeader, EditorDialogHeaderStyle } from "dialog-chrome.slint";
 import { ListView } from "std-widgets.slint";
 import { Popovers } from "popovers.slint";
 import { ChromeBox } from "mobile-chrome.slint";
@@ -263,8 +264,8 @@ export component Switch inherits CheckBox {
 
 component ComboOptionLabel inherits Text {
     in property <bool> selected;
-    font-size: 13px * Popovers.scale;
-    font-weight: root.selected ? 600 : 400;
+    font-size: (Popovers.mobile ? 14px : 13px) * Popovers.scale;
+    font-weight: root.selected && !Popovers.mobile ? 600 : 400;
     wrap: Popovers.mobile ? char-wrap : no-wrap;
     overflow: Popovers.mobile ? clip : elide;
     accessible-role: none;
@@ -289,18 +290,19 @@ component ComboOptionContent inherits Rectangle {
     in property <length> default-width;
     out property <length> text-height: max(option-label.preferred-height,
         root.default-label != "" ? default-caption.preferred-height + 6px : 0px);
-    private property <length> text-space: max(0px, root.width - 35px);
+    private property <length> inset: Popovers.mobile ? 12px : 9px;
+    private property <length> text-space: max(0px, root.width - 26px - root.inset);
     private property <length> badge-width: root.default-label == "" ? 0px
         : min(root.default-width, max(0px, root.text-space -
             min(option-label.preferred-width, root.text-space * 0.30) - 6px));
     private property <length> badge-space: root.badge-width > 0px ? root.badge-width + 6px : 0px;
 
     option-label := ComboOptionLabel {
-        x: root.rtl ? 26px + root.badge-space : 9px;
+        x: root.rtl ? 26px + root.badge-space : root.inset;
         width: max(0px, root.text-space - root.badge-space);
         text: root.text;
         selected: root.selected;
-        color: self.selected ? root.ink.flow-hi : root.ink.fg;
+        color: self.selected && !Popovers.mobile ? root.ink.flow-hi : root.ink.fg;
         vertical-alignment: center;
         horizontal-alignment: root.rtl ? right : left;
     }
@@ -377,8 +379,7 @@ export component ComboBox inherits Rectangle {
     }
     function pick(index: int) {
         if root.enabled && index >= 0 && index < root.model.length {
-            menu.close();
-            keys.focus();
+            root.dismiss();
             root.current-index = index;
             root.selected(root.model[index]);
         }
@@ -453,7 +454,7 @@ export component ComboBox inherits Rectangle {
         // Keep the measurement outside the trigger’s implicit vertical layout.
         y: 0px;
         visible: false;
-        width: max(0px, Popovers.mobile-options-width - 12px);
+        width: max(0px, Popovers.mobile-options-width - 32px);
         for option[i] in (root.fit-mobile-options ? root.model : []): ComboOptionContent {
             min-height: max(root.row-size, self.text-height + 12px);
             ink: root.ink; rtl: root.rtl;
@@ -473,19 +474,52 @@ export component ComboBox inherits Rectangle {
         ? Popovers.place(root.anchor, max(root.width, 156px, root.default-width + 108px),
             min(root.options-height, 268px), root.rtl)
         : Popovers.options(root.anchor, root.options-height, root.rtl);
+    function dismiss() {
+        menu.close();
+        keys.focus();
+    }
     menu := PopupWindow {
         close-policy: close-on-click-outside;
         x: root.bounds.x; y: root.bounds.y;
         width: root.bounds.w; height: root.bounds.h;
-        Rectangle {
-            background: root.ink.panel;
-            border-color: root.ink.panel-edge; border-width: 1px;
-            border-radius: Popovers.mobile ? SharedDesign.r-lg : SharedDesign.r-md;
+        if Popovers.mobile: Rectangle {
+            background: root.ink.sheet-scrim;
+            backdrop-blur: Popovers.backdrop ? 6px : 0px;
+            TouchArea { clicked => { root.dismiss(); } }
+        }
+        sheet := Rectangle {
+            private property <length> heading-height: heading.height;
+            private property <length> bottom-inset: Popovers.mobile ? 12px + Popovers.sheet-edge.safe-inset : 6px;
+            width: Popovers.mobile ? Popovers.mobile-options-width : root.bounds.w;
+            height: Popovers.mobile ? min(Popovers.pane.h * 0.82 + Popovers.sheet-edge.safe-inset,
+                self.heading-height + 8px + min(root.options-height - 12px, Popovers.mobile-option-rows * root.row-size)
+                + self.bottom-inset) : root.bounds.h;
+            x: (root.bounds.w - self.width) / 2;
+            y: root.bounds.h - self.height;
+            background: Popovers.mobile ? root.ink.surface : root.ink.panel;
+            border-color: root.ink.panel-edge; border-width: Popovers.mobile ? 0px : 1px;
+            border-top-left-radius: Popovers.mobile ? 16px : SharedDesign.r-md;
+            border-top-right-radius: self.border-top-left-radius;
+            border-bottom-left-radius: Popovers.mobile ? 0px : SharedDesign.r-md;
+            border-bottom-right-radius: self.border-bottom-left-radius;
             drop-shadow-color: #02040840; drop-shadow-offset-y: 3px; drop-shadow-blur: 10px;
+            TouchArea {}
+            heading := EditorDialogHeader {
+                y: 0px;
+                visible: Popovers.mobile;
+                ink: root.ink;
+                mobile: true;
+                rtl: root.rtl;
+                style: EditorDialogHeaderStyle.options;
+                text-scale: Popovers.scale;
+                title: root.accessible-label != "" ? root.accessible-label : SharedDesign.labels[Popovers.language].choose-option;
+                close-label: SharedDesign.labels[Popovers.language].close;
+                close-requested => { root.dismiss(); }
+            }
             FocusScope {
                 init => { self.focus(); }
                 key-pressed(e) => {
-                    if e.text == Key.Escape { menu.close(); keys.focus(); return accept; }
+                    if e.text == Key.Escape { root.dismiss(); return accept; }
                     if e.text == Key.Return || e.text == Key.Space { root.pick(root.highlight); return accept; }
                     if e.text == Key.UpArrow || e.text == Key.DownArrow {
                         root.highlight = clamp(root.highlight + (e.text == Key.UpArrow ? -1 : 1), 0, root.model.length - 1);
@@ -495,9 +529,10 @@ export component ComboBox inherits Rectangle {
                     return reject;
                 }
                 list := ListView {
-                    x: 6px; y: 6px;
-                    width: max(0px, parent.width - 12px);
-                    height: max(0px, parent.height - 12px);
+                    x: Popovers.mobile ? 16px : 6px;
+                    y: Popovers.mobile ? sheet.heading-height + 8px : 6px;
+                    width: max(0px, parent.width - 2 * self.x);
+                    height: max(0px, parent.height - self.y - sheet.bottom-inset);
                     accessible-label: root.accessible-label;
                     init => { self.ensure-row-visible(root.highlight, instant); }
                     for option[i] in root.model: Rectangle {

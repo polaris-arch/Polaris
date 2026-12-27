@@ -9,10 +9,11 @@ export global Popovers {
     in-out property <SheetEdge> sheet-edge;
     in-out property <bool> mobile;
     in-out property <bool> covered;
+    in-out property <bool> backdrop;
     in-out property <float> scale: 1;
     in-out property <int> language: 1;
     out property <int> mobile-option-rows: 7;
-    out property <length> mobile-options-width: min(288px, max(0px, Popovers.pane.w - 32px));
+    out property <length> mobile-options-width: min(640px, Popovers.pane.w);
 
     public pure function place(anchor: ChromeBox, desired-width: length, desired-height: length, align-end: bool) -> ChromeBox {
         return Popovers.place-with-gap(anchor, desired-width, desired-height, align-end, 4px);
@@ -38,9 +39,9 @@ export global Popovers {
     public pure function options(anchor: ChromeBox, desired-height: length, rtl: bool) -> ChromeBox {
         if !Popovers.mobile { return Popovers.place(anchor, max(anchor.w, 156px), min(desired-height, 268px), rtl); }
         let area = Popovers.pane;
-        let w = Popovers.mobile-options-width;
-        let h = min(desired-height, max(0px, min(area.h - 32px,
-            Popovers.mobile-option-rows * max(44px, 24px * Popovers.scale) + 12px)));
-        return { x: area.x + (area.w - w) / 2 - anchor.x, y: area.y + (area.h - h) / 2 - anchor.y, w: w, h: h };
+        // Cover our own bottom bar. A split or keyboard already constrains the usable pane.
+        let top = Popovers.sheet-edge.bottom > 0px ? 0px : area.y;
+        let bottom = max(area.y + area.h, Popovers.sheet-edge.bottom);
+        return { x: area.x - anchor.x, y: top - anchor.y, w: area.w, h: bottom - top };
     }
 }

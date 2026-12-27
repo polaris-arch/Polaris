@@ -2184,11 +2184,14 @@ export component Dashboard inherits Window {
         return {};
     }
     changed sheet-edge => { Popovers.sheet-edge = root.sheet-edge; }
+    private property <bool> menu-backdrop: root.mobile-navigation.backdrop;
+    changed menu-backdrop => { Popovers.backdrop = root.menu-backdrop; }
     private property <bool> popovers-covered: !root.mobile-tab-allowed || root.editor-modal-open ||
         root.builtin-repair-prompt.open;
     changed popovers-covered => { Popovers.covered = root.popovers-covered; }
     init => {
         Popovers.sheet-edge = root.sheet-edge;
+        Popovers.backdrop = root.menu-backdrop;
         Popovers.covered = root.popovers-covered;
         Popovers.pane = root.option-pane;
         Popovers.language = root.locale-index;

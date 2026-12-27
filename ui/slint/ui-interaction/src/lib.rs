@@ -3662,6 +3662,28 @@ mod checks {
         app.set_node_list_sort(0);
         assert!(detail().is_empty());
 
+        // Dismissing the mobile options leaves the shortcut panel open. Picking
+        // an option sends its stable id and dismisses both layers once.
+        let chosen = Rc::new(Cell::new(None));
+        let result = chosen.clone();
+        app.on_node_list_sort_requested(move |id| result.set(Some(id)));
+        let press = |key: Key| {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        };
+        show();
+        labeled(&app, "Sort").mock_single_click(PointerEventButton::Left);
+        press(Key::Escape);
+        assert_eq!(chosen.take(), None);
+        assert_eq!(count("Add node"), 1);
+        labeled(&app, "Sort").mock_single_click(PointerEventButton::Left);
+        press(Key::DownArrow);
+        press(Key::Return);
+        assert_eq!(chosen.take().as_deref(), Some("lat"));
+        assert_eq!(count("Add node"), 0);
+
         show();
         for (upper, lower) in [("Add node", "Protocol"), ("Search", "Sort")] {
             let a = labeled(&app, upper);
