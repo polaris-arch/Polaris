@@ -1356,13 +1356,13 @@ component NodeListFilter inherits ComboBox {
     private property <RoutingChoices> options: root.sort ? root.tools.sorts : root.tools.protocols;
     private property <int> choice: root.sort ? root.tools.sort : root.tools.protocol;
     accessible-label: root.sort ? root.tools.labels.sort : root.tools.labels.protocol;
-    horizontal-stretch: 1;
-    min-width: 60px;
     model: root.options.labels;
     option-ids: root.sort ? root.options.ids : [];
     default-id: "name";
     states [
         tile when root.custom-caption: {
+            // Match the two equal columns above, regardless of the translated captions.
+            preferred-width: root.min-width;
             min-height: max(44px, 32px * Popovers.scale);
             border-color: root.has-focus ? root.ink.flow : root.ink.line;
             drop-shadow-offset-y: 1px;

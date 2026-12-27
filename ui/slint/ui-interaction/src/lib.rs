@@ -3625,7 +3625,17 @@ mod checks {
             close_search: "Close search".into(),
             locate: "Locate".into(),
             locate_hint: "Locate current node".into(),
+            protocol: "Protocol".into(),
+            sort: "Sort".into(),
             ..Default::default()
+        });
+        app.set_node_protocol_options(RoutingChoices {
+            ids: slint::ModelRc::from(["".into()]),
+            labels: slint::ModelRc::from(["All".into()]),
+        });
+        app.set_node_list_sort_options(RoutingChoices {
+            ids: slint::ModelRc::from(["name".into()]),
+            labels: slint::ModelRc::from(["Name".into()]),
         });
         app.set_node_locate_id("active".into());
         let weak = app.as_weak();
@@ -3635,6 +3645,12 @@ mod checks {
         dock.bounds.h = 504.;
         app.set_mobile_navigation(dock);
         show();
+        for (upper, lower) in [("Add node", "Protocol"), ("Search", "Sort")] {
+            let a = labeled(&app, upper);
+            let b = labeled(&app, lower);
+            assert_eq!(a.absolute_position().x, b.absolute_position().x);
+            assert_eq!(a.size().width, b.size().width);
+        }
         labeled(&app, "Search").mock_single_click(PointerEventButton::Left);
         assert_eq!(count("Close search"), 1);
         labeled(&app, "Search").set_accessible_value("Paris");
