@@ -26,7 +26,8 @@ export component EditorDialogHeader inherits Rectangle {
         root.native-menu ? 16px : root.menu ? 24px : 5px;
     private property <length> heading-bottom: root.native-menu ? 14px :
         root.menu ? 8px : root.heading-top;
-    private property <length> divider-height: root.native-menu ? 0px : 1px;
+    private property <length> divider-height: root.native-menu ? 0px :
+        root.menu ? max(1, floor(1px / 1phx)) * 1phx : 1px;
     height: max(heading.preferred-height, root.menu ?
         root.heading-top + root.close-size + root.heading-bottom : root.mobile ? 54px : 62px) + root.divider-height;
 
@@ -117,9 +118,9 @@ export component EditorDialogHeader inherits Rectangle {
     if !root.native-menu: Rectangle {
         x: root.mobile ? root.mobile-inset : 0px;
         width: root.width - 2 * self.x;
-        y: root.height - 1px;
-        height: 1px;
-        background: root.menu ? root.ink.card-surface-edge : root.ink.line;
+        y: root.height - self.height;
+        height: root.divider-height;
+        background: root.menu ? root.ink.hair.with-alpha(0.42) : root.ink.line;
     }
 }
 
