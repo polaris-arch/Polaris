@@ -6,7 +6,7 @@ export enum DesktopSettingsAction {
     notifications, keep-tray-warm, remember-window, silent-start, auto-connect, disable-log-file,
     auto-start, retry-auto-start, check-updates-on-start, download-updates, update-channel,
     releases, issues, license, notice, dismiss-update-banner, skip-update-banner,
-    install-update, confirm-install, cancel-install, clear-manual-handoff, update-releases, redownload-current, toggle-update-progress,
+    install-update, confirm-install, cancel-install, clear-manual-handoff, update-releases, redownload-current, download-offered-update, toggle-update-progress,
     copy-core-diagnostics, hardware-acceleration, window-effects, review-graphics-restart,
     confirm-graphics-restart, later-graphics-restart,
     uninstall, close-behavior, auto-lightweight,
@@ -157,6 +157,8 @@ export struct DesktopUpdateTransfer {
     percentage: int,
     download-active: bool,
     progress-toggle: string,
+    offered-version: string,
+    download: string,
     install: string,
     confirm: string,
     cancel: string,
@@ -1120,13 +1122,18 @@ export component DesktopUpdateSettings inherits VerticalLayout {
                             border-radius: 2px;
                         }
                     }
-                    if root.transfer.progress-toggle != "" || root.transfer.install != "" ||
+                    if root.transfer.progress-toggle != "" || root.transfer.download != "" || root.transfer.install != "" ||
                         root.transfer.confirm != "" || root.transfer.clear-handoff != "" || root.transfer.releases != "": FlexboxLayout {
                         flex-direction: root.rtl ? row-reverse : row;
                         spacing: SharedDesign.sp-2;
                         if root.transfer.progress-toggle != "": ServiceButton {
                             label: root.transfer.progress-toggle; ink: root.ink; text-scale: root.text-scale;
                             activated => { root.request(DesktopSettingsAction.toggle-update-progress, false, ""); }
+                        }
+                        if root.transfer.download != "": ServiceButton {
+                            label: root.transfer.download; ink: root.ink; primary: true; text-scale: root.text-scale;
+                            enabled: !root.transfer.busy;
+                            activated => { root.request(DesktopSettingsAction.download-offered-update, false, root.transfer.offered-version); }
                         }
                         if root.transfer.install != "": ServiceButton {
                             label: root.transfer.install; ink: root.ink; primary: true; text-scale: root.text-scale;

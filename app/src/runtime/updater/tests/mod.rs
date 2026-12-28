@@ -86,21 +86,56 @@ fn skip_failure_keeps_the_same_invitation_for_retry_and_rejects_stale_writes() {
 
 #[cfg(desktop)]
 #[test]
-fn release_notes_require_the_invitation_channel_even_for_the_same_version() {
+fn desktop_offer_requires_the_invitation_channel_even_for_the_same_version() {
     let tmp = TestDir::new("polaris-popup-notes-");
     let runtime = rt(tmp.path());
     let mut session = RuntimePopupSession::new(Arc::new(PopupCloseProbe::default()));
     let _ = session.seed(UpdatePopupState::remind_with_channel("v2", "v1", true));
     *runtime.popup.lock().unwrap() = Some(session);
+    assert_eq!(runtime.desktop_update_offer(false), None);
+    assert_eq!(runtime.desktop_update_offer(true).as_deref(), Some("v2"));
     runtime
         .custody
         .select(serde_json::json!({"version": "v2", "releaseNotes": "notes"}))
         .unwrap();
-    assert_eq!(runtime.read_popup_notes(false, |_, _| ()), None);
+    assert_eq!(runtime.custody.read_selected_release("2", |_| ()), None);
     assert_eq!(
-        runtime.read_popup_notes(true, |version, body| format!("{version} {body}")),
-        Some("v2 notes".into())
+        runtime
+            .custody
+            .read_selected_release("v2", |info| info["releaseNotes"].clone()),
+        Some(serde_json::json!("notes"))
     );
+}
+
+#[cfg(desktop)]
+#[test]
+fn skipping_a_banner_closes_only_the_matching_reminder() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let tmp = TestDir::new("polaris-popup-banner-skip-");
+    let runtime = rt(tmp.path());
+    let probe = Arc::new(PopupCloseProbe::default());
+    let mut session = RuntimePopupSession::new(probe.clone());
+    let _ = session.seed(UpdatePopupState::remind_with_channel("v2", "v1", true));
+    *runtime.popup.lock().unwrap() = Some(session);
+
+    runtime.dismiss_update_reminder(false, "v2").unwrap();
+    runtime.dismiss_update_reminder(true, "v3").unwrap();
+    assert_eq!(probe.attempts.load(Relaxed), 0);
+    runtime.dismiss_update_reminder(true, "v2").unwrap();
+    assert_eq!(probe.attempts.load(Relaxed), 1);
+    assert!(runtime.popup.lock().unwrap().is_none());
+
+    let mut session = RuntimePopupSession::new(probe.clone());
+    let _ = session.seed(UpdatePopupState::remind_with_channel("v2", "v1", true));
+    runtime.offer_startup_update(true, "v2");
+    session
+        .reuse(UpdatePopupState::progress(0, None, None))
+        .unwrap();
+    *runtime.popup.lock().unwrap() = Some(session);
+    runtime.dismiss_update_reminder(true, "v2").unwrap();
+    assert_eq!(probe.attempts.load(Relaxed), 1);
+    assert!(runtime.popup.lock().unwrap().is_some());
+    assert_eq!(runtime.desktop_update_offer(true), None);
 }
 
 #[test]
@@ -559,11 +594,14 @@ fn startup_banner_is_session_only_and_respects_skips_from_the_popup() {
     assert_eq!(r.startup_update(), Some((false, "v1.2".to_owned())));
     r.dismiss_startup_update("v1.2");
     assert_eq!(r.startup_update(), None);
+    assert_eq!(r.desktop_update_offer(false).as_deref(), Some("v1.2"));
+    assert_eq!(r.desktop_update_offer(true), None);
     assert_eq!(r.state().skipped_version, None);
     r.offer_startup_update(false, "v1.2");
     r.mutate_state(|s| s.skipped_version = Some("1.2".into()))
         .unwrap();
     assert_eq!(r.startup_update(), None);
+    assert_eq!(r.desktop_update_offer(false), None);
     r.offer_startup_update(true, "v1.3-beta.1");
     assert_eq!(r.startup_update(), Some((true, "v1.3-beta.1".to_owned())));
     assert_eq!(rt(tmp.path()).startup_update(), None);

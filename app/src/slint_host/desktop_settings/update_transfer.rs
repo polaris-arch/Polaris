@@ -3,10 +3,12 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
+use polaris_slint_desktop_surface::pages::DesktopSettingsIntent;
 use polaris_slint_desktop_surface::{Dashboard, DesktopSettingsAction, DesktopUpdateTransfer};
 use serde_json::Value;
 use tokio::runtime::Handle;
 
+use crate::commands::updater;
 use crate::i18n::Lang;
 use crate::response::ApiResponse;
 use crate::runtime::AppRuntime;
@@ -141,16 +143,31 @@ impl UpdateView {
             state.progress_hidden = false;
         }
         model.core = self.core.model(lang);
+        let show_download = !state.busy
+            && transfer.is_none()
+            && matches!(state.outcome, Outcome::Empty | Outcome::Failure(_));
         drop(state);
         let previous = ui.get_desktop_update_transfer();
         if let (true, Some(runtime)) = (check_enabled, self.popup.runtime.upgrade()) {
-            let _ = runtime
-                .updater()
-                .read_popup_notes(prerelease, |version, body| {
+            let updater = runtime.updater();
+            if let Some(version) = updater.desktop_update_offer(prerelease) {
+                if show_download {
                     if !model.visible {
-                        model.visible = true;
                         model.status = locale_text(lang, "settings.update.foundNew").into();
                     }
+                    model.visible = true;
+                    model.detail = version.as_str().into();
+                    model.offered_version = version.as_str().into();
+                    model.download = locale_text(lang, "settings.update.download").into();
+                }
+                let _ = updater.custody.read_selected_release(&version, |info| {
+                    let Some(body) = info["releaseNotes"]
+                        .as_str()
+                        .filter(|body| !body.trim().is_empty())
+                    else {
+                        return;
+                    };
+                    model.visible = true;
                     let label = locale_text(lang, "settings.update.releaseNotes");
                     model.release_notes_label = format!("{label} · {version}").into();
                     model.release_notes = if previous.release_notes.as_str() == body {
@@ -159,6 +176,7 @@ impl UpdateView {
                         body.into()
                     };
                 });
+            }
         }
         self.shown.replace(transfer);
         if previous != model {
@@ -166,8 +184,9 @@ impl UpdateView {
         }
     }
 
-    pub(super) fn intent(&self, action: DesktopSettingsAction, prerelease: bool) {
+    pub(super) fn intent(&self, intent: DesktopSettingsIntent, prerelease: bool) {
         use DesktopSettingsAction::*;
+        let action = intent.action;
         let Ok(mut state) = self.state.lock() else {
             return;
         };
@@ -209,6 +228,23 @@ impl UpdateView {
                 Operation::ClearManual(prerelease)
             }
             UpdateReleases => Operation::OpenReleases,
+            DownloadOfferedUpdate if self.shown.borrow().is_none() => {
+                let Some(runtime) = self.popup.runtime.upgrade() else {
+                    return;
+                };
+                if runtime
+                    .updater()
+                    .desktop_update_offer(prerelease)
+                    .as_deref()
+                    != Some(intent.text.as_str())
+                {
+                    return;
+                }
+                Operation::DownloadOffer {
+                    prerelease,
+                    version: intent.text,
+                }
+            }
             RedownloadCurrent
                 if !matches!(
                     self.shown.borrow().as_ref(),
@@ -241,6 +277,7 @@ enum Operation {
     ClearManual(bool),
     OpenReleases,
     Redownload,
+    DownloadOffer { prerelease: bool, version: String },
 }
 
 async fn run(host: &Arc<PopupHost>, operation: Operation) -> Outcome {
@@ -268,12 +305,45 @@ async fn run(host: &Arc<PopupHost>, operation: Operation) -> Outcome {
             }
             CurrentDownload::Failed => Outcome::Failure("settings.update.failed"),
         },
+        Operation::DownloadOffer {
+            prerelease,
+            version,
+        } => download_offer(host, prerelease, &version).await,
         Operation::OpenReleases => {
             match tokio::task::spawn_blocking(|| open(AboutLink::Releases)).await {
                 Ok(Ok(())) => Outcome::Empty,
                 _ => Outcome::Failure("settings.about.openExternalFail"),
             }
         }
+    }
+}
+
+async fn download_offer(host: &Arc<PopupHost>, prerelease: bool, version: &str) -> Outcome {
+    let failed = || Outcome::Failure("settings.update.failed");
+    let Some(runtime) = host.runtime.upgrade() else {
+        return failed();
+    };
+    let updater = runtime.updater();
+    if runtime
+        .config()
+        .with_current(updater::app_update_channel_is_prerelease)
+        .ok()
+        != Some(prerelease)
+        || updater.desktop_update_offer(prerelease).as_deref() != Some(version)
+    {
+        return Outcome::Empty;
+    }
+    let Some(info) = updater.custody.read_selected_release(version, Value::clone) else {
+        return Outcome::Message("settings.update.updateTrustRequired");
+    };
+    if let Err(error) = updater.dismiss_update_reminder(prerelease, version) {
+        log::warn!("could not close the update reminder: {error}");
+    }
+    match updater::run_app_update_download(&runtime, info, None, || Ok(host.app_cache_dir.clone()))
+        .await
+    {
+        Ok(receipt) if receipt.success => Outcome::Empty,
+        _ => failed(),
     }
 }
 

@@ -35,6 +35,8 @@ use polaris_updater::popup::{
 };
 #[cfg(any(desktop, target_os = "android", test))]
 use polaris_updater::progress::ProgressFeed;
+#[cfg(desktop)]
+use polaris_updater::PopupPhase;
 #[cfg(any(desktop, target_os = "android", test))]
 use serde::{Deserialize, Serialize};
 
@@ -167,6 +169,14 @@ struct AndroidUpdateEntry {
     dismissed: std::collections::HashSet<String>,
 }
 
+#[cfg(desktop)]
+#[derive(Clone)]
+struct StartupUpdateOffer {
+    prerelease: bool,
+    version: String,
+    banner_dismissed: bool,
+}
+
 /// 更新运行时。
 pub struct UpdaterRuntime {
     #[cfg(any(desktop, target_os = "android", test))]
@@ -190,7 +200,7 @@ pub struct UpdaterRuntime {
     popup: Mutex<Option<RuntimePopupSession>>,
     // Closing the mini window must not lose the startup offer. Dismissal is session-only.
     #[cfg(desktop)]
-    startup_banner: Mutex<Option<(bool, String)>>,
+    startup_banner: Mutex<Option<StartupUpdateOffer>>,
     /// 本次进程发出的**最后一帧** App 更新进度（`update:progress` 的原样载荷）。
     ///
     /// 设置页的更新卡状态全在组件本地 state 里，初值 idle。窗口销毁重建 / 切页 / 轻量模式回收之后
@@ -370,8 +380,15 @@ impl UpdaterRuntime {
         open: impl FnOnce(UpdatePopupState) -> Result<RuntimePopupSession, String>,
     ) -> Result<u64, String> {
         use polaris_updater::popup::{PopupTransport, PopupWindowPresence};
-        use polaris_updater::PopupPhase;
         let mut slot = self.popup.lock().map_err(|error| error.to_string())?;
+        if state.phase == PopupPhase::Remind
+            && state
+                .version
+                .as_deref()
+                .is_some_and(|version| self.update_is_skipped(version))
+        {
+            return Err("update version was skipped".into());
+        }
         if let Some(session) = slot.as_ref().filter(|session| {
             session.transport().window_presence() == PopupWindowPresence::Attached
                 && session
@@ -404,42 +421,82 @@ impl UpdaterRuntime {
     #[cfg(desktop)]
     pub(crate) fn offer_startup_update(&self, prerelease: bool, version: &str) {
         if let Ok(mut slot) = self.startup_banner.lock() {
-            *slot = Some((prerelease, version.to_owned()));
+            *slot = Some(StartupUpdateOffer {
+                prerelease,
+                version: version.to_owned(),
+                banner_dismissed: false,
+            });
         }
     }
 
     #[cfg(desktop)]
+    pub(crate) fn update_is_skipped(&self, version: &str) -> bool {
+        self.state.lock().is_ok_and(|state| {
+            state.skipped_version.as_deref() == Some(polaris_updater::github::strip_v(version))
+        })
+    }
+
+    #[cfg(desktop)]
     pub(crate) fn startup_update(&self) -> Option<(bool, String)> {
-        let (channel, version) = self.startup_banner.lock().ok()?.clone()?;
-        let skipped = self.state.lock().ok()?.skipped_version.as_deref()
-            == Some(polaris_updater::github::strip_v(&version));
-        (!skipped).then_some((channel, version))
+        let offer = self.startup_banner.lock().ok()?.clone()?;
+        (!offer.banner_dismissed && !self.update_is_skipped(&offer.version))
+            .then_some((offer.prerelease, offer.version))
     }
 
     #[cfg(desktop)]
     pub(crate) fn dismiss_startup_update(&self, version: &str) {
         if let Ok(mut slot) = self.startup_banner.lock() {
-            slot.take_if(|(_, offered)| offered == version);
+            if let Some(offer) = slot.as_mut().filter(|offer| offer.version == version) {
+                offer.banner_dismissed = true;
+            }
         }
     }
 
-    /// Only the active invitation can contribute release notes to the selected channel.
+    /// Settings can continue a checked invitation after either reminder was dismissed.
     #[cfg(desktop)]
-    pub(crate) fn read_popup_notes<T>(
+    pub(crate) fn desktop_update_offer(&self, prerelease: bool) -> Option<String> {
+        let popup_offer = {
+            let slot = self.popup.lock().ok()?;
+            match slot.as_ref().and_then(RuntimePopupSession::last_state) {
+                Some(state) if state.phase == PopupPhase::Progress => return None,
+                Some(state)
+                    if state.phase == PopupPhase::Remind
+                        && state.include_prerelease == Some(prerelease) =>
+                {
+                    state.version.clone()
+                }
+                _ => None,
+            }
+        };
+        let version = popup_offer.or_else(|| {
+            self.startup_banner
+                .lock()
+                .ok()?
+                .as_ref()
+                .filter(|offer| offer.prerelease == prerelease)
+                .map(|offer| offer.version.clone())
+        })?;
+        (!self.update_is_skipped(&version)).then_some(version)
+    }
+
+    #[cfg(desktop)]
+    pub(crate) fn dismiss_update_reminder(
         &self,
         prerelease: bool,
-        read: impl FnOnce(&str, &str) -> T,
-    ) -> Option<T> {
-        let slot = self.popup.lock().ok()?;
-        let state = slot.as_ref()?.last_state()?;
-        if state.phase != polaris_updater::PopupPhase::Remind
-            || state.include_prerelease != Some(prerelease)
-        {
-            return None;
+        version: &str,
+    ) -> Result<(), String> {
+        let mut slot = self.popup.lock().map_err(|error| error.to_string())?;
+        if let Some(session) = slot.as_ref().filter(|session| {
+            session.last_state().is_some_and(|state| {
+                state.phase == PopupPhase::Remind
+                    && state.include_prerelease == Some(prerelease)
+                    && state.version.as_deref() == Some(version)
+            })
+        }) {
+            session.transport().enqueue_close()?;
+            *slot = None;
         }
-        let version = state.version.as_deref()?;
-        self.custody
-            .read_release_notes(version, |body| read(version, body))
+        Ok(())
     }
 
     /// A native build failure can only release the session it attempted to show.

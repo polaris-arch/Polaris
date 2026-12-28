@@ -29,20 +29,16 @@ impl UpdateCustody {
         Ok(())
     }
 
-    /// Read the body of an already checked release for display.
+    /// Read the exact release selected by a completed check.
     #[cfg(desktop)]
-    pub(crate) fn read_release_notes<T>(
+    pub(crate) fn read_selected_release<T>(
         &self,
         version: &str,
-        read: impl FnOnce(&str) -> T,
+        read: impl FnOnce(&Value) -> T,
     ) -> Option<T> {
         let selected = self.selected.lock().ok()?;
         let selected = selected.as_ref()?;
-        if selected["version"].as_str() != Some(version) {
-            return None;
-        }
-        let notes = selected["releaseNotes"].as_str()?;
-        (!notes.trim().is_empty()).then(|| read(notes))
+        (selected["version"].as_str() == Some(version)).then(|| read(selected))
     }
 
     pub(crate) fn admit(&self, requested: &Value) -> Result<Value, String> {

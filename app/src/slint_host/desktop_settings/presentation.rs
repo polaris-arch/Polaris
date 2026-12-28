@@ -150,17 +150,17 @@ impl DesktopSettingsView {
         );
     }
 
-    fn offered_version(&self) -> Option<String> {
+    fn offered_update(&self) -> Option<(bool, String)> {
         let (testing, version) = self.owner.updater().startup_update()?;
         let prefs = read(&self.owner).ok()?;
         (prefs.check_updates_on_start
             && testing == (prefs.update_channel == super::UpdateChannel::Prerelease))
-            .then_some(version)
+            .then_some((testing, version))
     }
 
     fn project_update_banner(&self, ui: &Dashboard) {
         let old = ui.get_desktop_update_banner();
-        let Some(version) = self.offered_version() else {
+        let Some((_, version)) = self.offered_update() else {
             if !old.version.is_empty() {
                 ui.set_desktop_update_banner(Default::default());
             }
@@ -264,8 +264,10 @@ impl DesktopSettingsView {
         let active = route(ui);
         let (target, operation) = match intent.action {
             DismissUpdateBanner | SkipUpdateBanner => {
-                let version = intent.text;
-                if self.offered_version().as_deref() != Some(version.as_str()) {
+                let Some((prerelease, version)) = self.offered_update() else {
+                    return;
+                };
+                if intent.text != version {
                     return;
                 }
                 if intent.action == DismissUpdateBanner {
@@ -276,6 +278,14 @@ impl DesktopSettingsView {
                     let weak = ui.as_weak();
                     drop(self.executor.spawn_blocking(move || {
                         let reply = crate::commands::updater::skip_app_update(&runtime, &version);
+                        if reply.success {
+                            if let Err(error) = runtime
+                                .updater()
+                                .dismiss_update_reminder(prerelease, &version)
+                            {
+                                log::warn!("could not close the skipped update reminder: {error}");
+                            }
+                        }
                         let _ = weak.upgrade_in_event_loop(move |ui| {
                             ui.set_desktop_banner_saving(false);
                             if !reply.success && ui.get_desktop_update_banner().version == version {
@@ -390,11 +400,18 @@ impl DesktopSettingsView {
                     super::UpdateChannel::Stable
                 })),
             ),
-            InstallUpdate | ConfirmInstall | CancelInstall | ClearManualHandoff
-            | UpdateReleases | RedownloadCurrent | ToggleUpdateProgress | CopyCoreDiagnostics => {
+            InstallUpdate
+            | ConfirmInstall
+            | CancelInstall
+            | ClearManualHandoff
+            | UpdateReleases
+            | RedownloadCurrent
+            | DownloadOfferedUpdate
+            | ToggleUpdateProgress
+            | CopyCoreDiagnostics => {
                 if active == Route::Update {
                     self.update
-                        .intent(intent.action, ui.get_desktop_preferences().channel == 1);
+                        .intent(intent, ui.get_desktop_preferences().channel == 1);
                     self.update
                         .project(ui, true, i18n::runtime_lang(Some(&self.owner)));
                 }
