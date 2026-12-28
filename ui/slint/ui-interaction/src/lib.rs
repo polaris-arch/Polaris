@@ -2553,20 +2553,37 @@ mod checks {
                 .is_some()
         };
         assert!(!contains(notes_label));
+        let download = Rc::new(Cell::new(None));
+        let request = download.clone();
+        app.on_desktop_settings_requested(move |action, _, version| {
+            request.set(Some((action, version.to_string())));
+        });
         let mut update = DesktopUpdateTransfer {
             visible: true,
+            offered_version: "v1.2.3".into(),
+            download: "Download update".into(),
             release_notes_label: notes_label.into(),
             release_notes: notes.into(),
             ..Default::default()
         };
         app.set_desktop_update_transfer(update.clone());
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert!(download.take().is_none());
+        button("Download update").invoke_accessible_default_action();
+        assert_eq!(
+            download.take(),
+            Some((
+                DesktopSettingsAction::DownloadOfferedUpdate,
+                "v1.2.3".into()
+            ))
+        );
         assert!(!contains(notes));
         button(notes_label).invoke_accessible_default_action();
         assert!(labeled(&app, notes).size().height > 0.0);
         button(notes_label).invoke_accessible_default_action();
         assert!(!contains(notes));
         button(notes_label).invoke_accessible_default_action();
+        update.offered_version = "v1.2.4".into();
         update.release_notes_label = "Release Notes · v1.2.4".into();
         update.release_notes = "Next release".into();
         app.set_desktop_update_transfer(update);
@@ -4580,6 +4597,7 @@ mod checks {
     #[test]
     fn ios_settings_menu_stays_with_the_toolbar_above_the_compact_dock() {
         let app = set_up(1, 402);
+        app.window().set_size(PhysicalSize::new(402, 720));
         app.set_external_navigation(true);
         app.set_settings_enabled(true);
         app.set_viewport(ApplicationViewport {
@@ -4590,9 +4608,12 @@ mod checks {
         app.set_page(ApplicationPage::Settings);
         app.set_mobile_navigation(mobile_bottom_navigation(630.));
         app.set_native_launcher(ui_box(338., 16., 44., 44.));
+        // UIKit publishes the new page before the toolbar can receive a tap.
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         let title = "Открыть системные настройки приложения";
         assert!(app.invoke_toggle_page_tools(title.into()));
         i_slint_backend_testing::testing_backend::mock_elapsed_time(160);
+        assert!(app.get_quick_actions_open());
         let item = labeled(&app, title);
         assert!(item.absolute_position().y < 128.);
         assert!(item.size().height > 44.);
