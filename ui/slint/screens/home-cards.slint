@@ -703,10 +703,11 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         height: root.selector-h;
         property <length> inner: root.inset + (root.desktop-card ? 12px : 0px);
         padding: root.desktop-card ? SharedDesign.sp-2 : SharedDesign.sp-3;
+        padding-top: root.desktop-card && root.address != "" ? 4px : self.padding;
         alignment: root.desktop-card ? center : stretch;
         padding-left: self.inner + (root.rtl ? root.text-slot : 0px);
         padding-right: self.inner + (!root.rtl ? root.text-slot : 0px);
-        spacing: root.desktop-card ? 6px : 4px;
+        spacing: 4px;
         if !root.desktop-card: FlexboxLayout {
             spacing: SharedDesign.sp-2;
             flex-direction: root.rtl ? row-reverse : row;
