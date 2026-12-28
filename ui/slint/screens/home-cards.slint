@@ -1246,7 +1246,7 @@ export component HomeExitPicker inherits SurfaceCard {
     private property <length> heading: max(44px, 25px * root.text-scale + 8px);
     private property <length> header-height: root.mobile && !root.hosted ? root.heading + 1px + SharedDesign.sp-3 : 0px;
     private property <length> toolbar-height: root.show-toolbar ?
-        max(root.mobile ? 40px : 32px, 25px * root.text-scale) + root.gap : 0px;
+        max(root.mobile ? 44px : 32px, 25px * root.text-scale) + root.gap : 0px;
     private property <length> footer-height: root.mobile ? 0px : max(32px, 23px * root.text-scale) + root.gap;
     private property <length> row-height: max(root.mobile ? 48px : 35px, 19px * root.text-scale + 10px);
     private property <length> fixed-height: 2 * root.inset + root.bottom-inset +
@@ -1361,9 +1361,9 @@ export component HomeExitPicker inherits SurfaceCard {
                 max(0px, self.width - self.sort-width - (root.show-sort ? root.gap : 0px)) : 0px;
             if root.show-search: SearchField {
                 x: root.rtl ? parent.width - self.width : 0px;
-                y: 0px;
+                y: (toolbar.height - root.gap - self.height) / 2;
                 width: toolbar.search-width;
-                height: toolbar.height - root.gap;
+                height: max(root.mobile ? 40px : 32px, 25px * root.text-scale);
                 ink: root.ink;
                 rtl: root.rtl;
                 text-scale: root.text-scale;

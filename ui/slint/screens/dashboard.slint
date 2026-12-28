@@ -5226,7 +5226,7 @@ export component Dashboard inherits Window {
             launcher: root.desktop-action-anchor,
             bounds: root.desktop-action-area,
             compact: { dock: { y: root.desktop-action-anchor.y } },
-        } : root.quick-settings || !root.launcher-available ? {
+        } : !root.launcher-available ? {
             bounds: root.node-panel-pane,
             backdrop: root.mobile-navigation.backdrop,
             launcher: root.native-launcher.w > 0px && !root.keyboard-over-page ? root.native-launcher : {

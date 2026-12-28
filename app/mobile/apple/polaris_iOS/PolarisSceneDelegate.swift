@@ -403,7 +403,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         didSet { updateTabAccessibility() }
     }
     private var nodePagePicture: UIView?
-    private var pageBeforeNodeTools: UIView?
+    private var pageBeforeNodeTools: (picture: UIView?, style: UIUserInterfaceStyle)?
     private var nodePagePictureStyle: UIUserInterfaceStyle?
     private weak var nodePageVeil: UIVisualEffectView?
     private var nodePageBlur: UIViewPropertyAnimator?
@@ -1510,13 +1510,22 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         // Capture the page before Slint's first measurement of the editor.
         // UIKit keeps this picture in the page hierarchy and dims it itself.
         let beforeTools = pageIndex == 1 ? pageBeforeNodeTools : nil
+        pageBeforeNodeTools = nil
         clearNodePagePicture()
         let picture = UIView(frame: metal.frame)
         picture.backgroundColor = Self.pageFill
         picture.clipsToBounds = true
         picture.isUserInteractionEnabled = false
         picture.accessibilityElementsHidden = true
-        if !restoreNodeSheet, let snapshot = beforeTools ?? metal.snapshotView(afterScreenUpdates: false) {
+        let snapshot: UIView?
+        if restoreNodeSheet {
+            snapshot = nil
+        } else if let beforeTools {
+            snapshot = beforeTools.style == view.traitCollection.userInterfaceStyle ? beforeTools.picture : nil
+        } else {
+            snapshot = metal.snapshotView(afterScreenUpdates: false)
+        }
+        if let snapshot {
             snapshot.frame = picture.bounds
             picture.addSubview(snapshot)
             nodePagePictureStyle = view.traitCollection.userInterfaceStyle
@@ -1646,6 +1655,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func interruptNodeSheet() {
+        pageBeforeNodeTools = nil
         if pendingNodeSheet != nil || nodeSheet.map({ $0.phase != .dismissing }) == true {
             restoreNodeSheet = true
         }
@@ -1712,7 +1722,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func clearNodePagePicture() {
-        pageBeforeNodeTools = nil
         nodePageBlur?.stopAnimation(true)
         nodePageBlur = nil
         nodePageVeil = nil
@@ -1755,7 +1764,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             // node page for the handoff to an editor on this same Metal surface.
             if hasDuoHinge && polaris_ios_surface_selected_page(id) == 1 {
                 pageBeforeNodeTools = polaris_ios_surface_page_tools_open(id)
-                    ? metal.snapshotView(afterScreenUpdates: false) : nil
+                    ? (metal.snapshotView(afterScreenUpdates: false), view.traitCollection.userInterfaceStyle) : nil
             }
             return
         }

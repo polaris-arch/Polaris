@@ -987,8 +987,9 @@ impl Surface {
 
     pub(super) fn set_page_menu(&self, anchor: UIKitRect) -> bool {
         let ui = &self.dashboard;
-        let attached = anchor.width > 0.0 && anchor.height > 0.0;
-        let launcher = if attached {
+        let visible =
+            !ui.get_mobile_navigation().mounted && anchor.width > 0.0 && anchor.height > 0.0;
+        let launcher = if visible {
             ChromeBox {
                 x: anchor.x,
                 y: anchor.y,
@@ -998,11 +999,9 @@ impl Surface {
         } else {
             ChromeBox::default()
         };
-        // A native settings button can coexist with Slint's compact bottom tabs.
         if ui.get_native_launcher() != launcher {
             ui.set_native_launcher(launcher);
         }
-        let visible = attached && !ui.get_mobile_navigation().mounted;
         let home = visible && ui.get_page() == ApplicationPage::Home;
         let routing = visible && ui.get_page() == ApplicationPage::Routing;
         // Hiding the launcher for its editor must not reinsert the inline

@@ -2589,6 +2589,14 @@ mod checks {
         app.set_desktop_update_transfer(update);
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         assert!(!contains(notes) && !contains("Next release"));
+        button("Download update").invoke_accessible_default_action();
+        assert_eq!(
+            download.take(),
+            Some((
+                DesktopSettingsAction::DownloadOfferedUpdate,
+                "v1.2.4".into()
+            ))
+        );
         button("Back to App").invoke_accessible_default_action();
         assert!(app.get_sidebar_collapsed());
         assert_eq!(app.get_page(), ApplicationPage::Routing);
@@ -4595,7 +4603,7 @@ mod checks {
     }
 
     #[test]
-    fn ios_settings_menu_stays_with_the_toolbar_above_the_compact_dock() {
+    fn ios_settings_menu_wraps_beside_the_native_rail() {
         let app = set_up(1, 402);
         app.window().set_size(PhysicalSize::new(402, 720));
         app.set_external_navigation(true);
@@ -4606,8 +4614,8 @@ mod checks {
             ..Default::default()
         });
         app.set_page(ApplicationPage::Settings);
-        app.set_mobile_navigation(mobile_bottom_navigation(630.));
-        app.set_native_launcher(ui_box(338., 16., 44., 44.));
+        app.set_native_rail_side(1);
+        app.set_native_launcher(ui_box(350., 179., 38., 38.));
         // UIKit publishes the new page before the toolbar can receive a tap.
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         let title = "Открыть системные настройки приложения";
@@ -4615,7 +4623,8 @@ mod checks {
         i_slint_backend_testing::testing_backend::mock_elapsed_time(160);
         assert!(app.get_quick_actions_open());
         let item = labeled(&app, title);
-        assert!(item.absolute_position().y < 128.);
+        assert!(item.absolute_position().x + item.size().width <= 350.);
+        assert!((179.0..217.0).contains(&item.absolute_position().y));
         assert!(item.size().height > 44.);
         assert!(ElementQuery::from_root(&app)
             .match_accessible_label("Collapse quick actions")
