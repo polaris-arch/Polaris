@@ -454,6 +454,7 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
             null -> getColor(R.color.quick_surface)
         })
         cover.isClickable = true
+        cover.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         host.addView(cover, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         privacyCover = cover
     }
