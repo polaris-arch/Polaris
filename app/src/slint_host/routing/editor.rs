@@ -267,9 +267,11 @@ pub(crate) fn begin_rule_edit(
                 Platform::Android => words(lang, "mobileRules", "appVpnOnly"),
                 Platform::Linux | Platform::Mac | Platform::Win
                     if super::application::process_scope_limited(
-                        &owner.proxy().status(),
-                        &config,
-                        platform,
+                        super::application::effective_takeover(
+                            &owner.proxy().status(),
+                            &config,
+                            platform,
+                        ),
                     ) =>
                 {
                     words(lang, "rules", "processScopeNote")

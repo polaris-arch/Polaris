@@ -30,7 +30,7 @@ use super::{
 
 const ALL: &str = "";
 
-pub(super) fn takeover_mode(
+pub(super) fn effective_takeover(
     status: &ProxyStatus,
     config: &Value,
     platform: Platform,
@@ -42,12 +42,8 @@ pub(super) fn takeover_mode(
     }
 }
 
-pub(super) fn process_scope_limited(
-    status: &ProxyStatus,
-    config: &Value,
-    platform: Platform,
-) -> bool {
-    takeover_mode(status, config, platform).is_some_and(|mode| !mode.is_tun())
+pub(super) fn process_scope_limited(effective_mode: Option<ProxyModeType>) -> bool {
+    effective_mode.is_some_and(|mode| !mode.is_tun())
 }
 
 pub(super) fn match_note(platform: Platform, process_limited: bool, lang: Lang) -> &'static str {
@@ -689,42 +685,32 @@ mod tests {
             applied_proxy_mode_type: Some(ProxyModeType::SystemProxy),
             ..Default::default()
         };
-        assert!(process_scope_limited(&status, &tun_saved, Platform::Linux));
+        let active = effective_takeover(&status, &tun_saved, Platform::Linux);
+        assert_eq!(active, Some(ProxyModeType::SystemProxy));
+        assert!(process_scope_limited(active));
         status.applied_proxy_mode_type = Some(ProxyModeType::Manual);
         assert_eq!(
-            takeover_mode(&status, &system_saved, Platform::Linux),
+            effective_takeover(&status, &system_saved, Platform::Linux),
             Some(ProxyModeType::Manual)
         );
         status.applied_proxy_mode_type = Some(ProxyModeType::Tun);
-        assert_eq!(
-            takeover_mode(&status, &manual_saved, Platform::Linux),
-            Some(ProxyModeType::Tun)
-        );
-        assert!(!process_scope_limited(
-            &status,
-            &manual_saved,
-            Platform::Linux
-        ));
+        let active = effective_takeover(&status, &manual_saved, Platform::Linux);
+        assert_eq!(active, Some(ProxyModeType::Tun));
+        assert!(!process_scope_limited(active));
         status.applied_proxy_mode_type = None;
-        assert_eq!(takeover_mode(&status, &manual_saved, Platform::Linux), None);
-        assert!(!process_scope_limited(
-            &status,
-            &manual_saved,
-            Platform::Linux
-        ));
+        let unknown = effective_takeover(&status, &manual_saved, Platform::Linux);
+        assert_eq!(unknown, None);
+        assert!(!process_scope_limited(unknown));
         status.running = false;
-        assert!(process_scope_limited(
-            &status,
-            &system_saved,
-            Platform::Linux
-        ));
+        let saved = effective_takeover(&status, &system_saved, Platform::Linux);
+        assert!(process_scope_limited(saved));
         assert_eq!(
-            takeover_mode(&status, &manual_saved, Platform::Linux),
+            effective_takeover(&status, &manual_saved, Platform::Linux),
             Some(ProxyModeType::Manual)
         );
         for platform in [Platform::Android, Platform::Ios] {
             assert_eq!(
-                takeover_mode(&status, &manual_saved, platform),
+                effective_takeover(&status, &manual_saved, platform),
                 Some(ProxyModeType::Tun)
             );
         }

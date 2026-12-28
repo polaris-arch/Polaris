@@ -230,20 +230,18 @@ pub(crate) fn publish(
     let published = owner.config().published_config();
     let platform = Platform::current();
     let lang = runtime_lang(Some(owner));
-    let takeover_mode = published
+    let effective_takeover = published
         .as_ref()
-        .and_then(|(saved, _)| application::takeover_mode(status, saved, platform));
+        .and_then(|(saved, _)| application::effective_takeover(status, saved, platform));
     ui.set_routing_manual_note(
-        if takeover_mode == Some(ProxyModeType::Manual) {
+        if effective_takeover == Some(ProxyModeType::Manual) {
             super::words(lang, "rules", "manualNote")
         } else {
             ""
         }
         .into(),
     );
-    let process_limited = published
-        .as_ref()
-        .is_some_and(|(saved, _)| application::process_scope_limited(status, saved, platform));
+    let process_limited = application::process_scope_limited(effective_takeover);
     if only_takeover_changed && published.is_some() {
         let catalog = ui.get_application_catalog();
         if catalog.ready
