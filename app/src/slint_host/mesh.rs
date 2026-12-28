@@ -1291,6 +1291,11 @@ impl MeshView {
     }
 
     fn clear_form(&mut self, ui: &Dashboard) {
+        if self.account_entry {
+            // Closing discards only this view's receiver. A submitted logout
+            // or cancellation still runs to completion under its original ID.
+            self.pending = None;
+        }
         self.browser = None;
         self.login = None;
         self.form = None;
@@ -2116,6 +2121,23 @@ mod tests {
             assert_eq!(view.login.is_some(), id == "tailnet");
             assert_eq!(delivery.current(), id == "tailnet");
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn closing_an_account_drops_its_reply_before_opening_the_next_node() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = Dashboard::new().unwrap();
+        let (reply, receiver) = oneshot::channel();
+        let mut view = MeshView {
+            account_entry: true,
+            pending: Some(receiver),
+            ..Default::default()
+        };
+        view.clear_form(&ui);
+        assert!(reply.is_closed());
+        assert!(view.pending.is_none());
+        assert!(!view.account_entry);
     }
 
     #[test]
