@@ -506,6 +506,7 @@ export component ComboBox inherits Rectangle {
     in property <Palette> ink: SharedDesign.light;
     in property <bool> rtl;
     in property <image> leading-icon;
+    in property <bool> has-leading-icon: root.leading-icon.width > 0;
     in property <bool> enabled: true;
     // Supply the available width from outside the layout when the trigger may wrap.
     in property <length> wrap-trigger-width;
@@ -520,7 +521,7 @@ export component ComboBox inherits Rectangle {
     private property <bool> has-default: root.option-ids.length > 0;
     private property <string> default-label: root.has-default ? SharedDesign.labels[Popovers.language].default-option : "";
     private property <length> row-size: max(Popovers.mobile ? 44px : 32px, 24px * Popovers.scale);
-    private property <length> inset: root.leading-icon.width > 0 ? 32px : 11px;
+    private property <length> inset: root.has-leading-icon ? 32px : 11px;
 
     min-width: 60px;
     min-height: max(Popovers.mobile ? 40px : 32px, 23px * Popovers.scale,

@@ -1352,6 +1352,12 @@ component NodeListFilter inherits ComboBox {
     private property <RoutingChoices> options: root.sort ? root.tools.sorts : root.tools.protocols;
     private property <int> choice: root.sort ? root.tools.sort : root.tools.protocol;
     accessible-label: root.sort ? root.tools.labels.sort : root.tools.labels.protocol;
+    has-leading-icon: !root.custom-caption;
+    if root.has-leading-icon: NodeToolIcon {
+        x: root.rtl ? root.width - self.width - 10px : 10px;
+        glyph: root.sort ? NodeToolGlyph.sort : NodeToolGlyph.filter;
+        stroke: root.ink.fg-dim;
+    }
     model: root.options.labels;
     pin-first-option: !root.sort;
     option-ids: root.sort ? root.options.ids : [];
@@ -1422,6 +1428,7 @@ export component NodeToolButton inherits Action {
     min-width: 0px;
     height: max(34px, 17px * root.text-scale + 12px);
     accessible-label: root.title;
+    opacity: root.enabled ? 1 : 0.55;
     background: root.menu-item ? (root.has-keyboard-focus || root.highlighted ? root.ink.surface-2 : transparent) :
         root.highlighted ? (root.dark ? #3b4857 : root.ink.surface-2) :
         root.primary ? root.ink.flow-weak : root.dark ? #223041 : root.ink.surface;
