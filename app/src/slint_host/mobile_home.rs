@@ -34,6 +34,7 @@ use crate::{
     },
     i18n::{self, Lang},
     runtime::{
+        config::{ConfigPublicationCursor, ConfigPublicationRead},
         proxy::{code, ProxyStatus},
         stats::{NativeMobileActivityLease, NativeMobileStatsLease},
         AppRuntime,
@@ -50,7 +51,6 @@ struct HomeReceipt {
     phase: CorePhase,
     exit: ExitLabel,
     exit_id: Option<String>,
-    saved_exit: Option<(u64, ExitLabel)>,
     network_offline: bool,
     connection: ConnectionAction,
     startup_failed: bool,
@@ -92,6 +92,8 @@ pub(super) struct MobileHome {
     view: HomeApplicationState,
     cursor: HomeViewCursor,
     connection: Option<ConnectionAction>,
+    saved_exit_cursor: ConfigPublicationCursor,
+    saved_exit: Option<(u64, ExitLabel)>,
     rendered_detection: Option<(Lang, Option<UnlockSnapshot>, Option<HomeProxyIp>, u64)>,
     rendered_activity: Option<(Lang, HomeActivity, Option<u64>)>,
     receipt: Option<HomeReceipt>,
@@ -179,6 +181,8 @@ impl MobileHome {
             self.receipt = None;
             self.view = HomeApplicationState::default();
             self.cursor = HomeViewCursor::default();
+            self.saved_exit_cursor = ConfigPublicationCursor::default();
+            self.saved_exit = None;
             self.rendered_detection = None;
             self.rendered_activity = None;
             #[cfg(target_os = "ios")]
@@ -201,8 +205,7 @@ impl MobileHome {
         let current = runtime(owner);
         let proxy = current.proxy();
         let generation = proxy.core_generation();
-        // A pending first read is not an unavailable tunnel. Invalidate a
-        // previously observed generation immediately if it stops matching.
+        // A pending or superseded receipt does not establish a tunnel fault.
         let mut observed = self.receipt.is_some();
         if let Some(read) = self.pending_read.as_mut() {
             match read.try_recv() {
@@ -235,7 +238,11 @@ impl MobileHome {
         }
         let mut can_apply = false;
         let mut connection = ConnectionAction::Unavailable;
-        match &self.receipt {
+        let lifecycle_busy = proxy.core_lifecycle_busy();
+        let ready_receipt = self.receipt.as_ref().filter(|receipt| {
+            !lifecycle_busy || !matches!(receipt.phase, CorePhase::Stopped | CorePhase::Running(_))
+        });
+        match ready_receipt {
             Some(receipt) => {
                 let exit = if receipt.exit_is_current(&current) {
                     receipt.exit.clone()
@@ -243,23 +250,8 @@ impl MobileHome {
                     self.next_read = None;
                     ExitLabel::Unknown
                 };
-                let saved_revision = current.config().saved_revision();
                 if receipt.phase == CorePhase::Stopped {
                     self.view.observe_owned_stopped(receipt.generation);
-                    let saved_exit = receipt
-                        .saved_exit
-                        .as_ref()
-                        .filter(|(revision, _)| *revision == saved_revision)
-                        .map(|(_, exit)| exit.clone());
-                    if receipt
-                        .saved_exit
-                        .as_ref()
-                        .is_some_and(|(revision, _)| *revision != saved_revision)
-                    {
-                        self.next_read = None;
-                    }
-                    self.view
-                        .observe_saved_stopped_exit(saved_exit.unwrap_or_default());
                 } else {
                     self.view
                         .observe_core_status(receipt.phase, exit, receipt.network_offline);
@@ -282,13 +274,14 @@ impl MobileHome {
                     self.view.invalidate_pending();
                 }
             }
-            None if observed => {
+            None if observed || lifecycle_busy => {
                 self.view
-                    .observe_core(CorePhase::Unavailable, ExitLabel::Unknown);
+                    .observe_core(CorePhase::Loading, ExitLabel::Unknown);
                 self.view.invalidate_pending();
             }
             None => {}
         }
+        self.observe_saved_exit(&current);
         let query = ui.get_home_host_query().trim().to_lowercase();
         if self.host_query != query {
             self.host_query = query;
@@ -320,6 +313,36 @@ impl MobileHome {
                 let _ = send.send((visibility_epoch, receipt));
             });
         }
+    }
+
+    fn observe_saved_exit(&mut self, owner: &AppRuntime) {
+        let config = owner.config();
+        // This cache-only read can finish before the asynchronous system status.
+        // The saved choice belongs to the config publication, not the Core run.
+        let published = project_unlocked_ui_view(|| {
+            Ok::<_, std::convert::Infallible>(Some(
+                config.observe_published_projection(&mut self.saved_exit_cursor, saved_home_exit),
+            ))
+        })
+        .ok()
+        .flatten();
+        match published {
+            Some(ConfigPublicationRead::Snapshot { revision, value }) => {
+                self.saved_exit = Some((revision, value));
+            }
+            Some(ConfigPublicationRead::Unchanged) => {}
+            Some(ConfigPublicationRead::Unavailable) => self.saved_exit = None,
+            None => {
+                self.saved_exit_cursor = ConfigPublicationCursor::default();
+                self.saved_exit = None;
+            }
+        }
+        self.view.observe_saved_config_exit(
+            self.saved_exit
+                .as_ref()
+                .filter(|(revision, _)| *revision == config.saved_revision())
+                .map_or(&ExitLabel::Unknown, |(_, exit)| exit),
+        );
     }
 
     fn publish(&mut self, ui: &Dashboard, connection: ConnectionAction, can_apply: bool) {
@@ -518,7 +541,10 @@ impl MobileHome {
                     }
                 }
                 Some(receipt)
-                    if matches!(receipt.phase, CorePhase::Starting | CorePhase::Running(_)) =>
+                    if matches!(
+                        receipt.phase,
+                        CorePhase::Loading | CorePhase::Starting | CorePhase::Running(_)
+                    ) =>
                 {
                     HomeActivity::Loading
                 }
@@ -738,6 +764,7 @@ async fn read_home(
     #[cfg(target_os = "android")]
     let (status, android_system_observation) = read_status(&current).await?;
     let generation = status.main_generation;
+    #[cfg(target_os = "android")]
     let saved_revision = current.config().saved_revision();
     #[cfg(target_os = "ios")]
     let (phase, observed) = connection_phase(&status);
@@ -748,18 +775,9 @@ async fn read_home(
     let (phase, observed) = connection_phase(&status, system_phase_known);
     project_unlocked_ui_view(|| -> Result<_, std::convert::Infallible> {
         let (exit_id, exit) = confirmed_exit(&current, &status, observed);
-        let saved_exit = (phase == CorePhase::Stopped)
-            .then(|| current.config().with_current(saved_home_exit).ok())
-            .flatten()
-            .filter(|_| current.config().saved_revision() == saved_revision)
-            .map(|exit| (saved_revision, exit));
         #[cfg(target_os = "android")]
         let quick_connect = {
-            let loaded = if phase == CorePhase::Stopped {
-                saved_exit.is_some()
-            } else {
-                system_phase_known && current.config().with_current(|_| ()).is_ok()
-            };
+            let loaded = system_phase_known && current.config().with_current(|_| ()).is_ok();
             quick_connect_disposition(&status, system_phase_known, loaded)
                 .map(|value| (saved_revision, value))
         };
@@ -807,13 +825,12 @@ async fn read_home(
                 phase,
                 exit,
                 exit_id,
-                saved_exit,
                 network_offline: status.network_offline,
-                startup_failed: !status.running
+                startup_failed: phase == CorePhase::Stopped
                     && !status.starting
                     && !status.lifecycle_busy
                     && status.error_code.as_deref() == Some(code::STARTUP_FAILED),
-                managed: status.running,
+                managed: status.running && matches!(phase, CorePhase::Running(_)),
                 pending,
                 detection,
                 exit_ip,
@@ -943,7 +960,7 @@ fn connection_phase(
     status: &ProxyStatus,
     #[cfg(target_os = "android")] system_phase_known: bool,
 ) -> (CorePhase, bool) {
-    if status.running {
+    if status.running && !status.lifecycle_busy {
         return (
             CorePhase::Running(CoreRun {
                 generation: status.main_generation,
@@ -953,7 +970,7 @@ fn connection_phase(
             false,
         );
     }
-    if status.starting {
+    if !status.running && status.starting {
         return (CorePhase::Starting, false);
     }
     #[cfg(target_os = "android")]
@@ -967,6 +984,19 @@ fn connection_phase(
     let system = status.ios_system_vpn;
 
     match system {
+        // The iOS read adapter uses Unavailable when it cannot read NE status
+        // or verify the reported session's identity. That does not prove a fault.
+        #[cfg(target_os = "ios")]
+        Some(NativeVpnPhase::Unavailable)
+            if matches!(
+                status.error_code.as_deref(),
+                Some(code::STARTUP_FAILED | code::IOS_SESSION_ACTIVE)
+            ) =>
+        {
+            (CorePhase::Loading, true)
+        }
+        Some(NativeVpnPhase::Unavailable) => (CorePhase::Unavailable, true),
+        _ if status.lifecycle_busy => (CorePhase::Loading, false),
         Some(NativeVpnPhase::Ready) => (
             CorePhase::Running(CoreRun {
                 generation: status.main_generation,
@@ -978,12 +1008,16 @@ fn connection_phase(
             true,
         ),
         Some(NativeVpnPhase::Starting) => (CorePhase::Starting, true),
-        Some(NativeVpnPhase::Closing | NativeVpnPhase::Unavailable) => {
-            (CorePhase::Unavailable, true)
-        }
-        None if status.lifecycle_busy => (CorePhase::Unavailable, false),
+        Some(NativeVpnPhase::Closing) => (CorePhase::Loading, true),
         #[cfg(target_os = "android")]
-        None if !system_phase_known => (CorePhase::Unavailable, false),
+        None if !system_phase_known => (
+            if status.error_code.is_some() {
+                CorePhase::Unavailable
+            } else {
+                CorePhase::Loading
+            },
+            false,
+        ),
         None => (CorePhase::Stopped, false),
     }
 }
@@ -1045,6 +1079,52 @@ fn confirmed_exit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "ios")]
+    #[test]
+    fn ios_home_distinguishes_start_close_and_unconfirmed_reads_from_a_fault() {
+        use crate::runtime::proxy::IosSystemVpnPhase;
+
+        for (native, phase) in [
+            (IosSystemVpnPhase::Starting, CorePhase::Starting),
+            (IosSystemVpnPhase::Closing, CorePhase::Loading),
+            (IosSystemVpnPhase::Unavailable, CorePhase::Unavailable),
+        ] {
+            let status = ProxyStatus {
+                ios_system_vpn: Some(native),
+                ..Default::default()
+            };
+            assert_eq!(connection_phase(&status), (phase, true));
+            assert_eq!(
+                connection_action(&status, phase, true),
+                ConnectionAction::Unavailable
+            );
+        }
+
+        for code in [code::STARTUP_FAILED, code::IOS_SESSION_ACTIVE] {
+            assert_eq!(
+                connection_phase(&ProxyStatus {
+                    error_code: Some(code.into()),
+                    ios_system_vpn: Some(IosSystemVpnPhase::Unavailable),
+                    ..Default::default()
+                }),
+                (CorePhase::Loading, true)
+            );
+        }
+
+        // The managed running bit may still be set while its stop is in flight.
+        let closing = ProxyStatus {
+            running: true,
+            lifecycle_busy: true,
+            ..Default::default()
+        };
+        assert_eq!(connection_phase(&closing), (CorePhase::Loading, false));
+        let stopped = ProxyStatus {
+            error_code: Some(code::STARTUP_FAILED.into()),
+            ..Default::default()
+        };
+        assert_eq!(connection_phase(&stopped), (CorePhase::Stopped, false));
+    }
 
     #[cfg(target_os = "android")]
     #[test]
@@ -1117,7 +1197,7 @@ mod tests {
             ..Default::default()
         };
         let (phase, observed) = connection_phase(&idle, false);
-        assert_eq!(phase, CorePhase::Unavailable);
+        assert_eq!(phase, CorePhase::Loading);
         assert_eq!(
             connection_action(&idle, phase, observed),
             ConnectionAction::Unavailable
@@ -1207,7 +1287,6 @@ mod tests {
             }),
             exit: ExitLabel::Unknown,
             exit_id: None,
-            saved_exit: None,
             network_offline: false,
             managed: false,
             pending: None,

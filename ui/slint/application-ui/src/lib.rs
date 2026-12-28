@@ -91,8 +91,10 @@ impl HomeApplicationState {
         self.traffic.observe_core(phase);
         self.exit_scope = None;
         self.stopped_generation = None;
-        if phase != CorePhase::Stopped {
+        if self.phase != phase {
             self.saved_stopped_exit = ExitLabel::Unknown;
+        }
+        if phase != CorePhase::Stopped {
             self.stopped_fault = HomeStoppedFault::None;
         }
         if self.phase != phase
@@ -151,8 +153,20 @@ impl HomeApplicationState {
     /// An explicitly saved caption is only valid while this receipt says
     /// stopped. The running exit remains the separately attested owner.
     pub fn observe_saved_stopped_exit(&mut self, saved: ExitLabel) {
-        if self.phase == CorePhase::Stopped && self.saved_stopped_exit != saved {
-            self.saved_stopped_exit = saved;
+        if self.phase == CorePhase::Stopped {
+            self.observe_saved_config_exit(&saved);
+        }
+    }
+
+    /// Mobile Home can also show the current saved choice while Core is in
+    /// transition. It never substitutes for the observed running exit.
+    pub fn observe_saved_config_exit(&mut self, saved: &ExitLabel) {
+        if matches!(
+            self.phase,
+            CorePhase::Loading | CorePhase::Stopped | CorePhase::Starting
+        ) && &self.saved_stopped_exit != saved
+        {
+            self.saved_stopped_exit.clone_from(saved);
             self.view_revision = self.view_revision.wrapping_add(1);
         }
     }
@@ -387,6 +401,44 @@ mod tests {
         assert_eq!(state.view().exit, ExitLabel::Named("actual".into()));
         assert_eq!(state.view().saved_stopped_exit, ExitLabel::Unknown);
         state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        assert_eq!(state.view().saved_stopped_exit, ExitLabel::Unknown);
+    }
+
+    #[test]
+    fn mobile_saved_choice_survives_transition_without_claiming_a_running_exit() {
+        let mut state = HomeApplicationState::default();
+        let saved = ExitLabel::Named("saved choice".into());
+        for phase in [CorePhase::Loading, CorePhase::Stopped, CorePhase::Starting] {
+            state.observe_core(phase, ExitLabel::Unknown);
+            state.observe_saved_config_exit(&saved);
+            let mut cursor = HomeViewCursor::default();
+            let view = state.view_since_at(&mut cursor, 0).unwrap();
+            assert_eq!(view.saved_stopped_exit, saved);
+            assert_eq!(view.exit, ExitLabel::Unknown);
+            state.observe_core(phase, ExitLabel::Unknown);
+            state.observe_saved_config_exit(&saved);
+            assert!(state.view_since_at(&mut cursor, 0).is_none());
+        }
+
+        state.observe_core(running(3, 90), ExitLabel::Unknown);
+        state.observe_saved_config_exit(&saved);
+        assert_eq!(state.view().exit, ExitLabel::Unknown);
+        assert_eq!(state.view().saved_stopped_exit, ExitLabel::Unknown);
+        let actual = ExitLabel::Named("confirmed exit".into());
+        state.observe_core(running(3, 90), actual.clone());
+        state.observe_saved_config_exit(&saved);
+        assert_eq!(state.view().exit, actual);
+
+        state.observe_core(CorePhase::Loading, ExitLabel::Unknown);
+        let new_choice = ExitLabel::Named("new choice".into());
+        state.observe_saved_config_exit(&new_choice);
+        assert_eq!(state.view().saved_stopped_exit, new_choice);
+        state.observe_saved_config_exit(&ExitLabel::Unknown);
+        assert_eq!(state.view().saved_stopped_exit, ExitLabel::Unknown);
+
+        state.observe_core(CorePhase::Unavailable, ExitLabel::Unknown);
+        state.observe_saved_config_exit(&saved);
+        assert_eq!(state.view().label, PhaseLabel::Unavailable);
         assert_eq!(state.view().saved_stopped_exit, ExitLabel::Unknown);
     }
 
