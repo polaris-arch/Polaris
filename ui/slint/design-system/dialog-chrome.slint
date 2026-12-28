@@ -234,3 +234,26 @@ export component EditorDialogHeader inherits Rectangle {
         background: root.menu ? root.ink.hair.with-alpha(0.42) : root.ink.line;
     }
 }
+
+// Keep keyboard navigation in the dialog even when Close is its only action.
+export component DialogFocusScope inherits FocusScope {
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    callback cancel();
+    capture-key-pressed(event) => {
+        if event.text == Key.Escape {
+            if !event.repeat { root.cancel(); }
+            return accept;
+        }
+        if !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+            if last.has-focus && event.text == Key.Tab && !event.modifiers.shift { first.focus(); }
+            if first.has-focus && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) {
+                last.focus();
+            }
+        }
+        return reject;
+    }
+    first := FocusScope { width: 0px; height: 0px; focus-on-click: false; }
+    @children
+    last := FocusScope { width: 0px; height: 0px; focus-on-click: false; }
+}

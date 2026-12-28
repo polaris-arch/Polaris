@@ -1,3 +1,4 @@
+import { DialogFocusScope } from "../design-system/dialog-chrome.slint";
 import { WrappingSettingsAction } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
@@ -61,33 +62,14 @@ component PendingCopy inherits Text {
     font-size: 13px * root.text-scale;
 }
 
-// Keep keyboard navigation in the review even when Close is its only action.
-component ReviewScroller inherits FocusScope {
+component ReviewScroller inherits DialogFocusScope {
     in property <length> body-height;
-    focus-on-click: false;
-    focus-on-tab-navigation: false;
-    callback cancel();
-    capture-key-pressed(event) => {
-        if event.text == Key.Escape {
-            if !event.repeat { root.cancel(); }
-            return accept;
-        }
-        if !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
-            if last.has-focus && event.text == Key.Tab && !event.modifiers.shift { first.focus(); }
-            if first.has-focus && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) {
-                last.focus();
-            }
-        }
-        return reject;
-    }
-    first := FocusScope { width: 0px; height: 0px; focus-on-click: false; }
     Flickable {
         content-width: self.width;
         content-height: max(self.height, root.body-height);
         interactive: self.height < self.content-height;
         @children
     }
-    last := FocusScope { width: 0px; height: 0px; focus-on-click: false; }
 }
 
 export component PendingReview inherits SurfaceCard {

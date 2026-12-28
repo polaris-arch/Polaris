@@ -7283,6 +7283,17 @@ mod checks {
         row.mock_single_click(PointerEventButton::Right);
         choose_ip("Remove from Rule", ConnectionSubjectAction::Remove);
 
+        app.window().set_size(PhysicalSize::new(980, 515));
+        mock_elapsed_time(0);
+        let host_x = row.absolute_position().x;
+        scroll_row_right(&app, &row);
+        mock_elapsed_time(0);
+        let scrolled = row.absolute_position().x;
+        assert!(scrolled < host_x);
+        labeled(&app, "Example.exe").mock_single_click(PointerEventButton::Right);
+        choose_ip("Copy IP", ConnectionSubjectAction::Copy);
+        assert_eq!(row.absolute_position().x, scrolled);
+
         // A refreshed history row can reuse an ID with a different close time.
         app.set_connection_activity_scope(ConnectionActivityScope::Ended);
         let history = |stamp: &str| ConnectionTableRow {
@@ -7322,8 +7333,132 @@ mod checks {
     }
 
     #[test]
+    fn desktop_connection_details_keep_the_table_and_return_to_the_host() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+
+        let app = set_up(1, 980);
+        app.set_connection_activity_enabled(true);
+        app.set_page(ApplicationPage::Connections);
+        app.on_connection_close_requested(|_| panic!("background close reached host"));
+        app.on_activity_sort_requested(|_| panic!("background header reached host"));
+        app.set_activity_paging(ActivityPaging {
+            can_copy_subject: true,
+            ..Default::default()
+        });
+        let window = app.as_weak();
+        app.on_activity_copy_subject_requested(move |id| {
+            assert_eq!(id, "domain");
+            window.unwrap().set_action_feedback("Copied fixture".into());
+        });
+        app.set_connections(PageData {
+            status: PageStatus::Ready,
+            ..Default::default()
+        });
+        app.set_connection_details(PageData {
+            status: PageStatus::Ready,
+            rows: [
+                PageRow {
+                    title: "Source".into(),
+                    detail: "192.0.2.10:9876".into(),
+                    ..Default::default()
+                },
+                PageRow {
+                    id: "domain".into(),
+                    title: "fixture-7.example".into(),
+                    ..Default::default()
+                },
+            ]
+            .into(),
+            ..Default::default()
+        });
+        let window = app.as_weak();
+        app.on_activity_inspect_requested(move |id| {
+            assert_eq!(id, "flow-7");
+            window.unwrap().set_connection_details_open(true);
+        });
+        let window = app.as_weak();
+        app.on_activity_dismiss_details_requested(move || {
+            window.unwrap().set_connection_details_open(false);
+        });
+        let key = |key: Key| {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+            mock_elapsed_time(0);
+        };
+        for scope in [
+            ConnectionActivityScope::Active,
+            ConnectionActivityScope::Ended,
+        ] {
+            app.set_connection_activity_scope(scope);
+            app.set_connection_activity_search("example".into());
+            app.set_connection_activity_sort(1);
+            let rows: Vec<_> = (0..24)
+                .map(|i| ConnectionTableRow {
+                    id: format!("flow-{i}").into(),
+                    host: format!("fixture-{i}.example").into(),
+                    stamp: "snapshot-3".into(),
+                    close: "Close connection".into(),
+                    destination: format!("192.0.2.{}:443", 35 + i).into(),
+                    ..Default::default()
+                })
+                .collect();
+            app.set_connection_table_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
+            mock_elapsed_time(0);
+            let first = labeled(&app, "Details · fixture-0.example").absolute_position();
+            app.window().dispatch_event(WindowEvent::PointerScrolled {
+                position: LogicalPosition::new(first.x + 8.0, first.y + 8.0),
+                delta_x: 0.0,
+                delta_y: -260.0,
+            });
+            mock_elapsed_time(0);
+            let host = || labeled(&app, "Details · fixture-7.example");
+            let pos = host().absolute_position();
+            assert!(pos.y > first.y && pos.y < 400.0);
+            labeled(&app, "192.0.2.42:443").mock_single_click(PointerEventButton::Left);
+            assert!(
+                !app.get_connection_details_open(),
+                "only the host opens details"
+            );
+            host().mock_single_click(PointerEventButton::Left);
+            mock_elapsed_time(0);
+            assert!(app.get_connection_details_open());
+            labeled(&app, "192.0.2.10:9876");
+            assert_eq!(host().absolute_position(), pos);
+            if scope == ConnectionActivityScope::Active {
+                labeled(&app, "Close connection · fixture-7.example")
+                    .invoke_accessible_default_action();
+            }
+            labeled(&app, "Destination").invoke_accessible_default_action();
+            assert!(app.get_action_feedback().is_empty());
+            labeled(&app, "Copy").invoke_accessible_default_action();
+            labeled(&app, "Copied fixture");
+            key(Key::Escape);
+            assert!(!app.get_connection_details_open());
+            key(Key::Return);
+            assert!(app.get_connection_details_open(), "focus returned to host");
+            assert!(
+                app.get_action_feedback().is_empty(),
+                "old feedback was cleared"
+            );
+            labeled(&app, "Collapse Details").mock_single_click(PointerEventButton::Left);
+            mock_elapsed_time(0);
+            assert!(!app.get_connection_details_open());
+            assert_eq!(host().absolute_position(), pos);
+            assert_eq!(app.get_connection_activity_scope(), scope);
+            assert_eq!(app.get_connection_activity_search(), "example");
+            assert_eq!(app.get_connection_activity_sort(), 1);
+        }
+    }
+
+    #[test]
     fn connection_subject_copy_and_escape_preserve_the_connections_page() {
         let app = set_up(1, 480);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
         app.set_page(ApplicationPage::Connections);
         app.set_connection_activity_enabled(true);
         app.set_activity_paging(ActivityPaging {

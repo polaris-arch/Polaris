@@ -19,7 +19,7 @@ import { BuiltinRepairPrompt, BuiltinRepairPromptData } from "builtin-repair-pro
 export { BuiltinRepairPromptData } from "builtin-repair-prompt.slint";
 import { PendingAction, PendingModel, PendingReview } from "pending-review.slint";
 export { PendingAction, PendingModel, PendingDraftRow } from "pending-review.slint";
-import { ConnectionDesktopTable, ConnectionSubject, ConnectionSubjectAction, ConnectionTableRow } from "activity-connections-table.slint";
+import { ConnectionDesktopTable, ConnectionDetailsDialog, ConnectionSubject, ConnectionSubjectAction, ConnectionTableRow } from "activity-connections-table.slint";
 export { ConnectionSubject, ConnectionSubjectAction, ConnectionSubjectCommand, ConnectionTableRow } from "activity-connections-table.slint";
 import { FormLabel, RoutingChoices, RoutingConditionChoices, RoutingDiscardConfirmation, RoutingRuleCopy, RoutingRuleDraft, RoutingRuleEditor } from "routing-editor.slint";
 import { ResourceQuickAction, RuleResourceList } from "rule-resources.slint";
@@ -564,7 +564,7 @@ export component Dashboard inherits Window {
     in property <bool> dashboard-assets-refreshing;
     in-out property <string> action-feedback;
     in-out property <string> home-network-check-feedback;
-    private property <string> desktop-action-feedback: root.routing-form-open ? "" :
+    private property <string> desktop-action-feedback: root.routing-form-open || root.desktop-details ? "" :
         !root.home-context-active || root.home-network-check-feedback == "" ? root.action-feedback :
         root.action-feedback == "" ? root.home-network-check-feedback :
         root.action-feedback + "\n" + root.home-network-check-feedback;
@@ -1118,7 +1118,7 @@ export component Dashboard inherits Window {
     private property <bool> quick-routing: root.direct-add || root.mobile-application-menu ||
         ((root.launcher-available || root.desktop-list-launcher || root.external-routing-add) && root.resource-actions);
     private property <bool> show-activity-footer: root.connection-activity-enabled &&
-        ((root.page == ApplicationPage.connections && !root.connection-details-open && !root.connection-top-open) ||
+        ((root.page == ApplicationPage.connections && !root.inline-details && !root.connection-top-open) ||
         root.page == ApplicationPage.logs);
     private property <bool> activity-inline-footer: root.show-activity-footer &&
         ((!root.log-page && root.activity-paging.pages > 1) ||
@@ -1933,6 +1933,8 @@ export component Dashboard inherits Window {
     private property <length> connection-column-scroll-x;
     private property <bool> desktop-connection-table: root.page == ApplicationPage.connections &&
         !root.viewport.mobile && root.connection-activity-enabled && !root.connection-top-open;
+    private property <bool> desktop-details: root.desktop-connection-table && root.connection-details-open;
+    private property <bool> inline-details: root.connection-details-open && !root.desktop-connection-table;
     in property <bool> activity-rule-available;
     in property <string> activity-rule-filter;
     in property <ActivityPaging> activity-paging;
@@ -1954,7 +1956,9 @@ export component Dashboard inherits Window {
     private property <bool> restore-activity-focus;
     private property <length> activity-list-scroll;
     changed connection-details-open => {
-        if root.page == ApplicationPage.connections {
+        if root.desktop-details {
+            root.action-feedback = "";
+        } else if root.page == ApplicationPage.connections && !root.desktop-connection-table {
             if root.connection-details-open {
                 root.activity-list-scroll = workspace.content-y;
                 workspace.content-y = 0px;
@@ -2194,7 +2198,7 @@ export component Dashboard inherits Window {
     changed sheet-edge => { Popovers.sheet-edge = root.sheet-edge; }
     private property <bool> menu-backdrop: root.mobile-navigation.backdrop;
     changed menu-backdrop => { Popovers.backdrop = root.menu-backdrop; }
-    private property <bool> popovers-covered: !root.mobile-tab-allowed || root.editor-modal-open ||
+    private property <bool> popovers-covered: !root.mobile-tab-allowed || root.editor-modal-open || root.desktop-details ||
         root.builtin-repair-prompt.open;
     changed popovers-covered => { Popovers.covered = root.popovers-covered; }
     init => {
@@ -2910,10 +2914,11 @@ export component Dashboard inherits Window {
                             }
                         }
                         if root.page == ApplicationPage.connections && root.connection-activity-enabled &&
-                            !root.connection-details-open && (!root.mobile-activity-tabs || (!root.connection-top-open &&
+                            !root.inline-details && (!root.mobile-activity-tabs || (!root.connection-top-open &&
                                 (!root.quick-activity || root.connection-activity-paused || root.connection-activity-sort > 0 ||
                                     root.activity-rule-filter != ""))):
                             ConnectionActivityControls {
+                            enabled: !root.desktop-details;
                             quick-actions: root.quick-activity;
                             scope: root.connection-activity-scope;
                             show-tabs: !root.mobile-activity-tabs;
@@ -2943,7 +2948,7 @@ export component Dashboard inherits Window {
                             sort-direction-requested => { root.activity-sort-direction-requested(); }
                             clear-rule-requested => { root.activity-operation-requested(ActivityOperation.clear-rule-filter); }
                         }
-                        if root.page == ApplicationPage.connections && root.connection-details-open: ActivityDetailsToolbar {
+                        if root.page == ApplicationPage.connections && root.inline-details: ActivityDetailsToolbar {
                             filter-enabled: root.activity-rule-available;
                             busy: root.routing-edit-busy;
                             rule-search-hint: root.activity-paging.rule-search-hint;
@@ -3404,7 +3409,7 @@ export component Dashboard inherits Window {
                             page: root.connections;
                             rows: root.connection-table-rows;
                             ended: root.ended-connections;
-                            suspended: root.connection-details-open;
+                            details-open: root.connection-details-open;
                             rtl: root.rtl;
                             lang: root.locale-index;
                             ink: root.ink;
@@ -3464,7 +3469,7 @@ export component Dashboard inherits Window {
                         }
                         if (root.page != ApplicationPage.routing || root.routing-section != RoutingSection.resources) &&
                             !root.application-catalog-visible && !root.connection-top-open && !root.mobile-update-visible &&
-                            (!root.desktop-connection-table || root.connection-details-open): page-rows := PageRows {
+                            !root.desktop-connection-table: page-rows := PageRows {
                             scroll-reset: root.destination-scroll-reset;
                             ink: root.ink;
                             missing-resources: !self.rule-list ? [] :
@@ -3709,6 +3714,7 @@ export component Dashboard inherits Window {
                             operation-requested(operation) => { root.activity-operation-requested(operation); }
                         }
                         if root.activity-inline-footer: ActivityFooter {
+                            enabled: !root.desktop-details;
                             data: root.activity-paging;
                             show-pagination: !root.log-page;
                             show-pagination-controls: !root.quick-activity && !root.external-activity-paging;
@@ -4670,6 +4676,36 @@ export component Dashboard inherits Window {
             reset-requested => { root.reset-requested(); }
         }
     }
+    if root.desktop-details && !root.privacy-covered: ModalScrim {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        TouchArea {
+            scroll-event(event) => { return accept; }
+            clicked => { if !root.routing-edit-busy { root.activity-dismiss-details-requested(); } }
+        }
+        ConnectionDetailsDialog {
+            width: min(460px, root.width - 40px);
+            height: min(self.preferred-height, root.height - 40px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            data: root.connection-details;
+            page-label: root.page-label(ApplicationPage.connections);
+            ended: root.ended-connections;
+            lang: root.locale-index;
+            ink: root.ink; rtl: root.rtl;
+            text-scale: max(1, root.viewport.text-scale);
+            busy: root.routing-edit-busy || root.pending-model.open || root.editor-modal-open || root.vpn-auth-open;
+            feedback: root.action-feedback;
+            filter-enabled: root.activity-rule-available;
+            can-copy: root.activity-paging.can-copy-subject;
+            search-hint: root.activity-paging.rule-search-hint;
+            dismiss => { root.activity-dismiss-details-requested(); }
+            filter => { root.activity-operation-requested(ActivityOperation.filter-rule); }
+            search-edited(query) => { root.activity-rule-search-edited(query); }
+            act(id) => { root.activity-create-rule-requested(id); }
+            copy-value(id) => { root.activity-copy-subject-requested(id); }
+        }
+    }
+
     if root.editor-modal-open && !root.privacy-covered: ModalScrim {
         x: 0px; y: 0px; width: root.width; height: root.height;
         background: root.node-sheet-active ? root.ink.surface :

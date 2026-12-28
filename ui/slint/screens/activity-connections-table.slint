@@ -1,8 +1,11 @@
-import { ListView } from "std-widgets.slint";
+import { DialogFocusScope, EditorDialogHeader } from "../design-system/dialog-chrome.slint";
+import { SearchField } from "../design-system/controls.slint";
+import { EditorDialogFooter } from "editor-dialog.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Popovers } from "../design-system/popovers.slint";
 import { ChromeBox } from "../design-system/mobile-chrome.slint";
-import { Action, ActivityEmptyContent, PageData, PageStatus } from "application-pages.slint";
-import { ActivityOperationsLocales, ConnectionColumnNavigation } from "activity.slint";
+import { Action, ActivityEmptyContent, PageData, PageRow, PageStatus } from "application-pages.slint";
+import { ActivityLocales, ActivityOperationsLocales, ConnectionColumnNavigation } from "activity.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 
@@ -69,7 +72,9 @@ export component ConnectionDesktopTable inherits SurfaceCard {
     in property <PageData> page;
     in property <[ConnectionTableRow]> rows;
     in property <bool> ended;
-    in property <bool> suspended;
+    in property <bool> details-open;
+    private property <string> focus-id;
+    private property <string> focus-stamp;
     in property <bool> rtl;
     in property <int> lang;
     in property <float> text-scale: 1;
@@ -106,7 +111,7 @@ export component ConnectionDesktopTable inherits SurfaceCard {
     private property <length> scroll-range: root.table-width - list.visible-width;
     private property <length> previous-scroll-range;
     private property <ConnectionColumnNavigation> column-navigation: {
-        overflow: root.populated && !root.suspended && list.visible-width > 0px && root.scroll-range > 1px,
+        overflow: root.populated && list.visible-width > 0px && root.scroll-range > 1px,
         previous: root.column-page-target(false),
         next: root.column-page-target(true),
     };
@@ -119,12 +124,11 @@ export component ConnectionDesktopTable inherits SurfaceCard {
     ];
     home-card-style: desktop;
     border-radius: SharedDesign.r;
-    visible: !root.suspended;
-    vertical-stretch: root.suspended || !root.populated ? 0 : 1;
-    min-height: root.suspended ? 0px : root.populated ? root.header-height + root.row-height :
+    vertical-stretch: !root.populated ? 0 : 1;
+    min-height: root.populated ? root.header-height + root.row-height :
         root.has-empty-result ? max(126px, empty-size.preferred-height) : 100px * root.text-scale;
     preferred-height: self.min-height;
-    max-height: root.suspended || !root.populated ? self.min-height :
+    max-height: !root.populated ? self.min-height :
         root.header-height + root.row-height * root.rows.length + 14px;
 
     pure function column-edge(index: int) -> length {
@@ -221,6 +225,7 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                 width: root.column-edge(index + 1) - root.column-edge(index);
                 height: root.header-height;
                 if column.sort != 0: Action {
+                    enabled: !root.details-open;
                     property <bool> sorted: root.sort-index == column.sort;
                     ink: root.ink;
                     border-width: self.has-keyboard-focus ? 1px : 0px;
@@ -283,7 +288,7 @@ export component ConnectionDesktopTable inherits SurfaceCard {
             property <string> opened-stamp;
             property <bool> closable: !root.ended && entry.close != "";
             property <Point> anchor: self.absolute-position;
-            property <bool> available: !root.suspended && !Popovers.covered && root.populated &&
+            property <bool> available: !root.details-open && !Popovers.covered && root.populated &&
                 entry.id != "" && row-index >= 0 && row-index < root.rows.length &&
                 root.rows[row-index].id == entry.id && root.rows[row-index].stamp == entry.stamp;
             property <bool> same-row: connection.available &&
@@ -303,9 +308,25 @@ export component ConnectionDesktopTable inherits SurfaceCard {
             property <Point> origin;
             property <bool> showing: row-menu.is-open;
             changed showing => { if !connection.showing { connection.targets = []; } }
+            // Capture the owner before the dialog takes focus in this same event.
+            function remember-host() {
+                root.focus-id = entry.id;
+                root.focus-stamp = entry.stamp;
+            }
+            function inspect() {
+                if !connection.available { return; }
+                connection.remember-host();
+                root.inspect(entry.id);
+            }
+            function focus-origin() {
+                // A context click on another column must not scroll to an off-screen host.
+                let left = trigger.x + list.content-x;
+                if left < 0px || left + trigger.width > list.visible-width { connection.focus(); }
+                else { trigger.focus(); }
+            }
             function open-menu(x: length, y: length) {
                 if !connection.available { return; }
-                trigger.focus();
+                connection.focus-origin();
                 connection.origin = { x: x, y: y };
                 connection.selected = 0;
                 connection.opened-id = entry.id;
@@ -315,10 +336,11 @@ export component ConnectionDesktopTable inherits SurfaceCard {
             }
             function dismiss() {
                 row-menu.close();
-                trigger.focus();
+                connection.focus-origin();
             }
             function choose(item: ConnectionSubject, action: ConnectionSubjectAction) {
                 if !connection.same-row || item.id == "" { return; }
+                connection.remember-host();
                 connection.dismiss();
                 root.subject-action(connection.opened-id, connection.opened-stamp, item.id, item.value, action);
             }
@@ -340,14 +362,37 @@ export component ConnectionDesktopTable inherits SurfaceCard {
             ];
             width: root.table-width;
             height: root.row-height;
+            // Right-click anywhere in the row. Only the host opens the inspector.
+            TouchArea {
+                enabled: connection.available;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.up && event.button == PointerEventButton.right {
+                        connection.open-menu(self.mouse-x, self.mouse-y);
+                    }
+                }
+            }
             trigger := FocusScope {
+                property <int> column: root.ended ? 1 : 2;
+                property <bool> inspecting: root.details-open;
+                x: root.rtl ? root.table-width - root.column-edge(self.column + 1) : root.column-edge(self.column);
+                width: root.column-edge(self.column + 1) - root.column-edge(self.column);
+                y: 0px;
+                height: entry.source == "" ? connection.height : connection.height / 2;
                 enabled: entry.id != "";
+                changed has-focus => {
+                    if self.has-focus { root.reveal-column(self.x, self.width); }
+                }
+                changed inspecting => {
+                    if !self.inspecting && root.focus-id == entry.id && root.focus-stamp == entry.stamp {
+                        connection.focus-origin();
+                    }
+                }
                 accessible-role: button;
                 accessible-label: ActivityOperationsLocales.copies[root.lang].details + " · " + entry.host;
-                accessible-action-default => { if connection.available { root.inspect(entry.id); } }
+                accessible-action-default => { connection.inspect(); }
                 key-pressed(event) => {
                     if event.text == Key.Return || event.text == Key.Space {
-                        if !event.repeat && connection.available { root.inspect(entry.id); }
+                        if !event.repeat { connection.inspect(); }
                         return accept;
                     }
                     return reject;
@@ -360,10 +405,10 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                 TouchArea {
                     enabled: connection.available;
                     mouse-cursor: pointer;
-                    clicked => { root.inspect(entry.id); }
+                    clicked => { connection.inspect(); }
                     pointer-event(event) => {
                         if event.kind == PointerEventKind.up && event.button == PointerEventButton.right {
-                            connection.open-menu(self.mouse-x, self.mouse-y);
+                            connection.open-menu(trigger.x + self.mouse-x, self.mouse-y);
                         }
                     }
                 }
@@ -453,6 +498,7 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                     width: root.column-edge(index + 1) - root.column-edge(index);
                     height: root.row-height;
                     if column.sort == 0 && entry.close != "": Action {
+                        enabled: !root.details-open;
                         label: "×";
                         accessible-label: entry.close + " · " + entry.host;
                         ink: root.ink;
@@ -535,6 +581,154 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                 width: parent.width;
                 height: 1px;
                 background: root.ink.hair;
+            }
+        }
+    }
+}
+
+component DetailText inherits Text {
+    in property <float> scale;
+    in property <bool> rtl;
+    min-width: 0px;
+    wrap: char-wrap;
+    font-size: 13px * root.scale;
+    horizontal-alignment: root.rtl ? right : left;
+    accessible-role: text;
+    accessible-label: self.text;
+}
+
+component DetailValue inherits VerticalLayout {
+    in property <PageRow> item;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> scale;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    DetailText {
+        text: root.item.detail != "" && root.item.id == "" ? root.item.detail : root.item.title;
+        color: root.ink.fg; rtl: root.rtl; scale: root.scale;
+    }
+    if root.item.id != "" && root.item.detail != "": DetailText {
+        text: root.item.detail;
+        color: root.ink.fg-dim; rtl: root.rtl; scale: root.scale;
+    }
+}
+
+// Desktop retains the live table behind the dialog. The same page model also
+// carries the rule picker, including the permitted actions for each target.
+export component ConnectionDetailsDialog inherits SurfaceCard {
+    in property <PageData> data;
+    in property <string> page-label;
+    in property <bool> ended;
+    in property <int> lang;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    in property <bool> busy;
+    in property <string> feedback;
+    in property <bool> filter-enabled;
+    in property <bool> can-copy;
+    in property <string> search-hint;
+    callback dismiss();
+    callback filter();
+    callback search-edited(string);
+    callback act(string);
+    callback copy-value(string);
+    private property <string> title: root.page-label + " · " +
+        (root.ended ? ActivityLocales.labels[root.lang].ended : ActivityLocales.labels[root.lang].active);
+    preferred-height: header.height + footer.height + content.preferred-height;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    clip: true;
+
+    init => { if !root.busy { close-button.focus(); } }
+    changed busy => { if !root.busy { close-button.focus(); } }
+    TouchArea {}
+    DialogFocusScope {
+        cancel => { if !root.busy { root.dismiss(); } }
+        VerticalLayout {
+            header := EditorDialogHeader {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                title: root.title;
+                glyph: @image-url("../design-system/mobile-glyphs/connections.svg");
+                close-label: SharedDesign.labels[root.lang].close;
+                close-enabled: !root.busy;
+                close-requested => { root.dismiss(); }
+            }
+            body := ScrollView {
+                vertical-stretch: 1;
+                min-height: 0px;
+                horizontal-scrollbar-policy: always-off;
+                content-height: content.preferred-height;
+                content := VerticalLayout {
+                    width: body.visible-width;
+                    height: self.preferred-height;
+                    padding: 18px;
+                    spacing: 10px;
+                    if root.data.summary != "" || root.data.rows.length == 0: DetailText {
+                        text: root.data.summary != "" ? root.data.summary : root.data.empty;
+                        color: root.ink.fg; rtl: root.rtl; scale: root.text-scale;
+                    }
+                    if root.search-hint != "": SearchField {
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        placeholder-text: root.search-hint;
+                        accessible-label: root.search-hint;
+                        enabled: !root.busy;
+                        edited(value) => { root.search-edited(value); }
+                    }
+                    for line in root.data.rows: HorizontalLayout {
+                        spacing: 14px;
+                        if !root.rtl && line.detail != "" && line.id == "": DetailText {
+                            width: (content.width - 2 * content.padding - parent.spacing) / 4;
+                            text: line.title;
+                            color: root.ink.fg-dim; rtl: root.rtl; scale: root.text-scale;
+                        }
+                        if !root.rtl: DetailValue {
+                            item: line; ink: root.ink; rtl: root.rtl; scale: root.text-scale;
+                        }
+                        if line.id != "" && root.can-copy: Action {
+                            ink: root.ink; text-scale: root.text-scale;
+                            label: ActivityOperationsLocales.copies[root.lang].copy-value;
+                            enabled: !root.busy;
+                            activated => { root.copy-value(line.id); }
+                        }
+                        if line.id != "" && line.action != "": Action {
+                            ink: root.ink; text-scale: root.text-scale;
+                            label: line.action;
+                            enabled: !root.busy;
+                            activated => { root.act(line.id); }
+                        }
+                        if root.rtl: DetailValue {
+                            item: line; ink: root.ink; rtl: root.rtl; scale: root.text-scale;
+                        }
+                        if root.rtl && line.detail != "" && line.id == "": DetailText {
+                            width: (content.width - 2 * content.padding - parent.spacing) / 4;
+                            text: line.title;
+                            color: root.ink.fg-dim; rtl: root.rtl; scale: root.text-scale;
+                        }
+                    }
+                }
+            }
+            footer := EditorDialogFooter {
+                ink: root.ink; rtl: root.rtl;
+                if root.feedback != "": DetailText {
+                    text: root.feedback;
+                    color: root.ink.warn; rtl: root.rtl; scale: root.text-scale;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                if root.filter-enabled: Action {
+                    ink: root.ink; text-scale: root.text-scale;
+                    label: ActivityOperationsLocales.copies[root.lang].filter-rule;
+                    enabled: !root.busy;
+                    activated => { root.filter(); }
+                }
+                close-button := Action {
+                    ink: root.ink; text-scale: root.text-scale;
+                    label: SharedDesign.labels[root.lang].close;
+                    accessible-label: ActivityOperationsLocales.copies[root.lang].dismiss;
+                    enabled: !root.busy;
+                    activated => { root.dismiss(); }
+                }
             }
         }
     }

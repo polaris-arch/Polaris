@@ -351,6 +351,7 @@ export component MobileActivityTabs inherits PageTabCard {
 }
 
 export component ConnectionActivityControls inherits Rectangle {
+    in property <bool> enabled: true;
     in property <bool> quick-actions;
     in property <ConnectionActivityScope> scope: ConnectionActivityScope.active;
     in-out property <string> search;
@@ -407,6 +408,7 @@ export component ConnectionActivityControls inherits Rectangle {
                     alignment: root.rtl ? end : start;
                     spacing: root.desktop-layout ? 3px : SharedDesign.sp-2;
                     for index in tabs.tab-count: PageTab {
+                        enabled: root.enabled;
                         compact-tab-marker: root.desktop-layout;
                         horizontal-label-padding: root.desktop-layout ? 11px : 12px;
                         property <int> ordinal: root.rtl ? tabs.tab-count - 1 - index : index;
@@ -439,6 +441,7 @@ export component ConnectionActivityControls inherits Rectangle {
                         SharedDesign.labels[root.lang].connection-previous-columns;
                     width: 28px;
                     if abs(root.column-scroll-x - self.target) > 1px: Action {
+                        enabled: root.enabled;
                         ink: root.ink;
                         as-tab: true;
                         height: parent.height;
@@ -494,13 +497,14 @@ export component ConnectionActivityControls inherits Rectangle {
             if root.rtl && root.scope == ConnectionActivityScope.active: Action {
                 ink: root.ink;
                 label: root.paused ? root.copy.resume : root.copy.pause;
-                enabled: root.can-pause || root.paused;
+                enabled: root.enabled && (root.can-pause || root.paused);
                 elide: true;
                 min-width: root.table-sort ? max(56px, self.label-preferred-width) : 56px;
                 horizontal-stretch: root.table-sort ? 0 : 1;
                 activated => { root.pause-requested(); }
             }
             search-input := SearchField {
+                enabled: root.enabled;
                 ink: root.ink; rtl: root.rtl; text-scale: max(1, root.text-scale);
                 min-width: 80px;
                 placeholder-text: root.copy.search;
@@ -511,7 +515,7 @@ export component ConnectionActivityControls inherits Rectangle {
             if !root.rtl && root.scope == ConnectionActivityScope.active: Action {
                 ink: root.ink;
                 label: root.paused ? root.copy.resume : root.copy.pause;
-                enabled: root.can-pause || root.paused;
+                enabled: root.enabled && (root.can-pause || root.paused);
                 elide: true;
                 min-width: root.table-sort ? max(56px, self.label-preferred-width) : 56px;
                 horizontal-stretch: root.table-sort ? 0 : 1;
@@ -529,6 +533,7 @@ export component ConnectionActivityControls inherits Rectangle {
             spacing: SharedDesign.sp-2;
             if root.rtl: Action {
                 label: "×";
+                enabled: root.enabled;
                 accessible-label: root.operations.clear-rule-filter;
                 ink: root.ink;
                 activated => { root.clear-rule-requested(); }
@@ -544,6 +549,7 @@ export component ConnectionActivityControls inherits Rectangle {
             }
             if !root.rtl: Action {
                 label: "×";
+                enabled: root.enabled;
                 accessible-label: root.operations.clear-rule-filter;
                 ink: root.ink;
                 activated => { root.clear-rule-requested(); }
@@ -802,6 +808,7 @@ component ActivityOperationButton inherits Action {
 }
 
 export component ActivityFooter inherits Rectangle {
+    in property <bool> enabled: true;
     in property <ActivityPaging> data;
     in property <bool> logs;
     in property <length> menu-width;
@@ -832,7 +839,7 @@ export component ActivityFooter inherits Rectangle {
             spacing: SharedDesign.sp-2;
             if root.show-pagination-controls: Action {
                 label: root.rtl ? root.copy.next : root.copy.previous;
-                enabled: root.rtl ? root.data.page < root.data.pages : root.data.page > 1;
+                enabled: root.enabled && (root.rtl ? root.data.page < root.data.pages : root.data.page > 1);
                 elide: true;
                 horizontal-stretch: 1;
                 ink: root.ink;
@@ -847,7 +854,7 @@ export component ActivityFooter inherits Rectangle {
             }
             if root.show-pagination-controls: Action {
                 label: root.rtl ? root.copy.previous : root.copy.next;
-                enabled: root.rtl ? root.data.page > 1 : root.data.page < root.data.pages;
+                enabled: root.enabled && (root.rtl ? root.data.page > 1 : root.data.page < root.data.pages);
                 elide: true;
                 horizontal-stretch: 1;
                 ink: root.ink;
@@ -954,7 +961,7 @@ export component ActivityFooter inherits Rectangle {
                 spacing: root.action-gap;
                 horizontal-stretch: root.compact ? 0 : 1;
                 if root.data.can-copy || (root.mobile-menu && root.logs): ActivityOperationButton {
-                    enabled: root.data.can-copy;
+                    enabled: root.enabled && root.data.can-copy;
                     menu-width: root.half;
                     text-scale: root.mobile-menu ? root.text-scale : 1;
                     label: root.log-menu ? root.copy.copy-value : root.copy.copy;
@@ -969,7 +976,7 @@ export component ActivityFooter inherits Rectangle {
                     destructive: true;
                     property <ActivityOperation> clear: root.logs ? ActivityOperation.clear-logs : ActivityOperation.clear-history;
                     text-scale: root.mobile-menu ? root.text-scale : 1;
-                    enabled: root.data.can-clear;
+                    enabled: root.enabled && root.data.can-clear;
                     label: root.data.confirmation && root.data.confirm-operation == self.clear ? root.copy.confirm :
                         root.logs ? root.copy.clear-logs : root.copy.clear-history;
                     primary: root.data.confirmation && root.data.confirm-operation == self.clear;
@@ -982,7 +989,7 @@ export component ActivityFooter inherits Rectangle {
                     menu-width: root.half;
                     destructive: true;
                     text-scale: root.mobile-menu ? root.text-scale : 1;
-                    enabled: root.data.can-close-filtered;
+                    enabled: root.enabled && root.data.can-close-filtered;
                     label: self.primary ? root.copy.confirm : root.copy.close-filtered;
                     primary: root.data.confirmation && root.data.confirm-operation == ActivityOperation.close-filtered;
                     ink: root.ink;
@@ -994,7 +1001,7 @@ export component ActivityFooter inherits Rectangle {
                     menu-width: root.half;
                     destructive: true;
                     text-scale: root.mobile-menu ? root.text-scale : 1;
-                    enabled: root.data.can-close-all;
+                    enabled: root.enabled && root.data.can-close-all;
                     label: self.primary ? root.copy.confirm : root.copy.close-all;
                     primary: root.data.confirmation && root.data.confirm-operation == ActivityOperation.close-all;
                     ink: root.ink;
