@@ -482,7 +482,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private var pendingCloseAction: PolarisPageMenu.Row.Action?
     private var pairedPageItems: [UIBarButtonItem] = []
     private var pairedPageRows: [PolarisPageMenu.Row] = []
-    private var pageMenuSheet: UINavigationController?
+    private var pageMenuSheet: UINavigationController? {
+        didSet { updateTabAccessibility() }
+    }
     private weak var pageMenuContent: PolarisPageMenu?
     private weak var pageMenuFocusTarget: UIView?
     private var pageMenuRoute: UInt8?
@@ -516,7 +518,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
     private var hasDuoHinge = false
     private var pendingNodeSheet: NodeSheet?
-    private var nodeSheet: NodeSheet?
+    private var nodeSheet: NodeSheet? {
+        didSet { updateTabAccessibility() }
+    }
     private var nodePagePicture: UIView?
     private var nodePagePictureStyle: UIUserInterfaceStyle?
     private var nodePageBlur: UIViewPropertyAnimator?
@@ -1228,6 +1232,24 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
     }
 
+    private func updateTabAccessibility() {
+        // The vertical rail lives outside tabBar. A UIKit sheet has its own
+        // presentation container; a Slint dialog lives in the selected page.
+        let presenting = cover.isHidden && (nodeSheet != nil || pageMenuSheet != nil)
+        if view.accessibilityElementsHidden != presenting { view.accessibilityElementsHidden = presenting }
+        let scope: UIView?
+        if !cover.isHidden {
+            scope = cover
+        } else if !tabBar.isUserInteractionEnabled || !polaris_ios_surface_destination_allowed(id) {
+            scope = selectedViewController?.viewIfLoaded
+        } else {
+            scope = nil
+        }
+        if (view.accessibilityElements?.first as? UIView) !== scope {
+            view.accessibilityElements = scope.map { [$0] }
+        }
+    }
+
     private func updatePageCommands() {
         if canInteractWithApp {
             // Keep UIKit's layout guide stable while the Slint sheet covers the bar.
@@ -1236,9 +1258,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             let blocked = covered || polaris_ios_surface_network_card_open(id)
             let opacity: CGFloat = covered ? 0 : 1
             if tabBar.alpha != opacity { tabBar.alpha = opacity }
-            if tabBar.accessibilityElementsHidden != blocked { tabBar.accessibilityElementsHidden = blocked }
             if tabBar.isUserInteractionEnabled == blocked { tabBar.isUserInteractionEnabled = !blocked }
         }
+        updateTabAccessibility()
         updateHomeTabBadge()
         updateSettingsBack()
         updatePageMenu()
@@ -2194,7 +2216,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         dismissPageMenu()
         metal.canReceiveInput = false
         polaris_ios_privacy_present(id, Privacy.unknown.rawValue, 0, 0)
-        tabBar.accessibilityElementsHidden = true
         tabBar.isUserInteractionEnabled = false
         updatePageCommands()
         cover.isAccessibilityElement = !retry
@@ -2236,7 +2257,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         cover.isHidden = true
         metal.canReceiveInput = nodeSheet == nil ? pageMenuSheet == nil : nodeSheetAcceptsInput
         let open = currentMode == .open
-        tabBar.accessibilityElementsHidden = !open
         tabBar.isUserInteractionEnabled = open
         updatePageCommands()
         if open {
