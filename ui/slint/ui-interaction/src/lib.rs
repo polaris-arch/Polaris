@@ -4168,6 +4168,13 @@ mod checks {
         assert_eq!(count("Close search"), 1, "Escape returns focus to Search");
         labeled(&app, "Close search").mock_single_click(PointerEventButton::Left);
         assert_eq!(count("Close search"), 0);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        press(Key::Return);
+        assert_eq!(
+            count("Close search"),
+            0,
+            "touch close must not focus Search"
+        );
         assert!(app.invoke_application_back());
 
         app.set_mobile_navigation(MobileNavigation::default());

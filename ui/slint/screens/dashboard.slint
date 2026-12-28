@@ -5201,10 +5201,19 @@ export component Dashboard inherits Window {
                     highlighted: self.search-open;
                     glyph: self.search-open ? close : search;
                     accessible-expanded: self.search-open;
+                    focus-on-pointer: false;
+                    private property <bool> closed-by-toggle;
                     changed search-open => {
-                        if !self.search-open && root.quick-actions-open { self.focus(); }
+                        // Only Back and Escape transfer focus from the field to the tile.
+                        if !self.search-open && root.quick-actions-open && !self.closed-by-toggle { self.focus(); }
+                        self.closed-by-toggle = false;
                     }
-                    activated => { if self.search-open { root.dismiss-node-search(); } else { root.open-node-search(); } }
+                    activated => {
+                        if self.search-open {
+                            self.closed-by-toggle = true;
+                            root.dismiss-node-search();
+                        } else { root.open-node-search(); }
+                    }
                 }
             }
             if root.node-search-open: SearchField {
