@@ -13,7 +13,7 @@ use crate::{
         config_version, discard_runtime_staged_settings, overlay_runtime_staged_settings,
         stage_runtime_settings_edit,
     },
-    i18n::runtime_lang,
+    i18n::{runtime_lang, Lang},
     runtime::{
         config::{Decision, StagedSettingsDiscard, StagedSettingsScope},
         proxy::runtime_config::StagedSaveOwner,
@@ -98,6 +98,39 @@ fn current_mode(config: &Value) -> Result<ProxyMode, &'static str> {
     match config.get(MODE_PATH) {
         None | Some(Value::Null) => Ok(ProxyMode::default()),
         Some(mode) => serde_json::from_value(mode.clone()).map_err(|_| INVALID),
+    }
+}
+
+pub(in crate::slint_host) fn applied_feedback(
+    lang: Lang,
+    running: &Value,
+    field: &str,
+    value: &str,
+) -> Option<String> {
+    let region = current(running).ok()?;
+    if !region.enabled || current_mode(running).ok()? != ProxyMode::Smart {
+        return None;
+    }
+    let reverse_value = if region.reverse { "true" } else { "false" };
+    match field {
+        "region" if value == region.region => {
+            let label = locale_catalog(lang)["rules"]["region"][value].as_str()?;
+            let template = if region.reverse {
+                words(lang, "home", "stagedRegionProxy")
+            } else {
+                words(lang, "rules", "regionPicked")
+            };
+            Some(template.replace("{{region}}", label))
+        }
+        "reverse" if value == reverse_value => {
+            let key = if region.reverse {
+                "reverseOn"
+            } else {
+                "reverseOff"
+            };
+            Some(words(lang, "rules", key).into())
+        }
+        _ => None,
     }
 }
 
@@ -274,17 +307,42 @@ mod tests {
 
     #[test]
     fn turning_region_routing_off_keeps_the_selected_country_and_direction() {
+        use serde_json::json;
         let initial = RegionRoutingConfig {
             enabled: true,
             region: "ir".into(),
             reverse: true,
         };
         let off = next_region(initial.clone(), "enabled", "false").unwrap();
+        assert!(applied_feedback(
+            Lang::EnUS,
+            &json!({"regionRouting": &off}),
+            "reverse",
+            "true",
+        )
+        .is_none());
         assert_eq!(off.region, "ir");
         assert!(off.reverse);
         assert!(next_region(off.clone(), "reverse", "false").is_err());
         assert!(next_region(off.clone(), "region", "ru").is_err());
         assert_eq!(next_region(off, "enabled", "true").unwrap(), initial);
+        let running = json!({"regionRouting": &initial});
+        assert_eq!(
+            applied_feedback(Lang::EnUS, &running, "region", "ir").as_deref(),
+            Some("Region routing · Iran via proxy")
+        );
+        assert_eq!(
+            applied_feedback(Lang::EnUS, &running, "reverse", "true").as_deref(),
+            Some("Reverse on · local via proxy, overseas direct")
+        );
+        assert!(applied_feedback(Lang::EnUS, &running, "reverse", "false").is_none());
+        assert!(applied_feedback(
+            Lang::EnUS,
+            &json!({"regionRouting": &initial, "proxyMode": "global"}),
+            "region",
+            "ir",
+        )
+        .is_none());
         assert!(next_region(initial, "region", "us").is_err());
     }
 }

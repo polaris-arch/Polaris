@@ -155,6 +155,8 @@ export component RoutingPriorityFlow inherits SurfaceCard {
 
 export component RegionRoutingCard inherits SurfaceCard {
     in property <RegionRoutingModel> model;
+    in property <string> feedback;
+    in property <bool> feedback-ok;
     in property <bool> dense-priority-chips: true;
     in property <bool> blur-sheet;
     in property <bool> busy;
@@ -201,6 +203,15 @@ export component RegionRoutingCard inherits SurfaceCard {
                 saved: root.model.enabled; enabled: !root.busy;
                 requested(value) => { root.requested("enabled", value ? "true" : "false"); }
             }
+        }
+        if root.feedback != "": Text {
+            text: root.feedback;
+            color: root.feedback-ok ? root.ink.fg-dim : root.ink.warn;
+            font-size: 12px * root.text-scale;
+            wrap: word-wrap;
+            horizontal-alignment: root.rtl ? right : left;
+            accessible-role: text;
+            accessible-label: self.text;
         }
         if root.model.priority.length > 0: RoutingPriorityFlow {
             steps: root.model.priority;

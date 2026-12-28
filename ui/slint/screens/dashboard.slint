@@ -1869,6 +1869,8 @@ export component Dashboard inherits Window {
         }
     }
     in property <RegionRoutingModel> region-routing;
+    in-out property <string> region-routing-feedback;
+    in property <bool> region-routing-feedback-ok;
     in property <bool> dense-priority-chips: true;
     in property <TrafficModeModel> traffic-mode;
     in property <bool> traffic-mode-writes-enabled;
@@ -1890,6 +1892,7 @@ export component Dashboard inherits Window {
     in-out property <RoutingSection> routing-section;
     callback routing-section-changed(RoutingSection);
     changed routing-section => {
+        root.region-routing-feedback = "";
         root.quick-actions-open = false;
         root.routing-resource-policy-open = false;
         if root.routing-section != RoutingSection.applications && root.routing-picker.thumbnail-gallery {
@@ -3104,6 +3107,8 @@ export component Dashboard inherits Window {
                             rtl: root.rtl;
                             text-scale: max(1, root.viewport.text-scale);
                             model: root.region-routing;
+                            feedback: root.viewport.mobile ? root.region-routing-feedback : "";
+                            feedback-ok: root.region-routing-feedback-ok;
                             dense-priority-chips: root.dense-priority-chips;
                             blur-sheet: root.mobile-navigation.backdrop;
                             busy: root.routing-edit-busy || !root.routing-writes-enabled;

@@ -62,6 +62,7 @@ pub(crate) use editor::{
 pub(super) use entity::wifi::attach as bind_scene_wifi;
 pub(crate) use entity::{begin_entity_edit, create_rule_scene, delete_entity, save_entity};
 pub(crate) use picker::{handle_picker, refresh_one, save_resource_with_progress, IconThumbnails};
+pub(super) use region::applied_feedback as region_applied_feedback;
 pub(super) use repair_notice::RepairNotice;
 pub(super) use scene_status::SceneStatusView;
 

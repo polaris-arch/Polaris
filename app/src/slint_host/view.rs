@@ -577,6 +577,7 @@ impl View {
         ui.on_page_changed(move |_| {
             if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {
                 ui.set_action_feedback("".into());
+                ui.set_region_routing_feedback("".into());
                 view.refresh(&ui);
             }
         });
@@ -1389,6 +1390,23 @@ impl View {
         if ui.get_routing_edit_busy() || ui.get_page() != destination || ui.get_privacy_covered() {
             return;
         }
+        let region_edit = match &write {
+            RoutingWrite::Editor(_, PageIntent::SaveRoutingEntity(edit))
+                if ui.get_viewport().mobile
+                    && edit.identity.kind == RoutingEntityKind::RegionRouting =>
+            {
+                let value = edit
+                    .fields
+                    .iter()
+                    .find(|(key, _)| key == "value")
+                    .map(|(_, value)| value.clone())
+                    .unwrap_or_default();
+                ui.set_region_routing_feedback("".into());
+                ui.set_action_feedback("".into());
+                Some((edit.identity.id.clone(), value))
+            }
+            _ => None,
+        };
         #[cfg(target_os = "android")]
         let mode_source = if traffic_mode {
             let status = self.owner.proxy().status();
@@ -1480,20 +1498,20 @@ impl View {
                     (result, None, None)
                 }
             };
-            let scene_revision = match &result {
+            let saved = match &result {
                 Ok(routing::WriteReceipt::Runtime(Some(HotConfigEditOutcome::Saved {
                     revision,
-                    ..
-                }))) => Some(*revision),
+                    runtime_apply,
+                    saved_offline,
+                }))) => Some((
+                    *revision,
+                    runtime_apply.as_deref().and_then(|r| r.runtime_generation),
+                    runtime_apply.is_none() && !*saved_offline,
+                )),
                 _ => None,
             };
-            let wrote_mode = traffic_mode
-                && matches!(
-                    &result,
-                    Ok(routing::WriteReceipt::Runtime(Some(
-                        HotConfigEditOutcome::Saved { .. }
-                    )))
-                );
+            let scene_revision = saved.map(|(revision, ..)| revision);
+            let wrote_mode = traffic_mode && saved.is_some();
             let (needs_manual, accepted, feedback) = match result {
                 Ok(routing::WriteReceipt::Staged) => {
                     (false, true, words(lang, "home", "stagedOnlyHint"))
@@ -1520,6 +1538,30 @@ impl View {
             } else {
                 feedback
             };
+            let region_message = region_edit.map(|(field, value)| {
+                // Pending, staged and failed writes keep the original receipt.
+                let Some((_, generation, check_pending)) = saved.filter(|_| feedback.is_empty())
+                else {
+                    return (feedback.to_owned(), false);
+                };
+                let proxy = owner.proxy();
+                if check_pending && proxy.slint_pending_changes().pending_apply {
+                    return (
+                        words(lang, "home", "pendingSavedStillNeedsApply").into(),
+                        false,
+                    );
+                }
+                let applied = generation
+                    .filter(|g| proxy.status().running && proxy.core_generation() == *g)
+                    .and_then(|_| proxy.current_config_snapshot())
+                    .and_then(|running| {
+                        routing::region_applied_feedback(lang, &running, &field, &value)
+                    });
+                (
+                    applied.unwrap_or_else(|| words(lang, "common", "saved").into()),
+                    true,
+                )
+            });
             let _ = weak.upgrade_in_event_loop(move |ui| {
                 ui.set_routing_edit_busy(false);
                 if ui.get_page() != destination
@@ -1598,7 +1640,12 @@ impl View {
                         routing::publish(&ui, &state, &state.proxy().status(), false);
                     }
                 }
-                ui.set_action_feedback(feedback.into());
+                if let Some((message, ok)) = region_message {
+                    ui.set_region_routing_feedback_ok(ok);
+                    ui.set_region_routing_feedback(message.into());
+                } else {
+                    ui.set_action_feedback(feedback.into());
+                }
             });
         });
     }
