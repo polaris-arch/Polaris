@@ -1023,6 +1023,9 @@ component HomePickerRow inherits Action {
             vertical-alignment: center;
             overflow: elide;
             accessible-role: none;
+            if !root.mobile && !root.explains-block && self.preferred-width > self.width: Tooltip {
+                Text { text: root.data.name; max-width: 320px; wrap: word-wrap; }
+            }
         }
         if root.protocol-slot > 0px: Rectangle {
             width: root.protocol-slot;
