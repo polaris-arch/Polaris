@@ -135,6 +135,9 @@ export component RoutingPriorityFlow inherits SurfaceCard {
                     x: root.compact ? (root.dense-chips ? 8px : 9px) : 11px;
                     width: max(1px, parent.width - 2 * self.x);
                     text: item;
+                    // The mobile bridge reads the text leaves, not the group label.
+                    accessible-label: root.mobile-route && index == 0 && root.description != "" ?
+                        root.description + " · " + item : item;
                     wrap: word-wrap;
                     horizontal-alignment: center;
                     font-size: (root.compact ? 11px : 11.5px) * root.text-scale;

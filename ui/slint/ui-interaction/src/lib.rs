@@ -5472,6 +5472,34 @@ mod checks {
     }
 
     #[test]
+    fn mobile_routing_announces_precedence_with_the_first_step() {
+        let app = set_up(1, 390);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Traffic);
+        app.set_region_routing(RegionRoutingModel {
+            available: true,
+            priority_description: "First match wins".into(),
+            priority: slint::ModelRc::new(slint::VecModel::from(vec![
+                "Custom rules".into(),
+                "Applications".into(),
+            ])),
+            ..Default::default()
+        });
+        // Mobile accessibility exposes text leaves, not their group box.
+        for label in ["First match wins · Custom rules", "Applications"] {
+            assert_eq!(
+                labeled(&app, label).accessible_role(),
+                Some(i_slint_backend_testing::AccessibleRole::Text)
+            );
+        }
+    }
+
+    #[test]
     fn manual_takeover_note_is_only_shown_once_on_traffic_rules() {
         let app = set_up(2, 900);
         let note = "Only traffic through the local proxy port is matched by these rules";

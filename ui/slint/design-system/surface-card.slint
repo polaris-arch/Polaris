@@ -39,13 +39,10 @@ export component PageTabCard inherits SurfaceCard {
     in property <bool> enclosed;
     private property <bool> dark: root.ink.bg == SharedDesign.dark.bg;
     private property <color> edge: root.ink.fg.mix(root.ink.material-card, root.dark ? 0.17 : 0.15);
-    private property <float> stroke: root.border-width / max(1px, root.height);
-    private property <float> bottom: 1 - root.stroke;
-    private property <float> rim: 2 * root.stroke;
+    private property <float> rim: 2 * root.border-width / max(1px, root.height);
     states [
         strip when root.home-card-style == mobile: {
-            border-color: root.enclosed ? root.edge : @linear-gradient(180deg, root.edge 0%, root.edge root.bottom,
-                root.ink.material-card root.bottom, root.ink.material-card 100%);
+            border-color: root.edge;
             // Skia draws an inner shadow over the stroke. Keep the highlight inside it.
             inner-shadow-color: transparent;
             background: root.dark ? @linear-gradient(180deg,
@@ -55,6 +52,18 @@ export component PageTabCard inherits SurfaceCard {
         }
         inset when root.home-card-style == standard: { border-color: root.ink.card-surface-edge; }
     ]
+
+    // The lower corners stay rounded, with only the side strokes inset.
+    if root.home-card-style == mobile && !root.enclosed: Rectangle {
+        x: root.border-width;
+        y: root.height - root.border-radius;
+        width: parent.width - 2 * self.x;
+        height: root.border-radius;
+        border-bottom-left-radius: root.border-radius - self.x;
+        border-bottom-right-radius: self.border-bottom-left-radius;
+        background: root.ink.material-card;
+    }
+    @children
 }
 
 export component Notice inherits Rectangle {
