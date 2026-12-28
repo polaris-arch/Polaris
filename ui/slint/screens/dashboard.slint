@@ -3298,26 +3298,45 @@ export component Dashboard inherits Window {
                                                 };
                                                 property <length> desired-width: 320px * Popovers.scale;
                                                 property <ChromeBox> place: Popovers.place(self.anchor,
-                                                    self.desired-width, policy-note.height, !root.rtl);
+                                                    self.desired-width, policy-content.preferred-height, !root.rtl);
                                                 x: place.x; y: place.y;
-                                                width: Popovers.place(self.anchor, self.desired-width, 0px, !root.rtl).w;
+                                                property <length> note-width: Popovers.place(self.anchor, self.desired-width, 0px, !root.rtl).w;
+                                                width: place.w;
                                                 height: place.h;
-                                                policy-note := ActionNotice {
-                                                    message: root.subscription-settings.rule-status;
-                                                    ink: root.ink; rtl: root.rtl;
-                                                    text-scale: Popovers.scale;
-                                                    attention: false;
-                                                    NoticeAction {
-                                                        label: root.routing-resource-settings-label;
-                                                        ink: root.ink;
-                                                        text-scale: Popovers.scale;
-                                                        enabled: root.settings-available;
-                                                        init => { self.focus(); }
-                                                        handle-escape: true;
-                                                        escape-requested => { policy-popup.close(); policy-info.focus(); }
-                                                        activated => {
-                                                            policy-popup.close();
-                                                            root.navigate-main(ApplicationPage.update);
+                                                SurfaceCard {
+                                                    home-card-style: HomeCardStyle.desktop;
+                                                    ink: root.ink;
+                                                    policy-content := FlexboxLayout {
+                                                        flex-direction: root.rtl ? row-reverse : row;
+                                                        cross-axis-alignment: center;
+                                                        flex-wrap: wrap;
+                                                        width: policy-popup.note-width;
+                                                        padding: 10px;
+                                                        spacing: 8px;
+                                                        Text {
+                                                            text: root.subscription-settings.rule-status;
+                                                            horizontal-alignment: root.rtl ? right : left;
+                                                            font-size: 12px * Popovers.scale;
+                                                            color: root.ink.fg;
+                                                            wrap: word-wrap;
+                                                            horizontal-stretch: 1;
+                                                            preferred-width: 132px * Popovers.scale;
+                                                            accessible-role: text;
+                                                            accessible-label: self.text;
+                                                        }
+                                                        NoticeAction {
+                                                            horizontal-stretch: 0;
+                                                            label: root.routing-resource-settings-label;
+                                                            ink: root.ink;
+                                                            text-scale: Popovers.scale;
+                                                            enabled: root.settings-available;
+                                                            init => { self.focus(); }
+                                                            handle-escape: true;
+                                                            escape-requested => { policy-popup.close(); policy-info.focus(); }
+                                                            activated => {
+                                                                policy-popup.close();
+                                                                root.navigate-main(ApplicationPage.update);
+                                                            }
                                                         }
                                                     }
                                                 }
