@@ -34,6 +34,7 @@ private final class PolarisAccessibleElement: UIAccessibilityElement {
     var id: UInt64 = 0
     var epoch: UInt64 = 0
     var flags: UInt8 = 0
+    var isInput = false
 
     func invalidate() {
         owner = nil
@@ -97,6 +98,17 @@ private final class PolarisAccessibilitySnapshot {
 private final class PolarisTextInput: NSObject, UITextViewDelegate, @MainActor UIEditMenuInteractionDelegate, UIGestureRecognizerDelegate {
     private final class Editor: UITextView {
         weak var owner: PolarisTextInput?
+        weak var field: PolarisAccessibleElement?
+
+        // The backing view tracks the caret. Its accessible bounds must track
+        // the entire Slint field, including when UIKit moves the sheet.
+        override var accessibilityFrame: CGRect {
+            get {
+                guard let field, let superview else { return super.accessibilityFrame }
+                return UIAccessibility.convertToScreenCoordinates(field.accessibilityFrameInContainerSpace, in: superview)
+            }
+            set { super.accessibilityFrame = newValue }
+        }
 
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
             // UIKit owns keyboard interaction; app content gestures go to Slint.
@@ -144,12 +156,20 @@ private final class PolarisTextInput: NSObject, UITextViewDelegate, @MainActor U
         editor.isScrollEnabled = false
         editor.textContainerInset = .zero
         editor.clipsToBounds = true
-        editor.accessibilityElementsHidden = true
         editor.isAccessibilityElement = false
     }
 
     var isEditing: Bool { editor.isFirstResponder }
     var navigateField: ((UIKey) -> Bool)?
+
+    func accessibilityTarget(_ item: PolarisAccessibleElement) -> NSObject {
+        guard item.isInput, isEditing, item.flags & PolarisAccessibleElement.Flag.focused != 0,
+              item.accessibilityFrameInContainerSpace.intersects(editor.frame) else { return item }
+        editor.field = item
+        editor.isAccessibilityElement = true
+        editor.accessibilityLabel = item.accessibilityLabel
+        return editor
+    }
 
     private func forwardFieldNavigation(_ key: UIKey) -> Bool {
         switch key.keyCode {
@@ -283,6 +303,9 @@ private final class PolarisTextInput: NSObject, UITextViewDelegate, @MainActor U
         submittedText = nil
         synchronizing = true
         if editor.isFirstResponder { editor.resignFirstResponder() }
+        editor.field = nil
+        editor.isAccessibilityElement = false
+        editor.accessibilityLabel = nil
         editor.text = nil
         synchronizing = false
     }
@@ -483,6 +506,7 @@ final class PolarisMetalContent: UIView {
     private var postureLayout: PostureLayout = .current
     private(set) var presented = false
     private var accessibleItems: [UInt64: PolarisAccessibleElement] = [:]
+    private var announceFocusAfterInputSync = false
 
     private(set) var attachment: UInt64 = 0
     private(set) var needsRecovery = false
@@ -574,7 +598,7 @@ final class PolarisMetalContent: UIView {
     }
 
     override var accessibilityElements: [Any]? {
-        get { collectAccessibility() }
+        get { collectAccessibility().map { textInput.accessibilityTarget($0) } }
         set {}
     }
 
@@ -603,6 +627,7 @@ final class PolarisMetalContent: UIView {
             item.id = record.id
             item.epoch = epoch
             item.flags = record.flags
+            item.isInput = PolarisAccessibilityRole(rawValue: record.role) == .input
             item.isAccessibilityElement = true
             item.accessibilityLabel = record.label
             item.accessibilityValue = record.value.isEmpty ? nil : record.value
@@ -631,6 +656,7 @@ final class PolarisMetalContent: UIView {
     }
 
     private func invalidateAccessibility() {
+        announceFocusAfterInputSync = false
         for item in accessibleItems.values { item.invalidate() }
         accessibleItems.removeAll()
     }
@@ -658,10 +684,7 @@ final class PolarisMetalContent: UIView {
         default: return false
         }
         let handled = polaris_ios_surface_hardware_key(attachment, epoch, code)
-        if handled && code <= 5 && UIAccessibility.isVoiceOverRunning,
-           let focused = collectAccessibility().first(where: { $0.flags & PolarisAccessibleElement.Flag.focused != 0 }) {
-            UIAccessibility.post(notification: .layoutChanged, argument: focused)
-        }
+        if handled && code <= 5 && UIAccessibility.isVoiceOverRunning { announceFocusAfterInputSync = true }
         return handled
     }
 
@@ -903,6 +926,12 @@ final class PolarisMetalContent: UIView {
         }
         if canUseContent {
             textInput.poll(attachment: attachment)
+            if announceFocusAfterInputSync {
+                announceFocusAfterInputSync = false
+                if let focused = collectAccessibility().first(where: { $0.flags & PolarisAccessibleElement.Flag.focused != 0 }) {
+                    UIAccessibility.post(notification: .layoutChanged, argument: textInput.accessibilityTarget(focused))
+                }
+            }
         }
     }
 

@@ -523,6 +523,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
     private var nodePagePicture: UIView?
     private var nodePagePictureStyle: UIUserInterfaceStyle?
+    private weak var nodePageVeil: UIVisualEffectView?
     private var nodePageBlur: UIViewPropertyAnimator?
     private var restoreNodeSheet = false
     // The system rail and the Slint page share one canvas, including during host changes.
@@ -841,6 +842,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     func foreground() {
         guard id != 0, !foregroundPrepared else { return }
         foregroundPrepared = true
+        refreshNodePageBlur()
         polaris_ios_scene_activity(id, 1)
     }
 
@@ -1659,17 +1661,11 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             snapshot.frame = picture.bounds
             picture.addSubview(snapshot)
             nodePagePictureStyle = view.traitCollection.userInterfaceStyle
-            if !UIAccessibility.isReduceTransparencyEnabled {
-                let veil = UIVisualEffectView(effect: nil)
-                veil.frame = picture.bounds
-                snapshot.addSubview(veil)
-                // UIKit supplies the dimming. Keep just the beginning of its material transition.
-                let blur = UIViewPropertyAnimator(duration: 1, curve: .linear) {
-                    veil.effect = UIBlurEffect(style: .systemUltraThinMaterial)
-                }
-                blur.fractionComplete = 0.10
-                nodePageBlur = blur
-            }
+            let veil = UIVisualEffectView(effect: nil)
+            veil.frame = picture.bounds
+            snapshot.addSubview(veil)
+            nodePageVeil = veil
+            refreshNodePageBlur()
         }
         page.insertSubview(picture, aboveSubview: metal)
         nodePagePicture = picture
@@ -1832,9 +1828,25 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
     }
 
+    private func refreshNodePageBlur() {
+        guard let veil = nodePageVeil else { return }
+        // UIKit finishes the paused effect on backgrounding. Restore the same
+        // fraction on the existing snapshot before the scene becomes visible.
+        nodePageBlur?.stopAnimation(true)
+        nodePageBlur = nil
+        veil.effect = nil
+        guard !UIAccessibility.isReduceTransparencyEnabled else { return }
+        let animator = UIViewPropertyAnimator(duration: 1, curve: .linear) {
+            veil.effect = UIBlurEffect(style: .systemUltraThinMaterial)
+        }
+        animator.fractionComplete = 0.10
+        nodePageBlur = animator
+    }
+
     private func clearNodePagePicture() {
         nodePageBlur?.stopAnimation(true)
         nodePageBlur = nil
+        nodePageVeil = nil
         nodePagePicture?.removeFromSuperview()
         nodePagePicture = nil
         nodePagePictureStyle = nil
