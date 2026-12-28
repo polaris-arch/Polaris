@@ -770,6 +770,13 @@ impl DesktopWindows {
                 .runtime
                 .mesh()
                 .retire_main_window_tailscale_drafts();
+            // The tray can outlive the window indefinitely. Return unused heap pages once,
+            // after dropping the dashboard and its models, without touching live allocations.
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            // SAFETY: malloc_trim takes a padding size only and synchronizes glibc arenas.
+            unsafe {
+                nix::libc::malloc_trim(0);
+            }
             // The view timer was dropped with the window. Reusing the idle timer
             // cancels this sample automatically if the main window is remounted.
             if crate::logging::session_diagnostic_enabled() {
@@ -793,12 +800,14 @@ impl DesktopWindows {
         }
     }
 
-    fn release_presented(&self, shown: &Dashboard) {
+    fn release_presented(&self, shown: Dashboard) {
         let still_current = self
             .mounted
             .borrow()
             .as_ref()
             .is_some_and(|mounted| std::ptr::eq(mounted.ui.window(), shown.window()));
+        // The queued handle must not keep the dashboard alive through release_main.
+        drop(shown);
         if still_current {
             self.release_main(true);
         }
@@ -817,7 +826,7 @@ fn queue_lightweight(window: slint::Weak<Dashboard>) {
         };
         if let Err(error) = slint::invoke_from_event_loop(move || {
             if let Some(shown) = release.upgrade().and_then(|_| window.upgrade()) {
-                on_main_windows(|windows| windows.release_presented(&shown));
+                on_main_windows(|windows| windows.release_presented(shown));
             }
         }) {
             log::warn!("could not queue lightweight mode: {error}");

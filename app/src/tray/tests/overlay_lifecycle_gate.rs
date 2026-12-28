@@ -88,7 +88,7 @@ fn lightweight_transition_is_deferred_out_of_close_frame() {
     let queue = top_level_fn_body(&host, "fn queue_lightweight(");
     let dispatch = queue.find("slint::invoke_from_event_loop(move ||").unwrap();
     let upgrade = queue.find("window.upgrade()").unwrap();
-    let release = queue.find("windows.release_presented(&shown)").unwrap();
+    let release = queue.find("windows.release_presented(shown)").unwrap();
     assert!(dispatch < upgrade && upgrade < release);
 
     let presented = impl_method_body(&host, "    fn release_presented(");
