@@ -45,9 +45,7 @@ class PolarisApplication : Application() {
         // 在 NativeActivity 构造 Rust 运行时和 HTTPS 客户端之前，同步初始化平台证书校验器。
         // Rust 冷启动时也会确认该初始化已经成功完成。
         PolarisTls.initPlatformVerifier(this)
-        // 放后台线程：setup 会触发 System.loadLibrary("box")，把一个 80 MB 级的 .so 映射进来。
-        // 放主线程会把冷启动拖长且没有收益 —— 真正等它的是 VpnService，那条路径自己会 ensureSetup()。
-        Thread({ ensureSetup() }, "polaris-libbox-setup").start()
+        // Core owners initialize libbox on their own worker when needed.
         // 上一个进程若是被杀的，桌面小组件还停在它最后画的样子。
         QuickControls.refresh()
     }
