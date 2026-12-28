@@ -171,10 +171,16 @@ struct AndroidUpdateEntry {
 
 #[cfg(desktop)]
 #[derive(Clone)]
-struct StartupUpdateOffer {
+struct DesktopUpdateOffer {
     prerelease: bool,
     version: String,
-    banner_dismissed: bool,
+    show_banner: bool,
+}
+
+#[cfg(desktop)]
+fn reminded_update(state: &UpdatePopupState) -> Option<(bool, &str)> {
+    (state.phase == PopupPhase::Remind)
+        .then_some((state.include_prerelease?, state.version.as_deref()?))
 }
 
 /// 更新运行时。
@@ -198,9 +204,9 @@ pub struct UpdaterRuntime {
     /// mini 更新弹窗会话（None = 弹窗未开）。
     #[cfg(any(desktop, test))]
     popup: Mutex<Option<RuntimePopupSession>>,
-    // Closing the mini window must not lose the startup offer. Dismissal is session-only.
+    // Keep the checked invitation when either of its presentations is dismissed.
     #[cfg(desktop)]
-    startup_banner: Mutex<Option<StartupUpdateOffer>>,
+    desktop_update: Mutex<Option<DesktopUpdateOffer>>,
     /// 本次进程发出的**最后一帧** App 更新进度（`update:progress` 的原样载荷）。
     ///
     /// 设置页的更新卡状态全在组件本地 state 里，初值 idle。窗口销毁重建 / 切页 / 轻量模式回收之后
@@ -251,7 +257,7 @@ impl UpdaterRuntime {
             #[cfg(any(desktop, test))]
             popup: Mutex::new(None),
             #[cfg(desktop)]
-            startup_banner: Mutex::default(),
+            desktop_update: Mutex::default(),
             #[cfg(any(desktop, target_os = "android", test))]
             progress: Arc::new(ProgressFeed::default()),
             #[cfg(target_os = "android")]
@@ -381,13 +387,11 @@ impl UpdaterRuntime {
     ) -> Result<u64, String> {
         use polaris_updater::popup::{PopupTransport, PopupWindowPresence};
         let mut slot = self.popup.lock().map_err(|error| error.to_string())?;
-        if state.phase == PopupPhase::Remind
-            && state
-                .version
-                .as_deref()
-                .is_some_and(|version| self.update_is_skipped(version))
-        {
-            return Err("update version was skipped".into());
+        if let Some((prerelease, version)) = reminded_update(&state) {
+            if self.update_is_skipped(version) {
+                return Err("update version was skipped".into());
+            }
+            self.remember_desktop_update(prerelease, version, false);
         }
         if let Some(session) = slot.as_ref().filter(|session| {
             session.transport().window_presence() == PopupWindowPresence::Attached
@@ -420,13 +424,25 @@ impl UpdaterRuntime {
 
     #[cfg(desktop)]
     pub(crate) fn offer_startup_update(&self, prerelease: bool, version: &str) {
-        if let Ok(mut slot) = self.startup_banner.lock() {
-            *slot = Some(StartupUpdateOffer {
-                prerelease,
-                version: version.to_owned(),
-                banner_dismissed: false,
-            });
-        }
+        self.remember_desktop_update(prerelease, version, true);
+    }
+
+    #[cfg(desktop)]
+    fn remember_desktop_update(&self, prerelease: bool, version: &str, show_banner: bool) {
+        let _ = self.custody.read_selected_release(version, |_| {
+            if let Ok(mut slot) = self.desktop_update.lock() {
+                if !slot
+                    .as_ref()
+                    .is_some_and(|offer| offer.prerelease == prerelease && offer.version == version)
+                {
+                    *slot = Some(DesktopUpdateOffer {
+                        prerelease,
+                        version: version.to_owned(),
+                        show_banner,
+                    });
+                }
+            }
+        });
     }
 
     #[cfg(desktop)]
@@ -438,45 +454,43 @@ impl UpdaterRuntime {
 
     #[cfg(desktop)]
     pub(crate) fn startup_update(&self) -> Option<(bool, String)> {
-        let offer = self.startup_banner.lock().ok()?.clone()?;
-        (!offer.banner_dismissed && !self.update_is_skipped(&offer.version))
-            .then_some((offer.prerelease, offer.version))
+        let offer = self.desktop_update.lock().ok()?.clone()?;
+        if !offer.show_banner || self.update_is_skipped(&offer.version) {
+            return None;
+        }
+        self.custody.read_selected_release(&offer.version, |_| ())?;
+        Some((offer.prerelease, offer.version))
     }
 
     #[cfg(desktop)]
     pub(crate) fn dismiss_startup_update(&self, version: &str) {
-        if let Ok(mut slot) = self.startup_banner.lock() {
+        if let Ok(mut slot) = self.desktop_update.lock() {
             if let Some(offer) = slot.as_mut().filter(|offer| offer.version == version) {
-                offer.banner_dismissed = true;
+                offer.show_banner = false;
             }
         }
     }
 
     /// Settings can continue a checked invitation after either reminder was dismissed.
     #[cfg(desktop)]
-    pub(crate) fn desktop_update_offer(&self, prerelease: bool) -> Option<String> {
-        let popup_offer = {
-            let slot = self.popup.lock().ok()?;
-            match slot.as_ref().and_then(RuntimePopupSession::last_state) {
-                Some(state) if state.phase == PopupPhase::Progress => return None,
-                Some(state)
-                    if state.phase == PopupPhase::Remind
-                        && state.include_prerelease == Some(prerelease) =>
-                {
-                    state.version.clone()
-                }
-                _ => None,
-            }
-        };
-        let version = popup_offer.or_else(|| {
-            self.startup_banner
-                .lock()
-                .ok()?
-                .as_ref()
-                .filter(|offer| offer.prerelease == prerelease)
-                .map(|offer| offer.version.clone())
-        })?;
-        (!self.update_is_skipped(&version)).then_some(version)
+    pub(crate) fn read_desktop_update_offer<T>(
+        &self,
+        prerelease: bool,
+        read: impl FnOnce(&str, &serde_json::Value) -> T,
+    ) -> Option<T> {
+        let downloading = self
+            .popup
+            .lock()
+            .ok()?
+            .as_ref()
+            .and_then(RuntimePopupSession::last_state)
+            .is_some_and(|state| state.phase == PopupPhase::Progress);
+        let offer = self.desktop_update.lock().ok()?.clone()?;
+        if downloading || offer.prerelease != prerelease || self.update_is_skipped(&offer.version) {
+            return None;
+        }
+        self.custody
+            .read_selected_release(&offer.version, |info| read(&offer.version, info))
     }
 
     #[cfg(desktop)]
@@ -487,11 +501,7 @@ impl UpdaterRuntime {
     ) -> Result<(), String> {
         let mut slot = self.popup.lock().map_err(|error| error.to_string())?;
         if let Some(session) = slot.as_ref().filter(|session| {
-            session.last_state().is_some_and(|state| {
-                state.phase == PopupPhase::Remind
-                    && state.include_prerelease == Some(prerelease)
-                    && state.version.as_deref() == Some(version)
-            })
+            session.last_state().and_then(reminded_update) == Some((prerelease, version))
         }) {
             session.transport().enqueue_close()?;
             *slot = None;
@@ -612,7 +622,16 @@ impl UpdaterRuntime {
         state: UpdatePopupState,
     ) -> Option<PopupAutoClose> {
         let mut slot = self.popup.lock().ok()?;
-        let (close, transport_error) = slot.as_mut()?.publish_operation(operation, state);
+        let session = slot.as_mut()?;
+        #[cfg(desktop)]
+        let reconsidering = state.phase == PopupPhase::Remind;
+        let (close, transport_error) = session.publish_operation(operation, state);
+        #[cfg(desktop)]
+        if reconsidering {
+            if let Some((prerelease, version)) = session.last_state().and_then(reminded_update) {
+                self.remember_desktop_update(prerelease, version, false);
+            }
+        }
         if let Some(error) = transport_error {
             log::debug!("弹窗状态推送失败（窗可能已关）: {error}");
         }

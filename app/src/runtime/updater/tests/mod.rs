@@ -85,26 +85,71 @@ fn skip_failure_keeps_the_same_invitation_for_retry_and_rejects_stale_writes() {
 }
 
 #[cfg(desktop)]
+fn shown_update_version(runtime: &UpdaterRuntime, prerelease: bool) -> Option<String> {
+    runtime.read_desktop_update_offer(prerelease, |version, _| version.to_owned())
+}
+
+#[cfg(desktop)]
 #[test]
-fn desktop_offer_requires_the_invitation_channel_even_for_the_same_version() {
+fn desktop_offer_survives_the_manual_reminder_and_requires_the_checked_release() {
     let tmp = TestDir::new("polaris-popup-notes-");
     let runtime = rt(tmp.path());
-    let mut session = RuntimePopupSession::new(Arc::new(PopupCloseProbe::default()));
-    let _ = session.seed(UpdatePopupState::remind_with_channel("v2", "v1", true));
-    *runtime.popup.lock().unwrap() = Some(session);
-    assert_eq!(runtime.desktop_update_offer(false), None);
-    assert_eq!(runtime.desktop_update_offer(true).as_deref(), Some("v2"));
     runtime
         .custody
-        .select(serde_json::json!({"version": "v2", "releaseNotes": "notes"}))
+        .select(serde_json::json!({"version": "v1.1"}))
         .unwrap();
-    assert_eq!(runtime.custody.read_selected_release("2", |_| ()), None);
+    runtime.offer_startup_update(true, "v1.1");
+    runtime.dismiss_startup_update("v1.1");
+    for (version, dismiss) in [
+        ("v1.1", PopupAction::Close),
+        ("v2", PopupAction::Later),
+        ("v3", PopupAction::Close),
+    ] {
+        runtime
+            .custody
+            .select(serde_json::json!({"version": version, "releaseNotes": "notes"}))
+            .unwrap();
+        runtime
+            .present_desktop_popup(
+                UpdatePopupState::remind_with_channel(version, "v1", true),
+                |state| {
+                    let mut session =
+                        RuntimePopupSession::new(Arc::new(PopupCloseProbe::default()));
+                    let _ = session.seed(state);
+                    Ok(session)
+                },
+            )
+            .unwrap();
+        let request = runtime
+            .read_popup_frame(None, |frame| frame.action_receipt().request(dismiss))
+            .unwrap();
+        assert_eq!(
+            runtime.dismiss_passive_popup_input(request),
+            Some(Ok(PassivePopupDismissal::Dismissed))
+        );
+        assert_eq!(
+            shown_update_version(&runtime, true).as_deref(),
+            Some(version)
+        );
+        assert_eq!(shown_update_version(&runtime, false), None);
+        assert_eq!(runtime.startup_update(), None);
+    }
+    assert_eq!(runtime.custody.read_selected_release("3", |_| ()), None);
     assert_eq!(
         runtime
             .custody
-            .read_selected_release("v2", |info| info["releaseNotes"].clone()),
+            .read_selected_release("v3", |info| info["releaseNotes"].clone()),
         Some(serde_json::json!("notes"))
     );
+    let _ = runtime.progress_feed().record(serde_json::json!({
+        "status": "error", "updateInfo": {"version": "v3"}
+    }));
+    assert_eq!(shown_update_version(&runtime, true).as_deref(), Some("v3"));
+    runtime
+        .custody
+        .select(serde_json::json!({"version": "v1"}))
+        .unwrap();
+    assert_eq!(shown_update_version(&runtime, true), None);
 }
 
 #[cfg(desktop)]
@@ -127,7 +172,12 @@ fn skipping_a_banner_closes_only_the_matching_reminder() {
 
     let mut session = RuntimePopupSession::new(probe.clone());
     let _ = session.seed(UpdatePopupState::remind_with_channel("v2", "v1", true));
+    runtime
+        .custody
+        .select(serde_json::json!({"version": "v2"}))
+        .unwrap();
     runtime.offer_startup_update(true, "v2");
+    assert_eq!(shown_update_version(&runtime, true).as_deref(), Some("v2"));
     session
         .reuse(UpdatePopupState::progress(0, None, None))
         .unwrap();
@@ -135,7 +185,7 @@ fn skipping_a_banner_closes_only_the_matching_reminder() {
     runtime.dismiss_update_reminder(true, "v2").unwrap();
     assert_eq!(probe.attempts.load(Relaxed), 1);
     assert!(runtime.popup.lock().unwrap().is_some());
-    assert_eq!(runtime.desktop_update_offer(true), None);
+    assert_eq!(shown_update_version(&runtime, true), None);
 }
 
 #[test]
@@ -589,19 +639,25 @@ fn startup_banner_is_session_only_and_respects_skips_from_the_popup() {
     let tmp = TestDir::new("polaris-updater-banner-");
     let r = rt(tmp.path());
     assert_eq!(r.startup_update(), None);
+    r.custody
+        .select(serde_json::json!({"version": "v1.2"}))
+        .unwrap();
     r.offer_startup_update(false, "v1.2");
     r.dismiss_startup_update("v1.1");
     assert_eq!(r.startup_update(), Some((false, "v1.2".to_owned())));
     r.dismiss_startup_update("v1.2");
     assert_eq!(r.startup_update(), None);
-    assert_eq!(r.desktop_update_offer(false).as_deref(), Some("v1.2"));
-    assert_eq!(r.desktop_update_offer(true), None);
+    assert_eq!(shown_update_version(&r, false).as_deref(), Some("v1.2"));
+    assert_eq!(shown_update_version(&r, true), None);
     assert_eq!(r.state().skipped_version, None);
     r.offer_startup_update(false, "v1.2");
     r.mutate_state(|s| s.skipped_version = Some("1.2".into()))
         .unwrap();
     assert_eq!(r.startup_update(), None);
-    assert_eq!(r.desktop_update_offer(false), None);
+    assert_eq!(shown_update_version(&r, false), None);
+    r.custody
+        .select(serde_json::json!({"version": "v1.3-beta.1"}))
+        .unwrap();
     r.offer_startup_update(true, "v1.3-beta.1");
     assert_eq!(r.startup_update(), Some((true, "v1.3-beta.1".to_owned())));
     assert_eq!(rt(tmp.path()).startup_update(), None);

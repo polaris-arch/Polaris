@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use polaris_slint_desktop_surface::pages::DesktopSettingsIntent;
 use polaris_slint_desktop_surface::{Dashboard, DesktopSettingsAction, DesktopUpdateTransfer};
+use polaris_updater::progress::ProgressDisplayPhase;
 use serde_json::Value;
 use tokio::runtime::Handle;
 
@@ -143,40 +144,61 @@ impl UpdateView {
             state.progress_hidden = false;
         }
         model.core = self.core.model(lang);
+        let transfer_failed = matches!(transfer, Some(Transfer::Failed));
         let show_download = !state.busy
-            && transfer.is_none()
+            && (transfer.is_none() || transfer_failed)
             && matches!(state.outcome, Outcome::Empty | Outcome::Failure(_));
         drop(state);
         let previous = ui.get_desktop_update_transfer();
         if let (true, Some(runtime)) = (check_enabled, self.popup.runtime.upgrade()) {
             let updater = runtime.updater();
-            if let Some(version) = updater.desktop_update_offer(prerelease) {
+            let _ = updater.read_desktop_update_offer(prerelease, |version, info| {
                 if show_download {
-                    if !model.visible {
+                    let retry = transfer_failed
+                        && updater.progress_feed().receipt().is_some_and(|receipt| {
+                            receipt.display().is_some_and(|frame| {
+                                frame.phase == ProgressDisplayPhase::Failed
+                                    && frame.version == Some(version)
+                            })
+                        });
+                    if !model.visible || (transfer_failed && !retry) {
                         model.status = locale_text(lang, "settings.update.foundNew").into();
+                        model.status_failed = false;
+                        model.releases = Default::default();
                     }
                     model.visible = true;
-                    model.detail = version.as_str().into();
-                    model.offered_version = version.as_str().into();
-                    model.download = locale_text(lang, "settings.update.download").into();
-                }
-                let _ = updater.custody.read_selected_release(&version, |info| {
-                    let Some(body) = info["releaseNotes"]
-                        .as_str()
-                        .filter(|body| !body.trim().is_empty())
-                    else {
-                        return;
-                    };
-                    model.visible = true;
-                    let label = locale_text(lang, "settings.update.releaseNotes");
-                    model.release_notes_label = format!("{label} · {version}").into();
-                    model.release_notes = if previous.release_notes.as_str() == body {
-                        previous.release_notes.clone()
+                    model.detail = version.into();
+                    model.detail_failed = false;
+                    if has_release_digest(info) {
+                        model.offered_version = version.into();
+                        let label = if retry {
+                            "common.retry"
+                        } else {
+                            "settings.update.download"
+                        };
+                        model.download = locale_text(lang, label).into();
                     } else {
-                        body.into()
-                    };
-                });
-            }
+                        let explanation = locale_text(lang, "settings.update.digestMissingBefore");
+                        model.detail = format!("{version}\n{explanation}").into();
+                        model.releases =
+                            locale_text(lang, "mobileSettings.update.openReleases").into();
+                    }
+                }
+                let Some(body) = info["releaseNotes"]
+                    .as_str()
+                    .filter(|body| !body.trim().is_empty())
+                else {
+                    return;
+                };
+                model.visible = true;
+                let label = locale_text(lang, "settings.update.releaseNotes");
+                model.release_notes_label = format!("{label} · {version}").into();
+                model.release_notes = if previous.release_notes.as_str() == body {
+                    previous.release_notes.clone()
+                } else {
+                    body.into()
+                };
+            });
         }
         self.shown.replace(transfer);
         if previous != model {
@@ -228,18 +250,9 @@ impl UpdateView {
                 Operation::ClearManual(prerelease)
             }
             UpdateReleases => Operation::OpenReleases,
-            DownloadOfferedUpdate if self.shown.borrow().is_none() => {
-                let Some(runtime) = self.popup.runtime.upgrade() else {
-                    return;
-                };
-                if runtime
-                    .updater()
-                    .desktop_update_offer(prerelease)
-                    .as_deref()
-                    != Some(intent.text.as_str())
-                {
-                    return;
-                }
+            DownloadOfferedUpdate
+                if matches!(self.shown.borrow().as_ref(), None | Some(Transfer::Failed)) =>
+            {
                 Operation::DownloadOffer {
                     prerelease,
                     version: intent.text,
@@ -329,12 +342,17 @@ async fn download_offer(host: &Arc<PopupHost>, prerelease: bool, version: &str) 
         .with_current(updater::app_update_channel_is_prerelease)
         .ok()
         != Some(prerelease)
-        || updater.desktop_update_offer(prerelease).as_deref() != Some(version)
+        || matches!(host.read_transfer(), Some(Transfer::Downloading { .. }))
     {
         return Outcome::Empty;
     }
-    let Some(info) = updater.custody.read_selected_release(version, Value::clone) else {
-        return Outcome::Message("settings.update.updateTrustRequired");
+    let Some(info) = updater
+        .read_desktop_update_offer(prerelease, |offered, info| {
+            (offered == version && has_release_digest(info)).then(|| info.clone())
+        })
+        .flatten()
+    else {
+        return Outcome::Empty;
     };
     if let Err(error) = updater.dismiss_update_reminder(prerelease, version) {
         log::warn!("could not close the update reminder: {error}");
@@ -345,6 +363,12 @@ async fn download_offer(host: &Arc<PopupHost>, prerelease: bool, version: &str) 
         Ok(receipt) if receipt.success => Outcome::Empty,
         _ => failed(),
     }
+}
+
+fn has_release_digest(info: &Value) -> bool {
+    info["sha256"]
+        .as_str()
+        .is_some_and(polaris_updater::verify::is_valid_sha256_hex)
 }
 
 fn install_outcome(response: ApiResponse<Value>, offer: InstallOffer) -> Outcome {

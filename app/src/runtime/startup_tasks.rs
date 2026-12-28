@@ -476,7 +476,7 @@ pub(crate) async fn run_startup_update<Present, PresentResult, Download, Downloa
     if let Err(error) = present_popup(popup).await {
         log::warn!("更新提醒弹窗打开失败: {error}");
     }
-    // The channel or automatic download preference may change while the offer is shown.
+    // The user may change the channel or download preference, or skip this offer.
     let Ok(config) = state.config().load_full() else {
         return;
     };
@@ -488,6 +488,13 @@ pub(crate) async fn run_startup_update<Present, PresentResult, Download, Downloa
     else {
         return;
     };
+    #[cfg(desktop)]
+    if info["version"]
+        .as_str()
+        .is_some_and(|version| state.updater().update_is_skipped(version))
+    {
+        return;
+    }
     log::info!("自动下载更新已启用：后台下载 {file_name}（下载完成后不自动安装）");
     match download(info).await {
         Ok(r) if r.success => {
