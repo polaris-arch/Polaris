@@ -1209,8 +1209,18 @@ mod checks {
             app.set_home_node_controls(controls);
         });
 
+        // On a continuous display the bottom sheet is centered, independent of the card column.
+        let centered = labeled(&app, "Search nodes…");
+        assert!(centered.absolute_position().x > 40.0 && centered.size().width > 500.0);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            force_single_column: true,
+            ..Default::default()
+        });
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         let original = labeled(&app, "Search nodes…");
         assert!(original.absolute_position().x < 370.0);
+        assert!(original.absolute_position().x + original.size().width <= 344.0);
         original.set_accessible_value("  PaRis");
         assert!(app.get_home_node_controls().picker_searching);
         set_lanes(HomeCard::TrafficChart, HomeCard::Current);

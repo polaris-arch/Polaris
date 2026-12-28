@@ -1255,7 +1255,10 @@ export component Dashboard inherits Window {
         if !root.home-picker-available { root.home-picker-open = false; }
     }
     private property <ChromeBox> exit-anchor;
-    private property <ChromeBox> exit-pane: root.unobscured-dialog-pane(root.exit-anchor);
+    // A two-column layout on a continuous screen is still one presentation surface.
+    private property <ChromeBox> exit-pane: root.viewport.force-single-column || root.viewport.tabletop ?
+        root.unobscured-dialog-pane(root.exit-anchor) : root.page-dialog-pane;
+    private property <bool> picker-over-launcher;
     private property <ChromeBox> exit-position: Popovers.place-with-gap(root.exit-anchor, max(280px, root.exit-anchor.w),
         min(430px, root.height * 0.62), root.rtl, SharedDesign.sp-2);
     // Keep the mobile sheet in the native accessibility and back-button popup stack.
@@ -1266,6 +1269,8 @@ export component Dashboard inherits Window {
         if !root.mobile-exit-visible { root.home-picker-open = false; }
     }
     changed home-picker-open => {
+        // Hiding the launcher (including for the IME) must not insert inline controls behind the sheet.
+        root.picker-over-launcher = root.home-picker-open && (root.launcher-available || root.external-home-routing);
         if root.home-picker-open {
             root.home-picker-focus = HomePickerFocus.normal;
             if root.mobile-home { exit-menu.show(); }
@@ -4719,7 +4724,7 @@ export component Dashboard inherits Window {
             open-network-settings => { root.android-local-network-open-settings(); }
             dismiss-network-notice => { root.android-local-network-dismiss(); }
             traffic-mode: root.traffic-mode;
-            external-routing: root.external-home-routing || root.quick-home;
+            external-routing: root.external-home-routing || root.quick-home || root.picker-over-launcher;
             traffic-mode-busy: root.routing-edit-busy || !root.traffic-mode-writes-enabled;
             traffic-mode-requested(mode) => { root.select-traffic-mode(mode); }
             home: root.home;
