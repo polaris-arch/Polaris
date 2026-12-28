@@ -6,6 +6,7 @@ import { Popovers } from "../design-system/popovers.slint";
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
 
 import { Action } from "../design-system/dialog-chrome.slint";
+import { MobileInfo } from "editor-dialog.slint";
 export { Action } from "../design-system/dialog-chrome.slint";
 
 // The 16px page gutter and 12px footer gap leave the launcher 12px and 10px from the edges.
@@ -924,6 +925,11 @@ export component PageRows inherits Rectangle {
     in property <bool> resource-link-enabled;
     callback open-rule-resources();
     in property <[RoutingSceneStatus]> scene-statuses;
+    in property <string> rule-inspection-label;
+    in property <string> rule-inspection-publication;
+    in property <string> rule-inspection-close;
+    in property <string> rule-inspection-mode-note;
+    callback inspect-rule(string) -> string;
     in property <PageData> data;
     in property <Palette> ink;
     in property <bool> rtl;
@@ -1128,8 +1134,13 @@ export component PageRows inherits Rectangle {
         if root.data.status == PageStatus.ready && root.data.rows.length > 0: Rectangle {
             min-height: 50px;
             min-width: 50px;
-            preferred-height: root.routing-list ? root.routing-list-height : 768px;
-            max-height: root.routing-list ? max(self.min-height, root.routing-list-height) : 1000000px;
+            // Let short mobile lists grow to fit real multi-line rules, without
+            // changing the virtualized viewport of long lists.
+            property <length> measured;
+            property <length> list-height: root.mobile-list && root.rule-list && self.measured > 0px
+                ? min(self.measured, Popovers.pane.h) : root.routing-list-height;
+            preferred-height: root.routing-list ? self.list-height : 768px;
+            max-height: root.routing-list ? max(self.min-height, self.list-height) : 1000000px;
             preferred-width: 100%;
             horizontal-stretch: 1;
             vertical-stretch: 1;
@@ -1173,6 +1184,9 @@ export component PageRows inherits Rectangle {
                 }
             }
             scrollable := ListView {
+                changed content-height => {
+                    if root.mobile-list && root.rule-list { parent.measured = self.content-height; }
+                }
                 reserve-scrollbar: root.measure-log-viewport;
                 property <int> scroll-reset: root.scroll-reset;
                 changed scroll-reset => { self.scroll-by-key(0px); }
@@ -1209,6 +1223,7 @@ export component PageRows inherits Rectangle {
                         && root.mesh-warnings[index].id == row.id && root.mesh-warnings[index].label != "";
                     property <bool> has-scene-status: index < root.scene-statuses.length
                         && root.scene-statuses[index].id == row.id;
+                    property <bool> can-inspect: root.rule-inspection-label != "" && row.id != "";
                     property <RoutingDuplicateRequest> duplicate-source: {
                         section: root.rule-duplicate-source.section,
                         dns-workspace: root.rule-duplicate-source.dns-workspace,
@@ -1392,7 +1407,7 @@ export component PageRows inherits Rectangle {
                                 accessible-role: text;
                                 accessible-label: row.title;
                             }
-                            if !row-container.log-text.active: Text {
+                            if !row-container.log-text.active && !row-container.can-inspect: Text {
                                 text: row.title;
                                 color: root.ink.fg;
                                 font-size: (root.routing-list ? 14px : 13px) * root.text-scale;
@@ -1401,6 +1416,39 @@ export component PageRows inherits Rectangle {
                                 wrap: char-wrap;
                                 accessible-role: text;
                                 accessible-label: self.text;
+                            }
+                            if row-container.can-inspect: FlexboxLayout {
+                                flex-direction: root.rtl ? row-reverse : FlexboxLayoutDirection.row;
+                                flex-wrap: no-wrap;
+                                cross-axis-alignment: center;
+                                Text {
+                                    text: row.title;
+                                    color: root.ink.fg;
+                                    font-size: 14px * root.text-scale;
+                                    font-weight: 650;
+                                    horizontal-alignment: root.rtl ? right : left;
+                                    wrap: char-wrap;
+                                    min-width: 0px;
+                                    accessible-role: text;
+                                    accessible-label: self.text;
+                                }
+                                MobileInfo {
+                                    property <string> inspection-key: root.rule-inspection-publication + row.id;
+                                    changed inspection-key => { if self.expanded { self.dismiss(); } }
+                                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                    blur-sheet: Popovers.backdrop;
+                                    title: row.title;
+                                    accessible-label: row.title + " · " + root.rule-inspection-label;
+                                    close-label: root.rule-inspection-close;
+                                    load-detail-on-open: true;
+                                    detail-requested => {
+                                        let details = root.inspect-rule(row.id);
+                                        if details == "" { return ""; }
+                                        return details +
+                                            (root.rule-inspection-mode-note == "" ? "" : "\n\n" + root.rule-inspection-mode-note) +
+                                            (row-container.resource-warning == "" ? "" : "\n\n" + row-container.resource-warning);
+                                    }
+                                }
                             }
                             if row.detail != "": Text {
                                 text: row.detail;

@@ -1732,6 +1732,7 @@
     "errInvalidValues": "These values are malformed — {{detail}}",
     "errInvalidRule": "The rule structure is invalid; check the conditions and combine mode",
     "invalidHead": "Rule validation failed",
+    "ruleUnavailable": "This rule does not apply on this device",
     "conditionUnavailable": "This condition is unavailable on this device. Its saved value is preserved.",
     "processScopeNote": "Process conditions apply only in TUN mode. You can still edit and save them.",
     "matchType": "Match Type",

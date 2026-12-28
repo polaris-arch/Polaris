@@ -574,6 +574,20 @@ impl View {
             }
         });
         let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
+        ui.on_inspect_routing_rule(move |section, id, revision, version, stage| {
+            let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) else {
+                return Default::default();
+            };
+            if ui.get_privacy_covered()
+                || ui.get_page() != ApplicationPage::Routing
+                || ui.get_routing_section() != section
+            {
+                return Default::default();
+            }
+            let owner = runtime(&view.owner);
+            routing::inspect_published_rule(&owner, section, &id, &revision, &version, &stage)
+        });
+        let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
         ui.on_page_changed(move |_| {
             if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {
                 ui.set_action_feedback("".into());

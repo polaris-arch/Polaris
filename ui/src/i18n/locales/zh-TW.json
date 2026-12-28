@@ -1732,6 +1732,7 @@
     "errInvalidValues": "以下值格式不正確 —— {{detail}}",
     "errInvalidRule": "規則結構不合法，請檢查條件與組合方式",
     "invalidHead": "規則驗證未通過",
+    "ruleUnavailable": "這條規則在此裝置上不生效",
     "conditionUnavailable": "此裝置不支援這項條件，已保留原值",
     "processScopeNote": "處理程序條件僅在 TUN 模式下生效，目前仍可編輯與儲存。",
     "matchType": "符合類型",

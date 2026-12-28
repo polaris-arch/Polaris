@@ -42,6 +42,8 @@ export component MobileInfo inherits Action {
     in property <length> icon-inset: (root.width - glyph.width) / 2;
     in property <string> title;
     in property <string> detail;
+    in property <bool> load-detail-on-open;
+    callback detail-requested() -> string;
     in property <string> close-label;
     in property <bool> blur-sheet;
     in property <bool> rtl;
@@ -50,11 +52,19 @@ export component MobileInfo inherits Action {
     border-width: self.has-keyboard-focus ? 1px : 0px;
     background: explanation.is-open ? root.ink.flow-weak : transparent;
     accessible-label: root.title;
-    accessible-description: root.detail;
-    accessible-expanded: explanation.is-open;
+    accessible-description: root.load-detail-on-open ? "" : root.detail;
+    out property <bool> expanded: explanation.is-open;
+    accessible-expanded: root.expanded;
     focus-on-pointer: false;
     private property <bool> restore-focus;
+    private property <string> loaded-detail;
+    changed expanded => { if !root.expanded { root.loaded-detail = ""; } }
     activated => {
+        if root.load-detail-on-open {
+            if root.covered { return; }
+            root.loaded-detail = root.detail-requested();
+            if root.loaded-detail == "" { return; }
+        }
         root.restore-focus = root.has-keyboard-focus;
         explanation.show();
     }
@@ -121,7 +131,7 @@ export component MobileInfo inherits Action {
                                 padding-left: SharedDesign.sp-4;
                                 padding-right: SharedDesign.sp-4;
                                 Text {
-                                    text: root.detail;
+                                    text: root.load-detail-on-open ? root.loaded-detail : root.detail;
                                     color: root.ink.fg;
                                     font-size: 14px * root.text-scale;
                                     horizontal-alignment: root.rtl ? right : left;

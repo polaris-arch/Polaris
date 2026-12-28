@@ -1732,6 +1732,7 @@
     "errInvalidValues": "以下值格式不正确 —— {{detail}}",
     "errInvalidRule": "规则结构不合法，请检查条件与组合方式",
     "invalidHead": "规则校验未通过",
+    "ruleUnavailable": "这条规则在此设备上不生效",
     "conditionUnavailable": "此设备不支持该条件，已保留原值",
     "processScopeNote": "进程条件仅在 TUN 模式下生效，当前仍可编辑和保存。",
     "matchType": "匹配类型",

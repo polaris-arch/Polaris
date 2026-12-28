@@ -7,9 +7,12 @@ use polaris_config_engine::user_config::{
     auto_select::{pin_from, AutoSelectPin},
     builtin_geo_rulesets::builtin_geo_rulesets,
     network_profile::{is_valid_wifi_ssid, NetworkProfile},
-    rule::{Rule, RuleAction, RuleCondition, RuleDnsAnswerMode, RuleDnsResolver},
+    rule::{
+        CombineMode, Rule, RuleAction, RuleCondition, RuleDnsAnswerMode, RuleDnsResolver, RuleType,
+    },
     rule_conditions,
     rule_resource_refs::RuleResourceRef,
+    rule_validate::is_android_package_name,
 };
 use polaris_helper_proto::Platform;
 use polaris_slint_desktop_surface::{
@@ -24,9 +27,9 @@ use crate::{
     commands::{
         config::{
             check_runtime_staged_routing_edit, config_version, discard_runtime_staged_settings,
-            overlay_runtime_staged_settings, read_runtime_staged_settings,
-            stage_runtime_network_profiles_edit, stage_runtime_routing_edit,
-            stage_runtime_settings_edit,
+            overlay_runtime_staged_settings, project_unlocked_ui_view,
+            read_runtime_staged_settings, stage_runtime_network_profiles_edit,
+            stage_runtime_routing_edit, stage_runtime_settings_edit,
         },
         rules::{
             apply_prepared_resource_removal, configured_rules_in_order,
@@ -368,14 +371,16 @@ fn page(rows: Option<Vec<PageRow>>, empty: &SharedString) -> PageData {
     }
 }
 
-fn name_by_id<'a>(config: &'a Value, collection: &str, id: &str) -> Option<&'a str> {
+fn entry_by_id<'a>(config: &'a Value, collection: &str, id: &str) -> Option<&'a Value> {
     config
         .get(collection)?
         .as_array()?
         .iter()
-        .find(|row| row.get("id").and_then(Value::as_str) == Some(id))?
-        .get("name")?
-        .as_str()
+        .find(|row| row.get("id").and_then(Value::as_str) == Some(id))
+}
+
+fn name_by_id<'a>(config: &'a Value, collection: &str, id: &str) -> Option<&'a str> {
+    entry_by_id(config, collection, id)?.get("name")?.as_str()
 }
 
 fn rule_enabled(rule: &Rule, dns: bool) -> bool {
@@ -387,6 +392,17 @@ fn rule_enabled(rule: &Rule, dns: bool) -> bool {
         }
 }
 
+fn rule_auto_selection(config: &Value, dns: bool) -> (bool, Vec<AutoSelectPin>) {
+    let auto_enabled = polaris_store::auto_select::enabled(config);
+    let pins = if !dns && !auto_enabled {
+        Vec::<AutoSelectPin>::deserialize(&config[polaris_store::auto_select::PINS_KEY])
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    (auto_enabled, pins)
+}
+
 fn rules(
     config: &Value,
     sources: &[&Value],
@@ -396,13 +412,7 @@ fn rules(
     needs_resources: &mut bool,
 ) -> Option<Vec<PageRow>> {
     let plane = if dns { "dns" } else { "route" };
-    let auto_enabled = polaris_store::auto_select::enabled(config);
-    let pins = if !dns && !auto_enabled {
-        Vec::<AutoSelectPin>::deserialize(&config[polaris_store::auto_select::PINS_KEY])
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+    let (auto_enabled, pins) = rule_auto_selection(config, dns);
     sources
         .iter()
         .copied()
@@ -448,9 +458,9 @@ fn rules(
                 _ => values,
             };
             let destination = if dns {
-                dns_rule_destination(config, &rule, lang)
+                dns_rule_destination(config, &rule, lang, false)
             } else {
-                traffic_rule_destination(config, &rule, auto_enabled, &pins, lang)
+                traffic_rule_destination(config, &rule, auto_enabled, &pins, lang, false)
             };
             if !destination.is_empty() {
                 if !detail.is_empty() {
@@ -481,7 +491,172 @@ fn rules(
         .collect()
 }
 
-fn dns_rule_destination(config: &Value, rule: &Rule, lang: Lang) -> String {
+pub(super) fn inspect_published_rule(
+    owner: &AppRuntime,
+    section: RoutingSection,
+    id: &str,
+    saved_revision: &str,
+    saved_version: &str,
+    stage_revision: &str,
+) -> SharedString {
+    project_unlocked_ui_view(|| -> Result<_, ()> {
+        let revision = saved_revision.parse::<u64>().map_err(|_| ())?;
+        let config = owner.config();
+        let (saved, current) = config.published_config().ok_or(())?;
+        if current != revision || config_version(&saved) != saved_version {
+            return Ok(None);
+        }
+        // Inspect the same saved + draft projection as the rule list and editor.
+        let (effective, stage) = effective_routing_snapshot(owner, &saved).map_err(|_| ())?;
+        if stage_revision.parse::<u64>() != Ok(stage) {
+            return Ok(None);
+        }
+        let detail = project_inspection(
+            &saved,
+            effective.as_ref(),
+            section,
+            id,
+            Platform::current(),
+            runtime_lang(Some(owner)),
+        );
+        if config.saved_revision() != revision || config.staged_settings_revision() != Some(stage) {
+            return Ok(None);
+        }
+        Ok(detail)
+    })
+    .ok()
+    .flatten()
+    .unwrap_or_default()
+}
+
+fn project_inspection(
+    saved: &Value,
+    effective: Option<&Value>,
+    section: RoutingSection,
+    id: &str,
+    platform: Platform,
+    lang: Lang,
+) -> Option<SharedString> {
+    let collection = match section {
+        RoutingSection::Traffic => "trafficRules",
+        RoutingSection::Dns => "dnsRules",
+        _ => return None,
+    };
+    let config = effective.unwrap_or(saved);
+    let source = entry_by_id(config, collection, id)?;
+    let rule: Rule = serde_json::from_value(source.clone()).ok()?;
+    let profile_id = rule
+        .network_profile_id
+        .as_deref()
+        .filter(|id| !id.is_empty());
+    let profile = profile_id.and_then(|id| entry_by_id(config, NETWORK_PROFILES, id));
+    let staged = effective.is_some()
+        && (entry_by_id(saved, collection, id) != Some(source)
+            || profile_id.and_then(|id| entry_by_id(saved, NETWORK_PROFILES, id)) != profile);
+    let dns = section == RoutingSection::Dns;
+    let effect = if dns {
+        dns_rule_destination(config, &rule, lang, true)
+    } else {
+        let (auto_enabled, pins) = rule_auto_selection(config, false);
+        traffic_rule_destination(config, &rule, auto_enabled, &pins, lang, true)
+    };
+    Some(inspect_rule(
+        profile, rule, &effect, staged, section, platform, lang,
+    ))
+}
+
+fn inspect_rule(
+    profile: Option<&Value>,
+    mut rule: Rule,
+    effect: &str,
+    staged: bool,
+    section: RoutingSection,
+    platform: Platform,
+    lang: Lang,
+) -> SharedString {
+    let enabled = rule_enabled(&rule, section == RoutingSection::Dns);
+    let t = |key| super::words(lang, "rules", key);
+    let labels = &super::locale_catalog(lang)["rules"];
+    let effect_label = t(if section == RoutingSection::Dns {
+        "dnsEffect"
+    } else {
+        "routeEffect"
+    });
+    let conditions = rule_conditions(&rule);
+    let match_all = rule.combine_mode == Some(CombineMode::And);
+    let applies = polaris_config_engine::user_config::rules::retain_supported_process_conditions(
+        &mut rule,
+        platform == Platform::Android,
+    );
+    let mut lines = Vec::new();
+    if staged {
+        lines.push(super::words(lang, "home", "stagedOnlyBadge").to_owned());
+    }
+    if !enabled {
+        lines.push(t("disabledBadge").to_owned());
+    } else if !applies {
+        lines.push(t("ruleUnavailable").to_owned());
+    }
+    lines.push(t("conditions").to_owned());
+    if conditions.len() > 1 {
+        lines.push(t(if match_all { "combineAnd" } else { "combineOr" }).to_owned());
+    }
+    for condition in &conditions {
+        let kind = condition.type_field.as_id();
+        if conditions.len() == 1 && condition.values.is_empty() {
+            lines.push(t("noConditions").to_owned());
+        } else {
+            let name = editor::condition_title(platform, kind, labels, lang);
+            let values = if section == RoutingSection::Traffic
+                && platform == Platform::Android
+                && condition.type_field == RuleType::ProcessPath
+            {
+                let mut packages: Vec<_> = condition
+                    .values
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|value| is_android_package_name(value))
+                    .collect();
+                if packages.len() != condition.values.len() {
+                    packages.push(t("conditionUnavailable"));
+                }
+                packages.join("\n")
+            } else if editor::condition_supported(section, platform, kind, &condition.values) {
+                condition.values.join(" · ")
+            } else {
+                t("conditionUnavailable").to_owned()
+            };
+            lines.push(format!("{name}\n{values}"));
+        }
+    }
+    if !effect.is_empty() {
+        lines.push(format!("{effect_label}\n{effect}"));
+    }
+    // A rule and its network profile can be edited independently. Describe
+    // the selected draft, never a match from a previous live publication.
+    if rule
+        .network_profile_id
+        .as_deref()
+        .is_some_and(|id| !id.is_empty())
+    {
+        let t = |key: &str| labels["networkProfile"][key].as_str().unwrap_or_default();
+        match profile {
+            Some(profile) => {
+                let name = profile["name"].as_str().unwrap_or_default();
+                let message = if profile["enabled"] == false {
+                    format!("{name} · {}", t("badgeDisabledTip"))
+                } else {
+                    t("badgeTipNoSource").replace("{{name}}", name)
+                };
+                lines.push(message);
+            }
+            None => lines.push(t("badgeMissingTip").to_owned()),
+        }
+    }
+    lines.join("\n\n").into()
+}
+
+fn dns_rule_destination(config: &Value, rule: &Rule, lang: Lang, show_action: bool) -> String {
     let legacy;
     let effect = match &rule.effects {
         Some(effects) => effects.dns.as_ref(),
@@ -502,7 +677,15 @@ fn dns_rule_destination(config: &Value, rule: &Rule, lang: Lang) -> String {
         (_, RuleDnsResolver::Proxy) => "dnsResolverProxy",
         (_, RuleDnsResolver::Inherit) => "dnsResolverInherit",
     };
-    super::words(lang, "rules", key).to_owned()
+    let resolver = super::words(lang, "rules", key);
+    if show_action && effect.answer_mode == RuleDnsAnswerMode::Real {
+        format!(
+            "{} · {resolver}",
+            super::words(lang, "rules", "dnsAnswerReal")
+        )
+    } else {
+        resolver.to_owned()
+    }
 }
 
 fn traffic_rule_destination(
@@ -511,6 +694,7 @@ fn traffic_rule_destination(
     auto_enabled: bool,
     pins: &[AutoSelectPin],
     lang: Lang,
+    show_action: bool,
 ) -> String {
     let (action, node, automatic) = match &rule.effects {
         Some(effects) => {
@@ -535,7 +719,7 @@ fn traffic_rule_destination(
     };
     if action != RuleAction::Proxy {
         // Enabled rows already show their action in the row's state column.
-        if rule.enabled && rule.route_action().is_some() {
+        if !show_action && rule.enabled && rule.route_action().is_some() {
             return String::new();
         }
         let key = if action == RuleAction::Direct {
@@ -546,13 +730,18 @@ fn traffic_rule_destination(
         return super::words(lang, "rules", key).to_owned();
     }
     if let Some(target) = automatic {
-        return if auto_enabled {
+        let target = if auto_enabled {
             editor::auto_scope_label(config, target, lang)
         } else {
             pin_from(pins, target)
                 .and_then(|id| name_by_id(config, "servers", id))
                 .unwrap_or_else(|| super::words(lang, "autoSelect", "pendingNode"))
                 .to_owned()
+        };
+        return if show_action {
+            format!("{} {target}", super::words(lang, "rules", "targetProxyTo"))
+        } else {
+            target
         };
     }
     if let Some(id) = node {
@@ -1268,6 +1457,86 @@ mod tests {
             details.lines().skip(1).collect::<Vec<_>>(),
             refs.iter().map(|r| r.label.as_str()).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn routing_inspection_resolves_only_the_requested_plane_and_effective_rule() {
+        let saved = json!({
+            "networkProfiles": [{"id":"office","name":"Office"}],
+            "servers": [{"id": "east", "name": "Node East"}],
+            "trafficRules": [{
+                "id": "route", "networkProfileId": "office", "type": "domain", "values": ["example.org"], "enabled": true,
+                "action": "proxy", "targetServerId": "east", "combineMode": "and", "conditions": [
+                    {"type": "domain", "values": ["example.org"]},
+                    {"type": "domainSuffix", "values": ["example.org"]},
+                    {"type": "processPath", "values": ["org.example.app", "/Applications/example"]}
+                ]
+            }],
+            "dnsServers": [{"id": "resolver", "name": "Resolver East", "type": "https"}],
+            "dnsRules": [{
+                "id": "dns", "type": "domain", "values": ["example.org"], "enabled": true,
+                "action": "proxy", "conditions": [
+                    {"type": "domain", "values": ["example.org"]},
+                    {"type": "domainSuffix", "values": ["example.net"]}
+                ],
+                "effects": {"dns": {"enabled": true, "action": {"type": "server", "serverId": "resolver"}}}
+            }]
+        });
+        let inspect = |effective: Option<&Value>, section, id: &str, platform| {
+            project_inspection(&saved, effective, section, id, platform, Lang::EnUS)
+        };
+        let android = inspect(None, RoutingSection::Traffic, "route", Platform::Android).unwrap();
+        assert!(android.contains("Match All"));
+        assert!(android.contains("Domain\nexample.org"));
+        assert!(android.contains("Domain Suffix\nexample.org"));
+        assert!(android.contains("Apps\norg.example.app"));
+        assert!(android.contains("This condition is unavailable"));
+        assert!(!android.contains("/Applications/example"));
+        assert!(android.contains("Traffic Routing\nProxy → Node East"));
+
+        let ios = inspect(None, RoutingSection::Traffic, "route", Platform::Ios).unwrap();
+        assert!(ios.contains("This condition is unavailable"));
+        assert!(!ios.contains("org.example.app"));
+        assert!(ios.contains("This rule does not apply on this device"));
+        assert!(!android.contains("This rule does not apply on this device"));
+        assert!(inspect(None, RoutingSection::Dns, "route", Platform::Ios).is_none());
+
+        assert!(android.contains("Applies only when the “Office” profile matches"));
+        let mut effective = saved.clone();
+        effective["networkProfiles"][0]["name"] = json!("Updated");
+        let renamed = inspect(
+            Some(&effective),
+            RoutingSection::Traffic,
+            "route",
+            Platform::Android,
+        )
+        .unwrap();
+        assert!(renamed.starts_with("Unsaved") && renamed.contains("Updated"));
+        assert!(!renamed.contains("Office"));
+        effective["trafficRules"][0]["combineMode"] = json!("or");
+        let traffic = inspect(
+            Some(&effective),
+            RoutingSection::Traffic,
+            "route",
+            Platform::Ios,
+        )
+        .unwrap();
+        assert!(!traffic.contains("This rule does not apply on this device"));
+        effective["trafficRules"][0]["networkProfileId"] = json!("gone");
+        let missing = inspect(
+            Some(&effective),
+            RoutingSection::Traffic,
+            "route",
+            Platform::Ios,
+        )
+        .unwrap();
+        assert!(missing.contains("profile was deleted"));
+
+        effective["dnsRules"][0]["effects"]["dns"]["enabled"] = json!(false);
+        let dns = inspect(Some(&effective), RoutingSection::Dns, "dns", Platform::Ios).unwrap();
+        assert!(dns.starts_with("Unsaved\n\nDisabled"));
+        assert!(dns.contains("Match Any"));
+        assert!(dns.contains("DNS Resolution\nServer · Resolver East"));
     }
 
     #[test]

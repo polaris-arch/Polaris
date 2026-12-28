@@ -1895,6 +1895,7 @@ export component Dashboard inherits Window {
     }
     in property <RoutingSceneStatuses> routing-scene-statuses;
     in-out property <RoutingSection> routing-section;
+    callback inspect-routing-rule(RoutingSection, string, string, string, string) -> string;
     callback routing-section-changed(RoutingSection);
     changed routing-section => {
         root.region-routing-feedback = "";
@@ -3488,6 +3489,22 @@ export component Dashboard inherits Window {
                                 root.routing-section == RoutingSection.traffic ? root.routing-scene-statuses.traffic :
                                 root.routing-section == RoutingSection.dns && root.routing-dns-workspace == DnsWorkspace.rules
                                     ? root.routing-scene-statuses.dns : [];
+                            rule-inspection-label: !root.viewport.mobile || !self.rule-list || root.popovers-covered ||
+                                root.routing-form-open || root.routing-pages.saved-revision == "" ? "" :
+                                    root.routing-section == RoutingSection.traffic ?
+                                        root.routing-rule-copy.inspect-traffic : root.routing-rule-copy.inspect-dns;
+                            rule-inspection-publication: (root.routing-section == RoutingSection.traffic ? "traffic:" : "dns:") +
+                                "\{root.locale-index}:" +
+                                root.routing-pages.saved-revision + ":" + root.routing-pages.saved-version + ":" +
+                                root.routing-pages.staged-revision + ":";
+                            inspect-rule(id) => {
+                                return root.inspect-routing-rule(root.routing-section, id, root.routing-pages.saved-revision,
+                                    root.routing-pages.saved-version, root.routing-pages.staged-revision);
+                            }
+                            rule-inspection-close: root.dns-protection.close-label;
+                            rule-inspection-mode-note: root.routing-section == RoutingSection.traffic &&
+                                root.traffic-mode.available && root.traffic-mode.mode != "smart" ?
+                                    root.traffic-mode.mode-note : "";
                             rtl: root.rtl;
                             text-scale: max(1, root.viewport.text-scale);
                             loading: root.copy.loading;

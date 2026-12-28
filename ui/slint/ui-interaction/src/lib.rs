@@ -4370,6 +4370,77 @@ mod checks {
     }
 
     #[test]
+    fn mobile_rule_inspection_opens_each_plane_without_editing_and_closes_under_privacy() {
+        let app = set_up(1, 402);
+        app.window().set_size(PhysicalSize::new(402, 760));
+        editable_rule_list(&app, true, 1);
+        app.set_routing_writes_enabled(false);
+        app.set_dns_protection(DnsProtectionModel {
+            close_label: "Close details".into(),
+            ..Default::default()
+        });
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            inspect_traffic: "Match Conditions / Traffic".into(),
+            inspect_dns: "Match Conditions / DNS".into(),
+            ..app.get_routing_rule_copy()
+        });
+        let reads = Rc::new(Cell::new(0));
+        let requests = reads.clone();
+        app.on_inspect_routing_rule(move |section, id, revision, version, stage| {
+            assert_eq!(id, "rule-0");
+            assert_eq!(revision, "8");
+            assert_eq!(version, "base");
+            assert_eq!(stage, "4");
+            requests.set(requests.get() + 1);
+            if section == RoutingSection::Traffic {
+                "Traffic conditions and action".into()
+            } else {
+                "DNS conditions and answer".into()
+            }
+        });
+        let count = Rc::new(Cell::new(0));
+        let attempts = count.clone();
+        app.on_open_routing_rule(move |_, _| attempts.set(attempts.get() + 1));
+        let present = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+
+        let route = labeled(&app, "Rule 0 · Match Conditions / Traffic");
+        assert_eq!(reads.get(), 0);
+        assert!(route
+            .accessible_description()
+            .is_none_or(|text| text.is_empty()));
+        route.invoke_accessible_default_action();
+        labeled(&app, "Traffic conditions and action");
+        labeled(&app, "Close details").invoke_accessible_default_action();
+        assert!(!present("Traffic conditions and action"));
+
+        route.invoke_accessible_default_action();
+        let text: slint::SharedString = Key::Escape.into();
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+        assert!(!present("Traffic conditions and action"));
+
+        route.invoke_accessible_default_action();
+        app.set_routing_section(RoutingSection::Dns);
+        assert!(!present("Traffic conditions and action"));
+        labeled(&app, "Rule 0 · Match Conditions / DNS").invoke_accessible_default_action();
+        labeled(&app, "DNS conditions and answer");
+        app.set_privacy_covered(true);
+        assert!(!present("Rule 0 · Match Conditions / DNS"));
+        app.set_privacy_covered(false);
+        assert!(!present("DNS conditions and answer"));
+        assert_eq!(reads.get(), 4);
+        assert_eq!(count.get(), 0);
+        assert!(!app.get_routing_rule_draft().open);
+    }
+
+    #[test]
     fn busy_rule_rows_block_writes_and_only_known_missing_resources_link_to_the_library() {
         let app = set_up(2, 1000);
         editable_rule_list(&app, false, 2);

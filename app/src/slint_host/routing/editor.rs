@@ -73,6 +73,8 @@ pub(super) fn publish_copy(ui: &Dashboard, owner: &AppRuntime) {
     let common = |key| SharedString::from(words(lang, "common", key));
     let labels = &locale_catalog(lang)["rules"];
     ui.set_routing_rule_copy(RoutingRuleCopy {
+        inspect_traffic: format!("{} / {}", t("conditions"), t("routeEffect")).into(),
+        inspect_dns: format!("{} / {}", t("conditions"), t("dnsEffect")).into(),
         add: t("add"),
         new_title: t("newTitle"),
         edit: t("editTitle"),
@@ -1356,6 +1358,19 @@ fn label(value: &Value) -> &str {
     value.as_str().unwrap_or_default()
 }
 
+pub(super) fn condition_title<'a>(
+    platform: Platform,
+    kind: &'a str,
+    labels: &'a Value,
+    lang: Lang,
+) -> &'a str {
+    if platform == Platform::Android && kind == "processPath" {
+        label(&locale_catalog(lang)["mobileRules"]["seg"]["apps"])
+    } else {
+        labels["types"][kind]["name"].as_str().unwrap_or(kind)
+    }
+}
+
 fn condition_types(
     section: RoutingSection,
     platform: Platform,
@@ -1365,18 +1380,13 @@ fn condition_types(
     let mut result = Choices::default();
     for &kind in RULE_TYPE_IDS {
         if condition_supported(section, platform, kind, &[] as &[&str]) {
-            let title = if platform == Platform::Android && kind == "processPath" {
-                label(&locale_catalog(lang)["mobileRules"]["seg"]["apps"])
-            } else {
-                labels["types"][kind]["name"].as_str().unwrap_or(kind)
-            };
-            result.push(kind, title);
+            result.push(kind, condition_title(platform, kind, labels, lang));
         }
     }
     result
 }
 
-fn condition_supported(
+pub(super) fn condition_supported(
     section: RoutingSection,
     platform: Platform,
     kind: &str,
