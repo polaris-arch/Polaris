@@ -626,7 +626,7 @@ impl DesktopWindows {
         )?;
         if show {
             ui.show()?;
-            material.presented(&ui);
+            material.presented(&ui, false);
         }
         *self
             .target
@@ -709,11 +709,7 @@ impl DesktopWindows {
         }
         self.product.recall.wake.request();
         if let Some((window, material)) = window {
-            let _ = window.upgrade_in_event_loop(move |ui| {
-                material.presented(&ui);
-                ui.window()
-                    .with_winit_window(crate::slint_extras::focus_existing_window);
-            });
+            let _ = window.upgrade_in_event_loop(move |ui| material.presented(&ui, true));
         }
     }
 

@@ -115,7 +115,12 @@ pub(in crate::slint_host) fn apply_appearance(ui: &Dashboard) {
 pub(super) struct MainWindowMaterial(Arc<Mutex<Option<WindowId>>>);
 
 impl MainWindowMaterial {
-    pub(super) fn presented(&self, ui: &Dashboard) {
+    pub(super) fn presented(&self, ui: &Dashboard, recalled: bool) {
+        #[cfg(not(target_os = "macos"))]
+        if recalled {
+            ui.window()
+                .with_winit_window(crate::slint_extras::focus_existing_window);
+        }
         // Linux uses the Slint palette with a custom frame. In particular,
         // Winit interprets a native X11 theme of None as dark.
         #[cfg(target_os = "linux")]
@@ -146,7 +151,15 @@ impl MainWindowMaterial {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             native.set_theme(winit_theme(ui.get_appearance().theme));
             #[cfg(target_os = "macos")]
-            super::titlebar::align(&ui, native.as_ref());
+            {
+                super::titlebar::align(&ui, native.as_ref());
+                if recalled {
+                    // A lightweight recall can precede creation of the native window.
+                    // Wake Winit after ordering it front so Metal gets a first drawable.
+                    crate::slint_extras::focus_existing_window(native.as_ref());
+                    native.request_redraw();
+                }
+            }
             if !ui.get_native_material_requested() {
                 return;
             }
