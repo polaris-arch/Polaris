@@ -4104,8 +4104,11 @@ mod checks {
         assert_eq!(appearance_x(), normal);
     }
 
+    fn ui_box(x: f32, y: f32, w: f32, h: f32) -> ChromeBox {
+        ChromeBox { x, y, w, h }
+    }
+
     fn mobile_bottom_navigation(y: f32) -> MobileNavigation {
-        let ui_box = |x, y, w, h| ChromeBox { x, y, w, h };
         let bar = MobileDock {
             dock: ui_box(10., y, 310., 64.),
             targets: slint::ModelRc::new(slint::VecModel::from(
