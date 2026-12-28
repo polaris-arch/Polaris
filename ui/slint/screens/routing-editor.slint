@@ -534,7 +534,35 @@ export component RoutingRuleEditor inherits SurfaceCard {
                 root.draft.target == root.draft.predefined-index: VerticalLayout {
                 spacing: SharedDesign.sp-2;
                 FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.dns-rcode; }
-                FormField {
+                if root.mobile: ComboBox {
+                    private property <[string]> standard-codes: [
+                        "NOERROR", "FORMERR", "SERVFAIL", "NXDOMAIN", "NOTIMP", "REFUSED",
+                    ];
+                    private property <int> draft-index:
+                        root.draft.rcode == self.standard-codes[0] ? 0 :
+                        root.draft.rcode == self.standard-codes[1] ? 1 :
+                        root.draft.rcode == self.standard-codes[2] ? 2 :
+                        root.draft.rcode == self.standard-codes[3] ? 3 :
+                        root.draft.rcode == self.standard-codes[4] ? 4 :
+                        root.draft.rcode == self.standard-codes[5] ? 5 : self.standard-codes.length;
+                    // Keep an existing custom code selectable until the user replaces it.
+                    model: self.draft-index < self.standard-codes.length ? self.standard-codes : [
+                        self.standard-codes[0], self.standard-codes[1], self.standard-codes[2],
+                        self.standard-codes[3], self.standard-codes[4], self.standard-codes[5], root.draft.rcode,
+                    ];
+                    current-index: self.draft-index;
+                    changed draft-index => { self.current-index = self.draft-index; }
+                    ink: root.ink; rtl: root.rtl;
+                    accessible-label: root.copy.dns-rcode;
+                    enabled: !root.busy;
+                    selected(value) => {
+                        if value != root.draft.rcode {
+                            root.modified = true;
+                            root.draft.rcode = value;
+                        }
+                    }
+                }
+                if !root.mobile: FormField {
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                     text: root.draft.rcode;
                     accessible-label: root.copy.dns-rcode;

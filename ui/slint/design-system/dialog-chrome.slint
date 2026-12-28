@@ -134,7 +134,10 @@ export component EditorDialogHeader inherits Rectangle {
         root.options ? 0px : root.menu ? 8px : root.heading-top;
     private property <length> divider-height: root.native-menu ? 0px :
         root.menu ? max(1, floor(1px / 1phx)) * 1phx : 1px;
-    height: max(heading.preferred-height, root.menu ?
+    // A custom application name must leave room for the scrollable choices.
+    private property <length> title-height: root.options ?
+        min(heading.preferred-height, root.heading-top + ceil(2.8 * 16 * root.text-scale) * 1px) : heading.preferred-height;
+    height: max(root.title-height, root.menu ?
         root.heading-top + root.close-size + root.heading-bottom : root.mobile ? 54px : 62px) + root.divider-height;
 
     if root.style == EditorDialogHeaderStyle.mobile-menu: Rectangle {
@@ -177,6 +180,7 @@ export component EditorDialogHeader inherits Rectangle {
             min-width: 0px;
             font-size: (root.mobile ? 16px : 14px) * root.text-scale;
             font-weight: root.menu ? SharedDesign.mobile-semibold : 660;
+            overflow: root.options ? elide : clip;
             wrap: word-wrap;
         }
     }

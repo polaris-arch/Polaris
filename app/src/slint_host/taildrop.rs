@@ -877,6 +877,23 @@ impl Presentation {
             send_tab: t("send"),
             inbox_tab: t("inbox"),
             peer_label: t("peerLabel"),
+            peer_value: self
+                .peers
+                .iter()
+                .find(|peer| peer.id == self.selected)
+                .map_or_else(
+                    || t("peerPlaceholder"),
+                    |peer| {
+                        if !peer.online {
+                            format!("{} · {}", peer.name, words(self.lang, "ts", "exitOffline"))
+                                .into()
+                        } else if !peer.receives {
+                            format!("{} · {}", peer.name, t("peerCannotReceive")).into()
+                        } else {
+                            peer.name.as_str().into()
+                        }
+                    },
+                ),
             waiting: t("waiting"),
             receiving: t("receiving"),
             tasks_label: t("outgoing"),

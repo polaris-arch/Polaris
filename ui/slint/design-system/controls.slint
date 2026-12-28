@@ -1,5 +1,5 @@
-import { EditorDialogHeader, EditorDialogHeaderStyle } from "dialog-chrome.slint";
-import { ListView } from "std-widgets.slint";
+import { Action, EditorDialogHeader, EditorDialogHeaderStyle } from "dialog-chrome.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Popovers } from "popovers.slint";
 import { ChromeBox } from "mobile-chrome.slint";
 import { Labels, Palette, SharedDesign } from "tokens.slint";
@@ -384,6 +384,95 @@ export component OptionPanel inherits Rectangle {
             width: max(0px, parent.width - 2 * self.x);
             height: max(0px, parent.height - self.y - sheet.bottom);
             @children
+        }
+    }
+}
+
+export component OptionAction inherits Action {
+    in property <string> detail;
+    in property <bool> rtl;
+
+    custom-caption: Popovers.mobile;
+    accessible-checkable: true;
+    accessible-checked: root.primary;
+    accessible-value: Popovers.mobile ? root.detail : "";
+    elide: true;
+
+    option-value := OptionValue {
+        visible: Popovers.mobile;
+        ink: root.ink; rtl: root.rtl;
+        text: root.detail == "" ? root.label : root.label + "\n" + root.detail;
+        selected: root.primary;
+        opacity: root.enabled ? 1 : 0.55;
+    }
+    states [
+        mobile when Popovers.mobile: {
+            height: max(44px, option-value.text-height + 12px);
+            border-width: root.has-keyboard-focus ? 1px : 0px;
+            background: root.primary ? root.ink.flow-weak :
+                root.pointer-down ? root.ink.surface-2 : transparent;
+        }
+    ]
+}
+
+export component DevicePicker inherits Action {
+    in property <string> context;
+    changed context => { options.close(); }
+    in property <bool> rtl;
+
+    height: max(44px, 28px * root.text-scale);
+    elide: true;
+    disclosure: true;
+    disclosure-rtl: root.rtl;
+    disclosure-vertical: true;
+    disclosure-expanded: options.is-open;
+    border-width: root.has-keyboard-focus || options.is-open ? 1.5px : 1px;
+    border-color: root.has-keyboard-focus || options.is-open ? root.ink.flow : root.ink.control-edge;
+    background: root.enabled ? root.ink.material-trigger : root.ink.surface-2;
+    accessible-role: combobox;
+    accessible-value: root.label;
+    accessible-expandable: true;
+    accessible-expanded: options.is-open;
+    accessible-action-expand => { if root.enabled { options.show(); } }
+    activated => {
+        if options.is-open { root.dismiss(); }
+        else { options.show(); }
+    }
+    changed enabled => { if !root.enabled { options.close(); } }
+
+    public function dismiss() {
+        options.close();
+        root.focus();
+    }
+
+    options := PopupWindow {
+        close-policy: close-on-click-outside;
+        property <ChromeBox> placement: Popovers.mobile-sheet({
+            x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
+        });
+        x: self.placement.x; y: self.placement.y;
+        width: self.placement.w; height: self.placement.h;
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape { root.dismiss(); return accept; }
+                return reject;
+            }
+            OptionPanel {
+                ink: root.ink; rtl: root.rtl;
+                title: root.accessible-label;
+                options-height: list.preferred-height;
+                dismiss => { root.dismiss(); }
+                scroll := ScrollView {
+                    horizontal-scrollbar-policy: always-off;
+                    content-height: list.preferred-height;
+                    list := VerticalLayout {
+                        width: scroll.visible-width;
+                        height: self.preferred-height;
+                        @children
+                    }
+                }
+            }
         }
     }
 }

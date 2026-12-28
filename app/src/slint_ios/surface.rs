@@ -946,10 +946,20 @@ impl Surface {
     }
 
     pub(super) fn cancel_node_sheet(&self, tools_only: bool) -> bool {
-        !super::polaris_ios_privacy_locked()
-            && (self.dashboard.get_node_tools_sheet()
+        if super::polaris_ios_privacy_locked()
+            || !(self.dashboard.get_node_tools_sheet()
                 || (!tools_only && self.dashboard.get_node_sheet_active()))
-            && self.dashboard.invoke_escape_node_dialog()
+        {
+            return false;
+        }
+        // VoiceOver dismisses the top choice list before its UIKit host.
+        // A forced tools dismissal during a layout change still retires the sheet.
+        let window = WindowInner::from_pub(&self.adapter.window);
+        if !tools_only && !window.active_popups().is_empty() {
+            window.close_top_popup();
+            return true;
+        }
+        self.dashboard.invoke_escape_node_dialog()
     }
 
     pub(super) fn has_page_menu(&self) -> bool {

@@ -5217,6 +5217,150 @@ mod checks {
         labeled(&app, "Edit My app");
     }
 
+    fn choice_trigger(app: &Dashboard, label: &str) -> ElementHandle {
+        ElementQuery::from_root(app)
+            .match_accessible_label(label)
+            .match_predicate(|element| element.accessible_expanded().is_some())
+            .find_first()
+            .unwrap_or_else(|| panic!("missing picker {label}"))
+    }
+
+    #[test]
+    fn mobile_device_choices_keep_disabled_peers_and_send_only_the_chosen_id() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        use slint::ModelRc;
+        let app = set_up(1, 390);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Nodes);
+        app.set_taildrop_open(true);
+        app.set_taildrop_model(TaildropModel {
+            ready: true,
+            peer_label: "Recipient".into(),
+            peer_value: "Choose a device".into(),
+            peers: ModelRc::from(["a", "b"].map(|id| TaildropRow {
+                name: "Laptop".into(),
+                detail: if id == "b" { "Online" } else { "Offline" }.into(),
+                id: id.into(),
+                enabled: id == "b",
+                ..Default::default()
+            })),
+            ..Default::default()
+        });
+        let sent = Rc::new(Cell::new(None));
+        let event = sent.clone();
+        app.on_taildrop_requested(move |action, id, _| {
+            assert_eq!(action, TaildropAction::SelectPeer);
+            event.set(Some(id));
+        });
+        mock_elapsed_time(0);
+        let trigger = choice_trigger(&app, "Recipient");
+        trigger.invoke_accessible_default_action();
+        let rows = ElementQuery::from_root(&app)
+            .match_accessible_label("Laptop")
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+            .find_all();
+        assert_eq!(rows.len(), 2);
+        for enabled in [false, true] {
+            let row = rows
+                .iter()
+                .find(|row| row.accessible_enabled() == Some(enabled))
+                .unwrap();
+            assert_eq!(
+                row.accessible_value().as_deref(),
+                Some(if enabled { "Online" } else { "Offline" })
+            );
+            row.invoke_accessible_default_action();
+            assert_eq!(trigger.accessible_expanded(), Some(!enabled));
+            assert_eq!(sent.take().as_deref(), enabled.then_some("b"));
+        }
+
+        app.set_taildrop_open(false);
+        app.set_mesh_editor_open(true);
+        app.set_mesh_model(MeshModel {
+            form_open: true,
+            fields: ModelRc::from([MeshField {
+                key: "exitNode".into(),
+                ..Default::default()
+            }]),
+            ts_exits: TsExitModel {
+                title: "Exit node".into(),
+                none: "No exit".into(),
+                manual: "Custom".into(),
+                current: "No exit".into(),
+                no_exit: true,
+                rows: ModelRc::from([TsExitChoice {
+                    label: "Gateway".into(),
+                    detail: "Available".into(),
+                    value: "gateway-id".into(),
+                    enabled: true,
+                    ..Default::default()
+                }]),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let event = sent.clone();
+        app.on_mesh_action(move |action, id, _| {
+            assert_eq!(action, MeshAction::SelectTsExit);
+            event.set(Some(id));
+        });
+        mock_elapsed_time(0);
+        let exit = choice_trigger(&app, "Exit node");
+        exit.invoke_accessible_default_action();
+        let gateway = ElementQuery::from_root(&app)
+            .match_accessible_label("Gateway")
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+            .find_first()
+            .unwrap();
+        assert_eq!(gateway.accessible_value().as_deref(), Some("Available"));
+        gateway.invoke_accessible_default_action();
+        assert_eq!(sent.take().as_deref(), Some("gateway-id"));
+        assert_eq!(exit.accessible_expanded(), Some(false));
+    }
+
+    #[test]
+    fn mobile_dns_response_code_keeps_existing_values_until_a_choice() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        let app = set_up(1, 390);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Dns);
+        app.set_routing_rule_copy(RoutingRuleCopy {
+            dns_rcode: "Response code".into(),
+            ..Default::default()
+        });
+        app.set_routing_rule_draft(RoutingRuleDraft {
+            open: true,
+            section: RoutingSection::Dns,
+            target: 1,
+            predefined_index: 1,
+            rcode: "YXDOMAIN".into(),
+            ..Default::default()
+        });
+        mock_elapsed_time(0);
+        let trigger = choice_trigger(&app, "Response code");
+        assert_eq!(trigger.accessible_value().as_deref(), Some("YXDOMAIN"));
+        trigger.invoke_accessible_default_action();
+        app.window().dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Escape.into(),
+        });
+        app.window().dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Escape.into(),
+        });
+        assert_eq!(app.get_routing_rule_draft().rcode, "YXDOMAIN");
+        trigger.invoke_accessible_default_action();
+        labeled(&app, "NXDOMAIN").invoke_accessible_default_action();
+        assert_eq!(app.get_routing_rule_draft().rcode, "NXDOMAIN");
+    }
+
     #[test]
     fn application_policy_menu_opens_the_selected_group_and_uses_the_choice_id() {
         use slint::{ModelRc, VecModel};

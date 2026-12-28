@@ -1,5 +1,8 @@
+import { ScrollView } from "std-widgets.slint";
 import { Action } from "application-pages.slint";
 import { FormLabel } from "routing-editor.slint";
+import { DevicePicker, OptionAction } from "../design-system/controls.slint";
+import { Popovers } from "../design-system/popovers.slint";
 import { SharedDesign, Palette } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 
@@ -23,6 +26,7 @@ export struct TaildropModel {
     send-tab: string,
     inbox-tab: string,
     peer-label: string,
+    peer-value: string,
     waiting: string,
     receiving: string,
     tasks-label: string,
@@ -273,7 +277,24 @@ export component TaildropPanel inherits SurfaceCard {
                     if root.model.ready && root.model.drop-recipient == "": VerticalLayout {
                         spacing: SharedDesign.sp-2;
                         FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.model.peer-label; }
-                        for row in root.model.peers: VerticalLayout {
+                        if Popovers.mobile: peers := DevicePicker {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            label: root.model.peer-value;
+                            accessible-label: root.model.peer-label;
+                            enabled: root.model.peers.length > 0 && !root.model.busy;
+                            for row in root.model.peers: OptionAction {
+                                label: row.name; detail: row.detail;
+                                ink: root.ink; rtl: root.rtl;
+                                enabled: row.enabled && !root.model.busy;
+                                primary: row.id == root.model.selected-peer;
+                                activated => {
+                                    // Closing drops the row that owns the callback.
+                                    root.requested(TaildropAction.select-peer, row.id, "");
+                                    peers.dismiss();
+                                }
+                            }
+                        }
+                        for row in (!Popovers.mobile ? root.model.peers : []): VerticalLayout {
                             spacing: 2px;
                             Action {
                                 ink: root.ink; label: row.name; text-scale: root.text-scale; elide: true;

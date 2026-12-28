@@ -1,4 +1,4 @@
-import { CheckBox, ComboBox, FormField, OptionPanel, OptionValue } from "../design-system/controls.slint";
+import { CheckBox, ComboBox, FormField, OptionPanel, OptionAction } from "../design-system/controls.slint";
 import { ListView, ScrollView, TextEdit } from "std-widgets.slint";
 import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, PageBadge, PageRow, PageTab, PageTabs, RoutingAppBadge, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
 import { DesktopSettingHelp } from "desktop-settings.slint";
@@ -196,28 +196,11 @@ component ApplicationPolicyPicker inherits Action {
                         if policy-group.expanded: VerticalLayout {
                             padding-left: root.rtl || group.id == "" ? 0px : SharedDesign.sp-2;
                             padding-right: root.rtl && group.id != "" ? SharedDesign.sp-2 : 0px;
-                            for id[index] in group.choices.ids: Action {
+                            for id[index] in group.choices.ids: OptionAction {
                                 label: group.choices.labels[index];
                                 primary: id == root.selected-id;
-                                accessible-checkable: true;
-                                accessible-checked: self.primary;
-                                height: 40px * root.text-scale;
-                                ink: root.ink; elide: true; text-scale: root.text-scale;
-                                states [
-                                    mobile when Popovers.mobile: {
-                                        custom-caption: true;
-                                        height: max(44px, value.text-height + 12px);
-                                        border-width: self.has-keyboard-focus ? 1px : 0px;
-                                        background: self.primary ? root.ink.flow-weak :
-                                            self.pointer-down ? root.ink.surface-2 : transparent;
-                                    }
-                                ]
-                                value := OptionValue {
-                                    visible: Popovers.mobile;
-                                    ink: root.ink; rtl: root.rtl;
-                                    text: parent.label;
-                                    selected: parent.primary;
-                                }
+                                rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
+                                states [desktop when !Popovers.mobile: { height: 40px * root.text-scale; }]
                                 changed has-keyboard-focus => {
                                     if Popovers.mobile && self.has-keyboard-focus { policy-scroll.reveal(self.absolute-position.y, self.height); }
                                 }

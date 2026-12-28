@@ -1,6 +1,7 @@
 import { LineEdit, TextEdit } from "std-widgets.slint";
-import { FormField } from "../design-system/controls.slint";
+import { FormField, DevicePicker, OptionAction } from "../design-system/controls.slint";
 import { Action, SavedCheckBox, SavedChoice } from "application-pages.slint";
+import { Popovers } from "../design-system/popovers.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 import { MeshEvidence, MeshEvidenceModel } from "mesh-evidence.slint";
@@ -176,6 +177,53 @@ component TsReportedStatus inherits VerticalLayout {
 
 enum TsExitInput { from-current, picker, manual }
 
+component TsExitOptions inherits VerticalLayout {
+    in property <TsExitModel> data;
+    in property <bool> busy;
+    in property <bool> manual;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback chosen(string);
+    callback choose-manual();
+    callback refresh();
+
+    spacing: SharedDesign.sp-2;
+    OptionAction {
+        label: root.data.none; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        primary: root.data.no-exit && !root.manual; enabled: !root.busy;
+        activated => { root.chosen(""); }
+    }
+    if root.data.empty != "": MeshText {
+        text: root.data.empty; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        color: root.ink.fg-dim;
+    }
+    for option in root.data.rows: VerticalLayout {
+        spacing: SharedDesign.sp-2;
+        OptionAction {
+            label: option.label; detail: option.detail;
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            primary: option.selected && !root.manual; enabled: option.enabled && !root.busy;
+            activated => { root.chosen(option.value); }
+        }
+        if !Popovers.mobile: MeshText {
+            text: option.detail; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            color: root.ink.fg-dim;
+        }
+    }
+    OptionAction {
+        label: root.data.manual; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        primary: root.manual; enabled: !root.busy;
+        activated => { root.choose-manual(); }
+    }
+    if root.data.refresh != "": Action {
+        label: root.data.refresh; ink: root.ink; text-scale: root.text-scale;
+        enabled: !root.busy; elide: true;
+        states [mobile when Popovers.mobile: { height: max(44px, 24px * root.text-scale); }]
+        activated => { root.refresh(); }
+    }
+}
+
 component TsExitPicker inherits VerticalLayout {
     in property <TsExitModel> data;
     in property <MeshField> field;
@@ -197,52 +245,47 @@ component TsExitPicker inherits VerticalLayout {
         root.input = TsExitInput.from-current;
     }
 
+    function pick(value: string) {
+        root.chosen(value);
+        root.input = TsExitInput.picker;
+        root.expanded = false;
+    }
+
+    function pick-manual() {
+        root.input = TsExitInput.manual;
+        root.expanded = false;
+        manual-input.focus();
+    }
+
     spacing: SharedDesign.sp-2;
-    Action {
+    if !Popovers.mobile: Action {
         label: root.data.title + " · " + (root.manual ? root.data.manual : root.data.current);
         ink: root.ink; text-scale: root.text-scale;
         enabled: !root.busy; elide: true;
         activated => { root.expanded = !root.expanded; }
     }
-    if root.expanded: VerticalLayout {
-        spacing: SharedDesign.sp-2;
-        Action {
-            label: root.data.none; ink: root.ink; text-scale: root.text-scale;
-            primary: root.data.no-exit && !root.manual; enabled: !root.busy; elide: true;
-            accessible-checkable: true; accessible-checked: self.primary;
-            activated => { root.chosen(""); root.input = TsExitInput.picker; root.expanded = false; }
-        }
-        if root.data.empty != "": MeshText {
-            text: root.data.empty; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            color: root.ink.fg-dim;
-        }
-        for option in root.data.rows: VerticalLayout {
-            spacing: SharedDesign.sp-2;
-            Action {
-                label: option.label; ink: root.ink; text-scale: root.text-scale;
-                primary: option.selected && !root.manual; enabled: option.enabled && !root.busy; elide: true;
-                accessible-checkable: true; accessible-checked: self.primary;
-                activated => { root.chosen(option.value); root.input = TsExitInput.picker; root.expanded = false; }
-            }
-            MeshText {
-                text: option.detail; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                color: root.ink.fg-dim;
-            }
-        }
-        Action {
-            label: root.data.manual; ink: root.ink; text-scale: root.text-scale;
-            primary: root.manual; enabled: !root.busy; elide: true;
-            accessible-checkable: true; accessible-checked: self.primary;
-            activated => {
-                root.input = TsExitInput.manual;
-                root.expanded = false;
-                manual-input.focus();
-            }
-        }
-        if root.data.refresh != "": Action {
-            label: root.data.refresh; ink: root.ink; text-scale: root.text-scale;
-            enabled: !root.busy; elide: true;
-            activated => { root.refresh(); }
+    if !Popovers.mobile && root.expanded: TsExitOptions {
+        data: root.data; busy: root.busy; manual: root.manual;
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        chosen(value) => { root.pick(value); }
+        choose-manual => { root.pick-manual(); }
+        refresh => { root.refresh(); }
+    }
+    if Popovers.mobile && !root.expanded-by-default: MeshText {
+        text: root.data.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+    }
+    if Popovers.mobile: exits := DevicePicker {
+        context: root.context;
+        accessible-label: root.data.title;
+        label: root.manual ? root.data.manual : root.data.current;
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        enabled: !root.busy;
+        TsExitOptions {
+            data: root.data; busy: root.busy; manual: root.manual;
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            chosen(value) => { root.pick(value); exits.dismiss(); }
+            choose-manual => { root.pick-manual(); exits.dismiss(); }
+            refresh => { root.refresh(); }
         }
     }
     if root.manual: MeshText {
