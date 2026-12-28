@@ -1018,6 +1018,16 @@ mod checks {
             .expect("desktop exit selector")
             .invoke_accessible_default_action();
         mock_elapsed_time(0);
+        // Escape returns keyboard focus to the launcher, even when it
+        // was first opened without tabbing to the button.
+        for key in [Key::Escape, Key::Return] {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+            mock_elapsed_time(0);
+            assert_eq!(app.get_home_picker_open(), key == Key::Return);
+        }
         let search = labeled(&app, "Search exits");
         let top = search.absolute_position().y + search.size().height;
         let bottom = labeled(&app, "Manage exits").absolute_position().y;

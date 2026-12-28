@@ -3,7 +3,7 @@ export { SettingsPane } from "side-rail.slint";
 import { Palette as NativePalette } from "std-widgets.slint";
 import "../../../assets/branding/space-grotesk/space-grotesk-var.ttf";
 import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
-import { HomeModel, HomeStoppedFault, HomeCard, HomeCurrentExitCard, HomeTrafficTrendCard, TrafficRates, ExitCaption, HomeLayout, HomeDetails, HomeDataCard, HomeExitPicker, HomeNodeControls, HomeTunnelHealth, MobileHomeLane } from "home-cards.slint";
+import { HomeModel, HomeStoppedFault, HomeCard, HomeCurrentExitCard, HomeTrafficTrendCard, TrafficRates, ExitCaption, HomeLayout, HomeDetails, HomeDataCard, HomeExitPicker, HomeNodeControls, HomePickerFocus, HomeTunnelHealth, MobileHomeLane } from "home-cards.slint";
 import { HomeConnectionFlow, HomeFlow, HomeFlowCopy, HomeFlowHighlight } from "home-flow.slint";
 export { HomeFlow, HomeFlowColumn, HomeFlowCopy, HomeFlowHighlight, HomeFlowLink, HomeFlowNode, HomeFlowRibbon, HomeFlowTone } from "home-flow.slint";
 import { StudyPhase } from "topology/types.slint";
@@ -1243,6 +1243,7 @@ export component Dashboard inherits Window {
     callback android-local-network-dismiss();
     in property <bool> home-rule-filter-enabled;
     in-out property <bool> home-picker-open;
+    private property <HomePickerFocus> home-picker-focus;
     private property <bool> home-picker-available: root.home-node-controls.picker-enabled;
     changed home-picker-available => {
         if !root.home-picker-available { root.home-picker-open = false; }
@@ -1255,11 +1256,17 @@ export component Dashboard inherits Window {
         min(430px, root.height * 0.62), root.rtl, SharedDesign.sp-2);
     private property <bool> exit-visible: exit-menu.is-open;
     changed exit-visible => {
-        if !root.exit-visible { root.home-picker-open = false; }
+        if !root.exit-visible && root.home-picker-open {
+            // The native outside-click dismissal can restore the launcher's previous focus.
+            if !root.mobile-home { root.home-picker-focus = HomePickerFocus.pointer-dismissed; }
+            root.home-picker-open = false;
+        }
     }
     changed home-picker-open => {
-        if root.home-picker-open { exit-menu.show(); }
-        else if exit-menu.is-open { exit-menu.close(); }
+        if root.home-picker-open {
+            root.home-picker-focus = HomePickerFocus.normal;
+            exit-menu.show();
+        } else if exit-menu.is-open { exit-menu.close(); }
     }
     exit-menu := PopupWindow {
         x: root.mobile-home ? 0px : root.exit-anchor.x + root.exit-position.x;
@@ -1269,9 +1276,27 @@ export component Dashboard inherits Window {
         width: root.mobile-home ? root.width : root.exit-position.w;
         height: root.mobile-home ? root.height : exit-picker.height;
         close-policy: close-on-click-outside;
-        Rectangle {
-            background: root.mobile-home ? root.ink.sheet-scrim : transparent;
-            backdrop-blur: root.mobile-home && root.mobile-navigation.backdrop ? 6px : 0px;
+        FocusScope {
+            width: parent.width;
+            height: parent.height;
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            init => { if !root.mobile-home { self.focus(); } }
+            capture-key-pressed(event) => {
+                if !root.mobile-home && event.text == Key.Escape {
+                    if !event.repeat {
+                        root.home-picker-open = false;
+                        exit-menu.close();
+                        root.home-picker-focus = HomePickerFocus.keyboard-dismissed;
+                    }
+                    return accept;
+                }
+                return reject;
+            }
+            Rectangle {
+                background: root.mobile-home ? root.ink.sheet-scrim : transparent;
+                backdrop-blur: root.mobile-home && root.mobile-navigation.backdrop ? 6px : 0px;
+            }
             if root.mobile-home: TouchArea {
                 clicked => { exit-menu.close(); }
             }
@@ -4172,6 +4197,7 @@ export component Dashboard inherits Window {
                                     node-details: root.home-node-controls;
                                     picker-enabled: root.home-node-controls.picker-enabled;
                                     picker-open: root.home-picker-open;
+                                    picker-focus: root.home-picker-focus;
                                     picker-label: root.copy.switch-node;
                                     picker-position(box) => { root.exit-anchor = box; }
                                     toggle-picker => { root.toggle-home-picker(); }

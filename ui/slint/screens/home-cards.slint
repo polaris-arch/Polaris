@@ -430,6 +430,8 @@ component MobileHomeTextAction inherits Action {
     elide: true;
 }
 
+export enum HomePickerFocus { normal, pointer-dismissed, keyboard-dismissed }
+
 export component HomeCurrentExitCard inherits SurfaceCard {
     in property <HomeModel> home;
     in property <Labels> labels;
@@ -464,6 +466,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
     in property <string> connection-label;
     in property <bool> picker-enabled;
     in property <bool> picker-open;
+    in property <HomePickerFocus> picker-focus;
     in property <string> picker-label;
     callback toggle-connection();
     callback toggle-picker();
@@ -791,6 +794,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
     }
     if !root.is-mobile && root.picker-enabled: Action {
         enabled: root.picker-enabled;
+        focus-on-pointer: false;
         x: root.inset + (root.rtl ? root.tools : 0px);
         y: root.selector-y;
         width: max(0px, root.width - 2 * root.inset - root.tools);
@@ -809,7 +813,12 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             w: self.width, h: self.height };
         init => { if !root.is-mobile { root.picker-position(self.bounds); } }
         changed bounds => { if !root.is-mobile { root.picker-position(self.bounds); } }
-        activated => { self.focus(); root.toggle-picker(); }
+        property <HomePickerFocus> focus-return: root.picker-focus;
+        changed focus-return => {
+            if self.focus-return == HomePickerFocus.keyboard-dismissed { self.focus(); }
+            else if self.focus-return == HomePickerFocus.pointer-dismissed { self.clear-focus(); }
+        }
+        activated => { root.toggle-picker(); }
         Path {
             x: root.rtl ? 12px : parent.width - 28px;
             y: (parent.height - self.height) / 2;
@@ -1270,6 +1279,9 @@ export component HomeExitPicker inherits SurfaceCard {
             drop-shadow-blur: root.dark-picker ? 24px : 16px;
         }
     ]
+
+    // Keep card padding and text from dismissing the sheet.
+    if root.mobile: TouchArea {}
 
     VerticalLayout {
         padding: root.inset;
