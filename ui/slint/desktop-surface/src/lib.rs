@@ -10,6 +10,13 @@ pub mod binding {
     ));
 }
 
+mod policy {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../application-ui/slint_policy.rs"
+    ));
+}
+
 pub mod appearance;
 pub mod pages;
 pub mod window;

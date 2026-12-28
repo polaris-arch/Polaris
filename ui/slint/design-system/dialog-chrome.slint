@@ -28,6 +28,7 @@ export component Action inherits Rectangle {
     in property <int> label-weight: root.as-tab && Popovers.mobile ? SharedDesign.mobile-semibold : root.filled || root.primary ? 620 : 520;
     out property <length> label-preferred-width: caption.preferred-width + 2 * root.horizontal-label-padding;
     callback activated;
+    in property <bool> open-on-down;
     in property <bool> handle-escape;
     callback escape-requested();
     height: max(32px, caption.preferred-height + 12px);
@@ -95,7 +96,7 @@ export component Action inherits Rectangle {
                 root.escape-requested();
                 return accept;
             }
-            if (event.text == Key.Return || event.text == Key.Space) {
+            if event.text == Key.Return || event.text == Key.Space || (root.open-on-down && event.text == Key.DownArrow) {
                 if !event.repeat || root.repeat-activation { root.activated(); }
                 return accept;
             }

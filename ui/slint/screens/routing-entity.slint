@@ -30,10 +30,33 @@ export struct ApplicationCatalogGroup {
     rows: [ApplicationCatalogRow],
 }
 
-export struct ApplicationPolicyGroup {
+export struct PolicyChoice {
     id: string,
     label: string,
-    choices: RoutingChoices,
+    detail: string,
+    disabled: bool,
+    danger: bool,
+}
+
+export struct PolicyGroup {
+    id: string,
+    label: string,
+    choices: [PolicyChoice],
+}
+
+export struct PolicyPosition { group: string, id: string }
+
+export global PolicyKeys {
+    pure callback step([PolicyGroup], string, bool) -> PolicyPosition;
+}
+
+export struct DnsDefaultField {
+    id: string,
+    label: string,
+    text: string,
+    selected: PolicyChoice,
+    selected-group: string,
+    groups: [PolicyGroup],
 }
 
 export struct ApplicationCatalog {
@@ -58,15 +81,19 @@ export struct ApplicationCatalog {
     view-label: string,
     policy-label: string,
     target-label: string,
-    policy-groups: [ApplicationPolicyGroup],
+    policy-groups: [PolicyGroup],
     summary: string,
     summary-parts: [string],
 }
 
-component ApplicationPolicyPicker inherits Action {
+component PolicyPicker inherits Action {
     in property <bool> desktop-card;
-    in property <string> app-name;
-    in property <[ApplicationPolicyGroup]> groups;
+    in property <string> title;
+    in property <bool> field-style;
+    in property <bool> expand-all;
+    in property <bool> danger;
+    open-on-down: true;
+    in property <[PolicyGroup]> groups;
     in property <string> selected-id;
     in property <string> selected-group;
     in property <string> revision;
@@ -81,30 +108,34 @@ component ApplicationPolicyPicker inherits Action {
     border-radius: root.desktop-card ? 7px : SharedDesign.r-sm;
     border-width: root.has-keyboard-focus ? 1px : 0px;
 
-    Rectangle {
+    if !root.field-style: Rectangle {
         width: 6px; height: self.width;
         x: root.rtl ? parent.width - self.width - 8px : 8px;
         border-radius: self.width / 2; background: root.policy-ink;
     }
     Text {
-        x: 18px; width: max(0px, parent.width - 36px);
+        x: root.field-style ? (root.rtl ? 28px : 11px) : 18px;
+        width: max(0px, parent.width - (root.field-style ? 39px : 36px));
         text: root.label;
-        color: root.label-ink;
-        font-size: (root.desktop-card ? 11px : 12px) * root.text-scale;
-        font-weight: root.desktop-card ? 600 : 620;
+        color: root.field-style ? (!root.enabled ? root.ink.fg-faint : root.danger ? root.ink.err : root.ink.fg) : root.label-ink;
+        font-size: (root.field-style ? 13px : root.desktop-card ? 11px : 12px) * root.text-scale;
+        font-weight: root.field-style ? 400 : root.desktop-card ? 600 : 620;
         horizontal-alignment: root.rtl ? right : left;
         overflow: elide;
         accessible-role: none;
         if !Popovers.mobile && self.preferred-width > self.width: Tooltip { Text { text: root.label; } }
     }
     Image {
-        x: root.rtl ? 8px : parent.width - self.width - 8px;
+        private property <length> inset: root.field-style ? 7px : 8px;
+        x: root.rtl ? self.inset : parent.width - self.width - self.inset;
         source: root.rtl ? @image-url("../design-system/mobile-glyphs/back.svg") :
             @image-url("../design-system/mobile-glyphs/back-rtl.svg");
-        width: root.desktop-card ? 12px : 10px; height: self.width; colorize: root.label-ink;
+        width: root.field-style ? 15px : root.desktop-card ? 12px : 10px;
+        height: self.width; colorize: root.field-style ? root.ink.fg-dim : root.label-ink;
         transform-rotation: root.rtl ? -90deg : 90deg;
     }
     private property <string> opened-revision;
+    private property <PolicyPosition> cursor;
     accessible-expanded: policies.is-open;
     // Use the upper 8-bit step for the desktop 15% fill, as in the composited reference.
     background: root.policy-ink.with-alpha(root.has-keyboard-focus || policies.is-open ? 0.19 :
@@ -112,6 +143,7 @@ component ApplicationPolicyPicker inherits Action {
     activated => {
         if policies.is-open { root.dismiss(); return; }
         root.opened-revision = root.revision;
+        root.cursor = { id: "", group: "" };
         policies.show();
     }
     changed revision => { policies.close(); }
@@ -132,14 +164,16 @@ component ApplicationPolicyPicker inherits Action {
 
     policies := PopupWindow {
         close-policy: close-on-click-outside;
-        property <length> desired-height: min(240px * root.text-scale, menu.preferred-height) + 2px;
-        property <ChromeBox> placement: Popovers.mobile-sheet({
-            x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
-        });
-        width: Popovers.mobile ? self.placement.w : min(root.available-width, 240px * root.text-scale);
-        height: Popovers.mobile ? self.placement.h : self.desired-height;
-        x: Popovers.mobile ? self.placement.x : root.rtl ? root.width - self.width : 0px;
-        y: Popovers.mobile ? self.placement.y : root.height;
+        property <ChromeBox> anchor: { x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height };
+        property <length> desired-height: min((root.field-style ? 320px : 240px) * root.text-scale, menu.preferred-height) + 2px;
+        property <ChromeBox> sheet: Popovers.mobile-sheet(self.anchor);
+        property <ChromeBox> desktop: Popovers.place(self.anchor, max(root.width, 340px * root.text-scale), self.desired-height, root.rtl);
+        width: Popovers.mobile ? self.sheet.w : root.field-style ?
+            Popovers.place(self.anchor, max(root.width, 340px * root.text-scale), 0px, root.rtl).w :
+            min(root.available-width, 240px * root.text-scale);
+        height: Popovers.mobile ? self.sheet.h : root.field-style ? self.desktop.h : self.desired-height;
+        x: Popovers.mobile ? self.sheet.x : root.field-style ? self.desktop.x : root.rtl ? root.width - self.width : 0px;
+        y: Popovers.mobile ? self.sheet.y : root.field-style ? self.desktop.y : root.height;
         FocusScope {
             width: 0px;
             height: 0px;
@@ -149,9 +183,14 @@ component ApplicationPolicyPicker inherits Action {
                     root.dismiss();
                     return accept;
                 }
-                if (event.text == Key.Return || event.text == Key.Space) &&
-                    root.groups.length > 0 && root.groups[0].id == "" && root.groups[0].choices.ids.length > 0 {
-                    root.select(root.groups[0].choices.ids[0]);
+                if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                    root.cursor = PolicyKeys.step(root.groups,
+                        root.cursor.id == "" ? root.selected-id : root.cursor.id, event.text == Key.DownArrow);
+                    return accept;
+                }
+                if event.text == Key.Return || event.text == Key.Space {
+                    if root.cursor.id != "" { root.select(root.cursor.id); }
+                    else { root.dismiss(); }
                     return accept;
                 }
                 return reject;
@@ -160,7 +199,7 @@ component ApplicationPolicyPicker inherits Action {
         if !Popovers.mobile: SurfaceCard { ink: root.ink; }
         OptionPanel {
             ink: root.ink; rtl: root.rtl;
-            title: root.app-name;
+            title: root.title;
             options-height: menu.preferred-height;
             desktop-inset: 1px;
             dismiss => { root.dismiss(); }
@@ -176,7 +215,9 @@ component ApplicationPolicyPicker inherits Action {
                     width: parent.width;
                     height: self.preferred-height;
                     for group in root.groups: policy-group := VerticalLayout {
-                        property <bool> expanded: group.id == "" || group.id == root.selected-group;
+                        property <bool> expanded: root.expand-all || group.id == "" || group.id == root.selected-group;
+                        private property <bool> has-cursor: root.cursor.id != "" && root.cursor.group == group.id;
+                        changed has-cursor => { if self.has-cursor { self.expanded = true; } }
                         if group.id != "": Action {
                             label: group.label;
                             disclosure: true; disclosure-rtl: root.rtl;
@@ -187,26 +228,68 @@ component ApplicationPolicyPicker inherits Action {
                             label-color: Popovers.mobile ? root.ink.fg-faint : root.ink.fg;
                             ink: root.ink; elide: true; text-scale: root.text-scale;
                             changed has-keyboard-focus => {
-                                if Popovers.mobile && self.has-keyboard-focus { policy-scroll.reveal(self.absolute-position.y, self.height); }
+                                if self.has-keyboard-focus { policy-scroll.reveal(self.absolute-position.y, self.height); }
                             }
                             handle-escape: true;
                             escape-requested => { root.dismiss(); }
-                            activated => { policy-group.expanded = !policy-group.expanded; }
+                            activated => {
+                                policy-group.expanded = !policy-group.expanded;
+                                if policy-group.expanded {
+                                    policy-scroll.reveal(self.absolute-position.y, self.height + min(55px * root.text-scale, policy-scroll.height - self.height));
+                                }
+                            }
                         }
                         if policy-group.expanded: VerticalLayout {
                             padding-left: root.rtl || group.id == "" ? 0px : SharedDesign.sp-2;
                             padding-right: root.rtl && group.id != "" ? SharedDesign.sp-2 : 0px;
-                            for id[index] in group.choices.ids: OptionAction {
-                                label: group.choices.labels[index];
-                                primary: id == root.selected-id;
+                            for item in group.choices: option := OptionAction {
+                                label: item.label;
+                                detail: item.detail;
+                                danger: item.danger;
+                                enabled: !item.disabled;
+                                private property <bool> highlighted: root.cursor.id != "" && root.cursor.id == item.id;
+                                private property <bool> reveal: self.highlighted || (root.cursor.id == "" && self.primary);
+                                init => { if self.reveal { policy-scroll.reveal(self.absolute-position.y, self.height); } }
+                                changed highlighted => { if self.highlighted { policy-scroll.reveal(self.absolute-position.y, self.height); } }
+                                primary: item.id == root.selected-id;
                                 rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
-                                states [desktop when !Popovers.mobile: { height: 40px * root.text-scale; }]
+                                accessible-value: item.detail;
+                                custom-caption: Popovers.mobile || item.detail != "";
+                                states [
+                                    desktop when !Popovers.mobile: {
+                                        height: (item.detail == "" ? 40px : 50px) * root.text-scale;
+                                    }
+                                ]
+                                if option.highlighted: Rectangle {
+                                    border-width: 1px; border-color: root.ink.flow; border-radius: parent.border-radius;
+                                }
+                                if !Popovers.mobile && item.detail != "": VerticalLayout {
+                                    padding: 6px;
+                                    alignment: center;
+                                    Text {
+                                        text: item.label;
+                                        font-size: 13px * root.text-scale;
+                                        color: item.disabled ? root.ink.fg-faint : item.danger ? root.ink.err :
+                                            item.id == root.selected-id ? root.ink.flow : root.ink.fg;
+                                        horizontal-alignment: root.rtl ? right : left;
+                                        overflow: elide;
+                                        accessible-role: none;
+                                    }
+                                    Text {
+                                        text: item.detail; color: root.ink.fg-dim;
+                                        font-size: 11px * root.text-scale;
+                                        horizontal-alignment: root.rtl ? right : left;
+                                        overflow: elide;
+                                        accessible-role: none;
+                                        Tooltip { Text { text: item.label + "\n" + item.detail; } }
+                                    }
+                                }
                                 changed has-keyboard-focus => {
-                                    if Popovers.mobile && self.has-keyboard-focus { policy-scroll.reveal(self.absolute-position.y, self.height); }
+                                    if self.has-keyboard-focus { policy-scroll.reveal(self.absolute-position.y, self.height); }
                                 }
                                 handle-escape: true;
                                 escape-requested => { root.dismiss(); }
-                                activated => { root.select(id); }
+                                activated => { root.select(item.id); }
                             }
                         }
                     }
@@ -388,7 +471,7 @@ component ApplicationEntry inherits Rectangle {
     in property <string> confirm-label;
     in property <string> policy-label;
     in property <string> revision;
-    in property <[ApplicationPolicyGroup]> policy-groups;
+    in property <[PolicyGroup]> policy-groups;
     in property <length> view-width;
     callback edit();
     callback remove();
@@ -534,8 +617,8 @@ component ApplicationEntry inherits Rectangle {
                 horizontal-alignment: root.rtl ? left : right; vertical-alignment: center;
                 overflow: elide; accessible-role: text; accessible-label: self.text;
             }
-            if root.can-edit && root.item.badge.policy-editable: ApplicationPolicyPicker {
-                app-name: root.item.row.title;
+            if root.can-edit && root.item.badge.policy-editable: PolicyPicker {
+                title: root.item.row.title;
                 desktop-card: !root.mobile;
                 x: root.rtl ? 0px : parent.width - self.width;
                 width: parent.policy-width;
@@ -1050,7 +1133,8 @@ export component RuleListHeading inherits FlexboxLayout {
 }
 
 export component DnsDefaultCard inherits SurfaceCard {
-    in property <[RoutingEntityField]> fields;
+    in property <[DnsDefaultField]> fields;
+    in property <string> revision;
     in property <bool> busy;
     in property <bool> rtl;
     in property <float> text-scale: 1;
@@ -1114,23 +1198,33 @@ export component DnsDefaultCard inherits SurfaceCard {
                         text-scale: root.text-scale;
                     }
                 }
-                ComboBox {
+                PolicyPicker {
+                    field-style: true;
                     width: parent.field-width;
-                    preferred-height: root.mobile ? self.min-height : 36px;
-                    ink: root.ink; rtl: root.rtl;
-                    property <int> published-index: field.selected;
-                    model: field.choices.labels;
-                    current-index: self.published-index;
-                    changed published-index => { self.current-index = self.published-index; }
+                    height: max(root.mobile ? 40px : 36px, 23px * root.text-scale);
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    background: self.enabled ? root.ink.material-trigger : root.ink.surface-2;
+                    border-width: self.has-keyboard-focus || self.accessible-expanded ? 1.5px : 1px;
+                    border-color: self.has-keyboard-focus || self.accessible-expanded ? root.ink.flow :
+                        root.busy ? root.ink.line : root.ink.control-edge;
+                    title: field.label;
+                    label: field.selected.label;
+                    danger: field.selected.danger;
+                    elide: true;
+                    groups: field.groups;
+                    selected-id: field.selected.id;
+                    selected-group: field.selected-group;
+                    expand-all: !root.mobile && field.id == "hostsFallback";
+                    revision: root.revision;
+                    accessible-role: combobox;
                     accessible-label: field.label;
-                    accessible-description: field.text;
+                    accessible-value: field.selected.label;
+                    accessible-description: field.selected.detail + " " + field.text;
+                    accessible-expandable: true;
+                    accessible-action-expand => { if self.enabled { self.activated(); } }
                     enabled: !root.busy;
-                    selected(_) => {
-                        let index = self.current-index;
-                        self.current-index = self.published-index;
-                        if index >= 0 && index < field.choices.ids.length && index != self.published-index {
-                            root.requested(field.id, field.choices.ids[index], field.choices.ids[self.published-index]);
-                        }
+                    chosen(id) => {
+                        if id != field.selected.id { root.requested(field.id, id, field.selected.id); }
                     }
                 }
             }

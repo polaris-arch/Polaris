@@ -1,12 +1,10 @@
-use super::{
-    dns::{names, preserve_choice},
-    *,
-};
+use super::*;
 use crate::{
     commands::config::stage_runtime_settings_edit,
     runtime::{config::StagedSettingsScope, proxy::runtime_config::StagedSaveOwner},
 };
 use polaris_config_engine::user_config::network_profile::BUILTIN_NETENV_DHCP_ID;
+use polaris_slint_desktop_surface::{DnsDefaultField, PolicyChoice, PolicyGroup};
 
 const UNMATCHED: &str = "unmatchedAction";
 const REAL_FALLBACK: &str = "realQueryFallbackAction";
@@ -29,10 +27,8 @@ pub(in crate::slint_host::routing) fn publish(ui: &Dashboard, config: &Value, ow
             {
                 continue;
             }
-            let mut choices = choices(config, id, lang);
-            let value = selected(config, id);
-            let position = preserve_choice(&mut choices, &value, lang);
-            let mut field = choice(id, label, choices, position);
+            let mut field = field_options(config, id, lang);
+            field.label = label.into();
             match id {
                 UNMATCHED if cfg!(desktop) => {
                     let default_last =
@@ -69,52 +65,223 @@ fn selected(config: &Value, field: &str) -> String {
     }
 }
 
-fn choices(config: &Value, field: &str, lang: Lang) -> Choices {
-    let mut choices = Choices::default();
-    let rule_labels = &locale_catalog(lang)["rules"];
-    let dns_labels = &locale_catalog(lang)["settings"]["dns"];
-    for (id, name) in names(config, "dnsServers") {
-        let Some(server) = find(config, "dnsServers", "id", id) else {
-            continue;
-        };
-        if server["enabled"] == false || id == BUILTIN_NETENV_DHCP_ID {
-            continue;
+fn outbound(config: &Value, server: &Value, lang: Lang) -> String {
+    let catalog = locale_catalog(lang);
+    let dns = &catalog["settings"]["dns"];
+    let target = &server["outbound"];
+    match text(&target["type"]) {
+        "currentExit" => text(&dns["outboundCurrentExit"]).into(),
+        "node" => {
+            let name = find(config, "servers", "id", text(&target["nodeId"]))
+                .and_then(|node| node["name"].as_str())
+                .unwrap_or_else(|| text(&catalog["rules"]["dnsActionMissingNode"]));
+            text(&dns["outboundNode"]).replace("{{name}}", name)
         }
-        if server["type"] == "hosts" {
-            if field == UNMATCHED {
-                choices.push(
-                    format!("hosts:{id}"),
-                    text(&rule_labels["dnsActionHosts"]).replace("{{name}}", name),
-                );
-            }
-        } else {
-            let label = match id {
-                "builtin-bootstrap" => text(&dns_labels["builtinBootstrapName"]),
-                "builtin-domestic" => text(&dns_labels["builtinDomesticName"]),
-                "builtin-remote" => text(&dns_labels["builtinRemoteName"]),
-                _ => name,
-            };
-            choices.push(format!("server:{id}"), label);
-        }
+        _ => text(&dns["outboundDirect"]).into(),
     }
-    if field != REAL_FALLBACK {
-        for (id, name) in names(config, "dnsServerGroups") {
-            if find(config, "dnsServerGroups", "id", id)
-                .is_some_and(|group| group["enabled"] != false)
-            {
-                choices.push(
-                    format!("group:{id}"),
-                    text(&rule_labels["dnsActionGroup"]).replace("{{name}}", name),
-                );
-            }
-        }
-        choices.push("fakeIp", text(&rule_labels["dnsActionFakeIp"]));
-    }
-    choices.push("reject", text(&rule_labels["dnsActionReject"]));
-    choices
 }
 
-fn change(config: &mut Value, field: &str, next: &str, lang: Lang) -> Result<bool, &'static str> {
+fn server_detail(server: &Value, exit: &str, lang: Lang) -> String {
+    let kind = text(&server["type"]);
+    let catalog = locale_catalog(lang);
+    let label = text(&catalog["settings"]["dns"][format!("serverType_{kind}")]);
+    if matches!(kind, "local" | "hosts") {
+        return label.into();
+    }
+    let endpoint = &server["endpoint"];
+    let mut address = text(&endpoint["host"]).trim().to_owned();
+    if address.is_empty() {
+        address = text(&catalog["rules"]["dnsActionEndpointMissing"]).into();
+    }
+    if let Some(port) = endpoint["port"].as_u64().filter(|port| *port != 0) {
+        address.push_str(&format!(":{port}"));
+    }
+    if kind == "https" {
+        let path = text(&endpoint["path"])
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default();
+        address.push_str(if path.is_empty() { "/dns-query" } else { path });
+    }
+    format!("{label} · {address} · {exit}")
+}
+
+// A real-IP fallback cannot recurse into FakeIP, another group or Hosts.
+fn allowed(field: &str, kind: &str) -> bool {
+    match kind {
+        "hosts" => field == UNMATCHED,
+        "group" | "fakeIp" => field != REAL_FALLBACK,
+        "server" | "reject" => true,
+        _ => false,
+    }
+}
+
+fn selectable(config: &Value, field: &str, target: &str) -> bool {
+    let Some((kind, id)) = target.split_once(':') else {
+        return matches!(target, "fakeIp" | "reject") && allowed(field, target);
+    };
+    if !allowed(field, kind) {
+        return false;
+    }
+    match kind {
+        "group" => {
+            find(config, "dnsServerGroups", "id", id).is_some_and(|row| row["enabled"] != false)
+        }
+        "server" | "hosts" => {
+            id != BUILTIN_NETENV_DHCP_ID
+                && find(config, "dnsServers", "id", id).is_some_and(|row| {
+                    row["enabled"] != false && (row["type"] == "hosts") == (kind == "hosts")
+                })
+        }
+        _ => false,
+    }
+}
+
+fn field_options(config: &Value, field: &str, lang: Lang) -> DnsDefaultField {
+    let current = selected(config, field);
+    let catalog = locale_catalog(lang);
+    let rules = &catalog["rules"];
+    let dns = &catalog["settings"]["dns"];
+    let unavailable = text(&rules["dnsActionUnavailable"]);
+    let resource = |id: String, label: &str, detail: String, row: &Value| {
+        let disabled = row["enabled"] == false;
+        PolicyChoice {
+            id: id.into(),
+            label: label.into(),
+            disabled,
+            detail: if disabled {
+                format!("{unavailable} · {detail}")
+            } else {
+                detail
+            }
+            .into(),
+            ..Default::default()
+        }
+    };
+    let mut servers = Vec::new();
+    let mut hosts = Vec::new();
+    let mut groups = Vec::new();
+    let mut exits = std::collections::HashMap::new();
+    for server in config["dnsServers"].as_array().into_iter().flatten() {
+        let Some(id) = server["id"].as_str() else {
+            continue;
+        };
+        if id == BUILTIN_NETENV_DHCP_ID {
+            continue;
+        }
+        let name = dns::server_label(server, lang);
+        let exit = outbound(config, server, lang);
+        let detail = server_detail(server, &exit, lang);
+        exits.insert(id, (&server["outbound"], exit));
+        if server["type"] == "hosts" {
+            if allowed(field, "hosts") {
+                hosts.push(resource(format!("hosts:{id}"), name, detail, server));
+            }
+        } else {
+            servers.push(resource(format!("server:{id}"), name, detail, server));
+        }
+    }
+    let mut responses = Vec::new();
+    if allowed(field, "group") {
+        for group in config["dnsServerGroups"].as_array().into_iter().flatten() {
+            let Some(id) = group["id"].as_str() else {
+                continue;
+            };
+            let mode = if group["mode"] == "race" {
+                "groupRace"
+            } else {
+                "groupFallback"
+            };
+            let members = group["members"].as_array().map_or(&[][..], Vec::as_slice);
+            let count = text(&rules["dnsWorkspace"]["memberCount"])
+                .replace("{{count}}", &members.len().to_string());
+            let mut names = members.iter().filter_map(|m| exits.get(text(m)));
+            let exit = match names.next() {
+                None => text(&rules["dnsActionNoMembers"]),
+                Some((outbound, _)) if names.any(|(other, _)| outbound != other) => {
+                    text(&rules["dnsActionMixedOutbound"])
+                }
+                Some((_, first)) => first.as_str(),
+            };
+            groups.push(resource(
+                format!("group:{id}"),
+                group["name"].as_str().unwrap_or(id),
+                format!("{} · {count} · {exit}", text(&dns[mode])),
+                group,
+            ));
+        }
+    }
+    if allowed(field, "fakeIp") {
+        responses.push(PolicyChoice {
+            id: "fakeIp".into(),
+            label: text(&rules["dnsActionFakeIp"]).into(),
+            detail: text(&rules["dnsActionDescription_fakeIp"]).into(),
+            ..Default::default()
+        });
+    }
+    responses.push(PolicyChoice {
+        id: "reject".into(),
+        label: text(&rules["dnsActionReject"]).into(),
+        detail: text(&rules["dnsActionDescription_reject"]).into(),
+        danger: true,
+        ..Default::default()
+    });
+    // A removed target stays visible without silently selecting a different resolver.
+    let mut options = DnsDefaultField {
+        id: field.into(),
+        ..Default::default()
+    };
+    let mut sections = Vec::new();
+    let (kind, key) = current.split_once(':').unwrap_or(("response", &current));
+    for (category, title, mut choices) in [
+        ("group", "Group", groups),
+        ("server", "Server", servers),
+        ("hosts", "Hosts", hosts),
+        ("response", "Response", responses),
+    ] {
+        if kind == category {
+            let item = choices
+                .iter()
+                .find(|item| item.id.as_str() == current)
+                .cloned()
+                .unwrap_or_else(|| {
+                    let (label, detail) = if kind == "response" {
+                        (
+                            text(&dns["defaultAdvanced"]).replace("{{type}}", key),
+                            text(&rules["dnsActionLegacy"]),
+                        )
+                    } else {
+                        (
+                            text(&rules[format!("dnsActionMissing{title}")]).replace("{{id}}", key),
+                            unavailable,
+                        )
+                    };
+                    let missing = PolicyChoice {
+                        id: current.clone().into(),
+                        label: label.into(),
+                        detail: detail.into(),
+                        disabled: true,
+                        ..Default::default()
+                    };
+                    choices.push(missing.clone());
+                    missing
+                });
+            options.selected = item;
+            options.selected_group = category.into();
+        }
+        if !choices.is_empty() {
+            sections.push(PolicyGroup {
+                id: category.into(),
+                label: text(&rules[format!("dnsAction{title}Heading")]).into(),
+                choices: ModelRc::new(VecModel::from(choices)),
+            });
+        }
+    }
+    options.groups = ModelRc::new(VecModel::from(sections));
+    options
+}
+
+fn change(config: &mut Value, field: &str, next: &str) -> Result<bool, &'static str> {
     if !config["dnsDefaults"].is_object()
         || !matches!(field, UNMATCHED | HOSTS_FALLBACK | REAL_FALLBACK)
     {
@@ -129,7 +296,7 @@ fn change(config: &mut Value, field: &str, next: &str, lang: Lang) -> Result<boo
     if selected(config, field) == next {
         return Ok(false);
     }
-    if choices(config, field, lang).position(next).is_none() {
+    if !selectable(config, field, next) {
         return Err(INVALID);
     }
     let to_action = |key: &str| super::super::editor::dns_target(config, key);
@@ -170,7 +337,6 @@ pub(super) async fn save(owner: &AppRuntime, edit: RoutingEntityEdit) -> WriteRe
     if staged.legacy_pending {
         return Err("CONFIG_WRITE_PENDING");
     }
-    let lang = runtime_lang(Some(owner));
     let input = FieldValues(&edit.fields);
     if selected(&effective, &edit.identity.id) != input.get("expectedValue") {
         return Err(CONFLICT);
@@ -182,7 +348,7 @@ pub(super) async fn save(owner: &AppRuntime, edit: RoutingEntityEdit) -> WriteRe
             {
                 return Decision::Skip(Err(CONFLICT));
             }
-            match change(&mut effective, &edit.identity.id, input.get("value"), lang) {
+            match change(&mut effective, &edit.identity.id, input.get("value")) {
                 Ok(true) => {
                     *candidate = effective;
                     Decision::Write(Ok(()))
@@ -225,6 +391,55 @@ pub(super) async fn save(owner: &AppRuntime, edit: RoutingEntityEdit) -> WriteRe
 mod tests {
     use super::*;
 
+    use slint::Model;
+
+    #[test]
+    fn dns_policy_groups_preserve_identity_and_show_why_a_target_is_unavailable() {
+        let mut config = json!({
+            "dnsDefaults":{"unmatchedAction":{"type":"server","serverId":"old"}},
+            "dnsServers":[
+                {"id":"before","name":"Resolver","type":"https","enabled":false,
+                    "endpoint":{"host":"dns.example.test","port":443,"path":"/dns-query?private=1"}},
+                {"id":"after","name":"Resolver","type":"tls","outbound":{"type":"currentExit"}},
+                {"id":"hosts","type":"hosts"},
+                {"id":BUILTIN_NETENV_DHCP_ID,"type":"udp"}
+            ],
+            "dnsServerGroups":[{"id":"dual","mode":"race","members":["before","after"],"enabled":false}]
+        });
+        let field = field_options(&config, UNMATCHED, Lang::EnUS);
+        assert_eq!(field.selected.id, "server:old");
+        assert!(field.selected.disabled);
+        assert_eq!(field.selected_group, "server");
+        let groups = field.groups.iter().collect::<Vec<_>>();
+        assert_eq!(
+            groups.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(),
+            ["group", "server", "hosts", "response"]
+        );
+        assert!(groups[0]
+            .choices
+            .row_data(0)
+            .unwrap()
+            .detail
+            .contains("Mixed egress"));
+        let servers = groups[1].choices.iter().collect::<Vec<_>>();
+        assert_eq!(servers.len(), 3);
+        assert_eq!(servers[0].label, servers[1].label);
+        assert!(servers[0].detail.contains("dns.example.test:443/dns-query"));
+        assert!(!servers[0].detail.contains("private"));
+        assert!(servers[0].disabled && !servers[1].disabled);
+        for target in [
+            "group:dual",
+            "server:before",
+            "server:hosts",
+            "hosts:after",
+            "server:builtin-netenv-dhcp",
+        ] {
+            assert_eq!(change(&mut config, UNMATCHED, target), Err(INVALID));
+        }
+        assert_eq!(change(&mut config, UNMATCHED, "server:after"), Ok(true));
+        assert_eq!(selected(&config, UNMATCHED), "server:after");
+    }
+
     #[test]
     fn fake_ip_real_query_fallback_is_independent_and_rejects_group_or_hosts() {
         let mut config = json!({
@@ -235,16 +450,10 @@ mod tests {
         });
         let initial = config.clone();
         for invalid in ["group:group", "hosts:hosts", "fakeIp", "server:missing"] {
-            assert_eq!(
-                change(&mut config, REAL_FALLBACK, invalid, Lang::EnUS),
-                Err(INVALID)
-            );
+            assert_eq!(change(&mut config, REAL_FALLBACK, invalid), Err(INVALID));
             assert_eq!(config, initial);
         }
-        assert_eq!(
-            change(&mut config, REAL_FALLBACK, "server:real", Lang::EnUS),
-            Ok(true)
-        );
+        assert_eq!(change(&mut config, REAL_FALLBACK, "server:real"), Ok(true));
         assert_eq!(
             config["dnsDefaults"][REAL_FALLBACK],
             json!({"type":"server","serverId":"real"})
@@ -254,26 +463,17 @@ mod tests {
             initial["dnsDefaults"][UNMATCHED]
         );
         assert_eq!(config["dnsConfig"], initial["dnsConfig"]);
-        assert_eq!(
-            change(&mut config, UNMATCHED, "hosts:hosts", Lang::EnUS),
-            Ok(true)
-        );
+        assert_eq!(change(&mut config, UNMATCHED, "hosts:hosts"), Ok(true));
         assert_eq!(
             config["dnsDefaults"][UNMATCHED]["fallback"],
             json!({"type":"server","serverId":"real"})
         );
-        assert_eq!(
-            change(&mut config, HOSTS_FALLBACK, "group:group", Lang::EnUS),
-            Ok(true)
-        );
+        assert_eq!(change(&mut config, HOSTS_FALLBACK, "group:group"), Ok(true));
         assert_eq!(
             config["dnsDefaults"][UNMATCHED]["fallback"],
             json!({"type":"group","groupId":"group"})
         );
         assert_eq!(config["dnsConfig"]["enableFakeIp"], false);
-        assert_eq!(
-            change(&mut config, REAL_FALLBACK, "reject", Lang::EnUS),
-            Err(CONFLICT)
-        );
+        assert_eq!(change(&mut config, REAL_FALLBACK, "reject"), Err(CONFLICT));
     }
 }

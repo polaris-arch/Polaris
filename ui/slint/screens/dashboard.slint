@@ -28,8 +28,8 @@ export { RoutingResourcePage, RoutingResourceRow } from "application-pages.slint
 export { RoutingChoices, RoutingConditionChoices, RoutingConditionDraft, RoutingRuleCopy, RoutingRuleDraft } from "routing-editor.slint";
 import { RegionRoutingCard, RegionRoutingModel, RoutingHeading, TrafficModeModel, TrafficModeSelector, TrafficModeNotice } from "routing-region.slint";
 export { RegionRoutingModel, TrafficModeModel } from "routing-region.slint";
-import { ApplicationCatalog, ApplicationCatalogGroup, ApplicationEntries, ApplicationPreview, DnsDefaultCard, RuleListHeading, RoutingEntityDraft, RoutingEntityEditor, RoutingEntityField, RoutingEntityKind, RoutingFieldKind, RoutingSelectedCondition } from "routing-entity.slint";
-export { ApplicationCatalog, ApplicationCatalogGroup, ApplicationCatalogRow, ApplicationMatch, ApplicationPolicyGroup } from "routing-entity.slint";
+import { ApplicationCatalog, ApplicationCatalogGroup, ApplicationEntries, ApplicationPreview, DnsDefaultCard, DnsDefaultField, RuleListHeading, RoutingEntityDraft, RoutingEntityEditor, RoutingEntityField, RoutingEntityKind, RoutingFieldKind, RoutingSelectedCondition } from "routing-entity.slint";
+export { ApplicationCatalog, ApplicationCatalogGroup, ApplicationCatalogRow, ApplicationMatch, PolicyChoice, PolicyGroup, PolicyPosition, PolicyKeys, DnsDefaultField } from "routing-entity.slint";
 import { RoutingPicker, RoutingPickerAction, RoutingPickerData } from "routing-picker.slint";
 export { RoutingPickerAction, RoutingPickerData, RoutingPickerRow, RoutingPickerSource } from "routing-picker.slint";
 export { RoutingFieldKind, RoutingEntityDraft, RoutingEntityField, RoutingEntityKind, RoutingMemberChoice, RoutingSelectedCondition } from "routing-entity.slint";
@@ -1492,7 +1492,7 @@ export component Dashboard inherits Window {
     in-out property <DnsWorkspace> routing-dns-workspace;
     in property <[string]> routing-dns-labels;
     in property <string> routing-dns-edit-label;
-    in property <[RoutingEntityField]> routing-dns-defaults;
+    in property <[DnsDefaultField]> routing-dns-defaults;
     in property <DnsProtectionModel> dns-protection;
     private property <bool> routing-dns-rules-visible:
         root.page == ApplicationPage.routing && root.routing-section == RoutingSection.dns &&
@@ -1871,6 +1871,11 @@ export component Dashboard inherits Window {
     in property <RegionRoutingModel> region-routing;
     in-out property <string> region-routing-feedback;
     in property <bool> region-routing-feedback-ok;
+    Timer {
+        interval: 3200ms;
+        running: root.region-routing-feedback != "";
+        triggered => { root.region-routing-feedback = ""; }
+    }
     in property <bool> dense-priority-chips: true;
     in property <TrafficModeModel> traffic-mode;
     in property <bool> traffic-mode-writes-enabled;
@@ -3670,6 +3675,7 @@ export component Dashboard inherits Window {
                             changed height => { root.dns-default-height = self.height; }
                             DnsDefaultCard {
                                 fields: root.routing-dns-defaults;
+                                revision: root.routing-pages.saved-revision + ":" + root.routing-pages.saved-version + ":" + root.routing-pages.staged-revision;
                                 ink: root.ink;
                                 home-card-style: root.viewport.mobile ? mobile : desktop;
                                 rtl: root.rtl;

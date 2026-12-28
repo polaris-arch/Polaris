@@ -17,9 +17,17 @@ mod checks {
         ));
     }
 
+    mod policy {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../application-ui/slint_policy.rs"
+        ));
+    }
+
     fn set_up(lang: i32, w: u32) -> Dashboard {
         i_slint_backend_testing::init_no_event_loop();
         let app = Dashboard::new().unwrap();
+        app.global::<PolicyKeys>().on_step(policy::step);
         app.set_language(lang);
         app.window().set_size(PhysicalSize::new(w, 515));
         app.show().unwrap();
@@ -5399,6 +5407,94 @@ mod checks {
     }
 
     #[test]
+    fn dns_defaults_show_unavailable_options_and_submit_the_selected_id() {
+        use slint::{Model, ModelRc, VecModel};
+        let app = set_up(1, 1060);
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Dns);
+        app.set_routing_dns_editor_enabled(true);
+        app.set_routing_writes_enabled(true);
+        let server = |id: &str, detail: &str, disabled| PolicyChoice {
+            id: id.into(),
+            label: "Resolver".into(),
+            detail: detail.into(),
+            disabled,
+            ..Default::default()
+        };
+        let current = server("server:before", "Unavailable", true);
+        app.set_routing_dns_defaults(ModelRc::new(VecModel::from(vec![DnsDefaultField {
+            id: "unmatchedAction".into(),
+            label: "Default resolver".into(),
+            selected: current.clone(),
+            selected_group: "server".into(),
+            groups: ModelRc::new(VecModel::from(vec![PolicyGroup {
+                id: "server".into(),
+                label: "DNS servers".into(),
+                choices: ModelRc::new(VecModel::from(vec![
+                    current,
+                    server("server:after", "DoH · Direct", false),
+                ])),
+            }])),
+            ..Default::default()
+        }])));
+        let saved = Rc::new(Cell::new(0));
+        let observed = saved.clone();
+        app.on_save_routing_entity(move |draft| {
+            assert_eq!(draft.id, "unmatchedAction");
+            assert_eq!(draft.fields.row_data(0).unwrap().text, "server:after");
+            assert_eq!(draft.fields.row_data(1).unwrap().text, "server:before");
+            observed.set(observed.get() + 1);
+        });
+        for mobile in [false, true] {
+            app.set_viewport(ApplicationViewport {
+                mobile,
+                text_scale: 1.,
+                ..Default::default()
+            });
+            app.window()
+                .set_size(PhysicalSize::new(if mobile { 390 } else { 1060 }, 820));
+            let trigger = ElementQuery::from_root(&app)
+                .match_accessible_label("Default resolver")
+                .match_accessible_role(i_slint_backend_testing::AccessibleRole::Combobox)
+                .find_first()
+                .unwrap();
+            trigger.invoke_accessible_default_action();
+            assert_eq!(
+                labeled(&app, "DNS servers").accessible_expanded(),
+                Some(true)
+            );
+            let choices = ElementQuery::from_root(&app)
+                .match_accessible_label("Resolver")
+                .find_all();
+            assert_eq!(choices.len(), 2);
+            let before = saved.get();
+            assert_eq!(
+                choices[0].accessible_value().as_deref(),
+                Some("Unavailable")
+            );
+            assert_eq!(choices[0].accessible_checked(), Some(true));
+            choices[0].invoke_accessible_default_action();
+            assert_eq!(saved.get(), before);
+            assert_eq!(
+                choices[1].accessible_value().as_deref(),
+                Some("DoH · Direct")
+            );
+            if mobile {
+                choices[1].invoke_accessible_default_action();
+            } else {
+                for key in [Key::DownArrow, Key::DownArrow, Key::Return] {
+                    app.window()
+                        .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+                    app.window()
+                        .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+                }
+            }
+            assert_eq!(saved.get(), before + 1);
+            assert_eq!(trigger.accessible_expanded(), Some(false));
+        }
+    }
+
+    #[test]
     fn application_policy_menu_opens_the_selected_group_and_uses_the_choice_id() {
         use slint::{ModelRc, VecModel};
 
@@ -5407,15 +5503,15 @@ mod checks {
         app.set_routing_section(RoutingSection::Applications);
         app.set_routing_entity_editor_enabled(true);
         app.set_routing_writes_enabled(true);
-        let group =
-            |id: &str, label: &str, choice: &str, choice_label: &str| ApplicationPolicyGroup {
-                id: id.into(),
-                label: label.into(),
-                choices: RoutingChoices {
-                    ids: ModelRc::new(VecModel::from(vec![choice.into()])),
-                    labels: ModelRc::new(VecModel::from(vec![choice_label.into()])),
-                },
-            };
+        let group = |id: &str, label: &str, choice: &str, choice_label: &str| PolicyGroup {
+            id: id.into(),
+            label: label.into(),
+            choices: ModelRc::new(VecModel::from(vec![PolicyChoice {
+                id: choice.into(),
+                label: choice_label.into(),
+                ..Default::default()
+            }])),
+        };
         app.set_application_catalog(ApplicationCatalog {
             ready: true,
             policy_label: "Policy".into(),
@@ -5471,6 +5567,22 @@ mod checks {
         });
         labeled(&app, "1 app · Node 1");
         let trigger = labeled(&app, "Policy My app · Shared name");
+        // Finish the page switch before opening the policy menu with the pointer.
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        trigger.mock_single_click(PointerEventButton::Left);
+        assert_eq!(trigger.accessible_expanded(), Some(true));
+        assert_eq!(
+            labeled(&app, "Shared name").accessible_checked(),
+            Some(true)
+        );
+        app.window().dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Return.into(),
+        });
+        app.window().dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Return.into(),
+        });
+        assert!(!saved.get());
+        assert_eq!(trigger.accessible_expanded(), Some(false));
         trigger.invoke_accessible_default_action();
         let manual = labeled(&app, "Manual nodes");
         assert_eq!(manual.accessible_expanded(), Some(false));

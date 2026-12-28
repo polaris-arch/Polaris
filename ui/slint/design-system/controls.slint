@@ -285,6 +285,7 @@ component ComboOptionContent inherits Rectangle {
     in property <Palette> ink;
     in property <bool> rtl;
     in property <bool> selected;
+    in property <bool> danger;
     in property <string> text;
     in property <string> default-label;
     in property <length> default-width;
@@ -302,7 +303,7 @@ component ComboOptionContent inherits Rectangle {
         width: max(0px, root.text-space - root.badge-space);
         text: root.text;
         selected: root.selected;
-        color: self.selected && !Popovers.mobile ? root.ink.flow-hi : root.ink.fg;
+        color: root.danger ? root.ink.err : self.selected && !Popovers.mobile ? root.ink.flow-hi : root.ink.fg;
         vertical-alignment: center;
         horizontal-alignment: root.rtl ? right : left;
     }
@@ -389,6 +390,7 @@ export component OptionPanel inherits Rectangle {
 }
 
 export component OptionAction inherits Action {
+    in property <bool> danger;
     in property <string> detail;
     in property <bool> rtl;
 
@@ -399,6 +401,7 @@ export component OptionAction inherits Action {
     elide: true;
 
     option-value := OptionValue {
+        danger: root.danger;
         visible: Popovers.mobile;
         ink: root.ink; rtl: root.rtl;
         text: root.detail == "" ? root.label : root.label + "\n" + root.detail;

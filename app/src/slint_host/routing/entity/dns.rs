@@ -638,11 +638,16 @@ pub(in crate::slint_host::routing) fn server_name<'a>(
         return Some(text(&catalog["rules"]["networkProfile"]["dnsNetenvName"]));
     }
     let row = find(config, "dnsServers", "id", id)?;
-    Some(if let Some(key) = builtin_name_key(id) {
-        text(&catalog["settings"]["dns"][key])
+    Some(server_label(row, lang))
+}
+
+pub(super) fn server_label(row: &Value, lang: Lang) -> &str {
+    let id = text(&row["id"]);
+    if let Some(key) = builtin_name_key(id) {
+        text(&locale_catalog(lang)["settings"]["dns"][key])
     } else {
-        row["name"].as_str().unwrap_or_else(|| text(&row["id"]))
-    })
+        row["name"].as_str().unwrap_or(id)
+    }
 }
 
 pub(in crate::slint_host::routing) fn protected_server(id: &str) -> bool {

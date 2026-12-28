@@ -8,7 +8,7 @@ use polaris_config_engine::user_config::{
 use polaris_helper_proto::Platform;
 use polaris_slint_desktop_surface::{
     ApplicationCatalog, ApplicationCatalogGroup, ApplicationCatalogRow, ApplicationMatch,
-    ApplicationPolicyGroup, Dashboard, PageRow, RoutingAppBadge, RoutingSelectedCondition,
+    Dashboard, PageRow, PolicyChoice, PolicyGroup, RoutingAppBadge, RoutingSelectedCondition,
 };
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelExt, ModelRc, SharedString, VecModel};
@@ -121,9 +121,13 @@ pub(super) fn publish(
                 .into_iter()
                 .flatten()
                 .any(|row| row["id"].as_str() == Some(entry.badge.id.as_str()));
-        let id = policy_id(rule);
-        if rule.is_none_or(|r| r["enabled"] != false) && !matches!(id.as_str(), "direct" | "block")
-        {
+        let enabled = rule.is_none_or(|r| r["enabled"] != false);
+        let id = if enabled {
+            policy_id(rule)
+        } else {
+            String::new()
+        };
+        if enabled && !matches!(id.as_str(), "direct" | "block") {
             entry.proxy_label = locale_catalog(lang)["appPolicy"]["action"]["proxy"]
                 .as_str()
                 .unwrap_or_default()
@@ -368,10 +372,7 @@ fn project(
     }
 }
 
-fn policy_choices(
-    saved: &Value,
-    lang: Lang,
-) -> (Vec<ApplicationPolicyGroup>, HashMap<String, SharedString>) {
+fn policy_choices(saved: &Value, lang: Lang) -> (Vec<PolicyGroup>, HashMap<String, SharedString>) {
     let mut choices = Choices::default();
     super::editor::extend_traffic_targets(
         &mut choices,
@@ -380,10 +381,19 @@ fn policy_choices(
         lang,
     );
     let choices = choices.model();
+    let options = choices
+        .ids
+        .iter()
+        .zip(choices.labels.iter())
+        .map(|(id, label)| PolicyChoice {
+            id,
+            label,
+            ..Default::default()
+        });
     let Some(catalog) = SlintSavedNodes::project(saved) else {
         return (
-            vec![ApplicationPolicyGroup {
-                choices,
+            vec![PolicyGroup {
+                choices: model(options.collect()),
                 ..Default::default()
             }],
             HashMap::new(),
@@ -391,16 +401,16 @@ fn policy_choices(
     };
     let tabs = &locale_catalog(lang)["nodes"]["tab"];
     let mut groups = vec![
-        (String::new(), "", Choices::default()),
+        (String::new(), "", Vec::new()),
         (
             "auto:manual".to_owned(),
             tabs["manual"].as_str().unwrap_or_default(),
-            Choices::default(),
+            Vec::new(),
         ),
         (
             "auto:mesh".to_owned(),
             tabs["mesh"].as_str().unwrap_or_default(),
-            Choices::default(),
+            Vec::new(),
         ),
     ];
     let subscriptions: HashMap<_, _> = catalog
@@ -413,7 +423,7 @@ fn policy_choices(
         (
             format!("auto:subscription:{}", sub.id),
             sub.name.as_str(),
-            Choices::default(),
+            Vec::new(),
         )
     }));
     let group_by_node: HashMap<_, _> = catalog
@@ -430,7 +440,8 @@ fn policy_choices(
         })
         .collect();
     let mut group_by_policy = HashMap::new();
-    for (id, label) in choices.ids.iter().zip(choices.labels.iter()) {
+    for item in options {
+        let id = &item.id;
         let group = if let Some(node) = id.strip_prefix("node:") {
             group_by_node.get(node).copied()
         } else {
@@ -442,16 +453,15 @@ fn policy_choices(
         if !group_id.is_empty() {
             group_by_policy.insert(id.to_string(), group_id.as_str().into());
         }
-        group_choices.push(id.as_str(), label.as_str());
+        group_choices.push(item);
     }
     let groups = groups
         .into_iter()
         .filter_map(|(id, label, choices)| {
-            let choices = choices.model();
-            (choices.ids.row_count() != 0).then(|| ApplicationPolicyGroup {
+            (!choices.is_empty()).then(|| PolicyGroup {
                 id: id.into(),
                 label: label.into(),
-                choices,
+                choices: model(choices),
             })
         })
         .collect();
@@ -637,9 +647,8 @@ mod tests {
         assert_eq!(
             groups[0]
                 .choices
-                .ids
                 .iter()
-                .map(|id| id.to_string())
+                .map(|item| item.id.to_string())
                 .collect::<Vec<_>>(),
             ["proxy", "direct", "block", "auto:global"]
         );

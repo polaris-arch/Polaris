@@ -460,6 +460,8 @@ pub struct PendingIntent {
 }
 
 pub fn bind_page_intents(ui: &Dashboard, dispatch: impl Fn(PageIntent) + 'static) {
+    ui.global::<crate::PolicyKeys>()
+        .on_step(crate::policy::step);
     ui.on_home_flow_highlight(flow_interaction::highlight);
     ui.on_log_text_highlight(log_highlight::highlight);
     ui.on_routing_app_initial(|name| {
