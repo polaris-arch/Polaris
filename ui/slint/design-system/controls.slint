@@ -516,24 +516,24 @@ export component ComboBox inherits Rectangle {
     accessible-value: value.text;
     accessible-expandable: true;
     accessible-expanded: menu.is-open;
-    accessible-action-default => { root.open(); }
-    accessible-action-expand => { root.open(); }
+    accessible-action-default => { root.open(true); }
+    accessible-action-expand => { root.open(true); }
 
     pure function default-text(index: int) -> string {
         return index < root.option-ids.length && root.option-ids[index] == root.default-id
             ? root.default-label : "";
     }
 
-    function open() {
+    function open(focus-trigger: bool) {
         if root.enabled && root.model.length > 0 {
-            keys.focus();
+            if focus-trigger { keys.focus(); }
             root.highlight = clamp(root.current-index, 0, root.model.length - 1);
             menu.show();
         }
     }
     function pick(index: int) {
         if root.enabled && index >= 0 && index < root.model.length {
-            root.dismiss();
+            menu.close();
             root.current-index = index;
             root.selected(root.model[index]);
         }
@@ -579,14 +579,14 @@ export component ComboBox inherits Rectangle {
     TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => { root.open(); }
+        clicked => { root.open(!root.native-sheet); }
         if !root.custom-caption && value.preferred-width > value.width: Rectangle { Tooltip { Text { text: value.text; } } }
     }
     keys := FocusScope {
         width: 0px;
         enabled: root.enabled;
         key-pressed(e) => {
-            if e.text == Key.Space || e.text == Key.Return { root.open(); return accept; }
+            if e.text == Key.Space || e.text == Key.Return { root.open(true); return accept; }
             if e.text == Key.UpArrow || e.text == Key.DownArrow {
                 root.pick(clamp(root.current-index + (e.text == Key.UpArrow ? -1 : 1), 0, root.model.length - 1));
                 return accept;
@@ -628,10 +628,6 @@ export component ComboBox inherits Rectangle {
         ? Popovers.place(root.anchor, max(root.width, 156px, root.default-width + 108px),
             min(root.options-height, 268px), root.rtl)
         : Popovers.options(root.anchor, root.options-height, root.rtl);
-    function dismiss() {
-        menu.close();
-        keys.focus();
-    }
     menu := PopupWindow {
         close-policy: close-on-click-outside;
         x: root.bounds.x; y: root.bounds.y;
@@ -647,11 +643,11 @@ export component ComboBox inherits Rectangle {
             title: root.accessible-label;
             native-sheet: root.native-sheet;
             options-height: min(root.options-height - 12px, Popovers.mobile-option-rows * root.row-size);
-            dismiss => { root.dismiss(); }
+            dismiss => { menu.close(); }
             FocusScope {
                 init => { self.focus(); }
                 key-pressed(e) => {
-                    if e.text == Key.Escape { root.dismiss(); return accept; }
+                    if e.text == Key.Escape { menu.close(); return accept; }
                     if e.text == Key.Return || e.text == Key.Space { root.pick(root.highlight); return accept; }
                     if e.text == Key.UpArrow || e.text == Key.DownArrow {
                         root.highlight = clamp(root.highlight + (e.text == Key.UpArrow ? -1 : 1), 0, root.model.length - 1);

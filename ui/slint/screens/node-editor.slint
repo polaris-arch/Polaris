@@ -94,7 +94,7 @@ component NodeEditorControl inherits Action {
     as-tab: root.menu-row;
     states [
         row when root.menu-row: {
-            height: max(56px, row-label.preferred-height + SharedDesign.sp-2);
+            height: max(48px, row-label.preferred-height);
         }
         touch when root.mobile: {
             height: max(44px, 25px * root.text-scale);
@@ -215,11 +215,11 @@ export component NodeEditor inherits FocusScope {
             y: 0px;
             padding-left: root.mobile-add-menu ? root.menu-inset : root.mobile ? 15px : 17px;
             padding-right: self.padding-left;
-            padding-top: root.mobile-add-menu ? 0px : root.mobile ? 12px : 16px;
+            padding-top: root.mobile-add-menu ? 4px : root.mobile ? 12px : 16px;
             padding-bottom: root.mobile-add-menu ?
-                (root.native-rail ? SharedDesign.sp-2 : root.menu-inset) + root.bottom-inset : self.padding-top;
+                (root.native-rail ? SharedDesign.sp-2 : root.menu-inset) + root.bottom-inset + self.padding-top : self.padding-top;
             alignment: start;
-            spacing: root.mobile-add-menu ? 0px : root.mobile-paste ? 4px : 14px;
+            spacing: root.mobile-add-menu ? SharedDesign.sp-2 : root.mobile-paste ? 4px : 14px;
             if root.model.notice != "": EditorLine {
                 text: root.model.notice;
                 color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;

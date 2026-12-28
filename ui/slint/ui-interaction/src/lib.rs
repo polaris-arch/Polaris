@@ -3370,13 +3370,23 @@ mod checks {
         app.set_page(ApplicationPage::Nodes);
         app.set_node_editor_model(NodeEditorModel {
             open: true,
-            controls: slint::ModelRc::new(slint::VecModel::from(vec![NodeEditorButton {
-                action: NodeEditorAction::Create,
-                label: "Create node".into(),
-                ..Default::default()
-            }])),
+            controls: slint::ModelRc::from([
+                NodeEditorButton {
+                    action: NodeEditorAction::Create,
+                    label: "Create node".into(),
+                    ..Default::default()
+                },
+                NodeEditorButton {
+                    action: NodeEditorAction::Mesh,
+                    label: "Add mesh".into(),
+                    ..Default::default()
+                },
+            ]),
             ..Default::default()
         });
+        let picked = Rc::new(Cell::new(None));
+        let seen = picked.clone();
+        app.on_node_editor_requested(move |action, _, _| seen.set(Some(action)));
         for (width, left, gutter) in [(412, 0., 16.), (720, 0., 20.), (852, 24., 24.)] {
             app.window().set_size(PhysicalSize::new(width, 850));
             app.set_viewport(ApplicationViewport {
@@ -3393,6 +3403,19 @@ mod checks {
                 left + (pane - sheet) / 2. + gutter
             );
             assert_eq!(row.size().width, sheet - 2. * gutter);
+            let mesh = labeled(&app, "Add mesh");
+            let second = mesh.absolute_position();
+            assert_eq!(row.size().height, 48.);
+            assert_eq!(second.y - row.absolute_position().y, 56.);
+            let position = LogicalPosition::new(second.x + 60., second.y - 2.);
+            let button = PointerEventButton::Left;
+            app.window()
+                .dispatch_event(WindowEvent::PointerPressed { position, button });
+            app.window()
+                .dispatch_event(WindowEvent::PointerReleased { position, button });
+            assert_eq!(picked.take(), None);
+            mesh.mock_single_click(button);
+            assert_eq!(picked.take(), Some(NodeEditorAction::Mesh));
         }
     }
 
@@ -3741,6 +3764,20 @@ mod checks {
         assert!(app.get_node_tools_sheet());
         assert_eq!(app.get_node_sheet_height(), sheet_height);
         assert_eq!(chosen.take(), None);
+        // The accessible opener keeps focus after cancellation.
+        let protocol_choices = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(i_slint_backend_testing::AccessibleRole::ListItem)
+                .match_accessible_label("WireGuard")
+                .find_all()
+                .len()
+        };
+        assert_eq!(protocol_choices(), 0);
+        press(Key::Return);
+        assert_eq!(protocol_choices(), 1);
+        press(Key::Escape);
+        assert_eq!(protocol_choices(), 0);
+        assert!(app.get_node_tools_sheet());
         labeled(&app, "Sort By").invoke_accessible_default_action();
         press(Key::DownArrow);
         press(Key::Return);
