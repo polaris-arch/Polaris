@@ -13,6 +13,7 @@ import { ActivityDetailsToolbar, ActivityFooter, ActivityLegacyLogNotice, Activi
     ActivityLocales, ActivityPaging, ActivityQuickActions, ActivityRankings, ConnectionActivityControls, ConnectionActivityScope, ConnectionColumnNavigation, ConnectionRankings, MobileActivityTabs } from "activity.slint";
 export { ActivityLogArchive, ActivityLogCapture, ActivityOperation, ActivityPaging, ActivityRankings, ActivityRankingRow, ConnectionActivityScope } from "activity.slint";
 import { DesktopNavigationCard, HomeCardStyle, PageTabCard, SurfaceCard } from "../design-system/surface-card.slint";
+import { DialogFocusScope } from "../design-system/dialog-chrome.slint";
 import { MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Popovers, SheetEdge } from "../design-system/popovers.slint";
 import { BuiltinRepairPrompt, BuiltinRepairPromptData } from "builtin-repair-prompt.slint";
@@ -1248,65 +1249,36 @@ export component Dashboard inherits Window {
     changed home-picker-available => {
         if !root.home-picker-available { root.home-picker-open = false; }
     }
-    // Use one picker above the dashboard. It must not change the height or
-    // scroll position of the connection card behind it.
     private property <ChromeBox> exit-anchor;
     private property <ChromeBox> exit-pane: root.unobscured-dialog-pane(root.exit-anchor);
     private property <ChromeBox> exit-position: Popovers.place-with-gap(root.exit-anchor, max(280px, root.exit-anchor.w),
         min(430px, root.height * 0.62), root.rtl, SharedDesign.sp-2);
-    private property <bool> exit-visible: exit-menu.is-open;
-    changed exit-visible => {
-        if !root.exit-visible && root.home-picker-open {
-            // The native outside-click dismissal can restore the launcher's previous focus.
-            if !root.mobile-home { root.home-picker-focus = HomePickerFocus.pointer-dismissed; }
-            root.home-picker-open = false;
-        }
+    // Keep the mobile sheet in the native accessibility and back-button popup stack.
+    private property <bool> mobile-exit-visible: exit-menu.is-open;
+    changed mobile-exit-visible => {
+        if !root.mobile-exit-visible { root.home-picker-open = false; }
     }
     changed home-picker-open => {
         if root.home-picker-open {
             root.home-picker-focus = HomePickerFocus.normal;
-            exit-menu.show();
-        } else if exit-menu.is-open { exit-menu.close(); }
+            if root.mobile-home { exit-menu.show(); }
+        } else if root.mobile-exit-visible { exit-menu.close(); }
     }
     exit-menu := PopupWindow {
-        x: root.mobile-home ? 0px : root.exit-anchor.x + root.exit-position.x;
-        // Align the actual menu, not its maximum height, when opening upward.
-        y: root.mobile-home ? 0px : root.exit-anchor.y + root.exit-position.y +
-            (root.exit-position.y < 0px ? root.exit-position.h - self.height : 0px);
-        width: root.mobile-home ? root.width : root.exit-position.w;
-        height: root.mobile-home ? root.height : exit-picker.height;
+        x: 0px; y: 0px;
+        width: root.width; height: root.height;
         close-policy: close-on-click-outside;
-        FocusScope {
-            width: parent.width;
-            height: parent.height;
-            focus-on-click: false;
-            focus-on-tab-navigation: false;
-            init => { if !root.mobile-home { self.focus(); } }
-            capture-key-pressed(event) => {
-                if !root.mobile-home && event.text == Key.Escape {
-                    if !event.repeat {
-                        root.home-picker-open = false;
-                        exit-menu.close();
-                        root.home-picker-focus = HomePickerFocus.keyboard-dismissed;
-                    }
-                    return accept;
-                }
-                return reject;
-            }
-            Rectangle {
-                background: root.mobile-home ? root.ink.sheet-scrim : transparent;
-                backdrop-blur: root.mobile-home && root.mobile-navigation.backdrop ? 6px : 0px;
-            }
-            if root.mobile-home: TouchArea {
-                clicked => { exit-menu.close(); }
-            }
-            exit-picker := HomeExitPicker {
-                width: root.mobile-home ? min(640px, root.exit-pane.w) : parent.width;
-                x: root.mobile-home ? root.exit-pane.x + (root.exit-pane.w - self.width) / 2 : 0px;
-                y: root.mobile-home ? max(root.sheet-edge.bottom, root.exit-pane.y + root.exit-pane.h) - self.height : 0px;
-                mobile: root.mobile-home;
-                bottom-inset: root.mobile-home ? root.sheet-edge.safe-inset : 0px;
-                available-height: root.mobile-home ? root.exit-pane.h * 0.70 + self.bottom-inset : root.exit-position.h;
+        Rectangle {
+            background: root.ink.sheet-scrim;
+            backdrop-blur: root.mobile-navigation.backdrop ? 6px : 0px;
+            TouchArea { clicked => { exit-menu.close(); } }
+            HomeExitPicker {
+                width: min(640px, root.exit-pane.w);
+                x: root.exit-pane.x + (root.exit-pane.w - self.width) / 2;
+                y: max(root.sheet-edge.bottom, root.exit-pane.y + root.exit-pane.h) - self.height;
+                mobile: true;
+                bottom-inset: root.sheet-edge.safe-inset;
+                available-height: root.exit-pane.h * 0.70 + self.bottom-inset;
                 ink: root.ink;
                 nodes: root.home-node-controls;
                 copy: root.copy;
@@ -1327,6 +1299,7 @@ export component Dashboard inherits Window {
             }
         }
     }
+
     callback home-picker-opened();
     callback home-picker-search-edited(string);
     callback home-picker-group-toggled(string);
@@ -4213,7 +4186,7 @@ export component Dashboard inherits Window {
                                     rtl: root.rtl;
                                     home: root.home;
                                     node-details: root.home-node-controls;
-                                    picker-enabled: root.home-node-controls.picker-enabled;
+                                    picker-enabled: root.home-context-active && root.home-node-controls.picker-enabled;
                                     picker-open: root.home-picker-open;
                                     picker-focus: root.home-picker-focus;
                                     picker-label: root.copy.switch-node;
@@ -4745,6 +4718,61 @@ export component Dashboard inherits Window {
             reset-requested => { root.reset-requested(); }
         }
     }
+    // A desktop pointer press outside a PopupWindow would be consumed by Slint.
+    // Keep the picker in this window so the original press can reach its target.
+    if !root.viewport.mobile && root.home-picker-open && root.home-context-active: DialogFocusScope {
+        width: root.width;
+        height: root.height;
+        init => { self.focus-first-boundary(); }
+        cancel => {
+            root.home-picker-focus = HomePickerFocus.keyboard-dismissed;
+            root.home-picker-open = false;
+        }
+        TouchArea {
+            enabled: root.home-picker-open;
+            function dismiss() {
+                root.home-picker-focus = HomePickerFocus.pointer-dismissed;
+                root.home-picker-open = false;
+            }
+            pure function over-trigger() -> bool {
+                let x = self.absolute-position.x + self.mouse-x;
+                let y = self.absolute-position.y + self.mouse-y;
+                return x >= root.exit-anchor.x && x < root.exit-anchor.x + root.exit-anchor.w &&
+                    y >= root.exit-anchor.y && y < root.exit-anchor.y + root.exit-anchor.h;
+            }
+            pointer-event(event) => {
+                // Disable on press to continue hit testing, except over the toggle.
+                if event.kind == PointerEventKind.down && !self.over-trigger() {
+                    self.dismiss();
+                }
+            }
+            clicked => { self.dismiss(); }
+            scroll-event(event) => { return accept; }
+        }
+        HomeExitPicker {
+            width: root.exit-position.w;
+            x: root.exit-anchor.x + root.exit-position.x;
+            y: root.exit-anchor.y + root.exit-position.y +
+                (root.exit-position.y < 0px ? root.exit-position.h - self.height : 0px);
+            available-height: root.exit-position.h;
+            ink: root.ink;
+            nodes: root.home-node-controls;
+            copy: root.copy;
+            rtl: root.rtl;
+            text-scale: max(1, root.viewport.text-scale);
+            manage-nodes => {
+                root.home-picker-open = false;
+                root.navigate-main(ApplicationPage.nodes);
+            }
+            selected(id) => { root.select-home-node(id); }
+            auto-selected(id) => { root.auto-scope-requested(ApplicationPage.home, id); }
+            measure-all-requested => { root.measure-all-nodes-requested(); }
+            sort-requested(value) => { root.node-sort-requested(value); }
+            search-edited(query) => { root.home-picker-search-edited(query); }
+            group-toggled(id) => { root.home-picker-group-toggled(id); }
+        }
+    }
+
     if root.desktop-details && !root.privacy-covered: ModalScrim {
         x: 0px; y: 0px; width: root.width; height: root.height;
         TouchArea {

@@ -253,6 +253,7 @@ export component DialogFocusScope inherits FocusScope {
         }
         return reject;
     }
+    public function focus-first-boundary() { first.focus(); }
     first := FocusScope { width: 0px; height: 0px; focus-on-click: false; }
     @children
     last := FocusScope { width: 0px; height: 0px; focus-on-click: false; }

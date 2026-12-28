@@ -783,6 +783,10 @@ mod checks {
             phase: -1,
             ..Default::default()
         });
+        app.set_home_node_controls(HomeNodeControls {
+            picker_enabled: true,
+            ..Default::default()
+        });
         let first = show_notice("");
         app.set_home(HomeModel {
             phase: 0,
@@ -792,6 +796,12 @@ mod checks {
         assert_eq!(show_notice(notice), first);
         let single = labeled(&app, notice).size().height;
         assert!(single > 0.0);
+        labeled(&app, notice).mock_single_click(PointerEventButton::Left);
+        assert!(!app.get_home_picker_open());
+        labeled(&app, "出口未确认").mock_single_click(PointerEventButton::Left);
+        assert!(app.get_home_picker_open());
+        app.set_home_picker_open(false);
+
         layout(300.0, 1.5);
         let long = notice.repeat(4);
         let next = show_notice(&long);
@@ -1121,6 +1131,8 @@ mod checks {
         };
 
         let app = set_up(1, 980);
+        app.set_settings_enabled(true);
+        let settings = labeled(&app, "Settings");
         set_motion_preference(MotionPreference::Reduced);
         let publish = |open: bool| {
             let rows = (1..=185)
@@ -1154,16 +1166,24 @@ mod checks {
             .expect("desktop exit selector")
             .invoke_accessible_default_action();
         mock_elapsed_time(0);
-        // Escape returns keyboard focus to the launcher, even when it
-        // was first opened without tabbing to the button.
-        for key in [Key::Escape, Key::Return] {
+        let press = |key: Key| {
             app.window()
                 .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
             app.window()
                 .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
             mock_elapsed_time(0);
-            assert_eq!(app.get_home_picker_open(), key == Key::Return);
-        }
+        };
+        // Escape returns focus even if the launcher wasn't initially focused.
+        press(Key::Escape);
+        assert!(!app.get_home_picker_open());
+        press(Key::Return);
+        assert!(app.get_home_picker_open());
+
+        // The host closes the picker on a successful keyboard selection.
+        app.set_home_picker_open(false);
+        mock_elapsed_time(0);
+        press(Key::Return);
+        assert!(app.get_home_picker_open());
         let search = labeled(&app, "Search exits");
         let top = search.absolute_position().y + search.size().height;
         let bottom = labeled(&app, "Manage exits").absolute_position().y;
@@ -1185,6 +1205,12 @@ mod checks {
         assert!(labeled(&app, "Exit 95").absolute_position().y >= top);
         let last = labeled(&app, "Exit 97");
         assert!(last.absolute_position().y + last.size().height <= bottom);
+
+        // The first click outside the picker also activates the intended control.
+        settings.mock_single_click(PointerEventButton::Left);
+        mock_elapsed_time(0);
+        assert!(!app.get_home_picker_open());
+        assert_eq!(app.get_page(), ApplicationPage::Settings);
     }
 
     #[test]

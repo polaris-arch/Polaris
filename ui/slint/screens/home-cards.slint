@@ -620,7 +620,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 x: root.rtl ? 52px : 0px;
                 width: exit-line.width + lead.flag-space;
                 y: 0px;
-                height: max(44px, exit-line.height);
+                height: exit-line.height;
                 background: transparent;
                 border-width: self.has-keyboard-focus ? 2px : 0px;
                 border-color: root.ink.flow;
@@ -813,12 +813,18 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             w: self.width, h: self.height };
         init => { if !root.is-mobile { root.picker-position(self.bounds); } }
         changed bounds => { if !root.is-mobile { root.picker-position(self.bounds); } }
-        property <HomePickerFocus> focus-return: root.picker-focus;
+        // Host-driven selection closes the picker without an Escape event.
+        property <bool> opened-with-focus;
+        property <HomePickerFocus> focus-return: self.opened-with-focus && !root.picker-open &&
+            root.picker-focus == HomePickerFocus.normal ? HomePickerFocus.keyboard-dismissed : root.picker-focus;
         changed focus-return => {
             if self.focus-return == HomePickerFocus.keyboard-dismissed { self.focus(); }
             else if self.focus-return == HomePickerFocus.pointer-dismissed { self.clear-focus(); }
         }
-        activated => { root.toggle-picker(); }
+        activated => {
+            self.opened-with-focus = self.has-keyboard-focus;
+            root.toggle-picker();
+        }
         Path {
             x: root.rtl ? 12px : parent.width - 28px;
             y: (parent.height - self.height) / 2;
@@ -1280,8 +1286,8 @@ export component HomeExitPicker inherits SurfaceCard {
         }
     ]
 
-    // Keep card padding and text from dismissing the sheet.
-    if root.mobile: TouchArea {}
+    // Card padding and non-interactive text belong to the picker.
+    TouchArea {}
 
     VerticalLayout {
         padding: root.inset;
