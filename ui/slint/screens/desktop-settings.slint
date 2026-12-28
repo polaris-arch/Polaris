@@ -704,6 +704,8 @@ component DesktopHelperPane inherits VerticalLayout {
 export component DesktopDisplaySettings inherits VerticalLayout {
     in property <bool> display;
     in property <bool> general;
+    in property <length> general-row-height: 41px;
+    private property <length> startup-first-height: (root.general-row-height - 1px) * root.text-scale;
     in property <DesktopSettingsModel> preferences;
     in property <Palette> ink;
     in property <bool> rtl;
@@ -731,6 +733,7 @@ export component DesktopDisplaySettings inherits VerticalLayout {
                 label: root.preferences.startup-title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             }
             if root.preferences.auto-start-status >= 0: SwitchSetting {
+                min-height: root.startup-first-height;
                 item: { action: DesktopSettingsAction.auto-start, label: root.preferences.auto-start-label,
                     checked: root.preferences.auto-start-status == 1 };
                 ink: root.ink;
@@ -741,7 +744,7 @@ export component DesktopDisplaySettings inherits VerticalLayout {
                 requested(enabled) => { root.request(DesktopSettingsAction.auto-start, enabled, ""); }
             }
             if root.preferences.auto-start-status < 0: HorizontalLayout {
-                min-height: 40px * root.text-scale;
+                min-height: root.startup-first-height;
                 spacing: SharedDesign.sp-2;
                 if root.rtl && root.preferences.auto-start-status == -1 && !root.preferences.busy: Action {
                     label: root.preferences.retry;
@@ -766,7 +769,7 @@ export component DesktopDisplaySettings inherits VerticalLayout {
                 DesktopSettingRule { ink: root.ink; }
                 SwitchSetting {
                     item: item; ink: root.ink; rtl: root.rtl; compact: true; text-scale: root.text-scale;
-                    min-height: 41px * root.text-scale;
+                    min-height: root.general-row-height * root.text-scale;
                     enabled: root.preferences.ready && !root.preferences.busy && !item.disabled;
                     requested(enabled) => { root.request(item.action, enabled, ""); }
                 }

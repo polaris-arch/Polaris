@@ -686,6 +686,7 @@ export component Dashboard inherits Window {
     in property <bool> desktop-settings-enabled;
     in property <DesktopSettingsModel> desktop-preferences;
     private property <length> desktop-preferences-height;
+    private property <length> general-row-height: root.mac-sidebar ? 42px : 41px;
     private property <length> desktop-update-height: 290px;
     in property <DesktopUpdateTransfer> desktop-update-transfer;
     in property <DesktopUpdateBanner> desktop-update-banner;
@@ -4051,6 +4052,7 @@ export component Dashboard inherits Window {
                         }
                         if !root.backup-settings-open && !root.about-open && !root.network-settings-open && root.desktop-settings-available: DesktopDisplaySettings {
                             general: root.show-general-settings;
+                            general-row-height: root.general-row-height;
                             display: root.show-display-settings;
                             init => { root.desktop-preferences-height = self.preferred-height; }
                             changed preferred-height => { root.desktop-preferences-height = self.preferred-height; }
@@ -4079,7 +4081,7 @@ export component Dashboard inherits Window {
                                 SwitchSetting {
                                     item: item; ink: root.ink; rtl: root.rtl;
                                     compact: true;
-                                    min-height: 41px * self.text-scale;
+                                    min-height: root.general-row-height * self.text-scale;
                                     text-scale: max(1, root.viewport.text-scale);
                                     enabled: root.desktop-preferences.ready && !root.desktop-preferences.busy && !item.disabled;
                                     requested(enabled) => { root.desktop-settings-requested(item.action, enabled, ""); }
