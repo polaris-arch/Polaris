@@ -1493,17 +1493,30 @@ export component HomeExitPicker inherits SurfaceCard {
             }
         }
 
-        empty := Text {
-            text: root.nodes.picker-empty-label;
-            height: self.text != "" ? self.preferred-height + (root.mobile ? root.inset : root.gap) : 0px;
-            color: root.ink.fg-faint;
-            font-size: (root.mobile ? 13px : 12px) * root.text-scale;
-            horizontal-alignment: !root.mobile ? center : root.rtl ? right : left;
-            vertical-alignment: center;
-            wrap: word-wrap;
-            visible: self.text != "";
-            accessible-role: text;
-            accessible-label: self.text;
+        empty := Rectangle {
+            visible: root.nodes.picker-empty-label != "";
+            property <length> divider-height: root.mobile ? 0px : 9px;
+            height: self.visible ? empty-label.preferred-height + self.divider-height +
+                (root.mobile ? root.inset : 2 * 22px) : 0px;
+            if !root.mobile: Rectangle {
+                x: root.gap;
+                y: (parent.divider-height - self.height) / 2;
+                width: parent.width - 2 * root.gap;
+                height: 1px;
+                background: root.ink.hair;
+            }
+            empty-label := Text {
+                y: parent.divider-height;
+                height: parent.height - self.y;
+                text: root.nodes.picker-empty-label;
+                color: root.ink.fg-faint;
+                font-size: (root.mobile ? 13px : 12px) * root.text-scale;
+                horizontal-alignment: !root.mobile ? center : root.rtl ? right : left;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
         }
 
         if !root.mobile: Rectangle {
