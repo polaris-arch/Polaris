@@ -920,17 +920,23 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         height: 1px;
         background: root.ink.desktop-card-edge;
     }
-    if root.desktop-card && root.details.available: ServiceStrip {
-        x: root.inset;
-        width: root.width - root.inset * 2;
-        y: root.selector-y + root.selector-h + 16px + SharedDesign.sp-4 - 1px;
-        ink: root.ink;
-        rtl: root.rtl;
-        services: root.details.services;
-        opacity: root.home.phase == 3 ? 1 : 0.45;
-        accessible-role: groupbox;
-        accessible-label: root.details-label;
-        // Service results own their visual state independently of the power action.
+    if root.desktop-card && root.details.available: Rectangle {
+        // Bound Skia's opacity layers to the space below the divider, including tile shadows.
+        y: root.selector-y + root.selector-h + 16px;
+        width: root.width;
+        height: root.height - self.y;
+        clip: true;
+        ServiceStrip {
+            x: root.inset;
+            y: SharedDesign.sp-4 - 1px;
+            width: root.width - root.inset * 2;
+            ink: root.ink;
+            rtl: root.rtl;
+            services: root.details.services;
+            opacity: root.home.phase == 3 ? 1 : 0.45;
+            accessible-role: groupbox;
+            accessible-label: root.details-label;
+        }
     }
 }
 
