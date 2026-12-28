@@ -261,9 +261,11 @@ impl NodeView {
         })
     }
 
-    fn observed_pool_block(&self) -> Option<(&'static str, &'static str)> {
+    fn measurement_pool_block(&self) -> Option<(&'static str, &'static str)> {
         if !self.ios_read_only || self.ios_pool {
-            None
+            self.display
+                .is_none()
+                .then_some(("measurement", "unavailable"))
         } else if self.ios_epoch.is_none() {
             Some(("prerequisite", "readyUnknown"))
         } else if self.confirmed.is_some() {
@@ -283,7 +285,7 @@ impl NodeView {
         }
         let observed_current =
             self.ios_epoch.is_some() && matches!(intent, PageIntent::MeasureCurrentNode(_));
-        if self.display.is_none() && !observed_current {
+        if !observed_current && self.measurement_pool_block().is_some() {
             return None;
         }
         match intent {
@@ -320,7 +322,6 @@ impl NodeView {
             {
                 Some(self.group_measurable.clone())
             }
-            PageIntent::MeasureAllNodes if self.observed_pool_block().is_some() => None,
             PageIntent::MeasureAllNodes
                 if ui.get_home_context_active() && ui.get_home_picker_open() =>
             {
@@ -809,6 +810,8 @@ impl NodeView {
             self.auto_choices.clear();
             ui.set_home_node_controls(HomeNodeControls {
                 auto_selection_busy: ui.get_home_node_controls().auto_selection_busy,
+                all_measurement_notice: words(lang, "measurement", "unavailable").into(),
+                group_measurement_notice: words(lang, "measurement", "unavailable").into(),
                 ..Default::default()
             });
             return;
@@ -1046,6 +1049,7 @@ impl NodeView {
         self.home_picker.measurable.clear();
         self.all_measurable.clear();
         self.group_measurable.clear();
+        let pool_block = self.measurement_pool_block();
         let mut current_measurable_id = SharedString::default();
         let mut current_block = None;
         let connect_first = cfg!(target_os = "android") && self.generation.is_none();
@@ -1070,7 +1074,9 @@ impl NodeView {
             });
             let measurement_block = node.measurement_block_reason(self.generation.is_some());
             let measurable = measurement_block.is_none();
-            let allowed = self.display.is_some() && measurable;
+            // An attached iOS tunnel may only prove the current exit. Even its row in
+            // the catalog uses the candidate pool, unlike the dedicated home action.
+            let allowed = pool_block.is_none() && measurable;
             let checking = measurable && testing.contains(node.id.as_str());
             if allowed && display_node.is_some() {
                 self.all_measurable.push(node.id.clone());
@@ -1388,7 +1394,6 @@ impl NodeView {
         let sort_label = words(lang, "home", "sortByLatency");
         let sort_latency = self.sort == NodeSort::Latency;
         let busy = self.measuring || self.stoppable.is_some();
-        let pool_block = self.observed_pool_block();
         // The current exit and the full pool can be unavailable for different reasons.
         let current_measurement_notice = if connect_first {
             words(lang, "mobileHome", "connectToTest")
@@ -1403,12 +1408,10 @@ impl NodeView {
         } else {
             ""
         };
-        let all_measurement_notice = if let Some((section, key)) = pool_block {
-            words(lang, section, key)
-        } else if self.all_measurable.is_empty() && self.display.is_some() {
-            words(lang, "nodes", "noTestableNodes")
-        } else {
-            ""
+        let measurement_notice = |scope: &[String]| match pool_block {
+            Some((section, key)) => words(lang, section, key),
+            None if scope.is_empty() => words(lang, "nodes", "noTestableNodes"),
+            None => "",
         };
         ui.set_home_node_controls(HomeNodeControls {
             sort_label: if picker_toolbar { sort_label } else { "" }.into(),
@@ -1448,7 +1451,8 @@ impl NodeView {
             block_reason: block_reason.into(),
             ios_read_only: self.ios_read_only,
             current_measurement_notice: current_measurement_notice.into(),
-            all_measurement_notice: all_measurement_notice.into(),
+            all_measurement_notice: measurement_notice(&self.all_measurable).into(),
+            group_measurement_notice: measurement_notice(&self.group_measurable).into(),
             picker_reveal: picker_reveal.map_or(0, |index| (index + 1) as i32),
             choices: ModelRc::new(VecModel::from(choices)),
             current_measurable_id,
@@ -1486,12 +1490,11 @@ impl NodeView {
             current_display_latency,
             current_display_protocol,
             tunnel_health: self.tunnel_health.unwrap_or_default().into(),
-            measure_all_enabled: pool_block.is_none()
-                && if picker_open {
-                    !self.home_picker.measurable.is_empty()
-                } else {
-                    !self.all_measurable.is_empty()
-                },
+            measure_all_enabled: if picker_open {
+                !self.home_picker.measurable.is_empty()
+            } else {
+                !self.all_measurable.is_empty()
+            },
             measurement_busy: busy,
             stoppable_run: self.stoppable.as_deref().unwrap_or_default().into(),
             stop_label: words(lang, "common", "stop").into(),
@@ -1601,7 +1604,7 @@ impl NodeView {
             SharedString::default()
         });
         ui.set_node_measurable_ids(ModelRc::new(VecModel::from(measurable)));
-        ui.set_node_measure_enabled(self.display.is_some() && !busy);
+        ui.set_node_measure_enabled(pool_block.is_none() && !busy);
         ui.set_node_search_enabled(true);
         ui.set_node_status(PageStatus::Ready);
     }
@@ -1859,24 +1862,39 @@ mod tests {
     #[test]
     fn observed_pool_uses_the_session_and_exit_separately() {
         let mut view = NodeView::default();
-        assert_eq!(view.observed_pool_block(), None);
+        assert_eq!(
+            view.measurement_pool_block(),
+            Some(("measurement", "unavailable"))
+        );
+        view.display = Some(MeasurementSnapshot {
+            config_version: String::new(),
+            generation: None,
+            ios_epoch: None,
+            rows: Default::default(),
+        });
+        assert_eq!(view.measurement_pool_block(), None);
         view.ios_read_only = true;
         assert_eq!(
-            view.observed_pool_block(),
+            view.measurement_pool_block(),
             Some(("prerequisite", "readyUnknown"))
         );
         view.ios_epoch = Some("attached".into());
         assert_eq!(
-            view.observed_pool_block(),
+            view.measurement_pool_block(),
             Some(("home", "nativeReconnectRequired"))
         );
         view.confirmed = Some("current".into());
         assert_eq!(
-            view.observed_pool_block(),
+            view.measurement_pool_block(),
             Some(("nodes", "speedTestOnlyActive"))
         );
         view.ios_pool = true;
-        assert_eq!(view.observed_pool_block(), None);
+        assert_eq!(view.measurement_pool_block(), None);
+        view.display = None;
+        assert_eq!(
+            view.measurement_pool_block(),
+            Some(("measurement", "unavailable"))
+        );
     }
 
     #[test]

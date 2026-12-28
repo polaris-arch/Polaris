@@ -123,7 +123,9 @@ pub fn prepare_tool_press(ui: &Dashboard, at: slint::LogicalPosition, primary: b
     let mut outer = None;
     let forward = match &*popups {
         [popup] if !ui.get_popovers_covered() => match item_id(&trigger).as_str() {
-            "polaris.routing.policy" if page == ApplicationPage::Routing => {
+            "polaris.routing.policy" | "polaris.routing.resource-update-info"
+                if page == ApplicationPage::Routing =>
+            {
                 !contains(&trigger, point)
             }
             "polaris.nodes.subscription-menu" if page == ApplicationPage::Nodes => {

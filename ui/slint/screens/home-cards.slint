@@ -57,6 +57,7 @@ export struct HomeNodeControls {
     ios-read-only: bool,
     current-measurement-notice: string,
     all-measurement-notice: string,
+    group-measurement-notice: string,
     current-measurable-id: string,
     current-display-name: string,
     current-display-flag: image,
@@ -554,9 +555,8 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             private property <bool> show-flag: !root.fault && exit-caption.kind == 3 &&
                 (self.observed || (root.display-current-metadata && root.node-details.current-display-flag.width > 0));
             private property <length> flag-space: self.show-flag ? 44px : 0px;
-            // Use the power button's two 2px gutters for short notices too.
-            // Wrapped text can still grow the row without clipping.
-            height: max(48px, exit-line.preferred-height + notice.height,
+            // Keep one line beside power without taking taps from the exit or the notice.
+            height: max(exit-line.height + max(18px * root.home-text-scale, notice.height),
                 (self.width < 260px * root.home-text-scale ? 56px : 34px) * root.home-text-scale + 4px);
             if lead.show-flag: HomeFlag {
                 width: 34px; height: self.width;
@@ -570,11 +570,11 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 x: root.rtl ? 52px : lead.flag-space;
                 y: 0px;
                 width: max(0px, parent.width - 52px - lead.flag-space);
-                height: parent.height - notice.height;
+                height: max(44px, self.preferred-height);
                 flex-direction: root.rtl ? row-reverse : row;
                 cross-axis-alignment: center;
                 spacing: SharedDesign.sp-2;
-                ExitCaption {
+                mobile-exit := ExitCaption {
                     home: root.home;
                     labels: root.labels;
                     text: root.fault || self.kind == 0 ? (root.home.phase < 0 ? "—" : root.labels.home-exit-unconfirmed) :
@@ -616,6 +616,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             }
             Action {
                 label: root.picker-label;
+                accessible-label: mobile-exit.text + " · " + root.picker-label;
                 enabled: root.picker-enabled;
                 x: root.rtl ? 52px : 0px;
                 width: exit-line.width + lead.flag-space;
@@ -1427,6 +1428,7 @@ export component HomeExitPicker inherits SurfaceCard {
 
         items := ListView {
             visible: root.nodes.choices.length > 0;
+            vertical-scrollbar-policy: root.mobile ? as-needed : always-off;
             height: min(root.nodes.choices.length * root.row-height, max(0px, root.height - root.fixed-height - empty.height));
             for node[index] in root.nodes.choices: HomePickerRow {
                 height: root.row-height;

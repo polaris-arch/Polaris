@@ -277,6 +277,7 @@ export component RuleResourceList inherits Rectangle {
         y: 0px;
         height: root.height + (root.mobile ? root.end-clearance : 0px);
         horizontal-scrollbar-policy: always-off;
+        vertical-scrollbar-policy: root.mobile ? as-needed : always-off;
         accessible-role: AccessibleRole.list;
 
         // The first and last virtual delegates carry the boundaries of each card.

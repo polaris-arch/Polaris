@@ -24,7 +24,7 @@ import { ConnectionDesktopTable, ConnectionDetailsDialog, ConnectionSubject, Con
 export { ConnectionSubject, ConnectionSubjectAction, ConnectionSubjectCommand, ConnectionTableRow } from "activity-connections-table.slint";
 import { FormLabel, RoutingChoices, RoutingConditionChoices, RoutingDiscardConfirmation, RoutingRuleCopy, RoutingRuleDraft, RoutingRuleEditor } from "routing-editor.slint";
 import { ResourceQuickAction, RuleResourceList } from "rule-resources.slint";
-import { EditorDialogHeader, EditorDialogHeaderStyle } from "editor-dialog.slint";
+import { EditorDialogHeader, EditorDialogHeaderStyle, MobileInfo } from "editor-dialog.slint";
 export { RoutingResourcePage, RoutingResourceRow } from "application-pages.slint";
 export { RoutingChoices, RoutingConditionChoices, RoutingConditionDraft, RoutingRuleCopy, RoutingRuleDraft } from "routing-editor.slint";
 import { RegionRoutingCard, RegionRoutingModel, RoutingHeading, TrafficModeModel, TrafficModeSelector, TrafficModeNotice } from "routing-region.slint";
@@ -81,7 +81,7 @@ import { Action, DesktopDockAction, ActionNotice, NoticeAction, ApplicationCopy,
     PageTab, CountedPageTab, PageTabs, SavedSwitch, ChromeBox, ConnectionAction, DnsWorkspace, HomeActions, LogTextHighlight, MobileNavigation, NodeScope, PageData, PageRow, PageRows, PageStatus, RoutingCopy, RoutingLabels, RoutingPages, RoutingSection, RoutingText } from "application-pages.slint";
 export { LogTextHighlight } from "application-pages.slint";
 import { ComboBox, SearchField } from "../design-system/controls.slint";
-import { NodeToolButton, NodeFilters, NodeGrid, NodeListLabels, NodeListTools, NodeBatchCheck, NodeBatchView, NodePageFocus, NodeRowView, NodeSubscriptionSummary, NodesPane } from "nodes/nodes.slint";
+import { NodeToolButton, NodeToolCaption, NodeFilters, NodeGrid, NodeListLabels, NodeListTools, NodeBatchCheck, NodeBatchView, NodePageFocus, NodeRowView, NodeSubscriptionSummary, NodesPane } from "nodes/nodes.slint";
 import { IosVpnRecovery, IosVpnRecoveryAction, LocalNetworkNotice } from "home-cards.slint";
 export { IosVpnRecovery, IosVpnRecoveryAction, LocalNetworkNotice } from "home-cards.slint";
 export { ApplicationPage, ApplicationViewport, ChromeBox, ConnectionAction, DnsWorkspace, HomeActions, MobileDock, MobileNavigation, NodeScope,
@@ -3259,16 +3259,18 @@ export component Dashboard inherits Window {
                                                 font-weight: 650;
                                             }
                                         }
-                                        Action {
+                                        policy-info := Action {
                                             ink: root.ink;
+                                            accessible-id: "polaris.routing.resource-update-info";
                                             accessible-label: root.resource-policy-label != "" ? root.resource-policy-label :
                                                 root.routing-resource-settings-label;
                                             accessible-description: root.subscription-settings.rule-status;
-                                            accessible-expanded: root.routing-resource-policy-open;
+                                            property <bool> expanded: root.viewport.mobile ? root.routing-resource-policy-open : policy-popup.is-open;
+                                            accessible-expanded: self.expanded;
                                             height: root.viewport.mobile ? 44px : 24px;
                                             width: self.height;
                                             border-width: self.has-keyboard-focus ? 1px : 0px;
-                                            background: root.routing-resource-policy-open ? root.ink.flow-weak : transparent;
+                                            background: self.expanded ? root.ink.flow-weak : transparent;
                                             Image {
                                                 source: @image-url("../design-system/mobile-glyphs/about.svg");
                                                 width: root.viewport.mobile ? 18px : 14px; height: self.width;
@@ -3277,7 +3279,49 @@ export component Dashboard inherits Window {
                                             }
                                             handle-escape: root.routing-resource-policy-open;
                                             escape-requested => { root.routing-resource-policy-open = false; }
-                                            activated => { root.routing-resource-policy-open = !root.routing-resource-policy-open; }
+                                            activated => {
+                                                if root.viewport.mobile {
+                                                    root.routing-resource-policy-open = !root.routing-resource-policy-open;
+                                                } else {
+                                                    root.armed-reset = "";
+                                                    policy-popup.show();
+                                                }
+                                            }
+                                            if !root.viewport.mobile && !policy-popup.is-open: Tooltip {
+                                                Text { text: root.subscription-settings.rule-status; max-width: 320px; wrap: word-wrap; }
+                                            }
+                                            policy-popup := PopupWindow {
+                                                close-policy: close-on-click-outside;
+                                                property <ChromeBox> anchor: {
+                                                    x: policy-info.absolute-position.x, y: policy-info.absolute-position.y,
+                                                    w: policy-info.width, h: policy-info.height,
+                                                };
+                                                property <length> desired-width: 320px * Popovers.scale;
+                                                property <ChromeBox> place: Popovers.place(self.anchor,
+                                                    self.desired-width, policy-note.height, !root.rtl);
+                                                x: place.x; y: place.y;
+                                                width: Popovers.place(self.anchor, self.desired-width, 0px, !root.rtl).w;
+                                                height: place.h;
+                                                policy-note := ActionNotice {
+                                                    message: root.subscription-settings.rule-status;
+                                                    ink: root.ink; rtl: root.rtl;
+                                                    text-scale: Popovers.scale;
+                                                    attention: false;
+                                                    NoticeAction {
+                                                        label: root.routing-resource-settings-label;
+                                                        ink: root.ink;
+                                                        text-scale: Popovers.scale;
+                                                        enabled: root.settings-available;
+                                                        init => { self.focus(); }
+                                                        handle-escape: true;
+                                                        escape-requested => { policy-popup.close(); policy-info.focus(); }
+                                                        activated => {
+                                                            policy-popup.close();
+                                                            root.navigate-main(ApplicationPage.update);
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -3346,7 +3390,7 @@ export component Dashboard inherits Window {
                                         }
                                     }
                                 }
-                                if root.subscription-settings.available && root.routing-resource-policy-open: ActionNotice {
+                                if root.viewport.mobile && root.subscription-settings.available && root.routing-resource-policy-open: ActionNotice {
                                     message: root.subscription-settings.rule-status;
                                     ink: root.ink; rtl: root.rtl;
                                     text-scale: max(1, root.viewport.text-scale);
@@ -5313,28 +5357,56 @@ export component Dashboard inherits Window {
                 height: node-actions.tile-height;
                 flex-direction: root.rtl ? row-reverse : row;
                 spacing: 4px;
-                if root.node-list-labels.speed-group != "": NodeQuickAction {
+                for all in [false, true]: test := Rectangle {
                     width: node-actions.tile-width;
-                    ink: root.ink;
-                    rtl: root.rtl;
-                    text-scale: quick-panel.scale;
-                    title: root.node-list-labels.speed-group;
-                    accessible-label: root.node-list-labels.speed-group-action;
-                    glyph: speed;
-                    enabled: root.node-measure-enabled && root.home-node-controls.measure-group-label != "";
-                    activated => { root.quick-actions-open = false; root.measure-node-group-requested(root.node-scope); }
-                }
-                if root.node-list-labels.speed-all != "" || root.all-nodes-test-label != "": NodeQuickAction {
-                    width: node-actions.tile-width;
-                    ink: root.ink;
-                    rtl: root.rtl;
-                    text-scale: quick-panel.scale;
-                    title: root.home-node-controls.stoppable-run != "" ? root.node-list-labels.speed-stop :
+                    height: node-actions.tile-height;
+                    property <bool> stopping: all && root.home-node-controls.stoppable-run != "";
+                    property <string> title: !all ? root.node-list-labels.speed-group : self.stopping ? root.node-list-labels.speed-stop :
                         root.node-list-labels.speed-all != "" ? root.node-list-labels.speed-all : root.all-nodes-test-label;
-                    accessible-label: root.all-nodes-test-label != "" ? root.all-nodes-test-label : root.copy.measure-all-nodes;
-                    glyph: root.home-node-controls.stoppable-run != "" ? stop : speed;
-                    enabled: root.all-nodes-test-enabled && root.all-nodes-test-label != "";
-                    activated => { root.quick-actions-open = false; root.measure-all-nodes-requested(); }
+                    property <string> label: !all ? root.node-list-labels.speed-group-action :
+                        root.all-nodes-test-label != "" ? root.all-nodes-test-label : root.copy.measure-all-nodes;
+                    property <bool> available: all ? root.all-nodes-test-enabled && root.all-nodes-test-label != "" :
+                        root.node-measure-enabled && root.home-node-controls.measure-group-label != "";
+                    property <string> reason: self.available || root.home-node-controls.measurement-busy ? "" :
+                        all ? root.home-node-controls.all-measurement-notice : root.home-node-controls.group-measurement-notice;
+                    // Reserve the other label so switching All / Stop leaves the icon in place.
+                    property <length> reserve: min(other.preferred-width, max(0px, self.width - 24px));
+                    other := Text {
+                        visible: false; accessible-role: none;
+                        text: !all ? "" : test.stopping ? root.node-list-labels.speed-all : root.node-list-labels.speed-stop;
+                        font-size: 12px * quick-panel.scale;
+                    }
+                    if test.title != "" && test.reason == "": NodeQuickAction {
+                        width: parent.width;
+                        ink: root.ink; rtl: root.rtl;
+                        text-scale: quick-panel.scale;
+                        title: test.title;
+                        label-reserve: test.reserve;
+                        accessible-label: test.label;
+                        glyph: test.stopping ? stop : speed;
+                        enabled: test.available;
+                        activated => {
+                            root.quick-actions-open = false;
+                            if all { root.measure-all-nodes-requested(); }
+                            else { root.measure-node-group-requested(root.node-scope); }
+                        }
+                    }
+                    if test.title != "" && test.reason != "": MobileInfo {
+                        width: parent.width; height: parent.height;
+                        title: test.label; label: test.title; custom-caption: true;
+                        ink: root.ink; rtl: root.rtl;
+                        text-scale: quick-panel.scale;
+                        detail: test.reason;
+                        close-label: root.home-details.analysis.close;
+                        blur-sheet: root.mobile-navigation.backdrop;
+                    }
+                    if test.reason != "": NodeToolCaption {
+                        ink: root.ink; rtl: root.rtl;
+                        title: test.title; glyph: speed;
+                        label-reserve: test.reserve;
+                        enabled: false; opacity: 0.4;
+                        text-scale: quick-panel.scale;
+                    }
                 }
             }
             if node-actions.can-measure-visible || node-actions.can-manage-subscriptions: FlexboxLayout {

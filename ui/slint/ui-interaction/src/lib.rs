@@ -357,6 +357,70 @@ mod checks {
     }
 
     #[test]
+    fn mobile_node_speed_actions_explain_the_scope_without_starting_a_test() {
+        let app = set_up(1, 402);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        let mut nav = mobile_bottom_navigation(431.);
+        nav.bounds.y = 0.;
+        nav.bounds.h = 504.;
+        app.set_mobile_navigation(nav);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_search_enabled(true);
+        app.set_node_measure_enabled(true);
+        app.set_node_list_labels(NodeListLabels {
+            speed_group: "Group".into(),
+            speed_group_action: "Test group".into(),
+            speed_all: "All".into(),
+            speed_stop: "Stop".into(),
+            ..Default::default()
+        });
+        let mut details = app.get_home_details();
+        details.analysis.close = "Dismiss details".into();
+        app.set_home_details(details);
+        app.set_home_node_controls(HomeNodeControls {
+            group_measurement_notice: "No testable nodes".into(),
+            all_measurement_notice: "Waiting for the VPN".into(),
+            ..Default::default()
+        });
+        let sent = Rc::new(Cell::new(0));
+        let all = sent.clone();
+        app.on_measure_all_nodes_requested(move || all.set(all.get() + 1));
+        let group = sent.clone();
+        app.on_measure_node_group_requested(move |_| group.set(group.get() + 1));
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        labeled(&app, "Expand quick actions").mock_single_click(PointerEventButton::Left);
+        for (label, reason) in [
+            ("Test group", "No testable nodes"),
+            ("Test All", "Waiting for the VPN"),
+        ] {
+            let why = labeled(&app, label);
+            assert_eq!(why.accessible_description().as_deref(), Some(reason));
+            why.invoke_accessible_default_action();
+            assert_eq!(why.accessible_expanded(), Some(true));
+            labeled(&app, "Dismiss details").invoke_accessible_default_action();
+            assert_eq!(why.accessible_expanded(), Some(false));
+        }
+        assert_eq!(sent.get(), 0);
+        app.set_home_node_controls(HomeNodeControls {
+            group_measurement_notice: "No testable nodes".into(),
+            measure_all_enabled: true,
+            ..Default::default()
+        });
+        assert_eq!(
+            labeled(&app, "Test group")
+                .accessible_description()
+                .as_deref(),
+            Some("No testable nodes")
+        );
+        labeled(&app, "Test All").invoke_accessible_default_action();
+        assert_eq!(sent.get(), 1);
+    }
+
+    #[test]
     fn subscription_group_remove_opens_the_same_revision_confirmation() {
         let app = set_up(2, 1060);
         app.set_page(ApplicationPage::Nodes);
@@ -831,6 +895,16 @@ mod checks {
     #[test]
     fn mobile_connection_notice_uses_the_power_row_before_growing() {
         let app = set_up(0, 440);
+        app.set_home_actions(HomeActions {
+            connection: ConnectionAction::Connect,
+            ..Default::default()
+        });
+        let connections = Rc::new(Cell::new(0));
+        let count = connections.clone();
+        app.on_connection_requested(move |action| {
+            assert_eq!(action, ConnectionAction::Connect);
+            count.set(count.get() + 1);
+        });
         let layout = |width, scale| {
             app.set_viewport(ApplicationViewport {
                 mobile: true,
@@ -867,16 +941,35 @@ mod checks {
             ..Default::default()
         });
         let first = show_notice("");
+        let power = labeled(&app, "已断开 · 点击连接");
+        let power_y = power.absolute_position().y;
         app.set_home(HomeModel {
             phase: 0,
             ..Default::default()
         });
         let notice = "无法确认连接已就绪，请检查连接后重试。";
         assert_eq!(show_notice(notice), first);
+        assert_eq!(power.absolute_position().y, power_y);
         let single = labeled(&app, notice).size().height;
         assert!(single > 0.0);
+        let exit = buttons(&app)
+            .into_iter()
+            .find(|button| {
+                button
+                    .accessible_label()
+                    .is_some_and(|name| name.contains("出口未确认"))
+            })
+            .expect("the exit button identifies the current exit");
+        assert!(exit.size().height >= 44.);
+        assert!(
+            exit.absolute_position().y + exit.size().height
+                <= labeled(&app, notice).absolute_position().y
+        );
         labeled(&app, notice).mock_single_click(PointerEventButton::Left);
         assert!(!app.get_home_picker_open());
+        assert_eq!(connections.get(), 0);
+        power.mock_single_click(PointerEventButton::Left);
+        assert_eq!(connections.get(), 1);
         labeled(&app, "出口未确认").mock_single_click(PointerEventButton::Left);
         assert!(app.get_home_picker_open());
         app.set_home_picker_open(false);
@@ -7634,6 +7727,53 @@ mod checks {
         labeled(&app, "Resource update settings").invoke_accessible_default_action();
         assert_eq!(app.get_page(), ApplicationPage::Update);
         labeled(&app, "Shared update settings");
+    }
+
+    #[test]
+    fn desktop_update_details_leave_resources_in_place() {
+        let app = resource_menu(false);
+        app.set_settings_enabled(true);
+        app.set_routing_resource_source_labels(slint::ModelRc::from([
+            "All resources".into(),
+            "Built-in".into(),
+            "External".into(),
+        ]));
+        app.set_routing_resource_settings_label("Update settings".into());
+        app.set_routing_resource_manual_label("Manual updates".into());
+        app.set_subscription_settings(SubscriptionSettingsModel {
+            available: true,
+            rule_status: "Run updates manually".into(),
+            ..Default::default()
+        });
+        app.set_routing_pages(RoutingPages {
+            resources: RoutingResourcePage {
+                status: PageStatus::Ready,
+                all: slint::ModelRc::from([RoutingResourceRow {
+                    title: "Current rule".into(),
+                    ..Default::default()
+                }]),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let row_y = || labeled(&app, "Current rule").absolute_position().y;
+        let before = row_y();
+        let info = buttons(&app)
+            .into_iter()
+            .find(|b| b.accessible_label().as_deref() == Some("Manual updates"))
+            .expect("manual update information button");
+        info.invoke_accessible_default_action();
+        assert_eq!(info.accessible_expanded(), Some(true));
+        assert_eq!(before, row_y());
+        page_press(&app, &labeled(&app, "External"));
+        assert_eq!(info.accessible_expanded(), Some(false));
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Current rule")
+            .find_first()
+            .is_none());
+        info.invoke_accessible_default_action();
+        labeled(&app, "Update settings").invoke_accessible_default_action();
+        assert_eq!(app.get_page(), ApplicationPage::Update);
     }
 
     #[test]

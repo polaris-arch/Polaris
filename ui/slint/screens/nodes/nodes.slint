@@ -1321,10 +1321,11 @@ export global NodeGrid {
     }
 }
 
-component NodeToolCaption inherits FlexboxLayout {
+export component NodeToolCaption inherits FlexboxLayout {
     in property <Palette> ink;
     in property <NodeToolGlyph> glyph;
     in property <string> title;
+    in property <length> label-reserve;
     in property <bool> rtl;
     in property <bool> menu-item;
     in property <bool> enabled: true;
@@ -1333,7 +1334,8 @@ component NodeToolCaption inherits FlexboxLayout {
     padding-left: Popovers.mobile ? 3px : 6px;
     padding-right: self.padding-left;
     private property <bool> tile: Popovers.mobile && !root.menu-item;
-    private property <bool> small-glyph: root.glyph == NodeToolGlyph.locate || root.glyph == NodeToolGlyph.speed;
+    private property <bool> small-glyph: root.glyph == NodeToolGlyph.locate || root.glyph == NodeToolGlyph.speed ||
+        root.glyph == NodeToolGlyph.stop;
     spacing: root.menu-item ? 8px : root.tile && root.glyph != NodeToolGlyph.add &&
         root.glyph != NodeToolGlyph.filter && root.glyph != NodeToolGlyph.sort ? 4px : 6px;
     flex-direction: root.rtl ? row-reverse : row;
@@ -1356,7 +1358,7 @@ component NodeToolCaption inherits FlexboxLayout {
         wrap: root.tile ? word-wrap : no-wrap;
         horizontal-alignment: root.tile ? center : root.rtl ? right : left;
         overflow: elide;
-        min-width: 0px;
+        min-width: root.label-reserve;
         accessible-role: none;
     }
 }
@@ -1433,6 +1435,7 @@ enum NodeToolCommand { subscriptions, locate, batch, measure-group, measure-all 
 
 export component NodeToolButton inherits Action {
     in property <string> title;
+    in property <length> label-reserve;
     in property <NodeToolGlyph> glyph;
     in property <bool> rtl;
     in property <bool> menu-item;
@@ -1450,6 +1453,7 @@ export component NodeToolButton inherits Action {
     NodeToolCaption {
         ink: root.ink; rtl: root.rtl;
         glyph: root.glyph; title: root.title;
+        label-reserve: root.label-reserve;
         text-scale: root.text-scale;
         enabled: root.enabled;
         highlighted: root.primary;
