@@ -321,6 +321,20 @@ impl Form {
             || self.clear_preshared_key
     }
 
+    pub(super) fn control_changed(&self) -> bool {
+        self.text("controlUrl").trim()
+            != self
+                .saved
+                .get("controlUrl")
+                .map_or("", |saved| saved.trim())
+    }
+
+    pub(super) fn account_dirty(&self) -> bool {
+        self.tailscale_replacement_key().is_some()
+            || self.control_changed()
+            || self.name().trim() != self.saved.get("name").map_or("", |saved| saved.trim())
+    }
+
     pub(super) fn subscription_managed(&self) -> bool {
         self.inherited_interface.is_some()
     }
@@ -1038,14 +1052,27 @@ mod tests {
         });
         let mut form = Form::new(7, MeshProtocol::Tailscale, Some(&saved));
         assert_eq!(form.tailscale_replacement_key(), None);
+        assert!(!form.account_dirty());
         form.change("replacementAuthKey", "  new-key-fixture  ");
         assert_eq!(form.tailscale_replacement_key(), Some("new-key-fixture"));
         assert!(!form.dirty());
+        assert!(form.account_dirty());
         let MeshEdit::Save { settings, .. } = form.edit().unwrap() else {
             panic!("Expected ordinary settings edit");
         };
         assert!(!settings.contains_key("authKey"));
         assert!(!settings.contains_key("replacementAuthKey"));
+        form.change("replacementAuthKey", "  ");
+        assert!(!form.account_dirty());
+        form.change("name", "  Tailnet  ");
+        assert!(!form.account_dirty());
+        form.change("name", "Other Tailnet");
+        assert!(form.account_dirty());
+        form.change("name", "Tailnet");
+        form.change("controlUrl", "https://login.example.test");
+        assert!(form.account_dirty());
+        form.change("controlUrl", "");
+        assert!(!form.account_dirty());
     }
 
     #[test]

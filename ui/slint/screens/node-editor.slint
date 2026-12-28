@@ -9,7 +9,7 @@ import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint"
 export enum NodeEditorAction {
     add, more, connect, create, edit, duplicate, remove, confirm-remove, copy-link,
     import-nodes, add-subscription, read-file, preview, commit-import, choose-section, change,
-    mesh, files, tailscale-exit, save, cancel, discard, keep-editing,
+    mesh, files, tailscale-exit, tailscale-account, save, cancel, discard, keep-editing,
     review-identity, reload-identity, save-identity,
     batch-open, batch-close, batch-toggle, batch-all, batch-copy, batch-measure,
     batch-delete, batch-confirm,
@@ -21,6 +21,7 @@ export struct NodeEditorButton {
     label: string,
     key: string,
     primary: bool,
+    blocked-reason: string,
 }
 
 export struct NodeEditorModel {
@@ -342,7 +343,9 @@ export component NodeEditor inherits FocusScope {
                 ink: root.ink;
                 mobile: root.mobile;
                 primary: !root.mobile-add-menu && self.button.primary;
-                enabled: !root.model.busy && !(root.model.block-primary && self.button.primary);
+                enabled: !root.model.busy && self.button.blocked-reason == "" &&
+                    !(root.model.block-primary && self.button.primary);
+                accessible-description: self.button.blocked-reason;
                 elide: true; text-scale: root.text-scale;
                 menu-row: root.mobile-add-menu;
                 rtl: root.rtl;

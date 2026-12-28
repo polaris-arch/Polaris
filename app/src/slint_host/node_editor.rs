@@ -280,6 +280,25 @@ impl Selected {
             draft: None,
         })
     }
+
+    #[cfg(any(mobile, test))]
+    fn account_control(&self, lang: Lang) -> Option<Button> {
+        if self.mesh != Some(MeshProtocol::Tailscale) {
+            return None;
+        }
+        let mut control = button(lang, Action::TailscaleAccount, "ts.accountActions", false);
+        if self.draft.is_none() {
+            control.key = self.id.as_str().into();
+        } else {
+            control.blocked_reason = label(lang, "home.stagedOnlyBlocked").into();
+        }
+        Some(control)
+    }
+
+    #[cfg(any(mobile, test))]
+    fn matches_account_target(&self, id: &str) -> bool {
+        self.mesh == Some(MeshProtocol::Tailscale) && self.draft.is_none() && self.id == id
+    }
 }
 
 #[cfg(desktop)]
@@ -813,6 +832,30 @@ impl NodeEditor {
                 }
             }
             return None;
+        }
+        #[cfg(mobile)]
+        if action == Action::TailscaleAccount {
+            let Some(Screen::Menu(node)) = self.page.as_ref() else {
+                return None;
+            };
+            if !node.matches_account_target(&intent.key) || !unlocked() {
+                return None;
+            }
+            if displayed != self.revision || state.config().saved_revision() != self.revision {
+                self.notice = Some(CHANGED);
+                self.render(ui, lang);
+                return None;
+            }
+            let draft = polaris_slint_desktop_surface::MeshDraft {
+                revision: self.revision.to_string().into(),
+                ..Default::default()
+            };
+            self.clear(ui);
+            return Some(PageIntent::Mesh(MeshIntent {
+                action: MeshAction::OpenTsAccount,
+                id: intent.key,
+                draft,
+            }));
         }
         if action == Action::Cancel {
             if matches!(self.page, Some(Screen::BatchRemove { .. })) {
@@ -1443,6 +1486,8 @@ impl NodeEditor {
                             add(Action::Remove, "common.delete", false);
                         }
                     }
+                    #[cfg(mobile)]
+                    controls.extend(node.account_control(lang));
                 }
                 Screen::Form(editor) => {
                     model.heading = if editor.id.is_empty() {
@@ -1463,6 +1508,7 @@ impl NodeEditor {
                                     .into(),
                                 key: section.into(),
                                 primary: section == editor.section,
+                                ..Default::default()
                             })
                             .collect::<Vec<_>>(),
                     ));
@@ -1810,4 +1856,44 @@ mod import_presentation_tests {
             Err(ImportFailure::Label("import.failed"))
         ));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn tailscale_account_menu_targets_only_the_selected_saved_row() {
+    use serde_json::json;
+
+    let lang = Lang::EnUS;
+    let mut row = json!({ "id": "ts-a", "name": "Tailnet", "protocol": "tailscale" });
+    let mut node = Selected::from_row(&row).unwrap();
+    let control = node.account_control(lang).unwrap();
+    assert_eq!(control.action, Action::TailscaleAccount);
+    assert_eq!(control.label, "Account Actions");
+    assert!(control.blocked_reason.is_empty());
+    assert!(node.matches_account_target(control.key.as_str()));
+    assert!(!node.matches_account_target("ts-b"));
+
+    node.draft = Some(staged::Removal {
+        revision: 7,
+        fields: Vec::new(),
+    });
+    let staged = node.account_control(lang).unwrap();
+    assert_eq!(staged.label, control.label);
+    assert_eq!(
+        staged.blocked_reason.as_str(),
+        label(lang, "home.stagedOnlyBlocked")
+    );
+    assert!(staged.key.is_empty());
+    assert!(!node.matches_account_target("ts-a"));
+
+    row["subscriptionId"] = "managed".into();
+    assert!(Selected::from_row(&row)
+        .unwrap()
+        .account_control(lang)
+        .is_none());
+    row["protocol"] = "vless".into();
+    assert!(Selected::from_row(&row)
+        .unwrap()
+        .account_control(lang)
+        .is_none());
 }

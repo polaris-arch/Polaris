@@ -3373,6 +3373,73 @@ mod checks {
     }
 
     #[test]
+    fn mobile_account_action_keeps_node_identity_and_returns_to_the_list() {
+        let app = set_up(1, 375);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        let item = NodeEditorButton {
+            action: NodeEditorAction::TailscaleAccount,
+            label: "Account actions".into(),
+            key: "ts-b".into(),
+            ..Default::default()
+        };
+        app.set_node_editor_model(NodeEditorModel {
+            open: true,
+            controls: slint::ModelRc::from([item]),
+            ..Default::default()
+        });
+        let weak = app.as_weak();
+        app.on_node_editor_requested(move |action, id, _| {
+            assert_eq!(action, NodeEditorAction::TailscaleAccount);
+            assert_eq!(id, "ts-b");
+            let app = weak.unwrap();
+            app.set_node_editor_model(Default::default());
+            app.set_mesh_draft(MeshDraft {
+                id,
+                ..Default::default()
+            });
+            app.set_mesh_model(MeshModel {
+                form_open: true,
+                account_entry: true,
+                can_login: true,
+                login: "Sign in".into(),
+                login_confirmation: "Reconnection may be necessary".into(),
+                confirm: "Confirm".into(),
+                save: "Save settings".into(),
+                ..Default::default()
+            });
+            app.set_mesh_editor_open(true);
+        });
+        let weak = app.as_weak();
+        app.on_mesh_action(move |action, _, draft| {
+            assert_eq!(action, MeshAction::Close);
+            assert_eq!(draft.id, "ts-b");
+            weak.unwrap().set_mesh_editor_open(false);
+        });
+        labeled(&app, "Account actions").mock_single_click(PointerEventButton::Left);
+        assert!(app.get_mesh_editor_open());
+        let sign_in = labeled(&app, "Sign in");
+        assert!(sign_in.absolute_position().y >= 0.);
+        assert!(sign_in.absolute_position().y + sign_in.size().height <= 515.);
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Save settings")
+            .find_first()
+            .is_none());
+        sign_in.mock_single_click(PointerEventButton::Left);
+        app.window().dispatch_event(WindowEvent::KeyPressRepeated {
+            text: Key::Return.into(),
+        });
+        labeled(&app, "Confirm");
+        assert!(app.invoke_application_back());
+        assert!(!app.get_mesh_editor_open());
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+    }
+
+    #[test]
     fn mobile_node_menu_uses_window_gutters_inside_the_safe_pane() {
         let app = set_up(1, 412);
         app.set_page(ApplicationPage::Nodes);

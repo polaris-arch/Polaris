@@ -13,7 +13,7 @@ use polaris_slint_desktop_surface::{
     MeshRow,
 };
 use serde_json::Value;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::{runtime::Handle, sync::oneshot};
 
 use super::{
@@ -55,6 +55,8 @@ pub(super) struct MeshView {
     evidence: super::mesh_evidence::MeshEvidenceView,
     peer_options: peer_options::PeerOptions,
     quick_exit: bool,
+    account_entry: bool,
+    account_discard: bool,
     catalog: ConfigPublicationCursor,
     rows: ModelRc<MeshRow>,
     warp_slot_free: bool,
@@ -191,7 +193,7 @@ impl MeshView {
         executor: &Handle,
         visible: bool,
     ) -> bool {
-        if ui.get_mesh_editor_open() && !ui.get_privacy_covered() {
+        if ui.get_mesh_editor_open() && !ui.get_privacy_covered() && !self.account_discard {
             #[cfg(desktop)]
             self.open_login_browser(owner, executor, true);
             #[cfg(mobile)]
@@ -199,12 +201,14 @@ impl MeshView {
                 self.open_login_browser(owner, executor, true);
             }
         }
-        let evidence_changed = self.evidence.refresh(ui, owner, executor, visible);
+        let evidence_changed =
+            self.evidence
+                .refresh(ui, owner, executor, visible && !self.account_entry);
         let active = visible
             && !ui.get_privacy_covered()
             && ui.get_page() == ApplicationPage::Nodes
             && ui.get_mesh_editor_open();
-        let form = self.form.as_ref().filter(|_| active);
+        let form = self.form.as_ref().filter(|_| active && !self.account_entry);
         self.peer_options
             .refresh(&runtime(owner), owner, executor, form);
         #[cfg(target_os = "ios")]
@@ -487,11 +491,30 @@ impl MeshView {
                     | MeshAction::EditSubscription
                     | MeshAction::OpenWarp
                     | MeshAction::OpenTsExit
+                    | MeshAction::OpenTsAccount
             )
         {
             return;
         }
-        if matches!(intent.action, MeshAction::Close | MeshAction::LeaveForm) {
+        let discard_account = intent.action == MeshAction::DiscardTsAccount;
+        if discard_account
+            && (!self.account_entry
+                || !self.account_discard
+                || self.match_form(&intent.draft).is_none())
+        {
+            return;
+        }
+        if discard_account || matches!(intent.action, MeshAction::Close | MeshAction::LeaveForm) {
+            if !discard_account
+                && self.account_entry
+                && ui.get_page() == ApplicationPage::Nodes
+                && !ui.get_privacy_covered()
+                && (self.account_discard || self.form.as_ref().is_some_and(Form::account_dirty))
+            {
+                self.account_discard = !self.account_discard;
+                self.refresh(ui, owner);
+                return;
+            }
             let state = runtime(owner);
             if warp_form
                 && !self.warp_done
@@ -525,7 +548,7 @@ impl MeshView {
             }
             let subscription = self.form.as_ref().is_some_and(Form::subscription_managed);
             self.clear_form(ui);
-            if intent.action == MeshAction::Close || subscription {
+            if intent.action != MeshAction::LeaveForm || subscription {
                 ui.set_mesh_editor_open(false);
             } else {
                 self.refresh(ui, owner);
@@ -539,6 +562,27 @@ impl MeshView {
             return;
         }
         let state = runtime(owner);
+        let lang = i18n::runtime_lang(Some(&state));
+        if intent.action == MeshAction::OpenTsAccount {
+            if !cfg!(mobile) || ui.get_page() != ApplicationPage::Nodes || intent.id.is_empty() {
+                return;
+            }
+            if self.pending.is_some() || ui.get_mesh_editor_open() {
+                ui.set_action_feedback(words(lang, "home", "pendingHotConflict").into());
+                return;
+            }
+            let revision = intent.draft.revision.parse::<u64>().ok();
+            if revision != Some(state.config().saved_revision())
+                || !self.open_account(ui, &state, lang, &intent.id, revision)
+            {
+                ui.set_action_feedback(words(lang, "home", "pendingHotConflict").into());
+                return;
+            }
+            ui.set_subscription_editor_open(false);
+            ui.set_mesh_editor_open(true);
+            self.refresh(ui, owner);
+            return;
+        }
         if matches!(
             intent.action,
             MeshAction::Open
@@ -575,7 +619,6 @@ impl MeshView {
         {
             return;
         }
-        let lang = i18n::runtime_lang(Some(&state));
         if !matches!(
             intent.action,
             MeshAction::StopAndLogout | MeshAction::OpenAuthUrl | MeshAction::CopyAuthUrl
@@ -1119,6 +1162,8 @@ impl MeshView {
             | MeshAction::OpenTsWarning
             | MeshAction::OpenTunnel
             | MeshAction::Close
+            | MeshAction::OpenTsAccount
+            | MeshAction::DiscardTsAccount
             | MeshAction::LeaveForm => return,
         }
         self.refresh(ui, owner);
@@ -1163,6 +1208,28 @@ impl MeshView {
         })
     }
 
+    fn open_account(
+        &mut self,
+        ui: &Dashboard,
+        state: &AppRuntime,
+        lang: Lang,
+        id: &str,
+        revision: Option<u64>,
+    ) -> bool {
+        self.open_form(ui, state, lang, id, Some(MeshProtocol::Tailscale));
+        self.account_entry = self.form.as_ref().is_some_and(|form| {
+            form.protocol == MeshProtocol::Tailscale
+                && form.id == id
+                && Some(form.revision) == revision
+        });
+        if self.account_entry {
+            self.update_fields(lang);
+        } else {
+            self.clear_form(ui);
+        }
+        self.account_entry
+    }
+
     fn open_form(
         &mut self,
         ui: &Dashboard,
@@ -1204,6 +1271,11 @@ impl MeshView {
             self.login = None;
         }
         self.quick_exit = false;
+        self.account_discard = false;
+        self.account_entry &= self
+            .form
+            .as_ref()
+            .is_some_and(|previous| previous.id == form.id && previous.protocol == form.protocol);
         form.set_detours(config);
         ui.set_mesh_draft(MeshDraft {
             id: form.id.as_str().into(),
@@ -1223,6 +1295,8 @@ impl MeshView {
         self.login = None;
         self.form = None;
         self.quick_exit = false;
+        self.account_entry = false;
+        self.account_discard = false;
         self.interface_request = None;
         self.registered_warp = None;
         self.warp_done = false;
@@ -1243,7 +1317,23 @@ impl MeshView {
         self.fields = self
             .form
             .as_ref()
-            .map(|form| form.model(lang, &self.interfaces, self.quick_exit))
+            .map(|form| {
+                let fields = form.model(lang, &self.interfaces, self.quick_exit);
+                if self.account_entry {
+                    let account_fields = fields
+                        .iter()
+                        .filter(|field| {
+                            matches!(
+                                field.key.as_str(),
+                                "name" | "controlUrl" | "replacementAuthKey"
+                            )
+                        })
+                        .collect::<Vec<_>>();
+                    ModelRc::new(VecModel::from(account_fields))
+                } else {
+                    fields
+                }
+            })
             .unwrap_or_default();
     }
 
@@ -1397,7 +1487,25 @@ impl MeshView {
                 })
             }
             Completion::Logout(response) if response.success => {
+                let account = self
+                    .form
+                    .as_ref()
+                    .filter(|_| self.account_entry)
+                    .map(|form| form.id.clone());
                 self.clear_form(ui);
+                if let Some(id) = account {
+                    let lang = i18n::runtime_lang(Some(state));
+                    if !self.open_account(
+                        ui,
+                        state,
+                        lang,
+                        &id,
+                        Some(state.config().saved_revision()),
+                    ) {
+                        ui.set_mesh_editor_open(false);
+                        ui.set_action_feedback(words(lang, "nodes", "meshTsLogoutOk").into());
+                    }
+                }
                 Some(("nodes", "meshTsLogoutOk"))
             }
             Completion::Logout(response) => Some(match response.code.as_deref() {
@@ -1568,12 +1676,9 @@ impl MeshView {
 
     fn login_active(&self, state: &AppRuntime) -> bool {
         self.login.is_some()
-            && !self.receipt(state).is_some_and(|receipt| {
-                matches!(
-                    receipt.phase.as_str(),
-                    "authorized" | "cancelled" | "failed" | "timedOut" | "inMainCore" | "mainCore"
-                )
-            })
+            && self
+                .receipt(state)
+                .is_none_or(|receipt| login_waiting(&receipt, self.pending.is_some()))
     }
 
     fn model(&self, state: &AppRuntime, lang: Lang) -> MeshModel {
@@ -1639,6 +1744,11 @@ impl MeshView {
                     .filter(|form| !form.subscription_managed()),
             ),
             quick_ts_exit: self.quick_exit,
+            account_entry: self.account_entry,
+            account_discard: self.account_discard,
+            account_discard_title: tr("ts", "loginDiscardTitle"),
+            account_discard_message: tr("ts", "loginDiscardMsg"),
+            account_discard_label: tr("ts", "loginDiscard"),
             ts_credential_title: credential_form
                 .map_or_else(SharedString::default, |_| tr("ts", "authKeyLabel")),
             ts_credential_status: credential_form.map_or_else(SharedString::default, |form| {
@@ -1706,6 +1816,7 @@ impl MeshView {
             can_delete: !busy
                 && !removing
                 && !self.quick_exit
+                && !self.account_entry
                 && !self.warp_discard
                 && clean.is_some(),
             removal_open: removing,
@@ -1719,10 +1830,10 @@ impl MeshView {
                     || form.tailscale_replacement_key().is_some()
                     || !form.dirty() && (form.key_available || form.reusable_key)
             }),
-            can_logout: saved_ts.is_some()
-                && !busy
+            can_logout: !busy
                 && !removing
                 && !self.quick_exit
+                && saved_ts.is_some_and(|form| form.tailscale_replacement_key().is_none())
                 && self.logout_stop.is_none(),
             can_stop_and_logout: !busy
                 && self.logout_stop.is_some()
@@ -1737,28 +1848,12 @@ impl MeshView {
             ),
             can_cancel_login: active_login || provisional,
             can_open_auth_url: self.auth_url(state).is_some(),
-            login_confirmation: if cfg!(target_os = "ios") {
-                if login_options
-                    .is_some_and(|form| form.tailscale_replacement_key().is_some() || form.dirty())
-                {
-                    format!(
-                        "{} {}",
-                        credential_login_effects(lang),
-                        ios_login_effects(lang)
-                    )
-                    .into()
-                } else {
-                    ios_login_effects(lang).into()
-                }
-            } else if login_options.is_some_and(|form| {
-                form.credential_present
-                    || form.tailscale_replacement_key().is_some()
-                    || (!form.id.is_empty() && form.dirty())
-            }) {
-                credential_login_effects(lang).into()
-            } else {
-                "".into()
-            },
+            login_confirmation: login_options
+                .map(|form| login_confirmation(state, form, lang, false))
+                .unwrap_or_default(),
+            key_login_confirmation: login_options
+                .map(|form| login_confirmation(state, form, lang, true))
+                .unwrap_or_default(),
             feedback: self
                 .form
                 .as_ref()
@@ -1776,6 +1871,9 @@ impl MeshView {
                 .map_or_else(SharedString::default, |form| {
                     match (form.protocol, form.id.is_empty()) {
                         (MeshProtocol::Tailscale, true) => tr("ts", "loginTitle"),
+                        (MeshProtocol::Tailscale, false) if self.account_entry => {
+                            format!("{} · {}", tr("ts", "accountActions"), form.name()).into()
+                        }
                         (MeshProtocol::Tailscale, false) => tr("ts", "settingsTitle"),
                         (MeshProtocol::WireGuard, true) => tr("wg", "addTitle"),
                         (MeshProtocol::WireGuard, false) => tr("wg", "editTitle"),
@@ -1803,7 +1901,14 @@ impl MeshView {
             },
             close: tr("common", "close"),
             confirm: tr("common", "confirm"),
-            discard: tr("common", "cancel"),
+            discard: tr(
+                "common",
+                if self.account_entry && !self.account_discard {
+                    "close"
+                } else {
+                    "cancel"
+                },
+            ),
             remove: if saved_warp.is_some() {
                 tr("meshJoin", "deregister")
             } else {
@@ -1853,6 +1958,16 @@ fn warp_feedback(error: WarpFailure) -> Label {
     }
 }
 
+fn login_waiting(receipt: &LoginProgressReceipt, pending: bool) -> bool {
+    match receipt.phase.as_str() {
+        "authorized" | "cancelled" | "failed" | "timedOut" | "inMainCore" => false,
+        // A live main-core observer publishes this same phase before its
+        // browser URL arrives. The completed handoff has no request or URL.
+        "mainCore" => pending || receipt.url.is_some(),
+        _ => true,
+    }
+}
+
 fn browser_address(receipt: &LoginProgressReceipt) -> Option<String> {
     if !matches!(receipt.phase.as_str(), "awaitingAuth" | "mainCore") {
         return None;
@@ -1876,6 +1991,42 @@ fn browser_scope_current(state: &AppRuntime, receipt: &LoginProgressReceipt) -> 
     receipt
         .main_generation
         .is_none_or(|generation| state.proxy().core_generation() == generation)
+}
+
+fn login_confirmation(_state: &AppRuntime, form: &Form, lang: Lang, key: bool) -> SharedString {
+    let replacement = key && form.tailscale_replacement_key().is_some();
+    let edited = replacement || !form.id.is_empty() && form.dirty();
+    #[cfg(target_os = "android")]
+    if !form.id.is_empty()
+        && (key || form.credential_present || form.control_changed())
+        && _state.proxy().core_running()
+    {
+        // The existing Android credential transaction may stop the owning
+        // proxy. A cached session alone does not establish current ownership.
+        let held = _state.mesh().main_owns_tailscale(&form.id, true);
+        let notice = match (replacement || form.control_changed(), held) {
+            (true, true) => "switchStopMessage",
+            (true, false) => "switchStopUnsureMessage",
+            (false, true) => "loginStopMessage",
+            (false, false) => "loginStopUnsureMessage",
+        };
+        return words(lang, "ts", notice).into();
+    }
+    if cfg!(target_os = "ios") {
+        if edited {
+            return format!(
+                "{} {}",
+                credential_login_effects(lang),
+                ios_login_effects(lang)
+            )
+            .into();
+        }
+        return ios_login_effects(lang).into();
+    }
+    if form.credential_present || edited {
+        return credential_login_effects(lang).into();
+    }
+    SharedString::default()
 }
 
 fn ios_login_effects(lang: Lang) -> &'static str {
@@ -1998,6 +2149,11 @@ mod tests {
         };
         assert_eq!(browser_address(&receipt).as_deref(), receipt.url.as_deref());
         receipt.phase = "mainCore".into();
+        assert!(login_waiting(&receipt, false));
+        let url = receipt.url.take();
+        assert!(login_waiting(&receipt, true));
+        assert!(!login_waiting(&receipt, false));
+        receipt.url = url;
         receipt.reason = Some("configurationPending".into());
         assert!(delivery_address(&receipt, true).is_none());
         assert!(delivery_address(&receipt, false).is_some());

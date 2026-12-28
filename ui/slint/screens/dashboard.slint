@@ -950,7 +950,10 @@ export component Dashboard inherits Window {
             return true;
         }
         if root.page == ApplicationPage.nodes && root.mesh-editor-open {
-            root.mesh-action(root.mesh-model.form-open && !root.mesh-model.quick-ts-exit ?
+            if root.mesh-model.account-entry && !root.mesh-model.account-discard {
+                root.restore-node-focus = true;
+            }
+            root.mesh-action(root.mesh-model.form-open && !root.mesh-model.quick-ts-exit && !root.mesh-model.account-entry ?
                 MeshAction.leave-form : MeshAction.close, "", root.mesh-draft);
             return true;
         }
@@ -2522,6 +2525,10 @@ export component Dashboard inherits Window {
                         route-evidence: root.mesh-route-evidence;
                         draft <=> root.mesh-draft;
                         requested(action, id, draft) => {
+                            if root.mesh-model.account-entry && (action == MeshAction.discard-ts-account ||
+                                (action == MeshAction.close && !root.mesh-model.account-discard)) {
+                                root.restore-node-focus = true;
+                            }
                             if root.node-focus-trigger == NodePageFocus.card-edit &&
                                 (action == MeshAction.close || action == MeshAction.save) {
                                 root.restore-node-focus = true;

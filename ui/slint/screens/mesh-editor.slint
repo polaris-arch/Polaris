@@ -5,12 +5,14 @@ import { Popovers } from "../design-system/popovers.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 import { MeshEvidence, MeshEvidenceModel } from "mesh-evidence.slint";
+import { RoutingDiscardConfirmation } from "routing-editor.slint";
 
 export enum MeshAction {
     open, close, add-wire-guard, add-tailscale, edit, edit-subscription, leave-form, change, paste-config, save, remove, confirm-remove, cancel-remove,
     login, login-saved-key, cancel-login, open-auth-url, copy-auth-url, logout, stop-and-logout, open-tunnel,
+    discard-ts-account,
     open-warp, apply-warp-license, warp-reregister, discard-warp, keep-warp,
-    refresh-route-evidence, refresh-ts-peers, open-ts-exit, open-ts-warning, select-ts-exit, mark-ts-credential-clear,
+    refresh-route-evidence, refresh-ts-peers, open-ts-exit, open-ts-account, open-ts-warning, select-ts-exit, mark-ts-credential-clear,
 }
 
 export enum MeshFieldKind { text, secret, textarea, secret-textarea, toggle, choice, action, note }
@@ -76,6 +78,11 @@ export struct MeshModel {
     fields: [MeshField],
     ts-exits: TsExitModel,
     quick-ts-exit: bool,
+    account-entry: bool,
+    account-discard: bool,
+    account-discard-title: string,
+    account-discard-message: string,
+    account-discard-label: string,
     ts-credential-title: string,
     ts-credential-status: string,
     ts-credential-clear: string,
@@ -130,6 +137,7 @@ export struct MeshModel {
     remove: string,
     login: string,
     login-confirmation: string,
+    key-login-confirmation: string,
     login-saved-key: string,
     cancel-login: string,
     open-auth-url: string,
@@ -338,15 +346,25 @@ export component MeshFields inherits VerticalLayout {
             placeholder-text: field.placeholder;
             edited(value) => { root.requested(field.key, value); }
         }
-        if !entry.ts-exit && field.kind == MeshFieldKind.secret: LineEdit {
-            font-size: 13px * root.text-scale;
-            text: field.value;
-            enabled: !root.busy;
-            accessible-label: field.label;
-            read-only: field.read-only;
-            placeholder-text: field.placeholder;
-            input-type: field.revealed ? InputType.text : InputType.password;
-            edited(value) => { root.requested(field.key, value); }
+        if !entry.ts-exit && field.kind == MeshFieldKind.secret: Rectangle {
+            height: max(Popovers.mobile ? 40px : 37px, 25px * root.text-scale);
+            border-radius: SharedDesign.r-sm;
+            border-width: 1px;
+            border-color: secret.has-focus ? root.ink.flow : root.ink.control-edge;
+            background: root.ink.material-field;
+            secret := LineEdit {
+                x: 1px; y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                font-size: 13px * root.text-scale;
+                text: field.value;
+                enabled: !root.busy;
+                accessible-label: field.label;
+                read-only: field.read-only;
+                placeholder-text: field.placeholder;
+                input-type: field.revealed ? InputType.text : InputType.password;
+                edited(value) => { root.requested(field.key, value); }
+            }
         }
         if field.toggle-label != "": Action {
             ink: root.ink; label: field.toggle-label; enabled: !root.busy;
@@ -390,6 +408,67 @@ export component MeshFields inherits VerticalLayout {
     }
 }
 
+component MeshLoginControls inherits VerticalLayout {
+    in property <Palette> ink;
+    in property <MeshModel> model;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    in-out property <int> confirmation;
+    callback requested(MeshAction);
+
+    spacing: SharedDesign.sp-2;
+    if root.model.can-login: Action {
+        repeat-activation: false;
+        ink: root.ink; label: root.confirmation == 1 ? root.model.confirm : root.model.login;
+        elide: true; text-scale: root.text-scale;
+        activated => {
+            if root.model.login-confirmation == "" || root.confirmation == 1 {
+                root.confirmation = 0;
+                root.requested(MeshAction.login);
+            } else {
+                root.confirmation = 1;
+            }
+        }
+    }
+    if root.model.can-login-saved-key: Action {
+        repeat-activation: false;
+        ink: root.ink; label: root.confirmation == 2 ? root.model.confirm : root.model.login-saved-key;
+        elide: true; text-scale: root.text-scale;
+        activated => {
+            if root.model.key-login-confirmation == "" || root.confirmation == 2 {
+                root.confirmation = 0;
+                root.requested(MeshAction.login-saved-key);
+            } else {
+                root.confirmation = 2;
+            }
+        }
+    }
+    if root.confirmation != 0: MeshText {
+        text: root.confirmation == 2 ? root.model.key-login-confirmation : root.model.login-confirmation;
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+    }
+    if root.model.can-open-auth-url: HorizontalLayout {
+        spacing: SharedDesign.sp-2;
+        Action {
+            ink: root.ink; label: root.model.open-auth-url; elide: true; text-scale: root.text-scale;
+            activated => { root.requested(MeshAction.open-auth-url); }
+        }
+        Action {
+            ink: root.ink; label: root.model.copy-auth-url; elide: true; text-scale: root.text-scale;
+            activated => { root.requested(MeshAction.copy-auth-url); }
+        }
+    }
+    if root.model.can-cancel-login: Action {
+        ink: root.ink; label: root.model.cancel-login; elide: true; text-scale: root.text-scale;
+        activated => { root.requested(MeshAction.cancel-login); }
+    }
+    if root.model.can-stop-and-logout: Action {
+        repeat-activation: false;
+        ink: root.ink; label: root.model.stop-and-logout; elide: true; text-scale: root.text-scale;
+        activated => { root.requested(MeshAction.stop-and-logout); }
+    }
+}
+
 export component MeshEditor inherits SurfaceCard {
     in property <MeshModel> model;
     in property <MeshEvidenceModel> route-evidence;
@@ -403,6 +482,15 @@ export component MeshEditor inherits SurfaceCard {
     private property <int> confirm-login;
     private property <bool> confirm-credential-clear;
     private property <bool> paste-open;
+    private property <bool> has-login-controls: root.model.can-login || root.model.can-login-saved-key ||
+        root.confirm-login != 0 || root.model.can-open-auth-url || root.model.can-cancel-login ||
+        root.model.can-stop-and-logout;
+    changed confirm-login => {
+        if root.confirm-login != 0 {
+            root.confirm-logout = false;
+            root.confirm-removal = false;
+        }
+    }
     changed draft => {
         root.confirm-removal = false;
         root.confirm-reregister = false;
@@ -412,10 +500,12 @@ export component MeshEditor inherits SurfaceCard {
         root.paste-open = false;
     }
     accessible-role: groupbox;
-    accessible-label: root.model.heading;
+    accessible-label: root.model.account-discard ? root.model.account-discard-title :
+        root.model.account-entry ? root.model.edit-heading : root.model.heading;
     clip: true;
 
     Flickable {
+        visible: !root.model.account-discard;
         content-width: self.width;
         content-height: max(self.height, content.preferred-height);
         interactive: self.height < self.content-height;
@@ -486,7 +576,12 @@ export component MeshEditor inherits SurfaceCard {
             if root.model.form-open: VerticalLayout {
                 spacing: SharedDesign.sp-2;
 
-                if root.model.ts-exits.status-heading != "": TsReportedStatus {
+                if root.model.account-entry && root.has-login-controls: MeshLoginControls {
+                    model: root.model; confirmation <=> root.confirm-login;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    requested(action) => { root.requested(action, root.draft.id, root.draft); }
+                }
+                if !root.model.account-entry && root.model.ts-exits.status-heading != "": TsReportedStatus {
                     data: root.model.ts-exits;
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 }
@@ -552,7 +647,7 @@ export component MeshEditor inherits SurfaceCard {
                         text: root.model.ts-credential-title + " · " + root.model.ts-credential-status;
                         ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                     }
-                    if root.model.can-clear-ts-credential: Action {
+                    if !root.model.account-entry && root.model.can-clear-ts-credential: Action {
                         ink: root.ink; text-scale: root.text-scale; elide: true;
                         label: root.confirm-credential-clear
                             ? root.model.ts-credential-clear-again : root.model.ts-credential-clear;
@@ -605,58 +700,13 @@ export component MeshEditor inherits SurfaceCard {
                     }
                 }
 
-                if root.model.can-login: Action {
-                    ink: root.ink; label: root.confirm-login == 1 ? root.model.confirm : root.model.login;
-                    elide: true; text-scale: root.text-scale;
-                    activated => {
-                        if root.model.login-confirmation == "" || root.confirm-login == 1 {
-                            root.confirm-login = 0;
-                            root.requested(MeshAction.login, root.draft.id, root.draft);
-                        } else {
-                            root.confirm-login = 1;
-                            root.confirm-logout = false;
-                            root.confirm-removal = false;
-                        }
-                    }
-                }
-                if root.model.can-login-saved-key: Action {
-                    ink: root.ink; label: root.confirm-login == 2 ? root.model.confirm : root.model.login-saved-key;
-                    elide: true; text-scale: root.text-scale;
-                    activated => {
-                        if root.model.login-confirmation == "" || root.confirm-login == 2 {
-                            root.confirm-login = 0;
-                            root.requested(MeshAction.login-saved-key, root.draft.id, root.draft);
-                        } else {
-                            root.confirm-login = 2;
-                            root.confirm-logout = false;
-                            root.confirm-removal = false;
-                        }
-                    }
-                }
-                if root.confirm-login != 0: MeshText {
-                    text: root.model.login-confirmation;
+                if !root.model.account-entry && root.has-login-controls: MeshLoginControls {
+                    model: root.model; confirmation <=> root.confirm-login;
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                }
-                if root.model.can-open-auth-url: HorizontalLayout {
-                    spacing: SharedDesign.sp-2;
-                    Action {
-                        ink: root.ink; label: root.model.open-auth-url; elide: true; text-scale: root.text-scale;
-                        activated => { root.requested(MeshAction.open-auth-url, root.draft.id, root.draft); }
-                    }
-                    Action {
-                        ink: root.ink; label: root.model.copy-auth-url; elide: true; text-scale: root.text-scale;
-                        activated => { root.requested(MeshAction.copy-auth-url, root.draft.id, root.draft); }
-                    }
-                }
-                if root.model.can-cancel-login: Action {
-                    ink: root.ink; label: root.model.cancel-login; elide: true; text-scale: root.text-scale;
-                    activated => { root.requested(MeshAction.cancel-login, root.draft.id, root.draft); }
-                }
-                if root.model.can-stop-and-logout: Action {
-                    ink: root.ink; label: root.model.stop-and-logout; elide: true; text-scale: root.text-scale;
-                    activated => { root.requested(MeshAction.stop-and-logout, root.draft.id, root.draft); }
+                    requested(action) => { root.requested(action, root.draft.id, root.draft); }
                 }
                 if root.model.can-logout: Action {
+                    repeat-activation: false;
                     ink: root.ink; label: root.confirm-logout ? root.model.confirm : root.model.logout;
                     elide: true; text-scale: root.text-scale;
                     activated => {
@@ -704,7 +754,7 @@ export component MeshEditor inherits SurfaceCard {
                         activated => { root.requested(MeshAction.confirm-remove, root.draft.id, root.draft); }
                     }
                 }
-                if !root.model.warp-discard && !root.model.removal-open: Action {
+                if !root.model.account-entry && !root.model.warp-discard && !root.model.removal-open: Action {
                     ink: root.ink; label: root.model.save; primary: true; enabled: !root.model.busy;
                     filled: true;
                     text-scale: root.text-scale; elide: true;
@@ -719,7 +769,7 @@ export component MeshEditor inherits SurfaceCard {
                 text: root.model.feedback;
                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             }
-            if !root.model.quick-ts-exit &&
+            if !root.model.account-entry && !root.model.quick-ts-exit &&
                 (!root.model.form-open || (root.draft.id != "" && !root.model.warp-form)): MeshEvidence {
                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 model: root.route-evidence;
@@ -731,10 +781,20 @@ export component MeshEditor inherits SurfaceCard {
                 enabled: !root.model.warp-discard && (!root.model.warp-form || !root.model.busy);
                 text-scale: root.text-scale; elide: true;
                 activated => {
-                    root.requested(root.model.form-open && !root.model.quick-ts-exit ?
+                    root.requested(root.model.form-open && !root.model.quick-ts-exit && !root.model.account-entry ?
                         MeshAction.leave-form : MeshAction.close, root.draft.id, root.draft);
                 }
             }
         }
+    }
+    if root.model.account-discard: RoutingDiscardConfirmation {
+        width: root.width; height: root.height;
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        discard-title: root.model.account-discard-title;
+        discard-message: root.model.account-discard-message;
+        discard-label: root.model.account-discard-label;
+        cancel-label: root.model.discard;
+        close => { root.requested(MeshAction.close, root.draft.id, root.draft); }
+        discard => { root.requested(MeshAction.discard-ts-account, root.draft.id, root.draft); }
     }
 }
