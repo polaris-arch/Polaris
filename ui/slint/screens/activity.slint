@@ -36,7 +36,7 @@ export struct ActivityRankings {
 export enum ActivityOperation {
     clear-history, clear-logs, copy-logs, close-filtered, close-all,
     toggle-log-follow, toggle-log-redaction, pause-log-follow, export-logs, export-diagnostic, filter-rule, clear-rule-filter,
-    open-log-directory, toggle-diagnostic, archive-legacy-log, delete-legacy-log, retry-logs,
+    open-log-directory, toggle-diagnostic, archive-legacy-log, delete-legacy-log, retry-logs, cancel-log-clear,
 }
 export struct ActivityLogCapture {
     enabled: bool,
@@ -974,6 +974,7 @@ export component ActivityFooter inherits Rectangle {
                 if root.data.can-clear || (root.mobile-menu && !root.active-menu): ActivityOperationButton {
                     menu-width: root.logs ? root.half : root.menu-width;
                     destructive: true;
+                    accessible-id: root.logs ? "polaris.logs.clear" : "";
                     property <ActivityOperation> clear: root.logs ? ActivityOperation.clear-logs : ActivityOperation.clear-history;
                     text-scale: root.mobile-menu ? root.text-scale : 1;
                     enabled: root.enabled && root.data.can-clear;
@@ -1310,6 +1311,7 @@ export component ActivityLogDock inherits Rectangle {
             home-card-style: desktop;
             border-radius: SharedDesign.r;
             accessible-role: groupbox;
+            accessible-id: "polaris.logs.tools";
             accessible-label: root.open-label;
             FocusScope {
                 focus-on-tab-navigation: false;

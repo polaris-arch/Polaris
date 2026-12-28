@@ -1,6 +1,12 @@
 //! Tests of the actual Slint component. Synthetic clicks through the Slint
 //! testing backend, not OS input, desktop window or Core acceptance.
 #[cfg(test)]
+use checks::{ActivityOperation, ApplicationPage, Dashboard};
+#[cfg(test)]
+#[path = "../../desktop-surface/src/window/tools.rs"]
+mod tools;
+
+#[cfg(test)]
 mod checks {
     use i_slint_backend_testing::{ElementHandle, ElementQuery};
     use slint::{
@@ -57,6 +63,40 @@ mod checks {
             delta_x: -(app.window().size().width as f32),
             delta_y: 0.,
         });
+    }
+
+    // The testing backend bypasses Winit. Deliver the same pre-dispatch
+    // observation and one ordinary press/release, without a focus shortcut.
+    fn tool_press(app: &Dashboard, field: &str) {
+        use i_slint_core::window::{PopupWindowLocation, WindowInner};
+        let window = app.window();
+        let inner = WindowInner::from_pub(window);
+        let field = labeled(app, field);
+        let pos = field.absolute_position();
+        let size = field.size();
+
+        let PopupWindowLocation::ChildWindow(origin) = inner.active_popups()[0].location else {
+            panic!("expected an embedded tool panel")
+        };
+        let position = LogicalPosition::new(
+            origin.x + pos.x + size.width / 2.,
+            origin.y + pos.y + size.height / 2.,
+        );
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        super::tools::prepare_tool_press(app, position, true);
+        let button = PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    }
+
+    fn search_from_tool_menu(app: &Dashboard, field: &str) {
+        let window = app.window();
+        let inner = i_slint_core::window::WindowInner::from_pub(window);
+        assert_eq!(inner.active_popups().len(), 2);
+        tool_press(app, field);
+        assert_eq!(inner.active_popups().len(), 1);
+        window.dispatch_event(WindowEvent::KeyPressed { text: "k".into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: "k".into() });
     }
 
     fn node_tools(app: &Dashboard) -> ElementHandle {
@@ -212,6 +252,12 @@ mod checks {
         assert_eq!(labeled(&app, "Cards").accessible_checked(), Some(true));
         app.set_node_preferred_list(true);
         assert_eq!(labeled(&app, "List").accessible_checked(), Some(true));
+
+        let weak = app.as_weak();
+        app.on_node_search_edited(move |query| weak.unwrap().set_node_search(query));
+        labeled(&app, "Protocol").mock_single_click(PointerEventButton::Left);
+        search_from_tool_menu(&app, "Search");
+        assert_eq!(app.get_node_search(), "k");
 
         let picked = Rc::new(Cell::new(None));
         let sent = picked.clone();
@@ -7695,6 +7741,7 @@ mod checks {
         });
         app.set_activity_paging(ActivityPaging {
             log_controls_available: true,
+            can_clear: true,
             log_paused: true,
             log_redacted: true,
             log_redact_label: "Redact".into(),
@@ -7702,7 +7749,9 @@ mod checks {
         });
         let request = Rc::new(Cell::new(None));
         let sent = request.clone();
-        app.on_activity_operation_requested(move |op| sent.set(Some(op)));
+        app.on_activity_operation_requested(move |op| {
+            assert!(sent.replace(Some(op)).is_none(), "one action per press");
+        });
         let log_actions = ElementQuery::from_root(&app)
             .match_predicate(|e| e.accessible_id().as_deref() == Some("polaris.logs.actions"))
             .find_first()
@@ -7714,6 +7763,27 @@ mod checks {
         assert_eq!(log_actions.accessible_expanded(), Some(false));
         log_actions.invoke_accessible_default_action();
         assert_eq!(log_actions.accessible_expanded(), Some(true));
+        let mut armed = app.get_activity_paging();
+        armed.confirmation = true;
+        armed.confirm_operation = ActivityOperation::ClearLogs;
+        app.set_activity_paging(armed);
+        let weak = app.as_weak();
+        app.on_activity_log_search_edited(move |query| {
+            weak.unwrap().set_activity_log_search(query)
+        });
+        tool_press(&app, "Confirm");
+        assert_eq!(request.take(), Some(ActivityOperation::ClearLogs));
+        tool_press(&app, "Search logs…");
+        assert_eq!(request.take(), Some(ActivityOperation::CancelLogClear));
+        // The test host does not publish a new snapshot on its own.
+        let mut normal = app.get_activity_paging();
+        normal.confirmation = false;
+        app.set_activity_paging(normal);
+        tool_press(&app, "Log Source");
+        search_from_tool_menu(&app, "Search logs…");
+        assert_eq!(app.get_activity_log_search(), "k");
+        assert_eq!(request.take(), None);
+
         let redact = labeled(&app, "Redact");
         assert_eq!(redact.accessible_checked(), Some(true));
         redact.mock_single_click(PointerEventButton::Left);

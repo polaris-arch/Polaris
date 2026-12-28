@@ -1,6 +1,9 @@
 //! Main-window rendering, recall, and scoped status attachment. The host
 //! owns the Runtime, IPC transport, event loop, and all process effects.
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod tools;
+
 use crate::{binding, Dashboard};
 use polaris_application_ui::{HomeApplicationState, HomeViewCursor};
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};

@@ -46,7 +46,7 @@ const ACTIVITY_INTERVAL: Duration = Duration::from_secs(1);
 const PAGE_SIZE: usize = 20;
 #[cfg(desktop)]
 const LOG_PAGE_MAX: usize = 500;
-const CONFIRM_WINDOW: Duration = Duration::from_secs(5);
+const CONFIRM_WINDOW: Duration = Duration::from_millis(2600);
 
 pub(crate) struct ActivityCopy<'a> {
     pub(crate) close: &'a str,
@@ -614,6 +614,7 @@ impl ActivityView {
                 ui.set_home_rule_plan(PageData::default());
             }
             ActivityIntent::LogSearch(search) => self.set_log_search(&search),
+            ActivityIntent::Operation(ActivityOperation::CancelLogClear) => self.cancel_log_clear(),
             ActivityIntent::LogFilter(level, source)
                 if (0..=4).contains(&level) && (0..=2).contains(&source) =>
             {
@@ -1080,12 +1081,16 @@ impl ActivityView {
         }
     }
 
-    pub(super) fn set_log_search(&mut self, search: &str) {
-        let query = search.trim().to_lowercase();
+    fn cancel_log_clear(&mut self) {
         if matches!(self.confirmation, Some((ActivityOperation::ClearLogs, _))) {
             self.confirmation = None;
             self.next_read = None;
         }
+    }
+
+    pub(super) fn set_log_search(&mut self, search: &str) {
+        self.cancel_log_clear();
+        let query = search.trim().to_lowercase();
         if self.log_query != query {
             self.log_query = query;
             self.log_display.criteria_changed();
@@ -2724,6 +2729,15 @@ fn ready(empty: &str, rows: impl IntoIterator<Item = PageRow>) -> PageData {
 #[cfg(test)]
 mod page_tests {
     use super::*;
+
+    #[test]
+    fn opening_a_log_filter_requires_a_fresh_clear_confirmation() {
+        let mut view = ActivityView::default();
+        assert!(!view.confirms(ActivityOperation::ClearLogs));
+        view.cancel_log_clear();
+        assert!(!view.confirms(ActivityOperation::ClearLogs));
+        assert!(view.confirms(ActivityOperation::ClearLogs));
+    }
 
     #[test]
     fn dismissing_log_search_releases_the_filter_and_clear_confirmation() {

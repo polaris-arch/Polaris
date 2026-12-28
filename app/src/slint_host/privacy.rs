@@ -12,9 +12,15 @@ use crate::{
     runtime::{subscription_scheduler::now_ms, AppRuntime},
     slint_extras::{dashboard::DashboardHost, DesktopExtras},
 };
-use polaris_slint_desktop_surface::Dashboard;
+use polaris_slint_desktop_surface::{window::tools::prepare_tool_press, Dashboard};
 use slint::{
-    winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor},
+    winit_030::{
+        winit::{
+            dpi::PhysicalPosition,
+            event::{ElementState, MouseButton, TouchPhase, WindowEvent},
+        },
+        EventResult, WinitWindowAccessor,
+    },
     ComponentHandle,
 };
 use std::rc::Rc;
@@ -212,11 +218,41 @@ pub(super) fn bind(
         product.clone(),
         super::desktop::frame::QuitShortcut::default(),
     );
-    ui.window().on_winit_window_event(move |_, event| {
+    let mut cursor = None;
+    ui.window().on_winit_window_event(move |window, event| {
         let Some(ui) = activity.upgrade() else {
             return EventResult::Propagate;
         };
         geometry.on_event(&ui, event);
+        // Winit mouse presses carry no position. Match Slint's logical coordinates.
+        let logical = |p: PhysicalPosition<f64>| {
+            let p = p.to_logical::<f32>(window.scale_factor().into());
+            slint::LogicalPosition::new(p.x, p.y)
+        };
+        let press = match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                cursor = Some(logical(*position));
+                None
+            }
+            WindowEvent::Focused(false)
+            | WindowEvent::CursorLeft { .. }
+            | WindowEvent::ScaleFactorChanged { .. } => {
+                cursor = None;
+                None
+            }
+            WindowEvent::MouseInput {
+                button,
+                state: ElementState::Pressed,
+                ..
+            } => cursor.map(|at| (at, *button == MouseButton::Left)),
+            WindowEvent::Touch(touch) if touch.phase == TouchPhase::Started => {
+                Some((logical(touch.location), true))
+            }
+            _ => None,
+        };
+        if let Some((at, primary)) = press {
+            prepare_tool_press(&ui, at, primary);
+        }
         #[cfg(target_os = "macos")]
         match event {
             WindowEvent::Focused(false) => window_was_away = true,
