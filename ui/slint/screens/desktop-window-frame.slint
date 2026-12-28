@@ -54,7 +54,7 @@ export component DesktopWindowFrame inherits Rectangle {
     in property <Palette> ink;
     in property <bool> maximized;
     callback requested(DesktopWindowAction, length, length);
-    height: 33px;
+    height: SharedDesign.desktop-frame-height;
 
     TouchArea {
         x: 6px;

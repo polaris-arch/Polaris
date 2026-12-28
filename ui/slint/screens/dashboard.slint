@@ -2312,7 +2312,7 @@ export component Dashboard inherits Window {
         padding-left: root.page-left + root.left-gutter + (root.rail-on-right ? 0px : root.rail-space);
         padding-right: root.width - root.page-right + root.right-gutter + (root.rail-on-right ? root.rail-space : 0px);
         padding-top: (root.viewport.mobile ? SharedDesign.sp-3 : root.mac-sidebar ? 40px :
-            root.desktop-window-frame-enabled ? 35px : SharedDesign.sp-4) + root.viewport.inset-top;
+            root.desktop-window-frame-enabled ? SharedDesign.desktop-frame-height : SharedDesign.sp-4) + root.viewport.inset-top;
         padding-bottom: (root.viewport.mobile ? SharedDesign.sp-3 : root.rail-margin) + (root.pending-height > 0px ?
             root.height - root.pending-top : root.viewport.inset-bottom);
         spacing: SharedDesign.sp-3;
