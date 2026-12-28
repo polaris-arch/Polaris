@@ -1,4 +1,4 @@
-import { CheckBox, ComboBox, FormField } from "../design-system/controls.slint";
+import { CheckBox, ComboBox, FormField, OptionPanel, OptionValue } from "../design-system/controls.slint";
 import { ListView, ScrollView, TextEdit } from "std-widgets.slint";
 import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, PageBadge, PageRow, PageTab, PageTabs, RoutingAppBadge, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
 import { DesktopSettingHelp } from "desktop-settings.slint";
@@ -65,6 +65,7 @@ export struct ApplicationCatalog {
 
 component ApplicationPolicyPicker inherits Action {
     in property <bool> desktop-card;
+    in property <string> app-name;
     in property <[ApplicationPolicyGroup]> groups;
     in property <string> selected-id;
     in property <string> selected-group;
@@ -132,9 +133,9 @@ component ApplicationPolicyPicker inherits Action {
     policies := PopupWindow {
         close-policy: close-on-click-outside;
         property <length> desired-height: min(240px * root.text-scale, menu.preferred-height) + 2px;
-        property <ChromeBox> placement: Popovers.place({
+        property <ChromeBox> placement: Popovers.mobile-sheet({
             x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
-        }, min(268px, 240px * root.text-scale), self.desired-height, root.rtl);
+        });
         width: Popovers.mobile ? self.placement.w : min(root.available-width, 240px * root.text-scale);
         height: Popovers.mobile ? self.placement.h : self.desired-height;
         x: Popovers.mobile ? self.placement.x : root.rtl ? root.width - self.width : 0px;
@@ -156,10 +157,14 @@ component ApplicationPolicyPicker inherits Action {
                 return reject;
             }
         }
-        SurfaceCard {
-            ink: root.ink;
+        if !Popovers.mobile: SurfaceCard { ink: root.ink; }
+        OptionPanel {
+            ink: root.ink; rtl: root.rtl;
+            title: root.app-name;
+            options-height: menu.preferred-height;
+            desktop-inset: 1px;
+            dismiss => { root.dismiss(); }
             policy-scroll := ScrollView {
-                x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
                 horizontal-scrollbar-policy: always-off;
                 content-height: menu.preferred-height;
                 function reveal(item-y: length, item-height: length) {
@@ -177,7 +182,9 @@ component ApplicationPolicyPicker inherits Action {
                             disclosure: true; disclosure-rtl: root.rtl;
                             disclosure-expanded: policy-group.expanded;
                             accessible-expanded: policy-group.expanded;
-                            height: 40px * root.text-scale;
+                            height: max(Popovers.mobile ? 44px : 0px, 40px * root.text-scale);
+                            label-size: Popovers.mobile ? 12px : 15px;
+                            label-color: Popovers.mobile ? root.ink.fg-faint : root.ink.fg;
                             ink: root.ink; elide: true; text-scale: root.text-scale;
                             changed has-keyboard-focus => {
                                 if Popovers.mobile && self.has-keyboard-focus { policy-scroll.reveal(self.absolute-position.y, self.height); }
@@ -196,6 +203,21 @@ component ApplicationPolicyPicker inherits Action {
                                 accessible-checked: self.primary;
                                 height: 40px * root.text-scale;
                                 ink: root.ink; elide: true; text-scale: root.text-scale;
+                                states [
+                                    mobile when Popovers.mobile: {
+                                        custom-caption: true;
+                                        height: max(44px, value.text-height + 12px);
+                                        border-width: self.has-keyboard-focus ? 1px : 0px;
+                                        background: self.primary ? root.ink.flow-weak :
+                                            self.pointer-down ? root.ink.surface-2 : transparent;
+                                    }
+                                ]
+                                value := OptionValue {
+                                    visible: Popovers.mobile;
+                                    ink: root.ink; rtl: root.rtl;
+                                    text: parent.label;
+                                    selected: parent.primary;
+                                }
                                 changed has-keyboard-focus => {
                                     if Popovers.mobile && self.has-keyboard-focus { policy-scroll.reveal(self.absolute-position.y, self.height); }
                                 }
@@ -530,6 +552,7 @@ component ApplicationEntry inherits Rectangle {
                 overflow: elide; accessible-role: text; accessible-label: self.text;
             }
             if root.can-edit && root.item.badge.policy-editable: ApplicationPolicyPicker {
+                app-name: root.item.row.title;
                 desktop-card: !root.mobile;
                 x: root.rtl ? 0px : parent.width - self.width;
                 width: parent.policy-width;

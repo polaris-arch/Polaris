@@ -3733,6 +3733,19 @@ mod checks {
         viewport.inset_start = 60.;
         app.set_viewport(viewport);
         assert!(labeled(&app, "Add node").absolute_position().x >= 60.);
+
+        // Duo reuses its hosted card. Cancel goes back to the shortcuts.
+        let sheet_height = app.get_node_sheet_height();
+        labeled(&app, "Protocol").invoke_accessible_default_action();
+        labeled(&app, "Close").invoke_accessible_default_action();
+        assert!(app.get_node_tools_sheet());
+        assert_eq!(app.get_node_sheet_height(), sheet_height);
+        assert_eq!(chosen.take(), None);
+        labeled(&app, "Sort By").invoke_accessible_default_action();
+        press(Key::DownArrow);
+        press(Key::Return);
+        assert_eq!(chosen.take().as_deref(), Some("lat"));
+        assert!(!app.get_node_tools_sheet());
     }
 
     #[test]
@@ -5304,6 +5317,27 @@ mod checks {
             .invoke_accessible_default_action();
         assert!(saved.get());
         assert_eq!(trigger.accessible_expanded(), Some(false));
+
+        saved.set(false);
+        app.set_language(1);
+        app.window().set_size(PhysicalSize::new(900, 740));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        // Flush the viewport change before opening the popup through accessibility.
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let trigger = labeled(&app, "Policy My app · Shared name");
+        trigger.invoke_accessible_default_action();
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let choice = labeled(&app, "Default proxy");
+        // 640 dp sheet, with the same 16 dp content insets as flat choices.
+        assert_eq!(choice.size().width, 608.);
+        assert_eq!(choice.absolute_position().x, 146.);
+        labeled(&app, "Close").invoke_accessible_default_action();
+        assert_eq!(trigger.accessible_expanded(), Some(false));
+        assert!(!saved.get());
     }
 
     #[test]

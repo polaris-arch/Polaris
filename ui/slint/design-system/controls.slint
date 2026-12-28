@@ -324,9 +324,74 @@ component ComboOptionContent inherits Rectangle {
     }
 }
 
+export component OptionValue inherits ComboOptionContent {
+    if root.selected: Path {
+        x: root.rtl ? 7px : parent.width - 20px;
+        width: 13px; height: 13px;
+        viewbox-width: 12; viewbox-height: 12;
+        commands: "M 1 6 L 4.5 9.5 L 11 2.5";
+        stroke: root.ink.flow; stroke-width: 1.8px;
+    }
+}
+
+// A flat list and a grouped policy picker share the same mobile sheet.
+// The desktop trigger still owns the popup placement and surface.
+export component OptionPanel inherits Rectangle {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> native-sheet;
+    in property <string> title;
+    in property <length> options-height;
+    in property <length> desktop-inset: 6px;
+    callback dismiss();
+
+    if Popovers.mobile && !root.native-sheet: Rectangle {
+        background: root.ink.sheet-scrim;
+        backdrop-blur: Popovers.backdrop ? 6px : 0px;
+        TouchArea { clicked => { root.dismiss(); } }
+    }
+    sheet := Rectangle {
+        // In a UIKit card the options replace the shortcuts without a second backdrop.
+        private property <bool> standalone: Popovers.mobile && !root.native-sheet;
+        private property <length> top: Popovers.mobile ? heading.height + 8px : root.desktop-inset;
+        private property <length> bottom: Popovers.mobile ? 12px + Popovers.sheet-edge.safe-inset : root.desktop-inset;
+        width: self.standalone ? Popovers.mobile-options-width : root.width;
+        height: self.standalone ? min(Popovers.pane.h * 0.82 + Popovers.sheet-edge.safe-inset,
+            self.top + root.options-height + self.bottom) : root.height;
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+        background: Popovers.mobile ? root.ink.surface : transparent;
+        border-top-left-radius: self.standalone ? 16px : 0px;
+        border-top-right-radius: self.border-top-left-radius;
+        drop-shadow-color: self.standalone ? #02040840 : transparent;
+        drop-shadow-offset-y: 3px; drop-shadow-blur: 10px;
+        TouchArea {}
+        heading := EditorDialogHeader {
+            y: 0px;
+            visible: Popovers.mobile;
+            ink: root.ink;
+            mobile: true;
+            rtl: root.rtl;
+            style: root.native-sheet ? EditorDialogHeaderStyle.native-menu : EditorDialogHeaderStyle.options;
+            text-scale: Popovers.scale;
+            title: root.title != "" ? root.title : SharedDesign.labels[Popovers.language].choose-option;
+            close-label: SharedDesign.labels[Popovers.language].close;
+            close-requested => { root.dismiss(); }
+        }
+        Rectangle {
+            x: Popovers.mobile ? 16px : root.desktop-inset;
+            y: sheet.top;
+            width: max(0px, parent.width - 2 * self.x);
+            height: max(0px, parent.height - self.y - sheet.bottom);
+            @children
+        }
+    }
+}
+
 // One value and one selection callback. On mobile, put the option card in
 // the active pane instead of asking a desktop popup to fit below the field.
 export component ComboBox inherits Rectangle {
+    in property <bool> native-sheet;
     in property <bool> custom-caption;
     in property <Palette> ink: SharedDesign.light;
     in property <bool> rtl;
@@ -482,40 +547,18 @@ export component ComboBox inherits Rectangle {
         close-policy: close-on-click-outside;
         x: root.bounds.x; y: root.bounds.y;
         width: root.bounds.w; height: root.bounds.h;
-        if Popovers.mobile: Rectangle {
-            background: root.ink.sheet-scrim;
-            backdrop-blur: Popovers.backdrop ? 6px : 0px;
-            TouchArea { clicked => { root.dismiss(); } }
-        }
-        sheet := Rectangle {
-            private property <length> heading-height: heading.height;
-            private property <length> bottom-inset: Popovers.mobile ? 12px + Popovers.sheet-edge.safe-inset : 6px;
-            width: Popovers.mobile ? Popovers.mobile-options-width : root.bounds.w;
-            height: Popovers.mobile ? min(Popovers.pane.h * 0.82 + Popovers.sheet-edge.safe-inset,
-                self.heading-height + 8px + min(root.options-height - 12px, Popovers.mobile-option-rows * root.row-size)
-                + self.bottom-inset) : root.bounds.h;
-            x: (root.bounds.w - self.width) / 2;
-            y: root.bounds.h - self.height;
-            background: Popovers.mobile ? root.ink.surface : root.ink.panel;
-            border-color: root.ink.panel-edge; border-width: Popovers.mobile ? 0px : 1px;
-            border-top-left-radius: Popovers.mobile ? 16px : SharedDesign.r-md;
-            border-top-right-radius: self.border-top-left-radius;
-            border-bottom-left-radius: Popovers.mobile ? 0px : SharedDesign.r-md;
-            border-bottom-right-radius: self.border-bottom-left-radius;
+        if !Popovers.mobile: Rectangle {
+            background: root.ink.panel;
+            border-color: root.ink.panel-edge; border-width: 1px;
+            border-radius: SharedDesign.r-md;
             drop-shadow-color: #02040840; drop-shadow-offset-y: 3px; drop-shadow-blur: 10px;
-            TouchArea {}
-            heading := EditorDialogHeader {
-                y: 0px;
-                visible: Popovers.mobile;
-                ink: root.ink;
-                mobile: true;
-                rtl: root.rtl;
-                style: EditorDialogHeaderStyle.options;
-                text-scale: Popovers.scale;
-                title: root.accessible-label != "" ? root.accessible-label : SharedDesign.labels[Popovers.language].choose-option;
-                close-label: SharedDesign.labels[Popovers.language].close;
-                close-requested => { root.dismiss(); }
-            }
+        }
+        OptionPanel {
+            ink: root.ink; rtl: root.rtl;
+            title: root.accessible-label;
+            native-sheet: root.native-sheet;
+            options-height: min(root.options-height - 12px, Popovers.mobile-option-rows * root.row-size);
+            dismiss => { root.dismiss(); }
             FocusScope {
                 init => { self.focus(); }
                 key-pressed(e) => {
@@ -529,10 +572,6 @@ export component ComboBox inherits Rectangle {
                     return reject;
                 }
                 list := ListView {
-                    x: Popovers.mobile ? 16px : 6px;
-                    y: Popovers.mobile ? sheet.heading-height + 8px : 6px;
-                    width: max(0px, parent.width - 2 * self.x);
-                    height: max(0px, parent.height - self.y - sheet.bottom-inset);
                     accessible-label: root.accessible-label;
                     init => { self.ensure-row-visible(root.highlight, instant); }
                     for option[i] in root.model: Rectangle {
@@ -546,19 +585,12 @@ export component ComboBox inherits Rectangle {
                         accessible-label: option;
                         accessible-description: option-content.default-label;
                         accessible-action-default => { root.pick(i); }
-                        option-content := ComboOptionContent {
+                        option-content := OptionValue {
                             ink: root.ink; rtl: root.rtl;
                             text: option;
                             selected: root.current-index == i;
                             default-label: root.default-text(i);
                             default-width: root.default-width;
-                        }
-                        if root.current-index == i: Path {
-                            x: root.rtl ? 7px : parent.width - 20px;
-                            width: 13px; height: 13px;
-                            viewbox-width: 12; viewbox-height: 12;
-                            commands: "M 1 6 L 4.5 9.5 L 11 2.5";
-                            stroke: root.ink.flow; stroke-width: 1.8px;
                         }
                         pointer := TouchArea {
                             mouse-cursor: MouseCursor.pointer;

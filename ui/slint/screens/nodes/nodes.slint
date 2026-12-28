@@ -1401,6 +1401,7 @@ component NodeListFilter inherits ComboBox {
 }
 
 export component NodeFilters inherits HorizontalLayout {
+    in property <bool> native-sheet;
     in property <Palette> ink;
     in property <bool> tiles;
     in property <NodeListTools> tools;
@@ -1411,6 +1412,7 @@ export component NodeFilters inherits HorizontalLayout {
     spacing: root.tiles ? 4px : SharedDesign.sp-2;
     for index in 2: NodeListFilter {
         custom-caption: root.tiles;
+        native-sheet: root.native-sheet;
         ink: root.ink; rtl: root.rtl;
         tools: root.tools;
         sort: (index == 1) != root.rtl;

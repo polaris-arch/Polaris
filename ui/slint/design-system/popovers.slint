@@ -38,6 +38,10 @@ export global Popovers {
 
     public pure function options(anchor: ChromeBox, desired-height: length, rtl: bool) -> ChromeBox {
         if !Popovers.mobile { return Popovers.place(anchor, max(anchor.w, 156px), min(desired-height, 268px), rtl); }
+        return Popovers.mobile-sheet(anchor);
+    }
+
+    public pure function mobile-sheet(anchor: ChromeBox) -> ChromeBox {
         let area = Popovers.pane;
         // Cover our own bottom bar. A split or keyboard already constrains the usable pane.
         let top = Popovers.sheet-edge.bottom > 0px ? 0px : area.y;
