@@ -600,7 +600,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         metal.onFailure = { [weak self] in self?.surfaceFailed() }
         metal.contentAdmission = { [weak self] in
             guard let self else { return false }
-            return self.presentedViewController == nil || self.nodeSheetAcceptsInput
+            return self.pendingNodeSheet == nil && (self.presentedViewController == nil || self.nodeSheetAcceptsInput)
         }
         moveContent(to: pages.first)
     }
@@ -1478,13 +1478,16 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             return true
         }
         if pendingNodeSheet == nil {
-            guard readyFrame else { return true }
             let source = press.map { (bounds: view.bounds, x: view.convert($0, from: view.window).x) }
             pendingNodeSheet = NodeSheet(pageIndex: pageIndex, source: source)
             // Render the current layout without the menu before UIKit moves our one Metal view.
             metal.needsNodeBackdrop = pageIndex == 1 && !restoreNodeSheet
+        } else if !readyFrame && pageIndex == 1 && !restoreNodeSheet {
+            // Metal reset the frame for a new layout. Keep the request, not the old picture.
+            clearNodePagePicture()
+            metal.needsNodeBackdrop = true
         }
-        guard !metal.needsNodeBackdrop else { return true }
+        guard readyFrame && !metal.needsNodeBackdrop else { return true }
         if nodePagePicture == nil { captureNodePage(in: page, pageIndex: pageIndex) }
         guard height > 0, let sheet = pendingNodeSheet else { return true }
         pendingNodeSheet = nil

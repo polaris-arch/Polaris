@@ -858,7 +858,11 @@ final class PolarisMetalContent: UIView {
         if transaction != nil {
             updateKeyboardOcclusion()
             // Let the usual display-link tick handle readiness and UIKit callbacks.
-            mountedFrameOutcome = polaris_ios_surface_frame(attachment, epoch, false)
+            // A top-inset change can draw before the display link sees the sheet request.
+            let pageBehindEditor = tracksSheetPresses && pageContent != nil &&
+                polaris_ios_surface_selected_page(attachment) == 1 &&
+                polaris_ios_surface_node_sheet_height(attachment) != 0
+            mountedFrameOutcome = polaris_ios_surface_frame(attachment, epoch, pageBehindEditor)
         }
         guard clock == nil else { return }
         let target = Clock()
@@ -903,7 +907,7 @@ final class PolarisMetalContent: UIView {
     }
 
     private func paint() {
-        guard active, window?.windowScene?.activationState == .foregroundActive,
+        guard active, postureLayout == .current, window?.windowScene?.activationState == .foregroundActive,
               shouldDrawContent?() != false else { return }
         guard let geometry, let window, geometry.window == ObjectIdentifier(window) else {
             retire()
