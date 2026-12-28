@@ -7,6 +7,7 @@ use polaris_config_engine::user_config::{
     auto_select::{pin_from, AutoSelectPin},
     builtin_geo_rulesets::builtin_geo_rulesets,
     network_profile::{is_valid_wifi_ssid, NetworkProfile},
+    proxy_mode::ProxyModeType,
     rule::{
         CombineMode, Rule, RuleAction, RuleCondition, RuleDnsAnswerMode, RuleDnsResolver, RuleType,
     },
@@ -229,6 +230,17 @@ pub(crate) fn publish(
     let published = owner.config().published_config();
     let platform = Platform::current();
     let lang = runtime_lang(Some(owner));
+    let takeover_mode = published
+        .as_ref()
+        .and_then(|(saved, _)| application::takeover_mode(status, saved, platform));
+    ui.set_routing_manual_note(
+        if takeover_mode == Some(ProxyModeType::Manual) {
+            super::words(lang, "rules", "manualNote")
+        } else {
+            ""
+        }
+        .into(),
+    );
     let process_limited = published
         .as_ref()
         .is_some_and(|(saved, _)| application::process_scope_limited(status, saved, platform));

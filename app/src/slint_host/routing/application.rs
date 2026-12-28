@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 use polaris_config_engine::user_config::{
     app_rules_preset::{all_presets_dto, get_app_preset_dto, AppPresetDto},
+    proxy_mode::ProxyModeType,
     CustomAppPreset,
 };
 use polaris_helper_proto::Platform;
@@ -29,18 +30,24 @@ use super::{
 
 const ALL: &str = "";
 
+pub(super) fn takeover_mode(
+    status: &ProxyStatus,
+    config: &Value,
+    platform: Platform,
+) -> Option<ProxyModeType> {
+    if status.running {
+        status.applied_proxy_mode_type
+    } else {
+        Some(effective_mode(config, platform))
+    }
+}
+
 pub(super) fn process_scope_limited(
     status: &ProxyStatus,
     config: &Value,
     platform: Platform,
 ) -> bool {
-    if status.running {
-        status
-            .applied_proxy_mode_type
-            .is_some_and(|mode| !mode.is_tun())
-    } else {
-        !effective_mode(config, platform).is_tun()
-    }
+    takeover_mode(status, config, platform).is_some_and(|mode| !mode.is_tun())
 }
 
 pub(super) fn match_note(platform: Platform, process_limited: bool, lang: Lang) -> &'static str {
@@ -674,26 +681,35 @@ mod tests {
 
     #[test]
     fn process_condition_warning_uses_the_running_takeover_before_the_saved_mode() {
-        use polaris_config_engine::user_config::proxy_mode::ProxyModeType;
-
         let tun_saved = json!({"proxyModeType":"tun"});
         let system_saved = json!({"proxyModeType":"systemProxy"});
+        let manual_saved = json!({"proxyModeType":"manual"});
         let mut status = ProxyStatus {
             running: true,
             applied_proxy_mode_type: Some(ProxyModeType::SystemProxy),
             ..Default::default()
         };
         assert!(process_scope_limited(&status, &tun_saved, Platform::Linux));
+        status.applied_proxy_mode_type = Some(ProxyModeType::Manual);
+        assert_eq!(
+            takeover_mode(&status, &system_saved, Platform::Linux),
+            Some(ProxyModeType::Manual)
+        );
         status.applied_proxy_mode_type = Some(ProxyModeType::Tun);
+        assert_eq!(
+            takeover_mode(&status, &manual_saved, Platform::Linux),
+            Some(ProxyModeType::Tun)
+        );
         assert!(!process_scope_limited(
             &status,
-            &system_saved,
+            &manual_saved,
             Platform::Linux
         ));
         status.applied_proxy_mode_type = None;
+        assert_eq!(takeover_mode(&status, &manual_saved, Platform::Linux), None);
         assert!(!process_scope_limited(
             &status,
-            &system_saved,
+            &manual_saved,
             Platform::Linux
         ));
         status.running = false;
@@ -702,6 +718,16 @@ mod tests {
             &system_saved,
             Platform::Linux
         ));
+        assert_eq!(
+            takeover_mode(&status, &manual_saved, Platform::Linux),
+            Some(ProxyModeType::Manual)
+        );
+        for platform in [Platform::Android, Platform::Ios] {
+            assert_eq!(
+                takeover_mode(&status, &manual_saved, platform),
+                Some(ProxyModeType::Tun)
+            );
+        }
     }
 
     #[test]

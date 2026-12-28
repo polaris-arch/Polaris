@@ -5206,6 +5206,39 @@ mod checks {
         }
     }
 
+    #[test]
+    fn manual_takeover_note_is_only_shown_once_on_traffic_rules() {
+        let app = set_up(2, 900);
+        let note = "Only traffic through the local proxy port is matched by these rules";
+        let notes = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(note)
+                .find_all()
+                .len()
+        };
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Traffic);
+        assert_eq!(notes(), 0);
+
+        app.set_routing_manual_note(note.into());
+        for mode in ["smart", "global", "direct"] {
+            app.set_traffic_mode(TrafficModeModel {
+                available: true,
+                mode: mode.into(),
+                ..Default::default()
+            });
+            assert_eq!(notes(), 1);
+        }
+
+        for section in [RoutingSection::Dns, RoutingSection::Applications] {
+            app.set_routing_section(section);
+            assert_eq!(notes(), 0);
+        }
+        app.set_routing_section(RoutingSection::Traffic);
+        app.set_routing_manual_note("".into());
+        assert_eq!(notes(), 0);
+    }
+
     fn open_scene_editor(app: &Dashboard) {
         app.set_page(ApplicationPage::Routing);
         app.set_routing_section(RoutingSection::Networks);

@@ -1539,6 +1539,10 @@ export component Dashboard inherits Window {
         root.page == ApplicationPage.routing && root.routing-section == RoutingSection.traffic &&
         root.region-routing.available;
     private property <length> routing-region-height;
+    in property <string> routing-manual-note;
+    private property <bool> routing-manual-note-visible: root.page == ApplicationPage.routing &&
+        root.routing-section == RoutingSection.traffic && root.routing-manual-note != "";
+    private property <length> routing-manual-note-height;
     changed routing-dns-rules-visible => { workspace.content-y = 0px; }
     private property <bool> routing-dns-resources:
         root.page == ApplicationPage.routing && root.routing-section == RoutingSection.dns &&
@@ -2527,7 +2531,8 @@ export component Dashboard inherits Window {
                         + ((root.routing-dns-rules-visible || root.routing-traffic-visible) &&
                             root.active-rule-page.status == PageStatus.ready && root.active-rule-page.rows.length == 0 ?
                             max(0px, root.routing-inbox-empty-height - 126px) : 0px)
-                        + (root.routing-traffic-visible ? root.routing-region-height + SharedDesign.sp-3 : 0px);
+                        + (root.routing-traffic-visible ? root.routing-region-height + SharedDesign.sp-3 : 0px)
+                        + (root.routing-manual-note-visible ? root.routing-manual-note-height + SharedDesign.sp-3 : 0px);
                 content-width: self.width;
                 content-height: root.content-scrolls ? max(self.height, self.content-minimum + self.start-clearance + self.end-clearance) : self.height;
                 interactive: root.content-scrolls && self.height < self.content-height;
@@ -3167,6 +3172,15 @@ export component Dashboard inherits Window {
                                     ]
                                 });
                             }
+                        }
+                        if root.routing-manual-note-visible: ActionNotice {
+                            ink: root.ink;
+                            rtl: root.rtl;
+                            text-scale: max(1, root.viewport.text-scale);
+                            attention: false;
+                            message: root.routing-manual-note;
+                            init => { root.routing-manual-note-height = self.height; }
+                            changed height => { root.routing-manual-note-height = self.height; }
                         }
                         if root.viewport.mobile && root.application-actions && !root.mobile-application-menu: SurfaceCard {
                             ink: root.ink;
