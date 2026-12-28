@@ -354,6 +354,25 @@ mod checks {
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         labeled(&app, "Stop test").invoke_accessible_default_action();
         assert_eq!((clicks.get(), other.get()), (1, 2));
+
+        app.set_home_picker_open(false);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_measure_enabled(true);
+        app.set_node_list_labels(NodeListLabels {
+            speed_group_action: "Test group".into(),
+            speed_group: "Group".into(),
+            speed_all: "All".into(),
+            ..Default::default()
+        });
+        app.set_home_node_controls(HomeNodeControls::default());
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        node_tools(&app).mock_single_click(PointerEventButton::Left);
+        for label in ["Test group", "Test All"] {
+            let disabled = labeled(&app, label);
+            assert_eq!(disabled.accessible_enabled(), Some(false));
+            disabled.invoke_accessible_default_action();
+        }
+        assert_eq!((clicks.get(), other.get()), (1, 2));
     }
 
     #[test]

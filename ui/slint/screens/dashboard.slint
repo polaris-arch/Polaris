@@ -1103,6 +1103,9 @@ export component Dashboard inherits Window {
     private property <string> node-subscriptions-label: root.subscription-editor-available &&
         !root.node-identity-conflicted ? root.subscription-label : "";
     private property <string> node-batch-label: root.node-status == PageStatus.ready ? root.node-batch.open-label : "";
+    // Desktop keeps both speed commands in place even when the scope is empty.
+    private property <bool> desktop-speed-tools: !root.viewport.mobile && !root.node-identity-conflicted &&
+        root.node-status == PageStatus.ready;
     private property <string> all-nodes-test-label: root.home-node-controls.stoppable-run != "" ?
         root.home-node-controls.stop-label : root.node-identity-conflicted ||
         !root.home-node-controls.measure-all-enabled ? "" : root.copy.measure-all-nodes;
@@ -2658,7 +2661,9 @@ export component Dashboard inherits Window {
                             }
                             root.node-editor-requested(action, id, "");
                         }
-                        subscription-label: root.node-subscriptions-label;
+                        // On desktop, the first subscription is added through the Add menu.
+                        subscription-label: root.viewport.mobile || root.node-has-subscriptions ?
+                            root.node-subscriptions-label : "";
                         subscriptions-requested => {
                             root.remember-node-trigger(NodePageFocus.subscriptions, "");
                             root.subscription-action(SubscriptionAction.open, "", root.subscription-draft, -1);
@@ -2700,12 +2705,16 @@ export component Dashboard inherits Window {
                         can-locate: root.node-locate-id != "";
                         reveal-index <=> root.node-reveal-index;
                         locate-requested => { root.node-locate-requested(); }
-                        measure-group-label: root.node-identity-conflicted ? "" : root.home-node-controls.measure-group-label;
+                        measure-group-label: root.node-identity-conflicted ? "" :
+                            root.desktop-speed-tools && root.home-node-controls.measure-group-label == "" ?
+                            root.node-list-labels.speed-group-action : root.home-node-controls.measure-group-label;
                         measure-visible-label: root.viewport.mobile && !root.node-identity-conflicted ? root.node-measure-visible-label : "";
-                        measure-all-label: root.all-nodes-test-label;
+                        measure-all-label: root.desktop-speed-tools && root.all-nodes-test-label == "" ?
+                            root.copy.measure-all-nodes : root.all-nodes-test-label;
                         measure-stopping: root.home-node-controls.stoppable-run != "";
-                        group-enabled: root.node-measure-enabled;
-                        measure-all-enabled: root.all-nodes-test-enabled;
+                        group-enabled: root.node-measure-enabled &&
+                            (root.viewport.mobile || root.home-node-controls.measure-group-label != "");
+                        measure-all-enabled: root.all-nodes-test-enabled && root.all-nodes-test-label != "";
                         measure-group-requested(scope) => { root.measure-node-group-requested(scope); }
                         measure-visible-requested => { root.measure-visible-nodes-requested(); }
                         measure-all-requested => { root.measure-all-nodes-requested(); }
