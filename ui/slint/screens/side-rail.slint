@@ -10,6 +10,7 @@ component RailButton inherits Rectangle {
     in property <bool> selected;
     in property <bool> enabled: true;
     in property <bool> brand;
+    in property <bool> collapse-right;
     in property <bool> tight;
     in property <string> label;
     in property <image> glyph;
@@ -81,6 +82,18 @@ component RailButton inherits Rectangle {
         font-weight: root.selected ? 640 : root.brand ? 600 : 500;
         wrap: root.brand ? no-wrap : word-wrap;
     }
+    if root.brand: Image {
+        visible: !root.collapsed && root.expansion >= 1;
+        opacity: pointer.has-hover ? 1 : 0;
+        animate opacity { duration: 140ms; }
+        x: root.rtl ? root.inset : root.width - self.width - root.inset;
+        width: 15px;
+        height: self.width;
+        source: root.collapse-right ? @image-url("../design-system/mobile-glyphs/back-rtl.svg") :
+            @image-url("../design-system/mobile-glyphs/back.svg");
+        colorize: root.ink.fg-faint;
+        accessible-role: none;
+    }
     pointer := TouchArea {
         enabled: root.enabled;
         clicked => { root.activated(); }
@@ -142,6 +155,7 @@ export struct RailLink {
 
 export component SideRail inherits DesktopNavigationCard {
     in property <bool> mac-sidebar;
+    in property <bool> rail-on-right: root.rtl;
     in property <bool> tight-labels;
     in property <float> expansion: root.collapsed ? 0 : 1;
     in property <Labels> labels;
@@ -186,13 +200,14 @@ export component SideRail inherits DesktopNavigationCard {
             height: parent.content-height;
             padding-left: 11px;
             padding-right: 11px;
-            padding-top: !root.full-navigation ? SharedDesign.sp-2 : root.mac-sidebar ? 39px : 21px;
+            padding-top: !root.full-navigation ? SharedDesign.sp-2 : root.mac-sidebar ? 41px : 21px;
             padding-bottom: SharedDesign.sp-3 + 2px;
             spacing: 1px;
             if root.full-navigation: RailButton {
                 ink: root.ink; rtl: root.rtl; collapsed: root.collapsed;
                 expansion: root.expansion;
                 brand: true;
+                collapse-right: root.rail-on-right;
                 glyph: @image-url("../../../assets/branding/polaris-logo.svg");
                 label: root.collapsed ? root.labels.nav-expand : root.labels.nav-collapse;
                 activated => { root.toggle(); }

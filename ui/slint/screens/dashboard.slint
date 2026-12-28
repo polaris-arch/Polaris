@@ -2258,6 +2258,7 @@ export component Dashboard inherits Window {
         x: root.rail-on-right ? root.page-right - self.width - root.rail-margin : root.page-left + root.rail-margin;
         y: root.page-top + (root.desktop-rail ? (root.mac-sidebar ? 4px : root.rail-margin) : 62px);
         mac-sidebar: root.mac-sidebar;
+        rail-on-right: root.rail-on-right;
         tight-labels: root.language == 3;
         width: root.rail-width;
         height: max(0px, root.page-bottom - self.y - root.rail-margin);
