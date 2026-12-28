@@ -4444,32 +4444,29 @@ mod checks {
         assert_eq!(located.get(), 1);
         assert_eq!(count("Add node"), 0);
         // A UIKit rail launcher can be below mid-screen. The panel still opens inward.
+        app.window().set_size(PhysicalSize::new(402, 760));
         app.set_native_rail_side(-1);
-        app.set_mobile_navigation(MobileNavigation {
-            launcher: ui_box(4., 310., 48., 48.),
-            ..Default::default()
-        });
+        app.set_native_launcher(ui_box(4., 390., 48., 48.));
         let mut viewport = app.get_viewport();
         viewport.inset_start = 60.;
+        viewport.inset_bottom = 0.;
         app.set_viewport(viewport);
         assert!(app.invoke_toggle_page_tools(Default::default()));
         i_slint_backend_testing::testing_backend::mock_elapsed_time(160);
         let add = labeled(&app, "Add node");
         assert!(add.absolute_position().x >= 60.);
-        assert!(add.absolute_position().y + add.size().height > 310.);
+        assert!(add.absolute_position().y + add.size().height > 390.);
+        assert!(add.absolute_position().y < 438.);
         assert_eq!(count("Close"), 0);
         assert_eq!(app.get_node_sheet_height(), 0.);
         assert!(app.invoke_toggle_page_tools(Default::default()));
         assert_eq!(count("Add node"), 0);
         app.set_native_rail_side(0);
-        app.set_mobile_navigation(MobileNavigation {
-            launcher: ui_box(320., 440., 48., 48.),
-            ..Default::default()
-        });
+        app.set_native_launcher(ui_box(320., 680., 48., 48.));
         assert!(app.invoke_toggle_page_tools(Default::default()));
         i_slint_backend_testing::testing_backend::mock_elapsed_time(160);
         let add = labeled(&app, "Add node");
-        assert!(add.absolute_position().y + add.size().height <= 440.);
+        assert!(add.absolute_position().y + add.size().height <= 680.);
 
         // Cancel the second layer to return to the same grid without hosting an editor.
         labeled(&app, "Protocol").invoke_accessible_default_action();
@@ -4578,6 +4575,33 @@ mod checks {
         assert!(!app.get_routing_rule_draft().open);
         tap_home();
         assert_eq!(app.get_page(), ApplicationPage::Home);
+    }
+
+    #[test]
+    fn ios_settings_menu_stays_with_the_toolbar_above_the_compact_dock() {
+        let app = set_up(1, 402);
+        app.set_external_navigation(true);
+        app.set_settings_enabled(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.5,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Settings);
+        app.set_mobile_navigation(mobile_bottom_navigation(630.));
+        app.set_native_launcher(ui_box(338., 16., 44., 44.));
+        let title = "Открыть системные настройки приложения";
+        assert!(app.invoke_toggle_page_tools(title.into()));
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(160);
+        let item = labeled(&app, title);
+        assert!(item.absolute_position().y < 128.);
+        assert!(item.size().height > 44.);
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Collapse quick actions")
+            .find_all()
+            .is_empty());
+        assert!(app.invoke_application_back());
+        assert!(!app.get_quick_actions_open());
     }
 
     #[test]

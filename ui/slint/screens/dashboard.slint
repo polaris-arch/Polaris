@@ -77,7 +77,7 @@ import { VpnAuthAction, VpnAuthModel, VpnAuthPanel } from "vpn-auth.slint";
 export { VpnAuthAction, VpnAuthField, VpnAuthInputKind, VpnAuthModel } from "vpn-auth.slint";
 import { MobileCredentialEditor, MobileSettingAction, MobileSettingRow, MobileSettingsBack, MobileSettingsPane } from "mobile-system-settings.slint";
 export { MobileCredentialEditor, MobileSettingAction, MobileSettingRow } from "mobile-system-settings.slint";
-import { Action, DesktopDockAction, ActionNotice, NoticeAction, ApplicationCopy, ApplicationLabels, ApplicationMobileNavigation, MobileActionPanel, ApplicationPage, ApplicationViewport,
+import { Action, DesktopDockAction, ActionNotice, WrappingSettingsAction, NoticeAction, ApplicationCopy, ApplicationLabels, ApplicationMobileNavigation, MobileActionPanel, ApplicationPage, ApplicationViewport,
     PageTab, CountedPageTab, PageTabs, SavedSwitch, ChromeBox, ConnectionAction, DnsWorkspace, HomeActions, LogTextHighlight, MobileNavigation, NodeScope, PageData, PageRow, PageRows, PageStatus, RoutingCopy, RoutingLabels, RoutingPages, RoutingSection, RoutingText } from "application-pages.slint";
 export { LogTextHighlight } from "application-pages.slint";
 import { ComboBox, SearchField } from "../design-system/controls.slint";
@@ -1052,6 +1052,7 @@ export component Dashboard inherits Window {
     // A compact dock may draw closer to the edge than a sheet's controls.
     in property <length> system-bottom-inset;
     in property <int> native-rail-side;
+    in property <ChromeBox> native-launcher;
     private property <length> sheet-safe-bottom: min(root.height - root.system-bottom-inset,
         root.mobile-navigation.bounds.y + root.mobile-navigation.bounds.h);
     private property <bool> allow-scroll-underlay: root.viewport.mobile && root.pending-height == 0px &&
@@ -5192,7 +5193,7 @@ export component Dashboard inherits Window {
             let sort = tools.sort > 0 ? tools.labels.sort-action + " " + tools.sorts.labels[tools.sort] : "";
             return protocol == "" ? sort : sort == "" ? protocol : protocol + " · " + sort;
         }
-        launcher-label: root.quick-back ? root.copy.back : !root.quick-actions ? "" :
+        launcher-label: root.quick-back ? root.copy.back : (!root.quick-actions || root.quick-settings) ? "" :
             root.direct-add ? root.routing-add-label :
             root.quick-actions-open ? root.copy.collapse-actions :
             root.quick-home ? root.traffic-mode.title : root.copy.expand-actions;
@@ -5225,10 +5226,10 @@ export component Dashboard inherits Window {
             launcher: root.desktop-action-anchor,
             bounds: root.desktop-action-area,
             compact: { dock: { y: root.desktop-action-anchor.y } },
-        } : !root.launcher-available ? {
+        } : root.quick-settings || !root.launcher-available ? {
             bounds: root.node-panel-pane,
             backdrop: root.mobile-navigation.backdrop,
-            launcher: root.mobile-navigation.launcher.w > 0px && !root.keyboard-over-page ? root.mobile-navigation.launcher : {
+            launcher: root.native-launcher.w > 0px && !root.keyboard-over-page ? root.native-launcher : {
                 x: root.node-panel-pane.x + (root.rtl ? 0px : root.node-panel-pane.w),
                 y: root.node-panel-pane.y + root.node-panel-pane.h,
             },
@@ -5248,10 +5249,11 @@ export component Dashboard inherits Window {
             root.quick-actions-open = false;
             if root.desktop-list-launcher && routing-launcher.return-focus { routing-launcher.focus(); }
         }
-        if root.quick-settings: Action {
+        if root.quick-settings: WrappingSettingsAction {
+            min-width: 44px;
             label: root.quick-settings-label;
             ink: root.ink; text-scale: quick-panel.scale;
-            minimum-action-height: 44px;
+            minimum-action-height: max(44px, self.wrapped-label-height + 12px);
             activated => {
                 root.quick-actions-open = false;
                 root.mobile-system-setting-requested(MobileSettingAction.open-app-settings, false, "", "");
