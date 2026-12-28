@@ -389,6 +389,7 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                 }
                 accessible-role: button;
                 accessible-label: ActivityOperationsLocales.copies[root.lang].details + " · " + entry.host;
+                accessible-id: "polaris.connections.host";
                 accessible-action-default => { connection.inspect(); }
                 key-pressed(event) => {
                     if event.text == Key.Return || event.text == Key.Space {
@@ -512,6 +513,11 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                             if self.has-keyboard-focus { root.reveal-column(parent.x, parent.width); }
                         }
                         activated => { root.close-requested(entry.id); }
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.up && event.button == PointerEventButton.right {
+                                connection.open-menu(parent.x + self.pointer-x, self.y + self.pointer-y);
+                            }
+                        }
                     }
                     if column.sort == 10 && entry.download != "": VerticalLayout {
                         x: 8px;

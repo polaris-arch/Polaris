@@ -87,6 +87,8 @@ export struct ApplicationCatalog {
 }
 
 component PolicyPicker inherits Action {
+    accessible-id: "polaris.routing.policy";
+    callback opening();
     in property <bool> desktop-card;
     in property <string> title;
     in property <bool> field-style;
@@ -142,6 +144,7 @@ component PolicyPicker inherits Action {
         root.desktop-card ? 39 / 255 : 0.11);
     activated => {
         if policies.is-open { root.dismiss(); return; }
+        root.opening();
         root.opened-revision = root.revision;
         root.cursor = { id: "", group: "" };
         policies.show();
@@ -167,13 +170,14 @@ component PolicyPicker inherits Action {
         property <ChromeBox> anchor: { x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height };
         property <length> desired-height: min((root.field-style ? 320px : 240px) * root.text-scale, menu.preferred-height) + 2px;
         property <ChromeBox> sheet: Popovers.mobile-sheet(self.anchor);
-        property <ChromeBox> desktop: Popovers.place(self.anchor, max(root.width, 340px * root.text-scale), self.desired-height, root.rtl);
-        width: Popovers.mobile ? self.sheet.w : root.field-style ?
-            Popovers.place(self.anchor, max(root.width, 340px * root.text-scale), 0px, root.rtl).w :
+        property <length> desktop-width: root.field-style ? max(root.width, 340px * root.text-scale) :
             min(root.available-width, 240px * root.text-scale);
-        height: Popovers.mobile ? self.sheet.h : root.field-style ? self.desktop.h : self.desired-height;
-        x: Popovers.mobile ? self.sheet.x : root.field-style ? self.desktop.x : root.rtl ? root.width - self.width : 0px;
-        y: Popovers.mobile ? self.sheet.y : root.field-style ? self.desktop.y : root.height;
+        property <ChromeBox> desktop: Popovers.place(self.anchor, self.desktop-width, self.desired-height, root.rtl);
+        // Measure the content at its final width before choosing above or below.
+        width: Popovers.mobile ? self.sheet.w : Popovers.place(self.anchor, self.desktop-width, 0px, root.rtl).w;
+        height: Popovers.mobile ? self.sheet.h : self.desktop.h;
+        x: Popovers.mobile ? self.sheet.x : self.desktop.x;
+        y: Popovers.mobile ? self.sheet.y : self.desktop.y;
         FocusScope {
             width: 0px;
             height: 0px;
@@ -475,6 +479,7 @@ component ApplicationEntry inherits Rectangle {
     in property <length> view-width;
     callback edit();
     callback remove();
+    callback policy-opening();
     callback change-policy(string);
 
     height: contents.preferred-height;
@@ -618,6 +623,7 @@ component ApplicationEntry inherits Rectangle {
                 overflow: elide; accessible-role: text; accessible-label: self.text;
             }
             if root.can-edit && root.item.badge.policy-editable: PolicyPicker {
+                opening => { root.policy-opening(); }
                 title: root.item.row.title;
                 desktop-card: !root.mobile;
                 x: root.rtl ? 0px : parent.width - self.width;
@@ -908,7 +914,8 @@ export component ApplicationEntries inherits VerticalLayout {
                                 view-width: root.width;
                                 revision: root.revision;
                                 edit => { root.reset-confirmation(); root.edit(self.item.row.id); }
-                                change-policy(value) => { root.reset-confirmation(); root.change-policy(self.item.row.id, value); }
+                                policy-opening => { root.reset-confirmation(); }
+                                change-policy(value) => { root.change-policy(self.item.row.id, value); }
                                 remove => {
                                     let id = self.item.row.id;
                                     if root.is-confirming(id) {

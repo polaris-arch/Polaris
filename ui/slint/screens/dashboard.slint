@@ -2208,8 +2208,13 @@ export component Dashboard inherits Window {
     changed sheet-edge => { Popovers.sheet-edge = root.sheet-edge; }
     private property <bool> menu-backdrop: root.mobile-navigation.backdrop;
     changed menu-backdrop => { Popovers.backdrop = root.menu-backdrop; }
-    private property <bool> popovers-covered: !root.mobile-tab-allowed || root.editor-modal-open || root.desktop-details ||
+    out property <bool> popovers-covered: !root.mobile-tab-allowed || root.editor-modal-open || root.desktop-details ||
         root.builtin-repair-prompt.open;
+    // The rail stays in place when dismissing a tool panel clears the page filter.
+    public pure function in-desktop-rail(x: length) -> bool {
+        return root.has-main-rail && (root.rail-on-right ?
+            x >= root.page-right - root.rail-space : x < root.page-left + root.rail-space);
+    }
     changed popovers-covered => { Popovers.covered = root.popovers-covered; }
     init => {
         Popovers.sheet-edge = root.sheet-edge;

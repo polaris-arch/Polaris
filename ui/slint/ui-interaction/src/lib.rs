@@ -82,6 +82,20 @@ mod checks {
             origin.x + pos.x + size.width / 2.,
             origin.y + pos.y + size.height / 2.,
         );
+        desktop_press(app, position);
+    }
+
+    fn page_press(app: &Dashboard, target: &ElementHandle) {
+        let pos = target.absolute_position();
+        let size = target.size();
+        desktop_press(
+            app,
+            LogicalPosition::new(pos.x + size.width / 2., pos.y + size.height / 2.),
+        );
+    }
+
+    fn desktop_press(app: &Dashboard, position: LogicalPosition) {
+        let window = app.window();
         window.dispatch_event(WindowEvent::PointerMoved { position });
         super::tools::prepare_tool_press(app, position, true);
         let button = PointerEventButton::Left;
@@ -281,8 +295,12 @@ mod checks {
         }
         assert_eq!(request.take(), None);
 
+        // An open tool panel must not cost a second click on the sidebar.
+        app.set_full_navigation(true);
+        node_tools(&app).mock_single_click(PointerEventButton::Left);
+        page_press(&app, &labeled(&app, "Home"));
+        assert_eq!(app.get_page(), ApplicationPage::Home);
         let label = "Sort by Latency";
-        app.set_page(ApplicationPage::Home);
         app.set_home_node_controls(HomeNodeControls {
             picker_enabled: true,
             sort_label: label.into(),
@@ -354,6 +372,21 @@ mod checks {
             remove: "Delete subscription".into(),
             ..Default::default()
         });
+        let menu = labeled(&app, "More subscription actions");
+        let edits = Rc::new(Cell::new(0));
+        let observed = edits.clone();
+        app.on_subscription_action(move |action, id, draft, _| {
+            assert_eq!(action, SubscriptionAction::Edit);
+            assert_eq!((id.as_str(), draft.revision.as_str()), ("one", "7"));
+            observed.set(observed.get() + 1);
+        });
+        menu.mock_single_click(PointerEventButton::Left);
+        page_press(&app, &menu);
+        assert_eq!(edits.get(), 0);
+        menu.mock_single_click(PointerEventButton::Left);
+        page_press(&app, &labeled(&app, "Edit subscription"));
+        assert_eq!(edits.get(), 1);
+
         let prepare = Rc::new(Cell::new(0));
         let requests = prepare.clone();
         app.on_subscription_action(move |action, id, draft, _| {
@@ -5869,6 +5902,12 @@ mod checks {
         labeled(&app, "Delete My app").mock_single_click(PointerEventButton::Left);
         assert_eq!(count.get(), 0);
         labeled(&app, "Confirm delete My app");
+        let policy = labeled(&app, "Policy Built-in app · Follow global");
+        policy.mock_single_click(PointerEventButton::Left);
+        assert_eq!(policy.accessible_expanded(), Some(true));
+        page_press(&app, &labeled(&app, "Delete My app"));
+        assert_eq!(count.get(), 0, "opening policy cancels the prior removal");
+        labeled(&app, "Confirm delete My app");
         let mut pages = app.get_routing_pages();
         pages.staged_revision = "4".into();
         app.set_routing_pages(pages);
@@ -6270,7 +6309,14 @@ mod checks {
         assert!(saved.get());
         assert_eq!(trigger.accessible_expanded(), Some(false));
 
+        // A short viewport places this last card at the lower edge. The
+        // menu must open above it and leave its own trigger clickable.
         saved.set(false);
+        trigger.mock_single_click(PointerEventButton::Left);
+        page_press(&app, &trigger);
+        assert_eq!(trigger.accessible_expanded(), Some(false));
+        assert!(!saved.get());
+
         app.set_language(1);
         app.window().set_size(PhysicalSize::new(900, 740));
         app.set_viewport(ApplicationViewport {
@@ -7845,6 +7891,7 @@ mod checks {
                 id: "flow-7".into(),
                 stamp: "snapshot-3".into(),
                 host: "fixture.example".into(),
+                close: "Close connection".into(),
                 destination: "192.0.2.42:443".into(),
                 process: "Example.exe".into(),
                 ..Default::default()
@@ -7913,7 +7960,9 @@ mod checks {
         };
         let row = labeled(&app, "Details · fixture.example");
         mock_elapsed_time(0);
-        row.mock_single_click(PointerEventButton::Right);
+        app.on_connection_close_requested(|_| panic!("context click closed the connection"));
+        let close = labeled(&app, "Close connection · fixture.example");
+        close.mock_single_click(PointerEventButton::Right);
         choose_ip("Copy IP", ConnectionSubjectAction::Copy);
 
         // The first action must return focus to the source row.
@@ -7930,6 +7979,17 @@ mod checks {
         choose_ip("Add to Existing Rule…", ConnectionSubjectAction::Append);
         row.mock_single_click(PointerEventButton::Right);
         choose_ip("Remove from Rule", ConnectionSubjectAction::Remove);
+
+        // Only the domain cell should respond to a left press outside
+        // the context menu. The close column must not inherit that press.
+        row.mock_single_click(PointerEventButton::Right);
+        labeled(&app, "Copy domain");
+        page_press(&app, &close);
+        assert!(!inspected.get());
+        close.mock_single_click(PointerEventButton::Right);
+        labeled(&app, "Copy domain");
+        page_press(&app, &row);
+        assert!(inspected.replace(false));
 
         app.window().set_size(PhysicalSize::new(980, 515));
         mock_elapsed_time(0);

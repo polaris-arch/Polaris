@@ -86,6 +86,9 @@ export component Action inherits Rectangle {
     out property <bool> has-keyboard-focus: focus.has-focus;
     out property <bool> pointer-over: pointer.has-hover;
     out property <bool> pointer-down: pointer.pressed;
+    callback pointer-event <=> pointer.pointer-event;
+    out property <length> pointer-x <=> pointer.mouse-x;
+    out property <length> pointer-y <=> pointer.mouse-y;
     forward-focus: focus;
     focus := FocusScope {
         x: 0px;

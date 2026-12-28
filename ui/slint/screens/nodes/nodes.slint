@@ -111,18 +111,21 @@ component SubscriptionSummaryCaption inherits Text {
 }
 
 component SubscriptionSummaryMenu inherits Action {
+    accessible-id: "polaris.nodes.subscription-menu";
     in property <NodeSubscriptionSummary> data;
     in property <bool> rtl;
     in property <bool> mobile;
     in property <bool> interval-available;
     in property <length> available-width;
     callback requested(SubscriptionAction, string, string);
+    callback opening();
     callback open-update-settings();
     private property <string> publication: root.data.id + "/" + root.data.revision;
     private property <string> opened-publication;
     changed publication => { menu.close(); }
     changed enabled => { if !root.enabled { menu.close(); } }
     activated => {
+        root.opening();
         root.opened-publication = root.publication;
         menu.show();
     }
@@ -210,9 +213,11 @@ component SubscriptionSummaryCard inherits SurfaceCard {
     in property <bool> interval-available;
     in property <NodePageFocus> restore-focus;
     callback requested(SubscriptionAction, string, string, NodePageFocus);
+    callback menu-opening();
     callback open-update-settings();
     callback focus-restored();
     accessible-role: groupbox;
+    accessible-id: "polaris.nodes.subscription";
     accessible-label: root.data.name;
     background: root.mobile ? root.ink.surface : root.ink.material-card;
     border-color: root.mobile ? root.ink.line : root.ink.card-surface-edge;
@@ -432,6 +437,7 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                                 root.focus-restored();
                             }
                         }
+                        opening => { root.menu-opening(); }
                         requested(action, id, revision) => { root.requested(action, id, revision, NodePageFocus.subscription-menu); }
                         open-update-settings => { root.open-update-settings(); }
                     }
@@ -1964,6 +1970,7 @@ export component NodesPane inherits Rectangle {
             }
         }
         if root.subscription-summary.id != "": SubscriptionSummaryCard {
+            menu-opening => { root.reset-confirmation(); }
             restore-focus: root.restore-focus-id == root.subscription-summary.id ? root.restore-focus : NodePageFocus.none;
             focus-restored => { root.focus-restored(); }
             data: root.subscription-summary;
