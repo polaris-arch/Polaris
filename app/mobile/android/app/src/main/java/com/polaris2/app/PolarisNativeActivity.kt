@@ -83,8 +83,6 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
     private val session by lazy { ViewModelProvider(this)[PolarisNativeActivitySession::class.java] }
     private val quickConnect get() = session.quickConnect
     internal val vpnPermissionResults get() = session.vpnPermissionResults
-    private val launchCurtain = AndroidLaunchCurtainOwner<PolarisNativeActivity>()
-    private var launchGeneration: AndroidLaunchCurtainOwner.Generation<PolarisNativeActivity>? = null
     private val privacyResume = PrivacyCoverResumeGate()
     private var privacyCover: View? = null
     private var privacySecured = true
@@ -152,7 +150,8 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
         }
         orientation.applyConfiguration(resources.configuration)
         applyBarAppearance()
-        showBrand()
+        // Keep input covered until the first privacy-qualified frame, without a second splash.
+        coverForPrivacy()
         viewport = AndroidNativeViewport(this, surface, scope) {
             updateAccessibilityRequest()
             nativeChanged()
@@ -299,7 +298,6 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
         quickConnect.unbind(this)
         if (!isChangingConfigurations) viewModelStore.clear()
         wifiPermission.finish(false)
-        launchCurtain.revoke()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         scope.cancel()
         // NativeActivity waits for the native renderer here. Only schedule
@@ -446,18 +444,15 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
             AndroidUiEnvironment.isResourceDark(resources.configuration.uiMode))
     }
 
-    private fun showBrand() {
-        val decor = window.decorView as ViewGroup
-        val view = layoutInflater.inflate(R.layout.launch_brand, decor, false)
-        decor.addView(view)
-        launchGeneration = launchCurtain.begin(this) { decor.removeView(view) }
-    }
-
     private fun coverForPrivacy() {
         if (privacyCover != null) return
         val host = window.decorView as ViewGroup
         val cover = View(this)
-        cover.setBackgroundColor(if (resolvedDark == false) Color.WHITE else Color.BLACK)
+        cover.setBackgroundColor(when (resolvedDark) {
+            true -> Color.BLACK
+            false -> Color.WHITE
+            null -> getColor(R.color.quick_surface)
+        })
         cover.isClickable = true
         host.addView(cover, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         privacyCover = cover
@@ -499,7 +494,7 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
                 return@runOnUiThread
             }
             if (ticket == currentPrivacyTicket && nativeAccessibilityCurrent(revision, locked) &&
-                locked == renderedPrivacyLock && privacyCover == null && launchGeneration == null &&
+                locked == renderedPrivacyLock && privacyCover == null &&
                 isCurrentAndResumed()
             ) accessibility?.show(revision, scrolled, encoded)
         }
@@ -668,21 +663,16 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
             privacySecured = secured
             if (secured) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            // Register once after Slint's input view so IME Back still wins.
+            if (resolvedDark == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                backCallback?.let {
+                    onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                        OnBackInvokedDispatcher.PRIORITY_DEFAULT, it,
+                    )
+                }
+            }
             resolvedDark = dark
             applyBarAppearance()
-            launchGeneration?.let { generation ->
-                // Slint attaches its input view and registers Back before this
-                // frame. Register last at the same priority to keep IME Back handling.
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    backCallback?.let {
-                        onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                            OnBackInvokedDispatcher.PRIORITY_DEFAULT, it,
-                        )
-                    }
-                }
-                launchCurtain.requestDrawable(generation, this)?.complete(this)
-            }
-            launchGeneration = null
             privacyCover?.let { (it.parent as? ViewGroup)?.removeView(it) }
             privacyCover = null
             privacyResume.finishPendingDraws()

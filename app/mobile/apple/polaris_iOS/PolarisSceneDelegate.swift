@@ -357,7 +357,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                                  UIGestureRecognizerDelegate {
     private let metal = PolarisMetalContent()
     private let cover = UIView()
-    private weak var launchMark: UIImageView?
     private let notice = UILabel()
     private let action = UIButton(type: .system)
     private var monitor: NSObjectProtocol?
@@ -645,17 +644,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         notice.textAlignment = .center
         notice.numberOfLines = 0
         action.addTarget(self, action: #selector(retryCover), for: .touchUpInside)
-        // The system snapshot cannot read the app's saved appearance. Draw the
-        // mark once on the themed cover, independently of the changing rail.
-        let mark = UIImageView(image: UIImage(named: "LaunchBrand"))
-        mark.translatesAutoresizingMaskIntoConstraints = false
-        mark.isAccessibilityElement = false
-        cover.addSubview(mark)
-        launchMark = mark
-        NSLayoutConstraint.activate([
-            mark.centerXAnchor.constraint(equalTo: cover.centerXAnchor),
-            mark.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
-        ])
         let controls = UIStackView(arrangedSubviews: [notice, action])
         controls.axis = .vertical
         controls.spacing = 12
@@ -1877,7 +1865,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         updatePageCommands()
         cover.isAccessibilityElement = !retry
         cover.accessibilityLabel = retry ? nil : localized("loading")
-        launchMark?.isHidden = retry
         notice.isHidden = !retry
         notice.text = localized("unavailable")
         action.isHidden = !retry
@@ -1912,7 +1899,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private func revealIfReady() {
         guard active, protectedDataAvailable, readyFrame, currentMode != .unknown,
               currentMode != .open || (!restoreNodeSheet && !polaris_ios_privacy_locked()) else { return }
-        launchMark?.removeFromSuperview()
         cover.isHidden = true
         metal.canReceiveInput = nodeSheet == nil || nodeSheetAcceptsInput
         let open = currentMode == .open
