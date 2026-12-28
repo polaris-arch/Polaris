@@ -1791,6 +1791,37 @@ export component NodesPane inherits Rectangle {
             property <length> arrow-slot: root.mobile ? 44px : 32px;
             property <bool> overflowing: scopes.preferred-width > self.width - 2 * self.inset + 1px;
             property <int> focus-edge: -1;
+            property <int> page-request;
+            property <int> tabs-to-measure;
+            property <length> page-target;
+            property <length> page-fallback;
+            function page-toward(direction: int) {
+                self.tabs-to-measure = tabs.tab-count;
+                self.page-target = -tabs.content-x;
+                self.page-fallback = self.page-target + direction * tabs.width;
+                self.page-request = direction * (abs(self.page-request) + 1);
+            }
+            function measure-tab(left: length, width: length) {
+                let offset = -tabs.content-x;
+                let right = left + width;
+                let forward = self.page-request > 0;
+                let aligned = forward ? left : right - tabs.width;
+                let advance = (aligned - offset) * (forward ? 1 : -1);
+                // Keep the last (or first) fully visible tab on the next page.
+                if left >= offset - 1px && right <= offset + tabs.width + 1px {
+                    self.page-target = forward ? max(self.page-target, aligned)
+                        : min(self.page-target, aligned);
+                } else if width <= tabs.width && advance > 1px && advance < tabs.width {
+                    // Reveal the partly visible tab at the edge before paging past it.
+                    self.page-fallback = aligned;
+                }
+                self.tabs-to-measure -= 1;
+                if self.tabs-to-measure == 0 {
+                    let target = abs(self.page-target - offset) > 1px ? self.page-target
+                        : self.page-fallback;
+                    tabs.scroll-to({ x: target, y: 0px }, ScrollBehavior.instant);
+                }
+            }
             ink: root.colors;
             home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.workspace;
             height: root.mobile ? max(44px, 33px * root.text-scale) + 3px : max(40px, 32px * root.text-scale);
@@ -1841,6 +1872,8 @@ export component NodesPane inherits Rectangle {
                             }
                         }
                         property <bool> returning-focus: strip.focus-edge == index;
+                        property <int> page-request: strip.page-request;
+                        changed page-request => { strip.measure-tab(self.x, self.width); }
                         // A held paging key must not select the tab that receives focus.
                         repeat-activation: false;
                         changed returning-focus => {
@@ -1871,9 +1904,13 @@ export component NodesPane inherits Rectangle {
                     }
                 }
                 activated => {
-                    let distance = max(44px, tabs.width - 16px);
-                    tabs.scroll-to({ x: -tabs.content-x + (side == 0 ? -distance : distance), y: 0px },
-                        ScrollBehavior.instant);
+                    let direction = side == 0 ? -1 : 1;
+                    if root.mobile {
+                        let distance = max(44px, tabs.width - 16px);
+                        tabs.scroll-to({ x: -tabs.content-x + direction * distance, y: 0px }, ScrollBehavior.instant);
+                    } else {
+                        strip.page-toward(direction);
+                    }
                 }
                 Image {
                     width: 16px; height: self.width;

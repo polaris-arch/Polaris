@@ -1234,6 +1234,104 @@ mod checks {
     }
 
     #[test]
+    fn desktop_node_group_pages_overlap_a_complete_tab_in_both_directions() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        use slint::{ModelRc, VecModel};
+
+        let app = set_up(2, 740);
+        app.set_platform_font_family("FixedTestFont".into());
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_scope("0".into());
+        app.set_node_list_labels(NodeListLabels {
+            previous_groups: "Earlier groups".into(),
+            next_groups: "Later groups".into(),
+            ..Default::default()
+        });
+        let labels: Vec<_> = (0..18)
+            .map(|index| format!("Subscription {index:02}"))
+            .collect();
+        let wide_labels: Vec<_> = labels
+            .iter()
+            .map(|label| format!("{label} regional relay"))
+            .collect();
+        let set_groups = |labels: &[String]| {
+            app.set_node_scopes(ModelRc::new(VecModel::from(
+                labels
+                    .iter()
+                    .enumerate()
+                    .map(|(index, label)| NodeScope {
+                        id: index.to_string().into(),
+                        label: label.as_str().into(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>(),
+            )));
+            mock_elapsed_time(0);
+        };
+        let viewport = || {
+            ElementQuery::from_root(&app)
+                .match_id("NodesPane::tabs")
+                .find_first()
+                .expect("node group viewport")
+        };
+        let edge = |element: &ElementHandle, right: bool| {
+            element.absolute_position().x + if right { element.size().width } else { 0. }
+        };
+        let fully_visible = |tab: &ElementHandle, strip: &ElementHandle| {
+            edge(tab, false) >= edge(strip, false) - 1. && edge(tab, true) <= edge(strip, true) + 1.
+        };
+        for (lang, rtl) in [(2, false), (4, true)] {
+            app.set_language(lang);
+            set_groups(&labels);
+            let strip = viewport();
+            for (arrow, later) in [
+                ("Later groups", true),
+                ("Later groups", true),
+                ("Earlier groups", false),
+            ] {
+                // Slint excludes offscreen tabs from the accessible tree.
+                let mut visible = labels.iter().filter_map(|label| {
+                    ElementQuery::from_root(&app)
+                        .match_accessible_label(label.as_str())
+                        .find_first()
+                        .filter(|tab| fully_visible(tab, &strip))
+                });
+                let overlap = if later {
+                    visible.next_back()
+                } else {
+                    visible.next()
+                }
+                .expect("a complete tab before paging");
+                labeled(&app, arrow).mock_single_click(PointerEventButton::Left);
+                mock_elapsed_time(0);
+                let align_right = later == rtl;
+                assert!((edge(&overlap, align_right) - edge(&strip, align_right)).abs() <= 1.);
+                assert!(fully_visible(&overlap, &strip));
+                assert_eq!(app.get_node_scope(), "0");
+            }
+            app.set_node_scopes(ModelRc::default());
+            mock_elapsed_time(0);
+
+            set_groups(&wide_labels);
+            let strip = viewport();
+            let first = labeled(&app, &wide_labels[0]);
+            let next = labeled(&app, &wide_labels[1]);
+            assert!(fully_visible(&first, &strip));
+            assert!(next.size().width > strip.size().width / 2.);
+            assert!(next.size().width <= strip.size().width);
+            assert!(!fully_visible(&next, &strip));
+            labeled(&app, "Later groups").mock_single_click(PointerEventButton::Left);
+            mock_elapsed_time(0);
+            assert!(fully_visible(&next, &strip));
+            assert!((edge(&next, rtl) - edge(&strip, rtl)).abs() <= 1.);
+            assert_eq!(app.get_node_scope(), "0");
+            app.set_node_scopes(ModelRc::default());
+            mock_elapsed_time(0);
+        }
+    }
+
+    #[test]
     fn nodes_auto_choice_and_subscription_failure_keep_their_scope() {
         let app = set_up(1, 1060);
         app.set_page(ApplicationPage::Nodes);
