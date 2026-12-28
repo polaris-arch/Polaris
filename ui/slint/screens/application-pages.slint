@@ -1964,8 +1964,7 @@ export component ApplicationMobileNavigation inherits Rectangle {
 // Keep the actions in the same continuous pane as their launcher.
 export component MobileActionPanel inherits FocusScope {
     public function scroll-to-start() { items.content-y = 0px; }
-    in property <bool> native-sheet;
-    out property <length> content-height: body.preferred-height;
+    in property <int> rail-side;
     in property <MobileNavigation> navigation;
     in property <length> panel-width;
     in property <Palette> ink;
@@ -1996,19 +1995,21 @@ export component MobileActionPanel inherits FocusScope {
     }
     private property <ChromeBox> area: root.navigation.bounds;
     private property <ChromeBox> anchor: root.navigation.launcher;
-    private property <bool> side: root.anchor.y < root.navigation.compact.dock.y;
+    private property <bool> side: root.anchor.w > 0px && (root.rail-side != 0 ||
+        root.anchor.y < root.navigation.compact.dock.y ||
+        (!root.navigation.mounted && Popovers.mobile && root.anchor.y < root.area.y + root.area.h / 2));
     // A shorter companion stays centered. Its menu must still clear the capsule.
     private property <length> menu-bottom: root.navigation.mounted && !root.side ?
         root.navigation.compact.dock.y : root.anchor.y;
-    private property <bool> on-left: root.anchor.x + root.anchor.w / 2 < root.area.x + root.area.w / 2;
+    private property <bool> on-left: root.rail-side == 0 ?
+        root.anchor.x + root.anchor.w / 2 < root.area.x + root.area.w / 2 : root.rail-side < 0;
     in property <length> gap: SharedDesign.sp-2;
     TouchArea {
         pointer-event(event) => { if event.kind == PointerEventKind.down { root.background-pressed(); } }
         clicked => { root.dismiss(); }
     }
     // While the panel owns accessibility, expose the launcher at its real hit box.
-    // Native sheets already provide their own close button in the header.
-    if !root.native-sheet && root.anchor.w > 0px && root.anchor.h > 0px: TouchArea {
+    if root.navigation.mounted && root.anchor.w > 0px && root.anchor.h > 0px: TouchArea {
         x: root.anchor.x; y: root.anchor.y; width: root.anchor.w; height: root.anchor.h;
         accessible-role: button;
         accessible-label: root.close-label;
@@ -2020,7 +2021,7 @@ export component MobileActionPanel inherits FocusScope {
         accessible-role: groupbox;
         accessible-label: root.label;
         ink: root.ink;
-        opacity: root.native-sheet ? 1 : root.opening;
+        opacity: root.opening;
         background: root.ink.panel;
         border-color: root.ink.panel-edge;
         drop-shadow-offset-y: Popovers.mobile ? 1px : 3px;
@@ -2028,34 +2029,21 @@ export component MobileActionPanel inherits FocusScope {
         drop-shadow-color: Popovers.mobile ? root.ink.desktop-card-shadow : #02040833;
         width: max(0px, min(root.panel-width, root.area.w - (root.side ? root.anchor.w + root.gap : 0px) - 2 * root.gap));
         height: max(0px, min(body.preferred-height, (root.side ? root.area.h :
-            root.menu-bottom - root.area.y) - 2 * root.gap));
+            min(root.menu-bottom - root.area.y, root.area.h)) - 2 * root.gap));
         // The keyboard can temporarily remove the dock. Keep this panel's
         // horizontal position without retaining the launcher's hit target.
         private property <length> docked-x: -1px;
         init => { if root.navigation.mounted { self.docked-x = self.x; } }
         changed x => { if root.navigation.mounted { self.docked-x = self.x; } }
-        x: clamp(root.anchor.w == 0px && self.docked-x >= 0px ? self.docked-x :
+        x: (root.side ? (root.on-left ? -4px : 4px) * (1 - root.opening) : 0px)
+            + clamp(root.anchor.w == 0px && self.docked-x >= 0px ? self.docked-x :
             root.on-left ? root.anchor.x + (root.side ? root.anchor.w + root.gap : 0px) :
             root.anchor.x + root.anchor.w - self.width - (root.side ? root.anchor.w + root.gap : 0px),
             root.area.x + root.gap, max(root.area.x + root.gap, root.area.x + root.area.w - self.width - root.gap));
         y: root.side ? clamp(root.anchor.y, root.area.y + root.gap,
             max(root.area.y + root.gap, root.area.y + root.area.h - self.height - root.gap)) :
-            root.menu-bottom - root.gap - self.height + 4px * (1 - root.opening);
-        states [
-            sheet when root.native-sheet: {
-                x: 0px; y: 0px; width: root.width; height: root.height;
-                background: root.ink.surface;
-                border-width: 0px;
-                border-radius: 0px;
-                drop-shadow-color: transparent;
-            }
-        ]
+            min(root.menu-bottom, root.area.y + root.area.h) - root.gap - self.height + 4px * (1 - root.opening);
         items := Flickable {
-            // Fill the system card, but keep the controls inside the usable pane.
-            x: root.native-sheet ? root.area.x : 0px;
-            y: root.native-sheet ? root.area.y : 0px;
-            width: root.native-sheet ? root.area.w : parent.width;
-            height: root.native-sheet ? root.area.h : parent.height;
             content-width: self.width;
             content-height: body.preferred-height;
             interactive: self.height < self.content-height;
@@ -2067,8 +2055,8 @@ export component MobileActionPanel inherits FocusScope {
             body := VerticalLayout {
                 width: parent.width;
                 height: self.preferred-height;
-                padding: root.native-sheet ? 0px : Popovers.mobile ? 7px : 6px;
-                spacing: root.native-sheet ? 0px : 6px;
+                padding: Popovers.mobile ? 7px : 6px;
+                spacing: 6px;
                 @children
             }
         }

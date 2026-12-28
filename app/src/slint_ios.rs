@@ -507,8 +507,8 @@ extern "C" fn polaris_ios_surface_set_page_menu(id: u64, anchor: UIKitRect) -> b
 }
 
 #[no_mangle]
-extern "C" fn polaris_ios_surface_toggle_page_tools(id: u64, system_sheet: bool) -> bool {
-    with_surface(id, |surface| surface.toggle_page_tools(system_sheet)).unwrap_or(false)
+extern "C" fn polaris_ios_surface_toggle_page_tools(id: u64) -> bool {
+    with_surface(id, Surface::toggle_page_tools).unwrap_or(false)
 }
 
 #[no_mangle]
@@ -560,6 +560,19 @@ extern "C" fn polaris_ios_surface_network_card_open(id: u64) -> bool {
 }
 
 #[no_mangle]
+extern "C" fn polaris_ios_home_picker_title(
+    id: u64,
+    context: usize,
+    receive: extern "C" fn(usize, *const c_char),
+) {
+    if let Some(title) =
+        with_surface(id, Surface::picker_title).and_then(|title| CString::new(title.as_str()).ok())
+    {
+        receive(context, title.as_ptr());
+    }
+}
+
+#[no_mangle]
 extern "C" fn polaris_ios_surface_node_sheet_height(id: u64) -> f32 {
     with_surface(id, Surface::node_sheet_height).unwrap_or(0.0)
 }
@@ -570,8 +583,8 @@ extern "C" fn polaris_ios_surface_set_node_sheet(id: u64, hosted: bool) {
 }
 
 #[no_mangle]
-extern "C" fn polaris_ios_surface_cancel_node_sheet(id: u64, tools_only: bool) -> bool {
-    with_surface(id, |surface| surface.cancel_node_sheet(tools_only)).unwrap_or(false)
+extern "C" fn polaris_ios_surface_cancel_node_sheet(id: u64) -> bool {
+    with_surface(id, Surface::cancel_node_sheet).unwrap_or(false)
 }
 
 #[no_mangle]

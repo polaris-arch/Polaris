@@ -695,7 +695,9 @@ final class PolarisMetalContent: UIView {
     func detailBackStartEpoch(at location: CGPoint) -> UInt64? {
         updateKeyboardOcclusion()
         let point = touchView.convert(location, from: self)
-        return touchView.bounds.contains(point) && !isBlocked(point) ? detailBackEpoch : nil
+        guard let geometry, geometry.body.contains(point), !isBlocked(point) else { return nil }
+        let leading = geometry.leftToRight ? point.x - geometry.body.minX : geometry.body.maxX - point.x
+        return leading <= 24 ? detailBackEpoch : nil
     }
 
     func setActive(_ active: Bool) {

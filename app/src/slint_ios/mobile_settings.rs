@@ -82,7 +82,10 @@ impl MobileSettings {
                 (Some(Section::Display), Action::Notifications) => {
                     set_notifications(&ui, Arc::clone(&value), desired);
                 }
-                (Some(Section::Display), Action::OpenAppSettings) => {
+                (_, Action::OpenAppSettings)
+                    if ui.get_show_display_settings()
+                        || (ui.get_settings_open() && !ui.get_mobile_settings_pushed()) =>
+                {
                     open_settings(&ui, Arc::clone(&value));
                 }
                 (Some(Section::General), Action::AutoConnect | Action::DisableLogFile) => {
@@ -534,7 +537,7 @@ extern "C" {
     );
 }
 
-fn system_settings_title(language: u8) -> String {
+pub(super) fn system_settings_title(language: u8) -> String {
     extern "C" fn reply(context: usize, text: *const c_char) {
         let output = unsafe { &mut *(context as *mut String) };
         *output = unsafe { CStr::from_ptr(text) }

@@ -34,11 +34,13 @@ export component ExitCaption inherits Text {
     in property <HomeModel> home;
     in property <Labels> labels;
     in property <bool> unavailable;
-    out property <int> kind: home.phase == 3 ? home.exit-kind :
-        home.phase == 1 ? home.saved-exit-kind : 0;
+    in property <bool> show-saved-during-transition;
+    private property <bool> show-saved: home.phase == 1 ||
+        (show-saved-during-transition && (home.phase < 0 || home.phase == 2));
+    out property <int> kind: home.phase == 3 ? home.exit-kind : show-saved ? home.saved-exit-kind : 0;
     out property <string> caption: home.phase == 3 ? home.exit-name : home.saved-exit-name;
     text: unavailable ? labels.unavailable :
-        kind == 1 ? (home.phase == 1 ? labels.saved-direct-exit : labels.direct-exit) :
+        kind == 1 ? (show-saved ? labels.saved-direct-exit : labels.direct-exit) :
         kind == 2 ? labels.blocked-exit : kind == 3 && caption != "" ? caption : "—";
 }
 
@@ -579,7 +581,9 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 mobile-exit := ExitCaption {
                     home: root.home;
                     labels: root.labels;
-                    text: root.fault || self.kind == 0 ? (root.home.phase < 0 ? "—" : root.labels.home-exit-unconfirmed) :
+                    show-saved-during-transition: true;
+                    text: root.fault || self.kind == 0 ?
+                        (root.home.phase < 0 || root.home.phase == 2 ? "—" : root.labels.home-exit-unconfirmed) :
                         self.kind == 1 ? root.labels.saved-direct-exit : self.kind == 2 ? root.labels.blocked-exit : self.caption;
                     color: self.kind == 2 ? root.ink.err : root.ink.fg;
                     font-size: 20px * root.home-text-scale;
@@ -742,6 +746,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             exit-caption := ExitCaption {
                 home: root.home;
                 labels: root.labels;
+                show-saved-during-transition: root.is-mobile;
                 color: self.kind == 2 ? root.ink.err : root.ink.fg;
                 horizontal-stretch: root.desktop-card ? 1 : 0;
                 min-width: 0px;
@@ -1213,6 +1218,7 @@ export component HomeExitPicker inherits SurfaceCard {
     in property <float> text-scale: 1;
     in property <bool> rtl;
     in property <bool> mobile;
+    in property <bool> hosted;
     in property <length> available-height: 430px;
     in property <length> bottom-inset;
     in property <string> close-label;
@@ -1231,7 +1237,7 @@ export component HomeExitPicker inherits SurfaceCard {
     private property <bool> show-toolbar: root.show-search || root.show-sort;
     private property <length> inset: root.mobile ? 12px : 5px;
     private property <length> gap: root.mobile ? 8px : 6px;
-    private property <length> header-height: root.mobile ? max(44px, 25px * root.text-scale + 8px) : 0px;
+    private property <length> header-height: root.mobile && !root.hosted ? max(44px, 25px * root.text-scale + 8px) : 0px;
     private property <length> toolbar-height: root.show-toolbar ?
         max(root.mobile ? 40px : 32px, 25px * root.text-scale) + root.gap : 0px;
     private property <length> footer-height: root.mobile ? 0px : max(32px, 23px * root.text-scale) + root.gap;
@@ -1272,13 +1278,19 @@ export component HomeExitPicker inherits SurfaceCard {
 
     preferred-height: max(0px, min(root.available-height,
         root.fixed-height + root.nodes.choices.length * root.row-height + empty.height));
-    height: self.preferred-height;
+    height: root.hosted ? root.available-height : self.preferred-height;
     home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.standard;
     accessible-role: groupbox;
     accessible-label: root.picker-title;
     clip: true;
     private property <bool> dark-picker: root.ink.bg == SharedDesign.dark.bg;
     states [
+        hosted when root.hosted: {
+            border-radius: 0px;
+            border-width: 0px;
+            background: root.ink.surface;
+            drop-shadow-color: transparent;
+        }
         desktop-popup when !root.mobile: {
             background: root.dark-picker ? #263547 : root.ink.material-card;
             border-color: root.dark-picker ? #405266 : #cbd5df;
@@ -1296,7 +1308,7 @@ export component HomeExitPicker inherits SurfaceCard {
         padding: root.inset;
         padding-bottom: root.inset + root.bottom-inset;
 
-        if root.mobile: Rectangle {
+        if root.mobile && !root.hosted: Rectangle {
             height: root.header-height;
             Text {
                 x: root.rtl ? close.width + root.gap : 0px;

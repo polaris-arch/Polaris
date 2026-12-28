@@ -24,7 +24,7 @@ import { ConnectionDesktopTable, ConnectionDetailsDialog, ConnectionSubject, Con
 export { ConnectionSubject, ConnectionSubjectAction, ConnectionSubjectCommand, ConnectionTableRow } from "activity-connections-table.slint";
 import { FormLabel, RoutingChoices, RoutingConditionChoices, RoutingDiscardConfirmation, RoutingRuleCopy, RoutingRuleDraft, RoutingRuleEditor } from "routing-editor.slint";
 import { ResourceQuickAction, RuleResourceList } from "rule-resources.slint";
-import { EditorDialogHeader, EditorDialogHeaderStyle, MobileInfo } from "editor-dialog.slint";
+import { EditorDialogHeader, MobileInfo } from "editor-dialog.slint";
 export { RoutingResourcePage, RoutingResourceRow } from "application-pages.slint";
 export { RoutingChoices, RoutingConditionChoices, RoutingConditionDraft, RoutingRuleCopy, RoutingRuleDraft } from "routing-editor.slint";
 import { RegionRoutingCard, RegionRoutingModel, RoutingHeading, TrafficModeModel, TrafficModeSelector, TrafficModeNotice } from "routing-region.slint";
@@ -1089,7 +1089,8 @@ export component Dashboard inherits Window {
         !root.builtin-repair-prompt.open && !root.vpn-auth-open && !root.privacy-covered;
     private property <bool> launcher-available: root.viewport.mobile && root.mobile-navigation.mounted &&
         root.mobile-navigation.launcher.w > 0px && root.tools-allowed;
-    private property <bool> quick-home: root.launcher-available && root.mobile-home && root.traffic-mode.available &&
+    private property <bool> quick-home: (root.launcher-available || root.external-home-routing) &&
+        root.tools-allowed && root.mobile-home && root.traffic-mode.available &&
         !root.home-picker-open && root.home-breakdown-lane < 0 && root.home-rule-lane < 0;
     // The IME can unmount the dock while its panel still owns the focused field.
     private property <bool> quick-nodes: root.can-open-node-tools &&
@@ -1142,7 +1143,7 @@ export component Dashboard inherits Window {
     // The 36px desktop launcher already adds 4px on either side of the 28px status row.
     private property <length> log-gap: root.viewport.mobile || root.legacy-log-open ||
         root.log-stream-unavailable ? SharedDesign.sp-3 : 4px;
-    private property <bool> activity-tools-page: root.viewport.mobile && root.show-activity-footer &&
+    out property <bool> activity-tools-page: root.viewport.mobile && root.show-activity-footer &&
         !root.legacy-log-open && root.tools-allowed && !root.editor-modal-open;
     // The keyboard or a pending confirmation may unmount the launcher without dismissing its panel.
     private property <bool> quick-activity: root.activity-tools-page && (root.quick-actions-open ||
@@ -1176,12 +1177,14 @@ export component Dashboard inherits Window {
     private property <bool> quick-back: root.launcher-available && root.mobile-settings-pushed &&
         !root.external-settings-back && !root.mobile-system-settings-editor.active &&
         (!root.backup-settings-open || (!root.backup-data.preview && !root.backup-data.busy));
-    private property <bool> quick-actions: root.quick-home || root.quick-nodes || root.quick-routing || root.quick-activity || root.desktop-application-actions;
+    private property <bool> quick-settings: root.on-settings-route && root.quick-settings-label != "" &&
+        root.tools-allowed && !root.mobile-settings-pushed;
+    private property <bool> quick-actions: root.quick-settings || root.quick-home || root.quick-nodes || root.quick-routing || root.quick-activity || root.desktop-application-actions;
     out property <bool> quick-actions-open;
     changed quick-actions-open => {
         if !root.quick-actions-open { root.activity-operations-open = false; }
         if !root.quick-actions-open && root.node-search-open { root.dismiss-node-search(); }
-        if !root.quick-actions-open { root.native-tools-requested = false; root.tools-height = 0px; }
+        if !root.quick-actions-open { root.quick-settings-label = ""; }
     }
     changed quick-actions => { if !root.quick-actions { root.quick-actions-open = false; } }
 
@@ -1256,6 +1259,8 @@ export component Dashboard inherits Window {
         min(430px, root.height * 0.62), root.rtl, SharedDesign.sp-2);
     // Keep the mobile sheet in the native accessibility and back-button popup stack.
     private property <bool> mobile-exit-visible: exit-menu.is-open;
+    private property <length> picker-sheet-height;
+    private property <bool> picker-sheet: root.mobile-home && root.home-picker-open && !root.privacy-covered;
     changed mobile-exit-visible => {
         if !root.mobile-exit-visible { root.home-picker-open = false; }
     }
@@ -1263,23 +1268,32 @@ export component Dashboard inherits Window {
         if root.home-picker-open {
             root.home-picker-focus = HomePickerFocus.normal;
             if root.mobile-home { exit-menu.show(); }
-        } else if root.mobile-exit-visible { exit-menu.close(); }
+        } else {
+            root.picker-sheet-height = 0px;
+            if root.mobile-exit-visible { exit-menu.close(); }
+        }
     }
     exit-menu := PopupWindow {
         x: 0px; y: 0px;
         width: root.width; height: root.height;
         close-policy: close-on-click-outside;
         Rectangle {
-            background: root.ink.sheet-scrim;
-            backdrop-blur: root.mobile-navigation.backdrop ? 6px : 0px;
+            background: root.node-sheet-hosted ? root.ink.surface : root.ink.sheet-scrim;
+            backdrop-blur: root.mobile-navigation.backdrop && !root.node-sheet-hosted ? 6px : 0px;
             TouchArea { clicked => { exit-menu.close(); } }
             HomeExitPicker {
-                width: min(640px, root.exit-pane.w);
-                x: root.exit-pane.x + (root.exit-pane.w - self.width) / 2;
-                y: max(root.sheet-edge.bottom, root.exit-pane.y + root.exit-pane.h) - self.height;
+                width: root.node-sheet-hosted ? parent.width : min(640px, root.exit-pane.w);
+                x: root.node-sheet-hosted ? 0px : root.exit-pane.x + (root.exit-pane.w - self.width) / 2;
+                y: root.node-sheet-hosted ? 0px :
+                    max(root.sheet-edge.bottom, root.exit-pane.y + root.exit-pane.h) - self.height;
                 mobile: true;
-                bottom-inset: root.sheet-edge.safe-inset;
-                available-height: root.exit-pane.h * 0.70 + self.bottom-inset;
+                hosted: root.node-sheet-hosted;
+                bottom-inset: root.node-sheet-hosted ? 0px : root.sheet-edge.safe-inset;
+                available-height: root.node-sheet-hosted ? parent.height : root.exit-pane.h * 0.70 + self.bottom-inset;
+                // Measure on the presenting page. Resizing the hosted slot for the keyboard
+                // must not tighten its own detent again.
+                init => { if !self.hosted { root.picker-sheet-height = self.height; } }
+                changed height => { if !self.hosted && root.picker-sheet { root.picker-sheet-height = self.height; } }
                 ink: root.ink;
                 nodes: root.home-node-controls;
                 copy: root.copy;
@@ -1419,14 +1433,14 @@ export component Dashboard inherits Window {
     }
 
     // UIKit supplies the actual bar button. Both mobile hosts render the same action grid.
-    private property <bool> native-tools-requested;
-    out property <bool> node-tools-sheet: root.native-tools-requested && root.quick-actions-open && root.quick-nodes;
-    private property <length> tools-height;
-    public function toggle-page-tools(system-sheet: bool) -> bool {
-        if !root.mobile-tab-allowed || root.builtin-repair-prompt.open { return false; }
-        if !((root.external-node-tools && root.can-open-node-tools && root.node-status == PageStatus.ready) ||
-            (root.external-routing-add && (root.resource-actions || root.application-actions))) { return false; }
-        root.native-tools-requested = system-sheet && root.page == ApplicationPage.nodes;
+    private property <string> quick-settings-label;
+    public function toggle-page-tools(settings-label: string) -> bool {
+        if !root.mobile-tab-allowed || !root.tools-allowed { return false; }
+        if !(root.quick-home || (root.external-node-tools && root.can-open-node-tools && root.node-status == PageStatus.ready) ||
+            (root.external-routing-add && (root.resource-actions || root.application-actions)) ||
+            (root.activity-tools-page && !root.activity-paging.confirmation) ||
+            (root.on-settings-route && !root.mobile-settings-pushed && settings-label != "")) { return false; }
+        root.quick-settings-label = settings-label;
         root.quick-actions-open = !root.quick-actions-open;
         return true;
     }
@@ -1608,11 +1622,11 @@ export component Dashboard inherits Window {
     in property <bool> node-sheet-hosted;
     out property <bool> node-sheet-available: root.viewport.mobile && root.node-dialog-open && !root.privacy-covered &&
         !root.pending-model.open && !root.vpn-auth-open && !root.builtin-repair-prompt.open;
-    out property <bool> node-sheet-active: root.node-sheet-hosted && root.node-sheet-available;
+    out property <bool> node-sheet-active: root.node-sheet-hosted && (root.node-sheet-available || root.picker-sheet);
     private property <length> node-sheet-content-height;
     // A negative result asks UIKit to wait for the conditional editor's first layout.
-    out property <length> node-sheet-height: root.node-tools-sheet ? (root.tools-height > 0px ? root.tools-height : -1px) :
-        !root.node-sheet-available ? 0px :
+    out property <length> node-sheet-height: root.picker-sheet ?
+        (root.picker-sheet-height > 0px ? root.picker-sheet-height : -1px) : !root.node-sheet-available ? 0px :
         root.node-sheet-content-height > 0px ? root.node-sheet-content-height : -1px;
     changed node-dialog-open => { if !root.node-dialog-open { root.node-sheet-content-height = 0px; } }
     private property <EditorLayer> editor-layer: root.node-dialog-open ? EditorLayer.node :
@@ -1622,7 +1636,6 @@ export component Dashboard inherits Window {
     private property <bool> editor-modal-open: root.editor-layer != EditorLayer.closed;
     changed editor-modal-open => { if root.editor-modal-open { root.quick-actions-open = false; } }
     public function escape-node-dialog() -> bool {
-        if root.node-tools-sheet { root.quick-actions-open = false; return true; }
         if root.node-editor-model.busy { return false; }
         root.restore-node-focus = true;
         root.node-editor-requested(NodeEditorAction.cancel, "", "");
@@ -5212,24 +5225,20 @@ export component Dashboard inherits Window {
             launcher: root.desktop-action-anchor,
             bounds: root.desktop-action-area,
             compact: { dock: { y: root.desktop-action-anchor.y } },
-        } : !root.launcher-available && (root.quick-nodes || root.resource-actions ||
-                root.mobile-application-menu || root.quick-activity) ? {
+        } : !root.launcher-available ? {
             bounds: root.node-panel-pane,
             backdrop: root.mobile-navigation.backdrop,
             launcher: root.mobile-navigation.launcher.w > 0px && !root.keyboard-over-page ? root.mobile-navigation.launcher : {
                 x: root.node-panel-pane.x + (root.rtl ? 0px : root.node-panel-pane.w),
                 y: root.node-panel-pane.y + root.node-panel-pane.h,
             },
-            compact: { dock: { y: root.node-panel-pane.y + root.node-panel-pane.h / 2 } },
         } : root.mobile-navigation;
         ink: root.ink;
         label: root.page-label(root.page);
         close-label: root.copy.collapse-actions;
         keyboard-dismiss: root.desktop-list-launcher || root.external-navigation;
         background-pressed => { root.armed-reset = ""; }
-        native-sheet: root.node-tools-sheet;
-        init => { if self.native-sheet { root.tools-height = self.content-height; } }
-        changed content-height => { if self.native-sheet { root.tools-height = self.content-height; } }
+        rail-side: root.native-rail-side;
         private property <float> scale: max(1, root.viewport.text-scale);
         // Compact action menus use the launcher pane. Editors have their own larger surface.
         panel-width: root.desktop-list-launcher ? (root.resource-actions ? 198px : 216px) * self.scale :
@@ -5238,6 +5247,15 @@ export component Dashboard inherits Window {
         dismiss => {
             root.quick-actions-open = false;
             if root.desktop-list-launcher && routing-launcher.return-focus { routing-launcher.focus(); }
+        }
+        if root.quick-settings: Action {
+            label: root.quick-settings-label;
+            ink: root.ink; text-scale: quick-panel.scale;
+            minimum-action-height: 44px;
+            activated => {
+                root.quick-actions-open = false;
+                root.mobile-system-setting-requested(MobileSettingAction.open-app-settings, false, "", "");
+            }
         }
         if root.quick-home: TrafficModeSelector {
             ink: root.ink; model: root.traffic-mode;
@@ -5252,21 +5270,10 @@ export component Dashboard inherits Window {
                 root.select-traffic-mode(mode);
             }
         }
-        if root.node-tools-sheet: EditorDialogHeader {
-            ink: root.ink; rtl: root.rtl; mobile: true;
-            style: EditorDialogHeaderStyle.native-menu;
-            text-scale: quick-panel.scale;
-            title: root.node-more-label;
-            close-label: root.copy.collapse-actions;
-            close-requested => { root.quick-actions-open = false; }
-        }
         if root.quick-nodes: node-actions := VerticalLayout {
             spacing: 4px;
-            padding-left: root.node-tools-sheet ? SharedDesign.sp-4 : 0px;
-            padding-right: self.padding-left;
-            padding-bottom: self.padding-left;
             private property <length> tile-height: NodeGrid.tile-height(quick-panel.scale);
-            private property <length> tile-width: max(0px, (self.width - 2 * self.padding-left - 4px) / 2);
+            private property <length> tile-width: max(0px, (self.width - 4px) / 2);
             private property <bool> can-measure-visible: root.node-measure-visible-label != "" &&
                 (root.node-search != "" || root.node-protocol-filter > 0);
             private property <bool> can-manage-subscriptions: root.node-has-subscriptions && root.node-subscriptions-label != "";
@@ -5338,7 +5345,6 @@ export component Dashboard inherits Window {
                 }
             }
             if root.node-list-tools.sorts.ids.length > 0: NodeFilters {
-                native-sheet: root.node-tools-sheet;
                 height: node-actions.tile-height;
                 tiles: true;
                 ink: root.ink;
@@ -5419,7 +5425,6 @@ export component Dashboard inherits Window {
                         text-scale: quick-panel.scale;
                         detail: test.reason;
                         close-label: root.labels.close;
-                        native-sheet: root.node-tools-sheet;
                         blur-sheet: root.mobile-navigation.backdrop;
                     }
                     if test.reason != "": NodeToolCaption {

@@ -403,17 +403,16 @@ mod checks {
         }
         assert!(app.invoke_application_back());
         app.set_external_node_tools(true);
-        assert!(app.invoke_toggle_page_tools(true));
-        app.set_node_sheet_hosted(true);
-        let height = app.get_node_sheet_height();
+        assert!(app.invoke_toggle_page_tools(Default::default()));
+        assert_eq!(app.get_node_sheet_height(), 0.);
         let group = labeled(&app, "Test group");
         group.invoke_accessible_default_action();
         labeled(&app, "No testable nodes");
         assert_eq!(group.accessible_expanded(), Some(true));
         labeled(&app, "Close").invoke_accessible_default_action();
         assert_eq!(group.accessible_expanded(), Some(false));
-        assert!(app.get_node_tools_sheet());
-        assert_eq!(app.get_node_sheet_height(), height);
+        assert!(app.get_quick_actions_open());
+        assert_eq!(app.get_node_sheet_height(), 0.);
         assert_eq!(sent.get(), 0);
         app.set_home_node_controls(HomeNodeControls {
             group_measurement_notice: "No testable nodes".into(),
@@ -1959,13 +1958,13 @@ mod checks {
     fn large_node_row_text_keeps_status_and_actions_reachable_in_a_narrow_pane() {
         let app = set_up(1, 320);
         app.window().set_size(PhysicalSize::new(320, 720));
-        let viewport = |text_scale| ApplicationViewport {
+        let viewport = ApplicationViewport {
             mobile: true,
             force_single_column: true,
-            text_scale,
+            text_scale: 2.,
             ..Default::default()
         };
-        app.set_viewport(viewport(1.));
+        app.set_viewport(viewport.clone());
         app.set_page(ApplicationPage::Nodes);
         app.set_node_status(PageStatus::Ready);
         app.set_node_select_enabled(true);
@@ -1976,66 +1975,106 @@ mod checks {
         app.set_node_has_route_badges(true);
         let name = "A very long shared name prefix with a distinct node suffix";
         let status = "Interrupted; last measurement was 76 milliseconds";
-        app.set_node_rows(slint::ModelRc::new(slint::VecModel::from(vec![
-            NodeRowView {
-                id: "candidate".into(),
-                name: name.into(),
-                status: status.into(),
-                protocol: "Shadowsocks".into(),
-                endpoint_label: "Public exit".into(),
-                mesh_route_label: "Routes need review".into(),
-                tailnet_label: "Connected".into(),
-                ..Default::default()
-            },
-        ])));
-        app.set_node_measurable_ids(slint::ModelRc::new(slint::VecModel::from(vec![
-            slint::SharedString::from("candidate"),
-        ])));
+        app.set_node_rows(slint::ModelRc::from([NodeRowView {
+            id: "candidate".into(),
+            name: name.into(),
+            status: status.into(),
+            flag: slint::Image::from_rgb8(slint::SharedPixelBuffer::new(3, 2)),
+            has_flag: true,
+            protocol: "Shadowsocks".into(),
+            endpoint_label: "Public exit".into(),
+            mesh_route_label: "Routes need review".into(),
+            tailnet_label: "Connected".into(),
+            ..Default::default()
+        }]));
+        app.set_node_measurable_ids(slint::ModelRc::from(["candidate".into()]));
+
+        let assert_row = |measure_label, pane: std::ops::Range<f32>, inline: bool| {
+            let row = ElementQuery::from_root(&app)
+                .match_predicate(|e| e.accessible_id().is_some_and(|id| id == "candidate"))
+                .find_first()
+                .unwrap();
+            assert!(row
+                .query_descendants()
+                .match_type_name("Image")
+                .match_predicate(|e| e.size().width > e.size().height)
+                .find_first()
+                .is_none());
+            let title = labeled(&app, name);
+            let status = labeled(&app, status);
+            assert!(
+                title.absolute_position().y + title.size().height <= status.absolute_position().y
+            );
+            let measure = labeled(&app, measure_label);
+            let more = labeled(&app, "More");
+            for button in [&measure, &more] {
+                let p = button.absolute_position();
+                assert!(button.size().height >= 44. && button.size().width >= 44.);
+                assert!(p.x >= pane.start && p.x + button.size().width <= pane.end);
+                if inline {
+                    assert!(title.absolute_position().x + title.size().width <= p.x);
+                } else {
+                    assert!(title.absolute_position().y + title.size().height <= p.y);
+                }
+            }
+            assert!(
+                measure.absolute_position().x + measure.size().width <= more.absolute_position().x
+                    || more.absolute_position().x + more.size().width
+                        <= measure.absolute_position().x
+            );
+        };
+
+        assert_row("Test", 0. ..320., false);
         let measured = Rc::new(Cell::new(0));
         let seen = measured.clone();
         app.on_node_measure_requested(move |id| {
             assert_eq!(id, "candidate");
             seen.set(seen.get() + 1);
         });
-        let original_height = labeled(&app, name).size().height;
-        labeled(&app, "Test").mock_single_click(PointerEventButton::Left);
-        assert_eq!(measured.get(), 1);
-
-        app.set_viewport(viewport(2.));
-        let name = labeled(&app, name);
-        let status = labeled(&app, status);
-        let last_badge = labeled(&app, "Connected");
-        let more = labeled(&app, "More");
-        let measure = labeled(&app, "Test");
-        let select = labeled(&app, "Set as Exit");
-        assert!(name.size().height > original_height);
-        assert!(name.absolute_position().y + name.size().height <= status.absolute_position().y);
-        for button in [&more, &measure] {
-            assert!(
-                last_badge.absolute_position().y + last_badge.size().height
-                    <= button.absolute_position().y
-            );
-            assert!(
-                button.absolute_position().y + button.size().height <= select.absolute_position().y
-            );
-        }
-        for button in [&more, &measure, &select] {
-            let p = button.absolute_position();
-            assert!(button.size().width >= 44. && p.x >= 0. && p.x + button.size().width <= 320.);
-        }
-
-        let requests = Rc::new(Cell::new(0));
-        let sent = requests.clone();
+        let more = Rc::new(Cell::new(0));
+        let seen = more.clone();
+        app.on_node_editor_requested(move |action, id, _| {
+            assert_eq!(action, NodeEditorAction::More);
+            assert_eq!(id, "candidate");
+            seen.set(seen.get() + 1);
+        });
+        let selected = Rc::new(Cell::new(0));
+        let seen = selected.clone();
         app.on_node_select_requested(move |id| {
             assert_eq!(id, "candidate");
-            sent.set(sent.get() + 1);
+            seen.set(seen.get() + 1);
         });
-        measure.mock_single_click(PointerEventButton::Left);
-        assert_eq!(measured.get(), 2);
-        select.mock_single_click(PointerEventButton::Left);
-        assert_eq!(requests.get(), 0);
-        labeled(&app, "Click Again to Confirm").mock_single_click(PointerEventButton::Left);
-        assert_eq!(requests.get(), 1);
+
+        labeled(&app, "Test").mock_single_click(PointerEventButton::Left);
+        labeled(&app, "More").mock_single_click(PointerEventButton::Left);
+        assert_eq!((measured.get(), more.get(), selected.get()), (1, 1, 0));
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Set as Exit")
+            .find_first()
+            .is_none());
+        labeled(&app, name).mock_single_click(PointerEventButton::Left);
+        assert_eq!(selected.get(), 0);
+        labeled(&app, &format!("{name} · Click Again to Confirm"))
+            .invoke_accessible_default_action();
+        assert_eq!(selected.get(), 1);
+
+        app.window().set_size(PhysicalSize::new(1024, 720));
+        app.set_viewport(ApplicationViewport {
+            force_single_column: false,
+            mobile_column_cap: 2,
+            tabletop: true,
+            ..viewport.clone()
+        });
+        assert_row("Test", 0. ..1024., true);
+
+        app.set_android_portrait_split(true);
+        app.set_language(4);
+        app.window().set_size(PhysicalSize::new(660, 720));
+        app.set_viewport(ApplicationViewport {
+            inset_end: 340.,
+            ..viewport
+        });
+        assert_row("تست", 340. ..660., false);
     }
 
     #[test]
@@ -4401,19 +4440,39 @@ mod checks {
         labeled(&app, "Locate current node").mock_single_click(PointerEventButton::Left);
         assert_eq!(located.get(), 1);
         assert_eq!(count("Add node"), 0);
-        assert!(app.invoke_toggle_page_tools(true));
-        app.set_node_sheet_hosted(true);
+        // A UIKit rail launcher can be below mid-screen. The panel still opens inward.
+        app.set_native_rail_side(-1);
+        app.set_mobile_navigation(MobileNavigation {
+            launcher: ui_box(4., 310., 48., 48.),
+            ..Default::default()
+        });
         let mut viewport = app.get_viewport();
         viewport.inset_start = 60.;
         app.set_viewport(viewport);
-        assert!(labeled(&app, "Add node").absolute_position().x >= 60.);
+        assert!(app.invoke_toggle_page_tools(Default::default()));
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(160);
+        let add = labeled(&app, "Add node");
+        assert!(add.absolute_position().x >= 60.);
+        assert!(add.absolute_position().y + add.size().height > 310.);
+        assert_eq!(count("Close"), 0);
+        assert_eq!(app.get_node_sheet_height(), 0.);
+        assert!(app.invoke_toggle_page_tools(Default::default()));
+        assert_eq!(count("Add node"), 0);
+        app.set_native_rail_side(0);
+        app.set_mobile_navigation(MobileNavigation {
+            launcher: ui_box(320., 440., 48., 48.),
+            ..Default::default()
+        });
+        assert!(app.invoke_toggle_page_tools(Default::default()));
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(160);
+        let add = labeled(&app, "Add node");
+        assert!(add.absolute_position().y + add.size().height <= 440.);
 
-        // Duo reuses its hosted card. Cancel goes back to the shortcuts.
-        let sheet_height = app.get_node_sheet_height();
+        // Cancel the second layer to return to the same grid without hosting an editor.
         labeled(&app, "Protocol").invoke_accessible_default_action();
         labeled(&app, "Close").invoke_accessible_default_action();
-        assert!(app.get_node_tools_sheet());
-        assert_eq!(app.get_node_sheet_height(), sheet_height);
+        assert!(app.get_quick_actions_open());
+        assert_eq!(app.get_node_sheet_height(), 0.);
         assert_eq!(chosen.take(), None);
         // The accessible opener keeps focus after cancellation.
         let protocol_choices = || {
@@ -4428,12 +4487,12 @@ mod checks {
         assert_eq!(protocol_choices(), 1);
         press(Key::Escape);
         assert_eq!(protocol_choices(), 0);
-        assert!(app.get_node_tools_sheet());
+        assert!(app.get_quick_actions_open());
         labeled(&app, "Sort By").invoke_accessible_default_action();
         press(Key::DownArrow);
         press(Key::Return);
         assert_eq!(chosen.take().as_deref(), Some("lat"));
-        assert!(!app.get_node_tools_sheet());
+        assert!(!app.get_quick_actions_open());
     }
 
     #[test]

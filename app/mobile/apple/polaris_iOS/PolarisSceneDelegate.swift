@@ -83,7 +83,7 @@ final class PolarisSceneDelegate: UIResponder, UIWindowSceneDelegate {
             Self.waitingDelegate = self
             return
         }
-        guard content.connect() else {
+        guard content.connect(in: window) else {
             window.makeKeyAndVisible()
             return
         }
@@ -324,146 +324,40 @@ private final class Reply {
     }
 }
 
-@MainActor
-private final class PolarisPageMenu: UITableViewController {
-    struct Row: Decodable, Equatable {
-        struct Action: Codable, Equatable {
-            let kind: String
-            let id: String?
-            let revision: String?
-            let version: String?
-            let stage: String?
-            let list: String?
-            let visit: Int32?
-            let index: Int32?
-            let direction: Int32?
+private struct PageCommand: Decodable, Equatable {
+    struct Action: Codable, Equatable {
+        let kind: String
+        let id: String?
+        let list: String?
+        let visit: Int32?
+        let index: Int32?
+        let direction: Int32?
 
-            var symbol: String? {
-                switch kind {
-                case "add_routing": "plus"
-                case "page": direction == -1 ? "chevron.backward" : "chevron.forward"
-                case "dismiss_details": "chevron.up"
-                case "pending_close": "xmark"
-                case "network_scene_cancel": "xmark"
-                case "network_scene_save": "checkmark"
-                default: nil
-                }
+        var symbol: String? {
+            switch kind {
+            case "add_routing": "plus"
+            case "page": direction == -1 ? "chevron.backward" : "chevron.forward"
+            case "dismiss_details": "chevron.up"
+            case "pending_close": "xmark"
+            case "network_scene_cancel": "xmark"
+            case "network_scene_save": "checkmark"
+            default: nil
             }
         }
-
-        let action: Action
-        let title: String
-        let detail: String
-        let enabled: Bool
-        let selected: Bool
     }
 
-    private struct MenuSizeKey: Equatable {
-        let widthLimit: CGFloat
-        let title: String
-        let contentSizeCategory: UIContentSizeCategory
-        let legibilityWeight: UILegibilityWeight
-    }
-
-    private var rows: [Row]
-    private let perform: (Row.Action) -> Void
-    private var measuredMenu: (key: MenuSizeKey, size: CGSize)?
-
-    init(rows: [Row], perform: @escaping (Row.Action) -> Void) {
-        self.rows = rows
-        self.perform = perform
-        super.init(style: .insetGrouped)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    func applyRows(_ rows: [Row]) {
-        guard self.rows != rows else { return }
-        self.rows = rows
-        measuredMenu = nil
-        tableView.reloadData()
-    }
-
-    func preferredMenuSize(in space: CGSize, title: String, traits: UITraitCollection) -> CGSize {
-        let category = traits.preferredContentSizeCategory
-        let widthLimit = category.isAccessibilityCategory ? space.width : min(space.width, 300)
-        let key = MenuSizeKey(widthLimit: widthLimit, title: title, contentSizeCategory: category,
-                              legibilityWeight: traits.legibilityWeight)
-        let size: CGSize
-        if let measuredMenu, measuredMenu.key == key {
-            size = measuredMenu.size
-        } else {
-            size = measureMenu(widthLimit: widthLimit, title: title, traits: traits)
-            measuredMenu = (key, size)
-        }
-        // The current pane still bounds the popover when only the anchor's height changes.
-        return CGSize(width: size.width, height: min(space.height, size.height))
-    }
-
-    private func measureMenu(widthLimit: CGFloat, title: String, traits: UITraitCollection) -> CGSize {
-        let primary = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
-        let secondary = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits)
-        let rowInsets = rows.map { row in
-            // Account for the grouped table margins, the cell padding and any accessories.
-            64 + (row.action.symbol == nil ? 0 : primary.lineHeight + 12)
-                + (row.selected ? 28 : 0)
-        }
-        let rowWidths = zip(rows, rowInsets).map { row, insets in
-            insets + max((row.title as NSString).size(withAttributes: [.font: primary]).width,
-                         (row.detail as NSString).size(withAttributes: [.font: secondary]).width)
-        }
-        let headerWidth = (title as NSString).size(withAttributes: [.font: primary]).width + 112
-        let wantedWidth = ceil(max(192, headerWidth, rowWidths.max() ?? 0))
-        let width = min(wantedWidth, widthLimit)
-        let bodyHeight = zip(rows, rowInsets).reduce(CGFloat.zero) { height, item in
-            let (row, insets) = item
-            let line = CGSize(width: max(1, width - insets), height: .greatestFiniteMagnitude)
-            let titleHeight = (row.title as NSString).boundingRect(
-                with: line, options: .usesLineFragmentOrigin, attributes: [.font: primary], context: nil).height
-            let detailHeight = (row.detail as NSString).boundingRect(
-                with: line, options: .usesLineFragmentOrigin, attributes: [.font: secondary], context: nil).height
-            return height + max(52, ceil(titleHeight + detailHeight) + 24)
-        }
-        return CGSize(width: width, height: 88 + bodyHeight)
-    }
-
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        rows.count
-    }
-
-    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let row = rows[indexPath.row]
-        let cell = tableView.dequeueReusableCell(withIdentifier: "action")
-            ?? UITableViewCell(style: .default, reuseIdentifier: "action")
-        var content = UIListContentConfiguration.subtitleCell()
-        content.text = row.title
-        content.textProperties.numberOfLines = 0
-        if !row.enabled { content.textProperties.color = .secondaryLabel }
-        content.secondaryText = row.detail.isEmpty ? nil : row.detail
-        content.secondaryTextProperties.numberOfLines = 0
-        content.image = row.action.symbol.flatMap { UIImage(systemName: $0) }
-        cell.contentConfiguration = content
-        cell.selectionStyle = row.enabled ? .default : .none
-        cell.accessoryType = row.selected ? .checkmark : .none
-        cell.accessibilityTraits = row.enabled ? [.button] : [.button, .notEnabled]
-        if row.selected { cell.accessibilityTraits.insert(.selected) }
-        return cell
-    }
-
-    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        tableView.deselectRow(at: indexPath, animated: true)
-        guard rows.indices.contains(indexPath.row) else { return }
-        let row = rows[indexPath.row]
-        if row.enabled { perform(row.action) }
-    }
+    let action: Action
+    let title: String
+    let detail: String
+    let enabled: Bool
 }
 
 @MainActor
 final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
-                                 UIPopoverPresentationControllerDelegate, UIGestureRecognizerDelegate {
+                                 UIGestureRecognizerDelegate {
     private let metal = PolarisMetalContent()
     private let cover = UIView()
+    private weak var launchMark: UIImageView?
     private let notice = UILabel()
     private let action = UIButton(type: .system)
     private var monitor: NSObjectProtocol?
@@ -479,26 +373,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private var settingsNavigation: UINavigationController? { navigations.last }
     private weak var pageMenuNavigation: UINavigationController?
     private var pageMenuItem: UIBarButtonItem?
-    private var pendingCloseAction: PolarisPageMenu.Row.Action?
+    private var pendingCloseAction: PageCommand.Action?
     private var pairedPageItems: [UIBarButtonItem] = []
-    private var pairedPageRows: [PolarisPageMenu.Row] = []
-    private var pageMenuSheet: UINavigationController? {
-        didSet { updateTabAccessibility() }
-    }
-    private weak var pageMenuContent: PolarisPageMenu?
-    private weak var pageMenuFocusTarget: UIView?
-    private var pageMenuRoute: UInt8?
-    private struct PageMenuDismissal {
-        let action: PolarisPageMenu.Row.Action?
-    }
-    private enum PageMenuPhase {
-        case presenting(PageMenuDismissal?)
-        case presented
-        case dismissing
-    }
-    private var pageMenuPhase: PageMenuPhase?
-    private var pageMenuAnchor: (bounds: CGRect, frame: CGRect)?
-    private var pageMenuPosture: [CGRect] = []
+    private var pairedPageRows: [PageCommand] = []
     private var settingPageMenu = false
     private var homeMenuPlaced = false
     @MainActor private final class NodeSheet {
@@ -508,13 +385,17 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         lazy var navigation = UINavigationController(rootViewController: card)
         let transitionCover = UIView()
         let source: (bounds: CGRect, x: CGFloat)?
+        let pageIndex: Int
         var phase = Phase.presenting
         var interrupted = false
         var afterDismiss: (() -> Void)?
         var height: CGFloat = 0
         var posture: [CGRect] = []
 
-        init(source: (bounds: CGRect, x: CGFloat)?) { self.source = source }
+        init(pageIndex: Int, source: (bounds: CGRect, x: CGFloat)?) {
+            self.pageIndex = pageIndex
+            self.source = source
+        }
     }
     private var hasDuoHinge = false
     private var pendingNodeSheet: NodeSheet?
@@ -537,9 +418,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             ? UIColor(red: 19 / 255.0, green: 26 / 255.0, blue: 34 / 255.0, alpha: 1)
             : UIColor(red: 252 / 255.0, green: 253 / 255.0, blue: 1, alpha: 1)
     }
-    private lazy var detailBackGesture: UIScreenEdgePanGestureRecognizer = {
-        let gesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(completeDetailBack(_:)))
-        gesture.edges = .left
+    // The reading pane can begin inside the screen, next to the rail or hinge.
+    private lazy var detailBackGesture: UIPanGestureRecognizer = {
+        let gesture = UIPanGestureRecognizer(target: self, action: #selector(completeDetailBack(_:)))
         gesture.maximumNumberOfTouches = 1
         gesture.delegate = self
         return gesture
@@ -703,9 +584,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 }
                 view.addInteraction(UIHingeInteraction { [weak self] _, update in
                     // The reserved division can change while the window keeps its bounds.
-                    if let self, self.hasDuoHinge, update.hinge == nil {
-                        _ = polaris_ios_surface_cancel_node_sheet(self.id, true)
-                    }
                     self?.hasDuoHinge = update.hinge != nil
                     self?.metal.tracksSheetPresses = update.hinge != nil
                     self?.invalidateSystemPosture()
@@ -751,7 +629,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func configureCover() {
-        cover.backgroundColor = .systemBackground
+        cover.backgroundColor = Self.pageFill
         cover.layoutMargins = .zero
         cover.translatesAutoresizingMaskIntoConstraints = false
         cover.accessibilityViewIsModal = true
@@ -768,8 +646,17 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         notice.textAlignment = .center
         notice.numberOfLines = 0
         action.addTarget(self, action: #selector(retryCover), for: .touchUpInside)
-        // UILaunchScreen owns the launch mark. The reading pane can move
-        // when the rail appears, so only retry controls follow that pane.
+        // The system snapshot cannot read the app's saved appearance. Draw the
+        // mark once on the themed cover, independently of the changing rail.
+        let mark = UIImageView(image: UIImage(named: "LaunchBrand"))
+        mark.translatesAutoresizingMaskIntoConstraints = false
+        mark.isAccessibilityElement = false
+        cover.addSubview(mark)
+        launchMark = mark
+        NSLayoutConstraint.activate([
+            mark.centerXAnchor.constraint(equalTo: cover.centerXAnchor),
+            mark.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
+        ])
         let controls = UIStackView(arrangedSubviews: [notice, action])
         controls.axis = .vertical
         controls.spacing = 12
@@ -812,13 +699,13 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         if cover.layoutMargins != margins { cover.layoutMargins = margins }
     }
 
-    func connect() -> Bool {
+    func connect(in window: UIWindow) -> Bool {
         loadViewIfNeeded()
         guard metal.connect() else {
             showCover(retry: true)
             return false
         }
-        refreshAppearance(startup: true)
+        refreshAppearance(startupWindow: window)
         let context = UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque())
         polaris_ios_privacy_bind(id, context, Self.curtainSubmitted)
         let center = NotificationCenter.default
@@ -851,10 +738,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         if key.keyCode == .keyboardEscape, key.modifierFlags.isEmpty {
             if let alert = vpnActionAlert, presentedViewController === alert {
                 finishVpnAction(confirmed: false, dismiss: true)
-                return true
-            }
-            if let sheet = pageMenuSheet, presentedViewController === sheet {
-                dismissPageMenu()
                 return true
             }
             if presentedViewController == nil, let action = pendingCloseAction, performPendingClose(action) {
@@ -898,7 +781,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             active = false
             tappedDestination = nil
             if pendingCloseAction != nil { clearPageMenuNavigation() }
-            dismissPageMenu()
             generation &+= 1
             idleTimer?.invalidate()
             idleTimer = nil
@@ -958,7 +840,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 return false
             }
             if tab.identifier == Self.pageMenuIdentifier {
-                if tab.hasVisiblePlacement { showPageMenu(from: tab.frame(in: view)) }
+                if tab.hasVisiblePlacement { showPageMenu() }
                 return false
             }
         }
@@ -1003,9 +885,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let route = Int(polaris_ios_surface_selected_page(id))
         let index = route == 5 ? 3 : route
         guard pages.indices.contains(index) else { return }
-        if metal.superview !== pages[index].viewIfLoaded {
-            dismissPageMenu()
-        }
         reflectingDestination = true
         defer { reflectingDestination = false }
         tappedDestination = nil
@@ -1211,11 +1090,11 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         guard let detailBack, metal.detailBackEpoch == detailBack.epoch,
               detailBack.scope == polaris_ios_surface_detail_back_scope(id) else { return false }
         let speed = detailBackGesture.velocity(in: metal)
-        let inward = detailBackGesture.edges == .right ? -speed.x : speed.x
+        let inward = language == 4 ? -speed.x : speed.x
         return inward > abs(speed.y)
     }
 
-    @objc private func completeDetailBack(_ gesture: UIScreenEdgePanGestureRecognizer) {
+    @objc private func completeDetailBack(_ gesture: UIPanGestureRecognizer) {
         switch gesture.state {
         case .cancelled, .failed:
             detailBack = nil
@@ -1223,7 +1102,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             let back = detailBack
             detailBack = nil
             let offset = gesture.translation(in: metal)
-            let inward = gesture.edges == .right ? -offset.x : offset.x
+            let inward = language == 4 ? -offset.x : offset.x
             guard let back, canInteractWithApp, presentedViewController == nil, metal.detailBackEpoch == back.epoch,
                   inward >= 72, inward >= 1.5 * abs(offset.y),
                   polaris_ios_surface_detail_back(id, back.scope) else { return }
@@ -1237,7 +1116,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private func updateTabAccessibility() {
         // The vertical rail lives outside tabBar. A UIKit sheet has its own
         // presentation container; a Slint dialog lives in the selected page.
-        let presenting = cover.isHidden && (nodeSheet != nil || pageMenuSheet != nil)
+        let presenting = cover.isHidden && nodeSheet != nil
         if view.accessibilityElementsHidden != presenting { view.accessibilityElementsHidden = presenting }
         let scope: UIView?
         if !cover.isHidden {
@@ -1311,23 +1190,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                     metal.waitForNextFrame()
                 }
             }
-            if let sheet = pageMenuSheet { placePageMenu(sheet) }
             if !placedNetworkCard { _ = polaris_ios_surface_set_network_card_actions(id, false) }
             settingPageMenu = false
-        }
-        if let sheet = pageMenuSheet {
-            if case .presented = pageMenuPhase, let menu = pageMenuContent {
-                let rows = currentPageMenuRows()
-                if pageMenuRoute == route, !rows.isEmpty {
-                    menu.applyRows(rows)
-                    let title = pageMenuTitle(for: route)
-                    if let item = sheet.topViewController?.navigationItem, item.title != title {
-                        item.title = title
-                    }
-                } else {
-                    dismissPageMenu()
-                }
-            }
         }
         let pageCommands = polaris_ios_surface_destination_allowed(id)
         let appSettings = pageCommands && canOpenAppSettings
@@ -1437,7 +1301,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     @available(iOS 27.1, *)
-    private func placePendingClose(_ row: PolarisPageMenu.Row, navigation: UINavigationController,
+    private func placePendingClose(_ row: PageCommand, navigation: UINavigationController,
                                    page: UIView, window: UIWindow, regions: [ActiveReservedViewportRegion]) {
         guard let ticket = row.action.id else { return }
         if pageMenuNavigation !== navigation || pendingCloseAction != row.action {
@@ -1475,7 +1339,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         if item.isAccessibilityElement != admitted { item.isAccessibilityElement = admitted }
     }
 
-    private func performPendingClose(_ action: PolarisPageMenu.Row.Action) -> Bool {
+    private func performPendingClose(_ action: PageCommand.Action) -> Bool {
         guard canInteractWithApp, presentedViewController == nil, pendingCloseAction == action else { return false }
         updatePageMenu()
         guard pendingCloseAction == action, pageMenuItem?.isEnabled == true,
@@ -1485,7 +1349,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     @available(iOS 27.1, *)
-    private func placePairedPageActions(_ rows: [PolarisPageMenu.Row], navigation: UINavigationController,
+    private func placePairedPageActions(_ rows: [PageCommand], navigation: UINavigationController,
                                        page: UIView, window: UIWindow, regions: [ActiveReservedViewportRegion],
                                        networkCard: Bool = false) -> Bool {
         if pageMenuNavigation !== navigation || pairedPageRows.map({ $0.action.kind }) != rows.map({ $0.action.kind }) {
@@ -1567,22 +1431,11 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         return false
     }
 
-    private func readPageMenuRows() -> [PolarisPageMenu.Row] {
+    private func readPageMenuRows() -> [PageCommand] {
         let reply = Reply()
         polaris_ios_page_menu_read(id, UInt(bitPattern: Unmanaged.passUnretained(reply).toOpaque()), Reply.textResult)
         guard let data = reply.text?.data(using: .utf8) else { return [] }
-        return (try? JSONDecoder().decode([PolarisPageMenu.Row].self, from: data)) ?? []
-    }
-
-    @available(iOS 27.1, *)
-    private func currentPageMenuRows() -> [PolarisPageMenu.Row] {
-        guard canInteractWithApp, polaris_ios_surface_destination_allowed(id) else { return [] }
-        if canOpenAppSettings {
-            return [.init(action: .init(kind: "open_app_settings", id: nil, revision: nil, version: nil,
-                                        stage: nil, list: nil, visit: nil, index: nil, direction: nil),
-                          title: localized("openAppSettings"), detail: "", enabled: true, selected: false)]
-        }
-        return readPageMenuRows()
+        return (try? JSONDecoder().decode([PageCommand].self, from: data)) ?? []
     }
 
     private var nodeSheetAcceptsInput: Bool {
@@ -1625,8 +1478,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             discardPendingNodeSheet()
             return true
         }
-        guard hasDuoHinge, pages.indices.contains(1),
-              let page = pages[1].viewIfLoaded, metal.superview === page else {
+        let pageIndex = Int(polaris_ios_surface_selected_page(id))
+        guard hasDuoHinge, pageIndex == 0 || pageIndex == 1, pages.indices.contains(pageIndex),
+              let page = pages[pageIndex].viewIfLoaded, metal.superview === page else {
             discardPendingNodeSheet()
             finishNodeSheetRestore()
             return true
@@ -1639,7 +1493,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
         if pendingNodeSheet == nil {
             guard readyFrame else { return true }
-            pendingNodeSheet = prepareNodeSheet(in: page, press: press)
+            pendingNodeSheet = prepareNodeSheet(in: page, pageIndex: pageIndex, press: press)
         }
         guard height > 0, let sheet = pendingNodeSheet else { return true }
         pendingNodeSheet = nil
@@ -1647,7 +1501,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         return false
     }
 
-    private func prepareNodeSheet(in page: UIView, press: CGPoint?) -> NodeSheet {
+    private func prepareNodeSheet(in page: UIView, pageIndex: Int, press: CGPoint?) -> NodeSheet {
         let source = press.map { (bounds: view.bounds, x: view.convert($0, from: view.window).x) }
         // Capture the page before Slint's first measurement of the editor.
         // UIKit keeps this picture in the page hierarchy and dims it itself.
@@ -1669,7 +1523,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
         page.insertSubview(picture, aboveSubview: metal)
         nodePagePicture = picture
-        return NodeSheet(source: source)
+        return NodeSheet(pageIndex: pageIndex, source: source)
     }
 
     @available(iOS 27.1, *)
@@ -1678,7 +1532,16 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let navigation = sheet.navigation
         navigation.modalPresentationStyle = .formSheet
         navigation.isModalInPresentation = true
-        navigation.setNavigationBarHidden(true, animated: false)
+        let picker = sheet.pageIndex == 0
+        navigation.setNavigationBarHidden(!picker, animated: false)
+        if picker {
+            let reply = Reply()
+            polaris_ios_home_picker_title(id, UInt(bitPattern: Unmanaged.passUnretained(reply).toOpaque()), Reply.textResult)
+            card.navigationItem.title = reply.text
+            let close = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak card] _ in card?.close?() })
+            close.accessibilityLabel = localized("navClose")
+            card.navigationItem.leftBarButtonItem = close
+        }
         navigation.view.backgroundColor = Self.nodeSheetFill
         navigation.view.accessibilityViewIsModal = true
         navigation.view.semanticContentAttribute = view.semanticContentAttribute
@@ -1687,7 +1550,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         card.close = { [weak self] in
             guard let self, nodeSheetAcceptsInput else { return }
             metal.finishComposition()
-            _ = polaris_ios_surface_cancel_node_sheet(id, false)
+            _ = polaris_ios_surface_cancel_node_sheet(id)
         }
         card.appearing = { [weak self, weak sheet] in
             guard let self, let sheet, nodeSheet === sheet, !sheet.interrupted else { return }
@@ -1822,7 +1685,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             metal.waitForNextFrame()
             metal.removeFromSuperview()
             metal.frame = .zero
-            moveContent(to: pages[1])
+            moveContent(to: pages[sheet.pageIndex])
             if let picture = nodePagePicture { picture.superview?.bringSubviewToFront(picture) }
             reflectSelectedDestination()
         }
@@ -1878,146 +1741,14 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     @available(iOS 27.1, *)
-    private func showPageMenu(from launcher: CGRect? = nil) {
-        guard canPresentPolarisDocument, pageMenuSheet == nil,
-              polaris_ios_surface_destination_allowed(id) else { return }
-        if polaris_ios_surface_toggle_page_tools(id, hasDuoHinge) { return }
-        let rows = currentPageMenuRows()
-        if rows.count == 1, let row = rows.first, row.action.kind == "add_routing" {
-            if row.enabled { _ = submitPageMenuAction(row.action) }
-            return
-        }
-        guard !rows.isEmpty else { return }
-        let source = launcher ?? pageMenuItem?.frame(in: view)
-        if let source, !source.isEmpty, !source.isInfinite, view.bounds.contains(source) {
-            pageMenuAnchor = (view.bounds, source)
-            if let focused = UIFocusSystem.focusSystem(for: view)?.focusedItem as? UIView,
-               focused.window === view.window, view.convert(focused.bounds, from: focused).intersects(source) {
-                pageMenuFocusTarget = focused
-            }
-        }
-        // Commit pending TextKit edits before giving UIKit the only active responder.
-        metal.finishComposition()
-        metal.canReceiveInput = false
-        let card = SheetCardController()
-        let menu = PolarisPageMenu(rows: rows) { [weak self] action in self?.performPageMenu(action) }
-        let navigation = UINavigationController(rootViewController: card)
-        if rows.count <= 6, let anchor = pageMenuAnchor {
-            navigation.modalPresentationStyle = .popover
-            if let popover = navigation.popoverPresentationController {
-                popover.delegate = self
-                // UIKit can replace the native button across a size transition.
-                // Keep a host-view anchor and update it from the current launcher.
-                popover.sourceView = view
-                popover.sourceRect = anchor.frame
-                popover.permittedArrowDirections = [.up, .down]
-            }
-        } else {
-            navigation.modalPresentationStyle = .formSheet
-            navigation.presentationController?.delegate = self
-        }
-        navigation.view.accessibilityViewIsModal = true
-        navigation.view.semanticContentAttribute = view.semanticContentAttribute
-        navigation.navigationBar.semanticContentAttribute = view.semanticContentAttribute
-        let route = polaris_ios_surface_selected_page(id)
-        card.navigationItem.title = pageMenuTitle(for: route)
-        card.close = { [weak self] in self?.dismissPageMenu() }
-        let close = UIBarButtonItem(image: UIImage(systemName: "xmark"),
-                                    primaryAction: UIAction { [weak self] _ in self?.dismissPageMenu() })
-        close.accessibilityLabel = localized("navClose")
-        card.navigationItem.leftBarButtonItem = close
-        card.loadViewIfNeeded()
-        card.addChild(menu)
-        menu.view.translatesAutoresizingMaskIntoConstraints = false
-        card.slot.addSubview(menu.view)
-        card.pageWidth.constant = 560
-        NSLayoutConstraint.activate([
-            menu.view.leadingAnchor.constraint(equalTo: card.slot.leadingAnchor),
-            menu.view.trailingAnchor.constraint(equalTo: card.slot.trailingAnchor),
-            menu.view.topAnchor.constraint(equalTo: card.slot.topAnchor),
-            menu.view.bottomAnchor.constraint(equalTo: card.slot.bottomAnchor),
-        ])
-        menu.didMove(toParent: card)
-        pageMenuSheet = navigation
-        pageMenuContent = menu
-        pageMenuRoute = route
-        pageMenuPhase = .presenting(nil)
-        pageMenuPosture.removeAll()
-        placePageMenu(navigation)
-        present(navigation, animated: true) { [weak self, weak navigation] in
-            // UIKit can ignore a dismissal made while a card is still arriving.
-            DispatchQueue.main.async { [weak self, weak navigation] in
-                guard let self, let navigation else { return }
-                pageMenuDidPresent(navigation)
-            }
-        }
-    }
-
-    @available(iOS 27.1, *)
-    private func placePageMenu(_ navigation: UINavigationController) {
-        if case .dismissing = pageMenuPhase { return }
-        if let popover = navigation.popoverPresentationController {
-            placePagePopover(popover, navigation: navigation)
-            return
-        }
-        guard let sheet = navigation.sheetPresentationController, view.window != nil else { return }
-        let safe = view.safeAreaLayoutGuide.layoutFrame
-        guard !safe.isEmpty, !safe.isInfinite, view.bounds.contains(safe) else { return }
-        let divisions = ActiveReservedViewportRegion.capture(in: view).filter { $0.kind == .division }.map(\.frame)
-        let posture = [view.bounds, safe] + divisions
-        let edge = traitCollection.verticalBarEdge
-        let placement = DuoSheetPlacement.resolve(divisions: divisions[...]) {
-            if edge == .leading { return .besideBar(leading: true) }
-            if edge == .trailing { return .besideBar(leading: false) }
-            guard let anchor = pageMenuAnchor, anchor.bounds == view.bounds,
-                  !divisions.contains(where: { $0.intersects(anchor.frame) }) else { return nil }
-            return .pressed(x: anchor.frame.midX, leftToRight: view.effectiveUserInterfaceLayoutDirection == .leftToRight)
-        }
-        let preferred: UISheetPresentationController.Placement = switch placement {
-        case .automatic: .automatic
-        case .center: .center
-        case .leading: .leading
-        case .trailing: .trailing
-        }
-        if sheet.preferredPlacement != preferred { sheet.preferredPlacement = preferred }
-        guard posture != pageMenuPosture else { return }
-        pageMenuPosture = posture
-        sheet.preferredCornerRadius = 40
-        let available = DuoSheetPlacement.horizontalFold(in: divisions[...]).map {
-            safe.maxY - $0.maxY
-        }
-        if let available, available > 0 {
-            navigation.preferredContentSize = CGSize(width: 560, height: UIView.layoutFittingExpandedSize.height)
-            sheet.detents = [.custom { context in min(available, context.maximumDetentValue) }]
-        } else {
-            navigation.preferredContentSize = CGSize(width: 560, height: 350)
-            sheet.detents = [.medium()]
-        }
-    }
-
-    private func placePagePopover(_ popover: UIPopoverPresentationController, navigation: UINavigationController) {
-        guard let menu = pageMenuContent, let card = navigation.topViewController as? SheetCardController,
-              let anchor = pageMenuItem?.frame(in: view) ?? tab(forIdentifier: Self.pageMenuIdentifier)?.frame(in: view),
-              !anchor.isEmpty, !anchor.isInfinite else { return }
-        let regions = ActiveReservedViewportRegion.capture(in: view).filter { $0.kind == .division }
-        let anchorPoint = CGPoint(x: anchor.midX, y: anchor.midY)
-        let safe = view.safeAreaLayoutGuide.layoutFrame
-        // A system bar can host the source beyond the content safe area.
-        let frame = safe.contains(anchorPoint) ? safe : view.bounds
-        let panes = ViewportGeometry.contentPanes(in: frame, avoiding: regions,
-            leftToRight: view.effectiveUserInterfaceLayoutDirection != .rightToLeft).panes
-        guard let pane = panes.first(where: { $0.contains(anchorPoint) }) else { return }
-        let usable = pane.insetBy(dx: 8, dy: 8)
-        let height = max(anchor.minY - usable.minY, usable.maxY - anchor.maxY) - 12
-        guard usable.width > 0, height > 0 else { return }
-        let margins = UIEdgeInsets(top: usable.minY - view.bounds.minY, left: usable.minX - view.bounds.minX,
-                                  bottom: view.bounds.maxY - usable.maxY, right: view.bounds.maxX - usable.maxX)
-        if popover.popoverLayoutMargins != margins { popover.popoverLayoutMargins = margins }
-        if popover.sourceRect != anchor { popover.sourceRect = anchor }
-        let size = menu.preferredMenuSize(in: CGSize(width: usable.width, height: height),
-                                          title: card.navigationItem.title ?? "", traits: traitCollection)
-        if card.pageWidth.constant != size.width { card.pageWidth.constant = size.width }
-        if navigation.preferredContentSize != size { navigation.preferredContentSize = size }
+    private func showPageMenu() {
+        guard canPresentPolarisDocument, polaris_ios_surface_destination_allowed(id) else { return }
+        // The grid stays on the page's existing Metal surface. Only editors need a new host.
+        if polaris_ios_surface_toggle_page_tools(id) { return }
+        let rows = readPageMenuRows()
+        guard rows.count == 1, let row = rows.first, row.enabled,
+              row.action.kind == "add_routing" || row.action.kind == "dismiss_details" else { return }
+        _ = submitPageMenuAction(row.action)
     }
 
     func openApplicationSettings(attachment: UInt64, completion: @escaping @Sendable (Bool) -> Void) {
@@ -2050,117 +1781,16 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         UIApplication.shared.open(url, options: [:], completionHandler: completion)
     }
 
-    private func performPageMenu(_ action: PolarisPageMenu.Row.Action) {
-        guard canInteractWithApp else { return }
-        dismissPageMenu(performing: action)
-    }
-
-    private func pageMenuDidPresent(_ sheet: UINavigationController) {
-        guard pageMenuSheet === sheet, case .presenting(let pending) = pageMenuPhase else { return }
-        pageMenuPhase = .presented
-        if !canInteractWithApp {
-            dismissPageMenu()
-        } else if let pending {
-            dismissPageMenu(performing: pending.action)
-        }
-    }
-
-    private func dismissPageMenu(performing action: PolarisPageMenu.Row.Action? = nil) {
-        guard let sheet = pageMenuSheet else { return }
-        let interactive = canInteractWithApp
-        if !interactive {
-            // The presentation container may not have been added to the window yet.
-            sheet.viewIfLoaded?.isHidden = true
-            sheet.viewIfLoaded?.accessibilityElementsHidden = true
-            sheet.presentationController?.containerView?.isHidden = true
-        }
-        switch pageMenuPhase {
-        case .presenting(let pending):
-            if !interactive || pending == nil {
-                pageMenuPhase = .presenting(PageMenuDismissal(action: interactive ? action : nil))
-            }
-        case .presented:
-            pageMenuPhase = .dismissing
-            let receipt = generation
-            // Opening a sheet is one transition, without a trip back through the list.
-            sheet.dismiss(animated: interactive) { [weak self, weak sheet] in
-                guard let self, let sheet else { return }
-                finishPageMenu(sheet, performing: interactive && generation == receipt ? action : nil)
-            }
-        case .dismissing, nil:
-            break
-        }
-    }
-
-    private func finishPageMenu(_ sheet: UIViewController, performing action: PolarisPageMenu.Row.Action?) {
-        guard pageMenuSheet === sheet else { return }
-        let route = pageMenuRoute
-        let focusTarget = pageMenuFocusTarget
-        pageMenuSheet = nil
-        pageMenuContent = nil
-        pageMenuFocusTarget = nil
-        pageMenuRoute = nil
-        pageMenuPhase = nil
-        pageMenuAnchor = nil
-        pageMenuPosture.removeAll()
-        guard canInteractWithApp else { return }
-        metal.canReceiveInput = true
-        guard presentedViewController == nil, route == polaris_ios_surface_selected_page(id),
-              polaris_ios_surface_destination_allowed(id) else { return }
-        if let action {
-            if action.kind == "open_app_settings" {
-                guard canOpenAppSettings else { return }
-                openApplicationSettings(attachment: id) { _ in }
-                return
-            }
-            let accepted = submitPageMenuAction(action)
-            if accepted && ["add_routing", "dismiss_details"].contains(action.kind) {
-                return
-            }
-        }
-        restorePageMenuFocus(to: focusTarget)
-    }
-
-    private func submitPageMenuAction(_ action: PolarisPageMenu.Row.Action) -> Bool {
+    private func submitPageMenuAction(_ action: PageCommand.Action) -> Bool {
         guard let data = try? JSONEncoder().encode(action),
               let value = String(data: data, encoding: .utf8) else { return false }
         return value.withCString { polaris_ios_page_menu_perform(id, $0) }
     }
 
-    private func restorePageMenuFocus(to focusTarget: UIView?) {
-        updatePageCommands()
-        guard let window = view.window else { return }
-        var restoredKeyboardFocus = false
-        if let focusTarget, focusTarget.window === window, focusTarget.canBecomeFocused,
-           let focusSystem = UIFocusSystem.focusSystem(for: focusTarget) {
-            focusSystem.requestFocusUpdate(to: focusTarget)
-            focusSystem.updateFocusIfNeeded()
-            restoredKeyboardFocus = (focusSystem.focusedItem as? UIView) === focusTarget
-        }
-        let item = pageMenuItem ?? pairedPageItems.first(where: \.isEnabled)
-        if let item, item.isEnabled, let bar = pageMenuNavigation?.navigationBar, bar.window === window {
-            if !restoredKeyboardFocus { bar.setNeedsFocusUpdate() }
-            UIAccessibility.post(notification: .layoutChanged, argument: item)
-        } else if #available(iOS 27.1, *), tab(forIdentifier: Self.pageMenuIdentifier)?.hasVisiblePlacement == true {
-            if !restoredKeyboardFocus { tabBar.setNeedsFocusUpdate() }
-            UIAccessibility.post(notification: .layoutChanged, argument: tabBar)
-        }
-    }
-
-    func adaptivePresentationStyle(for controller: UIPresentationController,
-                                   traitCollection: UITraitCollection) -> UIModalPresentationStyle {
-        controller is UIPopoverPresentationController ? .none : .automatic
-    }
-
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        // A swipe may already be finishing when the scene asks to dismiss.
-        // The first terminal callback consumes this sheet and any queued action.
-        finishPageMenu(presentationController.presentedViewController, performing: nil)
-    }
-
-    private func refreshAppearance(force: Bool = false, startup: Bool = false) {
+    private func refreshAppearance(force: Bool = false, startupWindow: UIWindow? = nil) {
         guard id != 0 else { return }
-        let currentAppearance = startup
+        let window = startupWindow ?? view.window
+        let currentAppearance = startupWindow != nil
             ? PolarisSlintAppearance(theme: polaris_ios_saved_theme(), language: polaris_ios_language())
             : polaris_ios_surface_appearance(id)
         if !force, let appliedAppearance,
@@ -2172,17 +1802,13 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         case 2: .dark
         default: .unspecified
         }
-        if let window = view.window, window.overrideUserInterfaceStyle != preferred {
+        if let window, window.overrideUserInterfaceStyle != preferred {
             window.overrideUserInterfaceStyle = preferred
         }
-        let current = preferred == .unspecified ? view.window?.windowScene?.traitCollection.userInterfaceStyle : preferred
+        let current = preferred == .unspecified ? window?.windowScene?.traitCollection.userInterfaceStyle : preferred
         polaris_ios_surface_set_dark(id, current == .dark)
+        if language != currentAppearance.language { detailBack = nil }
         language = currentAppearance.language
-        let backEdge: UIRectEdge = language == 4 ? .right : .left
-        if detailBackGesture.edges != backEdge {
-            detailBack = nil
-            detailBackGesture.edges = backEdge
-        }
         view.semanticContentAttribute = language == 4 ? .forceRightToLeft : .forceLeftToRight
         metal.invalidateGeometry()
         for (page, key) in zip(pages, Self.destinationKeys) {
@@ -2221,13 +1847,13 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         interruptNodeSheet()
         updateCoverGuide()
         finishVpnAction(confirmed: false, dismiss: true)
-        dismissPageMenu()
         metal.canReceiveInput = false
         polaris_ios_privacy_present(id, Privacy.unknown.rawValue, 0, 0)
         tabBar.isUserInteractionEnabled = false
         updatePageCommands()
         cover.isAccessibilityElement = !retry
         cover.accessibilityLabel = retry ? nil : localized("loading")
+        launchMark?.isHidden = retry
         notice.isHidden = !retry
         notice.text = localized("unavailable")
         action.isHidden = !retry
@@ -2262,8 +1888,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private func revealIfReady() {
         guard active, protectedDataAvailable, readyFrame, currentMode != .unknown,
               currentMode != .open || (!restoreNodeSheet && !polaris_ios_privacy_locked()) else { return }
+        launchMark?.removeFromSuperview()
         cover.isHidden = true
-        metal.canReceiveInput = nodeSheet == nil ? pageMenuSheet == nil : nodeSheetAcceptsInput
+        metal.canReceiveInput = nodeSheet == nil || nodeSheetAcceptsInput
         let open = currentMode == .open
         tabBar.isUserInteractionEnabled = open
         updatePageCommands()

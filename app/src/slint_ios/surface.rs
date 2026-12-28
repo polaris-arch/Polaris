@@ -939,23 +939,23 @@ impl Surface {
         self.dashboard.get_node_sheet_height()
     }
 
+    pub(super) fn picker_title(&self) -> slint::SharedString {
+        self.dashboard.get_home_node_controls().picker_title
+    }
+
     pub(super) fn set_node_sheet(&self, hosted: bool) {
         if self.dashboard.get_node_sheet_hosted() != hosted {
             self.dashboard.set_node_sheet_hosted(hosted);
         }
     }
 
-    pub(super) fn cancel_node_sheet(&self, tools_only: bool) -> bool {
-        if super::polaris_ios_privacy_locked()
-            || !(self.dashboard.get_node_tools_sheet()
-                || (!tools_only && self.dashboard.get_node_sheet_active()))
-        {
+    pub(super) fn cancel_node_sheet(&self) -> bool {
+        if super::polaris_ios_privacy_locked() || !self.dashboard.get_node_sheet_active() {
             return false;
         }
         // VoiceOver dismisses the top choice list before its UIKit host.
-        // A forced tools dismissal during a layout change still retires the sheet.
         let window = WindowInner::from_pub(&self.adapter.window);
-        if !tools_only && !window.active_popups().is_empty() {
+        if !window.active_popups().is_empty() {
             window.close_top_popup();
             return true;
         }
@@ -966,10 +966,19 @@ impl Surface {
         super::page_menu::available(&self.dashboard)
     }
 
-    pub(super) fn toggle_page_tools(&self, system_sheet: bool) -> bool {
-        self.destination_allowed()
-            && self.has_page_menu()
-            && self.dashboard.invoke_toggle_page_tools(system_sheet)
+    pub(super) fn toggle_page_tools(&self) -> bool {
+        let ui = &self.dashboard;
+        if !self.destination_allowed() || ui.get_connection_details_open() {
+            return false;
+        }
+        let settings = if ui.get_settings_open() && !ui.get_mobile_settings_pushed() {
+            super::mobile_settings::system_settings_title(super::polaris_ios_language()).into()
+        } else if self.has_page_menu() {
+            Default::default()
+        } else {
+            return false;
+        };
+        ui.invoke_toggle_page_tools(settings)
     }
 
     pub(super) fn set_page_menu(&self, anchor: UIKitRect) -> bool {

@@ -7,8 +7,6 @@ use polaris_slint_desktop_surface::{
 use serde::{Deserialize, Serialize};
 use slint::Model;
 
-const TRAFFIC_MODES: [&str; 3] = ["smart", "global", "direct"];
-
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum ActivityList {
@@ -20,12 +18,6 @@ enum ActivityList {
 #[derive(Clone, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Action {
-    SetTrafficMode {
-        id: String,
-        revision: String,
-        version: String,
-        stage: String,
-    },
     AddRouting {
         id: String,
     },
@@ -55,12 +47,11 @@ struct Row {
     title: String,
     detail: String,
     enabled: bool,
-    selected: bool,
 }
 
 fn home_page(ui: &Dashboard) -> bool {
     let mode = ui.get_traffic_mode();
-    !ui.get_home_picker_open() && mode.available && mode.labels.row_count() == TRAFFIC_MODES.len()
+    !ui.get_home_picker_open() && mode.available && mode.labels.row_count() == 3
 }
 
 fn routing_add_target(section: RoutingSection, dns: DnsWorkspace) -> &'static str {
@@ -141,7 +132,7 @@ pub(super) fn available(ui: &Dashboard) -> bool {
         ApplicationPage::Routing if ui.get_application_actions() => true,
         ApplicationPage::Routing => !ui.get_routing_add_label().is_empty(),
         ApplicationPage::Connections | ApplicationPage::Logs => {
-            activity_list(ui, &ui.get_activity_paging()).is_some()
+            (ui.get_activity_tools_page() && !ui.get_activity_paging().confirmation)
                 || (ui.get_page() == ApplicationPage::Connections && connection_detail(ui))
         }
         _ => false,
@@ -157,7 +148,6 @@ fn rows(ui: &Dashboard, lang: Lang) -> Vec<Row> {
             title: pending.cancel.to_string(),
             detail: String::new(),
             enabled: true,
-            selected: false,
         }];
     }
     if ui.get_network_scene_card_command() {
@@ -179,32 +169,11 @@ fn rows(ui: &Dashboard, lang: Lang) -> Vec<Row> {
             enabled: enabled && !title.is_empty(),
             title: title.to_string(),
             detail: String::new(),
-            selected: false,
         })
         .collect();
     }
     if !available(ui) {
         return Vec::new();
-    }
-    if ui.get_page() == ApplicationPage::Home {
-        let mode = ui.get_traffic_mode();
-        let enabled = ui.get_traffic_mode_writes_enabled() && !ui.get_routing_edit_busy();
-        return TRAFFIC_MODES
-            .into_iter()
-            .zip(mode.labels.iter())
-            .map(|(id, title)| Row {
-                action: Action::SetTrafficMode {
-                    id: id.into(),
-                    revision: mode.saved_revision.to_string(),
-                    version: mode.saved_version.to_string(),
-                    stage: mode.staged_revision.to_string(),
-                },
-                title: title.to_string(),
-                detail: String::new(),
-                enabled,
-                selected: mode.mode.as_str() == id,
-            })
-            .collect();
     }
     let mut rows = Vec::new();
     let mut add = |action, title: String, detail, enabled| {
@@ -213,7 +182,6 @@ fn rows(ui: &Dashboard, lang: Lang) -> Vec<Row> {
             title,
             detail,
             enabled,
-            selected: false,
         });
     };
     match ui.get_page() {
@@ -283,7 +251,7 @@ pub(super) fn perform(ui: &Dashboard, encoded: &str) -> bool {
     let Ok(requested) = serde_json::from_str::<Action>(encoded) else {
         return false;
     };
-    // A native card can outlive a tab, resource publication, or paging scope.
+    // A native bar button can outlive a tab, resource publication, or paging scope.
     // Admit only an action that the current view still exposes.
     if !rows(ui, Lang::EnUS)
         .iter()
@@ -292,7 +260,6 @@ pub(super) fn perform(ui: &Dashboard, encoded: &str) -> bool {
         return false;
     }
     match requested {
-        Action::SetTrafficMode { id, .. } => ui.invoke_select_traffic_mode(id.into()),
         Action::AddRouting { .. } => ui.invoke_add_routing_entry(),
         Action::Page { direction, .. } => ui.invoke_activity_page_requested(direction),
         Action::DismissDetails { .. } => ui.invoke_activity_dismiss_details_requested(),

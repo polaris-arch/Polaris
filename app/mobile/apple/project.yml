@@ -54,9 +54,7 @@ targets:
         CFBundleLocalizations: [en, zh-Hans, zh-Hant, ru, fa]
         NSFaceIDUsageDescription: Polaris uses Face ID to unlock the app when the privacy lock is on.
         PolarisAppGroup: $(POLARIS_APP_GROUP)
-        UILaunchScreen:
-          UIImageName: LaunchBrand
-          UIImageRespectsSafeAreaInsets: true
+        UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations:

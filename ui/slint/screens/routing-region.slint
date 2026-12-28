@@ -411,7 +411,7 @@ export component TrafficModeSelector inherits SurfaceCard {
     content := VerticalLayout {
         padding: root.grouped || root.stacked ? 0px : SharedDesign.sp-3;
         spacing: SharedDesign.sp-2;
-        HorizontalLayout {
+        if !root.stacked || root.model.reverse-badge != "" || root.settings-label != "": HorizontalLayout {
             spacing: SharedDesign.sp-2;
             alignment: root.rtl ? end : start;
             if root.rtl && root.settings-label != "": ModeSettingsButton {
@@ -426,7 +426,7 @@ export component TrafficModeSelector inherits SurfaceCard {
                 ink: root.ink; text-scale: root.text-scale;
                 activated => { root.details-open = !root.details-open; }
             }
-            Text {
+            if !root.stacked: Text {
                 text: root.model.title; color: root.ink.fg;
                 font-weight: root.grouped ? 640 : 600;
                 font-size: (root.grouped ? 11.5px : 13px) * root.text-scale;
