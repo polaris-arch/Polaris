@@ -304,7 +304,7 @@ export component RegionRoutingCard inherits SurfaceCard {
                 flex-wrap: no-wrap;
                 alignment: root.stacked ? stretch : end;
                 cross-axis-alignment: center;
-                spacing: root.desktop ? 6px : 4px;
+                spacing: root.desktop ? 0px : 4px;
                 min-height: root.desktop ? 0px : 56px;
                 Text {
                     text: root.model.reverse-label; color: root.ink.fg;
@@ -315,7 +315,10 @@ export component RegionRoutingCard inherits SurfaceCard {
                     vertical-alignment: center;
                     layout-order: root.home-card-style == mobile ? -2 : 0;
                 }
-                if !root.desktop: Rectangle { min-width: 4px; horizontal-stretch: 1; }
+                Rectangle {
+                    min-width: root.desktop ? 6px : 4px;
+                    horizontal-stretch: root.desktop ? 0 : 1;
+                }
 
                 SavedSwitch {
                     ink: root.ink; rtl: root.rtl;
