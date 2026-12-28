@@ -335,6 +335,26 @@ export component OptionValue inherits ComboOptionContent {
     }
 }
 
+component ComboOptionRow inherits OptionValue {
+    in property <length> row-size;
+    in property <bool> highlighted;
+    callback picked();
+
+    height: Popovers.mobile ? max(root.row-size, root.text-height + 12px) : root.row-size;
+    border-radius: SharedDesign.r-sm;
+    background: root.highlighted ? root.ink.flow-weak : pointer.has-hover ? root.ink.action-hover : transparent;
+    accessible-role: list-item;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-label: root.text;
+    accessible-description: root.default-label;
+    accessible-action-default => { root.picked(); }
+    pointer := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.picked(); }
+    }
+}
+
 // A flat list and a grouped policy picker share the same mobile sheet.
 // The desktop trigger still owns the popup placement and surface.
 export component OptionPanel inherits Rectangle {
@@ -484,6 +504,7 @@ export component DevicePicker inherits Action {
 // the active pane instead of asking a desktop popup to fit below the field.
 export component ComboBox inherits Rectangle {
     in property <bool> native-sheet;
+    in property <bool> pin-first-option;
     in property <bool> custom-caption;
     in property <Palette> ink: SharedDesign.light;
     in property <bool> rtl;
@@ -590,7 +611,7 @@ export component ComboBox inherits Rectangle {
         enabled: root.enabled;
         key-pressed(e) => {
             if e.text == Key.Space || e.text == Key.Return { root.open(true); return accept; }
-            if e.text == Key.UpArrow || e.text == Key.DownArrow {
+            if !Popovers.mobile && (e.text == Key.UpArrow || e.text == Key.DownArrow) {
                 root.pick(clamp(root.current-index + (e.text == Key.UpArrow ? -1 : 1), 0, root.model.length - 1));
                 return accept;
             }
@@ -647,43 +668,72 @@ export component ComboBox inherits Rectangle {
             native-sheet: root.native-sheet;
             options-height: min(root.options-height - 12px, Popovers.mobile-option-rows * root.row-size);
             dismiss => { menu.close(); }
-            FocusScope {
+            options := FocusScope {
+                // Share the scroll position so dragging the pinned row also scrolls the list.
+                private property <int> pinned-rows: Popovers.mobile && root.pin-first-option &&
+                    root.model.length > 1 && self.height >= first.height + root.row-size ? 1 : 0;
+                accessible-role: AccessibleRole.list;
+                accessible-label: root.accessible-label;
+                accessible-orientation: Orientation.vertical;
+                accessible-item-count: root.model.length;
+                accessible-delegate-focus: root.highlight;
+                function reveal-highlight() {
+                    if root.highlight >= self.pinned-rows && root.highlight < root.model.length {
+                        list.ensure-row-visible(root.highlight - self.pinned-rows, instant);
+                    }
+                }
                 init => { self.focus(); }
+                changed pinned-rows => { self.reveal-highlight(); }
                 key-pressed(e) => {
                     if e.text == Key.Escape { menu.close(); return accept; }
                     if e.text == Key.Return || e.text == Key.Space { root.pick(root.highlight); return accept; }
+                    let count = root.model.length;
+                    if count == 0 { return reject; }
                     if e.text == Key.UpArrow || e.text == Key.DownArrow {
-                        root.highlight = clamp(root.highlight + (e.text == Key.UpArrow ? -1 : 1), 0, root.model.length - 1);
-                        list.ensure-row-visible(root.highlight, instant);
-                        return accept;
+                        let next = root.highlight + (e.text == Key.UpArrow ? -1 : 1);
+                        root.highlight = Popovers.mobile ? Math.mod(next + count, count) : clamp(next, 0, count - 1);
+                    } else if Popovers.mobile && (e.text == Key.Home || e.text == Key.End) {
+                        root.highlight = e.text == Key.Home ? 0 : count - 1;
+                    } else {
+                        return reject;
                     }
-                    return reject;
+                    self.reveal-highlight();
+                    return accept;
+                }
+                Flickable {
+                    x: 0px; y: 0px; width: parent.width; height: first.height;
+                    visible: options.pinned-rows > 0;
+                    content-height: self.height + max(0px, list.content-height - list.visible-height);
+                    content-y <=> list.content-y;
+                    first := ComboOptionRow {
+                        x: 0px; y: -parent.content-y; width: parent.width;
+                        row-size: root.row-size;
+                        ink: root.ink; rtl: root.rtl;
+                        text: root.model.length > 0 ? root.model[0] : "";
+                        selected: root.current-index == 0;
+                        highlighted: root.highlight == 0;
+                        accessible-item-index: 0;
+                        default-label: root.default-text(0);
+                        default-width: root.default-width;
+                        picked => { root.pick(0); }
+                    }
                 }
                 list := ListView {
-                    accessible-label: root.accessible-label;
-                    init => { self.ensure-row-visible(root.highlight, instant); }
-                    for option[i] in root.model: Rectangle {
-                        height: Popovers.mobile ? max(root.row-size, option-content.text-height + 12px)
-                            : root.row-size;
-                        border-radius: SharedDesign.r-sm;
-                        background: i == root.highlight ? root.ink.flow-weak : pointer.has-hover ? root.ink.action-hover : transparent;
-                        accessible-role: list-item;
-                        accessible-item-selectable: true;
-                        accessible-item-selected: root.current-index == i;
-                        accessible-label: option;
-                        accessible-description: option-content.default-label;
-                        accessible-action-default => { root.pick(i); }
-                        option-content := OptionValue {
-                            ink: root.ink; rtl: root.rtl;
-                            text: option;
-                            selected: root.current-index == i;
-                            default-label: root.default-text(i);
-                            default-width: root.default-width;
-                        }
-                        pointer := TouchArea {
-                            mouse-cursor: MouseCursor.pointer;
-                            clicked => { root.pick(i); }
-                        }
+                    y: options.pinned-rows > 0 ? first.height : 0px;
+                    height: max(0px, parent.height - self.y);
+                    accessible-role: none;
+                    init => { options.reveal-highlight(); }
+                    for position in max(0, root.model.length - options.pinned-rows): ComboOptionRow {
+                        private property <int> option-index: position + options.pinned-rows;
+                        row-size: root.row-size;
+                        ink: root.ink; rtl: root.rtl;
+                        text: root.model[self.option-index];
+                        selected: root.current-index == self.option-index;
+                        highlighted: root.highlight == self.option-index;
+                        accessible-item-index: self.option-index;
+                        default-label: root.default-text(self.option-index);
+                        default-width: root.default-width;
+                        picked => { root.pick(self.option-index); }
                     }
                 }
             }

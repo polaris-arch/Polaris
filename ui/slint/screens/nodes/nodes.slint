@@ -1365,6 +1365,7 @@ component NodeListFilter inherits ComboBox {
     private property <int> choice: root.sort ? root.tools.sort : root.tools.protocol;
     accessible-label: root.sort ? root.tools.labels.sort : root.tools.labels.protocol;
     model: root.options.labels;
+    pin-first-option: !root.sort;
     option-ids: root.sort ? root.options.ids : [];
     default-id: "name";
     states [

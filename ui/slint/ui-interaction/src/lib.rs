@@ -3803,6 +3803,61 @@ mod checks {
         assert_eq!(chosen.take().as_deref(), Some("lat"));
         assert_eq!(count("Add node"), 0);
 
+        // Scrolling the protocol filter to the last choice must not hide
+        // its reset action or change the IDs behind the visible options.
+        let protocols = [
+            "All protocols",
+            "VMess",
+            "VLESS",
+            "WireGuard",
+            "OpenVPN",
+            "Trojan",
+            "SSH",
+            "TLS",
+            "HTTP",
+            "SOCKS",
+            "Tailscale",
+            "MASQUE",
+        ];
+        app.set_node_protocol_options(RoutingChoices {
+            ids: slint::ModelRc::from(protocols.map(|p| {
+                if p == "All protocols" {
+                    "".into()
+                } else {
+                    p.to_lowercase().into()
+                }
+            })),
+            labels: slint::ModelRc::from(protocols.map(Into::into)),
+        });
+        app.set_node_protocol_filter(11);
+        show();
+        labeled(&app, "Protocol").mock_single_click(PointerEventButton::Left);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let reset = labeled(&app, "All protocols");
+        let last = labeled(&app, "MASQUE");
+        assert!(reset.absolute_position().y >= 0.);
+        assert!(reset.absolute_position().y + reset.size().height <= last.absolute_position().y);
+        // Starting a swipe on the pinned reset must not select it on release.
+        let button = PointerEventButton::Left;
+        let mut position = reset.absolute_position();
+        position.x += reset.size().width / 2.;
+        position.y += 10.;
+        app.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        for _ in 0..4 {
+            position.y += 5.;
+            i_slint_backend_testing::testing_backend::mock_elapsed_time(12);
+            app.window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+        }
+        app.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        assert_eq!(chosen.take(), None);
+        labeled(&app, "All protocols").invoke_accessible_default_action();
+        assert_eq!(chosen.take().as_deref(), Some(""));
+        assert_eq!(count("Add node"), 0);
+        app.set_node_protocol_filter(0);
+
         // On an unfolded phone the compact dock stops well before the pane edge.
         let size = app.window().size();
         let viewport = app.get_viewport();
@@ -5587,6 +5642,29 @@ mod checks {
         trigger.invoke_accessible_default_action();
         labeled(&app, "NXDOMAIN").invoke_accessible_default_action();
         assert_eq!(app.get_routing_rule_draft().rcode, "NXDOMAIN");
+
+        let press = |key: Key| {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        };
+        for (edge, arrow, expected) in [
+            (Key::Home, Key::UpArrow, "REFUSED"),
+            (Key::End, Key::DownArrow, "NOERROR"),
+        ] {
+            let before = app.get_routing_rule_draft().rcode;
+            choice_trigger(&app, "Response code").invoke_accessible_default_action();
+            mock_elapsed_time(0);
+            press(edge);
+            press(arrow);
+            assert_eq!(app.get_routing_rule_draft().rcode, before);
+            press(Key::Return);
+            mock_elapsed_time(0);
+            assert_eq!(app.get_routing_rule_draft().rcode, expected);
+            press(arrow);
+            assert_eq!(app.get_routing_rule_draft().rcode, expected);
+        }
     }
 
     #[test]
