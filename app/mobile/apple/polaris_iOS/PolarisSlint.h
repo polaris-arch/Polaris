@@ -79,7 +79,7 @@ uint64_t polaris_ios_surface_create(uintptr_t view, void (*_Nonnull release)(uin
 void polaris_ios_surface_destroy(uint64_t attachment);
 bool polaris_ios_surface_mount(uint64_t attachment, uint64_t epoch, PolarisSlintViewport viewport);
 void polaris_ios_surface_retire(uint64_t attachment, uint64_t epoch);
-uint8_t polaris_ios_surface_frame(uint64_t attachment, uint64_t epoch);
+uint8_t polaris_ios_surface_frame(uint64_t attachment, uint64_t epoch, bool node_backdrop);
 bool polaris_ios_surface_touch(uint64_t attachment, uint64_t epoch, uint8_t phase, float x, float y, double sampleAge);
 bool polaris_ios_surface_hardware_key(uint64_t attachment, uint64_t epoch, uint8_t key);
 typedef struct {
@@ -110,7 +110,6 @@ void polaris_ios_surface_set_node_sheet(uint64_t attachment, bool hosted);
 bool polaris_ios_surface_cancel_node_sheet(uint64_t attachment);
 bool polaris_ios_page_menu_available(uint64_t attachment);
 bool polaris_ios_surface_set_page_menu(uint64_t attachment, PolarisSlintRect anchor);
-bool polaris_ios_surface_page_tools_open(uint64_t attachment);
 bool polaris_ios_surface_toggle_page_tools(uint64_t attachment);
 void polaris_ios_home_picker_title(uint64_t attachment, uintptr_t context,
                                 void (*_Nonnull receive)(uintptr_t, const char *_Nonnull));

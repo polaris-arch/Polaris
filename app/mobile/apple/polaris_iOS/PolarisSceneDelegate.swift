@@ -402,7 +402,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         didSet { updateTabAccessibility() }
     }
     private var nodePagePicture: UIView?
-    private var pageBeforeNodeTools: (picture: UIView?, style: UIUserInterfaceStyle)?
     private var nodePagePictureStyle: UIUserInterfaceStyle?
     private weak var nodePageVeil: UIVisualEffectView?
     private var nodePageBlur: UIViewPropertyAnimator?
@@ -619,8 +618,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func invalidateSystemPosture() {
-        // The grid can stay open across a fold. Never recapture it as the editor backdrop.
-        pageBeforeNodeTools?.picture = nil
         detailBack = nil
         metal.systemPostureDidChange()
         view.setNeedsLayout()
@@ -1470,51 +1467,38 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let pageIndex = Int(polaris_ios_surface_selected_page(id))
         guard hasDuoHinge, pageIndex == 0 || pageIndex == 1, pages.indices.contains(pageIndex),
               let page = pages[pageIndex].viewIfLoaded, metal.superview === page else {
-            pageBeforeNodeTools = nil
             discardPendingNodeSheet()
             finishNodeSheetRestore()
             return true
         }
         let height = CGFloat(polaris_ios_surface_node_sheet_height(id))
         guard height == -1 || (height.isFinite && height > 0) else {
-            if pageBeforeNodeTools != nil && !polaris_ios_surface_page_tools_open(id) {
-                pageBeforeNodeTools = nil
-            }
             discardPendingNodeSheet()
             finishNodeSheetRestore()
             return true
         }
         if pendingNodeSheet == nil {
             guard readyFrame else { return true }
-            pendingNodeSheet = prepareNodeSheet(in: page, pageIndex: pageIndex, press: press)
+            let source = press.map { (bounds: view.bounds, x: view.convert($0, from: view.window).x) }
+            pendingNodeSheet = NodeSheet(pageIndex: pageIndex, source: source)
+            // Render the current layout without the menu before UIKit moves our one Metal view.
+            metal.needsNodeBackdrop = pageIndex == 1 && !restoreNodeSheet
         }
+        guard !metal.needsNodeBackdrop else { return true }
+        if nodePagePicture == nil { captureNodePage(in: page, pageIndex: pageIndex) }
         guard height > 0, let sheet = pendingNodeSheet else { return true }
         pendingNodeSheet = nil
         showNodeSheet(sheet, height: height)
         return false
     }
 
-    private func prepareNodeSheet(in page: UIView, pageIndex: Int, press: CGPoint?) -> NodeSheet {
-        let source = press.map { (bounds: view.bounds, x: view.convert($0, from: view.window).x) }
-        // Capture the page before Slint's first measurement of the editor.
-        // UIKit keeps this picture in the page hierarchy and dims it itself.
-        let beforeTools = pageIndex == 1 ? pageBeforeNodeTools : nil
-        pageBeforeNodeTools = nil
-        clearNodePagePicture()
+    private func captureNodePage(in page: UIView, pageIndex: Int) {
         let picture = UIView(frame: metal.frame)
         picture.backgroundColor = Self.pageFill
         picture.clipsToBounds = true
         picture.isUserInteractionEnabled = false
         picture.accessibilityElementsHidden = true
-        let snapshot: UIView?
-        if restoreNodeSheet {
-            snapshot = nil
-        } else if let beforeTools {
-            snapshot = beforeTools.style == view.traitCollection.userInterfaceStyle ? beforeTools.picture : nil
-        } else {
-            snapshot = metal.snapshotView(afterScreenUpdates: false)
-        }
-        if let snapshot {
+        if !restoreNodeSheet, let snapshot = metal.snapshotView(afterScreenUpdates: pageIndex == 1) {
             snapshot.frame = picture.bounds
             picture.addSubview(snapshot)
             nodePagePictureStyle = view.traitCollection.userInterfaceStyle
@@ -1526,7 +1510,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
         page.insertSubview(picture, aboveSubview: metal)
         nodePagePicture = picture
-        return NodeSheet(pageIndex: pageIndex, source: source)
     }
 
     @available(iOS 27.1, *)
@@ -1644,7 +1627,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func interruptNodeSheet() {
-        pageBeforeNodeTools = nil
+        metal.needsNodeBackdrop = false
         if pendingNodeSheet != nil || nodeSheet.map({ $0.phase != .dismissing }) == true {
             restoreNodeSheet = true
         }
@@ -1721,6 +1704,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
 
     private func discardPendingNodeSheet() {
         guard pendingNodeSheet != nil else { return }
+        metal.needsNodeBackdrop = false
         pendingNodeSheet = nil
         clearNodePagePicture()
     }
@@ -1748,15 +1732,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private func showPageMenu() {
         guard canPresentPolarisDocument, polaris_ios_surface_destination_allowed(id) else { return }
         // The grid stays on the page's existing Metal surface. Only editors need a new host.
-        if polaris_ios_surface_toggle_page_tools(id) {
-            // The next drawable already contains the grid. Keep only the unobscured
-            // node page for the handoff to an editor on this same Metal surface.
-            if hasDuoHinge && polaris_ios_surface_selected_page(id) == 1 {
-                pageBeforeNodeTools = polaris_ios_surface_page_tools_open(id)
-                    ? (metal.snapshotView(afterScreenUpdates: false), view.traitCollection.userInterfaceStyle) : nil
-            }
-            return
-        }
+        if polaris_ios_surface_toggle_page_tools(id) { return }
         let rows = readPageMenuRows()
         guard rows.count == 1, let row = rows.first, row.enabled,
               row.action.kind == "add_routing" || row.action.kind == "dismiss_details" else { return }

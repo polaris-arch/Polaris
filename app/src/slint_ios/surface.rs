@@ -416,7 +416,7 @@ impl Surface {
         }
     }
 
-    pub(super) fn frame(&self, epoch: u64) -> FrameOutcome {
+    pub(super) fn frame(&self, epoch: u64, node_backdrop: bool) -> FrameOutcome {
         if !self.epoch.borrow().current(epoch) {
             return FrameOutcome::Unavailable;
         }
@@ -425,7 +425,10 @@ impl Surface {
         }
         self.mobile_settings.refresh(&self.dashboard);
         slint::platform::update_timers_and_animations();
-        if !self.adapter.redraw.replace(false) && !self.adapter.window.has_active_animations() {
+        if !self.adapter.redraw.replace(false)
+            && !node_backdrop
+            && !self.adapter.window.has_active_animations()
+        {
             return FrameOutcome::Skipped;
         }
         if let Some((viewport, active_or_retained)) = self.layout.get() {
@@ -433,7 +436,16 @@ impl Surface {
                 self.update_home_layout(viewport);
             }
         }
-        let outcome = match self.adapter.renderer.render() {
+        // This is a paint-only pass. The editor stays mounted with its original focus and draft.
+        if node_backdrop {
+            self.dashboard.set_node_sheet_backdrop(true);
+        }
+        let rendered = self.adapter.renderer.render();
+        if node_backdrop {
+            self.dashboard.set_node_sheet_backdrop(false);
+            self.adapter.redraw.set(true);
+        }
+        let outcome = match rendered {
             Ok(DrawOutcome::Success) => FrameOutcome::Submitted,
             Ok(DrawOutcome::Skipped) => FrameOutcome::Skipped,
             Ok(DrawOutcome::Timeout) => FrameOutcome::Timeout,
@@ -964,10 +976,6 @@ impl Surface {
 
     pub(super) fn has_page_menu(&self) -> bool {
         super::page_menu::available(&self.dashboard)
-    }
-
-    pub(super) fn page_tools_open(&self) -> bool {
-        self.dashboard.get_quick_actions_open()
     }
 
     pub(super) fn toggle_page_tools(&self) -> bool {

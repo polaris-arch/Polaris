@@ -512,6 +512,7 @@ final class PolarisMetalContent: UIView {
     private(set) var needsRecovery = false
     var onWindowAttached: (() -> Void)?
     var shouldDrawContent: (() -> Bool)?
+    var needsNodeBackdrop = false
     var onFirstFrame: (() -> Void)?
     var onFrame: (() -> Void)?
     var onFailure: (() -> Void)?
@@ -857,7 +858,7 @@ final class PolarisMetalContent: UIView {
         if transaction != nil {
             updateKeyboardOcclusion()
             // Let the usual display-link tick handle readiness and UIKit callbacks.
-            mountedFrameOutcome = polaris_ios_surface_frame(attachment, epoch)
+            mountedFrameOutcome = polaris_ios_surface_frame(attachment, epoch, false)
         }
         guard clock == nil else { return }
         let target = Clock()
@@ -910,12 +911,15 @@ final class PolarisMetalContent: UIView {
         }
         guard window.windowScene?.activationState == .foregroundActive else { return }
         updateKeyboardOcclusion()
-        let transaction = !presented && mountedFrameOutcome == nil ? beginPresentation() : nil
+        // A pre-rendered mount cannot acknowledge a newly requested page background.
+        let backdrop = needsNodeBackdrop && mountedFrameOutcome == nil
+        let transaction = (!presented || backdrop) && mountedFrameOutcome == nil ? beginPresentation() : nil
         defer { transaction?() }
-        let outcome = mountedFrameOutcome ?? polaris_ios_surface_frame(attachment, epoch)
+        let outcome = mountedFrameOutcome ?? polaris_ios_surface_frame(attachment, epoch, backdrop)
         mountedFrameOutcome = nil
         switch outcome {
         case 1:
+            if backdrop { needsNodeBackdrop = false }
             if !presented {
                 presented = true
                 onFirstFrame?()

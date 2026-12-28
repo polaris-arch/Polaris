@@ -265,8 +265,8 @@ extern "C" fn polaris_ios_surface_retire(id: u64, epoch: u64) {
 }
 
 #[no_mangle]
-extern "C" fn polaris_ios_surface_frame(id: u64, epoch: u64) -> u8 {
-    with_surface(id, |surface| surface.frame(epoch) as u8).unwrap_or_default()
+extern "C" fn polaris_ios_surface_frame(id: u64, epoch: u64, node_backdrop: bool) -> u8 {
+    with_surface(id, |surface| surface.frame(epoch, node_backdrop) as u8).unwrap_or_default()
 }
 
 #[no_mangle]
@@ -504,11 +504,6 @@ extern "C" fn polaris_ios_page_menu_available(id: u64) -> bool {
 #[no_mangle]
 extern "C" fn polaris_ios_surface_set_page_menu(id: u64, anchor: UIKitRect) -> bool {
     with_surface(id, |surface| surface.set_page_menu(anchor)).unwrap_or(false)
-}
-
-#[no_mangle]
-extern "C" fn polaris_ios_surface_page_tools_open(id: u64) -> bool {
-    with_surface(id, Surface::page_tools_open).unwrap_or(false)
 }
 
 #[no_mangle]

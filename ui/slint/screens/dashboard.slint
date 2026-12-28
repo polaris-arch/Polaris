@@ -1629,6 +1629,7 @@ export component Dashboard inherits Window {
     private property <bool> routing-rule-editor-active: root.page == ApplicationPage.routing && root.routing-rule-draft.open;
     private property <bool> node-dialog-open: root.page == ApplicationPage.nodes && !root.taildrop-open && root.node-editor-model.open;
     in property <bool> node-sheet-hosted;
+    in property <bool> node-sheet-backdrop;
     out property <bool> node-sheet-available: root.viewport.mobile && root.node-dialog-open && !root.privacy-covered &&
         !root.pending-model.open && !root.vpn-auth-open && !root.builtin-repair-prompt.open;
     out property <bool> node-sheet-active: root.node-sheet-hosted && (root.node-sheet-available || root.picker-sheet);
@@ -4902,6 +4903,7 @@ export component Dashboard inherits Window {
     }
 
     if root.editor-modal-open && !root.privacy-covered: ModalScrim {
+        visible: !(root.node-sheet-backdrop && root.node-sheet-available);
         x: 0px; y: 0px; width: root.width; height: root.height;
         background: root.node-sheet-active ? root.ink.surface :
             root.viewport.mobile ? root.ink.sheet-scrim : #0006;
