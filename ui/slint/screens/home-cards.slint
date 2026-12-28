@@ -1241,6 +1241,17 @@ export component HomeExitPicker inherits SurfaceCard {
     accessible-role: groupbox;
     accessible-label: root.picker-title;
     clip: true;
+    private property <bool> dark-picker: root.ink.bg == SharedDesign.dark.bg;
+    states [
+        desktop-popup when !root.mobile: {
+            background: root.dark-picker ? #263547 : root.ink.material-card;
+            border-color: root.dark-picker ? #405266 : #cbd5df;
+            border-radius: SharedDesign.r-md;
+            drop-shadow-color: root.dark-picker ? #0204086b : #141e2842;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-blur: root.dark-picker ? 24px : 16px;
+        }
+    ]
 
     VerticalLayout {
         padding: root.inset;
