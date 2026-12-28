@@ -495,8 +495,10 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         width: parent.width;
         height: self.preferred-height;
         padding: SharedDesign.sp-4;
-        padding-top: SharedDesign.sp-3;
-        padding-bottom: SharedDesign.sp-2;
+        // A short notice borrows equally from both insets, keeping power centered.
+        private property <length> notice-inset: min(7px, (lead.height - lead.idle-height) / 2);
+        padding-top: SharedDesign.sp-3 - self.notice-inset;
+        padding-bottom: SharedDesign.sp-2 - self.notice-inset;
         header := Rectangle {
             property <bool> stacked: heading.width + SharedDesign.sp-2 + picker-action.width > self.width;
             height: self.stacked ? heading.height + SharedDesign.sp-2 + picker-action.height :
@@ -555,9 +557,9 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             private property <bool> show-flag: !root.fault && exit-caption.kind == 3 &&
                 (self.observed || (root.display-current-metadata && root.node-details.current-display-flag.width > 0));
             private property <length> flag-space: self.show-flag ? 44px : 0px;
-            // Keep one line beside power without taking taps from the exit or the notice.
-            height: max(exit-line.height + max(18px * root.home-text-scale, notice.height),
+            private property <length> idle-height: max(48px, exit-line.preferred-height,
                 (self.width < 260px * root.home-text-scale ? 56px : 34px) * root.home-text-scale + 4px);
+            height: exit-line.height + notice.height;
             if lead.show-flag: HomeFlag {
                 width: 34px; height: self.width;
                 x: root.rtl ? parent.width - self.width : 0px;
@@ -570,7 +572,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 x: root.rtl ? 52px : lead.flag-space;
                 y: 0px;
                 width: max(0px, parent.width - 52px - lead.flag-space);
-                height: max(44px, self.preferred-height);
+                height: max(44px, self.preferred-height, lead.idle-height - notice.height);
                 flex-direction: root.rtl ? row-reverse : row;
                 cross-axis-alignment: center;
                 spacing: SharedDesign.sp-2;

@@ -957,6 +957,9 @@ mod checks {
             phase: 0,
             ..Default::default()
         });
+        assert_eq!(show_notice(""), first);
+        let center_y = |item: &ElementHandle| item.absolute_position().y + item.size().height / 2.;
+        assert_eq!(center_y(&labeled(&app, "出口未确认")), center_y(&power));
         let notice = "无法确认连接已就绪，请检查连接后重试。";
         assert_eq!(show_notice(notice), first);
         assert_eq!(power.absolute_position().y, power_y);
