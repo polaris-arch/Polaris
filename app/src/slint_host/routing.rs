@@ -9,6 +9,7 @@ use polaris_config_engine::user_config::{
     network_profile::{is_valid_wifi_ssid, NetworkProfile},
     rule::{Rule, RuleAction, RuleCondition, RuleDnsAnswerMode, RuleDnsResolver},
     rule_conditions,
+    rule_resource_refs::RuleResourceRef,
 };
 use polaris_helper_proto::Platform;
 use polaris_slint_desktop_surface::{
@@ -1016,6 +1017,41 @@ fn read_resource_state(owner: &AppRuntime, library: bool) -> Option<ResourceRece
     })
 }
 
+// Keep the badge preview short. The scrollable card uses all names from the
+// same publication, including those too long for the hover preview.
+fn resource_reference_text(
+    builtin: bool,
+    refs: &[RuleResourceRef],
+    count_label: &str,
+    lang: Lang,
+) -> (SharedString, SharedString) {
+    let mut summary = match (builtin, refs.is_empty()) {
+        (true, _) => super::words(lang, "resources", "refSystemBaseline").to_owned(),
+        (false, true) => super::words(lang, "resources", "unreferenced").to_owned(),
+        (false, false) => String::new(),
+    };
+    if refs.is_empty() {
+        let text = SharedString::from(summary);
+        return (text.clone(), text);
+    }
+    if !summary.is_empty() {
+        summary.push('\n');
+    }
+    summary.push_str(&count_label.replace("{{count}}", &refs.len().to_string()));
+    let mut preview = summary.clone();
+    let mut details = summary;
+    for (index, reference) in refs.iter().enumerate() {
+        let name = entity::resource::reference_label(reference, lang);
+        if index < 5 && name.chars().count() <= 96 {
+            preview.push('\n');
+            preview.push_str(name);
+        }
+        details.push('\n');
+        details.push_str(name);
+    }
+    (preview.into(), details.into())
+}
+
 pub(crate) fn publish_resources(
     ui: &Dashboard,
     owner: &AppRuntime,
@@ -1064,30 +1100,8 @@ pub(crate) fn publish_resources(
             let mut entries = Vec::with_capacity(items.len());
             let now = now_ms();
             for item in items {
-                let count = item.references.len();
-                let mut references = match (item.builtin, count) {
-                    (true, _) => super::words(lang, "resources", "refSystemBaseline").to_owned(),
-                    (false, 0) => super::words(lang, "resources", "unreferenced").to_owned(),
-                    (false, _) => String::new(),
-                };
-                if count > 0 {
-                    if !references.is_empty() {
-                        references.push('\n');
-                    }
-                    references.push_str(&reference_count.replace("{{count}}", &count.to_string()));
-                    references.push('\n');
-                    let names = item
-                        .references
-                        .iter()
-                        .take(3)
-                        .map(|reference| entity::resource::reference_label(reference, lang))
-                        .collect::<Vec<_>>()
-                        .join(" · ");
-                    references.push_str(&names);
-                    if count > 3 {
-                        references.push_str(" …");
-                    }
-                }
+                let (reference_preview, references) =
+                    resource_reference_text(item.builtin, &item.references, &reference_count, lang);
                 let row = RoutingResourceRow {
                     id: item.resource.id.into(),
                     title: item.resource.name.into(),
@@ -1100,8 +1114,9 @@ pub(crate) fn publish_resources(
                     },
                     updated: resource_updated_at(&item.resource.downloaded_at, now, lang),
                     available: item.file_exists,
-                    reference_count: count as i32,
-                    references: references.into(),
+                    reference_count: item.references.len() as i32,
+                    reference_preview,
+                    references,
                     ..RoutingResourceRow::default()
                 };
                 entries.push((item.resource.category, row));
@@ -1232,6 +1247,26 @@ mod tests {
         assert_eq!(
             missing_resource_rows(&config, "dns", &mut available),
             ["dns"]
+        );
+    }
+
+    #[test]
+    fn resource_card_keeps_references_beyond_the_hover_preview() {
+        let mut refs: Vec<_> = (1..=7)
+            .map(|i| RuleResourceRef {
+                kind: "route".into(),
+                id: i.to_string(),
+                label: format!("Rule {i}"),
+                app_builtin: None,
+            })
+            .collect();
+        refs[1].label = "界".repeat(97);
+        let (preview, details) =
+            resource_reference_text(false, &refs, "{{count}} rules", Lang::EnUS);
+        assert_eq!(preview.as_str(), "7 rules\nRule 1\nRule 3\nRule 4\nRule 5");
+        assert_eq!(
+            details.lines().skip(1).collect::<Vec<_>>(),
+            refs.iter().map(|r| r.label.as_str()).collect::<Vec<_>>()
         );
     }
 

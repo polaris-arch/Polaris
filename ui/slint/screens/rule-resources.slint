@@ -96,9 +96,17 @@ component ResourceReferences inherits Rectangle {
         border-width: self.has-keyboard-focus ? 1px : 0px;
         background: transparent;
         ink: root.ink;
-        accessible-label: root.entry.title + " · " + root.entry.references;
+        accessible-label: root.entry.title + " · " + root.entry.reference-preview;
         accessible-expanded: details.is-open;
         activated => { details.show(); }
+
+        if !root.mobile && !details.is-open: Tooltip {
+            Text {
+                text: root.entry.reference-preview;
+                max-width: 320px;
+                wrap: word-wrap;
+            }
+        }
 
         badge := Rectangle {
             y: (trigger.height - self.height) / 2;
@@ -157,7 +165,7 @@ component ResourceReferences inherits Rectangle {
         SurfaceCard {
             ink: root.ink;
             home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
-            ScrollView {
+            list := ScrollView {
                 x: 10px;
                 y: 10px;
                 width: max(0px, parent.width - 20px);
@@ -186,7 +194,17 @@ component ResourceReferences inherits Rectangle {
                     trigger.focus();
                     return accept;
                 }
-                return reject;
+                let end = min(0px, list.visible-height - list.content-height);
+                if end == 0px { return reject; }
+                let step = 32px * root.text-scale;
+                if event.text == Key.DownArrow { list.content-y = max(end, list.content-y - step); }
+                else if event.text == Key.UpArrow { list.content-y = min(0px, list.content-y + step); }
+                else if event.text == Key.PageDown { list.content-y = max(end, list.content-y - list.visible-height); }
+                else if event.text == Key.PageUp { list.content-y = min(0px, list.content-y + list.visible-height); }
+                else if event.text == Key.Home { list.content-y = 0px; }
+                else if event.text == Key.End { list.content-y = end; }
+                else { return reject; }
+                return accept;
             }
         }
     }
