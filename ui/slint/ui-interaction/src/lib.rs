@@ -3626,7 +3626,8 @@ mod checks {
             locate: "Locate".into(),
             locate_hint: "Locate current node".into(),
             protocol: "Protocol".into(),
-            sort: "Sort".into(),
+            sort: "Sort By".into(),
+            sort_action: "Sort".into(),
             ..Default::default()
         });
         app.set_node_protocol_options(RoutingChoices {
@@ -3667,6 +3668,8 @@ mod checks {
         let chosen = Rc::new(Cell::new(None));
         let result = chosen.clone();
         app.on_node_list_sort_requested(move |id| result.set(Some(id)));
+        let result = chosen.clone();
+        app.on_node_protocol_requested(move |id| result.set(Some(id)));
         let press = |key: Key| {
             app.window()
                 .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
@@ -3674,18 +3677,26 @@ mod checks {
                 .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
         };
         show();
-        labeled(&app, "Sort").mock_single_click(PointerEventButton::Left);
+        labeled(&app, "Sort By").mock_single_click(PointerEventButton::Left);
         press(Key::Escape);
         assert_eq!(chosen.take(), None);
         assert_eq!(count("Add node"), 1);
-        labeled(&app, "Sort").mock_single_click(PointerEventButton::Left);
+        // Re-selecting the active option dismisses the dock without a second request.
+        for label in ["Sort By", "Protocol"] {
+            labeled(&app, label).mock_single_click(PointerEventButton::Left);
+            press(Key::Return);
+            assert_eq!(chosen.take(), None);
+            assert_eq!(count("Add node"), 0);
+            show();
+        }
+        labeled(&app, "Sort By").mock_single_click(PointerEventButton::Left);
         press(Key::DownArrow);
         press(Key::Return);
         assert_eq!(chosen.take().as_deref(), Some("lat"));
         assert_eq!(count("Add node"), 0);
 
         show();
-        for (upper, lower) in [("Add node", "Protocol"), ("Search", "Sort")] {
+        for (upper, lower) in [("Add node", "Protocol"), ("Search", "Sort By")] {
             let a = labeled(&app, upper);
             let b = labeled(&app, lower);
             assert_eq!(a.absolute_position().x, b.absolute_position().x);

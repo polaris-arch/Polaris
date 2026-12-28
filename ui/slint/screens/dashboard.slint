@@ -90,7 +90,7 @@ export { AppearanceModel, AppearanceTheme } from "appearance.slint";
 export { HomeModel, HomeStoppedFault, HomeCard, HomeLaneView, HomeLayout, HomeDetails, HomeServiceBadge, ServiceTone, HomeDohNotice, HomeAnalysisCopy, HomeNodeControls } from "home-cards.slint";
 
 component NodeQuickAction inherits NodeToolButton {
-    height: max(44px, self.text-scale * 32px);
+    height: NodeGrid.tile-height(self.text-scale);
     opacity: self.enabled ? 1 : 0.4;
     dark: root.ink.bg == SharedDesign.dark.bg;
     drop-shadow-offset-y: 1px;
@@ -294,7 +294,7 @@ component RoutingApplicationControls inherits VerticalLayout {
     callback add-requested();
 
     private property <bool> searching: root.query != "";
-    private property <length> tap: max(44px, 32px * root.text-scale);
+    private property <length> tap: NodeGrid.tile-height(root.text-scale);
     private property <length> tile-width: max(0px, (root.width - 4px) / 2);
     function close-search() {
         root.searching = false;
@@ -4934,7 +4934,7 @@ export component Dashboard inherits Window {
             if !root.quick-nodes { return ""; }
             let tools = root.node-list-tools;
             let protocol = tools.protocol > 0 ? tools.labels.protocol + " " + tools.protocols.labels[tools.protocol] : "";
-            let sort = tools.sort > 0 ? tools.labels.sort + " " + tools.sorts.labels[tools.sort] : "";
+            let sort = tools.sort > 0 ? tools.labels.sort-action + " " + tools.sorts.labels[tools.sort] : "";
             return protocol == "" ? sort : sort == "" ? protocol : protocol + " · " + sort;
         }
         launcher-label: root.quick-back ? root.copy.back : !root.quick-actions ? "" :
@@ -5023,7 +5023,7 @@ export component Dashboard inherits Window {
             padding-left: root.node-tools-sheet ? SharedDesign.sp-4 : 0px;
             padding-right: self.padding-left;
             padding-bottom: self.padding-left;
-            private property <length> tile-height: max(44px, 32px * quick-panel.scale);
+            private property <length> tile-height: NodeGrid.tile-height(quick-panel.scale);
             private property <length> tile-width: max(0px, (self.width - 2 * self.padding-left - 4px) / 2);
             private property <bool> can-measure-visible: root.node-measure-visible-label != "" &&
                 (root.node-search != "" || root.node-protocol-filter > 0);
@@ -5081,6 +5081,7 @@ export component Dashboard inherits Window {
                 ink: root.ink;
                 tools: root.node-list-tools;
                 rtl: root.rtl;
+                reselected => { root.quick-actions-open = false; }
                 sort-requested(id) => { root.quick-actions-open = false; root.node-list-sort-requested(id); }
                 protocol-requested(id) => { root.quick-actions-open = false; root.node-protocol-requested(id); }
             }

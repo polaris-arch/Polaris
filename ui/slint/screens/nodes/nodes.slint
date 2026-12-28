@@ -647,6 +647,7 @@ export struct NodeListLabels {
     list: string,
     protocol: string,
     sort: string,
+    sort-action: string,
     speed-group: string,
     speed-group-action: string,
     speed-visible-hint: string,
@@ -1303,6 +1304,10 @@ export global NodeGrid {
     out property <length> gap: 12px;
     out property <length> row-inset: 10px;
     out property <length> action-width: 44px;
+    // Mobile tiles can hold two scaled lines without shortening the translated action.
+    public pure function tile-height(scale: float) -> length {
+        return max(44px, (Popovers.mobile ? 34px : 32px) * scale);
+    }
     public pure function columns(grid: length, cap: int, tabletop: bool, font: length, rem: length) -> int {
         if cap >= 3 && grid >= (tabletop ? 43 * rem : 45 * font + 2 * self.gap) { return 3; }
         if cap >= 2 && grid >= (tabletop ? 28 * rem : 30 * font + self.gap) { return 2; }
@@ -1342,6 +1347,8 @@ component NodeToolCaption inherits FlexboxLayout {
         font-size: 12px * root.text-scale;
         font-weight: Popovers.mobile ? 400 : 550;
         vertical-alignment: center;
+        wrap: root.tile ? word-wrap : no-wrap;
+        horizontal-alignment: root.tile ? center : root.rtl ? right : left;
         overflow: elide;
         min-width: 0px;
         accessible-role: none;
@@ -1353,6 +1360,7 @@ component NodeListFilter inherits ComboBox {
     in property <bool> sort;
     callback sort-requested(string);
     callback protocol-requested(string);
+    callback reselected();
     private property <RoutingChoices> options: root.sort ? root.tools.sorts : root.tools.protocols;
     private property <int> choice: root.sort ? root.tools.sort : root.tools.protocol;
     accessible-label: root.sort ? root.tools.labels.sort : root.tools.labels.protocol;
@@ -1363,7 +1371,7 @@ component NodeListFilter inherits ComboBox {
         tile when root.custom-caption: {
             // Match the two equal columns above, regardless of the translated captions.
             preferred-width: root.min-width;
-            min-height: max(44px, 32px * Popovers.scale);
+            min-height: NodeGrid.tile-height(Popovers.scale);
             border-color: root.has-focus ? root.ink.flow : root.ink.line;
             drop-shadow-offset-y: 1px;
             drop-shadow-blur: 1px;
@@ -1372,7 +1380,7 @@ component NodeListFilter inherits ComboBox {
     ]
     if root.custom-caption: NodeToolCaption {
         ink: root.ink;
-        title: root.accessible-label;
+        title: root.sort ? root.tools.labels.sort-action : root.accessible-label;
         glyph: root.sort ? NodeToolGlyph.sort : NodeToolGlyph.filter;
         rtl: root.rtl;
         text-scale: Popovers.scale;
@@ -1383,7 +1391,9 @@ component NodeListFilter inherits ComboBox {
     selected => {
         let next = root.current-index;
         root.current-index = root.choice;
-        if next != root.choice && next >= 0 && next < root.options.ids.length {
+        if next == root.choice {
+            root.reselected();
+        } else if next >= 0 && next < root.options.ids.length {
             if root.sort { root.sort-requested(root.options.ids[next]); }
             else { root.protocol-requested(root.options.ids[next]); }
         }
@@ -1397,12 +1407,14 @@ export component NodeFilters inherits HorizontalLayout {
     in property <bool> rtl;
     callback sort-requested(string);
     callback protocol-requested(string);
+    callback reselected();
     spacing: root.tiles ? 4px : SharedDesign.sp-2;
     for index in 2: NodeListFilter {
         custom-caption: root.tiles;
         ink: root.ink; rtl: root.rtl;
         tools: root.tools;
         sort: (index == 1) != root.rtl;
+        reselected => { root.reselected(); }
         sort-requested(id) => { root.sort-requested(id); }
         protocol-requested(id) => { root.protocol-requested(id); }
     }

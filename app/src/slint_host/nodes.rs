@@ -754,12 +754,8 @@ impl NodeView {
             empty_search_hint: words(lang, "connections", "emptySearchHint").into(),
             locate: words(lang, "nodes", "locate").into(),
             locate_hint: words(lang, "nodes", "locateCurrentHint").into(),
-            sort: if cfg!(mobile) {
-                words(lang, "mobileConnections", "sort")
-            } else {
-                words(lang, "nodes", "sortBy")
-            }
-            .into(),
+            sort: words(lang, "nodes", "sortBy").into(),
+            sort_action: words(lang, "mobileConnections", "sort").into(),
             speed_group: catalog["nodes"]["speedScope"]["group"]
                 .as_str()
                 .unwrap_or_default()
