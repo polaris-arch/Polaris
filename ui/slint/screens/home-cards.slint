@@ -697,6 +697,8 @@ export component HomeCurrentExitCard inherits SurfaceCard {
     }
     VerticalLayout {
         visible: !root.is-mobile;
+        // The selector still receives clicks. Keep its labels above it for hover.
+        z: 1;
         y: root.selector-y;
         height: root.selector-h;
         property <length> inner: root.inset + (root.desktop-card ? 12px : 0px);
@@ -743,13 +745,16 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 overflow: elide;
                 accessible-role: text;
                 accessible-label: self.text;
+                if root.desktop-card && !root.picker-open && self.preferred-width > self.width: Tooltip {
+                    Text { text: exit-caption.text; max-width: 320px; wrap: char-wrap; }
+                }
             }
             if root.desktop-card && root.protocol != "": HomeStatusPill {
                 label: root.protocol;
                 ink: root.ink.flow;
                 background: root.ink.flow-weak;
                 scale: root.home-text-scale;
-                max-width: min(88px, self.preferred-width);
+                width: min(88px, self.preferred-width);
             }
             if root.desktop-card && root.latency != "": Text {
                 text: root.latency;
@@ -772,6 +777,9 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             overflow: elide;
             accessible-role: text;
             accessible-label: self.text;
+            if !root.picker-open && self.preferred-width > self.width: Tooltip {
+                Text { text: root.address; max-width: 320px; wrap: char-wrap; }
+            }
         }
     }
     if !root.is-mobile && root.picker-enabled: Action {
