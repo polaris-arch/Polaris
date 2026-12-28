@@ -629,8 +629,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         })
         vpnActionReply = reply
         vpnActionAlert = alert
+        // UIKit owns the alert presentation delegate. Actions and scene teardown finish the request.
         present(alert, animated: true)
-        alert.presentationController?.delegate = self
     }
 
     private func finishVpnAction(confirmed: Bool, dismiss: Bool = false) {
@@ -2153,10 +2153,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        if presentationController.presentedViewController === vpnActionAlert {
-            finishVpnAction(confirmed: false)
-            return
-        }
         // A swipe may already be finishing when the scene asks to dismiss.
         // The first terminal callback consumes this sheet and any queued action.
         finishPageMenu(presentationController.presentedViewController, performing: nil)
