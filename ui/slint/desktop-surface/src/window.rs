@@ -18,6 +18,18 @@ use std::{
     time::Duration,
 };
 
+impl Dashboard {
+    pub fn apply_privacy_cover(&self, covered: bool) {
+        if covered && !self.get_privacy_covered() {
+            // Cancel pending hover timers before closing already-visible popups.
+            self.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerExited);
+            i_slint_core::window::WindowInner::from_pub(self.window()).close_all_popups();
+        }
+        self.set_privacy_covered(covered);
+    }
+}
+
 /// The host lends a status attachment; it remains the only source of
 /// visibility policy, the monotonic receipt clock and measured observations.
 pub trait WindowStatusSource: 'static {

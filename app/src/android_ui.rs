@@ -1194,10 +1194,10 @@ fn apply_window(
     let ticket = host.privacy_ticket()?;
     let Some(locked) = config::read_runtime_privacy_mode(runtime.config()).0.data else {
         receipts.prepared.set(None);
-        ui.set_privacy_covered(true);
+        ui.apply_privacy_cover(true);
         return Ok(());
     };
-    ui.set_privacy_covered(locked);
+    ui.apply_privacy_cover(locked);
     ui.set_android_local_network_warning(!locked && host.local_network_warning()?);
     let lock_changed = receipts.locked.replace(Some(locked)) != Some(locked);
     if lock_changed {
@@ -1628,7 +1628,7 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
     // Prefer Android's regular sans face before fontique's wider Roboto Flex.
     ui.set_platform_font_family("Roboto".into());
     ui.set_external_navigation(true);
-    ui.set_privacy_covered(true);
+    ui.apply_privacy_cover(true);
     clear_window(&ui, &receipts, 0);
     bind_privacy(&ui, &executor, &host, privacy);
     settings.bind(&ui);

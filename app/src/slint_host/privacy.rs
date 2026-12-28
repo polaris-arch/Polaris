@@ -41,7 +41,7 @@ pub(super) fn refresh(
             ui.set_privacy_feedback("".into());
             ui.set_privacy_system_prompted(false);
         }
-        ui.set_privacy_covered(locked);
+        ui.apply_privacy_cover(locked);
     }
     if locked
         && ui.get_privacy_system_enabled()
@@ -182,12 +182,12 @@ fn finish_unlock(
     if !locked {
         ui.set_privacy_feedback("".into());
         ui.set_privacy_system_prompted(false);
-        ui.set_privacy_covered(false);
+        ui.apply_privacy_cover(false);
         return;
     }
     dashboard.close();
     configure_unlock(ui, owner, executor);
-    ui.set_privacy_covered(true);
+    ui.apply_privacy_cover(true);
     let message = receipt.message();
     let lang = i18n::runtime_lang(Some(owner));
     ui.set_privacy_feedback(

@@ -252,7 +252,7 @@ impl Surface {
         // Include the chip border in both axes, including wrapped lines.
         dashboard.set_dense_priority_chips(false);
         dashboard.set_language(i32::from(super::polaris_ios_language()));
-        dashboard.set_privacy_covered(true);
+        dashboard.apply_privacy_cover(true);
         let binding = bind(&dashboard).map_err(PlatformError::from)?;
         let mobile_settings = MobileSettings::bind(&dashboard);
         super::vpn_recovery::bind(&dashboard);
@@ -1145,7 +1145,7 @@ impl Surface {
     }
 
     fn cover(&self, covered: bool) {
-        self.dashboard.set_privacy_covered(covered);
+        self.dashboard.apply_privacy_cover(covered);
         self.adapter.redraw.set(true);
     }
 
