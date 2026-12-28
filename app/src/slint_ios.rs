@@ -507,6 +507,11 @@ extern "C" fn polaris_ios_surface_set_page_menu(id: u64, anchor: UIKitRect) -> b
 }
 
 #[no_mangle]
+extern "C" fn polaris_ios_surface_page_tools_open(id: u64) -> bool {
+    with_surface(id, Surface::page_tools_open).unwrap_or(false)
+}
+
+#[no_mangle]
 extern "C" fn polaris_ios_surface_toggle_page_tools(id: u64) -> bool {
     with_surface(id, Surface::toggle_page_tools).unwrap_or(false)
 }

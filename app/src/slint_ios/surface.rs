@@ -966,6 +966,10 @@ impl Surface {
         super::page_menu::available(&self.dashboard)
     }
 
+    pub(super) fn page_tools_open(&self) -> bool {
+        self.dashboard.get_quick_actions_open()
+    }
+
     pub(super) fn toggle_page_tools(&self) -> bool {
         let ui = &self.dashboard;
         if !self.destination_allowed() || ui.get_connection_details_open() {

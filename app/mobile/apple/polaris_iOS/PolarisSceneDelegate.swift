@@ -403,16 +403,13 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         didSet { updateTabAccessibility() }
     }
     private var nodePagePicture: UIView?
+    private var pageBeforeNodeTools: UIView?
     private var nodePagePictureStyle: UIUserInterfaceStyle?
     private weak var nodePageVeil: UIVisualEffectView?
     private var nodePageBlur: UIViewPropertyAnimator?
     private var restoreNodeSheet = false
     // The system rail and the Slint page share one canvas, including during host changes.
-    private static let pageFill = UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 10 / 255.0, green: 16 / 255.0, blue: 23 / 255.0, alpha: 1)
-            : UIColor(red: 242 / 255.0, green: 245 / 255.0, blue: 249 / 255.0, alpha: 1)
-    }
+    private static let pageFill = UIColor(named: "LaunchSurface") ?? .systemBackground
     private static let nodeSheetFill = UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 19 / 255.0, green: 26 / 255.0, blue: 34 / 255.0, alpha: 1)
@@ -623,6 +620,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func invalidateSystemPosture() {
+        pageBeforeNodeTools = nil
         detailBack = nil
         metal.systemPostureDidChange()
         view.setNeedsLayout()
@@ -1194,7 +1192,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             settingPageMenu = false
         }
         let pageCommands = polaris_ios_surface_destination_allowed(id)
-        let appSettings = pageCommands && canOpenAppSettings
+        // On compact phones Appearance already exposes the same system action.
+        // Installing a second toolbar here changes the safe area on every return.
+        let appSettings = pageCommands && !metal.compactDock && canOpenAppSettings
         // Establish where the Home selector belongs before its live options arrive.
         // The first frame containing modes must already know who draws the control.
         guard contentIsUnlocked, cover.isHidden || isHome,
@@ -1481,12 +1481,16 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let pageIndex = Int(polaris_ios_surface_selected_page(id))
         guard hasDuoHinge, pageIndex == 0 || pageIndex == 1, pages.indices.contains(pageIndex),
               let page = pages[pageIndex].viewIfLoaded, metal.superview === page else {
+            pageBeforeNodeTools = nil
             discardPendingNodeSheet()
             finishNodeSheetRestore()
             return true
         }
         let height = CGFloat(polaris_ios_surface_node_sheet_height(id))
         guard height == -1 || (height.isFinite && height > 0) else {
+            if pageBeforeNodeTools != nil && !polaris_ios_surface_page_tools_open(id) {
+                pageBeforeNodeTools = nil
+            }
             discardPendingNodeSheet()
             finishNodeSheetRestore()
             return true
@@ -1505,13 +1509,14 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let source = press.map { (bounds: view.bounds, x: view.convert($0, from: view.window).x) }
         // Capture the page before Slint's first measurement of the editor.
         // UIKit keeps this picture in the page hierarchy and dims it itself.
+        let beforeTools = pageIndex == 1 ? pageBeforeNodeTools : nil
         clearNodePagePicture()
         let picture = UIView(frame: metal.frame)
         picture.backgroundColor = Self.pageFill
         picture.clipsToBounds = true
         picture.isUserInteractionEnabled = false
         picture.accessibilityElementsHidden = true
-        if !restoreNodeSheet, let snapshot = metal.snapshotView(afterScreenUpdates: false) {
+        if !restoreNodeSheet, let snapshot = beforeTools ?? metal.snapshotView(afterScreenUpdates: false) {
             snapshot.frame = picture.bounds
             picture.addSubview(snapshot)
             nodePagePictureStyle = view.traitCollection.userInterfaceStyle
@@ -1707,6 +1712,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func clearNodePagePicture() {
+        pageBeforeNodeTools = nil
         nodePageBlur?.stopAnimation(true)
         nodePageBlur = nil
         nodePageVeil = nil
@@ -1744,7 +1750,15 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private func showPageMenu() {
         guard canPresentPolarisDocument, polaris_ios_surface_destination_allowed(id) else { return }
         // The grid stays on the page's existing Metal surface. Only editors need a new host.
-        if polaris_ios_surface_toggle_page_tools(id) { return }
+        if polaris_ios_surface_toggle_page_tools(id) {
+            // The next drawable already contains the grid. Keep only the unobscured
+            // node page for the handoff to an editor on this same Metal surface.
+            if hasDuoHinge && polaris_ios_surface_selected_page(id) == 1 {
+                pageBeforeNodeTools = polaris_ios_surface_page_tools_open(id)
+                    ? metal.snapshotView(afterScreenUpdates: false) : nil
+            }
+            return
+        }
         let rows = readPageMenuRows()
         guard rows.count == 1, let row = rows.first, row.enabled,
               row.action.kind == "add_routing" || row.action.kind == "dismiss_details" else { return }
