@@ -1976,7 +1976,13 @@ export component MobileActionPanel inherits FocusScope {
         width: max(0px, min(root.panel-width, root.area.w - (root.side ? root.anchor.w + root.gap : 0px) - 2 * root.gap));
         height: max(0px, min(body.preferred-height, (root.side ? root.area.h :
             root.menu-bottom - root.area.y) - 2 * root.gap));
-        x: clamp(root.on-left ? root.anchor.x + (root.side ? root.anchor.w + root.gap : 0px) :
+        // The keyboard can temporarily remove the dock. Keep this panel's
+        // horizontal position without retaining the launcher's hit target.
+        private property <length> docked-x: -1px;
+        init => { if root.navigation.mounted { self.docked-x = self.x; } }
+        changed x => { if root.navigation.mounted { self.docked-x = self.x; } }
+        x: clamp(root.anchor.w == 0px && self.docked-x >= 0px ? self.docked-x :
+            root.on-left ? root.anchor.x + (root.side ? root.anchor.w + root.gap : 0px) :
             root.anchor.x + root.anchor.w - self.width - (root.side ? root.anchor.w + root.gap : 0px),
             root.area.x + root.gap, max(root.area.x + root.gap, root.area.x + root.area.w - self.width - root.gap));
         y: root.side ? clamp(root.anchor.y, root.area.y + root.gap,

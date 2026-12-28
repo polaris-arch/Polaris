@@ -3726,6 +3726,23 @@ mod checks {
         assert_eq!(chosen.take().as_deref(), Some("lat"));
         assert_eq!(count("Add node"), 0);
 
+        // On an unfolded phone the compact dock stops well before the pane edge.
+        let size = app.window().size();
+        let viewport = app.get_viewport();
+        app.window().set_size(PhysicalSize::new(852, 760));
+        let mut wide = mobile_bottom_navigation(616.);
+        wide.bounds = ChromeBox {
+            x: 0.,
+            y: 0.,
+            w: 852.,
+            h: 700.,
+        };
+        wide.launcher.x = 560.;
+        app.set_mobile_navigation(wide.clone());
+        let mut unfolded = viewport.clone();
+        unfolded.inset_bottom = 144.;
+        unfolded.mobile_column_cap = 2;
+        app.set_viewport(unfolded.clone());
         show();
         for (upper, lower) in [("Add node", "Protocol"), ("Search", "Sort By")] {
             let a = labeled(&app, upper);
@@ -3733,21 +3750,39 @@ mod checks {
             assert_eq!(a.absolute_position().x, b.absolute_position().x);
             assert_eq!(a.size().width, b.size().width);
         }
+        let menu_left = || labeled(&app, "Add node").absolute_position().x;
+        let anchored = menu_left();
+        assert!(anchored < 560.);
         labeled(&app, "Search").mock_single_click(PointerEventButton::Left);
         assert_eq!(count("Close search"), 1);
         labeled(&app, "Search").set_accessible_value("Paris");
+        assert_eq!(menu_left(), anchored);
+        // Android unmounts the dock before publishing the new content inset.
         app.set_mobile_navigation(MobileNavigation::default());
+        app.set_viewport(ApplicationViewport {
+            inset_bottom: 390.,
+            ..unfolded.clone()
+        });
+        assert_eq!(menu_left(), anchored);
+        let search = labeled(&app, "Search");
+        assert!(search.absolute_position().y + search.size().height <= 370.);
         assert_eq!(count("Close search"), 1);
         assert_eq!(count("Add node"), 1);
         assert_eq!(
             labeled(&app, "Search").accessible_value().as_deref(),
             Some("Paris")
         );
+        app.set_mobile_navigation(wide);
+        app.set_viewport(unfolded);
+        assert_eq!(menu_left(), anchored);
         assert!(app.invoke_application_back());
         assert!(app.get_node_search().is_empty());
         assert_eq!(count("Close search"), 0);
         assert!(app.invoke_application_back());
 
+        app.set_mobile_navigation(MobileNavigation::default());
+        app.window().set_size(size);
+        app.set_viewport(viewport);
         // UIKit's More menu has no app-owned launcher. Use the same panel in the safe area.
         app.set_external_node_tools(true);
         assert_eq!(count("Add node"), 0);
