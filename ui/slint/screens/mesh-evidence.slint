@@ -43,6 +43,7 @@ export component MeshEvidence inherits VerticalLayout {
     in property <bool> rtl;
     in property <float> text-scale: 1;
     in property <string> server-id;
+    in property <bool> refresh-icon-only;
     private property <string> expanded;
     callback refresh-requested();
 
@@ -61,9 +62,18 @@ export component MeshEvidence inherits VerticalLayout {
                 text: root.model.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 font-size: 15px * root.text-scale;
             }
-            if !self.show-title: Action {
+            if !self.show-title: refresh := Action {
                 label: root.model.refresh-label; ink: root.ink; text-scale: root.text-scale;
                 enabled: !root.model.loading; elide: true;
+                custom-caption: root.refresh-icon-only;
+                minimum-action-height: root.refresh-icon-only ? 44px : 32px;
+                accessible-description: root.refresh-icon-only ? root.model.title : "";
+                if root.refresh-icon-only: Image {
+                    width: 20px; height: self.width;
+                    source: @image-url("nodes/subscription-glyphs/refresh.svg");
+                    colorize: refresh.caption-ink;
+                    accessible-role: none;
+                }
                 activated => { root.refresh-requested(); }
             }
         }

@@ -590,12 +590,23 @@ component NetworkSettingControl inherits VerticalLayout {
                 }
                 if root.data.kind == NetworkSettingKind.read-only && root.data.copy-label != "": HorizontalLayout {
                     alignment: root.rtl ? start : end;
-                    Action {
+                    copy-command := Action {
                         ink: root.ink;
                         label: root.data.copy-label;
                         accessible-label: root.data.copy-label + " · " + root.data.value;
                         text-scale: root.text-scale;
+                        custom-caption: root.data.field == NetworkSettingField.copy-terminal-proxy;
+                        min-width: self.custom-caption ? (root.mobile ? 44px : 32px) : self.label-preferred-width;
+                        preferred-width: self.min-width;
+                        minimum-action-height: self.custom-caption && root.mobile ? 44px : 32px;
                         enabled: root.data.enabled && !root.busy;
+                        if self.custom-caption: Image {
+                            width: 18px; height: self.width;
+                            source: @image-url("../design-system/mobile-glyphs/duplicate.svg");
+                            colorize: copy-command.caption-ink;
+                            accessible-role: none;
+                        }
+                        if self.custom-caption && !root.mobile: Tooltip { Text { text: root.data.copy-label; } }
                         activated => { root.requested(root.data.field, "", true, false); }
                     }
                 }
@@ -993,6 +1004,7 @@ export component NetworkSettingsPane inherits VerticalLayout {
                 if group.show-mesh-evidence: MeshEvidence {
                     model: root.route-evidence;
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    refresh-icon-only: root.mobile;
                     refresh-requested => { root.refresh-mesh-evidence(); }
                 }
             }

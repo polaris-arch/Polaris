@@ -916,6 +916,20 @@ export component ActivityEmptyContent inherits VerticalLayout {
     }
 }
 
+component PageRowEditAction inherits Action {
+    in property <bool> icon-only;
+    custom-caption: root.icon-only;
+    min-width: root.icon-only ? 32px : root.elide ? 44px : root.label-preferred-width;
+    preferred-width: root.icon-only ? 32px : root.label-preferred-width;
+    if root.icon-only: Image {
+        width: 16px; height: self.width;
+        source: @image-url("nodes/subscription-glyphs/edit.svg");
+        colorize: root.caption-ink;
+        accessible-role: none;
+    }
+    if root.icon-only: Tooltip { Text { text: root.label; } }
+}
+
 export component PageRows inherits Rectangle {
     in property <int> scroll-reset;
     in property <[RoutingMeshWarning]> mesh-warnings;
@@ -1345,10 +1359,10 @@ export component PageRows inherits Rectangle {
                         if root.rtl && row-container.can-edit && !row-container.edit-in-menu: VerticalLayout {
                             horizontal-stretch: root.routing-list ? 0 : 1;
                             alignment: root.mobile-list && root.row-switches ? center : stretch;
-                            Action {
+                            PageRowEditAction {
                                 label: root.edit-label;
+                                icon-only: root.rule-list && !root.mobile-list;
                                 enabled: root.actions-enabled;
-                                preferred-width: self.label-preferred-width;
                                 elide: root.narrow;
                                 text-scale: root.routing-list ? root.text-scale : 1;
                                 accessible-label: root.row-switches ? root.edit-label + " " + row.title : root.edit-label;
@@ -1569,10 +1583,10 @@ export component PageRows inherits Rectangle {
                         if !root.rtl && row-container.can-edit && !row-container.edit-in-menu: VerticalLayout {
                             horizontal-stretch: root.routing-list ? 0 : 1;
                             alignment: root.mobile-list && root.row-switches ? center : stretch;
-                            Action {
+                            PageRowEditAction {
                                 label: root.edit-label;
+                                icon-only: root.rule-list && !root.mobile-list;
                                 enabled: root.actions-enabled;
-                                preferred-width: self.label-preferred-width;
                                 elide: root.narrow;
                                 text-scale: root.routing-list ? root.text-scale : 1;
                                 accessible-label: root.row-switches ? root.edit-label + " " + row.title : root.edit-label;
