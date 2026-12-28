@@ -5416,7 +5416,8 @@ export component Dashboard inherits Window {
                         ink: root.ink; rtl: root.rtl;
                         text-scale: quick-panel.scale;
                         detail: test.reason;
-                        close-label: root.home-details.analysis.close;
+                        close-label: root.labels.close;
+                        native-sheet: root.node-tools-sheet;
                         blur-sheet: root.mobile-navigation.backdrop;
                     }
                     if test.reason != "": NodeToolCaption {

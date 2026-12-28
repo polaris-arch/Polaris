@@ -378,9 +378,6 @@ mod checks {
             speed_stop: "Stop".into(),
             ..Default::default()
         });
-        let mut details = app.get_home_details();
-        details.analysis.close = "Dismiss details".into();
-        app.set_home_details(details);
         app.set_home_node_controls(HomeNodeControls {
             group_measurement_notice: "No testable nodes".into(),
             all_measurement_notice: "Waiting for the VPN".into(),
@@ -401,9 +398,22 @@ mod checks {
             assert_eq!(why.accessible_description().as_deref(), Some(reason));
             why.invoke_accessible_default_action();
             assert_eq!(why.accessible_expanded(), Some(true));
-            labeled(&app, "Dismiss details").invoke_accessible_default_action();
+            labeled(&app, "Close").invoke_accessible_default_action();
             assert_eq!(why.accessible_expanded(), Some(false));
         }
+        assert!(app.invoke_application_back());
+        app.set_external_node_tools(true);
+        assert!(app.invoke_toggle_page_tools(true));
+        app.set_node_sheet_hosted(true);
+        let height = app.get_node_sheet_height();
+        let group = labeled(&app, "Test group");
+        group.invoke_accessible_default_action();
+        labeled(&app, "No testable nodes");
+        assert_eq!(group.accessible_expanded(), Some(true));
+        labeled(&app, "Close").invoke_accessible_default_action();
+        assert_eq!(group.accessible_expanded(), Some(false));
+        assert!(app.get_node_tools_sheet());
+        assert_eq!(app.get_node_sheet_height(), height);
         assert_eq!(sent.get(), 0);
         app.set_home_node_controls(HomeNodeControls {
             group_measurement_notice: "No testable nodes".into(),

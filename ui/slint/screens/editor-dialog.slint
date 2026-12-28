@@ -45,6 +45,7 @@ export component MobileInfo inherits Action {
     in property <bool> load-detail-on-open;
     callback detail-requested() -> string;
     in property <string> close-label;
+    in property <bool> native-sheet;
     in property <bool> blur-sheet;
     in property <bool> rtl;
     width: root.label == "" ? 44px : self.label-preferred-width;
@@ -91,16 +92,26 @@ export component MobileInfo inherits Action {
         height: max(Popovers.pane.h, Popovers.sheet-edge.bottom - Popovers.pane.y);
         close-policy: close-on-click-outside;
         Rectangle {
-            background: root.ink.sheet-scrim;
-            backdrop-blur: root.blur-sheet ? 6px : 0px;
-            TouchArea { clicked => { root.dismiss(); } }
+            if !root.native-sheet: Rectangle {
+                background: root.ink.sheet-scrim;
+                backdrop-blur: root.blur-sheet ? 6px : 0px;
+                TouchArea { clicked => { root.dismiss(); } }
+            }
             SurfaceCard {
-                width: min(parent.width, 640px);
-                height: min(body.preferred-height, parent.height);
+                width: root.native-sheet ? parent.width : min(parent.width, 640px);
+                height: root.native-sheet ? parent.height : min(body.preferred-height, parent.height);
                 x: (parent.width - self.width) / 2;
                 y: parent.height - self.height;
                 home-card-style: mobile;
                 ink: root.ink;
+                states [
+                    hosted when root.native-sheet: {
+                        background: root.ink.surface;
+                        border-width: 0px;
+                        border-radius: 0px;
+                        shadowless: true;
+                    }
+                ]
                 accessible-role: groupbox;
                 accessible-label: root.title;
                 TouchArea {}
@@ -121,7 +132,7 @@ export component MobileInfo inherits Action {
                             spacing: SharedDesign.sp-3;
                             EditorDialogHeader {
                                 ink: root.ink; rtl: root.rtl; mobile: true;
-                                style: EditorDialogHeaderStyle.mobile-menu;
+                                style: root.native-sheet ? EditorDialogHeaderStyle.native-menu : EditorDialogHeaderStyle.mobile-menu;
                                 text-scale: root.text-scale;
                                 title: root.title;
                                 close-label: root.close-label;
