@@ -211,8 +211,7 @@ component ServiceStrip inherits Rectangle {
                 background: root.ink.fg-faint;
             }
         }
-        Rectangle {
-            visible: root.mobile;
+        if root.mobile: Rectangle {
             // The badge and its status share one muted layer, outside the focus ring.
             clip: service-cell.muted;
             opacity: service-cell.muted ? 0.62 : 1;
