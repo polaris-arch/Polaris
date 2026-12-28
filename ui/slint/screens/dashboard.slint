@@ -4817,47 +4817,75 @@ export component Dashboard inherits Window {
                 enabled: layer.active-editor != EditorLayer.closed;
                 focus-on-click: false;
             }
-            if root.node-dialog-open: NodeEditor {
-                // The dock sits above the system inset. Only extend through it
-                // when it shares this pane, never through a fold or keyboard.
-                property <bool> bottom-sheet: self.mobile-add-menu && !root.node-sheet-active &&
-                    !root.keyboard-over-page && !root.viewport.force-single-column;
-                // Match the window breakpoint; only placement uses the inset pane.
-                menu-inset: !self.bottom-sheet ? SharedDesign.sp-4 :
-                    root.width >= 840px * self.text-scale ? SharedDesign.sp-6 :
-                    root.width >= 600px * self.text-scale ? 20px : SharedDesign.sp-4;
-                bottom-inset: self.bottom-sheet && root.sheet-safe-bottom > 0px ?
-                    max(0px, root.height - root.sheet-safe-bottom) : 0px;
-                // UIKit can still reserve a status region inside a presented Duo sheet.
-                x: layer.pane.x + (layer.pane.w - self.width) / 2;
-                y: root.node-sheet-active ? layer.pane.y : self.bottom-sheet ? root.height - self.height :
-                    root.editor-top(layer.pane, self.height);
-                width: root.node-sheet-active ? layer.pane.w : self.bottom-sheet ? min(640px, layer.pane.w) :
-                    root.editor-width(layer.pane, 540px);
-                height: root.node-sheet-active ? layer.pane.h : self.bottom-sheet ?
-                    min(self.content-height, max(0px, root.height - layer.pane.y - SharedDesign.sp-3)) :
-                    root.editor-height(layer.pane, self.content-height);
-                ink: root.ink;
-                mobile: root.viewport.mobile;
-                native-sheet: root.node-sheet-active;
-                native-rail: root.native-rail-side != 0;
-                rtl: root.rtl;
-                text-scale: max(1, root.viewport.text-scale);
-                model: root.node-editor-model;
-                source <=> root.node-import-draft;
-                init => { root.node-sheet-content-height = self.content-height; }
-                changed content-height => { root.node-sheet-content-height = self.content-height; }
-                requested(action, id, value) => {
-                    if action != NodeEditorAction.change {
-                        root.restore-node-focus = (root.node-focus-trigger == NodePageFocus.card-edit ||
-                            (root.node-sheet-active && (root.node-focus-trigger == NodePageFocus.more ||
-                                root.node-focus-trigger == NodePageFocus.add))) &&
-                            (action == NodeEditorAction.cancel || action == NodeEditorAction.save ||
-                                action == NodeEditorAction.discard);
+            if root.node-dialog-open: Rectangle {
+                TouchArea {
+                    enabled: layer.active-editor == EditorLayer.node && node-editor.mobile-add-menu &&
+                        !root.node-sheet-active && !root.node-editor-model.busy;
+                    private property <bool> dragged;
+                    function outside-editor(x: length, y: length) -> bool {
+                        return x < node-editor.x || x >= node-editor.x + node-editor.width ||
+                            y < node-editor.y || y >= node-editor.y + node-editor.height;
                     }
-                    root.node-editor-requested(action, id, value);
+                    function within-tap-range() -> bool {
+                        return abs(self.mouse-x - self.pressed-x) <= 8px &&
+                            abs(self.mouse-y - self.pressed-y) <= 8px;
+                    }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down { self.dragged = false; }
+                    }
+                    moved => { if !self.within-tap-range() { self.dragged = true; } }
+                    // A pointer that starts or ends inside the menu never dismisses it.
+                    clicked => {
+                        if !self.dragged && self.within-tap-range() &&
+                            self.outside-editor(self.pressed-x, self.pressed-y) &&
+                            self.outside-editor(self.mouse-x, self.mouse-y) {
+                            root.escape-node-dialog();
+                        }
+                    }
+                    scroll-event(event) => { return accept; }
                 }
-                escaped => { root.escape-node-dialog(); }
+                node-editor := NodeEditor {
+                    // The dock sits above the system inset. Only extend through it
+                    // when it shares this pane, never through a fold or keyboard.
+                    property <bool> bottom-sheet: self.mobile-add-menu && !root.node-sheet-active &&
+                        !root.keyboard-over-page && !root.viewport.force-single-column;
+                    // Match the window breakpoint; only placement uses the inset pane.
+                    menu-inset: !self.bottom-sheet ? SharedDesign.sp-4 :
+                        root.width >= 840px * self.text-scale ? SharedDesign.sp-6 :
+                        root.width >= 600px * self.text-scale ? 20px : SharedDesign.sp-4;
+                    bottom-inset: self.bottom-sheet && root.sheet-safe-bottom > 0px ?
+                        max(0px, root.height - root.sheet-safe-bottom) : 0px;
+                    // UIKit can still reserve a status region inside a presented Duo sheet.
+                    x: layer.pane.x + (layer.pane.w - self.width) / 2;
+                    y: root.node-sheet-active ? layer.pane.y : self.bottom-sheet ? root.height - self.height :
+                        root.editor-top(layer.pane, self.height);
+                    width: root.node-sheet-active ? layer.pane.w : self.bottom-sheet ? min(640px, layer.pane.w) :
+                        root.editor-width(layer.pane, 540px);
+                    height: root.node-sheet-active ? layer.pane.h : self.bottom-sheet ?
+                        min(self.content-height, max(0px, root.height - layer.pane.y - SharedDesign.sp-3)) :
+                        root.editor-height(layer.pane, self.content-height);
+                    ink: root.ink;
+                    mobile: root.viewport.mobile;
+                    native-sheet: root.node-sheet-active;
+                    native-rail: root.native-rail-side != 0;
+                    rtl: root.rtl;
+                    text-scale: max(1, root.viewport.text-scale);
+                    model: root.node-editor-model;
+                    source <=> root.node-import-draft;
+                    init => { root.node-sheet-content-height = self.content-height; }
+                    changed content-height => { root.node-sheet-content-height = self.content-height; }
+                    requested(action, id, value) => {
+                        if action != NodeEditorAction.change {
+                            root.restore-node-focus = (root.node-focus-trigger == NodePageFocus.card-edit ||
+                                (root.node-sheet-active && (root.node-focus-trigger == NodePageFocus.more ||
+                                    root.node-focus-trigger == NodePageFocus.add))) &&
+                                (action == NodeEditorAction.cancel || action == NodeEditorAction.save ||
+                                    action == NodeEditorAction.discard);
+                        }
+                        root.node-editor-requested(action, id, value);
+                    }
+                    escaped => { root.escape-node-dialog(); }
+                }
             }
             if root.page == ApplicationPage.routing && root.routing-picker-open: RoutingPicker {
                 x: layer.pane.x + (layer.pane.w - self.width) / 2;
@@ -5159,16 +5187,19 @@ export component Dashboard inherits Window {
                     }
                 }
                 if root.node-search-enabled: NodeQuickAction {
+                    private property <bool> search-open: root.node-search-open;
                     width: node-actions.tile-width;
                     ink: root.ink;
                     rtl: root.rtl;
                     text-scale: quick-panel.scale;
-                    title: root.copy.search;
-                    accessible-label: root.node-search-open ? root.node-list-labels.close-search : root.copy.search;
-                    highlighted: root.node-search-open;
-                    glyph: root.node-search-open ? close : search;
-                    accessible-expanded: root.node-search-open;
-                    activated => { if root.node-search-open { root.dismiss-node-search(); } else { root.open-node-search(); } }
+                    title: self.search-open ? root.node-list-labels.close-search : root.copy.search;
+                    highlighted: self.search-open;
+                    glyph: self.search-open ? close : search;
+                    accessible-expanded: self.search-open;
+                    changed search-open => {
+                        if !self.search-open && root.quick-actions-open { self.focus(); }
+                    }
+                    activated => { if self.search-open { root.dismiss-node-search(); } else { root.open-node-search(); } }
                 }
             }
             if root.node-search-open: SearchField {
@@ -5180,6 +5211,13 @@ export component Dashboard inherits Window {
                 text: root.node-search;
                 placeholder-text: root.copy.search;
                 accessible-label: root.copy.search;
+                private property <length> pane-height: quick-panel.navigation.bounds.h;
+                changed pane-height => {
+                    if self.has-focus {
+                        quick-panel.scroll-to-start();
+                        self.ensure-visible(instant);
+                    }
+                }
                 init => { self.focus(); }
                 edited(query) => { root.node-search-edited(query); }
                 key-pressed(event) => {

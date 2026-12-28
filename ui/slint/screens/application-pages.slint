@@ -1959,6 +1959,7 @@ export component ApplicationMobileNavigation inherits Rectangle {
 // The host has already resolved the physical edge, cutouts and hinge.
 // Keep the actions in the same continuous pane as their launcher.
 export component MobileActionPanel inherits FocusScope {
+    public function scroll-to-start() { items.content-y = 0px; }
     in property <bool> native-sheet;
     out property <length> content-height: body.preferred-height;
     in property <MobileNavigation> navigation;
@@ -2045,7 +2046,7 @@ export component MobileActionPanel inherits FocusScope {
                 drop-shadow-color: transparent;
             }
         ]
-        Flickable {
+        items := Flickable {
             // Fill the system card, but keep the controls inside the usable pane.
             x: root.native-sheet ? root.area.x : 0px;
             y: root.native-sheet ? root.area.y : 0px;

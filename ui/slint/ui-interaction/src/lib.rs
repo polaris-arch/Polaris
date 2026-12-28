@@ -459,6 +459,95 @@ mod checks {
     }
 
     #[test]
+    fn mobile_add_menu_closes_on_an_outside_tap_without_dismissing_a_drag_or_editor() {
+        let app = set_up(1, 402);
+        app.set_external_navigation(true);
+        let viewport = ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        };
+        app.set_viewport(viewport.clone());
+        app.set_page(ApplicationPage::Nodes);
+        let add = NodeEditorModel {
+            open: true,
+            heading: "Add node".into(),
+            close_label: "Cancel".into(),
+            controls: [NodeEditorButton {
+                action: NodeEditorAction::Create,
+                label: "Create manually".into(),
+                ..Default::default()
+            }]
+            .into(),
+            ..Default::default()
+        };
+        let closes = Rc::new(Cell::new(0));
+        let watch = closes.clone();
+        let weak = app.as_weak();
+        app.on_node_editor_requested(move |kind, _, _| {
+            if kind == NodeEditorAction::Cancel {
+                watch.set(watch.get() + 1);
+                weak.unwrap()
+                    .set_node_editor_model(NodeEditorModel::default());
+            }
+        });
+        let outside = LogicalPosition::new(4., 30.);
+        let button = PointerEventButton::Left;
+        let tap = |position| {
+            app.window()
+                .dispatch_event(WindowEvent::PointerPressed { position, button });
+            app.window()
+                .dispatch_event(WindowEvent::PointerReleased { position, button });
+        };
+        app.set_node_editor_model(add.clone());
+        let entry = labeled(&app, "Create manually");
+        let inner = entry.absolute_position();
+        // Side padding within the sheet isn't part of the backdrop.
+        tap(LogicalPosition::new(inner.x - 4., inner.y + 8.));
+        app.window().dispatch_event(WindowEvent::PointerPressed {
+            position: outside,
+            button,
+        });
+        for position in [LogicalPosition::new(4., 68.), outside] {
+            app.window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+        }
+        app.window().dispatch_event(WindowEvent::PointerReleased {
+            position: outside,
+            button,
+        });
+        assert_eq!(closes.get(), 0);
+        tap(outside);
+        assert_eq!(closes.get(), 1);
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+
+        app.set_node_editor_model(NodeEditorModel {
+            open: true,
+            show_paste: true,
+            ..Default::default()
+        });
+        tap(outside);
+        assert_eq!(
+            closes.get(),
+            1,
+            "the import editor keeps its own cancellation"
+        );
+
+        app.set_node_editor_model(add);
+        app.set_node_sheet_hosted(true);
+        app.set_viewport(ApplicationViewport {
+            inset_start: 60.,
+            ..viewport
+        });
+        tap(outside);
+        assert_eq!(
+            closes.get(),
+            1,
+            "the hosted sheet keeps its own cancellation"
+        );
+    }
+
+    #[test]
     fn mobile_node_import_leaves_keyboard_closed_and_keeps_submit_outside_the_scroll() {
         use slint::{ModelRc, VecModel};
         let app = set_up(1, 400);
@@ -3996,6 +4085,14 @@ mod checks {
         assert_eq!(menu_left(), anchored);
         let search = labeled(&app, "Search");
         assert!(search.absolute_position().y + search.size().height <= 370.);
+        // A docked landscape keyboard can leave less space than the first two rows.
+        app.set_viewport(ApplicationViewport {
+            inset_bottom: 660.,
+            ..unfolded.clone()
+        });
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert!(search.absolute_position().y >= 0.);
+        assert!(search.absolute_position().y + search.size().height <= 100.);
         assert_eq!(count("Close search"), 1);
         assert_eq!(count("Add node"), 1);
         assert_eq!(
@@ -4007,6 +4104,15 @@ mod checks {
         assert_eq!(menu_left(), anchored);
         assert!(app.invoke_application_back());
         assert!(app.get_node_search().is_empty());
+        assert_eq!(count("Close search"), 0);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        press(Key::Return);
+        assert_eq!(count("Close search"), 1, "Back returns focus to Search");
+        press(Key::Escape);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        press(Key::Return);
+        assert_eq!(count("Close search"), 1, "Escape returns focus to Search");
+        labeled(&app, "Close search").mock_single_click(PointerEventButton::Left);
         assert_eq!(count("Close search"), 0);
         assert!(app.invoke_application_back());
 
