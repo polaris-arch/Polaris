@@ -950,9 +950,9 @@ component HomePickerRow inherits Action {
     private property <bool> show-check: !root.group &&
         (root.data.selection-already-current || root.data.confirmed-runtime-exit);
     // Keep the trailing columns still when the selected row or the measurement changes.
-    private property <bool> check-slot: root.desktop-node || root.show-check;
+    private property <bool> check-slot: !root.mobile && (root.desktop-node || root.show-check);
     private property <length> emblem: root.group || (!root.mobile && root.sentinel) ? 14px : root.desktop-node ? 7px : 0px;
-    private property <length> inset: root.mobile ? 8px : 9px;
+    private property <length> inset: root.mobile ? 0px : 9px;
     private property <length> gap: root.mobile ? 6px : 8px;
     private property <length> protocol-width: root.data.protocol == "" ? 0px :
         min(root.width * 0.27, protocol-text.preferred-width + 10px);
@@ -984,7 +984,13 @@ component HomePickerRow inherits Action {
     accessible-expanded: root.group && root.data.group-open;
     primary: root.show-check;
     border-width: root.has-keyboard-focus ? 1px : 0px;
-    background: root.primary ? root.ink.flow-weak : transparent;
+    background: root.primary && !root.mobile ? root.ink.flow-weak : transparent;
+
+    if root.mobile: Rectangle {
+        y: root.height - 1px;
+        height: 1px;
+        background: root.ink.hair;
+    }
 
     if root.explains-block && !root.mobile: Tooltip {
         Text { text: root.data.invalid-reason; max-width: 280px; wrap: word-wrap; }
@@ -1235,13 +1241,14 @@ export component HomeExitPicker inherits SurfaceCard {
     private property <bool> show-search: root.nodes.picker-search-label != "";
     private property <bool> show-sort: root.nodes.sort-label != "";
     private property <bool> show-toolbar: root.show-search || root.show-sort;
-    private property <length> inset: root.mobile ? 12px : 5px;
+    private property <length> inset: root.mobile ? SharedDesign.sp-4 : 5px;
     private property <length> gap: root.mobile ? 8px : 6px;
-    private property <length> header-height: root.mobile && !root.hosted ? max(44px, 25px * root.text-scale + 8px) : 0px;
+    private property <length> heading: max(44px, 25px * root.text-scale + 8px);
+    private property <length> header-height: root.mobile && !root.hosted ? root.heading + 1px + SharedDesign.sp-3 : 0px;
     private property <length> toolbar-height: root.show-toolbar ?
         max(root.mobile ? 40px : 32px, 25px * root.text-scale) + root.gap : 0px;
     private property <length> footer-height: root.mobile ? 0px : max(32px, 23px * root.text-scale) + root.gap;
-    private property <length> row-height: max(root.mobile ? 44px : 35px, 19px * root.text-scale + 10px);
+    private property <length> row-height: max(root.mobile ? 48px : 35px, 19px * root.text-scale + 10px);
     private property <length> fixed-height: 2 * root.inset + root.bottom-inset +
         root.header-height + root.toolbar-height + root.footer-height;
     private property <int> reveal-index: root.nodes.picker-reveal - 1;
@@ -1314,7 +1321,7 @@ export component HomeExitPicker inherits SurfaceCard {
                 x: root.rtl ? close.width + root.gap : 0px;
                 y: 0px;
                 width: max(0px, parent.width - close.width - root.gap);
-                height: parent.height - 4px;
+                height: root.heading;
                 text: root.picker-title;
                 color: root.ink.fg;
                 font-size: 16px * root.text-scale;
@@ -1326,18 +1333,24 @@ export component HomeExitPicker inherits SurfaceCard {
             close := Action {
                 x: root.rtl ? 0px : parent.width - self.width;
                 y: 0px;
-                width: clamp(self.label-preferred-width, 44px, max(44px, parent.width * 0.45));
-                height: parent.height - 4px;
+                width: 44px;
+                height: root.heading;
                 ink: root.ink;
                 text-scale: root.text-scale;
                 label: root.close-label;
+                custom-caption: true;
+                Image {
+                    width: 18px; height: self.width;
+                    source: @image-url("../design-system/mobile-glyphs/close.svg");
+                    colorize: root.ink.fg-dim;
+                    accessible-role: none;
+                }
                 border-width: self.has-keyboard-focus ? 1px : 0px;
                 background: transparent;
-                elide: true;
                 init => { if root.reveal-index < 0 { self.focus(); } }
                 activated => { root.dismiss(); }
             }
-            Rectangle { y: parent.height - 4px; height: 1px; background: root.ink.hair; }
+            Rectangle { y: root.heading; height: 1px; background: root.ink.hair; }
         }
 
         if root.show-toolbar: toolbar := Rectangle {
@@ -1482,10 +1495,10 @@ export component HomeExitPicker inherits SurfaceCard {
 
         empty := Text {
             text: root.nodes.picker-empty-label;
-            height: self.text != "" ? self.preferred-height + root.gap : 0px;
+            height: self.text != "" ? self.preferred-height + (root.mobile ? root.inset : root.gap) : 0px;
             color: root.ink.fg-faint;
-            font-size: 12px * root.text-scale;
-            horizontal-alignment: center;
+            font-size: (root.mobile ? 13px : 12px) * root.text-scale;
+            horizontal-alignment: !root.mobile ? center : root.rtl ? right : left;
             vertical-alignment: center;
             wrap: word-wrap;
             visible: self.text != "";
