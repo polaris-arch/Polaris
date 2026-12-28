@@ -620,7 +620,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func invalidateSystemPosture() {
-        pageBeforeNodeTools = nil
+        // The grid can stay open across a fold. Never recapture it as the editor backdrop.
+        pageBeforeNodeTools?.picture = nil
         detailBack = nil
         metal.systemPostureDidChange()
         view.setNeedsLayout()
