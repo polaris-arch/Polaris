@@ -160,10 +160,12 @@ fn stage_windows_resources(package: &serde_json::Value) {
     }
 
     let out = std::env::var_os("OUT_DIR").unwrap();
+    // Cargo can put the package name and hash in separate directories below build/.
     let release = Path::new(&out)
         .ancestors()
-        .nth(3)
-        .expect("Cargo output root");
+        .find(|dir| dir.ends_with("build"))
+        .and_then(Path::parent)
+        .expect("Cargo profile directory above build/");
     let resources = package["bundle"]["resources"]
         .as_array()
         .expect("product resources");
