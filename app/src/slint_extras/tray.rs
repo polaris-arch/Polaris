@@ -1497,6 +1497,7 @@ fn apply_frame(window: &TrayPresentation, next: TrayFrame) {
                     && a.heading == b.heading
                     && a.auto == b.auto
                     && a.group == b.group
+                    && a.group_rows == b.group_rows
                     && a.is_node == b.is_node
                     && a.flag == b.flag
                     && a.protocol == b.protocol
@@ -1804,6 +1805,7 @@ fn frame(
         let Some(encoded) = serde_json::to_string(&target).ok() else {
             continue;
         };
+        let header = nodes.len();
         nodes.push(TrayRow {
             group: true,
             detail: group.total.to_string().into(),
@@ -1823,6 +1825,9 @@ fn frame(
                     .iter()
                     .map(|node| node_row(&node.id, node.name.clone())),
             );
+            // A truncated group moves the management link from the footer.
+            // Count its rendered rows, including any automatic-selection row.
+            nodes[header].group_rows = (nodes.len() - header - 1) as i32;
         }
     }
     if !source.auto.groups.is_empty() && status.running {

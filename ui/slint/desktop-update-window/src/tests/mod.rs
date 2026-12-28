@@ -17,6 +17,96 @@ impl PopupTransport for NoTransport {
 }
 
 #[test]
+fn expanding_a_tray_group_reveals_its_nodes_without_losing_the_header() {
+    i_slint_backend_testing::init_no_event_loop();
+    for (count, keyboard) in [(3, false), (200, true)] {
+        let tray = TrayPresentation::new().unwrap();
+        let frame = move |open: bool| {
+            let row = |name: &str, action: &str| TrayRow {
+                name: name.into(),
+                action: action.into(),
+                enabled: true,
+                ..TrayRow::default()
+            };
+            let mut nodes = vec![row("Back", "@back")];
+            let manage = row("Manage", "tray_manage_nodes");
+            for i in 1..=8 {
+                nodes.push(TrayRow {
+                    group: true,
+                    checked: open && i == 5,
+                    group_rows: if open && i == 5 { count + 1 } else { 0 },
+                    ..row(&format!("Group {i}"), &format!("@group:{i}"))
+                });
+                if open && i == 5 {
+                    nodes.push(manage.clone());
+                    for n in 1..=count {
+                        nodes.push(TrayRow {
+                            is_node: true,
+                            ..row(&format!("Node {n}"), "node")
+                        });
+                    }
+                }
+            }
+            if !open {
+                nodes.push(manage);
+            }
+            TrayFrame {
+                nodes: ModelRc::new(VecModel::from(nodes)),
+                ..TrayFrame::default()
+            }
+        };
+        tray.set_frame(frame(false));
+        tray.set_show_nodes(true);
+        tray.window().set_size(LogicalSize::new(268., 264.));
+        tray.show().unwrap();
+        let weak = tray.as_weak();
+        tray.on_action(move |action| {
+            assert_eq!(action, "@group:5");
+            let tray = weak.unwrap();
+            let open = tray.get_frame().nodes.row_data(5).unwrap().checked;
+            tray.set_frame(frame(!open));
+        });
+        let visible = |label| {
+            let button = ElementQuery::from_root(&tray)
+                .match_accessible_label(label)
+                .find_first()
+                .unwrap_or_else(|| panic!("{label} not in view"));
+            let y = button.absolute_position().y;
+            assert!(
+                y >= 87. && y + button.size().height <= 247.,
+                "{label} at {y}"
+            );
+            button
+        };
+        let group = visible("Group 5");
+        if keyboard {
+            tray.invoke_focus_menu_row(5);
+            tray.window().dispatch_event(WindowEvent::KeyPressed {
+                text: Key::Return.into(),
+            });
+            tray.window().dispatch_event(WindowEvent::KeyReleased {
+                text: Key::Return.into(),
+            });
+        } else {
+            group.mock_single_click(PointerEventButton::Left);
+        }
+        visible("Group 5");
+        visible("Node 1");
+        visible("Node 3");
+        if keyboard {
+            tray.invoke_focus_menu_row(106);
+            let y = visible("Node 100").absolute_position().y;
+            tray.set_frame(frame(true));
+            assert_eq!(visible("Node 100").absolute_position().y, y);
+        } else {
+            visible("Group 5").mock_single_click(PointerEventButton::Left);
+            assert!(!tray.get_frame().nodes.row_data(5).unwrap().checked);
+            visible("Group 5");
+        }
+    }
+}
+
+#[test]
 fn tray_keeps_quit_and_back_in_view_with_keyboard_and_pointer() {
     i_slint_backend_testing::init_no_event_loop();
     for (dark, rtl, open, back, quit) in [

@@ -12,6 +12,7 @@ export struct TrayRow {
     heading: bool,
     auto: bool,
     group: bool,
+    group-rows: int,
     is-node: bool,
     latency: TrayLatency,
     flag: image,
@@ -234,6 +235,7 @@ export component TrayPresentation inherits Window {
     private property <[TrayRow]> rows: root.show-nodes ? root.frame.nodes : root.frame.menu;
     private property <bool> has-back: root.show-nodes && root.rows[0].action == "@back";
     private property <bool> has-quit: !root.show-nodes && root.rows[root.rows.length - 1].action == "tray_quit";
+    private property <length> divider-height: 9px;
     private property <int> scroll-start: root.has-back ? 1 : 0;
     private property <int> scroll-count: root.rows.length - root.scroll-start - (root.has-quit ? 1 : 0);
     function activate(action: string) {
@@ -244,6 +246,18 @@ export component TrayPresentation inherits Window {
             root.node-pane(root.show-nodes);
             menu-focus.focus();
         } else { root.action(action); }
+    }
+    // The group action publishes the new rows synchronously. Reveal just the
+    // inserted block, capped at the header, without tracking later refreshes.
+    function expand-group(index: int, top: length, row-height: length) {
+        let action = root.rows[index].action;
+        root.action(action);
+        let added = root.rows[index].action == action ? root.rows[index].group-rows : 0;
+        if added > 0 {
+            let extra = root.rows[index + 1].action == "tray_manage_nodes" ? root.divider-height : 0px;
+            let overflow = top + (added + 1) * row-height + extra - entries.visible-height;
+            entries.content-y -= max(0px, min(top, overflow));
+        }
     }
     callback action(string);
     callback node-pane(bool);
@@ -376,13 +390,13 @@ export component TrayPresentation inherits Window {
                     property <bool> divider: self.entry.heading || self.entry.action == "tray_speed_test" ||
                         self.entry.action == "tray_manage_nodes" || (self.entry.group && !root.rows[self.index - 1].group);
                     height: (self.entry.heading ? 23px : !self.entry.enabled && self.entry.detail != "" ? 40px : 28px)
-                        + (self.divider ? 9px : 0px);
+                        + (self.divider ? root.divider-height : 0px);
                     if self.divider: Rectangle {
                         x: 6px; y: 4px; width: parent.width - 12px;
                         height: 1px; background: root.ink.line;
                     }
                     if self.entry.heading: Text {
-                        x: 11px; y: 9px;
+                        x: 11px; y: root.divider-height;
                         width: parent.width - 22px;
                         height: parent.height - self.y;
                         font-size: 10.5px;
@@ -395,7 +409,7 @@ export component TrayPresentation inherits Window {
                     }
                     if !self.entry.heading: TrayAction {
                         width: parent.width;
-                        y: parent.divider ? 9px : 0px;
+                        y: parent.divider ? root.divider-height : 0px;
                         height: parent.height - self.y;
                         entry: parent.entry;
                         ink: root.ink;
@@ -403,7 +417,13 @@ export component TrayPresentation inherits Window {
                         enabled: self.entry.enabled && !(root.auto-busy && self.entry.auto);
                         keyboard-current: root.keyboard-index == parent.index && self.enabled;
                         focused => { root.keyboard-index = parent.index; }
-                        activated => { root.activate(self.entry.action); }
+                        activated => {
+                            if self.entry.group && !self.entry.checked {
+                                root.expand-group(parent.index, self.absolute-position.y - entries.absolute-position.y, self.height);
+                            } else {
+                                root.activate(self.entry.action);
+                            }
+                        }
                     }
                 }
             }
