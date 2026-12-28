@@ -632,6 +632,16 @@ impl View {
         #[cfg(desktop)]
         let window_revealed = self.page.get().is_none() && visible;
         let changed_page = self.page.replace(visible.then_some(page)) != Some(page);
+        if visible && changed_page && page != ApplicationPage::Routing {
+            let mut catalog = ui.get_application_catalog();
+            if catalog.ready {
+                // Drop both sets of icon rows, keeping category IDs for the mobile filter reset.
+                catalog.groups = Default::default();
+                catalog.ready = false;
+                ui.set_application_catalog_groups(Default::default());
+                ui.set_application_catalog(catalog);
+            }
+        }
         self.network_settings.refresh(ui, visible);
         #[cfg(desktop)]
         self.coex_report.borrow_mut().sync(ui, &owner, false);
@@ -760,7 +770,6 @@ impl View {
         self.read_network_result(ui, &owner, visible && ui.get_home_context_active(), lang);
         if !needs_nodes {
             self.nodes.borrow_mut().release();
-            #[cfg(desktop)]
             if page != ApplicationPage::Nodes && ui.get_node_rows().row_count() != 0 {
                 ui.set_node_rows(Default::default());
                 ui.set_node_measurable_ids(Default::default());

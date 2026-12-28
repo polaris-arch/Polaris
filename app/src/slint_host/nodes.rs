@@ -965,7 +965,6 @@ impl NodeView {
         });
         let node_page = ui.get_page() == ApplicationPage::Nodes;
         // Home shares the catalog and measurements, but its picker has its own rows.
-        let list_needed = !cfg!(desktop) || node_page;
         let route_evidence = node_page
             .then(|| mesh_evidence.node_evidence(self.revision, &self.version, self.generation))
             .flatten();
@@ -976,7 +975,7 @@ impl NodeView {
         let mut active_group_has_nodes = false;
         let mut page_auto_choices = Vec::new();
         // The picker and batch scope are independent from the Nodes page filter.
-        let mut choices = Vec::with_capacity(if cfg!(desktop) && !picker_open {
+        let mut choices = Vec::with_capacity(if !picker_open {
             3 // Direct, Block and the optional global Auto choice.
         } else {
             saved.nodes.len() + group_names.len() + 2
@@ -1175,7 +1174,7 @@ impl NodeView {
             }
             let source = group_names[group];
             protocols.insert(display_node.protocol.to_ascii_lowercase());
-            if !list_needed || !matches_filters(display_node, source) {
+            if !node_page || !matches_filters(display_node, source) {
                 continue;
             }
             let (tailnet_label, tailnet_live) = self.tailnet_badges.label(&node.id, lang);
@@ -1199,18 +1198,14 @@ impl NodeView {
             }
             row.status = status;
             row.status_tone = status_tone;
-            if node_page {
-                row.measurement_detail = measurement_block.map_or_else(
-                    || match measurement {
-                        Some(Measurement::Skipped(reason)) => {
-                            measurement::skipped_detail(lang, reason)
-                        }
-                        _ => SharedString::default(),
-                    },
-                    |key| words(lang, "nodes", key).into(),
-                );
-            }
-            if node_page && display_node.mesh_routes {
+            row.measurement_detail = measurement_block.map_or_else(
+                || match measurement {
+                    Some(Measurement::Skipped(reason)) => measurement::skipped_detail(lang, reason),
+                    _ => SharedString::default(),
+                },
+                |key| words(lang, "nodes", key).into(),
+            );
+            if display_node.mesh_routes {
                 let evidence = route_evidence.filter(|_| {
                     !staged.as_ref().is_some_and(|mask| {
                         mask.pending && (!mask.scope_known || mask.node_ids.contains(&node.id))
@@ -1253,19 +1248,17 @@ impl NodeView {
                 }
                 active_group_has_nodes = true;
                 protocols.insert(node.protocol.to_ascii_lowercase());
-                if list_needed && matches_filters(node, source) {
+                if node_page && matches_filters(node, source) {
                     let mut row = staged_node_row(node, lang, source);
                     #[cfg(desktop)]
                     {
                         row.protocol = displayed_node_protocol(&node.protocol).into();
                     }
-                    if node_page {
-                        row.status = words(lang, "measurement", "notIncluded").into();
-                        row.measurement_detail =
-                            words(lang, "nodes", "speedTestBlockedStagedOnly").into();
-                        if node.mesh_routes {
-                            set_mesh_route_badge(&mut row, None, lang);
-                        }
+                    row.status = words(lang, "measurement", "notIncluded").into();
+                    row.measurement_detail =
+                        words(lang, "nodes", "speedTestBlockedStagedOnly").into();
+                    if node.mesh_routes {
+                        set_mesh_route_badge(&mut row, None, lang);
                     }
                     visible.push((row, None, false));
                 }
@@ -1274,14 +1267,18 @@ impl NodeView {
         let page_sort = self.page_sort();
         // With staged edits the effective list, not the saved list plus a
         // draft tail, defines import order and the tie order of every sort.
-        let positions = self.effective_catalog.as_ref().map(|effective| {
-            effective
-                .nodes
-                .iter()
-                .enumerate()
-                .map(|(index, node)| (node.id.as_str(), index))
-                .collect::<HashMap<_, _>>()
-        });
+        let positions = self
+            .effective_catalog
+            .as_ref()
+            .filter(|_| node_page)
+            .map(|effective| {
+                effective
+                    .nodes
+                    .iter()
+                    .enumerate()
+                    .map(|(index, node)| (node.id.as_str(), index))
+                    .collect::<HashMap<_, _>>()
+            });
         if page_sort != NodeListSort::Default || positions.is_some() {
             visible.sort_by(|(left, left_ms, _), (right, right_ms, _)| {
                 page_sort
