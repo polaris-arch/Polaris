@@ -479,8 +479,8 @@ export component HomeCurrentExitCard inherits SurfaceCard {
     in property <bool> desktop-card;
     private property <length> inset: root.desktop-card ? 16px : SharedDesign.sp-3;
     private property <length> tools: root.connection-slot + (root.desktop-card && root.check-label != "" ? 42px : 0px);
-    private property <length> text-slot: root.tools +
-        (root.picker-enabled ? 22px : 0px);
+    private property <length> trailing: root.tools + (root.picker-enabled ? 22px : 0px);
+    private property <length> text-slot: root.trailing + (exit-latency.visible ? exit-latency.width + 6px : 0px);
     private property <length> selector-y: root.desktop-card ? 42px : 0px;
     private property <length> selector-h: root.desktop-card ? 60px : 76px;
     height: root.is-mobile ? mobile-body.preferred-height : root.desktop-card ? 194px : root.selector-h;
@@ -702,10 +702,11 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         y: root.selector-y;
         height: root.selector-h;
         property <length> inner: root.inset + (root.desktop-card ? 12px : 0px);
-        padding: SharedDesign.sp-3;
+        padding: root.desktop-card ? SharedDesign.sp-2 : SharedDesign.sp-3;
+        alignment: root.desktop-card ? center : stretch;
         padding-left: self.inner + (root.rtl ? root.text-slot : 0px);
         padding-right: self.inner + (!root.rtl ? root.text-slot : 0px);
-        spacing: root.desktop-card ? 2px : 4px;
+        spacing: root.desktop-card ? 6px : 4px;
         if !root.desktop-card: FlexboxLayout {
             spacing: SharedDesign.sp-2;
             flex-direction: root.rtl ? row-reverse : row;
@@ -756,17 +757,6 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 scale: root.home-text-scale;
                 width: min(88px, self.preferred-width);
             }
-            if root.desktop-card && root.latency != "": Text {
-                text: root.latency;
-                color: root.ink.fg-dim;
-                font-size: 11.5px;
-                min-width: 70px;
-                horizontal-stretch: 0;
-                horizontal-alignment: root.rtl ? left : right;
-                vertical-alignment: center;
-                overflow: elide;
-                max-width: 110px;
-            }
         }
         if root.address != "": Text {
             text: root.address;
@@ -781,6 +771,22 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 Text { text: root.address; max-width: 320px; wrap: char-wrap; }
             }
         }
+    }
+    // The trailing measurement spans both lines like the chevron beside it.
+    exit-latency := Text {
+        visible: root.desktop-card && !root.is-mobile && root.latency != "";
+        x: root.rtl ? root.inset + 12px + root.trailing :
+            root.width - root.inset - 12px - root.trailing - self.width;
+        y: root.selector-y;
+        width: clamp(self.preferred-width, 70px, 110px);
+        height: root.selector-h;
+        text: root.latency;
+        color: root.ink.fg-dim;
+        font-size: 12.5px;
+        font-weight: 640;
+        horizontal-alignment: root.rtl ? left : right;
+        vertical-alignment: center;
+        overflow: elide;
     }
     if !root.is-mobile && root.picker-enabled: Action {
         enabled: root.picker-enabled;
