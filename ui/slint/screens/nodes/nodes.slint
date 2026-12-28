@@ -1257,20 +1257,22 @@ component NodeTile inherits SurfaceCard {
         width: top.width;
         alignment: root.rtl ? start : end;
         spacing: SharedDesign.sp-2;
+        if root.measure-label != "": MobileNodeAction {
+            layout-order: root.rtl ? 1 : 0;
+            ink: root.colors;
+            height: root.action-height;
+            measure: true;
+            accessible-label: root.measure-label;
+            activated => { root.measure-requested(root.node-data.id); }
+        }
         if root.more-label != "": MobileNodeAction {
+            layout-order: root.rtl ? 0 : 1;
             ink: root.colors;
             height: root.action-height;
             accessible-label: root.more-label;
             restoring: root.restore-more-focus;
             focus-restored => { root.focus-restored(); }
             activated => { root.more-requested(root.node-data.id); }
-        }
-        if root.measure-label != "": MobileNodeAction {
-            ink: root.colors;
-            height: root.action-height;
-            measure: true;
-            accessible-label: root.measure-label;
-            activated => { root.measure-requested(root.node-data.id); }
         }
     }
 }
