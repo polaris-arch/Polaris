@@ -481,11 +481,22 @@ mod checks {
             .into(),
             ..Default::default()
         };
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_add_label("Add node".into());
+        app.set_mobile_navigation(mobile_bottom_navigation(431.));
+        app.set_node_search_enabled(true);
+        app.set_node_list_labels(NodeListLabels {
+            close_search: "Close search".into(),
+            ..Default::default()
+        });
+        let menu = add.clone();
         let closes = Rc::new(Cell::new(0));
         let watch = closes.clone();
         let weak = app.as_weak();
         app.on_node_editor_requested(move |kind, _, _| {
-            if kind == NodeEditorAction::Cancel {
+            if kind == NodeEditorAction::Add {
+                weak.unwrap().set_node_editor_model(menu.clone());
+            } else if kind == NodeEditorAction::Cancel {
                 watch.set(watch.get() + 1);
                 weak.unwrap()
                     .set_node_editor_model(NodeEditorModel::default());
@@ -499,7 +510,8 @@ mod checks {
             app.window()
                 .dispatch_event(WindowEvent::PointerReleased { position, button });
         };
-        app.set_node_editor_model(add.clone());
+        labeled(&app, "Expand quick actions").mock_single_click(button);
+        labeled(&app, "Add node").mock_single_click(button);
         let entry = labeled(&app, "Create manually");
         let inner = entry.absolute_position();
         // Side padding within the sheet isn't part of the backdrop.
@@ -520,6 +532,41 @@ mod checks {
         tap(outside);
         assert_eq!(closes.get(), 1);
         assert_eq!(app.get_page(), ApplicationPage::Nodes);
+        // The next key must be handled by the re-mounted launcher.
+        let reopen = || {
+            i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+            labeled(&app, "Expand quick actions");
+            app.window().dispatch_event(WindowEvent::KeyPressed {
+                text: Key::Return.into(),
+            });
+            app.window().dispatch_event(WindowEvent::KeyReleased {
+                text: Key::Return.into(),
+            });
+            labeled(&app, "Add node")
+        };
+        reopen().mock_single_click(button);
+        labeled(&app, "Create manually");
+        assert!(app.invoke_application_back());
+        assert_eq!(closes.get(), 2);
+        reopen().mock_single_click(button);
+        // With the keyboard visible the inline Add exists briefly before the dock returns.
+        app.set_mobile_navigation(MobileNavigation::default());
+        assert!(app.invoke_application_back());
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        labeled(&app, "Add node");
+        app.set_mobile_navigation(mobile_bottom_navigation(431.));
+        reopen();
+        labeled(&app, "Search").mock_single_click(button);
+        labeled(&app, "Close search");
+        // Search can also hide the dock before the Add action starts.
+        app.set_mobile_navigation(MobileNavigation::default());
+        labeled(&app, "Add node").mock_single_click(button);
+        labeled(&app, "Create manually");
+        assert!(app.invoke_application_back());
+        app.set_mobile_navigation(mobile_bottom_navigation(431.));
+        reopen();
+        assert!(app.invoke_application_back());
+        assert_eq!(closes.get(), 4);
 
         app.set_node_editor_model(NodeEditorModel {
             open: true,
@@ -529,7 +576,7 @@ mod checks {
         tap(outside);
         assert_eq!(
             closes.get(),
-            1,
+            4,
             "the import editor keeps its own cancellation"
         );
 
@@ -542,7 +589,7 @@ mod checks {
         tap(outside);
         assert_eq!(
             closes.get(),
-            1,
+            4,
             "the hosted sheet keeps its own cancellation"
         );
     }
@@ -3940,10 +3987,10 @@ mod checks {
         dock.bounds.y = 0.;
         dock.bounds.h = 504.;
         app.set_mobile_navigation(dock);
-        // The trigger keeps its action name and describes non-default choices after dismissal.
+        // Mobile accessibility bridges expose the action label and its current value.
         let detail = || {
             labeled(&app, "Expand quick actions")
-                .accessible_description()
+                .accessible_value()
                 .unwrap_or_default()
         };
         assert!(detail().is_empty());
@@ -3973,6 +4020,13 @@ mod checks {
         };
         show();
         labeled(&app, "Sort By").mock_single_click(PointerEventButton::Left);
+        assert_eq!(
+            labeled(&app, "Name").accessible_value().as_deref(),
+            Some("Default")
+        );
+        assert!(labeled(&app, "Latency")
+            .accessible_value()
+            .is_none_or(|value| value.is_empty()));
         press(Key::Escape);
         assert_eq!(chosen.take(), None);
         assert_eq!(count("Add node"), 1);

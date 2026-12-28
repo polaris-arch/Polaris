@@ -130,6 +130,8 @@ export component MobileChrome inherits Rectangle {
     in property <color> home-status-face;
     in property <bool> rtl;
     callback select(MobileDestination);
+    in property <bool> restore-launcher;
+    callback launcher-restored();
     callback launch();
 
     // The received dock/targets already express the host's physical bottom,
@@ -203,7 +205,10 @@ export component MobileChrome inherits Rectangle {
         x: root.launcher.target.x; y: root.launcher.target.y;
         width: root.launcher.target.w; height: root.launcher.target.h;
         label: root.launcher.label;
-        accessible-description: root.launcher.detail;
+        init => {
+            if root.restore-launcher { self.focus(); root.launcher-restored(); }
+        }
+        accessible-value: root.launcher.detail;
         enabled: root.launcher.enabled;
         collapse: root.launcher.expanded;
         accessible-expanded: root.launcher.expanded;

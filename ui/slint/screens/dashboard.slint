@@ -941,7 +941,7 @@ export component Dashboard inherits Window {
             return true;
         }
         if root.page == ApplicationPage.nodes && root.node-editor-model.open {
-            root.restore-node-focus = root.node-focus-trigger == NodePageFocus.card-edit;
+            root.restore-node-focus = root.return-to-node-trigger;
             root.node-editor-requested(NodeEditorAction.cancel, "", "");
             return true;
         }
@@ -1357,6 +1357,10 @@ export component Dashboard inherits Window {
     private property <NodePageFocus> node-focus-trigger;
     private property <string> node-focus-trigger-id;
     private property <bool> restore-node-focus;
+    private property <bool> return-to-node-trigger: root.node-focus-trigger == NodePageFocus.card-edit ||
+        root.node-focus-trigger == NodePageFocus.mobile-launcher ||
+        (root.node-sheet-active && (root.node-focus-trigger == NodePageFocus.more ||
+            root.node-focus-trigger == NodePageFocus.add));
     function remember-node-trigger(trigger: NodePageFocus, id: string) {
         root.node-focus-trigger = trigger;
         root.node-focus-trigger-id = id;
@@ -4876,9 +4880,7 @@ export component Dashboard inherits Window {
                     changed content-height => { root.node-sheet-content-height = self.content-height; }
                     requested(action, id, value) => {
                         if action != NodeEditorAction.change {
-                            root.restore-node-focus = (root.node-focus-trigger == NodePageFocus.card-edit ||
-                                (root.node-sheet-active && (root.node-focus-trigger == NodePageFocus.more ||
-                                    root.node-focus-trigger == NodePageFocus.add))) &&
+                            root.restore-node-focus = root.return-to-node-trigger &&
                                 (action == NodeEditorAction.cancel || action == NodeEditorAction.save ||
                                     action == NodeEditorAction.discard);
                         }
@@ -5068,6 +5070,8 @@ export component Dashboard inherits Window {
         rtl: root.rtl;
         back: root.quick-back;
         add: root.direct-add;
+        restore-launcher: root.quick-nodes && root.restore-node-focus && root.node-focus-trigger == NodePageFocus.mobile-launcher;
+        launcher-restored => { root.remember-node-trigger(NodePageFocus.none, ""); }
         launcher-enabled: !root.direct-add || !root.routing-edit-busy;
         launcher-expanded: root.quick-actions-open;
         launcher-detail: {
@@ -5182,7 +5186,8 @@ export component Dashboard inherits Window {
                     glyph: add;
                     activated => {
                         root.quick-actions-open = false;
-                        root.remember-node-trigger(NodePageFocus.none, "");
+                        // The keyboard may already have hidden the dock while Search is open.
+                        root.remember-node-trigger(root.external-node-tools ? NodePageFocus.none : NodePageFocus.mobile-launcher, "");
                         root.node-editor-requested(NodeEditorAction.add, "", "");
                     }
                 }

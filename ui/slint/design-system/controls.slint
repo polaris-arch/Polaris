@@ -347,7 +347,8 @@ component ComboOptionRow inherits OptionValue {
     accessible-item-selectable: true;
     accessible-item-selected: root.selected;
     accessible-label: root.text;
-    accessible-description: root.default-label;
+    accessible-description: Popovers.mobile ? "" : root.default-label;
+    accessible-value: Popovers.mobile ? root.default-label : "";
     accessible-action-default => { root.picked(); }
     pointer := TouchArea {
         mouse-cursor: MouseCursor.pointer;

@@ -1883,6 +1883,8 @@ export component ApplicationMobileNavigation inherits Rectangle {
     in property <string> launcher-label;
     in property <string> launcher-detail;
     in property <bool> launcher-enabled;
+    in property <bool> restore-launcher;
+    callback launcher-restored();
     in property <bool> launcher-expanded;
     in property <bool> back;
     in property <bool> add;
@@ -1934,6 +1936,8 @@ export component ApplicationMobileNavigation inherits Rectangle {
                 root.page == ApplicationPage.home ? @image-url("../design-system/mobile-glyphs/policy.svg") :
                 @image-url("../design-system/mobile-glyphs/more.svg")
         };
+        restore-launcher: root.restore-launcher;
+        launcher-restored => { root.launcher-restored(); }
         launch => { root.launch(); }
         tabs: [
             { destination: MobileDestination.home, label: root.labels.home, target: root.bar.targets[0], selected: root.current == 0 },
