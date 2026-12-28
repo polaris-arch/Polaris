@@ -26,15 +26,15 @@ export component MobileScrollEdges inherits Rectangle {
         visible: self.width > 0px && self.height > 0px && self.distance > 0px;
         // A translucent parent isolates its children from the scrollport in Skia.
         private property <float> progress: clamp(self.distance / max(1px, self.height), 0, 1);
-        // Fade the blur toward the page as well as with scroll distance.
+        // Use smaller blur steps so the bands blend into the readable page.
         // Keep opacity on the leaf so Skia blends with the original backdrop.
         for band in (root.blur ? 3 : 0): Rectangle {
             width: strip.width;
             height: strip.height / 4;
             y: (strip.at-top ? band : 3 - band) * self.height;
             Rectangle {
-                backdrop-blur: band == 0 ? 8px : band == 1 ? 2px : 1px;
-                opacity: strip.progress * (band == 0 ? 0.8 : band == 1 ? 0.6 : 0.3);
+                backdrop-blur: band == 0 ? 5px : band == 1 ? 2px : 1px;
+                opacity: strip.progress * (3 - band) * 0.2;
             }
         }
         Rectangle {

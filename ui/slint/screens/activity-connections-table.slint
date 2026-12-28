@@ -691,10 +691,22 @@ export component ConnectionDetailsDialog inherits SurfaceCard {
                         if !root.rtl: DetailValue {
                             item: line; ink: root.ink; rtl: root.rtl; scale: root.text-scale;
                         }
-                        if line.id != "" && root.can-copy: Action {
+                        if line.id != "" && root.can-copy: copy-value := Action {
                             ink: root.ink; text-scale: root.text-scale;
                             label: ActivityOperationsLocales.copies[root.lang].copy-value;
                             enabled: !root.busy;
+                            custom-caption: true;
+                            min-width: Popovers.mobile ? 44px : 32px;
+                            preferred-width: self.min-width;
+                            minimum-action-height: Popovers.mobile ? 44px : 32px;
+                            accessible-description: line.title;
+                            Image {
+                                width: 18px; height: self.width;
+                                source: @image-url("../design-system/mobile-glyphs/duplicate.svg");
+                                colorize: copy-value.caption-ink;
+                                accessible-role: none;
+                            }
+                            if !Popovers.mobile: Tooltip { Text { text: copy-value.label; } }
                             activated => { root.copy-value(line.id); }
                         }
                         if line.id != "" && line.action != "": Action {

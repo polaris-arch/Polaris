@@ -3,6 +3,7 @@ import { ComboBox, SearchField } from "../design-system/controls.slint";
 import { Action, DesktopDockAction, ActionNotice, ApplicationLabels, NoticeAction, PageStatus, PageTab, PageTabs } from "application-pages.slint";
 import { HomeCardStyle, PageTabCard, SurfaceCard } from "../design-system/surface-card.slint";
 import { ChromeBox, MobileScrollEdges } from "../design-system/mobile-chrome.slint";
+import { Popovers } from "../design-system/popovers.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { MobileInfo } from "editor-dialog.slint";
 
@@ -350,6 +351,23 @@ export component MobileActivityTabs inherits PageTabCard {
     }
 }
 
+component ConnectionPauseButton inherits Action {
+    in property <bool> paused;
+    custom-caption: true;
+    min-width: 56px;
+    preferred-width: self.min-width;
+    minimum-action-height: Popovers.mobile ? 44px : 32px;
+    Path {
+        width: 18px; height: self.width;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke-width: 1.7px; stroke-line-join: round;
+        stroke: root.caption-ink;
+        commands: root.paused ? "M9 5l11 7-11 7z" : "M6 5h4v14H6zM14 5h4v14h-4z";
+        accessible-role: none;
+    }
+    if !Popovers.mobile: Tooltip { Text { text: root.label; } }
+}
+
 export component ConnectionActivityControls inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> quick-actions;
@@ -494,12 +512,11 @@ export component ConnectionActivityControls inherits Rectangle {
                 sort-requested(index) => { root.sort-requested(index); }
                 direction-requested => { root.sort-direction-requested(); }
             }
-            if root.rtl && root.scope == ConnectionActivityScope.active: Action {
+            if root.rtl && root.scope == ConnectionActivityScope.active: ConnectionPauseButton {
                 ink: root.ink;
                 label: root.paused ? root.copy.resume : root.copy.pause;
+                paused: root.paused;
                 enabled: root.enabled && (root.can-pause || root.paused);
-                elide: true;
-                min-width: root.table-sort ? max(56px, self.label-preferred-width) : 56px;
                 horizontal-stretch: root.table-sort ? 0 : 1;
                 activated => { root.pause-requested(); }
             }
@@ -512,12 +529,11 @@ export component ConnectionActivityControls inherits Rectangle {
                 text <=> root.search;
                 edited(text) => { root.search-edited(text); }
             }
-            if !root.rtl && root.scope == ConnectionActivityScope.active: Action {
+            if !root.rtl && root.scope == ConnectionActivityScope.active: ConnectionPauseButton {
                 ink: root.ink;
                 label: root.paused ? root.copy.resume : root.copy.pause;
+                paused: root.paused;
                 enabled: root.enabled && (root.can-pause || root.paused);
-                elide: true;
-                min-width: root.table-sort ? max(56px, self.label-preferred-width) : 56px;
                 horizontal-stretch: root.table-sort ? 0 : 1;
                 activated => { root.pause-requested(); }
             }
@@ -807,6 +823,22 @@ component ActivityOperationButton inherits Action {
     }
 }
 
+component ActivityPageArrow inherits Action {
+    in property <bool> left;
+    custom-caption: true;
+    min-width: Popovers.mobile ? 44px : 32px;
+    preferred-width: self.min-width;
+    minimum-action-height: Popovers.mobile ? 44px : 32px;
+    Image {
+        width: 16px; height: self.width;
+        source: root.left ? @image-url("../design-system/mobile-glyphs/back.svg") :
+            @image-url("../design-system/mobile-glyphs/back-rtl.svg");
+        colorize: root.caption-ink;
+        accessible-role: none;
+    }
+    if !Popovers.mobile: Tooltip { Text { text: root.label; } }
+}
+
 export component ActivityFooter inherits Rectangle {
     in property <bool> enabled: true;
     in property <ActivityPaging> data;
@@ -837,10 +869,10 @@ export component ActivityFooter inherits Rectangle {
         spacing: SharedDesign.sp-2;
         if root.show-pagination && root.data.pages > 1: HorizontalLayout {
             spacing: SharedDesign.sp-2;
-            if root.show-pagination-controls: Action {
+            if root.show-pagination-controls: ActivityPageArrow {
+                left: true;
                 label: root.rtl ? root.copy.next : root.copy.previous;
                 enabled: root.enabled && (root.rtl ? root.data.page < root.data.pages : root.data.page > 1);
-                elide: true;
                 horizontal-stretch: 1;
                 ink: root.ink;
                 activated => { root.page-requested(root.rtl ? 1 : -1); }
@@ -852,10 +884,9 @@ export component ActivityFooter inherits Rectangle {
                 horizontal-alignment: center;
                 font-size: 12px * root.text-scale;
             }
-            if root.show-pagination-controls: Action {
+            if root.show-pagination-controls: ActivityPageArrow {
                 label: root.rtl ? root.copy.previous : root.copy.next;
                 enabled: root.enabled && (root.rtl ? root.data.page > 1 : root.data.page < root.data.pages);
-                elide: true;
                 horizontal-stretch: 1;
                 ink: root.ink;
                 activated => { root.page-requested(root.rtl ? -1 : 1); }
@@ -1240,11 +1271,21 @@ export component ActivityLogDock inherits Rectangle {
                 accessible-role: none;
             }
         }
-        if root.desktop-menu && root.data.log-controls-available && root.data.log-paused: Action {
+        if root.desktop-menu && root.data.log-controls-available && root.data.log-paused: resume := Action {
             label: root.data.log-scroll-label != "" ? root.data.log-scroll-label : root.copy.resume-logs;
             accessible-description: root.data.log-follow-hint;
             ink: root.ink;
             text-scale: root.text-scale;
+            horizontal-label-padding: 42px;
+            Path {
+                x: root.rtl ? parent.width - self.width - 6px : 6px;
+                width: 16px; height: self.width;
+                viewbox-width: 24; viewbox-height: 24;
+                stroke-width: 1.7px; stroke-line-cap: round; stroke-line-join: round;
+                stroke: resume.caption-ink;
+                commands: "M12 5v14M6 13l6 6 6-6";
+                accessible-role: none;
+            }
             activated => { root.operation-requested(ActivityOperation.toggle-log-follow); }
         }
         if root.desktop-menu && root.show-pagination && root.data.pages > 1: Text {
@@ -1258,11 +1299,10 @@ export component ActivityLogDock inherits Rectangle {
         }
         if !root.desktop-menu && root.show-pagination && root.data.pages > 1: HorizontalLayout {
             spacing: 4px;
-            if root.show-pagination-controls: Action {
-                label: "‹";
-                accessible-label: root.rtl ? root.copy.next : root.copy.previous;
+            if root.show-pagination-controls: ActivityPageArrow {
+                left: true;
+                label: root.rtl ? root.copy.next : root.copy.previous;
                 enabled: root.rtl ? root.data.page < root.data.pages : root.data.page > 1;
-                horizontal-label-padding: 8px;
                 ink: root.ink;
                 text-scale: root.text-scale;
                 activated => { root.page-requested(root.rtl ? 1 : -1); }
@@ -1273,11 +1313,9 @@ export component ActivityLogDock inherits Rectangle {
                 font-size: 12px * root.text-scale;
                 vertical-alignment: center;
             }
-            if root.show-pagination-controls: Action {
-                label: "›";
-                accessible-label: root.rtl ? root.copy.previous : root.copy.next;
+            if root.show-pagination-controls: ActivityPageArrow {
+                label: root.rtl ? root.copy.previous : root.copy.next;
                 enabled: root.rtl ? root.data.page > 1 : root.data.page < root.data.pages;
-                horizontal-label-padding: 8px;
                 ink: root.ink;
                 text-scale: root.text-scale;
                 activated => { root.page-requested(root.rtl ? -1 : 1); }

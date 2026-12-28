@@ -25,13 +25,14 @@ export component Action inherits Rectangle {
     in property <length> horizontal-label-padding: 12px;
     in property <color> label-color: root.ink.fg;
     in property <length> label-size: root.disclosure ? 15px : 13px;
+    in property <length> minimum-action-height: 32px;
     in property <int> label-weight: root.as-tab && Popovers.mobile ? SharedDesign.mobile-semibold : root.filled || root.primary ? 620 : 520;
     out property <length> label-preferred-width: caption.preferred-width + 2 * root.horizontal-label-padding;
     callback activated;
     in property <bool> open-on-down;
     in property <bool> handle-escape;
     callback escape-requested();
-    height: max(32px, caption.preferred-height + 12px);
+    height: max(root.minimum-action-height, caption.preferred-height + 12px);
     min-width: root.elide ? 44px : root.label-preferred-width;
     border-radius: SharedDesign.r-sm;
     border-width: (root.as-tab || root.disclosure) && !focus.has-focus ? 0px : 1px;

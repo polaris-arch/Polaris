@@ -1,6 +1,7 @@
 import { CheckBox, ComboBox, FormField } from "../design-system/controls.slint";
 import { LineEdit } from "std-widgets.slint";
 import { Action, ActionNotice, NoticeAction, WrappingSettingsAction } from "application-pages.slint";
+import { Popovers } from "../design-system/popovers.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { Notice, SurfaceCard } from "../design-system/surface-card.slint";
 
@@ -205,11 +206,26 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                         text: row.name; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                     }
                     HorizontalLayout {
+                        alignment: root.rtl ? end : start;
                         spacing: SharedDesign.sp-2;
-                        for position in 2: Action {
+                        for position in 2: row-action := Action {
                             property <bool> editing: (root.rtl ? 1 - position : position) == 0;
                             ink: root.ink; label: self.editing ? root.model.edit : root.model.refresh;
                             enabled: !root.model.busy; text-scale: root.text-scale; elide: true;
+                            custom-caption: true;
+                            min-width: Popovers.mobile ? 44px : 32px;
+                            preferred-width: self.min-width;
+                            minimum-action-height: Popovers.mobile ? 44px : 32px;
+                            accessible-description: row.name;
+                            Image {
+                                width: Popovers.mobile ? 20px : 16px * root.text-scale;
+                                height: self.width;
+                                source: parent.editing ? @image-url("nodes/subscription-glyphs/edit.svg") :
+                                    @image-url("nodes/subscription-glyphs/refresh.svg");
+                                colorize: parent.caption-ink;
+                                accessible-role: none;
+                            }
+                            if !Popovers.mobile: Tooltip { Text { text: row-action.label; } }
                             init => {
                                 if self.editing && root.restore-list-focus && root.list-form-trigger == row.id {
                                     self.focus();
