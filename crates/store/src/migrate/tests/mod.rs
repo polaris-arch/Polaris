@@ -694,3 +694,36 @@ fn migrate_tun_stack_drops_legacy_key_and_marker_for_any_value() {
     migrate_tun_stack(&mut malformed, &mut d);
     assert!(!d.changed);
 }
+
+#[test]
+fn legacy_quic_dns_migrates_stable_ids_and_rejects_bad_explicit_addresses() {
+    let mut value = crate::default_config();
+    value["configSchemaVersion"] = json!(1);
+    value["dnsConfig"]["domesticDns"] = json!("h3://h3.example:8443/q");
+    value["dnsConfig"]["foreignDns"] = json!("quic://[2001:db8::1]");
+    assert!(migrate_dns_policy_v2(&mut value));
+    let domestic = &value["dnsServers"][0];
+    assert_eq!(domestic["id"], "builtin-domestic");
+    assert_eq!(domestic["type"], "h3");
+    assert_eq!(
+        domestic["endpoint"],
+        json!({"host":"h3.example","port":8443,"path":"/q"})
+    );
+    assert_eq!(domestic["bootstrapServerId"], "builtin-bootstrap");
+    let remote = &value["dnsServers"][1];
+    assert_eq!(remote["id"], "builtin-remote");
+    assert_eq!(remote["type"], "quic");
+    assert_eq!(
+        remote["endpoint"],
+        json!({"host":"2001:db8::1","port":853,"path":null})
+    );
+    assert!(crate::ConfigStore::canonicalize_for_save(&value).is_ok());
+
+    let mut invalid = crate::default_config();
+    invalid["configSchemaVersion"] = json!(1);
+    invalid["dnsConfig"]["domesticDns"] = json!("quic://resolver.example/q");
+    assert!(crate::ConfigStore::canonicalize_for_save(&invalid).is_err());
+    assert!(migrate_dns_policy_v2(&mut invalid));
+    assert_eq!(invalid["dnsServers"][0]["type"], "quic");
+    assert!(crate::ConfigStore::canonicalize_for_save(&invalid).is_err());
+}

@@ -163,6 +163,7 @@ impl ConfigStore {
         // An explicit DNS fallback must never disappear during tolerant sanitization.
         crate::validate::validate_raw_real_query_fallback_action(config)?;
         crate::validate::validate_raw_rule_dns_actions(config)?;
+        crate::validate::validate_raw_quic_dns_resources(config)?;
         let mut value = config.clone();
         crate::sanitize::sanitize_value_in_place_pub(&mut value);
         // 暂存删除只移除规则条目；顺序表里残留的 id 若留到下次加载才由迁移剪掉，保存值与加载值会一直不等。

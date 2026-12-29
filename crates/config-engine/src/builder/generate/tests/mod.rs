@@ -3338,3 +3338,106 @@ fn external_resolved_owner_is_linux_tun_only_and_keeps_dns_mode() {
         );
     }
 }
+
+#[test]
+fn quic_dns_uses_native_transports_in_legacy_and_structured_configs() {
+    use crate::user_config::dns_policy::DnsServerResource;
+
+    for platform in ["linux", "win32", "darwin", "ios", "android"] {
+        let mut deps = deps_default();
+        deps.platform = platform.into();
+        let mut config = base_config();
+        config.config_schema_version = Some(1);
+        let legacy = config.dns_config.get_or_insert_with(Default::default);
+        legacy.domestic_dns = Some("h3://h3.example".into());
+        legacy.foreign_dns = Some("quic://[2001:db8::1]:8853".into());
+
+        let generated = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
+        let servers = generated.dns.unwrap().servers;
+        let h3 = serde_json::to_value(
+            servers
+                .iter()
+                .find(|row| row.tag == "dns-domestic")
+                .unwrap(),
+        )
+        .unwrap();
+        let doq = serde_json::to_value(servers.iter().find(|row| row.tag == "dns-remote").unwrap())
+            .unwrap();
+        assert_eq!(h3["type"], "h3");
+        assert_eq!(h3["domain_resolver"], "dns-bootstrap");
+        assert_eq!(h3["server_port"], 443);
+        assert_eq!(h3["path"], "/dns-query");
+        assert_eq!(doq["type"], "quic");
+        assert_eq!(doq["server"], "2001:db8::1");
+        assert_eq!(doq["server_port"], 8853);
+        assert!(doq.get("path").is_none());
+
+        config.config_schema_version = Some(4);
+        config.dns_servers.extend(serde_json::from_value::<Vec<DnsServerResource>>(serde_json::json!([
+            {"id":"my-h3","type":"h3","endpoint":{"host":"h3.example","path":"/custom"},
+             "bootstrapServerId":"builtin-bootstrap","outbound":{"type":"direct"}},
+            {"id":"my-doq","type":"quic","endpoint":{"host":"[2001:db8::1]"},"outbound":{"type":"direct"}}
+        ])).unwrap());
+        let generated = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
+        let servers = generated.dns.unwrap().servers;
+        let h3 = serde_json::to_value(
+            servers
+                .iter()
+                .find(|row| row.tag == "dns-user-my-h3")
+                .unwrap(),
+        )
+        .unwrap();
+        let doq = serde_json::to_value(
+            servers
+                .iter()
+                .find(|row| row.tag == "dns-user-my-doq")
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(h3["type"], "h3");
+        assert_eq!(h3["domain_resolver"], "dns-bootstrap");
+        assert_eq!(h3["detour"], "direct");
+        assert_eq!(h3["path"], "/custom");
+        assert_eq!(doq["type"], "quic");
+        assert_eq!(doq["server"], "2001:db8::1");
+        assert_eq!(doq["server_port"], 853);
+        assert!(doq.get("path").is_none());
+        assert!(doq.get("domain_resolver").is_none());
+        assert_eq!(
+            servers
+                .iter()
+                .find(|row| row.tag == "dns-domestic")
+                .unwrap()
+                .type_field
+                .as_deref(),
+            Some("https")
+        );
+    }
+}
+
+#[test]
+fn quic_dns_rejects_bad_endpoints_without_changing_resolver() {
+    use crate::user_config::dns_policy::DnsServerResource;
+    let deps = deps_default();
+    for resource in [
+        serde_json::json!({"id":"bad","type":"h3","endpoint":{"host":"resolver.example"}}),
+        serde_json::json!({"id":"bad","type":"h3","endpoint":{"host":"192.0.2.1","path":"missing-slash"}}),
+        serde_json::json!({"id":"bad","type":"quic","endpoint":{"host":"192.0.2.1","path":"/dns-query"}}),
+        serde_json::json!({"id":"bad","type":"quic","endpoint":{"host":"[invalid]","port":853}}),
+    ] {
+        let mut config = base_config();
+        config
+            .dns_servers
+            .push(serde_json::from_value::<DnsServerResource>(resource).unwrap());
+        let err = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap_err();
+        assert!(err.contains("bad"), "{err}");
+    }
+    let mut config = base_config();
+    config.config_schema_version = Some(1);
+    config
+        .dns_config
+        .get_or_insert_with(Default::default)
+        .domestic_dns = Some("quic://resolver.example/dns-query".into());
+    let err = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap_err();
+    assert!(err.contains("domesticDns"), "{err}");
+}

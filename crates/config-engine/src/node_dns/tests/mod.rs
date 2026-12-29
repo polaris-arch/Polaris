@@ -347,3 +347,85 @@ fn dot_is_a_native_tls_candidate_with_unchanged_policy_and_no_sidecar() {
         "4500ms"
     );
 }
+
+#[test]
+fn quic_node_resolvers_stay_ip_only_encrypted_and_protocol_distinct() {
+    use super::upstream::{
+        is_valid_custom_upstream_spec, plan_upstreams, validate_selected_upstreams,
+    };
+    use crate::user_config::proxy_mode::ProxyModeType;
+
+    let config = UserConfig {
+        dns_config: Some(UserDnsConfig {
+            node_resolver_pool: Some(
+                ["legacy", "doq", "doq-duplicate", "h3"]
+                    .map(str::to_owned)
+                    .to_vec(),
+            ),
+            node_resolver_custom: Some(
+                [
+                    ("legacy", "https://192.0.2.1/dns-query"),
+                    ("h3", "h3://192.0.2.1/dns-query"),
+                    ("doq", "quic://[2001:db8::1]"),
+                    ("doq-duplicate", "quic://[2001:db8:0:0:0:0:0:1]:853"),
+                ]
+                .into_iter()
+                .map(|(id, spec)| CustomDnsUpstream {
+                    id: id.into(),
+                    spec: spec.into(),
+                })
+                .collect(),
+            ),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let settings = config.dns_config.as_ref();
+    assert!(validate_selected_upstreams(settings).is_ok());
+    let plan = plan_upstreams(settings, ProxyModeType::Tun).unwrap();
+    assert_eq!(
+        plan.tier1
+            .iter()
+            .map(|up| up.id.as_str())
+            .collect::<Vec<_>>(),
+        ["legacy", "doq", "h3"]
+    );
+    assert!(plan.tier2.is_empty());
+    for invalid in [
+        "h3://resolver.example",
+        "quic://resolver.example",
+        "quic://192.0.2.1/path",
+    ] {
+        assert!(!is_valid_custom_upstream_spec(invalid), "{invalid}");
+    }
+
+    let mut dns = generated("linux", None);
+    dns.servers
+        .retain(|server| !server.tag.starts_with("dns-node-native-"));
+    dns.rules
+        .as_mut()
+        .unwrap()
+        .retain(|rule| rule.resolver_policy.as_deref() != Some(POLICY));
+    append_policy(&config, "android", None, &mut dns, |_, _| {});
+    let native: Vec<_> = dns
+        .servers
+        .iter()
+        .filter(|server| server.tag.starts_with("dns-node-native-"))
+        .collect();
+    assert_eq!(
+        native
+            .iter()
+            .map(|server| server.type_field.as_deref().unwrap())
+            .collect::<Vec<_>>(),
+        ["https", "quic", "h3"]
+    );
+    assert!(native
+        .iter()
+        .all(|server| server.tag.starts_with("dns-node-native-1-")
+            && server.domain_resolver.is_none()));
+    let quic = serde_json::to_value(native[1]).unwrap();
+    let h3 = serde_json::to_value(native[2]).unwrap();
+    assert_eq!(h3["path"], "/dns-query");
+    assert_eq!(quic["server_port"], 853);
+    assert!(quic.get("path").is_none());
+}

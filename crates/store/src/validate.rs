@@ -404,6 +404,52 @@ pub fn validate_for_save(value: &Value) -> Result<(), crate::StoreError> {
     Ok(())
 }
 
+/// Check explicit QUIC input before the tolerant sanitizer can discard it.
+pub(crate) fn validate_raw_quic_dns_resources(value: &Value) -> Result<(), crate::StoreError> {
+    use polaris_config_engine::user_config::dns_spec::{explicit_quic_kind, parse_dns_server_spec};
+    use polaris_config_engine::user_config::DnsServerResource;
+
+    if value
+        .get("configSchemaVersion")
+        .and_then(Value::as_u64)
+        .unwrap_or_default()
+        < 2
+    {
+        for field in ["domesticDns", "foreignDns"] {
+            let spec = value
+                .get("dnsConfig")
+                .and_then(|dns| dns.get(field))
+                .and_then(Value::as_str);
+            if spec.is_some_and(|spec| explicit_quic_kind(spec).is_some())
+                && parse_dns_server_spec(spec).is_none()
+            {
+                return Err(crate::StoreError::DnsDependency(format!(
+                    "dnsConfig.{field}: invalid QUIC DNS endpoint"
+                )));
+            }
+        }
+    }
+    for server in value
+        .get("dnsServers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if matches!(
+            server.get("type").and_then(Value::as_str),
+            Some("h3" | "quic")
+        ) && serde_json::from_value::<DnsServerResource>(server.clone())
+            .ok()
+            .is_none_or(|resource| resource.id.trim().is_empty())
+        {
+            return Err(crate::StoreError::DnsDependency(
+                "dnsServers: invalid QUIC DNS resource".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// An explicitly supplied fallback must survive sanitization unchanged. Checking
 /// the complete defaults object also prevents a malformed sibling from causing the
 /// sanitizer to discard an otherwise valid fallback together with dnsDefaults.

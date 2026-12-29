@@ -609,17 +609,14 @@ pub(super) fn default_region_dns_geo_tags(config: &UserConfig) -> Vec<String> {
 fn build_user_dns(tag: &str, p: &ParsedDnsServer, detour: Option<&str>) -> DnsServer {
     DnsServer {
         tag: tag.to_string(),
-        type_field: Some(dns_type_str(p.server_type).to_string()),
+        type_field: Some(p.server_type.kind().as_str().into()),
         server: Some(p.server.clone()),
         server_port: Some(p.port),
-        // 仅 https 带 path（与 上游 `p.type === 'https' ? { path }` 一致）。
-        path: if matches!(p.server_type, DnsServerType::Https) {
-            Some(OneOrMany::One(
-                p.path.clone().unwrap_or_else(|| "/dns-query".to_string()),
-            ))
-        } else {
-            None
-        },
+        path: p
+            .server_type
+            .kind()
+            .is_doh()
+            .then(|| OneOrMany::One(p.path.clone().unwrap_or_else(|| "/dns-query".into()))),
         predefined: None,
         // 域名型 → dns-bootstrap 引导（isDomain）。
         domain_resolver: if p.is_domain {
@@ -636,26 +633,6 @@ fn build_user_dns(tag: &str, p: &ParsedDnsServer, detour: Option<&str>) -> DnsSe
         address_resolver: None,
         inet4_range: None,
         inet6_range: None,
-    }
-}
-
-/// DnsServerType → sing-box type 字符串。
-fn dns_type_str(t: DnsServerType) -> &'static str {
-    match t {
-        DnsServerType::Https => "https",
-        DnsServerType::Tls => "tls",
-        DnsServerType::Udp => "udp",
-    }
-}
-
-fn resource_dns_type(kind: DnsServerKind) -> &'static str {
-    match kind {
-        DnsServerKind::Udp => "udp",
-        DnsServerKind::Tcp => "tcp",
-        DnsServerKind::Tls => "tls",
-        DnsServerKind::Https => "https",
-        DnsServerKind::Local => "local",
-        DnsServerKind::Hosts => "hosts",
     }
 }
 
@@ -734,7 +711,17 @@ fn build_resource_dns(
     if endpoint.host.trim().is_empty() {
         return None;
     }
-    let domain_resolver = if is_ipv4_host(&endpoint.host) || is_ipv6_host(&endpoint.host) {
+    let host = if resource.kind.uses_quic() {
+        crate::user_config::ip::strip_brackets(&endpoint.host)
+    } else {
+        &endpoint.host
+    };
+    let ip_literal = if resource.kind.uses_quic() {
+        host.parse::<std::net::IpAddr>().is_ok()
+    } else {
+        is_ipv4_host(host) || is_ipv6_host(host)
+    };
+    let domain_resolver = if ip_literal {
         None
     } else {
         resource
@@ -743,7 +730,7 @@ fn build_resource_dns(
             .filter(|id| !id.is_empty())
             .map(dns_server_tag)
     };
-    if !is_ipv4_host(&endpoint.host) && !is_ipv6_host(&endpoint.host) && domain_resolver.is_none() {
+    if !ip_literal && domain_resolver.is_none() {
         return None;
     }
     let detour = match &resource.outbound {
@@ -759,16 +746,12 @@ fn build_resource_dns(
     };
     Some(DnsServer {
         tag,
-        type_field: Some(resource_dns_type(resource.kind).into()),
-        server: Some(endpoint.host.clone()),
-        server_port: endpoint.port.or({
-            Some(match resource.kind {
-                DnsServerKind::Tls => 853,
-                DnsServerKind::Https => 443,
-                _ => 53,
-            })
-        }),
-        path: (resource.kind == DnsServerKind::Https)
+        type_field: Some(resource.kind.as_str().into()),
+        server: Some(host.to_owned()),
+        server_port: endpoint.port.or(resource.kind.default_port()),
+        path: resource
+            .kind
+            .is_doh()
             .then(|| OneOrMany::One(endpoint.path.clone().unwrap_or_else(|| "/dns-query".into()))),
         predefined: None,
         domain_resolver,
@@ -815,17 +798,18 @@ pub fn build_dns_config(
     // v2 由默认动作/任一规则动作派生；未迁移配置继续使用 legacy enableFakeIp。
     let enable_fake_ip = fake_ip_enabled(config);
 
-    // 用户自定义 DNS：解析 domesticDns/foreignDns（https DoH / tls DoT / udp / 裸 IP），
-    // 非法或空回退默认并告警。
+    // Only legacy configs use these text endpoints. Explicit QUIC inputs
+    // have already passed validation at the full generator entry.
+    let structured_dns = config.config_schema_version.unwrap_or(0) >= 2;
     let domestic = parse_dns_server_spec(domestic_dns).unwrap_or_else(default_domestic);
     let foreign = parse_dns_server_spec(foreign_dns).unwrap_or_else(default_foreign);
-    if domestic_dns.is_some() && parse_dns_server_spec(domestic_dns).is_none() {
+    if !structured_dns && domestic_dns.is_some() && parse_dns_server_spec(domestic_dns).is_none() {
         deps.log_warn(&format!(
             "国内 DNS 无法解析，已回退默认 doh.pub: {}",
             domestic_dns.unwrap_or("")
         ));
     }
-    if foreign_dns.is_some() && parse_dns_server_spec(foreign_dns).is_none() {
+    if !structured_dns && foreign_dns.is_some() && parse_dns_server_spec(foreign_dns).is_none() {
         deps.log_warn(&format!(
             "境外 DNS 无法解析，已回退默认 dns.google: {}",
             foreign_dns.unwrap_or("")
@@ -893,7 +877,6 @@ pub fn build_dns_config(
 
     // schema v2+ 以结构化资源为权威；legacy 配置仍以 domesticDns/foreignDns 为权威。
     // `UserConfig` 的 serde 默认会补三个内置资源，不能因此盖掉尚未经 store 迁移的旧字段值。
-    let structured_dns = config.config_schema_version.unwrap_or(0) >= 2;
     let builtin_domestic = structured_dns
         .then(|| {
             config

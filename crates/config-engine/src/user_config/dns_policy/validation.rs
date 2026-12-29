@@ -5,9 +5,26 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use crate::user_config::app_config::UserConfig;
+use crate::user_config::dns_spec::{
+    explicit_quic_kind, parse_dns_server_spec, valid_h3_dns_path, valid_quic_dns_host,
+};
 use crate::user_config::network_profile::BUILTIN_NETENV_DHCP_ID;
 
 pub fn validate_dns_dependencies(config: &UserConfig) -> Result<(), String> {
+    if config.config_schema_version.unwrap_or_default() < 2 {
+        if let Some(dns) = config.dns_config.as_ref() {
+            for (field, spec) in [
+                ("domesticDns", dns.domestic_dns.as_deref()),
+                ("foreignDns", dns.foreign_dns.as_deref()),
+            ] {
+                if spec.is_some_and(|value| explicit_quic_kind(value).is_some())
+                    && parse_dns_server_spec(spec).is_none()
+                {
+                    return Err(format!("DNS {field} 的 QUIC 端点无效"));
+                }
+            }
+        }
+    }
     let servers: BTreeMap<&str, &DnsServerResource> = config
         .dns_servers
         .iter()
@@ -76,6 +93,16 @@ pub fn validate_dns_dependencies(config: &UserConfig) -> Result<(), String> {
                 .ok_or_else(|| format!("DNS 解析器「{}」缺少端点", resource.id))?;
             if endpoint.port == Some(0) {
                 return Err(format!("DNS 解析器「{}」端口不能为 0", resource.id));
+            }
+            if resource.kind.uses_quic() {
+                if !valid_quic_dns_host(&endpoint.host) {
+                    return Err(format!("DNS 解析器「{}」的 QUIC 主机无效", resource.id));
+                }
+                if let Some(path) = endpoint.path.as_deref().filter(|path| !path.is_empty()) {
+                    if resource.kind == DnsServerKind::Quic || !valid_h3_dns_path(path) {
+                        return Err(format!("DNS 解析器「{}」路径与传输类型不符", resource.id));
+                    }
+                }
             }
             if endpoint
                 .host
