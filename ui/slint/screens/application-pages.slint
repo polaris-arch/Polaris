@@ -298,7 +298,10 @@ export struct LogTextHighlight {
     text: styled-text,
 }
 
+export struct ReferenceGroup { title: string, body: string }
+
 export struct DnsReferences {
+    groups: [ReferenceGroup],
     count: int,
     summary: string,
     details: string,
@@ -865,12 +868,14 @@ export component ResourceReferences inherits Rectangle {
     in property <int> count;
     in property <string> preview;
     in property <string> contents;
+    in property <[ReferenceGroup]> groups;
     in property <Palette> ink;
     in property <bool> mobile;
     in property <bool> rtl;
     in property <float> text-scale;
     private property <string> shown-title;
     private property <string> shown-contents;
+    private property <[ReferenceGroup]> shown-groups;
     width: root.mobile ? max(44px, badge.width) : badge.width;
     height: max(root.mobile ? 44px : 22px, badge.height);
 
@@ -890,6 +895,7 @@ export component ResourceReferences inherits Rectangle {
         accessible-expanded: details.is-open;
         activated => {
             root.shown-title = root.title;
+            root.shown-groups = root.groups;
             root.shown-contents = root.contents != "" ? root.contents : root.preview;
             details.show();
         }
@@ -953,7 +959,7 @@ export component ResourceReferences inherits Rectangle {
             Popovers.place(self.anchor, self.desired-width, 0px, root.rtl).w;
         property <ChromeBox> placement: root.mobile ? Popovers.mobile-overlay(self.anchor) :
             Popovers.place(self.anchor, self.desired-width,
-                min(176px * root.text-scale, note.preferred-height + 20px), root.rtl);
+                min(176px * root.text-scale, body.preferred-height + 20px), root.rtl);
         x: placement.x;
         y: placement.y;
         width: placement.w;
@@ -966,24 +972,58 @@ export component ResourceReferences inherits Rectangle {
             ink: root.ink; rtl: root.rtl;
             title: root.shown-title;
             desktop-inset: 10px;
-            options-height: note.preferred-height;
+            options-height: body.preferred-height;
+            menu-header: true;
             dismiss => { root.close-details(); }
+            // The panel's content slot is smaller than the full-screen popup.
             list := ScrollView {
-                width: parent.width;
-                height: parent.height;
                 horizontal-scrollbar-policy: always-off;
-                content-height: note.preferred-height;
-                note := Text {
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    x: 0px; y: 0px;
                     width: max(0px, details.detail-width - (root.mobile ? 32px : 20px));
                     height: self.preferred-height;
-                    text: root.mobile ? root.shown-contents : root.contents;
-                    color: root.ink.fg;
-                    font-size: (root.mobile ? 14px : 12px) * root.text-scale;
-                    horizontal-alignment: root.rtl ? right : left;
-                    accessible-role: text;
-                    accessible-label: self.text;
-                    overflow: clip;
-                    wrap: word-wrap;
+                    spacing: SharedDesign.sp-2;
+                    Text {
+                        text: root.mobile ? root.shown-contents : root.contents;
+                        color: root.mobile ? root.ink.fg-dim : root.ink.fg;
+                        font-size: 12px * root.text-scale;
+                        horizontal-alignment: root.rtl ? right : left;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                        wrap: word-wrap;
+                    }
+                    for group in (root.mobile ? root.shown-groups : []): Rectangle {
+                        height: section.preferred-height;
+                        border-radius: SharedDesign.r-sm;
+                        background: root.ink.material-card;
+                        border-color: root.ink.line;
+                        border-width: 1px;
+                        section := VerticalLayout {
+                            padding: SharedDesign.sp-2;
+                            padding-left: 10px; padding-right: 10px;
+                            spacing: SharedDesign.sp-2;
+                            Text {
+                                text: group.title;
+                                color: root.ink.fg-dim;
+                                font-size: 12px * root.text-scale;
+                                font-weight: SharedDesign.mobile-semibold;
+                                horizontal-alignment: root.rtl ? right : left;
+                                wrap: word-wrap;
+                                accessible-role: text;
+                                accessible-label: self.text;
+                            }
+                            Text {
+                                text: group.body;
+                                color: root.ink.fg;
+                                font-size: 12px * root.text-scale;
+                                horizontal-alignment: root.rtl ? right : left;
+                                wrap: word-wrap;
+                                accessible-role: text;
+                                accessible-label: self.text;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1724,7 +1764,8 @@ export component PageRows inherits Rectangle {
                                     title: row.title;
                                     count: root.dns-references[index].count;
                                     preview: root.dns-references[index].summary;
-                                    contents: root.dns-references[index].details;
+                                    contents: root.mobile-list ? root.dns-references[index].summary : root.dns-references[index].details;
+                                    groups: root.dns-references[index].groups;
                                     ink: root.ink;
                                     text-scale: root.text-scale;
                                     mobile: root.mobile-list;
@@ -2392,6 +2433,7 @@ export struct RoutingResourceRow {
     reference-count: int,
     reference-preview: string,
     references: string,
+    reference-groups: [ReferenceGroup],
     group: string,
     group-count: int,
     group-end: bool,

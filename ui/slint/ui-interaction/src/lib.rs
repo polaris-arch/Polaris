@@ -7366,6 +7366,17 @@ mod checks {
                     count: 2,
                     summary: "2 references".into(),
                     details: "2 references\nGroup East\nRule 1".into(),
+                    groups: [
+                        ReferenceGroup {
+                            title: "Groups".into(),
+                            body: "Group East".into(),
+                        },
+                        ReferenceGroup {
+                            title: "DNS".into(),
+                            body: "Rule 1".into(),
+                        },
+                    ]
+                    .into(),
                 },
                 DnsReferences {
                     summary: "Unreferenced".into(),
@@ -7426,6 +7437,17 @@ mod checks {
             let refs = labeled(&app, "Built-in · 2 references");
             refs.mock_single_click(PointerEventButton::Left);
             assert_eq!(refs.accessible_expanded(), Some(true));
+            if app.get_viewport().mobile {
+                let summary = labeled(&app, "2 references");
+                let last = labeled(&app, "Rule 1");
+                let bottom = app.window().size().height as f32;
+                assert!(
+                    summary.absolute_position().y > bottom / 2.,
+                    "summary outside the sheet"
+                );
+                assert!(last.absolute_position().y > summary.absolute_position().y);
+                assert!(last.absolute_position().y + last.size().height <= bottom);
+            }
             app.window().dispatch_event(WindowEvent::KeyPressed {
                 text: Key::Escape.into(),
             });

@@ -17,8 +17,8 @@ use polaris_config_engine::user_config::{
 };
 use polaris_helper_proto::Platform;
 use polaris_slint_desktop_surface::{
-    Dashboard, DnsReferences, PageData, PageRow, PageStatus, RoutingPages, RoutingResourcePage,
-    RoutingResourceRow, RoutingSection, RoutingText,
+    Dashboard, DnsReferences, PageData, PageRow, PageStatus, ReferenceGroup, RoutingPages,
+    RoutingResourcePage, RoutingResourceRow, RoutingSection, RoutingText,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -326,6 +326,7 @@ pub(super) fn publish_home_mode(ui: &Dashboard, owner: &AppRuntime) {
 }
 
 struct Copy {
+    mobile: bool,
     no_rules: SharedString,
     no_networks: SharedString,
     unnamed_network: SharedString,
@@ -342,6 +343,7 @@ impl Copy {
     fn read(ui: &Dashboard, lang: Lang) -> Self {
         let t = |key| ui.invoke_routing_text(key);
         Self {
+            mobile: ui.get_viewport().mobile,
             no_rules: super::words(lang, "rules", "empty").into(),
             no_networks: t(RoutingText::NoNetworks),
             unnamed_network: t(RoutingText::UnnamedNetwork),
@@ -803,6 +805,27 @@ fn entity_rows(
         .collect()
 }
 
+// Reference cards keep the first-seen order and group the actual sources, never parsed labels.
+fn group_reference(groups: &mut Vec<ReferenceGroup>, title: &str, label: &str) {
+    if let Some(group) = groups.iter_mut().find(|g| g.title == title) {
+        group.body.push_str("\n");
+        group.body.push_str(label);
+    } else {
+        groups.push(ReferenceGroup {
+            title: title.into(),
+            body: label.into(),
+        });
+    }
+}
+
+fn reference_model(groups: Vec<ReferenceGroup>) -> ModelRc<ReferenceGroup> {
+    if groups.is_empty() {
+        ModelRc::default()
+    } else {
+        ModelRc::new(VecModel::from(groups))
+    }
+}
+
 fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) -> RoutingPages {
     let config = effective.unwrap_or(saved);
     let traffic = configured_rules_in_order(config, "route");
@@ -934,11 +957,32 @@ fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) ->
                         .replace("{{count}}", &count.to_string())
                 };
                 let mut details = summary.clone();
-                for (kind, name) in refs.into_iter().flatten() {
-                    details.push('\n');
-                    details.push_str(&entity::dns_reference_label(dns_settings, kind, name));
+                let mut groups = Vec::new();
+                for &(kind, name) in refs.into_iter().flatten() {
+                    let label = entity::dns_reference_label(dns_settings, kind, name);
+                    if copy.mobile {
+                        let section = match kind {
+                            "resourceRefDefault" => &labels["chainDefault"],
+                            "resourceRefGroup" => &labels["dnsWorkspace"]["groupsTab"],
+                            "resourceRefServer" => &labels["dnsWorkspace"]["serversTab"],
+                            _ => &super::locale_catalog(lang)["mobileRules"]["seg"]["dns"],
+                        };
+                        group_reference(
+                            &mut groups,
+                            entity::text(section),
+                            if kind == "resourceRefDefault" {
+                                &label
+                            } else {
+                                name
+                            },
+                        );
+                    } else {
+                        details.push('\n');
+                        details.push_str(&label);
+                    }
                 }
                 DnsReferences {
+                    groups: reference_model(groups),
                     count: count as i32,
                     summary: summary.into(),
                     details: details.into(),
@@ -1251,20 +1295,30 @@ fn resource_reference_text(
     refs: &[RuleResourceRef],
     count_label: &str,
     lang: Lang,
-) -> (SharedString, SharedString) {
-    let mut summary = match (builtin, refs.is_empty()) {
-        (true, _) => super::words(lang, "resources", "refSystemBaseline").to_owned(),
-        (false, true) => super::words(lang, "resources", "unreferenced").to_owned(),
-        (false, false) => String::new(),
-    };
+    mobile: bool,
+) -> (SharedString, SharedString, ModelRc<ReferenceGroup>) {
+    let mut groups = Vec::new();
+    let catalog = super::locale_catalog(lang);
+    let baseline = super::words(lang, "resources", "refSystemBaseline");
     if refs.is_empty() {
-        let text = SharedString::from(summary);
-        return (text.clone(), text);
+        let text = match (builtin, mobile) {
+            (true, true) => {
+                group_reference(
+                    &mut groups,
+                    entity::text(&catalog["resources"]["refKind"]["system"]),
+                    baseline,
+                );
+                super::words(lang, "resources", "smartRouting")
+            }
+            (true, false) => baseline,
+            (false, _) => super::words(lang, "resources", "unreferenced"),
+        };
+        return (text.into(), text.into(), reference_model(groups));
     }
-    if !summary.is_empty() {
-        summary.push('\n');
+    let mut summary = count_label.replace("{{count}}", &refs.len().to_string());
+    if builtin && !mobile {
+        summary = format!("{baseline}\n{summary}");
     }
-    summary.push_str(&count_label.replace("{{count}}", &refs.len().to_string()));
     let mut preview = summary.clone();
     let mut details = summary;
     for (index, reference) in refs.iter().enumerate() {
@@ -1273,10 +1327,19 @@ fn resource_reference_text(
             preview.push('\n');
             preview.push_str(name);
         }
-        details.push('\n');
-        details.push_str(name);
+        if mobile {
+            let section = if reference.kind == "dns" {
+                &catalog["mobileRules"]["seg"]["dns"]
+            } else {
+                &catalog["resources"]["refKind"][reference.kind.as_str()]
+            };
+            group_reference(&mut groups, entity::text(section), name);
+        } else {
+            details.push('\n');
+            details.push_str(name);
+        }
     }
-    (preview.into(), details.into())
+    (preview.into(), details.into(), reference_model(groups))
 }
 
 pub(crate) fn publish_resources(
@@ -1327,8 +1390,13 @@ pub(crate) fn publish_resources(
             let mut entries = Vec::with_capacity(items.len());
             let now = now_ms();
             for item in items {
-                let (reference_preview, references) =
-                    resource_reference_text(item.builtin, &item.references, &reference_count, lang);
+                let (reference_preview, references, reference_groups) = resource_reference_text(
+                    item.builtin,
+                    &item.references,
+                    &reference_count,
+                    lang,
+                    mobile,
+                );
                 let row = RoutingResourceRow {
                     id: item.resource.id.into(),
                     title: item.resource.name.into(),
@@ -1344,6 +1412,7 @@ pub(crate) fn publish_resources(
                     reference_count: item.references.len() as i32,
                     reference_preview,
                     references,
+                    reference_groups,
                     ..RoutingResourceRow::default()
                 };
                 entries.push((item.resource.category, row));
@@ -1488,13 +1557,20 @@ mod tests {
             })
             .collect();
         refs[1].label = "界".repeat(97);
-        let (preview, details) =
-            resource_reference_text(false, &refs, "{{count}} rules", Lang::EnUS);
+        let (preview, details, _) =
+            resource_reference_text(false, &refs, "{{count}} rules", Lang::EnUS, false);
         assert_eq!(preview.as_str(), "7 rules\nRule 1\nRule 3\nRule 4\nRule 5");
         assert_eq!(
             details.lines().skip(1).collect::<Vec<_>>(),
             refs.iter().map(|r| r.label.as_str()).collect::<Vec<_>>()
         );
+        refs[2].kind = "dns".into();
+        let (_, count, groups) =
+            resource_reference_text(false, &refs, "{{count}} rules", Lang::EnUS, true);
+        assert_eq!(count, "7 rules");
+        assert_eq!(groups.row_count(), 2);
+        assert_eq!(groups.row_data(0).unwrap().body.lines().count(), 6);
+        assert_eq!(groups.row_data(1).unwrap().body, "Rule 3");
     }
 
     #[test]
@@ -1611,7 +1687,8 @@ mod tests {
                         "enabled": false, "action": {"type": "server", "serverId": "east"}}}}
             ]
         });
-        let copy = Copy {
+        let mut copy = Copy {
+            mobile: false,
             no_rules: "".into(),
             no_networks: "".into(),
             unnamed_network: "".into(),
@@ -1651,6 +1728,24 @@ mod tests {
         let east_refs = pages.dns_server_references.row_data(1).unwrap();
         assert_eq!(east_refs.count, 2);
         assert_eq!(east_refs.details.matches("Office Resolvers").count(), 1);
+        let mut mobile_config = config.clone();
+        mobile_config["dnsDefaults"] = json!({"directServerId": "east"});
+        copy.mobile = true;
+        let mobile = project(&mobile_config, None, &copy, Lang::EnUS);
+        copy.mobile = false;
+        let refs = mobile.dns_server_references.row_data(1).unwrap();
+        assert_eq!(refs.count, 3);
+        assert_eq!(refs.groups.row_count(), 3);
+        let defaults = refs
+            .groups
+            .iter()
+            .find(|group| group.title == "Default")
+            .unwrap();
+        assert!(defaults.body.contains("Direct"));
+        assert!(refs
+            .groups
+            .iter()
+            .any(|group| group.title == "Server Groups" && group.body == "Office Resolvers"));
         assert!(!east.detail.contains("references"));
         assert_eq!(east.tag, "DoH · H2");
         assert_eq!(pages.dns_servers.rows.row_data(0).unwrap().tag, "Hosts");

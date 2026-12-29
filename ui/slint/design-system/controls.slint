@@ -364,6 +364,7 @@ export component OptionPanel inherits Rectangle {
     in property <string> title;
     in property <length> options-height;
     in property <length> desktop-inset: 6px;
+    in property <bool> menu-header;
     callback dismiss();
 
     private property <ChromeBox> card-area: Popovers.mobile-sheet(Popovers.mobile-overlay({}));
@@ -392,7 +393,7 @@ export component OptionPanel inherits Rectangle {
             ink: root.ink;
             mobile: true;
             rtl: root.rtl;
-            style: EditorDialogHeaderStyle.options;
+            style: root.menu-header ? EditorDialogHeaderStyle.mobile-menu : EditorDialogHeaderStyle.options;
             text-scale: Popovers.scale;
             title: root.title != "" ? root.title : SharedDesign.labels[Popovers.language].choose-option;
             close-label: SharedDesign.labels[Popovers.language].close;
