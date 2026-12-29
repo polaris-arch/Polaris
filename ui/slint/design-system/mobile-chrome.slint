@@ -34,8 +34,10 @@ export component MobileScrollEdges inherits Rectangle {
             height: strip.height / 4;
             y: (strip.at-top ? band : 3 - band) * self.height;
             Rectangle {
-                backdrop-blur: (4px - band * 1px);
-                opacity: strip.progress * (3 - band) * 0.16;
+                // Give text under the system bar more diffusion. Fade to a clear
+                // final quarter before the next line enters the reading area.
+                backdrop-blur: (3 - band) * 2px;
+                opacity: strip.progress * (3 - band) * 0.26;
             }
         }
         Rectangle {

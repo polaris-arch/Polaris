@@ -477,6 +477,7 @@ final class PolarisMetalContent: UIView {
         let content: CGRect
         let safeBottom: CGFloat
         let compactDock: Bool
+        let innerPortrait: Bool
         let railSide: Int8
         let blur: Bool
         let body: CGRect
@@ -794,8 +795,12 @@ final class PolarisMetalContent: UIView {
             }
             if networkCard.width < 245 || networkCard.height < 3 * 48 { networkCard = .zero }
         }
+        let innerPortrait = traitCollection.userInterfaceIdiom == .phone &&
+            traitCollection.verticalSizeClass == .regular && railSide == 0 && divisions.isEmpty &&
+            window.bounds.width <= window.bounds.height && window.bounds.size == scene.screen.bounds.size &&
+            (traitCollection.horizontalSizeClass == .regular || safeFrame.width >= 600)
         return Geometry(window: ObjectIdentifier(window), frame: frame, content: content,
-                        safeBottom: safeBottom, compactDock: dock,
+                        safeBottom: safeBottom, compactDock: dock, innerPortrait: innerPortrait,
                         railSide: railSide,
                         blur: !UIAccessibility.isReduceTransparencyEnabled, body: body, book: bookPanes,
                         networkCard: networkCard,
@@ -854,7 +859,7 @@ final class PolarisMetalContent: UIView {
             top_fade_height: topFade,
             scroll_bottom: Float(wanted.frame.maxY - wanted.content.maxY),
             safe_bottom: Float(wanted.safeBottom), rail_side: wanted.railSide,
-            compact_dock: wanted.compactDock, blur: wanted.blur,
+            compact_dock: wanted.compactDock, inner_portrait: wanted.innerPortrait, blur: wanted.blur,
             folded: wanted.folded, tabletop: wanted.tabletop, left_to_right: wanted.leftToRight)
         guard polaris_ios_surface_mount(attachment, epoch, viewport) else {
             NSLog("Polaris could not attach the Metal content surface")

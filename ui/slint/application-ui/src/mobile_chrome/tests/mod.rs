@@ -136,28 +136,57 @@ fn side_companion_holds_five_targets_above_the_safe_bottom_margin() {
 }
 
 #[test]
+fn tall_side_capsule_centers_the_tab_group_and_selection_ring() {
+    let dock = rect(812., 20., 54., 264.);
+    for edge in [DockEdge::Right, DockEdge::Left] {
+        let tabs = dock_targets(edge, dock, false);
+        assert_eq!(tabs[0], Some(rect(812., 28., 54., 48.)));
+        assert_eq!(tabs[4], Some(rect(812., 228., 54., 48.)));
+        let plan = navigation(NavigationInput::AppOwned {
+            edge,
+            dock,
+            tabs,
+            active: Some(0),
+        })
+        .unwrap();
+        assert_eq!(
+            plan,
+            NavigationPlan::AppOwned {
+                edge,
+                dock,
+                marker: Some(rect(817., 30., 44., 44.)),
+                glyph_size: Some(24),
+            }
+        );
+    }
+}
+
+#[test]
 fn ios_landscape_uses_the_physical_safe_edge_and_keeps_a_separate_launcher() {
     let safe = rect(62.0, 12.0, 832.0, 407.0);
     for (edge, expected_x, reading_x) in [
-        (DockEdge::Left, 70.0, 126.0),
-        (DockEdge::Right, 838.0, 62.0),
+        (DockEdge::Left, 78.0, 142.0),
+        (DockEdge::Right, 830.0, 62.0),
     ] {
         let (reading, normal) = ios_phone_side_dock(safe, edge).unwrap();
-        assert_eq!(reading, rect(reading_x, 12.0, 768.0, 407.0));
-        assert_eq!(normal, rect(expected_x, 171.0, 48.0, 240.0));
+        assert_eq!(reading, rect(reading_x, 12.0, 752.0, 407.0));
+        assert_eq!(normal, rect(expected_x, 163.0, 48.0, 256.0));
         for rtl in [false, true] {
             let (compact, launcher) = companion_dock(edge, safe, normal, rtl).unwrap();
             assert_eq!(compact, normal);
-            assert_eq!(launcher, rect(expected_x, 115.0, 48.0, 48.0));
+            assert_eq!(launcher, rect(expected_x, 107.0, 48.0, 48.0));
             for (index, tab) in dock_targets(edge, compact, rtl).into_iter().enumerate() {
                 let tab = tab.unwrap();
                 assert!(safe.contains(tab));
                 assert_eq!(tab.x, expected_x);
-                assert_eq!(tab.y, 171.0 + index as f32 * 48.0);
+                assert_eq!(tab.y, 163.0 + index as f32 * 52.0);
                 assert_eq!(tab.height, 48.0);
             }
         }
     }
+    let small = rect(0., 0., 384., 320.);
+    let (reading, _) = ios_phone_side_dock(small, DockEdge::Right).unwrap();
+    assert_eq!(reading.width, 320.);
     // A docked keyboard can take the available height without rotating the window.
     let short = rect(safe.x, safe.y, safe.width, 210.0);
     assert_eq!(ios_phone_side_dock(short, DockEdge::Left), None);

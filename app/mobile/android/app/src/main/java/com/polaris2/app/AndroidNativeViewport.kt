@@ -186,7 +186,9 @@ internal class AndroidNativeViewport(
             (if (fold.isPortraitSplit(current, activity.isInMultiWindowMode)) 8 else 0) or
             (if (allowBlur) 16 else 0) or
             // The IME can shorten the surface without turning the window.
-            (if (current.bounds.width > current.bounds.height) 32 else 0)
+            (if (current.bounds.width > current.bounds.height) 32 else 0) or
+            (if (current.bounds.height > 0 &&
+                current.bounds.width.toLong() * 3 >= current.bounds.height.toLong() * 4) 64 else 0)
         wire[10] = regions.size
         regions.forEachIndexed { index, region ->
             val field = HEADER + index * STRIDE

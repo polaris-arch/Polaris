@@ -36,6 +36,7 @@ typedef struct {
     float safe_bottom;
     int8_t rail_side; // Physical edge after layout direction: -1 left, 0 absent, 1 right.
     bool compact_dock;
+    bool inner_portrait;
     bool blur;
     bool folded;
     bool tabletop;

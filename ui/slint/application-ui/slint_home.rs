@@ -1,6 +1,7 @@
 // Thin adapter reused by the application and the no-display renderer tests.
 use super::{
-    Dashboard, HomeCard, HomeLaneView, HomeLayout, HomeModel, HomeStoppedFault as ViewFault,
+    BookColumns, Dashboard, HomeCard, HomeLaneView, HomeLayout, HomeModel,
+    HomeStoppedFault as ViewFault,
 };
 use polaris_application_ui::{
     home_adaptive::{self, MobileHomeGeometry},
@@ -70,6 +71,19 @@ pub fn set_mobile_home_layout(
     text_scale: f32,
     active_or_retained: bool,
 ) -> Result<(), home_adaptive::InvalidGeometry> {
+    // Share the host's physical hinge edges with Settings, before Home's own column policy.
+    ui.set_book_columns(match geometry {
+        MobileHomeGeometry::Book { panes: [a, b], .. } if a.y == b.y && a.height == b.height => {
+            let (left, right) = if a.x < b.x { (a, b) } else { (b, a) };
+            BookColumns {
+                left: left.x,
+                hinge_start: left.x + left.width,
+                hinge_end: right.x,
+                right: right.x + right.width,
+            }
+        }
+        _ => BookColumns::default(),
+    });
     let lanes = match home_adaptive::place_in_viewport(
         geometry,
         text_scale,

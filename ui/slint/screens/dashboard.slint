@@ -279,6 +279,10 @@ export enum NodeMeasurementRecoveryAction { resume, retry, dismiss }
 
 enum AfterDiscard { stay, resources, tray-nodes, tray-settings }
 
+export struct BookColumns {
+    left: length, hinge-start: length, hinge-end: length, right: length,
+}
+
 export struct NodeMeasurementRecovery {
     run-id: string,
     message: string,
@@ -1083,6 +1087,8 @@ export component Dashboard inherits Window {
     // A compact dock may draw closer to the edge than a sheet's controls.
     in property <length> system-bottom-inset;
     in property <int> native-rail-side;
+    in property <bool> ios-inner-portrait;
+    in property <BookColumns> book-columns;
     in property <ChromeBox> native-launcher;
     private property <length> sheet-safe-bottom: min(root.height - root.system-bottom-inset,
         root.mobile-navigation.bounds.y + root.mobile-navigation.bounds.h);
@@ -1348,14 +1354,22 @@ export component Dashboard inherits Window {
             }
             TouchArea { clicked => { exit-menu.close(); } }
             HomeExitPicker {
+                // Android hides navigation while the IME is visible. Keep that reduced pane,
+                // but use the window detent and reserve the system inset when the sheet docks.
+                property <bool> landscape-docked: root.android-flat-landscape &&
+                    root.mobile-navigation.mounted && !root.keyboard-over-page;
+                property <length> sheet-bottom: self.landscape-docked ? root.height :
+                    max(root.sheet-edge.bottom, root.exit-pane.y + root.exit-pane.h);
                 width: root.node-sheet-hosted ? parent.width : min(640px, root.exit-pane.w);
                 x: root.node-sheet-hosted ? 0px : root.exit-pane.x + (root.exit-pane.w - self.width) / 2;
-                y: root.node-sheet-hosted ? 0px :
-                    max(root.sheet-edge.bottom, root.exit-pane.y + root.exit-pane.h) - self.height;
+                y: root.node-sheet-hosted ? 0px : self.sheet-bottom - self.height;
                 mobile: true;
                 hosted: root.node-sheet-hosted;
-                bottom-inset: root.node-sheet-hosted ? 0px : root.sheet-edge.safe-inset;
-                available-height: root.node-sheet-hosted ? parent.height : root.exit-pane.h * 0.70 + self.bottom-inset;
+                bottom-inset: root.node-sheet-hosted ? 0px : self.landscape-docked ?
+                    max(0px, root.height - root.sheet-safe-bottom) : root.sheet-edge.safe-inset;
+                available-height: root.node-sheet-hosted ? parent.height : self.landscape-docked ?
+                    min(self.sheet-bottom - root.exit-pane.y, root.height * 0.70 + self.bottom-inset) :
+                    root.exit-pane.h * 0.70 + self.bottom-inset;
                 // Measure on the presenting page. Resizing the hosted slot for the keyboard
                 // must not tighten its own detent again.
                 init => { if !self.hosted { root.picker-sheet-height = self.height; } }
@@ -2211,13 +2225,25 @@ export component Dashboard inherits Window {
         root.routing-dns-rules-visible || root.routing-traffic-visible ||
         root.page == ApplicationPage.settings || root.about-open ||
         root.mobile-update-visible || (root.desktop-settings-available && root.page == ApplicationPage.update);
-    private property <length> page-left: root.rtl ? root.viewport.inset-end : root.viewport.inset-start;
+    // Book mode has two real panes, even when other pages use just the reading pane.
+    private property <length> settings-em: 16px * max(1, root.viewport.text-scale);
+    private property <length> book-left-width: root.book-columns.hinge-start - root.book-columns.left -
+        SharedDesign.sp-3 - (root.native-rail-side < 0 ? SharedDesign.sp-2 : SharedDesign.sp-3);
+    private property <length> book-right-width: root.book-columns.right - root.book-columns.hinge-end -
+        SharedDesign.sp-3 - (root.native-rail-side > 0 ? SharedDesign.sp-2 : SharedDesign.sp-3);
+    private property <bool> settings-book: root.mobile-settings && root.viewport.force-single-column &&
+        !root.viewport.tabletop && root.book-left-width >= (root.rtl ? 20 : 12) * root.settings-em &&
+        root.book-right-width >= (root.rtl ? 12 : 20) * root.settings-em;
+    private property <length> page-left: root.settings-book ? root.book-columns.left :
+        root.rtl ? root.viewport.inset-end : root.viewport.inset-start;
     private property <length> page-top: root.viewport.inset-top;
-    private property <length> page-right: root.width - (root.rtl ? root.viewport.inset-start : root.viewport.inset-end);
+    private property <length> page-right: root.settings-book ? root.book-columns.right :
+        root.width - (root.rtl ? root.viewport.inset-start : root.viewport.inset-end);
     private property <length> page-bottom: root.height - root.viewport.inset-bottom;
     private property <length> page-width: max(0px, root.page-right - root.page-left);
-    private property <length> mobile-page-top-spacing: root.android-landscape-window &&
-        !root.viewport.force-single-column && !root.viewport.tabletop && !root.android-portrait-split ?
+    private property <bool> android-flat-landscape: root.android-landscape-window &&
+        !root.viewport.force-single-column && !root.viewport.tabletop && !root.android-portrait-split;
+    private property <length> mobile-page-top-spacing: root.android-flat-landscape ?
         SharedDesign.sp-2 : SharedDesign.sp-3;
     // A continuous expanded page shares its outer gutter with the top edge.
     // Leave hinges, tabletop panes and narrow split windows on their own insets.
@@ -2227,18 +2253,20 @@ export component Dashboard inherits Window {
     private property <bool> wide-node-list: root.mobile-node-directory && root.expanded-page &&
         root.mobile-navigation.normal.dock.w >= root.mobile-navigation.normal.dock.h;
     private property <length> page-inline-gutter: root.wide-node-list ?
-        max(SharedDesign.sp-3, (root.page-width - 800px) / 2) : root.expanded-page ||
+        max(SharedDesign.sp-3, (root.page-width - 800px) / 2) : root.expanded-page || root.settings-book ||
         (root.android-portrait-split && root.settings-open && root.page == ApplicationPage.settings &&
          root.width < 526px * max(1, root.viewport.text-scale)) ? SharedDesign.sp-3 : SharedDesign.sp-4;
-    // UIKit's rail already includes space on the edge facing the content.
-    // Keep the opposite edge, centered width cap and system insets intact.
-    private property <length> rail-gutter: root.page-inline-gutter > SharedDesign.sp-4 ?
+    // UIKit's own rail includes content padding. The app-drawn phone rail
+    // uses the same page gutter as the opposite edge.
+    private property <length> rail-gutter: root.mobile-navigation.mounted ||
+        root.page-inline-gutter > SharedDesign.sp-4 ?
         root.page-inline-gutter : SharedDesign.sp-2;
     private property <length> left-gutter: root.native-rail-side < 0 ? root.rail-gutter : root.page-inline-gutter;
     private property <length> right-gutter: root.native-rail-side > 0 ? root.rail-gutter : root.page-inline-gutter;
     private property <length> page-content-width: root.page-width - root.left-gutter - root.right-gutter;
-    private property <bool> mobile-settings-split: root.mobile-settings &&
-        root.page-content-width >= 42 * 16px * max(1, root.viewport.text-scale);
+    private property <bool> mobile-settings-split: root.settings-book || (root.mobile-settings &&
+        root.page-content-width >= (root.ios-inner-portrait ? 32 * root.settings-em + SharedDesign.sp-6 :
+            42 * root.settings-em));
     changed mobile-settings-split => {
         if root.mobile-settings-split && root.preference-page == SettingsPane.catalogue {
             root.preference-page = SettingsPane.general;
@@ -2253,10 +2281,13 @@ export component Dashboard inherits Window {
     // fallback back action needs space when neither host nor dock provides one.
     private property <bool> settings-header: !root.settings-rail && (!root.mobile-settings || root.show-settings-back);
     private property <length> settings-heading-height;
-    private property <length> settings-catalogue-width:
-        min(root.page-content-width * 0.25, 256px * max(1, root.viewport.text-scale));
-    private property <length> settings-detail-inset:
-        root.mobile-settings-split ? root.settings-catalogue-width + SharedDesign.sp-6 : 0px;
+    private property <length> settings-catalogue-width: root.settings-book ?
+        (root.rtl ? root.book-right-width : root.book-left-width) : root.ios-inner-portrait ?
+        12 * root.settings-em : min(root.page-content-width * 0.25, 16 * root.settings-em) *
+        (root.width > root.height ? 2 / 3 : 1);
+    private property <length> settings-detail-inset: !root.mobile-settings-split ? 0px :
+        root.settings-catalogue-width + SharedDesign.sp-6 +
+        (root.settings-book ? root.book-columns.hinge-end - root.book-columns.hinge-start : 0px);
     private property <length> pending-preferred-height: min(pending-footer-layout.height,
         max(0px, (root.page-bottom - root.page-top) / 2));
     private property <bool> keyboard-over-page: root.mobile-keyboard-occlusion.w > 0px &&
@@ -3601,6 +3632,8 @@ export component Dashboard inherits Window {
                             mobile: root.viewport.mobile;
                             search-empty-height: root.desktop-empty-height;
                             mobile-column-cap: max(1, root.viewport.mobile-column-cap);
+                            landscape-cards: root.android-flat-landscape ||
+                                (root.native-rail-side != 0 && !root.viewport.force-single-column && !root.viewport.tabletop);
                             single-column: root.application-single-column;
                             preferred-list: root.application-catalog-list;
                             can-edit: !root.routing-form-open && root.routing-entity-editor-enabled && root.routing-writes-enabled &&

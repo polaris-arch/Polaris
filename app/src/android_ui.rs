@@ -1013,7 +1013,7 @@ fn place_navigation(
         return None;
     }
     let tabletop_dock = surface.tabletop_navigation_pane(reading, scale);
-    let rail = surface.side_navigation_pane(scale);
+    let rail = surface.side_navigation_pane(scale, rtl);
     let navigation_pane = rail
         .map(|(pane, ..)| pane)
         .or(tabletop_dock)
@@ -1021,17 +1021,17 @@ fn place_navigation(
     let mut bounds = physical_to_logical(navigation_pane, scale);
     let mut pane = bounds;
     let (edge, dock) = match rail {
-        Some((_, width, offset, height)) => {
+        Some((_, edge, width, offset, height)) => {
             // Keep the page's safe gutter while drawing the compact capsule inside it.
-            let rail_width = 64.0_f32.min(pane.width / 3.0);
+            let rail_width = viewport::SIDE_RAIL_STRIP.min(pane.width / 3.0);
             let width = width.min(rail_width);
             let inset = (rail_width - width) / 2.0;
-            let (edge, x) = if surface.portrait_side == -1 {
+            let x = if edge == DockEdge::Left {
                 let x = pane.x + inset;
                 pane.x += rail_width;
-                (DockEdge::Left, x)
+                x
             } else {
-                (DockEdge::Right, pane.x + pane.width - rail_width + inset)
+                pane.x + pane.width - rail_width + inset
             };
             pane.width -= rail_width;
             (

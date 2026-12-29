@@ -4869,6 +4869,46 @@ mod checks {
     }
 
     #[test]
+    fn mobile_settings_catalogue_uses_the_actual_hinge_and_returns_to_one_pane() {
+        use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
+
+        let app = set_up(1, 951);
+        app.set_external_navigation(true);
+        app.set_settings_enabled(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.0,
+            force_single_column: true,
+            inset_end: 495.0,
+            ..Default::default()
+        });
+        let pane = |x, width| Rect {
+            x,
+            y: 0.,
+            width,
+            height: 515.,
+        };
+        let first = pane(0., 456.);
+        let book = MobileHomeGeometry::Book {
+            panes: [first, pane(496., 376.)],
+            qualified_outer_tracks: false,
+        };
+        binding::set_mobile_home_layout(&app, book, 1., false).unwrap();
+        app.set_page(ApplicationPage::Settings);
+        assert!(app.get_show_general_settings());
+        assert!(app.get_mobile_settings_index());
+        let row = labeled(&app, "Appearance");
+        assert_eq!(row.absolute_position().x, 13.);
+        assert_eq!(row.size().width, 430.);
+        row.mock_single_click(PointerEventButton::Left);
+        assert!(app.get_show_display_settings());
+        binding::set_mobile_home_layout(&app, MobileHomeGeometry::Continuous(first), 1., false)
+            .unwrap();
+        assert!(app.get_mobile_settings_pushed());
+        assert!(app.get_show_display_settings());
+    }
+
+    #[test]
     fn mobile_settings_catalogue_follows_safe_width_without_remounting_the_selection() {
         let app = set_up(1, 923);
         app.set_external_navigation(true);
@@ -4904,6 +4944,7 @@ mod checks {
             .find_first()
             .unwrap();
         assert_eq!(display_at.x, catalogue.absolute_position().x + 1.0);
+        assert!((catalogue.size().width - (923.0 - 24.0) / 6.0).abs() < 0.1);
         assert_eq!(display.size().width, catalogue.size().width - 2.0);
         assert!(display_at.x + display.size().width < app.window().size().width as f32 / 2.0);
         display.mock_single_click(PointerEventButton::Left);
@@ -4921,6 +4962,16 @@ mod checks {
         assert!(display_at.x > app.window().size().width as f32 / 2.0);
         assert!(app.get_network_settings_open());
         app.set_language(1);
+
+        // The inner phone has room for a 12 em catalogue, even below 42 em.
+        app.window().set_size(PhysicalSize::new(669, 951));
+        app.set_ios_inner_portrait(true);
+        assert!(app.get_mobile_settings_index());
+        assert_eq!(category("Appearance").size().width, 190.0);
+        assert!(app.get_show_network_settings());
+        app.set_ios_inner_portrait(false);
+        assert!(app.get_mobile_settings_pushed());
+        app.window().set_size(PhysicalSize::new(923, 515));
 
         // The expanded pane has 12 px gutters on each side. Keep the selected page
         // at the 672 px split threshold and one pixel below it.

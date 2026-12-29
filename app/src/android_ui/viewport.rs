@@ -3,7 +3,11 @@
 use std::cell::Cell;
 
 use polaris_application_ui::home_adaptive::MobileHomeGeometry;
-use polaris_application_ui::mobile_chrome::{NAVIGATION_MARGIN, NAVIGATION_TABS, NAVIGATION_TAP};
+use polaris_application_ui::mobile_chrome::{
+    DockEdge, NAVIGATION_MARGIN, NAVIGATION_TABS, NAVIGATION_TAP,
+};
+
+pub(super) const SIDE_RAIL_STRIP: f32 = 64.0;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct HomeLayoutInput {
@@ -149,6 +153,7 @@ pub(super) struct Viewport {
     pub keyboard_visible: bool,
     pub portrait_split: bool,
     pub landscape_window: bool,
+    wide_window_aspect: bool,
     pub book_tracks: bool,
     pub panes: Vec<Rect>,
     paint_panes: Vec<Rect>,
@@ -171,7 +176,7 @@ impl Viewport {
             || !(-1..=1).contains(&wire[7])
             || !text_scale.is_finite()
             || text_scale <= 0.0
-            || !(0..=63).contains(&wire[9])
+            || !(0..=127).contains(&wire[9])
             || count != regions.len() / 5
             || regions.len() % 5 != 0
         {
@@ -228,6 +233,7 @@ impl Viewport {
             keyboard_visible: wire[9] & 4 != 0,
             portrait_split: wire[9] & 8 != 0,
             landscape_window: wire[9] & 32 != 0,
+            wide_window_aspect: wire[9] & 64 != 0,
             book_tracks,
             panes,
             paint_panes,
@@ -274,12 +280,54 @@ impl Viewport {
             .max_by_key(|pane| pane.area())
     }
 
-    pub fn side_navigation_pane(&self, scale: f32) -> Option<(Rect, f32, f32, f32)> {
-        if self.tabletop || self.portrait_side == 0 {
+    fn side_navigation_edge(&self, scale: f32, rtl: bool) -> Option<DockEdge> {
+        if self.tabletop {
             return None;
         }
+        let physical_edge = match self.portrait_side {
+            -1 => Some(DockEdge::Left),
+            1 => Some(DockEdge::Right),
+            _ => None,
+        };
+        let [pane] = self.panes.as_slice() else {
+            return physical_edge;
+        };
+        if self.book_tracks {
+            return physical_edge;
+        }
+
+        // Match the continuous-window thresholds in the production shell.
+        let available = (pane.right - pane.left) as f32 / scale - SIDE_RAIL_STRIP;
+        let wide_with_reading_room = self.wide_window_aspect && available >= 320.0;
+        if wide_with_reading_room && physical_edge.is_some() {
+            return physical_edge;
+        }
+        if available >= 840.0 * self.text_scale {
+            return Some(DockEdge::Left);
+        }
+        if !wide_with_reading_room {
+            return None;
+        }
+
+        let left_inset = pane.left;
+        let right_inset = self.surface.0 as i32 - pane.right;
+        Some(
+            if left_inset < right_inset || (left_inset == right_inset && rtl) {
+                DockEdge::Left
+            } else {
+                DockEdge::Right
+            },
+        )
+    }
+
+    pub fn side_navigation_pane(
+        &self,
+        scale: f32,
+        rtl: bool,
+    ) -> Option<(Rect, DockEdge, f32, f32, f32)> {
+        let side = self.side_navigation_edge(scale, rtl)?;
         let outer_edge = |pane: &Rect| {
-            if self.portrait_side == -1 {
+            if side == DockEdge::Left {
                 -pane.left
             } else {
                 pane.right
@@ -293,7 +341,7 @@ impl Viewport {
             .filter(|pane| (pane.right - pane.left) as f32 / scale >= 3.0 * NAVIGATION_TAP)
             .filter_map(|&pane| {
                 rail_geometry((pane.bottom - pane.top) as f32 / scale)
-                    .map(|(width, offset, height)| (pane, width, offset, height))
+                    .map(|(width, offset, height)| (pane, side, width, offset, height))
             })
             .max_by_key(|(pane, ..)| pane.area())
     }
@@ -461,6 +509,30 @@ mod tests {
     }
 
     #[test]
+    fn continuous_navigation_requires_window_aspect_or_expanded_reading_width() {
+        let edge = |width: i32, height: i32, flags: i32, side: i32, scale: f32| {
+            let mut values = wire(height - 24, &[]);
+            values[1] = width;
+            values[2] = height;
+            values[5] = width;
+            values[7] = side;
+            values[9] = flags;
+            Viewport::read(&values, (width as u32, height as u32))
+                .unwrap()
+                .side_navigation_pane(scale, false)
+                .map(|(_, side, ..)| side)
+        };
+
+        assert_eq!(edge(2152, 2076, 32, 1, 2.4375), None);
+        assert_eq!(edge(903, 850, 32, 1, 1.0), None);
+        assert_eq!(edge(904, 850, 32, 1, 1.0), Some(DockEdge::Left));
+        assert_eq!(edge(2424, 1080, 32 | 64, 1, 2.625), Some(DockEdge::Right));
+        assert_eq!(edge(2424, 1080, 32 | 64, -1, 2.625), Some(DockEdge::Left));
+        assert_eq!(edge(383, 280, 32 | 64, 1, 1.0), None);
+        assert_eq!(edge(384, 280, 32 | 64, 1, 1.0), Some(DockEdge::Right));
+    }
+
+    #[test]
     fn side_rail_uses_the_physical_outer_pane_even_when_the_reading_pane_is_wider() {
         for (side, hinge, rail_left, reading_left) in [
             (-1, [7, 300, 0, 320, 600], 0, 320),
@@ -473,7 +545,7 @@ mod tests {
                 assert_eq!(viewport.reading_pane(rtl).unwrap().left, reading_left);
             }
             assert_eq!(
-                viewport.side_navigation_pane(1.0).unwrap().0.left,
+                viewport.side_navigation_pane(1.0, false).unwrap().0.left,
                 rail_left
             );
         }
@@ -481,14 +553,14 @@ mod tests {
         let mut narrow = wire(564, &[[7, 96, 0, 120, 600]]);
         narrow[7] = -1;
         let viewport = Viewport::read(&narrow, (800, 600)).unwrap();
-        assert!(viewport.side_navigation_pane(1.0).is_none());
+        assert!(viewport.side_navigation_pane(1.0, false).is_none());
 
         let mut values = wire(564, &[[7, 300, 0, 320, 600], [4, 0, 170, 300, 400]]);
         values[7] = -1;
         let viewport = Viewport::read(&values, (800, 600)).unwrap();
         assert!(rail_geometry(540.).is_some());
         assert_eq!(viewport.reading_pane(false).unwrap().left, 320);
-        assert!(viewport.side_navigation_pane(1.0).is_none());
+        assert!(viewport.side_navigation_pane(1.0, false).is_none());
     }
 
     #[test]

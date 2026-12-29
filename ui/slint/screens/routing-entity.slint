@@ -484,6 +484,7 @@ component ApplicationEntry inherits Rectangle {
     in property <Palette> ink;
     in property <bool> list-mode;
     in property <bool> mobile;
+    in property <bool> landscape-card;
     private property <bool> desktop-card: !root.mobile && !root.list-mode;
     private property <bool> desktop-list: !root.mobile && root.list-mode;
     in property <bool> previewing;
@@ -514,7 +515,7 @@ component ApplicationEntry inherits Rectangle {
 
     contents := VerticalLayout {
         height: self.preferred-height;
-        padding-left: root.desktop-list ? 13px : SharedDesign.sp-3;
+        padding-left: root.desktop-list || root.landscape-card ? 13px : SharedDesign.sp-3;
         padding-right: self.padding-left;
         padding-top: root.mobile ? 11px : root.desktop-list ? 6px : 5px;
         padding-bottom: self.padding-top;
@@ -528,7 +529,8 @@ component ApplicationEntry inherits Rectangle {
                 edit-action.preferred-height);
             property <length> policy-width: self.stacked ? max(44px, self.width - 34px * root.text-scale - SharedDesign.sp-2) :
                 min(144px * root.text-scale,
-                    root.desktop-card ? max(44px, self.width - 104px * root.text-scale) : self.width * 0.47);
+                    root.desktop-card || root.landscape-card ?
+                        max(44px, self.width - 104px * root.text-scale) : self.width * 0.47);
             property <length> identity-width: self.stacked ? self.width : max(0px, self.width - self.policy-width - SharedDesign.sp-2);
             property <length> identity-x: root.rtl ? self.width - self.identity-width : 0px;
             property <length> identity-y: self.stacked ? 0px : (self.height - self.identity-height) / 2;
@@ -735,6 +737,7 @@ export component ApplicationEntries inherits VerticalLayout {
     in property <length> search-empty-height: 132px;
     in property <bool> single-column;
     in property <int> mobile-column-cap: 2;
+    in property <bool> landscape-cards;
     in property <bool> preferred-list;
     in property <bool> can-edit;
     in property <string> revision;
@@ -748,11 +751,15 @@ export component ApplicationEntries inherits VerticalLayout {
     private property <ApplicationRemovalConfirmation> armed;
     private property <bool> list-mode: !root.single-column && root.preferred-list;
     private property <bool> desktop-list: !root.mobile && root.list-mode;
-    private property <length> group-inset: root.desktop-list ? 1px : root.mobile ? 10px : 11px;
+    private property <bool> landscape-grid: root.landscape-cards && !root.list-mode;
+    private property <length> group-inset: root.desktop-list ? 1px :
+        root.mobile && !root.landscape-grid ? 10px : 11px;
     private property <length> group-width: max(0px, root.width - 2 * root.group-inset);
-    private property <int> columns: root.single-column || root.list-mode ? 1 : max(1, min(
-        root.mobile ? root.mobile-column-cap : 3,
-        floor((root.group-width + SharedDesign.sp-2) / (238px * root.text-scale + SharedDesign.sp-2))));
+    private property <length> card-min-width: (root.landscape-grid ? 224px : 238px) * root.text-scale;
+    private property <int> fitting-columns: max(1,
+        floor((root.group-width + SharedDesign.sp-2) / (root.card-min-width + SharedDesign.sp-2)));
+    private property <int> columns: root.single-column || root.list-mode ? 1 : root.landscape-grid ?
+        root.fitting-columns : max(1, min(root.fitting-columns, root.mobile ? root.mobile-column-cap : 3));
     private property <length> tile-width: max(0px,
         (root.group-width - (root.columns - 1) * SharedDesign.sp-2) / root.columns);
     changed revision => { root.reset-stale-confirmation(); }
@@ -1008,6 +1015,7 @@ export component ApplicationEntries inherits VerticalLayout {
                                 rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
                                 list-mode: root.list-mode;
                                 mobile: root.mobile;
+                                landscape-card: root.landscape-grid;
                                 can-edit: root.can-edit;
                                 confirming: root.is-confirming(self.item.row.id);
                                 delete-label: root.delete-label;

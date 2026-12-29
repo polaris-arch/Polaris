@@ -415,6 +415,8 @@ impl Surface {
                 } else {
                     viewport.rail_side.into()
                 });
+            self.dashboard
+                .set_ios_inner_portrait(viewport.inner_portrait);
             self.dashboard.set_viewport(viewport.application());
             let card = viewport.network_card;
             self.dashboard.set_network_card_pane(ChromeBox {

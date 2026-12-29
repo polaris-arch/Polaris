@@ -192,6 +192,7 @@ struct Viewport {
     safe_bottom: f32,
     rail_side: i8,
     compact_dock: bool,
+    inner_portrait: bool,
     blur: bool,
     folded: bool,
     tabletop: bool,

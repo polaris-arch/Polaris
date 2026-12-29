@@ -93,9 +93,13 @@ pub fn bottom_dock(mut bounds: Rect, compact: bool, end_margin: f32) -> (Rect, R
 /// `bounds` already excludes system chrome. The reading pane reserves the rail's strip.
 pub fn ios_phone_side_dock(bounds: Rect, edge: DockEdge) -> Option<(Rect, Rect)> {
     let width = 48.0;
-    let margin = NAVIGATION_MARGIN;
+    // Keep the regular 16 pt edge on wide phones. Shrink it before taking
+    // space from the 320 pt reading column on smaller landscape windows.
+    let margin = ((bounds.width - 320.0 - width) / 2.0).clamp(NAVIGATION_MARGIN, 16.0);
     let strip = width + 2.0 * margin;
-    let height = (bounds.height - 2.0 * margin).min(NAVIGATION_TABS as f32 * width);
+    let height = bounds
+        .height
+        .min(NAVIGATION_TABS as f32 * width + (NAVIGATION_TABS - 1) as f32 * 4.0);
     if height < NAVIGATION_TABS as f32 * NAVIGATION_TAP || bounds.width < 320.0 + strip {
         return None;
     }
@@ -111,7 +115,7 @@ pub fn ios_phone_side_dock(bounds: Rect, edge: DockEdge) -> Option<(Rect, Rect)>
     reading.width -= strip;
     let dock = Rect {
         x,
-        y: bounds.bottom() - margin - height,
+        y: bounds.bottom() - height,
         width,
         height,
     };
@@ -156,11 +160,11 @@ pub fn companion_dock(edge: DockEdge, bounds: Rect, dock: Rect, rtl: bool) -> Op
         }
         DockEdge::Left | DockEdge::Right => {
             let size = dock.width;
-            let height = dock.height.min(bounds.height - size - 2.0 * gap);
+            let height = dock.height.min(dock.bottom() - bounds.y - size - gap);
             if size < NAVIGATION_TAP || height < tabs_min {
                 return None;
             }
-            let y = bounds.bottom() - height - gap;
+            let y = dock.bottom() - height;
             (
                 Rect { y, height, ..dock },
                 Rect {
@@ -174,8 +178,23 @@ pub fn companion_dock(edge: DockEdge, bounds: Rect, dock: Rect, rtl: bool) -> Op
     (bounds.contains(compact) && bounds.contains(launcher)).then_some((compact, launcher))
 }
 
-/// Divide the measured dock into equal hit boxes in semantic destination order.
+/// Lay out measured tap boxes in semantic destination order.
 pub fn dock_targets(edge: DockEdge, mut dock: Rect, rtl: bool) -> [Option<Rect>; NAVIGATION_TABS] {
+    // A tall side capsule centers a 48 dp row for each glyph and its selection ring.
+    // Short rails keep the entire available height for the five touch targets.
+    const ROW: f32 = 48.0;
+    let gap = if dock.width == ROW { 4.0 } else { 2.0 };
+    let group = NAVIGATION_TABS as f32 * (ROW + gap) - gap;
+    if edge != DockEdge::Bottom && dock.height >= group {
+        let top = dock.y + (dock.height - group) / 2.0;
+        return std::array::from_fn(|index| {
+            Some(Rect {
+                y: top + index as f32 * (ROW + gap),
+                height: ROW,
+                ..dock
+            })
+        });
+    }
     // Compact tabs sit inside the capsule's rim. Spend that padding first
     // when a narrow pane would otherwise squeeze the five touch targets.
     if edge == DockEdge::Bottom && dock.height <= COMPACT_DOCK_HEIGHT {
@@ -351,12 +370,7 @@ pub fn content_fades(
     ])
 }
 
-fn band(
-    page: Rect,
-    cover: Option<Rect>,
-    edge: VerticalEdge,
-    cap: f32,
-) -> Option<ContentFade> {
+fn band(page: Rect, cover: Option<Rect>, edge: VerticalEdge, cap: f32) -> Option<ContentFade> {
     let cover = cover?;
     let lo = page.x.max(cover.x);
     let hi = page.right().min(cover.right());
