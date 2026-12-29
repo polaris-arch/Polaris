@@ -36,21 +36,28 @@ pub(super) const STARTUP_SINGBOX_LOG: &str = "singbox-startup.log";
 #[cfg(any(desktop, test))]
 static ARCHIVE_TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// 连接 / DNS 类错误标记（命中且非 debug 级 → 提示把日志级别切到 DEBUG 复现）。
-///
-/// 上游 用正则 `TROUBLE_RE`；此处用**小写子串匹配**等价实现 —— 原正则无捕获、无量词、纯 `|` 分支 + `/i`，
-/// 子串匹配语义完全等价，且省掉给 app 新增 `regex` 依赖。
-const TROUBLE_MARKERS: [&str; 9] = [
-    "servfail",
-    "dns",
-    "connection refused",
-    "timeout",
-    "timed out",
-    "handshake",
-    "authentication failed",
-    "no such host",
-    "certificate",
-];
+// This only suggests a diagnostic capture. It cannot attribute a failure to a resolver.
+fn has_connection_errors(log: &str) -> bool {
+    let lower = log.to_ascii_lowercase();
+    [
+        "servfail",
+        "dns error",
+        "dns lookup failed",
+        "connection refused",
+        "connection reset",
+        "timeout",
+        "timed out",
+        "handshake failed",
+        "handshake failure",
+        "tls: bad certificate",
+        "certificate verify failed",
+        "x509:",
+        "authentication failed",
+        "no such host",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
 
 /// 平台串，**Node `process.platform` 口径**（win32 / darwin / linux）。
 ///
@@ -125,7 +132,7 @@ fn read_managed_tail(path: &Path, max_bytes: u64, locale: DiagnosticLanguage) ->
 }
 
 /// 组装核日志最近窗口：历史旧文件（只读）+ helper 起核/FATAL + SubscribeLog 受管落盘。
-/// 三路各分到 1/3 预算，防为了兼容旧日志把导出报告重新撑成无界。
+/// 旧日志和启动日志各用至多三分之一，余量留给当前内核的连接记录。
 fn read_core_log_tail(dir: &Path, max_bytes: u64, locale: DiagnosticLanguage) -> String {
     let per_source = (max_bytes / 3).max(1);
     let mut sections = Vec::new();
@@ -146,9 +153,11 @@ fn read_core_log_tail(dir: &Path, max_bytes: u64, locale: DiagnosticLanguage) ->
     }
     let managed = dir.join("logs").join(MANAGED_SINGBOX_LOG);
     if managed.exists() || polaris_log_budget::rotated_path(&managed).exists() {
+        let used = sections.iter().map(|s| s.len() as u64 + 2).sum::<u64>();
+        let live_budget = max_bytes.saturating_sub(used).max(per_source);
         sections.push(format!(
             "===== logs/singbox.log[.1] =====\n{}",
-            read_managed_tail(&managed, per_source, locale)
+            read_managed_tail(&managed, live_budget, locale)
         ));
     }
     if sections.is_empty() {
@@ -567,9 +576,8 @@ async fn diagnostic_markdown(
         Err(_) => (configured_level.clone(), false),
     };
     // 诊断模式抬高应用与内核实时日志的采集级别，内核上报的默认级别继续在报告中单独保留。
-    let lower = app_log_tail.to_lowercase();
     let wants_deeper = log::max_level() < log::LevelFilter::Debug
-        && TROUBLE_MARKERS.iter().any(|m| lower.contains(m));
+        && (has_connection_errors(&app_log_tail) || has_connection_errors(&singbox_log_tail));
     let hint = wants_deeper.then(|| {
         // 级别的来历要写进这句话本身：读回来的是事实，回落的是「我写下的值」，
         // 后者恰恰可能就是与实际不符的那个 —— 不标来历，这句提示会把读报告的人带偏。

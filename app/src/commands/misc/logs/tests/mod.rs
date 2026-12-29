@@ -29,6 +29,29 @@ fn core_log_tail_keeps_legacy_startup_and_managed_sources_bounded() {
 }
 
 #[test]
+fn live_core_tail_keeps_the_lead_up_to_a_failure_in_the_existing_budget() {
+    let dir = temp_log_dir("core-tail-live");
+    std::fs::create_dir_all(dir.join("logs")).unwrap();
+    let managed = dir.join("logs").join(MANAGED_SINGBOX_LOG);
+    let before = "route match\n".repeat(12);
+    let after = "new connection\n".repeat(20);
+    std::fs::write(
+        polaris_log_budget::rotated_path(&managed),
+        format!("{before}TLS handshake failed\nAuthorization: Bearer LOCAL_FIXTURE\n"),
+    )
+    .unwrap();
+    std::fs::write(&managed, after).unwrap();
+    let tail = read_core_log_tail(&dir, 512, DiagnosticLanguage::English);
+    assert!(tail.len() <= 512 && tail.contains("TLS handshake failed"));
+    assert!(has_connection_errors(&tail));
+    assert!(!tail.contains("LOCAL_FIXTURE"));
+    assert!(!has_connection_errors(
+        "DNS configuration loaded\nTLS handshake completed"
+    ));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn exported_tail_redacts_helper_and_legacy_native_vpn_credentials() {
     let dir = temp_log_dir("core-tail-redaction");
     std::fs::create_dir_all(dir.join("logs")).unwrap();
