@@ -913,19 +913,38 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         // The tab's keyboard guide can collapse at the top during a rotation.
         // Use the scene's docked guide once the selected page shares its hierarchy.
         if !dockedKeyboardBottom.isActive { dockedKeyboardBottom.isActive = true }
-        // A full native tab bar has no adjacent action slot on a phone.
-        // Keep UIKit selection, but draw this row and its companion together.
+        // UIKit keeps the selected destination while a flat phone draws its
+        // own capsule and independent action along the portrait bottom edge.
         let bounds = window.bounds
         let regions = ActiveReservedViewportRegion.capture(in: page)
         // UIKit can publish the sensor housing after the first layout. An
         // occlusion ending at the top safe inset doesn't divide the content.
         // Use the window safe area so hiding the tab bar cannot change the test.
         let safeWindow = page.convert(window.safeAreaLayoutGuide.layoutFrame, from: window)
-        let compact = traitCollection.userInterfaceIdiom == .phone && !bounds.isEmpty &&
-            bounds.width < 600 && bounds.height >= bounds.width && !hasDuoHinge &&
+        let ordinaryPhone = traitCollection.userInterfaceIdiom == .phone && !bounds.isEmpty && !hasDuoHinge &&
             !regions.contains { $0.kind == .division || !$0.frame.intersection(safeWindow).isEmpty }
+        var phoneRailSide: Int8 = 0
+        if ordinaryPhone, traitCollection.verticalSizeClass == .compact,
+           bounds.width >= bounds.height * 4 / 3, safeWindow.width >= 320 + 64 {
+            var usesUIKitRail = false
+            if #available(iOS 27.1, *) {
+                usesUIKitRail = traitCollection.verticalBarEdge == .leading || traitCollection.verticalBarEdge == .trailing
+            }
+            if !usesUIKitRail, let scene = window.windowScene {
+                let orientation: UIInterfaceOrientation
+                if #available(iOS 26.0, *) { orientation = scene.effectiveGeometry.interfaceOrientation }
+                else { orientation = scene.interfaceOrientation }
+                switch orientation {
+                case .landscapeLeft: phoneRailSide = -1
+                case .landscapeRight: phoneRailSide = 1
+                default: break
+                }
+            }
+        }
+        let compact = (ordinaryPhone && bounds.width < 600 && bounds.height >= bounds.width) || phoneRailSide != 0
         if isTabBarHidden != compact { setTabBarHidden(compact, animated: false) }
         metal.compactDock = compact
+        metal.phoneRailSide = phoneRailSide
         let safe = page.safeAreaLayoutGuide.layoutFrame
         var unobscured = safe
         if #available(iOS 27.0, *), let source = contentLayoutGuide.owningView, source.window === window {
@@ -1183,7 +1202,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let appSettings = pageCommands && !metal.compactDock && canOpenAppSettings
         // Establish where the Home selector belongs before its live options arrive.
         // The first frame containing modes must already know who draws the control.
-        guard contentIsUnlocked, cover.isHidden || isHome,
+        guard metal.phoneRailSide == 0, contentIsUnlocked, cover.isHidden || isHome,
               appSettings || menuReady || (isHome && pageCommands),
               let navigation = selectedTab?.viewController as? UINavigationController,
               let page = navigation.topViewController?.viewIfLoaded, let window = page.window,

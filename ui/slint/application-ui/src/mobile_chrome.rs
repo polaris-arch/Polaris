@@ -89,6 +89,35 @@ pub fn bottom_dock(mut bounds: Rect, compact: bool, end_margin: f32) -> (Rect, R
     (bounds, dock)
 }
 
+/// Place the flat iPhone's landscape capsule on the resolved physical edge.
+/// `bounds` already excludes system chrome. The reading pane reserves the rail's strip.
+pub fn ios_phone_side_dock(bounds: Rect, edge: DockEdge) -> Option<(Rect, Rect)> {
+    let width = 48.0;
+    let margin = NAVIGATION_MARGIN;
+    let strip = width + 2.0 * margin;
+    let height = (bounds.height - 2.0 * margin).min(NAVIGATION_TABS as f32 * width);
+    if height < NAVIGATION_TABS as f32 * NAVIGATION_TAP || bounds.width < 320.0 + strip {
+        return None;
+    }
+    let mut reading = bounds;
+    let x = match edge {
+        DockEdge::Left => {
+            reading.x += strip;
+            bounds.x + margin
+        }
+        DockEdge::Right => bounds.right() - margin - width,
+        DockEdge::Bottom => return None,
+    };
+    reading.width -= strip;
+    let dock = Rect {
+        x,
+        y: bounds.bottom() - margin - height,
+        width,
+        height,
+    };
+    Some((reading, dock))
+}
+
 /// Compute a compact dock and square launcher within the same continuous pane.
 pub fn companion_dock(edge: DockEdge, bounds: Rect, dock: Rect, rtl: bool) -> Option<(Rect, Rect)> {
     let tabs_min = NAVIGATION_TABS as f32 * NAVIGATION_TAP;

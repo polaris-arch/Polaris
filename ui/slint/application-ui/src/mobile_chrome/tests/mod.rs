@@ -136,6 +136,34 @@ fn side_companion_holds_five_targets_above_the_safe_bottom_margin() {
 }
 
 #[test]
+fn ios_landscape_uses_the_physical_safe_edge_and_keeps_a_separate_launcher() {
+    let safe = rect(62.0, 12.0, 832.0, 407.0);
+    for (edge, expected_x, reading_x) in [
+        (DockEdge::Left, 70.0, 126.0),
+        (DockEdge::Right, 838.0, 62.0),
+    ] {
+        let (reading, normal) = ios_phone_side_dock(safe, edge).unwrap();
+        assert_eq!(reading, rect(reading_x, 12.0, 768.0, 407.0));
+        assert_eq!(normal, rect(expected_x, 171.0, 48.0, 240.0));
+        for rtl in [false, true] {
+            let (compact, launcher) = companion_dock(edge, safe, normal, rtl).unwrap();
+            assert_eq!(compact, normal);
+            assert_eq!(launcher, rect(expected_x, 115.0, 48.0, 48.0));
+            for (index, tab) in dock_targets(edge, compact, rtl).into_iter().enumerate() {
+                let tab = tab.unwrap();
+                assert!(safe.contains(tab));
+                assert_eq!(tab.x, expected_x);
+                assert_eq!(tab.y, 171.0 + index as f32 * 48.0);
+                assert_eq!(tab.height, 48.0);
+            }
+        }
+    }
+    // A docked keyboard can take the available height without rotating the window.
+    let short = rect(safe.x, safe.y, safe.width, 210.0);
+    assert_eq!(ios_phone_side_dock(short, DockEdge::Left), None);
+}
+
+#[test]
 fn preserves_both_resolved_physical_rails_without_mirroring_or_reselecting() {
     for (edge, x) in [(DockEdge::Left, 12.0), (DockEdge::Right, 772.0)] {
         let dock = rect(x, 16.0, 52.0, 370.0);

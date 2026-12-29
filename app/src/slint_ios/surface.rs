@@ -14,7 +14,9 @@ use i_slint_core::{
     InternalToken, MotionPreference,
 };
 use i_slint_renderer_skia::{SkiaRenderer, SkiaSharedContext};
-use polaris_application_ui::mobile_chrome::{bottom_dock, ChromeBacking, DockEdge};
+use polaris_application_ui::mobile_chrome::{
+    bottom_dock, ios_phone_side_dock, ChromeBacking, DockEdge, Rect,
+};
 use polaris_slint_desktop_surface::{
     pages, ApplicationPage, ChromeBox, Dashboard, MobileNavigation, NodeEditorAction,
 };
@@ -330,12 +332,43 @@ impl Surface {
                 .dispatch_event_with_result(WindowEvent::Resized {
                     size: LogicalSize::new(width, height),
                 })?;
-            if viewport.compact_dock {
-                // Use the same unobscured portrait row as Android. Leave iOS hit
-                // testing on the entire safe pane, including the dock itself.
-                let (bounds, dock) = bottom_dock(viewport.body.area(), true, 0.0);
-                viewport.body.height -= dock.height;
-                viewport.scroll_bottom += dock.height;
+            // The safe touch pane still includes the capsule and its action;
+            // only the reading bounds need to reserve the chrome's strip.
+            let mut fades = viewport.fades();
+            let dock = if viewport.compact_dock {
+                let safe = viewport.body.area();
+                match viewport.rail_side {
+                    side @ (-1 | 1) => {
+                        let edge = if side < 0 {
+                            DockEdge::Left
+                        } else {
+                            DockEdge::Right
+                        };
+                        ios_phone_side_dock(safe, edge).map(|(reading, dock)| {
+                            viewport.body.x = reading.x;
+                            viewport.body.width = reading.width;
+                            fades = fades.map(|fade| {
+                                fade.map(|rect| Rect {
+                                    x: reading.x,
+                                    width: reading.width,
+                                    ..rect
+                                })
+                            });
+                            (edge, safe, dock)
+                        })
+                    }
+                    _ => {
+                        let (bounds, dock) = bottom_dock(safe, true, 0.0);
+                        viewport.body.height -= dock.height;
+                        viewport.scroll_bottom += dock.height;
+                        fades = viewport.fades();
+                        Some((DockEdge::Bottom, bounds, dock))
+                    }
+                }
+            } else {
+                None
+            };
+            if let Some((edge, bounds, dock)) = dock {
                 let backing = if viewport.blur {
                     ChromeBacking::RealBackdrop
                 } else {
@@ -343,16 +376,16 @@ impl Surface {
                 };
                 pages::set_mobile_navigation(
                     &self.dashboard,
-                    DockEdge::Bottom,
+                    edge,
                     bounds,
                     dock,
                     !viewport.left_to_right,
                     backing,
-                    viewport.fades(),
+                    fades,
                 )
-                .map_err(|_| PlatformError::from("invalid iOS bottom dock"))?;
+                .map_err(|_| PlatformError::from("invalid iOS phone dock"))?;
             } else {
-                let [top_fade, bottom_fade] = viewport.fades().map(|fade| {
+                let [top_fade, bottom_fade] = fades.map(|fade| {
                     fade.map(|r| ChromeBox {
                         x: r.x,
                         y: r.y,
@@ -377,7 +410,11 @@ impl Surface {
             }
             self.dashboard.set_system_bottom_inset(viewport.safe_bottom);
             self.dashboard
-                .set_native_rail_side(viewport.rail_side.into());
+                .set_native_rail_side(if viewport.compact_dock && dock.is_none() {
+                    0
+                } else {
+                    viewport.rail_side.into()
+                });
             self.dashboard.set_viewport(viewport.application());
             let card = viewport.network_card;
             self.dashboard.set_network_card_pane(ChromeBox {
