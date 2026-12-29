@@ -5,7 +5,8 @@ import { DesktopSettingTitle } from "desktop-settings.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
 import { RoutingTextInput } from "routing-text-input.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
-import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
+import { MobileSheetFace } from "../design-system/dialog-chrome.slint";
+import { HomeCardStyle } from "../design-system/surface-card.slint";
 
 export struct RoutingChoices {
     labels: [string],
@@ -234,7 +235,8 @@ component RuleMatchPreview inherits VerticalLayout {
     }
 }
 
-export component RoutingRuleEditor inherits SurfaceCard {
+export component RoutingRuleEditor inherits MobileSheetFace {
+    in property <length> bottom-inset;
     in-out property <RoutingRuleDraft> draft;
     in property <RoutingRuleCopy> copy;
     in property <RoutingRuleGuide> guide;
@@ -744,6 +746,7 @@ export component RoutingRuleEditor inherits SurfaceCard {
         }
     }
     footer := EditorDialogFooter {
+        bottom-inset: root.bottom-inset;
         x: 1px; width: root.width - 2px;
         y: root.height - self.height - 1px;
         visible: !root.confirm-discard;

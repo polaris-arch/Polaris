@@ -6,6 +6,7 @@ import { Palette, SharedDesign } from "../design-system/tokens.slint";
 export { EditorDialogHeader, EditorDialogHeaderStyle } from "../design-system/dialog-chrome.slint";
 
 export component EditorDialogFooter inherits Rectangle {
+    in property <length> bottom-inset;
     in property <Palette> ink;
     in property <bool> mobile;
     in property <bool> rtl;
@@ -22,7 +23,7 @@ export component EditorDialogFooter inherits Rectangle {
         padding-left: root.mobile ? 16px : 18px;
         padding-right: self.padding-left;
         padding-top: root.mobile ? 12px : 14px;
-        padding-bottom: self.padding-top;
+        padding-bottom: self.padding-top + root.bottom-inset;
         spacing: 9px;
         alignment: root.mobile ? stretch : (root.rtl ? start : end);
         @children

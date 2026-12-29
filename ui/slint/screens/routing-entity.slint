@@ -10,6 +10,7 @@ import { RegionHelp } from "routing-region.slint";
 import { ChromeBox } from "../design-system/mobile-chrome.slint";
 import { Popovers } from "../design-system/popovers.slint";
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
+import { MobileSheetFace } from "../design-system/dialog-chrome.slint";
 import { HomeCardStyle, Notice, SurfaceCard } from "../design-system/surface-card.slint";
 
 export struct ApplicationMatch { kind: string, value: string }
@@ -1315,7 +1316,8 @@ component ApplicationFormTabs inherits SurfaceCard {
 
 enum ApplicationFormSection { icon, name, category }
 
-export component RoutingEntityEditor inherits SurfaceCard {
+export component RoutingEntityEditor inherits MobileSheetFace {
+    in property <length> bottom-inset;
     in-out property <RoutingEntityDraft> draft;
     in property <bool> resource-removal;
     in property <bool> network-card;
@@ -2271,6 +2273,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
         }
     }
     footer := EditorDialogFooter {
+        bottom-inset: root.bottom-inset;
         x: 1px; width: root.width - 2px;
         y: root.height - self.height - 1px;
         visible: !root.confirm-discard && !root.external-actions;

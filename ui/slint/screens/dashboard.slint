@@ -1093,7 +1093,13 @@ export component Dashboard inherits Window {
     private property <bool> node-edit-active: root.page == ApplicationPage.nodes &&
         (root.node-editor-model.open || (root.mesh-editor-open && root.mesh-model.form-open) ||
             root.subscription-draft.open);
-    private property <bool> routing-tabs-covered: root.routing-editor-covers-tabs &&
+    // Long phone forms own the bottom dock. Side rails, folds and UIKit scenes
+    // keep their existing presentation pane.
+    private property <bool> portrait-routing-form: root.viewport.mobile && root.width <= root.height &&
+        root.native-rail-side == 0 && !root.viewport.tabletop && !root.viewport.force-single-column &&
+        !root.android-portrait-split && !root.keyboard-over-page && !root.network-scene-card-open &&
+        (root.sheet-edge.bottom > 0px || !root.mobile-navigation.mounted);
+    private property <bool> routing-tabs-covered: (root.routing-editor-covers-tabs || root.portrait-routing-form) &&
         root.page == ApplicationPage.routing && root.routing-form-open;
     out property <bool> mobile-tab-allowed: !root.privacy-covered && !root.routing-tabs-covered && !root.pending-model.open &&
         !root.vpn-auth-open && !root.mobile-system-settings-editor.active &&
@@ -5067,6 +5073,14 @@ export component Dashboard inherits Window {
             accessible-id: root.node-sheet-available ? "polaris.node-editor" :
                 root.routing-form-open ? "polaris.routing-entity" : "";
             property <ChromeBox> pane: root.network-scene-card-open ? root.network-card-body : root.page-dialog-pane;
+            property <bool> dock-form: root.portrait-routing-form && !root.routing-discard-open;
+            // Use the visible pane for the IME, but never reserve the tab bar twice.
+            property <length> form-bottom: root.routing-editor-covers-tabs ? root.height :
+                max(root.sheet-edge.bottom, self.pane.y + self.pane.h);
+            property <length> form-top: max(self.pane.y, self.form-bottom < root.height || self.form-bottom < 320px ?
+                SharedDesign.sp-3 : clamp(self.form-bottom * 0.14, 56px, 96px));
+            property <length> form-height: max(0px, self.form-bottom - self.form-top);
+            property <length> form-inset: self.dock-form ? max(root.system-bottom-inset, root.sheet-edge.safe-inset) : 0px;
             property <EditorLayer> active-editor: root.pending-model.open || root.vpn-auth-open ?
                 EditorLayer.closed : root.editor-layer;
             // The discard form already focuses its safe action when it mounts.
@@ -5219,12 +5233,15 @@ export component Dashboard inherits Window {
                 visible: !root.routing-picker-open;
                 mobile: root.viewport.mobile;
                 x: layer.pane.x + (layer.pane.w - self.width) / 2;
-                y: root.network-scene-card-open ? layer.pane.y + SharedDesign.sp-3 :
+                docked: layer.dock-form;
+                bottom-inset: layer.form-inset;
+                y: self.docked ? layer.form-top : root.network-scene-card-open ? layer.pane.y + SharedDesign.sp-3 :
                     root.editor-top(layer.pane, self.height);
-                width: root.editor-width(layer.pane, root.network-scene-card-open ? 490px :
+                width: self.docked ? min(640px, layer.pane.w) : root.editor-width(layer.pane, root.network-scene-card-open ? 490px :
                     !self.mobile && self.draft.kind == RoutingEntityKind.dns-group ? 620px :
                     !self.mobile && self.draft.kind == RoutingEntityKind.application && self.draft.id == "" ? 460px : 540px);
-                height: root.network-scene-card-open ? max(0px, layer.pane.h - 2 * SharedDesign.sp-3) :
+                height: self.docked ? layer.form-height :
+                    root.network-scene-card-open ? max(0px, layer.pane.h - 2 * SharedDesign.sp-3) :
                     root.editor-height(layer.pane, self.content-height);
                 network-card: root.network-scene-card-open;
                 external-actions: root.network-scene-card-command && root.external-network-card-actions;
@@ -5284,9 +5301,12 @@ export component Dashboard inherits Window {
                 mobile: root.viewport.mobile;
                 visible: root.routing-rule-editor-active && !root.routing-picker-open && !root.routing-entity-draft.open;
                 x: layer.pane.x + (layer.pane.w - self.width) / 2;
-                y: root.editor-top(layer.pane, self.height);
-                width: root.editor-width(layer.pane, 460px);
-                height: root.editor-height(layer.pane, self.content-height);
+                docked: layer.dock-form;
+                bottom-inset: layer.form-inset;
+                y: self.docked ? layer.form-top : root.editor-top(layer.pane, self.height);
+                width: self.docked ? min(640px, layer.pane.w) : root.editor-width(layer.pane, 460px);
+                height: self.docked ? layer.form-height :
+                    root.editor-height(layer.pane, self.content-height);
                 draft <=> root.routing-rule-draft;
                 copy: root.routing-rule-copy;
                 placement-stale: root.routing-rule-draft.id == "" &&

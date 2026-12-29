@@ -6921,6 +6921,42 @@ mod checks {
     }
 
     #[test]
+    fn portrait_routing_form_covers_the_dock_but_keeps_save_above_the_gesture_area() {
+        let app = set_up(2, 412);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            inset_top: 32.,
+            inset_bottom: 84.,
+            ..Default::default()
+        });
+        app.set_mobile_navigation(mobile_bottom_navigation(431.));
+        app.set_system_bottom_inset(24.);
+        open_scene_editor(&app);
+        app.set_routing_section(RoutingSection::Dns);
+        app.set_routing_dns_editor_enabled(true);
+        app.set_routing_entity_draft(RoutingEntityDraft {
+            kind: RoutingEntityKind::DnsServer,
+            title: "Add DNS Server".into(),
+            confirm_label: "Save DNS".into(),
+            ..app.get_routing_entity_draft()
+        });
+
+        let form = ElementQuery::from_root(&app)
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::Groupbox)
+            .match_accessible_label("Add DNS Server")
+            .find_first()
+            .unwrap();
+        let save = labeled(&app, "Save DNS");
+        assert!(!app.get_mobile_tab_allowed());
+        assert_eq!(form.size().width, 412.);
+        assert!((form.absolute_position().y + form.size().height - 515.).abs() < 1.);
+        assert!(save.absolute_position().y + save.size().height <= 515. - 24.);
+        assert!(save.absolute_position().y + save.size().height > 431.);
+        app.set_routing_entity_draft(Default::default());
+        assert!(app.get_mobile_tab_allowed());
+    }
+
+    #[test]
     fn routing_save_receives_the_typed_draft_and_a_failed_save_keeps_it_until_cancel() {
         use slint::Model;
         let app = set_up(1, 1060);

@@ -66,9 +66,15 @@ pub(super) fn publish_copy(ui: &Dashboard, owner: &AppRuntime) {
     let dns = &labels["settings"]["dns"];
     let workspaces = &labels["rules"]["dnsWorkspace"];
     ui.set_routing_dns_edit_label(words(lang, "common", "edit").into());
+    let (rules, servers) = if cfg!(mobile) {
+        let mobile = &labels["mobileRules"];
+        (&mobile["dnsRulesTab"], &mobile["dnsServersTab"])
+    } else {
+        (&workspaces["rulesTab"], &workspaces["serversTab"])
+    };
     ui.set_routing_dns_labels(ModelRc::new(VecModel::from(
-        ["rulesTab", "serversTab", "groupsTab"]
-            .map(|key| SharedString::from(text(&workspaces[key])))
+        [rules, servers, &workspaces["groupsTab"]]
+            .map(|label| SharedString::from(text(label)))
             .to_vec(),
     )));
     ui.set_routing_entity_add_labels(ModelRc::new(VecModel::from(vec![
