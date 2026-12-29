@@ -6231,6 +6231,60 @@ mod checks {
     }
 
     #[test]
+    fn cancelled_touch_in_scrollable_content_never_releases_or_clicks() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time as advance;
+        use i_slint_core::{input::TouchPhase, lengths::LogicalPoint};
+        use slint::platform::InternalEvent;
+
+        i_slint_backend_testing::init_no_event_loop();
+        let scene = ScrollTouchCancellation::new().unwrap();
+        scene.show().unwrap();
+        let touch = |id, phase| {
+            scene
+                .window()
+                .dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+                    id,
+                    position: LogicalPoint::new(40., 30.),
+                    phase,
+                    event_time: None,
+                    history: Default::default(),
+                }));
+        };
+        let counts = || {
+            (
+                scene.get_releases(),
+                scene.get_clicks(),
+                scene.get_cancels(),
+            )
+        };
+
+        touch(0, TouchPhase::Started);
+        assert!(
+            !scene.get_target_pressed(),
+            "Flickable must defer the press"
+        );
+        touch(0, TouchPhase::Cancelled);
+        advance(500);
+        assert!(!scene.get_target_pressed());
+        assert_eq!(counts(), (0, 0, 0));
+
+        touch(1, TouchPhase::Started);
+        advance(200);
+        assert!(
+            scene.get_target_pressed(),
+            "Flickable must forward a held press"
+        );
+        touch(1, TouchPhase::Cancelled);
+        assert!(!scene.get_target_pressed());
+        assert_eq!(counts(), (0, 0, 1));
+
+        touch(2, TouchPhase::Started);
+        touch(2, TouchPhase::Ended);
+        assert!(!scene.get_target_pressed());
+        assert_eq!(counts(), (1, 1, 1));
+    }
+
+    #[test]
     fn native_rule_dns_workspace_labels_fit_and_keep_rules_separate_at_mobile_width() {
         use slint::{ModelRc, VecModel};
 

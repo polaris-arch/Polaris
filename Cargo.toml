@@ -62,6 +62,7 @@ codegen-units = 1
 
 # 上游版本要求落后于本仓已用最新版的第三方 crate，改用 vendor/ 下只改依赖要求的副本，清单与删除条件见 vendor/README.md。
 [patch.crates-io]
+i-slint-core = { path = "vendor/i-slint-core" }
 os_info = { path = "vendor/os_info" }
 wreq-util = { path = "vendor/wreq-util" }
 auto-launch = { path = "vendor/auto-launch" }

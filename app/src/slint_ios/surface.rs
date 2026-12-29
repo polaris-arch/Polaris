@@ -880,13 +880,7 @@ impl Surface {
             0 => TouchPhase::Started,
             1 => TouchPhase::Moved,
             2 => TouchPhase::Ended,
-            // Slint 1.19 synthesizes a release for a cancelled single touch,
-            // which could click the pressed control. Exit cancels its grab.
-            3 => {
-                return window
-                    .dispatch_event_with_result(WindowEvent::PointerExited)
-                    .is_ok()
-            }
+            3 => TouchPhase::Cancelled,
             _ => return false,
         };
         let now = Instant::now(WindowInner::from_pub(window).context());

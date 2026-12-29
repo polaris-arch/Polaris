@@ -6,3 +6,6 @@ members = [
     "desktop-update-window",
     "ui-interaction",
 ]
+
+[patch.crates-io]
+i-slint-core = { path = "../../vendor/i-slint-core" }

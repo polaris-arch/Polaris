@@ -1,11 +1,12 @@
 # 本地补丁 crate
 
-本仓依赖一律用最新版。下面这些上游 crate 的正式版还在要求旧版本的依赖，导致同一个 crate 被编译两份，所以根 `Cargo.toml` 的 `[patch.crates-io]` 把它们指到这里的副本。
+根 `Cargo.toml` 的 `[patch.crates-io]` 指向这里的副本，用于消除重复依赖或修复尚未发布的平台问题。
 
 副本取自 crates.io 发布包，版本号不变，已对照原 `Cargo.lock` 的校验值。移除了 `.cargo_vcs_info.json`、`Cargo.toml.orig`、`Cargo.lock` 和 `.github`。升级前核对表中的依赖要求和下文的平台改动。上游已覆盖本地改动，或工作区和独立构建都不再使用该依赖时，删除对应目录和 `[patch.crates-io]` 条目。
 
 | crate@版本 | 改了什么 | 上游进展 | 何时可删 |
 | --- | --- | --- | --- |
+| i-slint-core@1.19.1 | 回植单指取消修复，丢弃待派发的按压，取消不触发点击或计入连击 | [Slint #14876](https://github.com/slint-ui/slint/issues/14876) 已由 [#14881](https://github.com/slint-ui/slint/pull/14881) 修复 | 升级到包含该修正的 Slint 发行版后，直接发送取消事件复验导航和悬浮按钮，再移除此补丁 |
 | os_info@3.15.0 | nix 0.31 改 0.32，windows-sys 0.61 改 0.101，代码不用改 | stanislav-tkach/os_info#448、#450（未合并） | 3.15.0 之后首个允许 nix 0.32 和 windows-sys 0.101 的版本 |
 | wreq-util@0.2.1 | brotli 8 改 9（连带 brotli-decompressor、alloc-* 合成一份），代码不用改 | 0x676e67/wreq-util#113 已合并，等 0.2.2 发布（#114） | wreq-util 0.2.2 |
 | auto-launch@0.6.1 | dirs 6 改 7，Windows 上 windows-registry `>=0.5, <=0.6` 改 0.101，代码不用改 | 未见 | 0.6.1 之后首个依赖 dirs 7 和 windows-registry 0.101 的版本 |

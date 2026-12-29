@@ -1,2 +1,29 @@
 export { Dashboard, PolicyKeys, PolicyPosition } from "../screens/dashboard.slint";
 export { HomeCardsInSafePanes } from "home-cards-in-safe-panes.slint";
+
+export component ScrollTouchCancellation inherits Window {
+    width: 200px;
+    height: 180px;
+    out property <bool> target-pressed: target.pressed;
+    out property <int> clicks;
+    out property <int> releases;
+    out property <int> cancels;
+
+    Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-height: 360px;
+        interactive: true;
+        target := TouchArea {
+            x: 0px;
+            y: 0px;
+            width: 200px;
+            height: 72px;
+            clicked => { root.clicks += 1; }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.up { root.releases += 1; }
+                if event.kind == PointerEventKind.cancel { root.cancels += 1; }
+            }
+        }
+    }
+}
