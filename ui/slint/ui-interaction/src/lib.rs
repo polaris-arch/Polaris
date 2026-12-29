@@ -1135,6 +1135,33 @@ mod checks {
         let wrapped = labeled(&app, &long);
         assert!(wrapped.size().height > single);
         assert!(wrapped.absolute_position().y + wrapped.size().height <= next);
+
+        // A direct route and its phase still fit together on the 320 dp phone.
+        app.window().set_size(PhysicalSize::new(320, 708));
+        layout(320., 1.);
+        app.set_home(HomeModel {
+            phase: 1,
+            saved_exit_kind: 1,
+            ..Default::default()
+        });
+        let mut details = app.get_home_details();
+        let description = "本机直连 · 不经代理";
+        details.analysis.direct_description = description.into();
+        app.set_home_details(details);
+        show_notice("");
+        let caption = labeled(&app, description);
+        let status = labeled(&app, "已断开");
+        let power = labeled(&app, "已断开 · 点击连接");
+        assert!((center_y(&caption) - center_y(&status)).abs() < 1.);
+        assert!(
+            caption.absolute_position().x + caption.size().width <= status.absolute_position().x
+        );
+        let status_end = status.absolute_position().x + status.size().width;
+        assert!(
+            status_end <= power.absolute_position().x,
+            "status ends at {status_end}, power starts at {}",
+            power.absolute_position().x
+        );
     }
 
     #[test]
@@ -4622,6 +4649,20 @@ mod checks {
         let mut unfolded = viewport.clone();
         unfolded.inset_bottom = 144.;
         unfolded.mobile_column_cap = 2;
+        app.set_android_landscape_window(true);
+        app.set_viewport(ApplicationViewport {
+            inset_start: 48.,
+            ..unfolded.clone()
+        });
+        show();
+        labeled(&app, "Sort By").mock_single_click(PointerEventButton::Left);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let row = labeled(&app, "Latency");
+        assert!((row.absolute_position().x + row.size().width / 2. - 426.).abs() <= 1.);
+        assert!(row.absolute_position().y + row.size().height <= 700.);
+        press(Key::Escape);
+        assert!(app.invoke_application_back());
+        app.set_android_landscape_window(false);
         app.set_viewport(unfolded.clone());
         show();
         for (upper, lower) in [("Add node", "Protocol"), ("Search", "Sort By")] {

@@ -73,6 +73,14 @@ fn bottom_companion_reserves_the_trailing_slot_inside_the_lower_pane() {
             8.0
         );
     }
+    let (wide, centered) = bottom_dock(rect(52.0, 52.0, 831.0, 776.0), false, 0.0);
+    assert_eq!((centered.width, centered.height), (500., 52.));
+    for rtl in [false, true] {
+        let (tabs, action) = companion_dock(DockEdge::Bottom, wide, centered, rtl).unwrap();
+        assert_eq!(action.height, bottom_launcher_size(52.));
+        assert_eq!(tabs.y + tabs.height / 2., action.y + action.height / 2.);
+        assert!(tabs.right() <= action.x || action.right() <= tabs.x);
+    }
     let pane = rect(16.0, 288.0, 292.0, 150.0);
     let normal = rect(16.0, 366.0, 292.0, 64.0);
     for (rtl, expected_dock_x, expected_launcher_x, expected_first_x) in

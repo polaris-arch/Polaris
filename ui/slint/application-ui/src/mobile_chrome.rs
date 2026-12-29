@@ -49,11 +49,11 @@ pub enum DockEdge {
 pub const NAVIGATION_TABS: usize = 5;
 pub const NAVIGATION_MARGIN: f32 = 8.0;
 pub const NAVIGATION_TAP: f32 = 44.0;
-const COMPACT_DOCK_HEIGHT: f32 = 52.0;
+const BOTTOM_DOCK_HEIGHT: f32 = 52.0;
 
 fn bottom_launcher_size(height: f32) -> f32 {
-    // The compact Android button is smaller than its capsule. iOS uses the full row.
-    if !cfg!(target_os = "ios") && height <= COMPACT_DOCK_HEIGHT {
+    // The Android button is smaller than its capsule. iOS uses the full row.
+    if !cfg!(target_os = "ios") && height <= BOTTOM_DOCK_HEIGHT {
         height.min(48.0)
     } else {
         height
@@ -63,12 +63,8 @@ fn bottom_launcher_size(height: f32) -> f32 {
 /// Reserve one row for both the five destinations and the optional launcher.
 /// Use the host's unobscured pane, including its measured safe-area exclusions.
 pub fn bottom_dock(mut bounds: Rect, compact: bool, end_margin: f32) -> (Rect, Rect) {
-    let (width_limit, height_limit) = if compact {
-        (248.0, COMPACT_DOCK_HEIGHT)
-    } else {
-        (500.0, 64.0)
-    };
-    let height = height_limit.min((bounds.height - end_margin) / 3.0);
+    let width_limit = if compact { 248.0 } else { 500.0 };
+    let height = BOTTOM_DOCK_HEIGHT.min((bounds.height - end_margin) / 3.0);
     // Spend the gutter before shrinking any of the five tap targets.
     let min_tabs = if compact {
         width_limit
@@ -197,7 +193,7 @@ pub fn dock_targets(edge: DockEdge, mut dock: Rect, rtl: bool) -> [Option<Rect>;
     }
     // Compact tabs sit inside the capsule's rim. Spend that padding first
     // when a narrow pane would otherwise squeeze the five touch targets.
-    if edge == DockEdge::Bottom && dock.height <= COMPACT_DOCK_HEIGHT {
+    if edge == DockEdge::Bottom && dock.height <= BOTTOM_DOCK_HEIGHT {
         let inset = ((dock.width - NAVIGATION_TABS as f32 * NAVIGATION_TAP) / 2.0)
             .clamp(0.0, NAVIGATION_MARGIN);
         let vertical = ((dock.height - NAVIGATION_TAP) / 2.0).max(0.0);

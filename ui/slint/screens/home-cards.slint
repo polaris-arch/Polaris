@@ -580,7 +580,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 height: max(44px, self.preferred-height, lead.idle-height - notice.height);
                 flex-direction: root.rtl ? row-reverse : row;
                 cross-axis-alignment: center;
-                spacing: SharedDesign.sp-2;
+                spacing: 6px;
                 mobile-exit := ExitCaption {
                     home: root.home;
                     labels: root.labels;
@@ -598,29 +598,36 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                     accessible-role: text;
                     accessible-label: self.text;
                 }
-                if root.direct-description != "": Text {
-                    text: root.direct-description;
-                    color: root.ink.fg-faint;
-                    font-size: 11.5px * root.home-text-scale;
-                    width: min(self.preferred-width, exit-line.width);
-                    horizontal-alignment: root.rtl ? right : left;
-                    wrap: word-wrap;
-                    accessible-role: text;
-                    accessible-label: self.text;
-                }
-                if root.protocol != "" && !root.fault: HomeStatusPill {
-                    label: root.protocol;
-                    ink: root.ink.flow;
-                    background: root.ink.flow-weak;
-                    scale: root.home-text-scale;
+                // Keep the route description or protocol with its status on narrow screens.
+                FlexboxLayout {
+                    flex-direction: root.rtl ? row-reverse : row;
+                    cross-axis-alignment: center;
+                    spacing: SharedDesign.sp-2;
                     max-width: exit-line.width;
-                }
-                if root.phase-label != "": HomeStatusPill {
-                    label: root.phase-label;
-                    ink: root.phase-ink;
-                    background: root.phase-fill;
-                    scale: root.home-text-scale;
-                    max-width: exit-line.width;
+                    if root.direct-description != "": Text {
+                        text: root.direct-description;
+                        color: root.ink.fg-faint;
+                        font-size: 11.5px * root.home-text-scale;
+                        width: min(self.preferred-width, exit-line.width);
+                        horizontal-alignment: root.rtl ? right : left;
+                        wrap: word-wrap;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                    }
+                    if root.protocol != "" && !root.fault: HomeStatusPill {
+                        label: root.protocol;
+                        ink: root.ink.flow;
+                        background: root.ink.flow-weak;
+                        scale: root.home-text-scale;
+                        max-width: exit-line.width;
+                    }
+                    if root.phase-label != "": HomeStatusPill {
+                        label: root.phase-label;
+                        ink: root.phase-ink;
+                        background: root.phase-fill;
+                        scale: root.home-text-scale;
+                        max-width: exit-line.width;
+                    }
                 }
             }
             Action {

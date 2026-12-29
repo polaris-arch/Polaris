@@ -1320,7 +1320,7 @@ export component Dashboard inherits Window {
     private property <ChromeBox> exit-anchor;
     // A two-column layout on a continuous screen is still one presentation surface.
     private property <ChromeBox> exit-pane: root.viewport.force-single-column || root.viewport.tabletop ?
-        root.unobscured-dialog-pane(root.exit-anchor) : root.page-dialog-pane;
+        root.unobscured-dialog-pane(root.exit-anchor) : root.choice-pane;
     private property <bool> picker-over-launcher;
     private property <ChromeBox> exit-position: Popovers.place-with-gap(root.exit-anchor, max(280px, root.exit-anchor.w),
         min(430px, root.height * 0.62), root.rtl, SharedDesign.sp-2);
@@ -1354,20 +1354,14 @@ export component Dashboard inherits Window {
             }
             TouchArea { clicked => { exit-menu.close(); } }
             HomeExitPicker {
-                // Android hides navigation while the IME is visible. Keep that reduced pane,
-                // but use the window detent and reserve the system inset when the sheet docks.
-                property <bool> landscape-docked: root.android-flat-landscape &&
-                    root.mobile-navigation.mounted && !root.keyboard-over-page;
-                property <length> sheet-bottom: self.landscape-docked ? root.height :
-                    max(root.sheet-edge.bottom, root.exit-pane.y + root.exit-pane.h);
+                property <length> sheet-bottom: max(root.sheet-edge.bottom, root.exit-pane.y + root.exit-pane.h);
                 width: root.node-sheet-hosted ? parent.width : min(640px, root.exit-pane.w);
                 x: root.node-sheet-hosted ? 0px : root.exit-pane.x + (root.exit-pane.w - self.width) / 2;
                 y: root.node-sheet-hosted ? 0px : self.sheet-bottom - self.height;
                 mobile: true;
                 hosted: root.node-sheet-hosted;
-                bottom-inset: root.node-sheet-hosted ? 0px : self.landscape-docked ?
-                    max(0px, root.height - root.sheet-safe-bottom) : root.sheet-edge.safe-inset;
-                available-height: root.node-sheet-hosted ? parent.height : self.landscape-docked ?
+                bottom-inset: root.node-sheet-hosted ? 0px : root.sheet-edge.safe-inset;
+                available-height: root.node-sheet-hosted ? parent.height : root.android-window-sheet ?
                     min(self.sheet-bottom - root.exit-pane.y, root.height * 0.70 + self.bottom-inset) :
                     root.exit-pane.h * 0.70 + self.bottom-inset;
                 // Measure on the presenting page. Resizing the hosted slot for the keyboard
@@ -2252,8 +2246,11 @@ export component Dashboard inherits Window {
         root.page-width >= (root.mobile-home ? 526px : 600px) * max(1, root.viewport.text-scale);
     private property <bool> wide-node-list: root.mobile-node-directory && root.expanded-page &&
         root.mobile-navigation.normal.dock.w >= root.mobile-navigation.normal.dock.h;
+    private property <bool> book-home: root.mobile-home && root.viewport.force-single-column &&
+        root.book-columns.hinge-end > 0px && root.mobile-home-layout.lanes.length == 2;
     private property <length> page-inline-gutter: root.wide-node-list ?
-        max(SharedDesign.sp-3, (root.page-width - 800px) / 2) : root.expanded-page || root.settings-book ||
+        max(SharedDesign.sp-3, (root.page-width - 800px) / 2) : root.expanded-page ||
+        root.settings-book || root.book-home ||
         (root.android-portrait-split && root.settings-open && root.page == ApplicationPage.settings &&
          root.width < 526px * max(1, root.viewport.text-scale)) ? SharedDesign.sp-3 : SharedDesign.sp-4;
     // UIKit's own rail includes content padding. The app-drawn phone rail
@@ -2311,14 +2308,25 @@ export component Dashboard inherits Window {
         x: root.page-left, y: root.page-top, w: root.page-width,
         h: max(0px, (root.pending-height > 0px ? root.pending-top : root.page-bottom) - root.page-top),
     });
+    // A wide Android choice sheet is centered on the screen. Only move it
+    // when its edge would overlap the camera, rail or the edge of the pane.
+    private property <bool> android-window-sheet: root.android-flat-landscape &&
+        root.mobile-navigation.mounted && !root.keyboard-over-page;
+    private property <ChromeBox> choice-pane: {
+        let area = root.page-dialog-pane;
+        if !root.android-window-sheet || area.w <= 640px { return area; }
+        return { x: clamp((root.width - 640px) / 2, area.x, area.x + area.w - 640px),
+            y: area.y, w: 640px, h: area.h };
+    }
     private property <ChromeBox> option-pane: root.mobile-settings-split ?
-        root.workspace-pane(root.page-dialog-pane) : root.page-dialog-pane;
+        root.workspace-pane(root.page-dialog-pane) : root.choice-pane;
     // A bottom sheet can paint over our own dock. Keep controls inside the
     // system safe area and never extend across a keyboard or physical split.
     private property <SheetEdge> sheet-edge: {
         let dock = root.mobile-navigation.normal.dock;
-        if root.mobile-navigation.mounted && dock.w > dock.h && !root.keyboard-over-page &&
-            !root.viewport.tabletop && !root.viewport.force-single-column && !root.android-portrait-split {
+        if root.android-window-sheet || (root.mobile-navigation.mounted && dock.w > dock.h &&
+            !root.keyboard-over-page && !root.viewport.tabletop && !root.viewport.force-single-column &&
+            !root.android-portrait-split) {
             return { bottom: root.height, safe-inset: max(0px, root.height - root.sheet-safe-bottom) };
         }
         return {};
@@ -4876,10 +4884,11 @@ export component Dashboard inherits Window {
 
         for lane[index] in overview.layout.lanes: MobileHomeLane {
             private property <ChromeBox> frame: root.home-lane-frame(lane);
-            // The lane planner already reserves the gap between adjacent tracks.
+            // Continuous tracks already include their gap. Physical panes end at the hinge.
+            private property <length> inner-gutter: root.book-home ? SharedDesign.sp-3 : 0px;
             viewport-width: root.width;
-            left-gutter: index == (root.rtl ? overview.layout.lanes.length - 1 : 0) ? root.left-gutter : 0px;
-            right-gutter: index == (root.rtl ? 0 : overview.layout.lanes.length - 1) ? root.right-gutter : 0px;
+            left-gutter: index == (root.rtl ? overview.layout.lanes.length - 1 : 0) ? root.left-gutter : self.inner-gutter;
+            right-gutter: index == (root.rtl ? 0 : overview.layout.lanes.length - 1) ? root.right-gutter : self.inner-gutter;
             scroll-reset: overview.scroll-reset;
             shared-scroll: overview.shared;
             shared-offset: overview.content-y;
