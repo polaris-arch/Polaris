@@ -133,7 +133,9 @@ internal class AndroidNativeViewport(
                     }
                     fold.observe(current, features)
                     observationReady = true
-                    publishFrame(current)
+                    // The tracker can report the new bounds before the surface is laid out.
+                    // Let the existing pre-draw listener read the two together.
+                    decor.postInvalidateOnAnimation()
                 }
             }
         } else if (observationReady) {
