@@ -18,6 +18,7 @@ export struct SubscriptionSettingsModel {
     automatic-notice: string,
     automatic-enabled: bool,
     interval-label: string,
+    interval-notice: string,
     interval-options: [string],
     interval-values: [string],
     interval-selected: int,
@@ -194,6 +195,7 @@ export component SubscriptionSettingsPane inherits SurfaceCard {
         if root.section == interval || (!root.desktop && root.section == subscriptions): UpdateChoiceRow {
             desktop: root.desktop; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             title: root.data.interval-label;
+            detail: root.desktop ? root.data.interval-notice : "";
             enabled: root.ready; choices: root.data.interval-options; selection: root.data.interval-selected;
             selected(index) => {
                 if index < root.data.interval-values.length {

@@ -121,6 +121,7 @@ impl SavedSettings {
             automatic_notice: automatic_notice.trim().into(),
             automatic_enabled: self.automatic_interval.is_some(),
             interval_label: copy("intervalCard").into(),
+            interval_notice: copy("intervalCardSub").into(),
             interval_options,
             interval_values,
             interval_selected,

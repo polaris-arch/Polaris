@@ -5,7 +5,7 @@ use polaris_store::{
 
 use super::{
     choice_row, input_row, platform, toggle_row, words, Field, Kind, Lang, NetworkSettingGroup,
-    NetworkSettingsIntent, Platform, State, Value,
+    NetworkSettingsIntent, Platform, Row, State, Value,
 };
 use crate::runtime::measurement_scheduler::MeteredPolicy;
 
@@ -20,6 +20,7 @@ pub(super) fn group(
     view: &Value,
     platform: Platform,
     state: &State,
+    auto_select: Option<Row>,
 ) -> NetworkSettingGroup {
     let text = |key| words(lang, &["settings", "network", key]);
     let proxy = |key| words(lang, &["settings", "advanced", key]);
@@ -53,41 +54,42 @@ pub(super) fn group(
         .iter()
         .position(|option| *option == policy)
         .unwrap_or_default() as i32;
-    super::group(
-        text("updateAndSpeedTest"),
-        vec![
-            toggle_row(
-                Field::MainSessionViaProxy,
-                proxy("mainSessionViaProxy"),
-                proxy("mainSessionViaProxyDesc"),
-                view["mainSessionViaProxy"].as_bool() != Some(false),
-                true,
-            ),
-            url,
-            toggle_row(
-                Field::SpeedPeriodic,
-                text("periodicSpeedTest"),
-                text("periodicSpeedTestDesc"),
-                view["periodicSpeedTestEnabled"]
-                    .as_bool()
-                    .unwrap_or(PERIODIC_SPEED_TEST_ENABLED_DEFAULT),
-                true,
-            ),
-            choice_row(
-                Field::SpeedMeteredPolicy,
-                text("meteredPolicy"),
-                text("meteredPolicyDesc"),
-                selection,
-                &[
-                    text("meteredReduced"),
-                    text("meteredPause"),
-                    text("meteredNormal"),
-                ],
-                true,
-            ),
-            concurrency,
-        ],
-    )
+    let mut rows = vec![
+        toggle_row(
+            Field::MainSessionViaProxy,
+            proxy("mainSessionViaProxy"),
+            proxy("mainSessionViaProxyDesc"),
+            view["mainSessionViaProxy"].as_bool() != Some(false),
+            true,
+        ),
+        url,
+    ];
+    rows.extend(auto_select);
+    rows.extend([
+        toggle_row(
+            Field::SpeedPeriodic,
+            text("periodicSpeedTest"),
+            text("periodicSpeedTestDesc"),
+            view["periodicSpeedTestEnabled"]
+                .as_bool()
+                .unwrap_or(PERIODIC_SPEED_TEST_ENABLED_DEFAULT),
+            true,
+        ),
+        choice_row(
+            Field::SpeedMeteredPolicy,
+            text("meteredPolicy"),
+            text("meteredPolicyDesc"),
+            selection,
+            &[
+                text("meteredReduced"),
+                text("meteredPause"),
+                text("meteredNormal"),
+            ],
+            true,
+        ),
+        concurrency,
+    ]);
+    super::group(text("updateAndSpeedTest"), rows)
 }
 
 pub(super) fn app_patch(intent: &NetworkSettingsIntent) -> Option<Option<(&'static str, Value)>> {
