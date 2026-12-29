@@ -431,8 +431,8 @@ pub fn build_route_config_with_report(
         rules.extend(subscription_update_route_rules(outbound));
     }
 
-    // 1. 强制放行 sing-box 核心进程：防止流量回流死循环。
-    if owner_leg != AppOwnerLeg::Unavailable {
+    // 桌面 TUN 按进程放行内核。Android 只提供 UID 和包名。
+    if owner_leg == AppOwnerLeg::ProcessName {
         rules.push(RouteRule {
             process_name: Some(OneOrMany::Many(vec![
                 "sing-box".to_string(),
@@ -506,7 +506,7 @@ pub fn build_route_config_with_report(
         ..empty_matcher()
     });
 
-    if owner_leg != AppOwnerLeg::Unavailable {
+    if owner_leg == AppOwnerLeg::ProcessName {
         rules.push(RouteRule {
             process_name: Some(OneOrMany::Many(vec![
                 "Surge".to_string(),

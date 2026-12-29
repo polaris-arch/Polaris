@@ -161,10 +161,10 @@ fn android_mobile_picks_emit_package_name_for_proxy_and_block_only() {
         let hits = tg_package_rules(&out);
         let ctx = format!("[android/{pick}]");
 
-        // Android 上 process_name 应用规则一条都不许有（核自身那条 `sing-box` 直连与本批无关）。
+        // Android 只提供 UID 和包名。任何桌面进程条件都会让 DNS 回退无法判定出口。
         assert!(
-            !any_rule_has(rules(&out), "process_name", TG_PROCESS),
-            "{ctx} Android 上仍发了 process_name 应用规则"
+            rules(&out).iter().all(|r| r.get("process_name").is_none()),
+            "{ctx} Android 上仍发了 process_name 规则"
         );
         // 域名 / IP 腿不受本批影响，恒在（正对照：读的这张表不是空的）。
         assert!(
