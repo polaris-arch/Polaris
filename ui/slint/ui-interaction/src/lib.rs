@@ -536,8 +536,13 @@ mod checks {
         });
         let last = Rc::new(Cell::new(None));
         let observed = last.clone();
+        let revision = Rc::new(Cell::new("7"));
+        let expected = revision.clone();
         app.on_subscription_action(move |action, id, draft, _| {
-            assert_eq!((id.as_str(), draft.revision.as_str()), ("one", "7"));
+            assert_eq!(
+                (id.as_str(), draft.revision.as_str()),
+                ("one", expected.get())
+            );
             observed.set(Some(action));
         });
         page_press(&app, &labeled(&app, "More subscription actions"));
@@ -552,6 +557,14 @@ mod checks {
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         let failure = labeled(&app, "Copy failed");
         assert!(failure.absolute_position().y + failure.size().height < copy.absolute_position().y);
+        revision.set("8");
+        app.set_node_subscription_summary(NodeSubscriptionSummary {
+            revision: revision.get().into(),
+            quota: "2 GB / 5 GB".into(),
+            ..app.get_node_subscription_summary()
+        });
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert_eq!(inner.active_popups().len(), 1);
         tool_press(&app, "Copy URL");
         assert_eq!(last.take(), Some(SubscriptionAction::CopyUrl));
         app.invoke_show_toast("Link copied".into());
@@ -562,8 +575,18 @@ mod checks {
         assert_eq!(last.take(), Some(SubscriptionAction::EditName));
         assert!(inner.active_popups().is_empty());
 
+        page_press(&app, &labeled(&app, "More subscription actions"));
+        app.set_node_scope("sub:two".into());
+        app.set_node_subscription_summary(NodeSubscriptionSummary {
+            id: "two".into(),
+            ..app.get_node_subscription_summary()
+        });
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert!(inner.active_popups().is_empty());
+        app.set_node_scope("sub:one".into());
         app.set_settings_enabled(true);
         app.set_node_subscription_summary(NodeSubscriptionSummary {
+            id: "one".into(),
             busy: true,
             interval: "Update interval".into(),
             ..app.get_node_subscription_summary()

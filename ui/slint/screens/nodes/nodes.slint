@@ -125,16 +125,18 @@ component SubscriptionSummaryMenu inherits Action {
     callback requested(SubscriptionAction, string, string);
     callback opening();
     callback open-update-settings();
-    private property <string> publication: root.data.id + "/" + root.data.revision;
-    private property <string> opened-publication;
+    // A quota refresh can publish a new revision while the mobile sheet is open.
+    // Actions use the displayed revision at selection. A different group closes the sheet.
+    private property <string> menu-key: root.mobile ? root.data.id : root.data.id + "/" + root.data.revision;
+    private property <string> opened-key;
     // Copy keeps this menu open. Its full-window scrim covers the main toast layer.
     private property <bool> presents-sheet: root.mobile && menu.is-open;
     changed presents-sheet => { Popovers.toast-in-menu = root.presents-sheet; }
-    changed publication => { menu.close(); }
+    changed menu-key => { menu.close(); }
     changed enabled => { if !root.enabled { menu.close(); } }
     activated => {
         root.opening();
-        root.opened-publication = root.publication;
+        root.opened-key = root.menu-key;
         menu.show();
     }
 
@@ -144,7 +146,7 @@ component SubscriptionSummaryMenu inherits Action {
     }
 
     pure function item-enabled(index: int, interval: bool) -> bool {
-        return root.enabled && root.opened-publication == root.publication &&
+        return root.enabled && root.opened-key == root.menu-key &&
             (!root.data.busy || index == 2 || interval);
     }
 
