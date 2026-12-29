@@ -77,6 +77,8 @@ pub(super) struct Field {
     pub kind: Kind,
     pub label: String,
     #[serde(default)]
+    pub optional: bool,
+    #[serde(default)]
     pub secret: bool,
     #[serde(default)]
     pub hint: String,

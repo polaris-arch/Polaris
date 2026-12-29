@@ -163,6 +163,8 @@
     "customEllipsis": "自訂…",
     "done": "完成",
     "optional": "可選",
+    "expanded": "已展開",
+    "collapsed": "已收合",
     "showSecret": "顯示敏感內容",
     "hideSecret": "隱藏敏感內容",
     "confirmAgain": "再點一次確認",

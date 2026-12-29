@@ -163,6 +163,8 @@
     "customEllipsis": "Custom…",
     "done": "Done",
     "optional": "Optional",
+    "expanded": "Expanded",
+    "collapsed": "Collapsed",
     "showSecret": "Show Sensitive Content",
     "hideSecret": "Hide Sensitive Content",
     "confirmAgain": "Click Again",

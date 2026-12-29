@@ -4365,6 +4365,101 @@ mod checks {
     }
 
     #[test]
+    fn mobile_node_form_keeps_the_common_fields_above_independent_groups() {
+        let app = set_up(1, 440);
+        app.window().set_size(PhysicalSize::new(440, 956));
+        app.set_page(ApplicationPage::Nodes);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            inset_top: 62.,
+            inset_bottom: 30.,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_system_bottom_inset(30.);
+        let input = |key: &str| MeshField {
+            key: key.into(),
+            label: key.into(),
+            kind: MeshFieldKind::Text,
+            ..Default::default()
+        };
+        let basic = NodeEditorGroup {
+            key: "basic".into(),
+            label: "Basic".into(),
+            expanded: true,
+            state_label: "Expanded".into(),
+            fields: [input("user")].into(),
+        };
+        let mut advanced = NodeEditorGroup {
+            key: "advanced".into(),
+            label: "Advanced".into(),
+            state_label: "Collapsed".into(),
+            ..Default::default()
+        };
+        let mut form = NodeEditorModel {
+            open: true,
+            heading: "Edit node".into(),
+            close_label: "Cancel".into(),
+            fields: ["name", "protocol", "address", "port"].map(input).into(),
+            endpoint_label: "Address / Port".into(),
+            groups: [basic.clone(), advanced.clone()].into(),
+            controls: [NodeEditorButton {
+                action: NodeEditorAction::Save,
+                label: "Save node".into(),
+                ..Default::default()
+            }]
+            .into(),
+            ..Default::default()
+        };
+        app.set_node_editor_model(form.clone());
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::ZERO);
+        let editor = ElementQuery::from_root(&app)
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::Groupbox)
+            .match_accessible_label("Edit node")
+            .find_first()
+            .unwrap();
+        assert_eq!(editor.absolute_position().y, 96.);
+        let field = |key: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(i_slint_backend_testing::AccessibleRole::TextInput)
+                .match_accessible_label(key)
+                .find_first()
+                .unwrap_or_else(|| panic!("missing {key}"))
+        };
+        assert_eq!(
+            field("address").absolute_position().y,
+            field("port").absolute_position().y
+        );
+        assert!(field("port").size().width > 110.);
+        let user_y = field("user").absolute_position().y;
+        assert!(user_y > labeled(&app, "Basic").absolute_position().y);
+        let save_y = labeled(&app, "Save node").absolute_position().y;
+        let opened = Rc::new(Cell::new(false));
+        let seen = opened.clone();
+        app.on_node_editor_requested(move |action, key, _| {
+            seen.set(action == NodeEditorAction::ChooseSection && key == "advanced");
+        });
+        assert_eq!(
+            labeled(&app, "Advanced").accessible_value().as_deref(),
+            Some("Collapsed")
+        );
+        labeled(&app, "Advanced").mock_single_click(PointerEventButton::Left);
+        assert!(opened.get());
+        advanced.expanded = true;
+        advanced.state_label = "Expanded".into();
+        advanced.fields = [input("detour")].into();
+        form.groups = [basic, advanced].into();
+        app.set_node_editor_model(form);
+        assert_eq!(
+            labeled(&app, "Advanced").accessible_value().as_deref(),
+            Some("Expanded")
+        );
+        assert!(field("detour").absolute_position().y > user_y);
+        assert_eq!(field("user").absolute_position().y, user_y);
+        assert_eq!(labeled(&app, "Save node").absolute_position().y, save_y);
+    }
+
+    #[test]
     fn android_landscape_node_form_shows_endpoint_fields_above_the_footer() {
         let app = set_up(1, 923);
         app.window().set_size(PhysicalSize::new(923, 411));

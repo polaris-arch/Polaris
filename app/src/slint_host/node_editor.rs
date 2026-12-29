@@ -496,7 +496,7 @@ impl NodeEditor {
                         (result, self.page.as_mut())
                     {
                         editor.interfaces = interfaces;
-                        update |= editor.section == "advanced";
+                        update |= editor.section_visible("advanced");
                     }
                 }
             }
@@ -715,7 +715,13 @@ impl NodeEditor {
         }
     }
 
-    fn show_form(&mut self, owner: &AppRuntime, proto: &str, id: &str) -> Result<(), Key> {
+    fn show_form(
+        &mut self,
+        owner: &AppRuntime,
+        proto: &str,
+        id: &str,
+        mobile: bool,
+    ) -> Result<(), Key> {
         // Bind the form to the exact publication that supplied its fields and choices.
         let (revision, editor) = project_unlocked_ui_view(|| {
             let snapshot = owner.config().observe_published_projection(
@@ -726,7 +732,12 @@ impl NodeEditor {
                     } else {
                         saved_row(config, id)?
                     };
-                    Form::new(config, base, base["protocol"].as_str().unwrap_or(proto))
+                    Form::new(
+                        config,
+                        base,
+                        base["protocol"].as_str().unwrap_or(proto),
+                        mobile,
+                    )
                 },
             );
             match snapshot {
@@ -744,6 +755,17 @@ impl NodeEditor {
         Ok(())
     }
 
+    fn read_interfaces(&mut self, executor: &Handle) {
+        if self.interfaces.is_some() {
+            return;
+        }
+        let (tx, rx) = oneshot::channel();
+        self.interfaces = Some(rx);
+        executor.spawn(async move {
+            let _ = tx.send(system::list_network_interfaces().await.unwrap_or_default());
+        });
+    }
+
     pub fn open_tunnel(&mut self, ui: &Dashboard, owner: &Owner, proto: &str) {
         if ui.get_privacy_covered()
             || ui.get_page() != ApplicationPage::Nodes
@@ -754,7 +776,7 @@ impl NodeEditor {
         }
         let state = runtime(owner);
         let lang = i18n::runtime_lang(Some(&state));
-        match self.show_form(&state, proto, "") {
+        match self.show_form(&state, proto, "", ui.get_viewport().mobile) {
             Ok(()) => self.render(ui, lang),
             Err(key) => ui.set_action_feedback(label(lang, key).into()),
         }
@@ -793,7 +815,10 @@ impl NodeEditor {
         }
         let state = runtime(owner);
         let lang = i18n::runtime_lang(Some(&state));
-        self.notice = None;
+        let mobile = ui.get_viewport().mobile;
+        if action != Action::ChooseSection || !mobile {
+            self.notice = None;
+        }
         self.import_failure = None;
         if matches!(
             action,
@@ -1002,7 +1027,7 @@ impl NodeEditor {
             return None;
         }
         if action != Action::Cancel {
-            match self.apply(owner, executor, lang, displayed, intent) {
+            match self.apply(owner, executor, lang, displayed, intent, mobile) {
                 Ok(true) if action == Action::CopyLink => {
                     ui.invoke_show_toast(label(lang, "nodes.copyLinkOk").into());
                     if desktop_card {
@@ -1031,7 +1056,16 @@ impl NodeEditor {
                     ui.set_action_feedback(label(lang, error).into());
                     return None;
                 }
-                Err(error) => self.notice = Some(error),
+                Err(error) => {
+                    self.notice = Some(error);
+                    if action == Action::Save {
+                        if let Some(Screen::Form(editor)) = self.page.as_mut() {
+                            if editor.reveal_validation_group(error) == Some("advanced") {
+                                self.read_interfaces(executor);
+                            }
+                        }
+                    }
+                }
             }
         }
         self.render(ui, lang);
@@ -1045,6 +1079,7 @@ impl NodeEditor {
         lang: Lang,
         displayed: u64,
         intent: NodeEditorIntent,
+        mobile: bool,
     ) -> Result<bool, Key> {
         let state = &*runtime(owner);
         let NodeEditorIntent { action, key, value } = intent;
@@ -1104,10 +1139,14 @@ impl NodeEditor {
                 if node.draft.is_some() || !node.editable {
                     return Err(CHANGED);
                 }
-                self.show_form(state, "", &node.id.clone())?;
+                self.show_form(state, "", &node.id.clone(), mobile)?;
+                if matches!(&self.page, Some(Screen::Form(form)) if form.section_visible("advanced"))
+                {
+                    self.read_interfaces(executor);
+                }
             }
             Action::Create if matches!(self.page, Some(Screen::Add)) => {
-                self.show_form(state, "vless", "")?;
+                self.show_form(state, "vless", "", mobile)?;
             }
             Action::CopyLink => {
                 let Some(Screen::Menu(node)) = &self.page else {
@@ -1217,17 +1256,17 @@ impl NodeEditor {
                 }
             }
             Action::ChooseSection => {
+                if self.confirm_discard {
+                    return Ok(false);
+                }
                 let Some(Screen::Form(editor)) = self.page.as_mut() else {
                     return Ok(false);
                 };
-                editor.show_section(key);
-                if key == "advanced" && self.interfaces.is_none() {
-                    let (tx, rx) = oneshot::channel();
-                    self.interfaces = Some(rx);
-                    executor.spawn(async move {
-                        let _ =
-                            tx.send(system::list_network_interfaces().await.unwrap_or_default());
-                    });
+                if !editor.show_section(key) {
+                    return Ok(false);
+                }
+                if key == "advanced" && editor.section_visible("advanced") {
+                    self.read_interfaces(executor);
                 }
             }
             Action::ImportNodes if matches!(self.page, Some(Screen::Add | Screen::Preview(_))) => {
@@ -1551,25 +1590,30 @@ impl NodeEditor {
                     } else {
                         tr("node.editTitle")
                     };
-                    model.section = editor.section.into();
-                    model.sections = ModelRc::new(VecModel::from(
-                        editor
-                            .sections()
-                            .into_iter()
-                            .map(|section| Button {
-                                action: Action::ChooseSection,
-                                label: super::locale_catalog(lang)["node"]["formGroup"][section]
-                                    .as_str()
-                                    .unwrap_or("")
-                                    .into(),
-                                key: section.into(),
-                                primary: section == editor.section,
-                                ..Default::default()
-                            })
-                            .collect::<Vec<_>>(),
-                    ));
+                    let probing = self.custom_probe.is_some();
                     let mut fields = editor.controls(lang);
-                    fields.extend(editor.custom_probe_control(lang, self.custom_probe.is_some()));
+                    if let Some(groups) = editor.mobile_groups(lang, probing) {
+                        model.groups = ModelRc::new(VecModel::from(groups));
+                        model.endpoint_label = words(lang, "node", "serverPort").into();
+                    } else {
+                        let current = editor.section();
+                        let labels = &super::locale_catalog(lang)["node"]["formGroup"];
+                        model.section = current.into();
+                        model.sections = ModelRc::new(VecModel::from(
+                            editor
+                                .sections()
+                                .into_iter()
+                                .map(|section| Button {
+                                    action: Action::ChooseSection,
+                                    label: labels[section].as_str().unwrap_or("").into(),
+                                    key: section.into(),
+                                    primary: section == current,
+                                    ..Default::default()
+                                })
+                                .collect::<Vec<_>>(),
+                        ));
+                        fields.extend(editor.custom_probe_control(lang, probing));
+                    }
                     model.fields = ModelRc::new(VecModel::from(fields));
                     add(Action::Save, "common.save", true);
                 }

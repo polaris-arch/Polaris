@@ -54,7 +54,7 @@ import { AndroidUpdateAction, AndroidUpdateModel, AndroidUpdateSettings } from "
 export { AndroidUpdateAction, AndroidUpdateButton, AndroidUpdateModel, AndroidUpdatePreference } from "android-update.slint";
 import { NodeEditor, NodeEditorAction, NodeEditorModel } from "node-editor.slint";
 import { NodeEditorButton } from "node-editor.slint";
-export { NodeEditorAction, NodeEditorButton, NodeEditorModel } from "node-editor.slint";
+export { NodeEditorAction, NodeEditorButton, NodeEditorGroup, NodeEditorModel } from "node-editor.slint";
 import { TaildropAction, TaildropModel, TaildropPanel } from "taildrop.slint";
 export { TaildropAction, TaildropModel, TaildropRow } from "taildrop.slint";
 import { MeshAction, MeshDraft, MeshEditor, MeshModel } from "mesh-editor.slint";
@@ -1136,11 +1136,11 @@ export component Dashboard inherits Window {
             root.subscription-draft.open);
     // Long phone forms own the bottom dock. Side rails, folds and UIKit scenes
     // keep their existing presentation pane.
-    private property <bool> portrait-routing-form: root.viewport.mobile && root.width <= root.height &&
+    private property <bool> portrait-sheet-form: root.viewport.mobile && root.width <= root.height &&
         root.native-rail-side == 0 && !root.viewport.tabletop && !root.viewport.force-single-column &&
         !root.android-portrait-split && !root.keyboard-over-page && !root.network-scene-card-open &&
         (root.sheet-edge.bottom > 0px || !root.mobile-navigation.mounted);
-    private property <bool> routing-tabs-covered: (root.routing-editor-covers-tabs || root.portrait-routing-form) &&
+    private property <bool> routing-tabs-covered: (root.routing-editor-covers-tabs || root.portrait-sheet-form) &&
         root.page == ApplicationPage.routing && root.routing-form-open;
     out property <bool> mobile-tab-allowed: !root.privacy-covered && !root.routing-tabs-covered && !root.pending-model.open &&
         !root.vpn-auth-open && !root.mobile-system-settings-editor.active &&
@@ -5212,9 +5212,9 @@ export component Dashboard inherits Window {
             accessible-id: root.node-sheet-available ? "polaris.node-editor" :
                 root.routing-form-open ? "polaris.routing-entity" : "";
             property <ChromeBox> pane: root.network-scene-card-open ? root.network-card-body : root.page-dialog-pane;
-            property <bool> dock-form: root.portrait-routing-form && !root.routing-discard-open;
+            property <bool> dock-form: root.portrait-sheet-form && !root.routing-discard-open;
             // Use the visible pane for the IME, but never reserve the tab bar twice.
-            property <length> form-bottom: root.routing-editor-covers-tabs ? root.height :
+            property <length> form-bottom: root.routing-editor-covers-tabs || (root.node-dialog-open && self.dock-form) ? root.height :
                 max(root.sheet-edge.bottom, self.pane.y + self.pane.h);
             property <length> form-top: max(self.pane.y, self.form-bottom < root.height || self.form-bottom < 320px ?
                 SharedDesign.sp-3 : clamp(self.form-bottom * 0.14, 56px, 96px));
@@ -5286,8 +5286,9 @@ export component Dashboard inherits Window {
                     property <bool> bottom-sheet: (self.mobile-menu || self.mobile-form) && !root.node-sheet-active;
                     property <bool> covers-dock: self.bottom-sheet && !root.keyboard-over-page &&
                         !root.viewport.force-single-column && !root.viewport.tabletop && !root.android-portrait-split;
-                    compact-form: self.bottom-sheet && root.landscape-node-sheet && self.model.controls.length > 0 &&
+                    property <bool> edit-form: self.bottom-sheet && self.model.controls.length > 0 &&
                         self.model.controls[0].action == NodeEditorAction.save;
+                    compact-form: self.edit-form && root.landscape-node-sheet;
                     property <bool> wide-sheet: self.compact-form || (self.mobile-menu && root.landscape-node-sheet);
                     property <ChromeBox> panel-pane: self.wide-sheet ? root.centered-sheet-pane : layer.pane;
                     property <length> panel-bottom: self.covers-dock ? root.height : layer.pane.y + layer.pane.h;
@@ -5303,7 +5304,8 @@ export component Dashboard inherits Window {
                         root.editor-top(layer.pane, self.height);
                     width: root.node-sheet-active ? layer.pane.w : self.bottom-sheet ?
                         min(self.mobile-menu ? 640px : 720px, self.panel-pane.w) : root.editor-width(layer.pane, 540px);
-                    height: root.node-sheet-active ? layer.pane.h : self.bottom-sheet ?
+                    height: root.node-sheet-active ? layer.pane.h :
+                        self.edit-form && layer.dock-form ? layer.form-height : self.bottom-sheet ?
                         min(self.content-height, self.wide-sheet ?
                             max(0px, self.panel-bottom - max(SharedDesign.sp-3, layer.pane.y)) :
                             max(0px, self.panel-bottom - layer.pane.y) * (self.mobile-menu ? 0.8 : 0.92)) :

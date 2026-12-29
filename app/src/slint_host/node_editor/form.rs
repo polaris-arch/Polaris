@@ -1,5 +1,5 @@
 use super::super::{mesh::inbound::PolicyDraft, node_codec, tunnel_codec, words};
-use super::schema::{label, text, Draft, Kind, Protocol, PROTOCOLS};
+use super::schema::{label, text, Draft, Field, Kind, Protocol, PROTOCOLS};
 use crate::{
     commands::{
         config::project_unlocked_ui_view,
@@ -16,18 +16,20 @@ use polaris_config_engine::{
         UserConfig,
     },
 };
-use polaris_slint_desktop_surface::{MeshField, MeshFieldKind};
+use polaris_slint_desktop_surface::{MeshField, MeshFieldKind, NodeEditorGroup};
 use serde_json::{json, Value};
 use slint::{ModelRc, SharedString, VecModel};
 use std::collections::HashSet;
 
 pub(in crate::slint_host) type Options = Vec<(String, String)>;
 
+const MOBILE_GROUPS: [&str; 4] = ["basic", "transport", "routing", "advanced"];
+
 pub(super) struct Form {
     pub id: String,
-    pub section: &'static str,
     pub dirty: bool,
     pub interfaces: Vec<NetworkInterfaceInfo>,
+    presentation: Sections,
     protocol: &'static Protocol,
     detours: Options,
     inherited_interface: Option<String>,
@@ -39,6 +41,11 @@ pub(super) struct Form {
     tailcat_public_key: String,
     custom_probe_revision: u64,
     custom_probe_feedback: Option<CustomProbeFeedback>,
+}
+
+enum Sections {
+    Desktop(&'static str),
+    Mobile(HashSet<&'static str>),
 }
 
 enum CustomProbeFeedback {
@@ -154,8 +161,21 @@ fn default_port(protocol: &str) -> &'static str {
     }
 }
 
+fn configured(field: &Field, draft: &Draft, defaults: &Draft) -> bool {
+    let value = draft.get(&field.key).unwrap_or(&Value::Null);
+    let default = defaults.get(&field.key).unwrap_or(&Value::Null);
+    match field.kind {
+        Kind::Switch => value.as_bool() == Some(true) && value != default,
+        Kind::Number => value
+            .as_f64()
+            .is_some_and(|value| Some(value) != default.as_f64()),
+        Kind::Select => value.as_str().unwrap_or("") != default.as_str().unwrap_or(""),
+        _ => value.as_str().unwrap_or("").trim() != default.as_str().unwrap_or("").trim(),
+    }
+}
+
 impl Form {
-    pub fn new(config: &Value, base: &Value, proto: &str) -> Option<Self> {
+    pub fn new(config: &Value, base: &Value, proto: &str, mobile: bool) -> Option<Self> {
         let protocol = protocol(proto)?;
         let id = base["id"].as_str().unwrap_or("");
         let mut draft = protocol.draft_from_server(base);
@@ -169,11 +189,11 @@ impl Form {
             .map(|port| port.to_string())
             .unwrap_or_else(|| default_port(proto).into());
         draft.insert("port".into(), port.into());
-        Some(Self {
+        let mut form = Self {
             id: id.into(),
-            section: "connection",
             dirty: false,
             interfaces: Vec::new(),
+            presentation: Sections::Desktop("connection"),
             protocol,
             detours: detour_options(config, id),
             inherited_interface: inherited_proxy_interface(config, base),
@@ -185,7 +205,11 @@ impl Form {
             tailcat_public_key: String::new(),
             custom_probe_revision: 0,
             custom_probe_feedback: None,
-        })
+        };
+        if mobile {
+            form.presentation = Sections::Mobile(form.initial_mobile_groups(!base.is_null()));
+        }
+        Some(form)
     }
 
     pub(super) fn added_scope(&self) -> Option<&'static str> {
@@ -215,11 +239,120 @@ impl Form {
         protocol.tunnel() == self.protocol.tunnel()
     }
 
-    pub fn show_section(&mut self, id: &str) {
-        if let Some(section) = self.sections().into_iter().find(|s| *s == id) {
-            self.section = section;
-            self.reveal.clear();
+    pub fn section(&self) -> &'static str {
+        match self.presentation {
+            Sections::Desktop(section) => section,
+            Sections::Mobile(_) => "",
         }
+    }
+
+    fn mobile(&self) -> bool {
+        matches!(self.presentation, Sections::Mobile(_))
+    }
+
+    fn initial_mobile_groups(&self, editing: bool) -> HashSet<&'static str> {
+        let protocol = self.protocol;
+        let defaults = editing.then(|| protocol.draft_from_server(&Value::Null));
+        let mut open = HashSet::from(["basic"]);
+        for group in &protocol.groups {
+            let id = group.id.as_str();
+            if id == "transport"
+                || matches!(id, "routing" | "advanced")
+                    && defaults.as_ref().is_some_and(|defaults| {
+                        group.fields.iter().any(|field| {
+                            field.visible(&self.draft) && configured(field, &self.draft, defaults)
+                        })
+                    })
+            {
+                open.insert(id);
+            }
+        }
+        if !text(&self.draft, "detour").is_empty()
+            || (self.inherited_interface.is_none()
+                && !text(&self.draft, "bindInterface").is_empty())
+        {
+            open.insert("advanced");
+        }
+        open
+    }
+
+    fn mobile_group_available(&self, id: &str) -> bool {
+        id == "advanced"
+            || (id == "routing" && self.protocol.tunnel())
+            || self.protocol.groups.iter().any(|group| {
+                group.id == id && group.fields.iter().any(|field| field.visible(&self.draft))
+            })
+    }
+
+    pub fn section_visible(&self, section: &str) -> bool {
+        match &self.presentation {
+            Sections::Desktop(current) => *current == section,
+            Sections::Mobile(open) => open.contains(if section == "connection" {
+                "basic"
+            } else {
+                section
+            }),
+        }
+    }
+
+    pub fn reveal_validation_group(&mut self, error: &str) -> Option<&'static str> {
+        let Sections::Mobile(open) = &mut self.presentation else {
+            return None;
+        };
+        let group = match error {
+            "node.meshTunnelRequired"
+            | "node.codecError.ikev2AuthRequired"
+            | "node.codecError.derpServerInvalid"
+            | "errors.systemInterfaceUnsupported" => "basic",
+            key if key.starts_with("node.codecError.customJson") => "basic",
+            "node.codecError.masqueAddressInvalid" => "routing",
+            key if key.starts_with("meshInbound.") => "routing",
+            "node.codecError.extraJsonInvalid"
+            | "node.codecError.certPinInvalid"
+            | "node.codecError.torArgsInvalid"
+            | "node.codecError.ikev2PortInvalid"
+            | "node.codecError.openvpnTlsCipher"
+            | "node.codecError.openvpnCipherListConflict"
+            | "node.codecError.openvpnCipherValueInvalid" => "advanced",
+            _ => return None,
+        };
+        open.insert(group).then_some(group)
+    }
+
+    pub fn show_section(&mut self, id: &str) -> bool {
+        let selected = if self.mobile() {
+            MOBILE_GROUPS
+                .into_iter()
+                .find(|group| *group == id && self.mobile_group_available(group))
+        } else {
+            self.sections().into_iter().find(|section| *section == id)
+        };
+        let Some(selected) = selected else {
+            return false;
+        };
+        match &mut self.presentation {
+            Sections::Desktop(section) => {
+                *section = selected;
+                self.reveal.clear();
+            }
+            Sections::Mobile(open) => {
+                if open.remove(selected) {
+                    for group in self
+                        .protocol
+                        .groups
+                        .iter()
+                        .filter(|group| group.id == selected)
+                    {
+                        for field in &group.fields {
+                            self.reveal.remove(&field.key);
+                        }
+                    }
+                } else {
+                    open.insert(selected);
+                }
+            }
+        }
+        true
     }
 
     fn ike_port(&self) -> u16 {
@@ -251,13 +384,17 @@ impl Form {
         } else {
             &Value::Null
         });
-        self.section = "connection";
+        self.presentation = if self.mobile() {
+            Sections::Mobile(self.initial_mobile_groups(false))
+        } else {
+            Sections::Desktop("connection")
+        };
         self.reveal.clear();
         self.dirty = true;
     }
 
     pub(super) fn tailcat_keypair(&mut self) -> Result<bool, &'static str> {
-        if self.protocol.id != "tailcat" || self.section != "connection" {
+        if self.protocol.id != "tailcat" || !self.section_visible("connection") {
             return Ok(false);
         }
         let existing = text(&self.draft, "privateKey").trim();
@@ -281,7 +418,7 @@ impl Form {
     }
 
     pub(super) fn custom_probe_input(&mut self) -> Option<(u64, Value, bool)> {
-        if self.protocol.id != "custom" || self.section != "connection" {
+        if self.protocol.id != "custom" || !self.section_visible("connection") {
             return None;
         }
         self.custom_probe_feedback = None;
@@ -308,7 +445,7 @@ impl Form {
     }
 
     pub(super) fn custom_probe_control(&self, lang: Lang, checking: bool) -> Option<MeshField> {
-        if self.protocol.id != "custom" || self.section != "connection" {
+        if self.protocol.id != "custom" || !self.section_visible("connection") {
             return None;
         }
         let label = |key: &str| {
@@ -361,6 +498,16 @@ impl Form {
             return true;
         }
         if let Some(key) = key.strip_prefix("reveal:") {
+            if let Sections::Mobile(open) = &self.presentation {
+                if !self.protocol.groups.iter().any(|group| {
+                    open.contains(group.id.as_str())
+                        && group.fields.iter().any(|field| {
+                            field.key == key && field.secret && field.visible(&self.draft)
+                        })
+                }) {
+                    return false;
+                }
+            }
             if !self.reveal.remove(key) {
                 self.reveal.insert(key.into());
             }
@@ -407,6 +554,15 @@ impl Form {
         }
         self.dirty |= value_changed;
         self.draft.insert(key.into(), next);
+        // A field hidden by an authentication or transport change loses its
+        // reveal state, while the editor keeps the draft for switching back.
+        if value_changed && (controlled || before.is_some()) {
+            self.reveal.retain(|key| {
+                self.protocol
+                    .fields()
+                    .any(|f| f.key == *key && f.visible(&self.draft))
+            });
+        }
         refresh_tailcat
             || refresh_custom_probe
             || controlled && value_changed
@@ -421,12 +577,55 @@ impl Form {
             .collect()
     }
 
+    pub fn mobile_groups(&self, lang: Lang, probing: bool) -> Option<Vec<NodeEditorGroup>> {
+        let Sections::Mobile(open) = &self.presentation else {
+            return None;
+        };
+        let labels = &super::super::locale_catalog(lang)["node"]["formGroup"];
+        Some(
+            MOBILE_GROUPS
+                .into_iter()
+                .filter(|id| self.mobile_group_available(id))
+                .map(|id| {
+                    let expanded = open.contains(id);
+                    let mut fields = Vec::new();
+                    if expanded {
+                        fields = self.controls_for(lang, Some(id));
+                        if id == "basic" {
+                            fields.extend(self.custom_probe_control(lang, probing));
+                        }
+                    }
+                    NodeEditorGroup {
+                        key: id.into(),
+                        label: labels[id].as_str().unwrap_or(id).into(),
+                        expanded,
+                        state_label: words(
+                            lang,
+                            "common",
+                            if expanded { "expanded" } else { "collapsed" },
+                        )
+                        .into(),
+                        fields: ModelRc::new(VecModel::from(fields)),
+                    }
+                })
+                .collect(),
+        )
+    }
+
     pub fn controls(&self, lang: Lang) -> Vec<MeshField> {
+        self.controls_for(lang, None)
+    }
+
+    fn controls_for(&self, lang: Lang, mobile_group: Option<&str>) -> Vec<MeshField> {
         let t = |key| words(lang, "node", key);
         let mut fields = Vec::new();
         let value = |key: &str| text(&self.draft, key);
-        if self.section == "connection" {
+        let section = self.section();
+        if mobile_group.is_none() && matches!(section, "" | "connection") {
             let mut name = control("name", t("label"), value("name"));
+            if self.mobile() {
+                name.label = format!("{} *", t("label")).into();
+            }
             name.placeholder = t("labelPh").into();
             fields.push(name);
             fields.push(choice(
@@ -447,7 +646,11 @@ impl Form {
                     .collect(),
             ));
             if self.protocol.has_server() {
-                fields.push(control("address", t("server"), value("address")));
+                let mut address = control("address", t("server"), value("address"));
+                if self.mobile() {
+                    address.placeholder = "example.com".into();
+                }
+                fields.push(address);
                 let mut port = control("port", t("port"), value("port"));
                 if self.protocol.id == "ikev2-client" {
                     port.placeholder = self.ike_port().to_string().into();
@@ -456,11 +659,11 @@ impl Form {
             }
         }
         for group in &self.protocol.groups {
-            let section = match group.id.as_str() {
+            let desktop_section = match group.id.as_str() {
                 "basic" | "transport" => "connection",
                 id => id,
             };
-            if section != self.section {
+            if mobile_group.map_or(desktop_section != section, |id| id != group.id) {
                 continue;
             }
             for spec in group
@@ -487,6 +690,10 @@ impl Form {
                         field = choice(&spec.key, caption, &current, options);
                     }
                     Kind::Text | Kind::Number | Kind::Textarea => {
+                        if spec.optional && mobile_group.is_some() {
+                            field.label =
+                                format!("{caption} {}", words(lang, "common", "optional")).into();
+                        }
                         if spec.secret {
                             let visible = self.reveal.contains(&spec.key);
                             let toggle = if visible { "hideSecret" } else { "showSecret" };
@@ -531,7 +738,7 @@ impl Form {
                 }
             }
         }
-        match self.section {
+        match mobile_group.unwrap_or(section) {
             "routing" => fields.extend(self.policy.controls(lang, &self.protocol.id)),
             "advanced" => {
                 let mut detours = vec![(String::new(), t("detourDirect").to_owned())];
@@ -651,6 +858,126 @@ mod protocol_action_tests {
     use super::*;
 
     #[test]
+    fn mobile_folds_keep_the_draft_and_clear_only_hidden_secret_visibility() {
+        use slint::Model;
+
+        let base = json!({
+            "id": "local", "name": "Local", "address": "127.0.0.1", "port": 1080,
+            "protocol": "socks", "password": "fixture",
+        });
+        let mut form = Form::new(&Value::Null, &base, "socks", true).unwrap();
+        let groups = |form: &Form| form.mobile_groups(Lang::EnUS, false).unwrap();
+        let fixed = form.controls(Lang::EnUS);
+        assert_eq!(
+            fixed
+                .iter()
+                .map(|field| field.key.as_str())
+                .collect::<Vec<_>>(),
+            ["name", "protocol", "address", "port"]
+        );
+        let initial = groups(&form);
+        assert_eq!(
+            initial
+                .iter()
+                .map(|group| (group.key.as_str(), group.expanded))
+                .collect::<Vec<_>>(),
+            [("basic", true), ("advanced", false)]
+        );
+        assert!(!form.show_section("transport"));
+        assert!(form.show_section("advanced"));
+        form.change("pwd", "changed fixture");
+        assert!(form.change("reveal:pwd", ""));
+        assert!(groups(&form)[0].fields.iter().any(|field| field.revealed));
+        assert!(form.show_section("basic"));
+        assert!(!form.change("reveal:pwd", ""));
+        let collapsed = groups(&form);
+        assert!(!collapsed[0].expanded);
+        assert_eq!(collapsed[0].fields.row_count(), 0);
+        assert!(collapsed[1].expanded);
+        assert!(collapsed[1]
+            .fields
+            .iter()
+            .any(|field| field.key == "bindInterface"));
+        assert!(form.show_section("basic"));
+        let password = groups(&form)[0]
+            .fields
+            .iter()
+            .find(|field| field.key == "pwd")
+            .unwrap();
+        assert_eq!(password.value, "changed fixture");
+        assert!(!password.revealed);
+        let ManualServerEdit::Update { patch, .. } = form.edit().unwrap() else {
+            panic!("saving a folded form must use the same node draft");
+        };
+        assert_eq!(patch["password"], "changed fixture");
+    }
+
+    #[test]
+    fn mobile_defaults_follow_the_protocol_and_saved_visible_options() {
+        use slint::Model;
+
+        let form = |proto| Form::new(&Value::Null, &Value::Null, proto, true).unwrap();
+        let vless = form("vless").mobile_groups(Lang::EnUS, false).unwrap();
+        assert_eq!(
+            vless
+                .iter()
+                .map(|group| (group.key.as_str(), group.expanded))
+                .collect::<Vec<_>>(),
+            [("basic", true), ("transport", true), ("advanced", false)]
+        );
+        let custom = form("custom").mobile_groups(Lang::EnUS, false).unwrap();
+        assert!(custom[0]
+            .fields
+            .iter()
+            .any(|field| field.key == "custom-probe"));
+
+        let saved = json!({
+            "id": "tunnel", "name": "Tunnel", "protocol": "openconnect",
+            "address": "127.0.0.1", "port": 443,
+            "openconnectSettings": {"mtu": 1400},
+        });
+        let mut form = Form::new(&Value::Null, &saved, "openconnect", true).unwrap();
+        assert!(form.section_visible("advanced"));
+        assert!(form.show_section("basic"));
+        let Err(error) = form.edit() else {
+            panic!("saving without required credentials must fail");
+        };
+        assert_eq!(form.reveal_validation_group(error), Some("basic"));
+        assert!(form.change("protocol", "openvpn-client"));
+        let groups = form.mobile_groups(Lang::EnUS, false).unwrap();
+        assert_eq!(
+            groups
+                .iter()
+                .map(|group| (group.key.as_str(), group.expanded))
+                .collect::<Vec<_>>(),
+            [("basic", true), ("routing", false), ("advanced", false)]
+        );
+    }
+
+    #[test]
+    fn hidden_fields_keep_input_but_not_visibility_and_errors_reopen_their_group() {
+        let mut form = Form::new(&Value::Null, &Value::Null, "shadowsocks", true).unwrap();
+        form.change("stls", "true");
+        form.change("stlsPwd", "test-only");
+        assert!(form.change("reveal:stlsPwd", ""));
+        form.change("stls", "false");
+        form.change("stls", "true");
+        assert_eq!(text(&form.draft, "stlsPwd"), "test-only");
+        assert!(!form.reveal.contains("stlsPwd"));
+
+        let mut tunnel = Form::new(&Value::Null, &Value::Null, "masque-client", true).unwrap();
+        assert_eq!(
+            tunnel.reveal_validation_group("meshInbound.lanForwardInvalid"),
+            Some("routing")
+        );
+        assert_eq!(
+            tunnel.reveal_validation_group("node.codecError.certPinInvalid"),
+            Some("advanced")
+        );
+        assert!(tunnel.section_visible("routing") && tunnel.section_visible("advanced"));
+    }
+
+    #[test]
     fn protocol_picker_preserves_the_entry_category() {
         use slint::Model;
 
@@ -661,7 +988,7 @@ mod protocol_action_tests {
                 .unwrap()
                 .choice_values
         };
-        let mut ordinary = Form::new(&Value::Null, &Value::Null, "vless").unwrap();
+        let mut ordinary = Form::new(&Value::Null, &Value::Null, "vless", false).unwrap();
         assert!(choices(&ordinary).iter().any(|id| id == "trojan"));
         assert!(!choices(&ordinary).iter().any(|id| id == "openconnect"));
         assert!(!ordinary.change("protocol", "openconnect"));
@@ -672,7 +999,7 @@ mod protocol_action_tests {
         let existing = json!({
             "id": "tunnel", "name": "Tunnel", "protocol": "openconnect",
         });
-        let mut tunnel = Form::new(&Value::Null, &existing, "openconnect").unwrap();
+        let mut tunnel = Form::new(&Value::Null, &existing, "openconnect", false).unwrap();
         assert_eq!(
             choices(&tunnel).iter().collect::<Vec<_>>(),
             [
@@ -713,7 +1040,7 @@ mod protocol_action_tests {
                 .find(|field| field.key == "port")
                 .unwrap()
         };
-        let new_form = || Form::new(&Value::Null, &Value::Null, "openconnect").unwrap();
+        let new_form = || Form::new(&Value::Null, &Value::Null, "openconnect", false).unwrap();
         let mut automatic = new_form();
         assert_eq!(read_port(&automatic).value, "443");
         assert!(automatic.change("protocol", "ikev2-client"));
@@ -731,7 +1058,7 @@ mod protocol_action_tests {
         assert_eq!(read_port(&entered).value, "443");
 
         let saved = json!({"id": "tunnel", "protocol": "openconnect", "port": 443});
-        let mut saved_form = Form::new(&Value::Null, &saved, "openconnect").unwrap();
+        let mut saved_form = Form::new(&Value::Null, &saved, "openconnect", false).unwrap();
         assert!(saved_form.change("protocol", "ikev2-client"));
         assert_eq!(read_port(&saved_form).value, "443");
     }
@@ -747,7 +1074,7 @@ mod protocol_action_tests {
             "networkInterfaces": {"proxy": "global-port"},
             "subscriptions": [{"id": "sub", "proxyBindInterface": "subscription-port"}],
         });
-        let mut form = Form::new(&config, &base, "trojan").unwrap();
+        let mut form = Form::new(&config, &base, "trojan", false).unwrap();
         form.show_section("advanced");
         let controls = form.controls(Lang::EnUS);
         let field = controls
@@ -774,7 +1101,7 @@ mod protocol_action_tests {
     #[test]
     fn new_node_destination_matches_placement() {
         let saved = serde_json::json!({"servers": []});
-        let form = |base, protocol| Form::new(&saved, base, protocol).unwrap();
+        let form = |base, protocol| Form::new(&saved, base, protocol, false).unwrap();
         assert_eq!(form(&Value::Null, "vless").added_scope(), Some("manual"));
         assert_eq!(
             form(&Value::Null, "openconnect").added_scope(),
@@ -786,7 +1113,7 @@ mod protocol_action_tests {
 
     #[test]
     fn custom_probe_feedback_only_follows_its_original_draft() {
-        let mut form = Form::new(&Value::Null, &Value::Null, "custom").unwrap();
+        let mut form = Form::new(&Value::Null, &Value::Null, "custom", false).unwrap();
         form.change("outbound", "{");
         assert!(form.custom_probe_input().is_none());
         let controls = |form: &Form| form.custom_probe_control(Lang::EnUS, false).unwrap();
@@ -813,7 +1140,7 @@ mod protocol_action_tests {
 
     #[test]
     fn tailcat_draft_displays_only_the_key_for_the_current_private_input() {
-        let mut form = Form::new(&Value::Null, &Value::Null, "tailcat").unwrap();
+        let mut form = Form::new(&Value::Null, &Value::Null, "tailcat", false).unwrap();
         let controls = |form: &Form| form.controls(Lang::EnUS);
         assert!(controls(&form)
             .iter()

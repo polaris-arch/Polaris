@@ -5,7 +5,7 @@ import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader, EditorDialo
 import { MeshField, MeshFields } from "mesh-editor.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
-import { MobileSheetFace, SheetAction } from "../design-system/dialog-chrome.slint";
+import { Action, MobileSheetFace, SheetAction } from "../design-system/dialog-chrome.slint";
 
 export enum NodeEditorAction {
     add, more, connect, create, edit, duplicate, remove, confirm-remove, copy-link,
@@ -25,6 +25,14 @@ export struct NodeEditorButton {
     blocked-reason: string,
 }
 
+export struct NodeEditorGroup {
+    key: string,
+    label: string,
+    expanded: bool,
+    state-label: string,
+    fields: [MeshField],
+}
+
 export struct NodeEditorModel {
     open: bool,
     menu: bool,
@@ -41,6 +49,8 @@ export struct NodeEditorModel {
     fields: [MeshField],
     controls: [NodeEditorButton],
     sections: [NodeEditorButton],
+    groups: [NodeEditorGroup],
+    endpoint-label: string,
     summary: [string],
     warnings: [string],
     close-label: string,
@@ -65,9 +75,10 @@ component EndpointField inherits VerticalLayout {
     in property <bool> rtl;
     in property <bool> busy;
     in property <float> text-scale;
+    in property <bool> shared-label;
     callback edited(string);
     spacing: SharedDesign.sp-2;
-    EditorLine {
+    if !root.shared-label: EditorLine {
         text: root.field.label;
         color: root.ink.fg;
         rtl: root.rtl; text-scale: root.text-scale;
@@ -145,6 +156,7 @@ export component NodeEditor inherits FocusScope {
     }
     private property <bool> base-fields: root.model.fields.length >= 2 &&
         root.model.fields[0].key == "name" && root.model.fields[1].key == "protocol";
+    private property <bool> mobile-node-form: root.mobile && root.base-fields;
     private property <bool> endpoint-fields: root.base-fields && root.model.fields.length >= 4 &&
         root.model.fields[2].key == "address" && root.model.fields[3].key == "port";
     private property <int> base-field-count: root.endpoint-fields ? 4 : root.base-fields ? 2 : 0;
@@ -199,11 +211,12 @@ export component NodeEditor inherits FocusScope {
             y: 0px;
             padding-left: root.mobile-menu ? root.menu-inset : root.mobile ? 15px : 17px;
             padding-right: self.padding-left;
-            padding-top: root.mobile-menu || root.compact-form ? 4px : root.mobile ? 12px : 16px;
+            padding-top: root.mobile-menu || root.compact-form ? 4px : root.mobile-node-form ? 6px : root.mobile ? 12px : 16px;
             padding-bottom: root.mobile-menu ?
                 (root.native-rail ? SharedDesign.sp-2 : root.menu-inset) + root.bottom-inset + self.padding-top : self.padding-top;
             alignment: start;
-            spacing: root.mobile-menu ? SharedDesign.sp-2 : root.compact-form || root.mobile-paste ? 4px : 14px;
+            spacing: root.mobile-menu ? SharedDesign.sp-2 : root.compact-form || root.mobile-paste ? 4px :
+                root.mobile-node-form ? 6px : 14px;
             if root.model.notice != "": EditorLine {
                 text: root.model.notice;
                 color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;
@@ -211,20 +224,66 @@ export component NodeEditor inherits FocusScope {
             if root.base-fields: MeshFields {
                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 spacing: content.spacing;
-                label-gap: root.compact-form ? 4px : SharedDesign.sp-2;
+                label-gap: root.mobile-node-form ? 4px : SharedDesign.sp-2;
                 busy: root.model.busy; fields: [root.model.fields[1], root.model.fields[0]];
                 requested(key, value) => { root.requested(NodeEditorAction.change, key, value); }
             }
-            if root.endpoint-fields: HorizontalLayout {
-                spacing: 10px;
-                for position in 2: EndpointField {
-                    spacing: root.compact-form ? 4px : SharedDesign.sp-2;
-                    property <bool> port: (root.rtl ? 1 - position : position) == 1;
-                    preferred-width: self.port ? 96px * root.text-scale : 0px;
-                    horizontal-stretch: self.port ? 0 : 1;
+            if root.endpoint-fields: endpoints := VerticalLayout {
+                property <bool> shared-label: root.mobile && root.model.endpoint-label != "";
+                spacing: 4px;
+                if endpoints.shared-label: EditorLine {
+                    text: root.model.endpoint-label + " *";
+                    color: root.ink.fg;
+                    rtl: root.rtl; text-scale: root.text-scale;
+                    font-size: 12px * root.text-scale;
+                    font-weight: 620;
+                }
+                HorizontalLayout {
+                    spacing: root.mobile ? SharedDesign.sp-2 : 10px;
+                    for position in 2: EndpointField {
+                        shared-label: endpoints.shared-label;
+                        spacing: root.mobile ? 4px : SharedDesign.sp-2;
+                        property <bool> port: (root.rtl ? 1 - position : position) == 1;
+                        preferred-width: self.port ? (root.mobile ? max(96px, endpoints.width * 0.28) : 96px * root.text-scale) : 0px;
+                        horizontal-stretch: self.port ? 0 : 1;
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        busy: root.model.busy; field: root.model.fields[self.port ? 3 : 2];
+                        edited(value) => { root.requested(NodeEditorAction.change, self.field.key, value); }
+                    }
+                }
+            }
+            for group in root.model.groups: section := VerticalLayout {
+                spacing: 4px;
+                heading := Action {
+                    ink: root.ink; text-scale: root.text-scale;
+                    minimum-action-height: 48px;
+                    label: group.label; label-size: 13px;
+                    disclosure: true; disclosure-vertical: true; disclosure-rtl: root.rtl;
+                    disclosure-expanded: group.expanded;
+                    accessible-expanded: group.expanded;
+                    accessible-value: group.state-label;
+                    enabled: !root.model.busy;
+                    activated => {
+                        let opening = !group.expanded;
+                        root.requested(NodeEditorAction.choose-section, group.key, "");
+                        if opening {
+                            let top = self.absolute-position.y - body.absolute-position.y;
+                            let needed = min(body.height, section.height);
+                            body.content-y = clamp(body.content-y - max(0px, top + needed - body.height),
+                                min(0px, body.height - body.content-height), 0px);
+                        }
+                    }
+                    Rectangle {
+                        y: parent.height - self.height;
+                        height: 1phx;
+                        background: root.ink.line;
+                    }
+                }
+                if group.expanded: MeshFields {
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                    busy: root.model.busy; field: root.model.fields[self.port ? 3 : 2];
-                    edited(value) => { root.requested(NodeEditorAction.change, self.field.key, value); }
+                    spacing: content.spacing; label-gap: 4px;
+                    busy: root.model.busy; fields: group.fields;
+                    requested(key, value) => { root.requested(NodeEditorAction.change, key, value); }
                 }
             }
             if root.model.sections.length > 0: SurfaceCard {

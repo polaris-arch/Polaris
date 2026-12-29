@@ -163,6 +163,8 @@
     "customEllipsis": "سفارشی…",
     "done": "تمام",
     "optional": "اختیاری",
+    "expanded": "باز شده",
+    "collapsed": "بسته شده",
     "showSecret": "نمایش محتوای حساس",
     "hideSecret": "پنهان‌کردن محتوای حساس",
     "confirmAgain": "دوباره کلیک کنید",
