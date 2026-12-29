@@ -6990,6 +6990,17 @@ mod checks {
             saved_revision: "8".into(),
             saved_version: "config".into(),
             staged_revision: "3".into(),
+            dns_server_references: ModelRc::new(VecModel::from(vec![
+                DnsReferences {
+                    count: 2,
+                    summary: "2 references".into(),
+                    details: "2 references\nGroup East\nRule 1".into(),
+                },
+                DnsReferences {
+                    summary: "Unreferenced".into(),
+                    ..Default::default()
+                },
+            ])),
             dns_servers: PageData {
                 status: PageStatus::Ready,
                 rows: ModelRc::new(VecModel::from(vec![
@@ -7040,6 +7051,21 @@ mod checks {
             assert_eq!(id, "custom");
             seen.set(seen.get() + 1);
         });
+        let inspect = || {
+            let refs = labeled(&app, "Built-in · 2 references");
+            refs.mock_single_click(PointerEventButton::Left);
+            assert_eq!(refs.accessible_expanded(), Some(true));
+            app.window().dispatch_event(WindowEvent::KeyPressed {
+                text: Key::Escape.into(),
+            });
+            app.window().dispatch_event(WindowEvent::KeyReleased {
+                text: Key::Escape.into(),
+            });
+            assert_eq!(refs.accessible_expanded(), Some(false));
+            assert!(labeled(&app, "Unreferenced").size().width > 0.);
+        };
+        inspect();
+        assert_eq!(edits.get(), 0);
         ElementQuery::from_root(&app)
             .match_accessible_role(i_slint_backend_testing::AccessibleRole::Switch)
             .match_accessible_label("Built-in")
@@ -7066,6 +7092,9 @@ mod checks {
             text_scale: 1.,
             ..Default::default()
         });
+        inspect();
+        assert_eq!(edits.get(), 1);
+        assert_eq!(writes.get(), 1);
         let first = labeled(&app, "Edit Built-in").absolute_position().y;
         let second = labeled(&app, "Edit Custom").absolute_position().y;
         assert!(second - first >= 108.);

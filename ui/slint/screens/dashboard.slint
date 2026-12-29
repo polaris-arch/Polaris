@@ -25,7 +25,7 @@ export { ConnectionSubject, ConnectionSubjectAction, ConnectionSubjectCommand, C
 import { FormLabel, RoutingChoices, RoutingConditionChoices, RoutingDiscardConfirmation, RoutingRuleCopy, RoutingRuleDraft, RoutingRuleEditor } from "routing-editor.slint";
 import { ResourceQuickAction, RuleResourceList } from "rule-resources.slint";
 import { EditorDialogHeader, MobileInfo } from "editor-dialog.slint";
-export { RoutingResourcePage, RoutingResourceRow } from "application-pages.slint";
+export { DnsReferences, RoutingResourcePage, RoutingResourceRow } from "application-pages.slint";
 export { RoutingChoices, RoutingConditionChoices, RoutingConditionDraft, RoutingRuleCopy, RoutingRuleDraft } from "routing-editor.slint";
 import { RegionRoutingCard, RegionRoutingModel, RoutingHeading, TrafficModeModel, TrafficModeSelector, TrafficModeNotice } from "routing-region.slint";
 export { RegionRoutingModel, TrafficModeModel } from "routing-region.slint";
@@ -128,8 +128,8 @@ component MobileSettingsCatalogue inherits Flickable {
     in property <SettingsPane> current;
     in property <bool> split;
     private property <length> row-gap: root.split ? 0px : 2px;
-    // In split view the row owns the gutters. Only its contents are inset.
-    private property <length> row-inset: root.split ? 10px : 0px;
+    // Let pressed rows extend into the gutter without shifting titles or arrows.
+    private property <length> row-inset: root.split ? 10px : SharedDesign.sp-2;
     in property <float> text-scale;
     in property <int> scroll-reset;
     in property <length> start-clearance;
@@ -3781,6 +3781,9 @@ export component Dashboard inherits Window {
                             row-switches: self.rule-list || root.routing-dns-resources ||
                                 (self.routing-list && root.routing-section == RoutingSection.networks);
                             dns-resources: root.routing-dns-resources;
+                            dns-references: !self.dns-resources ? [] :
+                                root.routing-dns-workspace == DnsWorkspace.servers ?
+                                    root.routing-pages.dns-server-references : root.routing-pages.dns-group-references;
                             inspect-label: root.page == ApplicationPage.connections && root.connection-activity-enabled ?
                                 (root.connection-details-open ?
                                     (root.activity-paging.can-copy-subject ? ActivityOperationsLocales.copies[root.locale-index].copy-value : "") :

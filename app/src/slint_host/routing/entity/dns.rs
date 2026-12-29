@@ -533,7 +533,11 @@ fn apply_group(
     Ok(())
 }
 
-fn format_reference(labels: &Value, kind: &str, name: &str) -> String {
+pub(in crate::slint_host::routing) fn format_reference(
+    labels: &Value,
+    kind: &str,
+    name: &str,
+) -> String {
     if labels.is_null() {
         name.to_owned()
     } else {

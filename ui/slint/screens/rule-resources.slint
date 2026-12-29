@@ -1,5 +1,5 @@
-import { ListView, ScrollView } from "std-widgets.slint";
-import { Action, ChromeBox, PageStatus, RoutingResourcePage, RoutingResourceRow } from "application-pages.slint";
+import { ListView } from "std-widgets.slint";
+import { Action, ChromeBox, PageStatus, ResourceReferences, RoutingResourcePage, RoutingResourceRow } from "application-pages.slint";
 import { MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Popovers } from "../design-system/popovers.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
@@ -76,136 +76,6 @@ export component ResourceQuickAction inherits Rectangle {
             font-weight: 560;
             wrap: word-wrap;
             accessible-role: none;
-        }
-    }
-}
-
-component ResourceReferences inherits Rectangle {
-    in property <RoutingResourceRow> entry;
-    in property <Palette> ink;
-    in property <bool> mobile;
-    in property <bool> rtl;
-    in property <float> text-scale;
-    width: root.mobile ? max(44px, badge.width) : badge.width;
-    height: max(root.mobile ? 44px : 22px, badge.height);
-
-    trigger := Action {
-        y: 0px;
-        width: root.width;
-        height: root.height;
-        border-width: self.has-keyboard-focus ? 1px : 0px;
-        background: transparent;
-        ink: root.ink;
-        accessible-label: root.entry.title + " · " + root.entry.reference-preview;
-        accessible-expanded: details.is-open;
-        activated => { details.show(); }
-
-        if !root.mobile && !details.is-open: Tooltip {
-            Text {
-                text: root.entry.reference-preview;
-                max-width: 320px;
-                wrap: word-wrap;
-            }
-        }
-
-        badge := Rectangle {
-            y: (trigger.height - self.height) / 2;
-            width: root.entry.reference-count > 0 ? links.preferred-width : 22px;
-            height: max(16px, links.preferred-height + 2px);
-            border-radius: self.height / 2;
-            background: root.mobile ? transparent : root.entry.reference-count > 0 ? root.ink.flow-weak : root.ink.surface-3;
-            if root.entry.builtin && root.entry.reference-count == 0: Path {
-                width: root.mobile ? 16px : 10px;
-                height: self.width;
-                viewbox-width: 16;
-                viewbox-height: 16;
-                stroke: root.mobile ? root.ink.flow-hi : root.ink.fg-dim;
-                stroke-width: root.mobile ? 1.2px : 1px;
-                commands: root.mobile ? "M8 2a6 6 0 1 1 0 12a6 6 0 1 1 0 -12 M2 8h12 M8 2c3 3 3 9 0 12" :
-                    "M8 2a6 6 0 1 1 0 12a6 6 0 1 1 0 -12 M2 8h12 M8 2c-3 3-3 9 0 12c3-3 3-9 0-12";
-                accessible-role: none;
-            }
-            links := FlexboxLayout {
-                flex-direction: root.rtl ? row-reverse : row;
-                flex-wrap: no-wrap;
-                cross-axis-alignment: center;
-                padding-left: root.mobile ? 4px : 6px;
-                padding-right: self.padding-left;
-                spacing: root.mobile ? 4px : 3px;
-                if root.entry.reference-count > 0: Image {
-                    width: root.mobile ? 16px : 10px;
-                    height: self.width;
-                    source: @image-url("resource-glyphs/reference.svg");
-                    colorize: root.ink.flow-hi;
-                    accessible-role: none;
-                }
-                if root.entry.reference-count > 0: Text {
-                    text: "\{root.entry.reference-count}";
-                    color: root.ink.flow-hi;
-                    font-size: (root.mobile ? 12px : 10px) * root.text-scale;
-                    font-weight: 620;
-                    accessible-role: none;
-                }
-            }
-        }
-    }
-    details := PopupWindow {
-        close-policy: close-on-click-outside;
-        property <length> desired-width: 250px * root.text-scale;
-        property <ChromeBox> anchor: {
-            x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
-        };
-        property <length> detail-width: Popovers.place(self.anchor, self.desired-width, 0px, root.rtl).w;
-        property <ChromeBox> placement: Popovers.place(self.anchor, self.desired-width,
-            min(176px * root.text-scale, note.preferred-height + 20px), root.rtl);
-        x: placement.x;
-        y: placement.y;
-        width: placement.w;
-        height: placement.h;
-        SurfaceCard {
-            ink: root.ink;
-            home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
-            list := ScrollView {
-                x: 10px;
-                y: 10px;
-                width: max(0px, parent.width - 20px);
-                height: max(0px, parent.height - 20px);
-                horizontal-scrollbar-policy: always-off;
-                content-height: note.preferred-height;
-                note := ResourceText {
-                    width: max(0px, details.detail-width - 20px);
-                    height: self.preferred-height;
-                    text: root.entry.references;
-                    color: root.ink.fg;
-                    font-size: 12px * root.text-scale;
-                    rtl: root.rtl;
-                    overflow: clip;
-                    wrap: char-wrap;
-                }
-            }
-        }
-        FocusScope {
-            width: 0px;
-            height: 0px;
-            init => { self.focus(); }
-            key-pressed(event) => {
-                if event.text == Key.Escape {
-                    details.close();
-                    trigger.focus();
-                    return accept;
-                }
-                let end = min(0px, list.visible-height - list.content-height);
-                if end == 0px { return reject; }
-                let step = 32px * root.text-scale;
-                if event.text == Key.DownArrow { list.content-y = max(end, list.content-y - step); }
-                else if event.text == Key.UpArrow { list.content-y = min(0px, list.content-y + step); }
-                else if event.text == Key.PageDown { list.content-y = max(end, list.content-y - list.visible-height); }
-                else if event.text == Key.PageUp { list.content-y = min(0px, list.content-y + list.visible-height); }
-                else if event.text == Key.Home { list.content-y = 0px; }
-                else if event.text == Key.End { list.content-y = end; }
-                else { return reject; }
-                return accept;
-            }
         }
     }
 }
@@ -433,7 +303,11 @@ export component RuleResourceList inherits Rectangle {
                                     }
                                 }
                                 if entry.builtin || entry.reference-count > 0: ResourceReferences {
-                                    entry: entry;
+                                    title: entry.title;
+                                    builtin: entry.builtin;
+                                    count: entry.reference-count;
+                                    preview: entry.reference-preview;
+                                    contents: entry.references;
                                     ink: root.ink;
                                     text-scale: root.text-scale;
                                     mobile: root.mobile;

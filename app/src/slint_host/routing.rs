@@ -17,7 +17,7 @@ use polaris_config_engine::user_config::{
 };
 use polaris_helper_proto::Platform;
 use polaris_slint_desktop_surface::{
-    Dashboard, PageData, PageRow, PageStatus, RoutingPages, RoutingResourcePage,
+    Dashboard, DnsReferences, PageData, PageRow, PageStatus, RoutingPages, RoutingResourcePage,
     RoutingResourceRow, RoutingSection, RoutingText,
 };
 use serde::Deserialize;
@@ -848,7 +848,7 @@ fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) ->
     let dns_settings = &super::locale_catalog(lang)["settings"]["dns"];
     let dns_references = entity::dns_reference_index(config);
     let dns_entities = |key: &str, server: bool| {
-        entity_rows(saved, effective, key, lang, |row| {
+        let rows = entity_rows(saved, effective, key, lang, |row| {
             let id = row["id"].as_str()?;
             let name = if server {
                 entity::dns_server_name(config, id, lang)
@@ -902,20 +902,13 @@ fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) ->
                     ));
                 }
             }
-            let count = dns_references
-                .get(&(server, id))
-                .map_or(0, |refs| refs.len());
-            detail.push(
-                entity::text(&labels["dnsWorkspace"]["referenceCount"])
-                    .replace("{{count}}", &count.to_string()),
-            );
             let enabled = row["enabled"].as_bool() != Some(false);
             Some(PageRow {
                 id: id.into(),
                 title: name.into(),
                 tag: tag.into(),
                 detail: detail.join(" · ").into(),
-                value: copy.state(enabled),
+                value: SharedString::default(),
                 action: if server && entity::protected_dns_server(id) {
                     SharedString::default()
                 } else {
@@ -923,8 +916,36 @@ fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) ->
                 },
                 checked: enabled,
             })
-        })
+        });
+        // Project links in the same row order and from the same effective config as the switches.
+        let references = rows
+            .iter()
+            .flatten()
+            .map(|row| {
+                let refs = dns_references.get(&(server, row.id.as_str()));
+                let count = refs.map_or(0, |items| items.len());
+                let summary = if count == 0 {
+                    super::words(lang, "resources", "unreferenced").to_owned()
+                } else {
+                    entity::text(&labels["dnsWorkspace"]["referenceCount"])
+                        .replace("{{count}}", &count.to_string())
+                };
+                let mut details = summary.clone();
+                for (kind, name) in refs.into_iter().flatten() {
+                    details.push('\n');
+                    details.push_str(&entity::dns_reference_label(dns_settings, kind, name));
+                }
+                DnsReferences {
+                    count: count as i32,
+                    summary: summary.into(),
+                    details: details.into(),
+                }
+            })
+            .collect::<Vec<_>>();
+        (rows, ModelRc::new(VecModel::from(references)))
     };
+    let (servers, dns_server_references) = dns_entities("dnsServers", true);
+    let (groups, dns_group_references) = dns_entities("dnsServerGroups", false);
     let mut needs_resources = false;
     RoutingPages {
         traffic: page(
@@ -937,12 +958,14 @@ fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) ->
             dns.and_then(|sources| rules(config, &sources, true, copy, lang, &mut needs_resources)),
             &copy.no_rules,
         ),
+        dns_server_references,
+        dns_group_references,
         dns_servers: page(
-            dns_entities("dnsServers", true),
+            servers,
             &super::words(lang, "mobileRules", "dnsServersEmpty").into(),
         ),
         dns_groups: page(
-            dns_entities("dnsServerGroups", false),
+            groups,
             &entity::text(&labels["dnsWorkspace"]["groupsEmpty"]).into(),
         ),
         networks: page(networks, &copy.no_networks),
@@ -1617,10 +1640,15 @@ mod tests {
         assert!(group
             .detail
             .contains("After All Members Fail · Resolver East"));
-        assert!(group.detail.contains("1 references"));
+        let group_refs = pages.dns_group_references.row_data(0).unwrap();
+        assert_eq!(group_refs.count, 1);
+        assert!(group_refs.details.contains("dns-hosts"));
         let east = pages.dns_servers.rows.row_data(1).unwrap();
         // A member that also acts as the fallback refers to the resolver only once.
-        assert!(east.detail.contains("2 references"));
+        let east_refs = pages.dns_server_references.row_data(1).unwrap();
+        assert_eq!(east_refs.count, 2);
+        assert_eq!(east_refs.details.matches("Office Resolvers").count(), 1);
+        assert!(!east.detail.contains("references"));
         assert_eq!(east.tag, "DoH · H2");
         assert_eq!(pages.dns_servers.rows.row_data(0).unwrap().tag, "Hosts");
         assert!(east.detail.contains("dns.example.org:8443/resolve"));

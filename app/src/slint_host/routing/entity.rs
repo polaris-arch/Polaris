@@ -43,8 +43,8 @@ mod dns_defaults;
 pub(super) mod resource;
 pub(super) mod wifi;
 pub(super) use dns::{
-    protected_server as protected_dns_server, reference_index as dns_reference_index,
-    server_name as dns_server_name,
+    format_reference as dns_reference_label, protected_server as protected_dns_server,
+    reference_index as dns_reference_index, server_name as dns_server_name,
 };
 pub(super) use dns_defaults::{
     publish as publish_dns_defaults, server_description as dns_server_description,

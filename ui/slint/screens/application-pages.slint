@@ -1,6 +1,6 @@
 import { CheckBox, ComboBox, Switch } from "../design-system/controls.slint";
 import { ScrollView } from "std-widgets.slint";
-import { SurfaceCard } from "../design-system/surface-card.slint";
+import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 import { MobileChrome, MobileDestination, ChromeBox, MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Popovers } from "../design-system/popovers.slint";
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
@@ -296,6 +296,12 @@ export struct NodeScope {
 export struct LogTextHighlight {
     active: bool,
     text: styled-text,
+}
+
+export struct DnsReferences {
+    count: int,
+    summary: string,
+    details: string,
 }
 
 export struct PageRow {
@@ -787,6 +793,142 @@ export component SavedChoice inherits ComboBox {
     }
 }
 
+export component ResourceReferences inherits Rectangle {
+    in property <string> title;
+    in property <bool> builtin;
+    in property <int> count;
+    in property <string> preview;
+    in property <string> contents;
+    in property <Palette> ink;
+    in property <bool> mobile;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    width: root.mobile ? max(44px, badge.width) : badge.width;
+    height: max(root.mobile ? 44px : 22px, badge.height);
+
+    trigger := Action {
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        border-width: self.has-keyboard-focus ? 1px : 0px;
+        background: transparent;
+        ink: root.ink;
+        accessible-label: root.title + " · " + root.preview;
+        accessible-expanded: details.is-open;
+        activated => { details.show(); }
+
+        if !root.mobile && !details.is-open: Tooltip {
+            Text {
+                text: root.preview;
+                max-width: 320px;
+                wrap: word-wrap;
+            }
+        }
+
+        badge := Rectangle {
+            y: (trigger.height - self.height) / 2;
+            width: root.count > 0 ? links.preferred-width : 22px;
+            height: max(16px, links.preferred-height + 2px);
+            border-radius: self.height / 2;
+            background: root.mobile ? transparent : root.count > 0 ? root.ink.flow-weak : root.ink.surface-3;
+            if root.builtin && root.count == 0: Path {
+                width: root.mobile ? 16px : 10px;
+                height: self.width;
+                viewbox-width: 16;
+                viewbox-height: 16;
+                stroke: root.mobile ? root.ink.flow-hi : root.ink.fg-dim;
+                stroke-width: root.mobile ? 1.2px : 1px;
+                commands: root.mobile ? "M8 2a6 6 0 1 1 0 12a6 6 0 1 1 0 -12 M2 8h12 M8 2c3 3 3 9 0 12" :
+                    "M8 2a6 6 0 1 1 0 12a6 6 0 1 1 0 -12 M2 8h12 M8 2c-3 3-3 9 0 12c3-3 3-9 0-12";
+                accessible-role: none;
+            }
+            links := FlexboxLayout {
+                flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                cross-axis-alignment: center;
+                padding-left: root.mobile ? 4px : 6px;
+                padding-right: self.padding-left;
+                spacing: root.mobile ? 4px : 3px;
+                if root.count > 0: Image {
+                    width: root.mobile ? 16px : 10px;
+                    height: self.width;
+                    source: @image-url("resource-glyphs/reference.svg");
+                    colorize: root.ink.flow-hi;
+                    accessible-role: none;
+                }
+                if root.count > 0: Text {
+                    text: "\{root.count}";
+                    color: root.ink.flow-hi;
+                    font-size: (root.mobile ? 12px : 10px) * root.text-scale;
+                    font-weight: 620;
+                    accessible-role: none;
+                }
+            }
+        }
+    }
+    details := PopupWindow {
+        close-policy: close-on-click-outside;
+        property <length> desired-width: 250px * root.text-scale;
+        property <ChromeBox> anchor: {
+            x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
+        };
+        property <length> detail-width: Popovers.place(self.anchor, self.desired-width, 0px, root.rtl).w;
+        property <ChromeBox> placement: Popovers.place(self.anchor, self.desired-width,
+            min(176px * root.text-scale, note.preferred-height + 20px), root.rtl);
+        x: placement.x;
+        y: placement.y;
+        width: placement.w;
+        height: placement.h;
+        SurfaceCard {
+            ink: root.ink;
+            home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
+            list := ScrollView {
+                x: 10px;
+                y: 10px;
+                width: max(0px, parent.width - 20px);
+                height: max(0px, parent.height - 20px);
+                horizontal-scrollbar-policy: always-off;
+                content-height: note.preferred-height;
+                note := Text {
+                    width: max(0px, details.detail-width - 20px);
+                    height: self.preferred-height;
+                    text: root.contents;
+                    color: root.ink.fg;
+                    font-size: 12px * root.text-scale;
+                    horizontal-alignment: root.rtl ? right : left;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    overflow: clip;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        FocusScope {
+            width: 0px;
+            height: 0px;
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    details.close();
+                    trigger.focus();
+                    return accept;
+                }
+                let end = min(0px, list.visible-height - list.content-height);
+                if end == 0px { return reject; }
+                let step = 32px * root.text-scale;
+                if event.text == Key.DownArrow { list.content-y = max(end, list.content-y - step); }
+                else if event.text == Key.UpArrow { list.content-y = min(0px, list.content-y + step); }
+                else if event.text == Key.PageDown { list.content-y = max(end, list.content-y - list.visible-height); }
+                else if event.text == Key.PageUp { list.content-y = min(0px, list.content-y + list.visible-height); }
+                else if event.text == Key.Home { list.content-y = 0px; }
+                else if event.text == Key.End { list.content-y = end; }
+                else { return reject; }
+                return accept;
+            }
+        }
+    }
+}
+
 component PageRowSwitch inherits VerticalLayout {
     in property <Palette> ink;
     in property <bool> rtl;
@@ -922,8 +1064,9 @@ export component ActivityEmptyContent inherits VerticalLayout {
 component PageRowEditAction inherits Action {
     in property <bool> icon-only;
     custom-caption: root.icon-only;
-    min-width: root.icon-only ? 32px : root.elide ? 44px : root.label-preferred-width;
-    preferred-width: root.icon-only ? 32px : root.label-preferred-width;
+    private property <length> icon-width: Popovers.mobile ? 44px : 32px;
+    min-width: root.icon-only ? root.icon-width : root.elide ? 44px : root.label-preferred-width;
+    preferred-width: root.icon-only ? root.icon-width : root.label-preferred-width;
     if root.icon-only: Image {
         width: 16px; height: self.width;
         source: @image-url("nodes/subscription-glyphs/edit.svg");
@@ -957,6 +1100,7 @@ export component PageRows inherits Rectangle {
     in property <string> edit-label;
     in property <bool> row-switches;
     in property <bool> dns-resources;
+    in property <[DnsReferences]> dns-references;
     private property <bool> dns-cards: root.mobile-list && root.dns-resources &&
         root.data.status == PageStatus.ready && root.data.rows.length > 0;
     in property <bool> routing-list;
@@ -1253,7 +1397,11 @@ export component PageRows inherits Rectangle {
                         && root.mesh-warnings[index].id == row.id && root.mesh-warnings[index].label != "";
                     property <bool> has-scene-status: index < root.scene-statuses.length
                         && root.scene-statuses[index].id == row.id;
-                    property <bool> stack-tag: row.tag != "" && root.width < 340px * root.text-scale;
+                    property <bool> has-references: root.dns-resources && index < root.dns-references.length;
+                    property <bool> icon-edit: (root.rule-list && !root.mobile-list) ||
+                        (root.dns-cards && root.width < 300px * root.text-scale);
+                    property <bool> stack-tag: row.tag != "" &&
+                        root.width < (self.has-references ? 440px : 340px) * root.text-scale;
                     property <bool> can-inspect: root.rule-inspection-label != "" && row.id != "";
                     property <RoutingDuplicateRequest> duplicate-source: {
                         section: root.rule-duplicate-source.section,
@@ -1396,7 +1544,7 @@ export component PageRows inherits Rectangle {
                             alignment: root.mobile-list && root.row-switches ? center : stretch;
                             PageRowEditAction {
                                 label: root.edit-label;
-                                icon-only: root.rule-list && !root.mobile-list;
+                                icon-only: row-container.icon-edit;
                                 enabled: root.actions-enabled;
                                 elide: root.narrow;
                                 text-scale: root.routing-list ? root.text-scale : 1;
@@ -1456,7 +1604,7 @@ export component PageRows inherits Rectangle {
                                 accessible-role: text;
                                 accessible-label: row.title;
                             }
-                            if !row-container.log-text.active && !row-container.can-inspect && (row.tag == "" || row-container.stack-tag): Text {
+                            if !row-container.log-text.active && !row-container.can-inspect && !row-container.has-references && (row.tag == "" || row-container.stack-tag): Text {
                                 text: row.title;
                                 color: root.ink.fg;
                                 font-size: (root.routing-list ? 14px : 13px) * root.text-scale;
@@ -1466,7 +1614,7 @@ export component PageRows inherits Rectangle {
                                 accessible-role: text;
                                 accessible-label: self.text;
                             }
-                            if row-container.can-inspect || (row.tag != "" && !row-container.stack-tag): FlexboxLayout {
+                            if row-container.can-inspect || row-container.has-references || (row.tag != "" && !row-container.stack-tag): FlexboxLayout {
                                 flex-direction: root.rtl ? row-reverse : FlexboxLayoutDirection.row;
                                 flex-wrap: no-wrap;
                                 cross-axis-alignment: center;
@@ -1477,7 +1625,7 @@ export component PageRows inherits Rectangle {
                                     font-size: 14px * root.text-scale;
                                     font-weight: 650;
                                     horizontal-alignment: root.rtl ? right : left;
-                                    wrap: row.tag != "" ? word-wrap : char-wrap;
+                                    wrap: row.tag != "" && !row-container.stack-tag ? word-wrap : char-wrap;
                                     min-width: 0px;
                                     accessible-role: text;
                                     accessible-label: self.text;
@@ -1488,6 +1636,22 @@ export component PageRows inherits Rectangle {
                                     ink: root.ink; text-scale: root.text-scale;
                                     accessible-role: text;
                                     accessible-label: row.tag;
+                                }
+                                if row-container.has-references && root.dns-references[index].count > 0: ResourceReferences {
+                                    title: row.title;
+                                    count: root.dns-references[index].count;
+                                    preview: root.dns-references[index].summary;
+                                    contents: root.dns-references[index].details;
+                                    ink: root.ink;
+                                    text-scale: root.text-scale;
+                                    mobile: root.mobile-list;
+                                    rtl: root.rtl;
+                                }
+                                if row-container.has-references && root.dns-references[index].count == 0: Text {
+                                    text: "–";
+                                    color: root.ink.fg-faint;
+                                    accessible-role: text;
+                                    accessible-label: root.dns-references[index].summary;
                                 }
                                 if row-container.can-inspect: MobileInfo {
                                     property <string> inspection-key: root.rule-inspection-publication + row.id;
@@ -1522,7 +1686,8 @@ export component PageRows inherits Rectangle {
                                 color: root.ink.fg-dim;
                                 font-size: 12px * root.text-scale;
                                 horizontal-alignment: root.rtl ? right : left;
-                                wrap: char-wrap;
+                                min-width: 0px;
+                                wrap: root.dns-resources && root.width >= 340px * root.text-scale ? word-wrap : char-wrap;
                             }
                             if root.narrow && root.rule-list && row.value != "": HorizontalLayout {
                                 alignment: root.rtl ? end : start;
@@ -1638,7 +1803,7 @@ export component PageRows inherits Rectangle {
                             alignment: root.mobile-list && root.row-switches ? center : stretch;
                             PageRowEditAction {
                                 label: root.edit-label;
-                                icon-only: root.rule-list && !root.mobile-list;
+                                icon-only: row-container.icon-edit;
                                 enabled: root.actions-enabled;
                                 elide: root.narrow;
                                 text-scale: root.routing-list ? root.text-scale : 1;
@@ -2167,6 +2332,8 @@ export struct RoutingPages {
     dns: PageData,
     dns-servers: PageData,
     dns-groups: PageData,
+    dns-server-references: [DnsReferences],
+    dns-group-references: [DnsReferences],
     networks: PageData,
     resource-count: int,
     rules-need-resources: bool,
