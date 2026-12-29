@@ -9,7 +9,8 @@ use polaris_config_engine::user_config::{
 use polaris_helper_proto::Platform;
 use polaris_slint_desktop_surface::{
     pages::{RoutingEntityEdit, RoutingEntityIdentity},
-    Dashboard, RoutingEntityDraft, RoutingEntityField, RoutingEntityKind, RoutingFieldKind,
+    Dashboard, RoutingApplicationForm, RoutingEntityDraft, RoutingEntityField, RoutingEntityKind,
+    RoutingFieldKind,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -158,6 +159,11 @@ pub(crate) fn begin_entity_edit(
             .map(|index| (index as i32, label.into()))
     })
     .unzip();
+    let application_form = if kind == RoutingEntityKind::Application && id.is_empty() {
+        new_application_form(&details.fields, lang)
+    } else {
+        RoutingApplicationForm::default()
+    };
     let visit = ui.get_routing_entity_visit().wrapping_add(1);
     ui.set_routing_entity_visit(visit);
     RoutingEntityEdit::open_editor(
@@ -184,11 +190,13 @@ pub(crate) fn begin_entity_edit(
             fields: ModelRc::new(VecModel::from(details.fields)),
             application_condition_fields: ModelRc::new(VecModel::from(condition_fields)),
             application_condition_tabs: ModelRc::new(VecModel::from(condition_tabs)),
+            application_form,
             confirm_label: match (kind, id) {
                 (RoutingEntityKind::Resource, "") => words(lang, "resources", "download"),
                 (RoutingEntityKind::Resource, id) if id.starts_with("builtin:") => {
                     words(lang, "resources", "resetBuiltin")
                 }
+                (RoutingEntityKind::Application, "") => words(lang, "appAdd", "submit"),
                 _ => text(&common["save"]),
             }
             .into(),
@@ -596,7 +604,12 @@ fn app_draft(config: &Value, saved: &Value, id: &str, lang: Lang) -> Result<Draf
             }
         }
         custom_visibility = Some(0);
-        fields.push(choice("preset", text(&labels["name"]), choices, 0));
+        fields.push(choice(
+            "preset",
+            text(&catalog["mobileRules"]["seg"]["apps"]),
+            choices,
+            0,
+        ));
     }
     if custom.is_some() || id.is_empty() {
         let initial = custom.cloned().unwrap_or_default();
@@ -692,7 +705,7 @@ fn app_draft(config: &Value, saved: &Value, id: &str, lang: Lang) -> Result<Draf
         app.is_none_or(|app| app["enabled"].as_bool() != Some(false)),
     ));
     let title = if id.is_empty() {
-        words(lang, "appPolicy", "addApp").into()
+        text(&labels["title"]).into()
     } else if let Some(custom) = custom {
         text(&custom["name"]).into()
     } else {
@@ -704,6 +717,40 @@ fn app_draft(config: &Value, saved: &Value, id: &str, lang: Lang) -> Result<Draf
         delete_notice: String::new(),
         delete_allowed: custom.is_some() || app.is_some(),
     })
+}
+
+fn new_application_form(fields: &[RoutingEntityField], lang: Lang) -> RoutingApplicationForm {
+    let index = |id: &str| fields.iter().position(|field| field.id == id);
+    let (Some(name), Some(category), Some(icon_method)) =
+        (index("name"), index("category"), index("iconMethod"))
+    else {
+        return RoutingApplicationForm::default();
+    };
+    let catalog = locale_catalog(lang);
+    let labels = &catalog["appAdd"];
+    let matching = &catalog["mobileRules"];
+    let ios = cfg!(target_os = "ios");
+    RoutingApplicationForm {
+        available: true,
+        name: name as i32,
+        category: category as i32,
+        icon_method: icon_method as i32,
+        icon_label: text(&labels["icon"]).into(),
+        initial_hint: text(&labels["letterHint"]).into(),
+        name_placeholder: text(&labels["namePh"]).into(),
+        process_placeholder: text(&catalog["rules"]["typeHints"]["processName"]).into(),
+        advanced_label: text(&catalog["common"]["advanced"]).into(),
+        existing_title: text(&catalog["appPolicy"]["addApp"]).into(),
+        mobile_help_label: text(&matching["matchDetailsLabel"]).into(),
+        mobile_summary: if ios {
+            text(&matching["matchTrafficOnlyShort"])
+        } else {
+            text(&catalog["mobileHelp"]["customAppMatch"])
+        }
+        .into(),
+        mobile_detail: text(&matching[if ios { "customAppMatchIos" } else { "customAppMatch" }])
+            .into(),
+    }
 }
 
 fn apply_application(
