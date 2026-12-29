@@ -5330,8 +5330,9 @@ export component Dashboard inherits Window {
                     native-form-header: root.node-sheet-native-form-header && root.node-sheet-native-form;
                     native-save-scroll: root.node-sheet-save-scroll;
                     source <=> root.node-import-draft;
-                    init => { root.node-sheet-content-height = self.content-height; }
-                    changed content-height => { root.node-sheet-content-height = self.content-height; }
+                    property <length> sheet-height: root.node-sheet-native-form ? self.native-form-height : self.content-height;
+                    init => { root.node-sheet-content-height = self.sheet-height; }
+                    changed sheet-height => { root.node-sheet-content-height = self.sheet-height; }
                     requested(action, id, value) => { root.request-node-editor-action(action, id, value); }
                     escaped => { root.escape-node-dialog(); }
                 }

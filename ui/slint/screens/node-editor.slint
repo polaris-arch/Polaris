@@ -140,9 +140,13 @@ export component NodeEditor inherits FocusScope {
     private property <bool> hosted-form: root.native-sheet && root.native-form-header;
     private property <bool> hosted-heading: (root.native-sheet && root.native-header && root.mobile-menu) || root.hosted-form;
     changed native-save-scroll => { body.content-y = 0px; }
-    // The native sheet reserves the same header budget before and after handoff.
     out property <length> content-height: header.height + content.preferred-height +
         (footer.visible ? footer.height : 0px) + 2 * root.frame-inset;
+    // Duo's form sheet owns the top inset and navigation bar, including Save.
+    // Reserve these before handoff too, without counting the Slint footer.
+    private property <length> form-gap: root.mobile-node-form ? SharedDesign.sp-3 : 0px;
+    out property <length> native-form-height: SharedDesign.sp-4 + 58px + root.form-gap +
+        content.preferred-height + 2 * root.frame-inset;
     private property <length> frame-inset: root.mobile-menu ? 0px : 1px;
     private property <int> last: root.model.controls.length - 1;
     private property <int> submit-index: root.last < 0 ? -1 :
@@ -199,7 +203,7 @@ export component NodeEditor inherits FocusScope {
     }
     body := Flickable {
         x: root.frame-inset; width: root.width - 2 * root.frame-inset;
-        y: header.y + (header.visible ? header.height : 0px);
+        y: header.y + (header.visible ? header.height : root.hosted-form ? root.form-gap : 0px);
         height: max(0px, root.height - self.y - (footer.visible ? footer.height : 0px) - root.frame-inset);
         content-width: self.width;
         content-height: max(self.height, root.mobile-paste ?
