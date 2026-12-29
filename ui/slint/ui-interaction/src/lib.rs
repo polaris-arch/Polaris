@@ -4416,6 +4416,10 @@ mod checks {
         press(Key::Escape);
         assert_eq!(chosen.take(), None);
         assert_eq!(count("Add node"), 1);
+        // A tap should not move keyboard focus to Sort when the options close.
+        press(Key::Return);
+        assert_eq!(count("Latency"), 0);
+        assert_eq!(count("Add node"), 1);
         // Re-selecting the active option dismisses the dock without a second request.
         for label in ["Sort By", "Protocol"] {
             labeled(&app, label).mock_single_click(PointerEventButton::Left);

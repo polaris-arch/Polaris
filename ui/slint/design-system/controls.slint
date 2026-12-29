@@ -602,7 +602,8 @@ export component ComboBox inherits Rectangle {
     TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => { root.open(true); }
+        // Tapping a shortcut tile must not leave a keyboard ring on the grid after dismissal.
+        clicked => { root.open(!Popovers.mobile || !root.custom-caption); }
         if !root.custom-caption && value.preferred-width > value.width: Rectangle { Tooltip { Text { text: value.text; } } }
     }
     keys := FocusScope {
