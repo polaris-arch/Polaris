@@ -2292,7 +2292,11 @@ export component Dashboard inherits Window {
     if root.has-main-rail && !root.privacy-covered && !root.mobile-home: SideRail {
         x: root.rail-on-right ? root.page-right - self.width - root.rail-margin : root.page-left + root.rail-margin;
         y: root.page-top + (root.desktop-rail ? (root.mac-sidebar ? 4px : root.rail-margin) : 62px);
-        mac-sidebar: root.mac-sidebar;
+        // The custom buttons stay on the right in RTL. Keep the brand below them
+        // when it shares that edge; on the left it can follow the drag strip.
+        brand-top-padding: root.mac-sidebar ? 33px :
+            root.desktop-window-frame-enabled && root.rail-on-right ?
+                SharedDesign.desktop-frame-height - root.rail-margin : 21px;
         rail-on-right: root.rail-on-right;
         tight-labels: root.language == 3;
         width: root.rail-width;

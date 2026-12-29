@@ -154,7 +154,7 @@ export struct RailLink {
 }
 
 export component SideRail inherits DesktopNavigationCard {
-    in property <bool> mac-sidebar;
+    in property <length> brand-top-padding;
     in property <bool> rail-on-right: root.rtl;
     in property <bool> tight-labels;
     in property <float> expansion: root.collapsed ? 0 : 1;
@@ -200,7 +200,7 @@ export component SideRail inherits DesktopNavigationCard {
             height: parent.content-height;
             padding-left: 11px;
             padding-right: 11px;
-            padding-top: !root.full-navigation ? SharedDesign.sp-2 : root.mac-sidebar ? 41px : 21px;
+            padding-top: root.full-navigation ? root.brand-top-padding : SharedDesign.sp-2;
             padding-bottom: SharedDesign.sp-3 + 2px;
             spacing: 1px;
             if root.full-navigation: RailButton {
