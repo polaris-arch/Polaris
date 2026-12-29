@@ -2095,15 +2095,15 @@ a14SelfCheck();
   const pause = compact(kotlinFnBody(main, 'onPause'));
   const frame = compact(kotlinFnBody(main, 'onRenderedFrame'));
   const installer = resume.indexOf('installer?.onResume()');
-  const ticket = resume.indexOf('currentPrivacyTicket=privacyResume.begin().legacySequence.toLong()');
+  const ticket = resume.indexOf('privacyResume.begin()');
   const bars = resume.indexOf('applyBarAppearance()');
   const paused = pause.indexOf('resumed=false');
   const invalidated = pause.indexOf('privacyResume.invalidate()');
-  const retiredTicket = pause.indexOf('currentPrivacyTicket=privacyResume.legacySequence.toLong()');
   const installerPaused = pause.indexOf('installer?.onPause()');
   if (installer < 0 || ticket <= installer || bars <= ticket ||
-      paused < 0 || invalidated <= paused || retiredTicket <= invalidated || installerPaused <= retiredTicket ||
-      !frame.startsWith('{runOnUiThread{if(!isCurrentAndResumed()||ticket!=currentPrivacyTicket)return@runOnUiThread') ||
+      paused < 0 || invalidated <= paused || installerPaused <= invalidated ||
+      !frame.startsWith('{runOnUiThread{if(!isCurrentAndResumed())return@runOnUiThread' +
+        'if(!privacyResume.acceptFrame(ticket,viewportRevision,viewport?.revision()))return@runOnUiThread') ||
       !frame.includes('resolvedDark=darkapplyBarAppearance()') ||
       !compact(kotlinFnBody(main, 'applyBarAppearance')).includes(
         'AndroidUiEnvironment.applySystemBarAppearance(window,resolvedDark?:AndroidUiEnvironment.isResourceDark(resources.configuration.uiMode))') ||

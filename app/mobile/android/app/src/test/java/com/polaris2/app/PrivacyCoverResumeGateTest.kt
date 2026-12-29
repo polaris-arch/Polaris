@@ -13,7 +13,7 @@ class PrivacyCoverResumeGateTest {
         gate.finishAfterFrame(null) { completed.add(1) }
         gate.finishAfterFrame(1) { completed.add(2) }
         assertTrue(completed.isEmpty())
-        assertTrue(gate.acceptFrame(1, 1))
+        assertTrue(gate.acceptFrame(gate.ticket, 1, 1))
         gate.finishPendingDraws()
         gate.finishAfterFrame(1) { completed.add(3) }
         assertEquals(listOf(1, 2, 3), completed)
@@ -24,13 +24,13 @@ class PrivacyCoverResumeGateTest {
     @Test fun aPortraitReceiptCannotFinishALandscapeRedraw() {
         val gate = PrivacyCoverResumeGate()
         gate.begin()
-        assertTrue(gate.acceptFrame(1, 1))
+        assertTrue(gate.acceptFrame(gate.ticket, 1, 1))
         var finished = false
         gate.finishAfterFrame(2) { finished = true }
-        assertFalse(gate.acceptFrame(1, null))
-        assertFalse(gate.acceptFrame(1, 2))
+        assertFalse(gate.acceptFrame(gate.ticket, 1, null))
+        assertFalse(gate.acceptFrame(gate.ticket, 1, 2))
         assertFalse(finished)
-        assertTrue(gate.acceptFrame(2, 2))
+        assertTrue(gate.acceptFrame(gate.ticket, 2, 2))
         gate.finishPendingDraws()
         assertTrue(finished)
     }
@@ -54,45 +54,29 @@ class PrivacyCoverResumeGateTest {
         assertEquals(4, finished)
     }
 
-    @Test fun currentResumeTicketKeepsTheLegacySequence() {
+    @Test fun sameViewportCannotAcceptAnEarlierResumeOrPausedFrame() {
         val gate = PrivacyCoverResumeGate()
-        assertEquals(0, gate.legacySequence)
-        gate.invalidate() // onStop before the first covered resume
-        val ticket = gate.begin()
-        assertEquals(2, ticket.legacySequence)
-        assertEquals(ticket.legacySequence, gate.legacySequence)
-        assertTrue(gate.admits(ticket))
-    }
-
-    @Test fun stopInvalidatesBothTheOldTicketAndItsWireSequence() {
-        val gate = PrivacyCoverResumeGate()
-        val previous = gate.begin()
+        gate.begin()
+        val previous = gate.ticket
         gate.invalidate()
-        assertFalse(gate.admits(previous))
-        assertEquals(previous.legacySequence + 1, gate.legacySequence)
-        val next = gate.begin()
-        assertFalse(gate.admits(previous))
-        assertTrue(gate.admits(next))
+        assertFalse(gate.acceptFrame(previous, 1, 1))
+        assertFalse(gate.acceptFrame(gate.ticket, 1, 1))
+        gate.begin()
+        var completed = false
+        assertFalse(gate.acceptFrame(previous, 1, 1))
+        gate.finishAfterFrame(1) { completed = true }
+        assertFalse(completed)
+        assertTrue(gate.acceptFrame(gate.ticket, 1, 1))
+        gate.finishPendingDraws()
+        assertTrue(completed)
     }
 
-    @Test fun repeatedResumeSupersedesThePriorTicket() {
+    @Test fun repeatedResumeSupersedesThePriorFrame() {
         val gate = PrivacyCoverResumeGate()
-        val previous = gate.begin()
-        val next = gate.begin()
-        assertEquals(previous.legacySequence + 1, next.legacySequence)
-        assertFalse(gate.admits(previous))
-        assertTrue(gate.admits(next))
-    }
-
-    @Test fun equalWireSequencesCannotMoveTypedTicketsBetweenWindows() {
-        val first = PrivacyCoverResumeGate()
-        val second = PrivacyCoverResumeGate()
-        val a = first.begin()
-        val b = second.begin()
-        assertEquals(a.legacySequence, b.legacySequence)
-        assertFalse(first.admits(b))
-        assertFalse(second.admits(a))
-        assertTrue(first.admits(a))
-        assertTrue(second.admits(b))
+        gate.begin()
+        val previous = gate.ticket
+        gate.begin()
+        assertFalse(gate.acceptFrame(previous, 1, 1))
+        assertTrue(gate.acceptFrame(gate.ticket, 1, 1))
     }
 }

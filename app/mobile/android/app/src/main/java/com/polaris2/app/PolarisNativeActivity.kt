@@ -100,7 +100,7 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
     private var renderedPrivacyLock: Boolean? = null
     private var authCancellation: CancellationSignal? = null
     private var authReply: ((String?) -> Unit)? = null
-    @Volatile private var currentPrivacyTicket = 0L
+    private val currentPrivacyTicket get() = privacyResume.ticket
     @Volatile private var unlockedFrame = Long.MIN_VALUE
     @Volatile private var resumed = false
     private val activityKey = UUID.randomUUID().toString()
@@ -238,7 +238,7 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         resumed = true
         installer?.onResume()
-        currentPrivacyTicket = privacyResume.begin().legacySequence.toLong()
+        privacyResume.begin()
         applyBarAppearance()
         requestLocalNetworkOnce()
         publishLocalNetworkNotice()
@@ -250,7 +250,6 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
     override fun onPause() {
         resumed = false
         privacyResume.invalidate()
-        currentPrivacyTicket = privacyResume.legacySequence.toLong()
         renderedPrivacyLock = null
         updateAccessibilityRequest()
         unlockedFrame = Long.MIN_VALUE
@@ -667,8 +666,8 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
         locked: Boolean,
     ) {
         runOnUiThread {
-            if (!isCurrentAndResumed() || ticket != currentPrivacyTicket) return@runOnUiThread
-            if (!privacyResume.acceptFrame(viewportRevision, viewport?.revision())) return@runOnUiThread
+            if (!isCurrentAndResumed()) return@runOnUiThread
+            if (!privacyResume.acceptFrame(ticket, viewportRevision, viewport?.revision())) return@runOnUiThread
             if (renderedPrivacyLock != locked) accessibility?.clear()
             renderedPrivacyLock = locked
             privacySecured = secured

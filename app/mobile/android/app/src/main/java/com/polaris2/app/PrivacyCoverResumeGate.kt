@@ -1,42 +1,35 @@
 package com.polaris2.app
 
-/**
- * One Activity/window's frame handshake, confined to that window's UI thread.
- * The typed ticket belongs to this owner; the serial is only the existing Web bridge wire token.
- */
+/** One Activity owns the resume ticket and redraw callbacks. Only the renderer reads the ticket off-thread. */
 internal class PrivacyCoverResumeGate {
-    internal class Ticket internal constructor(val legacySequence: Int)
-
-    private var sequence = 0
-    private var pending: Ticket? = null
+    @Volatile var ticket = 0L
+        private set
+    private var resumed = false
     private var renderedViewport: Int? = null
     private val pendingDraws = ArrayDeque<Runnable>()
 
-    val legacySequence: Int get() = sequence
-
-    fun begin(): Ticket {
+    fun begin() {
         finishPendingDraws()
         renderedViewport = null
-        return Ticket(++sequence).also { pending = it }
+        ticket++
+        resumed = true
     }
 
     fun invalidate() {
-        sequence++
-        pending = null
+        ticket++
+        resumed = false
         renderedViewport = null
         finishPendingDraws()
     }
 
-    fun admits(ticket: Ticket): Boolean = pending === ticket
-
-    fun acceptFrame(rendered: Int, currentViewport: Int?): Boolean {
-        if (rendered != currentViewport) return false
+    fun acceptFrame(ticket: Long, rendered: Int, currentViewport: Int?): Boolean {
+        if (!resumed || ticket != this.ticket || rendered != currentViewport) return false
         renderedViewport = rendered
         return true
     }
 
     fun finishAfterFrame(viewport: Int?, drawingFinished: Runnable) {
-        if (pending == null || (viewport != null && renderedViewport == viewport)) drawingFinished.run()
+        if (!resumed || (viewport != null && renderedViewport == viewport)) drawingFinished.run()
         else pendingDraws.addLast(drawingFinished)
     }
 
