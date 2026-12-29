@@ -15,10 +15,13 @@ use std::sync::{
 
 use polaris_application_ui::window_theme::SavedWindowTheme;
 use polaris_system_integration::tray_overlay::TrayMainTarget;
+#[cfg(not(target_os = "macos"))]
 use polaris_updater::popup::placement::PhysicalPopupMonitor;
 use serde_json::Value;
+use slint::winit_030::winit::event_loop::ActiveEventLoop;
+#[cfg(not(target_os = "macos"))]
+use slint::winit_030::winit::monitor::MonitorHandle;
 use slint::winit_030::winit::window::{Theme, Window, WindowAttributes};
-use slint::winit_030::winit::{event_loop::ActiveEventLoop, monitor::MonitorHandle};
 use slint::winit_030::WinitWindowAccessor;
 use slint::ComponentHandle;
 
@@ -116,14 +119,14 @@ impl DesktopAppearance {
     }
 }
 
-pub(crate) type PopupMonitorLookup =
-    Box<dyn Fn(&ActiveEventLoop) -> Option<PhysicalPopupMonitor> + Send + Sync>;
+pub(crate) type PopupPositionLookup =
+    Box<dyn Fn(&ActiveEventLoop, (u32, u32)) -> Option<(i32, i32)> + Send + Sync>;
 
 pub(crate) struct DesktopExtraPorts {
     pub(crate) version: String,
     pub(crate) app_cache_dir: PathBuf,
     appearance: Arc<dyn Fn() -> DesktopAppearance + Send + Sync>,
-    pub(crate) monitor: PopupMonitorLookup,
+    pub(crate) popup_position: PopupPositionLookup,
     pub(crate) open_releases: Arc<dyn Fn(String) -> Result<(), String> + Send + Sync>,
     pub(crate) navigate: Arc<dyn Fn(TrayMainTarget) + Send + Sync>,
     pub(crate) tray_action: Arc<dyn Fn(MenuAction) + Send + Sync>,
@@ -182,7 +185,12 @@ impl DesktopExtraPorts {
                 dark,
             }
         });
-        let monitor = Box::new(move |loop_: &ActiveEventLoop| {
+        #[cfg(target_os = "macos")]
+        let popup_position = Box::new(move |_: &ActiveEventLoop, (width, _)| {
+            macos_popup_position(&weak_window, width)
+        });
+        #[cfg(not(target_os = "macos"))]
+        let popup_position = Box::new(move |loop_: &ActiveEventLoop, size| {
             let main = weak_window
                 .lock()
                 .ok()
@@ -194,13 +202,13 @@ impl DesktopExtraPorts {
                 });
             main.or_else(|| loop_.primary_monitor())
                 .or_else(|| loop_.available_monitors().next())
-                .map(popup_monitor)
+                .and_then(|monitor| popup_monitor(monitor).physical_popup_position(size))
         });
         Self {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             app_cache_dir,
             appearance,
-            monitor,
+            popup_position,
             open_releases: Arc::new(open_releases),
             navigate: Arc::new(navigate),
             tray_action: Arc::new(tray_action),
@@ -208,6 +216,40 @@ impl DesktopExtraPorts {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn macos_popup_position(weak_window: &MainWindowSlot, width: u32) -> Option<(i32, i32)> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSScreen, NSView};
+    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    // AppKit lists the desktop coordinate origin first, regardless of focus.
+    let primary = NSScreen::screens(MainThreadMarker::new()?).firstObject()?;
+    let screen = weak_window
+        .lock()
+        .ok()
+        .and_then(|weak| weak.upgrade())
+        .and_then(|ui| {
+            ui.window()
+                .with_winit_window(|window| {
+                    let handle = window.window_handle().ok()?;
+                    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+                        return None;
+                    };
+                    // SAFETY: Winit keeps this NSView alive during the borrow on the main thread.
+                    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+                    view.window()?.screen()
+                })
+                .flatten()
+        });
+    let corner = screen.as_deref().unwrap_or(&primary).visibleFrame().max();
+    polaris_updater::popup::placement::macos_popup_position(
+        (corner.x, corner.y),
+        primary.frame().max().y,
+        width,
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
 fn popup_monitor(monitor: MonitorHandle) -> PhysicalPopupMonitor {
     let origin = monitor.position();
     let size = monitor.size();
@@ -313,7 +355,7 @@ impl DesktopExtras {
             app_cache_dir: ports.app_cache_dir,
             open_releases: ports.open_releases,
             appearance,
-            monitor: ports.monitor,
+            position: ports.popup_position,
             presenting: tokio::sync::Mutex::new(()),
         });
         let appearance = ports.appearance.clone();

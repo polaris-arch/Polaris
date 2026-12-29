@@ -70,7 +70,7 @@ pub(crate) struct PopupHost {
     /// Read the current application appearance on the UI thread.
     pub(super) appearance: Arc<dyn Fn() -> DesktopAppearance + Send + Sync>,
     /// Match the originating shell monitor when it is available.
-    pub(crate) monitor: super::PopupMonitorLookup,
+    pub(crate) position: super::PopupPositionLookup,
     pub(crate) presenting: tokio::sync::Mutex<()>,
 }
 
@@ -282,24 +282,17 @@ impl PopupHost {
                     .hide()
                     .map_err(|error| error.to_string())?;
             }
-            let (width, height) = frame.size();
+            let size = frame.size();
             CREATING.set(true);
             let created = (|| {
                 let panel = BoundPopupView::seed_frame(frame).map_err(|error| error.to_string())?;
                 panel.window().set_follow_system_theme(follow_system);
-                if let Some(monitor) = loop_.and_then(&self.monitor) {
+                if let Some((x, y)) = loop_.and_then(|loop_| (self.position)(loop_, size)) {
                     #[cfg(target_os = "macos")]
-                    let position = monitor
-                        .popup_anchor((width, height))
-                        .and_then(|anchor| anchor.checked_position())
-                        .map(|(x, y)| LogicalPosition::new(x as f32, y as f32));
+                    let position = LogicalPosition::new(x as f32, y as f32);
                     #[cfg(not(target_os = "macos"))]
-                    let position = monitor
-                        .physical_popup_position((width, height))
-                        .map(|(x, y)| PhysicalPosition::new(x, y));
-                    if let Some(position) = position {
-                        panel.window().window().set_position(position);
-                    }
+                    let position = PhysicalPosition::new(x, y);
+                    panel.window().window().set_position(position);
                 }
                 let host = self.clone();
                 panel.on_action(move |input| host.dispatch(input));
