@@ -179,7 +179,12 @@ impl State {
 fn admission_unavailable(status: &Status) -> bool {
     // An absent or unresponsive helper has no admission verdict yet.
     status.selected_core.as_ref().is_some_and(|core| {
-        core.state == SelectedCoreState::Unavailable && core.admission.is_some()
+        core.state == SelectedCoreState::Unavailable
+            && (core.admission.is_some()
+                || (status.installed
+                    && !status.needs_repair
+                    && !status.upgradeable
+                    && !status.path_mismatch))
     })
 }
 

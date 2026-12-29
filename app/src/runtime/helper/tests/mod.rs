@@ -1939,6 +1939,24 @@ fn missing_selected_core_does_not_upgrade_a_compatible_helper() {
 }
 
 #[test]
+fn failed_core_read_preserves_the_helper_verdict() {
+    for needs_repair in [false, true] {
+        let mut status = HelperStatusSnapshot {
+            ready: true,
+            installed: true,
+            needs_repair,
+            ..Default::default()
+        };
+        assert_eq!(
+            project_selected_core_status(&mut status, Err("read failed".into())),
+            (SelectedCoreState::Unavailable, None)
+        );
+        assert!(!status.ready);
+        assert_eq!(status.needs_repair, needs_repair);
+    }
+}
+
+#[test]
 fn typed_execution_unavailability_never_becomes_helper_damage_or_fake_repair() {
     use polaris_core_supervisor::admitted_payload::AdmissionErrorKind as K;
     use polaris_helper_proto::core_protocol::CoreStatus;

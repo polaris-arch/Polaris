@@ -207,8 +207,8 @@ fn project_selected_core_status(
             }
         }
         Err(_) => {
+            // The helper handshake succeeded. An unreadable Core is not evidence of damage.
             status.ready = false;
-            status.needs_repair = true;
             (SelectedCoreState::Unavailable, None)
         }
     }

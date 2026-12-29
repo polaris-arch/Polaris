@@ -116,6 +116,17 @@ fn helper_recovery_shortcuts_follow_the_observed_problem() {
         let status = state.status.as_mut().unwrap();
         status.selected_core.as_mut().unwrap().admission = None;
         status.upgradeable = false;
+        status.version = Some(status.expected_protocol_version);
+    }
+    for platform in [Platform::Mac, Platform::Linux, Platform::Win] {
+        let recovery = actions(platform);
+        assert!(recovery.contains(&Action::ReadHelper));
+        assert!(!recovery.contains(&Action::InstallHelper));
+        assert!(!recovery.contains(&Action::RepairHelper));
+    }
+    {
+        let mut state = helper.0.lock().unwrap();
+        let status = state.status.as_mut().unwrap();
         status.installed = false;
         status.version = None;
     }
