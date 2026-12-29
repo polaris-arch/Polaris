@@ -765,6 +765,7 @@ impl View {
             }
         }
         if !visible {
+            self.nodes.borrow_mut().invalidate_catalog();
             #[cfg(desktop)]
             super::home_details::publish_direct_exit(ui, false);
             refresh_node_editor();
@@ -786,6 +787,9 @@ impl View {
             .config()
             .staged_settings_revision()
             .is_some_and(|revision| self.staged_revision.replace(Some(revision)) != Some(revision));
+        if changed || staged_changed {
+            self.nodes.borrow_mut().invalidate_catalog();
+        }
         if let ConfigPublicationRead::Snapshot { value, .. } = publication {
             appearance::bind(ui, value.resolve());
         }
@@ -885,7 +889,7 @@ impl View {
             ApplicationPage::Home | ApplicationPage::Nodes if needs_nodes => {
                 let mut nodes = self.nodes.borrow_mut();
                 if changed || staged_changed || changed_page {
-                    nodes.reload(&owner);
+                    nodes.show_catalog(&owner);
                 }
                 if page == ApplicationPage::Nodes {
                     nodes.refresh_subscription_failures(&self.services);

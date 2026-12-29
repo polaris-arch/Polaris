@@ -463,8 +463,21 @@ impl NodeView {
         Ok(())
     }
 
-    pub(super) fn reload(&mut self, runtime: &AppRuntime) {
+    pub(super) fn invalidate_catalog(&mut self) {
+        self.catalog = None;
+        self.effective_catalog = None;
+    }
+
+    pub(super) fn show_catalog(&mut self, runtime: &AppRuntime) {
         self.dirty = true;
+        // Only reuse the saved projection. Reading a draft can temporarily
+        // fail during a privacy transition, so retry it when the page returns.
+        if self.catalog.is_some()
+            && self.effective_catalog.is_none()
+            && !runtime.config().has_staged_pending()
+        {
+            return;
+        }
         self.address_hits = None;
         self.home_picker.address_hits = None;
         let previous = self.version.clone();
@@ -1904,6 +1917,33 @@ mod tests {
         assert!(picker.group_open("sub:current", false, false));
         assert!(picker.group_open("sub:late", false, true));
         assert!(!picker.group_open("sub:late", false, false));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn changing_page_reuses_the_catalog_until_a_configuration_publication() {
+        let dir = crate::test_support::TestDir::new("node-catalog-");
+        let runtime = AppRuntime::new(dir.to_path_buf()).unwrap();
+        runtime.config().load_full().unwrap();
+        let mut view = NodeView::default();
+        let fixture = json!({"subscriptions": [], "servers": [
+            {"id":"local", "name":"Local", "address":"127.0.0.1", "port":1080, "protocol":"socks"}
+        ]});
+        view.catalog = SlintSavedNodes::project(&fixture);
+        view.release();
+        view.show_catalog(&runtime);
+        assert_eq!(view.selection_name("local", Lang::EnUS), "Local");
+        assert!(view.dirty);
+        runtime
+            .config()
+            .set_staged_pending_snapshot(true, Some(vec!["local".into()]));
+        view.show_catalog(&runtime);
+        assert!(view.selection_name("local", Lang::EnUS).is_empty());
+        runtime.config().set_staged_pending(false);
+        view.catalog = SlintSavedNodes::project(&fixture);
+        view.invalidate_catalog();
+        view.show_catalog(&runtime);
+        assert!(view.selection_name("local", Lang::EnUS).is_empty());
     }
 
     #[cfg(target_os = "linux")]
