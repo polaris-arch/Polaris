@@ -145,15 +145,14 @@ pub(super) fn publish(
         total += 1;
     }
     let mut categories = by_category.into_iter().collect::<Vec<_>>();
-    categories.sort_by_cached_key(|(id, _)| (category_label(lang, id).to_lowercase(), id.clone()));
+    sort_catalog(&mut categories, lang);
     let mut choices = Choices::default();
     choices.push(ALL, category_label(lang, "all"));
     let groups = categories
         .into_iter()
-        .map(|(id, mut rows)| {
+        .map(|(id, rows)| {
             let label = category_label(lang, &id);
             choices.push(&id, label);
-            rows.sort_by_cached_key(|entry| entry.row.title.to_lowercase());
             ApplicationCatalogGroup {
                 label: label.into(),
                 id: id.into(),
@@ -567,6 +566,22 @@ fn summary_bucket(rule: Option<&Value>, id: &str) -> usize {
     }
 }
 
+// Compare the labels users see, using the selected UI language even if the OS differs.
+// The filter and its sections share this order. The unfiltered choice stays first.
+fn sort_catalog(categories: &mut [(String, Vec<ApplicationCatalogRow>)], lang: Lang) {
+    let locale: icu_locale_core::Locale = lang.code().parse().expect("valid UI language tag");
+    let collator = icu_collator::Collator::try_new(locale.into(), Default::default())
+        .expect("compiled collation data for UI languages");
+    categories.sort_by(|(a, _), (b, _)| {
+        collator
+            .compare(category_label(lang, a), category_label(lang, b))
+            .then_with(|| a.cmp(b))
+    });
+    for (_, rows) in categories {
+        rows.sort_by(|a, b| collator.compare(a.row.title.as_str(), b.row.title.as_str()));
+    }
+}
+
 fn category_label(lang: Lang, id: &str) -> &str {
     locale_catalog(lang)["appPolicy"]["cat"][id]
         .as_str()
@@ -697,6 +712,35 @@ fn model<T: Clone + 'static>(values: Vec<T>) -> ModelRc<T> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn application_catalog_sorts_groups_and_rows_in_the_ui_language() {
+        let mut categories = ["ai", "game", "video", "tools", "social"].map(|id| {
+            let rows = ["游戏", "视频", "工具", "AI"].map(|name| {
+                let mut entry = ApplicationCatalogRow::default();
+                entry.row.title = name.into();
+                entry
+            });
+            (id.to_owned(), Vec::from(rows))
+        });
+        for lang in crate::i18n::SUPPORTED {
+            sort_catalog(&mut categories, lang);
+            let ids = categories.each_ref().map(|(id, _)| id.as_str());
+            match lang {
+                Lang::ZhCN => {
+                    assert_eq!(ids, ["tools", "social", "video", "game", "ai"]);
+                    let titles = categories[0]
+                        .1
+                        .iter()
+                        .map(|row| row.row.title.as_str())
+                        .collect::<Vec<_>>();
+                    assert_eq!(titles, ["工具", "视频", "游戏", "AI"]);
+                }
+                Lang::EnUS => assert_eq!(ids, ["ai", "game", "social", "tools", "video"]),
+                _ => (),
+            }
+        }
+    }
 
     #[test]
     fn application_policy_groups_keep_the_choices_and_match_by_id() {

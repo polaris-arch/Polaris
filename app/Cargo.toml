@@ -26,6 +26,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 regex = { workspace = true }
 flate2 = "1.1"
 getrandom = "0.4"
+icu_collator = "2.4"
+icu_locale_core = "2.4"
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1", features = ["full"] }

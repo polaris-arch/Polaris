@@ -5,7 +5,7 @@
 以子进程 / 二进制资源形式集成的组件（sing-box、libcronet、面板 UI、规则数据）属 mere aggregation，
 登记在 `NOTICE`，不在此列。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 638 个包，
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 642 个包，
 274 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
@@ -222,6 +222,8 @@
 | i-slint-renderer-skia | 1.19.1 | Rust | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 |
 | iana-time-zone | 0.1.65 | Rust | MIT OR Apache-2.0 |
 | iana-time-zone-haiku | 0.1.2 | Rust | MIT OR Apache-2.0 |
+| icu_collator | 2.4.1 | Rust | Unicode-3.0 |
+| icu_collator_data | 2.4.0 | Rust | Unicode-3.0 |
 | icu_collections | 2.4.0 | Rust | Unicode-3.0 |
 | icu_decimal | 2.4.0 | Rust | Unicode-3.0 |
 | icu_decimal_data | 2.4.0 | Rust | Unicode-3.0 |
@@ -525,6 +527,7 @@
 | url | 2.5.9 | Rust | MIT OR Apache-2.0 |
 | usvg | 0.49.0 | Rust | Apache-2.0 OR MIT |
 | utf_types | 1.0.0 | Rust | Apache-2.0 OR MIT |
+| utf16_iter | 1.1.0 | Rust | Apache-2.0 OR MIT |
 | utf8_iter | 1.1.0 | Rust | Apache-2.0 OR MIT |
 | uuid | 1.30.0 | Rust | Apache-2.0 OR MIT |
 | vt100 | 0.18.1 | Rust | MIT |
@@ -607,6 +610,7 @@
 | wreq-rt | 0.2.2-rc.4 | Rust | Apache-2.0 |
 | wreq-util | 0.2.1 | Rust | Apache-2.0 |
 | write-fonts | 0.50.0 | Rust | MIT OR Apache-2.0 |
+| write16 | 1.0.0 | Rust | Apache-2.0 OR MIT |
 | writeable | 0.6.4 | Rust | Unicode-3.0 |
 | x11-dl | 2.21.0 | Rust | MIT |
 | x11rb | 0.13.2 | Rust | MIT OR Apache-2.0 |
@@ -15137,11 +15141,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 81. 适用于 25 个包
+### 81. 适用于 27 个包
 
 <details><summary>包清单</summary>
 
 - fixed_decimal 0.7.3 — https://github.com/unicode-org/icu4x
+- icu_collator 2.4.1 — https://github.com/unicode-org/icu4x
+- icu_collator_data 2.4.0 — https://github.com/unicode-org/icu4x
 - icu_collections 2.4.0 — https://github.com/unicode-org/icu4x
 - icu_decimal 2.4.0 — https://github.com/unicode-org/icu4x
 - icu_decimal_data 2.4.0 — https://github.com/unicode-org/icu4x
@@ -42654,12 +42660,14 @@ DEALINGS IN THE SOFTWARE.
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 241. 适用于 2 个包
+### 241. 适用于 4 个包
 
 <details><summary>包清单</summary>
 
 - utf_types 1.0.0 — https://github.com/hsivonen/utf_types
+- utf16_iter 1.1.0 — https://github.com/hsivonen/utf16_iter
 - utf8_iter 1.1.0 — https://github.com/hsivonen/utf8_iter
+- write16 1.0.0 — https://github.com/hsivonen/write16
 
 </details>
 
