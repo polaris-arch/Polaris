@@ -8901,8 +8901,6 @@ mod checks {
         use i_slint_backend_testing::{testing_backend::mock_elapsed_time, AccessibleRole};
 
         let app = set_up(2, 1060);
-        // Keep the manual action in the testing tree even with taller system fonts.
-        app.window().set_size(PhysicalSize::new(1060, 925));
         app.set_page(ApplicationPage::Routing);
         app.set_routing_section(RoutingSection::Traffic);
         app.set_routing_rule_draft(RoutingRuleDraft {
@@ -8932,16 +8930,23 @@ mod checks {
         mock_elapsed_time(1);
         assert_eq!(*requests.borrow(), ["second.example"]);
 
+        // The preview is at the end of the scrollable form, above the fixed footer.
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(530., 250.),
+            delta_x: 0.,
+            delta_y: -515.,
+        });
         app.set_routing_rule_test_input("manual.example".into());
         mock_elapsed_time(0);
-        ElementQuery::from_root(&app)
+        let check = ElementQuery::from_root(&app)
             .match_accessible_role(AccessibleRole::Button)
             .match_accessible_label("Check match")
             .find_first()
-            .unwrap()
-            .invoke_accessible_default_action();
-        mock_elapsed_time(200);
+            .expect("manual check must be reachable by scrolling the form");
+        page_press(&app, &check);
         assert_eq!(*requests.borrow(), ["second.example", "manual.example"]);
+        mock_elapsed_time(200);
+        assert_eq!(requests.borrow().len(), 2);
 
         app.set_routing_rule_test_input("discarded.example".into());
         mock_elapsed_time(0);
