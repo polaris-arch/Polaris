@@ -31,6 +31,8 @@ import { RegionRoutingCard, RegionRoutingModel, RoutingHeading, TrafficModeModel
 export { RegionRoutingModel, TrafficModeModel } from "routing-region.slint";
 import { ApplicationCatalog, ApplicationCatalogGroup, ApplicationEntries, ApplicationPreview, DnsDefaultCard, DnsDefaultField, RuleListHeading, RoutingEntityDraft, RoutingEntityEditor, DnsMemberAction, RoutingEntityField, RoutingEntityKind, RoutingFieldKind, RoutingSelectedCondition } from "routing-entity.slint";
 export { ApplicationCatalog, ApplicationCatalogGroup, ApplicationCatalogRow, ApplicationMatch, PolicyChoice, PolicyGroup, PolicyPosition, PolicyKeys, DnsDefaultField } from "routing-entity.slint";
+import { ApplicationCategoryManager, CategoryAction, CategoryCopy } from "application-categories.slint";
+export { CategoryAction, CategoryCopy } from "application-categories.slint";
 import { RoutingPicker, RoutingPickerAction, RoutingPickerData } from "routing-picker.slint";
 export { RoutingPickerAction, RoutingPickerData, RoutingPickerRow, RoutingPickerSource } from "routing-picker.slint";
 export { DnsMemberAction, DnsGroupCopy, DnsGroupMember, RoutingFieldKind, RoutingEntityDraft, RoutingEntityField, RoutingEntityKind, RoutingMemberChoice, RoutingSelectedCondition } from "routing-entity.slint";
@@ -110,7 +112,7 @@ component QuickAction inherits Action {
     elide: true;
 }
 
-enum EditorLayer { closed, node, rule, entity, picker, discard }
+enum EditorLayer { closed, node, rule, entity, picker, discard, categories }
 
 component ModalScrim inherits Rectangle {
     background: #0006;
@@ -308,6 +310,8 @@ component RoutingApplicationControls inherits VerticalLayout {
     in property <bool> list-mode;
     in property <float> text-scale;
     callback category-selected(int);
+    in property <string> manage-label;
+    callback manage-categories();
     callback toggle();
     callback switch-view(bool);
     callback add-requested();
@@ -471,13 +475,26 @@ component RoutingApplicationControls inherits VerticalLayout {
             accessible-role: none;
         }
     }
-    if root.mobile-menu && root.add-label != "": NodeQuickAction {
-        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+    FlexboxLayout {
         height: root.tap;
-        glyph: add;
-        title: root.add-label;
-        enabled: root.can-add;
-        activated => { root.add-requested(); }
+        spacing: 4px;
+        flex-direction: root.rtl ? row-reverse : row;
+        flex-wrap: no-wrap;
+        if root.manage-label != "": NodeQuickAction {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            width: root.add-label != "" ? root.tile-width : root.width;
+            title: root.manage-label;
+            glyph: sort;
+            activated => { root.manage-categories(); }
+        }
+        if root.add-label != "": NodeQuickAction {
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            width: root.manage-label != "" ? root.tile-width : root.width;
+            glyph: add;
+            title: root.add-label;
+            enabled: root.can-add;
+            activated => { root.add-requested(); }
+        }
     }
 }
 
@@ -967,6 +984,10 @@ export component Dashboard inherits Window {
         }
         if root.pending-model.open {
             root.pending-requested(PendingAction.cancel, root.pending-model.ticket, -1);
+            return true;
+        }
+        if root.category-manager-open {
+            root.category-back += 1;
             return true;
         }
         if root.page == ApplicationPage.connections && root.connection-details-open {
@@ -1640,7 +1661,7 @@ export component Dashboard inherits Window {
     changed routing-icon-gallery-active => {
         if !root.routing-icon-gallery-active { root.routing-icon-window("", 0, 0); }
     }
-    out property <bool> routing-form-open: root.routing-rule-draft.open || root.routing-entity-draft.open || root.routing-picker-open;
+    out property <bool> routing-form-open: root.category-manager-open || root.routing-rule-draft.open || root.routing-entity-draft.open || root.routing-picker-open;
     private property <bool> routing-discard-open;
     private property <AfterDiscard> after-discard;
     private property <bool> routing-entity-open: root.routing-entity-draft.open;
@@ -1707,6 +1728,7 @@ export component Dashboard inherits Window {
     changed node-dialog-open => { if !root.node-dialog-open { root.node-sheet-content-height = 0px; } }
     private property <EditorLayer> editor-layer: root.node-dialog-open ? EditorLayer.node :
         root.page != ApplicationPage.routing ? EditorLayer.closed :
+        root.category-manager-open ? EditorLayer.categories :
         root.routing-discard-open || root.removing-row ? EditorLayer.discard : root.routing-picker-open ? EditorLayer.picker :
         root.routing-entity-open ? EditorLayer.entity : root.routing-rule-editor-active ? EditorLayer.rule : EditorLayer.closed;
     private property <bool> editor-modal-open: root.editor-layer != EditorLayer.closed;
@@ -1925,6 +1947,21 @@ export component Dashboard inherits Window {
     private property <int> routing-resource-source;
     in property <ApplicationCatalog> application-catalog;
     in property <[ApplicationCatalogGroup]> application-catalog-groups;
+    in property <CategoryCopy> category-copy;
+    in property <[string]> category-labels;
+    in property <bool> category-busy;
+    in property <int> category-saved;
+    in-out property <string> category-error;
+    out property <bool> category-manager-open;
+    private property <int> category-back;
+    callback category-requested(CategoryAction, string, string);
+    function open-category-manager() {
+        if !root.application-actions || root.privacy-covered || root.routing-edit-busy { return; }
+        root.category-error = "";
+        root.picked-application-category = root.quick-actions-open;
+        root.quick-actions-open = false;
+        root.category-manager-open = true;
+    }
     in property <bool> application-catalog-search-empty;
     private property <bool> application-catalog-list;
     private property <bool> application-catalog-visible: root.page == ApplicationPage.routing &&
@@ -1947,6 +1984,7 @@ export component Dashboard inherits Window {
         }
     }
     changed application-catalog-visible => {
+        if !root.application-catalog-visible { root.category-manager-open = false; }
         if root.application-catalog-visible && !root.viewport.mobile && !Popovers.covered {
             page-focus.focus();
         }
@@ -3352,6 +3390,8 @@ export component Dashboard inherits Window {
                                     query <=> root.application-catalog-query;
                                     category: root.application-catalog-category-index;
                                     category-selected(index) => { root.select-application-category(index); }
+                                    manage-label: root.category-copy.title;
+                                    manage-categories => { root.open-category-manager(); }
                                     ink: root.ink; rtl: root.rtl;
                                     text-scale: max(1, root.viewport.text-scale);
                                     enabled: root.routing-writes-enabled && !root.routing-edit-busy;
@@ -3650,7 +3690,9 @@ export component Dashboard inherits Window {
                             search-empty-height: root.desktop-empty-height;
                             mobile-column-cap: max(1, root.viewport.mobile-column-cap);
                             landscape-cards: root.android-flat-landscape ||
-                                (root.native-rail-side != 0 && !root.viewport.force-single-column && !root.viewport.tabletop);
+                                ((root.native-rail-side != 0 || (root.expanded-page && root.mobile-navigation.mounted &&
+                                    root.mobile-navigation.normal.dock.h > root.mobile-navigation.normal.dock.w)) &&
+                                 !root.viewport.force-single-column && !root.viewport.tabletop);
                             single-column: root.application-single-column;
                             preferred-list: root.application-catalog-list;
                             can-edit: !root.routing-form-open && root.routing-entity-editor-enabled && root.routing-writes-enabled &&
@@ -5155,7 +5197,7 @@ export component Dashboard inherits Window {
             property <EditorLayer> active-editor: root.pending-model.open || root.vpn-auth-open ?
                 EditorLayer.closed : root.editor-layer;
             // The discard form already focuses its safe action when it mounts.
-            property <bool> focus-entry: self.active-editor == EditorLayer.rule ||
+            property <bool> focus-entry: self.active-editor == EditorLayer.categories || self.active-editor == EditorLayer.rule ||
                 self.active-editor == EditorLayer.entity || self.active-editor == EditorLayer.picker;
             init => { if self.focus-entry { first.focus(); } }
             changed active-editor => { if self.focus-entry { first.focus(); } }
@@ -5297,6 +5339,33 @@ export component Dashboard inherits Window {
                         if root.routing-edit-busy || !self.allow-discard { return; }
                         if root.routing-rule-open { root.delete-routing-rule(root.routing-rule-draft); }
                         else { root.delete-routing-entity(root.routing-entity-draft); }
+                    }
+                }
+            }
+            if root.category-manager-open: SurfaceCard {
+                ink: root.ink;
+                home-card-style: root.viewport.mobile ? mobile-sheet : standard;
+                width: layer.dock-form ? min(640px, layer.pane.w) : root.editor-width(layer.pane, 500px);
+                height: layer.dock-form ? layer.form-height : root.editor-height(layer.pane, 544px);
+                x: layer.pane.x + (layer.pane.w - self.width) / 2;
+                y: layer.dock-form ? layer.form-top : root.editor-top(layer.pane, self.height);
+                clip: true;
+                ApplicationCategoryManager {
+                    property <int> back-count: root.category-back;
+                    changed back-count => { self.back(); }
+                    x: 0px; y: 0px; width: parent.width;
+                    height: max(0px, parent.height - layer.form-inset);
+                    ink: root.ink; rtl: root.rtl; text-scale: max(1, root.viewport.text-scale);
+                    groups: root.application-catalog.groups;
+                    group-labels: root.category-labels;
+                    copy: root.category-copy;
+                    busy: root.category-busy;
+                    saved: root.category-saved;
+                    error: root.category-error;
+                    requested(action, id, value) => { root.category-requested(action, id, value); }
+                    close => {
+                        root.category-manager-open = false;
+                        page-focus.focus();
                     }
                 }
             }
@@ -5768,6 +5837,8 @@ export component Dashboard inherits Window {
             catalog: root.application-catalog;
             query <=> root.application-catalog-query;
             category: root.application-catalog-category-index;
+            manage-label: root.category-copy.title;
+            manage-categories => { root.open-category-manager(); }
             category-selected(index) => {
                 if root.mobile-application-menu {
                     root.picked-application-category = true;
@@ -5792,17 +5863,6 @@ export component Dashboard inherits Window {
             toggle => {
                 root.routing-toggle-requested(RoutingSection.applications, "appRoutingEnabled",
                     root.application-catalog.master-enabled, root.routing-pages.saved-revision, root.routing-pages.saved-version);
-            }
-        }
-        if root.desktop-application-actions && root.routing-add-label != "": NodeQuickAction {
-            ink: root.ink; rtl: root.rtl;
-            text-scale: quick-panel.scale;
-            glyph: add;
-            title: root.routing-add-label;
-            enabled: !root.routing-edit-busy;
-            activated => {
-                root.quick-actions-open = false;
-                root.add-routing-entry();
             }
         }
         if root.resource-actions && root.quick-routing: resource-actions-panel := FlexboxLayout {

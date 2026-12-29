@@ -19,8 +19,9 @@ use crate::runtime::AppRuntime;
 use polaris_store::backup::BACKUP_CATEGORIES;
 use polaris_store::backup::{
     count_category, detect_categories, mesh_routing_owner_dependencies, parse_backup_value,
-    pick_categories, sanitize_unavailable_interface_bindings, standalone_tables, BackupCategory,
-    BackupRuleChanges, BACKUP_FILE_VERSION, SHARED_DEPENDENCY_CONFLICT,
+    pick_categories, sanitize_unavailable_interface_bindings, standalone_app_categories,
+    standalone_tables, BackupCategory, BackupRuleChanges, BACKUP_FILE_VERSION,
+    SHARED_DEPENDENCY_CONFLICT,
 };
 
 const MAX_BACKUP_BYTES: u64 = 16 * 1024 * 1024;
@@ -601,17 +602,52 @@ async fn apply_with(
             saved.unavailable_interface_bindings
         );
     }
+    let classification_only =
+        is_classification_only_restore(&parsed.config, &selected, &saved.previous, &saved.config);
     drop(parsed);
-    Ok(publish_restore(runtime, saved, &selected))
+    Ok(publish_restore(
+        runtime,
+        saved,
+        &selected,
+        classification_only,
+    ))
+}
+
+fn is_classification_only_restore(
+    backup: &Value,
+    selected: &[BackupCategory],
+    previous: &Value,
+    saved: &Value,
+) -> bool {
+    if standalone_app_categories(backup, selected).is_none() {
+        return false;
+    }
+    let (Some(previous), Some(saved)) = (previous.as_object(), saved.as_object()) else {
+        return false;
+    };
+    previous
+        .keys()
+        .chain(saved.keys())
+        .filter(|key| key.as_str() != "appCategories")
+        .all(|key| previous.get(key) == saved.get(key))
 }
 
 fn publish_restore(
     runtime: &AppRuntime,
     saved: crate::commands::config::BackupImportSaved,
     selected: &[BackupCategory],
+    classification_only: bool,
 ) -> BackupApplied {
     use crate::runtime::proxy::runtime_config::{SavedEditScope, StagedSaveOwner};
 
+    // The saved revision already publishes presentation state to the UI.
+    if classification_only {
+        return BackupApplied {
+            unavailable_interface_bindings: saved.unavailable_interface_bindings,
+            revision: saved.revision,
+            exit_changed: false,
+        };
+    }
     let proxy = runtime.proxy();
     let rule_restore = saved.desktop_rule_restore_scope(selected, node_platform());
     let scope = (proxy.has_paired_runtime_graph()

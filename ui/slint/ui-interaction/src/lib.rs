@@ -6634,6 +6634,95 @@ mod checks {
     }
 
     #[test]
+    fn application_category_editor_preserves_filter_and_confirms_only_custom_removal() {
+        use slint::{ModelRc, VecModel};
+
+        let app = set_up(2, 1060);
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Applications);
+        app.set_routing_writes_enabled(true);
+        app.set_routing_entity_editor_enabled(true);
+        app.set_category_copy(CategoryCopy {
+            title: "Manage".into(),
+            categories: "Categories".into(),
+            applications: "Move apps".into(),
+            add: "New".into(),
+            rename: "Rename".into(),
+            remove: "Remove".into(),
+            cancel: "Cancel".into(),
+            close: "Dismiss".into(),
+            name: "Group name".into(),
+            remove_confirm: "Return apps to their original category?".into(),
+            reset_order: "Reset order".into(),
+            ..Default::default()
+        });
+        app.set_application_catalog(ApplicationCatalog {
+            ready: true,
+            groups: ModelRc::new(VecModel::from(vec![
+                ApplicationCatalogGroup {
+                    id: "tools".into(),
+                    label: "Tools".into(),
+                    built_in: true,
+                    ..Default::default()
+                },
+                ApplicationCatalogGroup {
+                    id: "g1".into(),
+                    label: "Work".into(),
+                    ..Default::default()
+                },
+            ])),
+            ..Default::default()
+        });
+        let sent = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let requests = sent.clone();
+        app.on_category_requested(move |action, id, value| {
+            requests
+                .borrow_mut()
+                .push((action, id.to_string(), value.to_string()));
+        });
+        for width in [1060, 375] {
+            let mobile = width == 375;
+            app.window().set_size(PhysicalSize::new(width, 740));
+            app.set_viewport(ApplicationViewport {
+                mobile,
+                text_scale: 1.,
+                ..Default::default()
+            });
+            if !mobile {
+                labeled(&app, "展開快捷操作").mock_single_click(PointerEventButton::Left);
+            }
+            app.set_application_catalog_category("tools".into());
+            labeled(&app, "Manage").mock_single_click(PointerEventButton::Left);
+            assert!(app.get_category_manager_open());
+            assert!(app.get_routing_form_open());
+            assert!(ElementQuery::from_root(&app)
+                .match_accessible_label("Remove · Tools")
+                .find_first()
+                .is_none());
+            labeled(&app, "Rename · Tools").invoke_accessible_default_action();
+            labeled(&app, "Group name");
+            assert!(app.invoke_application_back());
+            slint::platform::update_timers_and_animations();
+            labeled(&app, "Remove · Work").invoke_accessible_default_action();
+            labeled(&app, "Return apps to their original category?");
+            assert!(sent.borrow().is_empty());
+            labeled(&app, "Remove").invoke_accessible_default_action();
+            assert_eq!(
+                sent.take(),
+                vec![(CategoryAction::Remove, "g1".into(), String::new())]
+            );
+            app.set_category_saved(app.get_category_saved() + 1);
+            slint::platform::update_timers_and_animations();
+            labeled(&app, "New").invoke_accessible_default_action();
+            labeled(&app, "Group name");
+            labeled(&app, "Cancel").invoke_accessible_default_action();
+            labeled(&app, "Dismiss").invoke_accessible_default_action();
+            assert!(!app.get_category_manager_open());
+            assert_eq!(app.get_application_catalog_category(), "tools");
+        }
+    }
+
+    #[test]
     fn application_list_requires_two_clicks_on_the_same_published_custom_row() {
         use slint::{ModelRc, VecModel};
 

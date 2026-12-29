@@ -31,6 +31,50 @@ fn custom_app(runtime: &AppRuntime, name: &str) -> RoutingEntityEdit {
 }
 
 #[test]
+fn new_application_uses_the_same_saved_categories_as_the_catalog() {
+    use slint::Model;
+    let mut config =
+        json!({"appCategories":{"order":["team","video"],"names":{"team":"Work","video":"TV"}}});
+    let form = app_draft(&config, &config, "", Lang::EnUS).unwrap();
+    let category = form
+        .fields
+        .iter()
+        .find(|item| item.id == "category")
+        .unwrap();
+    assert_eq!(category.choices.labels.row_data(0).unwrap(), "Work");
+    assert_eq!(category.choices.labels.row_data(1).unwrap(), "TV");
+    assert_eq!(
+        category
+            .choices
+            .ids
+            .row_data(category.selected as usize)
+            .unwrap(),
+        "video"
+    );
+    let fields = [
+        ("preset", "custom"),
+        ("name", "Editor"),
+        ("processNames", "editor"),
+        ("action", "direct"),
+        ("enabled", "true"),
+        ("category", "team"),
+        ("iconMethod", "letter"),
+    ]
+    .map(|(k, v)| (k.to_owned(), v.to_owned()));
+    apply_application(
+        &mut config,
+        Platform::Linux,
+        "",
+        Some(FieldValues(&fields)),
+        Some("custom-editor"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(config["customAppPresets"][0]["category"], "team");
+    assert_eq!(config["appRules"][0]["action"], "direct");
+}
+
+#[test]
 fn network_scene_draft_and_save_keep_each_wifi_name_literal() {
     use slint::Model;
 

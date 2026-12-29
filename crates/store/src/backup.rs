@@ -11,7 +11,7 @@
 //!   dnsRules        DNS 规则   —— dnsRules[] + dnsRuleOrder（自动闭包 DNS 资源）
 //!   （两类规则共同）          —— networkProfiles[]：选任一规则类即整表导出，导入按 id 合并
 //!   dnsResources    DNS 资源   —— dnsServers[] + dnsServerGroups[] + dnsDefaults
-//!   appRules        应用分流   —— appRules[]（+ appRulesSeeded / customAppPresets 同族）
+//!   appRules        应用分流   —— appRules[]（+ appRulesSeeded / customAppPresets / appCategories 同族）
 //!   meshRouting     组网策略   —— 仅 portable policy 意图，不含本机 epoch/ledger
 //!   generalSettings 通用设置   —— 其余所有 config 字段，用**排除法**（自动涵盖未来新增设置）
 //!
@@ -139,7 +139,7 @@ impl NodeCategory {
 ///   （spec §7 / D12，见 [`pick_categories`] / [`merge_categories`]）。
 /// - `selectedServerId` 跟节点走、不随通用设置导入；导入节点后若失效，[`merge_categories`] 末尾主动归零
 ///   （[`crate::validate::validate_config`] 对失效 selectedServerId 是 **Err、非归零**，不兜底会令整份导入失败）。
-const DATA_FIELDS: [&str; 23] = [
+const DATA_FIELDS: [&str; 24] = [
     "servers",
     "subscriptions",
     "customRules",
@@ -159,6 +159,7 @@ const DATA_FIELDS: [&str; 23] = [
     "appRules",
     "appRulesSeeded",
     "customAppPresets",
+    "appCategories",
     "selectedServerId",
     // 选择意图与 `selectedServerId` 同归类：不导出、不随通用设置导入；导入后指向的订阅已不在即移除。
     crate::sanitize::SELECTION_INTENT_KEY,
@@ -287,6 +288,47 @@ fn backup_rule_counts(backup: &Value) -> (usize, usize) {
     (traffic, arr_len(rules, "dnsRules"))
 }
 
+/// Read a portable classification snapshot. An explicit empty snapshot
+/// resets presentation preferences, while omitted or malformed data cannot.
+#[must_use]
+fn app_categories(config: &Value) -> Option<&Value> {
+    let snapshot = config.get("appCategories")?;
+    let fields = snapshot.as_object()?;
+    let order = fields.get("order");
+    let names = fields.get("names");
+    let assignments = fields.get("assignments");
+    let valid_map = |value: &Value| {
+        value
+            .as_object()
+            .is_some_and(|rows| rows.values().all(Value::is_string))
+    };
+    ((order.is_some() || names.is_some() || assignments.is_some())
+        && order.is_none_or(|value| {
+            value
+                .as_array()
+                .is_some_and(|rows| rows.iter().all(Value::is_string))
+        })
+        && names.is_none_or(valid_map)
+        && assignments.is_none_or(valid_map))
+    .then_some(snapshot)
+}
+
+/// Read the classification snapshot when it is the only selected data to restore.
+#[must_use]
+pub fn standalone_app_categories<'a>(
+    backup: &'a Value,
+    selected: &[BackupCategory],
+) -> Option<&'a Value> {
+    if selected == [BackupCategory::AppRules]
+        && arr_len(backup, "appRules") == 0
+        && arr_len(backup, "customAppPresets") == 0
+    {
+        app_categories(backup)
+    } else {
+        None
+    }
+}
+
 /// Show the data that will be merged when the category has no rule rows.
 /// These names affect the preview only, never the contents of the backup.
 #[must_use]
@@ -302,7 +344,10 @@ pub fn standalone_tables(backup: &Value) -> BTreeMap<&'static str, Vec<&'static 
             tables.insert(owner.as_str(), shared);
         }
     }
-    if arr_len(backup, "appRules") == 0 && arr_len(backup, "customAppPresets") > 0 {
+    if arr_len(backup, "appRules") == 0
+        && arr_len(backup, "customAppPresets") > 0
+        && app_categories(backup).is_none()
+    {
         tables.insert(BackupCategory::AppRules.as_str(), vec!["customAppPresets"]);
     }
     tables
@@ -411,7 +456,7 @@ pub fn count_category(config: &Value, cat: BackupCategory) -> usize {
         BackupCategory::AppRules => {
             let rules = arr_len(config, "appRules");
             if rules == 0 {
-                arr_len(config, "customAppPresets")
+                arr_len(config, "customAppPresets") + usize::from(app_categories(config).is_some())
             } else {
                 rules
             }
@@ -562,6 +607,9 @@ pub fn pick_categories(config: &Value, selected: &[BackupCategory]) -> Value {
                 config["customAppPresets"].clone(),
             );
         }
+        if let Some(categories) = app_categories(config) {
+            out.insert("appCategories".into(), categories.clone());
+        }
     }
     if sel(BackupCategory::MeshRouting) {
         if let Some(policy) = portable_mesh_policy(config) {
@@ -672,6 +720,17 @@ pub fn merge_categories(
     backup: &Value,
     selected: &[BackupCategory],
 ) -> MergeOutcome {
+    if let Some(categories) = standalone_app_categories(backup, selected) {
+        // Preserve node order and selection when restoring display preferences.
+        let mut config = current.clone();
+        set(&mut config, "appCategories", categories.clone());
+        return MergeOutcome {
+            config,
+            skipped: Vec::new(),
+            conflicts: Vec::new(),
+        };
+    }
+
     let sel = |c: BackupCategory| selected.contains(&c);
     let mut skipped: Vec<BackupCategory> = Vec::new();
     let mut conflicts = BTreeSet::new();
@@ -823,8 +882,9 @@ pub fn merge_categories(
         }
     }
 
-    // appRules（+ appRulesSeeded / customAppPresets 同族）
+    // A standalone classification snapshot replaces presentation state only.
     if sel(BackupCategory::AppRules) {
+        let categories = app_categories(backup);
         if arr_len(backup, "appRules") > 0 {
             set(&mut result, "appRules", backup["appRules"].clone());
             if let Some(v) = backup.get("appRulesSeeded") {
@@ -848,8 +908,11 @@ pub fn merge_categories(
                 false,
                 &mut conflicts,
             );
-        } else {
+        } else if categories.is_none() {
             skipped.push(BackupCategory::AppRules);
+        }
+        if let Some(categories) = categories {
+            set(&mut result, "appCategories", categories.clone());
         }
     }
 

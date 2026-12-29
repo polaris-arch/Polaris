@@ -951,6 +951,128 @@ fn independent_app_presets_preview_and_restore_without_replacing_rules() {
 }
 
 #[test]
+fn app_categories_round_trip_in_app_rules_only() {
+    let categories = json!({
+        "order": ["tools", "work", "social"],
+        "names": {"work": "工作", "retired-legacy-category": ""},
+        "assignments": {"github": "work", "foreign-app": "work"}
+    });
+    let source = json!({
+        "appCategories": categories,
+        "logLevel": "debug",
+        "networkProfiles": [{"id": "foreign-profile"}]
+    });
+    let local = json!({
+        "servers": [
+            {"id": "sub-node", "name": "Subscribed", "protocol": "socks",
+             "address": "sub.example.invalid", "port": 1080, "subscriptionId": "local-sub"},
+            {"id": "local-node", "name": "Manual", "protocol": "socks",
+             "address": "node.example.invalid", "port": 1080}
+        ],
+        "subscriptions": [{"id": "local-sub", "name": "Local", "url": "https://example.invalid/sub"}],
+        "selectedServerId": "local-node",
+        "appCategories": {"order": ["social", "tools"]},
+        "appRules": [{"appId": "github", "action": "direct"}],
+        "appRulesSeeded": true,
+        "customAppPresets": [{"id": "local-app"}],
+        "logLevel": "warn",
+        "networkProfiles": [{"id": "local-profile"}]
+    });
+    let exported = pick_categories(&source, &[C::AppRules]);
+    assert_eq!(exported, json!({"appCategories": categories}));
+    assert_eq!(detect_categories(&exported), [C::AppRules]);
+    assert_eq!(count_category(&exported, C::AppRules), 1);
+    let parsed = parse_backup_for_platform(
+        json!({"version": BACKUP_FILE_VERSION, "platform": "win32", "config": exported}),
+        "ios",
+    )
+    .unwrap();
+    let restored = merge_categories(&local, &parsed.config, &[C::AppRules]);
+    assert!(restored.skipped.is_empty());
+    let mut expected = local.clone();
+    expected["appCategories"] = categories;
+    assert_eq!(restored.config, expected);
+
+    let mixed = merge_categories(&local, &source, &[C::AppRules, C::GeneralSettings]);
+    assert!(mixed.skipped.is_empty());
+    assert_eq!(mixed.config["appCategories"], expected["appCategories"]);
+    assert_eq!(mixed.config["logLevel"], source["logLevel"]);
+    assert_eq!(mixed.config["networkProfiles"], local["networkProfiles"]);
+
+    for category in [C::GeneralSettings, C::CustomRules, C::DnsRules] {
+        assert!(pick_categories(&source, &[category])
+            .get("appCategories")
+            .is_none());
+        assert_eq!(
+            merge_categories(&local, &source, &[category]).config["appCategories"],
+            local["appCategories"]
+        );
+    }
+}
+
+#[test]
+fn app_categories_require_an_explicit_valid_snapshot_to_replace_local_state() {
+    let original = json!({"order": ["custom"], "names": {"custom": "Local"}});
+    let local = json!({"servers": [], "appCategories": original});
+    let legacy = json!({"appRules": [{"appId": "github", "action": "block"}]});
+    let restored = merge_categories(&local, &legacy, &[C::AppRules]);
+    assert_eq!(restored.config["appCategories"], original);
+    assert_eq!(restored.config["appRules"], legacy["appRules"]);
+
+    for malformed in [
+        json!(null),
+        json!({}),
+        json!({"order": [1]}),
+        json!({"names": []}),
+    ] {
+        let backup = json!({"appCategories": malformed});
+        assert!(detect_categories(&backup).is_empty());
+        let restored = merge_categories(&local, &backup, &[C::AppRules]);
+        assert_eq!(restored.config, local);
+        assert_eq!(restored.skipped, [C::AppRules]);
+    }
+    let empty = json!({"appCategories": {"order": [], "names": {}, "assignments": {}}});
+    assert_eq!(detect_categories(&empty), [C::AppRules]);
+    let restored = merge_categories(&local, &empty, &[C::AppRules]);
+    assert!(restored.skipped.is_empty());
+    assert_eq!(restored.config["appCategories"], empty["appCategories"]);
+}
+
+#[test]
+fn app_categories_survive_mobile_rule_projection_without_restoring_unsupported_rules() {
+    let source = json!({"version": BACKUP_FILE_VERSION, "platform": "win32", "config": {
+        "appCategories": {
+            "order": ["tools", "custom"],
+            "names": {"custom": "Work"},
+            "assignments": {"desktop-app": "custom"}
+        },
+        "customAppPresets": [
+            {"id": "desktop-app", "name": "Desktop", "emoji": "D", "processNames": ["editor.exe"]}
+        ],
+        "appRules": [{"appId": "desktop-app", "action": "block"}]
+    }});
+    for platform in ["android", "ios"] {
+        let parsed = parse_backup_for_platform(source.clone(), platform).unwrap();
+        assert_eq!(parsed.rule_changes.skipped, 1);
+        assert_eq!(arr_len(&parsed.config, "customAppPresets"), 0);
+        assert_eq!(arr_len(&parsed.config, "appRules"), 0);
+        assert_eq!(count_category(&parsed.config, C::AppRules), 1);
+        let local = cfg();
+        let restored = merge_categories(&local, &parsed.config, &[C::AppRules]);
+        assert!(restored.skipped.is_empty());
+        assert_eq!(restored.config["appRules"], local["appRules"]);
+        assert_eq!(
+            restored.config["customAppPresets"],
+            local["customAppPresets"]
+        );
+        assert_eq!(
+            restored.config["appCategories"],
+            source["config"]["appCategories"]
+        );
+    }
+}
+
+#[test]
 fn merge_general_settings_by_exclusion() {
     let current = cfg();
     let backup = json!({ "proxyMode": "global", "brandNew2099": 7 });

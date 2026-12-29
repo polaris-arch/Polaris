@@ -230,6 +230,77 @@ fn unselected_mesh_routing_restore_keeps_latest_disk_policy_and_ledger() {
 }
 
 #[test]
+fn app_classification_only_backup_persists_without_live_publication() {
+    let target_dir = TestDir::new("polaris-backup-app-categories-target");
+    let manager = ConfigManager::new(target_dir.clone());
+    let mut target = seeded_config(&manager, "target");
+    target["servers"].as_array_mut().unwrap().rotate_right(1);
+    manager.save_full(&target).unwrap();
+    let target = manager.load_full().unwrap();
+    assert_eq!(
+        node_ids(&target),
+        ["target-sub-node", "target-manual", "target-mesh"]
+    );
+    let selected = [BackupCategory::AppRules];
+    let categories = json!({
+        "order": ["tools", "ai", "game", "social", "video"],
+        "names": {},
+        "assignments": {"github": "ai"}
+    });
+    let source = json!({"appCategories": categories});
+    let exported = pick_checked_categories(&source, &selected).unwrap();
+    let parsed = parse_backup_value(json!({
+        "version": BACKUP_FILE_VERSION,
+        "platform": "win32",
+        "config": exported
+    }))
+    .unwrap();
+    assert_eq!(detect_categories(&parsed.config), selected);
+
+    let saved =
+        crate::commands::config::backup_import_save_core(&manager, &parsed.config, &selected, None)
+            .unwrap();
+    assert!(saved.skipped.is_empty());
+    assert!(is_classification_only_restore(
+        &parsed.config,
+        &selected,
+        &saved.previous,
+        &saved.config
+    ));
+    assert_eq!(saved.config["appRules"], target["appRules"]);
+    assert_eq!(saved.config["customAppPresets"], target["customAppPresets"]);
+    let reopened = ConfigManager::new(target_dir.to_path_buf())
+        .load_full()
+        .unwrap();
+    assert_eq!(reopened["appCategories"], categories);
+    assert_eq!(reopened["servers"], target["servers"]);
+    assert_eq!(reopened["selectedServerId"], target["selectedServerId"]);
+
+    let mut mixed = parsed.config.clone();
+    mixed["appRules"] = target["appRules"].clone();
+    assert!(!is_classification_only_restore(
+        &mixed,
+        &selected,
+        &saved.previous,
+        &saved.config
+    ));
+    assert!(!is_classification_only_restore(
+        &parsed.config,
+        &[BackupCategory::AppRules, BackupCategory::GeneralSettings],
+        &saved.previous,
+        &saved.config
+    ));
+    let mut changed = saved.config.clone();
+    changed["logLevel"] = json!("debug");
+    assert!(!is_classification_only_restore(
+        &parsed.config,
+        &selected,
+        &saved.previous,
+        &changed
+    ));
+}
+
+#[test]
 fn all_legacy_categories_survive_export_preview_apply_and_reopen() {
     let source_dir = TestDir::new("polaris-backup-all-source");
     let target_dir = TestDir::new("polaris-backup-all-target");

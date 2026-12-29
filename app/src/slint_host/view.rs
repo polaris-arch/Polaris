@@ -603,7 +603,7 @@ impl View {
                 }
             }
         });
-        routing::bind_application_catalog(ui);
+        routing::bind_application_catalog(ui, &view.owner, &view.executor);
         let timer = Timer::default();
         let mut memory = MemoryProbe::default();
         let (target, weak) = (Rc::downgrade(&view), ui.as_weak());

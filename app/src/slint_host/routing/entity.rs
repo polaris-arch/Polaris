@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use slint::{ModelExt, ModelRc, SharedString, VecModel};
 
 use super::{
-    application::has_local_match,
+    application::{categories::Categories, has_local_match, sorted_ids},
     apply_editor_write,
     editor::{Choices, RuleWriteResult},
     effective_routing_snapshot, scene_stage_revision, staged_write_error, EditorStage,
@@ -664,24 +664,29 @@ fn app_draft(config: &Value, saved: &Value, id: &str, lang: Lang) -> Result<Draf
         }
         fields.extend(inputs);
         let stored = text(&initial["category"]);
-        let category_labels = &catalog["appPolicy"]["cat"];
-        let known = ["video", "social", "ai", "tools", "game"];
+        let preferences = Categories::read(saved);
+        let known = sorted_ids(&preferences, lang);
         let mut categories = Choices::default();
-        for key in known {
-            categories.push(key, text(&category_labels[key]));
+        for key in &known {
+            categories.push(key, preferences.label(lang, key));
         }
         let custom_at = known.len() as i32;
         categories.push("custom", text(&labels["catCustom"]));
-        let selected =
-            categories
-                .position(stored)
-                .unwrap_or(if stored.is_empty() && id.is_empty() {
-                    0
-                } else {
-                    custom_at
-                });
+        // A manual assignment is independent of the original preset category.
+        // Editing the underlying preset must not overwrite the assignment.
+        let base = if id.is_empty() {
+            "video"
+        } else {
+            preferences.category("", stored)
+        };
+        let selected = categories.position(base).unwrap_or(custom_at);
+        let caption = if preferences.category(id, stored) != base && !id.is_empty() {
+            text(&catalog["appPolicy"]["categoryManager"]["originalCategory"])
+        } else {
+            text(&labels["category"])
+        };
         let category_index = fields.len() as i32;
-        let mut category = choice("category", text(&labels["category"]), categories, selected);
+        let mut category = choice("category", caption, categories, selected);
         if let Some(which) = custom_visibility {
             category.visibility_field = 0;
             category.visibility_choice = which;
@@ -690,7 +695,7 @@ fn app_draft(config: &Value, saved: &Value, id: &str, lang: Lang) -> Result<Draf
         let mut custom = field(
             "customCategory",
             text(&labels["catCustomPh"]),
-            if known.contains(&stored) || stored == "custom" {
+            if selected != custom_at || stored == "custom" {
                 ""
             } else {
                 stored
@@ -877,12 +882,12 @@ fn apply_application(
         app_icon::apply(&mut preset, &fields)?;
         if fields.has("category") {
             let category = match fields.get("category") {
-                known @ ("video" | "social" | "ai" | "tools" | "game") => known,
                 "custom" => match fields.get("customCategory").trim() {
                     "" if before_preset.is_some_and(|value| value["category"].is_null()) => "",
                     "" => "custom",
                     name => name,
                 },
+                known if Categories::read(saved_targets.unwrap_or(config)).contains(known) => known,
                 _ => return Err(INVALID),
             };
             if !category.is_empty() {

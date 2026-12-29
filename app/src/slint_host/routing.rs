@@ -290,6 +290,9 @@ pub(crate) fn publish(
         .iter()
         .position(|id| id == category)
         .unwrap_or(0);
+    if index == 0 && !category.is_empty() {
+        ui.set_application_catalog_category("".into());
+    }
     ui.set_application_catalog_category_index(index as i32);
     region::publish(ui, display, owner);
     region::publish_mode(

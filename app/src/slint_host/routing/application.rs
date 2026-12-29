@@ -1,4 +1,7 @@
 //! Catalog and filter state for the application routing page.
+pub(super) mod categories;
+
+use categories::Categories;
 use std::collections::HashMap;
 
 use polaris_config_engine::user_config::{
@@ -9,7 +12,8 @@ use polaris_config_engine::user_config::{
 use polaris_helper_proto::Platform;
 use polaris_slint_desktop_surface::{
     ApplicationCatalog, ApplicationCatalogGroup, ApplicationCatalogRow, ApplicationMatch,
-    Dashboard, PageRow, PolicyChoice, PolicyGroup, RoutingAppBadge, RoutingSelectedCondition,
+    CategoryAction, CategoryCopy, Dashboard, PageRow, PolicyChoice, PolicyGroup, RoutingAppBadge,
+    RoutingSelectedCondition,
 };
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelExt, ModelRc, SharedString, VecModel};
@@ -74,11 +78,11 @@ pub(super) fn publish(
         .flatten()
         .filter_map(|row| serde_json::from_value::<CustomAppPreset>(row.clone()).ok())
         .collect::<Vec<_>>();
-    let mut by_category: HashMap<String, Vec<ApplicationCatalogRow>> =
-        ["ai", "game", "social", "tools", "video"]
-            .into_iter()
-            .map(|id| (id.to_owned(), Vec::new()))
-            .collect();
+    let preferences = Categories::read(saved);
+    let mut by_category = HashMap::<String, Vec<ApplicationCatalogRow>>::new();
+    for id in preferences.ids() {
+        by_category.insert(id, Vec::new());
+    }
     let (policy_groups, group_by_policy) = policy_choices(saved, lang);
     let mut counts = [0; 4];
     let rules = config["appRules"].as_array().into_iter().flatten();
@@ -99,7 +103,11 @@ pub(super) fn publish(
                 get_app_preset_dto(&preset.id, &custom).map(|preset| (preset, false))
             }));
     for (preset, builtin) in presets {
-        let rows = by_category.entry(preset.category.clone()).or_default();
+        let group = preferences
+            .category(&preset.id, &preset.category)
+            .to_owned();
+        let category = preferences.label(lang, &group);
+        let rows = by_category.entry(group.clone()).or_default();
         let rule = rules
             .clone()
             .find(|rule| rule["appId"].as_str() == Some(preset.id.as_str()));
@@ -111,8 +119,8 @@ pub(super) fn publish(
             lang,
             platform,
             process_limited,
-            preset,
-            builtin,
+            (preset, builtin),
+            category,
             rule,
         );
         entry.row.action = edit.clone();
@@ -145,21 +153,26 @@ pub(super) fn publish(
         total += 1;
     }
     let mut categories = by_category.into_iter().collect::<Vec<_>>();
-    sort_catalog(&mut categories, lang);
+    sort_catalog(&mut categories, &preferences, lang);
     let mut choices = Choices::default();
     choices.push(ALL, category_label(lang, "all"));
     let groups = categories
         .into_iter()
         .map(|(id, rows)| {
-            let label = category_label(lang, &id);
+            let label = preferences.label(lang, &id);
             choices.push(&id, label);
             ApplicationCatalogGroup {
+                built_in: categories::is_builtin(&id),
                 label: label.into(),
                 id: id.into(),
                 rows: model(rows),
             }
         })
-        .collect();
+        .collect::<Vec<_>>();
+    ui.set_category_labels(model(
+        groups.iter().map(|group| group.label.clone()).collect(),
+    ));
+    ui.set_category_copy(category_copy(lang));
     let counts_labels = &locale_catalog(lang)["appPolicy"]["summary"];
     let summary_labels = [
         t("followGlobal"),
@@ -264,8 +277,8 @@ fn project(
     lang: Lang,
     platform: Platform,
     process_limited: bool,
-    preset: AppPresetDto,
-    builtin: bool,
+    (preset, builtin): (AppPresetDto, bool),
+    category: &str,
     rule: Option<&Value>,
 ) -> ApplicationCatalogRow {
     let name = if builtin {
@@ -280,7 +293,6 @@ fn project(
         Platform::Android => &preset.package_names,
         _ => &preset.process_names,
     };
-    let category = category_label(lang, &preset.category);
     let mut detail = Vec::from([category]);
     let identity_note = match platform {
         Platform::Android
@@ -393,7 +405,8 @@ fn project(
         String::new()
     };
     let search = format!(
-        "{} {} {} {}",
+        "{} {} {} {} {}",
+        category,
         preset.id,
         preset.label_key,
         name,
@@ -568,17 +581,72 @@ fn summary_bucket(rule: Option<&Value>, id: &str) -> usize {
 
 // Compare the labels users see, using the selected UI language even if the OS differs.
 // The filter and its sections share this order. The unfiltered choice stays first.
-fn sort_catalog(categories: &mut [(String, Vec<ApplicationCatalogRow>)], lang: Lang) {
+fn sort_catalog(
+    categories: &mut [(String, Vec<ApplicationCatalogRow>)],
+    preferences: &Categories,
+    lang: Lang,
+) {
     let locale: icu_locale_core::Locale = lang.code().parse().expect("valid UI language tag");
     let collator = icu_collator::Collator::try_new(locale.into(), Default::default())
         .expect("compiled collation data for UI languages");
+    let rank = |id: &str| {
+        preferences
+            .order()
+            .iter()
+            .position(|key| key == id)
+            .unwrap_or(usize::MAX)
+    };
     categories.sort_by(|(a, _), (b, _)| {
-        collator
-            .compare(category_label(lang, a), category_label(lang, b))
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| collator.compare(preferences.label(lang, a), preferences.label(lang, b)))
             .then_with(|| a.cmp(b))
     });
     for (_, rows) in categories {
-        rows.sort_by(|a, b| collator.compare(a.row.title.as_str(), b.row.title.as_str()));
+        rows.sort_by(|a, b| {
+            collator
+                .compare(a.row.title.as_str(), b.row.title.as_str())
+                .then_with(|| a.badge.id.as_str().cmp(b.badge.id.as_str()))
+        });
+    }
+}
+
+pub(super) fn sorted_ids(preferences: &Categories, lang: Lang) -> Vec<String> {
+    let mut groups = preferences
+        .ids()
+        .into_iter()
+        .map(|id| (id, Vec::new()))
+        .collect::<Vec<_>>();
+    sort_catalog(&mut groups, preferences, lang);
+    groups.into_iter().map(|(id, _)| id).collect()
+}
+
+fn manager_text(lang: Lang, key: &str) -> &'static str {
+    locale_catalog(lang)["appPolicy"]["categoryManager"][key]
+        .as_str()
+        .unwrap_or_default()
+}
+
+fn category_copy(lang: Lang) -> CategoryCopy {
+    let label = |key| SharedString::from(manager_text(lang, key));
+    CategoryCopy {
+        title: label("title"),
+        categories: label("categories"),
+        applications: label("applications"),
+        close: label("close"),
+        add: label("add"),
+        name: label("name"),
+        save: label("save"),
+        cancel: label("cancel"),
+        rename: label("rename"),
+        remove: label("remove"),
+        remove_confirm: label("removeConfirm"),
+        move_up: label("moveUp"),
+        move_down: label("moveDown"),
+        reset_order: label("resetOrder"),
+        empty_applications: label("emptyApplications"),
+        assign: label("assign"),
+        r#move: label("move"),
     }
 }
 
@@ -668,7 +736,63 @@ fn publish_filter(ui: &Dashboard) {
     ui.set_application_catalog_groups(model(groups));
 }
 
-pub(in crate::slint_host) fn attach(ui: &Dashboard) {
+// This is a presentation preference. Persist it independently from any rule draft
+// and let the normal saved-config publication refresh the catalog.
+async fn save_category(
+    owner: &AppRuntime,
+    lang: Lang,
+    action: CategoryAction,
+    id: &str,
+    value: &str,
+) -> Result<(), &'static str> {
+    use crate::runtime::config::Decision;
+    let _write = owner.proxy.lock_config_write().await.ok_or("unavailable")?;
+    let (result, _, _) = owner
+        .config()
+        .update_with_cleanup_revision(true, |current| {
+            let previous = current["appCategories"].clone();
+            match categories::edit(current, lang, action, id, value) {
+                Ok(()) if current["appCategories"] != previous => Decision::Write(Ok(())),
+                result => Decision::Skip(result),
+            }
+        })
+        .map_err(|_| "saveFailed")?;
+    result
+}
+
+pub(in crate::slint_host) fn attach(
+    ui: &Dashboard,
+    owner: &std::sync::Arc<AppRuntime>,
+    executor: &tokio::runtime::Handle,
+) {
+    let weak = ui.as_weak();
+    let owner = std::sync::Arc::downgrade(owner);
+    let executor = executor.clone();
+    ui.on_category_requested(move |action, id, value| {
+        let (Some(ui), Some(owner)) = (weak.upgrade(), owner.upgrade()) else {
+            return;
+        };
+        if ui.get_privacy_covered() || !ui.get_category_manager_open() || ui.get_category_busy() {
+            return;
+        }
+        ui.set_category_busy(true);
+        ui.set_category_error("".into());
+        let weak = ui.as_weak();
+        let (id, value) = (id.to_string(), value.to_string());
+        executor.spawn(async move {
+            let lang = runtime_lang(Some(&owner));
+            let result = save_category(&owner, lang, action, &id, &value).await;
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                ui.set_category_busy(false);
+                if ui.get_category_manager_open() {
+                    match result {
+                        Ok(()) => ui.set_category_saved(ui.get_category_saved().wrapping_add(1)),
+                        Err(key) => ui.set_category_error(manager_text(lang, key).into()),
+                    }
+                }
+            });
+        });
+    });
     ui.on_routing_application_selected_conditions(|draft| {
         let mut selected = Vec::new();
         for source in draft.application_condition_fields.iter() {
@@ -724,7 +848,7 @@ mod tests {
             (id.to_owned(), Vec::from(rows))
         });
         for lang in crate::i18n::SUPPORTED {
-            sort_catalog(&mut categories, lang);
+            sort_catalog(&mut categories, &Categories::read(&json!({})), lang);
             let ids = categories.each_ref().map(|(id, _)| id.as_str());
             match lang {
                 Lang::ZhCN => {
@@ -820,6 +944,67 @@ mod tests {
                 effective_takeover(&status, &manual_saved, platform),
                 Some(ProxyModeType::Tun)
             );
+        }
+    }
+
+    #[test]
+    fn manual_order_only_reorders_groups_and_keeps_cards_sorted_by_display_name() {
+        let preferences = Categories::read(&json!({
+            "appCategories": {"order":["social","tools"],"names":{"tools":"A","social":"Z"}}
+        }));
+        let mut rows = ["Zulu", "Apple", "Delta"].map(|name| {
+            let mut entry = ApplicationCatalogRow::default();
+            entry.row.title = name.into();
+            entry
+        });
+        rows.swap(1, 2);
+        let mut groups = [
+            ("tools".to_owned(), Vec::from(rows)),
+            ("social".to_owned(), Vec::new()),
+        ];
+        sort_catalog(&mut groups, &preferences, Lang::EnUS);
+        assert_eq!(groups[0].0, "social");
+        assert_eq!(
+            groups[1]
+                .1
+                .iter()
+                .map(|entry| entry.row.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Apple", "Delta", "Zulu"]
+        );
+    }
+
+    #[tokio::test]
+    async fn category_changes_survive_reopen_without_staging_rules_or_replacing_the_exit() {
+        use crate::test_support::TestDir;
+        let dir = TestDir::new("routing-group-edits-");
+        let owner = AppRuntime::new(dir.to_path_buf()).unwrap();
+        let before = owner.config().load_full().unwrap();
+        let (rename, assign) = tokio::join!(
+            save_category(&owner, Lang::EnUS, CategoryAction::Rename, "ai", "Research"),
+            save_category(&owner, Lang::EnUS, CategoryAction::Assign, "github", "ai")
+        );
+        rename.unwrap();
+        assign.unwrap();
+        let revision = owner.config().saved_revision();
+        let duplicate =
+            save_category(&owner, Lang::EnUS, CategoryAction::Add, "", "research").await;
+        assert_eq!(duplicate, Err("duplicate"));
+        assert_eq!(owner.config().saved_revision(), revision);
+        assert!(!owner.config().has_staged_pending());
+        drop(owner);
+        let reopened = AppRuntime::new(dir.to_path_buf()).unwrap();
+        let after = reopened.config().load_full().unwrap();
+        let preferences = Categories::read(&after);
+        assert_eq!(preferences.label(Lang::EnUS, "ai"), "Research");
+        assert_eq!(preferences.category("github", "tools"), "ai");
+        for key in [
+            "appRules",
+            "customAppPresets",
+            "servers",
+            "selectedServerId",
+        ] {
+            assert_eq!(after[key], before[key], "{key}");
         }
     }
 

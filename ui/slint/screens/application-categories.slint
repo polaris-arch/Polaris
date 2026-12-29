@@ -1,0 +1,565 @@
+import { ScrollView } from "std-widgets.slint";
+import { Action, EditorDialogHeader } from "../design-system/dialog-chrome.slint";
+import { FormField } from "../design-system/controls.slint";
+import { Popovers } from "../design-system/popovers.slint";
+import { Palette, SharedDesign } from "../design-system/tokens.slint";
+import { PageTab, SavedChoice, WrappingSettingsAction } from "application-pages.slint";
+import { ApplicationCatalogGroup } from "routing-entity.slint";
+
+export enum CategoryAction { add, rename, remove, move, assign, reset-order }
+
+export struct CategoryCopy {
+    title: string,
+    categories: string,
+    applications: string,
+    close: string,
+    add: string,
+    name: string,
+    save: string,
+    cancel: string,
+    rename: string,
+    remove: string,
+    remove-confirm: string,
+    move: string,
+    move-up: string,
+    move-down: string,
+    reset-order: string,
+    empty-applications: string,
+    assign: string,
+}
+
+component CategoryTextAction inherits WrappingSettingsAction {
+    min-width: 44px;
+    minimum-action-height: Popovers.mobile ? 44px : 32px;
+    height: max(root.minimum-action-height, root.wrapped-label-height + 12px);
+    repeat-activation: false;
+}
+
+component CategoryIconAction inherits Action {
+    in property <image> glyph;
+    min-width: Popovers.mobile ? 44px : 32px;
+    max-width: self.min-width;
+    height: self.min-width;
+    horizontal-stretch: 0;
+    custom-caption: true;
+    as-tab: true;
+    border-radius: SharedDesign.r-sm;
+    changed has-keyboard-focus => { if self.has-keyboard-focus { self.ensure-visible(instant); } }
+    if !Popovers.mobile && root.pointer-over: Tooltip { Text { text: root.label; } }
+    Image {
+        width: 16px;
+        height: self.width;
+        source: root.glyph;
+        colorize: root.enabled ? root.ink.fg-dim : root.ink.fg-faint;
+        accessible-role: none;
+    }
+}
+
+component CategoryGrip inherits Rectangle {
+    in property <Palette> ink;
+    in property <bool> enabled;
+    in property <bool> active;
+    in property <bool> can-up;
+    in property <bool> can-down;
+    in property <string> label;
+    in property <string> up-label;
+    in property <string> down-label;
+    callback step(int);
+    callback drag-start(length);
+    callback dragged(length);
+    callback released(length, length);
+    callback cancelled();
+    private property <length> start-y;
+    private property <bool> touch;
+    private property <bool> dragged-gesture;
+    width: Popovers.mobile ? 44px : 32px;
+    horizontal-stretch: 0;
+    border-width: keys.has-focus ? 1px : 0px;
+    border-color: root.ink.flow;
+    border-radius: SharedDesign.r-sm;
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { menu.show({ x: 0px, y: root.height }); } }
+
+    for dot in 6: Rectangle {
+        width: 2px;
+        height: 2px;
+        border-radius: 1px;
+        background: root.active ? root.ink.flow : root.enabled ? root.ink.fg-dim : root.ink.fg-faint;
+        x: parent.width / 2 - 3px + Math.mod(dot, 2) * 4px;
+        y: parent.height / 2 - 5px + floor(dot / 2) * 4px;
+    }
+    hold := Timer {
+        interval: 300ms;
+        running: false;
+        triggered => {
+            self.stop();
+            if pointer.pressed {
+                root.dragged-gesture = true;
+                root.drag-start(root.start-y);
+            }
+        }
+    }
+    menu := ContextMenuArea {
+        enabled: root.enabled;
+        Menu {
+            if root.can-up: MenuItem { title: root.up-label; activated => { root.step(-1); } }
+            if root.can-down: MenuItem { title: root.down-label; activated => { root.step(1); } }
+        }
+        pointer := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: move;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    root.start-y = self.absolute-position.y + self.mouse-y;
+                    root.touch = event.touch-finger-id != 0;
+                    root.dragged-gesture = false;
+                    if root.touch { hold.start(); }
+                } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                    hold.stop();
+                    if root.active {
+                        if event.kind == PointerEventKind.up {
+                            root.released(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                        } else { root.cancelled(); }
+                    }
+                }
+            }
+            moved => {
+                if !self.pressed { return; }
+                let y = self.absolute-position.y + self.mouse-y;
+                if root.active { root.dragged(y); }
+                else if abs(y - root.start-y) > 8px {
+                    hold.stop();
+                    if !root.touch {
+                        root.dragged-gesture = true;
+                        root.drag-start(y);
+                    }
+                }
+            }
+            clicked => {
+                if !root.dragged-gesture {
+                    if !root.touch { keys.focus(); }
+                    menu.show({ x: 0px, y: root.height });
+                }
+            }
+        }
+    }
+    keys := FocusScope {
+        width: 0px;
+        enabled: root.enabled;
+        changed has-focus => { if self.has-focus { root.ensure-visible(instant); } }
+        key-pressed(event) => {
+            if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                if !event.repeat { root.step(event.text == Key.UpArrow ? -1 : 1); }
+                return accept;
+            }
+            if event.text == Key.Return || event.text == Key.Space {
+                if !event.repeat { menu.show({ x: 0px, y: root.height }); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+component CategoryNameEditor inherits VerticalLayout {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> busy;
+    in property <float> text-scale;
+    in property <CategoryCopy> copy;
+    in-out property <string> name <=> name-field.text;
+    callback submit();
+    callback cancel();
+    spacing: SharedDesign.sp-2;
+
+    name-field := FormField {
+        ink: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+        enabled: !root.busy;
+        placeholder-text: root.copy.name;
+        accessible-label: root.copy.name;
+        accepted => { if !root.busy && root.name != "" { root.submit(); } }
+        init => { self.focus(); }
+    }
+    HorizontalLayout {
+        spacing: SharedDesign.sp-2;
+        for save in [root.rtl, !root.rtl]: CategoryTextAction {
+            ink: root.ink;
+            text-scale: root.text-scale;
+            label: save ? root.copy.save : root.copy.cancel;
+            primary: save;
+            enabled: !root.busy && (!save || root.name != "");
+            activated => { if save { root.submit(); } else { root.cancel(); } }
+        }
+    }
+}
+
+export component ApplicationCategoryManager inherits Rectangle {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    in property <bool> busy;
+    in property <string> error;
+    in property <[ApplicationCatalogGroup]> groups;
+    in property <[string]> group-labels;
+    in property <CategoryCopy> copy;
+    in property <int> saved;
+    callback requested(CategoryAction, string, string);
+    callback close();
+
+    private property <bool> show-applications;
+    private property <bool> editing;
+    private property <string> editing-id;
+    private property <string> name-draft;
+    private property <string> removing-id;
+    private property <bool> ready: !root.busy && !root.editing && root.removing-id == "" && root.dragging-id == "";
+    private property <length> row-height: max(Popovers.mobile ? 48px : 38px, 24px * root.text-scale + 10px);
+    private property <string> dragging-id;
+    private property <length> drag-y;
+    private property <int> drop-index: clamp(
+        floor((root.drag-y - group-scroll.absolute-position.y - group-scroll.content-y) / root.row-height),
+        0, max(0, root.groups.length - 1));
+    private property <string> restore-grip;
+    private property <int> restore-index: -1;
+
+    clip: true;
+    accessible-role: groupbox;
+    accessible-id: "polaris.routing.category-manager";
+    accessible-label: root.copy.title;
+
+    public function back() {
+        if root.busy { return; }
+        if root.dragging-id != "" { root.dragging-id = ""; }
+        else if root.editing || root.removing-id != "" { root.clear-edit(); }
+        else { root.close(); }
+    }
+
+    function clear-edit() {
+        root.editing = false;
+        root.editing-id = "";
+        root.name-draft = "";
+        root.removing-id = "";
+    }
+
+    function begin-edit(id: string, name: string) {
+        root.editing-id = id;
+        root.name-draft = name;
+        root.editing = true;
+    }
+
+    function save-name() {
+        if root.editing && !root.busy && root.name-draft != "" {
+            root.requested(root.editing-id == "" ? CategoryAction.add : CategoryAction.rename,
+                root.editing-id, root.name-draft);
+        }
+    }
+
+    function move-category(id: string, target: int, keyboard: bool) {
+        if root.ready && target >= 0 && target < root.groups.length && id != root.groups[target].id {
+            if keyboard {
+                root.restore-index = target;
+                root.restore-grip = id;
+            }
+            root.requested(CategoryAction.move, id, root.groups[target].id);
+        }
+    }
+
+    changed saved => { root.clear-edit(); }
+    changed error => { if root.error != "" { root.restore-grip = ""; } }
+    changed busy => { if root.busy { root.dragging-id = ""; } }
+
+    VerticalLayout {
+        EditorDialogHeader {
+            ink: root.ink; rtl: root.rtl; mobile: Popovers.mobile;
+            style: Popovers.mobile ? options : standard;
+            glyph: @image-url("../design-system/mobile-glyphs/rules.svg");
+            title: root.copy.title;
+            close-label: root.copy.close;
+            close-enabled: !root.busy;
+            text-scale: root.text-scale;
+            close-requested => { root.back(); }
+        }
+
+        VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: SharedDesign.sp-2;
+            HorizontalLayout {
+                accessible-role: tab-list;
+                for apps in [root.rtl, !root.rtl]: PageTab {
+                    ink: root.ink;
+                    text-scale: root.text-scale;
+                    minimum-action-height: Popovers.mobile ? 44px : 32px;
+                    horizontal-stretch: 1;
+                    label: apps ? root.copy.applications : root.copy.categories;
+                    primary: root.show-applications == apps;
+                    elide: true;
+                    enabled: root.ready;
+                    activated => { root.show-applications = apps; }
+                }
+            }
+            if root.error != "": Text {
+                text: root.error;
+                color: root.ink.err;
+                font-size: 13px * root.text-scale;
+                horizontal-alignment: root.rtl ? right : left;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: self.text;
+                accessible-live-region: polite;
+            }
+
+            if !root.show-applications && !root.editing && root.removing-id == "": HorizontalLayout {
+                spacing: SharedDesign.sp-2;
+                for add in [!root.rtl, root.rtl]: CategoryTextAction {
+                    ink: root.ink;
+                    text-scale: root.text-scale;
+                    label: add ? root.copy.add : root.copy.reset-order;
+                    enabled: root.ready && (add || root.groups.length > 1);
+                    activated => {
+                        if add {
+                            group-scroll.content-y = 0px;
+                            root.begin-edit("", "");
+                        } else { root.requested(CategoryAction.reset-order, "", ""); }
+                    }
+                }
+            }
+            Rectangle {
+                min-height: 0px;
+                vertical-stretch: 1;
+
+                group-scroll := Flickable {
+                    visible: !root.show-applications;
+                    height: parent.height;
+                    content-width: self.width;
+                    content-height: rows.preferred-height;
+                    interactive: root.dragging-id == "";
+                    mouse-drag-pan-enabled: false;
+                    accessible-role: list;
+                    changed content-height => {
+                        self.content-y = clamp(self.content-y, min(0px, self.height - self.content-height), 0px);
+                    }
+
+                    Timer {
+                        interval: 32ms;
+                        running: root.dragging-id != "";
+                        triggered => {
+                            let local = root.drag-y - group-scroll.absolute-position.y;
+                            if local < 24px {
+                                group-scroll.content-y = min(0px, group-scroll.content-y + 8px);
+                            } else if local > group-scroll.height - 24px {
+                                group-scroll.content-y = max(min(0px, group-scroll.height - group-scroll.content-height),
+                                    group-scroll.content-y - 8px);
+                            }
+                        }
+                    }
+
+                    rows := VerticalLayout {
+                        width: parent.width;
+                        if root.editing && root.editing-id == "": CategoryNameEditor {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            copy: root.copy; busy: root.busy;
+                            name <=> root.name-draft;
+                            submit => { root.save-name(); }
+                            cancel => { root.clear-edit(); }
+                        }
+                        for group[index] in root.groups: VerticalLayout {
+                            property <bool> restore-focus: root.ready && index == root.restore-index &&
+                                root.restore-grip != "" && root.restore-grip == group.id;
+                            changed restore-focus => {
+                                if self.restore-focus {
+                                    root.restore-grip = "";
+                                    grip.focus();
+                                }
+                            }
+                            init => { if self.restore-focus { grip.focus(); } }
+
+                            Rectangle {
+                                height: root.row-height;
+                                background: root.dragging-id == group.id ? root.ink.flow-weak : transparent;
+                                border-width: root.dragging-id != "" && root.dragging-id != group.id &&
+                                    index == root.drop-index ? 1px : 0px;
+                                border-color: root.ink.flow;
+                                border-radius: SharedDesign.r-sm;
+                                FlexboxLayout {
+                                    flex-direction: root.rtl ? row-reverse : row;
+                                    flex-wrap: no-wrap;
+                                    cross-axis-alignment: center;
+                                    spacing: 4px;
+                                    grip := CategoryGrip {
+                                        ink: root.ink;
+                                        height: Popovers.mobile ? 44px : 32px;
+                                        enabled: (root.ready && root.groups.length > 1) || self.active;
+                                        active: root.dragging-id == group.id;
+                                        label: root.copy.move + " · " + group.label;
+                                        up-label: root.copy.move-up;
+                                        down-label: root.copy.move-down;
+                                        can-up: index > 0;
+                                        can-down: index + 1 < root.groups.length;
+                                        step(delta) => { root.move-category(group.id, index + delta, true); }
+                                        drag-start(y) => {
+                                            if root.ready {
+                                                root.drag-y = y;
+                                                root.dragging-id = group.id;
+                                            }
+                                        }
+                                        dragged(y) => { root.drag-y = y; }
+                                        released(x, y) => {
+                                            root.drag-y = y;
+                                            let target = root.drop-index;
+                                            root.dragging-id = "";
+                                            let origin = group-scroll.absolute-position;
+                                            if x >= origin.x && x <= origin.x + group-scroll.width &&
+                                                y >= origin.y && y <= origin.y + group-scroll.height {
+                                                root.move-category(group.id, target, false);
+                                            }
+                                        }
+                                        cancelled => { root.dragging-id = ""; }
+                                    }
+                                    Text {
+                                        text: group.label;
+                                        color: root.ink.fg;
+                                        font-size: 14px * root.text-scale;
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        horizontal-alignment: root.rtl ? right : left;
+                                        overflow: elide;
+                                        accessible-role: text;
+                                        accessible-label: self.text;
+                                        if self.preferred-width > self.width && !Popovers.mobile: Tooltip {
+                                            Text { text: group.label; }
+                                        }
+                                    }
+                                    CategoryIconAction {
+                                        ink: root.ink;
+                                        glyph: @image-url("nodes/subscription-glyphs/edit.svg");
+                                        label: root.copy.rename + " · " + group.label;
+                                        enabled: root.ready;
+                                        activated => { root.begin-edit(group.id, group.label); }
+                                    }
+                                    if !group.built-in: CategoryIconAction {
+                                        ink: root.ink;
+                                        glyph: @image-url("nodes/subscription-glyphs/delete.svg");
+                                        label: root.copy.remove + " · " + group.label;
+                                        enabled: root.ready;
+                                        activated => { root.removing-id = group.id; }
+                                    }
+                                }
+                            }
+                            if root.editing && root.editing-id == group.id: CategoryNameEditor {
+                                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                copy: root.copy; busy: root.busy;
+                                name <=> root.name-draft;
+                                submit => { root.save-name(); }
+                                cancel => { root.clear-edit(); }
+                                init => { self.ensure-visible(instant); }
+                            }
+                            if root.removing-id == group.id: VerticalLayout {
+                                init => { self.ensure-visible(instant); }
+                                padding: SharedDesign.sp-2;
+                                spacing: SharedDesign.sp-2;
+                                Text {
+                                    text: root.copy.remove-confirm;
+                                    color: root.ink.fg-dim;
+                                    font-size: 13px * root.text-scale;
+                                    horizontal-alignment: root.rtl ? right : left;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                    accessible-label: self.text;
+                                }
+                                HorizontalLayout {
+                                    spacing: SharedDesign.sp-2;
+                                    for remove in [root.rtl, !root.rtl]: CategoryTextAction {
+                                        ink: remove ? SharedDesign.destructive(root.ink) : root.ink;
+                                        text-scale: root.text-scale;
+                                        label: remove ? root.copy.remove : root.copy.cancel;
+                                        enabled: !root.busy;
+                                        accessible-description: remove ? root.copy.remove-confirm : "";
+                                        activated => {
+                                            if remove { root.requested(CategoryAction.remove, group.id, ""); }
+                                            else { root.clear-edit(); }
+                                        }
+                                        init => { if !remove { self.focus(); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.show-applications: ScrollView {
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    content-height: max(application-list.preferred-height, empty-applications.preferred-height);
+                    application-list := VerticalLayout {
+                        width: parent.width;
+                        for group[index] in root.groups: VerticalLayout {
+                            if group.rows.length > 0: VerticalLayout {
+                                padding-bottom: SharedDesign.sp-3;
+                                spacing: 4px;
+                                Text {
+                                    text: group.label;
+                                    color: root.ink.fg-dim;
+                                    font-size: 13px * root.text-scale;
+                                    font-weight: 600;
+                                    horizontal-alignment: root.rtl ? right : left;
+                                    overflow: elide;
+                                    accessible-role: text;
+                                    accessible-label: self.text;
+                                }
+                                for app in group.rows: FlexboxLayout {
+                                    min-height: root.row-height;
+                                    flex-direction: root.rtl ? row-reverse : row;
+                                    flex-wrap: no-wrap;
+                                    cross-axis-alignment: center;
+                                    spacing: SharedDesign.sp-2;
+                                    Text {
+                                        text: app.row.title;
+                                        color: root.ink.fg;
+                                        font-size: 14px * root.text-scale;
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: root.rtl ? right : left;
+                                        accessible-role: text;
+                                        accessible-label: self.text;
+                                    }
+                                    SavedChoice {
+                                        ink: root.ink; rtl: root.rtl;
+                                        min-height: Popovers.mobile ? 44px : 32px;
+                                        width: max(60px, parent.width * 0.43);
+                                        wrap-trigger-width: self.width;
+                                        enabled: !root.busy && root.groups.length > 1 && app.badge.id != "";
+                                        model: root.group-labels;
+                                        saved: index;
+                                        accessible-label: root.copy.assign + " · " + app.row.title;
+                                        changed has-focus => { if self.has-focus { self.ensure-visible(instant); } }
+                                        requested(target) => {
+                                            if target < root.groups.length {
+                                                root.requested(CategoryAction.assign, app.badge.id, root.groups[target].id);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    empty-applications := Text {
+                        x: 0px; y: 0px;
+                        width: parent.width;
+                        text: application-list.preferred-height == 0px ? root.copy.empty-applications : "";
+                        color: root.ink.fg-dim;
+                        font-size: 13px * root.text-scale;
+                        horizontal-alignment: root.rtl ? right : left;
+                        wrap: word-wrap;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                    }
+                }
+            }
+        }
+    }
+}
