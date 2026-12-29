@@ -2475,7 +2475,8 @@ pub fn build_dns_config(
         // 首部按 node_dns::replace_protections 复制 scoped LAN 保护，内部名不先发给公网 DoH。
         chained.extend(lan_rules.iter().cloned().map(|mut rule| {
             rule.resolver_policy = Some(DIRECT_LAN_FALLBACK_POLICY.into());
-            rule.action = Some("route".into());
+            // Without a LAN resolver the private-name guard already answers SERVFAIL.
+            rule.action.get_or_insert_with(|| "route".into());
             rule
         }));
         let policy = DnsRule {

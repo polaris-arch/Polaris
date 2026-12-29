@@ -499,6 +499,26 @@ fn tun_encrypted_failure_keeps_proxy_domains_off_the_physical_resolver() {
             );
         }
         let rules = dns.rules.unwrap();
+        let local_names = rules
+            .iter()
+            .find(|r| {
+                r.resolver_policy.as_deref() == Some(DIRECT_LAN_FALLBACK_POLICY)
+                    && r.domain_regex.is_some()
+            })
+            .unwrap();
+        if mobile {
+            assert_eq!(
+                local_names.action.as_deref(),
+                Some("predefined"),
+                "{platform}"
+            );
+            assert_eq!(local_names.rcode.as_deref(), Some("SERVFAIL"));
+            assert!(local_names.server.is_none());
+        } else {
+            assert_eq!(local_names.action.as_deref(), Some("route"), "{platform}");
+            assert_eq!(local_names.server.as_deref(), Some("dns-lan"));
+            assert!(local_names.rcode.is_none());
+        }
         let real = rules
             .iter()
             .find(|r| {
