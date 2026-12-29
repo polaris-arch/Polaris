@@ -4818,6 +4818,11 @@ mod checks {
             ..Default::default()
         });
         app.on_routing_rule_dirty(|draft| !draft.name.is_empty());
+        // The portrait sheet covers the dock. Once the viewport widens,
+        // the same draft must guard navigation through the visible tabs.
+        assert!(home_tab().is_none());
+        assert!(!app.get_mobile_tab_allowed());
+        app.window().set_size(PhysicalSize::new(844, 515));
         tap_home();
         labeled(&app, "Discard rule changes?");
         assert_eq!(app.get_page(), ApplicationPage::Routing);

@@ -839,12 +839,19 @@ final class PolarisMetalContent: UIView {
         // A side bar can move the status items off the page entirely. Its
         // top edge still fades even when there is no safe-area inset.
         let topInset = Float(wanted.content.minY - wanted.frame.minY)
-        let fadesTop = wanted.compactDock ? topInset > 0 : wanted.railSide != 0
+        let topFade: Float
+        if wanted.railSide != 0 {
+            topFade = 36 + 1.5 * topInset
+        } else if wanted.compactDock && topInset > 0 {
+            topFade = 24 + max(topInset, 16)
+        } else {
+            topFade = 0
+        }
         let viewport = PolarisSlintViewport(width: Float(size.width), height: Float(size.height),
             scale: Float(wanted.scale), text_scale: Float(wanted.textScale), body: logical(wanted.body),
             book_first: logical(wanted.book.first ?? .zero), book_second: logical(wanted.book.last ?? .zero),
             network_card: logical(wanted.networkCard),
-            top_fade_height: fadesTop ? 36 + 1.5 * topInset : 0,
+            top_fade_height: topFade,
             scroll_bottom: Float(wanted.frame.maxY - wanted.content.maxY),
             safe_bottom: Float(wanted.safeBottom), rail_side: wanted.railSide,
             compact_dock: wanted.compactDock, blur: wanted.blur,

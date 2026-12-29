@@ -24,23 +24,27 @@ export component MobileScrollEdges inherits Rectangle {
         width: min(root.width - self.x, self.edge.x + self.edge.w - root.absolute-position.x - self.x);
         height: min(root.height - self.y, self.edge.y + self.edge.h - root.absolute-position.y - self.y);
         visible: self.width > 0px && self.height > 0px && self.distance > 0px;
-        // A translucent parent isolates its children from the scrollport in Skia.
-        private property <float> progress: clamp(self.distance / max(1px, self.height), 0, 1);
-        // Use smaller blur steps so the bands blend into the readable page.
-        // Keep opacity on the leaf so Skia blends with the original backdrop.
+        // Follow the scroll itself so a reversal or a return to the edge leaves no animation running.
+        private property <float> travel: clamp(self.distance / max(1px, self.height), 0, 1);
+        private property <float> progress: self.travel * self.travel * (3 - 2 * self.travel);
+        // Skia takes one radius per backdrop. Keep its opacity on the leaf so it samples
+        // the scrollport, with a continuous tint across the whole edge below.
         for band in (root.blur ? 3 : 0): Rectangle {
             width: strip.width;
             height: strip.height / 4;
             y: (strip.at-top ? band : 3 - band) * self.height;
             Rectangle {
-                backdrop-blur: band == 0 ? 5px : band == 1 ? 2px : 1px;
-                opacity: strip.progress * (3 - band) * 0.2;
+                backdrop-blur: (4px - band * 1px);
+                opacity: strip.progress * (3 - band) * 0.16;
             }
         }
         Rectangle {
             background: @linear-gradient(parent.at-top ? 180deg : 0deg,
-                root.ink.with-alpha(0.35 * parent.progress), root.ink.with-alpha(0.22 * parent.progress) 25%,
-                root.ink.with-alpha(0.07 * parent.progress) 50%, transparent);
+                root.ink.with-alpha(0.35 * parent.progress),
+                root.ink.with-alpha(0.226 * parent.progress) 25%,
+                root.ink.with-alpha(0.07 * parent.progress) 50%,
+                root.ink.with-alpha(0.005 * parent.progress) 75%,
+                root.ink.with-alpha(0));
         }
     }
 }
@@ -136,9 +140,11 @@ export component MobileChrome inherits Rectangle {
 
     // The received dock/targets already express the host's physical bottom,
     // left or right. Do not run layout/mirroring over those measurements.
-    for box in [root.dock, root.launcher.target]: Rectangle {
-        x: box.x; y: box.y; width: box.w; height: box.h;
-        visible: root.nav-mounted && box.w > 0px;
+    // Keep both shadow images mounted when the host updates the geometry or hides the launcher.
+    for index in 2: Rectangle {
+        private property <ChromeBox> box: index == 0 ? root.dock : root.launcher.target;
+        x: self.box.x; y: self.box.y; width: self.box.w; height: self.box.h;
+        visible: root.nav-mounted && self.width > 0px;
         border-radius: min(self.width, self.height) / 2;
         backdrop-blur: root.backdrop ? 12px : 0px;
         border-width: 1px;
@@ -149,8 +155,10 @@ export component MobileChrome inherits Rectangle {
         background: root.backdrop ? transparent : root.ink.solid-face;
         // A shadow cast from a transparent rim bleeds inward over the blurred page.
         // Scale the rounded ends to the button diameter and stretch only the straight sides.
-        if root.backdrop && box.w > 0px && box.h > 0px: Image {
-            private property <float> scale: min(parent.width, parent.height) / 52px;
+        Image {
+            private property <length> diameter: min(parent.width, parent.height);
+            private property <float> scale: self.diameter > 0px ? self.diameter / 52px : 1;
+            visible: root.backdrop && self.diameter > 0px;
             width: parent.width / self.scale + 24px;
             height: parent.height / self.scale + 24px;
             transform-scale: self.scale;
@@ -158,7 +166,8 @@ export component MobileChrome inherits Rectangle {
             colorize: root.ink.shadow;
             accessible-role: none;
         }
-        if root.backdrop: Rectangle {
+        Rectangle {
+            visible: root.backdrop;
             x: -0.5px; y: -0.5px;
             width: parent.width + 1px; height: parent.height + 1px;
             border-radius: parent.border-radius + 0.5px;

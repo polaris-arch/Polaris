@@ -255,11 +255,11 @@ fn only_measured_vertical_underlap_produces_a_content_strip() {
         [
             Some(ContentFade {
                 from_edge: VerticalEdge::Top,
-                strip: rect(20.0, 56.0, 390.0, 40.0)
+                strip: rect(20.0, 56.0, 390.0, 48.0)
             }),
             Some(ContentFade {
                 from_edge: VerticalEdge::Bottom,
-                strip: rect(24.0, 606.0, 380.0, 50.0)
+                strip: rect(24.0, 618.0, 380.0, 38.0)
             }),
         ]
     );

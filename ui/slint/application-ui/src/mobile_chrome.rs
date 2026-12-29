@@ -341,18 +341,11 @@ pub fn content_fades(
     }
     let short = page.height < 450.0;
     Ok([
-        band(
-            page,
-            underlays.top,
-            VerticalEdge::Top,
-            if short { 8.0 } else { 16.0 },
-            0.16,
-        ),
+        band(page, underlays.top, VerticalEdge::Top, 0.16),
         band(
             page,
             underlays.bottom,
             VerticalEdge::Bottom,
-            if short { 12.0 } else { 24.0 },
             if short { 0.18 } else { 0.24 },
         ),
     ])
@@ -362,7 +355,6 @@ fn band(
     page: Rect,
     cover: Option<Rect>,
     edge: VerticalEdge,
-    lead: f32,
     cap: f32,
 ) -> Option<ContentFade> {
     let cover = cover?;
@@ -380,7 +372,14 @@ fn band(
         }
         _ => return None,
     };
-    let depth = (covered + lead).min(page.height * cap).floor();
+    // Fade beyond the status bar and leave a short tail above the gesture area.
+    // The host still owns the safe insets, including each half of a folded screen.
+    let depth = match edge {
+        VerticalEdge::Top => covered.max(16.0) + 24.0,
+        VerticalEdge::Bottom => (covered + 12.0).max(28.0),
+    }
+    .min(page.height * cap)
+    .floor();
     (depth > 0.0).then(|| ContentFade {
         from_edge: edge,
         strip: Rect {
