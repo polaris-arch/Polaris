@@ -5288,8 +5288,8 @@ export component Dashboard inherits Window {
                         !root.viewport.force-single-column && !root.viewport.tabletop && !root.android-portrait-split;
                     compact-form: self.bottom-sheet && root.landscape-node-sheet && self.model.controls.length > 0 &&
                         self.model.controls[0].action == NodeEditorAction.save;
-                    property <ChromeBox> panel-pane: self.compact-form || (self.mobile-menu && root.landscape-node-sheet) ?
-                        root.centered-sheet-pane : layer.pane;
+                    property <bool> wide-sheet: self.compact-form || (self.mobile-menu && root.landscape-node-sheet);
+                    property <ChromeBox> panel-pane: self.wide-sheet ? root.centered-sheet-pane : layer.pane;
                     property <length> panel-bottom: self.covers-dock ? root.height : layer.pane.y + layer.pane.h;
                     // Match the window breakpoint; only placement uses the inset pane.
                     menu-inset: !self.bottom-sheet ? SharedDesign.sp-4 :
@@ -5304,14 +5304,15 @@ export component Dashboard inherits Window {
                     width: root.node-sheet-active ? layer.pane.w : self.bottom-sheet ?
                         min(self.mobile-menu ? 640px : 720px, self.panel-pane.w) : root.editor-width(layer.pane, 540px);
                     height: root.node-sheet-active ? layer.pane.h : self.bottom-sheet ?
-                        min(self.content-height, max(0px, self.panel-bottom - (self.compact-form ?
-                            max(SharedDesign.sp-3, layer.pane.y) : layer.pane.y)) * (self.mobile-menu ? 0.8 : self.compact-form ? 1 : 0.92)) :
+                        min(self.content-height, self.wide-sheet ?
+                            max(0px, self.panel-bottom - max(SharedDesign.sp-3, layer.pane.y)) :
+                            max(0px, self.panel-bottom - layer.pane.y) * (self.mobile-menu ? 0.8 : 0.92)) :
                         root.editor-height(layer.pane, self.content-height);
                     ink: root.ink;
                     mobile: root.viewport.mobile;
                     docked: self.bottom-sheet;
                     native-sheet: root.node-sheet-active;
-                    native-rail: root.native-rail-side != 0;
+                    native-rail: root.node-sheet-active && root.native-rail-side != 0;
                     rtl: root.rtl;
                     text-scale: max(1, root.viewport.text-scale);
                     model: root.node-editor-model;

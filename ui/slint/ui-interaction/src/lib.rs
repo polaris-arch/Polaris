@@ -4224,6 +4224,7 @@ mod checks {
         let rows = [
             (NodeEditorAction::Connect, "Connect"),
             (NodeEditorAction::CopyLink, "Copy link"),
+            (NodeEditorAction::Duplicate, "Clone"),
             (NodeEditorAction::Edit, "Edit"),
             (NodeEditorAction::Remove, "Delete"),
         ]
@@ -4249,7 +4250,7 @@ mod checks {
         assert_eq!(first.size().width, 358.);
         assert_eq!(
             last.absolute_position().y - first.absolute_position().y,
-            3. * 56.
+            4. * 56.
         );
         assert!(last.absolute_position().y + last.size().height <= 515.);
         first.mock_single_click(PointerEventButton::Left);
@@ -4264,6 +4265,29 @@ mod checks {
         assert_eq!(app.get_node_sheet_height(), sheet_height);
         labeled(&app, "Copy link").mock_single_click(PointerEventButton::Left);
         assert_eq!(action.take(), Some(NodeEditorAction::CopyLink));
+
+        // On a landscape phone the five rows fit without scrolling, even
+        // when the camera and navigation rail reserve different widths.
+        app.set_node_sheet_hosted(false);
+        app.set_node_sheet_native_header(false);
+        app.window().set_size(PhysicalSize::new(956, 440));
+        app.set_system_bottom_inset(20.);
+        for (side, left, right) in [(1, 62., 80.), (-1, 80., 62.)] {
+            app.set_native_rail_side(side);
+            app.set_viewport(ApplicationViewport {
+                mobile: true,
+                inset_start: left,
+                inset_end: right,
+                inset_bottom: 20.,
+                text_scale: 1.,
+                ..Default::default()
+            });
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::ZERO);
+            let last = labeled(&app, "Delete");
+            assert_eq!(last.absolute_position().x + last.size().width / 2., 478.);
+            assert_eq!(last.size().height, 48.);
+            assert!(last.absolute_position().y + last.size().height <= 420.);
+        }
     }
 
     #[test]

@@ -1003,8 +1003,11 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                                 width: right - left, height: unobscured.height)
         }
         metal.pageContent = unobscured
-        let offsets = [(guideLeft, unobscured.minX - safe.minX),
-                       (guideRight, unobscured.maxX - safe.maxX)]
+        // A phone rail lives inside Slint. Center sheets on the entire window,
+        // while pageContent keeps the rail and reading pane clear of the camera.
+        let surface = phoneRailSide == 0 ? unobscured : page.bounds
+        let offsets = [(guideLeft, surface.minX - safe.minX),
+                       (guideRight, surface.maxX - safe.maxX)]
         for (constraint, offset) in offsets where constraint?.constant != offset {
             constraint?.constant = offset
         }
