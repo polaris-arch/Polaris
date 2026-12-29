@@ -2488,6 +2488,7 @@ export component MobileHomeLane inherits Rectangle {
                     }
                 }
             }
+            @children
             for card in root.cards: card-slot := VerticalLayout {
                 property <bool> show-reconnect: card == HomeCard.current &&
                     root.ios-vpn-recovery.notice == "" && root.actions.connection == ConnectionAction.reconnect;

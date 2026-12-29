@@ -3,7 +3,7 @@ export { SettingsPane } from "side-rail.slint";
 import { Palette as NativePalette } from "std-widgets.slint";
 import "../../../assets/branding/space-grotesk/space-grotesk-var.ttf";
 import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
-import { HomeModel, HomeStoppedFault, HomeCard, HomeCurrentExitCard, HomeTrafficTrendCard, TrafficRates, ExitCaption, HomeLayout, HomeLaneView, HomeDetails, HomeDataCard, HomeExitPicker, HomeNodeControls, HomePickerFocus, HomeTunnelHealth, MobileHomeLane, HomeBreakdown } from "home-cards.slint";
+import { HomeModel, HomeStoppedFault, HomeCard, HomeCurrentExitCard, HomeTrafficTrendCard, TrafficRates, ExitCaption, HomeLayout, HomeLaneView, HomeDetails, HomeDohNotice, HomeDataCard, HomeExitPicker, HomeNodeControls, HomePickerFocus, HomeTunnelHealth, MobileHomeLane, HomeBreakdown } from "home-cards.slint";
 import { HomeConnectionFlow, HomeFlow, HomeFlowCopy, HomeFlowHighlight } from "home-flow.slint";
 export { HomeFlow, HomeFlowColumn, HomeFlowCopy, HomeFlowHighlight, HomeFlowLink, HomeFlowNode, HomeFlowRibbon, HomeFlowTone } from "home-flow.slint";
 import { StudyPhase } from "topology/types.slint";
@@ -258,6 +258,20 @@ component PendingBanner inherits ActionNotice {
         label: root.labels.apply;
         primary: true;
         activated => { root.apply-requested(); }
+    }
+}
+
+component HomeDnsNotice inherits ActionNotice {
+    in property <HomeDohNotice> notice;
+    in property <bool> can-open-settings;
+    callback open-settings();
+    message: root.notice.hint == "" ? root.notice.title : root.notice.title + " " + root.notice.hint;
+    attention: root.notice.action != "";
+    if root.can-open-settings && root.notice.action != "": NoticeAction {
+        label: root.notice.action;
+        ink: root.ink;
+        text-scale: root.text-scale;
+        activated => { root.open-settings(); }
     }
 }
 
@@ -1209,6 +1223,8 @@ export component Dashboard inherits Window {
     changed quick-actions => { if !root.quick-actions { root.quick-actions-open = false; } }
 
     in property <HomeDetails> home-details;
+    private property <bool> home-dns-notice-visible: root.home.phase == 3 &&
+        !root.home.waiting-for-network && root.home-details.doh-notice.title != "";
     in property <HomeFlow> home-flow: { phase: StudyPhase.loading };
     in property <HomeFlowCopy> home-flow-copy;
     in-out property <string> home-flow-query;
@@ -4456,18 +4472,13 @@ export component Dashboard inherits Window {
                                 text-scale: max(1, root.viewport.text-scale);
                                 message: root.desktop-proxy-warning-hint;
                             }
-                            if root.home.phase == 3 && !root.home.waiting-for-network && root.home-details.doh-notice.title != "": ActionNotice {
+                            if root.home-dns-notice-visible: HomeDnsNotice {
                                 ink: root.ink;
                                 rtl: root.rtl;
                                 text-scale: max(1, root.viewport.text-scale);
-                                message: root.home-details.doh-notice.title + " " + root.home-details.doh-notice.hint;
-                                attention: root.home-details.doh-notice.action != "";
-                                if root.home-details.doh-notice.action != "": NoticeAction {
-                                    label: root.home-details.doh-notice.action;
-                                    ink: root.ink;
-                                    text-scale: max(1, root.viewport.text-scale);
-                                    activated => { root.open-home-setting(SettingsPane.dns); }
-                                }
+                                notice: root.home-details.doh-notice;
+                                can-open-settings: root.settings-available && !root.pending-model.open;
+                                open-settings => { root.open-home-setting(SettingsPane.dns); }
                             }
                             HomeConnectionFlow {
                                 visible: root.home-flow-copy.compact.title != "";
@@ -4879,6 +4890,14 @@ export component Dashboard inherits Window {
             measure-all-requested => { root.measure-all-nodes-requested(); }
             rule-hit-requested(id) => { root.home-rule-hit-requested(id); }
             network-check-requested => { root.network-check-requested(); }
+            if index == 0 && root.home-dns-notice-visible: HomeDnsNotice {
+                ink: root.ink;
+                rtl: root.rtl;
+                text-scale: max(1, root.viewport.text-scale);
+                notice: root.home-details.doh-notice;
+                can-open-settings: root.settings-available && !root.pending-model.open;
+                open-settings => { root.open-home-setting(SettingsPane.dns); }
+            }
         }
     }
     if root.mobile-home && root.home-context-active && !root.home-show-scroll-edges: Rectangle {

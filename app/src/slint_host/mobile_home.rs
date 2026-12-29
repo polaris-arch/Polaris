@@ -24,7 +24,7 @@ use crate::runtime::proxy::AndroidSystemVpnPhase;
 
 use super::{
     catalog::{runtime_exit_label, saved_home_exit},
-    home_details::{detection_page, format_bytes, ActivitySummary, HomeActivity},
+    home_details::{detection_page, format_bytes, home_doh_notice, ActivitySummary, HomeActivity},
     view::{runtime, Owner},
 };
 use crate::{
@@ -497,11 +497,27 @@ impl MobileHome {
 
     fn publish_card_readings(&self, ui: &Dashboard, current: &AppRuntime) {
         let receipt = self.receipt.as_ref().filter(|_| self.home_active);
+        let lang = i18n::runtime_lang(Some(current));
         let notice = if receipt.is_some_and(|receipt| receipt.startup_failed) {
-            super::words(i18n::runtime_lang(Some(current)), "errors", "startupFailed")
+            super::words(lang, "errors", "startupFailed")
         } else {
             ""
         };
+        let dns_failed = receipt.is_some_and(|receipt| {
+            let proxy = current.proxy();
+            if !matches!(receipt.phase, CorePhase::Running(_))
+                || receipt.network_offline
+                || !proxy.encrypted_dns_failed()
+            {
+                return false;
+            }
+            let status = proxy.status();
+            (!receipt.managed || status.running)
+                && !status.starting
+                && !status.network_offline
+                && receipt.data_available(current)
+        });
+        let dns_notice = home_doh_notice(lang, dns_failed);
         #[cfg(target_os = "android")]
         let totals = self.traffic_totals;
         #[cfg(target_os = "ios")]
@@ -519,10 +535,14 @@ impl MobileHome {
         if details.mobile_connection_notice.as_str() != notice
             || details.mobile_upload_total.as_str() != upload
             || details.mobile_download_total.as_str() != download
+            || details.doh_notice.title != dns_notice.title
+            || details.doh_notice.hint != dns_notice.hint
+            || details.doh_notice.action != dns_notice.action
         {
             details.mobile_connection_notice = notice.into();
             details.mobile_upload_total = upload.into();
             details.mobile_download_total = download.into();
+            details.doh_notice = dns_notice;
             ui.set_home_details(details);
         }
     }
