@@ -172,6 +172,19 @@ fn format_rfc3339_from_unix(secs: i64, nanos: u32) -> String {
     )
 }
 
+/// ISO calendar date for a Unix timestamp in seconds, up to the JS Date limit.
+pub fn utc_date_from_seconds(seconds: u64) -> Option<String> {
+    if seconds > 8_640_000_000_000 {
+        return None;
+    }
+    let (year, month, day, ..) = unix_to_civil(seconds as i64);
+    Some(if year > 9999 {
+        format!("+{year:06}-{month:02}-{day:02}")
+    } else {
+        format!("{year:04}-{month:02}-{day:02}")
+    })
+}
+
 /// unix secs → (year, month, day, hour, min, sec) UTC（civil_from_days 算法，Howard Hinnant）。
 fn unix_to_civil(secs: i64) -> (i32, u8, u8, u8, u8, u8) {
     let days = secs.div_euclid(86_400);

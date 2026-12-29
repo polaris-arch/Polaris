@@ -12,7 +12,7 @@ use crate::{
         subscription_scheduler::{automatic_update_interval_hours, now_ms, rfc3339_to_epoch_ms},
         AppRuntime,
     },
-    slint_host::{relative_update, services::Services, words},
+    slint_host::{home_details::format_bytes, relative_update, services::Services, words},
 };
 
 #[derive(Default)]
@@ -177,8 +177,8 @@ impl SavedSummary {
                 (
                     format!(
                         "\u{2066}{} / {}\u{2069}",
-                        byte_usage(self.used),
-                        byte_usage(u128::from(total))
+                        format_bytes(self.used),
+                        format_bytes(u128::from(total))
                     ),
                     (self.used as f64 / total as f64).min(1.0) as f32,
                     self.used * 100 >= u128::from(total) * 85,
@@ -187,7 +187,7 @@ impl SavedSummary {
         );
         let expiry = self
             .expire
-            .and_then(utc_expiry_date)
+            .and_then(polaris_stats_engine::aggregator::utc_date_from_seconds)
             .map_or_else(String::new, |date| {
                 text("subExpiry").replace("{{date}}", &format!("\u{2066}{date}\u{2069}"))
             });
@@ -226,26 +226,6 @@ impl SavedSummary {
             remove: text("subDeleteTitle").into(),
         }
     }
-}
-
-fn utc_expiry_date(seconds: u64) -> Option<String> {
-    // The normal expiry range is unambiguously seconds to this shared formatter.
-    let seconds = i64::try_from(seconds)
-        .ok()
-        .filter(|seconds| *seconds < 100_000_000_000)?;
-    let iso = polaris_stats_engine::created_at_to_rfc3339(seconds)?;
-    iso.get(..10).map(str::to_owned)
-}
-
-fn byte_usage(bytes: u128) -> String {
-    let mut divisor = 1;
-    for unit in ["B", "KB", "MB", "GB"] {
-        if bytes / divisor < 1024 {
-            return format!("{:.2} {unit}", bytes as f64 / divisor as f64);
-        }
-        divisor *= 1024;
-    }
-    format!("{:.2} TB", bytes as f64 / divisor as f64)
 }
 
 #[cfg(test)]
@@ -287,7 +267,17 @@ mod tests {
         assert!(view.busy);
         assert_eq!(view.refreshed.as_str(), "2h ago");
         assert!(!view.expiry.is_empty());
-        assert!(view.quota.contains("850.00 B / 1000.00 B"));
+        assert_eq!(view.quota.as_str(), "\u{2066}850 B / 1000 B\u{2069}");
         assert!(view.usage_warn);
+
+        let mut plan = provider;
+        plan["userInfo"] = json!({
+            "download": 12_800_000, "total": 120 * 1024 * 1024, "expire": 8_640_000_000_000_u64
+        });
+        let saved = SavedSummary::project(&config, &plan, "selected");
+        let view = saved.display(Lang::EnUS, "selected", None, false, now);
+        assert!(view.quota.contains("12.2 MB / 120 MB"));
+        assert!(view.expiry.contains("+275760-09-13"));
+        assert!(!view.usage_warn);
     }
 }
