@@ -1276,6 +1276,8 @@ export component HomeExitPicker inherits SurfaceCard {
     private property <bool> show-sort: root.nodes.sort-label != "";
     private property <bool> show-toolbar: root.show-search || root.show-sort;
     private property <length> inset: root.mobile ? SharedDesign.sp-4 : 5px;
+    // UIKit already separates the hosted content from its navigation bar.
+    private property <length> top-inset: root.mobile && root.hosted ? 4px : root.inset;
     private property <length> gap: root.mobile ? 8px : 6px;
     private property <length> heading: max(44px, 25px * root.text-scale + 8px);
     private property <length> header-height: root.mobile && !root.hosted ? root.heading + 1px + SharedDesign.sp-3 : 0px;
@@ -1283,7 +1285,7 @@ export component HomeExitPicker inherits SurfaceCard {
         max(root.mobile ? 44px : 32px, 25px * root.text-scale) + root.gap : 0px;
     private property <length> footer-height: root.mobile ? 0px : max(32px, 23px * root.text-scale) + root.gap;
     private property <length> row-height: max(root.mobile ? 48px : 35px, 19px * root.text-scale + 10px);
-    private property <length> fixed-height: 2 * root.inset + root.bottom-inset +
+    private property <length> fixed-height: root.top-inset + root.inset + root.bottom-inset +
         root.header-height + root.toolbar-height + root.footer-height;
     private property <int> reveal-index: root.nodes.picker-reveal - 1;
     private property <int> choice-count: root.nodes.choices.length;
@@ -1348,6 +1350,7 @@ export component HomeExitPicker inherits SurfaceCard {
 
     VerticalLayout {
         padding: root.inset;
+        padding-top: root.top-inset;
         padding-bottom: root.inset + root.bottom-inset;
 
         if root.mobile && !root.hosted: Rectangle {
