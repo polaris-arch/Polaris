@@ -7087,6 +7087,7 @@ mod checks {
         app.set_routing_entity_draft(RoutingEntityDraft {
             open: true,
             kind: RoutingEntityKind::Application,
+            id: "custom-editor".into(),
             title: "Edit custom app".into(),
             fields: ModelRc::new(VecModel::from(
                 [
@@ -8900,6 +8901,8 @@ mod checks {
         use i_slint_backend_testing::{testing_backend::mock_elapsed_time, AccessibleRole};
 
         let app = set_up(2, 1060);
+        // Keep the manual action in the testing tree even with taller system fonts.
+        app.window().set_size(PhysicalSize::new(1060, 925));
         app.set_page(ApplicationPage::Routing);
         app.set_routing_section(RoutingSection::Traffic);
         app.set_routing_rule_draft(RoutingRuleDraft {

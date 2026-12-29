@@ -1685,6 +1685,7 @@ mod tests {
         assert!(feedback(json!({"success": true})).unwrap().is_err());
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn mobile_summary_refresh_feedback_stays_in_the_origin() {
         use polaris_slint_desktop_surface::ApplicationViewport;

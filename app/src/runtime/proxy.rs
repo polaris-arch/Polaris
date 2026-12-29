@@ -328,12 +328,6 @@ fn probe_pool_size() -> usize {
     polaris_store::speed_test_slot_cap(polaris_helper_proto::Platform::current())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EncryptedDnsIssue {
-    Failed,
-    FakeIpFallback,
-}
-
 /// sing-box 运行态快照（上游 `ProxyStatus` 镜像，序列化字段名与前端一致）。
 ///
 /// 上游 `shared/types/runtime.ts ProxyStatus`：`{ running, pid?, startTime?, uptime?, error?, errorCode? }`。
@@ -1301,7 +1295,7 @@ pub struct ProxyRuntime {
     switch_serial: AsyncMutex<()>,
     runtime_config_baseline: RwLock<Option<runtime_config::RuntimeConfigBaseline>>,
     // Status is owned by a running Core, not by saved settings or an IP check.
-    encrypted_dns_issue: Mutex<Option<(u64, EncryptedDnsIssue)>>,
+    encrypted_dns_issue: Mutex<Option<(u64, runtime_config::EncryptedDnsIssue)>>,
     runtime_config_apply: Mutex<runtime_config::RuntimeConfigApplyState>,
     runtime_apply_events: tokio::sync::watch::Sender<runtime_config::RuntimeApplyObservation>,
     slint_pending_publication: AtomicU64,

@@ -36,7 +36,7 @@ use crate::{
 use crate::{
     commands::misc::HomeProxyIp,
     i18n::{runtime_lang, Lang},
-    runtime::{proxy::EncryptedDnsIssue, AppRuntime},
+    runtime::{proxy::runtime_config::EncryptedDnsIssue, AppRuntime},
 };
 
 #[cfg(desktop)]

@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::hot_switch::SwitchOutcome;
 use super::management_api::select_local_http_proxy;
 use super::selector_reconcile::ExitSelectionSource;
-use super::{EncryptedDnsIssue, LocalHttpProxy, ProxyRuntime};
+use super::{LocalHttpProxy, ProxyRuntime};
 use crate::runtime::config::{PreparedConfigEdit, SavedCommitError};
 use crate::runtime::management_api::SELECTOR_WRITE_FENCE;
 use crate::runtime::route_binding::{
@@ -79,6 +79,12 @@ const HOT_EDIT_WRITER_RETRY_INTERVAL: Duration = Duration::from_millis(10);
 const RULE_RESOURCE_OBSERVATION_INTERVAL: Duration = Duration::from_secs(2);
 #[cfg(any(mobile, test))]
 const EXIT_IP_PROBE_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EncryptedDnsIssue {
+    Failed,
+    FakeIpFallback,
+}
 
 #[cfg(any(mobile, test))]
 #[derive(PartialEq, Eq)]
