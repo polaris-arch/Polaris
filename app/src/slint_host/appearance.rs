@@ -3,6 +3,17 @@ use crate::i18n::{resolve_host_language, Lang, UiLanguageChoice};
 use polaris_application_ui::window_theme::SavedWindowTheme as SlintTheme;
 use serde_json::Value;
 
+// Slint resolves font family names literally.
+pub(crate) const PLATFORM_MONO_FONT: &str = if cfg!(target_vendor = "apple") {
+    "Menlo"
+} else if cfg!(target_os = "windows") {
+    "Consolas"
+} else if cfg!(target_os = "android") {
+    "Droid Sans Mono"
+} else {
+    "DejaVu Sans Mono"
+};
+
 /// Saved preferences are distinct from the effective UI appearance.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SlintAppearance {

@@ -326,6 +326,7 @@ export component MeshFields inherits VerticalLayout {
     spacing: SharedDesign.sp-2;
     for field in root.fields: entry := VerticalLayout {
         property <bool> ts-exit: field.key == "exitNode" && root.ts-exits.title != "";
+        property <bool> inline-reveal: Popovers.mobile && field.kind == MeshFieldKind.secret && field.toggle-label != "";
         spacing: root.label-gap;
         if entry.ts-exit: TsExitPicker {
             data: root.ts-exits; field: field; busy: root.busy;
@@ -347,7 +348,37 @@ export component MeshFields inherits VerticalLayout {
             placeholder-text: field.placeholder;
             edited(value) => { root.requested(field.key, value); }
         }
-        if !entry.ts-exit && field.kind == MeshFieldKind.secret: Rectangle {
+        if entry.inline-reveal: Rectangle {
+            height: max(44px, 25px * root.text-scale);
+            FormField {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                text: field.value;
+                enabled: !root.busy;
+                accessible-label: field.label;
+                read-only: field.read-only;
+                placeholder-text: field.placeholder;
+                masked: !field.revealed;
+                trailing-action-width: reveal.width;
+                edited(value) => { root.requested(field.key, value); }
+            }
+            reveal := Action {
+                x: root.rtl ? 0px : parent.width - self.width;
+                width: 44px; height: parent.height;
+                ink: root.ink; label: field.toggle-label; enabled: !root.busy;
+                custom-caption: true;
+                as-tab: true;
+                elide: true;
+                Image {
+                    width: 20px; height: self.width;
+                    source: field.revealed ? @image-url("../design-system/mobile-glyphs/hide-secret.svg") :
+                        @image-url("../design-system/mobile-glyphs/show-secret.svg");
+                    colorize: parent.caption-ink;
+                    accessible-role: none;
+                }
+                activated => { root.requested("reveal:" + field.key, ""); }
+            }
+        }
+        if !entry.ts-exit && !entry.inline-reveal && field.kind == MeshFieldKind.secret: Rectangle {
             height: max(Popovers.mobile ? 40px : 37px, 25px * root.text-scale);
             border-radius: SharedDesign.r-sm;
             border-width: 1px;
@@ -367,7 +398,7 @@ export component MeshFields inherits VerticalLayout {
                 edited(value) => { root.requested(field.key, value); }
             }
         }
-        if field.toggle-label != "": Action {
+        if !entry.inline-reveal && field.toggle-label != "": Action {
             ink: root.ink; label: field.toggle-label; enabled: !root.busy;
             elide: true; text-scale: root.text-scale;
             activated => { root.requested("reveal:" + field.key, ""); }

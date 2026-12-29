@@ -9,6 +9,8 @@ export component FormField inherits Rectangle {
     in property <bool> rtl;
     in property <bool> enabled: true;
     in property <bool> read-only;
+    in property <bool> masked;
+    in property <length> trailing-action-width;
     in property <image> leading-icon;
     in property <float> text-scale: Popovers.scale;
     in property <length> input-font-size: 13px * root.text-scale;
@@ -23,8 +25,8 @@ export component FormField inherits Rectangle {
     private property <Labels> copy: SharedDesign.labels[Popovers.language];
     private property <bool> has-icon: root.leading-icon.width > 0;
     private property <length> leading-inset: root.has-icon ? 34px : 11px;
-    private property <bool> can-clear: root.enabled && !root.read-only && root.has-focus && root.text != "";
-    private property <length> trailing-inset: root.can-clear ? 30px : 11px;
+    private property <bool> can-clear: root.trailing-action-width == 0px && root.enabled && !root.read-only && root.has-focus && root.text != "";
+    private property <length> trailing-inset: max(root.trailing-action-width, root.can-clear ? 30px : 11px);
     horizontal-stretch: 1;
     vertical-stretch: 0;
     min-width: 48px;
@@ -37,7 +39,7 @@ export component FormField inherits Rectangle {
     accessible-role: text-input;
     accessible-enabled: root.enabled;
     accessible-read-only: root.read-only;
-    accessible-value <=> root.text;
+    accessible-value: root.masked ? "" : root.text;
     accessible-placeholder-text: root.placeholder-text;
     accessible-action-set-value(value) => {
         if root.enabled && !root.read-only {
@@ -93,13 +95,14 @@ export component FormField inherits Rectangle {
                 if !root.read-only: MenuItem { title: root.copy.edit-undo; activated => { editor.undo(); } }
                 if !root.read-only: MenuItem { title: root.copy.edit-redo; activated => { editor.redo(); } }
                 if !root.read-only: MenuSeparator { }
-                if !root.read-only: MenuItem { title: root.copy.edit-cut; enabled: editor.has-selection; activated => { editor.cut(); } }
-                MenuItem { title: root.copy.edit-copy; enabled: editor.has-selection; activated => { editor.copy(); } }
+                if !root.read-only: MenuItem { title: root.copy.edit-cut; enabled: !root.masked && editor.has-selection; activated => { editor.cut(); } }
+                MenuItem { title: root.copy.edit-copy; enabled: !root.masked && editor.has-selection; activated => { editor.copy(); } }
                 if !root.read-only: MenuItem { title: root.copy.edit-paste; activated => { editor.paste(); } }
                 MenuSeparator { }
                 MenuItem { title: root.copy.edit-select-all; enabled: root.text != ""; activated => { editor.select-all(); } }
             }
             editor := TextInput {
+                input-type: root.masked ? InputType.password : InputType.text;
                 private property <length> scroll-x;
                 x: clamp(self.scroll-x, min(0px, parent.width - self.width - self.text-cursor-width), 0px);
                 width: max(parent.width - self.text-cursor-width, self.preferred-width);

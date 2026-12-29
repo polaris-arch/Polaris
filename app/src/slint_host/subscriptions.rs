@@ -404,7 +404,9 @@ impl SubscriptionView {
                 return;
             };
             self.update_catalog(&state);
-            if state.config().saved_revision() != revision {
+            // Copy rechecks the revision while reading the URL and reports a
+            // stale record in the originating menu.
+            if !mobile_summary_copy && state.config().saved_revision() != revision {
                 return;
             }
             Some(revision)
@@ -499,6 +501,8 @@ impl SubscriptionView {
                     if subscription_view_visible(ui) {
                         ui.invoke_show_toast(words(lang, "nodes", "subCopyUrlOk").into());
                     }
+                } else if mobile_summary_copy && subscription_view_visible(ui) {
+                    ui.invoke_show_error_toast(words(lang, "common", "copyFail").into());
                 } else {
                     ui.set_action_feedback(words(lang, "common", "copyFail").into());
                 }
@@ -1062,7 +1066,15 @@ impl SubscriptionView {
                 let feedback = refresh_feedback(lang, &result, false, false);
                 if feedback.is_some() {
                     self.feedback = None;
-                    show_refresh_feedback(ui, feedback, origin_visible);
+                    let mobile_summary = from_summary && ui.get_viewport().mobile;
+                    // Owned failures already reach the matching summary via the terminal frame.
+                    // Admission failures and incomplete successes have no failed frame.
+                    let has_scoped_failure = mobile_summary
+                        && result["success"] != true
+                        && result["generation"].is_u64();
+                    if !has_scoped_failure && (!mobile_summary || origin_visible) {
+                        show_refresh_feedback(ui, feedback, origin_visible);
+                    }
                 }
                 return;
             }
@@ -1642,6 +1654,60 @@ mod tests {
         assert!(message.contains(words(lang, "nodes", "subRefreshPartial")));
         assert!(message.contains(words(lang, "home", "pendingHotDurabilityPending")));
         assert!(feedback(json!({"success": true})).unwrap().is_err());
+    }
+
+    #[test]
+    fn mobile_summary_refresh_feedback_stays_in_the_origin() {
+        use polaris_slint_desktop_surface::ApplicationViewport;
+
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = Dashboard::new().unwrap();
+        let dir = crate::test_support::TestDir::new("subscription-summary-feedback-");
+        let state = AppRuntime::new(dir.to_path_buf()).unwrap();
+        state.config().load_full().unwrap();
+        ui.set_page(ApplicationPage::Nodes);
+        ui.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        ui.show().unwrap();
+        let mut view = SubscriptionView::default();
+        let mut complete = |result, from_summary| {
+            view.complete(
+                &ui,
+                &state,
+                Completion::Refresh {
+                    result,
+                    id: "origin".to_owned(),
+                    from_summary,
+                },
+            );
+        };
+        let admission_failed = json!({"success": false});
+        ui.set_node_scope("sub:other".into());
+        complete(admission_failed.clone(), true);
+        assert!(ui.get_action_feedback().is_empty());
+
+        ui.set_node_scope("sub:origin".into());
+        complete(json!({"success": false, "generation": 7}), true);
+        assert!(ui.get_action_feedback().is_empty());
+        complete(admission_failed.clone(), true);
+        assert!(!ui.get_action_feedback().is_empty());
+        ui.set_action_feedback("".into());
+        complete(json!({"success": true, "partial": true}), true);
+        assert!(!ui.get_action_feedback().is_empty());
+
+        ui.set_action_feedback("".into());
+        ui.set_subscription_editor_open(true);
+        complete(admission_failed.clone(), false);
+        assert!(!ui.get_action_feedback().is_empty());
+
+        ui.set_action_feedback("".into());
+        ui.set_subscription_editor_open(false);
+        ui.set_node_scope("sub:other".into());
+        ui.set_viewport(ApplicationViewport::default());
+        complete(admission_failed, true);
+        assert!(!ui.get_action_feedback().is_empty());
     }
 
     #[test]

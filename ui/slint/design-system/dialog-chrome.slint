@@ -128,6 +128,27 @@ export component Action inherits Rectangle {
     accessible-action-default => { if root.enabled { root.activated(); } }
 }
 
+export component RowIconAction inherits Action {
+    in property <image> glyph: @image-url("../screens/nodes/subscription-glyphs/delete.svg");
+    in property <bool> destructive: true;
+    custom-caption: true;
+    minimum-action-height: Popovers.mobile ? 44px : 32px;
+    min-width: root.minimum-action-height;
+    max-width: self.min-width;
+    height: self.min-width;
+    horizontal-stretch: 0;
+    label-color: root.destructive ? SharedDesign.destructive(root.ink).fg : root.ink.fg;
+
+    Image {
+        width: Popovers.mobile ? 20px : 16px;
+        height: self.width;
+        source: root.glyph;
+        colorize: root.caption-ink;
+        accessible-role: none;
+    }
+    if !Popovers.mobile: Tooltip { Text { text: root.label; } }
+}
+
 export component SheetAction inherits Action {
     in property <bool> sheet-row;
     in property <bool> rtl;

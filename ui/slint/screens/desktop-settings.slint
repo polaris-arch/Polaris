@@ -246,6 +246,7 @@ export component DesktopSettingTitle inherits VerticalLayout {
     in property <string> label;
     in property <string> detail;
     in property <bool> mobile;
+    in property <int> label-weight: root.mobile ? 500 : 600;
     in property <Palette> ink;
     in property <bool> rtl;
     in property <float> text-scale: 1;
@@ -277,7 +278,7 @@ export component DesktopSettingTitle inherits VerticalLayout {
                 horizontal-stretch: 1;
                 color: root.ink.fg;
                 font-size: (root.mobile ? 14px : 13px) * root.text-scale;
-                font-weight: root.mobile ? 500 : 600;
+                font-weight: root.label-weight;
                 horizontal-alignment: root.rtl ? right : left;
                 vertical-alignment: center;
                 wrap: word-wrap;
@@ -420,6 +421,7 @@ export component SwitchSetting inherits HorizontalLayout {
     in property <bool> rtl;
     in property <bool> enabled;
     in property <bool> compact;
+    in property <int> label-weight: 600;
     in property <float> text-scale: 1;
     callback requested(bool);
     min-height: (root.compact ? 40px : 42px) * root.text-scale;
@@ -433,6 +435,7 @@ export component SwitchSetting inherits HorizontalLayout {
         requested(value) => { root.requested(value); }
     }
     if root.compact: DesktopSettingTitle {
+        label-weight: root.label-weight;
         label: root.item.label; detail: root.item.detail; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
     }
     if !root.compact: PreferenceCopy { label: root.item.label; detail: root.item.detail; ink: root.ink; rtl: root.rtl; }
@@ -707,6 +710,7 @@ export component DesktopDisplaySettings inherits VerticalLayout {
     in property <bool> display;
     in property <bool> general;
     in property <length> general-row-height: 41px;
+    in property <int> general-label-weight: 600;
     private property <length> startup-first-height: (root.general-row-height - 1px) * root.text-scale;
     in property <DesktopSettingsModel> preferences;
     in property <Palette> ink;
@@ -741,6 +745,7 @@ export component DesktopDisplaySettings inherits VerticalLayout {
                 ink: root.ink;
                 rtl: root.rtl;
                 compact: true;
+                label-weight: root.general-label-weight;
                 text-scale: root.text-scale;
                 enabled: !root.preferences.busy;
                 requested(enabled) => { root.request(DesktopSettingsAction.auto-start, enabled, ""); }
@@ -770,6 +775,7 @@ export component DesktopDisplaySettings inherits VerticalLayout {
             for item in root.preferences.general-choices: VerticalLayout {
                 DesktopSettingRule { ink: root.ink; }
                 SwitchSetting {
+                    label-weight: root.general-label-weight;
                     item: item; ink: root.ink; rtl: root.rtl; compact: true; text-scale: root.text-scale;
                     min-height: root.general-row-height * root.text-scale;
                     enabled: root.preferences.ready && !root.preferences.busy && !item.disabled;

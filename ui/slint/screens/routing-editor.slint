@@ -5,7 +5,7 @@ import { DesktopSettingTitle } from "desktop-settings.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
 import { RoutingTextInput } from "routing-text-input.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
-import { MobileSheetFace } from "../design-system/dialog-chrome.slint";
+import { MobileSheetFace, RowIconAction } from "../design-system/dialog-chrome.slint";
 import { HomeCardStyle } from "../design-system/surface-card.slint";
 
 export struct RoutingChoices {
@@ -507,25 +507,22 @@ export component RoutingRuleEditor inherits MobileSheetFace {
                 }
                 if root.draft.conditions.length > 1: HorizontalLayout {
                     alignment: root.rtl ? start : end;
-                    Action {
+                    RowIconAction {
                         ink: root.ink;
                         label: root.copy.remove-condition;
-                        preferred-width: root.desktop-traffic ? self.label-preferred-width : self.min-width;
+                        accessible-label: self.label + " · \{index + 1}";
                         enabled: !root.busy;
-                        text-scale: root.text-scale;
-                        elide: true;
                         activated => { root.modified = true; root.remove-condition(index); root.queue-preview(); }
                     }
                 }
             }
             if root.condition-choices(root.draft, -1).indices.length > 0: HorizontalLayout {
                 alignment: root.rtl ? end : start;
-                Action {
+                RowIconAction {
                     ink: root.ink;
                     label: root.copy.add-condition;
-                    preferred-width: self.label-preferred-width;
-                    text-scale: root.text-scale;
-                    elide: true;
+                    destructive: false;
+                    glyph: @image-url("../design-system/mobile-glyphs/add.svg");
                     enabled: !root.busy;
                     activated => { root.modified = true; root.add-condition(); root.queue-preview(); }
                 }

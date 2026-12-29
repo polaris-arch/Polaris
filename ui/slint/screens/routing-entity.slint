@@ -10,7 +10,7 @@ import { RegionHelp } from "routing-region.slint";
 import { ChromeBox } from "../design-system/mobile-chrome.slint";
 import { Popovers } from "../design-system/popovers.slint";
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
-import { MobileSheetFace } from "../design-system/dialog-chrome.slint";
+import { MobileSheetFace, RowIconAction } from "../design-system/dialog-chrome.slint";
 import { HomeCardStyle, Notice, SurfaceCard } from "../design-system/surface-card.slint";
 
 export struct ApplicationMatch { kind: string, value: string }
@@ -2187,7 +2187,7 @@ export component RoutingEntityEditor inherits MobileSheetFace {
                             cross-axis-alignment: center;
                             spacing: SharedDesign.sp-2;
                             FormField {
-                                width: max(0px, parent.width - parent.spacing - remove-wifi.width);
+                                width: max(0px, parent.width - parent.spacing - remove-wifi.min-width);
                                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                                 placeholder-text: root.labels.scene-wifi-placeholder;
                                 accessible-label: field.label;
@@ -2198,12 +2198,11 @@ export component RoutingEntityEditor inherits MobileSheetFace {
                                     root.mark-dirty();
                                 }
                             }
-                            remove-wifi := Action {
-                                label: "×";
-                                accessible-label: root.labels.scene-wifi-remove + " " + name;
+                            remove-wifi := RowIconAction {
+                                label: root.labels.scene-wifi-remove;
+                                accessible-label: self.label + " · " + (name == "" ? "\{row + 1}" : name);
                                 enabled: !root.busy;
-                                ink: root.ink; text-scale: root.text-scale;
-                                width: self.height;
+                                ink: root.ink;
                                 activated => {
                                     wifi-fields.focus-row = -1;
                                     add-wifi.focus();
@@ -2215,12 +2214,12 @@ export component RoutingEntityEditor inherits MobileSheetFace {
                         FlexboxLayout {
                             spacing: SharedDesign.sp-2;
                             flex-direction: root.rtl ? row-reverse : row;
-                            add-wifi := WrappingSettingsAction {
+                            add-wifi := RowIconAction {
                                 label: root.labels.scene-wifi-add;
-                                width: min(parent.width, self.label-preferred-width);
-                                height: max(32px, self.wrapped-label-height + 12px);
+                                glyph: @image-url("../design-system/mobile-glyphs/add.svg");
+                                destructive: false;
                                 enabled: !root.busy;
-                                ink: root.ink; elide: true; text-scale: root.text-scale;
+                                ink: root.ink;
                                 activated => {
                                     wifi-fields.focus-row = field.wifi-names.length;
                                     field.wifi-names.push("");
@@ -2321,8 +2320,8 @@ export component RoutingEntityEditor inherits MobileSheetFace {
                                     width: root.mobile ? 44px : 34px;
                                     activated => { root.edit-member(index, self.down ? DnsMemberAction.down : DnsMemberAction.up, row); }
                                 }
-                                Action {
-                                    ink: root.ink; text-scale: root.text-scale;
+                                RowIconAction {
+                                    ink: root.ink;
                                     label: root.draft.dns-group.remove;
                                     accessible-label: self.label + " " + member.label;
                                     enabled: !root.busy;

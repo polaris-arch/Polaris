@@ -341,7 +341,7 @@ export component DashboardTerminal inherits Rectangle {
                     Text {
                         width: parent.width; height: parent.height;
                         text: run.text;
-                        font-family: root.data.font-family == "" ? "monospace" : root.data.font-family;
+                        font-family: root.data.font-family;
                         font-size: max(8, root.data.font-size) * 1px;
                         font-weight: run.bold ? 700 : 400;
                         font-italic: run.italic;
@@ -548,6 +548,7 @@ export struct DashboardTerminalPreferencesModel {
     reset-confirm: string,
     feedback: string,
     font: string,
+    preview-font-family: string,
     size: int,
     key-bar: bool,
     light: string,
@@ -573,6 +574,7 @@ export struct DashboardTerminalPalette {
 
 component TerminalPalettePreview inherits Rectangle {
     in property <DashboardTerminalPalette> palette;
+    in property <string> font-family;
     background: root.palette.background;
     border-radius: 4px;
     width: 151px;
@@ -585,18 +587,18 @@ component TerminalPalettePreview inherits Rectangle {
         alignment: start;
         HorizontalLayout {
             alignment: start;
-            Text { text: "➜ "; color: root.palette.green; font-family: "monospace"; }
-            Text { text: "~/project "; color: root.palette.cyan; font-family: "monospace"; }
-            Text { text: "git:("; color: root.palette.blue; font-family: "monospace"; }
-            Text { text: "main"; color: root.palette.red; font-family: "monospace"; }
-            Text { text: ")"; color: root.palette.blue; font-family: "monospace"; }
+            Text { text: "➜ "; color: root.palette.green; font-family: root.font-family; }
+            Text { text: "~/project "; color: root.palette.cyan; font-family: root.font-family; }
+            Text { text: "git:("; color: root.palette.blue; font-family: root.font-family; }
+            Text { text: "main"; color: root.palette.red; font-family: root.font-family; }
+            Text { text: ")"; color: root.palette.blue; font-family: root.font-family; }
         }
         HorizontalLayout {
             alignment: start;
-            Text { text: "$ "; color: root.palette.yellow; font-family: "monospace"; }
-            Text { text: "npm "; color: root.palette.foreground; font-family: "monospace"; }
-            Text { text: "run "; color: root.palette.magenta; font-family: "monospace"; }
-            Text { text: "build"; color: root.palette.green; font-family: "monospace"; }
+            Text { text: "$ "; color: root.palette.yellow; font-family: root.font-family; }
+            Text { text: "npm "; color: root.palette.foreground; font-family: root.font-family; }
+            Text { text: "run "; color: root.palette.magenta; font-family: root.font-family; }
+            Text { text: "build"; color: root.palette.green; font-family: root.font-family; }
         }
     }
 }
@@ -773,7 +775,7 @@ export component DashboardTerminalPreferences inherits Rectangle {
             for choice in root.results: HorizontalLayout {
                 spacing: SharedDesign.sp-2;
                 padding-bottom: SharedDesign.sp-2;
-                if !root.rtl: TerminalPalettePreview { palette: choice; }
+                if !root.rtl: TerminalPalettePreview { palette: choice; font-family: root.data.preview-font-family; }
                 Button {
                     text: choice.name;
                     checkable: true;
@@ -784,7 +786,7 @@ export component DashboardTerminalPreferences inherits Rectangle {
                         root.leave-theme-search();
                     }
                 }
-                if root.rtl: TerminalPalettePreview { palette: choice; }
+                if root.rtl: TerminalPalettePreview { palette: choice; font-family: root.data.preview-font-family; }
             }
         }
     }

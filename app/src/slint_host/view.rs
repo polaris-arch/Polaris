@@ -340,17 +340,7 @@ impl View {
         services: super::services::Services,
         #[cfg(target_os = "android")] backup: Option<super::BackupView>,
     ) -> Result<ApplicationBinding, String> {
-        // Slint resolves family names literally, including on Android.
-        let mono_font = if cfg!(target_vendor = "apple") {
-            "Menlo"
-        } else if cfg!(target_os = "windows") {
-            "Consolas"
-        } else if cfg!(target_os = "android") {
-            "Droid Sans Mono"
-        } else {
-            "DejaVu Sans Mono"
-        };
-        ui.set_mono_font_family(mono_font.into());
+        ui.set_mono_font_family(super::appearance::PLATFORM_MONO_FONT.into());
         #[cfg(mobile)]
         super::mobile_home::reset_details(ui, &owner);
         let view = Rc::new(Self {

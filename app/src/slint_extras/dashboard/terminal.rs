@@ -36,7 +36,7 @@ use super::{
 use crate::{
     i18n::{self, Lang},
     runtime::AppRuntime,
-    slint_host::{words, write_clipboard},
+    slint_host::{appearance::PLATFORM_MONO_FONT, words, write_clipboard},
 };
 
 const MAX_INPUT_BYTES: usize = 64 * 1024;
@@ -247,7 +247,12 @@ impl Session {
             terminal_type: label(lang, "terminalType").into(),
             connect: label(lang, "connect").into(),
             preferences: label(lang, "preferences").into(),
-            font_family: self.style.font.as_str().into(),
+            font_family: if self.style.font.is_empty() {
+                PLATFORM_MONO_FONT
+            } else {
+                self.style.font.as_str()
+            }
+            .into(),
             font_size: self.style.size.into(),
             key_bar: self.style.key_bar,
             background: rgb_color(paint.background),
@@ -1222,6 +1227,7 @@ impl DashboardHost {
             }
             .into(),
             font: style.font.into(),
+            preview_font_family: PLATFORM_MONO_FONT.into(),
             size: style.size.into(),
             key_bar: style.key_bar,
             light_presets,

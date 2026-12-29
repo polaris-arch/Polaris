@@ -13,6 +13,7 @@ export global Popovers {
     in-out property <bool> covered;
     in-out property <bool> backdrop;
     in-out property <string> toast-message;
+    in-out property <bool> toast-error;
     in-out property <bool> toast-in-menu;
     in-out property <float> scale: 1;
     in-out property <int> language: 1;
@@ -74,10 +75,10 @@ export component ActionToast inherits Rectangle {
     width: min(max(0px, self.pane.w - 2 * self.gap),
         Popovers.mobile ? 640px : min(320px, toast-text.preferred-width + 2 * self.gap));
     height: toast-text.preferred-height + 2 * SharedDesign.sp-2;
-    background: root.ink.ok-weak;
+    background: Popovers.toast-error ? root.ink.err-weak : root.ink.ok-weak;
     border-radius: Popovers.mobile ? SharedDesign.r : SharedDesign.r-sm;
     border-width: 1px;
-    border-color: root.ink.ok.with-alpha(0.36);
+    border-color: toast-text.color.with-alpha(0.36);
     drop-shadow-blur: SharedDesign.sp-3;
     drop-shadow-offset-y: 3px;
     drop-shadow-color: root.ink.desktop-card-shadow;
@@ -85,7 +86,7 @@ export component ActionToast inherits Rectangle {
         x: parent.gap;
         width: max(0px, parent.width - 2 * parent.gap);
         text: Popovers.toast-message;
-        color: root.ink.ok;
+        color: Popovers.toast-error ? root.ink.err : root.ink.ok;
         font-size: (Popovers.mobile ? 13px : 12px) * Popovers.scale;
         font-weight: 600;
         wrap: word-wrap;

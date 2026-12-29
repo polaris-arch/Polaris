@@ -485,8 +485,8 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                             handle-escape: true;
                             escape-requested => { connection.dismiss(); }
                             activated => {
-                                connection.dismiss();
                                 if connection.same-row && connection.closable { root.close-requested(connection.opened-id); }
+                                connection.dismiss();
                             }
                         }
                     }
@@ -527,6 +527,7 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                         for rate[index] in [entry.download, entry.upload]: Text {
                             text: rate;
                             color: index == 0 ? root.ink.dn : root.ink.up;
+                            font-family: SharedDesign.mono-font;
                             font-size: 11px * root.text-scale;
                             font-weight: 600;
                             horizontal-alignment: root.rtl ? right : left;

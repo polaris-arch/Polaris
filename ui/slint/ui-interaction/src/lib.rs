@@ -548,6 +548,12 @@ mod checks {
         tool_press(&app, "Copy URL");
         assert_eq!(last.take(), Some(SubscriptionAction::CopyUrl));
         assert_eq!(inner.active_popups().len(), 1);
+        app.invoke_show_error_toast("Copy failed".into());
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let failure = labeled(&app, "Copy failed");
+        assert!(failure.absolute_position().y + failure.size().height < copy.absolute_position().y);
+        tool_press(&app, "Copy URL");
+        assert_eq!(last.take(), Some(SubscriptionAction::CopyUrl));
         app.invoke_show_toast("Link copied".into());
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         let notice = labeled(&app, "Link copied");
@@ -4383,12 +4389,18 @@ mod checks {
             kind: MeshFieldKind::Text,
             ..Default::default()
         };
-        let basic = NodeEditorGroup {
+        let mut password = MeshField {
+            kind: MeshFieldKind::Secret,
+            toggle_label: "Show password".into(),
+            value: "example".into(),
+            ..input("pwd")
+        };
+        let mut basic = NodeEditorGroup {
             key: "basic".into(),
             label: "Basic".into(),
             expanded: true,
             state_label: "Expanded".into(),
-            fields: [input("user")].into(),
+            fields: [input("user"), password.clone()].into(),
         };
         let mut advanced = NodeEditorGroup {
             key: "advanced".into(),
@@ -4434,6 +4446,33 @@ mod checks {
         let user_y = field("user").absolute_position().y;
         assert!(user_y > labeled(&app, "Basic").absolute_position().y);
         let save_y = labeled(&app, "Save node").absolute_position().y;
+        let secret = field("pwd");
+        let eye = labeled(&app, "Show password");
+        assert!(secret.accessible_value().unwrap_or_default().is_empty());
+        assert_eq!(eye.absolute_position().y, secret.absolute_position().y);
+        assert_eq!(
+            eye.absolute_position().x + eye.size().width,
+            secret.absolute_position().x + secret.size().width
+        );
+        assert!(eye.size().width >= 44. && eye.size().height >= 44.);
+        let section_y = labeled(&app, "Advanced").absolute_position().y;
+        let reveal = Rc::new(Cell::new(false));
+        let seen = reveal.clone();
+        app.on_node_editor_requested(move |action, key, _| {
+            seen.set(action == NodeEditorAction::Change && key == "reveal:pwd");
+        });
+        eye.mock_single_click(PointerEventButton::Left);
+        assert!(reveal.get());
+        password.revealed = true;
+        password.toggle_label = "Hide password".into();
+        basic.fields = [input("user"), password].into();
+        form.groups = [basic.clone(), advanced.clone()].into();
+        app.set_node_editor_model(form.clone());
+        assert_eq!(field("pwd").accessible_value().as_deref(), Some("example"));
+        assert_eq!(labeled(&app, "Advanced").absolute_position().y, section_y);
+        reveal.set(false);
+        labeled(&app, "Hide password").mock_single_click(PointerEventButton::Left);
+        assert!(reveal.get());
         let opened = Rc::new(Cell::new(false));
         let seen = opened.clone();
         app.on_node_editor_requested(move |action, key, _| {
@@ -6277,6 +6316,64 @@ mod checks {
             i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
             assert_eq!(control().accessible_checked(), Some(next));
         }
+    }
+
+    #[test]
+    fn desktop_custom_dns_discard_does_not_submit_the_focused_draft() {
+        let app = set_up(1, 1060);
+        app.set_full_navigation(true);
+        app.set_settings_enabled(true);
+        app.set_desktop_settings_enabled(true);
+        let title = "Add Custom DNS";
+        app.set_network_settings_data(NetworkSettingsModel {
+            groups: slint::ModelRc::new(slint::VecModel::from(vec![NetworkSettingGroup {
+                section: NetworkSettingsSection::Dns,
+                rows: slint::ModelRc::new(slint::VecModel::from(vec![NetworkSettingRow {
+                    kind: NetworkSettingKind::Lines,
+                    field: NetworkSettingField::NodeResolverAdd,
+                    entries: slint::ModelRc::new(slint::VecModel::from(vec![NetworkListEntry {
+                        is_new: true,
+                        ..Default::default()
+                    }])),
+                    title: title.into(),
+                    enabled: true,
+                    ..Default::default()
+                }])),
+                ..Default::default()
+            }])),
+            cancel: "Cancel".into(),
+            ..Default::default()
+        });
+        let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let requests = events.clone();
+        app.on_network_list_requested(move |field, action, index, _| {
+            if action != NetworkListAction::Edit {
+                requests.borrow_mut().push((field, action, index));
+            }
+        });
+        labeled(&app, "Settings").invoke_accessible_default_action();
+        buttons(&app)
+            .into_iter()
+            .find(|item| item.accessible_label().as_deref() == Some("DNS"))
+            .unwrap()
+            .mock_single_click(PointerEventButton::Left);
+        assert_eq!(app.get_selected_setting(), SettingsPane::Dns);
+
+        let input = labeled(&app, &format!("{title} · 1"));
+        input.mock_single_click(PointerEventButton::Left);
+        input.set_accessible_value("https://1.1.1.1/dns-query");
+        let cancel = labeled(&app, &format!("Cancel · {title} · 1"));
+        assert_eq!(cancel.size().height, input.size().height);
+        assert_eq!(cancel.size().width, input.size().height);
+        cancel.mock_single_click(PointerEventButton::Left);
+        assert_eq!(
+            *events.borrow(),
+            [(
+                NetworkSettingField::NodeResolverAdd,
+                NetworkListAction::Cancel,
+                0
+            )]
+        );
     }
 
     #[test]
@@ -8140,12 +8237,26 @@ mod checks {
         edit("lab");
         assert!(!warning());
         edit("Lab");
+        // The overlap warning and the mobile touch targets can push the
+        // switch below the scrollport. Reveal it before sending a real tap.
+        let field = labeled(&app, "Scene name").absolute_position();
+        let save = labeled(&app, "Save");
+        let save_at = save.absolute_position();
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(field.x - 4.0, field.y + 8.0),
+            delta_x: 0.0,
+            delta_y: -515.0,
+        });
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(250);
+        assert_eq!(save.absolute_position(), save_at);
         let enabled = ElementQuery::from_root(&app)
             .match_accessible_role(AccessibleRole::Switch)
             .match_accessible_label("Enabled")
             .find_first()
             .expect("enabled switch");
         assert_eq!(enabled.accessible_checked(), Some(true));
+        let hit_y = enabled.absolute_position().y + enabled.size().height / 2.0;
+        assert!(hit_y > 0.0 && hit_y < save_at.y);
         enabled.mock_single_click(PointerEventButton::Left);
         let draft = app.get_routing_entity_draft();
         assert!(!draft.fields.row_data(2).unwrap().checked);
@@ -9378,18 +9489,16 @@ mod checks {
             status: PageStatus::Ready,
             ..Default::default()
         });
-        app.set_connection_table_rows(
-            [ConnectionTableRow {
-                id: "flow-7".into(),
-                stamp: "snapshot-3".into(),
-                host: "fixture.example".into(),
-                close: "Close connection".into(),
-                destination: "192.0.2.42:443".into(),
-                process: "Example.exe".into(),
-                ..Default::default()
-            }]
-            .into(),
-        );
+        let active_row = |stamp: &str| ConnectionTableRow {
+            id: "flow-7".into(),
+            stamp: stamp.into(),
+            host: "fixture.example".into(),
+            close: "Close connection".into(),
+            destination: "192.0.2.42:443".into(),
+            process: "Example.exe".into(),
+            ..Default::default()
+        };
+        app.set_connection_table_rows([active_row("snapshot-3")].into());
         app.on_activity_row_subjects(|id, stamp| {
             if id != "flow-7" || stamp != "snapshot-3" {
                 return Default::default();
@@ -9452,7 +9561,9 @@ mod checks {
         };
         let row = labeled(&app, "Details · fixture.example");
         mock_elapsed_time(0);
-        app.on_connection_close_requested(|_| panic!("context click closed the connection"));
+        let closes = Rc::new(RefCell::new(Vec::new()));
+        let reported = closes.clone();
+        app.on_connection_close_requested(move |id| reported.borrow_mut().push(id.to_string()));
         let close = labeled(&app, "Close connection · fixture.example");
         close.mock_single_click(PointerEventButton::Right);
         choose_ip("Copy IP", ConnectionSubjectAction::Copy);
@@ -9482,6 +9593,15 @@ mod checks {
         labeled(&app, "Copy domain");
         page_press(&app, &row);
         assert!(inspected.replace(false));
+        assert!(closes.borrow().is_empty());
+
+        row.mock_single_click(PointerEventButton::Right);
+        mock_elapsed_time(0);
+        labeled(&app, "Close connection").mock_single_click(PointerEventButton::Left);
+        mock_elapsed_time(0);
+        assert_eq!(closes.take(), vec!["flow-7".to_owned()]);
+        close.mock_single_click(PointerEventButton::Left);
+        assert_eq!(closes.take(), vec!["flow-7".to_owned()]);
 
         app.window().set_size(PhysicalSize::new(980, 515));
         mock_elapsed_time(0);
@@ -9493,6 +9613,17 @@ mod checks {
         labeled(&app, "Example.exe").mock_single_click(PointerEventButton::Right);
         choose_ip("Copy IP", ConnectionSubjectAction::Copy);
         assert_eq!(row.absolute_position().x, scrolled);
+
+        labeled(&app, "Example.exe").mock_single_click(PointerEventButton::Right);
+        mock_elapsed_time(0);
+        labeled(&app, "Close connection");
+        app.set_connection_table_rows([active_row("snapshot-4")].into());
+        mock_elapsed_time(0);
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Close connection")
+            .find_first()
+            .is_none());
+        assert!(closes.borrow().is_empty());
 
         // A refreshed history row can reuse an ID with a different close time.
         app.set_connection_activity_scope(ConnectionActivityScope::Ended);

@@ -147,6 +147,7 @@ export component PreferenceRow inherits VerticalLayout {
     in property <bool> rtl;
     in property <bool> desktop-layout;
     in property <float> text-scale;
+    in property <int> desktop-label-weight: 600;
     in property <length> available-width: self.width;
     callback requested();
 
@@ -182,6 +183,7 @@ export component PreferenceRow inherits VerticalLayout {
                     label: root.data.title;
                     detail: root.show-description ? "" : root.data.description;
                     mobile: Popovers.mobile;
+                    label-weight: self.mobile ? 500 : root.desktop-label-weight;
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 }
                 if root.show-description && root.data.description != "": Text {
@@ -314,6 +316,7 @@ export component MobileSettingsPane inherits SurfaceCard {
     in property <MobileSettingsGroup> group;
     in property <AndroidUpdateModel> startup-update;
     in property <bool> desktop-layout;
+    in property <int> desktop-label-weight: 600;
     in property <bool> rtl;
     in property <float> text-scale: 1;
     callback requested(MobileSettingAction, bool, string, string);
@@ -407,6 +410,7 @@ export component MobileSettingsPane inherits SurfaceCard {
                         data: item;
                         ink: root.ink;
                         desktop-layout: root.desktop-layout;
+                        desktop-label-weight: root.desktop-label-weight;
                         rtl: root.rtl;
                         text-scale: root.text-scale;
                         requested => { root.requested(item.action, !item.checked, "", ""); }
