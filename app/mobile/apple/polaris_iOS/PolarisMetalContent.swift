@@ -521,6 +521,7 @@ final class PolarisMetalContent: UIView {
     // In the page's coordinates. A system sheet already fits its own safe area.
     var pageContent: CGRect?
     var compactDock = false
+    var phoneRailSide: Int8 = 0
     var sheetCoversTabBar = false
     var tracksSheetPresses = false
     private var pressOrigin: CGPoint?
@@ -749,17 +750,17 @@ final class PolarisMetalContent: UIView {
         let frame = viewport.bounds
         let safeFrame = convert(window.safeAreaLayoutGuide.layoutFrame, from: window)
         let safeBottom = max(0, frame.maxY - safeFrame.maxY)
-        let dock = compactDock && pageContent != nil && frame.maxY >= safeFrame.maxY
+        let dock = compactDock && pageContent != nil && (phoneRailSide != 0 || frame.maxY >= safeFrame.maxY)
         var content = pageContent.map { frame.intersection(convert($0, from: superview)) } ?? frame
         // The compact capsule and its companion share one edge. Include the
         // lower part in hit testing, without moving a keyboard or sheet inset.
-        if dock && content.maxY >= safeFrame.maxY {
+        if dock && phoneRailSide == 0 && content.maxY >= safeFrame.maxY {
             content.size.height = frame.maxY - max(8, safeBottom - 12) - content.minY
         }
         guard !content.isEmpty else { return nil }
         let leftToRight = effectiveUserInterfaceLayoutDirection != .rightToLeft
-        var railSide: Int8 = 0
-        if #available(iOS 27.1, *) {
+        var railSide = dock ? phoneRailSide : 0
+        if #available(iOS 27.1, *), !compactDock {
             let edge = traitCollection.verticalBarEdge
             if edge == .leading || edge == .trailing {
                 railSide = (edge == .leading) == leftToRight ? -1 : 1
@@ -838,7 +839,7 @@ final class PolarisMetalContent: UIView {
         // A side bar can move the status items off the page entirely. Its
         // top edge still fades even when there is no safe-area inset.
         let topInset = Float(wanted.content.minY - wanted.frame.minY)
-        let fadesTop = wanted.railSide != 0 || (wanted.compactDock && topInset > 0)
+        let fadesTop = wanted.compactDock ? topInset > 0 : wanted.railSide != 0
         let viewport = PolarisSlintViewport(width: Float(size.width), height: Float(size.height),
             scale: Float(wanted.scale), text_scale: Float(wanted.textScale), body: logical(wanted.body),
             book_first: logical(wanted.book.first ?? .zero), book_second: logical(wanted.book.last ?? .zero),
