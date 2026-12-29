@@ -839,7 +839,7 @@ component NetworkSettingControl inherits VerticalLayout {
                 label: root.resolver-add ? root.data.title : root.settings.add;
                 accessible-label: root.resolver-add ? self.label : self.label + " · " + root.data.title;
                 accessible-description: root.resolver-add ? root.data.description : "";
-                min-height: root.mobile && root.resolver-add ? 40px : 0px;
+                minimum-action-height: root.mobile && root.resolver-add ? 40px : 32px;
                 ink: root.ink;
                 text-scale: root.text-scale;
                 enabled: !root.busy;
@@ -852,7 +852,7 @@ component NetworkSettingControl inherits VerticalLayout {
                 label: root.settings.bulk-import;
                 accessible-label: self.label + " · " + root.data.title;
                 accessible-expanded: root.import-open;
-                min-height: root.mobile && root.resolver-add ? 40px : 0px;
+                minimum-action-height: root.mobile && root.resolver-add ? 40px : 32px;
                 ink: root.ink;
                 text-scale: root.text-scale;
                 enabled: !root.busy;

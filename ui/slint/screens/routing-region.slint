@@ -464,13 +464,13 @@ export component TrafficModeSelector inherits SurfaceCard {
                 padding: root.grouped ? 2px : 0px;
                 padding-left: root.grouped ? 4px : 0px;
                 padding-right: self.padding-left;
-                spacing: root.grouped ? 3px : SharedDesign.sp-2;
+                spacing: root.stacked ? 2px : root.grouped ? 3px : SharedDesign.sp-2;
                 for i in root.model.labels.length: Action {
                     as-tab: root.grouped;
                     compact-tab-marker: self.as-tab;
                     label-size: root.grouped ? 12.5px : 13px;
                     label-weight: (root.grouped ? 560 : 520) + (self.primary ? 100 : 0);
-                    min-height: root.stacked ? 44px : 32px;
+                    minimum-action-height: root.stacked ? 44px : 32px;
                     horizontal-stretch: 1;
                     property <int> index: root.rtl && !root.stacked ? root.model.labels.length - i - 1 : i;
                     property <string> value: root.modes[self.index];

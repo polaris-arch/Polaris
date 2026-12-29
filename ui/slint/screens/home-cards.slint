@@ -1639,7 +1639,7 @@ export component HomeExitPicker inherits SurfaceCard {
                         label: root.close-label;
                         ink: root.ink;
                         text-scale: root.text-scale;
-                        min-height: root.mobile ? 44px : 32px;
+                        minimum-action-height: root.mobile ? 44px : 32px;
                         handle-escape: true;
                         init => { self.focus(); }
                         activated => { block-explanation.close(); }
