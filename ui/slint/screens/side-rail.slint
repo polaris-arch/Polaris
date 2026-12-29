@@ -10,6 +10,7 @@ component RailButton inherits Rectangle {
     in property <bool> selected;
     in property <bool> enabled: true;
     in property <bool> brand;
+    in property <bool> footer;
     in property <bool> collapse-right;
     in property <bool> tight;
     in property <string> label;
@@ -18,18 +19,26 @@ component RailButton inherits Rectangle {
 
     height: !root.visible ? 0px : root.brand ? 39px :
         35px + (max(1.5 * caption.font-size, caption.preferred-height) - 19px) * root.expansion;
-    border-radius: SharedDesign.r-sm;
-    border-width: focus.has-focus ? 2px : 0px;
-    border-color: root.ink.flow;
-    background: root.selected ? root.ink.flow.mix(root.ink.material-card,
-        root.ink.material-card == SharedDesign.dark.material-card ? 0.18 : 0.10) :
-        pointer.has-hover ? root.ink.surface-2 : transparent;
-    animate background { duration: 110ms; easing: ease-out; }
+    // Keep the full hit area. Only the painted button follows the status strip.
+    private property <length> footer-height: max(SharedDesign.desktop-status-height, caption.preferred-height * root.expansion + 10px);
+    private property <length> center-y: root.footer ? root.height - root.footer-height / 2 : root.height / 2;
+    face := Rectangle {
+        height: root.footer ? root.footer-height - 6px : root.height;
+        y: root.center-y - self.height / 2;
+        border-radius: SharedDesign.r-sm;
+        border-width: focus.has-focus ? 2px : 0px;
+        border-color: root.ink.flow;
+        background: root.selected ? root.ink.flow.mix(root.ink.material-card,
+            root.ink.material-card == SharedDesign.dark.material-card ? 0.18 : 0.10) :
+            pointer.has-hover ? root.ink.surface-2 : transparent;
+        animate background { duration: 110ms; easing: ease-out; }
+    }
     private property <color> foreground: root.selected ? root.ink.flow-hi : root.brand || pointer.has-hover ?
         root.ink.fg : root.ink.fg-dim;
     if root.selected: Rectangle {
         x: root.rtl ? root.width + 7px : -10px;
         width: 3px; height: 17px;
+        y: root.center-y - self.height / 2;
         border-radius: 2px;
         background: root.ink.flow;
     }
@@ -57,6 +66,7 @@ component RailButton inherits Rectangle {
     }
     if !root.brand: Image {
         x: root.icon-x;
+        y: root.center-y - self.height / 2;
         width: root.icon-size;
         height: self.width;
         source: root.glyph;
@@ -64,6 +74,7 @@ component RailButton inherits Rectangle {
         image-fit: contain;
     }
     caption := Text {
+        y: face.y; height: face.height;
         visible: root.expansion > 0.5;
         opacity: clamp(2 * root.expansion - 1, 0, 1);
         property <length> lead: root.brand ? 46px : root.tight ? 31px : 36px;
@@ -198,7 +209,9 @@ export component SideRail inherits DesktopNavigationCard {
             x: 0px; y: 0px;
             width: root.width;
             height: parent.content-height;
-            padding: 11px;
+            padding-left: 11px;
+            padding-right: 11px;
+            padding-bottom: root.full-navigation ? 0px : SharedDesign.sp-3 + 2px;
             padding-top: root.full-navigation ? root.brand-top-padding : SharedDesign.sp-2;
             spacing: 1px;
             if root.full-navigation: RailButton {
@@ -236,6 +249,7 @@ export component SideRail inherits DesktopNavigationCard {
             RailButton {
                 ink: root.ink; rtl: root.rtl; collapsed: root.collapsed;
                 expansion: root.expansion;
+                footer: root.full-navigation;
                 label: root.settings-rail ? root.labels.pref-app : root.labels.settings;
                 tight: root.tight-labels;
                 glyph: !root.settings-rail ? @image-url("../design-system/mobile-glyphs/settings.svg") :

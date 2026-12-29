@@ -4613,7 +4613,7 @@ export component Dashboard inherits Window {
             reset-requested => { root.reset-requested(); }
         }
         if !root.viewport.mobile: status := DesktopNavigationCard {
-            height: 32px;
+            height: SharedDesign.desktop-status-height;
             ink: root.ink;
             property <bool> running: root.home.phase == 3 && !root.home.waiting-for-network;
             property <bool> details: self.width >= 520px && (self.running ||
