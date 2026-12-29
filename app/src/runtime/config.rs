@@ -700,6 +700,36 @@ mod published_projection_tests {
     }
 
     #[test]
+    fn writer_contention_keeps_only_a_previously_displayed_projection() {
+        let dir = crate::test_support::TestDir::new("published-projection-");
+        let config = ConfigManager::new(dir.to_path_buf());
+        config.load_full().unwrap();
+        let mut cursor = ConfigPublicationCursor::default();
+        let read = |cursor: &mut ConfigPublicationCursor| {
+            config.observe_published_projection(cursor, |_| ())
+        };
+        assert!(matches!(
+            read(&mut cursor),
+            ConfigPublicationRead::Snapshot { .. }
+        ));
+        let mut writer = config.cache.write().unwrap();
+        assert!(matches!(
+            read(&mut cursor),
+            ConfigPublicationRead::Unchanged
+        ));
+        assert!(matches!(
+            read(&mut ConfigPublicationCursor::default()),
+            ConfigPublicationRead::Unavailable
+        ));
+        *writer = None;
+        drop(writer);
+        assert!(matches!(
+            read(&mut cursor),
+            ConfigPublicationRead::Unavailable
+        ));
+    }
+
+    #[test]
     fn missing_publication_clears_previous_window_receipt_without_loading() {
         let mut cursor = ConfigPublicationCursor::default();
         let config = Arc::new(serde_json::json!({}));
@@ -1267,10 +1297,17 @@ impl ConfigManager {
         project: impl FnOnce(&Value) -> T,
     ) -> ConfigPublicationRead<T> {
         deny_inside_projection("observe_published_projection");
-        let cache = self.cache.try_read().ok();
-        let published = cache.as_ref().and_then(|guard| {
-            guard
-                .as_ref()?
+        // A writer can hold the cache for one UI tick. Keep an existing
+        // projection until the next read, without hiding a missing publication.
+        let cache = match self.cache.try_read() {
+            Ok(cache) => cache,
+            Err(std::sync::TryLockError::WouldBlock) if cursor.last.is_some() => {
+                return ConfigPublicationRead::Unchanged;
+            }
+            Err(_) => return cursor.observe(None, project),
+        };
+        let published = cache.as_ref().and_then(|entry| {
+            entry
                 .require_published()
                 .ok()
                 .map(|saved| (&saved.value, saved.revision))

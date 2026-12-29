@@ -51,7 +51,7 @@ pub(super) struct SubscriptionView {
     form: Option<FormOrigin>,
     creating: Option<String>,
     request: Option<(SubscriptionAction, oneshot::Receiver<Completion>)>,
-    refresh_progress: Option<Arc<Mutex<Option<RefreshProgress>>>>,
+    refresh_progress: Option<Arc<RefreshEvents>>,
     preview: Option<Preview>,
     user_agent: Option<UserAgentObservation>,
     feedback: Option<(&'static str, &'static str)>,
@@ -189,8 +189,9 @@ enum RefreshProgress {
 }
 
 struct RefreshEvents {
+    id: String,
     downstream: Arc<dyn SubscriptionEvents>,
-    progress: Arc<Mutex<Option<RefreshProgress>>>,
+    progress: Mutex<Option<RefreshProgress>>,
 }
 
 impl SubscriptionEvents for RefreshEvents {
@@ -238,7 +239,7 @@ impl SubscriptionCreateEventSink for CreationProgress {
 }
 
 impl SubscriptionView {
-    pub(super) fn refresh(&mut self, ui: &Dashboard, owner: &Owner) {
+    pub(super) fn refresh(&mut self, ui: &Dashboard, owner: &Owner, services: &Services) {
         ui.set_subscription_editor_available(true);
         if ui.get_privacy_covered() {
             if self.form.is_some() {
@@ -250,9 +251,11 @@ impl SubscriptionView {
             match request.try_recv() {
                 Ok(result) => {
                     self.request = None;
-                    self.refresh_progress = None;
-                    let state = runtime(owner);
-                    self.complete(ui, &state, result);
+                    let latest = self
+                        .refresh_progress
+                        .take()
+                        .and_then(|events| services.subscription_generation(&events.id));
+                    self.complete(ui, &runtime(owner), result, latest);
                 }
                 Err(oneshot::error::TryRecvError::Closed) => {
                     self.request = None;
@@ -299,14 +302,18 @@ impl SubscriptionView {
         };
         let menu_blocked = self.summary_menu_blocked();
         let summary = crate::commands::config::project_unlocked_ui_view(|| {
-            Ok::<_, ()>(Some(self.summary.refresh(
-                &runtime(owner),
-                services,
-                id,
-                lang,
-                self.request.is_some(),
-                menu_blocked,
-            )))
+            Ok::<_, ()>(Some(
+                self.summary.refresh(
+                    &runtime(owner),
+                    services,
+                    id,
+                    lang,
+                    self.refresh_progress
+                        .as_ref()
+                        .map(|events| events.id.as_str()),
+                    menu_blocked,
+                ),
+            ))
         });
         if let Ok(Some(summary)) = summary {
             if ui.get_node_subscription_summary() != summary {
@@ -330,7 +337,7 @@ impl SubscriptionView {
         ui: &Dashboard,
         owner: &Owner,
         executor: &Handle,
-        events: Arc<dyn SubscriptionEvents>,
+        services: &Services,
         intent: SubscriptionIntent,
     ) {
         if intent.action == SubscriptionAction::Close {
@@ -345,7 +352,7 @@ impl SubscriptionView {
         if intent.action == SubscriptionAction::Open {
             ui.set_subscription_editor_open(true);
             self.feedback = None;
-            self.refresh(ui, owner);
+            self.refresh(ui, owner, services);
             return;
         }
         if intent.action == SubscriptionAction::OpenAdd {
@@ -368,7 +375,7 @@ impl SubscriptionView {
                 None,
             );
             ui.set_subscription_editor_open(true);
-            self.refresh(ui, owner);
+            self.refresh(ui, owner, services);
             return;
         }
         let editor_open = ui.get_subscription_editor_open();
@@ -407,6 +414,8 @@ impl SubscriptionView {
             // Copy rechecks the revision while reading the URL and reports a
             // stale record in the originating menu.
             if !mobile_summary_copy && state.config().saved_revision() != revision {
+                let lang = i18n::runtime_lang(Some(&state));
+                ui.invoke_show_error_toast(words(lang, "ts", "reasonConfigurationChanged").into());
                 return;
             }
             Some(revision)
@@ -415,12 +424,13 @@ impl SubscriptionView {
             if let Some(id) = self.creating.as_deref() {
                 cancel_create(owner, ui, id);
             }
-            self.refresh(ui, owner);
+            self.refresh(ui, owner, services);
             return;
         }
         if self.summary_menu_blocked() || (self.request.is_some() && !mobile_summary_copy) {
             return;
         }
+        let events = services.subscription_events();
         match intent.action {
             SubscriptionAction::LeaveForm => {
                 if self.confirm_discard {
@@ -434,7 +444,7 @@ impl SubscriptionView {
                 } else {
                     self.reset_form(ui);
                 }
-                self.refresh(ui, owner);
+                self.refresh(ui, owner, services);
                 return;
             }
             SubscriptionAction::KeepEditing | SubscriptionAction::Discard => {
@@ -442,7 +452,7 @@ impl SubscriptionView {
                     self.reset_form(ui);
                 }
                 self.confirm_discard = false;
-                self.refresh(ui, owner);
+                self.refresh(ui, owner, services);
                 return;
             }
             _ if self.confirm_discard => return,
@@ -549,14 +559,14 @@ impl SubscriptionView {
                         .any(|available| available == draft.bind_interface)
                 {
                     self.feedback = Some(("common", "saveFailed"));
-                    self.refresh(ui, owner);
+                    self.refresh(ui, owner, services);
                     return;
                 }
                 let fields = match form_fields(&draft, &form.saved) {
                     Ok(fields) => fields,
                     Err(key) => {
                         self.feedback = Some(("sub", key));
-                        self.refresh(ui, owner);
+                        self.refresh(ui, owner, services);
                         return;
                     }
                 };
@@ -581,7 +591,7 @@ impl SubscriptionView {
                     } else {
                         let (send, receive) = oneshot::channel();
                         self.request = Some((intent.action, receive));
-                        let events = self.track_refresh(events);
+                        let events = self.track_refresh(draft.id.as_str(), events);
                         let owner = owner.clone();
                         executor.spawn(async move {
                             let state = runtime(&owner);
@@ -601,7 +611,7 @@ impl SubscriptionView {
                 let owner = owner.clone();
                 let (send, receive) = oneshot::channel();
                 self.request = Some((intent.action, receive));
-                let events = self.track_refresh(events);
+                let events = self.track_refresh(&intent.id, events);
                 executor.spawn(async move {
                     let state = runtime(&owner);
                     let result = subscription::refresh_native_subscription(
@@ -658,7 +668,7 @@ impl SubscriptionView {
             }
             _ => {}
         }
-        self.refresh(ui, owner);
+        self.refresh(ui, owner, services);
     }
 
     fn start_preview(
@@ -739,14 +749,16 @@ impl SubscriptionView {
 
     fn track_refresh(
         &mut self,
+        id: &str,
         events: Arc<dyn SubscriptionEvents>,
     ) -> Arc<dyn SubscriptionEvents> {
-        let progress = Arc::new(Mutex::new(None));
-        self.refresh_progress = Some(Arc::clone(&progress));
-        Arc::new(RefreshEvents {
+        let tracked = Arc::new(RefreshEvents {
+            id: id.to_owned(),
             downstream: events,
-            progress,
-        })
+            progress: Mutex::new(None),
+        });
+        self.refresh_progress = Some(tracked.clone());
+        tracked
     }
 
     fn update_catalog(&mut self, state: &AppRuntime) {
@@ -971,7 +983,19 @@ impl SubscriptionView {
         }
     }
 
-    fn complete(&mut self, ui: &Dashboard, state: &AppRuntime, result: Completion) {
+    fn complete(
+        &mut self,
+        ui: &Dashboard,
+        state: &AppRuntime,
+        result: Completion,
+        latest: Option<u64>,
+    ) {
+        let outdated = |frame: &Value| {
+            frame["generation"]
+                .as_u64()
+                .zip(latest)
+                .is_some_and(|(received, current)| received < current)
+        };
         let lang = i18n::runtime_lang(Some(state));
         let form_visible = subscription_view_visible(ui)
             && ui.get_subscription_editor_open()
@@ -985,6 +1009,8 @@ impl SubscriptionView {
                     return;
                 }
                 self.reset_form(ui);
+                // A later sync can replace the refresh result, not the saved edit.
+                let refresh = refresh.filter(|frame| !outdated(frame));
                 let apply = receipt.runtime_apply.as_ref();
                 let apply_incomplete = apply.is_some_and(|result| {
                     !result.ok
@@ -1056,6 +1082,9 @@ impl SubscriptionView {
                 id,
                 from_summary,
             } => {
+                if outdated(&result) {
+                    return;
+                }
                 let origin_visible = subscription_view_visible(ui)
                     && if from_summary {
                         !ui.get_subscription_editor_open()
@@ -1114,7 +1143,7 @@ impl SubscriptionView {
                 let progress = self
                     .refresh_progress
                     .as_ref()
-                    .and_then(|slot| *slot.lock().ok()?);
+                    .and_then(|events| *events.progress.lock().ok()?);
                 match progress {
                     Some(RefreshProgress::Fetching) => copy("nodes", "subUpdatingFetching"),
                     Some(RefreshProgress::Reconciling) => copy("nodes", "subUpdatingReconciling"),
@@ -1681,6 +1710,7 @@ mod tests {
                     id: "origin".to_owned(),
                     from_summary,
                 },
+                Some(7),
             );
         };
         let admission_failed = json!({"success": false});
@@ -1689,6 +1719,11 @@ mod tests {
         assert!(ui.get_action_feedback().is_empty());
 
         ui.set_node_scope("sub:origin".into());
+        complete(
+            json!({"success": true, "generation": 6, "partial": true}),
+            true,
+        );
+        assert!(ui.get_action_feedback().is_empty());
         complete(json!({"success": false, "generation": 7}), true);
         assert!(ui.get_action_feedback().is_empty());
         complete(admission_failed.clone(), true);
@@ -1707,6 +1742,19 @@ mod tests {
         ui.set_node_scope("sub:other".into());
         ui.set_viewport(ApplicationViewport::default());
         complete(admission_failed, true);
+        assert!(!ui.get_action_feedback().is_empty());
+
+        ui.set_action_feedback("".into());
+        let saved_edit = || {
+            Completion::Edit(Ok(NativeSubscriptionReceipt {
+                revision: state.config().saved_revision(),
+                runtime_apply: None,
+                refresh: Some(json!({"success": false, "generation": 6})),
+            }))
+        };
+        view.complete(&ui, &state, saved_edit(), Some(7));
+        assert!(ui.get_action_feedback().is_empty());
+        view.complete(&ui, &state, saved_edit(), Some(6));
         assert!(!ui.get_action_feedback().is_empty());
     }
 

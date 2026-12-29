@@ -76,7 +76,19 @@ pub(crate) fn mobile_notification_preference(runtime: &AppRuntime) -> Option<boo
 #[derive(Clone)]
 enum SubscriptionActivity {
     Progress(Value, SubscriptionRefreshToken),
-    Failed(Value),
+    Finished {
+        generation: u64,
+        failure: Option<Value>,
+    },
+}
+
+impl SubscriptionActivity {
+    fn generation(&self) -> u64 {
+        match self {
+            Self::Progress(_, token) => token.generation(),
+            Self::Finished { generation, .. } => *generation,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -489,8 +501,17 @@ impl Services {
             .clone();
         match state {
             SubscriptionActivity::Progress(frame, token) => token.is_current().then_some(frame),
-            SubscriptionActivity::Failed(frame) => Some(frame),
+            SubscriptionActivity::Finished { failure, .. } => failure,
         }
+    }
+
+    pub(super) fn subscription_generation(&self, id: &str) -> Option<u64> {
+        self.events
+            .subscription_activity
+            .lock()
+            .ok()?
+            .get(id)
+            .map(SubscriptionActivity::generation)
     }
 
     pub(super) fn subscription_failures(&self) -> HashMap<String, Value> {
@@ -500,8 +521,11 @@ impl Services {
         activity
             .iter()
             .filter_map(|(id, state)| match state {
-                SubscriptionActivity::Failed(frame) => Some((id.clone(), frame.clone())),
-                SubscriptionActivity::Progress(..) => None,
+                SubscriptionActivity::Finished {
+                    failure: Some(frame),
+                    ..
+                } => Some((id.clone(), frame.clone())),
+                _ => None,
             })
             .collect()
     }
@@ -593,11 +617,16 @@ impl SubscriptionEvents for NativeEvents {
                         SubscriptionActivity::Progress(frame, token.clone()),
                     );
                 }
-                Some("failed") => {
-                    activity.insert(id.to_owned(), SubscriptionActivity::Failed(frame));
-                }
-                Some("done" | "unchanged") => {
-                    activity.remove(id);
+                Some("failed" | "done" | "unchanged") => {
+                    // A scheduled refresh may finish before the view consumes
+                    // the previous manual receipt for this subscription.
+                    activity.insert(
+                        id.to_owned(),
+                        SubscriptionActivity::Finished {
+                            generation: token.generation(),
+                            failure: (frame["phase"] == "failed").then_some(frame),
+                        },
+                    );
                 }
                 _ => {}
             }
@@ -649,5 +678,43 @@ impl UnlockEventSink for NativeEvents {
                 let runtime = sink.runtime.upgrade()?;
                 Some(run_runtime_unlock_cycle(&runtime, sink, false).await)
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mpsc, Arc, Handle, NativeEvents, SubscriptionEvents, Weak};
+    use crate::runtime::{
+        subscription_refresh::SubscriptionRefreshAdmission, unlock::UnlockRuntime,
+    };
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn a_new_refresh_supersedes_an_unread_receipt_only_for_the_same_subscription() {
+        let executor = Handle::current();
+        let unlock = UnlockRuntime::default();
+        let events = NativeEvents {
+            runtime: Weak::new(),
+            executor: executor.clone(),
+            sender: mpsc::unbounded_channel().0,
+            unlock: unlock.event_publisher(&executor, || {}),
+            subscription_activity: Arc::default(),
+        };
+        let admission = SubscriptionRefreshAdmission::default();
+        let first = admission.try_admit("a").unwrap();
+        let generation = first.token().generation();
+        events.progress(json!({"phase":"failed"}), &first.token());
+        drop(first);
+        let other = admission.try_admit("b").unwrap();
+        events.progress(json!({"phase":"fetching"}), &other.token());
+        let superseded =
+            || events.subscription_activity.lock().unwrap()["a"].generation() > generation;
+        assert!(!superseded());
+        let second = admission.try_admit("a").unwrap();
+        events.progress(json!({"phase":"fetching"}), &second.token());
+        assert!(superseded());
+        events.progress(json!({"phase":"unchanged"}), &second.token());
+        drop(second);
+        assert!(superseded());
     }
 }

@@ -691,7 +691,9 @@ impl View {
             ui.set_node_more_label(words(lang, "nodes", "mobileRowMore").into());
             ui.set_node_add_label(words(lang, "nodes", "add").into());
         }
-        self.subscriptions.borrow_mut().refresh(ui, &self.owner);
+        self.subscriptions
+            .borrow_mut()
+            .refresh(ui, &self.owner, &self.services);
         self.subscription_settings
             .borrow_mut()
             .refresh(ui, &self.owner, lang);
@@ -1726,10 +1728,13 @@ impl View {
             return;
         }
         if let PageIntent::Subscription(intent) = intent {
-            let events = self.services.subscription_events();
-            self.subscriptions
-                .borrow_mut()
-                .intent(ui, &self.owner, &self.executor, events, intent);
+            self.subscriptions.borrow_mut().intent(
+                ui,
+                &self.owner,
+                &self.executor,
+                &self.services,
+                intent,
+            );
             return;
         }
         if let PageIntent::Backup(intent) = intent {

@@ -47,7 +47,7 @@ impl SummaryReader {
         services: &Services,
         id: &str,
         lang: Lang,
-        request_running: bool,
+        refreshing_id: Option<&str>,
         menu_blocked: bool,
     ) -> NodeSubscriptionSummary {
         if self.scope != id {
@@ -89,7 +89,7 @@ impl SummaryReader {
                         lang,
                         id,
                         progress.as_ref(),
-                        request_running,
+                        refreshing_id,
                         menu_blocked,
                         now_ms(),
                     )
@@ -123,7 +123,7 @@ impl SavedSummary {
         lang: Lang,
         id: &str,
         progress: Option<&Value>,
-        request_running: bool,
+        refreshing_id: Option<&str>,
         menu_blocked: bool,
         now: u64,
     ) -> NodeSubscriptionSummary {
@@ -149,7 +149,10 @@ impl SavedSummary {
                 ),
             }
         };
-        let phase = progress.and_then(|frame| frame["phase"].as_str());
+        let phase = match progress.and_then(|frame| frame["phase"].as_str()) {
+            None | Some("failed") if refreshing_id == Some(id) => Some("fetching"),
+            phase => phase,
+        };
         let (status, busy) = match phase {
             Some("fetching") => (text("subUpdatingFetching").to_owned(), true),
             Some("providers") => {
@@ -224,7 +227,7 @@ impl SavedSummary {
             ratio,
             usage_warn,
             failure: failure.into(),
-            busy: busy || request_running || menu_blocked,
+            busy: busy || refreshing_id.is_some() || menu_blocked,
             menu_blocked,
             refresh: text("subRefresh").into(),
             edit: text("subEditTitle").into(),
@@ -255,7 +258,7 @@ mod tests {
         });
         let no_provider_metadata = json!({"name": "Selected", "autoUpdate": true});
         let saved = SavedSummary::project(&config, &no_provider_metadata, "selected");
-        let view = saved.display(Lang::EnUS, "selected", None, false, false, 0);
+        let view = saved.display(Lang::EnUS, "selected", None, None, false, 0);
         assert_eq!(view.node_count.as_str(), "1");
         assert!(view.refreshed.is_empty());
         assert!(view.quota.is_empty());
@@ -272,7 +275,7 @@ mod tests {
         let saved = SavedSummary::project(&config, &provider, "selected");
         let now = rfc3339_to_epoch_ms("2026-12-23T02:00:00Z").unwrap();
         let progress = json!({"phase": "providers", "done": 1, "total": 2});
-        let view = saved.display(Lang::EnUS, "selected", Some(&progress), false, false, now);
+        let view = saved.display(Lang::EnUS, "selected", Some(&progress), None, false, now);
         assert!(view.status.contains("1/2"));
         assert!(view.busy);
         assert!(!view.menu_blocked);
@@ -286,14 +289,32 @@ mod tests {
             "download": 12_800_000, "total": 120 * 1024 * 1024, "expire": 8_640_000_000_000_u64
         });
         let saved = SavedSummary::project(&config, &plan, "selected");
-        let view = saved.display(Lang::EnUS, "selected", None, false, false, now);
+        let view = saved.display(Lang::EnUS, "selected", None, None, false, now);
         assert!(view.quota.contains("12.2 MB / 120 MB"));
         assert!(view.expiry.contains("+275760-09-13"));
         assert!(!view.usage_warn);
 
-        let refreshing = saved.display(Lang::EnUS, "selected", None, true, false, now);
+        let refreshing = saved.display(Lang::EnUS, "selected", None, Some("selected"), false, now);
         assert!(refreshing.busy && !refreshing.menu_blocked);
-        let editing = saved.display(Lang::EnUS, "selected", None, true, true, now);
+        assert_eq!(
+            refreshing.status.as_str(),
+            words(Lang::EnUS, "nodes", "subUpdatingFetching")
+        );
+        let other = saved.display(Lang::EnUS, "selected", None, Some("other"), false, now);
+        assert_eq!(other.status, view.status);
+        assert_eq!(other.quota, view.quota);
+        let failed = json!({"phase": "failed"});
+        let retry = saved.display(
+            Lang::EnUS,
+            "selected",
+            Some(&failed),
+            Some("selected"),
+            false,
+            now,
+        );
+        assert_eq!(retry.status, refreshing.status);
+        assert!(retry.failure.is_empty());
+        let editing = saved.display(Lang::EnUS, "selected", None, None, true, now);
         assert!(editing.busy && editing.menu_blocked);
     }
 }
