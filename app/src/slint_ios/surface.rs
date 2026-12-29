@@ -187,6 +187,12 @@ impl EventLoopProxy for MainQueue {
     }
 }
 
+pub(super) struct NodeSheetHeader {
+    pub title: slint::SharedString,
+    pub can_close: bool,
+    pub actions: Option<(slint::SharedString, slint::SharedString, bool)>,
+}
+
 pub(super) struct Surface {
     _binding: crate::slint_host::ApplicationBinding,
     mobile_settings: MobileSettings,
@@ -999,15 +1005,37 @@ impl Surface {
         self.dashboard.get_home_node_controls().picker_title
     }
 
-    pub(super) fn node_sheet_menu(&self) -> Option<(slint::SharedString, bool)> {
-        if super::polaris_ios_privacy_locked() || !self.dashboard.get_node_sheet_native_menu() {
+    pub(super) fn node_sheet_header(&self) -> Option<NodeSheetHeader> {
+        if super::polaris_ios_privacy_locked() {
             return None;
         }
-        let model = self.dashboard.get_node_editor_model();
-        Some((model.heading, !model.busy))
+        let ui = &self.dashboard;
+        let model = ui.get_node_editor_model();
+        let actions = if ui.get_node_sheet_native_form() {
+            let save = model.controls.row_data(0)?;
+            Some((
+                model.close_label,
+                save.label,
+                ui.get_node_sheet_form_can_save(),
+            ))
+        } else if ui.get_node_sheet_native_menu() {
+            None
+        } else {
+            return None;
+        };
+        Some(NodeSheetHeader {
+            title: model.heading,
+            can_close: !model.busy,
+            actions,
+        })
     }
 
-    pub(super) fn set_node_sheet(&self, hosted: bool, native_header: bool) {
+    pub(super) fn set_node_sheet(
+        &self,
+        hosted: bool,
+        native_header: bool,
+        native_form_header: bool,
+    ) {
         if self.dashboard.get_node_sheet_hosted() != hosted {
             self.dashboard.set_node_sheet_hosted(hosted);
         }
@@ -1015,6 +1043,24 @@ impl Surface {
         if self.dashboard.get_node_sheet_native_header() != native_header {
             self.dashboard.set_node_sheet_native_header(native_header);
         }
+        let native_form_header =
+            hosted && native_form_header && self.dashboard.get_node_sheet_native_form();
+        if self.dashboard.get_node_sheet_native_form_header() != native_form_header {
+            self.dashboard
+                .set_node_sheet_native_form_header(native_form_header);
+        }
+    }
+
+    pub(super) fn save_node_sheet(&self) -> bool {
+        if super::polaris_ios_privacy_locked() {
+            return false;
+        }
+        let window = WindowInner::from_pub(&self.adapter.window);
+        if !window.active_popups().is_empty() {
+            window.close_top_popup();
+            return false;
+        }
+        self.dashboard.invoke_save_native_node_form()
     }
 
     pub(super) fn cancel_node_sheet(&self) -> bool {

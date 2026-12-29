@@ -1717,7 +1717,13 @@ export component Dashboard inherits Window {
     private property <bool> node-dialog-open: root.page == ApplicationPage.nodes && !root.taildrop-open && root.node-editor-model.open;
     in property <bool> node-sheet-hosted;
     in property <bool> node-sheet-native-header;
+    in property <bool> node-sheet-native-form-header;
     out property <bool> node-sheet-native-menu: root.node-sheet-available && root.node-editor-model.menu;
+    out property <bool> node-sheet-native-form: root.node-sheet-available && !root.node-editor-model.menu &&
+        root.node-editor-model.controls.length > 0 && root.node-editor-model.controls[0].action == NodeEditorAction.save;
+    out property <bool> node-sheet-form-can-save: root.node-sheet-native-form && !root.node-editor-model.busy &&
+        !root.node-editor-model.block-primary && root.node-editor-model.controls[0].blocked-reason == "";
+    private property <int> node-sheet-save-scroll;
     in property <bool> node-sheet-backdrop;
     out property <bool> node-sheet-available: root.viewport.mobile && root.node-dialog-open && !root.privacy-covered &&
         !root.pending-model.open && !root.vpn-auth-open && !root.builtin-repair-prompt.open;
@@ -1740,6 +1746,21 @@ export component Dashboard inherits Window {
         root.restore-node-focus = true;
         root.node-editor-requested(NodeEditorAction.cancel, "", "");
         return true;
+    }
+    public function save-native-node-form() -> bool {
+        if !root.node-sheet-active || !root.node-sheet-native-form-header || !root.node-sheet-form-can-save {
+            return false;
+        }
+        root.node-sheet-save-scroll += 1;
+        root.request-node-editor-action(NodeEditorAction.save, root.node-editor-model.controls[0].key, "");
+        return true;
+    }
+    function request-node-editor-action(action: NodeEditorAction, id: string, value: string) {
+        if action != NodeEditorAction.change {
+            root.restore-node-focus = root.return-to-node-trigger &&
+                (action == NodeEditorAction.cancel || action == NodeEditorAction.save || action == NodeEditorAction.discard);
+        }
+        root.node-editor-requested(action, id, value);
     }
     pure function editor-width(pane: ChromeBox, limit: length) -> length {
         let margin = root.viewport.mobile && pane.w <= 480px ? 8px : SharedDesign.sp-3;
@@ -2354,13 +2375,16 @@ export component Dashboard inherits Window {
         x: root.page-left, y: root.page-top, w: root.page-width,
         h: max(0px, (root.pending-height > 0px ? root.pending-top : root.page-bottom) - root.page-top),
     });
-    // A wide Android choice sheet is centered on the screen. Only move it
-    // when its edge would overlap the camera, rail or the edge of the pane.
+    // Center wide sheets on the window unless the camera or rail would cover them.
     private property <bool> android-window-sheet: root.android-flat-landscape &&
         root.mobile-navigation.mounted && !root.keyboard-over-page;
-    private property <ChromeBox> choice-pane: {
+    private property <bool> landscape-node-sheet: root.android-window-sheet ||
+        (root.native-rail-side != 0 && root.width > root.height && !root.keyboard-over-page &&
+            !root.viewport.force-single-column && !root.viewport.tabletop && !root.node-sheet-hosted);
+    private property <ChromeBox> choice-pane: root.android-window-sheet ? root.centered-sheet-pane : root.page-dialog-pane;
+    private property <ChromeBox> centered-sheet-pane: {
         let area = root.page-dialog-pane;
-        if !root.android-window-sheet || area.w <= 640px { return area; }
+        if area.w <= 640px { return area; }
         return { x: clamp((root.width - 640px) / 2, area.x, area.x + area.w - 640px),
             y: area.y, w: 640px, h: area.h };
     }
@@ -5262,6 +5286,10 @@ export component Dashboard inherits Window {
                     property <bool> bottom-sheet: (self.mobile-menu || self.mobile-form) && !root.node-sheet-active;
                     property <bool> covers-dock: self.bottom-sheet && !root.keyboard-over-page &&
                         !root.viewport.force-single-column && !root.viewport.tabletop && !root.android-portrait-split;
+                    compact-form: self.bottom-sheet && root.landscape-node-sheet && self.model.controls.length > 0 &&
+                        self.model.controls[0].action == NodeEditorAction.save;
+                    property <ChromeBox> panel-pane: self.compact-form || (self.mobile-menu && root.landscape-node-sheet) ?
+                        root.centered-sheet-pane : layer.pane;
                     property <length> panel-bottom: self.covers-dock ? root.height : layer.pane.y + layer.pane.h;
                     // Match the window breakpoint; only placement uses the inset pane.
                     menu-inset: !self.bottom-sheet ? SharedDesign.sp-4 :
@@ -5270,13 +5298,14 @@ export component Dashboard inherits Window {
                     bottom-inset: self.covers-dock ? max(root.system-bottom-inset,
                         root.sheet-safe-bottom > 0px ? root.height - root.sheet-safe-bottom : 0px) : 0px;
                     // UIKit can still reserve a status region inside a presented Duo sheet.
-                    x: layer.pane.x + (layer.pane.w - self.width) / 2;
+                    x: self.panel-pane.x + (self.panel-pane.w - self.width) / 2;
                     y: root.node-sheet-active ? layer.pane.y : self.bottom-sheet ? self.panel-bottom - self.height :
                         root.editor-top(layer.pane, self.height);
                     width: root.node-sheet-active ? layer.pane.w : self.bottom-sheet ?
-                        min(self.mobile-menu ? 640px : 720px, layer.pane.w) : root.editor-width(layer.pane, 540px);
+                        min(self.mobile-menu ? 640px : 720px, self.panel-pane.w) : root.editor-width(layer.pane, 540px);
                     height: root.node-sheet-active ? layer.pane.h : self.bottom-sheet ?
-                        min(self.content-height, max(0px, self.panel-bottom - layer.pane.y) * (self.mobile-menu ? 0.8 : 0.92)) :
+                        min(self.content-height, max(0px, self.panel-bottom - (self.compact-form ?
+                            max(SharedDesign.sp-3, layer.pane.y) : layer.pane.y)) * (self.mobile-menu ? 0.8 : self.compact-form ? 1 : 0.92)) :
                         root.editor-height(layer.pane, self.content-height);
                     ink: root.ink;
                     mobile: root.viewport.mobile;
@@ -5287,17 +5316,12 @@ export component Dashboard inherits Window {
                     text-scale: max(1, root.viewport.text-scale);
                     model: root.node-editor-model;
                     native-header: root.node-sheet-native-header;
+                    native-form-header: root.node-sheet-native-form-header && root.node-sheet-native-form;
+                    native-save-scroll: root.node-sheet-save-scroll;
                     source <=> root.node-import-draft;
                     init => { root.node-sheet-content-height = self.content-height; }
                     changed content-height => { root.node-sheet-content-height = self.content-height; }
-                    requested(action, id, value) => {
-                        if action != NodeEditorAction.change {
-                            root.restore-node-focus = root.return-to-node-trigger &&
-                                (action == NodeEditorAction.cancel || action == NodeEditorAction.save ||
-                                    action == NodeEditorAction.discard);
-                        }
-                        root.node-editor-requested(action, id, value);
-                    }
+                    requested(action, id, value) => { root.request-node-editor-action(action, id, value); }
                     escaped => { root.escape-node-dialog(); }
                 }
             }

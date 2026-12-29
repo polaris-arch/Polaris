@@ -286,12 +286,23 @@ private final class PolarisSceneWindow: UIWindow {
     }
 }
 
+private struct NodeSheetHeader {
+    let title: String
+    let cancel: String?
+    let save: String?
+    let canClose: Bool
+    let canSave: Bool
+
+    var isForm: Bool { save != nil }
+}
+
 @MainActor
 private final class Reply {
     var privacy: ((UInt8, UInt8, UInt64) -> Void)?
     var result: ((Bool) -> Void)?
     var unlock: ((UInt8) -> Void)?
     var text: String?
+    var nodeSheetHeader: NodeSheetHeader?
 
     var transferred: UInt { UInt(bitPattern: Unmanaged.passRetained(self).toOpaque()) }
 
@@ -320,6 +331,17 @@ private final class Reply {
     nonisolated static let textResult: @convention(c) (UInt, UnsafePointer<CChar>) -> Void = { context, text in
         MainActor.assumeIsolated {
             Unmanaged<Reply>.fromOpaque(UnsafeRawPointer(bitPattern: context)!).takeUnretainedValue().text = String(cString: text)
+        }
+    }
+
+    nonisolated static let nodeSheetHeaderResult: @convention(c) (UInt, UnsafePointer<CChar>,
+        UnsafePointer<CChar>?, UnsafePointer<CChar>?, Bool, Bool) -> Void = {
+        context, title, cancel, save, canClose, canSave in
+        MainActor.assumeIsolated {
+            let reply = Unmanaged<Reply>.fromOpaque(UnsafeRawPointer(bitPattern: context)!).takeUnretainedValue()
+            reply.nodeSheetHeader = NodeSheetHeader(title: String(cString: title),
+                cancel: cancel.map { String(cString: $0) }, save: save.map { String(cString: $0) },
+                canClose: canClose, canSave: canSave)
         }
     }
 }
@@ -390,7 +412,10 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         var afterDismiss: (() -> Void)?
         var height: CGFloat = 0
         var posture: [CGRect] = []
-        var nativeMenuHeader = false
+        var header: NodeSheetHeader?
+        var closeButton: UIBarButtonItem?
+        var cancelButton: UIBarButtonItem?
+        var saveButton: UIBarButtonItem?
 
         init(pageIndex: Int, source: (bounds: CGRect, x: CGFloat)?) {
             self.pageIndex = pageIndex
@@ -1485,7 +1510,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 dismissNodeSheet(sheet)
                 return false
             }
-            updateNodeSheetMenu(sheet)
+            updateNodeSheetHeader(sheet)
             placeNodeSheet(sheet, height: height)
             return metal.superview === sheet.card.slot
         }
@@ -1557,18 +1582,33 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             if picker {
                 sheet.card.close?()
             } else {
-                closeNativeNodeMenu(sheet)
+                closeNativeNodeHeader(sheet, form: false)
             }
         })
         close.accessibilityLabel = localized("navClose")
-        card.navigationItem.leftBarButtonItem = close
         if picker {
+            card.navigationItem.leftBarButtonItem = close
             navigation.setNavigationBarHidden(false, animated: false)
             let reply = Reply()
             polaris_ios_home_picker_title(id, UInt(bitPattern: Unmanaged.passUnretained(reply).toOpaque()), Reply.textResult)
             card.navigationItem.title = reply.text
         } else {
-            updateNodeSheetMenu(sheet)
+            sheet.closeButton = close
+            sheet.cancelButton = UIBarButtonItem(image: UIImage(systemName: "xmark"),
+                primaryAction: UIAction { [weak self, weak sheet] _ in
+                    guard let self, let sheet else { return }
+                    closeNativeNodeHeader(sheet, form: true)
+                })
+            let save = UIBarButtonItem(image: UIImage(systemName: "checkmark"),
+                primaryAction: UIAction { [weak self, weak sheet] _ in
+                    guard let self, let sheet, nodeSheet === sheet, nodeSheetAcceptsInput,
+                          sheet.header?.isForm == true, readNodeSheetHeader()?.canSave == true else { return }
+                    metal.finishComposition()
+                    _ = polaris_ios_surface_save_node_sheet(id)
+                })
+            save.style = .prominent
+            sheet.saveButton = save
+            updateNodeSheetHeader(sheet)
         }
         navigation.view.backgroundColor = Self.nodeSheetFill
         navigation.view.accessibilityViewIsModal = true
@@ -1604,37 +1644,57 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
     }
 
-    private func readNodeSheetMenu() -> (title: String, canClose: Bool)? {
+    private func readNodeSheetHeader() -> NodeSheetHeader? {
         let reply = Reply()
-        let canClose = polaris_ios_surface_node_sheet_menu(
-            id, UInt(bitPattern: Unmanaged.passUnretained(reply).toOpaque()), Reply.textResult)
-        guard let title = reply.text else { return nil }
-        return (title, canClose)
+        polaris_ios_surface_node_sheet_header(
+            id, UInt(bitPattern: Unmanaged.passUnretained(reply).toOpaque()), Reply.nodeSheetHeaderResult)
+        return reply.nodeSheetHeader
     }
 
-    private func updateNodeSheetMenu(_ sheet: NodeSheet) {
+    @available(iOS 27.1, *)
+    private func updateNodeSheetHeader(_ sheet: NodeSheet) {
         guard sheet.pageIndex == 1 else { return }
-        let menu = readNodeSheetMenu()
-        let nativeHeader = menu != nil
-        let headerChanged = sheet.nativeMenuHeader != nativeHeader
-        sheet.nativeMenuHeader = nativeHeader
-        let hideNavigationBar = !nativeHeader
-        if sheet.navigation.isNavigationBarHidden != hideNavigationBar {
-            sheet.navigation.setNavigationBarHidden(hideNavigationBar, animated: false)
-        }
-        if headerChanged, metal.superview === sheet.card.slot {
-            polaris_ios_surface_set_node_sheet(id, true, nativeHeader)
-        }
+        let header = readNodeSheetHeader()
+        let headerChanged = sheet.header?.isForm != header?.isForm
+        let form = header?.isForm == true
         let item = sheet.card.navigationItem
-        if item.title != menu?.title { item.title = menu?.title }
-        let canClose = menu?.canClose == true
-        if let close = item.leftBarButtonItem, close.isEnabled != canClose { close.isEnabled = canClose }
+        if item.title != header?.title { item.title = header?.title }
+        let close = form ? sheet.cancelButton : sheet.closeButton
+        let save = form ? sheet.saveButton : nil
+        if let close, close.isEnabled != (header?.canClose == true) {
+            close.isEnabled = header?.canClose == true
+        }
+        if form, let close, close.accessibilityLabel != header?.cancel {
+            close.title = header?.cancel
+            close.accessibilityLabel = header?.cancel
+        }
+        if let save {
+            if save.accessibilityLabel != header?.save {
+                save.title = header?.save
+                save.accessibilityLabel = header?.save
+            }
+            if save.isEnabled != (header?.canSave == true) { save.isEnabled = header?.canSave == true }
+        }
+        // In the vertical navigation bar, UIKit lays out the primary action first.
+        let submitFirst = form && sheet.card.traitCollection.verticalBarEdge != .unspecified
+        let left = submitFirst ? save : close
+        let right = submitFirst ? close : save
+        if item.leftBarButtonItem !== left { item.leftBarButtonItem = left }
+        if item.rightBarButtonItem !== right { item.rightBarButtonItem = right }
+        let hideBar = header == nil
+        if sheet.navigation.isNavigationBarHidden != hideBar {
+            sheet.navigation.setNavigationBarHidden(hideBar, animated: false)
+        }
+        sheet.header = header
+        if headerChanged, metal.superview === sheet.card.slot {
+            polaris_ios_surface_set_node_sheet(id, true, header?.isForm == false, form)
+        }
     }
 
-    private func closeNativeNodeMenu(_ sheet: NodeSheet) {
-        // A menu action may already have replaced the menu with a form.
-        guard nodeSheet === sheet, nodeSheetAcceptsInput, sheet.nativeMenuHeader,
-              readNodeSheetMenu()?.canClose == true else { return }
+    private func closeNativeNodeHeader(_ sheet: NodeSheet, form: Bool) {
+        // The live editor may have changed before UIKit updates its bar items.
+        guard nodeSheet === sheet, nodeSheetAcceptsInput, sheet.header?.isForm == form,
+              let header = readNodeSheetHeader(), header.isForm == form, header.canClose else { return }
         sheet.card.close?()
     }
 
@@ -1692,7 +1752,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         metal.waitForNextFrame()
         metal.removeFromSuperview()
         metal.frame = .zero
-        polaris_ios_surface_set_node_sheet(id, true, sheet.nativeMenuHeader)
+        polaris_ios_surface_set_node_sheet(id, true, sheet.header?.isForm == false, sheet.header?.isForm == true)
         slot.addSubview(metal)
         NSLayoutConstraint.activate([
             metal.topAnchor.constraint(equalTo: slot.topAnchor), metal.bottomAnchor.constraint(equalTo: slot.bottomAnchor),
@@ -1750,7 +1810,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 revealIfReady()
                 return
             }
-            polaris_ios_surface_set_node_sheet(id, false, false)
+            polaris_ios_surface_set_node_sheet(id, false, false, false)
             metal.waitForNextFrame()
             metal.removeFromSuperview()
             metal.frame = .zero

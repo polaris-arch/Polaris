@@ -315,6 +315,7 @@ export component MeshFields inherits VerticalLayout {
     in property <[MeshField]> fields;
     in property <TsExitModel> ts-exits;
     in property <bool> quick-ts-exit;
+    in property <length> label-gap: SharedDesign.sp-2;
     in property <bool> busy;
     in property <Palette> ink;
     in property <bool> rtl;
@@ -325,7 +326,7 @@ export component MeshFields inherits VerticalLayout {
     spacing: SharedDesign.sp-2;
     for field in root.fields: entry := VerticalLayout {
         property <bool> ts-exit: field.key == "exitNode" && root.ts-exits.title != "";
-        spacing: SharedDesign.sp-2;
+        spacing: root.label-gap;
         if entry.ts-exit: TsExitPicker {
             data: root.ts-exits; field: field; busy: root.busy;
             expanded-by-default: root.quick-ts-exit;

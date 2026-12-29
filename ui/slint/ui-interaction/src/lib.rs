@@ -4267,6 +4267,183 @@ mod checks {
     }
 
     #[test]
+    fn hosted_node_form_hands_save_to_the_native_header_only_while_it_owns_the_form() {
+        let app = set_up(1, 390);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        let mut model = NodeEditorModel {
+            open: true,
+            heading: "Edit node".into(),
+            close_label: "Cancel".into(),
+            controls: [
+                NodeEditorButton {
+                    action: NodeEditorAction::Save,
+                    label: "Save node".into(),
+                    key: "node-a".into(),
+                    primary: true,
+                    ..Default::default()
+                },
+                NodeEditorButton {
+                    action: NodeEditorAction::Change,
+                    label: "Show sensitive content".into(),
+                    ..Default::default()
+                },
+            ]
+            .into(),
+            ..Default::default()
+        };
+        app.set_node_editor_model(model.clone());
+        let requested = Rc::new(Cell::new(None));
+        let sent = requested.clone();
+        app.on_node_editor_requested(move |action, key, _| sent.set(Some((action, key))));
+        labeled(&app, "Save node");
+        app.set_node_sheet_hosted(true);
+        assert!(app.get_node_sheet_native_form());
+        assert!(!app.invoke_save_native_node_form());
+
+        app.set_node_sheet_native_form_header(true);
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Save node")
+            .find_first()
+            .is_none());
+        labeled(&app, "Show sensitive content");
+        model.busy = true;
+        app.set_node_editor_model(model.clone());
+        assert!(!app.invoke_save_native_node_form());
+        model.busy = false;
+        model.block_primary = true;
+        app.set_node_editor_model(model.clone());
+        assert!(!app.invoke_save_native_node_form());
+        assert_eq!(requested.take(), None);
+
+        model.block_primary = false;
+        app.set_node_editor_model(model.clone());
+        assert!(app.invoke_save_native_node_form());
+        assert_eq!(
+            requested.take(),
+            Some((NodeEditorAction::Save, "node-a".into()))
+        );
+
+        model.controls = [NodeEditorButton {
+            action: NodeEditorAction::Preview,
+            label: "Preview import".into(),
+            ..Default::default()
+        }]
+        .into();
+        app.set_node_editor_model(model);
+        assert!(!app.get_node_sheet_native_form());
+        assert!(!app.invoke_save_native_node_form());
+        labeled(&app, "Preview import");
+    }
+
+    #[test]
+    fn android_landscape_node_form_shows_endpoint_fields_above_the_footer() {
+        let app = set_up(1, 923);
+        app.window().set_size(PhysicalSize::new(923, 411));
+        app.set_external_navigation(true);
+        app.set_android_landscape_window(true);
+        let rail = MobileDock {
+            dock: ui_box(861., 62., 52., 280.),
+            ..Default::default()
+        };
+        app.set_mobile_navigation(MobileNavigation {
+            mounted: true,
+            bounds: ui_box(861., 53., 52., 334.),
+            normal: rail.clone(),
+            compact: rail,
+            ..Default::default()
+        });
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            inset_top: 53.,
+            inset_start: 48.,
+            inset_end: 58.,
+            inset_bottom: 24.,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_system_bottom_inset(24.);
+        app.set_page(ApplicationPage::Nodes);
+        let fields = [
+            "name", "protocol", "address", "port", "security", "username", "password",
+        ]
+        .map(|key| MeshField {
+            key: key.into(),
+            label: key.into(),
+            kind: MeshFieldKind::Text,
+            ..Default::default()
+        });
+        app.set_node_editor_model(NodeEditorModel {
+            open: true,
+            heading: "Edit node".into(),
+            close_label: "Cancel".into(),
+            fields: fields.into(),
+            controls: [NodeEditorButton {
+                action: NodeEditorAction::Save,
+                label: "Save node".into(),
+                ..Default::default()
+            }]
+            .into(),
+            ..Default::default()
+        });
+        // Flush the viewport change that installs the mobile form metrics.
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::ZERO);
+        let save = labeled(&app, "Save node");
+        for key in ["address", "port"] {
+            let field = ElementQuery::from_root(&app)
+                .match_accessible_role(i_slint_backend_testing::AccessibleRole::TextInput)
+                .match_accessible_label(key)
+                .find_first()
+                .unwrap_or_else(|| panic!("missing {key} input"));
+            assert!(
+                field.size().height >= 38.,
+                "{key} input height {}",
+                field.size().height
+            );
+            let end = field.absolute_position().y + field.size().height;
+            assert!(
+                end <= save.absolute_position().y - 12.,
+                "{key} ends at {end}, save starts at {}",
+                save.absolute_position().y
+            );
+        }
+        assert!(save.absolute_position().y + save.size().height <= 411. - 24.);
+        // The iPhone rail can occupy a different inset from the camera side.
+        app.set_android_landscape_window(false);
+        app.set_native_rail_side(1);
+        app.window().set_size(PhysicalSize::new(956, 440));
+        app.set_mobile_navigation(MobileNavigation {
+            bounds: ui_box(0., 0., 956., 419.),
+            ..Default::default()
+        });
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            inset_start: 62.,
+            inset_end: 80.,
+            inset_bottom: 21.,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::ZERO);
+        let editor = ElementQuery::from_root(&app)
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::Groupbox)
+            .match_accessible_label("Edit node")
+            .find_first()
+            .unwrap();
+        assert!(
+            (editor.size().width - 640.).abs() < 1.,
+            "width {}",
+            editor.size().width
+        );
+        assert!((editor.absolute_position().x - 158.).abs() < 1.);
+        assert!(editor.absolute_position().y < 20.);
+    }
+
+    #[test]
     fn mobile_node_menu_uses_window_gutters_inside_the_safe_pane() {
         let app = set_up(1, 412);
         app.set_page(ApplicationPage::Nodes);

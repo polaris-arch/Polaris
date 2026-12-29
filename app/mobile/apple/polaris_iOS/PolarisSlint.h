@@ -107,10 +107,13 @@ bool polaris_ios_surface_set_network_card_actions(uint64_t attachment, bool visi
 bool polaris_ios_surface_network_card_open(uint64_t attachment);
 // Zero when closed, negative while awaiting layout, otherwise the content height in points.
 float polaris_ios_surface_node_sheet_height(uint64_t attachment);
-// Delivers a title only for an active node menu. The result indicates whether it can close.
-bool polaris_ios_surface_node_sheet_menu(uint64_t attachment, uintptr_t context,
-                                       void (*_Nonnull receive)(uintptr_t, const char *_Nonnull));
-void polaris_ios_surface_set_node_sheet(uint64_t attachment, bool hosted, bool native_header);
+// Delivers the current menu or form header. The form labels are null for menus.
+void polaris_ios_surface_node_sheet_header(uint64_t attachment, uintptr_t context,
+    void (*_Nonnull receive)(uintptr_t, const char *_Nonnull title, const char *_Nullable cancel,
+                             const char *_Nullable save, bool can_close, bool can_save));
+void polaris_ios_surface_set_node_sheet(uint64_t attachment, bool hosted, bool native_header,
+                                       bool native_form_header);
+bool polaris_ios_surface_save_node_sheet(uint64_t attachment);
 bool polaris_ios_surface_cancel_node_sheet(uint64_t attachment);
 bool polaris_ios_page_menu_available(uint64_t attachment);
 bool polaris_ios_surface_set_page_menu(uint64_t attachment, PolarisSlintRect anchor);

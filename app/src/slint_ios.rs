@@ -581,24 +581,56 @@ extern "C" fn polaris_ios_surface_node_sheet_height(id: u64) -> f32 {
 }
 
 #[no_mangle]
-extern "C" fn polaris_ios_surface_node_sheet_menu(
+extern "C" fn polaris_ios_surface_node_sheet_header(
     id: u64,
     context: usize,
-    receive: extern "C" fn(usize, *const c_char),
-) -> bool {
-    let Some((title, can_close)) = with_surface(id, Surface::node_sheet_menu).flatten() else {
-        return false;
+    receive: extern "C" fn(usize, *const c_char, *const c_char, *const c_char, bool, bool),
+) {
+    let Some(header) = with_surface(id, Surface::node_sheet_header).flatten() else {
+        return;
     };
-    let Ok(title) = CString::new(title.as_str()) else {
-        return false;
+    let Ok(title) = CString::new(header.title.as_str()) else {
+        return;
     };
-    receive(context, title.as_ptr());
-    can_close
+    let (cancel, save, can_save) = match header.actions {
+        Some((cancel, save, can_save)) => {
+            let (Ok(cancel), Ok(save)) =
+                (CString::new(cancel.as_str()), CString::new(save.as_str()))
+            else {
+                return;
+            };
+            (Some(cancel), Some(save), can_save)
+        }
+        None => (None, None, false),
+    };
+    receive(
+        context,
+        title.as_ptr(),
+        cancel
+            .as_ref()
+            .map_or(std::ptr::null(), |label| label.as_ptr()),
+        save.as_ref()
+            .map_or(std::ptr::null(), |label| label.as_ptr()),
+        header.can_close,
+        can_save,
+    );
 }
 
 #[no_mangle]
-extern "C" fn polaris_ios_surface_set_node_sheet(id: u64, hosted: bool, native_header: bool) {
-    with_surface(id, |surface| surface.set_node_sheet(hosted, native_header));
+extern "C" fn polaris_ios_surface_set_node_sheet(
+    id: u64,
+    hosted: bool,
+    native_header: bool,
+    native_form_header: bool,
+) {
+    with_surface(id, |surface| {
+        surface.set_node_sheet(hosted, native_header, native_form_header)
+    });
+}
+
+#[no_mangle]
+extern "C" fn polaris_ios_surface_save_node_sheet(id: u64) -> bool {
+    with_surface(id, Surface::save_node_sheet).unwrap_or(false)
 }
 
 #[no_mangle]
