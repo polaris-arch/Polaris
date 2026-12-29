@@ -6,7 +6,7 @@
 
 | crate@版本 | 改了什么 | 上游进展 | 何时可删 |
 | --- | --- | --- | --- |
-| i-slint-core@1.19.1 | 回植单指取消修复，丢弃待派发的按压，取消不触发点击或计入连击 | [Slint #14876](https://github.com/slint-ui/slint/issues/14876) 已由 [#14881](https://github.com/slint-ui/slint/pull/14881) 修复 | 升级到包含该修正的 Slint 发行版后，直接发送取消事件复验导航和悬浮按钮，再移除此补丁 |
+| i-slint-core@1.19.1 | 回植单指取消修复。双指接管时取消原按压，手势结束后不再为剩余手指合成点击 | 单指取消见 [Slint #14876](https://github.com/slint-ui/slint/issues/14876) 和 [#14881](https://github.com/slint-ui/slint/pull/14881)。双指处理为本地修正 | 升级后分别复验系统取消、双指按下和缩放。移除上游已覆盖的部分 |
 | os_info@3.15.0 | nix 0.31 改 0.32，windows-sys 0.61 改 0.101，代码不用改 | stanislav-tkach/os_info#448、#450（未合并） | 3.15.0 之后首个允许 nix 0.32 和 windows-sys 0.101 的版本 |
 | wreq-util@0.2.1 | brotli 8 改 9（连带 brotli-decompressor、alloc-* 合成一份），代码不用改 | 0x676e67/wreq-util#113 已合并，等 0.2.2 发布（#114） | wreq-util 0.2.2 |
 | auto-launch@0.6.1 | dirs 6 改 7，Windows 上 windows-registry `>=0.5, <=0.6` 改 0.101，代码不用改 | 未见 | 0.6.1 之后首个依赖 dirs 7 和 windows-registry 0.101 的版本 |

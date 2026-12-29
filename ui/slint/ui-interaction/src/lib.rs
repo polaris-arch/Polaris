@@ -4833,16 +4833,17 @@ mod checks {
             text_scale: 1.,
             ..Default::default()
         });
-        let touch = |phase, y| {
+        let finger = |id, phase, y| {
             app.window()
                 .dispatch_event(WindowEvent::internal(InternalEvent::Touch {
-                    id: 0,
+                    id,
                     position: LogicalPoint::new(103., y),
                     phase,
                     event_time: None,
                     history: Default::default(),
                 }));
         };
+        let touch = |phase, y| finger(0, phase, y);
         app.set_mobile_navigation(mobile_bottom_navigation(431.));
         touch(TouchPhase::Started, 490.); // Nodes, 5px above the bottom edge.
         touch(TouchPhase::Moved, 399.);
@@ -4851,6 +4852,15 @@ mod checks {
         touch(TouchPhase::Started, 490.);
         touch(TouchPhase::Cancelled, 490.);
         assert_eq!(app.get_page(), ApplicationPage::Home);
+        for movement in [0., 36.] {
+            touch(TouchPhase::Started, 490.);
+            finger(1, TouchPhase::Started, 300.);
+            assert_eq!(app.get_page(), ApplicationPage::Home);
+            finger(1, TouchPhase::Moved, 300. - movement);
+            finger(1, TouchPhase::Ended, 300. - movement);
+            touch(TouchPhase::Ended, 490.);
+            assert_eq!(app.get_page(), ApplicationPage::Home);
+        }
         touch(TouchPhase::Started, 490.);
         app.set_mobile_navigation(mobile_bottom_navigation(431.));
         assert_eq!(app.get_page(), ApplicationPage::Home);
