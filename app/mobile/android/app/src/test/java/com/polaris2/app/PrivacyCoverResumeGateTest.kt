@@ -10,30 +10,45 @@ class PrivacyCoverResumeGateTest {
         val gate = PrivacyCoverResumeGate()
         val completed = mutableListOf<Int>()
         gate.begin()
-        gate.finishAfterFrame(false) { completed.add(1) }
-        gate.finishAfterFrame(false) { completed.add(2) }
+        gate.finishAfterFrame(null) { completed.add(1) }
+        gate.finishAfterFrame(1) { completed.add(2) }
         assertTrue(completed.isEmpty())
+        assertTrue(gate.acceptFrame(1, 1))
         gate.finishPendingDraws()
-        gate.finishAfterFrame(true) { completed.add(3) }
+        gate.finishAfterFrame(1) { completed.add(3) }
         assertEquals(listOf(1, 2, 3), completed)
         gate.invalidate()
         assertEquals(3, completed.size)
+    }
+
+    @Test fun aPortraitReceiptCannotFinishALandscapeRedraw() {
+        val gate = PrivacyCoverResumeGate()
+        gate.begin()
+        assertTrue(gate.acceptFrame(1, 1))
+        var finished = false
+        gate.finishAfterFrame(2) { finished = true }
+        assertFalse(gate.acceptFrame(1, null))
+        assertFalse(gate.acceptFrame(1, 2))
+        assertFalse(finished)
+        assertTrue(gate.acceptFrame(2, 2))
+        gate.finishPendingDraws()
+        assertTrue(finished)
     }
 
     @Test fun canceledOrReplacedResumeCannotLeaveAndroidWaitingForAnOldSurface() {
         val gate = PrivacyCoverResumeGate()
         var finished = 0
         gate.begin()
-        gate.finishAfterFrame(false) { finished++ }
+        gate.finishAfterFrame(null) { finished++ }
         gate.invalidate()
         assertEquals(1, finished)
-        gate.finishAfterFrame(false) { finished++ }
+        gate.finishAfterFrame(null) { finished++ }
         assertEquals(2, finished)
         gate.begin()
-        gate.finishAfterFrame(false) { finished++ }
+        gate.finishAfterFrame(null) { finished++ }
         gate.begin()
         assertEquals(3, finished)
-        gate.finishAfterFrame(false) { finished++ }
+        gate.finishAfterFrame(null) { finished++ }
         gate.finishPendingDraws()
         gate.finishPendingDraws()
         assertEquals(4, finished)

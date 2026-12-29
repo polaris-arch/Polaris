@@ -37,6 +37,7 @@ internal class AndroidNativeViewport(
     private var tabletop = false
     private var started = false
     private var allowBlur = false
+    private var revision = 0
     // Use the system blur switch as an opt-out, even though Skia draws in one window.
     private val blurChanged = Consumer<Boolean> { enabled ->
         val highContrast = Build.VERSION.SDK_INT >= 34 &&
@@ -48,6 +49,13 @@ internal class AndroidNativeViewport(
     // A reader on the native loop receives one immutable publication.
     @Volatile var snapshot: IntArray = IntArray(0)
         private set
+
+    fun revision(): Int? = snapshot.getOrNull(REVISION)
+
+    fun surfaceRevision(width: Int, height: Int): Int? {
+        val data = snapshot
+        return data.getOrNull(REVISION)?.takeIf { data[1] == width && data[2] == height }
+    }
 
     fun start() {
         if (started) return
@@ -191,13 +199,19 @@ internal class AndroidNativeViewport(
     }
 
     private fun publish(data: IntArray) {
+        if (data.isNotEmpty()) data[REVISION] = revision
         if (snapshot.contentEquals(data)) return
+        if (data.isNotEmpty()) {
+            revision = if (revision == Int.MAX_VALUE) 1 else revision + 1
+            data[REVISION] = revision
+        }
         snapshot = data
         signal()
     }
 
     private companion object {
-        const val HEADER = 11
+        const val REVISION = 11
+        const val HEADER = 12
         const val STRIDE = 5
     }
 }

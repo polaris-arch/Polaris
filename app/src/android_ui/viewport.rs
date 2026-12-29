@@ -109,22 +109,36 @@ struct Region {
     separates: bool,
 }
 
-pub(super) const MAX_WORDS: usize = 11 + 8 * 5;
+const HEADER: usize = 12;
+pub(super) const MAX_WORDS: usize = HEADER + 8 * 5;
 
-pub(super) fn rail_vertical_geometry(height: f32) -> Option<(f32, f32)> {
+fn rail_geometry(height: f32) -> Option<(f32, f32, f32)> {
+    const REGULAR_WIDTH: f32 = 54.0;
+    const REGULAR_HEIGHT: f32 = 264.0;
     let buttons_height = NAVIGATION_TABS as f32 * NAVIGATION_TAP;
     if height < buttons_height {
         return None;
     }
-    if height >= buttons_height + NAVIGATION_MARGIN {
-        let rail_height = (height - NAVIGATION_MARGIN).min(500.0);
-        Some((height - rail_height - NAVIGATION_MARGIN, rail_height))
+    // Production's 64 dp rail reserves a capsule inset by 5 dp on each side.
+    // Its shorter layout uses 44 dp targets and a 1 dp border on each side.
+    let with_launcher = REGULAR_HEIGHT + REGULAR_WIDTH + 2.0 * NAVIGATION_MARGIN;
+    let (width, max_height) = if height >= with_launcher {
+        (REGULAR_WIDTH, REGULAR_HEIGHT)
     } else {
-        Some(((height - buttons_height) / 2.0, buttons_height))
-    }
+        (NAVIGATION_TAP + 2.0, buttons_height + NAVIGATION_MARGIN)
+    };
+    let rail_height = (height - NAVIGATION_MARGIN).clamp(buttons_height, max_height);
+    let spare = height - rail_height;
+    let offset = if spare >= NAVIGATION_MARGIN {
+        spare - NAVIGATION_MARGIN
+    } else {
+        spare / 2.0
+    };
+    Some((width, offset, rail_height))
 }
 
 pub(super) struct Viewport {
+    pub revision: i32,
     pub surface: (u32, u32),
     pub text_scale: f32,
     pub dark: bool,
@@ -141,7 +155,7 @@ pub(super) struct Viewport {
 
 impl Viewport {
     pub fn read(wire: &[i32], surface: (u32, u32)) -> Option<Self> {
-        if wire.len() < 11 || wire.len() > MAX_WORDS || wire[0] != 1 {
+        if wire.len() < HEADER || wire.len() > MAX_WORDS || wire[0] != 1 || wire[11] <= 0 {
             return None;
         }
         let (width, height) = (wire[1], wire[2]);
@@ -150,7 +164,7 @@ impl Viewport {
         }
         let safe = Rect::read(&wire[3..7]);
         let text_scale = f32::from_bits(wire[8] as u32);
-        let regions = &wire[11..];
+        let regions = &wire[HEADER..];
         let count = usize::try_from(wire[10]).ok()?;
         if !safe.fits(width, height)
             || !(-1..=1).contains(&wire[7])
@@ -202,6 +216,7 @@ impl Viewport {
         panes.retain(|pane| pane.area() > 0);
         panes.sort_by_key(|rect| (rect.left, rect.top));
         Some(Self {
+            revision: wire[11],
             surface,
             text_scale,
             dark: wire[9] & 1 != 0,
@@ -257,7 +272,7 @@ impl Viewport {
             .max_by_key(|pane| pane.area())
     }
 
-    pub fn side_navigation_pane(&self, scale: f32) -> Option<(Rect, f32, f32)> {
+    pub fn side_navigation_pane(&self, scale: f32) -> Option<(Rect, f32, f32, f32)> {
         if self.tabletop || self.portrait_side == 0 {
             return None;
         }
@@ -275,10 +290,10 @@ impl Viewport {
             // place_navigation limits a rail to a third of its pane.
             .filter(|pane| (pane.right - pane.left) as f32 / scale >= 3.0 * NAVIGATION_TAP)
             .filter_map(|&pane| {
-                rail_vertical_geometry((pane.bottom - pane.top) as f32 / scale)
-                    .map(|(offset, height)| (pane, offset, height))
+                rail_geometry((pane.bottom - pane.top) as f32 / scale)
+                    .map(|(width, offset, height)| (pane, width, offset, height))
             })
-            .max_by_key(|(pane, _, _)| pane.area())
+            .max_by_key(|(pane, ..)| pane.area())
     }
 
     pub fn reading_pane(&self, rtl: bool) -> Option<Rect> {
@@ -315,6 +330,7 @@ mod tests {
             1_f32.to_bits() as i32,
             0,
             regions.len() as i32,
+            1,
         ];
         values.extend(regions.iter().flatten().copied());
         values
@@ -366,12 +382,15 @@ mod tests {
 
     #[test]
     fn separating_crease_selects_reading_pane_and_refuses_previous_surface() {
-        let values = wire(564, &[[3, 400, 0, 400, 600]]);
+        let mut values = wire(564, &[[3, 400, 0, 400, 600]]);
         assert!(Viewport::read(&values, (790, 600)).is_none());
         let projected = Viewport::read(&values, (800, 600)).unwrap();
+        assert_eq!(projected.revision, 1);
         assert_eq!(projected.panes.len(), 2);
         assert_eq!(projected.reading_pane(false).unwrap().right, 400);
         assert_eq!(projected.reading_pane(true).unwrap().left, 400);
+        values[11] = 0;
+        assert!(Viewport::read(&values, (800, 600)).is_none());
     }
 
     #[test]
@@ -431,10 +450,12 @@ mod tests {
 
     #[test]
     fn side_rail_bottom_alignment_preserves_all_five_hit_targets() {
-        assert_eq!(rail_vertical_geometry(219.0), None);
-        assert_eq!(rail_vertical_geometry(224.0), Some((2.0, 220.0)));
-        assert_eq!(rail_vertical_geometry(228.0), Some((0.0, 220.0)));
-        assert_eq!(rail_vertical_geometry(600.0), Some((92.0, 500.0)));
+        assert_eq!(rail_geometry(219.0), None);
+        assert_eq!(rail_geometry(224.0), Some((46.0, 2.0, 220.0)));
+        assert_eq!(rail_geometry(228.0), Some((46.0, 0.0, 220.0)));
+        assert_eq!(rail_geometry(333.0), Some((46.0, 97.0, 228.0)));
+        assert_eq!(rail_geometry(334.0), Some((54.0, 62.0, 264.0)));
+        assert_eq!(rail_geometry(600.0), Some((54.0, 328.0, 264.0)));
     }
 
     #[test]
@@ -463,7 +484,7 @@ mod tests {
         let mut values = wire(564, &[[7, 300, 0, 320, 600], [4, 0, 170, 300, 400]]);
         values[7] = -1;
         let viewport = Viewport::read(&values, (800, 600)).unwrap();
-        assert!(rail_vertical_geometry(540.).is_some());
+        assert!(rail_geometry(540.).is_some());
         assert_eq!(viewport.reading_pane(false).unwrap().left, 320);
         assert!(viewport.side_navigation_pane(1.0).is_none());
     }
