@@ -43,11 +43,37 @@ impl SavedAppearance {
     }
 }
 
+// Android's CJK collection can list one PostScript name for every TTC
+// index. Prefer the face for the app language while keeping Roboto for Latin.
+#[cfg(target_os = "android")]
+fn prefer_android_han(language: Lang) {
+    use slint::fontique_012::{fontique, shared_collection};
+
+    let name = match language {
+        Lang::ZhCN => "Noto Sans CJK SC",
+        Lang::ZhTW => "Noto Sans CJK TC",
+        _ => return,
+    };
+    let mut fonts = shared_collection();
+    let Some(face) = fonts.family_id(name) else {
+        return;
+    };
+    let han = fontique::FallbackKey::new(fontique::Script::from_bytes(*b"Hani"), None);
+    let current = fonts.fallback_families(han).collect::<Vec<_>>();
+    if current.first() != Some(&face) {
+        fonts.set_fallbacks(
+            han,
+            std::iter::once(face).chain(current.into_iter().filter(|id| *id != face)),
+        );
+    }
+}
+
 pub fn bind(ui: &polaris_slint_desktop_surface::Dashboard, receipt: SlintAppearance) {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let previous_theme = ui.get_appearance().theme;
     #[cfg(target_os = "android")]
     {
+        prefer_android_han(receipt.language);
         let text = |key| super::words(receipt.language, "mobileHome", key).into();
         ui.set_android_local_network_notice(polaris_slint_desktop_surface::LocalNetworkNotice {
             message: text("localNetworkDenied"),
