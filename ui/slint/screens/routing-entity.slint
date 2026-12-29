@@ -2,7 +2,7 @@ import { CheckBox, ComboBox, FormField, OptionPanel, OptionAction } from "../des
 import { ListView, ScrollView, TextEdit } from "std-widgets.slint";
 import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, PageBadge, PageRow, PageTab, PageTabs, RoutingAppBadge, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
 import { DesktopSettingHelp } from "desktop-settings.slint";
-import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
+import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader, MobileInfo } from "editor-dialog.slint";
 import { FormLabel, RoutingChoices, RoutingDiscardConfirmation } from "routing-editor.slint";
 import { RoutingPickerAction } from "routing-picker.slint";
 import { RegionHelp } from "routing-region.slint";
@@ -1008,6 +1008,22 @@ export struct RoutingEntityField {
     visibility-choice: int,
 }
 
+export struct RoutingApplicationForm {
+    available: bool,
+    name: int,
+    category: int,
+    icon-method: int,
+    icon-label: string,
+    initial-hint: string,
+    name-placeholder: string,
+    process-placeholder: string,
+    advanced-label: string,
+    existing-title: string,
+    mobile-help-label: string,
+    mobile-summary: string,
+    mobile-detail: string,
+}
+
 export struct RoutingEntityDraft {
     open: bool,
     dirty: bool,
@@ -1021,6 +1037,7 @@ export struct RoutingEntityDraft {
     fields: [RoutingEntityField],
     application-condition-fields: [int],
     application-condition-tabs: [string],
+    application-form: RoutingApplicationForm,
     confirm-label: string,
     delete-label: string,
     delete-confirm-label: string,
@@ -1246,6 +1263,128 @@ export component DnsDefaultCard inherits SurfaceCard {
     }
 }
 
+component ApplicationFormTabs inherits SurfaceCard {
+    in property <[string]> entries;
+    in property <int> selected;
+    in property <bool> rtl;
+    in property <bool> enabled;
+    in property <float> text-scale;
+    callback select(int);
+    background: root.ink.material-card;
+    border-radius: SharedDesign.r-sm;
+    drop-shadow-color: transparent;
+    min-width: 0px;
+    height: max(Popovers.mobile ? 44px : 38px, 30px * root.text-scale);
+    tabs := PageTabs {
+        x: 7px;
+        width: max(0px, parent.width - 2 * self.x);
+        rtl: root.rtl;
+        tab-count: root.entries.length;
+        content-width: max(self.width, segments.preferred-width);
+        segments := HorizontalLayout {
+            x: 0px; y: 0px;
+            width: tabs.content-width;
+            height: tabs.height;
+            spacing: 2px;
+            for tab in root.entries.length: PageTab {
+                property <int> choice: root.rtl ? tabs.tab-count - tab - 1 : tab;
+                ink: root.ink; text-scale: root.text-scale;
+                label: root.entries[self.choice];
+                primary: root.selected == self.choice;
+                enabled: root.enabled;
+                height: tabs.height;
+                horizontal-stretch: 1;
+                horizontal-label-padding: SharedDesign.sp-2;
+                viewport-width: tabs.width;
+                keyboard-focus-changed(focused) => { tabs.track-focus(tab, focused); }
+                reveal(left, span, focused) => { tabs.reveal(left, span, focused); }
+                activated => { root.select(self.choice); }
+            }
+        }
+    }
+}
+
+enum ApplicationFormSection { icon, name, category }
+
+component ApplicationProcessInput inherits Rectangle {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> enabled: true;
+    in property <float> text-scale;
+    in property <string> placeholder;
+    in-out property <string> text <=> editor.text;
+    callback edited(string);
+    height: 72px * root.text-scale;
+    horizontal-stretch: 1;
+    border-radius: SharedDesign.r-sm;
+    border-width: 1px;
+    border-color: editor.has-focus ? root.ink.flow : root.enabled ? root.ink.control-edge : root.ink.line;
+    background: root.enabled ? root.ink.material-field : root.ink.surface-2;
+    forward-focus: editor;
+    accessible-role: text-input;
+    accessible-enabled: root.enabled;
+    accessible-value <=> root.text;
+    accessible-placeholder-text: root.placeholder;
+    accessible-action-set-value(value) => {
+        if root.enabled { root.text = value; root.edited(value); }
+    }
+    accessible-action-set-selection-offsets(anchor, focus) => { editor.set-selection-offsets(anchor, focus); }
+    view := ScrollView {
+        x: 10px; y: 7px;
+        width: max(0px, parent.width - 2 * self.x);
+        height: max(0px, parent.height - 2 * self.y);
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, editor.preferred-height);
+        Text {
+            x: 0px; y: 0px;
+            width: view.content-width;
+            text: root.text == "" && editor.preedit-text == "" ? root.placeholder : "";
+            wrap: word-wrap;
+            color: root.ink.fg-faint;
+            font-family: editor.font-family;
+            font-size: editor.font-size;
+            horizontal-alignment: editor.horizontal-alignment;
+            accessible-role: none;
+        }
+        ContextMenuArea {
+            enabled: root.enabled;
+            Menu {
+                MenuItem { title: SharedDesign.labels[Popovers.language].edit-undo; activated => { editor.undo(); } }
+                MenuItem { title: SharedDesign.labels[Popovers.language].edit-redo; activated => { editor.redo(); } }
+                MenuSeparator { }
+                MenuItem { title: SharedDesign.labels[Popovers.language].edit-cut; enabled: editor.has-selection; activated => { editor.cut(); } }
+                MenuItem { title: SharedDesign.labels[Popovers.language].edit-copy; enabled: editor.has-selection; activated => { editor.copy(); } }
+                MenuItem { title: SharedDesign.labels[Popovers.language].edit-paste; activated => { editor.paste(); } }
+                MenuItem { title: SharedDesign.labels[Popovers.language].edit-select-all; enabled: root.text != ""; activated => { editor.select-all(); } }
+            }
+            editor := TextInput {
+                width: view.content-width;
+                height: view.content-height;
+                font-family: SharedDesign.mono-font;
+                font-size: 13px * root.text-scale;
+                color: root.ink.fg;
+                selection-background-color: root.ink.flow;
+                selection-foreground-color: root.ink.on-flow;
+                horizontal-alignment: root.rtl ? right : left;
+                single-line: false;
+                wrap: word-wrap;
+                page-height: view.visible-height;
+                enabled: root.enabled;
+                accessible-role: none;
+                edited => { root.edited(self.text); }
+                cursor-position-changed(position) => {
+                    let edge = min(0px, view.visible-height - view.content-height);
+                    if position.y + view.content-y < 0px {
+                        view.content-y = max(edge, -position.y);
+                    } else if position.y + view.content-y > view.visible-height - 20px {
+                        view.content-y = max(edge, view.visible-height - 20px - position.y);
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component RoutingEntityEditor inherits SurfaceCard {
     in-out property <RoutingEntityDraft> draft;
     in property <bool> resource-removal;
@@ -1295,6 +1434,12 @@ export component RoutingEntityEditor inherits SurfaceCard {
     in property <string> move-down-label;
     private property <bool> confirm-delete: root.resource-removal;
     private property <int> active-application-condition;
+    private property <bool> adding-application: root.draft.application-form.available;
+    private property <bool> adding-custom: root.adding-application &&
+        root.choice-id(root.draft.fields[0]) == "custom";
+    private property <bool> application-options;
+    private property <string> form-title: root.adding-application && !root.adding-custom ?
+        root.draft.application-form.existing-title : root.draft.title;
     function mark-dirty() {
         if root.guard-close && !root.draft.dirty { root.draft.dirty = true; }
     }
@@ -1318,10 +1463,11 @@ export component RoutingEntityEditor inherits SurfaceCard {
     changed draft => {
         root.confirm-delete = root.resource-removal;
         root.active-application-condition = 0;
+        root.application-options = false;
     }
     clip: true;
     accessible-role: groupbox;
-    accessible-label: root.confirm-discard ? root.discard-title : root.draft.title;
+    accessible-label: root.confirm-discard ? root.discard-title : root.form-title;
     card-focus := FocusScope {
         width: 0px;
         height: 0px;
@@ -1341,7 +1487,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
     header := EditorDialogHeader {
         x: 1px; y: 1px; width: root.width - 2px;
         visible: !root.confirm-discard;
-        title: root.draft.title;
+        title: root.form-title;
         glyph: root.draft.kind == RoutingEntityKind.network ? @image-url("../design-system/mobile-glyphs/networks.svg") :
             root.draft.kind == RoutingEntityKind.application ? @image-url("../design-system/mobile-glyphs/apps.svg") :
             root.draft.kind == RoutingEntityKind.resource ? @image-url("../design-system/mobile-glyphs/resources.svg") :
@@ -1369,65 +1515,294 @@ export component RoutingEntityEditor inherits SurfaceCard {
             padding-top: root.mobile ? 12px : 16px;
             padding-bottom: self.padding-top;
             alignment: start;
+            if root.adding-custom: VerticalLayout {
+                padding-bottom: 18px;
+                spacing: root.mobile ? 12px : 22px;
+                if root.mobile && root.draft.application-form.mobile-summary != "": HorizontalLayout {
+                    spacing: SharedDesign.sp-2;
+                    FormLabel {
+                        text: root.draft.application-form.mobile-summary;
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        color: root.ink.fg-dim;
+                    }
+                    MobileInfo {
+                        title: root.draft.application-form.mobile-help-label;
+                        detail: root.draft.application-form.mobile-detail;
+                        close-label: root.cancel-label;
+                        blur-sheet: Popovers.backdrop;
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        enabled: !root.busy;
+                    }
+                }
+                for part in (root.mobile ?
+                    [ApplicationFormSection.name, ApplicationFormSection.icon, ApplicationFormSection.category] :
+                    [ApplicationFormSection.icon, ApplicationFormSection.name]): VerticalLayout {
+                    if part == ApplicationFormSection.icon: icon-editor := VerticalLayout {
+                        spacing: SharedDesign.sp-2;
+                        property <int> method-index: root.draft.application-form.icon-method;
+                        property <RoutingEntityField> method-field: root.draft.fields[self.method-index];
+                        property <string> method: root.choice-id(self.method-field);
+                        property <RoutingEntityField> online: root.draft.fields[self.method-index + 1];
+                        property <RoutingEntityField> url: root.draft.fields[self.method-index + 2];
+                        property <RoutingEntityField> emoji: root.draft.fields[self.method-index + 3];
+                        property <bool> show-image: root.icon-image.width > 0 &&
+                            ((self.method == "online" && self.online.text == root.icon-image-source) ||
+                             (self.method == "url" && self.url.text == root.icon-image-source));
+                        FormLabel {
+                            text: root.draft.application-form.icon-label;
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            font-weight: 620;
+                        }
+                        Rectangle {
+                            height: max(app-icon-badge.height, methods.preferred-height);
+                            app-icon-badge := Rectangle {
+                                width: (root.mobile ? 44px : 52px) * root.text-scale;
+                                height: self.width;
+                                x: root.rtl ? parent.width - self.width : 0px;
+                                y: 0px;
+                                border-radius: SharedDesign.r-sm;
+                                border-width: 1px;
+                                border-color: root.ink.line;
+                                background: root.ink.surface-2;
+                                if icon-editor.show-image: Image {
+                                    source: root.icon-image;
+                                    image-fit: contain;
+                                    width: parent.width - 10px;
+                                    height: self.width;
+                                    accessible-role: none;
+                                }
+                                if !icon-editor.show-image: Text {
+                                    text: icon-editor.method == "emoji" ? root.choice-id(icon-editor.emoji) :
+                                        root.icon-initial(root.draft.fields[root.draft.application-form.name].text);
+                                    color: root.ink.fg-dim;
+                                    font-size: 24px * root.text-scale;
+                                    font-weight: 620;
+                                    accessible-role: none;
+                                }
+                            }
+                            methods := VerticalLayout {
+                                x: root.rtl ? 0px : app-icon-badge.width + 12px;
+                                y: 0px;
+                                width: max(0px, parent.width - app-icon-badge.width - 12px);
+                                height: self.preferred-height;
+                                spacing: SharedDesign.sp-2;
+                                ApplicationFormTabs {
+                                    entries: icon-editor.method-field.choices.labels;
+                                    selected: icon-editor.method-field.selected;
+                                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                    enabled: !root.busy;
+                                    select(value) => {
+                                        root.draft.fields[icon-editor.method-index].selected = value;
+                                        root.mark-dirty();
+                                    }
+                                }
+                                if icon-editor.method == "letter": FormLabel {
+                                    text: root.draft.application-form.initial-hint;
+                                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                    color: root.ink.fg-dim;
+                                }
+                                if icon-editor.method == "online" && root.icon-picker-label != "": HorizontalLayout {
+                                    alignment: root.rtl ? end : start;
+                                    Action {
+                                        label: root.icon-picker-label;
+                                        preferred-width: self.label-preferred-width;
+                                        ink: root.ink; text-scale: root.text-scale;
+                                        enabled: !root.busy;
+                                        activated => { root.picker(RoutingPickerAction.open-icons, "iconOnline"); }
+                                    }
+                                }
+                                if icon-editor.method == "url": VerticalLayout {
+                                    spacing: SharedDesign.sp-2;
+                                    FormField {
+                                        ink: root.ink; text-scale: root.text-scale;
+                                        text: icon-editor.url.text;
+                                        placeholder-text: "https://…/icon.png";
+                                        enabled: !root.busy;
+                                        accessible-label: icon-editor.url.label;
+                                        edited(value) => {
+                                            root.draft.fields[icon-editor.method-index + 2].text = value;
+                                            root.mark-dirty();
+                                        }
+                                    }
+                                    if root.icon-preview-label != "": HorizontalLayout {
+                                        alignment: root.rtl ? end : start;
+                                        Action {
+                                            label: root.icon-preview-label;
+                                            preferred-width: self.label-preferred-width;
+                                            ink: root.ink; text-scale: root.text-scale;
+                                            enabled: !root.busy && icon-editor.url.text != "";
+                                            activated => { root.picker(RoutingPickerAction.preview-icon, "iconUrl"); }
+                                        }
+                                    }
+                                }
+                                if icon-editor.method == "emoji": FlexboxLayout {
+                                    spacing: 4px;
+                                    flex-direction: root.rtl ? row-reverse : row;
+                                    for emoji[index] in icon-editor.emoji.choices.labels: Action {
+                                        label: emoji;
+                                        width: (root.mobile ? 44px : 36px) * root.text-scale;
+                                        minimum-action-height: self.width;
+                                        enabled: !root.busy;
+                                        ink: root.ink; text-scale: root.text-scale;
+                                        primary: icon-editor.emoji.selected == index;
+                                        accessible-checkable: true;
+                                        accessible-checked: self.primary;
+                                        activated => {
+                                            root.draft.fields[icon-editor.method-index + 3].selected = index;
+                                            root.mark-dirty();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if part != ApplicationFormSection.icon: application-identity := Rectangle {
+                        property <length> category-width: root.mobile ? self.width :
+                            min(160px * root.text-scale, self.width * 0.42);
+                        height: max(application-name.height, application-category.height);
+                        application-name := VerticalLayout {
+                            property <int> slot: root.draft.application-form.name;
+                            visible: part == ApplicationFormSection.name;
+                            x: root.rtl && !root.mobile ? application-identity.category-width + 10px : 0px;
+                            y: 0px;
+                            width: root.mobile ? parent.width :
+                                max(0px, parent.width - application-identity.category-width - 10px);
+                            height: self.visible ? self.preferred-height : 0px;
+                            spacing: SharedDesign.sp-2;
+                            FormLabel {
+                                text: root.draft.fields[parent.slot].label + " *";
+                                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                font-weight: 620;
+                            }
+                            FormField {
+                                private property <int> slot: parent.slot;
+                                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                text: root.draft.fields[self.slot].text;
+                                accessible-label: root.draft.fields[self.slot].label;
+                                placeholder-text: root.draft.application-form.name-placeholder;
+                                enabled: !root.busy;
+                                init => { if part == ApplicationFormSection.name && !root.mobile && !root.busy { self.focus(); } }
+                                edited(value) => {
+                                    root.draft.fields[self.slot].text = value;
+                                    root.mark-dirty();
+                                }
+                            }
+                        }
+                        application-category := VerticalLayout {
+                            property <int> slot: root.draft.application-form.category;
+                            property <RoutingEntityField> field: root.draft.fields[self.slot];
+                            visible: part == ApplicationFormSection.category || !root.mobile;
+                            x: root.rtl || root.mobile ? 0px : parent.width - self.width;
+                            y: 0px;
+                            width: application-identity.category-width;
+                            height: self.visible ? self.preferred-height : 0px;
+                            spacing: SharedDesign.sp-2;
+                            FormLabel {
+                                text: parent.field.label;
+                                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                font-weight: 620;
+                            }
+                            ComboBox {
+                                private property <int> slot: parent.slot;
+                                ink: root.ink; rtl: root.rtl;
+                                model: parent.field.choices.labels;
+                                current-index: parent.field.selected;
+                                accessible-label: parent.field.label;
+                                enabled: !root.busy;
+                                selected(value) => {
+                                    root.draft.fields[self.slot].selected = self.current-index;
+                                    root.mark-dirty();
+                                }
+                            }
+                        }
+                    }
+                    if (root.mobile ? part == ApplicationFormSection.category : part == ApplicationFormSection.name) &&
+                        root.choice-id(root.draft.fields[root.draft.application-form.category]) == "custom": FormField {
+                        private property <int> slot: root.draft.application-form.category + 1;
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        text: root.draft.fields[self.slot].text;
+                        placeholder-text: root.draft.fields[self.slot].label;
+                        accessible-label: root.draft.fields[self.slot].label;
+                        enabled: !root.busy;
+                        edited(value) => {
+                            root.draft.fields[self.slot].text = value;
+                            root.mark-dirty();
+                        }
+                    }
+                }
+            }
             for field[index] in root.draft.fields: field-container := Rectangle {
+                property <bool> options-anchor: root.adding-application && field.id == "action";
+                property <bool> handled: root.adding-application && (field.id == "preset" ||
+                    field.id == "name" || field.id == "category" || field.id == "customCategory" ||
+                    field.id == "iconMethod" || field.id == "iconOnline" ||
+                    field.id == "iconUrl" || field.id == "iconEmoji");
+                property <bool> show-options: root.application-options || !root.adding-custom;
                 property <bool> conditions-anchor: root.draft.kind == RoutingEntityKind.application &&
                     root.draft.application-condition-fields.length > 0 && index == root.draft.application-condition-fields[0];
                 property <bool> applicable: root.field-matches(field) &&
                     (field.visibility-field < 0 || root.field-matches(root.draft.fields[field.visibility-field]));
-                property <bool> field-visible: self.applicable && (root.draft.kind != RoutingEntityKind.application ||
+                property <bool> field-visible: !self.handled && self.applicable &&
+                    (!root.adding-application || (field.id != "action" && field.id != "enabled") || self.show-options) &&
+                    (root.draft.kind != RoutingEntityKind.application ||
                     root.show-application-condition(field));
-                property <bool> active: !root.resource-removal && self.applicable && (self.conditions-anchor || self.field-visible);
+                property <bool> active: !root.resource-removal && self.applicable &&
+                    (self.conditions-anchor || self.options-anchor || self.field-visible);
                 visible: self.active;
                 height: self.active ? editor.preferred-height + 14px : 0px;
                 editor := VerticalLayout {
                     height: self.preferred-height;
                     spacing: SharedDesign.sp-2;
+                    if field-container.options-anchor && root.adding-custom: HorizontalLayout {
+                        alignment: root.rtl ? end : start;
+                        Action {
+                            label: root.draft.application-form.advanced-label;
+                            ink: root.ink; text-scale: root.text-scale;
+                            preferred-width: self.label-preferred-width + 12px;
+                            disclosure: true;
+                            disclosure-expanded: root.application-options;
+                            disclosure-rtl: root.rtl;
+                            accessible-expanded: root.application-options;
+                            enabled: !root.busy;
+                            activated => { root.application-options = !root.application-options; }
+                        }
+                    }
+                    if field-container.options-anchor && field-container.show-options &&
+                        root.draft.fields[0].choices.labels.length > 1: ComboBox {
+                        ink: root.ink; rtl: root.rtl;
+                        model: root.draft.fields[0].choices.labels;
+                        current-index: root.draft.fields[0].selected;
+                        enabled: !root.busy;
+                        accessible-label: root.draft.fields[0].label;
+                        selected(value) => {
+                            root.draft.fields[0].selected = self.current-index;
+                            root.mark-dirty();
+                        }
+                    }
                     if field-container.conditions-anchor: match-conditions := VerticalLayout {
                         spacing: SharedDesign.sp-2;
-                        FormLabel {
-                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                            text: root.application-conditions-label;
-                        }
-                        FormLabel {
-                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; color: root.ink.fg-dim;
-                            text: root.application-match-any;
-                            accessible-role: text;
-                            accessible-label: self.text;
-                        }
-                        if root.draft.application-condition-tabs.length > 0: SurfaceCard {
-                            ink: root.ink;
-                            background: root.ink.material-card;
-                            border-radius: SharedDesign.r-sm;
-                            drop-shadow-color: transparent;
-                            height: max(38px, 30px * root.text-scale);
-                            tabs := PageTabs {
-                                x: 7px;
-                                width: max(0px, parent.width - 2 * self.x);
-                                rtl: root.rtl;
-                                tab-count: root.draft.application-condition-tabs.length;
-                                content-width: max(self.width, segments.preferred-width);
-                                segments := HorizontalLayout {
-                                    x: 0px;
-                                    y: 0px;
-                                    width: tabs.content-width;
-                                    height: tabs.height;
-                                    spacing: 2px;
-                                    for tab in root.draft.application-condition-tabs.length: PageTab {
-                                        property <int> choice: root.rtl ? tabs.tab-count - tab - 1 : tab;
-                                        ink: root.ink; text-scale: root.text-scale;
-                                        label: root.draft.application-condition-tabs[self.choice];
-                                        primary: root.active-application-condition == self.choice;
-                                        enabled: !root.busy;
-                                        height: tabs.height;
-                                        horizontal-stretch: 1;
-                                        horizontal-label-padding: SharedDesign.sp-2;
-                                        viewport-width: tabs.width;
-                                        keyboard-focus-changed(focused) => { tabs.track-focus(tab, focused); }
-                                        reveal(left, span, focused) => { tabs.reveal(left, span, focused); }
-                                        activated => { root.active-application-condition = self.choice; }
-                                    }
-                                }
+                        FlexboxLayout {
+                            spacing: 5px;
+                            flex-direction: root.rtl ? row-reverse : row;
+                            FormLabel {
+                                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                text: root.application-conditions-label;
+                                font-weight: 620;
                             }
+                            FormLabel {
+                                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                color: root.ink.fg-dim;
+                                text: root.application-match-any;
+                                accessible-role: text;
+                                accessible-label: self.text;
+                            }
+                        }
+                        if root.draft.application-condition-tabs.length > 0: ApplicationFormTabs {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            entries: root.draft.application-condition-tabs;
+                            selected: root.active-application-condition;
+                            enabled: !root.busy;
+                            select(index) => { root.active-application-condition = index; }
                         }
                         property <[RoutingSelectedCondition]> selected-conditions: root.application-selected-conditions(root.draft);
                         if match-conditions.selected-conditions.length > 0: FlexboxLayout {
@@ -1447,7 +1822,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
                                 }
                             }
                         }
-                        if root.application-match-note != "" && (field.id != "processNames" ||
+                        if !(root.adding-custom && root.mobile) && root.application-match-note != "" && (field.id != "processNames" ||
                             root.active-application-condition == 0 || field.text != ""): FormLabel {
                             text: root.application-match-note;
                             ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
@@ -1529,22 +1904,39 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             root.mark-dirty();
                         }
                     }
+                    if field-container.field-visible && root.adding-custom && field.id == "processNames": ApplicationProcessInput {
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        text: field.text;
+                        placeholder: root.draft.application-form.process-placeholder;
+                        enabled: !root.busy;
+                        accessible-label: field.label;
+                        edited(value) => {
+                            root.draft.fields[index].text = value;
+                            root.mark-dirty();
+                        }
+                    }
                     if field-container.field-visible && ((field.id == "processNames" && root.process-picker-label != "") ||
                         (field.id == "packageNames" && root.package-picker-label != "") ||
                         ((field.id == "geositeTags" || field.id == "geoipTags") && root.sets-picker-label != "") ||
-                        (field.id == "iconOnline" && root.icon-picker-label != "")): Action {
-                        label: field.id == "processNames" ? root.process-picker-label :
-                            field.id == "packageNames" ? root.package-picker-label :
-                            field.id == "iconOnline" ? root.icon-picker-label : root.sets-picker-label;
-                        enabled: !root.busy;
-                        ink: root.ink;
-                        elide: true;
-                        text-scale: root.text-scale;
-                        activated => {
-                            root.picker(field.id == "processNames" ? RoutingPickerAction.open-processes :
-                                field.id == "packageNames" ? RoutingPickerAction.open-packages :
-                                field.id == "iconOnline" ? RoutingPickerAction.open-icons : RoutingPickerAction.open-sets,
-                                field.id);
+                        (field.id == "iconOnline" && root.icon-picker-label != "")
+                        ): HorizontalLayout {
+                        alignment: root.adding-custom && field.id == "processNames" ?
+                            (root.rtl ? end : start) : stretch;
+                        Action {
+                            preferred-width: self.label-preferred-width;
+                            label: field.id == "processNames" ? root.process-picker-label :
+                                field.id == "packageNames" ? root.package-picker-label :
+                                field.id == "iconOnline" ? root.icon-picker-label : root.sets-picker-label;
+                            enabled: !root.busy;
+                            ink: root.ink;
+                            elide: true;
+                            text-scale: root.text-scale;
+                            activated => {
+                                root.picker(field.id == "processNames" ? RoutingPickerAction.open-processes :
+                                    field.id == "packageNames" ? RoutingPickerAction.open-packages :
+                                    field.id == "iconOnline" ? RoutingPickerAction.open-icons : RoutingPickerAction.open-sets,
+                                    field.id);
+                            }
                         }
                     }
                     if field.id == "iconUrl" && root.icon-preview-label != "": Action {
@@ -1753,7 +2145,8 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             }
                         }
                     }
-                    if field-container.field-visible && field.kind == RoutingFieldKind.lines: TextEdit {
+                    if field-container.field-visible && field.kind == RoutingFieldKind.lines &&
+                        !(root.adding-custom && field.id == "processNames"): TextEdit {
                         font-size: 13px * root.text-scale;
                         text: field.text;
                         height: 70px * root.text-scale;
@@ -1767,7 +2160,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             }
                         }
                     }
-                    if field.kind == RoutingFieldKind.choice: ComboBox {
+                    if field-container.field-visible && field.kind == RoutingFieldKind.choice: ComboBox {
                         ink: root.ink; rtl: root.rtl;
                         model: field.choices.labels;
                         current-index: field.selected;
@@ -1834,7 +2227,8 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             }
                         }
                     }
-                    if field.kind == RoutingFieldKind.toggle && root.draft.kind != RoutingEntityKind.network: CheckBox {
+                    if field-container.field-visible && field.kind == RoutingFieldKind.toggle &&
+                        root.draft.kind != RoutingEntityKind.network: CheckBox {
                         ink: root.ink; rtl: root.rtl;
                         text: field.label;
                         checked: field.checked;
