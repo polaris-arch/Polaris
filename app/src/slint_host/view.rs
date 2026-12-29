@@ -1384,14 +1384,16 @@ impl View {
         let visit = ui.get_activity_paging().visit;
         let owner = self.owner.clone();
         self.executor.spawn(async move {
-            let (page, message) = super::activity::execute(&runtime(&owner), operation, lang).await;
+            let (page, result) = super::activity::execute(&runtime(&owner), operation, lang).await;
+            let completed = result.is_ok();
+            let message = result.unwrap_or_else(|message| message);
             if !message.is_empty() {
                 let _ = weak.upgrade_in_event_loop(move |ui| {
                     if !ui.get_privacy_covered()
                         && ui.get_page() == page
                         && ui.get_activity_paging().visit == visit
                     {
-                        ui.set_action_feedback(message.into());
+                        action_result(&ui, completed, message);
                     }
                 });
             }
@@ -1534,6 +1536,7 @@ impl View {
             };
             let scene_revision = saved.map(|(revision, ..)| revision);
             let wrote_mode = traffic_mode && saved.is_some();
+            let reverted = matches!(result, Ok(routing::WriteReceipt::Reverted));
             let (needs_manual, accepted, feedback) = match result {
                 Ok(routing::WriteReceipt::Staged) => {
                     (false, true, words(lang, "home", "stagedOnlyHint"))
@@ -1551,7 +1554,8 @@ impl View {
                 }
                 Err(code) => (false, false, edit_feedback(lang, Err(code))),
             };
-            let feedback = if wrote_mode && feedback.is_empty() {
+            let mode_saved = wrote_mode && feedback.is_empty();
+            let feedback = if mode_saved {
                 if destination == ApplicationPage::Routing {
                     words(lang, "rules", "backToSmartOk")
                 } else {
@@ -1597,14 +1601,11 @@ impl View {
                 }
                 if let Some((visit, saved_message)) = connection_activity {
                     if ui.get_activity_paging().visit == visit && ui.get_connection_details_open() {
-                        ui.set_action_feedback(
-                            if accepted && feedback.is_empty() {
-                                saved_message
-                            } else {
-                                feedback
-                            }
-                            .into(),
-                        );
+                        if accepted && feedback.is_empty() {
+                            ui.invoke_show_toast(saved_message.into());
+                        } else {
+                            ui.set_action_feedback(feedback.into());
+                        }
                     }
                     return;
                 }
@@ -1619,7 +1620,8 @@ impl View {
                             Err(code) => edit_feedback(lang, Err(code)).to_owned(),
                         }
                     } else if accepted && feedback.is_empty() {
-                        quick.saved_message(lang)
+                        ui.invoke_show_toast(quick.saved_message(lang).into());
+                        return;
                     } else {
                         feedback.to_owned()
                     };
@@ -1663,10 +1665,14 @@ impl View {
                     }
                 }
                 if let Some((message, ok)) = region_message {
-                    ui.set_region_routing_feedback_ok(ok);
-                    ui.set_region_routing_feedback(message.into());
+                    if ok {
+                        ui.set_region_routing_feedback("".into());
+                        ui.invoke_show_toast(message.into());
+                    } else {
+                        ui.set_region_routing_feedback(message.into());
+                    }
                 } else {
-                    ui.set_action_feedback(feedback.into());
+                    action_result(&ui, mode_saved || reverted, feedback);
                 }
             });
         });
@@ -2002,6 +2008,7 @@ impl View {
                                 let diagnostic = kind
                                     == crate::commands::misc::ActivityLogExportKind::Diagnostic;
                                 use super::activity::ActivityExportOutcome;
+                                let saved = matches!(result, Ok(ActivityExportOutcome::Saved));
                                 let (section, key) = match (result, diagnostic) {
                                     (Ok(ActivityExportOutcome::Cancelled), _) => return,
                                     (Ok(ActivityExportOutcome::Saved), true) => {
@@ -2017,7 +2024,7 @@ impl View {
                                     (Err(_), true) => ("logs", "exportDiagFailed"),
                                     (Err(_), false) => ("logs", "exportFailed"),
                                 };
-                                ui.set_action_feedback(words(lang, section, key).into());
+                                action_result(&ui, saved, words(lang, section, key));
                             });
                         });
                     }
@@ -2218,6 +2225,7 @@ impl View {
                         if ui.get_privacy_covered() || request.load(Ordering::Acquire) != ticket {
                             return;
                         }
+                        let applied = matches!(&result, Ok(receipt) if matches!(receipt.status(), ServerSwitchStatus::Applied));
                         let message = match result {
                             Ok(receipt) => {
                                 if let Some(intent) = receipt.pending_reconciliation_intent() {
@@ -2240,7 +2248,7 @@ impl View {
                             Err(error) => Some(page_action_error(lang, error)),
                         };
                         if let Some(message) = message {
-                            ui.set_action_feedback(message.into());
+                            action_result(&ui, applied, message);
                         }
                     });
                 });
@@ -2259,6 +2267,18 @@ impl View {
             }
         }
         self.refresh(ui);
+    }
+}
+
+pub(super) fn action_result(
+    ui: &Dashboard,
+    completed: bool,
+    message: impl Into<slint::SharedString>,
+) {
+    if completed {
+        ui.invoke_show_toast(message.into());
+    } else {
+        ui.set_action_feedback(message.into());
     }
 }
 

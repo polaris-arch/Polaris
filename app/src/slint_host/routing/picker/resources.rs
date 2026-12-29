@@ -436,7 +436,7 @@ pub(crate) fn save_resource_with_progress(
                 super::super::publish_resources(&ui, &runtime(&owner), readback);
             }
             if announce {
-                ui.set_action_feedback(text.into());
+                super::super::super::view::action_result(&ui, saved && reset.is_some(), text);
             }
         });
     });

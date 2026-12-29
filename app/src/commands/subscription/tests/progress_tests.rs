@@ -61,8 +61,8 @@ fn missing_success_key_is_treated_as_failure_not_success() {
 
 #[test]
 fn unchanged_is_not_collapsed_into_done_with_zero_counts() {
-    let unchanged = terminal_progress_frame(&update_ok(0, 0, 0, true, None));
-    let done_zero = terminal_progress_frame(&update_ok(0, 0, 0, false, None));
+    let unchanged = terminal_progress_frame(&update_ok(0, 0, 0, true, false, None));
+    let done_zero = terminal_progress_frame(&update_ok(0, 0, 0, false, false, None));
     // 变异锁：删掉 `unchanged` 分支 → 304 与「真跑了但零变化」在栏上长得一模一样，
     // 而这两件事对用户的下一步动作不同（前者订阅本来就没更新，后者才是「更新过了」）。
     assert_eq!(unchanged["phase"], "unchanged");
@@ -71,7 +71,9 @@ fn unchanged_is_not_collapsed_into_done_with_zero_counts() {
 
 #[test]
 fn done_frame_carries_real_reconcile_counts() {
-    let frame = terminal_progress_frame(&update_ok(3, 1, 2, false, None));
+    let result = update_ok(3, 1, 2, false, true, None);
+    assert_eq!(result["partial"], true);
+    let frame = terminal_progress_frame(&result);
     assert_eq!(frame["phase"], "done");
     // 变异锁：三个计数写串位（added/updated/deleted）在只看 phase 的断言下抓不到。
     assert_eq!(frame["added"], 3);

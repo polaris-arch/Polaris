@@ -211,14 +211,31 @@ impl TaildropView {
                                 self.inbox = Some(inbox);
                             }
                         }
-                        Ok(Completion::Saved) => self.feedback = Some("saved"),
+                        Ok(Completion::Saved) => {
+                            ui.invoke_show_toast(
+                                words(runtime_lang(Some(&state)), "taildrop", "saved").into(),
+                            );
+                        }
                         Ok(Completion::Deleted {
                             inbox,
                             acknowledged,
                             total,
                         }) => {
                             self.inbox = if ready { inbox } else { None };
-                            self.delete_result = Some((acknowledged, total));
+                            if acknowledged == total && self.inbox.is_some() {
+                                ui.invoke_show_toast(
+                                    words(
+                                        runtime_lang(Some(&state)),
+                                        "taildrop",
+                                        "deleteAllComplete",
+                                    )
+                                    .replace("{{deleted}}", &acknowledged.to_string())
+                                    .replace("{{total}}", &total.to_string())
+                                    .into(),
+                                );
+                            } else {
+                                self.delete_result = Some((acknowledged, total));
+                            }
                         }
                         Ok(Completion::Ignore) => {}
                         Err(code) => self.feedback = Some(error_key(&code)),
@@ -928,18 +945,10 @@ impl Presentation {
                 t("offline")
             },
             feedback: if let Some((acknowledged, total)) = self.delete_result {
-                words(
-                    self.lang,
-                    "taildrop",
-                    if acknowledged == total && self.inbox.is_some() {
-                        "deleteAllComplete"
-                    } else {
-                        "deleteAllPartial"
-                    },
-                )
-                .replace("{{deleted}}", &acknowledged.to_string())
-                .replace("{{total}}", &total.to_string())
-                .into()
+                words(self.lang, "taildrop", "deleteAllPartial")
+                    .replace("{{deleted}}", &acknowledged.to_string())
+                    .replace("{{total}}", &total.to_string())
+                    .into()
             } else {
                 self.feedback.map_or_else(SharedString::new, t)
             },

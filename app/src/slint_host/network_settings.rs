@@ -221,6 +221,7 @@ enum SystemProxyClearReceipt {
 #[derive(Clone, Copy)]
 enum Feedback {
     Saved,
+    Reverted,
     SavedWithFakeIpCorrection(Option<&'static str>),
     SavedPending(&'static str),
     RuntimeUnconfirmed,
@@ -228,15 +229,12 @@ enum Feedback {
     Blocked,
     Failed,
     #[cfg(desktop)]
-    Copied,
-    #[cfg(desktop)]
     CopyFailed,
     Invalid(Field),
     ListEntry(Field, &'static str),
     ResolverQuota(Field),
     ResolverUnsupported,
     AutoSelect(AutoSelectFeedback),
-    Reverted,
 }
 
 #[derive(Clone, Copy)]
@@ -390,6 +388,16 @@ impl NetworkSettingsView {
         }
         let owner = runtime(&self.owner);
         let lang = runtime_lang(Some(&owner));
+        // Deliver once when the original editor is visible again.
+        let done = match state.feedback {
+            Some(Feedback::Saved) => Some(words(lang, &["common", "saved"])),
+            Some(Feedback::Reverted) => Some(words(lang, &["home", "pendingRevertedOne"])),
+            _ => None,
+        };
+        if let Some(message) = done {
+            state.feedback = None;
+            ui.invoke_show_toast(message.into());
+        }
         let revision = owner.config().saved_revision();
         let generation = owner.proxy().core_generation();
         #[cfg(desktop)]
@@ -616,25 +624,32 @@ impl NetworkSettingsView {
         if intent.field == Field::CopyTerminalProxy {
             if intent.submit && !intent.discard_draft {
                 let owner = runtime(&self.owner);
-                state.feedback = Some(match state.snapshot.as_ref() {
-                    Some(stamp) if terminal_proxy::copy(&owner, stamp, &intent.entry_id) => {
-                        Feedback::Copied
-                    }
-                    _ => Feedback::CopyFailed,
-                });
+                let copied = state
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|stamp| terminal_proxy::copy(&owner, stamp, &intent.entry_id));
+                state.feedback = (!copied).then_some(Feedback::CopyFailed);
                 state.painted = None;
+                drop(state);
+                if copied {
+                    let lang = runtime_lang(Some(&owner));
+                    ui.invoke_show_toast(words(lang, &["connections", "copied"]).into());
+                }
             }
             return;
         }
         if intent.field == Field::CopyDashboardSecret {
             #[cfg(desktop)]
             if intent.submit && !intent.discard_draft {
-                state.feedback = Some(if copy_dashboard_secret(&runtime(&self.owner)) {
-                    Feedback::Copied
-                } else {
-                    Feedback::CopyFailed
-                });
+                let owner = runtime(&self.owner);
+                let copied = copy_dashboard_secret(&owner);
+                state.feedback = (!copied).then_some(Feedback::CopyFailed);
                 state.painted = None;
+                drop(state);
+                if copied {
+                    let lang = runtime_lang(Some(&owner));
+                    ui.invoke_show_toast(words(lang, &["connections", "copied"]).into());
+                }
             }
             return;
         }
@@ -2723,8 +2738,7 @@ fn project_feedback(
     };
     let feedback = match state.feedback {
         None if state.has_staged_settings => text(&["home", "stagedOnlyHint"]).into(),
-        None => String::new(),
-        Some(Feedback::Saved) => text(&["common", "saved"]).into(),
+        None | Some(Feedback::Saved | Feedback::Reverted) => String::new(),
         Some(Feedback::SavedPending(key)) => text(&["home", key]).into(),
         Some(Feedback::RuntimeUnconfirmed) => {
             text(&["settings", "network", "meshLoginFallbackUnconfirmed"]).into()
@@ -2743,10 +2757,7 @@ fn project_feedback(
         Some(Feedback::AutoSelect(feedback)) => feedback.message(lang),
         Some(Feedback::ResolverUnsupported) => text(&["settings", "dns", "customDohIpOnly"]).into(),
         #[cfg(desktop)]
-        Some(Feedback::Copied) => text(&["connections", "copied"]).into(),
-        #[cfg(desktop)]
         Some(Feedback::CopyFailed) => text(&["common", "copyFail"]).into(),
-        Some(Feedback::Reverted) => text(&["home", "pendingRevertedOne"]).into(),
         Some(
             Feedback::Invalid(field)
             | Feedback::ListEntry(field, _)
@@ -2804,9 +2815,7 @@ fn project_feedback(
         feedback_ok: matches!(
             state.feedback,
             Some(
-                Feedback::Saved
-                    | Feedback::SavedWithFakeIpCorrection(None)
-                    | Feedback::Reverted
+                Feedback::SavedWithFakeIpCorrection(None)
                     | Feedback::AutoSelect(AutoSelectFeedback::Confirmed(_))
             )
         ),

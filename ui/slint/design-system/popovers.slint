@@ -1,3 +1,4 @@
+import { SharedDesign, Palette } from "tokens.slint";
 import { ChromeBox } from "mobile-chrome.slint";
 
 export struct SheetEdge { bottom: length, safe-inset: length }
@@ -11,6 +12,8 @@ export global Popovers {
     in-out property <bool> mobile;
     in-out property <bool> covered;
     in-out property <bool> backdrop;
+    in-out property <string> toast-message;
+    in-out property <bool> toast-in-menu;
     in-out property <float> scale: 1;
     in-out property <int> language: 1;
     out property <int> mobile-option-rows: 7;
@@ -56,5 +59,43 @@ export global Popovers {
         let top = Popovers.sheet-edge.bottom > 0px ? 0px : area.y;
         let bottom = max(area.y + area.h, Popovers.sheet-edge.bottom);
         return { x: area.x - anchor.x, y: top - anchor.y, w: area.w, h: bottom - top };
+    }
+}
+
+
+export component ActionToast inherits Rectangle {
+    in property <ChromeBox> pane;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    property <length> gap: SharedDesign.sp-3;
+    property <length> toast-bottom: self.pane.y + self.pane.h - self.gap -
+        (Popovers.mobile ? 0px : SharedDesign.desktop-status-height + SharedDesign.sp-2);
+    x: self.pane.x + (Popovers.mobile ? (self.pane.w - self.width) / 2 :
+        root.rtl ? self.gap : self.pane.w - self.width - self.gap);
+    y: max(self.pane.y, self.toast-bottom - self.height);
+    width: min(max(0px, self.pane.w - 2 * self.gap),
+        Popovers.mobile ? 640px : min(320px, toast-text.preferred-width + 2 * self.gap));
+    height: toast-text.preferred-height + 2 * SharedDesign.sp-2;
+    background: root.ink.ok-weak;
+    border-radius: Popovers.mobile ? SharedDesign.r : SharedDesign.r-sm;
+    border-width: 1px;
+    border-color: root.ink.ok.with-alpha(0.36);
+    drop-shadow-blur: SharedDesign.sp-3;
+    drop-shadow-offset-y: 3px;
+    drop-shadow-color: root.ink.desktop-card-shadow;
+    toast-text := Text {
+        x: parent.gap;
+        width: max(0px, parent.width - 2 * parent.gap);
+        text: Popovers.toast-message;
+        color: root.ink.ok;
+        font-size: (Popovers.mobile ? 13px : 12px) * Popovers.scale;
+        font-weight: 600;
+        wrap: word-wrap;
+        vertical-alignment: center;
+        horizontal-alignment: root.rtl ? right : left;
+        accessible-role: text;
+        accessible-live-region: polite;
+        accessible-id: "polaris.action-toast";
+        accessible-label: self.text;
     }
 }

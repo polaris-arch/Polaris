@@ -581,7 +581,7 @@ impl NodeEditor {
                                 words(lang, "nodes", "batchDeleteOk")
                                     .replace("{{count}}", &count.to_string())
                             };
-                            ui.set_action_feedback(message.into());
+                            ui.invoke_show_toast(message.into());
                             return;
                         }
                         Ok(Completion::Write(receipt, action, clone_name)) => {
@@ -664,9 +664,22 @@ impl NodeEditor {
                                 }
                                 message.push_str(label(lang, staged::discard_error(error)));
                             }
+                            let completed = matches!(
+                                receipt.status,
+                                ManualServerEditStatus::SavedOffline
+                                    | ManualServerEditStatus::Applied
+                            ) && skipped_warp == 0
+                                && receipt.draft_discard_error.is_none();
+                            if completed {
+                                ui.invoke_show_toast(message.as_str().into());
+                            }
                             if let Some(scope) = added_scope {
-                                super::nodes::reveal_added_scope(ui, scope.into(), Some(message));
-                            } else {
+                                super::nodes::reveal_added_scope(
+                                    ui,
+                                    scope.into(),
+                                    (!completed).then_some(message),
+                                );
+                            } else if !completed {
                                 ui.set_action_feedback(message.into());
                             }
                             return;
@@ -967,10 +980,12 @@ impl NodeEditor {
         }
         if action != Action::Cancel {
             match self.apply(owner, executor, lang, displayed, intent) {
-                Ok(_) if desktop_card && action == Action::CopyLink => {
-                    let message = self.notice.unwrap_or("common.copyFail");
-                    self.finish_card_action(ui, lang, Some(message));
-                    return None;
+                Ok(true) if action == Action::CopyLink => {
+                    ui.invoke_show_toast(label(lang, "nodes.copyLinkOk").into());
+                    if desktop_card {
+                        self.finish_card_action(ui, lang, None);
+                        return None;
+                    }
                 }
                 Ok(false) if desktop_card => {
                     self.finish_card_action(ui, lang, None);
@@ -1086,7 +1101,6 @@ impl NodeEditor {
                 .flatten()
                 .ok_or("nodes.copyLinkUnsupported")?;
                 super::write_clipboard(&link).map_err(|_| "common.copyFail")?;
-                self.notice = Some("nodes.copyLinkOk");
             }
             Action::Remove => {
                 let Some(Screen::Menu(node)) = &self.page else {

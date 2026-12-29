@@ -9,7 +9,7 @@ import { SubscriptionAction } from "../subscription-editor.slint";
 import { Palette, SharedDesign } from "../../design-system/tokens.slint";
 import { ChromeBox } from "../../design-system/mobile-chrome.slint";
 import { EditorDialogHeader, EditorDialogHeaderStyle, MobileSheetFace, MobileSheetScrim } from "../../design-system/dialog-chrome.slint";
-import { Popovers } from "../../design-system/popovers.slint";
+import { Popovers, ActionToast } from "../../design-system/popovers.slint";
 import { SurfaceCard, HomeCardStyle, PageTabCard } from "../../design-system/surface-card.slint";
 import { NodeEditorButton } from "../node-editor.slint";
 
@@ -126,6 +126,9 @@ component SubscriptionSummaryMenu inherits Action {
     callback open-update-settings();
     private property <string> publication: root.data.id + "/" + root.data.revision;
     private property <string> opened-publication;
+    // Copy keeps this menu open. Its full-window scrim covers the main toast layer.
+    private property <bool> presents-sheet: root.mobile && menu.is-open;
+    changed presents-sheet => { Popovers.toast-in-menu = root.presents-sheet; }
     changed publication => { menu.close(); }
     changed enabled => { if !root.enabled { menu.close(); } }
     activated => {
@@ -260,6 +263,11 @@ component SubscriptionSummaryMenu inherits Action {
                     }
                 }
             }
+        }
+        if root.mobile && Popovers.toast-message != "": ActionToast {
+            ink: root.ink;
+            rtl: root.rtl;
+            pane: { x: sheet.x, y: sheet.area.y, w: sheet.width, h: max(0px, sheet.y - sheet.area.y) };
         }
     }
 }

@@ -462,6 +462,7 @@ fn update_ok(
     updated: usize,
     deleted: usize,
     unchanged: bool,
+    partial: bool,
     user_info: Option<&Value>,
 ) -> Value {
     let mut v = json!({
@@ -470,6 +471,7 @@ fn update_ok(
         "updatedServers": updated,
         "deletedServers": deleted,
         "unchanged": unchanged,
+        "partial": partial,
     });
     if let Some(ui) = user_info {
         v["userInfo"] = ui.clone();
@@ -909,7 +911,7 @@ fn terminal_progress_frame(result: &Value) -> Value {
 
 /// 单订阅拉取 + 对账 + 落盘 + 元数据回写（items 2/3/6/7）。**命令与 scheduler 共用**。
 ///
-/// 返回业务结果 Value（`{success, addedServers, updatedServers, deletedServers, unchanged?, userInfo?}`
+/// 返回业务结果 Value（`{success, addedServers, updatedServers, deletedServers, unchanged, partial, pendingApply?, durabilityPending?, userInfo?}`
 /// 或 `{success:false, error}`）；信封由调用方包 ok（前端读 `data.success`）。
 ///
 /// 本函数是**薄壳**：只负责「起手一帧 + 终态一帧」，真实现全在
@@ -1198,7 +1200,7 @@ async fn perform_subscription_update_inner(
             apply_started.elapsed().as_millis(),
             update_started.elapsed().as_millis()
         );
-        return update_ok(0, 0, 0, true, None);
+        return update_ok(0, 0, 0, true, false, None);
     }
 
     // 4) 空集（非 partial）→ merge-only 失败：0 节点极可能拉取半通/解析失败，permanent 删不可逆。
@@ -1313,7 +1315,7 @@ async fn perform_subscription_update_inner(
             apply_started.elapsed().as_millis(),
             update_started.elapsed().as_millis()
         );
-        return update_ok(0, 0, 0, !partial, user_info.as_ref());
+        return update_ok(0, 0, 0, !partial, partial, user_info.as_ref());
     }
 
     // 8) Publish the completed operation. Live-exit bookkeeping consumes the exact Core receipt.
@@ -1335,10 +1337,17 @@ async fn perform_subscription_update_inner(
         recon.updated,
         recon.deleted,
         false,
+        partial,
         user_info.as_ref(),
     );
     if pending_apply {
         result["pendingApply"] = json!(true);
+    }
+    if receipt
+        .as_ref()
+        .is_some_and(|receipt| receipt.durability_pending())
+    {
+        result["durabilityPending"] = json!(true);
     }
     result
 }

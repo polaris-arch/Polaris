@@ -411,7 +411,7 @@ impl DesktopSettingsView {
             | CopyCoreDiagnostics => {
                 if active == Route::Update {
                     self.update
-                        .intent(intent, ui.get_desktop_preferences().channel == 1);
+                        .intent(ui, intent, ui.get_desktop_preferences().channel == 1);
                     self.update
                         .project(ui, true, i18n::runtime_lang(Some(&self.owner)));
                 }
@@ -434,7 +434,7 @@ impl DesktopSettingsView {
                 if active == Route::Preferences && ui.get_desktop_preferences().helper.visible {
                     self.product
                         .helper_settings
-                        .intent(&self.product, CloseHelper);
+                        .intent(ui, &self.product, CloseHelper);
                     ui.set_page(if intent.action == ViewHelperLogs {
                         ApplicationPage::Logs
                     } else {
@@ -457,7 +457,7 @@ impl DesktopSettingsView {
                 if active == Route::Preferences {
                     self.product
                         .helper_settings
-                        .intent(&self.product, intent.action);
+                        .intent(ui, &self.product, intent.action);
                     self.project(ui, active);
                 }
                 return;

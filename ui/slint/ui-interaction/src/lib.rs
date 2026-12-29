@@ -456,6 +456,52 @@ mod checks {
     }
 
     #[test]
+    fn success_toast_restarts_without_reflow_and_never_reappears_after_lock() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        let app = set_up(1, 980);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_empty("Empty list".into());
+        let message = "Built-in resources reset";
+        let visible = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(message)
+                .find_first()
+                .is_some()
+        };
+        for mobile in [false, true] {
+            let width = if mobile { 320 } else { 980 };
+            app.window().set_size(PhysicalSize::new(width, 760));
+            app.set_viewport(ApplicationViewport {
+                mobile,
+                text_scale: if mobile { 1.5 } else { 1. },
+                ..Default::default()
+            });
+            mock_elapsed_time(0);
+            let item = labeled(&app, "Empty list");
+            let before = (item.absolute_position(), item.size());
+            app.invoke_show_toast(message.into());
+            mock_elapsed_time(2000);
+            let toast = labeled(&app, message);
+            assert!(toast.absolute_position().x >= 0.);
+            assert!(toast.absolute_position().x + toast.size().width <= width as f32);
+            assert_eq!((item.absolute_position(), item.size()), before);
+            app.invoke_show_toast(message.into());
+            mock_elapsed_time(1600);
+            assert!(visible());
+            mock_elapsed_time(1700);
+            assert!(!visible());
+            app.invoke_show_toast(message.into());
+            app.set_privacy_covered(true);
+            mock_elapsed_time(0);
+            assert!(!visible());
+            app.set_privacy_covered(false);
+            mock_elapsed_time(0);
+            assert!(!visible());
+        }
+    }
+
+    #[test]
     fn mobile_subscription_menu_opens_at_the_bottom_and_stays_for_copy_only() {
         let app = set_up(1, 390);
         app.window().set_size(PhysicalSize::new(390, 812));
@@ -494,6 +540,10 @@ mod checks {
         tool_press(&app, "Copy URL");
         assert_eq!(last.take(), Some(SubscriptionAction::CopyUrl));
         assert_eq!(inner.active_popups().len(), 1);
+        app.invoke_show_toast("Link copied".into());
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let notice = labeled(&app, "Link copied");
+        assert!(notice.absolute_position().y + notice.size().height < copy.absolute_position().y);
         tool_press(&app, "Rename");
         assert_eq!(last.take(), Some(SubscriptionAction::EditName));
         assert!(inner.active_popups().is_empty());

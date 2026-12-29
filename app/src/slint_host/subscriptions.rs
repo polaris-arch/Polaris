@@ -172,8 +172,12 @@ fn interface_text(lang: Lang, key: &str) -> &'static str {
 
 enum Completion {
     Edit(Result<NativeSubscriptionReceipt, String>),
-    Delete(Result<NativeSubscriptionReceipt, String>),
-    Refresh(Value),
+    Delete(Result<NativeSubscriptionReceipt, String>, usize),
+    Refresh {
+        result: Value,
+        id: String,
+        from_summary: bool,
+    },
     EnablePeriodic(Result<Option<(u64, u64)>, ()>),
 }
 
@@ -477,12 +481,13 @@ impl SubscriptionView {
                     .flatten()
                     .is_some_and(|url| super::write_clipboard(&url).is_ok());
                 let lang = i18n::runtime_lang(Some(&state));
-                let message = if copied {
-                    words(lang, "nodes", "subCopyUrlOk")
+                if copied {
+                    if subscription_view_visible(ui) {
+                        ui.invoke_show_toast(words(lang, "nodes", "subCopyUrlOk").into());
+                    }
                 } else {
-                    words(lang, "common", "copyFail")
-                };
-                ui.set_action_feedback(message.into());
+                    ui.set_action_feedback(words(lang, "common", "copyFail").into());
+                }
             }
             SubscriptionAction::EnablePeriodic if !self.periodic_enabled => {
                 let draft = ui.get_subscription_draft();
@@ -585,7 +590,11 @@ impl SubscriptionView {
                         &state, &intent.id, revision, events,
                     )
                     .await;
-                    let _ = send.send(Completion::Refresh(result));
+                    let _ = send.send(Completion::Refresh {
+                        result,
+                        id: intent.id,
+                        from_summary: summary_revision.is_some(),
+                    });
                 });
             }
             SubscriptionAction::Remove => {
@@ -612,6 +621,7 @@ impl SubscriptionView {
                 let Ok(revision) = form.saved.revision.parse() else {
                     return;
                 };
+                let linked_count = form.linked_count;
                 let owner = owner.clone();
                 let (send, receive) = oneshot::channel();
                 self.request = Some(receive);
@@ -625,7 +635,7 @@ impl SubscriptionView {
                         events,
                     )
                     .await;
-                    let _ = send.send(Completion::Delete(result));
+                    let _ = send.send(Completion::Delete(result, linked_count));
                 });
             }
             _ => {}
@@ -890,6 +900,10 @@ impl SubscriptionView {
             self.creating = None;
             match snapshot.phase {
                 SubscriptionCreatePhase::Succeeded => {
+                    let origin_visible = subscription_view_visible(ui)
+                        && self.form.as_ref().is_some_and(|form| {
+                            form.saved.id.is_empty() && ui.get_subscription_draft().open
+                        });
                     let added_scope = self
                         .form
                         .as_ref()
@@ -903,12 +917,28 @@ impl SubscriptionView {
                                 && self.rows.iter().any(|row| row.id.as_str() == *id)
                         })
                         .map(|id| format!("sub:{id}"));
+                    let partial = snapshot
+                        .result
+                        .as_ref()
+                        .and_then(|result| result["partial"].as_bool());
+                    let notice = match partial {
+                        Some(true) => Some(("sub", "addedPartial")),
+                        Some(false) => None,
+                        None => Some(("feedback", "followupIncomplete")),
+                    };
+                    let lang = i18n::runtime_lang(Some(state));
                     self.reset_form(ui);
-                    self.feedback = Some(("sub", "added"));
+                    self.feedback = notice;
                     if let Some(scope) = added_scope {
                         ui.set_subscription_editor_open(false);
-                        let message = words(i18n::runtime_lang(Some(state)), "sub", "added");
-                        super::nodes::reveal_added_scope(ui, scope, Some(message.to_owned()));
+                        super::nodes::reveal_added_scope(
+                            ui,
+                            scope,
+                            notice.map(|(section, key)| words(lang, section, key).to_owned()),
+                        );
+                    }
+                    if partial == Some(false) && origin_visible {
+                        ui.invoke_show_toast(words(lang, "sub", "added").into());
                     }
                 }
                 SubscriptionCreatePhase::Failed => {
@@ -925,6 +955,9 @@ impl SubscriptionView {
 
     fn complete(&mut self, ui: &Dashboard, state: &AppRuntime, result: Completion) {
         let lang = i18n::runtime_lang(Some(state));
+        let form_visible = subscription_view_visible(ui)
+            && ui.get_subscription_editor_open()
+            && self.form.is_some();
         self.feedback = Some(match result {
             Completion::Edit(Ok(receipt)) => {
                 let refresh = receipt.refresh.as_ref();
@@ -942,6 +975,11 @@ impl SubscriptionView {
                             "skipped" | "restartRequired" | "impactConfirmationRequired"
                         )
                 });
+                let durable_pending = apply.is_some_and(|result| result.durability_pending());
+                let apply_pending = apply.is_some_and(|result| result.pending_apply);
+                let refresh_notice = refresh.and_then(|result| {
+                    refresh_feedback(lang, result, durable_pending, apply_pending)
+                });
                 let refresh_failed = refresh.filter(|result| result["success"] != true);
                 if apply_incomplete || refresh_failed.is_some() {
                     let mut message = format!(
@@ -952,40 +990,65 @@ impl SubscriptionView {
                     if let Some(result) = refresh_failed {
                         message.push('\n');
                         message.push_str(&failure_detail(lang, result));
+                    } else if let Some(Err(detail)) = refresh_notice {
+                        message.push('\n');
+                        message.push_str(detail.as_str());
                     }
                     ui.set_action_feedback(message.into());
                     self.feedback = None;
                     return;
                 }
-                let pending = apply.is_some_and(|result| result.pending_apply);
-                if pending || refresh.is_some_and(|result| result["pendingApply"] == true) {
-                    ("home", "pendingBarConfigOnly")
-                } else if let Some(message) =
-                    refresh.and_then(|result| refresh_feedback(lang, result))
-                {
-                    ui.set_action_feedback(message);
+                if refresh.is_some() {
+                    show_refresh_feedback(ui, refresh_notice, form_visible);
                     self.feedback = None;
                     return;
+                } else if durable_pending {
+                    ("home", "pendingHotDurabilityPending")
+                } else if apply_pending {
+                    ("home", "pendingBarConfigOnly")
                 } else {
-                    ("sub", "updated")
+                    if form_visible {
+                        ui.invoke_show_toast(words(lang, "sub", "updated").into());
+                    }
+                    self.feedback = None;
+                    return;
                 }
             }
-            Completion::Delete(Ok(receipt)) => {
+            Completion::Delete(Ok(receipt), linked_count) => {
                 self.reset_form(ui);
-                if receipt
-                    .runtime_apply
-                    .as_ref()
-                    .is_some_and(|receipt| receipt.pending_apply)
+                let apply = receipt.runtime_apply.as_ref();
+                if apply.is_some_and(|result| result.durability_pending()) {
+                    ("home", "pendingHotDurabilityPending")
+                } else if apply.is_some_and(|result| result.pending_apply)
+                    || (apply.is_none() && state.proxy().slint_pending_changes().pending_apply)
                 {
                     ("home", "pendingBarConfigOnly")
                 } else {
-                    ("nodes", "subDeleteOk")
+                    if form_visible {
+                        let message = words(lang, "nodes", "subDeleteOk")
+                            .replace("{{count}}", &linked_count.to_string());
+                        ui.invoke_show_toast(message.into());
+                    }
+                    self.feedback = None;
+                    return;
                 }
             }
-            Completion::Refresh(result) => {
-                if let Some(message) = refresh_feedback(lang, &result) {
-                    ui.set_action_feedback(message);
+            Completion::Refresh {
+                result,
+                id,
+                from_summary,
+            } => {
+                let origin_visible = subscription_view_visible(ui)
+                    && if from_summary {
+                        !ui.get_subscription_editor_open()
+                            && ui.get_node_scope().strip_prefix("sub:") == Some(id.as_str())
+                    } else {
+                        ui.get_subscription_editor_open() && !ui.get_subscription_draft().open
+                    };
+                let feedback = refresh_feedback(lang, &result, false, false);
+                if feedback.is_some() {
                     self.feedback = None;
+                    show_refresh_feedback(ui, feedback, origin_visible);
                 }
                 return;
             }
@@ -1008,7 +1071,7 @@ impl SubscriptionView {
                 };
                 return;
             }
-            Completion::Delete(Err(_)) => ("nodes", "deleteFail"),
+            Completion::Delete(Err(_), _) => ("nodes", "deleteFail"),
             Completion::Edit(Err(_)) => ("common", "saveFailed"),
         });
     }
@@ -1218,23 +1281,64 @@ impl SubscriptionView {
     }
 }
 
-fn refresh_feedback(lang: Lang, result: &Value) -> Option<SharedString> {
+fn subscription_view_visible(ui: &Dashboard) -> bool {
+    ui.get_page() == ApplicationPage::Nodes
+        && !ui.get_privacy_covered()
+        && !ui.get_taildrop_open()
+        && !ui.get_mesh_editor_open()
+        && !ui.get_node_editor_model().open
+        && ui.window().is_visible()
+        && !ui.window().is_minimized()
+}
+
+fn show_refresh_feedback(
+    ui: &Dashboard,
+    feedback: Option<Result<SharedString, SharedString>>,
+    visible: bool,
+) {
+    match feedback {
+        Some(Ok(message)) if visible => ui.invoke_show_toast(message),
+        Some(Err(message)) => ui.set_action_feedback(message),
+        _ => {}
+    }
+}
+
+fn refresh_feedback(
+    lang: Lang,
+    result: &Value,
+    durable_pending: bool,
+    apply_pending: bool,
+) -> Option<Result<SharedString, SharedString>> {
     if result["superseded"] == true {
         return None;
     }
     if result["success"] != true {
-        return Some(
-            format!(
-                "{}\n{}",
-                words(lang, "nodes", "subRefreshFail"),
-                failure_detail(lang, result),
-            )
-            .into(),
-        );
+        return Some(Err(format!(
+            "{}\n{}",
+            words(lang, "nodes", "subRefreshFail"),
+            failure_detail(lang, result),
+        )
+        .into()));
     }
-    let (section, key) = if result["pendingApply"] == true {
-        ("home", "pendingBarConfigOnly")
-    } else if result["unchanged"] == true {
+    let pending = if durable_pending || result["durabilityPending"] == true {
+        Some(words(lang, "home", "pendingHotDurabilityPending"))
+    } else if apply_pending || result["pendingApply"] == true {
+        Some(words(lang, "home", "pendingBarConfigOnly"))
+    } else {
+        None
+    };
+    let partial = match result["partial"].as_bool() {
+        Some(true) => Some(words(lang, "nodes", "subRefreshPartial")),
+        Some(false) => None,
+        None if pending.is_none() => Some(words(lang, "feedback", "followupIncomplete")),
+        None => None,
+    };
+    match (partial, pending) {
+        (Some(partial), Some(pending)) => return Some(Err(format!("{partial}\n{pending}").into())),
+        (Some(message), None) | (None, Some(message)) => return Some(Err(message.into())),
+        (None, None) => {}
+    }
+    let (section, key) = if result["unchanged"] == true {
         ("nodes", "subRefreshUnchanged")
     } else {
         ("nodes", "subRefreshOk")
@@ -1243,11 +1347,9 @@ fn refresh_feedback(lang: Lang, result: &Value) -> Option<SharedString> {
         .into_iter()
         .map(|key| result[key].as_u64().unwrap_or_default())
         .fold(0_u64, u64::saturating_add);
-    Some(
-        words(lang, section, key)
-            .replace("{{count}}", &changed.to_string())
-            .into(),
-    )
+    Some(Ok(words(lang, section, key)
+        .replace("{{count}}", &changed.to_string())
+        .into()))
 }
 
 fn matches_preflight(submitted: &SubscriptionDraft, open: &SubscriptionDraft) -> bool {
@@ -1497,17 +1599,35 @@ mod tests {
     #[test]
     fn refresh_feedback_distinguishes_superseded_failed_and_saved_work() {
         let lang = Lang::EnUS;
-        assert!(refresh_feedback(lang, &json!({"success": false, "superseded": true})).is_none());
+        let feedback = |result| refresh_feedback(lang, &result, false, false);
+        assert!(feedback(json!({"success": true, "superseded": true, "partial": false})).is_none());
         let failed = json!({"success": false, "errorKind": "http", "httpStatus": 503});
-        assert!(refresh_feedback(lang, &failed).unwrap().contains("503"));
+        assert!(feedback(failed).unwrap().unwrap_err().contains("503"));
         assert_eq!(
-            refresh_feedback(lang, &json!({"success": true, "pendingApply": true})).unwrap(),
+            feedback(json!({"success": true, "partial": false, "pendingApply": true}))
+                .unwrap()
+                .unwrap_err(),
             words(lang, "home", "pendingBarConfigOnly"),
         );
         assert_eq!(
-            refresh_feedback(lang, &json!({"success": true, "unchanged": true})).unwrap(),
+            feedback(json!({"success": true, "partial": false, "unchanged": true}))
+                .unwrap()
+                .unwrap(),
             words(lang, "nodes", "subRefreshUnchanged"),
         );
+        assert_eq!(
+            feedback(json!({"success": true, "partial": true}))
+                .unwrap()
+                .unwrap_err(),
+            words(lang, "nodes", "subRefreshPartial"),
+        );
+        let message =
+            feedback(json!({"success": true, "partial": true, "durabilityPending": true}))
+                .unwrap()
+                .unwrap_err();
+        assert!(message.contains(words(lang, "nodes", "subRefreshPartial")));
+        assert!(message.contains(words(lang, "home", "pendingHotDurabilityPending")));
+        assert!(feedback(json!({"success": true})).unwrap().is_err());
     }
 
     #[test]

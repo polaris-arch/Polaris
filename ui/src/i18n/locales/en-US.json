@@ -2602,6 +2602,7 @@
     "subRefreshFail": "Subscription update failed",
     "subRefreshBlockedByPending": "Another configuration operation is still pending. Retry the subscription update after it finishes.",
     "subRefreshOk": "Subscription refreshed · {{count}} node change(s)",
+    "subRefreshPartial": "Subscription partially refreshed. Some providers could not be updated. Refresh it again later.",
     "subRefreshUnchanged": "Subscription unchanged",
     "subRename": "Rename",
     "subUpdateFailed": "Update failed",

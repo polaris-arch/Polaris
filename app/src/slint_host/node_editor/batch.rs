@@ -250,11 +250,12 @@ impl NodeEditor {
                 } else {
                     "copyLinksPartial"
                 };
-                ui.set_action_feedback(
+                super::super::view::action_result(
+                    ui,
+                    skipped == 0,
                     words(lang, "nodes", label)
                         .replace("{{count}}", &copied.to_string())
-                        .replace("{{skipped}}", &skipped.to_string())
-                        .into(),
+                        .replace("{{skipped}}", &skipped.to_string()),
                 );
             }
             Action::BatchDelete if !ui.get_node_scope().as_str().starts_with("sub:") => {

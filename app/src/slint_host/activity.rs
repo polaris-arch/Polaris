@@ -752,18 +752,14 @@ impl ActivityView {
                 if self.page == Some(ApplicationPage::Logs) =>
             {
                 if ui.get_activity_clipboard_enabled() {
-                    let key = match self.copy_logs(owner) {
-                        Ok(true) => "copyDone",
-                        Ok(false) => return Ok(None),
-                        Err(_) => "copyFailed",
-                    };
                     let lang = runtime_lang(Some(owner));
-                    let section = if key == "copyDone" {
-                        "logs"
-                    } else {
-                        "connections"
-                    };
-                    ui.set_action_feedback(words(lang, section, key).into());
+                    match self.copy_logs(owner) {
+                        Ok(true) => ui.invoke_show_toast(words(lang, "logs", "copyDone").into()),
+                        Ok(false) => return Ok(None),
+                        Err(_) => {
+                            ui.set_action_feedback(words(lang, "connections", "copyFailed").into());
+                        }
+                    }
                 }
             }
             ActivityIntent::Operation(
@@ -861,12 +857,12 @@ impl ActivityView {
         if self.privacy.is_none() || self.privacy != crate::commands::config::unlocked_ui_stamp() {
             return;
         }
-        let key = if super::write_clipboard(value).is_ok() {
-            "copied"
+        let lang = runtime_lang(Some(owner));
+        if super::write_clipboard(value).is_ok() {
+            ui.invoke_show_toast(words(lang, "connections", "copied").into());
         } else {
-            "copyFailed"
-        };
-        ui.set_action_feedback(words(runtime_lang(Some(owner)), "connections", key).into());
+            ui.set_action_feedback(words(lang, "connections", "copyFailed").into());
+        }
     }
 
     fn row_stamp(&self, entry: &ConnectionEntry, closed_at: Option<i64>) -> String {
@@ -2489,7 +2485,7 @@ pub(crate) async fn execute(
     owner: &AppRuntime,
     operation: ActivityWrite,
     lang: Lang,
-) -> (ApplicationPage, String) {
+) -> (ApplicationPage, Result<String, String>) {
     let unlocked = || {
         project_unlocked_ui_view(|| Ok::<_, ()>(Some(())))
             .ok()
@@ -2500,7 +2496,7 @@ pub(crate) async fn execute(
         ActivityWrite::Export(_)
         | ActivityWrite::OpenRuleDraft(_)
         | ActivityWrite::ChangeRule(_)
-        | ActivityWrite::QuickRule(_) => (ApplicationPage::Logs, String::new()),
+        | ActivityWrite::QuickRule(_) => (ApplicationPage::Logs, Ok(String::new())),
         ActivityWrite::ClearHistory(generation) => {
             let result = unlocked()
                 && owner
@@ -2514,47 +2510,48 @@ pub(crate) async fn execute(
                         |_| {},
                     )
                     .is_ok();
-            let key = if result {
-                "closedCleared"
+            let message = if result {
+                Ok(words(lang, "connections", "closedCleared").into())
             } else {
-                "clearClosedFailed"
+                Err(words(lang, "connections", "clearClosedFailed").into())
             };
-            (
-                ApplicationPage::Connections,
-                words(lang, "connections", key).into(),
-            )
+            (ApplicationPage::Connections, message)
         }
         ActivityWrite::ClearLogs => {
             let result = unlocked()
                 && crate::commands::misc::clear_runtime_logs(owner)
                     .await
                     .is_ok();
-            let key = if result { "clearDone" } else { "clearFailed" };
-            (ApplicationPage::Logs, words(lang, "logs", key).into())
+            let message = if result {
+                Ok(words(lang, "logs", "clearDone").into())
+            } else {
+                Err(words(lang, "logs", "clearFailed").into())
+            };
+            (ApplicationPage::Logs, message)
         }
         ActivityWrite::CaptureLevel { index, stamp } => {
             use crate::commands::config::{set_runtime_core_log_level, CoreLogSave};
             let message = if !unlocked() {
-                words(lang, "common", "saveFailed").into()
+                Err(words(lang, "common", "saveFailed").into())
             } else {
                 match set_runtime_core_log_level(owner, index as usize, stamp).await {
                     Ok(CoreLogSave::Saved | CoreLogSave::Unchanged) => {
-                        words(lang, "home", "pendingSavedLogLevel").replace(
+                        Ok(words(lang, "home", "pendingSavedLogLevel").replace(
                             "{{level}}",
                             &log_capture::level(index).unwrap_or("").to_uppercase(),
-                        )
+                        ))
                     }
                     Err("CONFIG_WRITE_PENDING") => {
-                        words(lang, "home", "pendingBarConfigOnly").into()
+                        Err(words(lang, "home", "pendingBarConfigOnly").into())
                     }
                     Ok(CoreLogSave::DurabilityPending) => {
-                        words(lang, "home", "pendingHotDurabilityPending").into()
+                        Err(words(lang, "home", "pendingHotDurabilityPending").into())
                     }
                     Ok(CoreLogSave::ApplyPending) => {
-                        words(lang, "home", "pendingSavedStillNeedsApply").into()
+                        Err(words(lang, "home", "pendingSavedStillNeedsApply").into())
                     }
-                    Ok(CoreLogSave::Staged) => words(lang, "home", "stagedOnlyHint").into(),
-                    Err(_) => words(lang, "common", "saveFailed").into(),
+                    Ok(CoreLogSave::Staged) => Err(words(lang, "home", "stagedOnlyHint").into()),
+                    Err(_) => Err(words(lang, "common", "saveFailed").into()),
                 }
             };
             (ApplicationPage::Logs, message)
@@ -2562,12 +2559,12 @@ pub(crate) async fn execute(
         #[cfg(desktop)]
         ActivityWrite::OpenLogDirectory => {
             let result = unlocked() && crate::commands::misc::open_runtime_log_dir(owner).is_ok();
-            let key = if result {
-                "openDirDone"
+            let message = if result {
+                Ok(words(lang, "logs", "openDirDone").into())
             } else {
-                "openDirFailed"
+                Err(words(lang, "logs", "openDirFailed").into())
             };
-            (ApplicationPage::Logs, words(lang, "logs", key).into())
+            (ApplicationPage::Logs, message)
         }
         #[cfg(desktop)]
         ActivityWrite::LegacyLog {
@@ -2587,14 +2584,14 @@ pub(crate) async fn execute(
             )
             .await;
             let _ = finished.send(());
-            let key = match (archive, result) {
-                (_, Ok(false)) => return (ApplicationPage::Logs, String::new()),
-                (true, Ok(true)) => "archiveLegacyDone",
-                (false, Ok(true)) => "deleteLegacyDone",
-                (true, Err(_)) => "archiveLegacyFailed",
-                (false, Err(_)) => "deleteLegacyFailed",
+            let message = match (archive, result) {
+                (_, Ok(false)) => Ok(String::new()),
+                (true, Ok(true)) => Ok(words(lang, "logs", "archiveLegacyDone").into()),
+                (false, Ok(true)) => Ok(words(lang, "logs", "deleteLegacyDone").into()),
+                (true, Err(_)) => Err(words(lang, "logs", "archiveLegacyFailed").into()),
+                (false, Err(_)) => Err(words(lang, "logs", "deleteLegacyFailed").into()),
             };
-            (ApplicationPage::Logs, words(lang, "logs", key).into())
+            (ApplicationPage::Logs, message)
         }
         ActivityWrite::CloseAll {
             generation,
@@ -2617,15 +2614,12 @@ pub(crate) async fn execute(
                 .is_ok_and(|outcome| outcome.complete && outcome.failed == 0)
                 && writable();
             let _ = complete.send(());
-            let key = if success {
-                "closeAllDone"
+            let message = if success {
+                Ok(words(lang, "connections", "closeAllDone").into())
             } else {
-                "closeFailed"
+                Err(words(lang, "connections", "closeFailed").into())
             };
-            (
-                ApplicationPage::Connections,
-                words(lang, "connections", key).into(),
-            )
+            (ApplicationPage::Connections, message)
         }
         ActivityWrite::Close {
             generation,
@@ -2660,11 +2654,11 @@ pub(crate) async fn execute(
                 .replace("{{n}}", &count.to_string());
             let failure = words(lang, "connections", "closeFailed");
             let message = match (kind, count, failed) {
-                (CloseKind::One, _, 0) => String::new(),
-                (_, _, 0) => closed,
-                (_, 0, 1) => failure.into(),
-                (_, 0, _) => format!("{failure} ({failed})"),
-                _ => format!("{closed} · {failure} ({failed})"),
+                (CloseKind::One, _, 0) => Ok(String::new()),
+                (_, _, 0) => Ok(closed),
+                (_, 0, 1) => Err(failure.into()),
+                (_, 0, _) => Err(format!("{failure} ({failed})")),
+                _ => Err(format!("{closed} · {failure} ({failed})")),
             };
             (ApplicationPage::Connections, message)
         }

@@ -2602,6 +2602,7 @@
     "subRefreshFail": "订阅更新失败",
     "subRefreshBlockedByPending": "已有配置操作尚未完成。请等待处理结束后重试订阅更新。",
     "subRefreshOk": "订阅已刷新 · {{count}} 项节点变动",
+    "subRefreshPartial": "订阅已部分刷新，部分提供者更新失败。请稍后重试。",
     "subRefreshUnchanged": "订阅未变化",
     "subRename": "重命名",
     "subUpdateFailed": "更新失败",

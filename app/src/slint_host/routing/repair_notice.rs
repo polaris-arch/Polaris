@@ -76,7 +76,7 @@ impl RepairNotice {
                 self.pending = None;
                 repaired = outcome.is_ok();
                 if visible {
-                    ui.set_action_feedback(feedback(lang, outcome).into());
+                    super::super::view::action_result(ui, repaired, feedback(lang, outcome));
                 }
             }
         }

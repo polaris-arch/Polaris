@@ -3,12 +3,12 @@ use std::time::{Duration, Instant};
 
 use polaris_helper_proto::Platform;
 use polaris_slint_desktop_surface::{
-    DesktopHelperSettings, DesktopSettingsAction as Action, DesktopSettingsToggle as Row,
+    Dashboard, DesktopHelperSettings, DesktopSettingsAction as Action, DesktopSettingsToggle as Row,
 };
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::commands::helper::{install_helper, read_helper_status, uninstall_helper};
-use crate::i18n::Lang;
+use crate::i18n::{runtime_lang, Lang};
 use crate::runtime::helper::{
     HelperActionErrorCode as Code, HelperActionResult, HelperInstallMode as Mode,
     HelperStatusSnapshot as Status, SelectedCoreState,
@@ -27,7 +27,7 @@ struct State {
     status: Option<Status>,
     error: Option<Code>,
     feedback: Option<&'static str>,
-    login_items_copied: Option<bool>,
+    copy_failure: Option<&'static str>,
     migration: bool,
     uninstall_until: Option<Instant>,
 }
@@ -48,7 +48,7 @@ impl State {
         self.open = false;
         self.migration = false;
         self.uninstall_until = None;
-        self.login_items_copied = None;
+        self.copy_failure = None;
         self.changed();
     }
 
@@ -134,7 +134,7 @@ impl State {
         self.migration = false;
         self.uninstall_until = None;
         self.feedback = None;
-        self.login_items_copied = None;
+        self.copy_failure = None;
         self.busy = true;
         self.changed();
         Some(operation)
@@ -241,7 +241,7 @@ impl HelperView {
         state.revision
     }
 
-    pub(super) fn intent(&self, product: &Product, action: Action) {
+    pub(super) fn intent(&self, ui: &Dashboard, product: &Product, action: Action) {
         if product.cleanup.is_committed() {
             return;
         }
@@ -264,10 +264,15 @@ impl HelperView {
                     .as_ref()
                     .is_some_and(|status| status.supported && status.background_disabled)
             {
-                let lang = crate::i18n::runtime_lang(Some(&product.runtime));
+                let lang = runtime_lang(Some(&product.runtime));
                 let path = super::locale_text(lang, "helper.loginItemsPath");
-                state.login_items_copied = Some(crate::slint_host::write_clipboard(path).is_ok());
+                let copied = crate::slint_host::write_clipboard(path).is_ok();
+                state.copy_failure = (!copied).then_some("common.copyFail");
                 state.changed();
+                drop(state);
+                if copied {
+                    ui.invoke_show_toast(super::locale_text(lang, "connections.copied").into());
+                }
             }
             return;
         }
@@ -290,19 +295,19 @@ impl HelperView {
                     "expectedBuildId": status.expected_build_id,
                     "selectedCore": status.selected_core,
                 });
-                state.login_items_copied = None;
-                state.feedback = Some(
-                    if crate::slint_host::write_clipboard(
-                        &serde_json::to_string_pretty(&json).unwrap_or_default(),
-                    )
-                    .is_ok()
-                    {
-                        "diagnosticsCopied"
-                    } else {
-                        "diagnosticsCopyFailed"
-                    },
-                );
+                let copied = crate::slint_host::write_clipboard(
+                    &serde_json::to_string_pretty(&json).unwrap_or_default(),
+                )
+                .is_ok();
+                state.copy_failure = (!copied).then_some("helper.diagnosticsCopyFailed");
                 state.changed();
+                drop(state);
+                if copied {
+                    let lang = runtime_lang(Some(&product.runtime));
+                    ui.invoke_show_toast(
+                        super::locale_text(lang, "helper.diagnosticsCopied").into(),
+                    );
+                }
             }
             return;
         }
@@ -369,19 +374,16 @@ impl HelperView {
             back: text("closeHelperPage"),
             visible: state.open,
             busy: state.busy,
-            feedback: match state.login_items_copied {
-                Some(true) => super::locale_text(lang, "connections.copied").into(),
-                Some(false) => super::locale_text(lang, "common.copyFail").into(),
-                None if state.cleanup_pending() => {
-                    let partial = text(action_error_key(Some(Code::PartialCleanup)));
-                    match state.feedback {
-                        Some(key) if key != "uninstallFail" => {
-                            format!("{partial}\n{}", text(key)).into()
-                        }
-                        _ => partial,
+            feedback: if state.cleanup_pending() {
+                let partial = text(action_error_key(Some(Code::PartialCleanup)));
+                match state.feedback {
+                    Some(key) if key != "uninstallFail" => {
+                        format!("{partial}\n{}", text(key)).into()
                     }
+                    _ => partial,
                 }
-                None => state.feedback.map_or_else(SharedString::default, text),
+            } else {
+                state.feedback.map_or_else(SharedString::default, text)
             },
             ..DesktopHelperSettings::default()
         };
@@ -508,13 +510,8 @@ impl HelperView {
                     model.observations = ModelRc::new(VecModel::from(observations(status, text)));
                 }
                 if state.error.is_some() || state.feedback == Some("installFail") {
-                    model.feedback_failed = state.login_items_copied.is_none()
-                        && !model.feedback.is_empty()
-                        && !matches!(
-                            state.feedback,
-                            Some("diagnosticsCopied" | "diagnosticsCopyFailed")
-                        )
-                        && state.error != Some(Code::Cancelled);
+                    model.feedback_failed =
+                        !model.feedback.is_empty() && state.error != Some(Code::Cancelled);
                     action(ViewHelperLogs, "viewLogsAction", false);
                 }
                 if state.status.as_ref().is_some_and(core_needs_app_update) {
@@ -525,6 +522,14 @@ impl HelperView {
                     });
                 }
             }
+        }
+        if let Some(key) = state.copy_failure {
+            let failure = super::locale_text(lang, key);
+            model.feedback = if model.feedback.is_empty() {
+                failure.into()
+            } else {
+                format!("{}\n{failure}", model.feedback).into()
+            };
         }
         let mut ordinary = Vec::new();
         let mut admission = Vec::new();

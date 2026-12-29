@@ -254,7 +254,17 @@ impl BackupView {
             self.dirty = true;
         }
         if ui.get_backup_settings_open() && self.dirty {
-            ui.set_backup_data(self.model(lang));
+            // A picker can replace the Android Activity before the result arrives.
+            // Consume a completed receipt once, on the restored backup page.
+            let mut data = self.model(lang);
+            if matches!(
+                self.feedback,
+                Some(Feedback::Exported | Feedback::Restored { unavailable: 0 })
+            ) {
+                self.feedback = None;
+                ui.invoke_show_toast(std::mem::take(&mut data.feedback));
+            }
+            ui.set_backup_data(data);
             self.dirty = false;
         }
     }

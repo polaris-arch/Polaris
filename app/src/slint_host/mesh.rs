@@ -1069,11 +1069,12 @@ impl MeshView {
                     .auth_url(&state)
                     .filter(|_| unlocked_ui_stamp() == Some(admission))
                 {
-                    self.feedback = Some(if super::write_clipboard(&url).is_ok() {
-                        ("ts", "authUrlCopied")
+                    self.feedback = if super::write_clipboard(&url).is_ok() {
+                        ui.invoke_show_toast(words(lang, "ts", "authUrlCopied").into());
+                        None
                     } else {
-                        ("common", "copyFail")
-                    });
+                        Some(("common", "copyFail"))
+                    };
                 }
             }
             MeshAction::Logout => {
@@ -1411,6 +1412,7 @@ impl MeshView {
                     );
                     return;
                 }
+                let lang = i18n::runtime_lang(Some(state));
                 let feedback = match status {
                     ManualServerEditStatus::Pending => ("home", "pendingSavedStillNeedsApply"),
                     ManualServerEditStatus::NativeCleanupUnknown => {
@@ -1420,13 +1422,14 @@ impl MeshView {
                         ("home", "pendingHotDurabilityPending")
                     }
                     ManualServerEditStatus::SavedOffline | ManualServerEditStatus::Applied => {
-                        ("common", "saved")
+                        ui.invoke_show_toast(words(lang, "common", "saved").into());
+                        self.feedback = None;
+                        return;
                     }
                     ManualServerEditStatus::Staged => ("home", "stagedOnlyHint"),
                     ManualServerEditStatus::Unchanged => return,
                 };
                 if subscription || quick_exit {
-                    let lang = i18n::runtime_lang(Some(state));
                     ui.set_action_feedback(words(lang, feedback.0, feedback.1).into());
                     None
                 } else {
@@ -1498,8 +1501,8 @@ impl MeshView {
                     .filter(|_| self.account_entry)
                     .map(|form| form.id.clone());
                 self.clear_form(ui);
+                let lang = i18n::runtime_lang(Some(state));
                 if let Some(id) = account {
-                    let lang = i18n::runtime_lang(Some(state));
                     if !self.open_account(
                         ui,
                         state,
@@ -1508,10 +1511,10 @@ impl MeshView {
                         Some(state.config().saved_revision()),
                     ) {
                         ui.set_mesh_editor_open(false);
-                        ui.set_action_feedback(words(lang, "nodes", "meshTsLogoutOk").into());
                     }
                 }
-                Some(("nodes", "meshTsLogoutOk"))
+                ui.invoke_show_toast(words(lang, "nodes", "meshTsLogoutOk").into());
+                None
             }
             Completion::Logout(response) => Some(match response.code.as_deref() {
                 Some("TAILSCALE_LOGOUT_MAIN_CORE") => {
@@ -1574,8 +1577,10 @@ impl MeshView {
                 if let Some(form) = self.form.as_mut() {
                     form.clear_warp_license();
                 }
-                self.update_fields(i18n::runtime_lang(Some(state)));
-                Some(("warp", "licenseApplied"))
+                let lang = i18n::runtime_lang(Some(state));
+                self.update_fields(lang);
+                ui.invoke_show_toast(words(lang, "warp", "licenseApplied").into());
+                None
             }
             Completion::WarpLicense(Ok(false)) => Some(("warp", "errLicense")),
             Completion::WarpLicense(Err(error)) => Some(warp_feedback(error)),

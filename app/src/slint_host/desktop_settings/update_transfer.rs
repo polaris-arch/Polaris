@@ -206,7 +206,7 @@ impl UpdateView {
         }
     }
 
-    pub(super) fn intent(&self, intent: DesktopSettingsIntent, prerelease: bool) {
+    pub(super) fn intent(&self, ui: &Dashboard, intent: DesktopSettingsIntent, prerelease: bool) {
         use DesktopSettingsAction::*;
         let action = intent.action;
         let Ok(mut state) = self.state.lock() else {
@@ -220,7 +220,8 @@ impl UpdateView {
             return;
         }
         if action == CopyCoreDiagnostics {
-            self.core.copy_diagnostics(self.helper.core_revision());
+            drop(state);
+            self.core.copy_diagnostics(ui, self.helper.core_revision());
             return;
         }
         if state.busy {

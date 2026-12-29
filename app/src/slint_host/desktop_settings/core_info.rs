@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use polaris_core_supervisor::admitted_payload::{AdmissionErrorKind as Kind, RecoveryAction};
-use polaris_slint_desktop_surface::DesktopCoreInfo;
+use polaris_slint_desktop_surface::{Dashboard, DesktopCoreInfo};
 use slint::SharedString;
 use tokio::runtime::Handle;
 
@@ -9,7 +9,7 @@ use crate::commands::{
     helper::read_helper_status,
     updater::{read_core_version_info, CoreRefusal, CoreVersionInfo},
 };
-use crate::i18n::Lang;
+use crate::i18n::{runtime_lang, Lang};
 use crate::runtime::{
     helper::{SelectedCoreSnapshot, SelectedCoreState},
     AppRuntime,
@@ -28,7 +28,7 @@ struct State {
     requested: Option<u64>,
     busy: bool,
     observation: Observation,
-    copy_feedback: Option<&'static str>,
+    copy_failed: bool,
 }
 
 pub(super) struct CoreInfoView {
@@ -55,7 +55,7 @@ impl CoreInfoView {
         }
         state.requested = None;
         state.observation = Observation::default();
-        state.copy_feedback = None;
+        state.copy_failed = false;
         let Some(revision) = revision.filter(|_| !state.busy) else {
             return;
         };
@@ -129,11 +129,15 @@ impl CoreInfoView {
             patch_set: patch_set.unwrap_or_default().into(),
             copy: text("helper.copyDiagnostics"),
             copy_enabled: selected.is_some(),
-            copy_feedback: state.copy_feedback.map_or_else(SharedString::default, text),
+            copy_feedback: if state.copy_failed {
+                text("helper.diagnosticsCopyFailed")
+            } else {
+                SharedString::default()
+            },
         }
     }
 
-    pub(super) fn copy_diagnostics(&self, revision: u64) {
+    pub(super) fn copy_diagnostics(&self, ui: &Dashboard, revision: u64) {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
@@ -145,13 +149,13 @@ impl CoreInfoView {
         else {
             return;
         };
-        state.copy_feedback = Some(
-            if crate::slint_host::write_clipboard(&diagnostics(selected)).is_ok() {
-                "helper.diagnosticsCopied"
-            } else {
-                "helper.diagnosticsCopyFailed"
-            },
-        );
+        let copied = crate::slint_host::write_clipboard(&diagnostics(selected)).is_ok();
+        state.copy_failed = !copied;
+        drop(state);
+        if copied {
+            let lang = runtime_lang(Some(&self.owner));
+            ui.invoke_show_toast(locale_text(lang, "helper.diagnosticsCopied").into());
+        }
     }
 }
 
