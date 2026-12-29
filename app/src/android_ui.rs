@@ -891,6 +891,9 @@ struct WindowPublication {
     prepared: Cell<Option<PreparedFrame>>,
     rendered: Cell<Option<PreparedFrame>>,
     delivered: Cell<Option<PreparedFrame>>,
+    // A frame may stay visible through a resize after its input and accessibility
+    // receipts have expired. It must never cross a surface or privacy session.
+    visible_ticket: Cell<Option<i64>>,
     locked: Cell<Option<bool>>,
     home_layout: Cell<Option<viewport::HomeLayoutInput>>,
     accessibility: accessibility::Surface,
@@ -1087,6 +1090,7 @@ fn place_navigation(
 }
 
 fn clear_window(ui: &Dashboard, publication: &WindowPublication, physical_height: u32) {
+    publication.visible_ticket.set(None);
     publication.accessibility.set_panes(Vec::new());
     publication.publish_home_layout(
         ui,
@@ -1130,6 +1134,16 @@ fn apply_window(
     let physical = ui.window().size();
     let Some(viewport) = host.snapshot((physical.width, physical.height))? else {
         receipts.prepared.set(None);
+        // Android invalidates the fold snapshot before laying out the new surface.
+        // Publishing an empty viewport here would draw a blank page mid-rotation.
+        if let Some(ticket) = receipts.visible_ticket.get() {
+            if !ui.get_privacy_covered()
+                && host.privacy_ticket().ok() == Some(ticket)
+                && config::read_runtime_privacy_mode(runtime.config()).0.data == Some(false)
+            {
+                return Ok(());
+            }
+        }
         clear_window(ui, receipts, physical.height);
         return Ok(());
     };
@@ -1467,6 +1481,7 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
                 }
                 PollEvent::Main(MainEvent::Pause) => {
                     foreground.set(false);
+                    receipts.visible_ticket.set(None);
                     receipts.invalidate(&host);
                     receipts.accessibility.set_generation(&host, 0);
                     if !privacy.busy.load(Ordering::Acquire) {
@@ -1477,6 +1492,7 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
                     android_product_init::measurement_lifecycle(MeasurementLifecycle::Suspended);
                 }
                 PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
+                    receipts.visible_ticket.set(None);
                     receipts.invalidate(&host);
                     receipts.accessibility.set_generation(&host, 0);
                 }
@@ -1545,6 +1561,9 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
             if let Some(frame) = receipts.rendered.take() {
                 if receipts.prepared.get() == Some(frame) && host.frame_presented(frame).is_ok() {
                     receipts.delivered.set(Some(frame));
+                    receipts
+                        .visible_ticket
+                        .set((foreground.get() && !frame.locked).then_some(frame.ticket));
                 }
             }
             receipts
