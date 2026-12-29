@@ -150,6 +150,11 @@ pub(crate) fn begin_rule_edit(
         .iter()
         .map(|(kind, _)| label(&labels["typeHints"][kind.as_str()]).into())
         .collect();
+    let type_placeholders: Vec<SharedString> = types
+        .0
+        .iter()
+        .map(|(kind, _)| label(&labels["types"][kind.as_str()]["placeholder"]).into())
+        .collect();
     let conditions = match &base {
         Some(rule) => rule_conditions(rule)
             .iter()
@@ -202,6 +207,7 @@ pub(crate) fn begin_rule_edit(
     let profile = profile_id
         .and_then(|id| profiles.position(id))
         .unwrap_or_default();
+    let profile_menu = desktop_profile_menu(section, &profiles, network_labels);
     let positions = positions(&rules, &labels["placement"]);
     if owner.config().saved_revision() != saved_revision {
         return Err(CONFLICT);
@@ -217,7 +223,12 @@ pub(crate) fn begin_rule_edit(
         dhcp_unavailable: dhcp_unavailable.into(),
         saved_dhcp: uses_dhcp(saved_action) || uses_dhcp(&saved_action["fallback"]),
         type_hints: ModelRc::new(VecModel::from(type_hints)),
+        type_placeholders: ModelRc::new(VecModel::from(type_placeholders)),
+        name_placeholder: label(&labels["namePh"]).into(),
+        conditions_title: label(&labels["conditions"]).into(),
+        combine_label: label(&labels["combineMode"]).into(),
         conditions: label(&labels["conditionsHint"]).into(),
+        effect_title: label(&labels[effect]).into(),
         effect: label(
             &labels[if section == RoutingSection::Traffic {
                 "routeEffectHint"
@@ -301,6 +312,7 @@ pub(crate) fn begin_rule_edit(
                 .unwrap_or_default()
                 .into(),
             profiles: profiles.model(),
+            profile_menu,
             placement: 0,
             positions: positions.model(),
             can_move_up: existing.is_some_and(|index| index > 0),
@@ -385,6 +397,7 @@ pub(crate) fn select_new_rule_scene(
     let choices = profiles(&saved, None, labels);
     let mut draft = ui.get_routing_rule_draft();
     draft.profile = choices.position(id).ok_or(CONFLICT)?;
+    draft.profile_menu = desktop_profile_menu(draft.section, &choices, labels);
     draft.profiles = choices.model();
     draft.missing_profile_id = "".into();
     draft.saved_revision = revision.to_string().into();
@@ -1449,6 +1462,24 @@ fn profiles(config: &Value, selected: Option<&str>, labels: &Value) -> Choices {
         choices.push(id, label(&labels["badgeMissing"]));
     }
     choices
+}
+
+fn desktop_profile_menu(
+    section: RoutingSection,
+    profiles: &Choices,
+    labels: &Value,
+) -> ModelRc<SharedString> {
+    if !cfg!(desktop) || section != RoutingSection::Traffic {
+        return ModelRc::default();
+    }
+    // "New Profile" is a menu action. The saved profile model contains only selectable IDs.
+    let options: Vec<_> = profiles
+        .0
+        .iter()
+        .map(|(_, name)| SharedString::from(name.as_str()))
+        .chain(std::iter::once(label(&labels["newOption"]).into()))
+        .collect();
+    ModelRc::new(VecModel::from(options))
 }
 
 fn targets(
