@@ -6699,12 +6699,14 @@ mod checks {
                     PageRow {
                         id: "built-in".into(),
                         title: "Built-in".into(),
+                        tag: "DoH".into(),
                         checked: true,
                         ..Default::default()
                     },
                     PageRow {
                         id: "custom".into(),
                         title: "Custom".into(),
+                        tag: "DoT".into(),
                         action: "Toggle".into(),
                         checked: true,
                         ..Default::default()
@@ -6714,6 +6716,13 @@ mod checks {
             },
             ..Default::default()
         });
+        for (title, tag) in [("Built-in", "DoH"), ("Custom", "DoT")] {
+            let label = labeled(&app, title);
+            let protocol = labeled(&app, tag);
+            assert!(
+                protocol.absolute_position().x >= label.absolute_position().x + label.size().width
+            );
+        }
         let writes = Rc::new(Cell::new(0));
         let seen = writes.clone();
         app.on_save_routing_entity(move |draft| {

@@ -85,17 +85,25 @@ pub(in crate::slint_host::routing) fn server_description(
     config: &Value,
     server: &Value,
     lang: Lang,
-) -> String {
-    server_detail(server, &outbound(config, server, lang), lang)
+) -> (&'static str, String) {
+    let kind = text(&server["type"]);
+    let tag = match kind {
+        "https" => "DoH",
+        "tls" => "DoT",
+        _ => text(&locale_catalog(lang)["settings"]["dns"][format!("serverType_{kind}")]),
+    };
+    (
+        tag,
+        endpoint_detail(server, &outbound(config, server, lang), lang),
+    )
 }
 
-fn server_detail(server: &Value, exit: &str, lang: Lang) -> String {
+fn endpoint_detail(server: &Value, exit: &str, lang: Lang) -> String {
     let kind = text(&server["type"]);
-    let catalog = locale_catalog(lang);
-    let label = text(&catalog["settings"]["dns"][format!("serverType_{kind}")]);
     if matches!(kind, "local" | "hosts") {
-        return label.into();
+        return String::new();
     }
+    let catalog = locale_catalog(lang);
     let endpoint = &server["endpoint"];
     let mut address = text(&endpoint["host"]).trim().to_owned();
     if address.is_empty() {
@@ -111,7 +119,7 @@ fn server_detail(server: &Value, exit: &str, lang: Lang) -> String {
             .unwrap_or_default();
         address.push_str(if path.is_empty() { "/dns-query" } else { path });
     }
-    format!("{label} · {address} · {exit}")
+    format!("{address} · {exit}")
 }
 
 // A real-IP fallback cannot recurse into FakeIP, another group or Hosts.
@@ -179,7 +187,13 @@ fn field_options(config: &Value, field: &str, lang: Lang) -> DnsDefaultField {
         }
         let name = dns::server_label(server, lang);
         let exit = outbound(config, server, lang);
-        let detail = server_detail(server, &exit, lang);
+        let label = text(&dns[format!("serverType_{}", text(&server["type"]))]);
+        let address = endpoint_detail(server, &exit, lang);
+        let detail = if address.is_empty() {
+            label.to_owned()
+        } else {
+            format!("{label} · {address}")
+        };
         exits.insert(id, (&server["outbound"], exit));
         if server["type"] == "hosts" {
             if allowed(field, "hosts") {
@@ -400,6 +414,27 @@ mod tests {
     use super::*;
 
     use slint::Model;
+
+    #[test]
+    fn dns_type_labels_keep_endpoint_details_separate_from_the_protocol() {
+        for (kind, label) in [
+            ("https", "DoH"),
+            ("tls", "DoT"),
+            ("udp", "UDP"),
+            ("tcp", "TCP"),
+        ] {
+            let server = json!({"type":kind, "endpoint":{"host":"resolver.example","port":1234}});
+            let (tag, detail) = server_description(&Value::Null, &server, Lang::EnUS);
+            assert_eq!(tag, label);
+            assert!(detail.contains("resolver.example:1234"));
+            assert_eq!(detail.contains("/dns-query"), kind == "https");
+        }
+        for kind in ["local", "hosts"] {
+            let (tag, detail) = server_description(&Value::Null, &json!({"type":kind}), Lang::ZhCN);
+            assert!(!tag.is_empty());
+            assert!(detail.is_empty());
+        }
+    }
 
     #[test]
     fn dns_policy_groups_preserve_identity_and_show_why_a_target_is_unavailable() {

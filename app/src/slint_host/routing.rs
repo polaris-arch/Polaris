@@ -488,6 +488,7 @@ fn rules(
             Some(PageRow {
                 id: rule.id.into(),
                 title,
+                tag: SharedString::default(),
                 detail: detail.into(),
                 value,
                 action: if toggle_state.is_some() {
@@ -837,6 +838,7 @@ fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) ->
         Some(PageRow {
             id: network.id.into(),
             title: network.name.into(),
+            tag: SharedString::default(),
             detail: format!("{ssids}\n{references}").into(),
             value: copy.state(network.enabled),
             action: copy.toggle.clone(),
@@ -855,8 +857,13 @@ fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) ->
             }
             .unwrap_or(id);
             let mut detail = Vec::new();
+            let mut tag = "";
             if server {
-                detail.push(entity::dns_server_description(config, row, lang));
+                let (kind, endpoint) = entity::dns_server_description(config, row, lang);
+                tag = kind;
+                if !endpoint.is_empty() {
+                    detail.push(endpoint);
+                }
             } else {
                 let mode = if row["mode"] == "race" {
                     "groupRace"
@@ -906,6 +913,7 @@ fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) ->
             Some(PageRow {
                 id: id.into(),
                 title: name.into(),
+                tag: tag.into(),
                 detail: detail.join(" · ").into(),
                 value: copy.state(enabled),
                 action: if server && entity::protected_dns_server(id) {
@@ -1613,6 +1621,8 @@ mod tests {
         let east = pages.dns_servers.rows.row_data(1).unwrap();
         // A member that also acts as the fallback refers to the resolver only once.
         assert!(east.detail.contains("2 references"));
+        assert_eq!(east.tag, "DoH");
+        assert_eq!(pages.dns_servers.rows.row_data(0).unwrap().tag, "Hosts");
         assert!(east.detail.contains("dns.example.org:8443/resolve"));
         assert!(east.detail.contains("Node East"));
         assert!(!east.detail.contains("private"));

@@ -300,6 +300,7 @@ export struct LogTextHighlight {
 
 export struct PageRow {
     id: string,
+    tag: string,
     title: string,
     detail: string,
     value: string,
@@ -806,7 +807,7 @@ component PageRowSwitch inherits VerticalLayout {
     }
 }
 
-component RoutingRuleActionPill inherits Rectangle {
+component RowPill inherits Rectangle {
     in property <string> value;
     in property <string> direct;
     in property <string> proxy;
@@ -1416,7 +1417,7 @@ export component PageRows inherits Rectangle {
                             handle-escape: root.handle-row-escape;
                             escape-requested => { root.row-escape(); }
                         }
-                        if root.rtl && root.rule-list && !root.narrow && row.value != "": RoutingRuleActionPill {
+                        if root.rtl && root.rule-list && !root.narrow && row.value != "": RowPill {
                             value: row.value; direct: root.rule-direct; proxy: root.rule-proxy; block: root.rule-block;
                             ink: root.ink; text-scale: root.text-scale;
                         }
@@ -1440,7 +1441,7 @@ export component PageRows inherits Rectangle {
                                 accessible-role: text;
                                 accessible-label: row.title;
                             }
-                            if !row-container.log-text.active && !row-container.can-inspect: Text {
+                            if !row-container.log-text.active && !row-container.can-inspect && row.tag == "": Text {
                                 text: row.title;
                                 color: root.ink.fg;
                                 font-size: (root.routing-list ? 14px : 13px) * root.text-scale;
@@ -1450,7 +1451,7 @@ export component PageRows inherits Rectangle {
                                 accessible-role: text;
                                 accessible-label: self.text;
                             }
-                            if row-container.can-inspect: FlexboxLayout {
+                            if row-container.can-inspect || row.tag != "": FlexboxLayout {
                                 flex-direction: root.rtl ? row-reverse : FlexboxLayoutDirection.row;
                                 flex-wrap: no-wrap;
                                 cross-axis-alignment: center;
@@ -1465,7 +1466,13 @@ export component PageRows inherits Rectangle {
                                     accessible-role: text;
                                     accessible-label: self.text;
                                 }
-                                MobileInfo {
+                                if row.tag != "": RowPill {
+                                    value: row.tag;
+                                    ink: root.ink; text-scale: root.text-scale;
+                                    accessible-role: text;
+                                    accessible-label: row.tag;
+                                }
+                                if row-container.can-inspect: MobileInfo {
                                     property <string> inspection-key: root.rule-inspection-publication + row.id;
                                     changed inspection-key => { if self.expanded { self.dismiss(); } }
                                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
@@ -1492,7 +1499,7 @@ export component PageRows inherits Rectangle {
                             }
                             if root.narrow && root.rule-list && row.value != "": HorizontalLayout {
                                 alignment: root.rtl ? end : start;
-                                RoutingRuleActionPill {
+                                RowPill {
                                     value: row.value; direct: root.rule-direct; proxy: root.rule-proxy; block: root.rule-block;
                                     ink: root.ink; text-scale: root.text-scale;
                                 }
@@ -1562,7 +1569,7 @@ export component PageRows inherits Rectangle {
                                 wrap: word-wrap;
                             }
                         }
-                        if !root.rtl && root.rule-list && !root.narrow && row.value != "": RoutingRuleActionPill {
+                        if !root.rtl && root.rule-list && !root.narrow && row.value != "": RowPill {
                             value: row.value; direct: root.rule-direct; proxy: root.rule-proxy; block: root.rule-block;
                             ink: root.ink; text-scale: root.text-scale;
                         }
