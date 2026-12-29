@@ -199,11 +199,11 @@ export component NodeEditor inherits FocusScope {
             y: 0px;
             padding-left: root.mobile-menu ? root.menu-inset : root.mobile ? 15px : 17px;
             padding-right: self.padding-left;
-            padding-top: root.mobile-menu ? 4px : root.compact-form ? 8px : root.mobile ? 12px : 16px;
+            padding-top: root.mobile-menu || root.compact-form ? 4px : root.mobile ? 12px : 16px;
             padding-bottom: root.mobile-menu ?
                 (root.native-rail ? SharedDesign.sp-2 : root.menu-inset) + root.bottom-inset + self.padding-top : self.padding-top;
             alignment: start;
-            spacing: root.mobile-menu || root.compact-form ? SharedDesign.sp-2 : root.mobile-paste ? 4px : 14px;
+            spacing: root.mobile-menu ? SharedDesign.sp-2 : root.compact-form || root.mobile-paste ? 4px : 14px;
             if root.model.notice != "": EditorLine {
                 text: root.model.notice;
                 color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;
