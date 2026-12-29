@@ -139,6 +139,10 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
         if (savedInstanceState == null) acceptIntent(intent)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Reveal the whole Slint surface at once, without the system's moving wipe.
+            splashScreen.setOnExitAnimationListener { it.remove() }
+        }
         val content = findViewById<ViewGroup>(android.R.id.content)
         // AOSP's NativeContentView is present synchronously. Slint may attach an
         // input-method proxy later, so always retain the original content.
