@@ -1058,6 +1058,46 @@ mod checks {
         all.invoke_accessible_default_action();
         assert_eq!(current.get(), 1);
 
+        // A disconnect can arrive between pointer down and up. The same saved
+        // node must keep its action slot and never turn that tap into a batch.
+        let controls = app.get_home_node_controls();
+        app.set_home_node_controls(HomeNodeControls {
+            measure_all_enabled: true,
+            ..controls.clone()
+        });
+        let button = labeled(&app, "Test Current");
+        let pos = button.absolute_position();
+        let position = LogicalPosition::new(
+            pos.x + button.size().width / 2.,
+            pos.y + button.size().height / 2.,
+        );
+        let button = PointerEventButton::Left;
+        app.window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        app.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        let attached = app.get_home();
+        app.set_home_node_controls(HomeNodeControls {
+            measure_all_enabled: true,
+            ..Default::default()
+        });
+        for phase in [-1, 2] {
+            app.set_home(HomeModel {
+                phase,
+                saved_exit_kind: 3,
+                saved_exit_name: "Attached Exit".into(),
+                ..Default::default()
+            });
+            for name in ["Test Current", "Test All"] {
+                assert_eq!(labeled(&app, name).accessible_enabled(), Some(false));
+            }
+        }
+        app.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        assert_eq!(current.get(), 1);
+        app.set_home(attached);
+        app.set_home_node_controls(controls);
+
         // The saved catalog can be browsed without choosing an exit on the observed tunnel.
         let row = |id: &str, name: &str| NodeRowView {
             id: id.into(),

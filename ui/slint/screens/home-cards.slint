@@ -440,7 +440,8 @@ export component HomeCurrentExitCard inherits SurfaceCard {
     in property <Labels> labels;
     in property <bool> rtl;
     in property <HomeNodeControls> node-details;
-    private property <bool> display-current-metadata: exit-caption.kind == 3 &&
+    out property <bool> named-exit: exit-caption.kind == 3;
+    private property <bool> display-current-metadata: root.named-exit &&
         exit-caption.caption == root.node-details.current-display-name;
     private property <string> address: root.desktop-card && (root.display-current-metadata ||
         ((exit-caption.kind == 1 || exit-caption.kind == 2) && root.node-details.current-display-name == ""))
@@ -1201,14 +1202,16 @@ component MobileHomeLatency inherits VerticalLayout {
             cross-axis-alignment: center;
             horizontal-stretch: 1;
             max-width: root.width;
-            for current in (root.show-current ? [true, false] : [false]): button := HorizontalLayout {
+            // Keep the two hit targets distinct if the current exit changes mid-press.
+            for current in [true, false]: button := HorizontalLayout {
                 horizontal-stretch: 0;
+                property <bool> shown: !current || root.show-current;
                 property <bool> stop: !current && root.nodes.stoppable-run != "";
                 property <string> label: current ? root.copy.measure-current-node : self.stop ?
                     root.nodes.stop-label : root.copy.measure-all-nodes;
                 property <string> blocked: self.stop || root.checking ? "" : current ?
                     root.reason : root.nodes.all-measurement-notice;
-                if button.blocked != "": MobileInfo {
+                if button.shown && button.blocked != "": MobileInfo {
                     title: button.label;
                     label: button.label;
                     // The action explains why the test is unavailable. Keep its sheet at full contrast.
@@ -1224,7 +1227,7 @@ component MobileHomeLatency inherits VerticalLayout {
                     min-width: 44px;
                     enabled: !root.nodes.measurement-busy;
                 }
-                if button.blocked == "": MobileHomeTextAction {
+                if button.shown && button.blocked == "": MobileHomeTextAction {
                     ink: root.ink;
                     label-color: root.ink.flow-hi;
                     label-size: 12px;
@@ -2543,10 +2546,9 @@ export component MobileHomeLane inherits Rectangle {
                         text-scale: root.text-scale;
                     }
                     MobileHomeLatency {
-                        show-current: (root.home.phase == 1 && root.home.saved-exit-kind == 3) ||
-                            root.home.exit-kind == 3 || root.nodes.current-measurable-id != "";
+                        show-current: exit-card.named-exit || root.nodes.current-measurable-id != "";
                         latency: exit-card.latency;
-                        checking: root.home.phase < 0;
+                        checking: root.home.phase < 0 || root.home.phase == 2;
                         reason: (root.selected-exit-kind == 1 || root.selected-exit-kind == 2) ?
                             root.details.analysis.sentinel-latency-reason : root.nodes.current-measurement-notice;
                         close-label: root.details.analysis.close;
