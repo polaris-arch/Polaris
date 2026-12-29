@@ -456,6 +456,50 @@ mod checks {
     }
 
     #[test]
+    fn mobile_subscription_menu_opens_at_the_bottom_and_stays_for_copy_only() {
+        let app = set_up(1, 390);
+        app.window().set_size(PhysicalSize::new(390, 812));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_scope("sub:one".into());
+        app.set_subscription_editor_available(true);
+        app.set_subscription_label("Subscription".into());
+        app.set_node_subscription_summary(NodeSubscriptionSummary {
+            id: "one".into(),
+            revision: "7".into(),
+            name: "Sample group".into(),
+            more: "More subscription actions".into(),
+            rename: "Rename".into(),
+            edit_url: "Edit URL".into(),
+            copy_url: "Copy URL".into(),
+            remove: "Delete subscription".into(),
+            ..Default::default()
+        });
+        let last = Rc::new(Cell::new(None));
+        let observed = last.clone();
+        app.on_subscription_action(move |action, id, draft, _| {
+            assert_eq!((id.as_str(), draft.revision.as_str()), ("one", "7"));
+            observed.set(Some(action));
+        });
+        page_press(&app, &labeled(&app, "More subscription actions"));
+        let inner = i_slint_core::window::WindowInner::from_pub(app.window());
+        let copy = labeled(&app, "Copy URL");
+        assert!(copy.absolute_position().y > 406.);
+        assert!(copy.size().width > 300.);
+        tool_press(&app, "Copy URL");
+        assert_eq!(last.take(), Some(SubscriptionAction::CopyUrl));
+        assert_eq!(inner.active_popups().len(), 1);
+        tool_press(&app, "Rename");
+        assert_eq!(last.take(), Some(SubscriptionAction::EditName));
+        assert!(inner.active_popups().is_empty());
+    }
+
+    #[test]
     fn subscription_group_remove_opens_the_same_revision_confirmation() {
         let app = set_up(2, 1060);
         app.set_page(ApplicationPage::Nodes);

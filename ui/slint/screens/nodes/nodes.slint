@@ -8,6 +8,7 @@ import { MobileInfo } from "../editor-dialog.slint";
 import { SubscriptionAction } from "../subscription-editor.slint";
 import { Palette, SharedDesign } from "../../design-system/tokens.slint";
 import { ChromeBox } from "../../design-system/mobile-chrome.slint";
+import { EditorDialogHeader, EditorDialogHeaderStyle, MobileSheetFace, MobileSheetScrim } from "../../design-system/dialog-chrome.slint";
 import { Popovers } from "../../design-system/popovers.slint";
 import { SurfaceCard, HomeCardStyle, PageTabCard } from "../../design-system/surface-card.slint";
 import { NodeEditorButton } from "../node-editor.slint";
@@ -118,6 +119,8 @@ component SubscriptionSummaryMenu inherits Action {
     in property <bool> mobile;
     in property <bool> interval-available;
     in property <length> available-width;
+    in property <string> title;
+    in property <string> close-label;
     callback requested(SubscriptionAction, string, string);
     callback opening();
     callback open-update-settings();
@@ -149,13 +152,18 @@ component SubscriptionSummaryMenu inherits Action {
 
     menu := PopupWindow {
         close-policy: close-on-click-outside;
-        property <ChromeBox> placement: Popovers.place({
+        property <ChromeBox> overlay: Popovers.mobile-overlay({
             x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
-        }, min(268px, 220px * root.text-scale), contents.preferred-height, !root.rtl);
-        width: Popovers.mobile ? self.placement.w : min(root.available-width, 256px * root.text-scale);
-        height: Popovers.mobile ? self.placement.h : contents.preferred-height;
-        x: Popovers.mobile ? self.placement.x : root.rtl ? 0px : root.width - self.width;
-        y: Popovers.mobile ? self.placement.y : root.height;
+        });
+        width: root.mobile ? self.overlay.w : min(root.available-width, 256px * root.text-scale);
+        height: root.mobile ? self.overlay.h : contents.preferred-height;
+        x: root.mobile ? self.overlay.x : root.rtl ? 0px : root.width - self.width;
+        y: root.mobile ? self.overlay.y : root.height;
+        if root.mobile: MobileSheetScrim {
+            ink: root.ink;
+            blur: Popovers.backdrop && !Popovers.covered;
+            TouchArea { clicked => { root.dismiss(); } }
+        }
         FocusScope {
             width: 0px;
             height: 0px;
@@ -172,25 +180,75 @@ component SubscriptionSummaryMenu inherits Action {
                 return reject;
             }
         }
-        SurfaceCard {
-            ink: root.ink;
+        sheet := Rectangle {
+            property <ChromeBox> area: Popovers.mobile-sheet(Popovers.mobile-overlay({}));
+            property <length> header-height: root.mobile ? heading.height : 0px;
+            property <length> bottom-inset: root.mobile ? SharedDesign.sp-4 + Popovers.sheet-edge.safe-inset : 0px;
+            x: root.mobile ? self.area.x + (self.area.w - self.width) / 2 : 0px;
+            y: root.mobile ? self.area.y + self.area.h - self.height : 0px;
+            width: root.mobile ? min(640px, self.area.w) : parent.width;
+            height: root.mobile ? min(self.header-height + contents.preferred-height + self.bottom-inset,
+                Popovers.pane.h * 0.8 + Popovers.sheet-edge.safe-inset) : parent.height;
+            accessible-role: groupbox;
+            accessible-label: root.title;
+            if !root.mobile: SurfaceCard { ink: root.ink; }
+            if root.mobile: MobileSheetFace {
+                ink: root.ink;
+                docked: sheet.y + sheet.height == menu.height;
+                TouchArea { scroll-event(event) => { return accept; } }
+            }
+            heading := EditorDialogHeader {
+                y: 0px;
+                visible: root.mobile;
+                ink: root.ink; rtl: root.rtl; mobile: true;
+                style: EditorDialogHeaderStyle.mobile-menu;
+                text-scale: root.text-scale;
+                title: root.title;
+                close-label: root.close-label;
+                close-requested => { root.dismiss(); }
+            }
             menu-scroll := ScrollView {
+                y: sheet.header-height;
+                height: max(0px, parent.height - self.y - sheet.bottom-inset);
                 horizontal-scrollbar-policy: always-off;
                 content-height: contents.preferred-height;
                 contents := VerticalLayout {
                     width: parent.width;
                     height: self.preferred-height;
                     padding: SharedDesign.sp-2;
-                    spacing: SharedDesign.sp-2;
+                    padding-left: root.mobile ? SharedDesign.sp-4 : self.padding;
+                    padding-right: self.padding-left;
+                    spacing: root.mobile ? 0px : SharedDesign.sp-2;
                     for index in (root.interval-available ? 5 : 4): Action {
                         property <bool> interval: root.interval-available && index == 3;
                         label: index == 0 ? root.data.rename : index == 1 ? root.data.edit-url : index == 2 ? root.data.copy-url :
                             self.interval ? root.data.interval : root.data.remove;
                         enabled: root.enabled && root.opened-publication == root.publication;
                         ink: root.ink; text-scale: root.text-scale; elide: true;
+                        as-tab: root.mobile;
+                        custom-caption: root.mobile;
+                        focus-on-pointer: true;
+                        states [
+                            sheet-row when root.mobile: {
+                                height: max(48px, row-label.preferred-height + SharedDesign.sp-2);
+                            }
+                        ]
+                        row-label := Text {
+                            visible: root.mobile;
+                            x: 0px;
+                            width: parent.width;
+                            text: parent.label;
+                            color: !parent.enabled ? root.ink.fg-faint :
+                                index >= 3 && !parent.interval ? root.ink.err : root.ink.fg;
+                            font-size: 14px * root.text-scale;
+                            horizontal-alignment: root.rtl ? right : left;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            accessible-role: none;
+                        }
                         handle-escape: true;
                         changed has-keyboard-focus => {
-                            if Popovers.mobile && self.has-keyboard-focus {
+                            if root.mobile && self.has-keyboard-focus {
                                 let top = self.absolute-position.y - menu-scroll.absolute-position.y;
                                 let change = max(0px, -top) - max(0px, top + self.height - menu-scroll.height);
                                 menu-scroll.content-y = clamp(menu-scroll.content-y + change,
@@ -213,6 +271,7 @@ component SubscriptionSummaryCard inherits SurfaceCard {
     in property <bool> mobile;
     in property <bool> interval-available;
     in property <string> info-close-label;
+    in property <string> menu-title;
     in property <NodePageFocus> restore-focus;
     callback requested(SubscriptionAction, string, string, NodePageFocus);
     callback menu-opening();
@@ -408,6 +467,8 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                         if !root.mobile: Tooltip { Text { text: root.data.more; } }
                         available-width: root.width;
                         interval-available: root.interval-available;
+                        title: root.menu-title;
+                        close-label: root.info-close-label;
                         init => {
                             if self.enabled && root.restore-focus == NodePageFocus.subscription-menu {
                                 self.focus();
@@ -1986,6 +2047,7 @@ export component NodesPane inherits Rectangle {
             mobile: root.mobile;
             interval-available: root.subscription-interval-available;
             info-close-label: root.subscription-info-close-label;
+            menu-title: root.subscription-label;
             requested(action, id, revision, trigger) => { root.subscription-group-action(action, id, revision, trigger); }
             open-update-settings => { root.subscription-update-settings(); }
         }
