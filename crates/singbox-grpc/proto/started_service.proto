@@ -693,6 +693,8 @@ message Status {
   int64 downlink = 7;
   int64 uplinkTotal = 8;
   int64 downlinkTotal = 9;
+  // Passive encrypted DNS result for the current graph: 0 unknown, 1 usable, 2 failed.
+  int32 encryptedDnsState = 10;
 }
 
 message SubscribeConnectionsRequest {

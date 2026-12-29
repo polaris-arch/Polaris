@@ -523,7 +523,6 @@ async fn proxy_reachability_reports_only_observed_probe_state() {
         status: running,
         http: std::sync::Arc::new(HttpRuntime::new().unwrap()),
         http_route: None,
-        doh_blocked: None,
         config: Value::Null,
     };
     for probe in [
@@ -1092,27 +1091,19 @@ async fn stale_probe_leg_must_not_overwrite_newer_leg() {
         inbound: crate::runtime::proxy::LocalInbound::ProbeProxy,
     };
     let proxy = json!({ "ip": "7.7.7.7", "countryCode": "SG" });
-    let mut early = ipinfo_snapshot(
-        &status,
-        Some(&local),
-        Some("fallback"),
-        None,
-        Ok(proxy.clone()),
-    );
+    let mut early = ipinfo_snapshot(&status, Some(&local), None, Ok(proxy.clone()));
     early["loading"] = json!(true);
     let early_frame = commit_ipinfo_snapshot(landed, landed_seq, &early).unwrap();
     assert!(early_frame["revision"].as_u64() > manual_frame["revision"].as_u64());
     assert!(early_frame["direct"].is_null());
     assert!(early_frame.get("error").is_none());
     assert_eq!(early_frame["proxyReachability"], "reachable");
-    assert_eq!(early_frame["dohBlocked"], "fallback");
     assert_eq!(peek_ipinfo_snapshot(), early_frame);
     assert_eq!(cached_snapshot(), manual_frame);
 
     let complete = ipinfo_snapshot(
         &status,
         Some(&local),
-        Some("fallback"),
         Some(Ok(json!({ "ip": "9.9.9.9", "countryCode": "CN" }))),
         Ok(proxy),
     );

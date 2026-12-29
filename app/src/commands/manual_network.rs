@@ -462,7 +462,6 @@ impl ManualOperation for ProductionOperation<'_> {
             &self.http,
             &ready.local_proxy,
             &ready.main,
-            &self.proxy,
             self.host.publish_ipinfo,
         )
         .await

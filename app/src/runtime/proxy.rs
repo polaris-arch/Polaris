@@ -1294,6 +1294,8 @@ pub struct ProxyRuntime {
     /// 配置入核流水线，不与同步 [`LifecycleGate`] / 配置写锁混用。
     switch_serial: AsyncMutex<()>,
     runtime_config_baseline: RwLock<Option<runtime_config::RuntimeConfigBaseline>>,
+    // Status is owned by a running Core, not by saved settings or an IP check.
+    encrypted_dns_failure: Mutex<Option<u64>>,
     runtime_config_apply: Mutex<runtime_config::RuntimeConfigApplyState>,
     runtime_apply_events: tokio::sync::watch::Sender<runtime_config::RuntimeApplyObservation>,
     slint_pending_publication: AtomicU64,
@@ -1665,6 +1667,7 @@ impl ProxyRuntime {
             switch_seq: AtomicU64::new(1),
             switch_serial: AsyncMutex::new(()),
             runtime_config_baseline: RwLock::new(None),
+            encrypted_dns_failure: Mutex::new(None),
             runtime_config_apply: Mutex::new(runtime_config::RuntimeConfigApplyState::default()),
             runtime_apply_events: tokio::sync::watch::Sender::new(Default::default()),
             slint_pending_publication: AtomicU64::new(0),

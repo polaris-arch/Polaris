@@ -1039,24 +1039,6 @@ pub(super) struct RuntimeConfigBaseline {
     // Keep the declarations with the same generated config through hot commits.
     diagnostic_secret_keys: BTreeSet<String>,
     android_mesh_id: Option<String>,
-    /// 起核前（TUN 建立前）经物理网卡探得 Bootstrap DoH 端点被 RST/拒绝/超时。只报不通，未知按 false。
-    pub(super) doh_blocked: bool,
-}
-
-// A TCP failure observed before startup only describes that bootstrap transport.
-fn same_bootstrap(
-    current: Option<&polaris_config_engine::singbox::DnsConfig>,
-    next: Option<&polaris_config_engine::singbox::DnsConfig>,
-) -> bool {
-    use polaris_config_engine::user_config::DNS_BOOTSTRAP_TAG;
-    let (Some(current), Some(next)) = (current, next) else {
-        return false;
-    };
-    current
-        .servers
-        .iter()
-        .find(|s| s.tag == DNS_BOOTSTRAP_TAG)
-        .is_some_and(|old| next.servers.contains(old))
 }
 
 fn rule_resource_paths(config: &UserConfig, deps: &GenerateConfigDeps) -> Arc<BTreeSet<PathBuf>> {
@@ -3139,17 +3121,15 @@ impl ProxyRuntime {
         crate::runtime::route_binding::runtime_binding_targets_reusable(trusted, new, plan)
     }
 
-    /// Bootstrap DoH 被阻断时的快照投影：运行配置带 `dns-lan` 回退 → `fallback`，不带 → `unprotected`；
-    /// 未阻断 / 核未运行 → `None`。
-    pub(crate) fn doh_blocked_notice(&self) -> Option<&'static str> {
-        let baseline = self.runtime_config_baseline.read().ok()?;
-        let baseline = baseline.as_ref().filter(|b| b.doh_blocked)?;
-        let fallback = baseline
-            .generated
-            .dns
-            .as_ref()
-            .is_some_and(|dns| dns.servers.iter().any(|server| server.tag == "dns-lan"));
-        Some(if fallback { "fallback" } else { "unprotected" })
+    /// Called under the current status stream's generation/session guard.
+    pub(crate) fn observe_encrypted_dns(&self, generation: u64, state: i32) {
+        // Only explicit failures are actionable. A new graph starts at 0.
+        *self.encrypted_dns_failure.lock().unwrap() = (state == 2).then_some(generation);
+    }
+
+    pub(crate) fn encrypted_dns_failed(&self) -> bool {
+        let generation = self.core_generation();
+        *self.encrypted_dns_failure.lock().unwrap() == Some(generation)
     }
 
     pub(crate) fn has_paired_runtime_graph(&self) -> bool {
@@ -3245,7 +3225,6 @@ impl ProxyRuntime {
                 rejected_rule_sources: Arc::default(),
                 generated,
                 android_mesh_id,
-                doh_blocked: false,
             });
         }
         if let Ok(mut state) = self.runtime_config_apply.lock() {
@@ -7721,11 +7700,6 @@ impl ProxyRuntime {
                 diagnostic_secret_keys: RuntimeConfigBaseline::diagnostic_keys(&pending.typed),
                 generated: pending.generated.clone(),
                 android_mesh_id: previous.android_mesh_id.clone(),
-                doh_blocked: previous.doh_blocked
-                    && same_bootstrap(
-                        previous.generated.dns.as_ref(),
-                        pending.generated.dns.as_ref(),
-                    ),
             });
             // Android tailnet activation reads the accepted baseline's rule paths.
             // Keep the generation publication fence, but release its baseline writer.

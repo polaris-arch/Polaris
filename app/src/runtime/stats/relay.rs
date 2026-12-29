@@ -706,6 +706,10 @@ pub(super) async fn run_stats_stream_for_host(
                         if !still_current() {
                             break;
                         }
+                        // A resolver result does not require a traffic manager or a rate sample.
+                        let _ = target.commit_snapshot(&proxy, || {
+                            proxy.observe_encrypted_dns(generation, frame.encrypted_dns_state);
+                        });
                         // 显式判 `trafficAvailable`：核没有 trafficManager 时本流照推、字段安静全 0，
                         // 不喊出来就是「0 B/s 且零报错」，与真的没流量无从区分。
                         if traffic_availability_changed(traffic_available, st.traffic_available) {
@@ -797,6 +801,7 @@ pub(super) async fn run_ios_stats_history_for_host(
                 // even if it has already returned to the foreground. The next read uses the same cursor.
                 if let Ok(history) = read_traffic_history(&owner, cursor.as_ref()).await {
                     if gate.is_open() {
+                        let dns_state = history.encrypted_dns_state;
                         let (update, next) = source::project_ios_traffic_read(
                             target.generation,
                             history,
@@ -806,6 +811,7 @@ pub(super) async fn run_ios_stats_history_for_host(
                             if current != owner || foreground.has_changed().unwrap_or(true) {
                                 return;
                             }
+                            proxy.observe_encrypted_dns(target.generation, dns_state);
                             if emit(&target, update) {
                                 cursor = Some(next);
                             }

@@ -236,12 +236,7 @@ fn declare_scheduled_refresh(delay_ms: u64) -> (u64, Value) {
     let seq = declare_schedule_locked();
     let snapshot = if delay_ms > 0 {
         state.pending_seq = Some(seq);
-        // 整帧替换须带上可见帧的起核前 DoH 结论，否则出口刷新窗口内横幅闪隐。
-        let mut pending = pending_ipinfo_snapshot();
-        if let Some(notice) = state.visible.get("dohBlocked") {
-            pending["dohBlocked"] = notice.clone();
-        }
-        state.publish(pending, false)
+        state.publish(pending_ipinfo_snapshot(), false)
     } else {
         state.pending_seq = None;
         let mut stopped = state.cache.clone().unwrap_or_else(empty_ipinfo_snapshot);
@@ -252,7 +247,6 @@ fn declare_scheduled_refresh(delay_ms: u64) -> (u64, Value) {
             obj.remove("loading");
             obj.remove("error");
             obj.remove("proxyBlocked");
-            obj.remove("dohBlocked");
             obj.remove("exitProbe");
         }
         state.publish(stopped, true)
@@ -315,9 +309,6 @@ fn finish_scheduled_probe(ticket: u64, rejected_partial: Option<u64>) -> Option<
             }
             let mut empty = empty_ipinfo_snapshot();
             empty["updatedAt"] = json!(u64::try_from(now_epoch_ms()).unwrap_or(u64::MAX));
-            if let Some(notice) = state.visible.get("dohBlocked") {
-                empty["dohBlocked"] = notice.clone();
-            }
             return Some(state.publish(empty, true));
         }
     }
@@ -502,19 +493,10 @@ pub(in crate::commands) async fn run_runtime_bound_ipinfo<G: ManualBindingGuard>
     direct: &HttpRuntime,
     local_proxy: &LocalHttpProxy,
     main: &G,
-    proxy: &ProxyRuntime,
     publish: impl FnOnce(&Value) + Send,
 ) -> Result<Value, ManualCheckFailure> {
     main.check()?;
-    run_claimed_ipinfo_for_host(
-        direct,
-        local_proxy,
-        main,
-        begin_manual_probe(),
-        || proxy.doh_blocked_notice(),
-        publish,
-    )
-    .await
+    run_claimed_ipinfo_for_host(direct, local_proxy, main, begin_manual_probe(), publish).await
 }
 
 #[cfg(target_os = "android")]
@@ -560,7 +542,6 @@ async fn run_claimed_ipinfo_for_host<G: ManualBindingGuard>(
     local_proxy: &LocalHttpProxy,
     main: &G,
     (epoch, seq): (u64, u64),
-    doh_blocked: impl FnOnce() -> Option<&'static str>,
     publish: impl FnOnce(&Value),
 ) -> Result<Value, ManualCheckFailure> {
     let guard = ManualIpinfoBinding { main, epoch, seq };
@@ -581,10 +562,6 @@ async fn run_claimed_ipinfo_for_host<G: ManualBindingGuard>(
         || fetch_trace_ipinfo(&proxy),
     )
     .await?;
-    // 手点检测整帧替换缓存，须带上同一份起核前 DoH 结论，否则横幅会被手点抹掉。
-    if let Some(notice) = doh_blocked() {
-        snapshot["dohBlocked"] = json!(notice);
-    }
     if let Some(epoch) = main.measurement_epoch() {
         snapshot["iosMeasurementEpoch"] = json!(epoch);
     }
@@ -647,15 +624,8 @@ async fn run_observed_ios_ipinfo_for_owner(
             proxy: Arc::clone(&owner.proxy),
             proof,
         };
-        let _ = run_claimed_ipinfo_for_host(
-            owner.http(),
-            &route,
-            &guard,
-            claim,
-            || owner.proxy.doh_blocked_notice(),
-            |_| notify(),
-        )
-        .await;
+        let _ =
+            run_claimed_ipinfo_for_host(owner.http(), &route, &guard, claim, |_| notify()).await;
     }
 }
 
@@ -1181,13 +1151,7 @@ async fn build_ipinfo_snapshot(
         }
     };
     let tested_proxy = tested_route.get().map(|(route, _)| &route.proxy);
-    ipinfo_snapshot(
-        &inputs.status,
-        tested_proxy,
-        inputs.doh_blocked,
-        Some(direct),
-        proxy,
-    )
+    ipinfo_snapshot(&inputs.status, tested_proxy, Some(direct), proxy)
 }
 
 fn probe_snapshot(direct: Option<ProbeResult>, proxy: ProbeResult) -> Value {
@@ -1227,7 +1191,6 @@ pub(super) fn diagnostic_exit_probe(seq: u64, observed_epoch: Option<&str>) -> O
 fn ipinfo_snapshot(
     status: &ProxyStatus,
     local_proxy: Option<&LocalHttpProxy>,
-    doh_blocked: Option<&'static str>,
     direct: Option<ProbeResult>,
     proxy: ProbeResult,
 ) -> Value {
@@ -1236,10 +1199,6 @@ fn ipinfo_snapshot(
     snap["proxyReachability"] = json!(proxy_reachability(status, local_proxy, &snap["proxy"]));
     if direct_failed {
         snap["error"] = json!("ipInfoFailed");
-    }
-    // Bootstrap DoH 阻断（起核前探得）：有 dns-lan 回退 → fallback，没有 → unprotected。
-    if let Some(notice) = doh_blocked.filter(|_| status.running) {
-        snap["dohBlocked"] = json!(notice);
     }
     snap
 }
@@ -1270,8 +1229,6 @@ struct IpinfoProbeInputs {
     status: ProxyStatus,
     /// 探测时刻的专用代理入口和运行核身份。
     http_route: Option<ExitIpHttpRoute>,
-    /// Bootstrap DoH 阻断投影（未阻断 → `None`）。
-    doh_blocked: Option<&'static str>,
     /// 运行时 R 配置（伴测取真实出口 `selectedServerId` / 测速 URL）；停核时可读磁盘 D。
     config: Value,
 }
@@ -1291,7 +1248,6 @@ fn ipinfo_probe_inputs(state: &AppRuntime) -> IpinfoProbeInputs {
         http: state.http().clone(),
         status,
         http_route,
-        doh_blocked: state.proxy().doh_blocked_notice(),
         config,
     }
 }
@@ -1454,7 +1410,6 @@ async fn probe_publish_ipinfo_for_host(
             let mut early = ipinfo_snapshot(
                 &inputs.status,
                 local_route().map(|route| &route.proxy),
-                inputs.doh_blocked,
                 None,
                 Ok(proxy.clone()),
             );

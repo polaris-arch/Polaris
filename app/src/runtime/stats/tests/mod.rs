@@ -1295,6 +1295,7 @@ fn daemon_status_to_engine_carries_every_field() {
         downlink: 66,
         uplink_total: 777,
         downlink_total: 888,
+        encrypted_dns_state: 2,
     };
     assert_eq!(
         daemon_status_to_engine(&raw),

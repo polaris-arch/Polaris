@@ -2,20 +2,20 @@ use super::*;
 use polaris_config_engine::user_config::dns_constants::DIRECT_SERVER_ID;
 use serde_json::json;
 
-#[test]
-fn bootstrap_tcp_notice_cannot_follow_a_hot_switch_to_quic() {
-    let make = |kind: &str, port: u16| {
-        serde_json::from_value::<polaris_config_engine::singbox::DnsConfig>(json!({
-            "servers":[{"tag":"dns-bootstrap","type":kind,"server":"192.0.2.1","server_port":port}]
-        }))
-        .unwrap()
-    };
-    let old = make("https", 443);
-    assert!(same_bootstrap(Some(&old), Some(&old)));
-    for changed in [make("https", 8443), make("h3", 443), make("quic", 853)] {
-        assert!(!same_bootstrap(Some(&old), Some(&changed)));
+#[tokio::test]
+async fn encrypted_dns_notice_tracks_real_results_and_expires_with_its_owner() {
+    let (rt, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
+    let generation = rt.core_generation();
+    assert!(!rt.encrypted_dns_failed());
+    for state in [0, 1, 2, 2, 1, 2, 0, 42, 2] {
+        rt.observe_encrypted_dns(generation, state);
+        assert_eq!(rt.encrypted_dns_failed(), state == 2);
     }
-    assert!(!same_bootstrap(Some(&old), None));
+    rt.bump_generation();
+    assert!(!rt.encrypted_dns_failed());
+    assert!(rt
+        .with_idle_core_generation(generation, || rt.observe_encrypted_dns(generation, 2))
+        .is_none());
 }
 
 #[test]

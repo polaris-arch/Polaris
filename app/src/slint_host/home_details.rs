@@ -12,10 +12,9 @@ use std::time::{Duration, Instant};
 use crate::commands::misc::peek_home_proxy_ip;
 #[cfg(mobile)]
 use polaris_slint_desktop_surface::HomeAnalysisCopy;
-#[cfg(desktop)]
-use polaris_slint_desktop_surface::HomeDohNotice;
 use polaris_slint_desktop_surface::{
-    Dashboard, HomeDetails, HomeServiceBadge, PageData, PageRow, PageStatus, ServiceTone,
+    Dashboard, HomeDetails, HomeDohNotice, HomeServiceBadge, PageData, PageRow, PageStatus,
+    ServiceTone,
 };
 use polaris_stats_engine::{host_name_of, outbound_of, StatsAggregator};
 use polaris_unlock::{ServiceId, UnlockSnapshot, UnlockStatus};
@@ -165,9 +164,8 @@ impl HomeDetailsView {
             let exit_ip = (stamp.running && !stamp.settling)
                 .then(|| peek_home_proxy_ip(stamp.generation, None))
                 .flatten();
-            let doh_notice = (stamp.running && !stamp.settling)
-                .then(|| owner.proxy().doh_blocked_notice())
-                .flatten();
+            let doh_notice =
+                stamp.running && !stamp.settling && owner.proxy().encrypted_dns_failed();
             let activity = self.read_activity(owner, executor, stamp);
             Ok::<_, std::convert::Infallible>(Some((detection, exit_ip, doh_notice, activity)))
         })
@@ -240,22 +238,17 @@ impl HomeDetailsView {
     }
 }
 
-#[cfg(desktop)]
-fn home_doh_notice(lang: Lang, notice: Option<&str>) -> HomeDohNotice {
-    let (hint, action) = match notice {
-        Some("fallback") => ("dohBlockedFallbackHint", ""),
-        Some("unprotected") => (
-            "dohBlockedUnprotectedHint",
-            locale_catalog(lang)["settings"]["section"]["dns"]
-                .as_str()
-                .unwrap_or_default(),
-        ),
-        _ => return HomeDohNotice::default(),
-    };
+pub(super) fn home_doh_notice(lang: Lang, failed: bool) -> HomeDohNotice {
+    if !failed {
+        return HomeDohNotice::default();
+    }
     HomeDohNotice {
-        title: words(lang, "home", "dohBlocked").into(),
-        hint: words(lang, "home", hint).into(),
-        action: action.into(),
+        title: words(lang, "home", "encryptedDnsFailed").into(),
+        hint: words(lang, "home", "encryptedDnsFailedHint").into(),
+        action: locale_catalog(lang)["settings"]["section"]["dns"]
+            .as_str()
+            .unwrap_or_default()
+            .into(),
     }
 }
 
@@ -760,20 +753,13 @@ mod tests {
     use super::*;
     use slint::Model;
 
-    #[cfg(desktop)]
     #[test]
-    fn blocked_doh_only_offers_settings_when_there_is_no_fallback() {
+    fn encrypted_dns_failure_has_a_localized_settings_action_in_every_language() {
         for lang in [Lang::ZhCN, Lang::ZhTW, Lang::EnUS, Lang::Ru, Lang::Fa] {
-            let absent = home_doh_notice(lang, None);
-            assert!(absent.title.is_empty());
-            let fallback = home_doh_notice(lang, Some("fallback"));
-            let unprotected = home_doh_notice(lang, Some("unprotected"));
-            assert!(!fallback.title.is_empty());
-            assert_eq!(fallback.title, unprotected.title);
-            assert!(!fallback.hint.is_empty() && !unprotected.hint.is_empty());
-            assert_ne!(fallback.hint, unprotected.hint);
-            assert!(fallback.action.is_empty());
-            assert!(!unprotected.action.is_empty());
+            assert!(home_doh_notice(lang, false).title.is_empty());
+            let notice = home_doh_notice(lang, true);
+            assert!(!notice.title.is_empty() && !notice.hint.is_empty());
+            assert!(!notice.action.is_empty());
         }
     }
 
