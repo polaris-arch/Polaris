@@ -892,6 +892,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     /// to navigate again and resetting that page's focus or selection.
     private func reflectSelectedDestination() {
         guard canInteractWithApp, !reflectingDestination, nodeSheet == nil else { return }
+        // Slint owns the compact dock and the phone rail. Changing a hidden
+        // UIKit tab detaches the Metal view in the middle of presenting a frame.
+        if metal.compactDock, isTabBarHidden, metal.window != nil { return }
         let route = Int(polaris_ios_surface_selected_page(id))
         let index = route == 5 ? 3 : route
         guard pages.indices.contains(index) else { return }
@@ -913,7 +916,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         metal.finishComposition()
         dockedKeyboardBottom.isActive = false
         NSLayoutConstraint.deactivate(contentConstraints)
-        metal.removeFromSuperview()
         page.addSubview(metal)
         metal.translatesAutoresizingMaskIntoConstraints = false
         let safe = page.safeAreaLayoutGuide
@@ -1261,13 +1263,12 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                     window: window, regions: regions, networkCard: true)
                 return
             }
-        }
-        if !pageCommands, presentedViewController == nil, vertical,
-           regions.contains(where: { $0.kind == .division }),
-           let close = readPageMenuRows().first, close.action.kind == "pending_close" {
-            setCompanion(nil, identifier: Self.pageMenuIdentifier)
-            placePendingClose(close, navigation: navigation, page: page, window: window, regions: regions)
-            return
+            if vertical, regions.contains(where: { $0.kind == .division }),
+               let close = rows.first, close.action.kind == "pending_close" {
+                setCompanion(nil, identifier: Self.pageMenuIdentifier)
+                placePendingClose(close, navigation: navigation, page: page, window: window, regions: regions)
+                return
+            }
         }
         guard pageCommands else {
             clearPageMenuNavigation()

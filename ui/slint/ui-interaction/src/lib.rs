@@ -4810,21 +4810,28 @@ mod checks {
             text_scale: 1.,
             ..Default::default()
         });
-        let touch = |phase| {
+        let touch = |phase, y| {
             app.window()
                 .dispatch_event(WindowEvent::internal(InternalEvent::Touch {
                     id: 0,
-                    position: LogicalPoint::new(103., 490.), // Nodes, 5px above the bottom edge.
+                    position: LogicalPoint::new(103., y),
                     phase,
                     event_time: None,
                     history: Default::default(),
                 }));
         };
         app.set_mobile_navigation(mobile_bottom_navigation(431.));
-        touch(TouchPhase::Started);
+        touch(TouchPhase::Started, 490.); // Nodes, 5px above the bottom edge.
+        touch(TouchPhase::Moved, 399.);
+        touch(TouchPhase::Ended, 399.);
+        assert_eq!(app.get_page(), ApplicationPage::Home);
+        touch(TouchPhase::Started, 490.);
+        touch(TouchPhase::Cancelled, 490.);
+        assert_eq!(app.get_page(), ApplicationPage::Home);
+        touch(TouchPhase::Started, 490.);
         app.set_mobile_navigation(mobile_bottom_navigation(431.));
         assert_eq!(app.get_page(), ApplicationPage::Home);
-        touch(TouchPhase::Ended);
+        touch(TouchPhase::Ended, 490.);
         assert_eq!(app.get_page(), ApplicationPage::Nodes);
     }
 

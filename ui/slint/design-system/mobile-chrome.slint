@@ -71,6 +71,10 @@ component ChromeHitBox inherits Rectangle {
     accessible-item-selectable: root.is-tab;
     accessible-item-selected: root.selected;
     accessible-action-default => { if root.enabled { root.activated(); } }
+    // Acknowledge contact locally. Only a release inside the target navigates.
+    border-radius: min(self.width, self.height) / 2;
+    background: hit.pressed && hit.mouse-x >= 0px && hit.mouse-x < self.width
+        && hit.mouse-y >= 0px && hit.mouse-y < self.height ? root.ink.with-alpha(0.14) : transparent;
     Image {
         accessible-role: none;
         source: root.collapse ? @image-url("mobile-glyphs/back-rtl.svg") : root.glyph;
@@ -104,7 +108,7 @@ component ChromeHitBox inherits Rectangle {
             commands: root.badge == MobileHomeBadge.connected ? "M2 5 L4 7 L8 3" : "M5 2 V5.8 M5 7 V8";
         }
     }
-    TouchArea { enabled: root.enabled; clicked => { focus.focus(); root.activated(); } }
+    hit := TouchArea { enabled: root.enabled; clicked => { focus.focus(); root.activated(); } }
     forward-focus: focus;
     focus := FocusScope {
         enabled: root.enabled;
