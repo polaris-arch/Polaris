@@ -117,6 +117,15 @@ struct ReadStamp {
 }
 
 #[cfg(desktop)]
+impl ReadStamp {
+    fn can_reuse(self, next_read: Option<Instant>, now: Instant) -> bool {
+        // A stopped Core has no live census, exit IP or detection snapshot.
+        // A missing deadline still requests a retry after an invalidated read.
+        next_read.is_some_and(|next| !self.running || now < next)
+    }
+}
+
+#[cfg(desktop)]
 impl HomeDetailsView {
     /// The main window releases its Connections lease before entering Home,
     /// and refreshes Home with visible=false before entering Connections.
@@ -148,7 +157,7 @@ impl HomeDetailsView {
         };
         self.flow.refresh(ui, owner, stamp);
         let now = Instant::now();
-        if self.last_read == Some(stamp) && self.next_read.is_some_and(|next| now < next) {
+        if self.last_read == Some(stamp) && stamp.can_reuse(self.next_read, now) {
             return;
         }
         self.last_read = Some(stamp);
@@ -752,6 +761,28 @@ pub(super) fn detection_page(
 mod tests {
     use super::*;
     use slint::Model;
+
+    #[cfg(desktop)]
+    #[test]
+    fn idle_home_reuses_a_confirmed_read_but_retries_invalidations_and_live_data() {
+        let stopped = ReadStamp {
+            running: false,
+            settling: false,
+            generation: 1,
+            detection_epoch: 1,
+            privacy: Some(LogPrivacyStamp::new(0, false)),
+            language: Lang::EnUS,
+        };
+        let live = ReadStamp {
+            running: true,
+            ..stopped
+        };
+        let now = Instant::now();
+        assert!(stopped.can_reuse(Some(now), now));
+        assert!(!stopped.can_reuse(None, now));
+        assert!(live.can_reuse(Some(now + REFRESH_INTERVAL), now));
+        assert!(!live.can_reuse(Some(now), now));
+    }
 
     #[test]
     fn encrypted_dns_failure_has_a_localized_settings_action_in_every_language() {

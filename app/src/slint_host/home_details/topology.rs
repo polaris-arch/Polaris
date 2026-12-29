@@ -72,7 +72,7 @@ impl FlowView {
             .read
             .as_ref()
             .is_some_and(|last| last.stamp == stamp && last.input == input)
-            && self.next_read.is_some_and(|next| now < next)
+            && stamp.can_reuse(self.next_read, now)
         {
             return;
         }
