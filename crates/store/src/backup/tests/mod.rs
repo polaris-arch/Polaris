@@ -2086,11 +2086,16 @@ fn quic_dns_backup_preserves_resources_defaults_and_group_references() {
     }]);
     source["dnsDefaults"]["unmatchedAction"] = json!({"type":"group","groupId":"quic-group"});
     source["dnsRules"] = json!([{
-        "id":"quic-rule","type":"domain","values":["test.example"],"action":"direct",
+        "id":"quic-rule","type":"domain","values":["test.example"],
+        "action":"direct","enabled":true,
         "effects":{"dns":{"enabled":true,"action":{"type":"group","groupId":"quic-group"}}}
     }]);
     source["dnsRuleOrder"] = json!(["quic-rule"]);
     let canonical = crate::ConfigStore::canonicalize_for_save(&source).unwrap();
+    assert_eq!(
+        canonical["dnsRules"][0]["effects"]["dns"]["action"],
+        json!({"type":"group","groupId":"quic-group"})
+    );
     let mut loaded = canonical.clone();
     crate::migrate::migrate_all(&mut loaded);
     assert_eq!(loaded["dnsServers"], canonical["dnsServers"]);
@@ -2105,6 +2110,7 @@ fn quic_dns_backup_preserves_resources_defaults_and_group_references() {
         }
         if category == C::DnsRules {
             assert_eq!(restored["dnsRules"], canonical["dnsRules"]);
+            assert_eq!(restored["dnsRuleOrder"], canonical["dnsRuleOrder"]);
         }
     }
 }
