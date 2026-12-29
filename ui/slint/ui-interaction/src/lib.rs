@@ -5742,6 +5742,108 @@ mod checks {
     }
 
     #[test]
+    fn mobile_dns_notice_has_one_action_and_follows_the_current_home_status() {
+        let app = set_up(2, 390);
+        app.set_settings_enabled(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.25,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Home);
+        let flush = || i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let title = "Encrypted DNS lookup failed.";
+        let hint = "Choose another encrypted resolver in DNS settings and try again.";
+        let message = format!("{title} {hint}");
+        let action = "Open DNS settings";
+        let count = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_all()
+                .len()
+        };
+        let primary = HomeLaneView {
+            width: 370.0,
+            height: 490.0,
+            cards: [HomeCard::Current, HomeCard::TrafficChart].into(),
+            ..Default::default()
+        };
+        app.set_mobile_home_layout(HomeLayout {
+            ready: true,
+            lanes: [primary.clone()].into(),
+        });
+        app.set_home(HomeModel {
+            phase: 3,
+            ..Default::default()
+        });
+        flush();
+        assert_eq!(count(&message), 0);
+
+        let mut details = app.get_home_details();
+        details.doh_notice = HomeDohNotice {
+            title: title.into(),
+            hint: hint.into(),
+            action: action.into(),
+        };
+        app.set_home_details(details.clone());
+        flush();
+        assert_eq!(count(&message), 1);
+        assert!(labeled(&app, &message).size().height > 30.0);
+        assert!(labeled(&app, action).size().height >= 44.0);
+
+        app.window().set_size(PhysicalSize::new(780, 390));
+        app.set_mobile_home_layout(HomeLayout {
+            ready: true,
+            lanes: [
+                HomeLaneView {
+                    height: 370.0,
+                    ..primary
+                },
+                HomeLaneView {
+                    x: 390.0,
+                    width: 370.0,
+                    height: 370.0,
+                    cards: [HomeCard::UnlockDetection].into(),
+                    ..Default::default()
+                },
+            ]
+            .into(),
+        });
+        flush();
+        assert_eq!(count(&message), 1);
+        assert_eq!(count(action), 1);
+
+        let connected = app.get_home();
+        app.set_home(HomeModel {
+            waiting_for_network: true,
+            ..connected.clone()
+        });
+        flush();
+        assert_eq!(count(&message), 0);
+        for phase in [0, 1, 2] {
+            app.set_home(HomeModel {
+                phase,
+                ..connected.clone()
+            });
+            flush();
+            assert_eq!(count(&message), 0);
+        }
+        app.set_home(connected);
+        let mut recovered = details.clone();
+        recovered.doh_notice = HomeDohNotice::default();
+        app.set_home_details(recovered);
+        flush();
+        assert_eq!(count(&message), 0);
+
+        app.set_home_details(details);
+        flush();
+        labeled(&app, action).mock_single_click(PointerEventButton::Left);
+        assert_eq!(app.get_page(), ApplicationPage::Settings);
+        assert_eq!(app.get_selected_setting(), SettingsPane::Dns);
+        assert_eq!(count(&message), 0);
+    }
+
+    #[test]
     fn desktop_home_keeps_both_measurement_receipts_in_the_same_feedback() {
         let app = set_up(1, 1000);
         app.set_page(ApplicationPage::Home);
