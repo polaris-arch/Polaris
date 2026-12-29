@@ -1621,7 +1621,7 @@ mod tests {
         let east = pages.dns_servers.rows.row_data(1).unwrap();
         // A member that also acts as the fallback refers to the resolver only once.
         assert!(east.detail.contains("2 references"));
-        assert_eq!(east.tag, "DoH");
+        assert_eq!(east.tag, "DoH · H2");
         assert_eq!(pages.dns_servers.rows.row_data(0).unwrap().tag, "Hosts");
         assert!(east.detail.contains("dns.example.org:8443/resolve"));
         assert!(east.detail.contains("Node East"));

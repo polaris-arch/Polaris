@@ -3,6 +3,22 @@ use polaris_config_engine::user_config::dns_constants::DIRECT_SERVER_ID;
 use serde_json::json;
 
 #[test]
+fn bootstrap_tcp_notice_cannot_follow_a_hot_switch_to_quic() {
+    let make = |kind: &str, port: u16| {
+        serde_json::from_value::<polaris_config_engine::singbox::DnsConfig>(json!({
+            "servers":[{"tag":"dns-bootstrap","type":kind,"server":"192.0.2.1","server_port":port}]
+        }))
+        .unwrap()
+    };
+    let old = make("https", 443);
+    assert!(same_bootstrap(Some(&old), Some(&old)));
+    for changed in [make("https", 8443), make("h3", 443), make("quic", 853)] {
+        assert!(!same_bootstrap(Some(&old), Some(&changed)));
+    }
+    assert!(!same_bootstrap(Some(&old), None));
+}
+
+#[test]
 fn exit_ip_probe_requires_unique_manual_leaf_and_the_exact_core_receipt() {
     let mut snapshot = super::super::hot_switch::SwitchSnapshot::default();
     snapshot.id_to_tag.insert("p".into(), "leaf".into());

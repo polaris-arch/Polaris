@@ -1813,11 +1813,11 @@ impl ProxyRuntime {
             })
             .and_then(|server| {
                 use polaris_config_engine::user_config::DnsServerKind;
-                let port = match server.kind {
-                    DnsServerKind::Https => 443,
-                    DnsServerKind::Tls => 853,
-                    _ => return None,
-                };
+                // This preflight probes TCP only. H3 and DoQ use QUIC over UDP.
+                if !matches!(server.kind, DnsServerKind::Https | DnsServerKind::Tls) {
+                    return None;
+                }
+                let port = server.kind.default_port()?;
                 let endpoint = server.endpoint.as_ref()?;
                 let ip: std::net::IpAddr =
                     endpoint.host.trim().trim_matches(['[', ']']).parse().ok()?;

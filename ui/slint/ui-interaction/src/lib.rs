@@ -6699,14 +6699,14 @@ mod checks {
                     PageRow {
                         id: "built-in".into(),
                         title: "Built-in".into(),
-                        tag: "DoH".into(),
+                        tag: "DoH · H2".into(),
                         checked: true,
                         ..Default::default()
                     },
                     PageRow {
                         id: "custom".into(),
                         title: "Custom".into(),
-                        tag: "DoT".into(),
+                        tag: "DoQ".into(),
                         action: "Toggle".into(),
                         checked: true,
                         ..Default::default()
@@ -6716,7 +6716,7 @@ mod checks {
             },
             ..Default::default()
         });
-        for (title, tag) in [("Built-in", "DoH"), ("Custom", "DoT")] {
+        for (title, tag) in [("Built-in", "DoH · H2"), ("Custom", "DoQ")] {
             let label = labeled(&app, title);
             let protocol = labeled(&app, tag);
             assert!(

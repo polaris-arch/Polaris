@@ -166,16 +166,10 @@ fn bootstrap_value(view: &Value, lang: Lang) -> Option<String> {
     if !is_valid_bootstrap_dns_resource(&server) {
         return None;
     }
-    let scheme = match server.kind {
-        DnsServerKind::Local => {
-            return Some(words(lang, &["settings", "dns", "serverType_local"]).into())
-        }
-        DnsServerKind::Https => "https",
-        DnsServerKind::Tls => "tls",
-        DnsServerKind::Tcp => "tcp",
-        DnsServerKind::Udp => "udp",
-        DnsServerKind::Hosts => return None,
-    };
+    if server.kind == DnsServerKind::Local {
+        return Some(words(lang, &["settings", "dns", "serverType_local"]).into());
+    }
+    let scheme = server.kind.as_str();
     let endpoint = server.endpoint?;
     let host = endpoint.host.trim().trim_matches(['[', ']']);
     let host = if host.contains(':') {
@@ -186,7 +180,7 @@ fn bootstrap_value(view: &Value, lang: Lang) -> Option<String> {
     let port = endpoint
         .port
         .map_or_else(String::new, |port| format!(":{port}"));
-    let path = if server.kind == DnsServerKind::Https {
+    let path = if server.kind.is_doh() {
         endpoint.path.as_deref().unwrap_or("/dns-query")
     } else {
         ""

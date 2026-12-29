@@ -1455,19 +1455,21 @@ export component PageRows inherits Rectangle {
                                 flex-direction: root.rtl ? row-reverse : FlexboxLayoutDirection.row;
                                 flex-wrap: no-wrap;
                                 cross-axis-alignment: center;
+                                spacing: row.tag != "" ? 4px : 0px;
                                 Text {
                                     text: row.title;
                                     color: root.ink.fg;
                                     font-size: 14px * root.text-scale;
                                     font-weight: 650;
                                     horizontal-alignment: root.rtl ? right : left;
-                                    wrap: char-wrap;
+                                    wrap: row.tag != "" ? word-wrap : char-wrap;
                                     min-width: 0px;
                                     accessible-role: text;
                                     accessible-label: self.text;
                                 }
                                 if row.tag != "": RowPill {
                                     value: row.tag;
+                                    background: root.ink.flow-weak;
                                     ink: root.ink; text-scale: root.text-scale;
                                     accessible-role: text;
                                     accessible-label: row.tag;

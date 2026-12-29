@@ -309,6 +309,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn custom_quic_resolvers_keep_protocol_identity_and_use_the_encrypted_quota() {
+        let mut config = json!({"dnsConfig":{"nodeResolverPool":[]}});
+        let specs = [
+            "https://192.0.2.1/dns-query",
+            "h3://192.0.2.1/dns-query",
+            "quic://[2001:db8::1]",
+        ];
+        assert!(matches!(
+            change(&mut config, Field::NodeResolverAdd, "", &specs.join("\n")),
+            Ok(true)
+        ));
+        let ids: Vec<_> = inventory(&config)
+            .iter()
+            .map(|entry| entry_id(entry).unwrap().to_owned())
+            .collect();
+        assert_eq!(ids.len(), 3);
+        for id in &ids {
+            assert!(matches!(
+                change(&mut config, Field::NodeResolverPool, id, "true"),
+                Ok(true)
+            ));
+        }
+        assert_eq!(
+            encrypted_count(&enabled_pool(&config), inventory(&config)),
+            3
+        );
+        let before = config.clone();
+        assert!(change(
+            &mut config,
+            Field::NodeResolverEdit,
+            &ids[2],
+            "quic://resolver.example"
+        )
+        .is_err());
+        assert_eq!(config, before);
+    }
+
+    #[test]
     fn editing_an_upstream_never_merges_the_enabled_entry_into_a_duplicate() {
         let original = json!({"dnsConfig": {
             "nodeResolverCustom": [

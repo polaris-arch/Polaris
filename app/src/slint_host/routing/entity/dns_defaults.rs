@@ -88,7 +88,9 @@ pub(in crate::slint_host::routing) fn server_description(
 ) -> (&'static str, String) {
     let kind = text(&server["type"]);
     let tag = match kind {
-        "https" => "DoH",
+        "https" => "DoH · H2",
+        "h3" => "DoH · H3",
+        "quic" => "DoQ",
         "tls" => "DoT",
         _ => text(&locale_catalog(lang)["settings"]["dns"][format!("serverType_{kind}")]),
     };
@@ -112,7 +114,7 @@ fn endpoint_detail(server: &Value, exit: &str, lang: Lang) -> String {
     if let Some(port) = endpoint["port"].as_u64().filter(|port| *port != 0) {
         address.push_str(&format!(":{port}"));
     }
-    if kind == "https" {
+    if matches!(kind, "https" | "h3") {
         let path = text(&endpoint["path"])
             .split(['?', '#'])
             .next()
@@ -418,7 +420,9 @@ mod tests {
     #[test]
     fn dns_type_labels_keep_endpoint_details_separate_from_the_protocol() {
         for (kind, label) in [
-            ("https", "DoH"),
+            ("https", "DoH · H2"),
+            ("h3", "DoH · H3"),
+            ("quic", "DoQ"),
             ("tls", "DoT"),
             ("udp", "UDP"),
             ("tcp", "TCP"),
@@ -427,7 +431,10 @@ mod tests {
             let (tag, detail) = server_description(&Value::Null, &server, Lang::EnUS);
             assert_eq!(tag, label);
             assert!(detail.contains("resolver.example:1234"));
-            assert_eq!(detail.contains("/dns-query"), kind == "https");
+            assert_eq!(
+                detail.contains("/dns-query"),
+                matches!(kind, "https" | "h3")
+            );
         }
         for kind in ["local", "hosts"] {
             let (tag, detail) = server_description(&Value::Null, &json!({"type":kind}), Lang::ZhCN);

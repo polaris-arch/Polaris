@@ -1043,6 +1043,22 @@ pub(super) struct RuntimeConfigBaseline {
     pub(super) doh_blocked: bool,
 }
 
+// A TCP failure observed before startup only describes that bootstrap transport.
+fn same_bootstrap(
+    current: Option<&polaris_config_engine::singbox::DnsConfig>,
+    next: Option<&polaris_config_engine::singbox::DnsConfig>,
+) -> bool {
+    use polaris_config_engine::user_config::DNS_BOOTSTRAP_TAG;
+    let (Some(current), Some(next)) = (current, next) else {
+        return false;
+    };
+    current
+        .servers
+        .iter()
+        .find(|s| s.tag == DNS_BOOTSTRAP_TAG)
+        .is_some_and(|old| next.servers.contains(old))
+}
+
 fn rule_resource_paths(config: &UserConfig, deps: &GenerateConfigDeps) -> Arc<BTreeSet<PathBuf>> {
     let legacy_resolution = config.config_schema_version.unwrap_or(0) < 4;
     let traffic = config.effective_traffic_rules().iter().filter(|rule| {
@@ -7705,7 +7721,11 @@ impl ProxyRuntime {
                 diagnostic_secret_keys: RuntimeConfigBaseline::diagnostic_keys(&pending.typed),
                 generated: pending.generated.clone(),
                 android_mesh_id: previous.android_mesh_id.clone(),
-                doh_blocked: previous.doh_blocked,
+                doh_blocked: previous.doh_blocked
+                    && same_bootstrap(
+                        previous.generated.dns.as_ref(),
+                        pending.generated.dns.as_ref(),
+                    ),
             });
             // Android tailnet activation reads the accepted baseline's rule paths.
             // Keep the generation publication fence, but release its baseline writer.

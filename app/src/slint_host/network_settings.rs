@@ -3437,6 +3437,23 @@ mod tests {
             ),
             Ok(true)
         ));
+        for (kind, expected) in [
+            ("h3", "h3://[2001:db8::5]:8443/resolve"),
+            ("quic", "quic://[2001:db8::5]:8443"),
+        ] {
+            let mut endpoint = json!({"host":"2001:db8::5","port":8443});
+            if kind == "h3" {
+                endpoint["path"] = "/resolve".into();
+            }
+            saved["dnsServers"] = json!([{"id":"builtin-bootstrap","type":kind,
+                "enabled":true,"endpoint":endpoint,"outbound":{"type":"direct"}}]);
+            assert_eq!(
+                row(&project_dns(&saved), Field::DnsBootstrap)
+                    .unwrap()
+                    .value,
+                expected
+            );
+        }
         saved["dnsServers"] = json!([{"id": "builtin-bootstrap", "type": "local"}]);
         let model = project_dns(&saved);
         assert_eq!(
