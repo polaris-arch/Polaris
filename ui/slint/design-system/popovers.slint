@@ -68,11 +68,9 @@ export component ActionToast inherits Rectangle {
     in property <Palette> ink;
     in property <bool> rtl;
     property <length> gap: SharedDesign.sp-3;
-    property <length> toast-bottom: self.pane.y + self.pane.h - self.gap -
-        (Popovers.mobile ? 0px : SharedDesign.desktop-status-height + SharedDesign.sp-2);
     x: self.pane.x + (Popovers.mobile ? (self.pane.w - self.width) / 2 :
         root.rtl ? self.gap : self.pane.w - self.width - self.gap);
-    y: max(self.pane.y, self.toast-bottom - self.height);
+    y: max(self.pane.y, self.pane.y + self.pane.h - self.gap - self.height);
     width: min(max(0px, self.pane.w - 2 * self.gap),
         Popovers.mobile ? 640px : min(320px, toast-text.preferred-width + 2 * self.gap));
     height: toast-text.preferred-height + 2 * SharedDesign.sp-2;

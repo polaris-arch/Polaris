@@ -5963,7 +5963,20 @@ export component Dashboard inherits Window {
     }
     if Popovers.toast-message != "" && !Popovers.toast-in-menu && !root.privacy-covered: ActionToast {
         ink: root.ink;
-        pane: root.node-panel-pane;
+        pane: {
+            if !root.viewport.mobile {
+                let fab = root.page == ApplicationPage.nodes || routing-launcher.visible;
+                return { x: page-focus.absolute-position.x - root.absolute-position.x,
+                    y: page-focus.absolute-position.y - root.absolute-position.y,
+                    w: page-focus.width, h: max(0px, page-focus.height - (fab ? root.routing-add-diameter : 0px)) };
+            }
+            let area = root.node-panel-pane;
+            let dock = root.mobile-navigation.normal.dock;
+            if root.mobile-navigation.mounted && dock.w > dock.h && dock.y > area.y {
+                return { x: area.x, y: area.y, w: area.w, h: min(area.h, dock.y - area.y) };
+            }
+            return area;
+        }
         rtl: root.rtl;
     }
     if root.privacy-covered: PrivacyCurtain {

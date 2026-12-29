@@ -462,6 +462,8 @@ mod checks {
         app.set_page(ApplicationPage::Nodes);
         app.set_node_status(PageStatus::Ready);
         app.set_node_empty("Empty list".into());
+        app.set_subscription_editor_available(true);
+        app.set_subscription_label("Subscriptions".into());
         let message = "Built-in resources reset";
         let visible = || {
             ElementQuery::from_root(&app)
@@ -485,6 +487,12 @@ mod checks {
             let toast = labeled(&app, message);
             assert!(toast.absolute_position().x >= 0.);
             assert!(toast.absolute_position().x + toast.size().width <= width as f32);
+            if !mobile {
+                assert!(
+                    toast.absolute_position().y + toast.size().height
+                        < node_tools(&app).absolute_position().y
+                );
+            }
             assert_eq!((item.absolute_position(), item.size()), before);
             app.invoke_show_toast(message.into());
             mock_elapsed_time(1600);
