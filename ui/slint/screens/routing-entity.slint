@@ -1389,7 +1389,8 @@ export component RoutingEntityEditor inherits SurfaceCard {
             field.id == root.draft.fields[root.draft.application-condition-fields[root.active-application-condition]].id);
     }
     pure function dns-port(kind: string) -> string {
-        return kind == "https" ? "443" : kind == "tls" ? "853" : (kind == "udp" || kind == "tcp") ? "53" : "";
+        return (kind == "https" || kind == "h3") ? "443" :
+            (kind == "tls" || kind == "quic") ? "853" : (kind == "udp" || kind == "tcp") ? "53" : "";
     }
     pure function choice-id(field: RoutingEntityField) -> string {
         return field.selected >= 0 && field.selected < field.choices.ids.length ? field.choices.ids[field.selected] : "";
@@ -2147,12 +2148,6 @@ export component RoutingEntityEditor inherits SurfaceCard {
                         accessible-label: field.label;
                         selected(value) => {
                             if self.current-index != field.selected { root.mark-dirty(); }
-                            if root.draft.kind == RoutingEntityKind.dns-server && field.id == "type" &&
-                                self.current-index != field.selected && index + 2 < root.draft.fields.length &&
-                                root.draft.fields[index + 2].id == "port" &&
-                                root.draft.fields[index + 2].text == root.dns-port(root.choice-id(field)) {
-                                root.draft.fields[index + 2].text = "";
-                            }
                             root.draft.fields[index].selected = self.current-index;
                         }
                     }

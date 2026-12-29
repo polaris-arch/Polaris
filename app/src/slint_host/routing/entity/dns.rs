@@ -16,7 +16,8 @@ use crate::{
     commands::config::discard_runtime_staged_settings, runtime::config::StagedSettingsDiscard,
 };
 
-const KINDS: [&str; 6] = ["https", "tls", "udp", "tcp", "local", "hosts"];
+// Keep DoH variants together, followed by the other endpoint-based types.
+const KINDS: [&str; 8] = ["https", "h3", "tls", "quic", "udp", "tcp", "local", "hosts"];
 
 pub(super) async fn toggle_row(
     owner: &AppRuntime,
@@ -165,6 +166,10 @@ fn server_fields(
     }
     let kind = before["type"].as_str().unwrap_or("https");
     let selected = kinds.position(kind).unwrap_or_default();
+    let https = kinds.position("https").expect("HTTPS is a DNS server type");
+    let h3 = kinds.position("h3").expect("H3 is a DNS server type");
+    let tcp = kinds.position("tcp").expect("TCP is a DNS server type");
+    let hosts = kinds.position("hosts");
     let mut outbound = Choices::default();
     outbound.push("direct", text(&labels["outboundDirect"]));
     if id != BUILTIN_BOOTSTRAP_DNS_ID {
@@ -221,8 +226,8 @@ fn server_fields(
                     .as_str()
                     .unwrap_or(if id.is_empty() { "1.1.1.1" } else { "" }),
             ),
-            0,
-            3,
+            https,
+            tcp,
         ),
         when(
             field(
@@ -233,8 +238,8 @@ fn server_fields(
                     .map(|port| port.to_string())
                     .unwrap_or_default(),
             ),
-            0,
-            3,
+            https,
+            tcp,
         ),
         when(
             field(
@@ -242,8 +247,8 @@ fn server_fields(
                 text(&labels["serverPath"]),
                 text(&before["endpoint"]["path"]),
             ),
-            0,
-            0,
+            https,
+            h3,
         ),
         when(
             choice(
@@ -252,24 +257,26 @@ fn server_fields(
                 outbound,
                 outbound_index,
             ),
-            0,
-            3,
+            https,
+            tcp,
         ),
-        when(
+    ];
+    if let Some(hosts) = hosts {
+        fields.push(when(
             field(
                 "paths",
                 text(&labels["hostsPaths"]),
                 list_text(&before["paths"]).replace('\n', ", "),
             ),
-            5,
-            5,
-        ),
-        when(
+            hosts,
+            hosts,
+        ));
+        fields.push(when(
             lines("records", text(&labels["hostsInline"]), records),
-            5,
-            5,
-        ),
-    ];
+            hosts,
+            hosts,
+        ));
+    }
     if id != BUILTIN_BOOTSTRAP_DNS_ID {
         fields.push(when(
             choice(
@@ -278,8 +285,8 @@ fn server_fields(
                 bootstrap,
                 bootstrap_index,
             ),
-            0,
-            3,
+            https,
+            tcp,
         ));
     }
     fields
@@ -461,7 +468,7 @@ fn apply_server(
         if let Some(port) = port {
             server["endpoint"]["port"] = port.into();
         }
-        if kind == "https" && !fields.get("path").trim().is_empty() {
+        if matches!(kind, "https" | "h3") && !fields.get("path").trim().is_empty() {
             server["endpoint"]["path"] = fields.get("path").trim().into();
         }
         server["outbound"] = match fields.get("outbound") {
@@ -815,7 +822,10 @@ mod tests {
         .unwrap()
         .fields;
         assert!(controls[0].read_only);
-        assert!(controls[1].choices.ids.iter().all(|id| id != "hosts"));
+        let types: Vec<_> = controls[1].choices.ids.iter().collect();
+        assert!(types.iter().all(|id| id.as_str() != "hosts"));
+        assert!(types.iter().any(|id| id.as_str() == "h3"));
+        assert!(types.iter().any(|id| id.as_str() == "quic"));
 
         let mut fields = [
             ("name", "A name from the editor"),
@@ -850,5 +860,78 @@ mod tests {
         assert_eq!(config["dnsServers"][0]["type"], "tls");
         assert_eq!(config["dnsServers"][0]["endpoint"]["host"], "192.0.2.20");
         assert!(config["dnsServers"][0]["endpoint"].get("port").is_none());
+    }
+
+    #[test]
+    fn dns_protocols_keep_only_their_applicable_fields() {
+        let mut config = json!({
+            "dnsServers": [
+                {
+                    "id": "resolver", "name": "Resolver", "type": "https", "enabled": false,
+                    "endpoint": {"host": "resolver.example", "port": 443, "path": "/custom-dns"},
+                    "outbound": {"type": "direct"}, "bootstrapServerId": "seed"
+                },
+                {
+                    "id": "seed", "name": "Seed", "type": "https",
+                    "endpoint": {"host": "192.0.2.1"}, "outbound": {"type": "direct"}
+                }
+            ]
+        });
+        let kind = RoutingEntityKind::DnsServer;
+        let controls = draft(&config, kind, "resolver", Lang::EnUS).unwrap().fields;
+        let type_field = &controls[1];
+        let ids: Vec<_> = type_field.choices.ids.iter().collect();
+        let visible = |kind: &str, id: &str| {
+            let selected = ids.iter().position(|item| item.as_str() == kind).unwrap() as i32;
+            let field = controls.iter().find(|field| field.id == id).unwrap();
+            (field.visibility_choice..=field.visibility_last_choice).contains(&selected)
+        };
+        for transport in ["https", "h3", "tls", "quic", "udp", "tcp"] {
+            for field in ["host", "port", "outbound", "bootstrap"] {
+                assert!(visible(transport, field), "{transport}: {field}");
+            }
+            assert_eq!(
+                visible(transport, "path"),
+                matches!(transport, "https" | "h3")
+            );
+            assert!(!visible(transport, "records"));
+        }
+        assert!(visible("hosts", "records"));
+        assert!(!visible("hosts", "host"));
+        assert!(!visible("local", "port"));
+
+        let apply_protocol = |config: &mut Value, transport: &str, port: &str| {
+            let values = [
+                ("name", "Resolver"),
+                ("type", transport),
+                ("host", "resolver.example"),
+                ("port", port),
+                ("path", "/custom-dns"),
+                ("outbound", "currentExit"),
+                ("bootstrap", "seed"),
+            ]
+            .map(|(key, value)| (key.to_owned(), value.to_owned()));
+            apply(config, kind, "resolver", Some(FieldValues(&values)))
+        };
+        assert_eq!(apply_protocol(&mut config, "h3", "443"), Ok(true));
+        let row = &config["dnsServers"][0];
+        assert_eq!(row["type"], "h3");
+        assert_eq!(row["endpoint"]["port"], 443);
+        assert_eq!(row["endpoint"]["path"], "/custom-dns");
+        assert_eq!(row["bootstrapServerId"], "seed");
+        assert_eq!(row["enabled"], false);
+
+        assert_eq!(apply_protocol(&mut config, "quic", ""), Ok(true));
+        let row = &config["dnsServers"][0];
+        assert_eq!(row["type"], "quic");
+        assert_eq!(row["endpoint"], json!({"host": "resolver.example"}));
+        assert_eq!(row["outbound"]["type"], "currentExit");
+        assert_eq!(row["bootstrapServerId"], "seed");
+
+        assert_eq!(apply_protocol(&mut config, "local", ""), Ok(true));
+        let row = &config["dnsServers"][0];
+        assert!(row.get("endpoint").is_none());
+        assert!(row.get("bootstrapServerId").is_none());
+        assert_eq!(row["outbound"], json!({"type": "direct"}));
     }
 }
