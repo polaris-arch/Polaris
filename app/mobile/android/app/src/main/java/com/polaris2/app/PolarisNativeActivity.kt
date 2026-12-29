@@ -262,14 +262,18 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
     }
 
     override fun surfaceRedrawNeededAsync(holder: SurfaceHolder, drawingFinished: Runnable) {
-        // NativeActivity queues the redraw on the Slint thread. Its return does not
-        // mean that the new surface has a buffer for WindowManager to show.
+        // NativeActivity queues the redraw on the Slint thread. A receipt for
+        // the previous viewport cannot finish this surface's resize.
+        viewport?.refresh()
+        val frame = holder.surfaceFrame
+        val revision = viewport?.surfaceRevision(frame.width(), frame.height())
         super.surfaceRedrawNeeded(holder)
-        privacyResume.finishAfterFrame(renderedPrivacyLock != null, drawingFinished)
+        privacyResume.finishAfterFrame(revision, drawingFinished)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         renderedPrivacyLock = null
+        viewport?.invalidateGeometry()
         privacyResume.finishPendingDraws()
         super.surfaceDestroyed(holder)
     }
@@ -309,7 +313,6 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
-        viewport?.invalidateGeometry()
         super.onConfigurationChanged(newConfig)
         orientation.applyConfiguration(newConfig)
         applyBarAppearance()
@@ -656,9 +659,16 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
 
     fun privacyTicket(): Long = currentPrivacyTicket
 
-    fun onRenderedFrame(ticket: Long, secured: Boolean, dark: Boolean, locked: Boolean) {
+    fun onRenderedFrame(
+        ticket: Long,
+        viewportRevision: Int,
+        secured: Boolean,
+        dark: Boolean,
+        locked: Boolean,
+    ) {
         runOnUiThread {
             if (!isCurrentAndResumed() || ticket != currentPrivacyTicket) return@runOnUiThread
+            if (!privacyResume.acceptFrame(viewportRevision, viewport?.revision())) return@runOnUiThread
             if (renderedPrivacyLock != locked) accessibility?.clear()
             renderedPrivacyLock = locked
             privacySecured = secured

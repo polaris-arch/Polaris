@@ -237,9 +237,10 @@ impl Host {
             env.call_method(
                 &*self.activity,
                 jni_str!("onRenderedFrame"),
-                jni_sig!("(JZZZ)V"),
+                jni_sig!("(JIZZZ)V"),
                 &[
                     frame.ticket.into(),
+                    frame.viewport_revision.into(),
                     frame.secured.into(),
                     frame.dark.into(),
                     frame.locked.into(),
@@ -878,6 +879,8 @@ fn runtime(host: &Host) -> Result<(&'static Product, &'static Handle), String> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct PreparedFrame {
     ticket: i64,
+    viewport_revision: i32,
+    surface: (u32, u32),
     secured: bool,
     locked: bool,
     dark: bool,
@@ -1000,22 +1003,25 @@ fn place_navigation(
     let tabletop_dock = surface.tabletop_navigation_pane(reading, scale);
     let rail = surface.side_navigation_pane(scale);
     let navigation_pane = rail
-        .map(|(pane, _, _)| pane)
+        .map(|(pane, ..)| pane)
         .or(tabletop_dock)
         .unwrap_or(reading);
     let mut bounds = physical_to_logical(navigation_pane, scale);
     let mut pane = bounds;
     let (edge, dock) = match rail {
-        Some((_, offset, height)) => {
-            let width = 64.0_f32.min(pane.width / 3.0);
+        Some((_, width, offset, height)) => {
+            // Keep the page's safe gutter while drawing the compact capsule inside it.
+            let rail_width = 64.0_f32.min(pane.width / 3.0);
+            let width = width.min(rail_width);
+            let inset = (rail_width - width) / 2.0;
             let (edge, x) = if surface.portrait_side == -1 {
-                let x = pane.x;
-                pane.x += width;
+                let x = pane.x + inset;
+                pane.x += rail_width;
                 (DockEdge::Left, x)
             } else {
-                (DockEdge::Right, pane.x + pane.width - width)
+                (DockEdge::Right, pane.x + pane.width - rail_width + inset)
             };
-            pane.width -= width;
+            pane.width -= rail_width;
             (
                 edge,
                 Rect {
@@ -1217,6 +1223,8 @@ fn apply_window(
     ui.set_dark(viewport.dark);
     receipts.prepared.set(Some(PreparedFrame {
         ticket,
+        viewport_revision: viewport.revision,
+        surface: viewport.surface,
         secured: secured || locked,
         locked,
         dark: ui.get_effective_dark(),
@@ -1670,17 +1678,19 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
             if !matches!(state, RenderingState::AfterRendering) {
                 return;
             }
-            if let Some(frame) = receipts.prepared.get() {
+            if let (Some(frame), Some(ui)) = (receipts.prepared.get(), render_window.upgrade()) {
+                let size = ui.window().size();
+                if frame.surface != (size.width, size.height) {
+                    return;
+                }
                 if receipts.delivered.get() != Some(frame) {
                     // The Android backend finishes rendering before its next poll
                     // callback, where the Activity receives this frame's receipt.
                     receipts.rendered.set(Some(frame));
                     (render_host.wake)();
                 }
-                if let Some(ui) = render_window.upgrade() {
-                    if receipts.accessibility.capture(&render_host, &ui, frame) {
-                        (render_host.wake)();
-                    }
+                if receipts.accessibility.capture(&render_host, &ui, frame) {
+                    (render_host.wake)();
                 }
             }
         })
