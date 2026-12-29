@@ -2237,6 +2237,12 @@ export component Dashboard inherits Window {
     private property <length> page-width: max(0px, root.page-right - root.page-left);
     private property <bool> android-flat-landscape: root.android-landscape-window &&
         !root.viewport.force-single-column && !root.viewport.tabletop && !root.android-portrait-split;
+    // Beside a side rail the system gesture inset already separates the last card from the edge.
+    private property <length> mobile-end-gap: root.pending-height == 0px &&
+        !root.viewport.force-single-column && !root.viewport.tabletop &&
+        (root.native-rail-side != 0 || (root.mobile-navigation.mounted &&
+            root.mobile-navigation.normal.dock.h > root.mobile-navigation.normal.dock.w)) ?
+        max(0px, SharedDesign.sp-3 - root.viewport.inset-bottom) : SharedDesign.sp-3;
     private property <length> mobile-page-top-spacing: root.android-flat-landscape ?
         SharedDesign.sp-2 : SharedDesign.sp-3;
     // A continuous expanded page shares its outer gutter with the top edge.
@@ -2471,7 +2477,7 @@ export component Dashboard inherits Window {
         padding-right: root.width - root.page-right + root.right-gutter + (root.rail-on-right ? root.rail-space : 0px);
         padding-top: (root.viewport.mobile ? root.mobile-page-top-spacing : root.mac-sidebar ? 32px :
             root.desktop-window-frame-enabled ? SharedDesign.desktop-frame-height : SharedDesign.sp-4) + root.viewport.inset-top;
-        padding-bottom: (root.viewport.mobile ? SharedDesign.sp-3 : root.rail-margin) + (root.pending-height > 0px ?
+        padding-bottom: (root.viewport.mobile ? root.mobile-end-gap : root.rail-margin) + (root.pending-height > 0px ?
             root.height - root.pending-top : root.viewport.inset-bottom);
         spacing: SharedDesign.sp-3;
         // A layout child, below the frame and outside the page scroller.
@@ -2640,6 +2646,9 @@ export component Dashboard inherits Window {
                         (root.legacy-log-open ? root.legacy-log-notice-height + SharedDesign.sp-3 : 0px) +
                         136px * max(1, root.viewport.text-scale) + root.log-gap :
                     root.legacy-log-open ? 630px * max(1, root.viewport.text-scale) :
+                    // The measured General stack includes its own inter-card spacing.
+                    root.mobile-general-groups ? root.mobile-system-settings-height +
+                        (root.settings-header ? root.settings-heading-height + SharedDesign.sp-3 : 0px) :
                     root.backup-settings-open ? root.backup-height +
                         (root.settings-header ? root.settings-heading-height + SharedDesign.sp-3 : 0px) : root.settings-open
                     ? (!root.settings-header ? 0px : root.viewport.mobile && root.page != ApplicationPage.update ?
@@ -2655,7 +2664,7 @@ export component Dashboard inherits Window {
                               root.desktop-update-height : 0px)
                           + (root.mobile-update-visible ? root.mobile-update-height : 0px)
                           + (root.desktop-privacy-settings ? root.mobile-system-settings-height + SharedDesign.sp-4 :
-                              root.mobile-general-groups || root.mobile-display-rows ||
+                              root.mobile-display-rows ||
                                   (root.mobile-system-settings-enabled && root.mobile-system-settings-rows.length > 0 &&
                                       (root.show-network-settings || (!root.mobile-settings &&
                                           (root.show-general-settings || root.show-display-settings))))
@@ -4900,6 +4909,7 @@ export component Dashboard inherits Window {
             top-edge: root.home-scroll-edge(lane, true);
             bottom-edge: root.home-scroll-edge(lane, false);
             top-spacing: root.mobile-page-top-spacing;
+            end-gap: root.mobile-end-gap;
             top-underlay: lane.y - self.frame.y;
             dock-underlay: self.bottom-edge.h > 0px ? self.bottom-edge.y + self.bottom-edge.h - lane.y - lane.height : 0px;
             blur-edges: root.mobile-navigation.backdrop;

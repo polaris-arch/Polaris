@@ -289,12 +289,16 @@ impl Viewport {
             1 => Some(DockEdge::Right),
             _ => None,
         };
-        let [pane] = self.panes.as_slice() else {
-            return physical_edge;
-        };
-        if self.book_tracks {
-            return physical_edge;
+        // A separating hinge may leave two or three usable panes when unfolded.
+        // Portrait has no rotation-derived side, so use the outer trailing edge.
+        if self.panes.len() != 1 || self.book_tracks {
+            return physical_edge.or(self.prefers_side_navigation.then_some(if rtl {
+                DockEdge::Left
+            } else {
+                DockEdge::Right
+            }));
         }
+        let pane = self.panes[0];
 
         let available = (pane.right - pane.left) as f32 / scale - SIDE_RAIL_STRIP;
         if !self.prefers_side_navigation {
@@ -594,9 +598,14 @@ mod tests {
 
     #[test]
     fn two_hinges_preserve_three_panes_and_full_occlusion_can_remove_them() {
-        let values = wire(570, &[[7, 240, 0, 248, 600], [7, 552, 0, 560, 600]]);
+        let mut values = wire(570, &[[7, 240, 0, 248, 600], [7, 552, 0, 560, 600]]);
+        values[9] = 64;
         let projected = Viewport::read(&values, (800, 600)).unwrap();
         assert_eq!(projected.panes.len(), 3);
+        for (rtl, left, expected) in [(false, 560, DockEdge::Right), (true, 0, DockEdge::Left)] {
+            let (pane, edge, ..) = projected.side_navigation_pane(1., rtl).unwrap();
+            assert_eq!((pane.left, edge), (left, expected));
+        }
         assert!(
             Viewport::read(&wire(570, &[[4, 0, 0, 800, 600]]), (800, 600))
                 .unwrap()

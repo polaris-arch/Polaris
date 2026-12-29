@@ -4950,6 +4950,90 @@ mod checks {
     }
 
     #[test]
+    fn mobile_settings_catalogue_keeps_the_rail_gutter_and_clears_the_gesture_area() {
+        let app = set_up(1, 883);
+        app.window().set_size(PhysicalSize::new(883, 852));
+        app.set_external_navigation(true);
+        app.set_settings_enabled(true);
+        app.set_android_landscape_window(true);
+        let mut nav = mobile_bottom_navigation(0.);
+        nav.normal.dock = ui_box(824., 536., 54., 264.);
+        nav.compact = nav.normal.clone();
+        app.set_mobile_navigation(nav.clone());
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            inset_start: 52.,
+            inset_end: 64.,
+            inset_bottom: 32.,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Settings);
+        let category = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+                .match_accessible_label("Appearance")
+                .find_first()
+                .unwrap()
+        };
+        let left = category().absolute_position().x;
+        assert!(
+            (left - 64.).abs() <= 2.,
+            "expanded rail catalogue starts at {left}"
+        );
+        app.set_mobile_navigation(MobileNavigation::default());
+        app.window().set_size(PhysicalSize::new(883, 410));
+        assert_eq!(category().absolute_position().x, left);
+        assert!(app.get_show_general_settings());
+
+        app.window().set_size(PhysicalSize::new(923, 260));
+        nav.normal.dock = ui_box(867., 0., 48., 236.);
+        nav.compact = nav.normal.clone();
+        app.set_mobile_navigation(nav);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            inset_start: 55.,
+            inset_end: 64.,
+            inset_top: 52.,
+            inset_bottom: 24.,
+            ..Default::default()
+        });
+        app.set_mobile_system_settings_enabled(true);
+        let rows = [
+            (MobileSettingAction::AutoConnect, "Auto connect"),
+            (MobileSettingAction::PrivacyToggle, "Lock"),
+            (MobileSettingAction::DisableLogFile, "Disable file logs"),
+        ]
+        .map(|(action, title)| MobileSettingRow {
+            action,
+            title: title.into(),
+            switch: true,
+            enabled: true,
+            ..Default::default()
+        });
+        app.set_mobile_system_settings_rows(slint::ModelRc::new(slint::VecModel::from(Vec::from(
+            rows,
+        ))));
+        let left = category().absolute_position().x;
+        assert!((left - 67.).abs() <= 2., "rail catalogue starts at {left}");
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(460., 110.),
+            delta_x: 0.,
+            delta_y: -1000.,
+        });
+        // Measure the card, not the glyph or the switch inset inside the row.
+        let last = ElementQuery::from_root(&app)
+            .match_type_name("MobileSettingsPane")
+            .find_all()
+            .into_iter()
+            .max_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y))
+            .unwrap();
+        let gap = 260. - last.absolute_position().y - last.size().height;
+        assert_eq!(gap, 24., "last card should end at the system gesture inset");
+    }
+
+    #[test]
     fn mobile_settings_catalogue_follows_safe_width_without_remounting_the_selection() {
         let app = set_up(1, 923);
         app.set_external_navigation(true);
