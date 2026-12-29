@@ -4,7 +4,7 @@
 //! - 内置上游单一真值（`ali` / `dnspod` / `system`），IP 取自 [`DOH_ALIDNS_IP`] / [`DOH_DNSPOD_IP`]，
 //!   单测同时保留独立引导 DNS 的内置地址一致性护栏。
 //! - 自定义上游**强制纯 IP**（`parse_dns_server_spec().is_domain` 拒绝）：零 bootstrap + 直连放行确定。
-//! - Tier1（加密 DoH / DoT）抢跑、上限 3；Tier2（明文 UDP / system）兜底，不占额度、不与 Tier1 抢跑。
+//! - Tier1（加密 DoH / DoT / DoQ）抢跑、上限 3；Tier2（明文 UDP / system）兜底，不占额度、不与 Tier1 抢跑。
 //! - canonical 去重：内置与等价自定义合并（**先去重再数上限**，否则重复项会挤掉真上游）。
 
 #![forbid(unsafe_code)]
@@ -31,8 +31,12 @@ pub const DEFAULT_SINGLE_ID: &str = "ali";
 pub enum UpstreamKind {
     /// DoH（https，POST application/dns-message）。
     Doh,
+    /// DoH over HTTP/3.
+    H3,
     /// 原生 DoT（TLS，IP 身份验证）。
     Dot,
+    /// DNS over QUIC.
+    Quic,
     /// 明文 UDP:53。
     Udp,
     /// 系统解析器（无 IP，走 OS resolver）。
@@ -45,10 +49,10 @@ pub struct ResolveUpstream {
     /// `ali` / `dnspod` / `system` 或自定义 id。
     pub id: String,
     pub kind: UpstreamKind,
-    /// 纯 IP（doh/dot/udp 有；system 无）。
+    /// 纯 IP，系统解析器无此字段。
     pub ip: Option<String>,
     pub port: Option<u16>,
-    /// 仅 DoH(https) 有。
+    /// 仅 DoH（HTTPS 或 HTTP/3）有。
     pub path: Option<String>,
     /// 1 = 抢跑（加密）；2 = 兜底（明文 UDP / system）。
     pub tier: u8,
@@ -97,7 +101,7 @@ pub fn trim_custom_upstream_spec(spec: &str) -> &str {
     spec.trim_matches(node_spec_whitespace)
 }
 
-/// 自定义上游必须是纯 IP；HTTPS / TLS 为 Tier1，UDP 为 Tier2。
+/// 自定义上游必须是纯 IP；加密传输为 Tier1，UDP 为 Tier2。
 /// 不接受凭据、SNI、CA、TLS 路径或 authority 尾串。通用 DNS 地址模型保持不变。
 #[must_use]
 pub fn parse_custom_upstream(c: &CustomDnsUpstream) -> Option<ResolveUpstream> {
@@ -141,35 +145,24 @@ pub fn parse_custom_upstream(c: &CustomDnsUpstream) -> Option<ResolveUpstream> {
         }
     }
     let ip = ip.to_string();
-    match p.server_type {
-        DnsServerType::Udp => Some(ResolveUpstream {
-            id: c.id.clone(),
-            kind: UpstreamKind::Udp,
-            ip: Some(ip),
-            port: Some(p.port),
-            path: None,
-            tier: 2,
-        }),
-        DnsServerType::Tls => Some(ResolveUpstream {
-            id: c.id.clone(),
-            kind: UpstreamKind::Dot,
-            ip: Some(ip),
-            port: Some(p.port),
-            path: None,
-            tier: 1,
-        }),
-        DnsServerType::Https => Some(ResolveUpstream {
-            id: c.id.clone(),
-            kind: UpstreamKind::Doh,
-            ip: Some(ip),
-            port: Some(p.port),
-            path: Some(p.path.unwrap_or_else(|| "/dns-query".into())),
-            tier: 1,
-        }),
-    }
+    let (kind, tier) = match p.server_type {
+        DnsServerType::Udp => (UpstreamKind::Udp, 2),
+        DnsServerType::Tls => (UpstreamKind::Dot, 1),
+        DnsServerType::Https => (UpstreamKind::Doh, 1),
+        DnsServerType::H3 => (UpstreamKind::H3, 1),
+        DnsServerType::Quic => (UpstreamKind::Quic, 1),
+    };
+    Some(ResolveUpstream {
+        id: c.id.clone(),
+        kind,
+        ip: Some(ip),
+        port: Some(p.port),
+        path: p.path,
+        tier,
+    })
 }
 
-/// UI 校验：自定义 spec 是否合法（纯 IP DoH / DoT / UDP）。上游 `isValidCustomUpstreamSpec`。
+/// UI 校验：自定义 spec 是否合法（纯 IP DoH / DoT / DoQ / UDP）。上游 `isValidCustomUpstreamSpec`。
 #[must_use]
 pub fn is_valid_custom_upstream_spec(spec: &str) -> bool {
     parse_custom_upstream(&CustomDnsUpstream {
@@ -188,7 +181,9 @@ pub fn upstream_canonical_key(u: &ResolveUpstream) -> String {
     }
     let kind = match u.kind {
         UpstreamKind::Doh => "doh",
+        UpstreamKind::H3 => "h3",
         UpstreamKind::Dot => "dot",
+        UpstreamKind::Quic => "quic",
         UpstreamKind::Udp => "udp",
         UpstreamKind::System => "system",
     };
@@ -282,7 +277,7 @@ pub fn validate_selected_upstreams(dns: Option<&DnsConfig>) -> Result<(), String
     for id in dns.node_resolver_pool.as_deref().unwrap_or(&[]) {
         if lookup_upstream(id, custom).is_none() {
             // No user-controlled resolver ID or URL in the error.
-            return Err("NODE_RESOLVER_UNSUPPORTED: Select an IP-based HTTPS, TLS or UDP node resolver in DNS settings".into());
+            return Err("NODE_RESOLVER_UNSUPPORTED: Select an IP-based HTTPS, H3, TLS, QUIC or UDP node resolver in DNS settings".into());
         }
     }
     Ok(())

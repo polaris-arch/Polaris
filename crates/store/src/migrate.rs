@@ -283,7 +283,7 @@ fn with_bootstrap(mut resource: Value) -> Value {
     if resource
         .get("type")
         .and_then(Value::as_str)
-        .is_some_and(|kind| matches!(kind, "https" | "tls"))
+        .is_some_and(|kind| matches!(kind, "https" | "h3" | "tls" | "quic"))
     {
         if let Some(map) = resource.as_object_mut() {
             map.insert(
@@ -649,7 +649,12 @@ pub fn migrate_builtin_dns_resources(value: &mut Value) -> bool {
             .iter_mut()
             .find(|server| server.get("id").and_then(Value::as_str) == Some(id))
         {
+            let explicit_quic = matches!(
+                existing.get("type").and_then(Value::as_str),
+                Some("h3" | "quic")
+            );
             if id == "builtin-bootstrap"
+                && !explicit_quic
                 && serde_json::from_value::<DnsServerResource>(existing.clone())
                     .ok()
                     .is_none_or(|resource| !is_valid_bootstrap_dns_resource(&resource))
@@ -688,32 +693,30 @@ pub fn migrate_builtin_dns_resources(value: &mut Value) -> bool {
 }
 
 fn dns_resource_from_spec(id: &str, name: &str, spec: &str, outbound: &str) -> Value {
-    use polaris_config_engine::user_config::dns_spec::{parse_dns_server_spec, DnsServerType};
+    use polaris_config_engine::user_config::dns_spec::{explicit_quic_kind, parse_dns_server_spec};
 
-    let parsed = parse_dns_server_spec(Some(spec)).or_else(|| {
+    let parsed = parse_dns_server_spec(Some(spec));
+    if let Some(kind) = explicit_quic_kind(spec).filter(|_| parsed.is_none()) {
+        // Keep the invalid explicit endpoint visible for repair. The shared
+        // DNS validation will reject it instead of substituting a resolver.
+        return serde_json::json!({
+            "id": id, "name": name, "enabled": true, "type": kind.as_str(),
+            "endpoint": {"host": spec.trim()}, "outbound": {"type": outbound}
+        });
+    }
+    let parsed = parsed.unwrap_or_else(|| {
         let fallback = if id == "builtin-remote" {
             "https://dns.google/dns-query"
         } else {
             "https://doh.pub/dns-query"
         };
-        parse_dns_server_spec(Some(fallback))
+        parse_dns_server_spec(Some(fallback)).expect("valid built-in DoH endpoint")
     });
-    let Some(parsed) = parsed else {
-        return serde_json::json!({
-            "id":id,"name":name,"enabled":false,"type":"udp",
-            "endpoint":{"host":"","port":53},"outbound":{"type":outbound}
-        });
-    };
-    let kind = match parsed.server_type {
-        DnsServerType::Https => "https",
-        DnsServerType::Tls => "tls",
-        DnsServerType::Udp => "udp",
-    };
     serde_json::json!({
         "id": id,
         "name": name,
         "enabled": true,
-        "type": kind,
+        "type": parsed.server_type.kind().as_str(),
         "endpoint": {
             "host": parsed.server,
             "port": parsed.port,

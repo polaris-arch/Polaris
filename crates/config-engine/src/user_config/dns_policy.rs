@@ -53,8 +53,46 @@ pub enum DnsServerKind {
     Tcp,
     Tls,
     Https,
+    H3,
+    Quic,
     Local,
     Hosts,
+}
+
+impl DnsServerKind {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Udp => "udp",
+            Self::Tcp => "tcp",
+            Self::Tls => "tls",
+            Self::Https => "https",
+            Self::H3 => "h3",
+            Self::Quic => "quic",
+            Self::Local => "local",
+            Self::Hosts => "hosts",
+        }
+    }
+
+    #[must_use]
+    pub const fn default_port(self) -> Option<u16> {
+        match self {
+            Self::Udp | Self::Tcp => Some(53),
+            Self::Tls | Self::Quic => Some(853),
+            Self::Https | Self::H3 => Some(443),
+            Self::Local | Self::Hosts => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_doh(self) -> bool {
+        matches!(self, Self::Https | Self::H3)
+    }
+
+    #[must_use]
+    pub const fn uses_quic(self) -> bool {
+        matches!(self, Self::H3 | Self::Quic)
+    }
 }
 
 /// 网络型 DNS Server 端点。`local` / `hosts` 不使用本结构。
@@ -172,7 +210,12 @@ pub fn is_valid_bootstrap_dns_resource(resource: &DnsServerResource) -> bool {
     match resource.kind {
         DnsServerKind::Local => true,
         DnsServerKind::Hosts => false,
-        DnsServerKind::Udp | DnsServerKind::Tcp | DnsServerKind::Tls | DnsServerKind::Https => {
+        DnsServerKind::Udp
+        | DnsServerKind::Tcp
+        | DnsServerKind::Tls
+        | DnsServerKind::Https
+        | DnsServerKind::H3
+        | DnsServerKind::Quic => {
             matches!(resource.outbound, DnsServerOutbound::Direct)
                 && resource
                     .endpoint

@@ -2063,3 +2063,60 @@ fn backup_wrapper_transfer_preserves_truthiness_and_legacy_fallback() {
         assert_eq!(parsed.platform, None);
     }
 }
+
+#[test]
+fn quic_dns_backup_preserves_resources_defaults_and_group_references() {
+    let mut source = crate::default_config();
+    let servers = source["dnsServers"].as_array_mut().unwrap();
+    let bootstrap = servers
+        .iter_mut()
+        .find(|server| server["id"] == "builtin-bootstrap")
+        .unwrap();
+    bootstrap["type"] = json!("quic");
+    bootstrap["endpoint"] = json!({"host":"192.0.2.5"});
+    servers.extend([
+        json!({"id":"h3","type":"h3","endpoint":{"host":"h3.example","path":"/custom"},
+            "bootstrapServerId":"builtin-bootstrap","outbound":{"type":"direct"}}),
+        json!({"id":"doq","type":"quic","endpoint":{"host":"192.0.2.1","port":8853},
+            "outbound":{"type":"direct"}}),
+    ]);
+    source["dnsServerGroups"] = json!([{
+        "id":"quic-group","name":"QUIC","mode":"race","members":["h3","doq"],
+        "fallbackServerId":"builtin-remote"
+    }]);
+    source["dnsDefaults"]["unmatchedAction"] = json!({"type":"group","groupId":"quic-group"});
+    source["dnsRules"] = json!([{
+        "id":"quic-rule","type":"domain","values":["test.example"],"action":"direct",
+        "effects":{"dns":{"enabled":true,"action":{"type":"group","groupId":"quic-group"}}}
+    }]);
+    source["dnsRuleOrder"] = json!(["quic-rule"]);
+    let canonical = crate::ConfigStore::canonicalize_for_save(&source).unwrap();
+    let mut loaded = canonical.clone();
+    crate::migrate::migrate_all(&mut loaded);
+    assert_eq!(loaded["dnsServers"], canonical["dnsServers"]);
+
+    for category in [C::DnsResources, C::DnsRules] {
+        let exported = pick_categories(&canonical, &[category]);
+        let restored = merge_categories(&crate::default_config(), &exported, &[category]);
+        assert!(restored.conflicts.is_empty());
+        let restored = crate::ConfigStore::canonicalize_for_save(&restored.config).unwrap();
+        for key in ["dnsServers", "dnsServerGroups", "dnsDefaults"] {
+            assert_eq!(restored[key], canonical[key], "{key}");
+        }
+        if category == C::DnsRules {
+            assert_eq!(restored["dnsRules"], canonical["dnsRules"]);
+        }
+    }
+}
+
+#[test]
+fn save_rejects_unreferenced_malformed_quic_resource_before_sanitization() {
+    let mut config = crate::default_config();
+    config["dnsServers"].as_array_mut().unwrap().push(json!({
+        "id":"malformed","type":"h3","endpoint":{"host":"192.0.2.1","port":65536}
+    }));
+    assert!(matches!(
+        crate::ConfigStore::canonicalize_for_save(&config),
+        Err(crate::StoreError::DnsDependency(_))
+    ));
+}
