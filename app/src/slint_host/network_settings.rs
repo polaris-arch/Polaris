@@ -2032,18 +2032,22 @@ fn project(
     ];
     let ipv6 = view["enableIPv6"].as_bool() == Some(true);
     let warn_ipv6 = tun && ipv6 && !fake_ip(view);
+    let mut mtu_row = input_row(
+        Field::Mtu,
+        Kind::Text,
+        "MTU",
+        text(&["settings", "tun", "mtuDesc"]),
+        mtu,
+        true,
+        state,
+    );
+    if !mobile {
+        mtu_row.placeholder = text(&["settings", "tun", "mtuAutoPlaceholder"]).into();
+    }
     let mut tun_rows = vec![
         Row {
             notice: requires_tun.into(),
-            ..input_row(
-                Field::Mtu,
-                Kind::Text,
-                "MTU",
-                text(&["settings", "tun", "mtuDesc"]),
-                mtu,
-                true,
-                state,
-            )
+            ..mtu_row
         },
         Row {
             notice: requires_tun.into(),
@@ -2395,28 +2399,31 @@ fn project(
         });
     }
     let tun_details = (!mobile).then(|| tun_rows.split_off(tun_options_end));
+    let automatic = auto_select_enabled(view);
+    let auto_select = toggle_row(
+        Field::AutoSelect,
+        text(&["autoSelect", "choose"]),
+        text(&[
+            "autoSelect",
+            if automatic {
+                "fixCurrentHint"
+            } else {
+                "chooseHint"
+            },
+        ]),
+        automatic,
+        true,
+    );
+    let mut network_rows = vec![takeover_row(view, lang, platform)];
+    let desktop_auto_select = if mobile {
+        network_rows.push(auto_select);
+        None
+    } else {
+        Some(auto_select)
+    };
     let [interfaces_group, network_group, advanced_group, tun_group, dns_group, node_resolver_group, browser_doh_group, bypass_group] = [
         state.interfaces.group(lang, view),
-        group(
-            text(&["settings", "nav", "network"]),
-            vec![
-                takeover_row(view, lang, platform),
-                toggle_row(
-                    Field::AutoSelect,
-                    text(&["autoSelect", "choose"]),
-                    text(&[
-                        "autoSelect",
-                        if auto_select_enabled(view) {
-                            "fixCurrentHint"
-                        } else {
-                            "chooseHint"
-                        },
-                    ]),
-                    auto_select_enabled(view),
-                    true,
-                ),
-            ],
-        ),
+        group(text(&["settings", "nav", "network"]), network_rows),
         group(
             text(&["settings", "network", "advancedTraffic"]),
             vec![
@@ -2489,6 +2496,18 @@ fn project(
                 text(&["settings", "tun", "routeExcludeBlock"])
             }
             .into(),
+            tun_bypass_label: text(&["settings", "tun", "routeExcludeFold"]).into(),
+            tun_bypass_help: if mobile {
+                Default::default()
+            } else {
+                format!(
+                    "{} {}{}",
+                    text(&["settings", "tun", "routeExcludeHint"]),
+                    text(&["settings", "tun", "sharedListBold"]),
+                    text(&["settings", "tun", "sharedListRest"]),
+                )
+                .into()
+            },
             tun_bypass_off_note: if !mobile && !bypass {
                 text(&["settings", "advanced", "bypassLANOffNote"])
             } else {
@@ -2570,7 +2589,13 @@ fn project(
         ));
     }
     groups.push(browser_doh_group);
-    groups.push(speed_preferences::group(lang, view, platform, state));
+    groups.push(speed_preferences::group(
+        lang,
+        view,
+        platform,
+        state,
+        desktop_auto_select,
+    ));
     let dashboard_enabled = !mobile && view["singboxDashboard"].as_bool() == Some(true);
     if !mobile {
         let mut dashboard_rows = vec![toggle_row(

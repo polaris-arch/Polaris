@@ -6,7 +6,7 @@ import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { HomeCardStyle, Notice, SurfaceCard } from "../design-system/surface-card.slint";
 import { MeshEvidence, MeshEvidenceModel } from "mesh-evidence.slint";
 import { RegionHelp, RoutingPriorityFlow } from "routing-region.slint";
-import { DesktopSettingRule, DesktopSettingsHeading, DesktopSettingTitle } from "desktop-settings.slint";
+import { DesktopSettingHelp, DesktopSettingRule, DesktopSettingsHeading, DesktopSettingTitle } from "desktop-settings.slint";
 
 export enum NetworkSettingField {
     // A read-only summary has no write target. In particular it is not the takeover selector.
@@ -78,6 +78,8 @@ export struct NetworkSettingGroup {
     rows: [NetworkSettingRow],
     show-mesh-evidence: bool,
     tun-bypass-title: string,
+    tun-bypass-label: string,
+    tun-bypass-help: string,
     tun-bypass-off-note: string,
 }
 
@@ -345,11 +347,16 @@ component NetworkSettingControl inherits VerticalLayout {
     in property <bool> mobile;
     in property <bool> divider;
     in property <NetworkSettingsModel> settings;
+    in property <string> list-title: root.data.title;
+    in property <string> list-detail: root.data.description;
+    in property <bool> list-has-help;
     callback requested(NetworkSettingField, string, bool, bool);
     callback list-requested(NetworkListAction, int, string);
     private property <bool> confirming-clear: root.data.field == NetworkSettingField.clear-system-proxy
         && root.settings.confirmation-at-clear-proxy;
     private property <bool> list-expanded: root.has-new;
+    private property <bool> list-help-open;
+    private property <bool> show-list-help: root.list-has-help && root.list-detail != "";
     private property <bool> import-open;
     private property <bool> resolver-add: root.data.field == NetworkSettingField.node-resolver-add;
     private property <bool> desktop-resolver-tier: !root.mobile && root.data.field == NetworkSettingField.node-resolver-mode
@@ -361,6 +368,7 @@ component NetworkSettingControl inherits VerticalLayout {
     private property <NetworkSettingField> active-field: root.data.field;
     changed active-field => {
         root.list-expanded = root.has-new;
+        root.list-help-open = false;
         root.import-open = false;
     }
     private property <bool> has-new: root.data.entries.length > 0
@@ -384,9 +392,10 @@ component NetworkSettingControl inherits VerticalLayout {
     private property <bool> show-title: root.data.title != "" && root.data.kind != NetworkSettingKind.resolver
         && root.data.kind != NetworkSettingKind.lines && !root.confirming-clear;
     private property <bool> inline-help: root.show-title && root.data.kind != NetworkSettingKind.summary;
-    private property <bool> show-description: !root.inline-help && root.data.description != "" && !root.confirming-clear
+    private property <bool> show-description: !root.inline-help && root.list-detail != "" && !root.confirming-clear
         && (root.data.kind != NetworkSettingKind.lines || !root.data.enabled ||
-            (root.resolver-add ? root.has-new || root.import-open : root.list-expanded));
+            (root.show-list-help ? root.list-help-open :
+                root.resolver-add ? root.has-new || root.import-open : root.list-expanded));
     private property <bool> show-problem: root.data.problem != "" && root.draft == root.data.value;
     private property <bool> has-heading: root.show-title || root.show-description || root.show-problem
         || root.data.notice != "" || root.data.success != "" ||
@@ -461,6 +470,10 @@ component NetworkSettingControl inherits VerticalLayout {
                 text: root.action ? root.data.value : root.data.saved-value;
                 font-size: 14px * root.text-scale;
             }
+            if root.data.field == NetworkSettingField.mtu: Text {
+                text: root.data.placeholder;
+                font-size: 13px * root.text-scale;
+            }
         }
 
         row-content := FlexboxLayout {
@@ -515,27 +528,52 @@ component NetworkSettingControl inherits VerticalLayout {
                     rtl: root.rtl;
                     text-scale: root.text-scale;
                 }
-                if root.data.kind == NetworkSettingKind.lines && !root.resolver-add: HorizontalLayout {
-                    alignment: root.rtl ? end : start;
+                if root.data.kind == NetworkSettingKind.lines && !root.resolver-add: FlexboxLayout {
+                    flex-direction: root.rtl ? row-reverse : row;
+                    flex-wrap: no-wrap;
+                    cross-axis-alignment: center;
                     Action {
-                        label: root.data.title + (root.data.field == NetworkSettingField.node-resolver-add ? "" :
-                            " (\{root.data.entries.length - (root.has-new ? 1 : 0)})");
+                        label: root.list-title + " (\{root.data.entries.length - (root.has-new ? 1 : 0)})";
                         elide: true;
-                        preferred-width: root.width;
-                        accessible-description: root.data.description;
+                        custom-caption: root.show-list-help;
+                        width: max(44px, parent.width - (root.show-list-help ? 24px * root.text-scale : 0px));
+                        accessible-description: root.list-detail;
                         accessible-expanded: root.list-expanded;
                         disclosure: true;
                         disclosure-rtl: root.rtl;
                         disclosure-expanded: root.list-expanded;
                         border-width: 1px;
-                        min-height: 44px;
+                        minimum-action-height: root.show-list-help ? max(44px, fold-caption.preferred-height + 12px) : 44px;
                         ink: root.ink;
                         text-scale: root.text-scale;
                         activated => { root.list-expanded = !root.list-expanded; }
+                        fold-caption := Text {
+                            visible: root.show-list-help;
+                            x: root.rtl ? 28px : 8px;
+                            width: max(0px, parent.width - 36px);
+                            y: (parent.height - self.height) / 2;
+                            height: self.preferred-height;
+                            text: parent.label;
+                            wrap: word-wrap;
+                            horizontal-alignment: root.rtl ? right : left;
+                            color: parent.caption-ink;
+                            font-size: parent.label-size * parent.text-scale;
+                            font-weight: parent.label-weight;
+                            accessible-role: none;
+                        }
+                    }
+                    if root.show-list-help: DesktopSettingHelp {
+                        setting-label: root.list-title;
+                        detail: root.list-detail;
+                        expanded: root.list-help-open;
+                        ink: root.ink;
+                        text-scale: root.text-scale;
+                        toggled => { root.list-help-open = !root.list-help-open; }
+                        dismissed => { root.list-help-open = false; }
                     }
                 }
                 if root.show-description: SettingCopy {
-                    text: root.data.description;
+                    text: root.list-detail;
                     palette: root.ink;
                     rtl: root.rtl;
                     text-scale: root.text-scale;
@@ -730,6 +768,8 @@ component NetworkSettingControl inherits VerticalLayout {
                     placeholder-text: root.data.placeholder;
                     enabled: root.visible && root.data.enabled && !root.busy;
                     accessible-label: root.data.title;
+                    accessible-description: root.data.field == NetworkSettingField.mtu && !root.mobile ?
+                        (root.show-problem ? root.data.problem : root.data.notice != "" ? root.data.notice : root.data.description) : "";
                     edited(text) => {
                         root.requested(root.data.field, text, false, false);
                     }
@@ -977,6 +1017,9 @@ export component NetworkSettingsPane inherits VerticalLayout {
                     height: self.visible ? self.preferred-height : 0px;
                     dns-details-open <=> root.dns-details-open;
                     data: field;
+                    list-title: slot.tun-bypass ? group.tun-bypass-label : field.title;
+                    list-detail: slot.tun-bypass ? group.tun-bypass-help : field.description;
+                    list-has-help: !root.mobile && root.section == NetworkSettingsSection.tun;
                     ink: root.ink;
                     rtl: root.rtl;
                     text-scale: root.text-scale;
