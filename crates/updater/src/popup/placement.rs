@@ -31,49 +31,24 @@ impl PhysicalPopupMonitor {
         ))
     }
 
-    /// Match dpi 0.1.2: divide the origin and the size separately before
-    /// adding. Leave positioning to the host when it cannot supply a scale.
-    #[must_use]
-    pub fn popup_anchor(self, (width, height): (u32, u32)) -> Option<PopupAnchor> {
-        if !self.valid_scale() {
-            return None;
-        }
-        let edge = |origin, extent| f64::from(origin) / self.scale + f64::from(extent) / self.scale;
-        Some(PopupAnchor {
-            right: edge(self.left, self.width),
-            bottom: edge(self.top, self.height),
-            width,
-            height,
-        })
-    }
-
     fn valid_scale(self) -> bool {
         self.scale.is_sign_positive() && self.scale.is_normal()
     }
 }
 
-/// The current presenter uses the full display (not its work area).
-/// `right` and `bottom` are already in that host's logical coordinate space.
-#[derive(Debug, Clone, Copy)]
-pub struct PopupAnchor {
-    pub right: f64,
-    pub bottom: f64,
-    pub width: u32,
-    pub height: u32,
-}
-
-impl PopupAnchor {
-    /// Leave placement to the window manager if the coordinates are out of range.
-    #[must_use]
-    pub fn checked_position(self) -> Option<(i32, i32)> {
-        let axis = |edge: f64, extent: u32| {
-            checked_coordinate(edge.trunc() - f64::from(extent) - f64::from(POPUP_MARGIN))
-        };
-        Some((
-            axis(self.right, self.width)?,
-            axis(self.bottom, self.height)?,
-        ))
-    }
+/// Inset from the AppKit visible frame in desktop-wide points. Winit's
+/// logical y-coordinate runs down from the top of the primary display.
+#[must_use]
+pub fn macos_popup_position(
+    (right, top): (f64, f64),
+    primary_top: f64,
+    width: u32,
+) -> Option<(i32, i32)> {
+    let margin = f64::from(POPUP_MARGIN);
+    Some((
+        checked_coordinate((right - f64::from(width) - margin).floor())?,
+        checked_coordinate((primary_top - top + margin).ceil())?,
+    ))
 }
 
 fn checked_coordinate(origin: f64) -> Option<i32> {
@@ -87,31 +62,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preserves_full_monitor_bottom_right_and_negative_truncation() {
-        for (right, bottom, width, height, expected) in [
-            (1920.0, 1080.0, 380, 184, (1524, 880)),
-            (
-                -13.333_333_333_333_3,
-                -26.666_666_666_666_7,
-                380,
-                184,
-                (-409, -226),
-            ),
-            (2560.0, 800.0, 380, 184, (2164, 600)),
-            (1920.3, 1080.9, 380, 116, (1524, 948)),
+    fn macos_uses_visible_top_right_in_global_points() {
+        let primary_top = 900.0;
+        for (visible_corner, expected) in [
+            // Primary display with an 80pt right Dock and 24pt menu bar.
+            ((1360.0, 876.0), (964, 40)),
+            // A display to the left and above the primary, at any backing scale.
+            ((-80.0, 1180.0), (-476, -264)),
+            // A display on the right with a different vertical origin.
+            ((2880.0, 850.0), (2484, 66)),
+            // Round towards the usable area so the full inset survives.
+            ((1360.5, 875.5), (964, 41)),
         ] {
-            let anchor = PopupAnchor {
-                right,
-                bottom,
-                width,
-                height,
-            };
-            assert_eq!(anchor.checked_position(), Some(expected));
+            assert_eq!(
+                macos_popup_position(visible_corner, primary_top, 380),
+                Some(expected),
+            );
         }
     }
 
     #[test]
-    fn physical_geometry_preserves_separate_fractional_conversion() {
+    fn physical_placement_rejects_invalid_scales() {
         let monitor = PhysicalPopupMonitor {
             left: -1540,
             top: -2200,
@@ -119,11 +90,8 @@ mod tests {
             height: 2160,
             scale: 1.5,
         };
-        let anchor = monitor.popup_anchor((380, 184)).unwrap();
-        assert_eq!(anchor.checked_position(), Some((-409, -226)));
         for scale in [0.0, -1.0, f64::INFINITY, f64::NAN, f64::from_bits(1)] {
             let invalid = PhysicalPopupMonitor { scale, ..monitor };
-            assert!(invalid.popup_anchor((380, 184)).is_none());
             assert!(invalid.physical_popup_position((380, 184)).is_none());
         }
     }
@@ -156,18 +124,9 @@ mod tests {
     }
 
     #[test]
-    fn leaves_invalid_positions_to_the_window_manager() {
-        let anchor = PopupAnchor {
-            right: f64::from(i32::MAX) + 400.0,
-            bottom: f64::NAN,
-            width: 380,
-            height: 116,
-        };
-        assert_eq!(anchor.checked_position(), None);
-        let anchor = PopupAnchor {
-            bottom: 1080.0,
-            ..anchor
-        };
-        assert_eq!(anchor.checked_position(), None);
+    fn macos_leaves_invalid_positions_to_the_window_manager() {
+        assert_eq!(macos_popup_position((1360.0, f64::NAN), 900.0, 380), None);
+        let outside = f64::from(i32::MAX) + 400.0;
+        assert_eq!(macos_popup_position((outside, 876.0), 900.0, 380), None);
     }
 }

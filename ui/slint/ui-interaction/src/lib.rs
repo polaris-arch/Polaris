@@ -2674,6 +2674,25 @@ mod checks {
     }
 
     #[test]
+    fn desktop_window_buttons_clear_the_right_sidebar_toggle() {
+        let app = set_up(4, 1060);
+        app.set_full_navigation(true);
+        app.set_desktop_window_frame_enabled(true);
+        let mut labels = app.get_desktop_window_labels();
+        labels.minimize = "Minimize".into();
+        app.set_desktop_window_labels(labels);
+
+        let minimize = labeled(&app, "Minimize");
+        let collapse = labeled(&app, "جمع کردن نوار کناری");
+        assert!(
+            collapse.absolute_position().y
+                >= minimize.absolute_position().y + minimize.size().height
+        );
+        collapse.mock_single_click(PointerEventButton::Left);
+        assert!(app.get_sidebar_collapsed());
+    }
+
+    #[test]
     fn wide_rtl_uses_the_right_desktop_rail_and_can_return_home() {
         let app = set_up(4, 1060);
         app.set_settings_enabled(true);
