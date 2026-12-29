@@ -3018,6 +3018,12 @@ mod checks {
         let unlock = labeled(&app, "Unlock");
         let password_at = password.absolute_position();
         let unlock_at = unlock.absolute_position();
+        app.set_privacy_feedback("Incorrect password".into());
+        mock_elapsed_time(0);
+        assert_eq!(password.absolute_position(), password_at);
+        assert_eq!(unlock.absolute_position(), unlock_at);
+        app.set_privacy_feedback("".into());
+        mock_elapsed_time(0);
         let x = password_at.x + password.size().width / 4.;
         let keyboard = ChromeBox {
             x,

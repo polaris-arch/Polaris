@@ -116,9 +116,12 @@ export component PrivacyCurtain inherits Rectangle {
                     clicked => { root.system-requested(); }
                 }
             }
-            if root.feedback != "": Text {
+            // Keep the unlock controls in place when a short error appears.
+            Text {
                 text: root.feedback;
-                color: root.ink.warn;
+                min-height: (Popovers.mobile ? 18px : 14px) * Popovers.scale;
+                font-size: (Popovers.mobile ? 12px : 11.5px) * Popovers.scale;
+                color: root.ink.err;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
