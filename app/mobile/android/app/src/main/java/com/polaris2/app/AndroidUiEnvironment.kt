@@ -51,6 +51,15 @@ internal object AndroidUiEnvironment {
     fun isResourceDark(uiMode: Int): Boolean =
         uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
+    // Use the full window, not the shorter surface above the keyboard. Unfolded
+    // windows keep the rail even when their aspect is close to square.
+    fun prefersSideNavigation(window: FoldWindow, density: Float, multiWindow: Boolean): Boolean {
+        val width = window.bounds.width
+        val height = window.bounds.height
+        return (height > 0 && width.toLong() * 3 >= height.toLong() * 4) ||
+            (!multiWindow && minOf(width, height) >= 600 * density)
+    }
+
     /** Physical portrait bottom after the current landscape window's display rotation. */
     fun portraitBottomSide(window: FoldWindow, orientation: Int): AndroidPortraitBottomSide? {
         if (orientation != Configuration.ORIENTATION_LANDSCAPE) return null

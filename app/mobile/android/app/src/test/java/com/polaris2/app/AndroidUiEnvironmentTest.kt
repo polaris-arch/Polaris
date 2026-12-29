@@ -32,6 +32,19 @@ class AndroidUiEnvironmentTest {
         }
     }
 
+    @Test fun unfoldedWindowKeepsTheRailInBothOrientations() {
+        fun rail(width: Int, height: Int, split: Boolean = false) =
+            AndroidUiEnvironment.prefersSideNavigation(
+                FoldWindow(FoldBounds(0, 0, width, height), displayId = 0, rotation = null),
+                density = 390f / 160f, multiWindow = split,
+            )
+        assertTrue(rail(2152, 2076))
+        assertTrue(rail(2076, 2152))
+        assertTrue(rail(2424, 1080))
+        assertFalse(rail(1080, 2424))
+        assertFalse(rail(2076, 2152, split = true))
+    }
+
     @Test fun onlyAConfirmedUnsecuredDeviceKeepsTheLegacyReplyFalse() {
         assertEquals(AndroidScreenLockSupport.Secured, AndroidScreenLockSupport.fromFramework(true))
         assertEquals(AndroidScreenLockSupport.Unsecured, AndroidScreenLockSupport.fromFramework(false))

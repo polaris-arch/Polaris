@@ -153,7 +153,7 @@ pub(super) struct Viewport {
     pub keyboard_visible: bool,
     pub portrait_split: bool,
     pub landscape_window: bool,
-    wide_window_aspect: bool,
+    prefers_side_navigation: bool,
     pub book_tracks: bool,
     pub panes: Vec<Rect>,
     paint_panes: Vec<Rect>,
@@ -233,7 +233,7 @@ impl Viewport {
             keyboard_visible: wire[9] & 4 != 0,
             portrait_split: wire[9] & 8 != 0,
             landscape_window: wire[9] & 32 != 0,
-            wide_window_aspect: wire[9] & 64 != 0,
+            prefers_side_navigation: wire[9] & 64 != 0,
             book_tracks,
             panes,
             paint_panes,
@@ -296,17 +296,15 @@ impl Viewport {
             return physical_edge;
         }
 
-        // Match the continuous-window thresholds in the production shell.
         let available = (pane.right - pane.left) as f32 / scale - SIDE_RAIL_STRIP;
-        let wide_with_reading_room = self.wide_window_aspect && available >= 320.0;
-        if wide_with_reading_room && physical_edge.is_some() {
-            return physical_edge;
+        if !self.prefers_side_navigation {
+            return (available >= 840.0 * self.text_scale).then_some(DockEdge::Left);
         }
-        if available >= 840.0 * self.text_scale {
-            return Some(DockEdge::Left);
-        }
-        if !wide_with_reading_room {
+        if available < 320.0 {
             return None;
+        }
+        if physical_edge.is_some() {
+            return physical_edge;
         }
 
         let left_inset = pane.left;
@@ -509,7 +507,7 @@ mod tests {
     }
 
     #[test]
-    fn continuous_navigation_requires_window_aspect_or_expanded_reading_width() {
+    fn continuous_navigation_respects_unfolded_windows_and_minimum_reading_width() {
         let edge = |width: i32, height: i32, flags: i32, side: i32, scale: f32| {
             let mut values = wire(height - 24, &[]);
             values[1] = width;
@@ -523,7 +521,9 @@ mod tests {
                 .map(|(_, side, ..)| side)
         };
 
-        assert_eq!(edge(2152, 2076, 32, 1, 2.4375), None);
+        assert_eq!(edge(2152, 2076, 32 | 64, 1, 2.4375), Some(DockEdge::Right));
+        assert_eq!(edge(2076, 2152, 64, 0, 2.4375), Some(DockEdge::Right));
+        assert_eq!(edge(2152, 2076, 32 | 64, -1, 2.4375), Some(DockEdge::Left));
         assert_eq!(edge(903, 850, 32, 1, 1.0), None);
         assert_eq!(edge(904, 850, 32, 1, 1.0), Some(DockEdge::Left));
         assert_eq!(edge(2424, 1080, 32 | 64, 1, 2.625), Some(DockEdge::Right));
