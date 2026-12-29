@@ -716,7 +716,7 @@ impl View {
         };
         // Home and Connections share one activity subscription on every platform.
         // Release the outgoing page before the incoming page requests its first frame.
-        let show_home = visible && ui.get_home_context_active();
+        let show_home = visible && ui.get_home_route_active();
         let refresh_home = || {
             #[cfg(desktop)]
             self.home_details
@@ -764,10 +764,9 @@ impl View {
                 }
             }
         }
-        let needs_nodes =
-            visible && (page == ApplicationPage::Nodes || ui.get_home_context_active());
+        let needs_nodes = show_home || (visible && page == ApplicationPage::Nodes);
         self.read_measurement_result(ui, visible, lang);
-        self.read_network_result(ui, &owner, visible && ui.get_home_context_active(), lang);
+        self.read_network_result(ui, &owner, show_home, lang);
         if !needs_nodes {
             self.nodes.borrow_mut().release();
             if page != ApplicationPage::Nodes && ui.get_node_rows().row_count() != 0 {

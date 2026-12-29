@@ -872,8 +872,10 @@ export component Dashboard inherits Window {
     out property <bool> network-settings-open;
     changed network-settings-open => { workspace.content-y = 0px; }
     private property <bool> mobile-home: root.viewport.mobile && root.home-open;
-    // Route facts only; the owner decides which existing read lane to admit.
-    out property <bool> home-context-active: root.home-open && !root.privacy-covered &&
+    // Rotation can invalidate geometry without leaving Home. Gate input on layout,
+    // but keep the same page's data and subscriptions until it really leaves.
+    out property <bool> home-route-active: root.home-open && !root.privacy-covered;
+    out property <bool> home-context-active: root.home-route-active &&
         (!root.mobile-home || root.mobile-home-layout.ready);
     out property <bool> home-takeover-visible: root.desktop-settings-available &&
         root.page == ApplicationPage.home && root.home-context-active;
@@ -885,8 +887,8 @@ export component Dashboard inherits Window {
             root.choose-setting(pane);
         }
     }
-    changed home-context-active => {
-        if !root.home-context-active {
+    changed home-route-active => {
+        if !root.home-route-active {
             root.home-network-check-feedback = "";
             root.home-picker-open = false;
             root.dismiss-home-rule-plan();

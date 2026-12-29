@@ -228,7 +228,7 @@ impl MobileHome {
             .receipt
             .take()
             .filter(|receipt| receipt.generation == generation);
-        let home_active = ui.get_home_context_active();
+        let home_active = ui.get_home_route_active();
         if self.home_active != home_active {
             self.home_active = home_active;
             self.next_read = None;
@@ -375,7 +375,7 @@ impl MobileHome {
     }
 
     fn publish_detection(&mut self, ui: &Dashboard, current: &AppRuntime) {
-        let candidate = ui.get_home_context_active().then(|| {
+        let candidate = self.home_active.then(|| {
             let receipt = self
                 .receipt
                 .as_ref()

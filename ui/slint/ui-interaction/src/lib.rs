@@ -5735,10 +5735,27 @@ mod checks {
         mock_elapsed_time(0);
         labeled(&app, "Speed test complete");
         labeled(&app, "Network check failed\nTry later");
+
+        // Android withdraws the old geometry before it delivers the rotated viewport.
+        let layout = app.get_mobile_home_layout();
+        app.set_mobile_home_layout(HomeLayout::default());
+        mock_elapsed_time(0);
+        assert!(app.get_home_route_active());
+        assert!(!app.get_home_context_active());
+        app.set_mobile_home_layout(layout);
+        mock_elapsed_time(0);
+        labeled(&app, "Network check failed\nTry later");
+
         app.set_home_network_check_feedback("".into());
         mock_elapsed_time(0);
         labeled(&app, "Speed test complete");
         labeled(&app, "Try later");
+
+        app.set_home_network_check_feedback("Network check failed".into());
+        app.set_page(ApplicationPage::Nodes);
+        mock_elapsed_time(0);
+        assert!(!app.get_home_route_active());
+        assert!(app.get_home_network_check_feedback().is_empty());
     }
 
     #[test]
