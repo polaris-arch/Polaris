@@ -968,6 +968,14 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         // UIKit can temporarily report an empty guide during a fold or tab
         // move. Wait for attached geometry before replacing these constraints.
         guard !unobscured.isEmpty, !unobscured.isInfinite else { return }
+        // The phone rail sits opposite the sensor housing. UIKit mirrors the
+        // side inset, but the rail already reserves its own strip and margin.
+        if phoneRailSide != 0 {
+            let left = phoneRailSide < 0 ? page.bounds.minX : unobscured.minX
+            let right = phoneRailSide > 0 ? page.bounds.maxX : unobscured.maxX
+            unobscured = CGRect(x: left, y: unobscured.minY,
+                                width: right - left, height: unobscured.height)
+        }
         metal.pageContent = unobscured
         let offsets = [(guideLeft, unobscured.minX - safe.minX),
                        (guideRight, unobscured.maxX - safe.maxX)]
