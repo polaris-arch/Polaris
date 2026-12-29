@@ -416,7 +416,11 @@ impl NetworkSettingsView {
             state.painted = None;
         }
         #[cfg(mobile)]
-        if settings && state.utls.refresh(&self.owner, &self.executor) {
+        // DNS and TUN share the settings host but do not display TLS profiles.
+        if settings
+            && ui.get_show_network_settings()
+            && state.utls.refresh(&self.owner, &self.executor)
+        {
             state.painted = None;
         }
         if settings
