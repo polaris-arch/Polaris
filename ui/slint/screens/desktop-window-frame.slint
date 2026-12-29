@@ -90,9 +90,9 @@ export component DesktopWindowFrame inherits Rectangle {
     }
     controls := Rectangle {
         x: root.width - self.width - SharedDesign.sp-2;
-        y: 3px;
+        y: 0px;
         width: 104px;
-        height: 30px;
+        height: root.height;
         HorizontalLayout {
             padding: 2px;
             spacing: 2px;

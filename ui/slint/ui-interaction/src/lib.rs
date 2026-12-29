@@ -138,7 +138,12 @@ mod checks {
             watch.set(Some((action, version.to_string())));
         });
         let open = labeled(&app, "View update");
-        assert!(open.absolute_position().y >= 33.);
+        let mut labels = app.get_desktop_window_labels();
+        labels.minimize = "Minimize".into();
+        app.set_desktop_window_labels(labels);
+        let minimize = labeled(&app, "Minimize");
+        let bottom = minimize.absolute_position().y + minimize.size().height;
+        assert!(bottom <= 30. && open.absolute_position().y >= bottom);
         assert_eq!(
             open.absolute_position().y,
             labeled(&app, "Dismiss offer").absolute_position().y
