@@ -18,6 +18,8 @@ use polaris_slint_desktop_surface::{
 };
 use polaris_stats_engine::{host_name_of, outbound_of, StatsAggregator};
 use polaris_unlock::{ServiceId, UnlockSnapshot, UnlockStatus};
+#[cfg(desktop)]
+use slint::Model;
 use slint::{ModelRc, VecModel};
 
 use super::{
@@ -157,7 +159,8 @@ impl HomeDetailsView {
         };
         self.flow.refresh(ui, owner, stamp);
         let now = Instant::now();
-        if self.last_read == Some(stamp) && stamp.can_reuse(self.next_read, now) {
+        let same_stamp = self.last_read == Some(stamp);
+        if same_stamp && stamp.can_reuse(self.next_read, now) {
             return;
         }
         self.last_read = Some(stamp);
@@ -180,7 +183,7 @@ impl HomeDetailsView {
         })
         .unwrap();
 
-        let (mut detection, doh_notice, composition, rule_hits, host_traffic) =
+        let (mut detection, doh_notice, mut composition, mut rule_hits, mut host_traffic) =
             if let Some((detection, exit_ip, doh_notice, activity)) = read {
                 let [composition, rule_hits, host_traffic] =
                     HomeActivity::from_projection(activity, owner, stamp.generation)
@@ -197,6 +200,14 @@ impl HomeDetailsView {
                 ui.set_home_details(HomeDetails::default());
                 return;
             };
+        let published = ui.get_home_details();
+        if same_stamp {
+            reuse_equal_model(&mut detection.services, &published.services);
+            reuse_equal_model(&mut detection.detection.rows, &published.detection.rows);
+            reuse_equal_model(&mut composition.rows, &published.composition.rows);
+            reuse_equal_model(&mut rule_hits.rows, &published.rule_hits.rows);
+            reuse_equal_model(&mut host_traffic.rows, &published.host_traffic.rows);
+        }
         // The lease/census can become stale while labels are being formatted.
         let current = owner.proxy().status();
         if current.main_generation != stamp.generation
@@ -213,14 +224,17 @@ impl HomeDetailsView {
             detection = detection_page(stamp.language, None, None);
             self.next_read = None;
         }
-        ui.set_home_details(HomeDetails {
+        let details = HomeDetails {
             available: true,
             doh_notice,
             composition,
             rule_hits,
             host_traffic,
             ..detection
-        });
+        };
+        if details != published {
+            ui.set_home_details(details);
+        }
     }
     fn read_activity(
         &mut self,
@@ -244,6 +258,15 @@ impl HomeDetailsView {
         owner
             .stats()
             .project_desktop_active(owner.proxy(), stamp.generation, ActivitySummary::read)
+    }
+}
+
+#[cfg(desktop)]
+fn reuse_equal_model<T: Clone + PartialEq>(next: &mut ModelRc<T>, published: &ModelRc<T>) {
+    // Slint compares model handles by identity, so keep the live repeater model
+    // when the projection produced the same rows in the same order.
+    if next.row_count() == published.row_count() && next.iter().eq(published.iter()) {
+        *next = published.clone();
     }
 }
 
@@ -782,6 +805,36 @@ mod tests {
         assert!(!stopped.can_reuse(None, now));
         assert!(live.can_reuse(Some(now + REFRESH_INTERVAL), now));
         assert!(!live.can_reuse(Some(now), now));
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn home_keeps_equal_models_while_check_age_and_changed_rows_refresh() {
+        let now = crate::runtime::subscription_scheduler::now_ms();
+        let mut snapshot = UnlockSnapshot {
+            checked_at: Some(now),
+            ..Default::default()
+        };
+        snapshot.results.insert(
+            ServiceId::Chatgpt.as_str().into(),
+            polaris_unlock::UnlockResult::with_region(UnlockStatus::Blocked, Some("us".into())),
+        );
+        let published = detection_page(Lang::EnUS, Some(&snapshot), None);
+
+        snapshot.checked_at = Some(now.saturating_sub(120_000));
+        let mut aged = detection_page(Lang::EnUS, Some(&snapshot), None);
+        reuse_equal_model(&mut aged.services, &published.services);
+        reuse_equal_model(&mut aged.detection.rows, &published.detection.rows);
+        assert_eq!(aged.services, published.services);
+        assert_eq!(aged.detection.rows, published.detection.rows);
+        assert_ne!(aged.last_check, published.last_check);
+
+        snapshot.results.clear();
+        let mut changed = detection_page(Lang::EnUS, Some(&snapshot), None);
+        reuse_equal_model(&mut changed.services, &published.services);
+        reuse_equal_model(&mut changed.detection.rows, &published.detection.rows);
+        assert_ne!(changed.services, published.services);
+        assert_eq!(changed.detection.rows.row_count(), 0);
     }
 
     #[test]
