@@ -81,6 +81,14 @@ fn outbound(config: &Value, server: &Value, lang: Lang) -> String {
     }
 }
 
+pub(in crate::slint_host::routing) fn server_description(
+    config: &Value,
+    server: &Value,
+    lang: Lang,
+) -> String {
+    server_detail(server, &outbound(config, server, lang), lang)
+}
+
 fn server_detail(server: &Value, exit: &str, lang: Lang) -> String {
     let kind = text(&server["type"]);
     let catalog = locale_catalog(lang);

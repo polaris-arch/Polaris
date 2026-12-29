@@ -46,7 +46,9 @@ pub(super) use dns::{
     protected_server as protected_dns_server, reference_index as dns_reference_index,
     server_name as dns_server_name,
 };
-pub(super) use dns_defaults::publish as publish_dns_defaults;
+pub(super) use dns_defaults::{
+    publish as publish_dns_defaults, server_description as dns_server_description,
+};
 
 #[cfg(all(test, desktop))]
 mod tests;
@@ -748,8 +750,14 @@ fn new_application_form(fields: &[RoutingEntityField], lang: Lang) -> RoutingApp
             text(&catalog["mobileHelp"]["customAppMatch"])
         }
         .into(),
-        mobile_detail: text(&matching[if ios { "customAppMatchIos" } else { "customAppMatch" }])
-            .into(),
+        mobile_detail: text(
+            &matching[if ios {
+                "customAppMatchIos"
+            } else {
+                "customAppMatch"
+            }],
+        )
+        .into(),
     }
 }
 

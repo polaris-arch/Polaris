@@ -856,13 +856,7 @@ fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) ->
             .unwrap_or(id);
             let mut detail = Vec::new();
             if server {
-                if let Some(kind) = row["type"].as_str() {
-                    detail
-                        .push(entity::text(&dns_settings[format!("serverType_{kind}")]).to_owned());
-                }
-                if let Some(host) = row["endpoint"]["host"].as_str() {
-                    detail.push(host.to_owned());
-                }
+                detail.push(entity::dns_server_description(config, row, lang));
             } else {
                 let mode = if row["mode"] == "race" {
                     "groupRace"
@@ -1565,7 +1559,9 @@ mod tests {
             ],
             "dnsServers": [
                 {"id": "hosts", "name": "Overrides", "type": "hosts"},
-                {"id": "east", "name": "Resolver East", "type": "https"}
+                {"id": "east", "name": "Resolver East", "type": "https",
+                 "endpoint": {"host":"dns.example.org","port":8443,"path":"/resolve?private=1"},
+                 "outbound": {"type":"node","nodeId":"node-east"}}
             ],
             "dnsServerGroups": [
                 {"id": "resolvers", "name": "Office Resolvers", "mode": "fallback",
@@ -1617,6 +1613,9 @@ mod tests {
         let east = pages.dns_servers.rows.row_data(1).unwrap();
         // A member that also acts as the fallback refers to the resolver only once.
         assert!(east.detail.contains("2 references"));
+        assert!(east.detail.contains("dns.example.org:8443/resolve"));
+        assert!(east.detail.contains("Node East"));
+        assert!(!east.detail.contains("private"));
         let scene = pages.networks.rows.row_data(0).unwrap();
         assert!(scene.detail.contains("Used by 1 traffic and 2 DNS rules"));
 

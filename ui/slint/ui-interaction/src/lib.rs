@@ -218,6 +218,7 @@ mod checks {
         let seen = count.clone();
         app.on_connection_activity_pause_requested(move || seen.set(seen.get() + 1));
 
+        labeled(&app, "Expand quick actions").mock_single_click(PointerEventButton::Left);
         labeled(&app, "Pause").invoke_accessible_default_action();
         assert_eq!(count.get(), 0);
         app.set_activity_paging(ActivityPaging {
@@ -229,6 +230,7 @@ mod checks {
 
         app.set_connection_activity_paused(true);
         app.set_activity_paging(ActivityPaging::default());
+        labeled(&app, "Expand quick actions").mock_single_click(PointerEventButton::Left);
         labeled(&app, "Resume").invoke_accessible_default_action();
         assert_eq!(count.get(), 2);
     }
