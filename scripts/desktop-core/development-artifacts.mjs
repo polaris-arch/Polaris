@@ -15,14 +15,14 @@ const sha256 = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(val
 const gitHash = (value) => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
 const size = (value) => positive(value) && value <= maximum;
 
-async function github(path, { pages = false, limit = jsonLimit, token } = {}) {
+async function github(path, { pages = false, limit = jsonLimit, timeout = 120_000, token } = {}) {
   const env = { ...process.env };
   delete env.POLARIS_RELEASE_API_TOKEN;
   if (token) env.GH_TOKEN = token;
   try {
     const { stdout } = await run('gh', ['api', '--hostname', 'github.com',
       ...(pages ? ['--paginate', '--slurp'] : []), `repos/${repository}/${path}`],
-    { encoding: 'buffer', env, maxBuffer: limit, timeout: 120_000 });
+    { encoding: 'buffer', env, maxBuffer: limit, timeout });
     return stdout;
   } catch (error) {
     const status = /HTTP [0-9]{3}/.exec(String(error.stderr))?.[0];
@@ -37,7 +37,8 @@ async function githubList(request, path, field) {
 
 async function actionsZip(artifact, request, token) {
   demand(positive(artifact?.id) && size(artifact.bytes) && sha256(artifact.sha256), 'Core Actions ZIP pin differs');
-  const zip = await request(`actions/artifacts/${artifact.id}/zip`, { limit: artifact.bytes, token });
+  // A native bundle can take nearly six minutes to download on the build host.
+  const zip = await request(`actions/artifacts/${artifact.id}/zip`, { limit: artifact.bytes, timeout: 7 * 60_000, token });
   demand(zip.length === artifact.bytes && digest(zip) === artifact.sha256, 'Core Actions ZIP bytes differ');
   const entries = parseZipEntries(zip, { zip64: true, maxEntries: 3, decodeName: zipName, strictMetadata: true });
   return { entries, read: (name, limit) => readZipEntry(entries.get(name),

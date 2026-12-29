@@ -83,7 +83,12 @@ test('development acquisition uses an original artifact attempt of a failed Acti
     [`actions/runs/${runId - 1}`, { ...workflowRun, id: runId - 1, head_sha: '0'.repeat(40) }],
     [endpoint, workflowRun], [`${endpoint}/artifacts?per_page=100`, [{ artifacts: [artifact] }]],
   ]);
-  const request = async (path) => path === zipPath ? zip : Buffer.from(JSON.stringify(responses.get(path)));
+  const request = async (path, options) => {
+    if (path !== zipPath) return Buffer.from(JSON.stringify(responses.get(path)));
+    assert.equal(options.limit, zip.length);
+    assert.ok(options.timeout > 6 * 60_000);
+    return zip;
+  };
   const { win } = await developmentRows([runId - 1, runId], source, targets, request);
   assert.deepEqual(win, { ...row, actionsArtifact: { id: artifactId, runId, runAttempt: 1, name: artifact.name, sha256: digest(zip), bytes: zip.length } });
   assert.deepEqual(await developmentArchive(win, request), archive);
