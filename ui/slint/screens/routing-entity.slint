@@ -1467,6 +1467,7 @@ export component RoutingEntityEditor inherits MobileSheetFace {
     callback close();
     callback discard();
     callback remove();
+    in property <bool> show-dns-bootstrap;
     callback edit-member(int, DnsMemberAction, int);
     private property <bool> group-columns: root.draft.kind == RoutingEntityKind.dns-group &&
         !root.mobile && root.width >= 440px * root.text-scale && root.draft.fields.length >= 2;
@@ -1813,7 +1814,8 @@ export component RoutingEntityEditor inherits MobileSheetFace {
                 property <bool> show-options: root.application-options || !root.adding-custom;
                 property <bool> conditions-anchor: root.draft.kind == RoutingEntityKind.application &&
                     root.draft.application-condition-fields.length > 0 && index == root.draft.application-condition-fields[0];
-                property <bool> applicable: !(root.group-columns && index < 2) && root.field-matches(field) &&
+                property <bool> applicable: !(root.group-columns && index < 2) &&
+                    (field.id != "bootstrap" || root.show-dns-bootstrap) && root.field-matches(field) &&
                     (field.visibility-field < 0 || root.field-matches(root.draft.fields[field.visibility-field]));
                 property <bool> field-visible: !self.handled && self.applicable &&
                     (!root.adding-application || (field.id != "action" && field.id != "enabled") || self.show-options) &&

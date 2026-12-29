@@ -956,7 +956,9 @@ export component PageRows inherits Rectangle {
     in property <bool> actions-enabled;
     in property <string> edit-label;
     in property <bool> row-switches;
-    in property <bool> edit-without-row-action;
+    in property <bool> dns-resources;
+    private property <bool> dns-cards: root.mobile-list && root.dns-resources &&
+        root.data.status == PageStatus.ready && root.data.rows.length > 0;
     in property <bool> routing-list;
     in property <bool> rule-list;
     in property <bool> mobile-list;
@@ -965,7 +967,7 @@ export component PageRows inherits Rectangle {
     callback reordering(bool);
     in property <length> scroll-page-top;
     in property <length> scroll-page-height;
-    private property <bool> page-scroll: root.mobile-list && root.rule-list && root.scroll-page-height > 0px;
+    private property <bool> page-scroll: root.mobile-list && (root.rule-list || root.dns-cards) && root.scroll-page-height > 0px;
     in property <length> activity-end-clearance;
     in property <ChromeBox> activity-bottom-edge;
     in property <bool> blur-activity-edge;
@@ -1048,7 +1050,7 @@ export component PageRows inherits Rectangle {
     max-height: root.routing-list || (root.activity-empty && !root.measure-log-viewport)
         ? row-layout.preferred-height : 1000000px;
 
-    if root.routing-list: SurfaceCard {
+    if root.routing-list && !root.dns-cards: SurfaceCard {
         ink: root.ink;
         private property <bool> empty-scene: root.centered-empty && root.centered-empty-inbox && !root.rule-list;
         home-card-style: root.mobile-list ? mobile : self.empty-scene ? standard : desktop;
@@ -1063,7 +1065,8 @@ export component PageRows inherits Rectangle {
         border-radius: SharedDesign.r-md;
     }
     row-layout := VerticalLayout {
-        padding: root.measure-log-viewport ? root.log-padding : root.desktop-rules ? 13px : root.routing-list ? SharedDesign.sp-3 : 0px;
+        padding: root.measure-log-viewport ? root.log-padding : root.desktop-rules ? 13px :
+            root.routing-list && !root.dns-cards ? SharedDesign.sp-3 : 0px;
         padding-top: root.desktop-rules ? 10px : root.mobile-traffic ? 9px : self.padding;
         padding-bottom: root.desktop-rules || root.mobile-traffic ? 1px : self.padding;
         padding-left: root.measure-log-viewport ? (root.mobile-list ? 10px : SharedDesign.sp-4 + 1px) : self.padding;
@@ -1260,7 +1263,7 @@ export component PageRows inherits Rectangle {
                         saved-version: root.rule-duplicate-source.saved-version,
                         staged-revision: root.rule-duplicate-source.staged-revision
                     };
-                    property <bool> can-edit: root.edit-label != "" && row.id != "" && (root.edit-without-row-action || row.action != "");
+                    property <bool> can-edit: root.edit-label != "" && row.id != "" && (root.dns-resources || row.action != "");
                     property <bool> can-delete: self.can-edit && row.action != "" && root.row-delete-label != "";
                     property <bool> edit-in-menu: self.can-edit && root.rule-list && root.mobile-list;
                     property <bool> can-duplicate: root.rule-duplicate-label != "" && row.id != "" && row.action != "";
@@ -1299,7 +1302,9 @@ export component PageRows inherits Rectangle {
                     // The last virtual item carries the same clearance as the page.
                     // Keep its painted row and hit targets above the dock at the end.
                     property <length> end-padding: index + 1 == root.data.rows.length ? root.activity-end-clearance : 0px;
-                    height: root.measure-log-viewport ? log-row.preferred-height : list-row.preferred-height + self.end-padding;
+                    property <length> card-gap: root.dns-cards && index > 0 ? SharedDesign.sp-2 : 0px;
+                    height: root.measure-log-viewport ? log-row.preferred-height :
+                        max(root.dns-cards ? 108px : 0px, list-row.preferred-height) + self.card-gap + self.end-padding;
                     background: root.routing-list || root.measure-log-viewport || self.end-padding > 0px
                         ? transparent : root.ink.surface;
                     // A non-interactive Flickable still takes wheel events.
@@ -1314,7 +1319,16 @@ export component PageRows inherits Rectangle {
                         height: list-row.preferred-height;
                         background: root.ink.surface;
                     }
-                    if root.routing-list && index > 0: Rectangle {
+                    if root.dns-cards: SurfaceCard {
+                        y: row-container.card-gap;
+                        height: list-row.height;
+                        ink: root.ink;
+                        home-card-style: mobile;
+                        background: root.ink.material-card;
+                        border-radius: SharedDesign.r-md;
+                        border-color: root.ink.card-surface-edge;
+                    }
+                    if root.routing-list && !root.dns-cards && index > 0: Rectangle {
                         y: 0px;
                         height: 1px;
                         background: root.ink.line;
@@ -1341,9 +1355,9 @@ export component PageRows inherits Rectangle {
                     }
                     list-row := HorizontalLayout {
                         visible: !root.measure-log-viewport;
-                        y: 0px;
-                        height: parent.height - row-container.end-padding;
-                        padding: SharedDesign.sp-2;
+                        y: row-container.card-gap;
+                        height: parent.height - row-container.end-padding - row-container.card-gap;
+                        padding: root.dns-cards ? SharedDesign.sp-4 : SharedDesign.sp-2;
                         padding-top: root.routing-list ? SharedDesign.sp-3 : SharedDesign.sp-2;
                         padding-bottom: root.routing-list ? SharedDesign.sp-3 : SharedDesign.sp-2;
                         spacing: SharedDesign.sp-2;

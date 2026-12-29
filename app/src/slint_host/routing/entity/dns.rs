@@ -219,6 +219,16 @@ fn server_fields(
         },
         choice("type", text(&labels["serverType"]), kinds, selected),
         when(
+            choice(
+                "outbound",
+                text(&labels["serverOutbound"]),
+                outbound,
+                outbound_index,
+            ),
+            https,
+            tcp,
+        ),
+        when(
             field(
                 "host",
                 text(&labels["serverHost"]),
@@ -249,16 +259,6 @@ fn server_fields(
             ),
             https,
             h3,
-        ),
-        when(
-            choice(
-                "outbound",
-                text(&labels["serverOutbound"]),
-                outbound,
-                outbound_index,
-            ),
-            https,
-            tcp,
         ),
     ];
     if let Some(hosts) = hosts {
@@ -479,16 +479,15 @@ fn apply_server(
                 json!({ "type": "node", "nodeId": node })
             }
         };
-        let bootstrap = fields.get("bootstrap");
-        if !bootstrap.is_empty() {
-            if id == bootstrap
+        if id != BUILTIN_BOOTSTRAP_DNS_ID && needs_bootstrap(host) {
+            let bootstrap = fields.get("bootstrap");
+            if bootstrap.is_empty()
+                || id == bootstrap
                 || !find(config, "dnsServers", "id", bootstrap).is_some_and(valid_bootstrap)
             {
                 return Err("DNS_BOOTSTRAP_REQUIRED");
             }
             server["bootstrapServerId"] = bootstrap.into();
-        } else if !ip_literal(host) && id != BUILTIN_BOOTSTRAP_DNS_ID {
-            return Err("DNS_BOOTSTRAP_REQUIRED");
         }
     }
     if id == BUILTIN_BOOTSTRAP_DNS_ID {
@@ -696,6 +695,11 @@ fn host_records(raw: &str) -> Result<std::collections::BTreeMap<&str, Vec<&str>>
         .collect()
 }
 
+pub(super) fn needs_bootstrap(host: &str) -> bool {
+    let host = host.trim();
+    !host.is_empty() && !ip_literal(host)
+}
+
 fn ip_literal(host: &str) -> bool {
     host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok()
 }
@@ -900,11 +904,13 @@ mod tests {
         assert!(!visible("hosts", "host"));
         assert!(!visible("local", "port"));
 
-        let apply_protocol = |config: &mut Value, transport: &str, port: &str| {
+        assert_eq!(controls[2].id, "outbound");
+        assert_eq!(controls[3].id, "host");
+        let apply_protocol = |config: &mut Value, transport: &str, port: &str, host: &str| {
             let values = [
                 ("name", "Resolver"),
                 ("type", transport),
-                ("host", "resolver.example"),
+                ("host", host),
                 ("port", port),
                 ("path", "/custom-dns"),
                 ("outbound", "currentExit"),
@@ -913,7 +919,10 @@ mod tests {
             .map(|(key, value)| (key.to_owned(), value.to_owned()));
             apply(config, kind, "resolver", Some(FieldValues(&values)))
         };
-        assert_eq!(apply_protocol(&mut config, "h3", "443"), Ok(true));
+        assert_eq!(
+            apply_protocol(&mut config, "h3", "443", "resolver.example"),
+            Ok(true)
+        );
         let row = &config["dnsServers"][0];
         assert_eq!(row["type"], "h3");
         assert_eq!(row["endpoint"]["port"], 443);
@@ -921,14 +930,21 @@ mod tests {
         assert_eq!(row["bootstrapServerId"], "seed");
         assert_eq!(row["enabled"], false);
 
-        assert_eq!(apply_protocol(&mut config, "quic", ""), Ok(true));
+        assert_eq!(
+            apply_protocol(&mut config, "quic", "", "resolver.example"),
+            Ok(true)
+        );
         let row = &config["dnsServers"][0];
         assert_eq!(row["type"], "quic");
         assert_eq!(row["endpoint"], json!({"host": "resolver.example"}));
         assert_eq!(row["outbound"]["type"], "currentExit");
         assert_eq!(row["bootstrapServerId"], "seed");
 
-        assert_eq!(apply_protocol(&mut config, "local", ""), Ok(true));
+        for host in ["192.0.2.54", " [2001:db8::1] "] {
+            assert_eq!(apply_protocol(&mut config, "quic", "", host), Ok(true));
+            assert!(config["dnsServers"][0].get("bootstrapServerId").is_none());
+        }
+        assert_eq!(apply_protocol(&mut config, "local", "", ""), Ok(true));
         let row = &config["dnsServers"][0];
         assert!(row.get("endpoint").is_none());
         assert!(row.get("bootstrapServerId").is_none());

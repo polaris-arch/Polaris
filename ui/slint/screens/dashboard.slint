@@ -1591,6 +1591,7 @@ export component Dashboard inherits Window {
     private property <bool> routing-dns-resources:
         root.page == ApplicationPage.routing && root.routing-section == RoutingSection.dns &&
         root.routing-dns-workspace != DnsWorkspace.rules && root.routing-dns-editor-enabled;
+    pure callback routing-dns-needs-bootstrap(RoutingEntityDraft) -> bool;
     callback edit-dns-member(int, DnsMemberAction, int);
     callback open-routing-entity(RoutingEntityKind, string);
     callback save-routing-entity(RoutingEntityDraft);
@@ -3767,7 +3768,7 @@ export component Dashboard inherits Window {
                             }
                             row-switches: self.rule-list || root.routing-dns-resources ||
                                 (self.routing-list && root.routing-section == RoutingSection.networks);
-                            edit-without-row-action: root.routing-dns-resources;
+                            dns-resources: root.routing-dns-resources;
                             inspect-label: root.page == ApplicationPage.connections && root.connection-activity-enabled ?
                                 (root.connection-details-open ?
                                     (root.activity-paging.can-copy-subject ? ActivityOperationsLocales.copies[root.locale-index].copy-value : "") :
@@ -5234,6 +5235,8 @@ export component Dashboard inherits Window {
             }
             if root.page == ApplicationPage.routing && root.routing-entity-open && !root.removing-row: RoutingEntityEditor {
                 visible: !root.routing-picker-open;
+                show-dns-bootstrap: root.routing-entity-draft.kind == RoutingEntityKind.dns-server &&
+                    root.routing-dns-needs-bootstrap(root.routing-entity-draft);
                 mobile: root.viewport.mobile;
                 x: layer.pane.x + (layer.pane.w - self.width) / 2;
                 docked: layer.dock-form;

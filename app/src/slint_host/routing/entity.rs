@@ -14,7 +14,7 @@ use polaris_slint_desktop_surface::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ModelExt, ModelRc, SharedString, VecModel};
 
 use super::{
     application::has_local_match,
@@ -172,6 +172,13 @@ pub(crate) fn begin_entity_edit(
     } else {
         RoutingApplicationForm::default()
     };
+    if kind == RoutingEntityKind::DnsServer {
+        let host = details.fields.iter().position(|field| field.id == "host");
+        ui.on_routing_dns_needs_bootstrap(move |draft| {
+            host.and_then(|index| draft.fields.row_data_tracked(index))
+                .is_some_and(|field| dns::needs_bootstrap(&field.text))
+        });
+    }
     let visit = ui.get_routing_entity_visit().wrapping_add(1);
     ui.set_routing_entity_visit(visit);
     RoutingEntityEdit::open_editor(

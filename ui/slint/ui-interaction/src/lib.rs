@@ -6589,6 +6589,12 @@ mod checks {
             ..Default::default()
         });
         mock_elapsed_time(0);
+        // On a short phone the response section is below the first screenful.
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(10., 260.),
+            delta_x: 0.,
+            delta_y: -150.,
+        });
         let trigger = choice_trigger(&app, "Response code");
         assert_eq!(trigger.accessible_value().as_deref(), Some("YXDOMAIN"));
         trigger.invoke_accessible_default_action();
@@ -6950,6 +6956,23 @@ mod checks {
         assert_eq!(edits.get(), 1);
         assert_eq!(writes.get(), 1);
 
+        let desktop = app.get_viewport();
+        let size = app.window().size();
+        app.window().set_size(PhysicalSize::new(412, 825));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        let first = labeled(&app, "Edit Built-in").absolute_position().y;
+        let second = labeled(&app, "Edit Custom").absolute_position().y;
+        assert!(second - first >= 108.);
+        labeled(&app, "Edit Custom").mock_single_click(PointerEventButton::Left);
+        assert_eq!(edits.get(), 2);
+        assert_eq!(writes.get(), 1);
+        app.set_viewport(desktop);
+        app.window().set_size(size);
+
         app.set_routing_resource_delete_label("Delete".into());
         app.set_routing_rule_copy(RoutingRuleCopy {
             more_actions: "More".into(),
@@ -7000,12 +7023,46 @@ mod checks {
         open_scene_editor(&app);
         app.set_routing_section(RoutingSection::Dns);
         app.set_routing_dns_editor_enabled(true);
+        use slint::{Model, ModelExt, ModelRc, VecModel};
+        let fields = ModelRc::new(VecModel::from(vec![
+            RoutingEntityField {
+                id: "host".into(),
+                label: "Server address".into(),
+                text: "1.1.1.1".into(),
+                visibility_field: -1,
+                ..Default::default()
+            },
+            RoutingEntityField {
+                id: "bootstrap".into(),
+                label: "Bootstrap resolver".into(),
+                visibility_field: -1,
+                ..Default::default()
+            },
+        ]));
+        app.on_routing_dns_needs_bootstrap(|draft| {
+            draft.fields.row_data_tracked(0).unwrap().text == "resolver.example"
+        });
         app.set_routing_entity_draft(RoutingEntityDraft {
             kind: RoutingEntityKind::DnsServer,
             title: "Add DNS Server".into(),
             confirm_label: "Save DNS".into(),
+            fields: fields.clone(),
             ..app.get_routing_entity_draft()
         });
+        let bootstrap_visible = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label("Bootstrap resolver")
+                .find_first()
+                .is_some_and(|field| field.size().height > 0.)
+        };
+        assert!(!bootstrap_visible());
+        let mut host = fields.row_data(0).unwrap();
+        host.text = "resolver.example".into();
+        fields.set_row_data(0, host.clone());
+        assert!(bootstrap_visible());
+        host.text = "2001:db8::1".into();
+        fields.set_row_data(0, host);
+        assert!(!bootstrap_visible());
 
         let form = ElementQuery::from_root(&app)
             .match_accessible_role(i_slint_backend_testing::AccessibleRole::Groupbox)
