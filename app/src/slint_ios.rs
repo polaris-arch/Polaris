@@ -16,7 +16,9 @@ mod surface;
 mod update;
 mod viewport;
 mod vpn_recovery;
-pub(crate) use vpn_recovery::{measurement_permission, vpn_start_permission_text};
+pub(crate) use vpn_recovery::{
+    measurement_permission, vpn_read_unavailable, vpn_start_permission_text,
+};
 
 use crate::{
     commands::{config, privacy_auth},

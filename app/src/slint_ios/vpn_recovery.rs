@@ -22,6 +22,16 @@ use std::{
 };
 use tokio::sync::oneshot;
 
+pub(crate) fn vpn_read_unavailable(status: &ProxyStatus) -> bool {
+    !status.running
+        && !status.starting
+        && !status.lifecycle_busy
+        && matches!(
+            status.ios_system_vpn,
+            Some(crate::runtime::proxy::IosSystemVpnPhase::Unavailable)
+        )
+}
+
 pub(crate) fn publish_vpn_recovery(ui: &Dashboard, status: &ProxyStatus) {
     let old = ui.get_ios_vpn_recovery();
     if let Ok(previous) = old.generation.as_str().parse::<u64>() {
@@ -53,16 +63,7 @@ pub(crate) fn publish_vpn_recovery(ui: &Dashboard, status: &ProxyStatus) {
             "mobileHome.iosVpnProfileRecover",
         ),
         Action::Check => (action, "errors.iosStopCleanupFailed", "common.refresh"),
-        _ if !status.running
-            && !status.starting
-            && !status.lifecycle_busy
-            && matches!(
-                status.ios_system_vpn,
-                Some(crate::runtime::proxy::IosSystemVpnPhase::Unavailable)
-            ) =>
-        {
-            (Action::Unavailable, "prerequisite.readyUnknown", "")
-        }
+        _ if vpn_read_unavailable(status) => (Action::Unavailable, "prerequisite.readyUnknown", ""),
         _ => (Action::Unavailable, "", ""),
     };
     ui.set_ios_vpn_recovery(IosVpnRecovery {

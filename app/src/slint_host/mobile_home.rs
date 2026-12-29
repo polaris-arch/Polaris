@@ -540,6 +540,15 @@ impl MobileHome {
                         HomeActivity::Unavailable
                     }
                 }
+                // A failed iOS status read leaves the connection unconfirmed,
+                // but the statistics have no live source to wait for.
+                #[cfg(target_os = "ios")]
+                Some(receipt)
+                    if crate::slint_ios::vpn_read_unavailable(&receipt.ios_status)
+                        && !current.proxy().core_lifecycle_busy() =>
+                {
+                    HomeActivity::Unavailable
+                }
                 Some(receipt)
                     if matches!(
                         receipt.phase,
@@ -1094,6 +1103,10 @@ mod tests {
                 ios_system_vpn: Some(native),
                 ..Default::default()
             };
+            assert_eq!(
+                crate::slint_ios::vpn_read_unavailable(&status),
+                native == IosSystemVpnPhase::Unavailable
+            );
             assert_eq!(connection_phase(&status), (phase, true));
             assert_eq!(
                 connection_action(&status, phase, true),
@@ -1102,14 +1115,15 @@ mod tests {
         }
 
         for code in [code::STARTUP_FAILED, code::IOS_SESSION_ACTIVE] {
-            assert_eq!(
-                connection_phase(&ProxyStatus {
-                    error_code: Some(code.into()),
-                    ios_system_vpn: Some(IosSystemVpnPhase::Unavailable),
-                    ..Default::default()
-                }),
-                (CorePhase::Loading, true)
-            );
+            let mut status = ProxyStatus {
+                error_code: Some(code.into()),
+                ios_system_vpn: Some(IosSystemVpnPhase::Unavailable),
+                ..Default::default()
+            };
+            assert_eq!(connection_phase(&status), (CorePhase::Loading, true));
+            assert!(crate::slint_ios::vpn_read_unavailable(&status));
+            status.lifecycle_busy = true;
+            assert!(!crate::slint_ios::vpn_read_unavailable(&status));
         }
 
         // The managed running bit may still be set while its stop is in flight.
