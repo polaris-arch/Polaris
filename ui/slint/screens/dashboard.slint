@@ -10,7 +10,7 @@ import { StudyPhase } from "topology/types.slint";
 export { StudyHost, StudyLabels, StudyPhase } from "topology/types.slint";
 import { AppearanceModel, AppearanceTheme, DisplaySettings } from "appearance.slint";
 import { ActivityDetailsToolbar, ActivityFooter, ActivityLegacyLogNotice, ActivityLogControls, ActivityLogDock, ActivityLogStreamNotice, ActivityOperation, ActivityOperationsLocales,
-    ActivityLocales, ActivityPaging, ActivityQuickActions, ActivityRankings, ConnectionActivityControls, ConnectionActivityScope, ConnectionColumnNavigation, ConnectionRankings, MobileActivityTabs } from "activity.slint";
+    ActivityLocales, ActivityPaging, ActivityQuickActions, ActivityRankings, ConnectionActivityControls, ConnectionActivityScope, ConnectionColumnNavigation, DesktopConnectionActions, ConnectionRankings, MobileActivityTabs } from "activity.slint";
 export { ActivityLogArchive, ActivityLogCapture, ActivityOperation, ActivityPaging, ActivityRankings, ActivityRankingRow, ConnectionActivityScope } from "activity.slint";
 import { DesktopNavigationCard, HomeCardStyle, PageTabCard, SurfaceCard } from "../design-system/surface-card.slint";
 import { DialogFocusScope, MobileSheetScrim } from "../design-system/dialog-chrome.slint";
@@ -1130,7 +1130,10 @@ export component Dashboard inherits Window {
     private property <bool> show-activity-footer: root.connection-activity-enabled &&
         ((root.page == ApplicationPage.connections && !root.inline-details && !root.connection-top-open) ||
         root.page == ApplicationPage.logs);
-    private property <bool> activity-inline-footer: root.show-activity-footer &&
+    private property <bool> desktop-connection-tools: root.desktop-connection-table &&
+        root.show-activity-footer && !root.desktop-details && root.tools-allowed && !root.editor-modal-open;
+    private property <bool> desktop-tools-launcher: root.desktop-list-launcher || root.desktop-connection-tools;
+    private property <bool> activity-inline-footer: root.show-activity-footer && !root.desktop-connection-table &&
         ((!root.log-page && root.activity-paging.pages > 1) ||
             (!root.quick-activity && (!root.log-page || root.viewport.mobile) && root.activity-footer-actions));
     private property <bool> activity-footer-actions:
@@ -1153,7 +1156,19 @@ export component Dashboard inherits Window {
     private property <bool> quick-activity: root.activity-tools-page && (root.quick-actions-open ||
         (root.launcher-available && !root.activity-paging.confirmation));
     private property <bool> activity-operations-open;
-    private property <bool> connection-tools-open: root.quick-activity && root.quick-actions-open && !root.log-page;
+    private property <bool> connection-tools-open: (root.quick-activity || root.desktop-connection-tools) &&
+        root.quick-actions-open && !root.log-page;
+    private property <bool> desktop-connection-tools-open: root.desktop-connection-tools && root.quick-actions-open;
+    changed desktop-connection-tools-open => {
+        if !root.desktop-connection-tools-open && root.activity-paging.confirmation {
+            root.activity-operation-requested(ActivityOperation.cancel-connection-action);
+        }
+    }
+    changed desktop-connection-tools => {
+        if !root.desktop-connection-tools && root.page == ApplicationPage.connections && !root.viewport.mobile {
+            root.quick-actions-open = false;
+        }
+    }
     private property <bool> log-tools-open: root.quick-activity && root.quick-actions-open && root.log-page;
     changed connection-tools-open => {
         if !root.connection-tools-open && root.connection-activity-search != "" {
@@ -1183,7 +1198,7 @@ export component Dashboard inherits Window {
         (!root.backup-settings-open || (!root.backup-data.preview && !root.backup-data.busy));
     private property <bool> quick-settings: root.on-settings-route && root.quick-settings-label != "" &&
         root.tools-allowed && !root.mobile-settings-pushed;
-    private property <bool> quick-actions: root.quick-settings || root.quick-home || root.quick-nodes || root.quick-routing || root.quick-activity || root.desktop-application-actions;
+    private property <bool> quick-actions: root.quick-settings || root.quick-home || root.quick-nodes || root.quick-routing || root.quick-activity || root.desktop-connection-tools || root.desktop-application-actions;
     out property <bool> quick-actions-open;
     changed quick-actions-open => {
         if !root.quick-actions-open { root.activity-operations-open = false; }
@@ -3009,7 +3024,7 @@ export component Dashboard inherits Window {
                                     root.activity-rule-filter != ""))):
                             ConnectionActivityControls {
                             enabled: !root.desktop-details;
-                            quick-actions: root.quick-activity;
+                            quick-actions: root.quick-activity || root.desktop-connection-table;
                             scope: root.connection-activity-scope;
                             show-tabs: !root.mobile-activity-tabs;
                             show-top: root.activity-rankings.title != "";
@@ -3746,7 +3761,8 @@ export component Dashboard inherits Window {
                                     root.connection-activity-enabled && !root.connection-details-open)
                                 ? root.activity-paging.empty-hint : "";
                             activity-empty-search: root.activity-paging.empty-search;
-                            activity-empty-height: root.desktop-empty-height;
+                            activity-empty-height: self.measure-log-viewport && !root.viewport.mobile ?
+                                clamp(root.height * 0.28, 132px, 218px) : root.desktop-empty-height;
                             log-viewport-capacity-changed(capacity) => {
                                 root.measured-log-viewport-capacity = capacity;
                             }
@@ -4527,22 +4543,23 @@ export component Dashboard inherits Window {
                 list-mode: root.application-catalog-list;
             }
             routing-launcher := DesktopDockAction {
-                visible: root.desktop-list-launcher || root.desktop-inline-add;
+                visible: root.desktop-tools-launcher || root.desktop-inline-add;
                 focus-on-pointer: false;
                 property <bool> return-focus;
                 rtl: root.rtl;
                 dock-width: parent.width;
                 dock-height: parent.height;
                 ink: root.ink;
-                accessible-label: root.desktop-list-launcher ? (root.quick-actions-open ? root.copy.collapse-actions : root.copy.expand-actions) :
+                accessible-label: root.desktop-tools-launcher ? (root.quick-actions-open ? root.copy.collapse-actions : root.copy.expand-actions) :
                     root.routing-add-label;
-                expanded: root.desktop-list-launcher && root.quick-actions-open;
-                add: !root.desktop-list-launcher;
+                expanded: root.desktop-tools-launcher && root.quick-actions-open;
+                accessible-id: root.desktop-connection-tools ? "polaris.connections.actions" : "";
+                add: !root.desktop-tools-launcher;
                 height: root.routing-add-diameter;
-                enabled: self.visible && (root.desktop-list-launcher || !root.routing-edit-busy);
+                enabled: self.visible && (root.desktop-tools-launcher || !root.routing-edit-busy);
                 activated => {
                     if root.editor-modal-open { return; }
-                    if root.desktop-list-launcher {
+                    if root.desktop-tools-launcher {
                         self.return-focus = self.has-keyboard-focus;
                         root.quick-actions-open = !root.quick-actions-open;
                     }
@@ -5349,10 +5366,22 @@ export component Dashboard inherits Window {
             SharedDesign.sp-2 + 2px : SharedDesign.sp-2;
         width: parent.width;
         height: parent.height;
-        navigation: root.desktop-list-launcher ? {
-            launcher: root.desktop-action-anchor,
-            bounds: root.desktop-action-area,
-            compact: { dock: { y: root.desktop-action-anchor.y } },
+        private property <length> desktop-offset-x: root.desktop-connection-tools ? self.absolute-position.x : 0px;
+        private property <length> desktop-offset-y: root.desktop-connection-tools ? self.absolute-position.y : 0px;
+        navigation: root.desktop-tools-launcher ? {
+            launcher: {
+                x: root.desktop-action-anchor.x - self.desktop-offset-x,
+                y: root.desktop-action-anchor.y - self.desktop-offset-y,
+                w: root.desktop-action-anchor.w,
+                h: root.desktop-action-anchor.h,
+            },
+            bounds: {
+                x: root.desktop-action-area.x - self.desktop-offset-x,
+                y: root.desktop-action-area.y - self.desktop-offset-y,
+                w: root.desktop-action-area.w,
+                h: root.desktop-action-area.h,
+            },
+            compact: { dock: { y: root.desktop-action-anchor.y - self.desktop-offset-y } },
         } : !root.launcher-available ? {
             bounds: root.node-panel-pane,
             backdrop: root.mobile-navigation.backdrop,
@@ -5364,17 +5393,18 @@ export component Dashboard inherits Window {
         ink: root.ink;
         label: root.page-label(root.page);
         close-label: root.copy.collapse-actions;
-        keyboard-dismiss: root.desktop-list-launcher || root.external-navigation;
+        keyboard-dismiss: root.desktop-tools-launcher || root.external-navigation;
         background-pressed => { root.armed-reset = ""; }
         rail-side: root.native-rail-side;
         private property <float> scale: max(1, root.viewport.text-scale);
         // Compact action menus use the launcher pane. Editors have their own larger surface.
-        panel-width: root.desktop-list-launcher ? (root.resource-actions ? 198px : 216px) * self.scale :
+        panel-width: root.desktop-connection-tools ? 220px * self.scale :
+            root.desktop-list-launcher ? (root.resource-actions ? 198px : 216px) * self.scale :
             root.quick-activity && root.activity-operations-open ? 336px :
             min(300px, (root.quick-home ? 152px : root.quick-nodes ? 202px : 208px) * self.scale);
         dismiss => {
             root.quick-actions-open = false;
-            if root.desktop-list-launcher && routing-launcher.return-focus { routing-launcher.focus(); }
+            if root.desktop-tools-launcher && routing-launcher.return-focus { routing-launcher.focus(); }
         }
         if root.quick-settings: WrappingSettingsAction {
             min-width: 44px;
@@ -5732,6 +5762,28 @@ export component Dashboard inherits Window {
             activated => {
                 root.quick-actions-open = false;
                 root.add-routing-entry();
+            }
+        }
+        if root.desktop-connection-tools: DesktopConnectionActions {
+            data: root.activity-paging;
+            ended: root.ended-connections;
+            paused: root.connection-activity-paused;
+            search <=> root.connection-activity-search;
+            ink: root.ink; lang: root.locale-index; rtl: root.rtl; text-scale: quick-panel.scale;
+            search-edited(query) => { root.connection-activity-search-edited(query); }
+            pause-requested => {
+                root.connection-activity-pause-requested();
+                root.quick-actions-open = false;
+                if routing-launcher.return-focus { routing-launcher.focus(); }
+            }
+            page-requested(direction) => { root.activity-page-requested(direction); }
+            operation-requested(operation) => {
+                let confirmed = root.activity-paging.confirmation && root.activity-paging.confirm-operation == operation;
+                root.activity-operation-requested(operation);
+                if confirmed {
+                    root.quick-actions-open = false;
+                    if routing-launcher.return-focus { routing-launcher.focus(); }
+                }
             }
         }
         if root.quick-activity && !root.activity-operations-open: ActivityQuickActions {

@@ -126,7 +126,7 @@ export component ConnectionDesktopTable inherits SurfaceCard {
     border-radius: SharedDesign.r;
     vertical-stretch: !root.populated ? 0 : 1;
     min-height: root.populated ? root.header-height + root.row-height :
-        root.has-empty-result ? max(126px, empty-size.preferred-height) : 100px * root.text-scale;
+        root.has-empty-result ? max(148px * root.text-scale, empty-size.preferred-height) : 100px * root.text-scale;
     preferred-height: self.min-height;
     max-height: !root.populated ? self.min-height :
         root.header-height + root.row-height * root.rows.length + 14px;

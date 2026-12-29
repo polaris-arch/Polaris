@@ -615,6 +615,11 @@ impl ActivityView {
             }
             ActivityIntent::LogSearch(search) => self.set_log_search(&search),
             ActivityIntent::Operation(ActivityOperation::CancelLogClear) => self.cancel_log_clear(),
+            ActivityIntent::Operation(ActivityOperation::CancelConnectionAction)
+                if self.page == Some(ApplicationPage::Connections) =>
+            {
+                self.confirmation = None;
+            }
             ActivityIntent::LogFilter(level, source)
                 if (0..=4).contains(&level) && (0..=2).contains(&source) =>
             {
@@ -1586,17 +1591,16 @@ impl ActivityView {
                 );
                 let mut paging = ui.get_activity_paging();
                 paging.can_pause = !ended && (status.running || observed);
-                if rows.total == 0
-                    && (ui.get_viewport().mobile
-                        || ended
-                        || status.running
-                        || observed
-                        || self.paused)
-                {
-                    let searching = !self.query.trim().is_empty();
+                if rows.total == 0 {
+                    let mobile = ui.get_viewport().mobile;
+                    let searching = if mobile {
+                        !self.query.trim().is_empty()
+                    } else {
+                        rows.has_entries
+                    };
                     let hint = if searching {
                         "emptySearchHint"
-                    } else if self.exact_rule.is_some() {
+                    } else if mobile && self.exact_rule.is_some() {
                         ""
                     } else if ended {
                         "emptyClosedHint"

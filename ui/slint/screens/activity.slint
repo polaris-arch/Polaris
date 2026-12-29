@@ -37,7 +37,7 @@ export struct ActivityRankings {
 export enum ActivityOperation {
     clear-history, clear-logs, copy-logs, close-filtered, close-all,
     toggle-log-follow, toggle-log-redaction, pause-log-follow, export-logs, export-diagnostic, filter-rule, clear-rule-filter,
-    open-log-directory, toggle-diagnostic, archive-legacy-log, delete-legacy-log, retry-logs, cancel-log-clear,
+    open-log-directory, toggle-diagnostic, archive-legacy-log, delete-legacy-log, retry-logs, cancel-log-clear, cancel-connection-action,
 }
 export struct ActivityLogCapture {
     enabled: bool,
@@ -148,6 +148,8 @@ struct ActivityOperationsCopy {
     copy-value: string,
     pause-logs: string,
     resume-logs: string,
+    diagnostic-menu: string,
+    export-menu: string,
     export-logs: string,
     export-diagnostic: string,
     clear-logs: string,
@@ -166,7 +168,7 @@ export global ActivityOperationsLocales {
             previous: "上一页", next: "下一页", details: "详情", dismiss: "收起详情",
             filter-rule: "仅看同组", clear-rule-filter: "清除规则筛选",
             search-logs: "搜索日志…", source: "日志来源", level: "日志显示级别", all: "全部",
-            pause-logs: "暂停跟随", resume-logs: "恢复跟随", export-logs: "导出日志", export-diagnostic: "诊断报告",
+            pause-logs: "暂停跟随", resume-logs: "恢复跟随", diagnostic-menu: "诊断", export-menu: "导出", export-logs: "导出日志", export-diagnostic: "诊断报告",
             copy: "复制当前日志", copy-value: "复制", clear-logs: "清空", clear-history: "清空记录", confirm: "确认", close-all: "全部关闭", close-filtered: "关闭筛选结果",
         },
         {
@@ -176,7 +178,7 @@ export global ActivityOperationsLocales {
             previous: "Previous Page", next: "Next Page", details: "Details", dismiss: "Collapse Details",
             filter-rule: "Show This Rule Group", clear-rule-filter: "Clear Rule Filter",
             search-logs: "Search logs…", source: "Log Source", level: "Log Display Level", all: "All",
-            pause-logs: "Pause Follow", resume-logs: "Resume Follow", export-logs: "Export Logs", export-diagnostic: "Diagnostic Report",
+            pause-logs: "Pause Follow", resume-logs: "Resume Follow", diagnostic-menu: "Diagnostics", export-menu: "Export", export-logs: "Export Logs", export-diagnostic: "Diagnostic Report",
             copy: "Copy Current Logs", copy-value: "Copy", clear-logs: "Clear", clear-history: "Clear History", confirm: "Confirm", close-all: "Close All", close-filtered: "Close Filtered",
         },
         {
@@ -186,7 +188,7 @@ export global ActivityOperationsLocales {
             previous: "上一頁", next: "下一頁", details: "詳情", dismiss: "收合詳細資料",
             filter-rule: "僅看同組", clear-rule-filter: "清除規則篩選",
             search-logs: "搜尋記錄…", source: "記錄來源", level: "記錄顯示層級", all: "全部",
-            pause-logs: "暫停跟隨", resume-logs: "恢復跟隨", export-logs: "匯出日誌", export-diagnostic: "診斷報告",
+            pause-logs: "暫停跟隨", resume-logs: "恢復跟隨", diagnostic-menu: "診斷", export-menu: "匯出", export-logs: "匯出日誌", export-diagnostic: "診斷報告",
             copy: "複製目前日誌", copy-value: "複製", clear-logs: "清空", clear-history: "清除記錄", confirm: "確認", close-all: "全部關閉", close-filtered: "關閉篩選結果",
         },
         {
@@ -196,7 +198,7 @@ export global ActivityOperationsLocales {
             previous: "Предыдущая страница", next: "Следующая страница", details: "Подробности", dismiss: "Свернуть подробности",
             filter-rule: "Показать эту группу", clear-rule-filter: "Сбросить фильтр правил",
             search-logs: "Поиск по журналам…", source: "Источник журнала", level: "Уровень отображения журнала", all: "Все",
-            pause-logs: "Приостановить", resume-logs: "Возобновить", export-logs: "Экспорт журнала", export-diagnostic: "Диагностический отчёт",
+            pause-logs: "Приостановить", resume-logs: "Возобновить", diagnostic-menu: "Диагностика", export-menu: "Экспорт", export-logs: "Экспорт журнала", export-diagnostic: "Диагностический отчёт",
             copy: "Копировать текущий журнал", copy-value: "Копировать", clear-logs: "Очистить", clear-history: "Очистить историю", confirm: "Подтвердить", close-all: "Закрыть все", close-filtered: "Закрыть найденные",
         },
         {
@@ -206,7 +208,7 @@ export global ActivityOperationsLocales {
             previous: "صفحهٔ قبل", next: "صفحهٔ بعد", details: "جزئیات", dismiss: "جمع کردن جزئیات",
             filter-rule: "نمایش این گروه", clear-rule-filter: "پاک‌کردن فیلتر قانون",
             search-logs: "جستجوی لاگ…", source: "منبع لاگ", level: "سطح نمایش لاگ", all: "همه",
-            pause-logs: "توقف دنبال‌کردن", resume-logs: "ادامهٔ دنبال‌کردن", export-logs: "صدور لاگ", export-diagnostic: "گزارش تشخیصی",
+            pause-logs: "توقف دنبال‌کردن", resume-logs: "ادامهٔ دنبال‌کردن", diagnostic-menu: "عیب‌یابی", export-menu: "صدور", export-logs: "صدور لاگ", export-diagnostic: "گزارش تشخیصی",
             copy: "کپی گزارش‌های فعلی", copy-value: "کپی", clear-logs: "پاک‌کردن", clear-history: "پاک کردن تاریخچه", confirm: "تأیید", close-all: "بستن همه", close-filtered: "بستن نتایج",
         },
     ];
@@ -219,6 +221,7 @@ component ActivityCommandCaption inherits FlexboxLayout {
     in property <color> foreground;
     in property <float> text-scale;
     in property <bool> rtl;
+    in property <bool> single-line;
     padding-left: 4px;
     padding-right: 4px;
     spacing: 8px;
@@ -241,7 +244,8 @@ component ActivityCommandCaption inherits FlexboxLayout {
         font-weight: 560;
         horizontal-alignment: center;
         color: root.foreground;
-        wrap: word-wrap;
+        wrap: root.single-line ? no-wrap : word-wrap;
+        overflow: root.single-line ? elide : clip;
         accessible-role: none;
     }
 }
@@ -850,7 +854,6 @@ export component ActivityFooter inherits Rectangle {
     callback pause-requested();
     private property <length> half: max(0px, (root.menu-width - root.action-gap) / 2);
     private property <bool> active-menu: root.mobile-menu && !root.logs && !root.ended;
-    in property <bool> log-menu;
     in property <bool> can-export;
     in property <bool> show-pagination-controls: true;
     in property <bool> show-pagination: true;
@@ -863,7 +866,7 @@ export component ActivityFooter inherits Rectangle {
     callback page-requested(int);
     callback operation-requested(ActivityOperation);
     private property <ActivityOperationsCopy> copy: ActivityOperationsLocales.copies[root.lang];
-    private property <length> action-gap: root.log-menu ? 4px : SharedDesign.sp-2;
+    private property <length> action-gap: SharedDesign.sp-2;
 
     VerticalLayout {
         spacing: SharedDesign.sp-2;
@@ -911,15 +914,11 @@ export component ActivityFooter inherits Rectangle {
                 horizontal-stretch: root.compact ? 0 : 1;
                 ActivityOperationButton {
                     menu-width: root.data.log-redact-label != "" ? root.half : root.menu-width;
-                    private property <string> caption: root.log-menu && root.data.log-follow-label != "" ? root.data.log-follow-label :
-                        root.data.log-paused ? root.copy.resume-logs : root.copy.pause-logs;
+                    private property <string> caption: root.data.log-paused ? root.copy.resume-logs : root.copy.pause-logs;
                     label: root.data.log-paused && root.data.log-pending > 0 ?
                         self.caption + " (" + root.data.log-pending + ")" : self.caption;
-                    primary: root.log-menu && !root.data.log-paused;
-                    accessible-checkable: root.log-menu;
-                    accessible-checked: self.primary;
                     accessible-description: root.data.log-follow-hint;
-                    text-scale: root.log-menu || root.mobile-menu ? root.text-scale : 1;
+                    text-scale: root.mobile-menu ? root.text-scale : 1;
                     ink: root.ink;
                     elide: !root.compact;
                     horizontal-stretch: root.compact ? 0 : 1;
@@ -947,7 +946,7 @@ export component ActivityFooter inherits Rectangle {
                     menu-width: root.data.capture.directory-label != "" ? root.half : root.menu-width;
                     label: root.data.capture.diagnostic-label;
                     primary: root.data.capture.diagnostic;
-                    accessible-checkable: root.log-menu || root.mobile-menu;
+                    accessible-checkable: root.mobile-menu;
                     accessible-checked: self.accessible-checkable && self.primary;
                     ink: root.ink;
                     elide: !root.compact;
@@ -995,7 +994,7 @@ export component ActivityFooter inherits Rectangle {
                     enabled: root.enabled && root.data.can-copy;
                     menu-width: root.half;
                     text-scale: root.mobile-menu ? root.text-scale : 1;
-                    label: root.log-menu ? root.copy.copy-value : root.copy.copy;
+                    label: root.copy.copy;
                     accessible-label: root.copy.copy;
                     ink: root.ink;
                     elide: !root.compact;
@@ -1043,6 +1042,86 @@ export component ActivityFooter inherits Rectangle {
                 }
             }
         }
+    }
+}
+
+component DesktopActivityAction inherits Action {
+    in property <bool> destructive;
+    in property <string> glyph;
+    in property <bool> rtl;
+    custom-caption: true;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    minimum-action-height: max(32px, 26px * root.text-scale);
+    height: root.minimum-action-height;
+    ActivityCommandCaption {
+        single-line: true;
+        spacing: 4px;
+        caption: root.label;
+        glyph: root.glyph;
+        foreground: !root.enabled ? root.ink.fg-faint :
+            root.destructive ? SharedDesign.destructive(root.ink).fg : root.caption-ink;
+        text-scale: root.text-scale; rtl: root.rtl;
+    }
+}
+
+export component DesktopConnectionActions inherits VerticalLayout {
+    in property <ActivityPaging> data;
+    in property <bool> ended;
+    in property <bool> paused;
+    in-out property <string> search;
+    in property <Palette> ink;
+    in property <int> lang;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback search-edited(string);
+    callback pause-requested();
+    callback page-requested(int);
+    callback operation-requested(ActivityOperation);
+    private property <ActivityLabels> labels: ActivityLocales.labels[root.lang];
+    private property <ActivityOperationsCopy> copy: ActivityOperationsLocales.copies[root.lang];
+    spacing: 6px;
+
+    SearchField {
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        height: max(36px, 28px * root.text-scale);
+        accessible-label: root.labels.search;
+        text <=> root.search;
+        edited(value) => { root.search-edited(value); }
+    }
+    if !root.ended: HorizontalLayout {
+        spacing: 6px;
+        for index in 2: DesktopActivityAction {
+            property <bool> pause: (index == 0) != root.rtl;
+            primary: !self.pause && root.data.confirmation && root.data.confirm-operation == ActivityOperation.close-all;
+            label: self.pause ? (root.paused ? root.labels.resume : root.labels.pause) :
+                self.primary ? root.copy.confirm : root.copy.close-all;
+            glyph: self.pause ? (root.paused ? "M9 5l11 7-11 7z" : "M6 5h4v14H6zM14 5h4v14h-4z") :
+                "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M6.3 6.3l11.4 11.4";
+            destructive: !self.pause;
+            enabled: self.pause ? root.paused || root.data.can-pause : root.data.can-close-all;
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            activated => {
+                if self.pause { root.pause-requested(); }
+                else { root.operation-requested(ActivityOperation.close-all); }
+            }
+        }
+    }
+    if root.data.can-close-filtered || (root.ended && root.data.can-clear): DesktopActivityAction {
+        property <ActivityOperation> operation: root.ended ? ActivityOperation.clear-history : ActivityOperation.close-filtered;
+        primary: root.data.confirmation && root.data.confirm-operation == self.operation;
+        label: self.primary ? root.copy.confirm : root.ended ? root.copy.clear-history : root.copy.close-filtered;
+        glyph: root.ended ? "M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" :
+            "M4 6h16M7 12h10M8 18h4M17 16l4 4m0-4-4 4";
+        destructive: true;
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        activated => { root.operation-requested(self.operation); }
+    }
+    if root.data.pages > 1: ActivityFooter {
+        data: root.data;
+        show-operations: false;
+        ink: root.ink; lang: root.lang; rtl: root.rtl; text-scale: root.text-scale;
+        page-requested(direction) => { root.page-requested(direction); }
     }
 }
 
@@ -1179,6 +1258,131 @@ export component ActivityLogStreamNotice inherits ActionNotice {
         ink: root.ink;
         text-scale: root.text-scale;
         activated => { root.retry-requested(); }
+    }
+}
+
+component DesktopLogCommands inherits VerticalLayout {
+    in property <ActivityPaging> data;
+    in property <bool> can-export;
+    in property <Palette> ink;
+    in property <int> lang;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    callback requested(ActivityOperation);
+    private property <ActivityOperationsCopy> copy: ActivityOperationsLocales.copies[root.lang];
+    private property <length> row-height: max(32px, 28px * root.text-scale);
+    spacing: 5px;
+
+    if root.data.log-controls-available: primary-row := HorizontalLayout {
+        private property <bool> diagnostic: root.data.capture.diagnostic-label != "";
+        private property <bool> directory: root.data.capture.directory-label != "";
+        private property <int> slots: (self.diagnostic ? 1 : 0) + (self.directory ? 1 : 0) + (root.can-export ? 1 : 0);
+        private property <length> slot-width: max(0px, (root.width - max(0, self.slots - 1) * 4px) / max(1, self.slots));
+        height: root.row-height;
+        spacing: 4px;
+        for index in primary-row.slots: slot := Rectangle {
+            property <int> ordinal: root.rtl ? primary-row.slots - 1 - index : index;
+            property <bool> is-diagnostic: primary-row.diagnostic && self.ordinal == 0;
+            property <bool> is-directory: primary-row.directory && self.ordinal == primary-row.slots - 1;
+            width: primary-row.slot-width;
+            if slot.is-diagnostic: DesktopActivityAction {
+                label: root.copy.diagnostic-menu;
+                accessible-label: root.data.capture.diagnostic-label;
+                primary: root.data.capture.diagnostic;
+                accessible-checkable: true;
+                accessible-checked: self.primary;
+                glyph: "M9 3h6M10 3v6L5 18a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M8 15h8";
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                activated => { root.requested(ActivityOperation.toggle-diagnostic); }
+            }
+            if !slot.is-diagnostic && !slot.is-directory: ComboBox {
+                height: root.row-height;
+                min-width: 0px;
+                custom-caption: true;
+                current-index: -1;
+                accessible-label: root.copy.export-menu;
+                model: [root.copy.export-diagnostic, root.copy.export-logs];
+                ink: root.ink; rtl: root.rtl;
+                selected => {
+                    let operation = self.current-index == 0 ? ActivityOperation.export-diagnostic : ActivityOperation.export-logs;
+                    self.current-index = -1;
+                    root.requested(operation);
+                }
+                ActivityCommandCaption {
+                    width: max(0px, parent.width - 17px);
+                    x: root.rtl ? 17px : 0px;
+                    padding-left: 2px; padding-right: 2px; spacing: 4px;
+                    single-line: true;
+                    caption: root.copy.export-menu;
+                    glyph: "M12 15V4m-4 4 4-4 4 4M4 18v2h16v-2";
+                    foreground: root.ink.fg;
+                    text-scale: root.text-scale; rtl: root.rtl;
+                }
+                Image {
+                    x: root.rtl ? 5px : parent.width - self.width - 5px;
+                    width: 12px; height: self.width;
+                    source: @image-url("../design-system/mobile-glyphs/back-rtl.svg");
+                    transform-rotation: 90deg;
+                    colorize: root.ink.fg-dim;
+                    accessible-role: none;
+                }
+            }
+            if slot.is-directory: DesktopActivityAction {
+                label: root.data.capture.directory-label;
+                glyph: "M3 7a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v8H3z";
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                activated => { root.requested(ActivityOperation.open-log-directory); }
+            }
+        }
+    }
+    if root.data.log-controls-available: HorizontalLayout {
+        height: root.row-height;
+        spacing: 4px;
+        DesktopActivityAction {
+            property <string> caption: root.data.log-follow-label != "" ? root.data.log-follow-label :
+                root.data.log-paused ? root.copy.resume-logs : root.copy.pause-logs;
+            label: root.data.log-paused && root.data.log-pending > 0 ?
+                "\{self.caption} (\{root.data.log-pending})" : self.caption;
+            glyph: "M12 5v14M6 13l6 6 6-6";
+            primary: !root.data.log-paused;
+            accessible-checkable: true;
+            accessible-checked: self.primary;
+            accessible-description: root.data.log-follow-hint;
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            activated => { root.requested(ActivityOperation.toggle-log-follow); }
+        }
+        if root.data.log-redact-label != "": DesktopActivityAction {
+            label: root.data.log-redact-label;
+            glyph: "M7 11h10v9H7zM9 11V8a3 3 0 0 1 6 0v3";
+            primary: root.data.log-redacted;
+            accessible-checkable: true;
+            accessible-checked: self.primary;
+            accessible-description: root.data.log-redact-hint;
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            activated => { root.requested(ActivityOperation.toggle-log-redaction); }
+        }
+    }
+    if root.data.log-controls-available || root.data.can-copy || root.data.can-clear: HorizontalLayout {
+        height: root.row-height;
+        spacing: 4px;
+        DesktopActivityAction {
+            label: root.copy.copy-value;
+            glyph: "M8 8h10v12H8zM5 16V4h10";
+            accessible-label: root.copy.copy;
+            enabled: root.data.can-copy;
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            activated => { root.requested(ActivityOperation.copy-logs); }
+        }
+        DesktopActivityAction {
+            label: self.primary ? root.copy.confirm : root.copy.clear-logs;
+            glyph: "M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5";
+            destructive: true;
+            primary: root.data.confirmation && root.data.confirm-operation == ActivityOperation.clear-logs;
+            enabled: root.data.can-clear;
+            accessible-id: "polaris.logs.clear";
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            activated => { root.requested(ActivityOperation.clear-logs); }
+        }
     }
 }
 
@@ -1391,22 +1595,12 @@ export component ActivityLogDock inherits Rectangle {
                             filter-requested(level, source) => { root.filter-requested(level, source); }
                             capture-requested(level) => { root.capture-requested(level); }
                         }
-                        if root.data.log-controls-available || root.data.can-copy || root.data.can-clear: Rectangle {
-                            height: 1px;
-                            background: root.ink.desktop-card-edge;
-                        }
-                        if root.data.log-controls-available || root.data.can-copy || root.data.can-clear: ActivityFooter {
+                        DesktopLogCommands {
                             data: root.data;
-                            logs: true;
-                            log-menu: true;
                             can-export: root.can-export;
-                            show-pagination: false;
-                            lang: root.lang;
-                            rtl: root.rtl;
-                            text-scale: root.text-scale;
-                            ink: root.ink;
-                            operation-requested(operation) => {
-                                // Copy the filtered view before dismissal resets its query.
+                            ink: root.ink; lang: root.lang; rtl: root.rtl; text-scale: root.text-scale;
+                            requested(operation) => {
+                                // Apply the operation to the current view before dismissal clears its query.
                                 root.operation-requested(operation);
                                 if operation == ActivityOperation.copy-logs ||
                                     operation == ActivityOperation.export-logs ||
