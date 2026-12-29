@@ -2699,6 +2699,7 @@ export component Dashboard inherits Window {
                             root.subscription-action(SubscriptionAction.open, "", root.subscription-draft, -1);
                         }
                         subscription-summary: root.node-subscription-summary;
+                        subscription-info-close-label: root.labels.close;
                         subscription-interval-available: root.settings-available;
                         subscription-group-action(action, id, revision, trigger) => {
                             if action != SubscriptionAction.refresh && action != SubscriptionAction.copy-url {
