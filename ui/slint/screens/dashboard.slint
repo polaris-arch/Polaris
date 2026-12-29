@@ -3,7 +3,7 @@ export { SettingsPane } from "side-rail.slint";
 import { Palette as NativePalette } from "std-widgets.slint";
 import "../../../assets/branding/space-grotesk/space-grotesk-var.ttf";
 import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
-import { HomeModel, HomeStoppedFault, HomeCard, HomeCurrentExitCard, HomeTrafficTrendCard, TrafficRates, ExitCaption, HomeLayout, HomeDetails, HomeDataCard, HomeExitPicker, HomeNodeControls, HomePickerFocus, HomeTunnelHealth, MobileHomeLane } from "home-cards.slint";
+import { HomeModel, HomeStoppedFault, HomeCard, HomeCurrentExitCard, HomeTrafficTrendCard, TrafficRates, ExitCaption, HomeLayout, HomeLaneView, HomeDetails, HomeDataCard, HomeExitPicker, HomeNodeControls, HomePickerFocus, HomeTunnelHealth, MobileHomeLane, HomeBreakdown } from "home-cards.slint";
 import { HomeConnectionFlow, HomeFlow, HomeFlowCopy, HomeFlowHighlight } from "home-flow.slint";
 export { HomeFlow, HomeFlowColumn, HomeFlowCopy, HomeFlowHighlight, HomeFlowLink, HomeFlowNode, HomeFlowRibbon, HomeFlowTone } from "home-flow.slint";
 import { StudyPhase } from "topology/types.slint";
@@ -2275,6 +2275,30 @@ export component Dashboard inherits Window {
             return { x: area.x, y: bottom - below, w: area.w, h: below };
         }
         return area;
+    }
+
+    private property <bool> home-show-scroll-edges: root.home-breakdown-lane < 0 && root.home-rule-lane < 0;
+
+    pure function home-scroll-edge(lane: HomeLaneView, top: bool) -> ChromeBox {
+        return root.home-show-scroll-edges
+            ? root.scroll-edge(lane.x, lane.width, top ? lane.y : lane.y + lane.height, top) : {};
+    }
+
+    pure function home-lane-frame(lane: HomeLaneView) -> ChromeBox {
+        let top = root.home-scroll-edge(lane, true);
+        let bottom = root.home-scroll-edge(lane, false);
+        let y = top.h > 0px ? top.y : lane.y;
+        let dock = bottom.h > 0px ? bottom.y + bottom.h - lane.y - lane.height : 0px;
+        return { x: lane.x, y: y, w: lane.width,
+            h: root.home-lane-height(lane.x, lane.y, lane.width, lane.height) + lane.y - y + dock };
+    }
+
+    function open-home-host-rule(index: int, id: string) {
+        if root.home-host-rule-enabled {
+            root.home-rule-lane = index;
+            root.home-host-rule-requested(id);
+            if root.home-rule-plan.rows.length == 0 { root.home-rule-lane = -1; }
+        }
     }
 
     pure function home-lane-height(x: length, y: length, w: length, h: length) -> length {
@@ -4708,23 +4732,56 @@ export component Dashboard inherits Window {
             accessible-label: self.text;
         }
     }
-    if root.mobile-home && !root.privacy-covered && root.mobile-home-layout.ready: Rectangle {
-        for lane[index] in root.mobile-home-layout.lanes: MobileHomeLane {
+    if root.mobile-home && root.home-context-active: overview := Flickable {
+        property <HomeLayout> layout: root.mobile-home-layout;
+        // The native host sets force-single-column for physical panes even
+        // when the Home planner places one column in each pane.
+        property <bool> shared: layout.lanes.length == 2 && !root.viewport.force-single-column
+            && !root.viewport.tabletop;
+        property <ChromeBox> first: self.shared ? root.home-lane-frame(self.layout.lanes[0]) : {};
+        property <ChromeBox> second: self.shared ? root.home-lane-frame(self.layout.lanes[1]) : {};
+        property <length> first-overflow;
+        property <length> second-overflow;
+        property <length> overflow: self.shared ? max(self.first-overflow, self.second-overflow) : 0px;
+        function report-overflow(index: int, amount: length) {
+            if index == 0 { self.first-overflow = amount; }
+            else if index == 1 { self.second-overflow = amount; }
+        }
+
+        property <int> scroll-reset: root.destination-scroll-reset;
+        changed scroll-reset => { self.content-y = 0px; }
+        changed layout => { self.content-y = 0px; }
+        changed shared => { self.content-y = 0px; }
+        changed overflow => { if self.content-y < -self.overflow { self.content-y = -self.overflow; } }
+        x: self.shared ? min(self.first.x, self.second.x) : 0px;
+        y: self.shared ? min(self.first.y, self.second.y) : 0px;
+        width: self.shared ? max(self.first.x + self.first.w, self.second.x + self.second.w) - self.x : root.width;
+        height: self.shared ? max(self.first.y + self.first.h, self.second.y + self.second.h) - self.y : root.height;
+        content-width: self.width;
+        content-height: self.height + self.overflow;
+        interactive: self.overflow > 0px;
+
+        for lane[index] in overview.layout.lanes: MobileHomeLane {
+            private property <ChromeBox> frame: root.home-lane-frame(lane);
             // The lane planner already reserves the gap between adjacent tracks.
             viewport-width: root.width;
-            left-gutter: index == (root.rtl ? root.mobile-home-layout.lanes.length - 1 : 0) ? root.left-gutter : 0px;
-            right-gutter: index == (root.rtl ? 0 : root.mobile-home-layout.lanes.length - 1) ? root.right-gutter : 0px;
-            scroll-reset: root.destination-scroll-reset;
-            x: lane.x;
-            y: lane.y - self.top-underlay;
-            width: lane.width;
-            property <bool> show-edges: root.home-breakdown-lane < 0 && root.home-rule-lane < 0;
-            top-edge: self.show-edges ? root.scroll-edge(lane.x, lane.width, lane.y, true) : {};
-            bottom-edge: self.show-edges ? root.scroll-edge(lane.x, lane.width, lane.y + lane.height, false) : {};
-            top-underlay: self.top-edge.h > 0px ? lane.y - self.top-edge.y : 0px;
+            left-gutter: index == (root.rtl ? overview.layout.lanes.length - 1 : 0) ? root.left-gutter : 0px;
+            right-gutter: index == (root.rtl ? 0 : overview.layout.lanes.length - 1) ? root.right-gutter : 0px;
+            scroll-reset: overview.scroll-reset;
+            shared-scroll: overview.shared;
+            shared-offset: overview.content-y;
+            x: self.frame.x - overview.x;
+            // Keep each safe clip fixed while the main Flickable moves both card lists.
+            y: self.frame.y - overview.y - overview.content-y;
+            width: self.frame.w;
+            height: self.frame.h;
+            top-edge: root.home-scroll-edge(lane, true);
+            bottom-edge: root.home-scroll-edge(lane, false);
+            top-underlay: lane.y - self.frame.y;
             dock-underlay: self.bottom-edge.h > 0px ? self.bottom-edge.y + self.bottom-edge.h - lane.y - lane.height : 0px;
             blur-edges: root.mobile-navigation.backdrop;
-            height: root.home-lane-height(lane.x, lane.y, lane.width, lane.height) + self.top-underlay + self.dock-underlay;
+            init => { overview.report-overflow(index, self.scroll-overflow); }
+            changed scroll-overflow => { overview.report-overflow(index, self.scroll-overflow); }
             cards: lane.cards;
             show-ios-vpn-recovery: index == 0 && root.ios-vpn-recovery.notice != "";
             ios-vpn-recovery: root.ios-vpn-recovery;
@@ -4740,10 +4797,8 @@ export component Dashboard inherits Window {
             home: root.home;
             actions: root.home-actions;
             details: root.home-details;
-            active-breakdown: root.home-breakdown-kind;
             expanded-here: root.home-breakdown-lane == index;
             choosing-rule: root.home-rule-lane == index && root.home-rule-plan.rows.length > 0;
-            rule-plan: root.home-rule-plan;
             host-rule-enabled: root.home-host-rule-enabled;
             restore-breakdown-focus: root.restore-home-breakdown-focus;
             host-search-open <=> root.home-host-search-open;
@@ -4753,18 +4808,7 @@ export component Dashboard inherits Window {
                 root.home-breakdown-kind = kind;
                 root.home-breakdown-lane = index;
             }
-            dismiss-breakdown => {
-                if root.home-rule-lane == index { root.dismiss-home-rule-plan(); }
-                else { root.dismiss-home-breakdown(); }
-            }
-            host-rule-requested(id) => {
-                if root.home-host-rule-enabled {
-                    root.home-rule-lane = index;
-                    root.home-host-rule-requested(id);
-                    if root.home-rule-plan.rows.length == 0 { root.home-rule-lane = -1; }
-                }
-            }
-            rule-choice-requested(id) => { root.home-rule-choice-requested(id); }
+            host-rule-requested(id) => { root.open-home-host-rule(index, id); }
             nodes: root.home-node-controls;
             measurement-progress: root.node-measurement-progress;
             picker-open: root.home-picker-open;
@@ -4792,6 +4836,46 @@ export component Dashboard inherits Window {
             measure-all-requested => { root.measure-all-nodes-requested(); }
             rule-hit-requested(id) => { root.home-rule-hit-requested(id); }
             network-check-requested => { root.network-check-requested(); }
+        }
+    }
+    if root.mobile-home && root.home-context-active && !root.home-show-scroll-edges: Rectangle {
+        for lane[index] in root.mobile-home-layout.lanes: Rectangle {
+            x: lane.x;
+            y: lane.y;
+            width: lane.width;
+            height: root.home-lane-height(lane.x, lane.y, lane.width, lane.height);
+            clip: true;
+            property <bool> expanded: root.home-breakdown-lane == index;
+            property <bool> choosing-rule: root.home-rule-lane == index && root.home-rule-plan.rows.length > 0;
+            // A detail reaching its scroll limit must not pass the wheel to the overview below it.
+            if self.expanded || self.choosing-rule: TouchArea {
+                scroll-event(event) => { return accept; }
+            }
+            if self.expanded || self.choosing-rule: HomeBreakdown {
+                width: parent.width;
+                height: parent.height;
+                kind: root.home-breakdown-kind;
+                details: root.home-details;
+                choosing-rule: parent.choosing-rule;
+                entered-from-ranking: parent.expanded;
+                feedback: index == 0 && root.ios-vpn-recovery-feedback != "" ?
+                    root.ios-vpn-recovery-feedback : (index == 0 || root.home-rule-lane == index ? root.action-feedback : "");
+                rule-plan: root.home-rule-plan;
+                query <=> root.home-host-query;
+                rule-filter-enabled: root.home-rule-filter-enabled;
+                host-rule-enabled: root.home-host-rule-enabled;
+                copy: root.copy;
+                ink: root.ink;
+                rtl: root.rtl;
+                text-scale: max(1, root.viewport.text-scale);
+                dismissed => {
+                    if root.home-rule-lane == index { root.dismiss-home-rule-plan(); }
+                    else { root.dismiss-home-breakdown(); }
+                }
+                rule-requested(id) => { root.home-rule-hit-requested(id); }
+                host-rule-requested(id) => { root.open-home-host-rule(index, id); }
+                rule-choice-requested(id) => { root.home-rule-choice-requested(id); }
+            }
         }
     }
     // The host supplies the safe page. The pending controls reserve space
