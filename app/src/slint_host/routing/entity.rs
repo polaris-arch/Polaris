@@ -176,6 +176,11 @@ pub(crate) fn begin_entity_edit(
                 SharedString::default()
             },
             title: details.title.into(),
+            dns_group: if kind == RoutingEntityKind::DnsGroup {
+                dns::group_copy(lang)
+            } else {
+                Default::default()
+            },
             fields: ModelRc::new(VecModel::from(details.fields)),
             application_condition_fields: ModelRc::new(VecModel::from(condition_fields)),
             application_condition_tabs: ModelRc::new(VecModel::from(condition_tabs)),

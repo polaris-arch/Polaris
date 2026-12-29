@@ -9,7 +9,7 @@ use polaris_config_engine::user_config::{
     },
     network_profile::BUILTIN_NETENV_DHCP_ID,
 };
-use polaris_slint_desktop_surface::RoutingMemberChoice;
+use polaris_slint_desktop_surface::{DnsGroupCopy, DnsGroupMember};
 
 use super::*;
 use crate::{
@@ -126,25 +126,11 @@ pub(super) fn draft(
     let before = existing(config, collection, "id", id)?
         .cloned()
         .unwrap_or_default();
-    let protected = server && protected_server(id);
-    let mut fields = if server {
+    let fields = if server {
         server_fields(config, &before, id, labels, lang)
     } else {
         group_fields(config, &before, labels, lang)
     };
-    if !protected {
-        fields.push(toggle(
-            "enabled",
-            text(
-                &labels[if server {
-                    "serverEnabled"
-                } else {
-                    "groupEnabled"
-                }],
-            ),
-            before["enabled"].as_bool() != Some(false),
-        ));
-    }
     let title = match (server, id.is_empty()) {
         (true, true) => "serverAddTitle",
         (true, false) => "serverEditTitle",
@@ -299,6 +285,17 @@ fn server_fields(
     fields
 }
 
+pub(super) fn group_copy(lang: Lang) -> DnsGroupCopy {
+    let labels = &locale_catalog(lang)["settings"]["dns"];
+    DnsGroupCopy {
+        race: text(&labels["groupRaceDesc"]).into(),
+        fallback: text(&labels["groupFallbackDesc"]).into(),
+        degraded: text(&labels["groupRaceDegraded"]).into(),
+        empty: text(&labels["groupNoMembers"]).into(),
+        remove: text(&labels["groupRemoveMember"]).into(),
+    }
+}
+
 fn group_fields(
     config: &Value,
     before: &Value,
@@ -306,25 +303,40 @@ fn group_fields(
     lang: Lang,
 ) -> Vec<RoutingEntityField> {
     let mut modes = Choices::default();
-    modes.push("fallback", text(&labels["groupFallback"]));
     modes.push("race", text(&labels["groupRace"]));
-    let mode = modes.position(text(&before["mode"])).unwrap_or_default();
+    modes.push("fallback", text(&labels["groupFallback"]));
+    // New groups race. A saved group without a mode keeps the engine's fallback default.
+    let mode = if before.is_null() {
+        "race"
+    } else {
+        before["mode"].as_str().unwrap_or("fallback")
+    };
+    let selected = modes.position(mode).unwrap_or_default();
+    let mut available = Choices::default();
+    available.push("", text(&labels["groupAddMember"]));
     let mut fallback = Choices::default();
     fallback.push("", text(&labels["groupNoFallback"]));
-    let mut members = before["members"]
+    let enabled = |id: &str| {
+        find(config, "dnsServers", "id", id).is_some_and(|server| {
+            server["type"] != "hosts" && server["enabled"].as_bool() != Some(false)
+        })
+    };
+    let members = before["members"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .map(|id| member(id, server_name(config, id, lang).unwrap_or(id), true))
+        .map(|id| DnsGroupMember {
+            id: id.into(),
+            label: server_name(config, id, lang).unwrap_or(id).into(),
+            available: enabled(id),
+        })
         .collect::<Vec<_>>();
-    for (id, name) in names(config, "dnsServers") {
-        if find(config, "dnsServers", "id", id).is_some_and(|row| row["type"] != "hosts") {
-            let name = server_name(config, id, lang).unwrap_or(name);
-            fallback.push(id, name);
-            if !members.iter().any(|member| member.id == id) {
-                members.push(member(id, name, false));
-            }
+    for (id, name) in names(config, "dnsServers").filter(|(id, _)| enabled(id)) {
+        let name = server_name(config, id, lang).unwrap_or(name);
+        fallback.push(id, name);
+        if !members.iter().any(|member| member.id == id) {
+            available.push(id, name);
         }
     }
     let fallback_index = preserve_choice(&mut fallback, text(&before["fallbackServerId"]), lang);
@@ -336,9 +348,11 @@ fn group_fields(
                 .as_str()
                 .unwrap_or_else(|| text(&labels["groupNewName"])),
         ),
-        choice("mode", text(&labels["groupMode"]), modes, mode),
+        choice("mode", text(&labels["groupMode"]), modes, selected),
         RoutingEntityField {
             kind: RoutingFieldKind::Ordered,
+            choices: available.model(),
+            available_count: members.iter().filter(|m| m.available).count() as i32,
             members: ModelRc::new(VecModel::from(members)),
             ..field("members", text(&labels["groupMembers"]), "")
         },
@@ -383,13 +397,10 @@ pub(super) fn apply(
         return Err("ROUTING_NAME_REQUIRED");
     }
     let id = entity_id(id, if server { "dns" } else { "dns-group" });
-    let enabled = if protected {
-        before
-            .and_then(|row| row["enabled"].as_bool())
-            .unwrap_or(true)
-    } else {
-        fields.flag("enabled")?
-    };
+    // The list owns enable/disable. Saving an editor must not toggle its resource.
+    let enabled = before
+        .and_then(|row| row["enabled"].as_bool())
+        .unwrap_or(true);
     let mut candidate = before.cloned().unwrap_or_else(|| json!({ "id": id }));
     candidate["name"] = name.into();
     candidate["enabled"] = enabled.into();
@@ -699,14 +710,6 @@ fn when(field: RoutingEntityField, from: i32, through: i32) -> RoutingEntityFiel
     }
 }
 
-fn member(id: &str, label: &str, checked: bool) -> RoutingMemberChoice {
-    RoutingMemberChoice {
-        id: id.into(),
-        label: label.into(),
-        checked,
-    }
-}
-
 pub(super) fn names<'a>(
     config: &'a Value,
     collection: &str,
@@ -732,6 +735,68 @@ pub(super) fn preserve_choice(choices: &mut Choices, id: &str, lang: Lang) -> i3
 mod tests {
     use super::*;
     use slint::Model;
+
+    #[test]
+    fn dns_group_creation_races_but_edits_preserve_mode_order_and_enabled_state() {
+        let mut config = json!({
+            "dnsServers":[
+                {"id":"a","name":"A","type":"https"},
+                {"id":"b","name":"B","type":"tls"},
+                {"id":"c","name":"C","type":"udp","enabled":false},
+                {"id":"h","name":"H","type":"hosts"}
+            ],
+            "dnsServerGroups":[]
+        });
+        let kind = RoutingEntityKind::DnsGroup;
+        let edit = |config: &Value, id: &str| {
+            let draft = draft(config, kind, id, Lang::EnUS).unwrap();
+            let mode = &draft.fields[1];
+            let selected = mode.choices.ids.row_data(mode.selected as usize).unwrap();
+            (selected, draft.fields)
+        };
+        let (mode, fields) = edit(&config, "");
+        assert_eq!(mode, "race");
+        assert_eq!(fields[2].choices.ids.row_count(), 3); // prompt + a + b
+        assert_eq!(fields[2].members.row_count(), 0);
+        let mut values = [
+            ("name", "Group"),
+            ("mode", mode.as_str()),
+            ("members", "b\na"),
+            ("fallback", "a"),
+        ]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()));
+        assert_eq!(
+            apply(&mut config, kind, "", Some(FieldValues(&values))),
+            Ok(true)
+        );
+        let group = &mut config["dnsServerGroups"][0];
+        assert_eq!(group["enabled"], true);
+        assert_eq!(group["mode"], "race");
+        assert_eq!(group["members"], json!(["b", "a"]));
+        group["enabled"] = false.into();
+        group["mode"] = "fallback".into();
+        let id = group["id"].as_str().unwrap().to_owned();
+        let (mode, fields) = edit(&config, &id);
+        assert_eq!(mode, "fallback");
+        assert_eq!(fields[2].choices.ids.row_count(), 1);
+        assert_eq!(fields[2].members.row_data(0).unwrap().id, "b");
+        assert_eq!(
+            fields[3]
+                .choices
+                .ids
+                .row_data(fields[3].selected as usize)
+                .unwrap(),
+            "a"
+        );
+        values[0].1 = "Renamed".into();
+        values[1].1 = mode.to_string();
+        assert_eq!(
+            apply(&mut config, kind, &id, Some(FieldValues(&values))),
+            Ok(true)
+        );
+        assert_eq!(config["dnsServerGroups"][0]["enabled"], false);
+        assert_eq!(config["dnsServerGroups"][0]["mode"], "fallback");
+    }
 
     #[test]
     fn builtin_resolver_keeps_its_identity_and_rejects_hosts_conversion() {

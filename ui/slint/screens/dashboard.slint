@@ -29,11 +29,11 @@ export { RoutingResourcePage, RoutingResourceRow } from "application-pages.slint
 export { RoutingChoices, RoutingConditionChoices, RoutingConditionDraft, RoutingRuleCopy, RoutingRuleDraft } from "routing-editor.slint";
 import { RegionRoutingCard, RegionRoutingModel, RoutingHeading, TrafficModeModel, TrafficModeSelector, TrafficModeNotice } from "routing-region.slint";
 export { RegionRoutingModel, TrafficModeModel } from "routing-region.slint";
-import { ApplicationCatalog, ApplicationCatalogGroup, ApplicationEntries, ApplicationPreview, DnsDefaultCard, DnsDefaultField, RuleListHeading, RoutingEntityDraft, RoutingEntityEditor, RoutingEntityField, RoutingEntityKind, RoutingFieldKind, RoutingSelectedCondition } from "routing-entity.slint";
+import { ApplicationCatalog, ApplicationCatalogGroup, ApplicationEntries, ApplicationPreview, DnsDefaultCard, DnsDefaultField, RuleListHeading, RoutingEntityDraft, RoutingEntityEditor, DnsMemberAction, RoutingEntityField, RoutingEntityKind, RoutingFieldKind, RoutingSelectedCondition } from "routing-entity.slint";
 export { ApplicationCatalog, ApplicationCatalogGroup, ApplicationCatalogRow, ApplicationMatch, PolicyChoice, PolicyGroup, PolicyPosition, PolicyKeys, DnsDefaultField } from "routing-entity.slint";
 import { RoutingPicker, RoutingPickerAction, RoutingPickerData } from "routing-picker.slint";
 export { RoutingPickerAction, RoutingPickerData, RoutingPickerRow, RoutingPickerSource } from "routing-picker.slint";
-export { RoutingFieldKind, RoutingEntityDraft, RoutingEntityField, RoutingEntityKind, RoutingMemberChoice, RoutingSelectedCondition } from "routing-entity.slint";
+export { DnsMemberAction, DnsGroupCopy, DnsGroupMember, RoutingFieldKind, RoutingEntityDraft, RoutingEntityField, RoutingEntityKind, RoutingMemberChoice, RoutingSelectedCondition } from "routing-entity.slint";
 import { RoutingSceneWifiPermission, RoutingWifiAction, RoutingWifiModel, RoutingWifiOptions, SceneWifiPermissionNotice } from "routing-entity.slint";
 export { RoutingSceneWifiPermission, RoutingWifiAction, RoutingWifiModel, RoutingWifiOptions } from "routing-entity.slint";
 import { DnsProtectionCard, DnsProtectionModel, NetworkListAction, NetworkSettingField, NetworkSettingsModel, NetworkSettingsPane, NetworkSettingsSection } from "network-settings.slint";
@@ -1551,7 +1551,7 @@ export component Dashboard inherits Window {
     private property <bool> routing-dns-resources:
         root.page == ApplicationPage.routing && root.routing-section == RoutingSection.dns &&
         root.routing-dns-workspace != DnsWorkspace.rules && root.routing-dns-editor-enabled;
-    callback move-routing-member(int, int, int);
+    callback edit-dns-member(int, DnsMemberAction, int);
     callback open-routing-entity(RoutingEntityKind, string);
     callback save-routing-entity(RoutingEntityDraft);
     callback delete-routing-entity(RoutingEntityDraft);
@@ -5178,7 +5178,8 @@ export component Dashboard inherits Window {
                 x: layer.pane.x + (layer.pane.w - self.width) / 2;
                 y: root.network-scene-card-open ? layer.pane.y + SharedDesign.sp-3 :
                     root.editor-top(layer.pane, self.height);
-                width: root.editor-width(layer.pane, root.network-scene-card-open ? 490px : 540px);
+                width: root.editor-width(layer.pane, root.network-scene-card-open ? 490px :
+                    !self.mobile && self.draft.kind == RoutingEntityKind.dns-group ? 620px : 540px);
                 height: root.network-scene-card-open ? max(0px, layer.pane.h - 2 * SharedDesign.sp-3) :
                     root.editor-height(layer.pane, self.content-height);
                 network-card: root.network-scene-card-open;
@@ -5204,7 +5205,7 @@ export component Dashboard inherits Window {
                 feedback: root.action-feedback;
                 move-up-label: root.routing-rule-copy.move-up;
                 move-down-label: root.routing-rule-copy.move-down;
-                move-member(field, row, delta) => { root.move-routing-member(field, row, delta); }
+                edit-member(field, action, row) => { root.edit-dns-member(field, action, row); }
                 ink: root.ink;
                 rtl: root.rtl;
                 text-scale: max(1, root.viewport.text-scale);

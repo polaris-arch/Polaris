@@ -1,5 +1,5 @@
 import { CheckBox, ComboBox, FormField, OptionPanel, OptionAction } from "../design-system/controls.slint";
-import { ListView, ScrollView, TextEdit } from "std-widgets.slint";
+import { ScrollView, TextEdit } from "std-widgets.slint";
 import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, PageBadge, PageRow, PageTab, PageTabs, RoutingAppBadge, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
 import { DesktopSettingHelp } from "desktop-settings.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
@@ -992,6 +992,12 @@ export component SceneWifiPermissionNotice inherits ActionNotice {
     }
 }
 
+export enum DnsMemberAction { add, up, down, remove }
+export struct DnsGroupMember { id: string, label: string, available: bool }
+export struct DnsGroupCopy {
+    race: string, fallback: string, degraded: string, empty: string, remove: string,
+}
+
 export struct RoutingEntityField {
     id: string,
     label: string,
@@ -1001,7 +1007,8 @@ export struct RoutingEntityField {
     choices: RoutingChoices,
     selected: int,
     checked: bool,
-    members: [RoutingMemberChoice],
+    members: [DnsGroupMember],
+    available-count: int,
     wifi-names: [string],
     visibility-last-choice: int,
     visibility-field: int,
@@ -1019,6 +1026,7 @@ export struct RoutingEntityDraft {
     row-stage-revision: string,
     title: string,
     fields: [RoutingEntityField],
+    dns-group: DnsGroupCopy,
     application-condition-fields: [int],
     application-condition-tabs: [string],
     confirm-label: string,
@@ -1290,7 +1298,11 @@ export component RoutingEntityEditor inherits SurfaceCard {
     callback close();
     callback discard();
     callback remove();
-    callback move-member(int, int, int);
+    callback edit-member(int, DnsMemberAction, int);
+    private property <bool> group-columns: root.draft.kind == RoutingEntityKind.dns-group &&
+        !root.mobile && root.width >= 440px * root.text-scale && root.draft.fields.length >= 2;
+    private property <bool> racing: root.draft.kind == RoutingEntityKind.dns-group &&
+        root.draft.fields.length >= 2 && root.choice-id(root.draft.fields[1]) == "race";
     in property <string> move-up-label;
     in property <string> move-down-label;
     private property <bool> confirm-delete: root.resource-removal;
@@ -1369,10 +1381,40 @@ export component RoutingEntityEditor inherits SurfaceCard {
             padding-top: root.mobile ? 12px : 16px;
             padding-bottom: self.padding-top;
             alignment: start;
+            if root.group-columns: HorizontalLayout {
+                spacing: SharedDesign.sp-3;
+                for column in 2: heading := VerticalLayout {
+                    property <int> index: root.rtl ? 1 - column : column;
+                    property <RoutingEntityField> field: root.draft.fields[self.index];
+                    spacing: SharedDesign.sp-2;
+                    horizontal-stretch: 1;
+                    FormLabel {
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        text: heading.field.label + " *";
+                        font-weight: 620;
+                    }
+                    if heading.index == 0: FormField {
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        text: heading.field.text;
+                        accessible-label: heading.field.label;
+                        enabled: !root.busy;
+                        init => { self.focus(); }
+                        edited(text) => { root.draft.fields[0].text = text; root.mark-dirty(); }
+                    }
+                    if heading.index == 1: ComboBox {
+                        ink: root.ink; rtl: root.rtl;
+                        model: heading.field.choices.labels;
+                        current-index: heading.field.selected;
+                        accessible-label: heading.field.label;
+                        enabled: !root.busy;
+                        selected(value) => { root.draft.fields[1].selected = self.current-index; root.mark-dirty(); }
+                    }
+                }
+            }
             for field[index] in root.draft.fields: field-container := Rectangle {
                 property <bool> conditions-anchor: root.draft.kind == RoutingEntityKind.application &&
                     root.draft.application-condition-fields.length > 0 && index == root.draft.application-condition-fields[0];
-                property <bool> applicable: root.field-matches(field) &&
+                property <bool> applicable: !(root.group-columns && index < 2) && root.field-matches(field) &&
                     (field.visibility-field < 0 || root.field-matches(root.draft.fields[field.visibility-field]));
                 property <bool> field-visible: self.applicable && (root.draft.kind != RoutingEntityKind.application ||
                     root.show-application-condition(field));
@@ -1468,6 +1510,21 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             text: "*"; color: root.ink.warn;
                             font-size: 12px * root.text-scale;
                             accessible-role: none;
+                        }
+                    }
+                    if field.kind == RoutingFieldKind.ordered: VerticalLayout {
+                        padding-top: root.group-columns ? SharedDesign.sp-3 : 0px;
+                        padding-bottom: 4px;
+                        spacing: 4px;
+                        FormLabel {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            text: root.racing ? root.draft.dns-group.race : root.draft.dns-group.fallback;
+                            color: root.ink.fg-dim; font-size: 12px * root.text-scale;
+                        }
+                        if root.racing && field.members.length > 0 && field.available-count < 2: FormLabel {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            text: root.draft.dns-group.degraded;
+                            color: root.ink.warn; font-size: 12px * root.text-scale;
                         }
                     }
                     if field-container.field-visible && field.kind != RoutingFieldKind.toggle && field.kind != RoutingFieldKind.wifi-names &&
@@ -1784,31 +1841,53 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             root.draft.fields[index].selected = self.current-index;
                         }
                     }
-                    if field.kind == RoutingFieldKind.ordered: ListView {
-                        height: min(210px, field.members.length * 34px * root.text-scale);
-                        for member[row] in field.members: HorizontalLayout {
-                            height: 34px * root.text-scale;
-                            spacing: SharedDesign.sp-2;
-                            CheckBox {
-                                ink: root.ink; rtl: root.rtl;
+                    if field.kind == RoutingFieldKind.ordered: VerticalLayout {
+                        spacing: SharedDesign.sp-2;
+                        if field.members.length == 0: FormLabel {
+                            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                            text: root.draft.dns-group.empty;
+                            color: root.ink.fg-dim; font-size: 12px * root.text-scale;
+                        }
+                        for member[row] in field.members: FlexboxLayout {
+                            flex-direction: root.rtl ? row-reverse : FlexboxLayoutDirection.row;
+                            flex-wrap: wrap;
+                            cross-axis-alignment: center;
+                            spacing: 4px;
+                            FormLabel {
+                                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                text: (row + 1) + ". " + member.label;
+                                color: member.available ? root.ink.fg : root.ink.fg-dim;
                                 horizontal-stretch: 1;
-                                text: member.label;
-                                checked: member.checked;
-                                enabled: !root.busy;
-                                toggled => {
-                                    root.draft.fields[index].members[row] = {
-                                        id: member.id, label: member.label, checked: self.checked };
-                                    root.mark-dirty();
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                for direction in 2: Action {
+                                    property <bool> down: (root.rtl ? 1 - direction : direction) == 1;
+                                    ink: root.ink;
+                                    label: self.down ? "↓" : "↑";
+                                    accessible-label: (self.down ? root.move-down-label : root.move-up-label) + " " + member.label;
+                                    enabled: !root.busy && (self.down ? row + 1 < field.members.length : row > 0);
+                                    width: root.mobile ? 44px : 34px;
+                                    activated => { root.edit-member(index, self.down ? DnsMemberAction.down : DnsMemberAction.up, row); }
+                                }
+                                Action {
+                                    ink: root.ink; text-scale: root.text-scale;
+                                    label: root.draft.dns-group.remove;
+                                    accessible-label: self.label + " " + member.label;
+                                    enabled: !root.busy;
+                                    activated => { root.edit-member(index, DnsMemberAction.remove, row); }
                                 }
                             }
-                            for direction in 2: Action {
-                                property <bool> down: (root.rtl ? 1 - direction : direction) == 1;
-                                ink: root.ink;
-                                label: self.down ? "↓" : "↑";
-                                accessible-label: self.down ? root.move-down-label : root.move-up-label;
-                                enabled: !root.busy && member.checked &&
-                                    (self.down ? row + 1 < field.members.length : row > 0);
-                                activated => { root.move-member(index, row, self.down ? 1 : -1); }
+                        }
+                        if field.choices.labels.length > 1: ComboBox {
+                            ink: root.ink; rtl: root.rtl;
+                            model: field.choices.labels;
+                            accessible-label: field.choices.labels[0];
+                            enabled: !root.busy;
+                            selected(value) => {
+                                let selected = self.current-index;
+                                self.current-index = 0;
+                                if selected > 0 { root.edit-member(index, DnsMemberAction.add, selected); }
                             }
                         }
                     }

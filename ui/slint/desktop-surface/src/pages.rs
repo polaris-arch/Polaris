@@ -199,7 +199,6 @@ impl RoutingEntityEdit {
                 RoutingFieldKind::Ordered => field
                     .members
                     .iter()
-                    .filter(|member| member.checked)
                     .map(|member| member.id.to_string())
                     .collect::<Vec<_>>()
                     .join("\n"),
@@ -784,9 +783,9 @@ pub fn bind_page_intents(ui: &Dashboard, dispatch: impl Fn(PageIntent) + 'static
     let send = dispatch.clone();
     ui.on_refresh_dashboard_assets_requested(move || send(PageIntent::RefreshDashboardAssets));
     let view = ui.as_weak();
-    ui.on_move_routing_member(move |field, row, delta| {
+    ui.on_edit_dns_member(move |field, action, row| {
         if let Some(ui) = view.upgrade() {
-            move_routing_member(&ui, field, row, delta);
+            edit_dns_member(&ui, field, action, row);
         }
     });
     let send = dispatch.clone();
@@ -932,33 +931,66 @@ pub fn bind_page_intents(ui: &Dashboard, dispatch: impl Fn(PageIntent) + 'static
     });
 }
 
-fn move_routing_member(ui: &Dashboard, field_index: i32, row: i32, delta: i32) {
+fn edit_dns_member(ui: &Dashboard, index: i32, action: crate::DnsMemberAction, row: i32) {
     let mut draft = ui.get_routing_entity_draft();
-    if !draft.open || ui.get_routing_edit_busy() || !matches!(delta, -1 | 1) {
+    if !draft.open || ui.get_routing_edit_busy() {
         return;
     }
-    let (Ok(field_index), Ok(row)) = (usize::try_from(field_index), usize::try_from(row)) else {
+    let (Ok(index), Ok(row)) = (usize::try_from(index), usize::try_from(row)) else {
         return;
     };
-    let Some(mut field) = draft.fields.row_data(field_index) else {
+    let Some(mut field) = draft.fields.row_data(index) else {
         return;
     };
-    let mut items = field.members.iter().collect::<Vec<_>>();
-    let Some(target) = row
-        .checked_add_signed(delta as isize)
-        .filter(|index| *index < items.len())
-    else {
+    if field.kind != RoutingFieldKind::Ordered || !change_member(&mut field, action, row) {
         return;
-    };
-    if items.get(row).is_some_and(|item| item.checked) {
-        items.swap(row, target);
-        field.members = ModelRc::new(VecModel::from(items));
-        draft.fields.set_row_data(field_index, field);
-        if !draft.dirty {
-            draft.dirty = true;
-            ui.set_routing_entity_draft(draft);
+    }
+    draft.fields.set_row_data(index, field);
+    draft.dirty = true;
+    ui.set_routing_entity_draft(draft);
+}
+
+fn change_member(
+    field: &mut RoutingEntityField,
+    action: crate::DnsMemberAction,
+    row: usize,
+) -> bool {
+    use crate::DnsMemberAction::*;
+    let mut members = field.members.iter().collect::<Vec<_>>();
+    match action {
+        Up if row > 0 && row < members.len() => members.swap(row, row - 1),
+        Down if row + 1 < members.len() => members.swap(row, row + 1),
+        Add | Remove => {
+            // The first option is the prompt. Only unselected enabled servers can be added.
+            let mut ids = field.choices.ids.iter().collect::<Vec<_>>();
+            let mut labels = field.choices.labels.iter().collect::<Vec<_>>();
+            if action == Add {
+                if row == 0 || row >= ids.len() {
+                    return false;
+                }
+                members.push(crate::DnsGroupMember {
+                    id: ids.remove(row),
+                    label: labels.remove(row),
+                    available: true,
+                });
+            } else {
+                if row >= members.len() {
+                    return false;
+                }
+                let removed = members.remove(row);
+                if removed.available {
+                    ids.push(removed.id);
+                    labels.push(removed.label);
+                }
+            }
+            field.choices.ids = ModelRc::new(VecModel::from(ids));
+            field.choices.labels = ModelRc::new(VecModel::from(labels));
+            field.available_count = members.iter().filter(|m| m.available).count() as i32;
         }
+        _ => return false,
     }
+    field.members = ModelRc::new(VecModel::from(members));
+    true
 }
 
 fn condition_choices(draft: &RoutingRuleDraft, row: i32) -> RoutingConditionChoices {
@@ -1016,6 +1048,41 @@ fn update_conditions(
 #[cfg(test)]
 mod routing_condition_tests {
     use super::*;
+
+    #[test]
+    fn dns_member_changes_submit_only_selected_ids_in_the_users_order() {
+        use crate::DnsMemberAction::*;
+        let mut field = RoutingEntityField {
+            id: "members".into(),
+            kind: RoutingFieldKind::Ordered,
+            choices: crate::RoutingChoices {
+                ids: VecModel::from_slice(&["".into(), "a".into(), "b".into()]),
+                labels: VecModel::from_slice(&["Add".into(), "A".into(), "B".into()]),
+            },
+            visibility_field: -1,
+            ..Default::default()
+        };
+        assert!(!change_member(&mut field, Add, 0));
+        assert!(change_member(&mut field, Add, 2));
+        assert!(change_member(&mut field, Add, 1));
+        assert_eq!(field.available_count, 2);
+        assert!(!change_member(&mut field, Down, 1));
+        assert!(change_member(&mut field, Up, 1));
+        assert!(change_member(&mut field, Remove, 0));
+        assert_eq!(field.choices.ids.row_data(1).unwrap(), "a");
+        assert_eq!(field.available_count, 1);
+        assert!(change_member(&mut field, Add, 1));
+        let draft = RoutingEntityDraft {
+            kind: RoutingEntityKind::DnsGroup,
+            fields: VecModel::from_slice(&[field]),
+            saved_revision: "1".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            RoutingEntityEdit::from_draft(&draft).unwrap().fields,
+            vec![("members".to_owned(), "b\na".to_owned())]
+        );
+    }
 
     #[test]
     fn rule_discard_comparison_uses_editable_values_and_owns_its_baseline() {
