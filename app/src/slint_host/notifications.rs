@@ -125,10 +125,10 @@ impl Notifications {
                 if event.phase == "stopped" {
                     DashboardHost::endpoint_changed();
                 }
-                if event.terminal {
-                    if let Some(message) = event.message.filter(|s| !s.is_empty()) {
-                        self.message(Some(event.main_generation), move |_| message);
-                    }
+                if event.terminal && event.phase == "failed" {
+                    self.message(Some(event.main_generation), move |lang| {
+                        proxy_feedback(lang, event.error_code.as_deref().unwrap_or_default()).into()
+                    });
                 }
             }
             ServiceEvent::SubscriptionUpdated(result)
@@ -174,7 +174,6 @@ impl Notifications {
             }
             DesktopProxyEvent::Error {
                 generation,
-                message,
                 code,
                 start_failed,
                 start_feedback_owned,
@@ -192,11 +191,8 @@ impl Notifications {
                             .is_some_and(|proxy| proxy.core_generation() == generation)
                     });
                 }
-                self.proxy_error(
-                    generation,
-                    message,
-                    helper_recovery_allowed(&code, suppress_helper_recovery),
-                );
+                let recover = helper_recovery_allowed(&code, suppress_helper_recovery);
+                self.proxy_error(generation, code, recover);
             }
             DesktopProxyEvent::ResidualSystemProxy(proxy) => {
                 if let Some(owner) = self.owner.upgrade() {
@@ -235,7 +231,7 @@ impl Notifications {
         }
     }
 
-    fn proxy_error(&self, generation: u64, message: String, recover_helper: bool) {
+    fn proxy_error(&self, generation: u64, code: String, recover_helper: bool) {
         let receiver = self.owner.clone();
         let foreground = self.window.lock().ok().map(|slot| slot.clone());
         let recalled = recover_helper.then(|| self.window.clone());
@@ -265,7 +261,8 @@ impl Notifications {
                 return;
             };
             if !ui.get_privacy_covered() && can_present() {
-                ui.set_action_feedback(message.into());
+                let lang = i18n::runtime_lang(Some(&owner));
+                ui.set_action_feedback(proxy_feedback(lang, &code).into());
             }
         });
     }
@@ -339,6 +336,49 @@ impl Notifications {
     }
 }
 
+// Runtime messages are diagnostics and may contain paths or untranslated OS errors.
+pub(super) fn proxy_feedback(lang: i18n::Lang, code: &str) -> &'static str {
+    proxy_error_text(lang, code).unwrap_or_else(|| words(lang, "errors", "operationFailed"))
+}
+
+fn proxy_error_text(lang: i18n::Lang, code: &str) -> Option<&'static str> {
+    let path: &[&str] = match code {
+        code::RUNTIME_APPLY_REJECTED => &["home", "pendingHotRejected"],
+        code::VISION_TRANSPORT_UNSUPPORTED => &["nodes", "invalidVisionTransport"],
+        code::STARTUP_FAILED => &["errors", "startupFailed"],
+        code::CORE_LIBRARY_LOAD_FAILED => &["errors", "coreLibraryLoadFailed"],
+        code::NODE_RESOLVER_UNSUPPORTED => &["errors", "nodeResolverUnsupported"],
+        code::SPEED_TEST_URL_INVALID => &["errors", "speedTestUrlInvalid"],
+        code::PROCESS_EXITED | code::AUTO_RESTART_FAILED => &["home", "proxyCrashed"],
+        code::HELPER_NOT_INSTALLED => &["errors", "helperNotInstalledDesc"],
+        code::ROOT_ORPHAN_BLOCKED => &["errors", "rootOrphanBlocked"],
+        code::SYSTEM_PROXY_FAILED | code::EXIT_MISMATCH => &["home", "proxyMisdirected"],
+        code::SYSTEM_DNS_TAKEOVER_FAILED => &["errors", "systemDnsTakeoverFailed"],
+        code::SYSTEM_DNS_CACHE_FLUSH_FAILED => &["errors", "systemDnsCacheFlushFailed"],
+        code::CORE_NOT_EXECUTABLE => &["errors", "coreNotExecutable"],
+        code::LAN_GATEWAY_FORWARDING_UNCONFIRMED => &["errors", "lanGatewayForwardingUnconfirmed"],
+        code::CORE_BUNDLE_MISMATCH => &["errors", "coreBundleMismatch"],
+        code::HELPER_CORE_OCCUPIED => &["errors", "helperCoreOccupied"],
+        code::HELPER_CORE_ABSENT => &["errors", "helperCoreAbsent"],
+        code::HELPER_CORE_INVALID => &["errors", "helperCoreInvalid"],
+        code::HELPER_CORE_MISMATCH => &["errors", "helperCoreMismatch"],
+        code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED => &["resources", "repairBuiltinTitle"],
+        code::RULE_RESOURCES_MISSING => &["home", "ruleResourcesMissing"],
+        code::NETWORK_PROFILE_RULES_PRUNED => &["home", "networkProfileRulesPruned"],
+        code::OUTBOUND_INTERFACE_UNAVAILABLE => &["errors", "outboundInterfaceUnavailable"],
+        code::SYSTEM_INTERFACE_UNSUPPORTED => &["errors", "systemInterfaceUnsupported"],
+        code::HELPER_GATE_ABORTED => &["errors", "helperGateAborted"],
+        code::TUN_ROUTE_NOT_CAPTURED => &["errors", "tunRouteNotCaptured"],
+        code::TUN_ADAPTER_MISSING => &["errors", "tunAdapterMissing"],
+        code::TUN_ADDRESS_UNAVAILABLE => &["errors", "tunAddressUnavailable"],
+        code::VPN_PERMISSION_DENIED => &["errors", "vpnPermissionDenied"],
+        _ => system::helper_error_path(code)?,
+    };
+    path.iter()
+        .try_fold(super::locale_catalog(lang), |entry, key| entry.get(*key))?
+        .as_str()
+}
+
 fn helper_recovery_allowed(code: &str, suppressed: bool) -> bool {
     !suppressed
         && matches!(
@@ -369,6 +409,22 @@ pub(crate) fn notify_tailscale_login(runtime: &AppRuntime, executor: &tokio::run
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dns_cache_feedback_uses_the_app_language_without_a_second_notification() {
+        use i18n::Lang::*;
+        for lang in [ZhCN, ZhTW, EnUS, Ru, Fa] {
+            let text = proxy_feedback(lang, code::SYSTEM_DNS_CACHE_FLUSH_FAILED);
+            assert!(!text.is_empty());
+            assert_eq!(text, words(lang, "errors", "systemDnsCacheFlushFailed"));
+            assert_ne!(text, proxy_feedback(lang, code::SYSTEM_DNS_TAKEOVER_FAILED));
+            assert_eq!(
+                proxy_feedback(lang, "unknown"),
+                words(lang, "errors", "operationFailed")
+            );
+        }
+        assert!(system::proxy_notice(code::SYSTEM_DNS_CACHE_FLUSH_FAILED, false, false).is_none());
+    }
 
     #[test]
     fn only_actionable_helper_core_failures_reveal_settings() {

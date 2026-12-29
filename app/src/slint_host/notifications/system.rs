@@ -36,6 +36,25 @@ impl Notice {
     }
 }
 
+pub(super) fn helper_error_path(code: &str) -> Option<&'static [&'static str]> {
+    Some(match code {
+        code::HELPER_CORE_REGISTRATION_UNAVAILABLE => {
+            &["errors", "helperCoreRegistrationUnavailable"]
+        }
+        code::HELPER_UPGRADE_REQUIRED => &["errors", "helperUpgradeRequired"],
+        code::HELPER_USER_REGISTRATION_FAILED => &["helper", "actionError", "registrationFailed"],
+        code::CORE_ADMISSION_EXACT_OBJECT => &["helper", "coreAdmission", "unsupportedExactObject"],
+        code::CORE_ADMISSION_UNSUPPORTED_CAPABILITY => {
+            &["helper", "coreAdmission", "unsupportedCapability"]
+        }
+        code::CORE_ADMISSION_BUSY => &["helper", "coreAdmission", "busy"],
+        code::CORE_ADMISSION_LOADER_POLICY | code::CORE_ADMISSION_UNAVAILABLE => {
+            &["helper", "coreAdmission", "unavailable"]
+        }
+        _ => return None,
+    })
+}
+
 pub(super) fn proxy_notice(
     code: &str,
     start_failed: bool,
@@ -64,29 +83,9 @@ pub(super) fn proxy_notice(
         code::HELPER_CORE_INVALID => "helperCoreInvalid",
         code::HELPER_CORE_MISMATCH => "helperCoreMismatch",
         _ => {
-            let body_path: &'static [&'static str] = match code {
-                code::HELPER_CORE_REGISTRATION_UNAVAILABLE => {
-                    &["errors", "helperCoreRegistrationUnavailable"]
-                }
-                code::HELPER_UPGRADE_REQUIRED => &["errors", "helperUpgradeRequired"],
-                code::HELPER_USER_REGISTRATION_FAILED => {
-                    &["helper", "actionError", "registrationFailed"]
-                }
-                code::CORE_ADMISSION_EXACT_OBJECT => {
-                    &["helper", "coreAdmission", "unsupportedExactObject"]
-                }
-                code::CORE_ADMISSION_UNSUPPORTED_CAPABILITY => {
-                    &["helper", "coreAdmission", "unsupportedCapability"]
-                }
-                code::CORE_ADMISSION_BUSY => &["helper", "coreAdmission", "busy"],
-                code::CORE_ADMISSION_LOADER_POLICY | code::CORE_ADMISSION_UNAVAILABLE => {
-                    &["helper", "coreAdmission", "unavailable"]
-                }
-                _ => return None,
-            };
             return Some(Notice {
                 category: "proxyError",
-                body_path,
+                body_path: helper_error_path(code)?,
             });
         }
     };

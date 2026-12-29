@@ -437,6 +437,17 @@ pub(crate) async fn dispatch(
                 },
             ))
             .await;
+            #[cfg(desktop)]
+            if !reply.success && reply.code.as_deref() != Some("UNSAVED_CONFIG_CHANGES") {
+                return Err(PageActionError {
+                    message: super::notifications::proxy_feedback(
+                        i18n::runtime_lang(Some(owner)),
+                        reply.code.as_deref().unwrap_or_default(),
+                    )
+                    .to_owned(),
+                    code: reply.code,
+                });
+            }
             accepted(owner, reply)?;
             Ok(PageActionReceipt::ConnectReturned)
         }

@@ -21,7 +21,6 @@ pub(crate) enum DesktopProxyEvent {
     StartStatusChanged,
     Error {
         generation: u64,
-        message: String,
         code: String,
         start_failed: bool,
         start_feedback_owned: bool,
@@ -75,13 +74,12 @@ struct DesktopProxyEmitter {
 }
 
 impl DesktopProxyEmitter {
-    fn publish_error(&self, message: &str, error_code: &str, start_failed: bool) {
+    fn publish_error(&self, error_code: &str, start_failed: bool) {
         let Some(runtime) = self.runtime.upgrade() else {
             return;
         };
         (self.publish)(DesktopProxyEvent::Error {
             generation: runtime.proxy().core_generation(),
-            message: message.to_owned(),
             code: error_code.to_owned(),
             start_failed,
             start_feedback_owned: ProxyRuntime::start_feedback_owned(),
@@ -105,16 +103,16 @@ impl DesktopProxyEmitter {
 }
 
 impl ProxyErrorEmitter for DesktopProxyEmitter {
-    fn emit_proxy_error(&self, message: &str, error_code: &str) {
-        self.publish_error(message, error_code, false);
+    fn emit_proxy_error(&self, _message: &str, error_code: &str) {
+        self.publish_error(error_code, false);
     }
 
     fn emit_proxy_start_status_changed(&self) {
         (self.publish)(DesktopProxyEvent::StartStatusChanged);
     }
 
-    fn emit_proxy_start_failure(&self, message: &str, error_code: &str) {
-        self.publish_error(message, error_code, true);
+    fn emit_proxy_start_failure(&self, _message: &str, error_code: &str) {
+        self.publish_error(error_code, true);
     }
 
     fn emit_runtime_selection_rejected(&self, generation: u64, source: ExitSelectionSource) {
