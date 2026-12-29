@@ -24,6 +24,8 @@ export struct ApplicationCatalogRow {
     process-preview: string,
     proxy-label: string,
     search: string,
+    mobile-match-detail: string,
+    neutral-policy: bool,
 }
 
 export struct ApplicationCatalogGroup {
@@ -86,6 +88,11 @@ export struct ApplicationCatalog {
     policy-groups: [PolicyGroup],
     summary: string,
     summary-parts: [string],
+    mobile-summary-labels: [string],
+    mobile-summary-counts: [int],
+    mobile-match-help: string,
+    mobile-close: string,
+    mobile-platform-note: string,
 }
 
 component PolicyPicker inherits Action {
@@ -94,6 +101,7 @@ component PolicyPicker inherits Action {
     in property <bool> desktop-card;
     in property <string> title;
     in property <bool> field-style;
+    in property <bool> neutral-style;
     in property <bool> expand-all;
     in property <bool> danger;
     open-on-down: true;
@@ -105,25 +113,26 @@ component PolicyPicker inherits Action {
     in property <length> available-width;
     private property <color> policy-ink: root.selected-id == "direct" ? root.ink.ok :
         root.selected-id == "block" ? root.ink.err : root.ink.flow;
-    private property <color> label-ink: root.desktop-card && root.selected-id != "direct" && root.selected-id != "block" ?
+    private property <color> label-ink: root.neutral-style ? root.ink.fg :
+        root.desktop-card && root.selected-id != "direct" && root.selected-id != "block" ?
         root.ink.flow-hi : root.policy-ink;
     callback chosen(string);
     custom-caption: true;
     border-radius: root.desktop-card ? 7px : SharedDesign.r-sm;
     border-width: root.has-keyboard-focus ? 1px : 0px;
 
-    if !root.field-style: Rectangle {
+    if !root.field-style && !root.neutral-style: Rectangle {
         width: 6px; height: self.width;
         x: root.rtl ? parent.width - self.width - 8px : 8px;
         border-radius: self.width / 2; background: root.policy-ink;
     }
     Text {
-        x: root.field-style ? (root.rtl ? 28px : 11px) : 18px;
-        width: max(0px, parent.width - (root.field-style ? 39px : 36px));
+        x: root.field-style || root.neutral-style ? (root.rtl ? 28px : 11px) : 18px;
+        width: max(0px, parent.width - (root.field-style || root.neutral-style ? 39px : 36px));
         text: root.label;
         color: root.field-style ? (!root.enabled ? root.ink.fg-faint : root.danger ? root.ink.err : root.ink.fg) : root.label-ink;
-        font-size: (root.field-style ? 13px : root.desktop-card ? 11px : 12px) * root.text-scale;
-        font-weight: root.field-style ? 400 : root.desktop-card ? 600 : 620;
+        font-size: (root.neutral-style ? 14px : root.field-style ? 13px : root.desktop-card ? 11px : 12px) * root.text-scale;
+        font-weight: root.field-style || root.neutral-style ? 400 : root.desktop-card ? 600 : 620;
         horizontal-alignment: root.rtl ? right : left;
         overflow: elide;
         accessible-role: none;
@@ -134,8 +143,8 @@ component PolicyPicker inherits Action {
         x: root.rtl ? self.inset : parent.width - self.width - self.inset;
         source: root.rtl ? @image-url("../design-system/mobile-glyphs/back.svg") :
             @image-url("../design-system/mobile-glyphs/back-rtl.svg");
-        width: root.field-style ? 15px : root.desktop-card ? 12px : 10px;
-        height: self.width; colorize: root.field-style ? root.ink.fg-dim : root.label-ink;
+        width: root.field-style || root.neutral-style ? 15px : root.desktop-card ? 12px : 10px;
+        height: self.width; colorize: root.field-style || root.neutral-style ? root.ink.fg-dim : root.label-ink;
         transform-rotation: root.rtl ? -90deg : 90deg;
     }
     private property <string> opened-revision;
@@ -144,6 +153,14 @@ component PolicyPicker inherits Action {
     // Use the upper 8-bit step for the desktop 15% fill, as in the composited reference.
     background: root.policy-ink.with-alpha(root.has-keyboard-focus || policies.is-open ? 0.19 :
         root.desktop-card ? 39 / 255 : 0.11);
+    states [
+        neutral when root.neutral-style: {
+            border-radius: SharedDesign.r-md;
+            border-width: 1px;
+            border-color: root.has-keyboard-focus || policies.is-open ? root.ink.flow : root.ink.card-surface-line;
+            background: root.pointer-down || policies.is-open ? root.ink.action-pressed : root.ink.surface-2;
+        }
+    ]
     activated => {
         if policies.is-open { root.dismiss(); return; }
         root.opening();
@@ -461,6 +478,7 @@ export component ApplicationPreview inherits Rectangle {
 component ApplicationEntry inherits Rectangle {
     in property <ApplicationCatalogRow> item;
     in property <string> conditions-label;
+    in property <string> close-label;
     callback preview(ChromeBox, bool);
     callback leave-preview();
     in property <Palette> ink;
@@ -487,7 +505,7 @@ component ApplicationEntry inherits Rectangle {
     height: contents.preferred-height;
     border-radius: root.desktop-list ? 0px : SharedDesign.r-md;
     border-width: root.desktop-list ? 0px : 1px;
-    border-color: root.desktop-card ? root.ink.card-surface-line : root.ink.card-surface-edge;
+    border-color: root.desktop-card || root.mobile ? root.ink.card-surface-line : root.ink.card-surface-edge;
     background: root.desktop-list ? (edit-action.pointer-over || root.previewing ?
         (root.ink.bg == SharedDesign.dark.bg ? root.ink.flow-hi.with-alpha(0.23) :
             root.ink.flow.with-alpha(0.11)) : transparent) : root.list-mode ? root.ink.surface :
@@ -496,22 +514,31 @@ component ApplicationEntry inherits Rectangle {
 
     contents := VerticalLayout {
         height: self.preferred-height;
-        padding-left: root.desktop-list ? 13px : root.desktop-card ? SharedDesign.sp-3 : 10px;
+        padding-left: root.desktop-list ? 13px : SharedDesign.sp-3;
         padding-right: self.padding-left;
-        padding-top: root.desktop-list ? 6px : 5px;
+        padding-top: root.mobile ? 11px : root.desktop-list ? 6px : 5px;
         padding-bottom: self.padding-top;
         spacing: 4px;
 
         Rectangle {
-            height: max(root.mobile ? 44px : (root.desktop-list ? 33px : 44px) * root.text-scale,
+            property <bool> stacked: root.mobile && self.width < 248px * root.text-scale;
+            property <bool> show-info: root.mobile && root.item.mobile-match-detail != "";
+            property <length> policy-height: root.mobile ? max(44px, 28px * root.text-scale) : max(24px, 23px * root.text-scale);
+            property <length> identity-height: max(root.mobile ? 44px : (root.desktop-list ? 33px : 44px) * root.text-scale,
                 edit-action.preferred-height);
-            property <length> policy-width: min(144px * root.text-scale,
-                root.desktop-card ? max(44px, self.width - 104px * root.text-scale) : self.width * 0.47);
+            property <length> policy-width: self.stacked ? max(44px, self.width - 34px * root.text-scale - SharedDesign.sp-2) :
+                min(144px * root.text-scale,
+                    root.desktop-card ? max(44px, self.width - 104px * root.text-scale) : self.width * 0.47);
+            property <length> identity-width: self.stacked ? self.width : max(0px, self.width - self.policy-width - SharedDesign.sp-2);
+            property <length> identity-x: root.rtl ? self.width - self.identity-width : 0px;
+            property <length> identity-y: self.stacked ? 0px : (self.height - self.identity-height) / 2;
+            height: self.stacked ? self.identity-height + 4px + self.policy-height : max(self.identity-height, self.policy-height);
 
             edit-action := Action {
-                x: root.rtl ? parent.policy-width + SharedDesign.sp-2 : 0px;
-                width: max(0px, parent.width - parent.policy-width - SharedDesign.sp-2);
-                height: parent.height;
+                x: parent.identity-x + (root.rtl && parent.show-info ? 44px : 0px);
+                y: parent.identity-y;
+                width: max(0px, parent.identity-width - (parent.show-info ? 44px : 0px));
+                height: parent.identity-height;
                 preferred-height: max(app-text.preferred-height, 32px * root.text-scale);
                 min-width: 0px;
                 background: transparent;
@@ -524,9 +551,17 @@ component ApplicationEntry inherits Rectangle {
 
                 app-badge := PageBadge {
                     x: root.rtl ? parent.width - self.width : 0px;
-                    width: (root.desktop-list ? 26px : 32px) * root.text-scale;
+                    width: (root.mobile ? 34px : root.desktop-list ? 26px : 32px) * root.text-scale;
                     desktop-policy-card: !root.mobile;
                     badge: root.item.badge; ink: root.ink; text-scale: root.text-scale;
+                    states [
+                        mobile when root.mobile: {
+                            icon-inset: 4.5px * root.text-scale;
+                            border-width: 1px;
+                            border-color: root.ink.card-surface-line;
+                            background: root.ink.surface-2;
+                        }
+                    ]
                 }
                 app-text := Rectangle {
                     property <length> inset: app-badge.width + (root.desktop-list ? 11px : SharedDesign.sp-2);
@@ -567,8 +602,9 @@ component ApplicationEntry inherits Rectangle {
                         x: root.rtl ? 0px : self.indent;
                         y: root.desktop-list ? (parent.height - self.height) / 2 : name-slot.height;
                         width: max(0px, parent.width - self.indent);
-                        height: self.preferred-height;
+                        height: !root.mobile ? self.preferred-height : root.item.match-summary == "" ? 0px : 44px;
                         spacing: 4px;
+                        alignment: root.mobile ? (root.rtl ? end : start) : stretch;
                         if root.rtl && !root.desktop-list && root.item.extra-matches > 0: Text {
                             text: "+" + root.item.extra-matches;
                             color: root.ink.fg-dim; font-size: 11px * root.text-scale; font-weight: 650;
@@ -580,7 +616,9 @@ component ApplicationEntry inherits Rectangle {
                             font-family: root.desktop-list ? SharedDesign.mono-font : "";
                             font-size: (root.desktop-list ? 10.5px : 11px) * root.text-scale;
                             horizontal-alignment: root.rtl ? right : left;
-                            horizontal-stretch: 1; overflow: elide;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                            states [ mobile when root.mobile: { min-width: 0px; horizontal-stretch: 0; } ]
                             accessible-role: none;
                         }
                         if !root.rtl && !root.desktop-list && root.item.extra-matches > 0: Text {
@@ -592,6 +630,14 @@ component ApplicationEntry inherits Rectangle {
                 }
             }
 
+            if self.show-info: MobileInfo {
+                x: root.rtl ? parent.identity-x : parent.identity-x + parent.identity-width - self.width;
+                y: parent.identity-y + parent.identity-height - self.height;
+                title: root.item.row.title + " · " + root.conditions-label;
+                detail: root.item.mobile-match-detail;
+                close-label: root.close-label;
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            }
             if !root.mobile: inspect := Action {
                 property <bool> on-badge: root.list-mode || root.item.conditions.length == 0;
                 x: (self.on-badge ? app-badge.absolute-position.x : summary.absolute-position.x) - parent.absolute-position.x;
@@ -618,7 +664,9 @@ component ApplicationEntry inherits Rectangle {
             }
             if !root.can-edit || !root.item.badge.policy-editable: Text {
                 x: root.rtl ? 0px : parent.width - self.width;
+                y: parent.stacked ? parent.height - self.height : (parent.height - self.height) / 2;
                 width: parent.policy-width;
+                height: root.mobile ? parent.policy-height : self.preferred-height;
                 text: root.item.row.value;
                 color: root.ink.fg; font-size: 12px * root.text-scale;
                 horizontal-alignment: root.rtl ? left : right; vertical-alignment: center;
@@ -628,9 +676,11 @@ component ApplicationEntry inherits Rectangle {
                 opening => { root.policy-opening(); }
                 title: root.item.row.title;
                 desktop-card: !root.mobile;
+                neutral-style: root.mobile && root.item.neutral-policy;
                 x: root.rtl ? 0px : parent.width - self.width;
+                y: parent.stacked ? parent.height - self.height : (parent.height - self.height) / 2;
                 width: parent.policy-width;
-                height: root.mobile ? parent.height : max(24px, 23px * root.text-scale);
+                height: parent.policy-height;
                 label: root.item.row.value;
                 accessible-label: root.policy-label + " " + root.item.row.title + " · " + root.item.row.value;
                 ink: root.ink; elide: true; text-scale: root.text-scale;
@@ -761,7 +811,54 @@ export component ApplicationEntries inherits VerticalLayout {
             }
         }
     }
-    if (root.mobile || root.catalog.summary-parts.length == 0) && root.catalog.summary != "": FormLabel {
+    if root.mobile && root.catalog.mobile-summary-labels.length > 0: SurfaceCard {
+        ink: root.ink;
+        home-card-style: HomeCardStyle.mobile;
+        height: max(44px, mobile-summary.preferred-height);
+
+        mobile-summary := FlexboxLayout {
+            x: root.rtl ? parent.width - self.width - 11px : 11px;
+            y: (parent.height - self.height) / 2;
+            width: max(0px, parent.width - (root.catalog.mobile-platform-note == "" ? 22px : 58px));
+            height: self.preferred-height;
+            padding-top: 6px;
+            padding-bottom: self.padding-top;
+            spacing-horizontal: 9px;
+            spacing-vertical: 4px;
+            cross-axis-alignment: center;
+            flex-direction: root.rtl ? row-reverse : row;
+            for label[index] in root.catalog.mobile-summary-labels: FlexboxLayout {
+                spacing-horizontal: 4px;
+                flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                cross-axis-alignment: center;
+                accessible-role: text;
+                accessible-label: label + " " + count.text;
+                Text {
+                    text: label;
+                    color: index == 3 ? root.ink.err : root.ink.fg-dim;
+                    font-size: 12px * root.text-scale;
+                    accessible-role: none;
+                }
+                count := Text {
+                    text: root.catalog.mobile-summary-counts[index];
+                    color: index == 3 && root.catalog.mobile-summary-counts[index] > 0 ? root.ink.err : root.ink.fg;
+                    font-size: 12px * root.text-scale;
+                    font-weight: 650;
+                    accessible-role: none;
+                }
+            }
+        }
+        if root.catalog.mobile-platform-note != "": MobileInfo {
+            x: root.rtl ? 3px : parent.width - self.width - 3px;
+            title: root.catalog.mobile-match-help;
+            detail: root.catalog.mobile-platform-note;
+            close-label: root.catalog.mobile-close;
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        }
+    }
+    if (root.mobile ? root.catalog.mobile-summary-labels.length == 0 : root.catalog.summary-parts.length == 0)
+        && root.catalog.summary != "": FormLabel {
         ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         text: root.catalog.summary;
         accessible-role: text; accessible-label: self.text;
@@ -771,6 +868,13 @@ export component ApplicationEntries inherits VerticalLayout {
         accent: root.ink.fg-dim;
         message: root.catalog.off-note;
         states [
+            mobile when root.mobile: {
+                type-size: 13px * root.text-scale;
+                vertical-padding: 13.5px;
+                border-color: root.ink.card-surface-line;
+                border-radius: SharedDesign.r-md;
+                background: root.ink.surface-2;
+            }
             desktop when !root.mobile: {
                 type-size: 11.5px * root.text-scale;
                 vertical-padding: 10.5px;
@@ -843,7 +947,7 @@ export component ApplicationEntries inherits VerticalLayout {
                     border-radius: SharedDesign.r-md;
                     height: section.preferred-height;
                     // The desktop dimmed group uses the lower half-alpha step.
-                    opacity: root.inactive ? (root.mobile ? 0.55 : 127 / 255) : 1;
+                    opacity: root.inactive ? 127 / 255 : 1;
 
                     if root.desktop-list: Rectangle {
                         x: 1px; y: 1px; width: parent.width - 2px;
@@ -878,10 +982,10 @@ export component ApplicationEntries inherits VerticalLayout {
                                 accessible-label: group.label + " " + group.rows.length;
                             }
                             Rectangle {
-                                width: max(18px, count-label.preferred-width + (!root.mobile ? 12px : 8px));
+                                width: root.mobile ? count-label.preferred-width : max(18px, count-label.preferred-width + 12px);
                                 height: max(!root.mobile ? 17px : 18px, count-label.preferred-height);
                                 border-radius: self.height / 2;
-                                background: !root.mobile ? root.ink.surface-3.with-alpha(0.7) : root.ink.surface-2;
+                                background: root.mobile ? transparent : root.ink.surface-3.with-alpha(0.7);
                                 count-label := Text {
                                     text: group.rows.length;
                                     color: !root.mobile ? root.ink.fg-faint : root.ink.fg-dim;
@@ -910,6 +1014,7 @@ export component ApplicationEntries inherits VerticalLayout {
                                 confirm-label: root.confirm-label;
                                 policy-label: root.catalog.policy-label;
                                 conditions-label: root.catalog.conditions-label;
+                                close-label: root.catalog.mobile-close;
                                 preview(anchor, immediate) => { root.preview(self.item, anchor, immediate); }
                                 leave-preview => { root.leave-preview(self.item.row.id); }
                                 policy-groups: root.catalog.policy-groups;

@@ -64,6 +64,7 @@ pub(super) fn publish(
     process_limited: bool,
 ) {
     let platform = Platform::current();
+    let mobile = matches!(platform, Platform::Android | Platform::Ios);
     let lang = runtime_lang(Some(owner));
     let t = |key| words(lang, "appPolicy", key);
     let builtins = all_presets_dto();
@@ -92,9 +93,7 @@ pub(super) fn publish(
                 if builtins.iter().any(|builtin| builtin.id == preset.id) {
                     return None;
                 }
-                if matches!(platform, Platform::Ios | Platform::Android)
-                    && !has_local_match(platform, preset)
-                {
+                if mobile && !has_local_match(platform, preset) {
                     return None;
                 }
                 get_app_preset_dto(&preset.id, &custom).map(|preset| (preset, false))
@@ -163,22 +162,42 @@ pub(super) fn publish(
         })
         .collect();
     let counts_labels = &locale_catalog(lang)["appPolicy"]["summary"];
-    let mut summary = vec![format!(
-        "{} {}",
-        total,
-        words(lang, "rules", "appCountUnit")
-    )];
-    summary.extend(
-        [
-            t("followGlobal"),
-            counts_labels["node"].as_str().unwrap_or_default(),
-            counts_labels["direct"].as_str().unwrap_or_default(),
-            counts_labels["block"].as_str().unwrap_or_default(),
-        ]
-        .into_iter()
-        .zip(counts)
-        .map(|(label, count)| format!("{label} {count}")),
-    );
+    let summary_labels = [
+        t("followGlobal"),
+        counts_labels["node"].as_str().unwrap_or_default(),
+        counts_labels["direct"].as_str().unwrap_or_default(),
+        counts_labels["block"].as_str().unwrap_or_default(),
+    ];
+    let (summary, summary_parts) = if mobile {
+        Default::default()
+    } else {
+        let mut parts = vec![format!(
+            "{} {}",
+            total,
+            words(lang, "rules", "appCountUnit")
+        )];
+        parts.extend(
+            summary_labels
+                .into_iter()
+                .zip(counts)
+                .map(|(label, count)| format!("{label} {count}")),
+        );
+        (
+            parts.join(" · ").into(),
+            model(parts.into_iter().map(SharedString::from).collect()),
+        )
+    };
+    let (mobile_summary_labels, mobile_summary_counts, mobile_match_help, mobile_close) = if mobile
+    {
+        (
+            model(summary_labels.into_iter().map(SharedString::from).collect()),
+            model(counts.to_vec()),
+            words(lang, "mobileRules", "matchDetailsLabel").into(),
+            words(lang, "common", "close").into(),
+        )
+    } else {
+        Default::default()
+    };
     let match_note = match_note(platform, process_limited, lang);
     let (process_notice, switch_to_tun) = if process_limited && has_enabled_process_rule {
         let mut notice = format!("{match_note} {}", t("processResourceFallback"));
@@ -225,8 +244,18 @@ pub(super) fn publish(
         policy_label: t("policy").into(),
         target_label: t("target").into(),
         policy_groups: model(policy_groups),
-        summary: summary.join(" · ").into(),
-        summary_parts: model(summary.into_iter().map(SharedString::from).collect()),
+        summary,
+        summary_parts,
+        mobile_summary_labels,
+        mobile_summary_counts,
+        mobile_match_help,
+        mobile_close,
+        mobile_platform_note: match platform {
+            Platform::Ios => words(lang, "mobileRules", "appRoutingMatchNoteIos"),
+            Platform::Android => words(lang, "mobileRules", "appRoutingMatchNote"),
+            _ => "",
+        }
+        .into(),
     });
     publish_filter(ui);
 }
@@ -304,28 +333,66 @@ fn project(
         detail.push(&identity_text);
     }
     let localized_rules = &locale_catalog(lang)["rules"];
-    let mut matches = Vec::new();
-    if platform != Platform::Android && !identities.is_empty() {
-        matches.push(
-            localized_rules["cat"]["process"]
-                .as_str()
-                .unwrap_or_default(),
-        );
-    }
-    if !preset.geosite_tags.is_empty() {
-        matches.push(
-            localized_rules["cat"]["domain"]
-                .as_str()
-                .unwrap_or_default(),
-        );
-    }
-    if !preset.geoip_tags.is_empty() {
-        matches.push(
-            localized_rules["types"]["geoip"]["name"]
-                .as_str()
-                .unwrap_or_default(),
-        );
-    }
+    let domain = localized_rules["cat"]["domain"]
+        .as_str()
+        .unwrap_or_default();
+    let ip = localized_rules["types"]["geoip"]["name"]
+        .as_str()
+        .unwrap_or_default();
+    let mobile = matches!(platform, Platform::Android | Platform::Ios);
+    let identity_label = if mobile {
+        "Android"
+    } else {
+        localized_rules["cat"]["process"]
+            .as_str()
+            .unwrap_or_default()
+    };
+    let match_types = [
+        (identity_label, identities),
+        (domain, preset.geosite_tags.as_slice()),
+        (ip, preset.geoip_tags.as_slice()),
+    ]
+    .into_iter()
+    .filter(|(_, values)| !values.is_empty())
+    .collect::<Vec<_>>();
+    let shown_types = if mobile { 1 } else { 2 };
+    let match_summary = if match_types.is_empty() {
+        match platform {
+            Platform::Ios => "",
+            Platform::Android => words(lang, "mobileRules", "matchTrafficOnlyShort"),
+            _ => category,
+        }
+        .to_owned()
+    } else {
+        match_types
+            .iter()
+            .take(shown_types)
+            .map(|(label, _)| *label)
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+    let mobile_match_detail = if mobile && (platform != Platform::Ios || !match_types.is_empty()) {
+        let detail_key = match platform {
+            Platform::Ios => "appRoutingMatchNoteIos",
+            _ if identities.is_empty() && builtin => "matchPresetNoPackageDetail",
+            _ if identities.is_empty() => "matchCustomDetail",
+            _ if rule.is_some_and(|rule| rule["enabled"] == true && rule["action"] == "direct") => {
+                "matchDirectDetail"
+            }
+            _ => "matchPackageDetail",
+        };
+        let mut lines = match_types
+            .iter()
+            .map(|(label, values)| format!("{label} · {}", values.join(" · ")))
+            .collect::<Vec<_>>();
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.push(words(lang, "mobileRules", detail_key).to_owned());
+        lines.join("\n")
+    } else {
+        String::new()
+    };
     let search = format!(
         "{} {} {} {}",
         preset.id,
@@ -360,14 +427,10 @@ fn project(
             removable: !builtin,
             ..RoutingAppBadge::default()
         },
-        match_summary: if !identity_note.is_empty() && platform == Platform::Android {
-            identity_note.into()
-        } else if matches.is_empty() {
-            category.into()
-        } else {
-            matches[..matches.len().min(2)].join(" · ").into()
-        },
-        extra_matches: matches.len().saturating_sub(2) as i32,
+        match_summary: match_summary.into(),
+        extra_matches: match_types.len().saturating_sub(shown_types) as i32,
+        mobile_match_detail: mobile_match_detail.into(),
+        neutral_policy: rule.is_none_or(|rule| rule["enabled"] == false),
         conditions,
         process_preview,
         proxy_label: SharedString::default(),
