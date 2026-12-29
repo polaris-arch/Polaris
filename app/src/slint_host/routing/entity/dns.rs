@@ -146,7 +146,7 @@ pub(super) fn draft(
             .map(String::as_str)
             .collect::<Vec<_>>()
             .join(" · "),
-        delete_allowed: !protected && references.is_empty(),
+        delete_allowed: !(server && protected_server(id)) && references.is_empty(),
     })
 }
 
