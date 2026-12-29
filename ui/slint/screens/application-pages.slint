@@ -2280,12 +2280,12 @@ export component ApplicationMobileNavigation inherits Rectangle {
         }
         glyph-size: root.bar.glyph-size;
         launcher-glyph-size: root.navigation.launcher-glyph-size;
+        launcher-box: root.navigation.launcher;
         launcher: {
             label: root.launcher-label,
             detail: root.launcher-detail,
             enabled: root.launcher-enabled,
             expanded: root.launcher-expanded,
-            target: root.launcher-label != "" ? root.navigation.launcher : {},
             glyph: root.back ? (root.rtl ? @image-url("../design-system/mobile-glyphs/back-rtl.svg") :
                 @image-url("../design-system/mobile-glyphs/back.svg")) :
                 root.add ? @image-url("../design-system/mobile-glyphs/add.svg") :

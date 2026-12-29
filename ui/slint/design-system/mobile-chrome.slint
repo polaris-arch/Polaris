@@ -3,7 +3,7 @@ export enum MobileDestination { home, nodes, rules, connections, settings }
 export enum MobileHomeBadge { hidden, connected, fault }
 export struct ChromeBox { x: length, y: length, w: length, h: length }
 export struct MobileTab { destination: MobileDestination, label: string, target: ChromeBox, selected: bool }
-export struct MobileLauncher { label: string, detail: string, target: ChromeBox, glyph: image, enabled: bool, expanded: bool }
+export struct MobileLauncher { label: string, detail: string, glyph: image, enabled: bool, expanded: bool }
 export struct MobileChromeInk { solid-face: color, rim: color, icon: color, active-icon: color, marker: color, action-icon: color, shadow: color }
 
 // Place the edge after the scrollport and before foreground chrome. It has no input handler.
@@ -133,6 +133,8 @@ export component MobileChrome inherits Rectangle {
     in property <length> glyph-size;
     in property <length> launcher-glyph-size;
     in property <MobileLauncher> launcher;
+    in property <ChromeBox> launcher-box;
+    private property <bool> has-launcher: root.launcher-box.w > 0px && root.launcher.label != "";
     in property <MobileChromeInk> ink;
     in property <MobileHomeBadge> home-badge;
     in property <string> home-status-label;
@@ -148,9 +150,9 @@ export component MobileChrome inherits Rectangle {
     // left or right. Do not run layout/mirroring over those measurements.
     // Keep both shadow images mounted when the host updates the geometry or hides the launcher.
     for index in 2: Rectangle {
-        private property <ChromeBox> box: index == 0 ? root.dock : root.launcher.target;
+        private property <ChromeBox> box: index == 0 ? root.dock : root.launcher-box;
         x: self.box.x; y: self.box.y; width: self.box.w; height: self.box.h;
-        visible: root.nav-mounted && self.width > 0px;
+        visible: root.nav-mounted && self.width > 0px && (index == 0 || root.has-launcher);
         border-radius: min(self.width, self.height) / 2;
         backdrop-blur: root.backdrop ? 12px : 0px;
         border-width: 1px;
@@ -162,11 +164,16 @@ export component MobileChrome inherits Rectangle {
         // A shadow cast from a transparent rim bleeds inward over the blurred page.
         // Scale the rounded ends to the button diameter and stretch only the straight sides.
         Image {
-            private property <length> diameter: min(parent.width, parent.height);
+            // Skia tracks the requested size even when the nine-slice SVG raster size is unchanged.
+            private property <ChromeBox> requested-size: { w: parent.width, h: parent.height };
+            private property <ChromeBox> shadow-size;
+            init => { self.shadow-size = self.requested-size; }
+            changed requested-size => { self.shadow-size = self.requested-size; }
+            private property <length> diameter: min(self.shadow-size.w, self.shadow-size.h);
             private property <float> scale: self.diameter > 0px ? self.diameter / 52px : 1;
             visible: root.backdrop && self.diameter > 0px;
-            width: parent.width / self.scale + 24px;
-            height: parent.height / self.scale + 24px;
+            width: self.shadow-size.w / self.scale + 24px;
+            height: self.shadow-size.h / self.scale + 24px;
             transform-scale: self.scale;
             source: @image-url("dock-lift.svg", nine-slice(38));
             colorize: root.ink.shadow;
@@ -216,9 +223,9 @@ export component MobileChrome inherits Rectangle {
             activated => { root.select(tab.destination); }
         }
     }
-    if root.nav-mounted && root.launcher.target.w > 0px: fab-face := ChromeHitBox {
-        x: root.launcher.target.x; y: root.launcher.target.y;
-        width: root.launcher.target.w; height: root.launcher.target.h;
+    if root.nav-mounted && root.has-launcher: fab-face := ChromeHitBox {
+        x: root.launcher-box.x; y: root.launcher-box.y;
+        width: root.launcher-box.w; height: root.launcher-box.h;
         label: root.launcher.label;
         init => {
             if root.restore-launcher { self.focus(); root.launcher-restored(); }
