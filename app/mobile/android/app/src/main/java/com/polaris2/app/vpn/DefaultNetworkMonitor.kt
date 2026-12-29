@@ -47,9 +47,7 @@ object DefaultNetworkMonitor {
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) = events.available(network)
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
-                    events.capabilitiesChanged(network,
-                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
-                            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+                    events.capabilitiesChanged(network, capabilities.isPhysicalNetwork())
                 override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
                     events.linkPropertiesChanged(network, properties.interfaceName)
                 override fun onLost(network: Network) = events.lost(network)
@@ -70,7 +68,7 @@ object DefaultNetworkMonitor {
         },
     )
 
-    val defaultNetwork: Network? get() = coordinator.defaultNetwork
+    internal val confirmedPhysicalNetwork: Network? get() = coordinator.confirmedPhysicalNetwork
     internal fun networkObservation() = coordinator.networkObservation()
     internal fun createSession(): NetworkMonitorSession<Network, InterfaceUpdateListener> = coordinator.createSession()
 
@@ -111,3 +109,6 @@ object DefaultNetworkMonitor {
         }
     }
 }
+
+internal fun NetworkCapabilities.isPhysicalNetwork(): Boolean =
+    hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) && !hasTransport(NetworkCapabilities.TRANSPORT_VPN)

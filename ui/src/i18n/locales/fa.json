@@ -642,6 +642,8 @@
     "proxyExitUnavailableHint": "Polaris نتوانست بررسی خروجی را از طریق گره فعلی تکمیل کند. ممکن است گره یا شبکه موقتاً دچار مشکل باشد؛ پس از بازیابی اتصال، بررسی خودکار تکرار می‌شود.",
     "encryptedDnsFailed": "درخواست DNS رمزگذاری‌شده ناموفق بود.",
     "encryptedDnsFailedHint": "شبکه یا سرور DNS را بررسی کنید.",
+    "encryptedDnsFakeIp": "درخواست DNS رمزگذاری‌شدهٔ پراکسی ناموفق بود. موقتاً از FakeIP استفاده می‌شود.",
+    "encryptedDnsFakeIpHint": "DNS رمزگذاری‌شده پس از رفع مشکل خودکار برمی‌گردد.",
     "stopProxyFailed": "توقف پروکسی ناموفق بود",
     "stubProxyStopped": "پراکسی متوقف است",
     "stubProxyStoppedDesc": "برای دیدن مسیر زندهٔ ترافیک در اینجا، متصل شوید",

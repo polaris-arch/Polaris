@@ -36,7 +36,7 @@ use crate::{
 use crate::{
     commands::misc::HomeProxyIp,
     i18n::{runtime_lang, Lang},
-    runtime::AppRuntime,
+    runtime::{proxy::EncryptedDnsIssue, AppRuntime},
 };
 
 #[cfg(desktop)]
@@ -176,21 +176,24 @@ impl HomeDetailsView {
             let exit_ip = (stamp.running && !stamp.settling)
                 .then(|| peek_home_proxy_ip(stamp.generation, None))
                 .flatten();
-            let doh_notice =
-                stamp.running && !stamp.settling && owner.proxy().encrypted_dns_failed();
+            let doh_issue = if stamp.running && !stamp.settling {
+                owner.proxy().encrypted_dns_issue()
+            } else {
+                None
+            };
             let activity = self.read_activity(owner, executor, stamp);
-            Ok::<_, std::convert::Infallible>(Some((detection, exit_ip, doh_notice, activity)))
+            Ok::<_, std::convert::Infallible>(Some((detection, exit_ip, doh_issue, activity)))
         })
         .unwrap();
 
         let (mut detection, doh_notice, mut composition, mut rule_hits, mut host_traffic) =
-            if let Some((detection, exit_ip, doh_notice, activity)) = read {
+            if let Some((detection, exit_ip, doh_issue, activity)) = read {
                 let [composition, rule_hits, host_traffic] =
                     HomeActivity::from_projection(activity, owner, stamp.generation)
                         .pages(stamp.language);
                 (
                     detection_page(stamp.language, detection.as_ref(), exit_ip.as_ref()),
-                    home_doh_notice(stamp.language, doh_notice),
+                    home_doh_notice(stamp.language, doh_issue),
                     composition,
                     rule_hits,
                     host_traffic,
@@ -270,13 +273,15 @@ fn reuse_equal_model<T: Clone + PartialEq>(next: &mut ModelRc<T>, published: &Mo
     }
 }
 
-pub(super) fn home_doh_notice(lang: Lang, failed: bool) -> HomeDohNotice {
-    if !failed {
-        return HomeDohNotice::default();
-    }
+pub(super) fn home_doh_notice(lang: Lang, issue: Option<EncryptedDnsIssue>) -> HomeDohNotice {
+    let (title, hint) = match issue {
+        None => return HomeDohNotice::default(),
+        Some(EncryptedDnsIssue::Failed) => ("encryptedDnsFailed", "encryptedDnsFailedHint"),
+        Some(EncryptedDnsIssue::FakeIpFallback) => ("encryptedDnsFakeIp", "encryptedDnsFakeIpHint"),
+    };
     HomeDohNotice {
-        title: words(lang, "home", "encryptedDnsFailed").into(),
-        hint: words(lang, "home", "encryptedDnsFailedHint").into(),
+        title: words(lang, "home", title).into(),
+        hint: words(lang, "home", hint).into(),
         action: locale_catalog(lang)["settings"]["section"]["dns"]
             .as_str()
             .unwrap_or_default()
@@ -838,12 +843,17 @@ mod tests {
     }
 
     #[test]
-    fn encrypted_dns_failure_has_a_localized_settings_action_in_every_language() {
+    fn encrypted_dns_notices_have_distinct_copy_and_share_the_settings_action() {
         for lang in [Lang::ZhCN, Lang::ZhTW, Lang::EnUS, Lang::Ru, Lang::Fa] {
-            assert!(home_doh_notice(lang, false).title.is_empty());
-            let notice = home_doh_notice(lang, true);
-            assert!(!notice.title.is_empty() && !notice.hint.is_empty());
-            assert!(!notice.action.is_empty());
+            assert!(home_doh_notice(lang, None).title.is_empty());
+            let failed = home_doh_notice(lang, Some(EncryptedDnsIssue::Failed));
+            let fallback = home_doh_notice(lang, Some(EncryptedDnsIssue::FakeIpFallback));
+            assert!(!failed.title.is_empty() && !failed.hint.is_empty());
+            assert!(fallback.title.contains("FakeIP") && !fallback.hint.is_empty());
+            assert_ne!(failed.title, fallback.title);
+            assert_ne!(failed.hint, fallback.hint);
+            assert!(!fallback.action.is_empty());
+            assert_eq!(failed.action, fallback.action);
         }
     }
 

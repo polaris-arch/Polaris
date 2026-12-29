@@ -32,6 +32,41 @@ pub struct DnsConfig {
     pub timeout: Option<String>,
 }
 
+/// A DNS endpoint always bootstraps through explicit transports, never traffic rules.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum BootstrapResolver {
+    Tag(String),
+    WithFallback {
+        server: String,
+        bootstrap_fallback: String,
+    },
+}
+
+impl BootstrapResolver {
+    pub(crate) fn servers_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        let (first, backup) = match self {
+            Self::Tag(server) => (server, None),
+            Self::WithFallback {
+                server,
+                bootstrap_fallback,
+            } => (server, Some(bootstrap_fallback)),
+        };
+        std::iter::once(first).chain(backup)
+    }
+
+    pub fn servers(&self) -> impl Iterator<Item = &str> {
+        let (first, backup) = match self {
+            Self::Tag(server) => (server, None),
+            Self::WithFallback {
+                server,
+                bootstrap_fallback,
+            } => (server, Some(bootstrap_fallback.as_str())),
+        };
+        std::iter::once(first.as_str()).chain(backup)
+    }
+}
+
 /// `dns.servers[]`（`singbox-config-types.ts:13 SingBoxDnsServer`）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DnsServer {
@@ -51,7 +86,7 @@ pub struct DnsServer {
     pub predefined: Option<BTreeMap<String, OneOrMany<String>>>,
     /// Bootstrap resolver tag（sing-box 1.12+，server 为域名时必填）。
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub domain_resolver: Option<String>,
+    pub domain_resolver: Option<BootstrapResolver>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detour: Option<String>,
     /// Tailscale DNS server（1.14；须引用 tailscale endpoint tag）。
@@ -81,6 +116,9 @@ pub struct DnsRule {
     /// Explicit, isolated native resolver policy. Omitted for ordinary DNS rules.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolver_policy: Option<String>,
+    /// Terminal client route only. The Core checks the actual traffic destination.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback_server: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub response_class: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

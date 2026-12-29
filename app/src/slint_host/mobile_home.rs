@@ -503,21 +503,20 @@ impl MobileHome {
         } else {
             ""
         };
-        let dns_failed = receipt.is_some_and(|receipt| {
+        let dns_issue = receipt.and_then(|receipt| {
             let proxy = current.proxy();
-            if !matches!(receipt.phase, CorePhase::Running(_))
-                || receipt.network_offline
-                || !proxy.encrypted_dns_failed()
-            {
-                return false;
+            if !matches!(receipt.phase, CorePhase::Running(_)) || receipt.network_offline {
+                return None;
             }
+            let issue = proxy.encrypted_dns_issue()?;
             let status = proxy.status();
-            (!receipt.managed || status.running)
+            ((!receipt.managed || status.running)
                 && !status.starting
                 && !status.network_offline
-                && receipt.data_available(current)
+                && receipt.data_available(current))
+            .then_some(issue)
         });
-        let dns_notice = home_doh_notice(lang, dns_failed);
+        let dns_notice = home_doh_notice(lang, dns_issue);
         #[cfg(target_os = "android")]
         let totals = self.traffic_totals;
         #[cfg(target_os = "ios")]

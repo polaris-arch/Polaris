@@ -226,7 +226,7 @@ class MainAttemptDnsTest {
         val root = File("src/main/java/com/polaris2/app/vpn")
         val service = File(root, "BoxService.kt").readText()
         val start = service.substringAfter("fun onStartCommand(startId: Int)").substringBefore("fun onBind()")
-        val create = start.indexOf("val dns = MainAttemptDns.create { network.defaultNetwork }")
+        val create = start.indexOf("val dns = MainAttemptDns.create { network.confirmedPhysicalNetwork }")
         val construct = start.indexOf("val next = MainKernelAttempt<CommandServer>(")
         val claim = start.indexOf("MainKernelAttemptRegistry.claim(next)")
         val visible = start.indexOf("mainAttempt = next")

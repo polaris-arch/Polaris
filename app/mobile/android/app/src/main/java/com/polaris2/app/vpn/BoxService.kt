@@ -139,7 +139,7 @@ class BoxService(
                 val admission = LegacySystemStartFence.admitCurrentRequest(request, VpnBridge::currentStartRequest) {
                     // Resource ownership precedes registry visibility and queued native work.
                     val network = DefaultNetworkMonitor.createSession()
-                    val dns = MainAttemptDns.create { network.defaultNetwork }
+                    val dns = MainAttemptDns.create { network.confirmedPhysicalNetwork }
                     var claimed = false
                     try {
                         val next = MainKernelAttempt<CommandServer>(

@@ -2092,6 +2092,9 @@ impl ProxyRuntime {
                     && fields
                         .iter()
                         .any(|entry| entry == core_identity::PREDEFINED_NEIGHBOR_SERVER);
+                deps.encrypted_dns_fallback = fields
+                    .iter()
+                    .any(|entry| entry == core_identity::ENCRYPTED_DNS_FALLBACK);
                 deps.proxy_dns_by_route = fields
                     .iter()
                     .any(|entry| entry == core_identity::TUN_PROXY_IPV4_ONLY);
@@ -4951,6 +4954,7 @@ impl ProxyRuntime {
             // Startup supplies ownership from its already validated UserConfig.
             neighbor_dns_fallback: false,
             proxy_dns_by_route: false,
+            encrypted_dns_fallback: false,
             linux_resolved_external: false,
             platform: platform_tag().to_string(),
             arch: std::env::consts::ARCH.to_string(),

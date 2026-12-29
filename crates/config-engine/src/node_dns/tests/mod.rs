@@ -28,6 +28,7 @@ fn generated(platform: &str, override_text: Option<&str>) -> DnsConfig {
             node_dns_decoy_override: override_text.map(str::to_string),
             neighbor_dns_fallback: false,
             proxy_dns_by_route: false,
+            encrypted_dns_fallback: false,
             lan_resolver_for_dns: None,
             pending_endpoints: vec![],
             log: |_, _| {},
@@ -308,7 +309,7 @@ fn dot_is_a_native_tls_candidate_with_unchanged_policy_and_no_sidecar() {
         .as_mut()
         .unwrap()
         .retain(|r| r.resolver_policy.as_deref() != Some(POLICY));
-    append_policy(&config, "android", None, &mut dns, |_, _| {});
+    append_policy(&config, "android", None, false, &mut dns, |_, _| {});
     let candidates: Vec<_> = dns
         .servers
         .iter()
@@ -406,7 +407,7 @@ fn quic_node_resolvers_stay_ip_only_encrypted_and_protocol_distinct() {
         .as_mut()
         .unwrap()
         .retain(|rule| rule.resolver_policy.as_deref() != Some(POLICY));
-    append_policy(&config, "android", None, &mut dns, |_, _| {});
+    append_policy(&config, "android", None, false, &mut dns, |_, _| {});
     let native: Vec<_> = dns
         .servers
         .iter()

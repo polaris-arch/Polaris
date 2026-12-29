@@ -270,8 +270,9 @@ fn dns_server_mapping(
             }
             let depends = server
                 .domain_resolver
-                .as_ref()
-                .is_some_and(|tag| changed.contains_key(tag))
+                .iter()
+                .flat_map(|r| r.servers())
+                .any(|tag| changed.contains_key(tag))
                 || server
                     .address_resolver
                     .as_ref()
@@ -293,7 +294,11 @@ fn dns_server_mapping(
         if let Some(new_tag) = changed.get(&b.tag) {
             let mut extra = b.clone();
             extra.tag = new_tag.clone();
-            if let Some(resolver) = extra.domain_resolver.as_mut() {
+            for resolver in extra
+                .domain_resolver
+                .iter_mut()
+                .flat_map(|r| r.servers_mut())
+            {
                 if let Some(mapped) = changed.get(resolver) {
                     *resolver = mapped.clone();
                 }
@@ -472,6 +477,7 @@ pub fn try_compile(
     let mut mesh_dns_rules = mesh_dns.rules.clone().unwrap_or_default();
     for rule in &mut mesh_dns_rules {
         remap_tag(&mut rule.server, &mapping);
+        remap_tag(&mut rule.fallback_server, &mapping);
         if rule
             .dns_server_address
             .as_ref()

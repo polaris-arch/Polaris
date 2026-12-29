@@ -14,6 +14,7 @@ fn deps(platform: &str, custom_rules_dir: &str) -> GenerateConfigDeps {
     GenerateConfigDeps {
         neighbor_dns_fallback: false,
         proxy_dns_by_route: false,
+        encrypted_dns_fallback: false,
         linux_resolved_external: false,
         platform: platform.into(),
         arch: "x64".into(),

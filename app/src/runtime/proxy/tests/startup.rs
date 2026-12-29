@@ -5348,6 +5348,7 @@ fn probe_pool_generate_deps(slots: u16) -> polaris_config_engine::builder::Gener
     polaris_config_engine::builder::GenerateConfigDeps {
         neighbor_dns_fallback: false,
         proxy_dns_by_route: false,
+        encrypted_dns_fallback: false,
         linux_resolved_external: false,
         platform: "linux".into(),
         arch: "x64".into(),

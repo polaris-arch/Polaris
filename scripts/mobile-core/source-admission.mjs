@@ -32,7 +32,9 @@ function validateSourcePolicy(policy, source) {
     'vendors', ...(declared ? ['runtimeCapabilities'] : [])]) &&
     policy.schema === 'polaris-reviewed-kernel-source-v4', 'complete explicit declaration required');
   if (declared) review(Array.isArray(policy.runtimeCapabilities) && policy.runtimeCapabilities.every(
-    (name) => ['predefined-neighbor-server-v1', 'tun-proxy-ipv4-only-v1'].includes(name)), 'unknown runtime capability');
+    (name) => [
+      'predefined-neighbor-server-v1', 'tun-proxy-ipv4-only-v1', 'tun-encrypted-dns-fallback-v1',
+    ].includes(name)), 'unknown runtime capability');
   for (const key of ['sourceCommit', 'sourceTree']) {
     review(hex(policy[key], 40) && policy[key] === source[key], key + ' differs');
   }

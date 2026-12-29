@@ -1792,6 +1792,7 @@ fn generate_import_on_platform(
     let deps = GenerateConfigDeps {
         neighbor_dns_fallback: false,
         proxy_dns_by_route: false,
+        encrypted_dns_fallback: false,
         linux_resolved_external: false,
         platform: platform.into(),
         arch: arch.into(),

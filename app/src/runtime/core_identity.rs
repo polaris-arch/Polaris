@@ -46,6 +46,7 @@ pub(crate) fn selected_source_commit(platform: &str) -> Result<String, String> {
     polaris_core_supervisor::selected_core::selected_source_commit(platform)
 }
 pub(crate) const PREDEFINED_NEIGHBOR_SERVER: &str = "predefined-neighbor-server-v1";
+pub(crate) const ENCRYPTED_DNS_FALLBACK: &str = "tun-encrypted-dns-fallback-v1";
 pub(crate) const TUN_PROXY_IPV4_ONLY: &str = "tun-proxy-ipv4-only-v1";
 
 /// Startup has no live API yet. Only use fields declared by the exact bundled source.

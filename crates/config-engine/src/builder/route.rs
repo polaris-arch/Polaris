@@ -1673,7 +1673,7 @@ pub fn build_route_config_with_report(
     }
 }
 
-fn uses_dns_connection_resolution(config: &UserConfig) -> bool {
+pub(super) fn uses_dns_connection_resolution(config: &UserConfig) -> bool {
     let schema = config.config_schema_version.unwrap_or(0);
     if schema >= 4 {
         config.dns_defaults.as_ref().is_some_and(|defaults| {

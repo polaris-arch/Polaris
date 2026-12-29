@@ -28,8 +28,14 @@ test('Core import records only the declared hot DNS fields in its pinned source'
   assert.deepEqual(coreSourcePolicy('1.27.4', `\t${field}\n`),
     { ...old, runtimeCapabilities: ['predefined-neighbor-server-v1'] });
   const proxy = 'add("dns.proxy_ipv4_only", "tun-proxy-ipv4-only-v1", "LOCAL_REPLACE", "tun-dns-only")';
-  assert.deepEqual(coreSourcePolicy('1.27.4', `${field}\n\t${proxy}`),
-    { ...old, runtimeCapabilities: ['predefined-neighbor-server-v1', 'tun-proxy-ipv4-only-v1'] });
+  const fallback = 'add("dns.rules", "tun-encrypted-dns-fallback-v1", "LOCAL_REPLACE", "physical-bootstrap", "route-scoped-address-fallback")';
+  const existing = { ...old, runtimeCapabilities: ['predefined-neighbor-server-v1', 'tun-proxy-ipv4-only-v1'] };
+  assert.deepEqual(coreSourcePolicy('1.27.4', `${field}\n\t${proxy}`), existing);
+  assert.deepEqual(coreSourcePolicy('1.27.4', `${field}\n\t${proxy}\n\t// ${fallback}`), existing);
+  assert.deepEqual(coreSourcePolicy('1.27.4', fallback.replace('dns.rules', 'route.rules')), old);
+  assert.deepEqual(coreSourcePolicy('1.27.4', fallback.replace('LOCAL_REPLACE', 'PENDING_ADAPTER')), old);
+  assert.deepEqual(coreSourcePolicy('1.27.4', `${field}\n\t${proxy}\n\t${fallback}`),
+    { ...old, runtimeCapabilities: [...existing.runtimeCapabilities, 'tun-encrypted-dns-fallback-v1'] });
 });
 test('mobile import reads every libbox tag group in source order and refuses non-literal tags', () => {
   const source = '\tsharedTags = append(sharedTags, "with_a", "with_b")\n\t// sharedTags = append(sharedTags, "old")\n'

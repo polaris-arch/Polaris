@@ -72,6 +72,8 @@ internal class DefaultNetworkObservation<N>(private val sourceEpoch: String = ja
         lostAtNanos = null
         // Keep source, known anchor and every confirmed change across attempt restarts.
     }
+    fun confirmedNetwork(): N? = if (currentKnown) candidate else null
+
     fun snapshot(nowNanos: Long = System.nanoTime()) = DefaultNetworkObservationSnapshot(
         sourceEpoch, seq.toString(), currentKnown, coverageGap,
         // Match the desktop network watcher's 1.5s settle window. No separate timer.
@@ -95,6 +97,10 @@ internal class NetworkMonitorCoordinator<N, L>(
     private val observation = DefaultNetworkObservation<N>()
     fun networkObservation() = synchronized(gate) { observation.snapshot() }
     val defaultNetwork: N? get() = synchronized(gate) { active?.network }
+    // DNS must wait for capability confirmation. Interface discovery can use the initial snapshot.
+    val confirmedPhysicalNetwork: N? get() = synchronized(gate) {
+        if (active?.registered == true) observation.confirmedNetwork() else null
+    }
 
     fun createSession(): NetworkMonitorSession<N, L> = NetworkMonitorSession(this)
 
@@ -337,6 +343,10 @@ internal class NetworkMonitorCoordinator<N, L>(
     }
 
     internal fun network(session: NetworkMonitorSession<N, L>): N? = synchronized(gate) { session.network }
+    internal fun confirmedPhysicalNetwork(session: NetworkMonitorSession<N, L>): N? = synchronized(gate) {
+        if (active === session && session.registered) observation.confirmedNetwork() else null
+    }
+
     internal fun snapshot(session: NetworkMonitorSession<N, L>) = synchronized(gate) {
         NetworkMonitorSnapshot(session.revoked, session.lookups, session.delivering,
             session.registering, session.registered, session.firstFailure)
@@ -368,6 +378,7 @@ internal class NetworkMonitorSession<N, L> internal constructor(private val owne
     internal var firstFailure: Throwable? = null
     internal val sdk = owner.makeRegistration(this)
     val defaultNetwork: N? get() = owner.network(this)
+    val confirmedPhysicalNetwork: N? get() = owner.confirmedPhysicalNetwork(this)
     fun start() = owner.start(this)
     fun startListener(listener: L) = owner.startListener(this, listener)
     fun closeListener(listener: L) = owner.closeListener(this, listener)

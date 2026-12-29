@@ -155,6 +155,7 @@ pub fn outbound_deps_for(platform: &str) -> GenerateConfigDeps {
     GenerateConfigDeps {
         neighbor_dns_fallback: false,
         proxy_dns_by_route: false,
+        encrypted_dns_fallback: false,
         linux_resolved_external: false,
         platform: platform.into(),
         arch: "x86_64".into(),
@@ -211,6 +212,7 @@ pub fn full_config_deps(case: &SnapshotCase, temp: &TempDir) -> GenerateConfigDe
     GenerateConfigDeps {
         neighbor_dns_fallback: false,
         proxy_dns_by_route: false,
+        encrypted_dns_fallback: false,
         linux_resolved_external: false,
         platform: case.platform.clone(),
         arch: "x86_64".into(),

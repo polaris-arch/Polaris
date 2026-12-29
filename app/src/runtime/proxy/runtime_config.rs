@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::hot_switch::SwitchOutcome;
 use super::management_api::select_local_http_proxy;
 use super::selector_reconcile::ExitSelectionSource;
-use super::{LocalHttpProxy, ProxyRuntime};
+use super::{EncryptedDnsIssue, LocalHttpProxy, ProxyRuntime};
 use crate::runtime::config::{PreparedConfigEdit, SavedCommitError};
 use crate::runtime::management_api::SELECTOR_WRITE_FENCE;
 use crate::runtime::route_binding::{
@@ -3123,13 +3123,20 @@ impl ProxyRuntime {
 
     /// Called under the current status stream's generation/session guard.
     pub(crate) fn observe_encrypted_dns(&self, generation: u64, state: i32) {
-        // Only explicit failures are actionable. A new graph starts at 0.
-        *self.encrypted_dns_failure.lock().unwrap() = (state == 2).then_some(generation);
+        *self.encrypted_dns_issue.lock().unwrap() = match state {
+            2 => Some((generation, EncryptedDnsIssue::Failed)),
+            3 => Some((generation, EncryptedDnsIssue::FakeIpFallback)),
+            _ => None,
+        };
     }
 
-    pub(crate) fn encrypted_dns_failed(&self) -> bool {
+    pub(crate) fn encrypted_dns_issue(&self) -> Option<EncryptedDnsIssue> {
         let generation = self.core_generation();
-        *self.encrypted_dns_failure.lock().unwrap() == Some(generation)
+        self.encrypted_dns_issue
+            .lock()
+            .unwrap()
+            .filter(|(owner, _)| *owner == generation)
+            .map(|(_, issue)| issue)
     }
 
     pub(crate) fn has_paired_runtime_graph(&self) -> bool {
@@ -5612,6 +5619,10 @@ impl ProxyRuntime {
         deps.neighbor_dns_fallback &= local_replace(
             "dns.rules",
             crate::runtime::core_identity::PREDEFINED_NEIGHBOR_SERVER,
+        );
+        deps.encrypted_dns_fallback &= local_replace(
+            "dns.rules",
+            crate::runtime::core_identity::ENCRYPTED_DNS_FALLBACK,
         );
         deps.proxy_dns_by_route &= local_replace(
             "dns.proxy_ipv4_only",

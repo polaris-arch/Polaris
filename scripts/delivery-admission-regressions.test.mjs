@@ -1095,6 +1095,11 @@ test('formal mobile declaration admits the fixed source and rejects platform and
   const raw = readFileSync(new URL('source-contract.json', module), 'utf8');
   const selected = JSON.parse(raw);
   assert.equal(validateMobileSource(selected), selected);
+  const withFallback = structuredClone(selected);
+  withFallback.sourcePolicy.runtimeCapabilities = [
+    ...(withFallback.sourcePolicy.runtimeCapabilities ?? []), 'tun-encrypted-dns-fallback-v1',
+  ];
+  assert.equal(validateMobileSource(withFallback), withFallback);
   const { sourceKind: _kind, ...value } = structuredClone(selected);
   value.version = selected.version.replace(/\.dev\.[0-9]+$/, '');
   for (const profile of [value.android, value.apple]) profile.outputName = profile.outputName.replace(selected.version, value.version);
@@ -1127,6 +1132,7 @@ test('formal mobile declaration admits the fixed source and rejects platform and
     [(row) => { row.android.outputName += '\\escaped.aar'; }, /basename cannot escape/],
     [(row) => { row.sourceOverlay = false; }, /zero-overlay/],
     [(row) => { row.sourcePolicy.sourceTree = '0'.repeat(40); }, /reviewed source policy: sourceTree differs/],
+    [(row) => { row.sourcePolicy.runtimeCapabilities = ['unknown-runtime-capability']; }, /unknown runtime capability/],
     [(row) => { delete row.sourcePolicy.vendors[meta]; }, /Meta vendor declaration required/],
     [(row) => { row.sourcePolicy.vendors[meta].version = 'latest'; }, /explicit vendor module version/],
     [(row) => { row.sourcePolicy.vendors['github.com/sagernet/fswatch'].replacementPath = './third_party/..'; }, /invalid vendor pin/],

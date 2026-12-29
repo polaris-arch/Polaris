@@ -406,6 +406,7 @@ fn android_config_actually_contains_the_naive_outbound() {
         GenerateConfigDeps {
             neighbor_dns_fallback: false,
             proxy_dns_by_route: false,
+            encrypted_dns_fallback: false,
             linux_resolved_external: false,
             platform: platform.to_string(),
             arch: "aarch64".into(),

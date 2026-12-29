@@ -14,6 +14,7 @@ use crate::builder::helpers::probe_pool_inbound_tag;
 use crate::builder::network_env::{
     netenv_required, NetworkEnv, ProbeFacts, RuleEnv, NETENV_DNS_TAG, PRUNE_PROFILE_REF_INVALID,
 };
+use crate::singbox::dns::BootstrapResolver;
 use crate::singbox::endpoint::Endpoint;
 use crate::singbox::DnsConfig;
 use crate::singbox::DnsRule;
@@ -484,6 +485,7 @@ pub const DIRECT_LAN_FALLBACK_POLICY: &str = "direct-lan-fallback";
 pub struct DnsConfigDeps {
     pub neighbor_dns_fallback: bool,
     pub proxy_dns_by_route: bool,
+    pub encrypted_dns_fallback: bool,
     pub lan_resolver_for_dns: Option<String>,
     pub pending_endpoints: Vec<Endpoint>,
     pub log: fn(LogLevel, &str),
@@ -620,7 +622,7 @@ fn build_user_dns(tag: &str, p: &ParsedDnsServer, detour: Option<&str>) -> DnsSe
         predefined: None,
         // 域名型 → dns-bootstrap 引导（isDomain）。
         domain_resolver: if p.is_domain {
-            Some("dns-bootstrap".to_string())
+            Some(BootstrapResolver::Tag(DNS_BOOTSTRAP_TAG.into()))
         } else {
             None
         },
@@ -754,7 +756,7 @@ fn build_resource_dns(
             .is_doh()
             .then(|| OneOrMany::One(endpoint.path.clone().unwrap_or_else(|| "/dns-query".into()))),
         predefined: None,
-        domain_resolver,
+        domain_resolver: domain_resolver.map(BootstrapResolver::Tag),
         detour,
         endpoint: None,
         accept_search_domain: None,
@@ -1001,7 +1003,64 @@ pub fn build_dns_config(
         }
     }
 
-    if enable_fake_ip {
+    let encrypted_fallback = tun && deps.encrypted_dns_fallback;
+    let lan_resolver = deps
+        .lan_resolver_for_dns
+        .as_deref()
+        .filter(|ip| is_lan_dns_ip(ip));
+    // Mobile local transports bind a confirmed physical network. Desktops
+    // require the DNS captured before the system resolver was redirected.
+    let system_resolver = if lan_resolver.is_some() {
+        Some("dns-lan")
+    } else if encrypted_fallback
+        && matches!(
+            Platform::parse(&deps.platform),
+            Platform::Android | Platform::Ios
+        )
+    {
+        Some("dns-local")
+    } else {
+        None
+    };
+    let encrypted = |server: &DnsServer| {
+        matches!(
+            server.type_field.as_deref(),
+            Some("https" | "h3" | "tls" | "quic")
+        )
+    };
+    if let Some(backup) = system_resolver.filter(|_| encrypted_fallback) {
+        for server in dns_servers.iter_mut().filter(|s| encrypted(s)) {
+            if matches!(&server.domain_resolver, Some(BootstrapResolver::Tag(tag)) if tag == DNS_BOOTSTRAP_TAG)
+            {
+                server.domain_resolver = Some(BootstrapResolver::WithFallback {
+                    server: DNS_BOOTSTRAP_TAG.into(),
+                    bootstrap_fallback: backup.into(),
+                });
+            }
+        }
+    }
+    // A standby pool can serve eligible TUN clients only. A user-selected
+    // dial-time real lookup must never be replaced with a synthetic address.
+    let overlaps_pool = |cidr: &String| {
+        use crate::user_config::cidr::cidrs_overlap;
+        cidrs_overlap(cidr, FAKEIP_INET4_RANGE) || cidrs_overlap(cidr, FAKEIP_INET6_RANGE)
+    };
+    let temporary_fake_ip = encrypted_fallback
+        && !enable_fake_ip
+        && config.proxy_mode != ProxyMode::Direct
+        // A transient failure must not change the user's explicit exclusions.
+        && !(config.bypass_lan != Some(false) && config.bypass_lan_list.iter().flatten().any(overlaps_pool))
+        && !(deps.platform != "linux" && config.tun_config.as_ref()
+            .and_then(|tun| tun.inbound_exclude_cidrs.as_ref())
+            .is_some_and(|ranges| ranges.iter().any(overlaps_pool)))
+        && !super::route::uses_dns_connection_resolution(config)
+        && generated_dns_default(config, enable_fake_ip).is_some_and(|(_, fake)| !fake)
+        && dns_servers.iter().any(|s| {
+            s.tag == "dns-remote"
+                && encrypted(s)
+                && s.detour.as_deref().is_some_and(|tag| tag != "direct")
+        });
+    if enable_fake_ip || temporary_fake_ip {
         // Existing mappings and direct destinations must survive a DNS preference change.
         dns_servers.push(DnsServer {
             tag: "fakeip".into(),
@@ -1025,10 +1084,6 @@ pub fn build_dns_config(
     }
 
     // 使用已核验的接管前地址；不能用 DHCP transport 忽略该地址，也不能退回系统/公网 DNS。
-    let lan_resolver = deps
-        .lan_resolver_for_dns
-        .as_deref()
-        .filter(|ip| is_lan_dns_ip(ip));
     if lan_resolver.is_some() {
         dns_servers.push(DnsServer {
             tag: "dns-lan".into(),
@@ -1197,6 +1252,34 @@ pub fn build_dns_config(
 
     let mut dns_rules: Vec<DnsRule> = vec![];
 
+    // Bind the exception at its two call sites. A user rule referencing the
+    // same resolver is client traffic and must not inherit this fallback.
+    let mut infrastructure = |mut rule: DnsRule| {
+        if let (Some(system), Some(server)) = (
+            system_resolver.filter(|_| encrypted_fallback),
+            rule.server.as_ref(),
+        ) {
+            if dns_config
+                .servers
+                .iter()
+                .any(|s| &s.tag == server && encrypted(s))
+            {
+                let mut evaluate = rule.clone();
+                evaluate.timeout = Some(format!("{}ms", lan_fallback_timeout_ms(config)));
+                push_evaluate_chain(
+                    &mut dns_rules,
+                    &evaluate,
+                    std::slice::from_ref(server),
+                    false,
+                    &["NOERROR", "NXDOMAIN", "REFUSED"],
+                    "dns-infra-eval-",
+                );
+                rule.server = Some(system.into());
+            }
+        }
+        dns_rules.push(rule);
+    };
+
     // ── rule1：代理服务器域名必须用真实 DNS 解析（避免 FakeIP 劫持死循环）。
     // 域名放进 inline rule_set（定义见 generate.rs 的 DNS rule_set 闭合）：订阅换节点只改
     // `route.rule_set`，DNS 段不变，内核据此不重建 DNS 路由及依赖它的出站。
@@ -1228,7 +1311,7 @@ pub fn build_dns_config(
             ProxyModeType::SystemProxy => "systemProxy",
             ProxyModeType::Manual => "manual",
         };
-        dns_rules.push(DnsRule {
+        infrastructure(DnsRule {
             rule_set: Some(OneOrMany::One(NODE_DOMAINS_RULE_SET_TAG.into())),
             query_type: None,
             domain: None,
@@ -1270,7 +1353,7 @@ pub fn build_dns_config(
             .collect::<Vec<_>>(),
     );
     if !bootstrap_domains.is_empty() && emitted_resource_tags.contains(DNS_BOOTSTRAP_TAG) {
-        dns_rules.push(DnsRule {
+        infrastructure(DnsRule {
             rule_set: None,
             query_type: None,
             domain: Some(bootstrap_domains),
@@ -1303,7 +1386,7 @@ pub fn build_dns_config(
     });
 
     // ── fake-ip-filter 默认清单（仅 FakeIP 开启且有义；config.fakeIpFilter === false 可关）。
-    if enable_fake_ip && config.fake_ip_filter != Some(false) {
+    if (enable_fake_ip || temporary_fake_ip) && config.fake_ip_filter != Some(false) {
         match &config.fake_ip_filter_list {
             None => {
                 // 默认（未编辑）：与历史逐字节一致。captive→internalResolverTag；ntp/stun→dns-domestic。
@@ -1658,7 +1741,7 @@ pub fn build_dns_config(
         .cloned()
         .collect();
     let dns_custom_rules = effective_custom_rules(proxy_mode, &ordered_legacy_rules);
-    if !dns_custom_rules.is_empty() && enable_fake_ip {
+    if !dns_custom_rules.is_empty() && (enable_fake_ip || temporary_fake_ip) {
         /// 一个解析器去向下攒到的 bypass 域名（三种匹配形态 + 外化 rule_set tag）。
         #[derive(Default)]
         struct BypassBucket {
@@ -1845,6 +1928,7 @@ pub fn build_dns_config(
         }
     }
 
+    let defaults_start = dns_rules.len();
     // ── DNS 未命中策略。
     // v2 的默认动作独立于流量代理模式；legacy 配置仍保留 smart/global 的历史派生规则。
     // tailnet / probe 规则稍后从头插入，因此仍然高于这里的用户默认动作。
@@ -2138,6 +2222,19 @@ pub fn build_dns_config(
         }
     }
 
+    if temporary_fake_ip {
+        // Deliberately exclude explicit real-IP rules, bootstrap, bypasses,
+        // probes and scoped lookups. The Core confirms the actual exit.
+        for rule in &mut dns_rules[defaults_start..] {
+            if rule.server.as_deref() == Some("dns-remote")
+                && matches!(rule.action.as_deref(), None | Some("route"))
+            {
+                rule.timeout
+                    .get_or_insert_with(|| format!("{}ms", lan_fallback_timeout_ms(config)));
+                rule.fallback_server = Some("fakeip".into());
+            }
+        }
+    }
     // ── P4b tailnet 按名解析：注入 tailscale DNS server + preferred_by 规则。
     // gate 放宽到「resolveByName 开 + 该 TS endpoint 已发射（pendingEndpoints）」。
     let ts_resolve_node = find_ts_resolve_node(config, id_to_tag_map, deps);
@@ -2256,12 +2353,9 @@ pub fn build_dns_config(
         );
     }
 
-    // 本地网络阻断国内 DoH/DoT 时回退接管前的系统 DNS：每条路由到 dns-domestic 的规则（含 final）
-    // 改写为 Fallback 组同形链 evaluate dns-domestic → respond NOERROR/NXDOMAIN → route dns-lan；
-    // 只有传输失败/超时/SERVFAIL/REFUSED 才明文回退，过滤型 DoH 的 NXDOMAIN 拦截不被绕过。原位改写，
-    // 相对优先级不变。dns-domestic 自身的 domain_resolver 不能用 rules 模式，回退只能做在查询这层。
-    // dns-remote 不回退：境外查询不能明文交给本地解析器。tag 用独立前缀，避开组按旧位置分配的 tag。
-    if lan_resolver.is_some() {
+    // Client traffic, endpoint bootstrap and dial-time resolution have
+    // different ownership. Only the last two can skip traffic classification.
+    if let Some(system) = system_resolver {
         if dns_config.final_server.as_deref() == Some("dns-domestic") {
             dns_rules.push(DnsRule {
                 server: Some("dns-domestic".into()),
@@ -2271,20 +2365,33 @@ pub fn build_dns_config(
         let timeout = format!("{}ms", lan_fallback_timeout_ms(config));
         let mut chained = Vec::with_capacity(dns_rules.len() + 8);
         for mut rule in dns_rules {
-            if rule.server.as_deref() == Some("dns-domestic")
-                && matches!(rule.action.as_deref(), None | Some("route"))
-            {
+            let server = rule.server.as_deref().unwrap_or_default();
+            let route = matches!(rule.action.as_deref(), None | Some("route"));
+            if !route || server != "dns-domestic" {
+                chained.push(rule);
+                continue;
+            }
+            if encrypted_fallback {
+                if dns_config.servers.iter().any(|s| {
+                    s.tag == server
+                        && encrypted(s)
+                        && s.detour.as_deref().is_none_or(|tag| tag == "direct")
+                }) {
+                    rule.timeout = Some(timeout.clone());
+                    rule.fallback_server = Some(system.into());
+                }
+            } else {
                 let mut evaluate = rule.clone();
                 evaluate.timeout = Some(timeout.clone());
                 push_evaluate_chain(
                     &mut chained,
                     &evaluate,
-                    &["dns-domestic".into()],
+                    &[server.into()],
                     false,
                     &["NOERROR", "NXDOMAIN"],
                     "dns-lan-eval-",
                 );
-                rule.server = Some("dns-lan".into());
+                rule.server = Some(system.into());
             }
             chained.push(rule);
         }
@@ -2305,9 +2412,13 @@ pub fn build_dns_config(
         push_evaluate_chain(
             &mut chained,
             &policy,
-            &["dns-domestic".into(), "dns-lan".into()],
+            &["dns-domestic".into(), system.into()],
             false,
-            &["NOERROR", "NXDOMAIN"],
+            if encrypted_fallback {
+                &["NOERROR", "NXDOMAIN", "REFUSED"]
+            } else {
+                &["NOERROR", "NXDOMAIN"]
+            },
             "dns-lan-eval-",
         );
         chained.push(DnsRule {
@@ -2327,6 +2438,7 @@ pub fn build_dns_config(
         config,
         &deps.platform,
         deps.node_dns_decoy_override.as_deref(),
+        system_resolver == Some("dns-local"),
         &mut dns_config,
         deps.log,
     );

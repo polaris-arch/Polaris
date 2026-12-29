@@ -620,6 +620,8 @@
     "proxyExitUnavailableHint": "Polaris could not complete an exit probe through the current node. The node or network may be temporarily unavailable; Polaris will recheck after connectivity recovers.",
     "encryptedDnsFailed": "Encrypted DNS query failed.",
     "encryptedDnsFailedHint": "Check your network or DNS server.",
+    "encryptedDnsFakeIp": "Encrypted proxy DNS failed. Using FakeIP for now.",
+    "encryptedDnsFakeIpHint": "Encrypted DNS resumes when available.",
     "stopProxyFailed": "Failed to stop proxy",
     "stubProxyStopped": "Proxy stopped",
     "stubProxyStoppedDesc": "Connect to see live traffic routing here",

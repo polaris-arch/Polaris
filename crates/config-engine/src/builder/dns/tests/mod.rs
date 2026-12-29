@@ -17,6 +17,7 @@ fn deps_false() -> DnsConfigDeps {
     DnsConfigDeps {
         neighbor_dns_fallback: false,
         proxy_dns_by_route: false,
+        encrypted_dns_fallback: false,
         lan_resolver_for_dns: None,
         pending_endpoints: vec![],
         log: |_, _| {},
@@ -463,6 +464,124 @@ fn lan_resolver_adds_dns_lan_udp() {
     assert!(lan.is_some(), "dns-lan server present");
     assert_eq!(lan.unwrap().type_field.as_deref(), Some("udp"));
     assert_eq!(lan.unwrap().server.as_deref(), Some("192.168.1.1"));
+}
+
+#[test]
+fn tun_encrypted_failure_keeps_proxy_domains_off_the_physical_resolver() {
+    let mut cfg = base_config();
+    cfg.proxy_mode_type = ProxyModeType::Tun;
+    cfg.dns_config = Some(UserDnsConfig {
+        enable_fake_ip: Some(false),
+        ..Default::default()
+    });
+    cfg.custom_rules = vec![dns_effect_rule(
+        "real-only",
+        RuleType::DomainSuffix,
+        &["real.example"],
+        RuleDnsResolver::Proxy,
+        RuleDnsAnswerMode::Real,
+    )];
+    for platform in ["linux", "darwin", "win32", "ios", "android"] {
+        let mobile = matches!(platform, "ios" | "android");
+        let system = if mobile { "dns-local" } else { "dns-lan" };
+        let mut deps = deps_false();
+        deps.platform = platform.into();
+        deps.encrypted_dns_fallback = true;
+        deps.lan_resolver_for_dns = (!mobile).then(|| "192.168.1.1".into());
+        let dns = build_dns_config(&cfg, &BTreeMap::new(), &deps);
+        for tag in ["dns-remote", "dns-domestic"] {
+            let server = dns.servers.iter().find(|s| s.tag == tag).unwrap();
+            assert!(
+                matches!(&server.domain_resolver,
+                Some(BootstrapResolver::WithFallback { server, bootstrap_fallback })
+                if server == DNS_BOOTSTRAP_TAG && bootstrap_fallback == system),
+                "{platform} {tag}"
+            );
+        }
+        let rules = dns.rules.unwrap();
+        let real = rules
+            .iter()
+            .find(|r| {
+                r.domain_suffix
+                    .as_ref()
+                    .is_some_and(|suffixes| suffixes.iter().any(|s| s == ".real.example"))
+            })
+            .unwrap();
+        assert_eq!(real.server.as_deref(), Some("dns-remote"));
+        assert!(real.fallback_server.is_none());
+        let fallback = |server: &str, target: &str| {
+            rules.iter().any(|r| {
+                r.server.as_deref() == Some(server) && r.fallback_server.as_deref() == Some(target)
+            })
+        };
+        assert!(fallback("dns-remote", "fakeip"), "{platform}");
+        assert!(rules
+            .iter()
+            .filter(|r| r.fallback_server.is_some())
+            .all(|r| r.timeout.is_some()));
+        assert!(fallback("dns-domestic", system), "{platform}");
+        assert!(!fallback("dns-remote", system));
+        assert!(dns.servers.iter().any(|s| s.tag == "fakeip"));
+        assert!(!rules.iter().any(|r| r.server.as_deref() == Some("fakeip")));
+        assert!(!fake_ip_enabled(&cfg));
+    }
+}
+
+#[test]
+fn desktop_without_a_trusted_resolver_never_bootstraps_through_its_own_tun() {
+    let mut cfg = base_config();
+    cfg.proxy_mode_type = ProxyModeType::Tun;
+    cfg.dns_config = Some(UserDnsConfig {
+        enable_fake_ip: Some(false),
+        ..Default::default()
+    });
+    let mut deps = deps_false();
+    for (capable, resolve_before_dial) in [(false, false), (true, true), (true, false)] {
+        deps.encrypted_dns_fallback = capable;
+        cfg.resolve_before_dial = Some(resolve_before_dial);
+        let dns = build_dns_config(&cfg, &BTreeMap::new(), &deps);
+        assert!(!dns.servers.iter().any(|s| matches!(
+            s.domain_resolver,
+            Some(BootstrapResolver::WithFallback { .. })
+        )));
+        assert_eq!(
+            dns.servers.iter().any(|s| s.tag == "fakeip"),
+            capable && !resolve_before_dial
+        );
+        assert!(dns
+            .rules
+            .unwrap()
+            .iter()
+            .all(|r| matches!(r.fallback_server.as_deref(), None | Some("fakeip"))));
+    }
+}
+
+#[test]
+fn standby_pool_does_not_displace_explicit_tun_exclusions() {
+    let mut cfg = base_config();
+    cfg.proxy_mode_type = ProxyModeType::Tun;
+    cfg.dns_config = Some(UserDnsConfig {
+        enable_fake_ip: Some(false),
+        ..Default::default()
+    });
+    let mut deps = deps_false();
+    deps.platform = "android".into();
+    deps.encrypted_dns_fallback = true;
+    let has_pool = |cfg: &UserConfig| {
+        build_dns_config(cfg, &BTreeMap::new(), &deps)
+            .servers
+            .iter()
+            .any(|s| s.tag == "fakeip")
+    };
+    cfg.bypass_lan_list = Some(vec![FAKEIP_INET4_RANGE.into()]);
+    assert!(!has_pool(&cfg));
+    cfg.bypass_lan = Some(false);
+    assert!(has_pool(&cfg));
+    cfg.tun_config = Some(TunModeConfig {
+        inbound_exclude_cidrs: Some(vec![FAKEIP_INET6_RANGE.into()]),
+        ..Default::default()
+    });
+    assert!(!has_pool(&cfg));
 }
 
 #[test]

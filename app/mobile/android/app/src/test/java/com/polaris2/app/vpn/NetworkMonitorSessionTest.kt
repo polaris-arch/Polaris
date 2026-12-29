@@ -203,6 +203,44 @@ class NetworkMonitorSessionTest {
         assertEquals("1" to "", h.calls.last())
     }
 
+    @Test fun dnsRequiresTheCurrentSessionsConfirmedPhysicalNetwork() {
+        val h = Harness(); h.initial = { "vpn" }
+        val first = h.session(); val events = h.events.single()
+        assertEquals("vpn", first.defaultNetwork)
+        events.capabilitiesChanged("vpn", true) // A bootstrap snapshot is not a callback candidate.
+        assertNull(first.confirmedPhysicalNetwork)
+        assertNull(h.owner.confirmedPhysicalNetwork)
+
+        events.available("wifi")
+        assertNull(first.confirmedPhysicalNetwork)
+        events.capabilitiesChanged("wifi", true)
+        assertEquals("wifi", first.confirmedPhysicalNetwork)
+        events.linkPropertiesChanged("wifi", "wlan0")
+        assertEquals("wifi", first.confirmedPhysicalNetwork)
+
+        events.available("cellular")
+        events.capabilitiesChanged("wifi", true)
+        assertNull(first.confirmedPhysicalNetwork)
+        events.capabilitiesChanged("cellular", true)
+        assertEquals("cellular", h.owner.confirmedPhysicalNetwork)
+        events.capabilitiesChanged("cellular", false)
+        assertNull(first.confirmedPhysicalNetwork)
+        events.capabilitiesChanged("cellular", true)
+        events.lost("cellular")
+        events.capabilitiesChanged("cellular", true)
+        assertNull(first.confirmedPhysicalNetwork)
+
+        events.available("wifi"); events.capabilitiesChanged("wifi", true)
+        first.stop()
+        assertNull(first.confirmedPhysicalNetwork)
+        val second = h.session("2"); val current = h.events.last()
+        current.available("wifi"); events.capabilitiesChanged("wifi", true)
+        assertNull(second.confirmedPhysicalNetwork)
+        current.capabilitiesChanged("wifi", true)
+        assertEquals("wifi", second.confirmedPhysicalNetwork)
+        assertNull(first.confirmedPhysicalNetwork)
+    }
+
     @Test fun linkChangesNotifyCoreEvenWhenNetworkAndInterfaceAreUnchanged() {
         val h = Harness(); h.session()
         val events = h.events.single()
@@ -343,6 +381,7 @@ class NetworkMonitorSessionTest {
         a.stop()
         h.registration = {
             h.events.last().available("a"); h.events.last().capabilitiesChanged("a", true)
+            assertNull(h.owner.confirmedPhysicalNetwork)
             throw IllegalStateException("partial register")
         }
         try { h.newSession().start(); fail("registration should fail") } catch (_: IllegalStateException) {}

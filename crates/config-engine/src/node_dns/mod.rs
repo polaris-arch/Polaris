@@ -100,6 +100,7 @@ pub fn append_policy(
     config: &UserConfig,
     platform: &str,
     decoy_override: Option<&str>,
+    physical_system: bool,
     dns: &mut DnsConfig,
     log: fn(LogLevel, &str),
 ) {
@@ -111,16 +112,26 @@ pub fn append_policy(
     ) else {
         return;
     };
-    // dns-lan（接管前的私网系统解析器，明文 UDP、物理网卡直连）独占最末一级 tier3：非 speculative，
-    // 排在 tier2 全部 respond 之后，不与用户选定的 tier2 解析器竞速。与自定义 UDP 上游同形，
-    // 不是 OS system 解析，故不触 INV-1 的 TUN 递归。
+    // Never race the physical resolver against the configured tiers. Only
+    // mobile hosts that can bind the request to a physical network use local.
     let tier3: Vec<ResolveUpstream> = dns
         .servers
         .iter()
-        .filter(|server| server.tag == "dns-lan")
+        .filter(|server| {
+            server.tag
+                == if physical_system {
+                    "dns-local"
+                } else {
+                    "dns-lan"
+                }
+        })
         .map(|lan| ResolveUpstream {
             id: lan.tag.clone(),
-            kind: UpstreamKind::Udp,
+            kind: if physical_system {
+                UpstreamKind::System
+            } else {
+                UpstreamKind::Udp
+            },
             ip: lan.server.clone(),
             port: lan.server_port,
             path: None,
@@ -191,7 +202,8 @@ pub fn append_policy(
                 disable_cache: Some(true),
                 disable_optimistic_cache: Some(true),
                 speculative: (index > 0).then_some(true),
-                query_type: (candidate.kind == UpstreamKind::System).then(|| vec!["A".into()]),
+                query_type: (tier != 3 && candidate.kind == UpstreamKind::System)
+                    .then(|| vec!["A".into()]),
                 ..Default::default()
             });
             for class in ["hit", "empty"] {

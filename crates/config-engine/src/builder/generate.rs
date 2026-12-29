@@ -162,6 +162,8 @@ pub struct GenerateConfigDeps {
     /// The selected Core can restrict family answers by TUN destination.
     #[serde(default)]
     pub proxy_dns_by_route: bool,
+    #[serde(default)]
+    pub encrypted_dns_fallback: bool,
     /// Runtime selected Linux Helper execution as the resolved owner. False for
     /// exported configs and non-Helper paths; not a successful takeover receipt.
     pub linux_resolved_external: bool,
@@ -641,6 +643,7 @@ fn generate_base_config(
     let dns_deps = DnsConfigDeps {
         neighbor_dns_fallback: deps.neighbor_dns_fallback,
         proxy_dns_by_route: deps.proxy_dns_by_route,
+        encrypted_dns_fallback: deps.encrypted_dns_fallback,
         lan_resolver_for_dns: deps.lan_resolver_for_dns.clone(),
         pending_endpoints: outbounds_result.pending_endpoints,
         log: deps.log,
@@ -712,8 +715,8 @@ fn generate_base_config(
         }
     }
     for server in &dns.servers {
-        if let Some(resolver) = &server.domain_resolver {
-            if !dns_tags.contains(resolver.as_str()) {
+        for resolver in server.domain_resolver.iter().flat_map(|r| r.servers()) {
+            if !dns_tags.contains(resolver) {
                 return Err(format!(
                     "DNS 解析器「{}」引用的 Bootstrap「{resolver}」未生成",
                     server.tag
@@ -836,7 +839,11 @@ fn generate_base_config(
         services: None,
     };
     // dns-lan 存在时 direct 拨号解析改走 DNS builder 生成的回退 policy（dns-domestic → dns-lan）。
-    if let Some(dns) = singbox.dns.as_ref().filter(|_| has_lan_dns) {
+    if let Some(dns) = singbox.dns.as_ref().filter(|dns| {
+        dns.rules.iter().flatten().any(|rule| {
+            rule.resolver_policy.as_deref() == Some(crate::builder::dns::DIRECT_LAN_FALLBACK_POLICY)
+        })
+    }) {
         if let Some(direct) = singbox
             .outbounds
             .iter_mut()

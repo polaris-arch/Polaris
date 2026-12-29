@@ -32,14 +32,17 @@ const LIBBOX_BUILD_SOURCE = 'cmd/internal/build_libbox/main.go';
 const RUNTIME_CAPABILITIES_SOURCE = 'internal/boxruntime/runtime_capabilities.go';
 
 export function coreSourcePolicy(goVersion, runtimeSource) {
-  // Read the exact runtime field declared by the pinned Core source. An old
-  // Core has no such declaration and retains its existing lock shape.
+  // Read exact declarations from the pinned Core source. One path can declare
+  // multiple variants. A Core without these declarations retains its lock shape.
   const declared = /^[ \t]*add\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"LOCAL_REPLACE"\s*,/gm;
-  const fields = new Map([...runtimeSource.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(declared)]
-    .map(([, path, variant]) => [path, variant]));
+  const fields = [...runtimeSource.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(declared)];
   const policy = { goVersion };
-  const capabilities = [['dns.rules', 'predefined-neighbor-server-v1'], ['dns.proxy_ipv4_only', 'tun-proxy-ipv4-only-v1']]
-    .filter(([path, variant]) => fields.get(path) === variant).map(([, variant]) => variant);
+  const capabilities = [
+    ['dns.rules', 'predefined-neighbor-server-v1'],
+    ['dns.proxy_ipv4_only', 'tun-proxy-ipv4-only-v1'],
+    ['dns.rules', 'tun-encrypted-dns-fallback-v1'],
+  ].filter(([path, variant]) => fields.some(([, declaredPath, declaredVariant]) =>
+    path === declaredPath && variant === declaredVariant)).map(([, variant]) => variant);
   if (capabilities.length) policy.runtimeCapabilities = capabilities;
   return policy;
 }

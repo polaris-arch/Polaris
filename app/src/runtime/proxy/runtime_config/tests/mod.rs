@@ -4,18 +4,36 @@ use serde_json::json;
 
 #[tokio::test]
 async fn encrypted_dns_notice_tracks_real_results_and_expires_with_its_owner() {
+    use EncryptedDnsIssue::{Failed, FakeIpFallback};
+
     let (rt, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
     let generation = rt.core_generation();
-    assert!(!rt.encrypted_dns_failed());
-    for state in [0, 1, 2, 2, 1, 2, 0, 42, 2] {
+    assert_eq!(rt.encrypted_dns_issue(), None);
+    for (state, expected) in [
+        (0, None),
+        (2, Some(Failed)),
+        (3, Some(FakeIpFallback)),
+        (1, None),
+        (3, Some(FakeIpFallback)),
+        (2, Some(Failed)),
+        (0, None),
+        (3, Some(FakeIpFallback)),
+        (42, None),
+        (3, Some(FakeIpFallback)),
+    ] {
         rt.observe_encrypted_dns(generation, state);
-        assert_eq!(rt.encrypted_dns_failed(), state == 2);
+        assert_eq!(rt.encrypted_dns_issue(), expected);
     }
-    rt.bump_generation();
-    assert!(!rt.encrypted_dns_failed());
+    let next_generation = rt.bump_generation();
+    assert_eq!(rt.encrypted_dns_issue(), None);
+    rt.with_idle_core_generation(next_generation, || {
+        rt.observe_encrypted_dns(next_generation, 2)
+    })
+    .unwrap();
     assert!(rt
-        .with_idle_core_generation(generation, || rt.observe_encrypted_dns(generation, 2))
+        .with_idle_core_generation(generation, || rt.observe_encrypted_dns(generation, 3))
         .is_none());
+    assert_eq!(rt.encrypted_dns_issue(), Some(Failed));
 }
 
 #[test]

@@ -620,6 +620,8 @@
     "proxyExitUnavailableHint": "Polaris 未能通过当前节点完成出口探测，可能是节点或网络暂时异常。网络恢复后会自动复查。",
     "encryptedDnsFailed": "加密 DNS 查询失败。",
     "encryptedDnsFailedHint": "请检查网络或 DNS 服务器。",
+    "encryptedDnsFakeIp": "代理加密 DNS 查询失败，暂用 FakeIP。",
+    "encryptedDnsFakeIpHint": "加密 DNS 可用后自动恢复。",
     "stopProxyFailed": "停止代理失败",
     "stubProxyStopped": "代理未运行",
     "stubProxyStoppedDesc": "连接后这里会显示实时流量走向",

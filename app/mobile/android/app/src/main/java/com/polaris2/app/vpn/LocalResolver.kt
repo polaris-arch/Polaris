@@ -8,6 +8,7 @@
 package com.polaris2.app.vpn
 
 import android.net.DnsResolver
+import android.net.Network
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.Looper
@@ -24,10 +25,10 @@ import java.util.concurrent.Executors
  * 把内核的「系统 DNS」查询接到 Android 框架上。
  *
  * 为什么必须由平台侧做：应用进程读不到 /etc/resolv.conf，也没有 netd 的直连通道；更要紧的是查询
- * **必须绑到底层物理网络**（`DefaultNetworkMonitor.defaultNetwork`），否则 DNS 包会走进我们自己
+ * **必须绑到当前已确认的物理网络**，否则 DNS 包会走进我们自己
  * 刚建起来的 tun，而 tun 的上游解析又依赖这次查询 —— 死锁。
  */
-object LocalResolver : LocalDNSTransport by NetworkLocalResolver({ DefaultNetworkMonitor.defaultNetwork })
+object LocalResolver : LocalDNSTransport by NetworkLocalResolver({ DefaultNetworkMonitor.confirmedPhysicalNetwork })
 
 @RequiresApi(Build.VERSION_CODES.Q)
 private object PlatformDnsResolver {
@@ -41,8 +42,8 @@ private object PlatformDnsResolver {
     }
 }
 
-/** A login instance supplies its own physical-network monitor; the main resolver keeps its existing supplier. */
-internal class NetworkLocalResolver(private val currentNetwork: () -> android.net.Network?) : LocalDNSTransport {
+/** Each native resolver uses the network selected by its owning monitor. */
+internal class NetworkLocalResolver(private val currentNetwork: () -> Network?) : LocalDNSTransport {
     private val lifecycle = TransientResolverLifecycle()
     override fun raw(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
@@ -61,20 +62,21 @@ internal class NetworkLocalResolver(private val currentNetwork: () -> android.ne
 
     @RequiresApi(Build.VERSION_CODES.Q)
     override fun exchange(ctx: ExchangeContext, message: ByteArray) = withQuery(ctx) { query ->
-        val network = currentNetwork() ?: error("android: 没有可用的默认网络")
         val signal = CancellationSignal()
         query.installCancellation { signal.cancel() }
+        val resolver = PlatformDnsResolver.instance
+        val network = requirePhysicalNetwork()
         if (query.enterSdkSubmission()) {
-            PlatformDnsResolver.instance.rawQuery(network, message, DnsResolver.FLAG_NO_RETRY,
+            resolver.rawQuery(network, message, DnsResolver.FLAG_NO_RETRY,
                 executor, signal, RawResolverCallback(query))
         }
         query.awaitAndDeliver { it.deliver(ctx) }
     }
 
     override fun lookup(ctx: ExchangeContext, network: String, domain: String) = withQuery(ctx) { query ->
-        val defaultNetwork = currentNetwork() ?: error("android: 没有可用的默认网络")
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             // This SDK API is synchronous and has no cancellation handle. Keep the call counted until return.
+            val defaultNetwork = requirePhysicalNetwork()
             if (query.canStartBlockingLookup()) {
                 val result = try {
                     ResolverResult.Addresses(defaultNetwork.getAllByName(domain)
@@ -83,17 +85,16 @@ internal class NetworkLocalResolver(private val currentNetwork: () -> android.ne
                 query.publish(result)
             }
         } else {
-            lookupQ(query, network, domain, defaultNetwork)
+            lookupQ(query, network, domain)
         }
         query.awaitAndDeliver { it.deliver(ctx) }
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun lookupQ(query: TransientResolverLifecycle.Query<ResolverResult>, network: String,
-                        domain: String, defaultNetwork: android.net.Network) {
+                        domain: String) {
         val signal = CancellationSignal()
         query.installCancellation { signal.cancel() }
-        if (!query.enterSdkSubmission()) return
         val callback = AddressResolverCallback(query)
         // network is tcp4/udp6/tcp: the core requests A, AAAA, or both.
         val type = when {
@@ -102,11 +103,22 @@ internal class NetworkLocalResolver(private val currentNetwork: () -> android.ne
             else -> null
         }
         val resolver = PlatformDnsResolver.instance
+        val defaultNetwork = requirePhysicalNetwork()
+        if (!query.enterSdkSubmission()) return
         if (type != null) {
             resolver.query(defaultNetwork, domain, type, DnsResolver.FLAG_NO_RETRY, executor, signal, callback)
         } else {
             resolver.query(defaultNetwork, domain, DnsResolver.FLAG_NO_RETRY, executor, signal, callback)
         }
+    }
+
+    private fun requirePhysicalNetwork(): Network {
+        // Android may revoke the network before its callback arrives. Recheck the exact
+        // network and reject a handoff that occurred while querying its capabilities.
+        return currentNetwork()?.takeIf { network ->
+            PolarisApplication.connectivity.getNetworkCapabilities(network)?.isPhysicalNetwork() == true &&
+                currentNetwork() == network
+        } ?: error("android: 没有已确认的可用物理网络")
     }
 
     private fun withQuery(ctx: ExchangeContext, action: (TransientResolverLifecycle.Query<ResolverResult>) -> Unit) {
