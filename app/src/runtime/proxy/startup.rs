@@ -5642,6 +5642,43 @@ impl ProxyRuntime {
         saved: &UserConfig,
         binary: &Path,
     ) -> Option<()> {
+        self.check_builtin_rule_files(
+            crate::runtime::geo_seed::required_builtin_rule_tags(saved),
+            binary,
+            None,
+        )
+        .await
+    }
+
+    #[cfg(desktop)]
+    pub(crate) async fn recheck_downloaded_builtin_rule(
+        &self,
+        tag: &str,
+        publication: tokio::sync::MutexGuard<'_, ()>,
+    ) {
+        // A running Core clears the notice only after its file reconcile applies the rules.
+        if self.core_running()
+            || !self
+                .builtin_rule_repairs
+                .read()
+                .is_ok_and(|pending| pending.iter().any(|pending_tag| pending_tag == tag))
+        {
+            return;
+        }
+        if let Ok(binary) = self.core_binary_for_start() {
+            let _ = self
+                .check_builtin_rule_files([tag.to_owned()], &binary, Some(publication))
+                .await;
+        }
+    }
+
+    #[cfg(desktop)]
+    async fn check_builtin_rule_files(
+        &self,
+        tags: impl IntoIterator<Item = String>,
+        binary: &Path,
+        publication: Option<tokio::sync::MutexGuard<'_, ()>>,
+    ) -> Option<()> {
         use std::io::Write as _;
 
         let generation = self.gate.try_idle_generation()?;
@@ -5650,10 +5687,7 @@ impl ProxyRuntime {
         }
         let rules = self.config.join("rules");
         let rules_dir = rules.to_str()?;
-        let config = builtin_rule_check_config(
-            crate::runtime::geo_seed::required_builtin_rule_tags(saved),
-            rules_dir,
-        )?;
+        let config = builtin_rule_check_config(tags, rules_dir)?;
         let observed = builtin_source_digests(&config, rules_dir)?;
         let json = serde_json::to_vec(&config).ok()?;
         let path = self.config.join(format!(
@@ -5676,15 +5710,45 @@ impl ProxyRuntime {
             Err(_) => None,
         };
         let _ = std::fs::remove_file(path);
-        let ConfigCheckVerdict::Unattributable(message) = verdict? else {
-            return None;
+        let sources = config.route.as_ref()?.rule_set.as_ref()?;
+        let rejected = match verdict? {
+            ConfigCheckVerdict::Accepted => {
+                let pending = self.builtin_rule_repairs.read().ok()?;
+                if !pending
+                    .iter()
+                    .any(|tag| sources.iter().any(|source| &source.tag == tag))
+                {
+                    return None;
+                }
+                None
+            }
+            ConfigCheckVerdict::Unattributable(message) => {
+                let ordinal = initial_rule_source_ordinal(&message)?;
+                Some(rejected_builtin_source(&config, rules_dir, ordinal)?)
+            }
+            _ => return None,
         };
-        let ordinal = initial_rule_source_ordinal(&message)?;
-        let tag = rejected_builtin_source(&config, rules_dir, ordinal)?;
-        if builtin_source_digests(&config, rules_dir).as_ref() != Some(&observed) {
+        // The candidate check can overlap a download. Fence the file readback and
+        // its notice together so a superseded result cannot publish stale damage.
+        let _publication = match publication {
+            Some(guard) => guard,
+            None => self.config.lock_builtin_rule_publication().await,
+        };
+        let _serial = self.switch_serial.lock().await;
+        if self.core_running()
+            || builtin_source_digests(&config, rules_dir).as_ref() != Some(&observed)
+        {
             return None;
         }
-        self.report_required_builtin_damage(generation, vec![tag])
+        if let Some(tag) = rejected {
+            self.report_required_builtin_damage(generation, vec![tag])
+        } else {
+            self.with_idle_core_generation(generation, || {
+                self.retain_builtin_rule_repairs(|tag| {
+                    !sources.iter().any(|source| &source.tag == tag)
+                });
+            })
+        }
     }
 
     pub(crate) async fn check_builtin_rule_streams_on_open(
@@ -5698,6 +5762,7 @@ impl ProxyRuntime {
         let _publication = self.config.lock_builtin_rule_publication().await;
         let required = crate::runtime::geo_seed::required_builtin_rule_tags(saved);
         let tags = self.damaged_builtin_streams(required).await;
+        let _serial = self.switch_serial.try_lock().ok()?;
         self.report_required_builtin_damage(generation, tags)
     }
 
@@ -5715,7 +5780,6 @@ impl ProxyRuntime {
         if tags.is_empty() {
             return None;
         }
-        let _serial = self.switch_serial.try_lock().ok()?;
         if self.core_running() {
             return None;
         }

@@ -1216,19 +1216,27 @@ async fn update_builtin_with_sink(
             let _publication = state.config().lock_builtin_rule_publication().await;
             // Land the file and its metadata between hot applies, never inside one's
             // prepare-to-admission window, which would otherwise drop that edit.
-            let _serial = state.proxy().lock_config_patch().await;
-            persist_builtin_geo_updated(
-                state,
-                &b.tag,
-                &resource.downloaded_at,
-                on_committed,
-                (
-                    staged,
-                    &builtin_runtime_dir(state.config().dir()).join(&plan.file_name),
-                    stage,
-                ),
-                operation,
-            )
+            {
+                let _serial = state.proxy().lock_config_patch().await;
+                persist_builtin_geo_updated(
+                    state,
+                    &b.tag,
+                    &resource.downloaded_at,
+                    on_committed,
+                    (
+                        staged,
+                        &builtin_runtime_dir(state.config().dir()).join(&plan.file_name),
+                        stage,
+                    ),
+                    operation,
+                )?;
+            }
+            #[cfg(desktop)]
+            state
+                .proxy
+                .recheck_downloaded_builtin_rule(&b.tag, _publication)
+                .await;
+            Ok(())
         },
     )
     .await;

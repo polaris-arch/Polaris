@@ -15,8 +15,7 @@ use crate::{
 
 pub(super) fn feedback(lang: Lang, outcome: Result<bool, &'static str>) -> &'static str {
     match outcome {
-        Ok(true) => words(lang, "resources", "resetBuiltinDone"),
-        Ok(false) => "",
+        Ok(_) => words(lang, "resources", "resetBuiltinDone"),
         Err(code) => super::super::view::edit_feedback(lang, Err(code)),
     }
 }
@@ -75,8 +74,8 @@ impl RepairNotice {
             };
             if let Some(outcome) = outcome {
                 self.pending = None;
+                repaired = outcome.is_ok();
                 if visible {
-                    repaired = matches!(outcome, Ok(true));
                     ui.set_action_feedback(feedback(lang, outcome).into());
                 }
             }
