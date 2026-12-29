@@ -528,6 +528,280 @@ fn tun_encrypted_failure_keeps_proxy_domains_off_the_physical_resolver() {
 }
 
 #[test]
+fn standby_fakeip_follows_the_selected_terminal_encrypted_dns() {
+    let mut cfg = base_config();
+    cfg.proxy_mode = ProxyMode::Global;
+    cfg.proxy_mode_type = ProxyModeType::Tun;
+    cfg.config_schema_version = Some(4);
+    cfg.dns_config = Some(UserDnsConfig {
+        enable_fake_ip: Some(false),
+        dns_timeout_ms: Some(7_000.0),
+        ..Default::default()
+    });
+    cfg.fake_ip_filter = Some(false);
+    let remote = cfg
+        .dns_servers
+        .iter_mut()
+        .find(|server| server.id == BUILTIN_REMOTE_DNS_ID)
+        .unwrap();
+    remote.kind = DnsServerKind::Udp;
+    remote.endpoint = Some(DnsServerEndpoint {
+        host: "9.9.9.9".into(),
+        port: Some(53),
+        path: None,
+    });
+    cfg.dns_servers.push(DnsServerResource {
+        id: "personal".into(),
+        name: "Personal".into(),
+        enabled: true,
+        kind: DnsServerKind::Https,
+        endpoint: Some(DnsServerEndpoint {
+            host: "1.1.1.1".into(),
+            port: Some(443),
+            path: None,
+        }),
+        outbound: DnsServerOutbound::CurrentExit,
+        ..Default::default()
+    });
+    cfg.dns_server_groups.push(DnsServerGroup {
+        id: "custom".into(),
+        name: "Custom".into(),
+        enabled: true,
+        mode: DnsServerGroupMode::Race,
+        members: vec![BUILTIN_DOMESTIC_DNS_ID.into(), "personal".into()],
+        fallback_server_id: Some("personal".into()),
+    });
+    let server_action = DnsPolicyAction::Server {
+        server_id: "personal".into(),
+    };
+    let group_action = DnsPolicyAction::Group {
+        group_id: "custom".into(),
+    };
+    let mut explicit = dns_effect_rule(
+        "keep-real",
+        RuleType::Domain,
+        &["explicit.example"],
+        RuleDnsResolver::Proxy,
+        RuleDnsAnswerMode::Real,
+    );
+    explicit
+        .effects
+        .as_mut()
+        .unwrap()
+        .dns
+        .as_mut()
+        .unwrap()
+        .action = Some(server_action.clone());
+    cfg.policy_rules = Some(vec![explicit]);
+    let mut deps = deps_false();
+
+    for (action, has_group_fallback, resolver_outbound) in [
+        (server_action.clone(), false, DnsServerOutbound::CurrentExit),
+        (group_action.clone(), true, DnsServerOutbound::CurrentExit),
+        (group_action, false, DnsServerOutbound::CurrentExit),
+        (server_action, false, DnsServerOutbound::Direct),
+    ] {
+        let is_group = matches!(action, DnsPolicyAction::Group { .. });
+        let has_standby = !is_group || has_group_fallback;
+        cfg.dns_server_groups[0].fallback_server_id = has_group_fallback.then(|| "personal".into());
+        cfg.dns_servers.last_mut().unwrap().outbound = resolver_outbound;
+        cfg.dns_defaults = Some(DnsPolicyDefaults {
+            unmatched_action: Some(action),
+            ..Default::default()
+        });
+        deps.encrypted_dns_fallback = false;
+        let original = build_dns_config(&cfg, &BTreeMap::new(), &deps);
+        deps.encrypted_dns_fallback = true;
+        let built = build_dns_config(&cfg, &BTreeMap::new(), &deps);
+        assert_eq!(built.timeout.as_deref(), Some("7000ms"));
+        assert_eq!(
+            built.servers.iter().any(|server| server.tag == "fakeip"),
+            has_standby,
+        );
+        let mut rules = built.rules.unwrap();
+        let standby = rules.iter().position(|rule| rule.fallback_server.is_some());
+        assert_eq!(standby.is_some(), has_standby);
+        if let Some(index) = standby {
+            let standby = rules.remove(index);
+            assert_eq!(standby.server.as_deref(), Some("dns-user-personal"));
+            assert_eq!(standby.fallback_server.as_deref(), Some("fakeip"));
+            assert_eq!(standby.query_type, Some(vec!["A".into(), "AAAA".into()]));
+            assert_eq!(standby.timeout, rules[index].timeout);
+            assert_eq!(rules[index].server, standby.server);
+            assert!(rules[index].query_type.is_none());
+            if is_group {
+                assert!(rules[..index].iter().any(|rule| {
+                    rule.action.as_deref() == Some("respond") && rule.match_response.is_some()
+                }));
+            }
+        }
+        assert_eq!(rules, original.rules.unwrap());
+    }
+}
+
+#[test]
+fn standby_fakeip_preserves_dns_reject_and_real_only_destinations() {
+    let mut cfg = base_config();
+    cfg.proxy_mode_type = ProxyModeType::Tun;
+    cfg.config_schema_version = Some(4);
+    cfg.dns_config = Some(UserDnsConfig {
+        enable_fake_ip: Some(false),
+        ..Default::default()
+    });
+    cfg.dns_defaults = Some(DnsPolicyDefaults {
+        unmatched_action: Some(DnsPolicyAction::Server {
+            server_id: BUILTIN_REMOTE_DNS_ID.into(),
+        }),
+        ..Default::default()
+    });
+    cfg.fake_ip_filter_list = Some(vec!["blocked.example".into(), "filtered.example".into()]);
+    let mut rejected = dns_effect_rule(
+        "reject",
+        RuleType::Domain,
+        &["blocked.example"],
+        RuleDnsResolver::Proxy,
+        RuleDnsAnswerMode::Real,
+    );
+    rejected
+        .effects
+        .as_mut()
+        .unwrap()
+        .dns
+        .as_mut()
+        .unwrap()
+        .action = Some(DnsPolicyAction::Reject {
+        method: DnsRejectMethod::Default,
+    });
+    let mut legacy = dns_effect_rule(
+        "legacy",
+        RuleType::Domain,
+        &["legacy.example"],
+        RuleDnsResolver::Direct,
+        RuleDnsAnswerMode::Real,
+    );
+    legacy.effects = None;
+    legacy.bypass_fakeip = Some(true);
+    let real = dns_effect_rule(
+        "real",
+        RuleType::Domain,
+        &["real.example"],
+        RuleDnsResolver::Proxy,
+        RuleDnsAnswerMode::Real,
+    );
+    cfg.custom_rules = vec![rejected, legacy, real];
+
+    let mut deps = deps_false();
+    deps.exists_fn = |path| path.ends_with(".dns.json");
+    let baseline = build_dns_config(&cfg, &BTreeMap::new(), &deps)
+        .rules
+        .unwrap();
+    deps.encrypted_dns_fallback = true;
+    let rules = build_dns_config(&cfg, &BTreeMap::new(), &deps)
+        .rules
+        .unwrap();
+    let fallback = rules
+        .iter()
+        .position(|rule| rule.fallback_server.as_deref() == Some("fakeip"))
+        .unwrap();
+    assert_eq!(&rules[..fallback], &baseline[..fallback]);
+    assert!(rules[..fallback].iter().any(|rule| {
+        rule.domain
+            .iter()
+            .flatten()
+            .any(|domain| domain == "blocked.example")
+            && rule.action.as_deref() == Some("reject")
+    }));
+    assert!(rules[..fallback].iter().any(|rule| {
+        rule.domain
+            .iter()
+            .flatten()
+            .any(|domain| domain == "real.example")
+            && rule.server.as_deref() == Some("dns-remote")
+            && rule.fallback_server.is_none()
+    }));
+    assert_eq!(rules[fallback + 1], baseline[fallback]);
+    assert_eq!(rules[fallback].server.as_deref(), Some("dns-remote"));
+    assert_eq!(rules[fallback].mode.as_deref(), Some("and"));
+    let children = rules[fallback].rules.as_ref().unwrap();
+    assert_eq!(
+        children[0].query_type,
+        Some(vec!["A".into(), "AAAA".into()])
+    );
+    assert_eq!(children[1].mode.as_deref(), Some("or"));
+    assert_eq!(children[1].invert, Some(true));
+    let exclusions = children[1].rules.as_ref().unwrap();
+    assert!(exclusions
+        .iter()
+        .all(|rule| rule.action.is_none() && rule.server.is_none()));
+    assert!(exclusions.iter().any(|rule| {
+        rule.domain_suffix
+            .iter()
+            .flatten()
+            .any(|suffix| suffix == ".filtered.example")
+    }));
+    assert!(exclusions.iter().any(|rule| {
+        rule.domain
+            .iter()
+            .flatten()
+            .any(|domain| domain == "legacy.example")
+    }));
+}
+
+#[test]
+fn scoped_fakeip_does_not_disable_temporary_fallback_for_other_domains() {
+    let mut cfg = base_config();
+    cfg.proxy_mode_type = ProxyModeType::Tun;
+    cfg.config_schema_version = Some(4);
+    cfg.dns_config = Some(UserDnsConfig {
+        enable_fake_ip: Some(false),
+        ..Default::default()
+    });
+    cfg.dns_defaults = Some(DnsPolicyDefaults {
+        unmatched_action: Some(DnsPolicyAction::Server {
+            server_id: BUILTIN_REMOTE_DNS_ID.into(),
+        }),
+        ..Default::default()
+    });
+    let mut fake = dns_effect_rule(
+        "scoped",
+        RuleType::Domain,
+        &["scoped.example"],
+        RuleDnsResolver::Proxy,
+        RuleDnsAnswerMode::FakeIp,
+    );
+    fake.effects.as_mut().unwrap().dns.as_mut().unwrap().action = Some(DnsPolicyAction::FakeIp);
+    cfg.custom_rules = vec![fake];
+    let mut deps = deps_false();
+    deps.encrypted_dns_fallback = true;
+    let rules = build_dns_config(&cfg, &BTreeMap::new(), &deps)
+        .rules
+        .unwrap();
+    let scoped = rules
+        .iter()
+        .position(|rule| {
+            rule.domain
+                .iter()
+                .flatten()
+                .any(|domain| domain == "scoped.example")
+                && rule.server.as_deref() == Some("fakeip")
+                && rule.fallback_server.is_none()
+        })
+        .unwrap();
+    let fallback = rules
+        .iter()
+        .position(|rule| {
+            rule.server.as_deref() == Some("dns-remote")
+                && rule.fallback_server.as_deref() == Some("fakeip")
+        })
+        .unwrap();
+    assert!(scoped < fallback);
+    assert_eq!(
+        rules[fallback].query_type,
+        Some(vec!["A".into(), "AAAA".into()])
+    );
+}
+
+#[test]
 fn desktop_without_a_trusted_resolver_never_bootstraps_through_its_own_tun() {
     let mut cfg = base_config();
     cfg.proxy_mode_type = ProxyModeType::Tun;

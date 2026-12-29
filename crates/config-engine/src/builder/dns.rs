@@ -1046,7 +1046,6 @@ pub fn build_dns_config(
         cidrs_overlap(cidr, FAKEIP_INET4_RANGE) || cidrs_overlap(cidr, FAKEIP_INET6_RANGE)
     };
     let temporary_fake_ip = encrypted_fallback
-        && !enable_fake_ip
         && config.proxy_mode != ProxyMode::Direct
         // A transient failure must not change the user's explicit exclusions.
         && !(config.bypass_lan != Some(false) && config.bypass_lan_list.iter().flatten().any(overlaps_pool))
@@ -1054,33 +1053,30 @@ pub fn build_dns_config(
             .and_then(|tun| tun.inbound_exclude_cidrs.as_ref())
             .is_some_and(|ranges| ranges.iter().any(overlaps_pool)))
         && !super::route::uses_dns_connection_resolution(config)
-        && generated_dns_default(config, enable_fake_ip).is_some_and(|(_, fake)| !fake)
-        && dns_servers.iter().any(|s| {
-            s.tag == "dns-remote"
-                && encrypted(s)
-                && s.detour.as_deref().is_some_and(|tag| tag != "direct")
-        });
-    if enable_fake_ip || temporary_fake_ip {
+        && generated_dns_default(config, enable_fake_ip).is_some_and(|(_, fake)| !fake);
+    let fake_ip_server_position = dns_servers.len();
+    let fake_ip_server = || DnsServer {
+        tag: "fakeip".into(),
+        type_field: Some("fakeip".into()),
+        server: None,
+        server_port: None,
+        path: None,
+        predefined: None,
+        domain_resolver: None,
+        detour: None,
+        endpoint: None,
+        accept_search_domain: None,
+        accept_default_resolvers: None,
+        neighbor_domain: None,
+        address: None,
+        address_resolver: None,
+        inet4_range: Some(FAKEIP_INET4_RANGE.to_string()),
+        inet6_range: (tun || config.enable_ipv6 == Some(true))
+            .then(|| FAKEIP_INET6_RANGE.to_string()),
+    };
+    if enable_fake_ip {
         // Existing mappings and direct destinations must survive a DNS preference change.
-        dns_servers.push(DnsServer {
-            tag: "fakeip".into(),
-            type_field: Some("fakeip".into()),
-            server: None,
-            server_port: None,
-            path: None,
-            predefined: None,
-            domain_resolver: None,
-            detour: None,
-            endpoint: None,
-            accept_search_domain: None,
-            accept_default_resolvers: None,
-            neighbor_domain: None,
-            address: None,
-            address_resolver: None,
-            inet4_range: Some(FAKEIP_INET4_RANGE.to_string()),
-            inet6_range: (tun || config.enable_ipv6 == Some(true))
-                .then(|| FAKEIP_INET6_RANGE.to_string()),
-        });
+        dns_servers.push(fake_ip_server());
     }
 
     // 使用已核验的接管前地址；不能用 DHCP transport 忽略该地址，也不能退回系统/公网 DNS。
@@ -1385,12 +1381,19 @@ pub fn build_dns_config(
         ..Default::default()
     });
 
-    // ── fake-ip-filter 默认清单（仅 FakeIP 开启且有义；config.fakeIpFilter === false 可关）。
+    // Keep the existing FakeIP routes when FakeIP is configured. A standby
+    // pool uses the same exclusions only to decide whether to fall back.
+    let mut temporary_fake_ip_exclusions = Vec::new();
     if (enable_fake_ip || temporary_fake_ip) && config.fake_ip_filter != Some(false) {
+        let filter_rules = if enable_fake_ip {
+            &mut dns_rules
+        } else {
+            &mut temporary_fake_ip_exclusions
+        };
         match &config.fake_ip_filter_list {
             None => {
                 // 默认（未编辑）：与历史逐字节一致。captive→internalResolverTag；ntp/stun→dns-domestic。
-                dns_rules.push(DnsRule {
+                filter_rules.push(DnsRule {
                     rule_set: None,
                     query_type: None,
                     domain: Some(
@@ -1413,7 +1416,7 @@ pub fn build_dns_config(
                     rewrite_ttl: None,
                     ..Default::default()
                 });
-                dns_rules.push(DnsRule {
+                filter_rules.push(DnsRule {
                     rule_set: None,
                     query_type: None,
                     domain: None,
@@ -1455,7 +1458,7 @@ pub fn build_dns_config(
                 let (captive, others): (Vec<_>, Vec<_>) =
                     domains.partition(|domain| captive_set.contains(domain.as_str()));
                 if !captive.is_empty() {
-                    dns_rules.push(DnsRule {
+                    filter_rules.push(DnsRule {
                         rule_set: None,
                         query_type: None,
                         domain: Some(captive),
@@ -1475,7 +1478,7 @@ pub fn build_dns_config(
                     });
                 }
                 if !others.is_empty() {
-                    dns_rules.push(DnsRule {
+                    filter_rules.push(DnsRule {
                         rule_set: None,
                         query_type: None,
                         domain: None,
@@ -1505,7 +1508,7 @@ pub fn build_dns_config(
                         ..Default::default()
                     });
                 }
-                dns_rules.push(DnsRule {
+                filter_rules.push(DnsRule {
                     rule_set: None,
                     query_type: None,
                     domain: None,
@@ -1774,8 +1777,39 @@ pub fn build_dns_config(
         // 境外解析结果，比拿到一个可能被污染的境内结果更接近他的意图。
         let mut via_proxy = BypassBucket::default();
         let mut via_direct = BypassBucket::default();
-        // direct 不外化（route 侧 generateCustomRules 不执行）；此处 dnsCustomRules 已 smart-only。
-        let externalize = proxy_mode != "direct";
+        let mut standby_bypass = BypassBucket::default();
+        // Standby can use the inline domains without registering a DNS rule
+        // file. Keep the normal external rule when native FakeIP is configured.
+        let externalize = enable_fake_ip && proxy_mode != "direct";
+        let legacy_dns_rule_sets_registered =
+            uses_fake_ip(config.dns_config.as_ref().and_then(|d| d.enable_fake_ip));
+        fn add_inline_bypass(bucket: &mut BypassBucket, rule: &crate::user_config::rule::Rule) {
+            for cond in rule_conditions(rule) {
+                let vals: Vec<String> = cond
+                    .values
+                    .iter()
+                    .map(|v| v.trim().to_string())
+                    .filter(|v| !v.is_empty())
+                    .collect();
+                if vals.is_empty() {
+                    continue;
+                }
+                match cond.type_field {
+                    RuleType::Domain => bucket.domains.extend(vals),
+                    RuleType::DomainSuffix => {
+                        bucket.suffixes.extend(vals.into_iter().map(|d| {
+                            if let Some(rest) = d.strip_prefix("*.") {
+                                rest.to_string()
+                            } else {
+                                d
+                            }
+                        }));
+                    }
+                    RuleType::DomainKeyword => bucket.keywords.extend(vals),
+                    _ => {}
+                }
+            }
+        }
         for rule in &dns_custom_rules {
             if !rule.enabled || rule.effects.is_some() || rule.bypass_fakeip != Some(true) {
                 continue;
@@ -1809,36 +1843,15 @@ pub fn build_dns_config(
                         if !bucket.dns_tags.contains(&dns_tag) {
                             bucket.dns_tags.push(dns_tag);
                         }
+                        if temporary_fake_ip && !legacy_dns_rule_sets_registered {
+                            add_inline_bypass(&mut standby_bypass, rule);
+                        }
                         continue; // 已外化：域名值走文件，不在此提取。
                     }
                 }
             }
             // inline / direct / 文件缺失降级：取所有 domain/domainSuffix/domainKeyword 条件的值并集。
-            for cond in rule_conditions(rule) {
-                let vals: Vec<String> = cond
-                    .values
-                    .iter()
-                    .map(|v| v.trim().to_string())
-                    .filter(|v| !v.is_empty())
-                    .collect();
-                if vals.is_empty() {
-                    continue;
-                }
-                match cond.type_field {
-                    RuleType::Domain => bucket.domains.extend(vals),
-                    RuleType::DomainSuffix => {
-                        bucket.suffixes.extend(vals.into_iter().map(|d| {
-                            if let Some(rest) = d.strip_prefix("*.") {
-                                rest.to_string()
-                            } else {
-                                d
-                            }
-                        }));
-                    }
-                    RuleType::DomainKeyword => bucket.keywords.extend(vals),
-                    _ => {}
-                }
-            }
+            add_inline_bypass(bucket, rule);
         }
 
         /// 把一个桶 emit 成至多两条 DNS 规则（inline 域名一条、外化 rule_set 一条），都指向 `server`。
@@ -1915,8 +1928,18 @@ pub fn build_dns_config(
         }
 
         // 代理桶先 emit（首命中优先，理由见上）。
-        push_bypass_bucket(&mut dns_rules, via_proxy, "dns-remote");
-        push_bypass_bucket(&mut dns_rules, via_direct, "dns-bootstrap");
+        let bypass_rules = if enable_fake_ip {
+            &mut dns_rules
+        } else {
+            &mut temporary_fake_ip_exclusions
+        };
+        push_bypass_bucket(bypass_rules, via_proxy, "dns-remote");
+        push_bypass_bucket(bypass_rules, via_direct, "dns-bootstrap");
+        push_bypass_bucket(
+            &mut temporary_fake_ip_exclusions,
+            standby_bypass,
+            "dns-remote",
+        );
     }
 
     if crate::builder::network_env::default_dns_uses_netenv(config) {
@@ -2223,16 +2246,69 @@ pub fn build_dns_config(
     }
 
     if temporary_fake_ip {
-        // Deliberately exclude explicit real-IP rules, bootstrap, bypasses,
-        // probes and scoped lookups. The Core confirms the actual exit.
-        for rule in &mut dns_rules[defaults_start..] {
-            if rule.server.as_deref() == Some("dns-remote")
-                && matches!(rule.action.as_deref(), None | Some("route"))
-            {
-                rule.timeout
-                    .get_or_insert_with(|| format!("{}ms", lan_fallback_timeout_ms(config)));
-                rule.fallback_server = Some("fakeip".into());
+        let exclusion = (!temporary_fake_ip_exclusions.is_empty()).then(|| {
+            for rule in &mut temporary_fake_ip_exclusions {
+                rule.server = None;
             }
+            DnsRule {
+                type_field: Some("logical".into()),
+                mode: Some("or".into()),
+                invert: Some(true),
+                rules: Some(temporary_fake_ip_exclusions),
+                ..Default::default()
+            }
+        });
+        // Only terminal routes may own this fallback. A group's evaluate/respond
+        // sequence keeps its selection, and an absent group fallback stays absent.
+        let defaults = dns_rules.split_off(defaults_start);
+        let mut standby_used = false;
+        for rule in defaults {
+            if matches!(rule.action.as_deref(), None | Some("route"))
+                && rule.server.as_deref().is_some_and(|tag| {
+                    // The DNS socket and the client's traffic can take different
+                    // paths. Core checks the latter before issuing a synthetic IP.
+                    // Leave the built-in direct chain to its system fallback.
+                    dns_config.servers.iter().any(|server| {
+                        server.tag == tag
+                            && encrypted(server)
+                            && !(tag == "dns-domestic"
+                                && server.detour.as_deref().is_none_or(|via| via == "direct"))
+                    })
+                })
+            {
+                standby_used = true;
+                let mut matcher = DnsRule {
+                    query_type: Some(vec!["A".into(), "AAAA".into()]),
+                    rule_set: rule.rule_set.clone(),
+                    ..Default::default()
+                };
+                if let Some(exclusion) = &exclusion {
+                    matcher = DnsRule {
+                        type_field: Some("logical".into()),
+                        mode: Some("and".into()),
+                        rules: Some(vec![matcher, exclusion.clone()]),
+                        ..Default::default()
+                    };
+                }
+                dns_rules.push(DnsRule {
+                    action: rule.action.clone(),
+                    server: rule.server.clone(),
+                    // Preserve the existing budget on the built-in remote
+                    // route and inherit the regular timeout on user transports.
+                    timeout: rule.timeout.clone().or_else(|| {
+                        (rule.server.as_deref() == Some("dns-remote"))
+                            .then(|| format!("{}ms", lan_fallback_timeout_ms(config)))
+                    }),
+                    fallback_server: Some("fakeip".into()),
+                    ..matcher
+                });
+            }
+            dns_rules.push(rule);
+        }
+        if standby_used && !enable_fake_ip {
+            dns_config
+                .servers
+                .insert(fake_ip_server_position, fake_ip_server());
         }
     }
     // ── P4b tailnet 按名解析：注入 tailscale DNS server + preferred_by 规则。
