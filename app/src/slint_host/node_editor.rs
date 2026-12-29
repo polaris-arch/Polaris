@@ -1463,6 +1463,7 @@ impl NodeEditor {
         } else {
             match page {
                 Screen::Add => {
+                    model.menu = true;
                     model.heading = tr("nodes.add");
                     for (action, name, primary) in
                         add_entries(ui.get_subscription_editor_available())
@@ -1471,6 +1472,7 @@ impl NodeEditor {
                     }
                 }
                 Screen::Menu(node) => {
+                    model.menu = true;
                     model.heading = node.name.as_str().into();
                     #[cfg(mobile)]
                     if mobile_connect_offered(ui) {
@@ -1502,6 +1504,17 @@ impl NodeEditor {
                     }
                     #[cfg(mobile)]
                     controls.extend(node.account_control(lang));
+                    if ui.get_viewport().mobile {
+                        controls.sort_by_key(|item| match item.action {
+                            Action::Connect => 1,
+                            Action::CopyLink => 2,
+                            Action::TailscaleAccount => 3,
+                            Action::Files | Action::TailscaleExit => 4,
+                            Action::Duplicate => 5,
+                            Action::Edit => 6,
+                            _ => 7,
+                        });
+                    }
                 }
                 Screen::Form(editor) => {
                     model.heading = if editor.id.is_empty() {
@@ -1673,6 +1686,9 @@ impl NodeEditor {
                 }
             }
         }
+        if model.menu && ui.get_viewport().mobile {
+            model.close_label = tr("common.close");
+        }
         model.controls = ModelRc::new(VecModel::from(controls));
         ui.set_node_editor_model(model);
     }
@@ -1727,6 +1743,46 @@ async fn import_reveals_the_group_after_releasing_the_editor() {
     i_slint_backend_testing::mock_elapsed_time(Duration::ZERO);
     assert_eq!(scope.borrow().as_str(), "manual");
     assert!(!ui.get_action_feedback().is_empty());
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn mobile_node_row_menu_keeps_measurement_on_the_inline_lightning_button() {
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = Dashboard::new().unwrap();
+    ui.set_viewport(polaris_slint_desktop_surface::ApplicationViewport {
+        mobile: true,
+        text_scale: 1.,
+        ..Default::default()
+    });
+    ui.set_page(ApplicationPage::Nodes);
+    ui.set_node_measure_enabled(true);
+    ui.set_node_measurable_ids(ModelRc::from(["local".into()]));
+    let node = Selected::from_row(&serde_json::json!({
+        "id":"local","name":"Local","protocol":"socks"
+    }))
+    .unwrap();
+    let mut expected = vec![Action::CopyLink];
+    if node.can_clone {
+        expected.push(Action::Duplicate);
+    }
+    expected.extend([Action::Edit, Action::Remove]);
+    let mut editor = NodeEditor {
+        page: Some(Screen::Menu(node)),
+        ..Default::default()
+    };
+    editor.render(&ui, Lang::EnUS);
+    let menu = ui.get_node_editor_model();
+    assert!(menu.menu && ui.get_node_sheet_native_menu());
+    assert_eq!(menu.heading, "Local");
+    assert_eq!(
+        menu.controls
+            .iter()
+            .map(|item| item.action)
+            .collect::<Vec<_>>(),
+        expected
+    );
+    assert!(ui.get_node_measure_enabled());
 }
 
 #[cfg(all(test, target_os = "linux"))]

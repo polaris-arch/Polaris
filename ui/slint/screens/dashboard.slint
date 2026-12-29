@@ -1716,6 +1716,8 @@ export component Dashboard inherits Window {
     private property <bool> routing-rule-editor-active: root.page == ApplicationPage.routing && root.routing-rule-draft.open;
     private property <bool> node-dialog-open: root.page == ApplicationPage.nodes && !root.taildrop-open && root.node-editor-model.open;
     in property <bool> node-sheet-hosted;
+    in property <bool> node-sheet-native-header;
+    out property <bool> node-sheet-native-menu: root.node-sheet-available && root.node-editor-model.menu;
     in property <bool> node-sheet-backdrop;
     out property <bool> node-sheet-available: root.viewport.mobile && root.node-dialog-open && !root.privacy-covered &&
         !root.pending-model.open && !root.vpn-auth-open && !root.builtin-repair-prompt.open;
@@ -5228,7 +5230,8 @@ export component Dashboard inherits Window {
             }
             if root.node-dialog-open: Rectangle {
                 TouchArea {
-                    enabled: layer.active-editor == EditorLayer.node && node-editor.mobile-add-menu &&
+                    enabled: layer.active-editor == EditorLayer.node &&
+                        (node-editor.mobile-menu || node-editor.mobile-form) &&
                         !root.node-sheet-active && !root.node-editor-model.busy;
                     private property <bool> dragged;
                     function outside-editor(x: length, y: length) -> bool {
@@ -5256,22 +5259,24 @@ export component Dashboard inherits Window {
                 node-editor := NodeEditor {
                     // The dock sits above the system inset. Only extend through it
                     // when it shares this pane, never through a fold or keyboard.
-                    property <bool> bottom-sheet: self.mobile-add-menu && !root.node-sheet-active &&
-                        !root.keyboard-over-page && !root.viewport.force-single-column;
+                    property <bool> bottom-sheet: (self.mobile-menu || self.mobile-form) && !root.node-sheet-active;
+                    property <bool> covers-dock: self.bottom-sheet && !root.keyboard-over-page &&
+                        !root.viewport.force-single-column && !root.viewport.tabletop && !root.android-portrait-split;
+                    property <length> panel-bottom: self.covers-dock ? root.height : layer.pane.y + layer.pane.h;
                     // Match the window breakpoint; only placement uses the inset pane.
                     menu-inset: !self.bottom-sheet ? SharedDesign.sp-4 :
                         root.width >= 840px * self.text-scale ? SharedDesign.sp-6 :
                         root.width >= 600px * self.text-scale ? 20px : SharedDesign.sp-4;
-                    bottom-inset: self.bottom-sheet && root.sheet-safe-bottom > 0px ?
-                        max(0px, root.height - root.sheet-safe-bottom) : 0px;
+                    bottom-inset: self.covers-dock ? max(root.system-bottom-inset,
+                        root.sheet-safe-bottom > 0px ? root.height - root.sheet-safe-bottom : 0px) : 0px;
                     // UIKit can still reserve a status region inside a presented Duo sheet.
                     x: layer.pane.x + (layer.pane.w - self.width) / 2;
-                    y: root.node-sheet-active ? layer.pane.y : self.bottom-sheet ? root.height - self.height :
+                    y: root.node-sheet-active ? layer.pane.y : self.bottom-sheet ? self.panel-bottom - self.height :
                         root.editor-top(layer.pane, self.height);
-                    width: root.node-sheet-active ? layer.pane.w : self.bottom-sheet ? min(640px, layer.pane.w) :
-                        root.editor-width(layer.pane, 540px);
+                    width: root.node-sheet-active ? layer.pane.w : self.bottom-sheet ?
+                        min(self.mobile-menu ? 640px : 720px, layer.pane.w) : root.editor-width(layer.pane, 540px);
                     height: root.node-sheet-active ? layer.pane.h : self.bottom-sheet ?
-                        min(self.content-height, max(0px, root.height - layer.pane.y - SharedDesign.sp-3)) :
+                        min(self.content-height, max(0px, self.panel-bottom - layer.pane.y) * (self.mobile-menu ? 0.8 : 0.92)) :
                         root.editor-height(layer.pane, self.content-height);
                     ink: root.ink;
                     mobile: root.viewport.mobile;
@@ -5281,6 +5286,7 @@ export component Dashboard inherits Window {
                     rtl: root.rtl;
                     text-scale: max(1, root.viewport.text-scale);
                     model: root.node-editor-model;
+                    native-header: root.node-sheet-native-header;
                     source <=> root.node-import-draft;
                     init => { root.node-sheet-content-height = self.content-height; }
                     changed content-height => { root.node-sheet-content-height = self.content-height; }

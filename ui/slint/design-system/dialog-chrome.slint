@@ -128,6 +128,43 @@ export component Action inherits Rectangle {
     accessible-action-default => { if root.enabled { root.activated(); } }
 }
 
+export component SheetAction inherits Action {
+    in property <bool> sheet-row;
+    in property <bool> rtl;
+    in property <image> glyph;
+    custom-caption: root.sheet-row;
+    as-tab: root.sheet-row;
+    focus-on-pointer: true;
+    states [
+        sheet when root.sheet-row: {
+            height: max(48px, row-caption.preferred-height + 12px);
+            background: root.pointer-down ? root.ink.action-pressed :
+                root.enabled && root.pointer-over ? root.ink.action-hover : transparent;
+            border-width: root.has-keyboard-focus ? 1px : 0px;
+        }
+    ]
+    if root.sheet-row: Image {
+        x: root.rtl ? parent.width - 18px : 0px;
+        width: 18px;
+        height: self.width;
+        source: root.glyph;
+        colorize: root.enabled ? root.label-color : root.ink.fg-faint;
+        accessible-role: none;
+    }
+    row-caption := Text {
+        visible: root.sheet-row;
+        x: root.rtl ? 0px : 18px + SharedDesign.sp-2;
+        width: max(0px, root.width - 18px - SharedDesign.sp-2);
+        text: root.label;
+        color: root.enabled ? root.label-color : root.ink.fg-faint;
+        font-size: 15px * root.text-scale;
+        horizontal-alignment: root.rtl ? right : left;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        accessible-role: none;
+    }
+}
+
 export enum EditorDialogHeaderStyle { standard, mobile-menu, native-menu, options }
 
 export component EditorDialogHeader inherits Rectangle {

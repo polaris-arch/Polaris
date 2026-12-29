@@ -1,11 +1,11 @@
 import { TextEdit } from "std-widgets.slint";
 import { FormField } from "../design-system/controls.slint";
-import { Action, PageTab, PageTabs, SavedCheckBox } from "application-pages.slint";
+import { PageTab, PageTabs, SavedCheckBox } from "application-pages.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader, EditorDialogHeaderStyle } from "editor-dialog.slint";
 import { MeshField, MeshFields } from "mesh-editor.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
-import { MobileSheetFace } from "../design-system/dialog-chrome.slint";
+import { MobileSheetFace, SheetAction } from "../design-system/dialog-chrome.slint";
 
 export enum NodeEditorAction {
     add, more, connect, create, edit, duplicate, remove, confirm-remove, copy-link,
@@ -27,6 +27,7 @@ export struct NodeEditorButton {
 
 export struct NodeEditorModel {
     open: bool,
+    menu: bool,
     busy: bool,
     heading: string,
     section: string,
@@ -85,48 +86,24 @@ component EndpointField inherits VerticalLayout {
     }
 }
 
-component NodeEditorControl inherits Action {
-    in property <bool> menu-row;
+component NodeEditorControl inherits SheetAction {
     in property <bool> mobile;
-    in property <bool> rtl;
     in property <NodeEditorButton> button;
-
     label: root.button.label;
-    custom-caption: root.menu-row;
-    as-tab: root.menu-row;
-    states [
-        row when root.menu-row: {
-            height: max(48px, row-label.preferred-height);
-        }
-        touch when root.mobile: {
-            height: max(44px, 25px * root.text-scale);
-        }
-    ]
-    if root.menu-row: Image {
-        x: root.rtl ? parent.width - self.width : 0px;
-        width: 18px;
-        height: self.width;
-        colorize: root.enabled ? root.ink.fg : root.ink.fg-faint;
-        source: root.button.action == NodeEditorAction.create ? @image-url("../design-system/mobile-glyphs/add.svg") :
-            root.button.action == NodeEditorAction.mesh ? @image-url("../design-system/mobile-glyphs/mesh-join.svg") :
-            root.button.action == NodeEditorAction.import-nodes ? @image-url("../design-system/mobile-glyphs/import-node.svg") :
-            @image-url("../design-system/mobile-glyphs/subscription.svg");
-        accessible-role: none;
-    }
-    row-label := Text {
-        visible: root.menu-row;
-        x: root.rtl ? 0px : 18px + SharedDesign.sp-2;
-        width: max(0px, root.width - 18px - SharedDesign.sp-2);
-        height: root.height;
-        text: root.label;
-        color: root.enabled ? root.ink.fg : root.ink.fg-faint;
-        font-size: 14px * root.text-scale;
-        font-weight: 400;
-        vertical-alignment: center;
-        horizontal-alignment: root.rtl ? right : left;
-        wrap: word-wrap;
-        accessible-role: none;
-    }
+    minimum-action-height: root.mobile ? max(44px, 25px * root.text-scale) : 32px;
+    label-color: root.sheet-row && root.button.action == NodeEditorAction.remove ? root.ink.err : root.ink.fg;
+    glyph: root.button.action == NodeEditorAction.connect ? @image-url("../design-system/mobile-glyphs/power-outline.svg") :
+        root.button.action == NodeEditorAction.copy-link ? @image-url("../design-system/mobile-glyphs/copy-link.svg") :
+        root.button.action == NodeEditorAction.tailscale-account ? @image-url("../design-system/mobile-glyphs/ts-login.svg") :
+        root.button.action == NodeEditorAction.files ? @image-url("../design-system/mobile-glyphs/import-node.svg") :
+        root.button.action == NodeEditorAction.tailscale-exit ? @image-url("../design-system/mobile-glyphs/target.svg") :
+        root.button.action == NodeEditorAction.duplicate ? @image-url("../design-system/mobile-glyphs/duplicate.svg") :
+        root.button.action == NodeEditorAction.edit ? @image-url("nodes/subscription-glyphs/edit.svg") :
+        root.button.action == NodeEditorAction.remove ? @image-url("nodes/subscription-glyphs/delete.svg") :
+        root.button.action == NodeEditorAction.create ? @image-url("../design-system/mobile-glyphs/add.svg") :
+        root.button.action == NodeEditorAction.mesh ? @image-url("../design-system/mobile-glyphs/mesh-join.svg") :
+        root.button.action == NodeEditorAction.import-nodes ? @image-url("../design-system/mobile-glyphs/import-node.svg") :
+        @image-url("../design-system/mobile-glyphs/subscription.svg");
 }
 
 export component NodeEditor inherits FocusScope {
@@ -143,11 +120,14 @@ export component NodeEditor inherits FocusScope {
     callback requested(NodeEditorAction, string, string);
     callback escaped();
     in-out property <string> source;
-    out property <bool> mobile-add-menu: root.mobile && root.model.controls.length > 0 &&
-        root.model.controls[0].action == NodeEditorAction.create;
+    out property <bool> mobile-menu: root.mobile && root.model.menu;
+    out property <bool> mobile-form: root.mobile && root.submit-index >= 0;
+    in property <bool> native-header;
+    private property <bool> hosted-heading: root.native-sheet && root.native-header && root.mobile-menu;
+    // The native sheet reserves the same header budget before and after handoff.
     out property <length> content-height: header.height + content.preferred-height +
         (footer.visible ? footer.height : 0px) + 2 * root.frame-inset;
-    private property <length> frame-inset: root.mobile-add-menu ? 0px : 1px;
+    private property <length> frame-inset: root.mobile-menu ? 0px : 1px;
     private property <int> last: root.model.controls.length - 1;
     private property <int> submit-index: root.last < 0 ? -1 :
         root.model.controls[0].action == NodeEditorAction.save ? 0 :
@@ -189,11 +169,11 @@ export component NodeEditor inherits FocusScope {
         background: root.ink.material-card;
     }
     header := EditorDialogHeader {
+        visible: !root.hosted-heading;
         x: root.frame-inset; y: root.frame-inset; width: root.width - 2 * root.frame-inset;
         title: root.model.heading;
         glyph: @image-url("../design-system/mobile-glyphs/nodes.svg");
-        style: !root.mobile-add-menu ? EditorDialogHeaderStyle.standard :
-            root.native-sheet ? EditorDialogHeaderStyle.native-menu : EditorDialogHeaderStyle.mobile-menu;
+        style: root.mobile-menu ? EditorDialogHeaderStyle.mobile-menu : EditorDialogHeaderStyle.standard;
         mobile-inset: root.menu-inset;
         close-label: root.model.close-label;
         close-enabled: !root.model.busy;
@@ -202,7 +182,7 @@ export component NodeEditor inherits FocusScope {
     }
     body := Flickable {
         x: root.frame-inset; width: root.width - 2 * root.frame-inset;
-        y: header.y + header.height;
+        y: header.y + (header.visible ? header.height : 0px);
         height: max(0px, root.height - self.y - (footer.visible ? footer.height : 0px) - root.frame-inset);
         content-width: self.width;
         content-height: max(self.height, root.mobile-paste ?
@@ -212,13 +192,13 @@ export component NodeEditor inherits FocusScope {
             width: body.width;
             height: min(self.preferred-height, body.content-height);
             y: 0px;
-            padding-left: root.mobile-add-menu ? root.menu-inset : root.mobile ? 15px : 17px;
+            padding-left: root.mobile-menu ? root.menu-inset : root.mobile ? 15px : 17px;
             padding-right: self.padding-left;
-            padding-top: root.mobile-add-menu ? 4px : root.mobile ? 12px : 16px;
-            padding-bottom: root.mobile-add-menu ?
+            padding-top: root.mobile-menu ? 4px : root.mobile ? 12px : 16px;
+            padding-bottom: root.mobile-menu ?
                 (root.native-rail ? SharedDesign.sp-2 : root.menu-inset) + root.bottom-inset + self.padding-top : self.padding-top;
             alignment: start;
-            spacing: root.mobile-add-menu ? SharedDesign.sp-2 : root.mobile-paste ? 4px : 14px;
+            spacing: root.mobile-menu ? SharedDesign.sp-2 : root.mobile-paste ? 4px : 14px;
             if root.model.notice != "": EditorLine {
                 text: root.model.notice;
                 color: root.ink.warn; rtl: root.rtl; text-scale: root.text-scale;
@@ -340,12 +320,12 @@ export component NodeEditor inherits FocusScope {
                 button: root.model.controls[root.submit-index == 0 ? index + 1 : index];
                 ink: root.ink;
                 mobile: root.mobile;
-                primary: !root.mobile-add-menu && self.button.primary;
+                primary: !root.mobile-menu && self.button.primary;
                 enabled: !root.model.busy && self.button.blocked-reason == "" &&
                     !(root.model.block-primary && self.button.primary);
                 accessible-description: self.button.blocked-reason;
                 elide: true; text-scale: root.text-scale;
-                menu-row: root.mobile-add-menu;
+                sheet-row: root.mobile-menu;
                 rtl: root.rtl;
                 activated => { root.invoke-control(self.button); }
             }
@@ -355,6 +335,7 @@ export component NodeEditor inherits FocusScope {
         x: 1px; width: root.width - 2px;
         y: root.height - self.height - 1px;
         visible: root.submit-index >= 0;
+        bottom-inset: root.docked ? root.bottom-inset : 0px;
         mobile: root.mobile; rtl: root.rtl; ink: root.ink;
         for saving in [root.rtl, !root.rtl]: EditorDialogAction {
             mobile: root.mobile; ink: root.ink; text-scale: root.text-scale;

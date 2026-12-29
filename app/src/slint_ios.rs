@@ -581,8 +581,24 @@ extern "C" fn polaris_ios_surface_node_sheet_height(id: u64) -> f32 {
 }
 
 #[no_mangle]
-extern "C" fn polaris_ios_surface_set_node_sheet(id: u64, hosted: bool) {
-    with_surface(id, |surface| surface.set_node_sheet(hosted));
+extern "C" fn polaris_ios_surface_node_sheet_menu(
+    id: u64,
+    context: usize,
+    receive: extern "C" fn(usize, *const c_char),
+) -> bool {
+    let Some((title, can_close)) = with_surface(id, Surface::node_sheet_menu).flatten() else {
+        return false;
+    };
+    let Ok(title) = CString::new(title.as_str()) else {
+        return false;
+    };
+    receive(context, title.as_ptr());
+    can_close
+}
+
+#[no_mangle]
+extern "C" fn polaris_ios_surface_set_node_sheet(id: u64, hosted: bool, native_header: bool) {
+    with_surface(id, |surface| surface.set_node_sheet(hosted, native_header));
 }
 
 #[no_mangle]

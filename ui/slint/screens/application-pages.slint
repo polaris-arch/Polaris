@@ -1,11 +1,11 @@
-import { CheckBox, ComboBox, Switch } from "../design-system/controls.slint";
+import { CheckBox, ComboBox, OptionPanel, Switch } from "../design-system/controls.slint";
 import { ScrollView } from "std-widgets.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 import { MobileChrome, MobileDestination, ChromeBox, MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Popovers } from "../design-system/popovers.slint";
 import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
 
-import { Action } from "../design-system/dialog-chrome.slint";
+import { Action, SheetAction } from "../design-system/dialog-chrome.slint";
 import { MobileInfo } from "editor-dialog.slint";
 export { Action } from "../design-system/dialog-chrome.slint";
 
@@ -439,6 +439,7 @@ component RuleRowActions inherits Rectangle {
     callback edit-requested(string);
     callback move-requested(RoutingDuplicateRequest, int);
     private property <RoutingDuplicateRequest> shown-source;
+    private property <string> shown-title;
     private property <int> shown-index;
     private property <int> shown-count;
     private property <bool> can-reorder: root.move-labels.length == 4 && root.count > 1;
@@ -453,6 +454,7 @@ component RuleRowActions inherits Rectangle {
 
     function open-actions() {
         root.shown-source = root.source;
+        root.shown-title = root.row-title;
         root.shown-index = root.index;
         root.shown-count = root.count;
         if root.mobile { opener.focus(); } else { reorder-opener.focus(); }
@@ -480,6 +482,11 @@ component RuleRowActions inherits Rectangle {
         root.move-requested(root.shown-source, target - root.shown-index);
     }
 
+    pure function move-target(slot: int) -> int {
+        return slot == 0 ? 0 : slot == 1 ? root.shown-index - 1 :
+            slot == 2 ? root.shown-index + 1 : root.shown-count - 1;
+    }
+
     opener := Action {
         visible: root.mobile || root.can-duplicate;
         accessible-label: root.mobile && root.can-reorder ? root.more-label + " " + root.row-title :
@@ -489,6 +496,7 @@ component RuleRowActions inherits Rectangle {
         x: root.rtl ? root.width - self.width : 0px;
         ink: root.ink;
         text-scale: root.text-scale;
+        accessible-expanded: root.mobile && actions.is-open;
         Image {
             source: root.mobile ? @image-url("../design-system/mobile-glyphs/more.svg")
                 : @image-url("../design-system/mobile-glyphs/duplicate.svg");
@@ -527,13 +535,13 @@ component RuleRowActions inherits Rectangle {
 
     actions := PopupWindow {
         close-policy: close-on-click-outside;
-        property <ChromeBox> placement: Popovers.place({
-            x: opener.absolute-position.x, y: opener.absolute-position.y, w: opener.width, h: opener.height,
-        }, min(268px, 202px * root.text-scale), menu.preferred-height, !root.rtl);
-        width: Popovers.mobile ? self.placement.w : min(245px, 180px * root.text-scale);
-        height: Popovers.mobile ? self.placement.h : menu.preferred-height;
-        x: Popovers.mobile ? self.placement.x : root.rtl ? 0px : root.width - self.width;
-        y: Popovers.mobile ? self.placement.y : root.height;
+        property <ChromeBox> overlay: Popovers.mobile-overlay({
+            x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
+        });
+        width: root.mobile ? self.overlay.w : min(245px, 180px * root.text-scale);
+        height: root.mobile ? self.overlay.h : menu.preferred-height;
+        x: root.mobile ? self.overlay.x : root.rtl ? 0px : root.width - self.width;
+        y: root.mobile ? self.overlay.y : root.height;
         // The popup is attached before this scope initializes. Its repeated
         // Action delegates may be constructed before the popup can take focus.
         menu-keys := FocusScope {
@@ -557,79 +565,137 @@ component RuleRowActions inherits Rectangle {
                 return reject;
             }
         }
-        menu-actions-scroll := Flickable {
-            content-height: menu.preferred-height;
-            content-width: self.width;
-            interactive: self.content-height > self.height;
-            function reveal(item-y: length, item-height: length) {
-                let top = item-y - self.absolute-position.y;
-                let change = max(0px, -top) - max(0px, top + item-height - self.height);
-                self.content-y = clamp(self.content-y + change, min(0px, self.height - self.content-height), 0px);
-            }
-            menu := VerticalLayout {
-                width: parent.width;
-                height: self.preferred-height;
-                if root.edit-in-menu: Action {
-                    label: root.edit-label;
-                    enabled: root.enabled;
-                    primary: menu-keys.has-focus && !root.can-duplicate-request;
-                    elide: true;
-                    ink: root.ink;
-                    text-scale: root.text-scale;
-                    changed has-keyboard-focus => {
-                        if Popovers.mobile && self.has-keyboard-focus {
-                            menu-actions-scroll.reveal(self.absolute-position.y, self.height);
+        OptionPanel {
+            ink: root.ink; rtl: root.rtl;
+            title: root.shown-title;
+            desktop-inset: 0px;
+            options-height: menu.preferred-height;
+            dismiss => { root.close-actions(); }
+            menu-actions-scroll := Flickable {
+                content-height: menu.preferred-height;
+                content-width: self.width;
+                interactive: self.content-height > self.height;
+                function reveal(item-y: length, item-height: length) {
+                    let top = item-y - self.absolute-position.y;
+                    let change = max(0px, -top) - max(0px, top + item-height - self.height);
+                    self.content-y = clamp(self.content-y + change, min(0px, self.height - self.content-height), 0px);
+                }
+                menu := VerticalLayout {
+                    width: parent.width;
+                    height: self.preferred-height;
+                    if root.mobile && root.can-reorder: FlexboxLayout {
+                        height: 48px;
+                        flex-direction: root.rtl ? row-reverse : row;
+                        flex-wrap: no-wrap;
+                        spacing: 4px;
+                        for label[slot] in root.move-labels: move := Action {
+                            property <int> target: root.move-target(slot);
+                            property <bool> show-label: self.width >= self.label-preferred-width + 18px;
+                            width: max(0px, (parent.width - 12px) / 4);
+                            height: 48px;
+                            label: label;
+                            enabled: root.enabled && self.target >= 0 && self.target < root.shown-count &&
+                                self.target != root.shown-index;
+                            ink: root.ink;
+                            text-scale: root.text-scale;
+                            custom-caption: true;
+                            handle-escape: true;
+                            escape-requested => { root.close-actions(); }
+                            changed has-keyboard-focus => {
+                                if self.has-keyboard-focus {
+                                    menu-actions-scroll.reveal(self.absolute-position.y, self.height);
+                                }
+                            }
+                            activated => { root.choose-move(self.target); }
+                            FlexboxLayout {
+                                spacing: 4px;
+                                flex-direction: root.rtl ? row-reverse : row;
+                                flex-wrap: no-wrap;
+                                alignment: center;
+                                cross-axis-alignment: center;
+                                Path {
+                                    width: 16px; height: 16px;
+                                    viewbox-width: 24; viewbox-height: 24;
+                                    stroke: move.enabled ? root.ink.fg : root.ink.fg-faint;
+                                    stroke-width: 1.8px;
+                                    commands: slot == 0 ? "M5 5h14M12 20V9M7 14l5-5 5 5" :
+                                        slot == 1 ? "M12 19V6M6 12l6-6 6 6" :
+                                        slot == 2 ? "M12 5v13M6 12l6 6 6-6" : "M5 19h14M12 4v11M7 10l5 5 5-5";
+                                    accessible-role: none;
+                                }
+                                if move.show-label: Text {
+                                    text: label;
+                                    color: move.enabled ? root.ink.fg : root.ink.fg-faint;
+                                    font-size: 13px * root.text-scale;
+                                    vertical-alignment: center;
+                                    accessible-role: none;
+                                }
+                            }
                         }
                     }
-                    handle-escape: true;
-                    escape-requested => { root.close-actions(); }
-                    activated => { root.choose-edit(); }
-                }
-                if root.duplicates-in-menu: Action {
-                    label: root.duplicate-label;
-                    enabled: root.can-duplicate-request;
-                    primary: menu-keys.has-focus;
-                    elide: true;
-                    ink: root.ink;
-                    text-scale: root.text-scale;
-                    changed has-keyboard-focus => {
-                        if Popovers.mobile && self.has-keyboard-focus {
-                            menu-actions-scroll.reveal(self.absolute-position.y, self.height);
+                    if root.duplicates-in-menu: SheetAction {
+                        sheet-row: true; rtl: root.rtl;
+                        glyph: @image-url("../design-system/mobile-glyphs/duplicate.svg");
+                        label: root.duplicate-label;
+                        enabled: root.can-duplicate-request;
+                        ink: root.ink;
+                        text-scale: root.text-scale;
+                        changed has-keyboard-focus => {
+                            if self.has-keyboard-focus {
+                                menu-actions-scroll.reveal(self.absolute-position.y, self.height);
+                            }
                         }
+                        handle-escape: true;
+                        escape-requested => { root.close-actions(); }
+                        activated => { root.choose-duplicate(); }
                     }
-                    handle-escape: true;
-                    escape-requested => { root.close-actions(); }
-                    activated => { root.choose-duplicate(); }
-                }
-                for label[slot] in (root.can-reorder ? root.move-labels : []): Action {
-                    property <int> target: slot == 0 ? 0 : slot == 1 ? root.shown-index - 1 :
-                        slot == 2 ? root.shown-index + 1 : root.shown-count - 1;
-                    label: label;
-                    enabled: root.enabled && self.target >= 0 && self.target < root.shown-count &&
-                        self.target != root.shown-index;
-                    primary: menu-keys.has-focus && !root.duplicates-in-menu && !root.edit-in-menu && slot == root.first-move;
-                    elide: true;
-                    ink: root.ink;
-                    text-scale: root.text-scale;
-                    changed has-keyboard-focus => {
-                        if Popovers.mobile && self.has-keyboard-focus {
-                            menu-actions-scroll.reveal(self.absolute-position.y, self.height);
+                    if root.edit-in-menu: SheetAction {
+                        sheet-row: true; rtl: root.rtl;
+                        glyph: @image-url("nodes/subscription-glyphs/edit.svg");
+                        label: root.edit-label;
+                        enabled: root.enabled;
+                        ink: root.ink;
+                        text-scale: root.text-scale;
+                        changed has-keyboard-focus => {
+                            if self.has-keyboard-focus {
+                                menu-actions-scroll.reveal(self.absolute-position.y, self.height);
+                            }
                         }
+                        handle-escape: true;
+                        escape-requested => { root.close-actions(); }
+                        activated => { root.choose-edit(); }
                     }
-                    handle-escape: true;
-                    escape-requested => { root.close-actions(); }
-                    activated => { root.choose-move(self.target); }
-                }
-                if root.delete-label != "": Action {
-                    label: root.delete-label;
-                    enabled: root.enabled;
-                    repeat-activation: false;
-                    elide: true;
-                    ink: SharedDesign.destructive(root.ink);
-                    text-scale: root.text-scale;
-                    handle-escape: true;
-                    escape-requested => { root.close-actions(); }
-                    activated => { root.choose-delete(); }
+                    for label[slot] in (!root.mobile && root.can-reorder ? root.move-labels : []): Action {
+                        property <int> target: root.move-target(slot);
+                        label: label;
+                        enabled: root.enabled && self.target >= 0 && self.target < root.shown-count &&
+                            self.target != root.shown-index;
+                        primary: menu-keys.has-focus && !root.duplicates-in-menu && !root.edit-in-menu && slot == root.first-move;
+                        elide: true;
+                        ink: root.ink;
+                        text-scale: root.text-scale;
+                        changed has-keyboard-focus => {
+                            if Popovers.mobile && self.has-keyboard-focus {
+                                menu-actions-scroll.reveal(self.absolute-position.y, self.height);
+                            }
+                        }
+                        handle-escape: true;
+                        escape-requested => { root.close-actions(); }
+                        activated => { root.choose-move(self.target); }
+                    }
+                    if root.delete-label != "": SheetAction {
+                        sheet-row: root.mobile; rtl: root.rtl;
+                        glyph: @image-url("nodes/subscription-glyphs/delete.svg");
+                        label: root.delete-label;
+                        enabled: root.enabled;
+                        repeat-activation: false;
+                        elide: true;
+                        ink: SharedDesign.destructive(root.ink);
+                        text-scale: root.text-scale;
+                        handle-escape: true;
+                        escape-requested => { root.close-actions(); }
+                        activated => { root.choose-delete(); }
+                    }
                 }
             }
         }
@@ -803,8 +869,15 @@ export component ResourceReferences inherits Rectangle {
     in property <bool> mobile;
     in property <bool> rtl;
     in property <float> text-scale;
+    private property <string> shown-title;
+    private property <string> shown-contents;
     width: root.mobile ? max(44px, badge.width) : badge.width;
     height: max(root.mobile ? 44px : 22px, badge.height);
+
+    function close-details() {
+        details.close();
+        trigger.focus();
+    }
 
     trigger := Action {
         y: 0px;
@@ -815,7 +888,11 @@ export component ResourceReferences inherits Rectangle {
         ink: root.ink;
         accessible-label: root.title + " · " + root.preview;
         accessible-expanded: details.is-open;
-        activated => { details.show(); }
+        activated => {
+            root.shown-title = root.title;
+            root.shown-contents = root.contents != "" ? root.contents : root.preview;
+            details.show();
+        }
 
         if !root.mobile && !details.is-open: Tooltip {
             Text {
@@ -872,29 +949,36 @@ export component ResourceReferences inherits Rectangle {
         property <ChromeBox> anchor: {
             x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
         };
-        property <length> detail-width: Popovers.place(self.anchor, self.desired-width, 0px, root.rtl).w;
-        property <ChromeBox> placement: Popovers.place(self.anchor, self.desired-width,
-            min(176px * root.text-scale, note.preferred-height + 20px), root.rtl);
+        property <length> detail-width: root.mobile ? Popovers.mobile-options-width :
+            Popovers.place(self.anchor, self.desired-width, 0px, root.rtl).w;
+        property <ChromeBox> placement: root.mobile ? Popovers.mobile-overlay(self.anchor) :
+            Popovers.place(self.anchor, self.desired-width,
+                min(176px * root.text-scale, note.preferred-height + 20px), root.rtl);
         x: placement.x;
         y: placement.y;
         width: placement.w;
         height: placement.h;
-        SurfaceCard {
+        if !root.mobile: SurfaceCard {
             ink: root.ink;
-            home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
+            home-card-style: HomeCardStyle.desktop;
+        }
+        OptionPanel {
+            ink: root.ink; rtl: root.rtl;
+            title: root.shown-title;
+            desktop-inset: 10px;
+            options-height: note.preferred-height;
+            dismiss => { root.close-details(); }
             list := ScrollView {
-                x: 10px;
-                y: 10px;
-                width: max(0px, parent.width - 20px);
-                height: max(0px, parent.height - 20px);
+                width: parent.width;
+                height: parent.height;
                 horizontal-scrollbar-policy: always-off;
                 content-height: note.preferred-height;
                 note := Text {
-                    width: max(0px, details.detail-width - 20px);
+                    width: max(0px, details.detail-width - (root.mobile ? 32px : 20px));
                     height: self.preferred-height;
-                    text: root.contents;
+                    text: root.mobile ? root.shown-contents : root.contents;
                     color: root.ink.fg;
-                    font-size: 12px * root.text-scale;
+                    font-size: (root.mobile ? 14px : 12px) * root.text-scale;
                     horizontal-alignment: root.rtl ? right : left;
                     accessible-role: text;
                     accessible-label: self.text;
@@ -909,8 +993,7 @@ export component ResourceReferences inherits Rectangle {
             init => { self.focus(); }
             key-pressed(event) => {
                 if event.text == Key.Escape {
-                    details.close();
-                    trigger.focus();
+                    root.close-details();
                     return accept;
                 }
                 let end = min(0px, list.visible-height - list.content-height);

@@ -8,7 +8,7 @@ import { MobileInfo } from "../editor-dialog.slint";
 import { SubscriptionAction } from "../subscription-editor.slint";
 import { Palette, SharedDesign } from "../../design-system/tokens.slint";
 import { ChromeBox } from "../../design-system/mobile-chrome.slint";
-import { EditorDialogHeader, EditorDialogHeaderStyle, MobileSheetFace, MobileSheetScrim } from "../../design-system/dialog-chrome.slint";
+import { EditorDialogHeader, EditorDialogHeaderStyle, MobileSheetFace, MobileSheetScrim, SheetAction } from "../../design-system/dialog-chrome.slint";
 import { Popovers, ActionToast } from "../../design-system/popovers.slint";
 import { SurfaceCard, HomeCardStyle, PageTabCard } from "../../design-system/surface-card.slint";
 import { NodeEditorButton } from "../node-editor.slint";
@@ -228,33 +228,20 @@ component SubscriptionSummaryMenu inherits Action {
                     padding-left: root.mobile ? SharedDesign.sp-4 : self.padding;
                     padding-right: self.padding-left;
                     spacing: root.mobile ? 0px : SharedDesign.sp-2;
-                    for index in (root.interval-available ? 5 : 4): Action {
+                    for index in (root.interval-available ? 5 : 4): SheetAction {
                         property <bool> interval: root.interval-available && index == 3;
+                        sheet-row: root.mobile;
+                        rtl: root.rtl;
+                        label-color: root.mobile && index >= 3 && !self.interval ? root.ink.err : root.ink.fg;
                         label: index == 0 ? root.data.rename : index == 1 ? root.data.edit-url : index == 2 ? root.data.copy-url :
                             self.interval ? root.data.interval : root.data.remove;
+                        glyph: index == 0 ? @image-url("../../design-system/mobile-glyphs/rename.svg") :
+                            index == 1 ? @image-url("../../design-system/mobile-glyphs/edit-url.svg") :
+                            index == 2 ? @image-url("../../design-system/mobile-glyphs/copy-link.svg") :
+                            self.interval ? @image-url("subscription-glyphs/clock.svg") :
+                            @image-url("subscription-glyphs/delete.svg");
                         enabled: root.item-enabled(index, self.interval);
                         ink: root.ink; text-scale: root.text-scale; elide: true;
-                        as-tab: root.mobile;
-                        custom-caption: root.mobile;
-                        focus-on-pointer: true;
-                        states [
-                            sheet-row when root.mobile: {
-                                height: max(48px, row-label.preferred-height + SharedDesign.sp-2);
-                            }
-                        ]
-                        row-label := Text {
-                            visible: root.mobile;
-                            x: 0px;
-                            width: parent.width;
-                            text: parent.label;
-                            color: !parent.enabled ? root.ink.fg-faint :
-                                index >= 3 && !parent.interval ? root.ink.err : root.ink.fg;
-                            font-size: 14px * root.text-scale;
-                            horizontal-alignment: root.rtl ? right : left;
-                            vertical-alignment: center;
-                            wrap: word-wrap;
-                            accessible-role: none;
-                        }
                         handle-escape: true;
                         changed has-keyboard-focus => {
                             if root.mobile && self.has-keyboard-focus {

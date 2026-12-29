@@ -766,6 +766,7 @@ mod checks {
         app.set_page(ApplicationPage::Nodes);
         let add = NodeEditorModel {
             open: true,
+            menu: true,
             heading: "Add node".into(),
             close_label: "Cancel".into(),
             controls: [NodeEditorButton {
@@ -4160,6 +4161,7 @@ mod checks {
         };
         app.set_node_editor_model(NodeEditorModel {
             open: true,
+            menu: true,
             controls: slint::ModelRc::from([item]),
             ..Default::default()
         });
@@ -4211,11 +4213,66 @@ mod checks {
     }
 
     #[test]
+    fn mobile_node_menu_docks_row_actions_and_leaves_the_native_header_to_uikit() {
+        let app = set_up(1, 390);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        let rows = [
+            (NodeEditorAction::Connect, "Connect"),
+            (NodeEditorAction::CopyLink, "Copy link"),
+            (NodeEditorAction::Edit, "Edit"),
+            (NodeEditorAction::Remove, "Delete"),
+        ]
+        .map(|(action, label)| NodeEditorButton {
+            action,
+            label: label.into(),
+            ..Default::default()
+        });
+        app.set_node_editor_model(NodeEditorModel {
+            open: true,
+            menu: true,
+            heading: "Node A".into(),
+            close_label: "Close menu".into(),
+            controls: rows.into(),
+            ..Default::default()
+        });
+        let action = Rc::new(Cell::new(None));
+        let sent = action.clone();
+        app.on_node_editor_requested(move |kind, _, _| sent.set(Some(kind)));
+        let first = labeled(&app, "Connect");
+        let last = labeled(&app, "Delete");
+        assert_eq!(first.absolute_position().x, 16.);
+        assert_eq!(first.size().width, 358.);
+        assert_eq!(
+            last.absolute_position().y - first.absolute_position().y,
+            3. * 56.
+        );
+        assert!(last.absolute_position().y + last.size().height <= 515.);
+        first.mock_single_click(PointerEventButton::Left);
+        assert_eq!(action.take(), Some(NodeEditorAction::Connect));
+        let sheet_height = app.get_node_sheet_height();
+        assert!(app.get_node_sheet_native_menu() && sheet_height > 0.);
+        labeled(&app, "Close menu");
+        app.set_node_sheet_hosted(true);
+        app.set_node_sheet_native_header(true);
+        let hosted = labeled(&app, "Connect");
+        assert!(hosted.absolute_position().y < 20.);
+        assert_eq!(app.get_node_sheet_height(), sheet_height);
+        labeled(&app, "Copy link").mock_single_click(PointerEventButton::Left);
+        assert_eq!(action.take(), Some(NodeEditorAction::CopyLink));
+    }
+
+    #[test]
     fn mobile_node_menu_uses_window_gutters_inside_the_safe_pane() {
         let app = set_up(1, 412);
         app.set_page(ApplicationPage::Nodes);
         app.set_node_editor_model(NodeEditorModel {
             open: true,
+            menu: true,
             controls: slint::ModelRc::from([
                 NodeEditorButton {
                     action: NodeEditorAction::Create,
@@ -5670,6 +5727,35 @@ mod checks {
         app.set_routing_edit_busy(false);
         click("Confirm delete?");
         assert_eq!(writes.get(), 1);
+    }
+
+    #[test]
+    fn native_rule_mobile_menu_preserves_the_opened_row_and_move_boundaries() {
+        let app = set_up(1, 390);
+        app.window().set_size(PhysicalSize::new(390, 780));
+        editable_rule_list(&app, true, 2);
+        let moves = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = moves.clone();
+        app.on_move_routing_rule(move |source, delta, stage| {
+            seen.borrow_mut()
+                .push((source.id.to_string(), delta, stage.to_string()));
+        });
+        for (index, enabled, disabled, delta) in [
+            (0, "Move Down", "Move Up", 1),
+            (1, "Move Up", "Move Down", -1),
+        ] {
+            let trigger = labeled(&app, &format!("More Rule {index}"));
+            trigger.mock_single_click(PointerEventButton::Left);
+            assert_eq!(labeled(&app, disabled).accessible_enabled(), Some(false));
+            let target = labeled(&app, enabled);
+            assert_eq!(target.accessible_enabled(), Some(true));
+            target.invoke_accessible_default_action();
+            assert_eq!(
+                moves.take(),
+                vec![(format!("rule-{index}"), delta, "4".to_string())]
+            );
+            assert_eq!(trigger.accessible_expanded(), Some(false));
+        }
     }
 
     #[test]

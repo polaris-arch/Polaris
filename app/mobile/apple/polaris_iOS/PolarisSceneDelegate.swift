@@ -354,7 +354,7 @@ private struct PageCommand: Decodable, Equatable {
 
 @MainActor
 final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
-                                 UIGestureRecognizerDelegate {
+                                 UIGestureRecognizerDelegate, UIAdaptivePresentationControllerDelegate {
     private let metal = PolarisMetalContent()
     private let cover = UIView()
     private let notice = UILabel()
@@ -390,6 +390,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         var afterDismiss: (() -> Void)?
         var height: CGFloat = 0
         var posture: [CGRect] = []
+        var nativeMenuHeader = false
 
         init(pageIndex: Int, source: (bounds: CGRect, x: CGFloat)?) {
             self.pageIndex = pageIndex
@@ -1484,6 +1485,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 dismissNodeSheet(sheet)
                 return false
             }
+            updateNodeSheetMenu(sheet)
             placeNodeSheet(sheet, height: height)
             return metal.superview === sheet.card.slot
         }
@@ -1548,23 +1550,33 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let navigation = sheet.navigation
         navigation.modalPresentationStyle = .formSheet
         navigation.isModalInPresentation = true
+        navigation.presentationController?.delegate = self
         let picker = sheet.pageIndex == 0
-        navigation.setNavigationBarHidden(!picker, animated: false)
+        let close = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self, weak sheet] _ in
+            guard let self, let sheet else { return }
+            if picker {
+                sheet.card.close?()
+            } else {
+                closeNativeNodeMenu(sheet)
+            }
+        })
+        close.accessibilityLabel = localized("navClose")
+        card.navigationItem.leftBarButtonItem = close
         if picker {
+            navigation.setNavigationBarHidden(false, animated: false)
             let reply = Reply()
             polaris_ios_home_picker_title(id, UInt(bitPattern: Unmanaged.passUnretained(reply).toOpaque()), Reply.textResult)
             card.navigationItem.title = reply.text
-            let close = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak card] _ in card?.close?() })
-            close.accessibilityLabel = localized("navClose")
-            card.navigationItem.leftBarButtonItem = close
+        } else {
+            updateNodeSheetMenu(sheet)
         }
         navigation.view.backgroundColor = Self.nodeSheetFill
         navigation.view.accessibilityViewIsModal = true
         navigation.view.semanticContentAttribute = view.semanticContentAttribute
         card.view.backgroundColor = Self.nodeSheetFill
         card.pageWidth.constant = 560
-        card.close = { [weak self] in
-            guard let self, nodeSheetAcceptsInput else { return }
+        card.close = { [weak self, weak sheet] in
+            guard let self, let sheet, nodeSheet === sheet, nodeSheetAcceptsInput else { return }
             metal.finishComposition()
             _ = polaris_ios_surface_cancel_node_sheet(id)
         }
@@ -1590,6 +1602,46 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 }
             }
         }
+    }
+
+    private func readNodeSheetMenu() -> (title: String, canClose: Bool)? {
+        let reply = Reply()
+        let canClose = polaris_ios_surface_node_sheet_menu(
+            id, UInt(bitPattern: Unmanaged.passUnretained(reply).toOpaque()), Reply.textResult)
+        guard let title = reply.text else { return nil }
+        return (title, canClose)
+    }
+
+    private func updateNodeSheetMenu(_ sheet: NodeSheet) {
+        guard sheet.pageIndex == 1 else { return }
+        let menu = readNodeSheetMenu()
+        let nativeHeader = menu != nil
+        let headerChanged = sheet.nativeMenuHeader != nativeHeader
+        sheet.nativeMenuHeader = nativeHeader
+        let hideNavigationBar = !nativeHeader
+        if sheet.navigation.isNavigationBarHidden != hideNavigationBar {
+            sheet.navigation.setNavigationBarHidden(hideNavigationBar, animated: false)
+        }
+        if headerChanged, metal.superview === sheet.card.slot {
+            polaris_ios_surface_set_node_sheet(id, true, nativeHeader)
+        }
+        let item = sheet.card.navigationItem
+        if item.title != menu?.title { item.title = menu?.title }
+        let canClose = menu?.canClose == true
+        if let close = item.leftBarButtonItem, close.isEnabled != canClose { close.isEnabled = canClose }
+    }
+
+    private func closeNativeNodeMenu(_ sheet: NodeSheet) {
+        // A menu action may already have replaced the menu with a form.
+        guard nodeSheet === sheet, nodeSheetAcceptsInput, sheet.nativeMenuHeader,
+              readNodeSheetMenu()?.canClose == true else { return }
+        sheet.card.close?()
+    }
+
+    func presentationControllerDidAttemptToDismiss(_ presentationController: UIPresentationController) {
+        guard let sheet = nodeSheet, presentationController.presentedViewController === sheet.navigation else { return }
+        // Let the current picker or editor handle a downward swipe, including unsaved edits.
+        sheet.card.close?()
     }
 
     @available(iOS 27.1, *)
@@ -1640,7 +1692,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         metal.waitForNextFrame()
         metal.removeFromSuperview()
         metal.frame = .zero
-        polaris_ios_surface_set_node_sheet(id, true)
+        polaris_ios_surface_set_node_sheet(id, true, sheet.nativeMenuHeader)
         slot.addSubview(metal)
         NSLayoutConstraint.activate([
             metal.topAnchor.constraint(equalTo: slot.topAnchor), metal.bottomAnchor.constraint(equalTo: slot.bottomAnchor),
@@ -1698,7 +1750,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 revealIfReady()
                 return
             }
-            polaris_ios_surface_set_node_sheet(id, false)
+            polaris_ios_surface_set_node_sheet(id, false, false)
             metal.waitForNextFrame()
             metal.removeFromSuperview()
             metal.frame = .zero

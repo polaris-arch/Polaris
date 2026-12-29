@@ -999,9 +999,21 @@ impl Surface {
         self.dashboard.get_home_node_controls().picker_title
     }
 
-    pub(super) fn set_node_sheet(&self, hosted: bool) {
+    pub(super) fn node_sheet_menu(&self) -> Option<(slint::SharedString, bool)> {
+        if super::polaris_ios_privacy_locked() || !self.dashboard.get_node_sheet_native_menu() {
+            return None;
+        }
+        let model = self.dashboard.get_node_editor_model();
+        Some((model.heading, !model.busy))
+    }
+
+    pub(super) fn set_node_sheet(&self, hosted: bool, native_header: bool) {
         if self.dashboard.get_node_sheet_hosted() != hosted {
             self.dashboard.set_node_sheet_hosted(hosted);
+        }
+        let native_header = hosted && native_header && self.dashboard.get_node_sheet_native_menu();
+        if self.dashboard.get_node_sheet_native_header() != native_header {
+            self.dashboard.set_node_sheet_native_header(native_header);
         }
     }
 
