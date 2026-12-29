@@ -148,6 +148,7 @@ pub(super) struct Viewport {
     tabletop_hinge: Option<Rect>,
     pub keyboard_visible: bool,
     pub portrait_split: bool,
+    pub landscape_window: bool,
     pub book_tracks: bool,
     pub panes: Vec<Rect>,
     paint_panes: Vec<Rect>,
@@ -170,7 +171,7 @@ impl Viewport {
             || !(-1..=1).contains(&wire[7])
             || !text_scale.is_finite()
             || text_scale <= 0.0
-            || !(0..=31).contains(&wire[9])
+            || !(0..=63).contains(&wire[9])
             || count != regions.len() / 5
             || regions.len() % 5 != 0
         {
@@ -226,6 +227,7 @@ impl Viewport {
             tabletop_hinge,
             keyboard_visible: wire[9] & 4 != 0,
             portrait_split: wire[9] & 8 != 0,
+            landscape_window: wire[9] & 32 != 0,
             book_tracks,
             panes,
             paint_panes,
@@ -504,12 +506,18 @@ mod tests {
         assert!(ime.portrait_split);
         assert!(!ime.allow_blur);
         assert!(ime.keyboard_visible);
+        assert!(!ime.landscape_window);
         assert_eq!(ime.reading_pane(false).unwrap().bottom, 410);
 
         values[9] = 4;
         let full_window = Viewport::read(&values, (800, 430)).unwrap();
         assert!(!full_window.portrait_split);
         assert!(full_window.keyboard_visible);
+        assert!(!full_window.landscape_window);
+
+        values[9] |= 32;
+        let landscape = Viewport::read(&values, (800, 430)).unwrap();
+        assert!(landscape.landscape_window);
     }
 
     #[test]

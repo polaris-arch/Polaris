@@ -653,6 +653,7 @@ export component Dashboard inherits Window {
     callback privacy-unlock-system();
     in property <ApplicationViewport> viewport: { mobile-column-cap: 3, text-scale: 1 };
     in property <bool> android-portrait-split;
+    in property <bool> android-landscape-window;
     in-out property <ApplicationPage> page;
     private property <bool> on-settings-route: root.page == ApplicationPage.settings ||
         root.page == ApplicationPage.about || root.page == ApplicationPage.update;
@@ -2174,6 +2175,9 @@ export component Dashboard inherits Window {
     private property <length> page-right: root.width - (root.rtl ? root.viewport.inset-start : root.viewport.inset-end);
     private property <length> page-bottom: root.height - root.viewport.inset-bottom;
     private property <length> page-width: max(0px, root.page-right - root.page-left);
+    private property <length> mobile-page-top-spacing: root.android-landscape-window &&
+        !root.viewport.force-single-column && !root.viewport.tabletop && !root.android-portrait-split ?
+        SharedDesign.sp-2 : SharedDesign.sp-3;
     // A continuous expanded page shares its outer gutter with the top edge.
     // Leave hinges, tabletop panes and narrow split windows on their own insets.
     private property <bool> expanded-page: root.viewport.mobile && !root.viewport.force-single-column &&
@@ -2385,7 +2389,7 @@ export component Dashboard inherits Window {
         visible: !root.privacy-covered && !root.mobile-home && !root.node-sheet-hosted;
         padding-left: root.page-left + root.left-gutter + (root.rail-on-right ? 0px : root.rail-space);
         padding-right: root.width - root.page-right + root.right-gutter + (root.rail-on-right ? root.rail-space : 0px);
-        padding-top: (root.viewport.mobile ? SharedDesign.sp-3 : root.mac-sidebar ? 32px :
+        padding-top: (root.viewport.mobile ? root.mobile-page-top-spacing : root.mac-sidebar ? 32px :
             root.desktop-window-frame-enabled ? SharedDesign.desktop-frame-height : SharedDesign.sp-4) + root.viewport.inset-top;
         padding-bottom: (root.viewport.mobile ? SharedDesign.sp-3 : root.rail-margin) + (root.pending-height > 0px ?
             root.height - root.pending-top : root.viewport.inset-bottom);
@@ -4815,6 +4819,7 @@ export component Dashboard inherits Window {
             height: self.frame.h;
             top-edge: root.home-scroll-edge(lane, true);
             bottom-edge: root.home-scroll-edge(lane, false);
+            top-spacing: root.mobile-page-top-spacing;
             top-underlay: lane.y - self.frame.y;
             dock-underlay: self.bottom-edge.h > 0px ? self.bottom-edge.y + self.bottom-edge.h - lane.y - lane.height : 0px;
             blur-edges: root.mobile-navigation.backdrop;

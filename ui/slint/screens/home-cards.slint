@@ -2391,6 +2391,7 @@ export component MobileHomeLane inherits Rectangle {
     in property <length> viewport-width: root.width;
     in property <length> left-gutter;
     in property <length> right-gutter;
+    in property <length> top-spacing: SharedDesign.sp-3;
     in property <length> top-underlay;
     in property <length> dock-underlay;
     in property <ChromeBox> top-edge;
@@ -2464,7 +2465,7 @@ export component MobileHomeLane inherits Rectangle {
             y: root.shared-scroll ? root.shared-offset : 0px;
             width: parent.width;
             height: max(cards-scroll.content-height, self.preferred-height);
-            padding-top: floor((SharedDesign.sp-3 + root.top-underlay) / 1phx) * 1phx;
+            padding-top: floor((root.top-spacing + root.top-underlay) / 1phx) * 1phx;
             padding-bottom: SharedDesign.sp-3 + root.dock-underlay;
             padding-left: root.left-gutter;
             padding-right: root.right-gutter;

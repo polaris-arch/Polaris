@@ -1096,6 +1096,7 @@ fn clear_window(ui: &Dashboard, publication: &WindowPublication, physical_height
     );
     ui.set_mobile_navigation(MobileNavigation::default());
     ui.set_android_portrait_split(false);
+    ui.set_android_landscape_window(false);
     ui.set_viewport(ApplicationViewport {
         mobile: true,
         inset_bottom: physical_height as f32 / ui.window().scale_factor(),
@@ -1155,6 +1156,7 @@ fn apply_window(
     let left = page.x;
     let right = viewport.surface.0 as f32 / scale - page.x - page.width;
     ui.set_android_portrait_split(viewport.portrait_split);
+    ui.set_android_landscape_window(viewport.landscape_window);
     ui.set_viewport(ApplicationViewport {
         mobile: true,
         inset_start: if rtl { right } else { left },
