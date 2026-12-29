@@ -72,8 +72,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 1.0.1
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: 1.0.2
+        CFBundleVersion: "4"
     entitlements:
       path: polaris_iOS/polaris_iOS.entitlements
       properties:
@@ -149,8 +149,8 @@ targets:
       path: PacketTunnel/Info.plist
       properties:
         CFBundleDisplayName: Polaris Packet Tunnel
-        CFBundleShortVersionString: 1.0.1
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: 1.0.2
+        CFBundleVersion: "4"
         PolarisAppGroup: $(POLARIS_APP_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
@@ -216,8 +216,8 @@ targets:
       path: QuickControls/Info.plist
       properties:
         CFBundleDisplayName: Polaris
-        CFBundleShortVersionString: 1.0.1
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: 1.0.2
+        CFBundleVersion: "4"
         PolarisAppGroup: $(POLARIS_APP_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

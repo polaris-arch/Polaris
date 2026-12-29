@@ -83,7 +83,7 @@ val androidProductVersion = providers.fileContents(
 ).asText
 val sourceVersionName = (JsonSlurper().parseText(androidProductVersion.get()) as Map<*, *>)["version"]
     as? String ?: throw GradleException("Polaris release version is missing")
-val sourceVersionCode = 1000003
+val sourceVersionCode = 1000004
 val productVersionName = providers.environmentVariable("POLARIS_ANDROID_VERSION_NAME").getOrElse(sourceVersionName)
 val productVersionCode = providers.environmentVariable("POLARIS_ANDROID_VERSION_CODE")
     .map(String::toInt).getOrElse(sourceVersionCode)

@@ -4393,7 +4393,7 @@ dependencies = [
 
 [[package]]
 name = "polaris"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "android_system_properties",
  "async-trait",
@@ -4479,7 +4479,7 @@ version = "0.1.0"
 
 [[package]]
 name = "polaris-config-engine"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "nix 0.32.0",
  "polaris-helper-proto",
@@ -4494,7 +4494,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-core-supervisor"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "find-msvc-tools",
  "libloading 0.9.1",
@@ -4514,7 +4514,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-helper"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "caps",
  "hex",
@@ -4539,7 +4539,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-helper-client"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "getrandom",
  "log",
@@ -4555,7 +4555,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-helper-proto"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -4563,7 +4563,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-ios-services"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "polaris-mesh",
  "serde",
@@ -4573,7 +4573,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-ios-tailnet-policy"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "polaris-config-engine",
  "serde_json",
@@ -4589,14 +4589,14 @@ dependencies = [
 
 [[package]]
 name = "polaris-log-budget"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "polaris-mesh"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "async-trait",
  "polaris-config-engine",
@@ -4610,7 +4610,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-net-stack"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "futures",
  "polaris-config-engine",
@@ -4625,7 +4625,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-platform-events"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "polaris-helper-proto",
  "polaris-system-integration",
@@ -4633,7 +4633,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-singbox-grpc"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "futures-core",
  "futures-util",
@@ -4675,11 +4675,11 @@ dependencies = [
 
 [[package]]
 name = "polaris-source-probe"
-version = "1.0.1"
+version = "1.0.2"
 
 [[package]]
 name = "polaris-stats-engine"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "indexmap",
  "polaris-config-engine",
@@ -4690,7 +4690,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-store"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "log",
  "polaris-config-engine",
@@ -4704,7 +4704,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-switch-engine"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "async-trait",
  "futures",
@@ -4716,7 +4716,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-system-integration"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "block2 0.6.2",
  "log",
@@ -4733,7 +4733,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-unlock"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "async-trait",
  "futures",
@@ -4746,7 +4746,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-unlock-transport"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "async-trait",
  "futures",
@@ -4760,7 +4760,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-updater"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "hex",
  "polaris-helper-proto",
@@ -4774,7 +4774,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-windows-cleaner"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "hex",
  "log",

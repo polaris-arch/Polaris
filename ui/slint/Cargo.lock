@@ -1577,7 +1577,7 @@ version = "0.1.0"
 
 [[package]]
 name = "polaris-helper-proto"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1618,7 +1618,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-updater"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "hex",
  "polaris-helper-proto",
