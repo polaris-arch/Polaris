@@ -6,6 +6,7 @@ export struct SheetEdge { bottom: length, safe-inset: length }
 // The host has already resolved hinges, safe areas and the software keyboard.
 export global Popovers {
     in-out property <ChromeBox> pane;
+    in-out property <ChromeBox> sheet-window;
     in-out property <SheetEdge> sheet-edge;
     in-out property <bool> mobile;
     in-out property <bool> covered;
@@ -38,7 +39,15 @@ export global Popovers {
 
     public pure function options(anchor: ChromeBox, desired-height: length, rtl: bool) -> ChromeBox {
         if !Popovers.mobile { return Popovers.place(anchor, max(anchor.w, 156px), min(desired-height, 268px), rtl); }
-        return Popovers.mobile-sheet(anchor);
+        return Popovers.mobile-overlay(anchor);
+    }
+
+    // Paint outside the usable pane too. Only the card is constrained by it.
+    public pure function mobile-overlay(anchor: ChromeBox) -> ChromeBox {
+        let view = Popovers.sheet-window;
+        return view.w > 0px && view.h > 0px ?
+            { x: view.x - anchor.x, y: view.y - anchor.y, w: view.w, h: view.h } :
+            Popovers.mobile-sheet(anchor);
     }
 
     public pure function mobile-sheet(anchor: ChromeBox) -> ChromeBox {
