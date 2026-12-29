@@ -5468,6 +5468,11 @@ mod checks {
         advance(2);
         assert_eq!(*moves.borrow(), [("rule-0".into(), 1, "4".into())]);
 
+        let card = ElementQuery::from_root(&app)
+            .match_inherits("PageRows")
+            .find_first()
+            .unwrap();
+        let top = card.absolute_position().y;
         let start = pos(2);
         let fast_swipe = LogicalPoint::new(start.x, start.y - 90.0);
         touch(start, TouchPhase::Started);
@@ -5476,10 +5481,9 @@ mod checks {
         touch(fast_swipe, TouchPhase::Ended);
         advance(350);
         assert_eq!(moves.borrow().len(), 1);
-        assert_ne!(
-            pos(2),
-            start,
-            "an early swipe on the grip should pan the actual list"
+        assert!(
+            card.absolute_position().y < top,
+            "an early swipe on a rule must move the entire page"
         );
     }
 

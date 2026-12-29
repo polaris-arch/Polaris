@@ -2569,7 +2569,8 @@ export component Dashboard inherits Window {
                         + (root.routing-manual-note-visible ? root.routing-manual-note-height + SharedDesign.sp-3 : 0px);
                 content-width: self.width;
                 content-height: root.content-scrolls ? max(self.height, self.content-minimum + self.start-clearance + self.end-clearance) : self.height;
-                interactive: root.content-scrolls && self.height < self.content-height;
+                property <bool> reordering-rule;
+                interactive: root.content-scrolls && self.height < self.content-height && !self.reordering-rule;
                 HorizontalLayout {
                     x: root.rtl ? workspace.dock-gutter : 0px;
                     y: workspace.start-clearance;
@@ -3668,6 +3669,12 @@ export component Dashboard inherits Window {
                             rule-list: self.routing-list && (root.routing-section == RoutingSection.traffic ||
                                 (root.routing-section == RoutingSection.dns && root.routing-dns-workspace == DnsWorkspace.rules));
                             mobile-list: root.viewport.mobile;
+                            reordering(active) => { workspace.reordering-rule = active; }
+                            scroll-page-by(delta) => {
+                                workspace.content-y = clamp(workspace.content-y + delta, workspace.height - workspace.content-height, 0px);
+                            }
+                            scroll-page-top: workspace.absolute-position.y;
+                            scroll-page-height: workspace.height;
                             mobile-traffic: root.mobile-routing-workspace && root.routing-section == RoutingSection.traffic;
                             activity-end-clearance: root.mobile-connection-rows ? workspace.end-clearance : 0px;
                             activity-bottom-edge: workspace.bottom-edge;

@@ -710,6 +710,7 @@ component RuleReorderGrip inherits Rectangle {
 // allowing a recognized row drag to take over the current touch gesture.
 component ListView inherits Rectangle {
     in property <bool> panning-enabled;
+    in property <bool> page-scroll;
     in property <bool> reserve-scrollbar;
     in property <bool> has-focus;
     out property <length> visible-width: viewport.width;
@@ -723,8 +724,9 @@ component ListView inherits Rectangle {
         // The widget style may reserve space inside the standard ScrollView.
         x: 0px;
         y: 0px;
-        width: root.width - scrollbar.width + (root.reserve-scrollbar ? 0px : scrollbar.visible-width);
-        height: scrollbar.visible-height;
+        width: root.page-scroll ? root.width :
+            root.width - scrollbar.width + (root.reserve-scrollbar ? 0px : scrollbar.visible-width);
+        height: root.page-scroll ? root.height : scrollbar.visible-height;
         interactive: root.panning-enabled;
         mouse-drag-pan-enabled: false;
         @children
@@ -733,7 +735,7 @@ component ListView inherits Rectangle {
         width: 14px;
         height: parent.height;
         x: parent.width - self.width;
-        visible: root.content-height > self.visible-height;
+        visible: !root.page-scroll && root.content-height > self.visible-height;
         has-focus: root.has-focus;
         content-height: root.content-height;
         content-y <=> root.content-y;
@@ -958,6 +960,11 @@ export component PageRows inherits Rectangle {
     in property <bool> rule-list;
     in property <bool> mobile-list;
     in property <bool> mobile-traffic;
+    callback scroll-page-by(length);
+    callback reordering(bool);
+    in property <length> scroll-page-top;
+    in property <length> scroll-page-height;
+    private property <bool> page-scroll: root.mobile-list && root.rule-list && root.scroll-page-height > 0px;
     in property <length> activity-end-clearance;
     in property <ChromeBox> activity-bottom-edge;
     in property <bool> blur-activity-edge;
@@ -996,6 +1003,7 @@ export component PageRows inherits Rectangle {
     callback row-move(RoutingDuplicateRequest, int);
     private property <RoutingDuplicateRequest> drag-source;
     private property <int> drag-index: -1;
+    changed drag-index => { root.reordering(root.drag-index >= 0); }
     private property <length> drag-y;
     private property <int> drop-index: -1;
     private property <length> drop-row-top;
@@ -1146,13 +1154,13 @@ export component PageRows inherits Rectangle {
             }
         }
         if root.data.status == PageStatus.ready && root.data.rows.length > 0: Rectangle {
-            min-height: 50px;
+            // The page owns the full height. Keep only the visible slice of the
+            // rule list mounted, including multi-line rules and warnings.
+            min-height: root.page-scroll ? max(50px, self.list-height) : 50px;
             min-width: 50px;
-            // Let short mobile lists grow to fit real multi-line rules, without
-            // changing the virtualized viewport of long lists.
             property <length> measured;
-            property <length> list-height: root.mobile-list && root.rule-list && self.measured > 0px
-                ? min(self.measured, Popovers.pane.h) : root.routing-list-height;
+            property <length> list-height: root.page-scroll && self.measured > 0px
+                ? self.measured : root.routing-list-height;
             preferred-height: root.routing-list ? self.list-height : 768px;
             max-height: root.routing-list ? max(self.min-height, self.list-height) : 1000000px;
             preferred-width: 100%;
@@ -1199,14 +1207,18 @@ export component PageRows inherits Rectangle {
             }
             scrollable := ListView {
                 changed content-height => {
-                    if root.mobile-list && root.rule-list { parent.measured = self.content-height; }
+                    if root.page-scroll { parent.measured = self.content-height; }
                 }
                 reserve-scrollbar: root.measure-log-viewport;
                 property <int> scroll-reset: root.scroll-reset;
                 changed scroll-reset => { self.scroll-by-key(0px); }
                 width: parent.width;
-                height: parent.height;
-                panning-enabled: root.drag-index < 0;
+                page-scroll: root.page-scroll;
+                height: self.page-scroll ? min(parent.height, root.scroll-page-height) : parent.height;
+                y: self.page-scroll ? clamp(root.scroll-page-top - parent.absolute-position.y,
+                    0px, parent.height - self.height) : 0px;
+                changed y => { if self.page-scroll { self.content-y = -self.y; } }
+                panning-enabled: !self.page-scroll && root.drag-index < 0;
                 property <bool> following: root.follow-end;
                 property <int> reading-page: root.reading-page;
                 property <length> end-y: min(0px, self.visible-height - self.content-height);
@@ -1288,6 +1300,13 @@ export component PageRows inherits Rectangle {
                     height: root.measure-log-viewport ? log-row.preferred-height : list-row.preferred-height + self.end-padding;
                     background: root.routing-list || root.measure-log-viewport || self.end-padding > 0px
                         ? transparent : root.ink.surface;
+                    // A non-interactive Flickable still takes wheel events.
+                    if root.page-scroll: TouchArea {
+                        scroll-event(event) => {
+                            root.scroll-page-by(event.delta-y);
+                            return accept;
+                        }
+                    }
                     if row-container.end-padding > 0px: Rectangle {
                         y: 0px;
                         height: list-row.preferred-height;
