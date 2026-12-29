@@ -65,6 +65,7 @@ export struct HomeNodeControls {
     current-display-flag: image,
     current-display-address: string,
     current-display-latency: string,
+    current-display-latency-tone: int,
     current-display-protocol: string,
     tunnel-health: string,
     measure-all-enabled: bool,
@@ -968,7 +969,7 @@ component HomePickerRow inherits Action {
         root.desktop-node ? min(70px * root.text-scale, root.width * 0.22) : root.data.status == "" ? 0px :
         min(root.width * (root.data.auto-choice ? 0.52 : 0.33), status-text.preferred-width);
     private property <color> state-ink: root.data.status-tone == 1 ? root.ink.ok : root.data.status-tone == 2 ? root.ink.warn :
-        root.data.status-tone == 3 ? root.ink.flow : root.data.status-tone == 4 ?
+        root.data.status-tone == 3 ? (root.mobile ? root.ink.flow-hi : root.ink.flow) : root.data.status-tone == 4 ?
         root.ink.err : root.ink.fg-faint;
     private property <color> name-ink: root.block ? root.ink.err :
         root.data.invalid-reason != "" ? root.ink.fg-faint : root.primary ? root.ink.flow-hi :
@@ -1142,6 +1143,8 @@ component MobileHomeLatency inherits VerticalLayout {
     in property <string> close-label;
     in property <bool> blur-sheet;
     in property <bool> checking;
+    private property <string> value: root.latency == "" ? root.labels.home-not-checked : root.latency;
+    private property <int> tone: root.latency == "" ? 0 : root.nodes.current-display-latency-tone;
     callback measure-current-requested(string);
     callback measure-all-requested();
     FlexboxLayout {
@@ -1154,14 +1157,32 @@ component MobileHomeLatency inherits VerticalLayout {
             cross-axis-alignment: center;
             spacing: 2px;
             max-width: root.width;
-            Text {
-                text: root.labels.home-node-latency + " · " + (root.latency == "" ? root.labels.home-not-checked : root.latency);
-                color: root.ink.fg-dim;
-                font-size: 12px * root.text-scale;
-                horizontal-alignment: root.rtl ? right : left;
-                wrap: word-wrap;
+            // The caption and result travel together when the actions need another line.
+            FlexboxLayout {
+                flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                cross-axis-alignment: center;
+                spacing: 3px;
+                max-width: root.width;
                 accessible-role: text;
-                accessible-label: self.text;
+                accessible-label: root.labels.home-node-latency + " · " + root.value;
+                Text {
+                    text: root.labels.home-node-latency + " ·";
+                    color: root.ink.fg-dim;
+                    font-size: 12px * root.text-scale;
+                    min-width: 0px;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+                Text {
+                    text: root.value;
+                    color: root.tone == 1 ? root.ink.ok : root.tone == 2 ? root.ink.warn :
+                        root.tone == 3 ? root.ink.flow-hi : root.tone == 4 ? root.ink.err : root.ink.fg-dim;
+                    font-size: 12px * root.text-scale;
+                    max-width: root.width;
+                    overflow: elide;
+                    accessible-role: none;
+                }
             }
             if !root.checking && root.reason != "": MobileInfo {
                 title: root.labels.home-node-latency;
@@ -1176,9 +1197,12 @@ component MobileHomeLatency inherits VerticalLayout {
         }
         FlexboxLayout {
             flex-direction: root.rtl ? row-reverse : row;
+            alignment: end;
             cross-axis-alignment: center;
+            horizontal-stretch: 1;
             max-width: root.width;
             for current in (root.show-current ? [true, false] : [false]): button := HorizontalLayout {
+                horizontal-stretch: 0;
                 property <bool> stop: !current && root.nodes.stoppable-run != "";
                 property <string> label: current ? root.copy.measure-current-node : self.stop ?
                     root.nodes.stop-label : root.copy.measure-all-nodes;
