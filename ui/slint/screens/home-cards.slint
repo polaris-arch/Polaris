@@ -2263,7 +2263,7 @@ export struct IosVpnRecovery {
     busy: bool,
 }
 
-component HomeBreakdown inherits FocusScope {
+export component HomeBreakdown inherits FocusScope {
     in property <HomeCard> kind;
     in property <HomeDetails> details;
     in property <PageData> rule-plan;
@@ -2390,6 +2390,9 @@ export component MobileHomeLane inherits Rectangle {
     in property <ChromeBox> top-edge;
     in property <ChromeBox> bottom-edge;
     in property <bool> blur-edges;
+    in property <bool> shared-scroll;
+    in property <length> shared-offset;
+    out property <length> scroll-overflow: max(0px, lane.preferred-height - root.height);
     in property <int> scroll-reset;
     changed scroll-reset => { cards-scroll.content-y = 0px; }
     in property <string> measurement-progress;
@@ -2410,15 +2413,12 @@ export component MobileHomeLane inherits Rectangle {
         (!root.external-routing || root.traffic-mode.reverse-badge != "");
     callback traffic-mode-requested(string);
     in property <HomeDetails> details;
-    in property <HomeCard> active-breakdown;
     in-out property <bool> host-search-open;
     in-out property <string> host-query;
     callback open-breakdown(HomeCard);
-    callback dismiss-breakdown();
     in property <bool> expanded-here: false;
     in property <bool> host-rule-enabled;
     in property <bool> choosing-rule;
-    in property <PageData> rule-plan;
     in property <HomeCard> restore-breakdown-focus;
     in property <HomeNodeControls> nodes;
     in property <bool> picker-open;
@@ -2447,15 +2447,17 @@ export component MobileHomeLane inherits Rectangle {
     callback network-check-requested();
     callback rule-hit-requested(string);
     callback host-rule-requested(string);
-    callback rule-choice-requested(string);
     clip: true;
     cards-scroll := Flickable {
         visible: !root.expanded-here && !root.choosing-rule;
         content-width: self.width;
-        content-height: max(self.height, lane.preferred-height);
-        interactive: self.content-height > self.height;
+        // On continuous screens the page scrolls; the pane still clips its own cards.
+        content-height: self.height + (root.shared-scroll ? 0px : root.scroll-overflow);
+        interactive: !root.shared-scroll && root.scroll-overflow > 0px;
         lane := VerticalLayout {
+            y: root.shared-scroll ? root.shared-offset : 0px;
             width: parent.width;
+            height: max(cards-scroll.content-height, self.preferred-height);
             padding-top: floor((SharedDesign.sp-3 + root.top-underlay) / 1phx) * 1phx;
             padding-bottom: SharedDesign.sp-3 + root.dock-underlay;
             padding-left: root.left-gutter;
@@ -2485,7 +2487,8 @@ export component MobileHomeLane inherits Rectangle {
                 spacing: card == HomeCard.current && (root.show-routing || self.show-reconnect) ? SharedDesign.sp-2 : 0px;
                 if card == HomeCard.current: exit-card := HomeCurrentExitCard {
                     // Follow the lane that actually owns the current exit after a fold or rotation.
-                    property <ChromeBox> pane: { x: root.x, y: root.y + root.top-underlay, w: root.width,
+                    property <ChromeBox> pane: { x: root.absolute-position.x,
+                        y: root.absolute-position.y + root.top-underlay, w: root.width,
                         h: root.height - root.dock-underlay - root.top-underlay };
                     init => { root.picker-position(self.pane); }
                     changed pane => { root.picker-position(self.pane); }
@@ -2658,30 +2661,9 @@ export component MobileHomeLane inherits Rectangle {
     if !root.expanded-here && !root.choosing-rule: MobileScrollEdges {
         top-edge: root.top-edge;
         bottom-edge: root.bottom-edge;
-        scrolled: -cards-scroll.content-y;
-        remaining: cards-scroll.content-height - cards-scroll.height + cards-scroll.content-y;
+        scrolled: -(root.shared-scroll ? root.shared-offset : cards-scroll.content-y);
+        remaining: root.scroll-overflow - self.scrolled;
         blur: root.blur-edges;
         ink: root.ink.bg;
-    }
-    if root.expanded-here || root.choosing-rule: HomeBreakdown {
-        width: parent.width;
-        height: parent.height;
-        kind: root.active-breakdown;
-        details: root.details;
-        choosing-rule: root.choosing-rule;
-        entered-from-ranking: root.expanded-here;
-        feedback: root.feedback;
-        rule-plan: root.rule-plan;
-        query <=> root.host-query;
-        rule-filter-enabled: root.rule-filter-enabled;
-        host-rule-enabled: root.host-rule-enabled;
-        copy: root.copy;
-        ink: root.ink;
-        rtl: root.rtl;
-        text-scale: root.text-scale;
-        dismissed => { root.dismiss-breakdown(); }
-        rule-requested(id) => { root.rule-hit-requested(id); }
-        host-rule-requested(id) => { root.host-rule-requested(id); }
-        rule-choice-requested(id) => { root.rule-choice-requested(id); }
     }
 }

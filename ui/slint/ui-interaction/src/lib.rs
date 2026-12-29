@@ -8545,6 +8545,7 @@ mod checks {
         let app = set_up(1, 720);
         app.set_viewport(ApplicationViewport {
             mobile: true,
+            force_single_column: true,
             ..Default::default()
         });
         let pane = |x, height| Rect {
@@ -8603,6 +8604,8 @@ mod checks {
         assert!(host_field().is_none());
 
         let open_ranking = || {
+            let left_card = labeled(&app, "Current connection");
+            let left_y = left_card.absolute_position().y;
             // The chart and composition precede the hosts card in the right lane.
             let lane = app.get_mobile_home_layout().lanes.row_data(1).unwrap();
             app.window().dispatch_event(WindowEvent::PointerScrolled {
@@ -8613,6 +8616,7 @@ mod checks {
                 delta_x: 0.0,
                 delta_y: -lane.height / 2.0,
             });
+            assert_eq!(left_card.absolute_position().y, left_y);
             let open = labeled(&app, "View All (6)");
             assert!(open.absolute_position().x >= 370.0);
             open.invoke_accessible_default_action();
@@ -8660,6 +8664,10 @@ mod checks {
         open_ranking();
         labeled(&app, "Close");
         assert!(host_field().is_some());
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
         binding::set_mobile_home_layout(
             &app,
             MobileHomeGeometry::Continuous(pane(14.0, 440.0)),
