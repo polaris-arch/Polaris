@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The launcher renders these resources outside the App. Match the shared native Slint theme. -->
 <resources>
-    <color name="quick_surface">#FCFDFF</color>
+    <color name="quick_surface_light">#FCFDFF</color>
+    <color name="quick_surface_dark">#131A22</color>
+    <color name="quick_surface">@color/quick_surface_light</color>
     <color name="quick_surface_2">#E7ECF2</color>
     <color name="quick_line">#C7D0DA</color>
     <color name="quick_fg">#18212B</color>

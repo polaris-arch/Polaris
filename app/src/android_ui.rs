@@ -36,7 +36,7 @@ use polaris_application_ui::mobile_chrome::{
 };
 use polaris_slint_desktop_surface::{
     pages::{self, MobileHomeGeometry},
-    ApplicationViewport, Dashboard, MobileNavigation,
+    AppearanceTheme, ApplicationViewport, Dashboard, MobileNavigation,
 };
 use slint::{
     android::{
@@ -249,13 +249,14 @@ impl Host {
             env.call_method(
                 &*self.activity,
                 jni_str!("onRenderedFrame"),
-                jni_sig!("(JIZZZ)V"),
+                jni_sig!("(JIZZZZ)V"),
                 &[
                     frame.ticket.into(),
                     frame.viewport_revision.into(),
                     frame.secured.into(),
                     frame.dark.into(),
                     frame.locked.into(),
+                    frame.follow_system.into(),
                 ],
             )?;
             Ok(())
@@ -896,6 +897,7 @@ struct PreparedFrame {
     secured: bool,
     locked: bool,
     dark: bool,
+    follow_system: bool,
 }
 
 #[derive(Default)]
@@ -1140,9 +1142,15 @@ fn apply_window(
     resumed: bool,
 ) -> jni::errors::Result<()> {
     let physical = ui.window().size();
-    let Some(viewport) = host.snapshot((physical.width, physical.height))? else {
+    let viewport = host.snapshot((physical.width, physical.height))?;
+    ui.set_android_layout_pending(viewport.is_none());
+    let Some(viewport) = viewport else {
+        // Rotation publishes the surface size and fold geometry separately.
+        // Keep the page drawn, but don't accept taps on its old geometry.
+        if config::read_runtime_privacy_mode(runtime.config()).0.data != Some(false) {
+            ui.apply_privacy_cover(true);
+        }
         receipts.prepared.set(None);
-        clear_window(ui, receipts, physical.height);
         return Ok(());
     };
     let scale = ui.window().scale_factor();
@@ -1242,6 +1250,7 @@ fn apply_window(
         secured: secured || locked,
         locked,
         dark: ui.get_effective_dark(),
+        follow_system: ui.get_appearance().theme == AppearanceTheme::System,
     }));
     Ok(())
 }
@@ -1579,6 +1588,7 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
             let back_ticket = host.back_ticket.swap(0, Ordering::AcqRel);
             let back_requested = back_ticket > 0
                 && foreground.get()
+                && receipts.prepared.get().is_some()
                 && host.privacy_ticket().ok() == Some(back_ticket);
             if back_requested {
                 // Embedded Slint popups sit above the page and own the first Back.

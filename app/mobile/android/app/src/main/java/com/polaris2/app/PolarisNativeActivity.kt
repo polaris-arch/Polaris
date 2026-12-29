@@ -3,6 +3,7 @@ package com.polaris2.app
 import android.Manifest
 import android.app.KeyguardManager
 import android.app.NativeActivity
+import android.app.UiModeManager
 import android.content.ContentResolver
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -88,6 +89,7 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
     private var privacyCover: View? = null
     private var privacySecured = true
     private var resolvedDark: Boolean? = null
+    private var applicationNightMode: Int? = null
     private var installer: NativeApkInstallPermissionHost? = null
     @Volatile private var viewport: AndroidNativeViewport? = null
     @Volatile private var localNetworkAsking = false
@@ -152,7 +154,7 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
         orientation.applyConfiguration(resources.configuration)
         applyBarAppearance()
         // Keep input covered until the first privacy-qualified frame, without a second splash.
-        coverForPrivacy()
+        coverForPrivacy(launching = savedInstanceState == null)
         viewport = AndroidNativeViewport(this, surface, scope) {
             updateAccessibilityRequest()
             nativeChanged()
@@ -447,15 +449,19 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
             AndroidUiEnvironment.isResourceDark(resources.configuration.uiMode))
     }
 
-    private fun coverForPrivacy() {
+    private fun coverForPrivacy(launching: Boolean = false) {
         if (privacyCover != null) return
         val host = window.decorView as ViewGroup
         val cover = View(this)
-        cover.setBackgroundColor(when (resolvedDark) {
-            true -> Color.BLACK
-            false -> Color.WHITE
-            null -> getColor(R.color.quick_surface)
-        })
+        if (launching && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            cover.setBackgroundResource(R.drawable.launch_background)
+        } else {
+            cover.setBackgroundResource(when (resolvedDark) {
+                true -> R.color.quick_surface_dark
+                false -> R.color.quick_surface_light
+                null -> R.color.quick_surface
+            })
+        }
         cover.isClickable = true
         cover.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         host.addView(cover, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -676,6 +682,7 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
         secured: Boolean,
         dark: Boolean,
         locked: Boolean,
+        followSystem: Boolean,
     ) {
         runOnUiThread {
             if (!isCurrentAndResumed()) return@runOnUiThread
@@ -698,6 +705,18 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
             privacyCover?.let { (it.parent as? ViewGroup)?.removeView(it) }
             privacyCover = null
             privacyResume.finishPendingDraws()
+            // Android 12+ draws the next launch window before our Activity exists.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val mode = when {
+                    followSystem -> UiModeManager.MODE_NIGHT_AUTO
+                    dark -> UiModeManager.MODE_NIGHT_YES
+                    else -> UiModeManager.MODE_NIGHT_NO
+                }
+                if (applicationNightMode != mode) {
+                    applicationNightMode = mode
+                    getSystemService(UiModeManager::class.java)?.setApplicationNightMode(mode)
+                }
+            }
             if (!locked && unlockedFrame != ticket) {
                 unlockedFrame = ticket
                 nativeChanged()

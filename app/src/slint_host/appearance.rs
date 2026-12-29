@@ -80,7 +80,7 @@ fn prefer_android_han(language: Lang) {
 }
 
 pub fn bind(ui: &polaris_slint_desktop_surface::Dashboard, receipt: SlintAppearance) {
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "android"))]
     let previous_theme = ui.get_appearance().theme;
     #[cfg(target_os = "android")]
     {
@@ -117,6 +117,10 @@ pub fn bind(ui: &polaris_slint_desktop_surface::Dashboard, receipt: SlintAppeara
         None => "",
     };
     polaris_slint_desktop_surface::appearance::bind(ui, saved_language, receipt.theme);
+    #[cfg(target_os = "android")]
+    if ui.get_appearance().theme != previous_theme {
+        crate::android_ui::signal_host();
+    }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     if ui.get_appearance().theme != previous_theme {
         super::desktop::graphics::apply_appearance(ui);

@@ -706,6 +706,7 @@ export component Dashboard inherits Window {
     in property <ApplicationViewport> viewport: { mobile-column-cap: 3, text-scale: 1 };
     in property <bool> android-portrait-split;
     in property <bool> android-landscape-window;
+    in property <bool> android-layout-pending;
     in-out property <ApplicationPage> page;
     private property <bool> on-settings-route: root.page == ApplicationPage.settings ||
         root.page == ApplicationPage.about || root.page == ApplicationPage.update;
@@ -6164,4 +6165,5 @@ export component Dashboard inherits Window {
         maximized: root.desktop-window-maximized;
         requested(action, x, y) => { root.desktop-window-action(action, x, y); }
     }
+    if root.android-layout-pending: TouchArea {}
 }
