@@ -232,6 +232,18 @@ impl Host {
         })
     }
 
+    fn drawing_buffer_resizing(&self, (width, height): (u32, u32)) -> jni::errors::Result<bool> {
+        JavaVM::singleton()?.attach_current_thread_for_scope(|env| {
+            env.call_method(
+                &*self.activity,
+                jni_str!("drawingBufferResizing"),
+                jni_sig!("(II)Z"),
+                &[(width as i32).into(), (height as i32).into()],
+            )?
+            .z()
+        })
+    }
+
     fn frame_presented(&self, frame: PreparedFrame) -> jni::errors::Result<()> {
         JavaVM::singleton()?.attach_current_thread_for_scope(|env| {
             env.call_method(
@@ -1686,6 +1698,12 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
                     return;
                 }
                 if receipts.delivered.get() != Some(frame) {
+                    // Swapping an old-size buffer acquires the resized one. Do not
+                    // release Android's redraw or publish input bounds for that swap.
+                    if matches!(render_host.drawing_buffer_resizing(frame.surface), Ok(true)) {
+                        ui.window().request_redraw();
+                        return;
+                    }
                     // The Android backend finishes rendering before its next poll
                     // callback, where the Activity receives this frame's receipt.
                     receipts.rendered.set(Some(frame));

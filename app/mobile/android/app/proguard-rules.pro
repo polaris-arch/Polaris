@@ -50,6 +50,7 @@
 -keep class com.polaris2.app.PolarisNativeActivity {
     public void dispatchSystemCommand(int, java.lang.String, java.lang.String);
     public int[] readViewport();
+    public boolean drawingBufferResizing(int, int);
     public void onRenderedFrame(long, int, boolean, boolean, boolean);
     public java.lang.String backupResultSession(boolean);
     public long accessibilityRequested();

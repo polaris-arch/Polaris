@@ -12,6 +12,7 @@ import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.net.VpnService
+import android.opengl.EGL14
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -591,6 +592,17 @@ class PolarisNativeActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOw
     }
 
     fun readViewport(): IntArray = viewport?.snapshot ?: IntArray(0)
+
+    // Called on Slint's rendering thread before swap. A rotation can resize
+    // the window while EGL still owns a buffer from the previous layout.
+    fun drawingBufferResizing(width: Int, height: Int): Boolean {
+        val surface = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW)
+        if (surface == EGL14.EGL_NO_SURFACE) return false
+        val display = EGL14.eglGetCurrentDisplay()
+        val value = IntArray(1)
+        return (EGL14.eglQuerySurface(display, surface, EGL14.EGL_WIDTH, value, 0) && value[0] != width) ||
+            (EGL14.eglQuerySurface(display, surface, EGL14.EGL_HEIGHT, value, 0) && value[0] != height)
+    }
 
     fun appConfigBase(): String = dataDir.absolutePath
 
