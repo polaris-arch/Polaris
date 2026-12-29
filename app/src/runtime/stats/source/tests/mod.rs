@@ -164,6 +164,7 @@ fn timed_status(total: i64, observed_at_ms: u64, reset: bool) -> StatusFrame {
         },
         observed_at_ms,
         reset,
+        encrypted_dns_state: 0,
     }
 }
 

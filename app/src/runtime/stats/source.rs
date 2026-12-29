@@ -304,6 +304,7 @@ pub(super) struct StatusFrame {
     pub(super) status: SingBoxStatus,
     pub(super) observed_at_ms: u64,
     pub(super) reset: bool,
+    pub(super) encrypted_dns_state: i32,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -562,6 +563,7 @@ impl StatusStream {
                 status: super::relay::daemon_status_to_engine(&st),
                 observed_at_ms: crate::runtime::proxy::mono_now_ms(),
                 reset,
+                encrypted_dns_state: st.encrypted_dns_state,
             })
         }
         #[cfg(target_os = "android")]
@@ -871,7 +873,7 @@ mod android {
     /// Status 流的回包（同上）。
     type StatusBatch = Batch<BridgeStatus>;
 
-    /// Nine libbox Status fields plus required prequeue callback observation metadata.
+    /// libbox Status fields and required prequeue callback observation metadata.
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct BridgeStatus {
@@ -886,6 +888,8 @@ mod android {
         downlink: i64,
         uplink_total: i64,
         downlink_total: i64,
+        #[serde(default)]
+        encrypted_dns_state: i32,
     }
 
     /// libbox `ConnectionEvents` 帧。
@@ -949,6 +953,7 @@ mod android {
             super::StatusFrame {
                 observed_at_ms: s.observed_at_ms,
                 reset: false, // outer subscription resets the meter before the first frame
+                encrypted_dns_state: s.encrypted_dns_state,
                 status: SingBoxStatus {
                     memory: s.memory,
                     goroutines: s.goroutines,

@@ -403,7 +403,7 @@ internal abstract class CommandStream(
 // 均为必需键，没有 serde default 兜底）。两侧字段集由契约门 A8/A9 双向对拍。
 // ══════════════════════════════════════════════════════════════════════════════
 
-/** Nine libbox Status payload fields plus bridge-only callback observation time. */
+/** libbox Status payload and the bridge-only callback observation time. */
 private fun encodeStatus(m: StatusMessage): JSONObject = JSONObject().apply {
     // Native callback observation, before the bounded bridge queue. This is not
     // a daemon sampling timestamp; never stamp frames when a poll drains them.
@@ -417,6 +417,7 @@ private fun encodeStatus(m: StatusMessage): JSONObject = JSONObject().apply {
     put("downlink", m.downlink)
     put("uplinkTotal", m.uplinkTotal)
     put("downlinkTotal", m.downlinkTotal)
+    put("encryptedDnsState", m.encryptedDnsState)
 }
 
 private fun encodeConnectionEvents(ev: ConnectionEvents): JSONObject {

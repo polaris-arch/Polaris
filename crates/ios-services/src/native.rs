@@ -2782,6 +2782,7 @@ pub struct IosTrafficHistory {
     pub source_epoch: String,
     pub now_monotonic_ms: u64,
     pub samples: Vec<IosTrafficHistorySample>,
+    pub encrypted_dns_state: i32,
 }
 
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
@@ -2804,6 +2805,8 @@ struct IosTrafficHistoryReply {
     identity: IosTrafficHistoryIdentity,
     extension_generation: u64,
     history: IosTrafficWindowReply,
+    #[serde(default)]
+    encrypted_dns_state: i32,
 }
 
 #[derive(serde::Deserialize)]
@@ -2886,8 +2889,47 @@ impl IosTrafficHistoryReply {
             source_epoch,
             now_monotonic_ms,
             samples,
+            encrypted_dns_state: self.encrypted_dns_state,
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn ios_traffic_history_delivers_dns_state_without_samples() {
+    let owner = IosTrafficHistoryOwner {
+        session_id: "session".into(),
+        request_id: "request".into(),
+        config_digest: "digest".into(),
+        extension_generation: 7,
+    };
+    let after = IosTrafficHistoryCursor {
+        source_epoch: "source".into(),
+        sequence: 9,
+    };
+    let legacy = serde_json::json!({
+        "observationNonce": "nonce",
+        "identity": {"sessionID": "session", "requestID": "request", "configDigest": "digest"},
+        "extensionGeneration": 7,
+        "history": {"sourceEpoch": "source", "nowMonotonicMs": 1200, "samples": []}
+    });
+    let decode = |data| {
+        serde_json::from_value::<IosTrafficHistoryReply>(data)
+            .unwrap()
+            .validate(&owner, "nonce", Some(&after))
+    };
+    assert_eq!(decode(legacy.clone()).unwrap().encrypted_dns_state, 0);
+    for state in [2, 1, 0, 3] {
+        let mut reply = legacy.clone();
+        reply["encryptedDnsState"] = state.into();
+        let observed = decode(reply).unwrap();
+        assert!(observed.samples.is_empty());
+        assert_eq!(observed.encrypted_dns_state, state);
+    }
+    let mut retired = legacy;
+    retired["extensionGeneration"] = 6.into();
+    retired["encryptedDnsState"] = 2.into();
+    assert!(decode(retired).is_err());
 }
 
 pub async fn observe_current_measurement(
