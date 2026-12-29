@@ -901,7 +901,8 @@ const FRAME_CONTRACTS = [
     what: 'Status',
     encoder: 'fun encodeStatus(',
     bridgeStruct: 'BridgeStatus',
-    transportFields: ['observed_at_ms'],
+    // These fields are consumed from StatusFrame outside the traffic engine.
+    transportFields: ['observed_at_ms', 'encrypted_dns_state'],
     desktopFn: 'fn daemon_status_to_engine(',
     desktopLiteral: 'SingBoxStatus',
     floor: 8,
@@ -944,7 +945,7 @@ for (const c of FRAME_CONTRACTS) {
   if (desktop.length < c.floor) {
     hardFail(`A9 FLOOR：桌面 ${c.desktopLiteral} 字面量只解析到 ${desktop.length} 个字段（下限 ${c.floor}）`);
   }
-  // Timing metadata is required by A8 but is not a displayed engine field.
+  // Frame-only fields are covered by A8 and projected outside the traffic engine.
   const payloadFields = bridge.fields.filter((field) => !(c.transportFields ?? []).includes(field));
   if (!sameSet(payloadFields, desktop)) {
     fail(
@@ -955,6 +956,20 @@ for (const c of FRAME_CONTRACTS) {
         `输出内容 —— 不一致就是同一个界面在两个平台显示不同的东西。`
     );
   }
+}
+
+// DNS state must reach StatusFrame even when its traffic fields are unavailable.
+const kotlinStatus = kotlinSrcAll.indexOf('fun encodeStatus(');
+const androidStatus = rustSrcAll.indexOf('fn from(s: BridgeStatus)');
+if (
+  kotlinStatus < 0 ||
+  androidStatus < 0 ||
+  !/\bput\(\s*"encryptedDnsState"\s*,\s*m\.encryptedDnsState\s*\)/
+    .test(braceBlock(kotlinSrcAll, kotlinStatus) ?? '') ||
+  !/\bencrypted_dns_state\s*:\s*s\.encrypted_dns_state\s*,/
+    .test(braceBlock(rustSrcAll, androidStatus) ?? '')
+) {
+  fail('A9 Status：libbox 的 encryptedDnsState 必须经 Kotlin 状态 JSON 传到 Rust StatusFrame');
 }
 
 // ════════════════════════════════════════════════════════════════════════════

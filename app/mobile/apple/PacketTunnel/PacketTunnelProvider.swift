@@ -23,6 +23,7 @@ private struct TunnelTrafficReply: Encodable {
     let identity: TunnelIdentity
     let extensionGeneration: UInt64
     let history: TunnelTrafficWindow.Snapshot
+    let encryptedDnsState: Int32
 }
 
 /// One read-only Status stream per tunnel generation. Dial/retry and disconnect
@@ -34,6 +35,7 @@ private final class TunnelTrafficMonitor {
     let generation: UInt64
     private let lock = NSLock()
     private var history = TunnelTrafficWindow()
+    private var encryptedDnsState: Int32 = 0
     private var client: LibboxCommandClient?
     private var handler: Handler?
     private var lastWidgetCheckpoint: UInt64
@@ -56,6 +58,7 @@ private final class TunnelTrafficMonitor {
         lock.lock()
         finished = true
         handler = nil
+        encryptedDnsState = 0
         lock.unlock()
         queue.async {
             let client = self.client
@@ -100,6 +103,7 @@ private final class TunnelTrafficMonitor {
         lock.lock(); defer { lock.unlock() }
         guard handler === original else { return false }
         handler = nil
+        encryptedDnsState = 0
         history.markGap()
         return true
     }
@@ -109,6 +113,8 @@ private final class TunnelTrafficMonitor {
         guard current else { return }
         lock.lock(); defer { lock.unlock() }
         guard handler === source else { return }
+        // DNS is independent of traffic counters and the chart cursor.
+        encryptedDnsState = message?.encryptedDnsState ?? 0
         guard let message, message.trafficAvailable, message.uplinkTotal >= 0, message.downlinkTotal >= 0
         else { history.markGap(); return }
         let observedAt = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
@@ -124,11 +130,13 @@ private final class TunnelTrafficMonitor {
     func read(nonce: String, after: TunnelTrafficWindow.Cursor?) -> TunnelTrafficReply? {
         guard current else { return nil }
         lock.lock()
-        let snapshot = history.snapshot(now: TunnelTrafficWindow.now(), after: after)
+        let reply = TunnelTrafficReply(observationNonce: nonce, identity: identity,
+                                       extensionGeneration: generation,
+                                       history: history.snapshot(now: TunnelTrafficWindow.now(), after: after),
+                                       encryptedDnsState: encryptedDnsState)
         lock.unlock()
         guard current else { return nil }
-        return TunnelTrafficReply(observationNonce: nonce, identity: identity,
-                                  extensionGeneration: generation, history: snapshot)
+        return reply
     }
 
     private final class Handler: NSObject, LibboxCommandClientHandlerProtocol {
