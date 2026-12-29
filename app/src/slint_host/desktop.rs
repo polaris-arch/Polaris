@@ -65,6 +65,16 @@ pub(super) fn reveal_helper_recovery() {
     on_main_windows(|windows| windows.reveal(Some(TrayMainTarget::HelperRecovery)));
 }
 
+pub(super) fn reveal_for_consent() -> Option<Dashboard> {
+    let windows = WINDOWS.with(|slot| slot.borrow().upgrade())?;
+    windows.reveal(None);
+    if windows.product.cleanup.is_committed() {
+        return None;
+    }
+    let mounted = windows.mounted.borrow();
+    Some(mounted.as_ref()?.ui.clone_strong())
+}
+
 fn has_active_editor(ui: &Dashboard) -> bool {
     ui.get_node_editor_model().open
         || ui.get_mesh_editor_open()
@@ -112,8 +122,7 @@ impl Recall {
             })
             .is_err()
             {
-                // Cold launch can accept the inbox before Slint has selected
-                // its backend. The initial placement consumes that inbox.
+                // Startup replays the inbox even if no window is mounted.
                 self.posted.store(false, Ordering::Release);
             }
         }
@@ -835,18 +844,22 @@ fn mount(product: &Product, inbox: Receiver<()>, silent: bool) -> LaunchResult {
     let host = SlintDesktopHost::installed(product.runtime.clone());
     let _session = desktop_instance::install_session(product)?;
     let target = MainWindowSlot::default();
+    if silent {
+        // The tray can be the first consumer, before the usual window binding.
+        let _ = crate::commands::config::read_runtime_privacy_mode(product.runtime.config());
+        #[cfg(target_os = "macos")]
+        graphics::sync_motion();
+    }
     let extras = Rc::new(install_extras(product, target.clone())?);
-    let consent_recall = product.recall.clone();
+    let show = !silent || !extras.tray_available();
     let (notifications, services, ip_info) = super::notifications::Notifications::attach(
         &product.runtime,
         &product.executor,
         target.clone(),
         product.helper_settings.clone(),
-        move || consent_recall.offer(),
     )?;
     let state = Arc::new(Mutex::new(HomeApplicationState::default()));
     extras.dashboard.bind_traffic_state(state.clone());
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
     let early_recall = inbox.try_recv().is_ok();
     let recall_owner = product.runtime.clone();
     let recall_executor = product.executor.clone();
@@ -866,18 +879,18 @@ fn mount(product: &Product, inbox: Receiver<()>, silent: bool) -> LaunchResult {
         idle: Timer::default(),
         delay: Cell::default(),
         #[cfg(target_os = "macos")]
-        requested: Cell::new(!silent || !extras.tray_available()),
+        requested: Cell::new(show),
     });
     WINDOWS.with(|slot| *slot.borrow_mut() = Rc::downgrade(&windows));
-    windows.mount(!silent || !extras.tray_available())?;
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if show {
+        windows.mount(true)?;
+    }
     if early_recall {
-        // A recall before Slint selected its backend could only reach the inbox.
-        // Replay it through the process so it also restores Dock or focus state.
-        product.recall.offer();
+        // The IPC acknowledgement can precede the Slint event-loop proxy.
+        windows.reveal(None);
     }
     #[cfg(target_os = "macos")]
-    if silent && extras.tray_available() {
+    if !show {
         let _ = slint::invoke_from_event_loop(|| {
             on_main_windows(|windows| {
                 if !windows.requested.get() {

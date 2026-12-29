@@ -28,7 +28,6 @@ pub(super) struct Notifications {
     owner: Weak<AppRuntime>,
     executor: tokio::runtime::Handle,
     helper_settings: HelperView,
-    recall: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Notifications {
@@ -37,14 +36,12 @@ impl Notifications {
         executor: &tokio::runtime::Handle,
         window: MainWindowSlot,
         helper_settings: HelperView,
-        recall: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Result<(Self, Services, NativeIpinfoPublisher), &'static str> {
         let target = Self {
             window,
             owner: Arc::downgrade(owner),
             executor: executor.clone(),
             helper_settings,
-            recall: Arc::new(recall),
         };
         let updates = target.clone();
         let services = Services::start(owner, executor, move |event| updates.service(event))?;
@@ -305,13 +302,10 @@ impl Notifications {
     fn confirm(&self, prompt: HelperPromptKind) -> Option<bool> {
         let owner = self.owner.upgrade()?;
         let text = prompt.text(i18n::runtime_lang(Some(&owner)));
-        if !(self.recall)() {
-            return None;
-        }
         let (answer, receive) = mpsc::channel();
-        let window = self.window.clone();
         slint::invoke_from_event_loop(move || {
-            let Some(ui) = window.lock().ok().and_then(|slot| slot.upgrade()) else {
+            // Reveal and read the same window in one turn, including a tray-only start.
+            let Some(ui) = desktop::reveal_for_consent() else {
                 return;
             };
             if ui.get_privacy_covered() {
