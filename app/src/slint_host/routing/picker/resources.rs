@@ -428,7 +428,7 @@ pub(crate) fn save_resource_with_progress(
                 let status = state.proxy().status();
                 if let Some((_, submitted)) = reset {
                     // A new Core may have come online while the resource files were replaced.
-                    announce &= submitted.is_some() && submitted == running_core(&status);
+                    announce &= submitted == running_core(&status);
                 }
                 super::super::publish(&ui, &state, &status, false);
             }

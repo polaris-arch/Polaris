@@ -860,6 +860,90 @@ async fn cold_open_reports_damaged_required_srs_bodies() {
     }
 }
 
+#[cfg(all(desktop, unix))]
+#[tokio::test]
+async fn offline_builtin_download_clears_only_a_current_accepted_source() {
+    let (rt, dir) = test_runtime();
+    let binary = dir.join("check-fixture");
+    *rt.core_binary_override.lock().unwrap() = Some(binary.clone());
+    let tag = "geosite-private";
+    let rules = dir.join("rules");
+    let source = rules.join("geosite-private.srs");
+    let replacement = std::fs::read(rules.join("geosite-cn.srs")).unwrap();
+    assert_ne!(std::fs::read(&source).unwrap(), replacement);
+    rt.require_builtin_rule_repair(vec![tag.into(), "geoip-cn".into()]);
+
+    let changed = source.clone();
+    super::install_business_kernel_checker(&rt, &binary, move |_| {
+        std::fs::write(&changed, &replacement).unwrap();
+        Ok(polaris_core_supervisor::ConfigCheckVerdict::Accepted)
+    });
+    rt.recheck_downloaded_builtin_rule(tag, rt.config.lock_builtin_rule_publication().await)
+        .await;
+    assert_eq!(rt.status().builtin_rule_tags, ["geoip-cn", tag]);
+
+    super::install_business_kernel_checker(&rt, &binary, |_| {
+        Ok(polaris_core_supervisor::ConfigCheckVerdict::Unavailable(
+            "fixture unavailable".into(),
+        ))
+    });
+    rt.recheck_downloaded_builtin_rule(tag, rt.config.lock_builtin_rule_publication().await)
+        .await;
+    assert_eq!(rt.status().builtin_rule_tags, ["geoip-cn", tag]);
+
+    super::install_business_kernel_checker(&rt, &binary, move |path| {
+        let check: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let sources = check["route"]["rule_set"].as_array().unwrap();
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0]["tag"], tag);
+        Ok(polaris_core_supervisor::ConfigCheckVerdict::Accepted)
+    });
+    rt.recheck_downloaded_builtin_rule(tag, rt.config.lock_builtin_rule_publication().await)
+        .await;
+    assert_eq!(rt.status().builtin_rule_tags, ["geoip-cn"]);
+    assert!(source.is_file());
+}
+
+#[cfg(desktop)]
+#[tokio::test]
+async fn offline_builtin_repair_restores_only_the_acknowledged_file() {
+    let (rt, dir) = test_runtime();
+    let tags = ["geosite-private".to_owned()];
+    let path = dir.join("rules/geosite-private.srs");
+    let factory = std::fs::read(&path).unwrap();
+    std::fs::write(&path, &factory[..factory.len() - 1]).unwrap();
+    rt.config
+        .set_value(
+            "builtinGeoMeta",
+            serde_json::json!({
+                "geosite-private": {"updatedAt": "earlier-local"},
+                "geosite-cn": {"updatedAt": "other-local"}
+            }),
+        )
+        .unwrap();
+    rt.require_builtin_rule_repair(tags.to_vec());
+
+    let receipt = crate::commands::rules::reset_damaged_builtin_rule_resources(
+        &rt.config,
+        &rt,
+        &tags,
+        rt.core_generation(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(receipt["ok"], true);
+    assert_eq!(receipt["repairedTags"], serde_json::json!(tags));
+    assert!(receipt["runtimeApply"].is_null());
+    assert_eq!(std::fs::read(path).unwrap(), factory);
+    assert_eq!(
+        rt.config.current().unwrap()["builtinGeoMeta"],
+        serde_json::json!({"geosite-cn": {"updatedAt": "other-local"}})
+    );
+    assert!(rt.status().builtin_rule_tags.is_empty());
+}
+
 /// 用户取消 → **干净终态** `HELPER_GATE_ABORTED`，而不是静默停止或伪装成启动失败。
 ///
 /// 变异有牙：把 Abort 腿的码换成 `HELPER_NOT_INSTALLED` → 断言红（两码的用户下一步动作相反，

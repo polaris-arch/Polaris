@@ -354,7 +354,7 @@ mod repair_tests {
     use serde_json::json;
 
     #[test]
-    fn reset_all_is_inline_and_only_announces_verified_live_changes() {
+    fn reset_all_is_inline_and_reports_verified_repairs() {
         use crate::slint_host::routing::repair_notice::feedback;
         for lang in crate::i18n::SUPPORTED {
             assert!(super::draft(&json!({}), "builtin:all", lang).is_err());
@@ -363,7 +363,7 @@ mod repair_tests {
             }
             let done = feedback(lang, Ok(true));
             assert!(!done.is_empty());
-            assert!(feedback(lang, Ok(false)).is_empty());
+            assert_eq!(feedback(lang, Ok(false)), done);
             let unconfirmed = feedback(lang, Err("RULE_RESOURCE_REPAIR_UNCONFIRMED"));
             assert!(!unconfirmed.is_empty());
             assert_ne!(unconfirmed, done);
