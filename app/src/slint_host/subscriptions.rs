@@ -50,7 +50,7 @@ pub(super) struct SubscriptionView {
     summary: SummaryReader,
     form: Option<FormOrigin>,
     creating: Option<String>,
-    request: Option<oneshot::Receiver<Completion>>,
+    request: Option<(SubscriptionAction, oneshot::Receiver<Completion>)>,
     refresh_progress: Option<Arc<Mutex<Option<RefreshProgress>>>>,
     preview: Option<Preview>,
     user_agent: Option<UserAgentObservation>,
@@ -246,7 +246,7 @@ impl SubscriptionView {
             }
             return;
         }
-        if let Some(request) = self.request.as_mut() {
+        if let Some((_, request)) = self.request.as_mut() {
             match request.try_recv() {
                 Ok(result) => {
                     self.request = None;
@@ -297,6 +297,7 @@ impl SubscriptionView {
             self.summary.clear(ui);
             return;
         };
+        let menu_blocked = self.summary_menu_blocked();
         let summary = crate::commands::config::project_unlocked_ui_view(|| {
             Ok::<_, ()>(Some(self.summary.refresh(
                 &runtime(owner),
@@ -304,6 +305,7 @@ impl SubscriptionView {
                 id,
                 lang,
                 self.request.is_some(),
+                menu_blocked,
             )))
         });
         if let Ok(Some(summary)) = summary {
@@ -313,6 +315,14 @@ impl SubscriptionView {
         } else {
             self.summary.clear(ui);
         }
+    }
+
+    fn summary_menu_blocked(&self) -> bool {
+        self.creating.is_some()
+            || self
+                .request
+                .as_ref()
+                .is_some_and(|(action, _)| *action != SubscriptionAction::Refresh)
     }
 
     pub(super) fn intent(
@@ -361,7 +371,11 @@ impl SubscriptionView {
             self.refresh(ui, owner);
             return;
         }
-        let summary_revision = if ui.get_subscription_editor_open() {
+        let editor_open = ui.get_subscription_editor_open();
+        let mobile_summary_copy = !editor_open
+            && ui.get_viewport().mobile
+            && intent.action == SubscriptionAction::CopyUrl;
+        let summary_revision = if editor_open {
             None
         } else {
             let scope = ui.get_node_scope();
@@ -371,7 +385,7 @@ impl SubscriptionView {
                 || scope.strip_prefix("sub:") != Some(intent.id.as_str())
                 || summary.id != intent.id
                 || summary.revision != intent.draft.revision
-                || summary.busy
+                || (summary.busy && !mobile_summary_copy)
             {
                 return;
             }
@@ -402,7 +416,7 @@ impl SubscriptionView {
             self.refresh(ui, owner);
             return;
         }
-        if self.request.is_some() || self.creating.is_some() {
+        if self.summary_menu_blocked() || (self.request.is_some() && !mobile_summary_copy) {
             return;
         }
         match intent.action {
@@ -502,7 +516,7 @@ impl SubscriptionView {
                 let owner = owner.clone();
                 let (send, receive) = oneshot::channel();
                 self.enabling_periodic = true;
-                self.request = Some(receive);
+                self.request = Some((intent.action, receive));
                 executor.spawn(async move {
                     let state = runtime(&owner);
                     let result = enable_global_periodic(&state, events.as_ref(), revision).await;
@@ -562,7 +576,7 @@ impl SubscriptionView {
                         self.reset_form(ui);
                     } else {
                         let (send, receive) = oneshot::channel();
-                        self.request = Some(receive);
+                        self.request = Some((intent.action, receive));
                         let events = self.track_refresh(events);
                         let owner = owner.clone();
                         executor.spawn(async move {
@@ -582,7 +596,7 @@ impl SubscriptionView {
                 };
                 let owner = owner.clone();
                 let (send, receive) = oneshot::channel();
-                self.request = Some(receive);
+                self.request = Some((intent.action, receive));
                 let events = self.track_refresh(events);
                 executor.spawn(async move {
                     let state = runtime(&owner);
@@ -624,7 +638,7 @@ impl SubscriptionView {
                 let linked_count = form.linked_count;
                 let owner = owner.clone();
                 let (send, receive) = oneshot::channel();
-                self.request = Some(receive);
+                self.request = Some((intent.action, receive));
                 executor.spawn(async move {
                     let state = runtime(&owner);
                     let result = subscription::delete_native_subscription(

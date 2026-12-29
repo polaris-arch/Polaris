@@ -48,6 +48,7 @@ impl SummaryReader {
         id: &str,
         lang: Lang,
         request_running: bool,
+        menu_blocked: bool,
     ) -> NodeSubscriptionSummary {
         if self.scope != id {
             self.scope = id.to_owned();
@@ -84,7 +85,14 @@ impl SummaryReader {
                 let progress = services.subscription_progress(id);
                 NodeSubscriptionSummary {
                     revision: revision.to_string().into(),
-                    ..saved.display(lang, id, progress.as_ref(), request_running, now_ms())
+                    ..saved.display(
+                        lang,
+                        id,
+                        progress.as_ref(),
+                        request_running,
+                        menu_blocked,
+                        now_ms(),
+                    )
                 }
             })
     }
@@ -116,6 +124,7 @@ impl SavedSummary {
         id: &str,
         progress: Option<&Value>,
         request_running: bool,
+        menu_blocked: bool,
         now: u64,
     ) -> NodeSubscriptionSummary {
         let text = |key| words(lang, "nodes", key);
@@ -215,7 +224,8 @@ impl SavedSummary {
             ratio,
             usage_warn,
             failure: failure.into(),
-            busy: busy || request_running,
+            busy: busy || request_running || menu_blocked,
+            menu_blocked,
             refresh: text("subRefresh").into(),
             edit: text("subEditTitle").into(),
             more: text("subMenu").into(),
@@ -245,7 +255,7 @@ mod tests {
         });
         let no_provider_metadata = json!({"name": "Selected", "autoUpdate": true});
         let saved = SavedSummary::project(&config, &no_provider_metadata, "selected");
-        let view = saved.display(Lang::EnUS, "selected", None, false, 0);
+        let view = saved.display(Lang::EnUS, "selected", None, false, false, 0);
         assert_eq!(view.node_count.as_str(), "1");
         assert!(view.refreshed.is_empty());
         assert!(view.quota.is_empty());
@@ -262,9 +272,10 @@ mod tests {
         let saved = SavedSummary::project(&config, &provider, "selected");
         let now = rfc3339_to_epoch_ms("2026-12-23T02:00:00Z").unwrap();
         let progress = json!({"phase": "providers", "done": 1, "total": 2});
-        let view = saved.display(Lang::EnUS, "selected", Some(&progress), false, now);
+        let view = saved.display(Lang::EnUS, "selected", Some(&progress), false, false, now);
         assert!(view.status.contains("1/2"));
         assert!(view.busy);
+        assert!(!view.menu_blocked);
         assert_eq!(view.refreshed.as_str(), "2h ago");
         assert!(!view.expiry.is_empty());
         assert_eq!(view.quota.as_str(), "\u{2066}850 B / 1000 B\u{2069}");
@@ -275,9 +286,14 @@ mod tests {
             "download": 12_800_000, "total": 120 * 1024 * 1024, "expire": 8_640_000_000_000_u64
         });
         let saved = SavedSummary::project(&config, &plan, "selected");
-        let view = saved.display(Lang::EnUS, "selected", None, false, now);
+        let view = saved.display(Lang::EnUS, "selected", None, false, false, now);
         assert!(view.quota.contains("12.2 MB / 120 MB"));
         assert!(view.expiry.contains("+275760-09-13"));
         assert!(!view.usage_warn);
+
+        let refreshing = saved.display(Lang::EnUS, "selected", None, true, false, now);
+        assert!(refreshing.busy && !refreshing.menu_blocked);
+        let editing = saved.display(Lang::EnUS, "selected", None, true, true, now);
+        assert!(editing.busy && editing.menu_blocked);
     }
 }

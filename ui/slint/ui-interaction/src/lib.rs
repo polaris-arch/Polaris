@@ -555,6 +555,21 @@ mod checks {
         tool_press(&app, "Rename");
         assert_eq!(last.take(), Some(SubscriptionAction::EditName));
         assert!(inner.active_popups().is_empty());
+
+        app.set_settings_enabled(true);
+        app.set_node_subscription_summary(NodeSubscriptionSummary {
+            busy: true,
+            interval: "Update interval".into(),
+            ..app.get_node_subscription_summary()
+        });
+        page_press(&app, &labeled(&app, "More subscription actions"));
+        tool_press(&app, "Rename");
+        assert_eq!(last.take(), None);
+        tool_press(&app, "Copy URL");
+        assert_eq!(last.take(), Some(SubscriptionAction::CopyUrl));
+        tool_press(&app, "Update interval");
+        assert_eq!(app.get_page(), ApplicationPage::Update);
+        assert!(inner.active_popups().is_empty());
     }
 
     #[test]

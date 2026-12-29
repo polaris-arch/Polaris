@@ -89,6 +89,7 @@ export struct NodeSubscriptionSummary {
     usage-warn: bool,
     failure: string,
     busy: bool,
+    menu-blocked: bool,
     refresh: string,
     edit: string,
     more: string,
@@ -142,8 +143,13 @@ component SubscriptionSummaryMenu inherits Action {
         root.focus();
     }
 
+    pure function item-enabled(index: int, interval: bool) -> bool {
+        return root.enabled && root.opened-publication == root.publication &&
+            (!root.data.busy || index == 2 || interval);
+    }
+
     function select(index: int, interval: bool) {
-        if !root.enabled || root.opened-publication != root.publication { return; }
+        if !root.item-enabled(index, interval) { return; }
         if !root.mobile || index != 2 { root.dismiss(); }
         if interval { root.open-update-settings(); }
         else {
@@ -226,7 +232,7 @@ component SubscriptionSummaryMenu inherits Action {
                         property <bool> interval: root.interval-available && index == 3;
                         label: index == 0 ? root.data.rename : index == 1 ? root.data.edit-url : index == 2 ? root.data.copy-url :
                             self.interval ? root.data.interval : root.data.remove;
-                        enabled: root.enabled && root.opened-publication == root.publication;
+                        enabled: root.item-enabled(index, self.interval);
                         ink: root.ink; text-scale: root.text-scale; elide: true;
                         as-tab: root.mobile;
                         custom-caption: root.mobile;
@@ -457,7 +463,8 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                         data: root.data;
                         ink: root.ink;
                         label: root.data.more;
-                        enabled: !root.data.busy && root.data.revision != "";
+                        enabled: root.data.revision != "" &&
+                            (root.mobile ? !Popovers.covered && !root.data.menu-blocked : !root.data.busy);
                         elide: true; text-scale: root.scale; rtl: root.rtl; mobile: root.mobile;
                         min-width: root.mobile ? 44px : 28px;
                         minimum-action-height: root.mobile ? 44px : 32px;
@@ -468,7 +475,7 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                             width: root.mobile ? 20px : 14px * root.scale;
                             height: self.width;
                             source: @image-url("../../design-system/mobile-glyphs/more.svg");
-                            colorize: root.data.busy || root.data.revision == "" ? root.ink.fg-faint :
+                            colorize: !parent.enabled ? root.ink.fg-faint :
                                 root.mobile ? root.ink.fg : root.ink.fg-dim;
                             accessible-role: none;
                         }
@@ -2057,7 +2064,9 @@ export component NodesPane inherits Rectangle {
             info-close-label: root.subscription-info-close-label;
             menu-title: root.subscription-label;
             requested(action, id, revision, trigger) => { root.subscription-group-action(action, id, revision, trigger); }
-            open-update-settings => { root.subscription-update-settings(); }
+            open-update-settings => {
+                if root.active-scope == "sub:" + root.subscription-summary.id { root.subscription-update-settings(); }
+            }
         }
         if root.active-scope == "mesh" && root.tunnel-health != "": Text {
             text: root.tunnel-health;
