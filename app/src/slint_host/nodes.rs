@@ -1231,7 +1231,8 @@ impl NodeView {
                 row.invalid_label = words(lang, "nodes", "nodeInvalid").into();
                 row.invalid_reason = invalid::text(lang, reason).into();
             }
-            visible.push((row, latency_ms, allowed));
+            // Pool readiness controls activation, not whether the row has a test button.
+            visible.push((row, latency_ms, measurable));
         }
         if let Some(effective) = &self.effective_catalog {
             let saved_ids = saved
@@ -1318,8 +1319,8 @@ impl NodeView {
         };
         let (rows, measurable): (Vec<_>, Vec<_>) = visible
             .into_iter()
-            .map(|(row, _, allowed)| {
-                let action = if allowed {
+            .map(|(row, _, measurable)| {
+                let action = if measurable {
                     row.id.clone()
                 } else {
                     SharedString::default()
@@ -1608,11 +1609,13 @@ impl NodeView {
         if let Some(index) = reveal {
             ui.set_node_reveal_index(index as i32);
         }
-        ui.set_node_measure_visible_label(if measurable.iter().any(|id| !id.is_empty()) {
-            words(lang, "nodes", "testVisible").into()
-        } else {
-            SharedString::default()
-        });
+        ui.set_node_measure_visible_label(
+            if pool_block.is_none() && measurable.iter().any(|id| !id.is_empty()) {
+                words(lang, "nodes", "testVisible").into()
+            } else {
+                SharedString::default()
+            },
+        );
         ui.set_node_measurable_ids(ModelRc::new(VecModel::from(measurable)));
         ui.set_node_measure_enabled(pool_block.is_none() && !busy);
         ui.set_node_search_enabled(true);
@@ -1901,6 +1904,40 @@ mod tests {
         assert!(picker.group_open("sub:current", false, false));
         assert!(picker.group_open("sub:late", false, true));
         assert!(!picker.group_open("sub:late", false, false));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn node_lightning_keeps_its_slot_while_the_pool_is_unavailable() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = Dashboard::new().unwrap();
+        ui.set_page(ApplicationPage::Nodes);
+        let dir = crate::test_support::TestDir::new("node-lightning-");
+        let runtime = AppRuntime::new(dir.to_path_buf()).unwrap();
+        runtime.config().load_full().unwrap();
+        let mut view = NodeView::default();
+        view.scope = "all".into();
+        view.catalog = SlintSavedNodes::project(&json!({"subscriptions": [], "servers": [
+            {"id":"local", "name":"Local", "address":"127.0.0.1", "port":1080, "protocol":"socks"}
+        ]}));
+        view.ios_read_only = true;
+        view.display = Some(MeasurementSnapshot {
+            config_version: String::new(),
+            generation: None,
+            ios_epoch: None,
+            rows: Default::default(),
+        });
+        let intent = PageIntent::MeasureNode("local".into());
+        for ready in [false, true, false] {
+            view.ios_pool = ready;
+            view.publish(&ui, &runtime, Lang::EnUS, &MeshEvidenceView::default(), &[]);
+            assert_eq!(
+                ui.get_node_measurable_ids().row_data(0).as_deref(),
+                Some("local")
+            );
+            assert_eq!(ui.get_node_measure_enabled(), ready);
+            assert_eq!(view.measurement_scope(&intent, &ui).is_some(), ready);
+        }
     }
 
     #[test]

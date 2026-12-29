@@ -37,11 +37,14 @@ use crate::{
     i18n::{self, Lang},
     logging::ui_lease::LogPrivacyStamp,
     response::ApiResponse,
-    runtime::{config::IdentityConflicts, AppRuntime},
+    runtime::{
+        config::{ConfigPublicationCursor, ConfigPublicationRead, IdentityConflicts},
+        AppRuntime,
+    },
 };
 use form::Form;
 use polaris_config_engine::user_config::dns_constants::DIRECT_SERVER_ID;
-#[cfg(mobile)]
+#[cfg(any(mobile, test))]
 use polaris_slint_desktop_surface::ConnectionAction;
 use polaris_slint_desktop_surface::{
     pages::{MeshIntent, NodeEditorIntent, PageIntent, SubscriptionIntent, TaildropIntent},
@@ -58,9 +61,14 @@ type Key = &'static str;
 const CHANGED: Key = "home.pendingHotConflict";
 const SAVE_FAILED: Key = "common.saveFailed";
 
-#[cfg(mobile)]
-fn mobile_connect_offered(ui: &Dashboard) -> bool {
-    ui.get_home_actions().connection == ConnectionAction::Connect
+#[cfg(any(mobile, test))]
+fn mobile_connect_hint(action: ConnectionAction, lang: Lang) -> Option<&'static str> {
+    match action {
+        ConnectionAction::Disconnect | ConnectionAction::Reconnect => None,
+        ConnectionAction::Connect => Some(""),
+        ConnectionAction::CancelConnect => Some(label(lang, "home.statusStarting")),
+        ConnectionAction::Unavailable => Some(label(lang, "prerequisite.readyUnknown")),
+    }
 }
 
 #[derive(Default)]
@@ -471,12 +479,13 @@ impl NodeEditor {
         let mut update = self.language != Some(lang);
         #[cfg(mobile)]
         if matches!(self.page, Some(Screen::Menu(_))) {
-            let connect_visible = ui
+            let connect = ui
                 .get_node_editor_model()
                 .controls
                 .iter()
-                .any(|button| button.action == Action::Connect);
-            update |= connect_visible != mobile_connect_offered(ui);
+                .find(|button| button.action == Action::Connect);
+            update |= connect.as_ref().map(|item| item.blocked_reason.as_str())
+                != mobile_connect_hint(ui.get_home_actions().connection, lang);
         }
         if let Some(request) = self.interfaces.as_mut() {
             match request.try_recv() {
@@ -707,15 +716,29 @@ impl NodeEditor {
     }
 
     fn show_form(&mut self, owner: &AppRuntime, proto: &str, id: &str) -> Result<(), Key> {
-        let editor = read_at(owner, self.revision, |config| {
-            let base = if id.is_empty() {
-                &Value::Null
-            } else {
-                saved_row(config, id)?
-            };
-            let proto = base["protocol"].as_str().unwrap_or(proto);
-            Form::new(config, base, proto)
-        })?;
+        // Bind the form to the exact publication that supplied its fields and choices.
+        let (revision, editor) = project_unlocked_ui_view(|| {
+            let snapshot = owner.config().observe_published_projection(
+                &mut ConfigPublicationCursor::default(),
+                |config| {
+                    let base = if id.is_empty() {
+                        &Value::Null
+                    } else {
+                        saved_row(config, id)?
+                    };
+                    Form::new(config, base, base["protocol"].as_str().unwrap_or(proto))
+                },
+            );
+            match snapshot {
+                ConfigPublicationRead::Snapshot {
+                    revision,
+                    value: Some(editor),
+                } if id.is_empty() || revision == self.revision => Ok(Some((revision, editor))),
+                _ => Err(CHANGED),
+            }
+        })?
+        .ok_or(CHANGED)?;
+        self.revision = revision;
         self.custom_probe = None;
         self.page = Some(Screen::Form(Box::new(editor)));
         Ok(())
@@ -731,7 +754,6 @@ impl NodeEditor {
         }
         let state = runtime(owner);
         let lang = i18n::runtime_lang(Some(&state));
-        self.revision = state.config().saved_revision();
         match self.show_form(&state, proto, "") {
             Ok(()) => self.render(ui, lang),
             Err(key) => ui.set_action_feedback(label(lang, key).into()),
@@ -837,7 +859,9 @@ impl NodeEditor {
         }
         #[cfg(mobile)]
         if action == Action::Connect {
-            if matches!(self.page, Some(Screen::Menu(_))) && mobile_connect_offered(ui) {
+            if matches!(self.page, Some(Screen::Menu(_)))
+                && ui.get_home_actions().connection == ConnectionAction::Connect
+            {
                 let status = state.proxy().status();
                 if !status.running && !status.starting && !status.lifecycle_busy {
                     self.clear(ui);
@@ -944,7 +968,6 @@ impl NodeEditor {
             && add_entries(ui.get_subscription_editor_available())
                 .any(|(offered, _, _)| action == offered);
         if desktop_add {
-            self.revision = state.config().saved_revision();
             self.page = Some(Screen::Add);
         }
         if action == Action::Mesh && matches!(self.page, Some(Screen::Add)) {
@@ -1062,7 +1085,6 @@ impl NodeEditor {
                 });
             }
             Action::Add if self.page.is_none() => {
-                self.revision = state.config().saved_revision();
                 self.page = Some(Screen::Add);
             }
             Action::More if self.page.is_none() => {
@@ -1291,6 +1313,8 @@ impl NodeEditor {
                         (edit, drafts.clone())
                     }
                     (Some(Screen::Preview(parsed)), Action::CommitImport) => {
+                        // The preview only parses input. Admission against saved nodes starts here.
+                        self.revision = state.config().saved_revision();
                         (Some(ManualServerEdit::Import(parsed.rows.clone())), None)
                     }
                     _ => return Ok(false),
@@ -1474,10 +1498,6 @@ impl NodeEditor {
                 Screen::Menu(node) => {
                     model.menu = true;
                     model.heading = node.name.as_str().into();
-                    #[cfg(mobile)]
-                    if mobile_connect_offered(ui) {
-                        add(Action::Connect, "mobileHome.connect", false);
-                    }
                     if node.draft.is_some() {
                         model.instructions = tr("home.stagedOnlyHint");
                         add(Action::Remove, "common.delete", false);
@@ -1505,6 +1525,15 @@ impl NodeEditor {
                     #[cfg(mobile)]
                     controls.extend(node.account_control(lang));
                     if ui.get_viewport().mobile {
+                        #[cfg(any(mobile, test))]
+                        if let Some(hint) =
+                            mobile_connect_hint(ui.get_home_actions().connection, lang)
+                        {
+                            let mut connect =
+                                button(lang, Action::Connect, "mobileHome.connect", false);
+                            connect.blocked_reason = hint.into();
+                            controls.push(connect);
+                        }
                         controls.sort_by_key(|item| match item.action {
                             Action::Connect => 1,
                             Action::CopyLink => 2,
@@ -1714,35 +1743,77 @@ async fn import_reveals_the_group_after_releasing_the_editor() {
         selected.replace(id.to_string());
     });
 
-    let lang = i18n::runtime_lang(Some(&owner));
-    let Ok(parsed) = preview(&owner, lang, "socks5://127.0.0.1:1080#local".into()).await else {
-        panic!("local node did not parse");
+    let send = |action, key: &str, value: &str| {
+        editor.borrow_mut().intent(
+            &ui,
+            &owner,
+            &Handle::current(),
+            owner.config().saved_revision(),
+            NodeEditorIntent {
+                action,
+                key: key.into(),
+                value: value.into(),
+            },
+        );
     };
-    let receipt = server::edit_manual_server(
-        &owner,
-        owner.config().saved_revision(),
-        ManualServerEdit::Import(parsed.rows.clone()),
-        None,
-    )
-    .await
-    .unwrap();
-    let (tx, rx) = oneshot::channel();
-    assert!(tx
-        .send(Ok(Completion::Write(receipt, Action::CommitImport, None)))
-        .is_ok());
-    {
-        let mut editor = editor.borrow_mut();
-        editor.page = Some(Screen::Preview(parsed));
-        editor.request = Some(rx);
-        editor.render(&ui, lang);
-        assert!(ui.get_node_editor_model().open);
-        editor.refresh(&ui, &owner, &Handle::current(), true);
-        assert!(!ui.get_node_editor_model().open);
-        assert!(scope.borrow().is_empty());
+    let save_preference = |silent| {
+        let mut config = owner.config().load_full().unwrap();
+        config["silentStart"] = Value::Bool(silent);
+        owner.config().save_full(&config).unwrap();
+    };
+    let finish = || async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while editor.borrow().request.is_some() {
+                tokio::task::yield_now().await;
+                editor
+                    .borrow_mut()
+                    .refresh(&ui, &owner, &Handle::current(), true);
+            }
+        })
+        .await
+        .unwrap();
+    };
+
+    send(Action::Add, "", "");
+    save_preference(true);
+    send(Action::Create, "", "");
+    assert!(matches!(editor.borrow().page, Some(Screen::Form(_))));
+    for (field, input) in [
+        ("protocol", "socks"),
+        ("name", "Manual"),
+        ("address", "127.0.0.1"),
+        ("port", "1081"),
+    ] {
+        send(Action::Change, field, input);
     }
+    send(Action::Save, "", "");
+    finish().await;
+    assert!(!ui.get_node_editor_model().open);
+    assert_eq!(
+        owner.config().load_full().unwrap()["servers"][0]["name"],
+        "Manual"
+    );
+    i_slint_backend_testing::mock_elapsed_time(Duration::ZERO);
+    assert_eq!(scope.take(), "manual");
+
+    send(Action::Add, "", "");
+    send(Action::ImportNodes, "", "");
+    send(Action::Preview, "", "socks5://127.0.0.1:1080#local");
+    finish().await;
+    assert!(matches!(editor.borrow().page, Some(Screen::Preview(_))));
+    save_preference(false);
+    send(Action::CommitImport, "", "");
+    assert!(ui.get_node_editor_model().open);
+    finish().await;
+    let saved = owner.config().load_full().unwrap();
+    assert_eq!(saved["silentStart"], false);
+    assert_eq!(saved["servers"].as_array().unwrap().len(), 2);
+    assert!(!ui.get_node_editor_model().open);
+    assert!(scope.borrow().is_empty());
     i_slint_backend_testing::mock_elapsed_time(Duration::ZERO);
     assert_eq!(scope.borrow().as_str(), "manual");
-    assert!(!ui.get_action_feedback().is_empty());
+    // A completed import uses the shared toast, without a persistent feedback row.
+    assert!(ui.get_action_feedback().is_empty());
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -1762,7 +1833,7 @@ fn mobile_node_row_menu_keeps_measurement_on_the_inline_lightning_button() {
         "id":"local","name":"Local","protocol":"socks"
     }))
     .unwrap();
-    let mut expected = vec![Action::CopyLink];
+    let mut expected = vec![Action::Connect, Action::CopyLink];
     if node.can_clone {
         expected.push(Action::Duplicate);
     }
@@ -1775,6 +1846,28 @@ fn mobile_node_row_menu_keeps_measurement_on_the_inline_lightning_button() {
     let menu = ui.get_node_editor_model();
     assert!(menu.menu && ui.get_node_sheet_native_menu());
     assert_eq!(menu.heading, "Local");
+    assert!(!menu.controls.row_data(0).unwrap().blocked_reason.is_empty());
+    for (state, enabled) in [
+        (ConnectionAction::Connect, true),
+        (ConnectionAction::CancelConnect, false),
+    ] {
+        let mut home = ui.get_home_actions();
+        home.connection = state;
+        ui.set_home_actions(home);
+        editor.render(&ui, Lang::EnUS);
+        let first = ui.get_node_editor_model().controls.row_data(0).unwrap();
+        assert_eq!(first.action, Action::Connect);
+        assert_eq!(first.blocked_reason.is_empty(), enabled);
+    }
+    let mut home = ui.get_home_actions();
+    home.connection = ConnectionAction::Disconnect;
+    ui.set_home_actions(home);
+    editor.render(&ui, Lang::EnUS);
+    assert!(!ui
+        .get_node_editor_model()
+        .controls
+        .iter()
+        .any(|item| item.action == Action::Connect));
     assert_eq!(
         menu.controls
             .iter()
