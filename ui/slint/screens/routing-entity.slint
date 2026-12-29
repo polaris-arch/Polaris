@@ -4,7 +4,7 @@ import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, PageBadge, Pa
 import { DesktopSettingHelp } from "desktop-settings.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader, MobileInfo } from "editor-dialog.slint";
 import { FormLabel, RoutingChoices, RoutingDiscardConfirmation } from "routing-editor.slint";
-import { RoutingPickerAction } from "routing-picker.slint";
+import { RoutingPicker, RoutingPickerAction, RoutingPickerData } from "routing-picker.slint";
 import { RoutingTextInput } from "routing-text-input.slint";
 import { RegionHelp } from "routing-region.slint";
 import { ChromeBox } from "../design-system/mobile-chrome.slint";
@@ -1442,6 +1442,7 @@ export component RoutingEntityEditor inherits MobileSheetFace {
     in property <float> text-scale: 1;
     in property <string> process-picker-label;
     in property <string> package-picker-label;
+    in property <RoutingPickerData> package-picker;
     in property <string> sets-picker-label;
     in property <string> icon-picker-label;
     in property <string> icon-preview-label;
@@ -1818,6 +1819,8 @@ export component RoutingEntityEditor inherits MobileSheetFace {
                     (!root.adding-application || (field.id != "action" && field.id != "enabled") || self.show-options) &&
                     (root.draft.kind != RoutingEntityKind.application ||
                     root.show-application-condition(field));
+                property <bool> inline-packages: root.mobile && root.draft.kind == RoutingEntityKind.application &&
+                    field.id == "packageNames" && root.package-picker-label != "";
                 property <bool> active: !root.resource-removal && self.applicable &&
                     (self.conditions-anchor || self.options-anchor || self.field-visible);
                 visible: self.active;
@@ -1889,8 +1892,13 @@ export component RoutingEntityEditor inherits MobileSheetFace {
                                 preferred-width: self.label-preferred-width;
                                 accessible-label: root.remove-condition-label + " " + selected.label + " " + selected.value;
                                 activated => {
-                                    root.draft.fields[selected.source].text = root.remove-application-condition(
-                                        root.draft.fields[selected.source].text, selected.value);
+                                    if root.draft.fields[selected.source].id == "packageNames" &&
+                                        root.package-picker.inline-packages && !root.package-picker.busy {
+                                        root.picker(RoutingPickerAction.toggle, selected.value);
+                                    } else {
+                                        root.draft.fields[selected.source].text = root.remove-application-condition(
+                                            root.draft.fields[selected.source].text, selected.value);
+                                    }
                                 }
                             }
                         }
@@ -1932,7 +1940,8 @@ export component RoutingEntityEditor inherits MobileSheetFace {
                             color: root.ink.warn; font-size: 12px * root.text-scale;
                         }
                     }
-                    if field-container.field-visible && field.kind != RoutingFieldKind.toggle && field.kind != RoutingFieldKind.wifi-names &&
+                    if field-container.field-visible && !field-container.inline-packages &&
+                        field.kind != RoutingFieldKind.toggle && field.kind != RoutingFieldKind.wifi-names &&
                         !(root.draft.kind == RoutingEntityKind.network && field.id == "name"): FormLabel {
                         ink: root.ink;
                         rtl: root.rtl;
@@ -2002,7 +2011,21 @@ export component RoutingEntityEditor inherits MobileSheetFace {
                             root.mark-dirty();
                         }
                     }
-                    if field-container.field-visible && ((field.id == "processNames" && root.process-picker-label != "") ||
+                    if field-container.field-visible && field-container.inline-packages && !root.confirm-discard &&
+                        (root.package-picker.ticket == "" || root.package-picker.inline-packages): RoutingPicker {
+                        data: root.package-picker;
+                        inline: true;
+                        host-busy: root.busy;
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                        init => {
+                            if root.package-picker.ticket == "" {
+                                root.picker(RoutingPickerAction.open-packages, field.id);
+                            }
+                        }
+                        requested(action, value) => { root.picker(action, value); }
+                    }
+                    if field-container.field-visible && !field-container.inline-packages &&
+                        ((field.id == "processNames" && root.process-picker-label != "") ||
                         (field.id == "packageNames" && root.package-picker-label != "") ||
                         ((field.id == "geositeTags" || field.id == "geoipTags") && root.sets-picker-label != "") ||
                         (field.id == "iconOnline" && root.icon-picker-label != "")
@@ -2232,7 +2255,7 @@ export component RoutingEntityEditor inherits MobileSheetFace {
                             }
                         }
                     }
-                    if field-container.field-visible && field.kind == RoutingFieldKind.lines &&
+                    if field-container.field-visible && !field-container.inline-packages && field.kind == RoutingFieldKind.lines &&
                         !(root.adding-custom && field.id == "processNames"): TextEdit {
                         font-size: 13px * root.text-scale;
                         text: field.text;

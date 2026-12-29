@@ -85,6 +85,10 @@ pub(crate) fn handle_picker(
     }
     use RoutingPickerAction::*;
     let mut picker = ui.get_routing_picker();
+    if picker.inline_packages && matches!(intent.action, OpenSets | OpenIcons | PreviewIcon) {
+        // A modal picker may replace the inline list. Package choices are already in the draft.
+        picker = RoutingPickerData::default();
+    }
     if matches!(intent.action, OpenResources | UpdateAll)
         || resources::owns(&picker) && !matches!(intent.action, Search | Toggle)
     {
@@ -128,11 +132,14 @@ pub(crate) fn handle_picker(
         }
         Toggle if !picker.ticket.is_empty() && !picker.busy => {
             let id = intent.value;
-            if !picker
+            let visible = picker
                 .visible_rows
                 .iter()
-                .any(|row| row.id == id && row.available)
-            {
+                .any(|row| row.id == id && row.available);
+            // The form can remove a selected package even while the search hides its row.
+            let selected =
+                picker.inline_packages && picker.rows.iter().any(|row| row.id == id && row.checked);
+            if (!visible && !selected) || (picker.inline_packages && ui.get_routing_edit_busy()) {
                 return Ok(());
             }
             picker.rows = ModelRc::new(VecModel::from(
@@ -149,6 +156,9 @@ pub(crate) fn handle_picker(
                     })
                     .collect::<Vec<_>>(),
             ));
+            if picker.inline_packages {
+                apply_selection(ui, &super::super::view::runtime(owner), &picker)?;
+            }
             publish_rows(ui, picker);
         }
         Commit if !picker.ticket.is_empty() && !picker.busy => {
@@ -180,6 +190,7 @@ fn open_application_picker(
     target: String,
 ) -> Result<(), &'static str> {
     let android = is_package_target(ui, &target);
+    let inline_packages = android && target == "packageNames";
     let rule_kind = rule_index(&target)
         .and_then(|index| rule_condition(ui, index))
         .map(|(kind, _)| kind)
@@ -224,7 +235,11 @@ fn open_application_picker(
             words(lang, "mobileRules", "customAppPackages"),
             "common",
             "search",
-            words(lang, "mobileRules", "appNotInstalled"),
+            if inline_packages {
+                words(lang, "common", "noResults")
+            } else {
+                words(lang, "mobileRules", "appNotInstalled")
+            },
         )
     } else {
         (
@@ -237,6 +252,7 @@ fn open_application_picker(
     let mut picker = RoutingPickerData {
         ticket: super::entity::entity_id("", "picker").into(),
         target: target.as_str().into(),
+        inline_packages,
         rule_condition_type: rule_kind,
         title: title.into(),
         placeholder: words(lang, section, placeholder).into(),
@@ -503,11 +519,22 @@ fn load(
             let Some(mut picker) = current(&ui, &ticket) else {
                 return;
             };
+            let selected = if picker.inline_packages {
+                let Some(value) = target_values(&ui, picker.target.as_str()) else {
+                    return;
+                };
+                super::entity::split_lines(&value)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            } else {
+                selected
+            };
             let unavailable = result.is_err();
             let mut entries = result.unwrap_or_default();
             picker.status = if unavailable {
                 error
-            } else if entries.is_empty() {
+            } else if entries.is_empty() && !picker.inline_packages {
                 empty
             } else {
                 ""

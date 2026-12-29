@@ -27,6 +27,7 @@ export struct RoutingPickerRow {
 export struct RoutingPickerData {
     ticket: string,
     target: string,
+    inline-packages: bool,
     rule-condition-type: string,
     title: string,
     search: string,
@@ -65,6 +66,11 @@ export struct RoutingPickerData {
 
 export component RoutingPicker inherits SurfaceCard {
     in property <RoutingPickerData> data;
+    in property <bool> inline;
+    in property <bool> host-busy;
+    private property <bool> inline-ready: !root.data.busy && root.data.placeholder != "" &&
+        root.data.status == "";
+    private property <length> inline-rows-height: clamp(root.data.rows.length * 46px, 44px, 224px) * root.text-scale;
     in property <bool> rtl;
     in property <float> text-scale: 1;
     callback requested(RoutingPickerAction, string);
@@ -76,11 +82,18 @@ export component RoutingPicker inherits SurfaceCard {
     accessible-label: root.data.title;
     preferred-height: layout.preferred-height;
     max-height: layout.preferred-height;
+    states [
+        embedded when root.inline: {
+            background: transparent;
+            border-width: 0px;
+            shadowless: true;
+        }
+    ]
     layout := VerticalLayout {
         alignment: start;
-        padding: SharedDesign.sp-3;
+        padding: root.inline ? 0px : SharedDesign.sp-3;
         spacing: SharedDesign.sp-2;
-        FormLabel {
+        if !root.inline: FormLabel {
             text: root.data.title;
             ink: root.ink;
             rtl: root.rtl;
@@ -134,13 +147,13 @@ export component RoutingPicker inherits SurfaceCard {
                 }
             }
         }
-        if root.data.placeholder != "": SearchField {
+        if root.inline ? root.inline-ready : root.data.placeholder != "": SearchField {
             ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            height: max(36px, 34px * root.text-scale);
+            height: max(root.inline ? 44px : 36px, 34px * root.text-scale);
             text: root.data.search;
             placeholder-text: root.data.placeholder;
             accessible-label: root.data.placeholder;
-            enabled: !root.data.busy;
+            enabled: !root.data.busy && !root.host-busy;
             edited(value) => { root.requested(RoutingPickerAction.search, value); }
         }
         if root.data.selected-only-label != "": Action {
@@ -154,7 +167,8 @@ export component RoutingPicker inherits SurfaceCard {
             elide: true;
             activated => { root.requested(RoutingPickerAction.selected-only, ""); }
         }
-        if root.data.status != "" || root.data.visible-rows.length == 0: FormLabel {
+        if root.inline ? !root.inline-ready && root.data.status != "" :
+            root.data.status != "" || root.data.visible-rows.length == 0: FormLabel {
             text: root.data.status != "" ? root.data.status : root.data.no-match;
             ink: root.ink;
             rtl: root.rtl;
@@ -251,11 +265,55 @@ export component RoutingPicker inherits SurfaceCard {
                 }
             }
         }
-        if !root.data.thumbnail-gallery && root.data.visible-rows.length != 0: ListView {
-            height: min(200px, root.data.visible-rows.length * 48px) * root.text-scale;
+        if root.inline && root.inline-ready && root.data.visible-rows.length == 0: FormLabel {
+            text: root.data.no-match;
+            height: root.inline-rows-height;
+            vertical-alignment: top;
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            accessible-role: text; accessible-label: self.text;
+        }
+        if !root.data.thumbnail-gallery && root.data.visible-rows.length != 0 && (!root.inline || root.inline-ready): ListView {
+            property <string> query: root.inline ? root.data.search : "";
+            changed query => { self.content-y = 0px; }
+            height: root.inline ? root.inline-rows-height : min(200px, root.data.visible-rows.length * 48px) * root.text-scale;
             for entry in root.data.visible-rows: VerticalLayout {
-                padding-bottom: SharedDesign.sp-2;
-                Action {
+                padding-bottom: root.inline ? 0px : SharedDesign.sp-2;
+                if root.inline: Action {
+                    label: entry.label;
+                    accessible-description: entry.detail;
+                    accessible-checkable: true;
+                    accessible-checked: entry.checked;
+                    enabled: entry.available && !root.data.busy && !root.host-busy;
+                    height: max(44px, caption.preferred-height + 8px);
+                    border-width: self.has-keyboard-focus ? 1px : 0px;
+                    background: self.pointer-down || entry.checked ? root.ink.flow-weak : transparent;
+                    ink: root.ink;
+                    elide: true;
+                    custom-caption: true;
+                    text-scale: root.text-scale;
+                    activated => { root.requested(RoutingPickerAction.toggle, entry.id); }
+
+                    caption := VerticalLayout {
+                        height: self.preferred-height;
+                        padding-left: SharedDesign.sp-2;
+                        padding-right: self.padding-left;
+                        Text {
+                            text: entry.checked ? "✓  " + entry.label : entry.label;
+                            color: root.ink.fg; font-size: 14px * root.text-scale;
+                            horizontal-alignment: root.rtl ? right : left;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
+                        if entry.detail != "": Text {
+                            text: entry.detail;
+                            color: root.ink.fg-dim; font-size: 12px * root.text-scale;
+                            horizontal-alignment: root.rtl ? right : left;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
+                    }
+                }
+                if !root.inline: Action {
                     label: entry.checked ? "✓  " + entry.label : entry.label;
                     primary: entry.checked;
                     enabled: entry.available && !root.data.busy;
@@ -264,7 +322,7 @@ export component RoutingPicker inherits SurfaceCard {
                     text-scale: root.text-scale;
                     activated => { root.requested(RoutingPickerAction.toggle, entry.id); }
                 }
-                if entry.detail != "": FormLabel {
+                if !root.inline && entry.detail != "": FormLabel {
                     text: entry.detail;
                     ink: root.ink;
                     rtl: root.rtl;
@@ -275,7 +333,7 @@ export component RoutingPicker inherits SurfaceCard {
                 }
             }
         }
-        VerticalLayout {
+        if !root.inline: VerticalLayout {
             spacing: SharedDesign.sp-2;
             if root.data.refresh-label != "": Action {
                 label: root.data.refresh-label;

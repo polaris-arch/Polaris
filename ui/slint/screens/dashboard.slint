@@ -1607,7 +1607,7 @@ export component Dashboard inherits Window {
             ]
         });
     }
-    private property <bool> routing-picker-open: root.routing-picker.ticket != "" &&
+    private property <bool> routing-picker-open: root.routing-picker.ticket != "" && !root.routing-picker.inline-packages &&
         (!root.routing-picker.transfer || root.routing-section == RoutingSection.resources);
     private property <bool> routing-icon-gallery-active: root.routing-icon-gallery-visible &&
         root.routing-picker-open && root.routing-picker.thumbnail-gallery &&
@@ -1882,7 +1882,10 @@ export component Dashboard inherits Window {
     in property <string> routing-resource-delete-label;
     private property <string> routing-resource-delete-id;
     changed routing-entity-open => {
-        if !root.routing-entity-open { root.routing-resource-delete-id = ""; }
+        if !root.routing-entity-open {
+            root.routing-resource-delete-id = "";
+            if root.routing-picker.inline-packages { root.routing-picker = { ticket: "" }; }
+        }
     }
     private property <bool> routing-resource-policy-open;
     changed routing-resource-policy-open => { root.armed-reset = ""; }
@@ -5272,6 +5275,7 @@ export component Dashboard inherits Window {
                 text-scale: max(1, root.viewport.text-scale);
                 process-picker-label: root.routing-process-picker-label;
                 package-picker-label: root.routing-package-picker-label;
+                package-picker: root.routing-picker;
                 sets-picker-label: root.routing-sets-picker-label;
                 icon-picker-label: root.routing-icon-picker-label;
                 icon-preview-label: root.routing-icon-preview-label;

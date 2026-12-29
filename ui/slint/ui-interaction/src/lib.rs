@@ -6270,6 +6270,72 @@ mod checks {
     }
 
     #[test]
+    fn application_packages_load_in_the_mobile_form_and_toggle_by_package_id() {
+        use slint::{ModelRc, VecModel};
+
+        let app = set_up(2, 412);
+        app.window().set_size(PhysicalSize::new(412, 840));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Applications);
+        app.set_routing_entity_editor_enabled(true);
+        app.set_routing_package_picker_label("Match by App".into());
+        let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let observed = events.clone();
+        app.on_routing_picker_requested(move |action, value| {
+            observed.borrow_mut().push((action, value.to_string()));
+        });
+        app.set_routing_entity_draft(RoutingEntityDraft {
+            open: true,
+            kind: RoutingEntityKind::Application,
+            title: "Edit application".into(),
+            confirm_label: "Save application".into(),
+            fields: ModelRc::new(VecModel::from(vec![RoutingEntityField {
+                id: "packageNames".into(),
+                label: "Installed".into(),
+                kind: RoutingFieldKind::Lines,
+                visibility_field: -1,
+                ..Default::default()
+            }])),
+            application_condition_fields: ModelRc::new(VecModel::from(vec![0])),
+            application_condition_tabs: ModelRc::new(VecModel::from(vec!["Apps".into()])),
+            ..Default::default()
+        });
+        labeled(&app, "Save application");
+        assert_eq!(
+            events.borrow().as_slice(),
+            &[(RoutingPickerAction::OpenPackages, "packageNames".to_owned())]
+        );
+        let rows = ModelRc::new(VecModel::from(vec![RoutingPickerRow {
+            label: "Calendar".into(),
+            id: "org.example.calendar".into(),
+            available: true,
+            ..Default::default()
+        }]));
+        app.set_routing_picker(RoutingPickerData {
+            ticket: "inline".into(),
+            target: "packageNames".into(),
+            inline_packages: true,
+            placeholder: "Search packages".into(),
+            rows: rows.clone(),
+            visible_rows: rows,
+            ..Default::default()
+        });
+        labeled(&app, "Calendar").mock_single_click(PointerEventButton::Left);
+        assert_eq!(
+            events.borrow().last(),
+            Some(&(
+                RoutingPickerAction::Toggle,
+                "org.example.calendar".to_owned()
+            ))
+        );
+        labeled(&app, "Save application");
+    }
+
+    #[test]
     fn application_list_requires_two_clicks_on_the_same_published_custom_row() {
         use slint::{ModelRc, VecModel};
 
