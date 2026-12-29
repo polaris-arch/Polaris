@@ -273,8 +273,7 @@ export component RoutingRuleEditor inherits SurfaceCard {
     accessible-role: groupbox;
     accessible-label: root.confirm-discard ? root.copy.discard-title :
         root.draft.id == "" ? root.copy.new-title : root.copy.edit;
-    home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
-    background: root.mobile ? root.ink.surface-2 : root.ink.material-card;
+    home-card-style: root.mobile ? HomeCardStyle.mobile-sheet : HomeCardStyle.desktop;
     header := EditorDialogHeader {
         x: 1px; y: 1px; width: root.width - 2px;
         visible: !root.confirm-discard;

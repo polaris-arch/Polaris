@@ -5,6 +5,7 @@ import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader, EditorDialo
 import { MeshField, MeshFields } from "mesh-editor.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
+import { MobileSheetFace } from "../design-system/dialog-chrome.slint";
 
 export enum NodeEditorAction {
     add, more, connect, create, edit, duplicate, remove, confirm-remove, copy-link,
@@ -131,6 +132,7 @@ component NodeEditorControl inherits Action {
 export component NodeEditor inherits FocusScope {
     in property <Palette> ink: SharedDesign.light;
     in property <bool> mobile;
+    in property <bool> docked;
     in property <bool> native-sheet;
     in property <bool> native-rail;
     in property <length> menu-inset: SharedDesign.sp-4;
@@ -177,18 +179,14 @@ export component NodeEditor inherits FocusScope {
     }
     accessible-role: groupbox;
     accessible-label: root.model.heading;
-    if !root.native-sheet && root.mobile-add-menu: Rectangle {
-        border-top-left-radius: SharedDesign.r-lg;
-        border-top-right-radius: SharedDesign.r-lg;
-        background: root.ink.surface;
-        drop-shadow-blur: 24px;
-        drop-shadow-offset-y: 2px;
-        drop-shadow-color: root.ink.desktop-card-shadow;
-    }
-    if !root.native-sheet && !root.mobile-add-menu: SurfaceCard {
+    if !root.native-sheet && root.mobile: MobileSheetFace {
         ink: root.ink;
-        home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
-        background: root.mobile ? root.ink.surface-2 : root.ink.material-card;
+        docked: root.docked;
+    }
+    if !root.native-sheet && !root.mobile: SurfaceCard {
+        ink: root.ink;
+        home-card-style: HomeCardStyle.desktop;
+        background: root.ink.material-card;
     }
     header := EditorDialogHeader {
         x: root.frame-inset; y: root.frame-inset; width: root.width - 2 * root.frame-inset;

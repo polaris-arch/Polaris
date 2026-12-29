@@ -13,7 +13,7 @@ import { ActivityDetailsToolbar, ActivityFooter, ActivityLegacyLogNotice, Activi
     ActivityLocales, ActivityPaging, ActivityQuickActions, ActivityRankings, ConnectionActivityControls, ConnectionActivityScope, ConnectionColumnNavigation, ConnectionRankings, MobileActivityTabs } from "activity.slint";
 export { ActivityLogArchive, ActivityLogCapture, ActivityOperation, ActivityPaging, ActivityRankings, ActivityRankingRow, ConnectionActivityScope } from "activity.slint";
 import { DesktopNavigationCard, HomeCardStyle, PageTabCard, SurfaceCard } from "../design-system/surface-card.slint";
-import { DialogFocusScope } from "../design-system/dialog-chrome.slint";
+import { DialogFocusScope, MobileSheetScrim } from "../design-system/dialog-chrome.slint";
 import { MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Popovers, SheetEdge } from "../design-system/popovers.slint";
 import { BuiltinRepairPrompt, BuiltinRepairPromptData } from "builtin-repair-prompt.slint";
@@ -1287,8 +1287,11 @@ export component Dashboard inherits Window {
         width: root.width; height: root.height;
         close-policy: close-on-click-outside;
         Rectangle {
-            background: root.node-sheet-hosted ? root.ink.surface : root.ink.sheet-scrim;
-            backdrop-blur: root.mobile-navigation.backdrop && !root.node-sheet-hosted ? 6px : 0px;
+            background: root.node-sheet-hosted ? root.ink.surface : transparent;
+            if !root.node-sheet-hosted: MobileSheetScrim {
+                ink: root.ink;
+                blur: root.mobile-navigation.backdrop;
+            }
             TouchArea { clicked => { exit-menu.close(); } }
             HomeExitPicker {
                 width: root.node-sheet-hosted ? parent.width : min(640px, root.exit-pane.w);
@@ -2232,6 +2235,10 @@ export component Dashboard inherits Window {
     changed sheet-edge => { Popovers.sheet-edge = root.sheet-edge; }
     private property <bool> menu-backdrop: root.mobile-navigation.backdrop;
     changed menu-backdrop => { Popovers.backdrop = root.menu-backdrop; }
+    private property <ChromeBox> sheet-window: {
+        x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
+    };
+    changed sheet-window => { Popovers.sheet-window = root.sheet-window; }
     out property <bool> popovers-covered: !root.mobile-tab-allowed || root.editor-modal-open || root.desktop-details ||
         root.builtin-repair-prompt.open;
     // The rail stays in place when dismissing a tool panel clears the page filter.
@@ -2245,6 +2252,7 @@ export component Dashboard inherits Window {
         Popovers.backdrop = root.menu-backdrop;
         Popovers.covered = root.popovers-covered;
         Popovers.pane = root.option-pane;
+        Popovers.sheet-window = root.sheet-window;
         Popovers.language = root.locale-index;
         Popovers.mobile = root.viewport.mobile;
         Popovers.scale = max(1, root.viewport.text-scale);
@@ -4994,10 +5002,12 @@ export component Dashboard inherits Window {
     if root.editor-modal-open && !root.privacy-covered: ModalScrim {
         visible: !(root.node-sheet-backdrop && root.node-sheet-available);
         x: 0px; y: 0px; width: root.width; height: root.height;
-        background: root.node-sheet-active ? root.ink.surface :
-            root.viewport.mobile ? root.ink.sheet-scrim : #0006;
-        backdrop-blur: root.node-sheet-active ? 0px :
-            root.viewport.mobile ? (root.mobile-navigation.backdrop ? 6px : 0px) : 2px;
+        background: root.node-sheet-active ? root.ink.surface : root.viewport.mobile ? transparent : #0006;
+        backdrop-blur: root.viewport.mobile || root.node-sheet-active ? 0px : 2px;
+        if root.viewport.mobile && !root.node-sheet-active: MobileSheetScrim {
+            ink: root.ink;
+            blur: root.mobile-navigation.backdrop;
+        }
         layer := FocusScope {
             x: 0px; y: 0px; width: parent.width; height: parent.height;
             focus-on-click: false;
@@ -5087,6 +5097,7 @@ export component Dashboard inherits Window {
                         root.editor-height(layer.pane, self.content-height);
                     ink: root.ink;
                     mobile: root.viewport.mobile;
+                    docked: self.bottom-sheet;
                     native-sheet: root.node-sheet-active;
                     native-rail: root.native-rail-side != 0;
                     rtl: root.rtl;
@@ -5113,6 +5124,7 @@ export component Dashboard inherits Window {
                 height: root.editor-height(layer.pane, self.preferred-height);
                 data: root.routing-picker;
                 ink: root.ink;
+                home-card-style: root.viewport.mobile ? HomeCardStyle.mobile-sheet : HomeCardStyle.standard;
                 rtl: root.rtl;
                 text-scale: max(1, root.viewport.text-scale);
                 thumbnails-active: root.routing-icon-gallery-active;
@@ -5127,7 +5139,7 @@ export component Dashboard inherits Window {
                 width: root.editor-width(layer.pane, 460px);
                 height: root.editor-height(layer.pane, confirmation.preferred-height + 2px);
                 ink: root.ink;
-                home-card-style: desktop;
+                home-card-style: root.viewport.mobile ? HomeCardStyle.mobile-sheet : HomeCardStyle.desktop;
                 confirmation := RoutingDiscardConfirmation {
                     x: 1px; y: 1px;
                     width: parent.width - 2px; height: parent.height - 2px;

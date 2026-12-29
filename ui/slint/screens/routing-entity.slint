@@ -169,7 +169,7 @@ component PolicyPicker inherits Action {
         close-policy: close-on-click-outside;
         property <ChromeBox> anchor: { x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height };
         property <length> desired-height: min((root.field-style ? 320px : 240px) * root.text-scale, menu.preferred-height) + 2px;
-        property <ChromeBox> sheet: Popovers.mobile-sheet(self.anchor);
+        property <ChromeBox> sheet: Popovers.mobile-overlay(self.anchor);
         property <length> desktop-width: root.field-style ? max(root.width, 340px * root.text-scale) :
             min(root.available-width, 240px * root.text-scale);
         property <ChromeBox> desktop: Popovers.place(self.anchor, self.desktop-width, self.desired-height, root.rtl);
@@ -1337,8 +1337,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
             return reject;
         }
     }
-    home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
-    background: root.mobile ? root.ink.surface-2 : root.ink.material-card;
+    home-card-style: root.mobile ? HomeCardStyle.mobile-sheet : HomeCardStyle.desktop;
     header := EditorDialogHeader {
         x: 1px; y: 1px; width: root.width - 2px;
         visible: !root.confirm-discard;

@@ -1,4 +1,4 @@
-import { Action, EditorDialogHeader, EditorDialogHeaderStyle } from "dialog-chrome.slint";
+import { Action, EditorDialogHeader, EditorDialogHeaderStyle, MobileSheetFace, MobileSheetScrim } from "dialog-chrome.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Popovers } from "popovers.slint";
 import { ChromeBox } from "mobile-chrome.slint";
@@ -366,9 +366,11 @@ export component OptionPanel inherits Rectangle {
     in property <length> desktop-inset: 6px;
     callback dismiss();
 
-    if Popovers.mobile: Rectangle {
-        background: root.ink.sheet-scrim;
-        backdrop-blur: Popovers.backdrop ? 6px : 0px;
+    private property <ChromeBox> card-area: Popovers.mobile-sheet(Popovers.mobile-overlay({}));
+    if Popovers.mobile: MobileSheetScrim {
+        ink: root.ink;
+        // An editor is already painting its own backdrop.
+        blur: Popovers.backdrop && !Popovers.covered;
         TouchArea { clicked => { root.dismiss(); } }
     }
     sheet := Rectangle {
@@ -377,13 +379,12 @@ export component OptionPanel inherits Rectangle {
         width: Popovers.mobile ? Popovers.mobile-options-width : root.width;
         height: Popovers.mobile ? min(Popovers.pane.h * 0.82 + Popovers.sheet-edge.safe-inset,
             self.top + root.options-height + self.bottom) : root.height;
-        x: (root.width - self.width) / 2;
-        y: root.height - self.height;
-        background: Popovers.mobile ? root.ink.surface : transparent;
-        border-top-left-radius: Popovers.mobile ? 16px : 0px;
-        border-top-right-radius: self.border-top-left-radius;
-        drop-shadow-color: Popovers.mobile ? #02040840 : transparent;
-        drop-shadow-offset-y: 3px; drop-shadow-blur: 10px;
+        x: Popovers.mobile ? root.card-area.x + (root.card-area.w - self.width) / 2 : 0px;
+        y: Popovers.mobile ? root.card-area.y + root.card-area.h - self.height : 0px;
+        if Popovers.mobile: MobileSheetFace {
+            ink: root.ink;
+            docked: sheet.y + sheet.height == root.height;
+        }
         TouchArea {}
         heading := EditorDialogHeader {
             y: 0px;
@@ -468,7 +469,7 @@ export component DevicePicker inherits Action {
 
     options := PopupWindow {
         close-policy: close-on-click-outside;
-        property <ChromeBox> placement: Popovers.mobile-sheet({
+        property <ChromeBox> placement: Popovers.mobile-overlay({
             x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
         });
         x: self.placement.x; y: self.placement.y;

@@ -2,6 +2,7 @@ import { TrafficModeModel, TrafficModeSelector } from "routing-region.slint";
 import { MobileInfo } from "editor-dialog.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { MobileScrollEdges } from "../design-system/mobile-chrome.slint";
+import { MobileSheetFace, MobileSheetScrim } from "../design-system/dialog-chrome.slint";
 import { SearchField, Switch } from "../design-system/controls.slint";
 import { NodeRowView } from "nodes/nodes.slint";
 import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
@@ -308,23 +309,24 @@ component ServiceStrip inherits Rectangle {
     }
 
     service-sheet := PopupWindow {
-        x: Popovers.pane.x - root.absolute-position.x;
-        y: Popovers.pane.y - root.absolute-position.y;
-        width: Popovers.pane.w;
-        height: Popovers.pane.h;
+        property <ChromeBox> overlay: Popovers.mobile-overlay({});
+        x: self.overlay.x - root.absolute-position.x;
+        y: self.overlay.y - root.absolute-position.y;
+        width: self.overlay.w;
+        height: self.overlay.h;
         close-policy: close-on-click-outside;
 
-        Rectangle {
-            background: root.mobile ? root.ink.sheet-scrim : #0006;
-            backdrop-blur: root.blur-sheet ? 6px : 0px;
+        overlay := MobileSheetScrim {
+            ink: root.ink;
+            blur: root.blur-sheet && !Popovers.covered;
             TouchArea { clicked => { service-sheet.close(); } }
-            SurfaceCard {
-                width: min(parent.width, 640px);
-                height: min(sheet-content.preferred-height, parent.height * 0.7);
-                x: (parent.width - self.width) / 2;
-                y: parent.height - self.height;
-                home-card-style: HomeCardStyle.mobile;
+            panel := MobileSheetFace {
+                width: min(Popovers.pane.w, 640px);
+                height: min(sheet-content.preferred-height, Popovers.pane.h * 0.7);
+                x: Popovers.pane.x - service-sheet.overlay.x + (Popovers.pane.w - self.width) / 2;
+                y: Popovers.pane.y - service-sheet.overlay.y + Popovers.pane.h - self.height;
                 ink: root.ink;
+                docked: panel.y + panel.height == overlay.height;
                 accessible-role: groupbox;
                 accessible-label: root.detail.name;
                 // Taps on unused card space do not reach the backdrop.
@@ -1318,7 +1320,8 @@ export component HomeExitPicker inherits SurfaceCard {
     preferred-height: max(0px, min(root.available-height,
         root.fixed-height + root.nodes.choices.length * root.row-height + empty.height));
     height: root.hosted ? root.available-height : self.preferred-height;
-    home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.standard;
+    home-card-style: !root.mobile ? HomeCardStyle.standard :
+        root.hosted ? HomeCardStyle.mobile : HomeCardStyle.mobile-sheet;
     accessible-role: groupbox;
     accessible-label: root.picker-title;
     clip: true;

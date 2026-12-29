@@ -1,5 +1,20 @@
 import { Popovers } from "popovers.slint";
+import { SurfaceCard } from "surface-card.slint";
 import { Palette, SharedDesign } from "tokens.slint";
+
+export component MobileSheetScrim inherits Rectangle {
+    in property <Palette> ink: SharedDesign.light;
+    in property <bool> blur;
+    background: root.ink.sheet-scrim;
+    backdrop-blur: root.blur ? 6px : 0px;
+}
+
+export component MobileSheetFace inherits SurfaceCard {
+    in property <bool> docked;
+    home-card-style: mobile-sheet;
+    border-bottom-left-radius: root.docked ? 0px : SharedDesign.r-lg;
+    border-bottom-right-radius: self.border-bottom-left-radius;
+}
 
 export component Action inherits Rectangle {
     in property <string> label;

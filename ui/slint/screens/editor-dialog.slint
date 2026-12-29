@@ -1,6 +1,6 @@
-import { SurfaceCard } from "../design-system/surface-card.slint";
 import { Popovers } from "../design-system/popovers.slint";
-import { Action, EditorDialogHeader, EditorDialogHeaderStyle } from "../design-system/dialog-chrome.slint";
+import { ChromeBox } from "../design-system/mobile-chrome.slint";
+import { Action, EditorDialogHeader, EditorDialogHeaderStyle, MobileSheetFace, MobileSheetScrim } from "../design-system/dialog-chrome.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 
 export { EditorDialogHeader, EditorDialogHeaderStyle } from "../design-system/dialog-chrome.slint";
@@ -86,32 +86,33 @@ export component MobileInfo inherits Action {
         if root.restore-focus { root.focus(); }
     }
     explanation := PopupWindow {
-        x: Popovers.pane.x - root.absolute-position.x;
-        y: Popovers.pane.y - root.absolute-position.y;
-        width: Popovers.pane.w;
-        height: max(Popovers.pane.h, Popovers.sheet-edge.bottom - Popovers.pane.y);
+        property <ChromeBox> anchor: { x: root.absolute-position.x, y: root.absolute-position.y };
+        property <ChromeBox> area: {
+            x: Popovers.pane.x, y: Popovers.pane.y, w: Popovers.pane.w,
+            h: max(Popovers.pane.h, Popovers.sheet-edge.bottom - Popovers.pane.y),
+        };
+        property <ChromeBox> overlay: root.native-sheet ? self.area : Popovers.mobile-overlay({});
+        x: self.overlay.x - self.anchor.x;
+        y: self.overlay.y - self.anchor.y;
+        width: self.overlay.w;
+        height: self.overlay.h;
         close-policy: close-on-click-outside;
         Rectangle {
-            if !root.native-sheet: Rectangle {
-                background: root.ink.sheet-scrim;
-                backdrop-blur: root.blur-sheet ? 6px : 0px;
+            if !root.native-sheet: MobileSheetScrim {
+                ink: root.ink;
+                blur: root.blur-sheet && !Popovers.covered;
                 TouchArea { clicked => { root.dismiss(); } }
             }
-            SurfaceCard {
-                width: root.native-sheet ? parent.width : min(parent.width, 640px);
-                height: root.native-sheet ? parent.height : min(body.preferred-height, parent.height);
-                x: (parent.width - self.width) / 2;
-                y: parent.height - self.height;
-                home-card-style: mobile;
-                ink: root.ink;
-                states [
-                    hosted when root.native-sheet: {
-                        background: root.ink.surface;
-                        border-width: 0px;
-                        border-radius: 0px;
-                        shadowless: true;
-                    }
-                ]
+            Rectangle {
+                width: root.native-sheet ? parent.width : min(explanation.area.w, 640px);
+                height: root.native-sheet ? parent.height : min(body.preferred-height, explanation.area.h);
+                x: explanation.area.x - explanation.overlay.x + (explanation.area.w - self.width) / 2;
+                y: explanation.area.y - explanation.overlay.y + explanation.area.h - self.height;
+                background: root.native-sheet ? root.ink.surface : transparent;
+                if !root.native-sheet: MobileSheetFace {
+                    ink: root.ink;
+                    docked: explanation.area.y + explanation.area.h == explanation.overlay.y + explanation.overlay.h;
+                }
                 accessible-role: groupbox;
                 accessible-label: root.title;
                 TouchArea {}
