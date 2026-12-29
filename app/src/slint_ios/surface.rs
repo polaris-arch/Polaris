@@ -814,12 +814,17 @@ impl Surface {
         let (viewport, _) = self.layout.get()?;
         let book = [viewport.book_first, viewport.book_second];
         let mut body = viewport.body;
-        // The compact dock can extend beyond the normal page guide. Its
-        // accessibility frame must reach the same edge as its touch targets.
+        // Include the side strip or bottom row that was reserved out of the
+        // reading pane. The touch surface already includes those controls.
         if scope == Some("polaris.node-editor") && !viewport.folded {
             body.height = viewport.height - viewport.safe_bottom - body.y;
         } else if viewport.compact_dock {
-            let bounds = self.dashboard.get_mobile_navigation().bounds;
+            let navigation = self.dashboard.get_mobile_navigation();
+            let bounds = navigation.bounds;
+            if viewport.rail_side != 0 && navigation.mounted {
+                body.x = bounds.x;
+                body.width = bounds.w;
+            }
             body.height = bounds.y + bounds.h - body.y;
         }
         let panes = if scope == Some("polaris.routing-entity")
