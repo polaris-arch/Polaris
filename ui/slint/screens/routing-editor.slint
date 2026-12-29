@@ -1,7 +1,9 @@
 import { TextEdit } from "std-widgets.slint";
 import { ComboBox, FormField } from "../design-system/controls.slint";
 import { Action, RoutingSection } from "application-pages.slint";
+import { DesktopSettingTitle } from "desktop-settings.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
+import { RoutingTextInput } from "routing-text-input.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 
@@ -24,7 +26,12 @@ export struct RoutingConditionChoices {
 
 export struct RoutingRuleGuide {
     type-hints: [string],
+    type-placeholders: [string],
+    name-placeholder: string,
+    conditions-title: string,
+    combine-label: string,
     conditions: string,
+    effect-title: string,
     effect: string,
     conditions-details: string,
     effect-details: string,
@@ -103,6 +110,7 @@ export struct RoutingRuleDraft {
     profile: int,
     missing-profile-id: string,
     profiles: RoutingChoices,
+    profile-menu: [string],
     placement: int,
     positions: RoutingChoices,
     can-move-up: bool,
@@ -196,6 +204,36 @@ component RuleDisclosure inherits VerticalLayout {
     }
 }
 
+component RuleMatchPreview inherits VerticalLayout {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> enabled;
+    in property <float> text-scale;
+    in property <string> title;
+    in property <string> placeholder;
+    in property <string> result;
+    in-out property <string> input;
+    callback requested();
+    spacing: SharedDesign.sp-2;
+    FormField {
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        text: root.input; placeholder-text: root.placeholder;
+        accessible-label: root.title;
+        enabled: root.enabled;
+        edited(text) => { root.input = text; }
+        accepted => { root.requested(); }
+    }
+    Action {
+        label: root.title; ink: root.ink; text-scale: root.text-scale; elide: true;
+        enabled: root.enabled && root.input != "";
+        activated => { root.requested(); }
+    }
+    if root.result != "": FormLabel {
+        text: root.result; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        accessible-role: text; accessible-label: self.text;
+    }
+}
+
 export component RoutingRuleEditor inherits SurfaceCard {
     in-out property <RoutingRuleDraft> draft;
     in property <RoutingRuleCopy> copy;
@@ -237,6 +275,8 @@ export component RoutingRuleEditor inherits SurfaceCard {
     callback move-rule(int);
     private property <bool> confirm-delete;
     private property <bool> modified;
+    private property <bool> desktop-traffic: !root.mobile && root.draft.section == RoutingSection.traffic;
+    private property <bool> profile-menu-has-action: root.desktop-traffic && root.draft.profile-menu.length > 0;
     private property <int> profile-control-index: root.draft.profile;
     changed draft => {
         root.confirm-delete = false;
@@ -262,6 +302,11 @@ export component RoutingRuleEditor inherits SurfaceCard {
         } else {
             preview-delay.stop();
         }
+    }
+    function update-condition-values(index: int, kind: int, values: string) {
+        root.modified = true;
+        root.draft.conditions[index] = { kind: kind, values: values, retained-type: "" };
+        root.queue-preview();
     }
     changed test-input => { root.queue-preview(); }
     changed busy => { if root.busy { preview-delay.stop(); } }
@@ -302,13 +347,25 @@ export component RoutingRuleEditor inherits SurfaceCard {
             padding-bottom: self.padding-top;
             spacing: SharedDesign.sp-2;
             alignment: start;
-            FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.name; }
+            FormLabel {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                text: root.copy.name + (root.desktop-traffic ? " *" : "");
+                font-weight: root.desktop-traffic ? 620 : 400;
+            }
             FormField {
                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 text: root.draft.name;
+                placeholder-text: root.desktop-traffic ? root.guide.name-placeholder : "";
                 enabled: !root.busy;
                 accessible-label: root.copy.name;
                 edited(text) => { root.modified = true; root.draft.name = text; }
+            }
+            if root.desktop-traffic && root.feedback != "": FormLabel {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                text: root.feedback;
+                color: root.ink.warn;
+                accessible-role: text;
+                accessible-label: self.text;
             }
             if root.draft.id == "": FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.placement; }
             if root.draft.id == "": ComboBox {
@@ -331,7 +388,41 @@ export component RoutingRuleEditor inherits SurfaceCard {
                 accessible-role: text;
                 accessible-label: self.text;
             }
-            RuleDisclosure {
+            if root.desktop-traffic: FlexboxLayout {
+                flex-direction: root.rtl ? row-reverse : row;
+                alignment: space-between;
+                cross-axis-alignment: center;
+                spacing: SharedDesign.sp-2;
+                FormLabel {
+                    text: root.guide.conditions-title;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    font-weight: 620;
+                    wrap: no-wrap;
+                }
+                if root.draft.conditions.length > 1: HorizontalLayout {
+                    accessible-role: groupbox;
+                    accessible-label: root.guide.combine-label;
+                    spacing: 2px;
+                    for all in [!root.rtl, root.rtl]: Action {
+                        label: all ? root.copy.match-all : root.copy.match-any;
+                        as-tab: true;
+                        minimum-action-height: 30px;
+                        primary: root.draft.match-all == all;
+                        accessible-checkable: true;
+                        accessible-checked: self.primary;
+                        enabled: !root.busy;
+                        ink: root.ink; text-scale: root.text-scale;
+                        activated => {
+                            if root.draft.match-all != all {
+                                root.modified = true;
+                                root.draft.match-all = all;
+                                root.queue-preview();
+                            }
+                        }
+                    }
+                }
+            }
+            if !root.desktop-traffic: RuleDisclosure {
                 copy: root.guide.conditions; details-label: root.guide.conditions-details;
                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             }
@@ -342,7 +433,9 @@ export component RoutingRuleEditor inherits SurfaceCard {
                     root.condition-type(condition.kind) == "processPath";
                 property <string> condition-id: root.condition-type(condition.kind);
                 property <RoutingConditionChoices> options: root.condition-choices(root.draft, index);
-                FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.match-type; }
+                if !root.desktop-traffic: FormLabel {
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.match-type;
+                }
                 ComboBox {
                     ink: root.ink; rtl: root.rtl;
                     model: parent.options.labels;
@@ -371,7 +464,7 @@ export component RoutingRuleEditor inherits SurfaceCard {
                     color: root.ink.fg-dim;
                     text: root.guide.type-hints[condition.kind];
                 }
-                if condition.retained-type == "": FormLabel {
+                if condition.retained-type == "" && !root.desktop-traffic: FormLabel {
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.values;
                 }
                 if package-condition || (process-condition && root.process-picker-label != ""): Action {
@@ -391,24 +484,31 @@ export component RoutingRuleEditor inherits SurfaceCard {
                     text-scale: root.text-scale;
                     activated => { root.resource-picker(index); }
                 }
-                if condition.retained-type == "": TextEdit {
+                if condition.retained-type == "" && root.desktop-traffic: RoutingTextInput {
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    height: 94px * root.text-scale;
+                    text: condition.values;
+                    placeholder: condition.kind >= 0 &&
+                        condition.kind < root.guide.type-placeholders.length ? root.guide.type-placeholders[condition.kind] : "";
+                    enabled: !root.busy;
+                    accessible-label: root.copy.values;
+                    edited(text) => { root.update-condition-values(index, condition.kind, text); }
+                }
+                if condition.retained-type == "" && !root.desktop-traffic: TextEdit {
                     font-size: 13px * root.text-scale;
                     height: 94px * root.text-scale;
                     text: condition.values;
                     enabled: !root.busy;
                     read-only: package-condition;
                     accessible-label: root.copy.values;
-                    edited => {
-                        root.modified = true;
-                        root.draft.conditions[index] = { kind: condition.kind, values: self.text, retained-type: "" };
-                        root.queue-preview();
-                    }
+                    edited => { root.update-condition-values(index, condition.kind, self.text); }
                 }
                 if root.draft.conditions.length > 1: HorizontalLayout {
                     alignment: root.rtl ? start : end;
                     Action {
                         ink: root.ink;
                         label: root.copy.remove-condition;
+                        preferred-width: root.desktop-traffic ? self.label-preferred-width : self.min-width;
                         enabled: !root.busy;
                         text-scale: root.text-scale;
                         elide: true;
@@ -428,27 +528,42 @@ export component RoutingRuleEditor inherits SurfaceCard {
                     activated => { root.modified = true; root.add-condition(); root.queue-preview(); }
                 }
             }
-            if root.draft.conditions.length > 1: ComboBox {
+            if !root.desktop-traffic && root.draft.conditions.length > 1: ComboBox {
                 ink: root.ink; rtl: root.rtl;
                 model: [root.copy.match-any, root.copy.match-all];
                 current-index: root.draft.match-all ? 1 : 0;
                 enabled: !root.busy;
                 selected(value) => { root.modified = true; root.draft.match-all = self.current-index == 1; root.queue-preview(); }
             }
-            FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.network; }
-            if root.guide.network-hint != "": RuleDisclosure {
+            if root.desktop-traffic && root.guide.conditions != "": FormLabel {
+                text: root.guide.conditions;
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                color: root.ink.fg-dim;
+            }
+            if root.desktop-traffic: DesktopSettingTitle {
+                padding-top: 0px; padding-bottom: 0px;
+                label: root.copy.network; detail: root.guide.network-hint;
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            }
+            if !root.desktop-traffic: FormLabel {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.network;
+            }
+            if !root.desktop-traffic && root.guide.network-hint != "": RuleDisclosure {
                 copy: root.guide.network-hint;
                 details-label: root.copy.network;
                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             }
             ComboBox {
                 ink: root.ink; rtl: root.rtl;
-                model: root.draft.profiles.labels;
+                model: root.profile-menu-has-action ? root.draft.profile-menu : root.draft.profiles.labels;
                 current-index <=> root.profile-control-index;
                 enabled: !root.busy;
                 accessible-label: root.copy.network;
                 selected(value) => {
-                    if root.draft.missing-profile-id != "" &&
+                    if root.profile-menu-has-action && self.current-index == root.draft.profiles.ids.length {
+                        self.current-index = root.draft.profile;
+                        root.new-scene();
+                    } else if root.draft.missing-profile-id != "" &&
                         root.draft.profiles.ids[self.current-index] == root.draft.missing-profile-id {
                         self.current-index = root.draft.profile;
                     } else {
@@ -467,7 +582,7 @@ export component RoutingRuleEditor inherits SurfaceCard {
                 accessible-role: text;
                 accessible-label: self.text;
             }
-            if root.guide.new-profile != "": Action {
+            if !root.profile-menu-has-action && root.guide.new-profile != "": Action {
                 label: root.guide.new-profile;
                 enabled: !root.busy;
                 ink: root.ink;
@@ -475,28 +590,24 @@ export component RoutingRuleEditor inherits SurfaceCard {
                 elide: true;
                 activated => { root.new-scene(); }
             }
-            if root.guide.test-label != "": VerticalLayout {
-                spacing: SharedDesign.sp-2;
-                FormField {
-                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                    text: root.test-input; placeholder-text: root.guide.test-placeholder;
-                    accessible-label: root.guide.test-label;
-                    enabled: !root.busy;
-                    edited(text) => { root.test-input = text; }
-                    accepted => { root.run-preview(); }
-                }
-                Action {
-                    label: root.guide.test-label; ink: root.ink; text-scale: root.text-scale; elide: true;
-                    enabled: !root.busy && root.test-input != "";
-                    activated => { root.run-preview(); }
-                }
-                if root.test-result != "": FormLabel {
-                    text: root.test-result; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                    accessible-role: text; accessible-label: self.text;
-                }
+            if !root.desktop-traffic && root.guide.test-label != "": RuleMatchPreview {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                title: root.guide.test-label; placeholder: root.guide.test-placeholder;
+                input <=> root.test-input;
+                result: root.test-result;
+                enabled: !root.busy;
+                requested => { root.run-preview(); }
             }
-            FormLabel { ink: root.ink; rtl: root.rtl; text-scale: root.text-scale; text: root.copy.target; }
-            RuleDisclosure {
+            FormLabel {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                text: root.desktop-traffic && root.guide.effect-title != "" ? root.guide.effect-title : root.copy.target;
+                font-weight: root.desktop-traffic ? 620 : 400;
+            }
+            if root.desktop-traffic && root.guide.effect != "": FormLabel {
+                text: root.guide.effect; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                color: root.ink.fg-dim;
+            }
+            if !root.desktop-traffic: RuleDisclosure {
                 copy: root.guide.effect; details-label: root.guide.effect-details;
                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             }
@@ -591,12 +702,20 @@ export component RoutingRuleEditor inherits SurfaceCard {
                     }
                 }
             }
-            if root.feedback != "": FormLabel {
+            if !root.desktop-traffic && root.feedback != "": FormLabel {
                 ink: root.ink;
                 rtl: root.rtl;
                 text-scale: root.text-scale;
                 text: root.feedback;
                 color: root.ink.warn;
+            }
+            if root.desktop-traffic && root.guide.test-label != "": RuleMatchPreview {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                title: root.guide.test-label; placeholder: root.guide.test-placeholder;
+                input <=> root.test-input;
+                result: root.test-result;
+                enabled: !root.busy;
+                requested => { root.run-preview(); }
             }
             if root.draft.id != "" && !root.modified && (root.draft.can-move-up || root.draft.can-move-down): HorizontalLayout {
                 spacing: SharedDesign.sp-2;

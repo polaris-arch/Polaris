@@ -5,6 +5,7 @@ import { DesktopSettingHelp } from "desktop-settings.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader, MobileInfo } from "editor-dialog.slint";
 import { FormLabel, RoutingChoices, RoutingDiscardConfirmation } from "routing-editor.slint";
 import { RoutingPickerAction } from "routing-picker.slint";
+import { RoutingTextInput } from "routing-text-input.slint";
 import { RegionHelp } from "routing-region.slint";
 import { ChromeBox } from "../design-system/mobile-chrome.slint";
 import { Popovers } from "../design-system/popovers.slint";
@@ -1314,85 +1315,6 @@ component ApplicationFormTabs inherits SurfaceCard {
 
 enum ApplicationFormSection { icon, name, category }
 
-component ApplicationProcessInput inherits Rectangle {
-    in property <Palette> ink;
-    in property <bool> rtl;
-    in property <bool> enabled: true;
-    in property <float> text-scale;
-    in property <string> placeholder;
-    in-out property <string> text <=> editor.text;
-    callback edited(string);
-    height: 72px * root.text-scale;
-    horizontal-stretch: 1;
-    border-radius: SharedDesign.r-sm;
-    border-width: 1px;
-    border-color: editor.has-focus ? root.ink.flow : root.enabled ? root.ink.control-edge : root.ink.line;
-    background: root.enabled ? root.ink.material-field : root.ink.surface-2;
-    forward-focus: editor;
-    accessible-role: text-input;
-    accessible-enabled: root.enabled;
-    accessible-value <=> root.text;
-    accessible-placeholder-text: root.placeholder;
-    accessible-action-set-value(value) => {
-        if root.enabled { root.text = value; root.edited(value); }
-    }
-    accessible-action-set-selection-offsets(anchor, focus) => { editor.set-selection-offsets(anchor, focus); }
-    view := ScrollView {
-        x: 10px; y: 7px;
-        width: max(0px, parent.width - 2 * self.x);
-        height: max(0px, parent.height - 2 * self.y);
-        content-width: self.visible-width;
-        content-height: max(self.visible-height, editor.preferred-height);
-        Text {
-            x: 0px; y: 0px;
-            width: view.content-width;
-            text: root.text == "" && editor.preedit-text == "" ? root.placeholder : "";
-            wrap: word-wrap;
-            color: root.ink.fg-faint;
-            font-family: editor.font-family;
-            font-size: editor.font-size;
-            horizontal-alignment: editor.horizontal-alignment;
-            accessible-role: none;
-        }
-        ContextMenuArea {
-            enabled: root.enabled;
-            Menu {
-                MenuItem { title: SharedDesign.labels[Popovers.language].edit-undo; activated => { editor.undo(); } }
-                MenuItem { title: SharedDesign.labels[Popovers.language].edit-redo; activated => { editor.redo(); } }
-                MenuSeparator { }
-                MenuItem { title: SharedDesign.labels[Popovers.language].edit-cut; enabled: editor.has-selection; activated => { editor.cut(); } }
-                MenuItem { title: SharedDesign.labels[Popovers.language].edit-copy; enabled: editor.has-selection; activated => { editor.copy(); } }
-                MenuItem { title: SharedDesign.labels[Popovers.language].edit-paste; activated => { editor.paste(); } }
-                MenuItem { title: SharedDesign.labels[Popovers.language].edit-select-all; enabled: root.text != ""; activated => { editor.select-all(); } }
-            }
-            editor := TextInput {
-                width: view.content-width;
-                height: view.content-height;
-                font-family: SharedDesign.mono-font;
-                font-size: 13px * root.text-scale;
-                color: root.ink.fg;
-                selection-background-color: root.ink.flow;
-                selection-foreground-color: root.ink.on-flow;
-                horizontal-alignment: root.rtl ? right : left;
-                single-line: false;
-                wrap: word-wrap;
-                page-height: view.visible-height;
-                enabled: root.enabled;
-                accessible-role: none;
-                edited => { root.edited(self.text); }
-                cursor-position-changed(position) => {
-                    let edge = min(0px, view.visible-height - view.content-height);
-                    if position.y + view.content-y < 0px {
-                        view.content-y = max(edge, -position.y);
-                    } else if position.y + view.content-y > view.visible-height - 20px {
-                        view.content-y = max(edge, view.visible-height - 20px - position.y);
-                    }
-                }
-            }
-        }
-    }
-}
-
 export component RoutingEntityEditor inherits SurfaceCard {
     in-out property <RoutingEntityDraft> draft;
     in property <bool> resource-removal;
@@ -1961,7 +1883,7 @@ export component RoutingEntityEditor inherits SurfaceCard {
                             root.mark-dirty();
                         }
                     }
-                    if field-container.field-visible && root.adding-custom && field.id == "processNames": ApplicationProcessInput {
+                    if field-container.field-visible && root.adding-custom && field.id == "processNames": RoutingTextInput {
                         ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                         text: field.text;
                         placeholder: root.draft.application-form.process-placeholder;
