@@ -782,6 +782,7 @@ component NodeTile inherits SurfaceCard {
     in property <bool> confirm-selecting;
     in property <bool> located;
     in property <string> measure-label;
+    in property <bool> measure-enabled;
     in property <string> more-label;
     in property <bool> restore-more-focus;
     in property <bool> restore-edit-focus;
@@ -1177,6 +1178,7 @@ component NodeTile inherits SurfaceCard {
         ink: root.colors;
         compact-action: true;
         measure: true;
+        enabled: root.measure-enabled;
         accessible-label: root.measure-label;
         activated => { root.measure-requested(root.node-data.id); }
     }
@@ -1206,7 +1208,7 @@ component NodeTile inherits SurfaceCard {
             ink: root.colors;
             label: root.desktop-measure;
             hint: !self.enabled && root.node-data.measurement-detail != "" ? root.node-data.measurement-detail : self.label;
-            enabled: root.measure-label != "";
+            enabled: root.measure-enabled && root.measure-label != "";
             activated => { self.focus(); root.measure-requested(root.node-data.id); }
         }
         if root.node-data.desktop-copy-link: NodeCardButton {
@@ -1262,6 +1264,7 @@ component NodeTile inherits SurfaceCard {
             ink: root.colors;
             height: root.action-height;
             measure: true;
+            enabled: root.measure-enabled;
             accessible-label: root.measure-label;
             activated => { root.measure-requested(root.node-data.id); }
         }
@@ -1637,6 +1640,7 @@ export component NodesPane inherits Rectangle {
     in property <bool> selection-requires-confirmation;
     in property <string> selection-context;
     in property <string> measure-label;
+    in property <bool> measure-enabled;
     in property <string> more-label;
     callback more-requested(string);
     callback editor-requested(NodeEditorAction, string);
@@ -2270,6 +2274,7 @@ export component NodesPane inherits Rectangle {
                 select-label: root.batch.active || row.selection-already-current || row.pending-label != "" || root.selection-context == "" ? "" :
                     !self.confirm-selecting ? root.select-label : row.selection-apply-label != "" ?
                     row.selection-apply-label : root.confirm-select-label;
+                measure-enabled: root.measure-enabled;
                 measure-label: !root.batch.active && index < root.measurable-ids.length && root.measurable-ids[index] == row.id ? root.measure-label : "";
                 more-label: root.batch.active || (!root.mobile && row.desktop-hide-more) ? "" : root.more-label;
                 restore-more-focus: root.restore-focus == NodePageFocus.more && root.restore-focus-id == row.id;

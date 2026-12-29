@@ -193,12 +193,15 @@ pub(in crate::slint_host) fn measurement_feedback(
             _ => "speedTestInterrupted",
         };
         lines.push(words(lang, "nodes", key).into());
-        if let actions::MeasurementProgress::Counts {
-            tested,
-            total,
-            done,
-            ..
-        } = progress
+        if let (
+            true,
+            actions::MeasurementProgress::Counts {
+                tested,
+                total,
+                done,
+                ..
+            },
+        ) = (requested > 1, progress)
         {
             lines.push(measurement_fraction(
                 lang,
@@ -269,6 +272,25 @@ fn measured_counts(lang: Lang, tested: u64, ok: u64) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn interrupted_single_test_keeps_reason_without_batch_counts() {
+        let receipt = serde_json::from_value(json!({
+            "runId":"8", "outcome":"interrupted", "reason":"core_exited", "results":{},
+        }))
+        .unwrap();
+        let progress = actions::MeasurementProgress::Counts {
+            tested: 0,
+            total: 1,
+            ok: 0,
+            reason: None,
+            done: None,
+        };
+        assert_eq!(
+            measurement_feedback(Lang::EnUS, &receipt, &progress, 1),
+            words(Lang::EnUS, "nodes", "speedTestCoreExited")
+        );
+    }
 
     #[test]
     fn completed_batch_keeps_failures_and_keeps_unmeasured_nodes_separate() {

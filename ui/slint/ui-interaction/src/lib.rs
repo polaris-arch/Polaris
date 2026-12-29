@@ -1960,6 +1960,13 @@ mod checks {
                 );
             }
             assert!(test.absolute_position().x + test.size().width <= more.absolute_position().x);
+            let position = test.absolute_position();
+            app.set_node_measure_enabled(false);
+            let busy = labeled(&app, "Test");
+            assert_eq!(busy.accessible_enabled(), Some(false));
+            assert_eq!(busy.absolute_position(), position);
+            assert_eq!(labeled(&app, "More").accessible_enabled(), Some(true));
+            app.set_node_measure_enabled(true);
         }
         app.set_node_measurable_ids(Default::default());
         app.set_node_rows(slint::ModelRc::new(slint::VecModel::from(vec![

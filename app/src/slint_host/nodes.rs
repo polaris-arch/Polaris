@@ -1054,6 +1054,7 @@ impl NodeView {
         let connect_first = cfg!(target_os = "android") && self.generation.is_none();
         let mut current_display_name = SharedString::default();
         let mut current_display_latency = SharedString::default();
+        let mut current_display_latency_tone = 0;
         let mut current_display_protocol = SharedString::default();
         let now = crate::runtime::subscription_scheduler::now_ms();
         let testing = measuring.iter().map(String::as_str).collect::<HashSet<_>>();
@@ -1095,10 +1096,15 @@ impl NodeView {
                 (words(lang, "measurement", "notIncluded").into(), 0)
             };
             let latency_ms = fresh_latency_ms(measurement.filter(|_| measurable), now);
-            if picker_current == Some(node.id.as_str()) {
-                current_block = measurement_block;
+            // While stopping, the live generation can outlast its confirmed exit.
+            // The saved caption keeps its own decoration, never the old measurement.
+            let shown = picker_current == Some(node.id.as_str());
+            if shown || (cfg!(mobile) && picker_current.is_none() && saved_choice) {
                 current_display_name = node.name.as_str().into();
                 current_display_protocol = picker_protocol(&node.protocol);
+            }
+            if shown {
+                current_block = measurement_block;
                 match measurement.filter(|_| measurable) {
                     _ if checking => {
                         current_display_latency =
@@ -1109,6 +1115,12 @@ impl NodeView {
                         | Measurement::Failed { expires_at, .. },
                     ) if *expires_at > now => {
                         current_display_latency = status.clone();
+                        // Home distinguishes slow but successful replies from failures.
+                        current_display_latency_tone = if latency_ms.is_some_and(|ms| ms >= 300) {
+                            2
+                        } else {
+                            status_tone
+                        };
                         self.current_latency_expires_at = Some(*expires_at);
                     }
                     _ if cfg!(desktop) => current_display_latency = status.clone(),
@@ -1485,6 +1497,7 @@ impl NodeView {
                 SharedString::default()
             },
             current_display_latency,
+            current_display_latency_tone,
             current_display_protocol,
             tunnel_health: self.tunnel_health.unwrap_or_default().into(),
             measure_all_enabled: if picker_open {
@@ -1791,7 +1804,15 @@ fn latency(
         Some(Measurement::Measured {
             milliseconds,
             expires_at,
-        }) if *expires_at > now => return (format!("{milliseconds} ms").into(), 1),
+        }) if *expires_at > now => {
+            let tone = match milliseconds {
+                0..=79 => 1,
+                80..=149 => 3,
+                150..=299 => 2,
+                _ => 4,
+            };
+            return (format!("{milliseconds} ms").into(), tone);
+        }
         Some(Measurement::Failed {
             timed_out,
             expires_at,
@@ -1803,7 +1824,7 @@ fn latency(
                     words(lang, "measurement", "failed")
                 }
                 .into(),
-                2,
+                4,
             )
         }
         Some(Measurement::Expired | Measurement::Failed { .. } | Measurement::Measured { .. }) => {
@@ -1821,6 +1842,32 @@ fn latency(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn latency_tones_follow_production_boundaries_and_expiry() {
+        for (milliseconds, tone) in [
+            (0, 1),
+            (79, 1),
+            (80, 3),
+            (149, 3),
+            (150, 2),
+            (299, 2),
+            (300, 4),
+        ] {
+            let sample = Measurement::Measured {
+                milliseconds,
+                expires_at: 42,
+            };
+            assert_eq!(latency(Some(&sample), true, 41, Lang::EnUS).1, tone);
+            assert_eq!(latency(Some(&sample), true, 42, Lang::EnUS).1, 0);
+        }
+        let timeout = Measurement::Failed {
+            timed_out: true,
+            expires_at: 42,
+        };
+        assert_eq!(latency(Some(&timeout), true, 41, Lang::EnUS).1, 4);
+        assert_eq!(latency(None, true, 41, Lang::EnUS).1, 0);
+    }
 
     #[test]
     fn home_picker_searches_the_saved_node_and_preserves_group_choices() {

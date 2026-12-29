@@ -2730,7 +2730,8 @@ export component Dashboard inherits Window {
                         confirm-select-label: root.copy.confirm-node;
                         selection-requires-confirmation: root.node-selection-requires-confirmation;
                         selection-context: root.node-selection-context;
-                        measure-label: root.node-measure-enabled ? root.copy.measure-node : "";
+                        measure-label: root.copy.measure-node;
+                        measure-enabled: root.node-measure-enabled;
                         scope-requested(id) => { root.node-scope-requested(id); }
                         search-edited(search) => { root.node-search-edited(search); }
                         select-requested(id) => { root.node-select-requested(id); }
