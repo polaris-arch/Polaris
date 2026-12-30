@@ -2975,7 +2975,8 @@ export component Dashboard inherits Window {
                         measure-visible-label: root.viewport.mobile && !root.node-identity-conflicted ? root.node-measure-visible-label : "";
                         measure-all-label: root.desktop-speed-tools && root.all-nodes-test-label == "" ?
                             root.copy.measure-all-nodes : root.all-nodes-test-label;
-                        measure-stopping: root.home-node-controls.stoppable-run != "";
+                        stoppable-run: root.home-node-controls.stoppable-run;
+                        measure-busy: root.home-node-controls.measurement-busy;
                         group-enabled: root.node-measure-enabled &&
                             (root.viewport.mobile || root.home-node-controls.measure-group-label != "");
                         measure-all-enabled: root.all-nodes-test-enabled && root.all-nodes-test-label != "";
@@ -5881,6 +5882,7 @@ export component Dashboard inherits Window {
                         title: test.title;
                         label-reserve: test.reserve;
                         accessible-label: test.label;
+                        target-key: all ? root.home-node-controls.stoppable-run : root.node-scope;
                         glyph: test.stopping ? stop : speed;
                         enabled: test.available;
                         activated => {

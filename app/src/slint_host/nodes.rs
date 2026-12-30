@@ -102,6 +102,7 @@ pub(super) struct NodeView {
     failed_subscriptions: HashMap<String, Value>,
     current_latency_expires_at: Option<u64>,
     measuring: bool,
+    awaiting_snapshot: Vec<String>,
     stoppable: Option<String>,
     all_measurable: Vec<String>,
     group_measurable: Vec<String>,
@@ -210,12 +211,18 @@ pub(super) fn set_auto_scope_busy(ui: &Dashboard, busy: bool) {
 }
 
 impl NodeView {
-    pub(super) fn release(&mut self) {
+    fn cancel_measurement_read(&mut self) {
         if let Some(task) = self.read.take() {
             task.abort();
         }
         self.snapshots = None;
         self.refresh_at = None;
+    }
+
+    pub(super) fn release(&mut self) {
+        self.cancel_measurement_read();
+        self.dirty |= !self.awaiting_snapshot.is_empty();
+        self.awaiting_snapshot = Vec::new();
         self.tailnet_badges.clear();
         self.address_hits = None;
         self.home_picker.address_hits = None;
@@ -350,14 +357,25 @@ impl NodeView {
         })
     }
 
-    pub(super) fn set_measuring(&mut self, busy: bool) {
-        self.measuring = busy;
-        if !busy {
-            // An old read may have captured the ledger before the last result.
-            // Cancel that read, keeping the last confirmed rows until replaced.
-            self.release();
-        }
+    pub(super) fn begin_measurement(&mut self) {
+        self.measuring = true;
+        self.awaiting_snapshot = Vec::new();
         self.dirty = true;
+    }
+
+    pub(super) fn finish_measurement(&mut self, requested: Vec<String>) {
+        self.measuring = false;
+        // Discard any read started before the terminal event. Keep the affected
+        // labels in progress until the ledger answers, even if its value is unchanged.
+        self.cancel_measurement_read();
+        self.awaiting_snapshot = requested;
+        self.dirty = true;
+    }
+
+    fn receive_measurements(&mut self, next: Option<MeasurementSnapshot>) {
+        self.dirty |= !self.awaiting_snapshot.is_empty() || self.display != next;
+        self.awaiting_snapshot = Vec::new();
+        self.display = next;
     }
 
     pub(super) fn locate_current(&mut self) {
@@ -649,10 +667,7 @@ impl NodeView {
                         && snapshot.generation == self.generation
                         && snapshot.ios_epoch == self.ios_epoch
                 });
-            if self.display != next {
-                self.display = next;
-                self.dirty = true;
-            }
+            self.receive_measurements(next);
         }
         if self.read.is_none() && self.refresh_at.is_none_or(|at| Instant::now() >= at) {
             let (send, result) = tokio::sync::oneshot::channel();
@@ -1071,7 +1086,11 @@ impl NodeView {
         let mut current_display_latency_tone = 0;
         let mut current_display_protocol = SharedString::default();
         let now = crate::runtime::subscription_scheduler::now_ms();
-        let testing = measuring.iter().map(String::as_str).collect::<HashSet<_>>();
+        let testing = measuring
+            .iter()
+            .chain(&self.awaiting_snapshot)
+            .map(String::as_str)
+            .collect::<HashSet<_>>();
         for node in &saved.nodes {
             let display_node = effective_by_id.as_ref().map_or(Some(node), |effective| {
                 effective.get(node.id.as_str()).copied()
@@ -1945,6 +1964,67 @@ mod tests {
         view.invalidate_catalog();
         view.show_catalog(&runtime);
         assert!(view.selection_name("local", Lang::EnUS).is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn measurement_waits_for_the_new_ledger_without_redisplaying_the_old_sample() {
+        use crate::runtime::measurement_ledger::display::native::NodeMeasurements;
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = Dashboard::new().unwrap();
+        let dir = crate::test_support::TestDir::new("node-reading-");
+        let runtime = AppRuntime::new(dir.to_path_buf()).unwrap();
+        runtime.config().load_full().unwrap();
+        let mut view = NodeView::default();
+        view.scope = "all".into();
+        view.generation = Some(1);
+        view.confirmed = Some("local".into());
+        view.catalog = SlintSavedNodes::project(&json!({"subscriptions": [], "servers": [
+            {"id":"local", "name":"Local", "address":"127.0.0.1", "port":1080, "protocol":"socks"}
+        ]}));
+        let sample = |milliseconds| MeasurementSnapshot {
+            config_version: String::new(),
+            generation: Some(1),
+            ios_epoch: None,
+            rows: BTreeMap::from([(
+                "local".into(),
+                NodeMeasurements {
+                    candidate: Measurement::Unmeasured,
+                    current: Measurement::Measured {
+                        milliseconds,
+                        expires_at: u64::MAX,
+                    },
+                },
+            )]),
+        };
+        let publish = |view: &mut NodeView, ids: &[String]| {
+            view.publish(&ui, &runtime, Lang::EnUS, &MeshEvidenceView::default(), ids);
+            ui.get_home_node_controls()
+                .current_display_latency
+                .to_string()
+        };
+        let ids = vec!["local".to_owned()];
+        view.receive_measurements(Some(sample(79)));
+        assert_eq!(publish(&mut view, &[]), "79 ms");
+        let checking = words(Lang::EnUS, "mobileHome", "latencyChecking");
+        for ms in [160, 160] {
+            view.begin_measurement();
+            assert_eq!(publish(&mut view, &ids), checking);
+            view.pending_selection = Some(Arc::new(HashSet::from(["local".to_string()])));
+            view.finish_measurement(ids.clone());
+            assert!(view.pending_selection.is_some());
+            assert_eq!(publish(&mut view, &[]), checking);
+            view.dirty = false;
+            view.receive_measurements(Some(sample(ms)));
+            assert!(view.dirty);
+            assert_eq!(publish(&mut view, &[]), "160 ms");
+        }
+        view.finish_measurement(ids);
+        view.receive_measurements(None);
+        assert_ne!(publish(&mut view, &[]), checking);
+        view.finish_measurement(vec!["local".into()]);
+        view.release();
+        assert!(view.awaiting_snapshot.is_empty());
     }
 
     #[cfg(target_os = "linux")]

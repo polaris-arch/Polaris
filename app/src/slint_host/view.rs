@@ -986,7 +986,9 @@ impl View {
             self.read_tray_measurement(ui, visible, lang);
             return;
         };
-        let result = match request.result.try_recv() {
+        let reply = request.result.try_recv();
+        let completed = matches!(&reply, Ok(Ok(_)));
+        let result = match reply {
             Err(TryRecvError::Empty) => {
                 let progress = if visible && request.requested.len() > 1 {
                     measurement_progress(lang, &request.progress.borrow())
@@ -1013,9 +1015,11 @@ impl View {
                 std::time::Instant::now(),
             ),
         };
-        pending.take();
+        let requested = pending.take().filter(|_| completed).map(|r| r.requested);
         ui.set_node_measurement_progress("".into());
-        self.nodes.borrow_mut().set_measuring(false);
+        self.nodes
+            .borrow_mut()
+            .finish_measurement(requested.unwrap_or_default());
         if visible && !result.is_empty() {
             ui.set_action_feedback(result.into());
         }
@@ -1154,7 +1158,7 @@ impl View {
             requested: ids.clone(),
             recovery,
         }));
-        self.nodes.borrow_mut().set_measuring(true);
+        self.nodes.borrow_mut().begin_measurement();
         let owner = self.owner.clone();
         self.executor.spawn(async move {
             let receipt = actions::measure_nodes(&runtime(&owner), ids, plan, progress).await;

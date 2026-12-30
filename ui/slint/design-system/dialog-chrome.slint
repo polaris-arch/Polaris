@@ -22,6 +22,8 @@ export component Action inherits Rectangle {
     in property <bool> filled;
     in property <bool> as-tab;
     in property <bool> repeat-activation: true;
+    in property <bool> accept-click: true;
+    in property <bool> dim-disabled: true;
     in property <bool> focus-on-pointer: !root.as-tab;
     in property <bool> compact-tab-marker;
     in property <length> marker-left: Popovers.mobile ? 10px : 11px;
@@ -89,7 +91,7 @@ export component Action inherits Rectangle {
         overflow: root.elide ? TextOverflow.elide : TextOverflow.clip;
         horizontal-alignment: !root.disclosure ? center : root.disclosure-rtl ? right : left;
         vertical-alignment: center;
-        color: !root.enabled ? root.ink.fg-faint : root.filled && !pointer.pressed ? root.ink.on-flow :
+        color: !root.enabled && root.dim-disabled ? root.ink.fg-faint : root.filled && !pointer.pressed ? root.ink.on-flow :
             root.primary ? root.ink.flow : root.label-color;
         font-size: root.label-size * root.text-scale;
         font-weight: root.label-weight;
@@ -97,7 +99,11 @@ export component Action inherits Rectangle {
     pointer := TouchArea {
         enabled: root.enabled;
         mouse-cursor: MouseCursor.pointer;
-        clicked => { if root.focus-on-pointer { focus.focus(); } root.activated(); }
+        clicked => {
+            if !root.accept-click { return; }
+            if root.focus-on-pointer { focus.focus(); }
+            root.activated();
+        }
     }
     out property <bool> has-keyboard-focus: focus.has-focus;
     out property <bool> pointer-over: pointer.has-hover;
@@ -126,6 +132,19 @@ export component Action inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-label: label;
     accessible-action-default => { if root.enabled { root.activated(); } }
+}
+
+// A pointer release belongs to the target seen on press. Keyboard and
+// accessibility activations have no preceding pointer event.
+export component TargetAction inherits Action {
+    in property <string> target-key;
+    private property <string> pressed-key;
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+            root.pressed-key = root.target-key;
+        }
+    }
+    accept-click: root.pressed-key == root.target-key;
 }
 
 export component RowIconAction inherits Action {

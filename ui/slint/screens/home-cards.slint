@@ -2,7 +2,7 @@ import { TrafficModeModel, TrafficModeSelector } from "routing-region.slint";
 import { MobileInfo } from "editor-dialog.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { MobileScrollEdges } from "../design-system/mobile-chrome.slint";
-import { MobileSheetFace, MobileSheetScrim } from "../design-system/dialog-chrome.slint";
+import { MobileSheetFace, MobileSheetScrim, TargetAction } from "../design-system/dialog-chrome.slint";
 import { SearchField, Switch } from "../design-system/controls.slint";
 import { NodeRowView } from "nodes/nodes.slint";
 import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
@@ -425,13 +425,13 @@ component HomeStatusPill inherits Rectangle {
     }
 }
 
-component MobileHomeTextAction inherits Action {
+component MobileHomeTextAction inherits TargetAction {
     border-width: self.has-keyboard-focus ? 2px : 0px;
     border-color: root.ink.flow;
     background: transparent;
     height: max(44px, 32px * root.text-scale);
     min-width: 0px;
-    opacity: self.enabled ? 1 : 0.75;
+    opacity: self.enabled || !self.dim-disabled ? 1 : 0.75;
     elide: true;
 }
 
@@ -897,7 +897,8 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             }
         }
     }
-    if root.desktop-card && root.check-label != "": Action {
+    if root.desktop-card && root.check-label != "": TargetAction {
+        target-key: root.node-details.current-measurable-id;
         x: root.rtl ? root.inset + root.connection-slot : root.width - self.width - root.inset - root.connection-slot;
         y: root.selector-y + (root.selector-h - self.height) / 2;
         width: 32px;
@@ -1247,8 +1248,12 @@ component MobileHomeLatency inherits VerticalLayout {
                     label: button.label;
                     horizontal-label-padding: 5px;
                     text-scale: root.text-scale;
-                    enabled: button.stop || (!root.checking && !root.nodes.measurement-busy &&
-                        (current ? root.nodes.current-measurable-id != "" : root.nodes.measure-all-enabled));
+                    target-key: current ? root.nodes.current-measurable-id : root.nodes.stoppable-run;
+                    property <bool> available: !root.checking &&
+                        (current ? root.nodes.current-measurable-id != "" : root.nodes.measure-all-enabled);
+                    enabled: button.stop || (self.available && !root.nodes.measurement-busy);
+                    // Recording a result temporarily blocks a second tap, not the capability.
+                    dim-disabled: !self.available;
                     activated => {
                         if current { root.measure-current-requested(root.nodes.current-measurable-id); }
                         else { root.measure-all-requested(); }
@@ -1573,7 +1578,8 @@ export component HomeExitPicker inherits SurfaceCard {
                 y: root.gap;
                 height: parent.height - root.gap;
                 spacing: root.gap;
-                for index in 2: Action {
+                for index in 2: TargetAction {
+                    target-key: self.measure ? "measure:" + root.nodes.stoppable-run : "manage";
                     property <bool> measure: (index == 0) != root.rtl;
                     label: self.measure ?
                         (root.nodes.stoppable-run != "" ? root.nodes.stop-label : root.copy.measure-all-nodes) :

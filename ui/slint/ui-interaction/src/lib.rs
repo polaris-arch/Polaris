@@ -1194,8 +1194,7 @@ mod checks {
         );
     }
 
-    #[test]
-    fn mobile_observed_current_measurement_is_independent_of_pool_and_node_writes() {
+    fn mobile_measurement_home() -> Dashboard {
         let app = set_up(1, 390);
         app.set_viewport(ApplicationViewport {
             mobile: true,
@@ -1217,6 +1216,67 @@ mod checks {
             exit_name: "Attached Exit".into(),
             ..Default::default()
         });
+        app
+    }
+
+    #[test]
+    fn mobile_home_does_not_redirect_a_held_measurement_to_another_target() {
+        let app = mobile_measurement_home();
+        let clicks = Rc::new(Cell::new(0));
+        let current = clicks.clone();
+        app.on_measure_current_node_requested(move |_| current.set(current.get() + 1));
+        let all = clicks.clone();
+        app.on_measure_all_nodes_requested(move || all.set(all.get() + 1));
+
+        let controls = |id: &str, run: &str| HomeNodeControls {
+            current_measurable_id: id.into(),
+            measure_all_enabled: true,
+            stop_label: "Stop".into(),
+            measurement_busy: !run.is_empty(),
+            stoppable_run: run.into(),
+            ..Default::default()
+        };
+        let hold = |label: &str, next: HomeNodeControls| {
+            let target = labeled(&app, label);
+            assert_eq!(target.accessible_enabled(), Some(true));
+            let origin = target.absolute_position();
+            let position = LogicalPosition::new(
+                origin.x + target.size().width / 2.,
+                origin.y + target.size().height / 2.,
+            );
+            let button = PointerEventButton::Left;
+            app.window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            app.window()
+                .dispatch_event(WindowEvent::PointerPressed { position, button });
+            app.set_home_node_controls(next);
+            app.window()
+                .dispatch_event(WindowEvent::PointerReleased { position, button });
+        };
+        app.set_home_node_controls(controls("A", ""));
+        hold("Test Current", controls("B", ""));
+        app.set_home_node_controls(controls("B", "7"));
+        hold("Stop", controls("B", "8"));
+        hold("Stop", controls("B", ""));
+        assert_eq!(clicks.get(), 0);
+
+        hold("Test Current", controls("B", ""));
+        hold("Test All", controls("B", ""));
+        assert_eq!(clicks.get(), 2);
+        let mut busy = controls("B", "");
+        busy.measurement_busy = true;
+        app.set_home_node_controls(busy);
+        for label in ["Test Current", "Test All"] {
+            let action = labeled(&app, label);
+            assert_eq!(action.accessible_enabled(), Some(false));
+            action.invoke_accessible_default_action();
+        }
+        assert_eq!(clicks.get(), 2);
+    }
+
+    #[test]
+    fn mobile_observed_current_measurement_is_independent_of_pool_and_node_writes() {
+        let app = mobile_measurement_home();
         app.set_home_node_controls(HomeNodeControls {
             ios_read_only: true,
             current_measurable_id: "attached".into(),

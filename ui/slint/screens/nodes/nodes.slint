@@ -8,7 +8,7 @@ import { MobileInfo } from "../editor-dialog.slint";
 import { SubscriptionAction } from "../subscription-editor.slint";
 import { Palette, SharedDesign } from "../../design-system/tokens.slint";
 import { ChromeBox } from "../../design-system/mobile-chrome.slint";
-import { EditorDialogHeader, EditorDialogHeaderStyle, MobileSheetFace, MobileSheetScrim, SheetAction } from "../../design-system/dialog-chrome.slint";
+import { TargetAction, EditorDialogHeader, EditorDialogHeaderStyle, MobileSheetFace, MobileSheetScrim, SheetAction } from "../../design-system/dialog-chrome.slint";
 import { Popovers, ActionToast } from "../../design-system/popovers.slint";
 import { SurfaceCard, HomeCardStyle, PageTabCard } from "../../design-system/surface-card.slint";
 import { NodeEditorButton } from "../node-editor.slint";
@@ -793,7 +793,7 @@ component NodeToolIcon inherits Path {
         "M4 11a9 9 0 0 1 9 9 M4 4a16 16 0 0 1 16 16";
 }
 
-component MobileNodeAction inherits Action {
+component MobileNodeAction inherits TargetAction {
     in property <bool> measure;
     in property <bool> compact-action;
     in property <bool> restoring;
@@ -818,7 +818,7 @@ component MobileNodeAction inherits Action {
     changed restoring => { if root.restoring { root.focus(); root.focus-restored(); } }
 }
 
-component NodeCardButton inherits Action {
+component NodeCardButton inherits TargetAction {
     in property <NodeToolGlyph> glyph;
     in property <string> hint: root.label;
     in property <bool> restoring;
@@ -840,7 +840,7 @@ component NodeCardButton inherits Action {
     }
     if root.glyph != NodeToolGlyph.more: NodeToolIcon {
         glyph: root.glyph;
-        stroke: !root.enabled ? root.ink.fg-faint.with-alpha(0.45) :
+        stroke: !root.enabled && root.dim-disabled ? root.ink.fg-faint.with-alpha(0.45) :
             root.highlighted ? root.ink.warn : root.ink.fg-dim;
     }
     // A disabled icon must not hand its click to the card's exit action.
@@ -869,6 +869,7 @@ component NodeTile inherits SurfaceCard {
     in property <bool> located;
     in property <string> measure-label;
     in property <bool> measure-enabled;
+    in property <bool> measure-busy;
     in property <string> more-label;
     in property <bool> restore-more-focus;
     in property <bool> restore-edit-focus;
@@ -1265,6 +1266,8 @@ component NodeTile inherits SurfaceCard {
         ink: root.colors;
         compact-action: true;
         measure: true;
+        target-key: root.node-data.id;
+        dim-disabled: !root.measure-busy;
         enabled: root.measure-enabled;
         accessible-label: root.measure-label;
         activated => { root.measure-requested(root.node-data.id); }
@@ -1295,6 +1298,8 @@ component NodeTile inherits SurfaceCard {
             ink: root.colors;
             label: root.desktop-measure;
             hint: !self.enabled && root.node-data.measurement-detail != "" ? root.node-data.measurement-detail : self.label;
+            target-key: root.node-data.id;
+            dim-disabled: !root.measure-busy;
             enabled: root.measure-enabled && root.measure-label != "";
             activated => { self.focus(); root.measure-requested(root.node-data.id); }
         }
@@ -1351,6 +1356,8 @@ component NodeTile inherits SurfaceCard {
             ink: root.colors;
             height: root.action-height;
             measure: true;
+            target-key: root.node-data.id;
+            dim-disabled: !root.measure-busy;
             enabled: root.measure-enabled;
             accessible-label: root.measure-label;
             activated => { root.measure-requested(root.node-data.id); }
@@ -1507,7 +1514,7 @@ export component NodeFilters inherits HorizontalLayout {
 
 enum NodeToolCommand { subscriptions, locate, batch, measure-group, measure-all }
 
-export component NodeToolButton inherits Action {
+export component NodeToolButton inherits TargetAction {
     in property <string> title;
     in property <length> label-reserve;
     in property <NodeToolGlyph> glyph;
@@ -1720,7 +1727,7 @@ export component NodesPane inherits Rectangle {
     in property <string> measure-group-label;
     in property <string> measure-visible-label;
     in property <string> measure-all-label;
-    in property <bool> measure-stopping;
+    in property <string> stoppable-run;
     in property <bool> group-enabled;
     in property <bool> measure-all-enabled;
     callback measure-group-requested(string);
@@ -1732,6 +1739,7 @@ export component NodesPane inherits Rectangle {
     in property <string> selection-context;
     in property <string> measure-label;
     in property <bool> measure-enabled;
+    in property <bool> measure-busy;
     in property <string> more-label;
     callback more-requested(string);
     callback editor-requested(NodeEditorAction, string);
@@ -2184,7 +2192,8 @@ export component NodesPane inherits Rectangle {
                 label: root.measure-visible-label; enabled: root.group-enabled; elide: true;
                 activated => { root.reset-confirmation(); root.measure-visible-requested(); }
             }
-            if root.mobile && root.measure-all-label != "": Action {
+            if root.mobile && root.measure-all-label != "": TargetAction {
+                target-key: root.stoppable-run;
                 ink: root.colors;
                 label: root.measure-all-label; enabled: root.measure-all-enabled; elide: true;
                 activated => { root.reset-confirmation(); root.measure-all-requested(); }
@@ -2409,6 +2418,7 @@ export component NodesPane inherits Rectangle {
                     !self.confirm-selecting ? root.select-label : row.selection-apply-label != "" ?
                     row.selection-apply-label : root.confirm-select-label;
                 measure-enabled: root.measure-enabled;
+                measure-busy: root.measure-busy;
                 measure-label: !root.batch.active && index < root.measurable-ids.length && root.measurable-ids[index] == row.id ? root.measure-label : "";
                 more-label: root.batch.active || (!root.mobile && row.desktop-hide-more) ? "" : root.more-label;
                 restore-more-focus: root.restore-focus == NodePageFocus.more && root.restore-focus-id == row.id;
@@ -2586,12 +2596,13 @@ export component NodesPane inherits Rectangle {
                                 property <string> action-label: self.measure-all ? root.measure-all-label :
                                     root.batch.active ? "" : root.measure-group-label;
                                 property <string> compact-label: self.measure-all ?
-                                    (root.measure-stopping ? root.tools.labels.speed-stop : root.tools.labels.speed-all) :
+                                    (root.stoppable-run != "" ? root.tools.labels.speed-stop : root.tools.labels.speed-all) :
                                     root.tools.labels.speed-group;
                                 visible: self.action-label != "";
                                 ink: root.colors; dark: root.dark; rtl: root.right-to-left;
                                 title: self.compact-label == "" ? self.action-label : self.compact-label;
-                                glyph: self.measure-all && root.measure-stopping ? NodeToolGlyph.stop : NodeToolGlyph.speed;
+                                glyph: self.measure-all && root.stoppable-run != "" ? NodeToolGlyph.stop : NodeToolGlyph.speed;
+                                target-key: self.measure-all ? root.stoppable-run : root.active-scope;
                                 enabled: self.measure-all ? root.measure-all-enabled : root.group-enabled;
                                 accessible-label: self.action-label;
                                 text-scale: root.text-scale;
