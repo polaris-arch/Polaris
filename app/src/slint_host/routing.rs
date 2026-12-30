@@ -805,25 +805,29 @@ fn entity_rows(
         .collect()
 }
 
-// Reference cards keep the first-seen order and group the actual sources, never parsed labels.
-fn group_reference(groups: &mut Vec<ReferenceGroup>, title: &str, label: &str) {
-    if let Some(group) = groups.iter_mut().find(|g| g.title == title) {
-        group.body.push_str("\n");
-        group.body.push_str(label);
+type ReferenceEntries = Vec<(SharedString, Vec<SharedString>)>;
+
+// Preserve each reference label, including any line breaks inside it.
+fn group_reference(groups: &mut ReferenceEntries, title: &str, label: &str) {
+    if let Some((_, entries)) = groups.iter_mut().find(|(name, _)| name == title) {
+        entries.push(label.into());
     } else {
-        groups.push(ReferenceGroup {
-            title: title.into(),
-            body: label.into(),
-        });
+        groups.push((title.into(), vec![label.into()]));
     }
 }
 
-fn reference_model(groups: Vec<ReferenceGroup>) -> ModelRc<ReferenceGroup> {
+fn reference_model(groups: ReferenceEntries) -> ModelRc<ReferenceGroup> {
     if groups.is_empty() {
-        ModelRc::default()
-    } else {
-        ModelRc::new(VecModel::from(groups))
+        return ModelRc::default();
     }
+    let rows = groups
+        .into_iter()
+        .map(|(title, entries)| ReferenceGroup {
+            title,
+            entries: ModelRc::new(VecModel::from(entries)),
+        })
+        .collect::<Vec<_>>();
+    ModelRc::new(VecModel::from(rows))
 }
 
 fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) -> RoutingPages {
@@ -1569,8 +1573,14 @@ mod tests {
             resource_reference_text(false, &refs, "{{count}} rules", Lang::EnUS, true);
         assert_eq!(count, "7 rules");
         assert_eq!(groups.row_count(), 2);
-        assert_eq!(groups.row_data(0).unwrap().body.lines().count(), 6);
-        assert_eq!(groups.row_data(1).unwrap().body, "Rule 3");
+        let traffic = groups.row_data(0).unwrap().entries;
+        assert_eq!(traffic.row_count(), 6);
+        assert_eq!(traffic.row_data(1).unwrap(), refs[1].label.as_str());
+        assert_eq!(traffic.row_data(5).unwrap(), "Rule 7");
+        assert_eq!(
+            groups.row_data(1).unwrap().entries.row_data(0).unwrap(),
+            "Rule 3"
+        );
     }
 
     #[test]
@@ -1730,22 +1740,38 @@ mod tests {
         assert_eq!(east_refs.details.matches("Office Resolvers").count(), 1);
         let mut mobile_config = config.clone();
         mobile_config["dnsDefaults"] = json!({"directServerId": "east"});
+        let dns_rules = mobile_config["dnsRules"].as_array_mut().unwrap();
+        dns_rules[1]["remarks"] = " Zulu ".into();
+        for (id, name) in [
+            ("dns-alpha", "Alpha"),
+            ("dns-blank-first", ""),
+            ("dns-blank-last", "  "),
+            ("dns-duplicate", " Alpha "),
+        ] {
+            let mut rule = dns_rules[1].clone();
+            rule["id"] = id.into();
+            rule["remarks"] = name.into();
+            dns_rules.push(rule);
+        }
         copy.mobile = true;
         let mobile = project(&mobile_config, None, &copy, Lang::EnUS);
         copy.mobile = false;
         let refs = mobile.dns_server_references.row_data(1).unwrap();
-        assert_eq!(refs.count, 3);
-        assert_eq!(refs.groups.row_count(), 3);
-        let defaults = refs
-            .groups
-            .iter()
-            .find(|group| group.title == "Default")
-            .unwrap();
-        assert!(defaults.body.contains("Direct"));
-        assert!(refs
-            .groups
-            .iter()
-            .any(|group| group.title == "Server Groups" && group.body == "Office Resolvers"));
+        assert_eq!(refs.count, 6);
+        let groups = refs.groups.iter().collect::<Vec<_>>();
+        assert_eq!(
+            groups
+                .iter()
+                .map(|group| group.title.as_str())
+                .collect::<Vec<_>>(),
+            ["DNS", "Server Groups", "Default"]
+        );
+        assert_eq!(
+            groups[0].entries.iter().collect::<Vec<_>>(),
+            ["Zulu", "Alpha", "dns-blank-first", "dns-blank-last"]
+        );
+        assert_eq!(groups[1].entries.row_data(0).unwrap(), "Office Resolvers");
+        assert!(groups[2].entries.row_data(0).unwrap().contains("Direct"));
         assert!(!east.detail.contains("references"));
         assert_eq!(east.tag, "DoH · H2");
         assert_eq!(pages.dns_servers.rows.row_data(0).unwrap().tag, "Hosts");

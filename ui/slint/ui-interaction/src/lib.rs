@@ -8399,7 +8399,7 @@ mod checks {
 
     #[test]
     fn dns_workspace_row_switch_requests_the_published_state_and_keeps_edit_separate() {
-        use slint::{Model, ModelRc, VecModel};
+        use slint::{Model, ModelRc, SharedString, VecModel};
 
         let app = set_up(2, 900);
         app.set_page(ApplicationPage::Routing);
@@ -8420,17 +8420,17 @@ mod checks {
             staged_revision: "3".into(),
             dns_server_references: ModelRc::new(VecModel::from(vec![
                 DnsReferences {
-                    count: 2,
-                    summary: "2 references".into(),
-                    details: "2 references\nGroup East\nRule 1".into(),
+                    count: 3,
+                    summary: "3 references".into(),
+                    details: "3 references\nGroup East\nRule 1\nRule 2".into(),
                     groups: [
                         ReferenceGroup {
                             title: "Groups".into(),
-                            body: "Group East".into(),
+                            entries: [SharedString::from("Group East")].into(),
                         },
                         ReferenceGroup {
                             title: "DNS".into(),
-                            body: "Rule 1".into(),
+                            entries: [SharedString::from("Rule 1"), "Rule 2".into()].into(),
                         },
                     ]
                     .into(),
@@ -8491,18 +8491,22 @@ mod checks {
             seen.set(seen.get() + 1);
         });
         let inspect = || {
-            let refs = labeled(&app, "Built-in · 2 references");
+            let refs = labeled(&app, "Built-in · 3 references");
             refs.mock_single_click(PointerEventButton::Left);
             assert_eq!(refs.accessible_expanded(), Some(true));
             if app.get_viewport().mobile {
-                let summary = labeled(&app, "2 references");
-                let last = labeled(&app, "Rule 1");
+                let summary = labeled(&app, "3 references");
+                let first = labeled(&app, "Rule 1");
+                let last = labeled(&app, "Rule 2");
                 let bottom = app.window().size().height as f32;
                 assert!(
                     summary.absolute_position().y > bottom / 2.,
                     "summary outside the sheet"
                 );
-                assert!(last.absolute_position().y > summary.absolute_position().y);
+                assert!(first.absolute_position().y > summary.absolute_position().y);
+                assert!(
+                    last.absolute_position().y > first.absolute_position().y + first.size().height
+                );
                 assert!(last.absolute_position().y + last.size().height <= bottom);
             }
             app.window().dispatch_event(WindowEvent::KeyPressed {

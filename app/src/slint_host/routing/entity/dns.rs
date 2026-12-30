@@ -564,11 +564,12 @@ fn references(config: &Value, id: &str, server: bool, labels: &Value) -> BTreeSe
 
 pub(in crate::slint_host::routing) fn reference_index(
     config: &Value,
-) -> BTreeMap<(bool, &str), BTreeSet<(&'static str, &str)>> {
-    let mut index = BTreeMap::<_, BTreeSet<_>>::new();
+) -> BTreeMap<(bool, &str), Vec<(&'static str, &str)>> {
+    let mut index = BTreeMap::<_, Vec<_>>::new();
+    let mut seen = BTreeSet::new();
     visit_references(config, |server, id, kind, name| {
-        if !id.is_empty() {
-            index.entry((server, id)).or_default().insert((kind, name));
+        if !id.is_empty() && seen.insert((server, id, kind, name)) {
+            index.entry((server, id)).or_default().push((kind, name));
         }
     });
     index
@@ -596,30 +597,24 @@ fn visit_references<'a>(
             action = &action["fallback"];
         }
     }
+    fn source_label<'a>(row: &'a Value, field: &str) -> &'a str {
+        let label = text(&row[field]).trim();
+        if label.is_empty() {
+            text(&row["id"])
+        } else {
+            label
+        }
+    }
+
+    // Match the configured rule order, then groups, servers, and defaults.
     for rule in config["dnsRules"].as_array().into_iter().flatten() {
-        let name = rule["remarks"]
-            .as_str()
-            .unwrap_or_else(|| text(&rule["id"]));
+        let name = source_label(rule, "remarks");
         visit_action(&rule["effects"]["dns"]["action"], |server, id| {
             visit(server, id, "resourceRefPolicy", name);
         });
     }
-    let defaults = &config["dnsDefaults"];
-    for (field, label) in [
-        ("unmatchedAction", "defaultUnmatched"),
-        ("realQueryFallbackAction", "realQueryFallback"),
-        ("directServerId", "defaultDirect"),
-        ("proxyServerId", "defaultProxy"),
-    ] {
-        if let Some(id) = defaults[field].as_str() {
-            visit(true, id, "resourceRefDefault", label);
-        }
-        visit_action(&defaults[field], |server, id| {
-            visit(server, id, "resourceRefDefault", label);
-        });
-    }
     for group in config["dnsServerGroups"].as_array().into_iter().flatten() {
-        let name = group["name"].as_str().unwrap_or_else(|| text(&group["id"]));
+        let name = source_label(group, "name");
         for id in group["members"]
             .as_array()
             .into_iter()
@@ -632,11 +627,22 @@ fn visit_references<'a>(
     }
     for source in config["dnsServers"].as_array().into_iter().flatten() {
         if let Some(id) = source["bootstrapServerId"].as_str() {
-            let name = source["name"]
-                .as_str()
-                .unwrap_or_else(|| text(&source["id"]));
-            visit(true, id, "resourceRefServer", name);
+            visit(true, id, "resourceRefServer", source_label(source, "name"));
         }
+    }
+    let defaults = &config["dnsDefaults"];
+    for (field, label) in [
+        ("directServerId", "defaultDirect"),
+        ("proxyServerId", "defaultProxy"),
+        ("unmatchedAction", "defaultUnmatched"),
+        ("realQueryFallbackAction", "realQueryFallback"),
+    ] {
+        if let Some(id) = defaults[field].as_str() {
+            visit(true, id, "resourceRefDefault", label);
+        }
+        visit_action(&defaults[field], |server, id| {
+            visit(server, id, "resourceRefDefault", label);
+        });
     }
 }
 

@@ -357,7 +357,7 @@ export struct LogTextHighlight {
     text: styled-text,
 }
 
-export struct ReferenceGroup { title: string, body: string }
+export struct ReferenceGroup { title: string, entries: [string] }
 
 export struct DnsReferences {
     groups: [ReferenceGroup],
@@ -1061,7 +1061,7 @@ export component ResourceReferences inherits Rectangle {
                         section := VerticalLayout {
                             padding: SharedDesign.sp-2;
                             padding-left: 10px; padding-right: 10px;
-                            spacing: SharedDesign.sp-2;
+                            spacing: 4px;
                             Text {
                                 text: group.title;
                                 color: root.ink.fg-dim;
@@ -1072,14 +1072,28 @@ export component ResourceReferences inherits Rectangle {
                                 accessible-role: text;
                                 accessible-label: self.text;
                             }
-                            Text {
-                                text: group.body;
-                                color: root.ink.fg;
-                                font-size: 12px * root.text-scale;
-                                horizontal-alignment: root.rtl ? right : left;
-                                wrap: word-wrap;
-                                accessible-role: text;
-                                accessible-label: self.text;
+                            VerticalLayout {
+                                spacing: 0px;
+                                for entry[index] in group.entries: VerticalLayout {
+                                    spacing: 0px;
+                                    if index > 0: Rectangle {
+                                        height: 1px;
+                                        background: root.ink.line;
+                                    }
+                                    VerticalLayout {
+                                        padding-top: 5px;
+                                        padding-bottom: 5px;
+                                        Text {
+                                            text: entry;
+                                            color: root.ink.fg;
+                                            font-size: 12px * root.text-scale;
+                                            horizontal-alignment: root.rtl ? right : left;
+                                            accessible-role: text;
+                                            accessible-label: self.text;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
