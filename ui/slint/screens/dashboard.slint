@@ -1226,7 +1226,8 @@ export component Dashboard inherits Window {
         !root.legacy-log-open && root.tools-allowed && !root.editor-modal-open;
     // The keyboard or a pending confirmation may unmount the launcher without dismissing its panel.
     private property <bool> quick-activity: root.activity-tools-page && (root.quick-actions-open ||
-        (root.launcher-available && !root.activity-paging.confirmation));
+        ((root.launcher-available || (root.native-launcher.w > 0px && root.native-launcher.h > 0px)) &&
+            !root.activity-paging.confirmation));
     private property <bool> activity-operations-open;
     private property <bool> connection-tools-open: (root.quick-activity || root.desktop-connection-tools) &&
         root.quick-actions-open && !root.log-page;
@@ -2322,7 +2323,8 @@ export component Dashboard inherits Window {
     private property <bool> nodes-book: root.book-tracks && root.mobile-node-directory;
     private property <bool> traffic-book: root.book-tracks && root.routing-traffic-visible;
     private property <bool> activity-book: root.book-tracks && root.mobile-activity-tabs &&
-        root.page == ApplicationPage.connections && !root.connection-details-open;
+        !root.connection-details-open && (root.page == ApplicationPage.connections ||
+            (root.log-page && root.native-rail-side != 0));
     private property <bool> book-page: root.settings-book || root.nodes-book || root.traffic-book || root.activity-book;
     private property <length> action-track: root.rtl ? root.book-left-width : root.book-right-width;
     out property <bool> book-content: root.book-page || root.book-home;
@@ -2412,8 +2414,16 @@ export component Dashboard inherits Window {
         w: max(0px, root.width - root.viewport.inset-start - root.viewport.inset-end),
         h: root.page-bottom - root.page-top,
     });
+    // UIKit supplies a launcher on one physical edge. Its menu belongs on
+    // the adjacent pane, even when the main list is on the reading side.
+    private property <bool> book-launcher: root.book-tracks && root.native-launcher.w > 0px &&
+        root.native-rail-side != 0;
     private property <ChromeBox> node-panel-pane: root.unobscured-dialog-pane({
-        x: root.page-dialog-pane.x, y: root.page-top, w: root.page-dialog-pane.w,
+        x: !root.book-launcher ? root.page-dialog-pane.x : root.native-rail-side < 0 ?
+            root.book-columns.left : root.book-columns.hinge-end,
+        w: !root.book-launcher ? root.page-dialog-pane.w : root.native-rail-side < 0 ?
+            root.book-columns.hinge-start - root.book-columns.left : root.book-columns.right - root.book-columns.hinge-end,
+        y: root.page-top,
         h: max(0px, (root.pending-height > 0px ? root.pending-top : root.page-bottom) - root.page-top),
     });
     // Center wide sheets on the window unless the camera or rail would cover them.
@@ -3915,8 +3925,8 @@ export component Dashboard inherits Window {
                             scroll-page-height: workspace.height;
                             opposite-inset: root.traffic-book || (root.activity-book && self.data.rows.length == 0) ?
                                 max(0px, root.page-content-width - root.reading-track) : 0px;
-                            connection-reading: root.activity-book ? root.reading-track : 0px;
-                            connection-actions: root.activity-book ? root.action-track : 0px;
+                            connection-reading: root.activity-book && !root.log-page ? root.reading-track : 0px;
+                            connection-actions: root.activity-book && !root.log-page ? root.action-track : 0px;
                             mobile-traffic: root.mobile-routing-workspace && root.routing-section == RoutingSection.traffic;
                             activity-end-clearance: root.mobile-connection-rows ? workspace.end-clearance : 0px;
                             activity-bottom-edge: workspace.bottom-edge;

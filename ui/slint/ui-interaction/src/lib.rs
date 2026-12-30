@@ -9723,6 +9723,69 @@ mod checks {
     }
 
     #[test]
+    fn native_book_log_actions_follow_the_rail_and_do_not_take_space_twice() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        let app = set_up(1, 951);
+        app.set_external_navigation(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            force_single_column: true,
+            inset_end: 495.,
+            ..Default::default()
+        });
+        app.set_book_columns(BookColumns {
+            left: 0.,
+            hinge_start: 456.,
+            hinge_end: 496.,
+            right: 872.,
+        });
+        app.set_native_rail_side(1);
+        app.set_page(ApplicationPage::Logs);
+        app.set_connection_activity_enabled(true);
+        app.set_activity_paging(ActivityPaging {
+            log_controls_available: true,
+            can_clear: true,
+            ..Default::default()
+        });
+        app.set_logs(PageData {
+            status: PageStatus::Ready,
+            rows: [PageRow {
+                title: "Entry".into(),
+                ..Default::default()
+            }]
+            .into(),
+            ..Default::default()
+        });
+        let has_pause = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label("Pause Follow")
+                .find_first()
+                .is_some()
+        };
+        mock_elapsed_time(0);
+        assert!(has_pause());
+        app.set_native_launcher(ui_box(884., 129., 38., 38.));
+        mock_elapsed_time(0);
+        assert!(app.get_book_content());
+        assert!(!has_pause());
+        assert!(app.invoke_toggle_page_tools("".into()));
+        mock_elapsed_time(180);
+        let commands = labeled(&app, "Actions");
+        assert!(commands.absolute_position().x >= 496.);
+        assert!(commands.absolute_position().x + commands.size().width <= 884.);
+        commands.invoke_accessible_default_action();
+        mock_elapsed_time(0);
+        assert!(has_pause());
+        assert!(app.invoke_toggle_page_tools("".into()));
+        mock_elapsed_time(0);
+        assert!(!has_pause());
+        app.set_native_launcher(Default::default());
+        mock_elapsed_time(0);
+        assert!(has_pause());
+    }
+
+    #[test]
     fn desktop_logs_report_capacity_from_the_resized_viewport() {
         let app = set_up(1, 900);
         app.set_connection_activity_enabled(true);
