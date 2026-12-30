@@ -8234,6 +8234,24 @@ mod checks {
             labeled(&app, "New").invoke_accessible_default_action();
             labeled(&app, "Group name");
             labeled(&app, "Cancel").invoke_accessible_default_action();
+            if mobile {
+                app.set_node_sheet_hosted(true);
+                // The book's trailing status strip becomes the top fold in tabletop.
+                for (width, height, top, end) in [(459, 653, 0., 76.), (560, 422, 48., 0.)] {
+                    app.window().set_size(PhysicalSize::new(width, height));
+                    app.set_viewport(ApplicationViewport {
+                        mobile: true,
+                        inset_top: top,
+                        inset_end: end,
+                        text_scale: 1.,
+                        ..Default::default()
+                    });
+                    let close = labeled(&app, "Dismiss");
+                    let point = close.absolute_position();
+                    assert!(point.y >= top && point.x + close.size().width <= width as f32 - end);
+                    assert!(close.size().width >= 44. && close.size().height >= 44.);
+                }
+            }
             labeled(&app, "Dismiss").invoke_accessible_default_action();
             assert!(!app.get_category_manager_open());
             assert_eq!(app.get_application_catalog_category(), "tools");
@@ -9051,6 +9069,11 @@ mod checks {
             "short DNS form: {measured}"
         );
         app.set_node_sheet_hosted(true);
+        // The host reports the slot's own viewport, without the old page dock.
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
         assert!(app.get_node_sheet_active());
         assert_eq!(form.absolute_position().y, 0.);
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
@@ -9082,7 +9105,14 @@ mod checks {
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         assert!(app.get_node_sheet_height() >= measured);
         assert!(close.absolute_position().y + close.size().height <= 312.);
+        app.set_viewport(ApplicationViewport {
+            inset_top: 48.,
+            ..app.get_viewport()
+        });
+        assert!(close.absolute_position().y >= 48.);
         app.set_routing_picker(Default::default());
+        assert!(form.absolute_position().y >= 48.);
+        assert_eq!(form.size().height, 312. - 48.);
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         assert_eq!(app.get_node_sheet_height(), measured);
         app.set_routing_entity_draft(Default::default());

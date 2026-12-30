@@ -2527,11 +2527,12 @@ export component Dashboard inherits Window {
         min(root.pending-preferred-height, max(0px, root.pending-bottom - root.page-top) / 2) : 0px;
     private property <length> pending-top: root.pending-bottom - root.pending-height;
     // The settings catalogue may span a hinge. A modal stays in the host's reading pane.
-    private property <ChromeBox> page-dialog-pane: root.unobscured-dialog-pane({
+    private property <ChromeBox> viewport-pane: {
         x: root.rtl ? root.viewport.inset-end : root.viewport.inset-start, y: root.page-top,
         w: max(0px, root.width - root.viewport.inset-start - root.viewport.inset-end),
         h: root.page-bottom - root.page-top,
-    });
+    };
+    private property <ChromeBox> page-dialog-pane: root.unobscured-dialog-pane(root.viewport-pane);
     // Android keeps the measured rail side even while the keyboard hides the dock.
     // On iOS the visible native launcher supplies the same information.
     in property <int> book-rail-side: root.native-launcher.w > 0px ? root.native-rail-side : 0;
@@ -5419,14 +5420,17 @@ export component Dashboard inherits Window {
             accessible-id: root.node-sheet-available ? "polaris.node-editor" :
                 root.routing-form-open ? "polaris.routing-entity" : "";
             property <bool> hosted-routing: root.node-sheet-hosted && root.routing-sheet;
-            property <ChromeBox> pane: self.hosted-routing ? { x: 0px, y: 0px, w: root.width, h: root.height } :
+            // UIKit already sizes the hosted slot for the keyboard. Keep the same
+            // fold and status-area exclusions used for input and accessibility.
+            property <ChromeBox> pane: self.hosted-routing ? root.viewport-pane :
                 root.network-scene-card-open ? root.network-card-body :
                 root.book-node-editor ? root.node-panel-pane : root.page-dialog-pane;
             property <bool> dock-form: self.hosted-routing || (root.portrait-sheet-form && !root.routing-discard-open);
             // Use the visible pane for the IME, but never reserve the tab bar twice.
-            property <length> form-bottom: self.hosted-routing || root.routing-editor-covers-tabs || (root.node-dialog-open && self.dock-form) ? root.height :
+            property <length> form-bottom: self.hosted-routing ? self.pane.y + self.pane.h :
+                root.routing-editor-covers-tabs || (root.node-dialog-open && self.dock-form) ? root.height :
                 max(root.sheet-edge.bottom, self.pane.y + self.pane.h);
-            property <length> form-top: self.hosted-routing ? 0px : max(self.pane.y, self.form-bottom < root.height || self.form-bottom < 320px ?
+            property <length> form-top: self.hosted-routing ? self.pane.y : max(self.pane.y, self.form-bottom < root.height || self.form-bottom < 320px ?
                 SharedDesign.sp-3 : clamp(self.form-bottom * 0.14, 56px, 96px));
             property <length> form-height: max(0px, self.form-bottom - self.form-top);
             property <length> form-inset: self.dock-form && !self.hosted-routing ? max(root.system-bottom-inset, root.sheet-edge.safe-inset) : 0px;
@@ -5542,7 +5546,7 @@ export component Dashboard inherits Window {
                 init => { root.routing-picker-height = self.preferred-height; }
                 changed preferred-height => { root.routing-picker-height = self.preferred-height; }
                 x: layer.pane.x + (layer.pane.w - self.width) / 2;
-                y: layer.hosted-routing ? 0px : root.editor-top(layer.pane, self.height);
+                y: layer.hosted-routing ? layer.pane.y : root.editor-top(layer.pane, self.height);
                 width: layer.hosted-routing ? layer.pane.w : root.editor-width(layer.pane, 540px);
                 height: layer.hosted-routing ? layer.pane.h : root.editor-height(layer.pane, self.preferred-height);
                 data: root.routing-picker;
