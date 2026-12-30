@@ -1316,6 +1316,7 @@ export component HomeExitPicker inherits SurfaceCard {
     private property <int> choice-count: root.nodes.choices.length;
     private property <int> opening-group: -1;
     private property <int> collapsed-count;
+    private property <string> group-focus-to-restore;
     // Let PopupWindow save its launcher's focus before the first row takes it.
     private property <bool> initial-focus-pending: root.mobile;
     private property <bool> focus-ready;
@@ -1548,7 +1549,14 @@ export component HomeExitPicker inherits SurfaceCard {
                         self.focus();
                     }
                 }
-                init => { self.focus-current(); }
+                init => {
+                    self.focus-current();
+                    if self.enabled && node.group-heading && node.id != "" &&
+                        root.group-focus-to-restore == node.id {
+                        root.group-focus-to-restore = "";
+                        self.focus();
+                    }
+                }
                 changed ready => { self.focus-current(); }
                 activated => {
                     if self.explains-block {
@@ -1559,6 +1567,8 @@ export component HomeExitPicker inherits SurfaceCard {
                     } else if node.group-heading {
                         root.opening-group = node.group-open ? -1 : index;
                         root.collapsed-count = root.choice-count;
+                        // Publishing the new choices rebuilds the row that holds desktop keyboard focus.
+                        root.group-focus-to-restore = !root.mobile && self.has-keyboard-focus ? node.id : "";
                         root.group-toggled(node.id);
                     }
                     else if node.auto-choice { root.auto-selected(node.id); }

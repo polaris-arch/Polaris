@@ -1768,12 +1768,22 @@ mod checks {
             assert_eq!(id, "row-95");
             sent.set(true);
         });
-        labeled(&app, "Exit 95").invoke_accessible_default_action();
+        labeled(&app, "Exit 95").mock_single_click(PointerEventButton::Left);
         assert!(called.get());
         publish(true);
         assert!(labeled(&app, "Exit 95").absolute_position().y >= top);
         let last = labeled(&app, "Exit 97");
         assert!(last.absolute_position().y + last.size().height <= bottom);
+
+        // Publishing new choices replaces the clicked group row.
+        press(Key::Escape);
+        assert!(!app.get_home_picker_open());
+        press(Key::Return);
+        assert!(app.get_home_picker_open());
+        press(Key::Escape);
+        assert!(!app.get_home_picker_open());
+        press(Key::Return);
+        assert!(app.get_home_picker_open());
 
         // The first click outside the picker also activates the intended control.
         settings.mock_single_click(PointerEventButton::Left);
