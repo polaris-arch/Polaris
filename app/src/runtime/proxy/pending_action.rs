@@ -152,6 +152,11 @@ impl PendingRestartExpectation {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn scheduled_for_test(apply_id: u64, generation: u64) -> Self {
+        Self::from_receipt("applied", Some(apply_id), Some(generation)).unwrap()
+    }
+
     pub(super) fn observe(
         &mut self,
         live_generation: u64,
@@ -267,9 +272,13 @@ impl ProxyRuntime {
     pub(crate) fn observe_pending_restart(
         &self,
         expected: &mut PendingRestartExpectation,
-    ) -> PendingRestartState {
+    ) -> (PendingRestartState, u64) {
         let subject = self.runtime_apply_events.borrow();
-        expected.observe(self.core_generation(), subject.pending_lifecycle())
+        let generation = self.core_generation();
+        (
+            expected.observe(generation, subject.pending_lifecycle()),
+            generation,
+        )
     }
 }
 

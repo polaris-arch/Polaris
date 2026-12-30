@@ -81,6 +81,7 @@ enum Completion {
 
 enum Status {
     ConnectionError(String),
+    RestartUnconfirmed,
     RestartRetry {
         generation: u64,
         message: &'static str,
@@ -158,15 +159,10 @@ impl PendingView {
             }
         }
         if let Some((expectation, since)) = self.restart.as_mut() {
-            let generation = owner.proxy().core_generation();
-            let outcome = owner.proxy().observe_pending_restart(expectation);
+            let in_flight = owner.proxy().core_lifecycle_busy();
+            let (outcome, generation) = owner.proxy().observe_pending_restart(expectation);
             let elapsed = since.elapsed();
-            self.observe_restart(
-                outcome,
-                elapsed,
-                generation,
-                owner.proxy().core_lifecycle_busy(),
-            );
+            self.observe_restart(outcome, elapsed, generation, in_flight);
         } else if self
             .retry_generation()
             .is_some_and(|g| g != owner.proxy().core_generation())
@@ -195,7 +191,10 @@ impl PendingView {
         }
 
         if self.draft.sync(owner, ui.get_privacy_covered()) {
-            if self.retry_generation().is_some() && owner.config().has_staged_pending() {
+            if self.restart.is_none()
+                && self.retry_generation().is_some()
+                && owner.config().has_staged_pending()
+            {
                 self.status = Some(Status::Unsaved);
             }
             self.changed();
@@ -212,6 +211,13 @@ impl PendingView {
         }
     }
 
+    fn can_dismiss_restart(&self) -> bool {
+        matches!(
+            self.status,
+            Some(Status::RestartUnconfirmed | Status::RestartRetry { .. })
+        )
+    }
+
     fn retry_generation(&self) -> Option<u64> {
         match self.status {
             Some(Status::RestartRetry { generation, .. }) => Some(generation),
@@ -224,7 +230,7 @@ impl PendingView {
         outcome: PendingRestartState,
         elapsed: Duration,
         generation: u64,
-        busy: bool,
+        in_flight: bool,
     ) {
         use PendingRestartState::*;
         self.status = match outcome {
@@ -232,14 +238,15 @@ impl PendingView {
                 self.status = text("pendingReconnectScheduled");
                 return;
             }
-            Awaiting if busy => {
+            Awaiting if in_flight => {
                 // Keep following the original claim until the startup settles.
-                if !matches!(self.status, Some(Status::Text(_, "pendingHotUnconfirmed"))) {
-                    self.status = text("pendingHotUnconfirmed");
+                if !matches!(self.status, Some(Status::RestartUnconfirmed)) {
+                    self.status = Some(Status::RestartUnconfirmed);
                     self.changed();
                 }
                 return;
             }
+            Awaiting if self.retry_generation() == Some(generation) => return,
             Failed | Awaiting => Some(Status::RestartRetry {
                 generation,
                 message: if outcome == Failed {
@@ -251,7 +258,11 @@ impl PendingView {
             Ready => text("pendingNativeSavedActive"),
             Superseded => text("pendingHotConflict"),
         };
-        self.restart = None;
+        // A UI timeout permits a retry but never settles the original request.
+        // Keep observing its exact receipt until it settles or the user acts.
+        if outcome != Awaiting {
+            self.restart = None;
+        }
         self.changed();
     }
 
@@ -345,7 +356,9 @@ impl PendingView {
         if intent.action == PendingAction::Cancel {
             self.draft.cancel();
             self.open = false;
-            if self.retry_generation().is_some() {
+            if self.can_dismiss_restart() {
+                // Cancel dismisses the UI receipt, not the running lifecycle operation.
+                self.restart = None;
                 self.status = None;
             }
             #[cfg(desktop)]
@@ -389,7 +402,10 @@ impl PendingView {
                                 .map(|_| ()),
                         ))
                     });
+                } else {
+                    return;
                 }
+                self.restart = None;
                 self.changed();
                 self.refresh(ui, &state, executor);
                 return;
@@ -749,8 +765,13 @@ impl PendingView {
         let mut heading = word("home", "pendingBarConfigOnly");
         let mut details = Vec::new();
         let mut confirm = word("common", "confirm");
-        let mut cancel = word("common", "close");
+        let mut cancel = if self.can_dismiss_restart() {
+            word("home", "pendingIgnoreBtn")
+        } else {
+            word("common", "close")
+        };
         let mut message = match self.status {
+            Some(Status::RestartUnconfirmed) => word("home", "pendingHotUnconfirmed"),
             Some(Status::ConnectionError(ref message)) => message.as_str().into(),
             Some(Status::RestartRetry { message, .. }) => word("home", message),
             Some(Status::Text("home", key @ ("pendingApplying" | "pendingReconnectScheduled"))) => {
@@ -844,9 +865,10 @@ impl PendingView {
         #[cfg(not(desktop))]
         let can_review_host = false;
         let retry = self.retry_generation().is_some() && authority;
-        let can_apply = action_ready
+        let can_apply = self.choice.is_none()
+            && !busy
             && authority
-            && (retry || self.summary.as_ref().is_some_and(saved_work))
+            && (retry || (self.restart.is_none() && self.summary.as_ref().is_some_and(saved_work)))
             && (self.persistence.is_none() || self.summary.as_ref().is_some_and(has_saved_diff));
         #[cfg(desktop)]
         let can_apply = can_apply
@@ -1089,19 +1111,42 @@ mod tests {
     fn scheduled_reconnect_waits_for_a_terminal_receipt() {
         use PendingRestartState::*;
 
-        let mut view = PendingView::default();
+        let mut view = PendingView {
+            open: true,
+            restart: Some((
+                PendingRestartExpectation::scheduled_for_test(8, 6),
+                Instant::now(),
+            )),
+            ..Default::default()
+        };
         view.observe_restart(Awaiting, Duration::from_secs(11), 7, true);
         assert!(matches!(
             view.status,
             Some(Status::Text(_, "pendingReconnectScheduled"))
         ));
+        assert!(!view.can_dismiss_restart());
         view.observe_restart(Awaiting, Duration::from_secs(12), 7, true);
-        assert!(matches!(
-            view.status,
-            Some(Status::Text(_, "pendingHotUnconfirmed"))
-        ));
+        let timed_out = view.model(Lang::EnUS, true, true);
+        assert_eq!(
+            timed_out.message.as_str(),
+            words(Lang::EnUS, "home", "pendingHotUnconfirmed")
+        );
+        assert_eq!(
+            timed_out.cancel.as_str(),
+            words(Lang::EnUS, "home", "pendingIgnoreBtn")
+        );
+        assert!(!timed_out.can_apply);
         assert_eq!(view.retry_generation(), None);
-        view.observe_restart(Ready, Duration::from_secs(13), 7, false);
+        assert!(view.restart.is_some());
+        view.observe_restart(Awaiting, Duration::from_secs(13), 7, false);
+        assert!(view.restart.is_some());
+        assert!(view.model(Lang::EnUS, true, true).can_apply);
+        let ticket = view.ticket;
+        view.observe_restart(Awaiting, Duration::from_secs(14), 7, false);
+        assert_eq!(view.ticket, ticket);
+        view.observe_restart(Ready, Duration::from_secs(15), 7, false);
+        assert!(view.restart.is_none());
+        assert!(!view.can_dismiss_restart());
         assert!(matches!(
             view.status,
             Some(Status::Text(_, "pendingNativeSavedActive"))
