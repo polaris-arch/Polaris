@@ -2345,6 +2345,7 @@
     "speedTestRetry": "آزمایش دوباره",
     "speedTestDismiss": "بستن",
     "speedTestTargetsGone": "گره‌های این آزمون دیگر وجود ندارند",
+    "speedTesting": "در حال تست",
     "speedTestingNodes": "در حال تست · {{tested}}/{{total}} گره",
     "noTestableNodes": "هیچ گرهی برای تست وجود ندارد",
     "cloneSuccess": "کپی «{{name}}» در نودهای دستی ایجاد شد",

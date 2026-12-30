@@ -2692,6 +2692,7 @@
     "speedTestRetry": "重新测速",
     "speedTestDismiss": "关闭提示",
     "speedTestTargetsGone": "本轮节点已不存在",
+    "speedTesting": "测速中",
     "speedTestingNodes": "测速中 · {{tested}}/{{total}} 节点",
     "noTestableNodes": "无可测节点",
     "cloneSuccess": "已克隆为自建节点「{{name}}」",

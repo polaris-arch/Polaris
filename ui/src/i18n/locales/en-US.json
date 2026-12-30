@@ -2692,6 +2692,7 @@
     "speedTestRetry": "Retest",
     "speedTestDismiss": "Dismiss",
     "speedTestTargetsGone": "Nodes from this test no longer exist",
+    "speedTesting": "Testing",
     "speedTestingNodes": "Testing · {{tested}}/{{total}} nodes",
     "noTestableNodes": "No testable nodes",
     "cloneSuccess": "Created manual node copy “{{name}}”",

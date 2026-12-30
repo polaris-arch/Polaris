@@ -2345,6 +2345,7 @@
     "speedTestRetry": "Повторить тест",
     "speedTestDismiss": "Закрыть",
     "speedTestTargetsGone": "Узлы из этого теста больше не существуют",
+    "speedTesting": "Тест",
     "speedTestingNodes": "Тест · {{tested}}/{{total}} узлов",
     "noTestableNodes": "Нет узлов для теста",
     "cloneSuccess": "Создана копия «{{name}}» в списке своих узлов",

@@ -1093,6 +1093,7 @@ impl NodeView {
             .chain(&self.awaiting_snapshot)
             .map(String::as_str)
             .collect::<HashSet<_>>();
+        let single_mobile_test = testing.len() == 1 && ui.get_viewport().mobile;
         for node in &saved.nodes {
             let display_node = effective_by_id.as_ref().map_or(Some(node), |effective| {
                 effective.get(node.id.as_str()).copied()
@@ -1249,19 +1250,26 @@ impl NodeView {
                     row.select_directly_with_action = cfg!(desktop);
                 }
             }
-            row.status = if cfg!(desktop) && !measurable {
-                words(lang, "nodes", "speedTestNotApplicable").into()
+            if single_mobile_test && checking {
+                // Keep sorting by the last sample while the new one is in flight.
+                row.status = words(lang, "nodes", "speedTesting").into();
             } else {
-                status
-            };
-            row.status_tone = status_tone;
-            row.measurement_detail = measurement_block.map_or_else(
-                || match measurement {
-                    Some(Measurement::Skipped(reason)) => measurement::skipped_detail(lang, reason),
-                    _ => SharedString::default(),
-                },
-                |key| words(lang, "nodes", key).into(),
-            );
+                row.status = if cfg!(desktop) && !measurable {
+                    words(lang, "nodes", "speedTestNotApplicable").into()
+                } else {
+                    status
+                };
+                row.status_tone = status_tone;
+                row.measurement_detail = measurement_block.map_or_else(
+                    || match measurement {
+                        Some(Measurement::Skipped(reason)) => {
+                            measurement::skipped_detail(lang, reason)
+                        }
+                        _ => SharedString::default(),
+                    },
+                    |key| words(lang, "nodes", key).into(),
+                );
+            }
             if display_node.mesh_routes {
                 let evidence = route_evidence.filter(|_| {
                     !staged.as_ref().is_some_and(|mask| {
@@ -2044,22 +2052,44 @@ mod tests {
                 .current_display_latency
                 .to_string()
         };
+        ui.set_page(ApplicationPage::Nodes);
+        let row = || ui.get_node_rows().row_data(0).unwrap();
         let ids = vec!["local".to_owned()];
         view.receive_measurements(Some(sample(79)));
         assert_eq!(publish(&mut view, &[]), "79 ms");
         let checking = words(Lang::EnUS, "mobileHome", "latencyChecking");
+        let testing = words(Lang::EnUS, "nodes", "speedTesting");
+        publish(&mut view, &ids);
+        assert_eq!(row().status, "79 ms");
+        let mut viewport = ui.get_viewport();
+        viewport.mobile = true;
+        ui.set_viewport(viewport);
+        for targets in [vec!["other".into()], vec!["local".into(), "other".into()]] {
+            publish(&mut view, &targets);
+            assert_eq!(row().status, "79 ms");
+        }
         for ms in [160, 160] {
             view.begin_measurement();
             assert_eq!(publish(&mut view, &ids), checking);
+            assert_eq!(row().status, testing);
+            assert_eq!(row().status_tone, 0);
             view.pending_selection = Some(Arc::new(HashSet::from(["local".to_string()])));
             view.finish_measurement(ids.clone());
             assert!(view.pending_selection.is_some());
             assert_eq!(publish(&mut view, &[]), checking);
+            assert_eq!(row().status, testing);
             view.dirty = false;
             view.receive_measurements(Some(sample(ms)));
             assert!(view.dirty);
             assert_eq!(publish(&mut view, &[]), "160 ms");
+            assert_eq!(row().status, "160 ms");
+            assert_eq!(row().status_tone, 2);
         }
+        view.begin_measurement();
+        publish(&mut view, &ids);
+        view.finish_measurement(Vec::new());
+        publish(&mut view, &[]);
+        assert_eq!(row().status, "160 ms");
         view.finish_measurement(ids);
         view.receive_measurements(None);
         assert_ne!(publish(&mut view, &[]), checking);
