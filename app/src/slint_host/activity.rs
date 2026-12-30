@@ -2246,14 +2246,15 @@ fn connection_details(
             title: start.into(),
             ..Default::default()
         });
-    let summary = PageRow {
-        title: match host(&entry) {
-            "" => "—",
-            name => name,
-        }
-        .into(),
+    let host = host(&entry);
+    let repeated = cfg!(desktop)
+        && subjects.iter().any(|subject| {
+            matches!(subject.kind, RuleType::Domain | RuleType::IpCidr) && subject.value == host
+        });
+    let summary = (!repeated).then(|| PageRow {
+        title: if host.is_empty() { "—" } else { host }.into(),
         ..Default::default()
-    };
+    });
     let subject_rows = subjects.iter().map(|subject| PageRow {
         id: subject.kind.as_id().into(),
         title: subject.value.as_str().into(),
@@ -2266,7 +2267,8 @@ fn connection_details(
     });
     ready(
         "",
-        std::iter::once(summary)
+        summary
+            .into_iter()
             .chain(details)
             .chain(start)
             .chain(subject_rows),
@@ -2903,6 +2905,7 @@ mod page_tests {
             id: "one".into(),
             metadata: Some(polaris_stats_engine::ConnectionMetadata {
                 network: Some("udp".into()),
+                host: Some("example.org".into()),
                 inbound_type: Some("Tun".into()),
                 ..Default::default()
             }),
@@ -2918,7 +2921,7 @@ mod page_tests {
         let sampled = Instant::now();
         let mut rates = connection_display::ConnectionRates::default();
         rates.sample(sampled, std::iter::once(&entry));
-        entry.download = Some(5);
+        entry.download = Some(32_770);
         rates.sample(sampled + Duration::from_secs(1), std::iter::once(&entry));
         let rate = rates.directional_rate(&entry);
         assert!(rate.is_some());
@@ -2926,7 +2929,7 @@ mod page_tests {
         let details = |closed_at| -> Vec<_> {
             let data = connection_details(
                 (entry.clone(), closed_at),
-                &[],
+                &rule_subjects(&entry, false),
                 Lang::EnUS,
                 rate,
                 false,
@@ -2935,6 +2938,20 @@ mod page_tests {
             data.rows.iter().collect()
         };
         let live = details(None);
+        let (expected_traffic, expected_speed) = if cfg!(desktop) {
+            ("32.0 KB", "↓ 32.0 KB/s · ↑ 0 B/s")
+        } else {
+            ("32771 B", "32768 B/s")
+        };
+        let host_rows: Vec<_> = live
+            .iter()
+            .filter(|row| row.title == "example.org")
+            .collect();
+        assert_eq!(host_rows.len(), if cfg!(desktop) { 1 } else { 2 });
+        assert_eq!(host_rows.last().unwrap().id, "domain");
+        let no_subjects =
+            connection_details((entry.clone(), None), &[], Lang::EnUS, None, false, started);
+        assert_eq!(no_subjects.rows.row_data(0).unwrap().title, "example.org");
         assert!(live
             .iter()
             .any(|row| row.title == "Type" && row.detail == "udp/Tun"));
@@ -2943,10 +2960,10 @@ mod page_tests {
             .any(|row| row.title == "Duration" && row.detail == "2m"));
         assert!(live
             .iter()
-            .any(|row| row.title == "Traffic" && row.detail == "6 B"));
+            .any(|row| row.title == "Traffic" && row.detail == expected_traffic));
         assert!(live
             .iter()
-            .any(|row| row.title == "Speed" && !row.detail.is_empty()));
+            .any(|row| row.title == "Speed" && row.detail == expected_speed));
         assert!(!live.iter().any(|row| row.title == "Ended"));
 
         let ended = details(Some((started + 65_000) as i64));

@@ -273,16 +273,32 @@ pub(super) fn format_age(ms: u64) -> String {
     }
 }
 
+#[cfg(desktop)]
+fn format_speed(bytes: u64) -> String {
+    format!("{}/s", format_bytes(bytes.into()))
+}
+
 pub(super) fn format_rate(rate: ConnectionRate) -> String {
     #[cfg(desktop)]
-    return format!("↓ {} B/s · ↑ {} B/s", rate.received, rate.sent);
+    return format!(
+        "↓ {} · ↑ {}",
+        format_speed(rate.received),
+        format_speed(rate.sent)
+    );
     #[cfg(not(desktop))]
     return format!("{} B/s", rate.combined);
 }
 
 pub(super) fn traffic(entry: &ConnectionEntry) -> String {
     if entry.upload.is_some() && entry.download.is_some() {
-        format!("{} B", total(entry))
+        #[cfg(desktop)]
+        {
+            format_bytes(total(entry).into())
+        }
+        #[cfg(not(desktop))]
+        {
+            format!("{} B", total(entry))
+        }
     } else {
         String::new()
     }
@@ -361,12 +377,6 @@ pub(super) fn table_row(
         .unwrap_or_default();
     let (ended_date, ended_time) = ended.split_once('T').unwrap_or(("", ""));
     let rate = rate.filter(|_| closed_at.is_none());
-    let format_speed = |bytes: u64| format!("{}/s", format_bytes(bytes.into()));
-    let total = if entry.upload.is_some() && entry.download.is_some() {
-        format_bytes(total(entry).into())
-    } else {
-        String::new()
-    };
     let route_tag = entry.chains.first().map(String::as_str).unwrap_or_default();
     let route = match route_tag {
         "direct" => words(lang, "home", "routingDirect"),
@@ -397,7 +407,7 @@ pub(super) fn table_row(
             .map(|rate| format_speed(rate.sent))
             .unwrap_or_default()
             .into(),
-        total: total.into(),
+        total: traffic(entry).into(),
         duration: age_ms(entry, closed_at, observed_ms)
             .map(format_age)
             .unwrap_or_default()
