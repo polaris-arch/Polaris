@@ -221,11 +221,7 @@ pub(in crate::slint_host) fn measurement_feedback(
                 );
             }
         }
-    } else if cfg!(mobile) {
-        if requested > 1 && receipt.results.is_empty() {
-            lines.push(words(lang, "nodes", "speedTestNotApplicable").into());
-        }
-    } else if requested > 1 {
+    } else if cfg!(desktop) && requested > 1 {
         lines.push(words(lang, "nodes", "speedTestDone").into());
         let tested = receipt.results.len() as u64;
         let ok = receipt
@@ -246,6 +242,10 @@ pub(in crate::slint_host) fn measurement_feedback(
     }
     if !receipt.system_interface_blocked.is_empty() {
         lines.push(words(lang, "errors", "systemInterfaceUnsupported").into());
+    }
+    // A network change can invalidate the only sample even for Test All.
+    if cfg!(mobile) && lines.is_empty() && receipt.results.is_empty() {
+        return words(lang, "dashboardTools", "interrupted").into();
     }
     lines.join("\n")
 }
