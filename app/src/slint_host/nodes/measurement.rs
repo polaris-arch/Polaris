@@ -221,6 +221,10 @@ pub(in crate::slint_host) fn measurement_feedback(
                 );
             }
         }
+    } else if cfg!(mobile) {
+        if requested > 1 && receipt.results.is_empty() {
+            lines.push(words(lang, "nodes", "speedTestNotApplicable").into());
+        }
     } else if requested > 1 {
         lines.push(words(lang, "nodes", "speedTestDone").into());
         let tested = receipt.results.len() as u64;
@@ -293,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn completed_batch_keeps_failures_and_keeps_unmeasured_nodes_separate() {
+    fn completed_batch_keeps_skipped_reasons_and_only_desktop_summarizes_results() {
         let receipt = serde_json::from_value(json!({
             "runId":"1", "outcome":"completed", "results":{"success": 40, "failed": -1},
             "notInPool":["unadmitted"], "tsNotReady":["signed-out"], "dirty":["changed"]
@@ -305,7 +309,7 @@ mod tests {
             &actions::MeasurementProgress::Preparing,
             5,
         );
-        assert!(text.contains("Succeeded 1 · Failed 1"));
+        assert_eq!(text.contains("Succeeded 1 · Failed 1"), !cfg!(mobile));
         assert!(text.contains("outside the running core's test pool: 1"));
         assert!(text.contains("1 Tailscale node"));
         assert!(text.contains("changes that haven’t taken effect"));

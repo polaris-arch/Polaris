@@ -329,8 +329,10 @@ impl NodeView {
             {
                 Some(self.group_measurable.clone())
             }
+            // Only the desktop picker has a filtered test button. On iOS a picker
+            // may have opened after the home action while VPN consent was pending.
             PageIntent::MeasureAllNodes
-                if ui.get_home_context_active() && ui.get_home_picker_open() =>
+                if cfg!(desktop) && ui.get_home_context_active() && ui.get_home_picker_open() =>
             {
                 (!self.home_picker.measurable.is_empty())
                     .then(|| self.home_picker.measurable.clone())
@@ -1168,7 +1170,7 @@ impl NodeView {
             if let Some(picker_node) = picker_node
                 .filter(|node| picker_open && self.home_picker.matching(&picker_query, node))
             {
-                if allowed && display_node.is_some() {
+                if cfg!(desktop) && allowed && display_node.is_some() {
                     self.home_picker.measurable.push(node.id.clone());
                 }
                 let picker_group = membership(picker_node).1;
@@ -1539,7 +1541,7 @@ impl NodeView {
             current_display_latency_tone,
             current_display_protocol,
             tunnel_health: self.tunnel_health.unwrap_or_default().into(),
-            measure_all_enabled: if picker_open {
+            measure_all_enabled: if cfg!(desktop) && picker_open {
                 !self.home_picker.measurable.is_empty()
             } else {
                 !self.all_measurable.is_empty()
