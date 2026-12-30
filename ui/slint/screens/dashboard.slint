@@ -1,3 +1,4 @@
+import { TooltipLabel } from "../design-system/tooltip.slint";
 import { RailLink, SettingsPane, SideRail } from "side-rail.slint";
 export { SettingsPane } from "side-rail.slint";
 import { Palette as NativePalette } from "std-widgets.slint";
@@ -3639,7 +3640,7 @@ export component Dashboard inherits Window {
                                                 }
                                             }
                                             if !root.viewport.mobile && !policy-popup.is-open: Tooltip {
-                                                Text { text: root.subscription-settings.rule-status; max-width: 320px; wrap: word-wrap; }
+                                                TooltipLabel { text: root.subscription-settings.rule-status; wrap: word-wrap; }
                                             }
                                             policy-popup := PopupWindow {
                                                 close-policy: close-on-click-outside;

@@ -661,7 +661,6 @@
     "unlockGroupStreaming": "流媒体",
     "ruleRemarks": "{{action}} {{value}}",
     "latencyStaleHint": "延迟数据已超过 30 分钟，可能不再反映当前网络，建议重新测速",
-    "directConnection": "直连 (Direct)",
     "unlockStatus": {
       "idle": "未检测",
       "checking": "检测中",

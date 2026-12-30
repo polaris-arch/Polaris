@@ -1,3 +1,4 @@
+import { TooltipLabel } from "../design-system/tooltip.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Action, EditorDialogHeader } from "../design-system/dialog-chrome.slint";
 import { FormField } from "../design-system/controls.slint";
@@ -429,7 +430,7 @@ export component ApplicationCategoryManager inherits Rectangle {
                                         accessible-role: text;
                                         accessible-label: self.text;
                                         if self.preferred-width > self.width && !Popovers.mobile: Tooltip {
-                                            Text { text: group.label; }
+                                            TooltipLabel { text: group.label; }
                                         }
                                     }
                                     CategoryIconAction {

@@ -661,7 +661,6 @@
     "unlockGroupStreaming": "串流",
     "ruleRemarks": "{{action}} {{value}}",
     "latencyStaleHint": "延遲資料已超過 30 分鐘，可能不再反映目前網路，建議重新測速",
-    "directConnection": "直連 (Direct)",
     "unlockStatus": {
       "idle": "未偵測",
       "checking": "偵測中",

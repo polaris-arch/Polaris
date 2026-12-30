@@ -1,3 +1,4 @@
+import { TooltipLabel } from "../design-system/tooltip.slint";
 import { CheckBox, ComboBox, OptionPanel, Switch } from "../design-system/controls.slint";
 import { ScrollView } from "std-widgets.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
@@ -252,7 +253,7 @@ export component CountedPageTab inherits PageTab {
     preferred-width: root.min-width;
     accessible-description: root.detail;
     if !root.mobile && root.detail != "": Tooltip {
-        Text { text: root.detail; max-width: 320px; wrap: word-wrap; }
+        TooltipLabel { text: root.detail; wrap: word-wrap; }
     }
     content := FlexboxLayout {
         x: 0px; width: root.width;
@@ -960,11 +961,7 @@ export component ResourceReferences inherits Rectangle {
         }
 
         if !root.mobile && !details.is-open: Tooltip {
-            Text {
-                text: root.preview;
-                max-width: 320px;
-                wrap: word-wrap;
-            }
+            TooltipLabel { text: root.preview; }
         }
 
         badge := Rectangle {

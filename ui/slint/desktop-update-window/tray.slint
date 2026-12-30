@@ -1,3 +1,4 @@
+import { TooltipLabel } from "../design-system/tooltip.slint";
 import { ListView, VerticalBox, Palette as NativePalette } from "std-widgets.slint";
 import { SharedDesign, Palette } from "../design-system/tokens.slint";
 
@@ -190,7 +191,7 @@ component TrayAction inherits Rectangle {
         }
     }
     if name.preferred-width > name.width: Rectangle {
-        Tooltip { Text { text: root.entry.name; max-width: 240px; wrap: char-wrap; } }
+        Tooltip { TooltipLabel { text: root.entry.name; limit: 240px; } }
     }
     hit := TouchArea {
         enabled: root.enabled;

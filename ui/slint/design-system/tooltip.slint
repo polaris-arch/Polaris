@@ -1,0 +1,16 @@
+// Tooltip sizes its window from the child's preferred size, not its maximum.
+export component TooltipLabel inherits VerticalLayout {
+    in property <string> text;
+    in property <length> limit: 320px;
+    in property <TextWrap> wrap: char-wrap;
+
+    width: self.preferred-width;
+    height: self.preferred-height;
+    preferred-width: min(root.limit, label.preferred-width + 2 * self.padding);
+    padding: 6px;
+
+    label := Text {
+        text: root.text;
+        wrap: root.wrap;
+    }
+}

@@ -1,3 +1,4 @@
+import { TooltipLabel } from "../design-system/tooltip.slint";
 import { TrafficModeModel, TrafficModeSelector } from "routing-region.slint";
 import { MobileInfo } from "editor-dialog.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
@@ -41,7 +42,7 @@ export component ExitCaption inherits Text {
     out property <int> kind: home.phase == 3 ? home.exit-kind : show-saved ? home.saved-exit-kind : 0;
     out property <string> caption: home.phase == 3 ? home.exit-name : home.saved-exit-name;
     text: unavailable ? labels.unavailable :
-        kind == 1 ? (show-saved ? labels.saved-direct-exit : labels.direct-exit) :
+        kind == 1 ? labels.direct-exit :
         kind == 2 ? labels.blocked-exit : kind == 3 && caption != "" ? caption : "—";
 }
 
@@ -289,7 +290,7 @@ component ServiceStrip inherits Rectangle {
         if !root.mobile: TouchArea {
             accessible-role: text;
             accessible-label: service-cell.description;
-            Tooltip { Text { text: service-cell.description; max-width: 320px; wrap: word-wrap; } }
+            Tooltip { TooltipLabel { text: service-cell.description; wrap: word-wrap; } }
         }
         if root.mobile: Action {
             width: parent.width;
@@ -594,7 +595,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                     show-saved-during-transition: true;
                     text: root.fault || self.kind == 0 ?
                         (root.home.phase < 0 || root.home.phase == 2 ? "—" : root.labels.home-exit-unconfirmed) :
-                        self.kind == 1 ? root.labels.saved-direct-exit : self.kind == 2 ? root.labels.blocked-exit : self.caption;
+                        self.kind == 1 ? root.labels.direct-exit : self.kind == 2 ? root.labels.blocked-exit : self.caption;
                     color: self.kind == 2 ? root.ink.err : root.ink.fg;
                     font-size: 20px * root.home-text-scale;
                     font-weight: 650;
@@ -776,7 +777,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 accessible-role: text;
                 accessible-label: self.text;
                 if root.desktop-card && !root.picker-open && self.preferred-width > self.width: Tooltip {
-                    Text { text: exit-caption.text; max-width: 320px; wrap: char-wrap; }
+                    TooltipLabel { text: exit-caption.text; }
                 }
             }
             if root.desktop-card && root.protocol != "": HomeStatusPill {
@@ -797,7 +798,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             accessible-role: text;
             accessible-label: self.text;
             if !root.picker-open && self.preferred-width > self.width: Tooltip {
-                Text { text: root.address; max-width: 320px; wrap: char-wrap; }
+                TooltipLabel { text: root.address; }
             }
         }
     }
@@ -933,7 +934,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             border-radius: self.width / 2;
             background: root.can-check ? root.ink.fg-dim : root.ink.fg-faint;
         }
-        Tooltip { Text { text: root.check-notice != "" ? root.check-notice : root.check-label; } }
+        Tooltip { TooltipLabel { text: root.check-notice != "" ? root.check-notice : root.check-label; } }
     }
     if root.desktop-card: Rectangle {
         x: root.inset;
@@ -1021,7 +1022,7 @@ component HomePickerRow inherits Action {
     }
 
     if root.explains-block && !root.mobile: Tooltip {
-        Text { text: root.data.invalid-reason; max-width: 280px; wrap: word-wrap; }
+        TooltipLabel { text: root.data.invalid-reason; limit: 280px; wrap: word-wrap; }
     }
 
     protocol-text := Text {
@@ -1096,7 +1097,7 @@ component HomePickerRow inherits Action {
             overflow: elide;
             accessible-role: none;
             if !root.mobile && !root.explains-block && self.preferred-width > self.width: Tooltip {
-                Text { text: root.data.name; max-width: 320px; wrap: word-wrap; }
+                TooltipLabel { text: root.data.name; }
             }
         }
         if root.protocol-slot > 0px: Rectangle {
@@ -2026,7 +2027,7 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
                 }
             }
             if root.direct-route: Text {
-                text: root.labels.saved-direct-exit;
+                text: root.labels.direct-exit;
                 color: root.ink.fg-dim;
                 font-size: 13px * root.text-scale;
                 max-width: max(0px, root.width - 2 * SharedDesign.sp-4);

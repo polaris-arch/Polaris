@@ -683,7 +683,6 @@
     "unlockGroupStreaming": "Стриминг",
     "ruleRemarks": "{{action}} {{value}}",
     "latencyStaleHint": "Задержка измерена более 30 минут назад и может не отражать текущее состояние сети — выполните повторный тест",
-    "directConnection": "Прямое (без цепочки)",
     "unlockStatus": {
       "idle": "Не проверено",
       "checking": "Проверка",

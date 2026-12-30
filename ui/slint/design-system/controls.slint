@@ -1,3 +1,4 @@
+import { TooltipLabel } from "tooltip.slint";
 import { Action, EditorDialogHeader, EditorDialogHeaderStyle, MobileSheetFace, MobileSheetScrim } from "dialog-chrome.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Popovers } from "popovers.slint";
@@ -608,7 +609,7 @@ export component ComboBox inherits Rectangle {
         mouse-cursor: pointer;
         // Tapping a shortcut tile must not leave a keyboard ring on the grid after dismissal.
         clicked => { root.open(!Popovers.mobile || !root.custom-caption); }
-        if !root.custom-caption && value.preferred-width > value.width: Rectangle { Tooltip { Text { text: value.text; } } }
+        if !root.custom-caption && value.preferred-width > value.width: Rectangle { Tooltip { TooltipLabel { text: value.text; } } }
     }
     keys := FocusScope {
         width: 0px;

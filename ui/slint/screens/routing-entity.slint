@@ -1,3 +1,4 @@
+import { TooltipLabel } from "../design-system/tooltip.slint";
 import { CheckBox, ComboBox, FormField, OptionPanel, OptionAction } from "../design-system/controls.slint";
 import { ScrollView, TextEdit } from "std-widgets.slint";
 import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, PageBadge, PageRow, PageTab, PageTabs, RoutingAppBadge, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
@@ -305,7 +306,7 @@ component PolicyPicker inherits Action {
                                         horizontal-alignment: root.rtl ? right : left;
                                         overflow: elide;
                                         accessible-role: none;
-                                        Tooltip { Text { text: item.label + "\n" + item.detail; } }
+                                        Tooltip { TooltipLabel { text: item.label + "\n" + item.detail; } }
                                     }
                                 }
                                 changed has-keyboard-focus => {
@@ -588,7 +589,7 @@ component ApplicationEntry inherits Rectangle {
                             overflow: elide;
                             accessible-role: none;
                             if !root.mobile && app-name.preferred-width > app-name.width: Tooltip {
-                                Text { text: root.item.row.title; max-width: 320px; wrap: word-wrap; }
+                                TooltipLabel { text: root.item.row.title; }
                             }
                         }
                         property <length> edit-inset: root.can-edit ? 14px * root.text-scale : 0px;

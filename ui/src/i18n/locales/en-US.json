@@ -661,7 +661,6 @@
     "unlockGroupStreaming": "Streaming",
     "ruleRemarks": "{{action}} {{value}}",
     "latencyStaleHint": "Latency was measured over 30 minutes ago and may no longer reflect the current network — retest to refresh",
-    "directConnection": "Direct (No Chain)",
     "unlockStatus": {
       "idle": "Not checked",
       "checking": "Checking",

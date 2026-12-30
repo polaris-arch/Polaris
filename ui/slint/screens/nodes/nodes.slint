@@ -1,3 +1,4 @@
+import { TooltipLabel } from "../../design-system/tooltip.slint";
 import { CheckBox, ComboBox, SearchField } from "../../design-system/controls.slint";
 // Read-only P140-oriented projection. Widths are logical pixels.
 import { ScrollView } from "std-widgets.slint";
@@ -112,7 +113,7 @@ component SubscriptionSummaryCaption inherits Text {
     font-size: (root.compact ? 11px : 12px) * root.scale;
     wrap: root.compact ? no-wrap : word-wrap;
     overflow: root.compact ? elide : clip;
-    if root.compact && root.preferred-width > root.width: Tooltip { Text { text: root.text; } }
+    if root.compact && root.preferred-width > root.width: Tooltip { TooltipLabel { text: root.text; } }
 }
 
 component SubscriptionSummaryMenu inherits Action {
@@ -406,7 +407,7 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                         }
                     }
                     if root.data.hint != "": Tooltip {
-                        Text { text: root.data.hint; max-width: 320px; wrap: word-wrap; }
+                        TooltipLabel { text: root.data.hint; wrap: word-wrap; }
                     }
                 }
             }
@@ -845,7 +846,7 @@ component NodeCardButton inherits TargetAction {
     as-tab: true;
     border-color: root.has-keyboard-focus ? root.ink.flow : transparent;
     accessible-description: root.hint == root.label ? "" : root.hint;
-    Tooltip { Text { text: root.hint; max-width: 320px; wrap: word-wrap; } }
+    Tooltip { TooltipLabel { text: root.hint; wrap: word-wrap; } }
     if root.glyph == NodeToolGlyph.more: Image {
         width: 18px;
         height: self.width;

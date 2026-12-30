@@ -683,7 +683,6 @@
     "unlockGroupStreaming": "استریم",
     "ruleRemarks": "{{action}} {{value}}",
     "latencyStaleHint": "تأخیر بیش از ۳۰ دقیقه پیش اندازه‌گیری شده و ممکن است وضعیت فعلی شبکه را نشان ندهد — دوباره آزمایش کنید",
-    "directConnection": "مستقیم (بدون زنجیره)",
     "unlockStatus": {
       "idle": "بررسی‌نشده",
       "checking": "در حال بررسی",

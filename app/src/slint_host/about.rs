@@ -68,7 +68,7 @@ impl MobileAbout {
         };
         let failure = mobile("openLinkFailed");
         ui.set_mobile_about_copy(AboutMobileCopy {
-            version: format!("Polaris v{}", env!("CARGO_PKG_VERSION")).into(),
+            version: concat!("v", env!("CARGO_PKG_VERSION")).into(),
             intro: about["intro"].as_str().unwrap_or_default().into(),
             privacy: about["noTelemetry"].as_str().unwrap_or_default().into(),
             uninstall_note: mobile("uninstallNote").into(),

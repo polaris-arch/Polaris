@@ -3566,7 +3566,8 @@ mod checks {
         });
         state.observe_core(running, ExitLabel::Direct);
         app.set_home(binding::model(&state.view()));
-        assert!(has_label("Direct (No Chain)"));
+        assert!(has_label("Direct"));
+        assert!(!has_label("Direct (No Chain)"));
         assert!(!has_label("Disconnected"));
         state.observe_core(running, ExitLabel::Named("香港 02".into()));
         app.set_home(binding::model(&state.view()));
