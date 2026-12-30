@@ -325,10 +325,8 @@ export component RoutingRuleEditor inherits MobileSheetFace {
         visible: !root.confirm-discard;
         title: root.draft.id == "" ? root.copy.new-title : root.copy.edit;
         glyph: @image-url("../design-system/mobile-glyphs/rules.svg");
-        close-label: root.copy.cancel;
-        close-enabled: !root.busy;
+        show-close: false;
         mobile: root.mobile; rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
-        close-requested => { root.cancel(); }
     }
     Flickable {
         x: 1px; width: root.width - 2px;

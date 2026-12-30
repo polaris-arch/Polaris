@@ -195,6 +195,7 @@ export component NodeEditor inherits FocusScope {
         glyph: @image-url("../design-system/mobile-glyphs/nodes.svg");
         style: root.mobile-menu ? EditorDialogHeaderStyle.mobile-menu : EditorDialogHeaderStyle.standard;
         mobile-inset: root.menu-inset;
+        show-close: !footer.visible;
         close-label: root.model.close-label;
         close-enabled: !root.model.busy;
         mobile: root.mobile; rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;

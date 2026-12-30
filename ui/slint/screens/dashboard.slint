@@ -2605,7 +2605,7 @@ export component Dashboard inherits Window {
             ink: root.ink;
             rtl: root.rtl;
             text-scale: root.viewport.text-scale;
-            NoticeAction {
+            if root.page != ApplicationPage.update: NoticeAction {
                 label: root.desktop-update-banner.open;
                 ink: root.ink;
                 label-weight: 620;

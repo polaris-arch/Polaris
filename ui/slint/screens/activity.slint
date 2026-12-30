@@ -1452,7 +1452,8 @@ export component ActivityLogDock inherits Rectangle {
                 accessible-role: none;
             }
         }
-        if root.desktop-menu && root.data.log-controls-available && root.data.log-paused: resume := Action {
+        // The open tools menu owns follow while searching. Dismissing it clears the query.
+        if root.desktop-menu && root.data.log-controls-available && root.data.log-paused && !root.menu-open: resume := Action {
             label: root.data.log-scroll-label != "" ? root.data.log-scroll-label : root.copy.resume-logs;
             accessible-description: root.data.log-follow-hint;
             ink: root.ink;

@@ -160,6 +160,13 @@ mod checks {
         );
         open.invoke_accessible_default_action();
         assert_eq!(app.get_page(), ApplicationPage::Update);
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("View update")
+            .find_first()
+            .is_none());
+        for action in ["Skip version", "Dismiss offer"] {
+            assert_eq!(labeled(&app, action).accessible_enabled(), Some(true));
+        }
         assert_eq!(
             sent.take(),
             Some((DesktopSettingsAction::DismissUpdateBanner, "v1.2".into()))
@@ -683,8 +690,14 @@ mod checks {
             assert_eq!(draft.url, "");
             requests.set(requests.get() + 1);
         });
-        labeled(&app, "Delete subscription").invoke_accessible_default_action();
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Delete subscription")
+            .find_first()
+            .is_none());
+        page_press(&app, &menu);
+        tool_press(&app, "Delete subscription");
         assert_eq!(prepare.get(), 1);
+        assert_eq!(menu.accessible_expanded(), Some(false));
 
         app.set_subscription_editor_open(true);
         app.set_subscription_draft(SubscriptionDraft {
@@ -10144,6 +10157,8 @@ mod checks {
             log_controls_available: true,
             can_clear: true,
             log_paused: true,
+            log_scroll_label: "Scroll to bottom".into(),
+            log_follow_label: "Auto follow".into(),
             log_redacted: true,
             log_redact_label: "Redact".into(),
             ..Default::default()
@@ -10162,8 +10177,14 @@ mod checks {
             "desktop log actions should stay at the right edge with no row count or pager"
         );
         assert_eq!(log_actions.accessible_expanded(), Some(false));
+        labeled(&app, "Scroll to bottom");
         log_actions.invoke_accessible_default_action();
         assert_eq!(log_actions.accessible_expanded(), Some(true));
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Scroll to bottom")
+            .find_first()
+            .is_none());
+        labeled(&app, "Auto follow");
         let mut armed = app.get_activity_paging();
         armed.confirmation = true;
         armed.confirm_operation = ActivityOperation::ClearLogs;
@@ -10211,6 +10232,9 @@ mod checks {
         assert_eq!(log_actions.accessible_expanded(), Some(false));
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         assert!(app.get_activity_log_search().is_empty() && cleared.get());
+        request.take();
+        labeled(&app, "Scroll to bottom").invoke_accessible_default_action();
+        assert_eq!(request.take(), Some(ActivityOperation::ToggleLogFollow));
         let measure = |height| {
             app.window().set_size(PhysicalSize::new(900, height));
             // The test backend does not render. Traverse the visible rows so

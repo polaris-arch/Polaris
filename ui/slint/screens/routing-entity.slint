@@ -1545,11 +1545,8 @@ export component RoutingEntityEditor inherits MobileSheetFace {
             root.draft.kind == RoutingEntityKind.application ? @image-url("../design-system/mobile-glyphs/apps.svg") :
             root.draft.kind == RoutingEntityKind.resource ? @image-url("../design-system/mobile-glyphs/resources.svg") :
             @image-url("../design-system/mobile-glyphs/dns.svg");
-        close-label: root.cancel-label;
-        close-enabled: !root.busy;
-        show-close: !root.external-actions;
+        show-close: false;
         mobile: root.mobile; rtl: root.rtl; ink: root.ink; text-scale: root.text-scale;
-        close-requested => { root.close(); }
     }
     Flickable {
         x: 1px; width: root.width - 2px;

@@ -14,7 +14,7 @@ import { SurfaceCard, HomeCardStyle, PageTabCard } from "../../design-system/sur
 import { NodeEditorButton } from "../node-editor.slint";
 
 export enum NodePageFocus {
-    none, add, mobile-launcher, more, subscriptions, recovery, subscription-edit, subscription-remove, subscription-menu, card-edit
+    none, add, mobile-launcher, more, subscriptions, recovery, subscription-edit, subscription-menu, card-edit
 }
 
 export struct NodeBatchCheck {
@@ -416,18 +416,19 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                 width: max(0px, root.width - root.book-left-width - root.book-right-width);
                 height: 0px;
             }
-            HorizontalLayout {
+            summary-actions := HorizontalLayout {
                 layout-order: root.book ? 2 : root.rtl ? 0 : 1;
                 alignment: !root.mobile ? stretch : root.book || root.rtl ? end : start;
                 spacing: root.mobile ? SharedDesign.sp-2 : 4px;
                 horizontal-stretch: root.book ? 1 : 0;
-                for position in (root.mobile ? 2 : 4): item := HorizontalLayout {
-                    property <int> index: root.rtl ? (root.mobile ? 1 : 3) - position : position;
-                    property <bool> more: self.index == (root.mobile ? 1 : 3);
+                property <int> last: root.mobile ? 1 : 2;
+                for position in (summary-actions.last + 1): item := HorizontalLayout {
+                    property <int> index: root.rtl ? summary-actions.last - position : position;
+                    property <bool> more: self.index == summary-actions.last;
                     property <bool> refresh: self.index == 0;
                     if !item.more: Action {
                         ink: root.ink;
-                        label: item.index == 0 ? root.data.refresh : item.index == 1 ? root.data.edit : root.data.remove;
+                        label: item.refresh ? root.data.refresh : root.data.edit;
                         enabled: !root.data.busy && root.data.revision != "";
                         elide: true; text-scale: root.scale;
                         min-width: root.mobile ? 44px : item.refresh ? self.label-preferred-width + 4px : 28px;
@@ -459,10 +460,8 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                                 width: 14px * root.scale;
                                 height: self.width;
                                 source: item.refresh ? @image-url("subscription-glyphs/refresh.svg") :
-                                    item.index == 1 ? @image-url("subscription-glyphs/edit.svg") :
-                                    @image-url("subscription-glyphs/delete.svg");
+                                    @image-url("subscription-glyphs/edit.svg");
                                 colorize: root.data.busy || root.data.revision == "" ? root.ink.fg-faint :
-                                    item.index == 2 ? SharedDesign.destructive(root.ink).fg :
                                     item.refresh ? root.ink.fg : root.ink.fg-dim;
                             }
                             if item.refresh: Text {
@@ -475,18 +474,16 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                                 accessible-role: none;
                             }
                         }
-                        if !root.mobile && !item.refresh: Tooltip { Text { text: item.index == 1 ? root.data.edit : root.data.remove; } }
+                        if !root.mobile && !item.refresh: Tooltip { Text { text: root.data.edit; } }
                         init => {
-                            if self.enabled && ((item.index == 1 && root.restore-focus == NodePageFocus.subscription-edit) ||
-                                (item.index == 2 && root.restore-focus == NodePageFocus.subscription-remove)) {
+                            if self.enabled && !item.refresh && root.restore-focus == NodePageFocus.subscription-edit {
                                 self.focus();
                                 root.focus-restored();
                             }
                         }
                         activated => {
-                            root.requested(item.index == 0 ? SubscriptionAction.refresh : item.index == 1 ? SubscriptionAction.edit :
-                                SubscriptionAction.prepare-removal, root.data.id, root.data.revision,
-                                item.index == 1 ? NodePageFocus.subscription-edit : NodePageFocus.subscription-remove);
+                            root.requested(item.refresh ? SubscriptionAction.refresh : SubscriptionAction.edit,
+                                root.data.id, root.data.revision, item.refresh ? NodePageFocus.none : NodePageFocus.subscription-edit);
                         }
                     }
                     if item.more: SubscriptionSummaryMenu {

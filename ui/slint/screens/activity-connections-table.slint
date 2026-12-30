@@ -657,9 +657,7 @@ export component ConnectionDetailsDialog inherits SurfaceCard {
                 ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 title: root.title;
                 glyph: @image-url("../design-system/mobile-glyphs/connections.svg");
-                close-label: SharedDesign.labels[root.lang].close;
-                close-enabled: !root.busy;
-                close-requested => { root.dismiss(); }
+                show-close: false;
             }
             body := ScrollView {
                 vertical-stretch: 1;
