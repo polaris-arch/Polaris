@@ -1382,6 +1382,14 @@ export component Dashboard inherits Window {
     callback release-picker-picture();
     private property <bool> picker-can-animate: root.animate-mobile-sheets && !root.reduced-motion &&
         root.home-context-active && root.mobile-home && !root.node-sheet-hosted;
+    // A rapid reopen replaces the popup, but continues from its current position.
+    private property <length> picker-bottom: max(root.sheet-edge.bottom, root.exit-pane.y + root.exit-pane.h);
+    private property <float> picker-opening: 0;
+    animate picker-opening {
+        duration: !root.picker-can-animate ? 0ms : picker-exit.running ? picker-exit.interval :
+            !root.home-picker-open ? 0ms : root.picker-bottom == root.height ? 380ms : 240ms;
+        easing: picker-exit.running ? linear : cubic-bezier(0.32, 0.72, 0, 1);
+    }
     picker-exit := Timer {
         interval: 240ms;
         running: false;
@@ -1410,10 +1418,14 @@ export component Dashboard inherits Window {
         if root.home-picker-open {
             root.finish-picker-exit();
             root.home-picker-focus = HomePickerFocus.normal;
-            if root.mobile-home { exit-menu.show(); }
+            if root.mobile-home {
+                root.picker-opening = 1;
+                exit-menu.show();
+            }
         } else {
             root.picker-sheet-height = 0px;
             if root.mobile-exit-visible { root.close-mobile-picker(false); }
+            root.picker-opening = 0;
         }
     }
     public function dismiss-mobile-home-picker() -> bool {
@@ -1427,21 +1439,15 @@ export component Dashboard inherits Window {
         width: root.width; height: root.height;
         close-policy: close-on-click-outside;
         presentation := Rectangle {
-            property <length> bottom: max(root.sheet-edge.bottom, root.exit-pane.y + root.exit-pane.h);
+            property <length> bottom: root.picker-bottom;
             property <bool> docked: self.bottom == root.height;
             property <bool> retiring: picker-exit.running;
-            property <float> opening: 0;
+            property <float> opening: root.node-sheet-hosted ? 1 : root.picker-opening;
             property <HomeNodeControls> controls: root.home-node-controls;
             property <HomeNodeControls> displayed;
-            init => { self.displayed = self.controls; self.opening = 1; }
-            changed retiring => { if self.retiring { self.opening = 0; } }
+            init => { self.displayed = self.controls; }
             changed controls => { if !self.retiring { self.displayed = self.controls; } }
             visible: !root.privacy-covered;
-            animate opening {
-                duration: root.picker-can-animate ?
-                    (self.docked && !self.retiring ? 380ms : picker-exit.interval) : 0ms;
-                easing: self.retiring ? linear : cubic-bezier(0.32, 0.72, 0, 1);
-            }
             background: root.node-sheet-hosted ? root.ink.surface : transparent;
             if !root.node-sheet-hosted: MobileSheetScrim {
                 ink: root.ink;
