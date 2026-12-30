@@ -1462,7 +1462,7 @@ export component Dashboard inherits Window {
             property <HomeNodeControls> displayed;
             init => { self.displayed = self.controls; }
             changed controls => { if !self.retiring { self.displayed = self.controls; } }
-            visible: !root.privacy-covered;
+            visible: !root.privacy-covered && !root.node-sheet-backdrop;
             background: root.node-sheet-hosted ? root.ink.surface : transparent;
             if !root.node-sheet-hosted: MobileSheetScrim {
                 ink: root.ink;
@@ -2707,7 +2707,7 @@ export component Dashboard inherits Window {
         width: root.width;
         height: root.height;
         // UIKit shows the captured page while this surface belongs to its sheet.
-        visible: !root.privacy-covered && !root.mobile-home && !root.node-sheet-hosted;
+        visible: !root.privacy-covered && !root.mobile-home && (!root.node-sheet-hosted || root.node-sheet-backdrop);
         padding-left: root.page-left + root.left-gutter + (root.rail-on-right ? 0px : root.rail-space);
         padding-right: root.width - root.page-right + root.right-gutter + (root.rail-on-right ? root.rail-space : 0px);
         padding-top: (root.viewport.mobile ? root.mobile-page-top-spacing : root.mac-sidebar ? 32px :

@@ -411,6 +411,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let card = SheetCardController()
         lazy var navigation = UINavigationController(rootViewController: card)
         let transitionCover = UIView()
+        var needsPageRefresh = false
         let source: (bounds: CGRect, x: CGFloat)?
         let pageIndex: Int
         var phase = Phase.presenting
@@ -635,7 +636,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         metal.onFailure = { [weak self] in self?.surfaceFailed() }
         metal.contentAdmission = { [weak self] in
             guard let self else { return false }
-            return self.pageAcceptsInput || self.nodeSheetAcceptsInput
+            return self.pageAcceptsInput || (self.nodeSheetAcceptsInput && self.nodeSheet?.needsPageRefresh != true)
         }
         moveContent(to: pages.first)
     }
@@ -932,7 +933,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private func moveContent(to controller: UIViewController?) {
         guard let page = controller?.view, metal.superview !== page else { return }
         if controller !== pages.first { clearNodeSheetExitPicture() }
-        metal.finishComposition()
+        if nodeSheet?.phase != .presented { metal.finishComposition() }
         dockedKeyboardBottom.isActive = false
         NSLayoutConstraint.deactivate(contentConstraints)
         page.addSubview(metal)
@@ -1239,7 +1240,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let isHome = route == 0
         // The picker borrows the Metal view, not the page's routing button.
         // Keep its placement until the page is back to avoid a frame of inline controls.
-        if isHome, hasDuoHinge, homeMenuPlaced, canInteractWithApp,
+        let refreshingHome = isHome && nodeSheet?.phase == .presented && metal.superview === pages[0].viewIfLoaded
+        if !refreshingHome, isHome, hasDuoHinge, homeMenuPlaced, canInteractWithApp,
            (nodeSheet?.pageIndex == 0 && !returningToPage) || polaris_ios_surface_node_sheet_height(id) != 0 {
             return
         }
@@ -1265,7 +1267,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             if !placedNetworkCard { _ = polaris_ios_surface_set_network_card_actions(id, false) }
             settingPageMenu = false
         }
-        let pageCommands = polaris_ios_surface_destination_allowed(id)
+        let pageCommands = refreshingHome || polaris_ios_surface_destination_allowed(id)
         // On compact phones Appearance already exposes the same system action.
         // Installing a second toolbar here changes the safe area on every return.
         let appSettings = pageCommands && !metal.compactDock && canOpenAppSettings
@@ -1568,18 +1570,35 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 return returningToPage && polaris_ios_surface_node_sheet_height(id) == 0
             }
             let height = hasDuoHinge ? CGFloat(polaris_ios_surface_node_sheet_height(id)) : 0
-            if height == -1 { return metal.superview === sheet.card.slot }
-            guard height.isFinite, height > 0 else {
+            guard height == -1 || (height.isFinite && height > 0) else {
                 restoreNodeSheet = false
                 dismissNodeSheet(sheet)
                 // The remounted page can use this display-link tick.
                 return returningToPage
             }
-            updateNodeSheetHeader(sheet)
-            // Geometry changes are handled in viewDidLayoutSubviews. Other frames
-            // only need placement when the editor reports a different content height.
-            if sheet.height != height { placeNodeSheet(sheet, height: height) }
-            return metal.superview === sheet.card.slot
+            if sheet.phase == .presented, let page = pages[sheet.pageIndex].viewIfLoaded, metal.superview === page {
+                // A resize invalidates a pending pass. Only use a submitted page frame.
+                guard readyFrame && !metal.needsNodeBackdrop else {
+                    metal.needsNodeBackdrop = true
+                    return true
+                }
+                clearNodePagePicture()
+                captureNodePage(in: page, pageIndex: sheet.pageIndex, refreshed: true)
+                mountNodeSheet(sheet)
+                return false
+            }
+            // A full-height hosted editor (e.g. categories) may keep returning -1.
+            // Its placement is already known, but the page behind it still rotates.
+            if height > 0 {
+                updateNodeSheetHeader(sheet)
+                if sheet.height != height { placeNodeSheet(sheet, height: height) }
+            }
+            guard metal.superview === sheet.card.slot else { return false }
+            if sheet.needsPageRefresh, sheet.phase == .presented, readyFrame,
+               sheet.transitionCover.superview == nil {
+                refreshNodePage(behind: sheet)
+            }
+            return true
         }
         guard canShowNodeSheet, view.window?.isKeyWindow == true, presentedViewController == nil else {
             discardPendingNodeSheet()
@@ -1617,13 +1636,34 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         return false
     }
 
-    private func captureNodePage(in page: UIView, pageIndex: Int) {
+    // Keep the form and focus alive while the same surface draws a page-sized
+    // frame behind the card, with the new rail, safe area and hinge.
+    private func refreshNodePage(behind sheet: NodeSheet) {
+        sheet.needsPageRefresh = false
+        let cover = sheet.transitionCover
+        cover.frame = sheet.card.slot.bounds
+        if let picture = metal.snapshotView(afterScreenUpdates: false) {
+            picture.frame = cover.bounds
+            picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cover.addSubview(picture)
+        }
+        sheet.card.slot.addSubview(cover)
+        metal.waitForNextFrame()
+        metal.needsNodeBackdrop = true
+        moveContent(to: pages[sheet.pageIndex])
+        if let background = nodePagePicture { background.superview?.bringSubviewToFront(background) }
+        updatePageMenu()
+        view.layoutIfNeeded()
+        metal.layoutIfNeeded()
+    }
+
+    private func captureNodePage(in page: UIView, pageIndex: Int, refreshed: Bool = false) {
         let picture = UIView(frame: metal.frame)
         picture.backgroundColor = Self.pageFill
         picture.clipsToBounds = true
         picture.isUserInteractionEnabled = false
         picture.accessibilityElementsHidden = true
-        if !restoreNodeSheet, let snapshot = metal.snapshotView(afterScreenUpdates: pageIndex != 0) {
+        if !restoreNodeSheet, let snapshot = metal.snapshotView(afterScreenUpdates: refreshed || pageIndex != 0) {
             snapshot.frame = picture.bounds
             picture.addSubview(snapshot)
             nodePagePictureStyle = view.traitCollection.userInterfaceStyle
@@ -1805,6 +1845,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let fold = DuoSheetPlacement.horizontalFold(in: divisions[...])
         let available = fold.map { safe.maxY - $0.maxY }
         if let available, available <= 0 { return }
+        if !state.posture.isEmpty, state.posture != posture { state.needsPageRefresh = true }
         state.height = height
         state.posture = posture
         let limit = min(height, available ?? height)
@@ -1825,8 +1866,10 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         dockedKeyboardBottom.isActive = false
         NSLayoutConstraint.deactivate(contentConstraints)
         metal.waitForNextFrame()
-        metal.removeFromSuperview()
-        metal.frame = .zero
+        if sheet.phase != .presented {
+            metal.removeFromSuperview()
+            metal.frame = .zero
+        }
         polaris_ios_surface_set_node_sheet(id, true, sheet.header?.isForm == false, sheet.header?.isForm == true)
         slot.addSubview(metal)
         NSLayoutConstraint.activate([
@@ -1903,7 +1946,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             nodeSheet = nil
             defer { sheet.afterDismiss?() }
             guard id != 0 else { return }
-            if metal.superview === sheet.card.slot {
+            if !dismissImmediately || metal.superview === sheet.card.slot {
                 returnNodeSheetContent(sheet)
             } else {
                 clearNodePagePicture()
@@ -1931,6 +1974,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func returnNodeSheetContent(_ sheet: NodeSheet) {
+        metal.needsNodeBackdrop = false
         polaris_ios_surface_set_node_sheet(id, false, false, false)
         metal.waitForNextFrame()
         // Reparent directly within the same window so the existing Metal
@@ -1993,9 +2037,10 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
 
     private func firstContentFrame() {
         if let sheet = nodeSheet, !returningToPage {
-            guard sheet.phase != .dismissing else { return }
-            if metal.superview === sheet.card.slot && !sheet.interrupted {
+            guard sheet.phase != .dismissing, metal.superview === sheet.card.slot else { return }
+            if !sheet.interrupted {
                 sheet.transitionCover.removeFromSuperview()
+                sheet.transitionCover.subviews.forEach { $0.removeFromSuperview() }
                 restoreNodeSheet = false
             }
         } else if pendingNodeSheet == nil {
