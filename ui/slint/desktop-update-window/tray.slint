@@ -115,6 +115,12 @@ component TrayAction inherits Rectangle {
     forward-focus: key;
     accessible-role: button;
     accessible-label: root.entry.name;
+    accessible-expandable: root.entry.group;
+    accessible-expanded: root.entry.group && root.entry.checked;
+    accessible-checkable: root.entry.is-node || root.entry.action.starts-with("tray_select:") ||
+        root.entry.action.starts-with("tray_routing:") || root.entry.action.starts-with("tray_takeover:") ||
+        root.entry.action.starts-with("@auto:");
+    accessible-checked: root.accessible-checkable && root.entry.checked;
     accessible-description: root.entry.protocol + (root.entry.protocol == "" || root.entry.detail == "" ? "" : " · ") + root.entry.detail;
     accessible-enabled: root.enabled;
     accessible-action-default => {
@@ -193,7 +199,7 @@ component TrayAction inherits Rectangle {
         focus-changed-event => { if self.has-focus { root.focused(); } }
         key-pressed(event) => {
             if event.text == Key.Return || event.text == Key.Space {
-                root.activated();
+                if !event.repeat { root.activated(); }
                 return accept;
             }
             reject

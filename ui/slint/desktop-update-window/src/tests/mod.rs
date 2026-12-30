@@ -42,6 +42,7 @@ fn expanding_a_tray_group_reveals_its_nodes_without_losing_the_header() {
                     for n in 1..=count {
                         nodes.push(TrayRow {
                             is_node: true,
+                            checked: n == 1,
                             ..row(&format!("Node {n}"), "node")
                         });
                     }
@@ -79,9 +80,13 @@ fn expanding_a_tray_group_reveals_its_nodes_without_losing_the_header() {
             button
         };
         let group = visible("Group 5");
+        assert_eq!(group.accessible_expanded(), Some(false));
         if keyboard {
             tray.invoke_focus_menu_row(5);
             tray.window().dispatch_event(WindowEvent::KeyPressed {
+                text: Key::Return.into(),
+            });
+            tray.window().dispatch_event(WindowEvent::KeyPressRepeated {
                 text: Key::Return.into(),
             });
             tray.window().dispatch_event(WindowEvent::KeyReleased {
@@ -90,9 +95,9 @@ fn expanding_a_tray_group_reveals_its_nodes_without_losing_the_header() {
         } else {
             group.mock_single_click(PointerEventButton::Left);
         }
-        visible("Group 5");
-        visible("Node 1");
-        visible("Node 3");
+        assert_eq!(visible("Group 5").accessible_expanded(), Some(true));
+        assert_eq!(visible("Node 1").accessible_checked(), Some(true));
+        assert_eq!(visible("Node 3").accessible_checked(), Some(false));
         if keyboard {
             tray.invoke_focus_menu_row(106);
             let y = visible("Node 100").absolute_position().y;
