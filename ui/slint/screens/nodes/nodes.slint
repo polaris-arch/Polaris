@@ -1087,7 +1087,7 @@ component NodeTile inherits SurfaceCard {
             }
             status-text := Text {
                 accessible-role: none;
-                x: root.stacked-status && root.plain-status ? 0px : 8px;
+                x: root.plain-status ? 0px : 8px;
                 width: max(0px, parent.width - 2 * self.x);
                 text: root.node-data.status;
                 font-size: (root.mobile && !root.plain-status ? 12px : 11px) * root.text-scale;
