@@ -2,7 +2,7 @@ import { MobileInfo } from "editor-dialog.slint";
 import { TextEdit } from "std-widgets.slint";
 import { FormField } from "../design-system/controls.slint";
 import { RowIconAction } from "../design-system/dialog-chrome.slint";
-import { Action, NoticeAction, SavedChoice, SavedSwitch } from "application-pages.slint";
+import { Action, NoticeAction, SavedChoice, SavedSwitch, SettingsCommand } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { HomeCardStyle, Notice, SurfaceCard } from "../design-system/surface-card.slint";
 import { MeshEvidence, MeshEvidenceModel } from "mesh-evidence.slint";
@@ -258,6 +258,7 @@ component DnsResolverWarning inherits Rectangle {
 
 component NetworkListLine inherits VerticalLayout {
     in property <NetworkListEntry> data;
+    in property <string> placeholder;
     in property <NetworkSettingsModel> settings;
     in property <Palette> ink;
     in property <bool> rtl;
@@ -298,6 +299,7 @@ component NetworkListLine inherits VerticalLayout {
             ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             init => { if root.data.is-new && root.enabled { self.focus(); } }
             text <=> root.value;
+            placeholder-text: root.placeholder;
             min-width: 0px;
             horizontal-stretch: 1;
             enabled: root.enabled;
@@ -813,6 +815,8 @@ component NetworkSettingControl inherits VerticalLayout {
         for entry[i] in root.data.entries: NetworkListLine {
             settings: root.settings;
             data: entry;
+            placeholder: !root.resolver-add ? "" : root.mobile ?
+                "https://1.1.1.1/dns-query" : "https://223.5.5.5/dns-query";
             title: root.data.title + " · \{i + 1}";
             ink: root.ink;
             rtl: root.rtl;
@@ -825,7 +829,9 @@ component NetworkSettingControl inherits VerticalLayout {
         if root.data.enabled: FlexboxLayout {
             flex-direction: root.rtl ? row-reverse : row;
             spacing: SharedDesign.sp-2;
-            Action {
+            SettingsCommand {
+                rtl: root.rtl;
+                glyph: root.mobile ? "" : "M12 5v14M5 12h14";
                 label: root.resolver-add ? root.data.title : root.settings.add;
                 accessible-label: root.resolver-add ? self.label : self.label + " · " + root.data.title;
                 accessible-description: root.resolver-add ? root.data.description : "";
@@ -838,7 +844,9 @@ component NetworkSettingControl inherits VerticalLayout {
                     root.list-requested(NetworkListAction.add, root.data.entries.length, "");
                 }
             }
-            Action {
+            SettingsCommand {
+                rtl: root.rtl;
+                glyph: root.mobile ? "" : "M3 5h12M3 11h8M3 17h6M17 10v10m-4-4 4 4 4-4";
                 label: root.settings.bulk-import;
                 accessible-label: self.label + " · " + root.data.title;
                 accessible-expanded: root.import-open;

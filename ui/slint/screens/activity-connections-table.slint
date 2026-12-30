@@ -481,7 +481,6 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                             text-scale: root.text-scale;
                             label: entry.close;
                             elide: true;
-                            repeat-activation: false;
                             handle-escape: true;
                             escape-requested => { connection.dismiss(); }
                             activated => {
@@ -512,6 +511,7 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                         changed has-keyboard-focus => {
                             if self.has-keyboard-focus { root.reveal-column(parent.x, parent.width); }
                         }
+                        Tooltip { Text { text: entry.close; } }
                         activated => { root.close-requested(entry.id); }
                         pointer-event(event) => {
                             if event.kind == PointerEventKind.up && event.button == PointerEventButton.right {

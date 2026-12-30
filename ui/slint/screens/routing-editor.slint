@@ -173,7 +173,6 @@ export component RoutingDiscardConfirmation inherits Flickable {
             for discard in [root.rtl, !root.rtl]: Action {
                 label: discard ? root.discard-label : root.cancel-label;
                 enabled: !root.busy && (!discard || root.allow-discard);
-                repeat-activation: false;
                 ink: root.ink;
                 text-scale: root.text-scale;
                 elide: true;

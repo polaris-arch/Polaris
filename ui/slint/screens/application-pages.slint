@@ -51,11 +51,68 @@ export component DesktopDockAction inherits Action {
     }
 }
 
-export component WrappingSettingsAction inherits Action {
+export component CommandCaption inherits FlexboxLayout {
+    in property <string> caption;
+    in property <string> glyph;
+    in property <color> foreground;
+    in property <float> text-scale;
+    in property <bool> rtl;
+    in property <bool> single-line;
+    in property <length> label-size: 12px;
+    in property <int> label-weight: 560;
+    padding-left: 4px;
+    padding-right: 4px;
+    spacing: 8px;
+    flex-direction: root.rtl ? row-reverse : row;
+    flex-wrap: no-wrap;
+    alignment: center;
+    cross-axis-alignment: center;
+    Path {
+        width: 16px; height: self.width;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke-width: 1.7px; stroke-line-cap: round;
+        stroke: root.foreground;
+        commands: root.glyph;
+        accessible-role: none;
+    }
+    Text {
+        min-width: 0px;
+        text: root.caption;
+        font-size: root.label-size * root.text-scale;
+        font-weight: root.label-weight;
+        horizontal-alignment: center;
+        color: root.foreground;
+        wrap: root.single-line ? no-wrap : word-wrap;
+        overflow: root.single-line ? elide : clip;
+        accessible-role: none;
+    }
+}
+
+export component SettingsCommand inherits Action {
+    in property <string> glyph;
+    in property <bool> rtl;
+    horizontal-label-padding: root.glyph == "" ? 12px : 24px;
+    out property <bool> with-glyph: root.glyph != "";
+    custom-caption: root.with-glyph;
+    if root.with-glyph: CommandCaption {
+        x: 0px; y: 0px;
+        width: root.width; height: root.height;
+        caption: root.label;
+        glyph: root.glyph;
+        foreground: root.caption-ink;
+        text-scale: root.text-scale;
+        label-size: root.label-size;
+        label-weight: root.label-weight;
+        rtl: root.rtl;
+        single-line: true;
+    }
+}
+
+export component WrappingSettingsAction inherits SettingsCommand {
     in property <bool> wrap-label: true;
     out property <length> wrapped-label-height: wrapped-caption.preferred-height;
 
-    custom-caption: root.wrap-label;
+    custom-caption: root.wrap-label || root.with-glyph;
     wrapped-caption := Text {
         visible: root.wrap-label;
         text: root.label;
@@ -694,7 +751,6 @@ component RuleRowActions inherits Rectangle {
                         glyph: @image-url("nodes/subscription-glyphs/delete.svg");
                         label: root.delete-label;
                         enabled: root.enabled;
-                        repeat-activation: false;
                         elide: true;
                         ink: SharedDesign.destructive(root.ink);
                         text-scale: root.text-scale;

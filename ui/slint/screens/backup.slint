@@ -291,14 +291,18 @@ export component BackupSettings inherits VerticalLayout {
                 }
                 FlexboxLayout {
                     private property <bool> compact-buttons: root.mobile && !root.data.preview;
-                    private property <bool> side-by-side: self.width >= 320px * root.text-scale;
-                    private property <length> action-width: self.side-by-side ?
-                        (self.width - SharedDesign.sp-2) / 2 : self.width;
+                    private property <length> room: self.width - self.spacing;
+                    private property <bool> side-by-side: root.mobile ? self.width >= 320px * root.text-scale :
+                        self.room >= export-action.label-preferred-width + import-action.label-preferred-width;
+                    private property <length> first-width: root.mobile ? self.room / 2 :
+                        clamp(self.room / 2, export-action.label-preferred-width, self.room - import-action.label-preferred-width);
                     flex-direction: !self.compact-buttons && !self.side-by-side ? column :
                         root.rtl ? row-reverse : row;
                     cross-axis-alignment: stretch;
                     spacing: SharedDesign.sp-2;
-                    WrappingSettingsAction {
+                    export-action := WrappingSettingsAction {
+                        rtl: root.rtl;
+                        glyph: !root.mobile && !root.data.preview && !root.data.discarding ? "M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5" : "";
                         label: root.data.discarding ? root.copy.discard-button
                             : root.data.preview ? root.copy.restore : root.copy.export-button;
                         ink: root.ink;
@@ -308,7 +312,7 @@ export component BackupSettings inherits VerticalLayout {
                         height: max(root.mobile ? 44px : 36px, 32px * root.text-scale,
                             self.wrap-label ? self.wrapped-label-height + 12px : 0px);
                         width: parent.compact-buttons ? min(parent.width, self.label-preferred-width)
-                            : parent.action-width;
+                            : parent.side-by-side ? parent.first-width : parent.width;
                         elide: true;
                         wrap-label: parent.compact-buttons;
                         enabled: (root.data.discarding || root.data.can-submit) && !root.data.busy;
@@ -318,7 +322,9 @@ export component BackupSettings inherits VerticalLayout {
                                 : root.data.confirming ? BackupAction.confirm : BackupAction.review);
                         }
                     }
-                    WrappingSettingsAction {
+                    import-action := WrappingSettingsAction {
+                        rtl: root.rtl;
+                        glyph: !root.mobile && !root.data.preview && !root.data.discarding ? "M12 3v13m-5-5 5 5 5-5M4 15v5h16v-5" : "";
                         label: root.data.preview ? root.copy.cancel : root.copy.import-button;
                         ink: root.ink;
                         text-scale: root.text-scale;
@@ -327,7 +333,7 @@ export component BackupSettings inherits VerticalLayout {
                         height: max(root.mobile ? 44px : 36px, 32px * root.text-scale,
                             self.wrap-label ? self.wrapped-label-height + 12px : 0px);
                         width: parent.compact-buttons ? min(parent.width, self.label-preferred-width)
-                            : parent.action-width;
+                            : parent.side-by-side ? parent.room - parent.first-width : parent.width;
                         elide: true;
                         wrap-label: parent.compact-buttons;
                         enabled: !root.data.busy;

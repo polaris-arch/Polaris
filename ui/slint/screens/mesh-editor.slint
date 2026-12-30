@@ -450,7 +450,6 @@ component MeshLoginControls inherits VerticalLayout {
 
     spacing: SharedDesign.sp-2;
     if root.model.can-login: Action {
-        repeat-activation: false;
         ink: root.ink; label: root.confirmation == 1 ? root.model.confirm : root.model.login;
         elide: true; text-scale: root.text-scale;
         activated => {
@@ -463,7 +462,6 @@ component MeshLoginControls inherits VerticalLayout {
         }
     }
     if root.model.can-login-saved-key: Action {
-        repeat-activation: false;
         ink: root.ink; label: root.confirmation == 2 ? root.model.confirm : root.model.login-saved-key;
         elide: true; text-scale: root.text-scale;
         activated => {
@@ -495,7 +493,6 @@ component MeshLoginControls inherits VerticalLayout {
         activated => { root.requested(MeshAction.cancel-login); }
     }
     if root.model.can-stop-and-logout: Action {
-        repeat-activation: false;
         ink: root.ink; label: root.model.stop-and-logout; elide: true; text-scale: root.text-scale;
         activated => { root.requested(MeshAction.stop-and-logout); }
     }
@@ -738,7 +735,6 @@ export component MeshEditor inherits SurfaceCard {
                     requested(action) => { root.requested(action, root.draft.id, root.draft); }
                 }
                 if root.model.can-logout: Action {
-                    repeat-activation: false;
                     ink: root.ink; label: root.confirm-logout ? root.model.confirm : root.model.logout;
                     elide: true; text-scale: root.text-scale;
                     activated => {

@@ -237,6 +237,9 @@ impl SavedSummary {
             copy_url: text("subCopyUrl").into(),
             interval: text("subInterval").into(),
             remove: text("subDeleteTitle").into(),
+            remove_with_count: text("subDeleteWithCount")
+                .replace("{{count}}", &self.count.to_string())
+                .into(),
         }
     }
 }
@@ -260,6 +263,8 @@ mod tests {
         let saved = SavedSummary::project(&config, &no_provider_metadata, "selected");
         let view = saved.display(Lang::EnUS, "selected", None, None, false, 0);
         assert_eq!(view.node_count.as_str(), "1");
+        assert!(view.remove_with_count.contains('1'));
+        assert!(!view.remove_with_count.contains("{{count}}"));
         assert!(view.refreshed.is_empty());
         assert!(view.quota.is_empty());
         assert!(view.expiry.is_empty());

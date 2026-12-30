@@ -99,6 +99,7 @@ export struct NodeSubscriptionSummary {
     copy-url: string,
     interval: string,
     remove: string,
+    remove-with-count: string,
 }
 
 component SubscriptionSummaryCaption inherits Text {
@@ -116,6 +117,8 @@ component SubscriptionSummaryCaption inherits Text {
 
 component SubscriptionSummaryMenu inherits Action {
     accessible-id: "polaris.nodes.subscription-menu";
+    accessible-expandable: true;
+    accessible-expanded: menu.is-open;
     in property <NodeSubscriptionSummary> data;
     in property <bool> rtl;
     in property <bool> mobile;
@@ -186,7 +189,7 @@ component SubscriptionSummaryMenu inherits Action {
                     return accept;
                 }
                 if event.text == Key.Return || event.text == Key.Space {
-                    root.select(0, false);
+                    if !event.repeat { root.select(0, false); }
                     return accept;
                 }
                 return reject;
@@ -230,14 +233,25 @@ component SubscriptionSummaryMenu inherits Action {
                     padding: SharedDesign.sp-2;
                     padding-left: root.mobile ? SharedDesign.sp-4 : self.padding;
                     padding-right: self.padding-left;
-                    spacing: root.mobile ? 0px : SharedDesign.sp-2;
+                    spacing: 0px;
+                    if !root.mobile && root.title != "": Text {
+                        text: root.title;
+                        font-size: 12px * root.text-scale;
+                        height: max(24px, self.preferred-height + 4px);
+                        color: root.ink.fg-dim;
+                        overflow: elide;
+                        horizontal-alignment: root.rtl ? right : left;
+                        vertical-alignment: center;
+                    }
                     for index in (root.interval-available ? 5 : 4): SheetAction {
                         property <bool> interval: root.interval-available && index == 3;
-                        sheet-row: root.mobile;
+                        sheet-row: true;
+                        row-min-height: root.mobile ? 48px : 32px;
                         rtl: root.rtl;
-                        label-color: root.mobile && index >= 3 && !self.interval ? root.ink.err : root.ink.fg;
+                        label-color: index >= 3 && !self.interval ? root.ink.err : root.ink.fg;
                         label: index == 0 ? root.data.rename : index == 1 ? root.data.edit-url : index == 2 ? root.data.copy-url :
-                            self.interval ? root.data.interval : root.data.remove;
+                            self.interval ? root.data.interval :
+                            !root.mobile && root.data.remove-with-count != "" ? root.data.remove-with-count : root.data.remove;
                         glyph: index == 0 ? @image-url("../../design-system/mobile-glyphs/rename.svg") :
                             index == 1 ? @image-url("../../design-system/mobile-glyphs/edit-url.svg") :
                             index == 2 ? @image-url("../../design-system/mobile-glyphs/copy-link.svg") :
@@ -479,8 +493,8 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                         data: root.data;
                         ink: root.ink;
                         label: root.data.more;
-                        enabled: root.data.revision != "" &&
-                            (root.mobile ? !Popovers.covered && !root.data.menu-blocked : !root.data.busy);
+                        enabled: root.data.revision != "" && !root.data.menu-blocked &&
+                            (!root.mobile || !Popovers.covered);
                         elide: true; text-scale: root.scale; rtl: root.rtl; mobile: root.mobile;
                         min-width: root.mobile ? 44px : 28px;
                         minimum-action-height: root.mobile ? 44px : 32px;
@@ -691,7 +705,7 @@ component NodeEvidenceDetails inherits Rectangle {
         width: 0px;
         key-pressed(event) => {
             if event.text == Key.Return || event.text == Key.Space {
-                details.show();
+                if !event.repeat { details.show(); }
                 return accept;
             }
             return reject;
@@ -1249,7 +1263,7 @@ component NodeTile inherits SurfaceCard {
             width: 0px;
             key-pressed(event) => {
                 if (event.text == Key.Return || event.text == Key.Space) {
-                    root.select-requested(false);
+                    if !event.repeat { root.select-requested(false); }
                     return accept;
                 }
                 return reject;
@@ -2009,7 +2023,6 @@ export component NodesPane inherits Rectangle {
                         property <int> page-request: strip.page-request;
                         changed page-request => { strip.measure-tab(self.x, self.width); }
                         // A held paging key must not select the tab that receives focus.
-                        repeat-activation: false;
                         changed returning-focus => {
                             if self.returning-focus { self.focus(); strip.focus-edge = -1; }
                         }

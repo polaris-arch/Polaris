@@ -868,7 +868,8 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         border-width: focus.has-focus ? 2px : 1px;
         border-color: focus.has-focus ? root.ink.flow :
             root.stop-glyph ? self.power-ink.with-alpha(0.38) : self.off ? root.ink.hair : root.ink.flow;
-        background: root.connection-action == ConnectionAction.disconnect ? root.ink.ok-weak :
+        background: power-pointer.pressed ? root.ink.action-pressed :
+            root.connection-action == ConnectionAction.disconnect ? root.ink.ok-weak :
             root.connection-action == ConnectionAction.cancel-connect ? root.ink.warn-weak :
             self.off ? root.ink.surface-3 : root.ink.flow-weak;
         accessible-role: button;
@@ -876,10 +877,13 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         accessible-enabled: root.can-toggle;
         accessible-action-default => { if root.can-toggle { root.toggle-connection(); } }
         forward-focus: focus;
+        accessible-checkable: true;
+        accessible-checked: root.home.phase == 3;
         HomePowerGlyph {
             colorize: parent.power-ink;
         }
-        TouchArea {
+        Tooltip { Text { text: root.connection-label; } }
+        power-pointer := TouchArea {
             enabled: root.can-toggle;
             mouse-cursor: pointer;
             clicked => { focus.focus(); root.toggle-connection(); }
@@ -890,7 +894,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             x: 0px;
             key-pressed(event) => {
                 if (event.text == Key.Return || event.text == Key.Space) {
-                    root.toggle-connection();
+                    if !event.repeat { root.toggle-connection(); }
                     return accept;
                 }
                 return reject;

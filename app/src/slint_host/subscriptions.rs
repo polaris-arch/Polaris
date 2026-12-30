@@ -379,9 +379,7 @@ impl SubscriptionView {
             return;
         }
         let editor_open = ui.get_subscription_editor_open();
-        let mobile_summary_copy = !editor_open
-            && ui.get_viewport().mobile
-            && intent.action == SubscriptionAction::CopyUrl;
+        let summary_copy = !editor_open && intent.action == SubscriptionAction::CopyUrl;
         let summary_revision = if editor_open {
             None
         } else {
@@ -392,7 +390,7 @@ impl SubscriptionView {
                 || scope.strip_prefix("sub:") != Some(intent.id.as_str())
                 || summary.id != intent.id
                 || summary.revision != intent.draft.revision
-                || (summary.busy && !mobile_summary_copy)
+                || (summary.busy && !summary_copy)
             {
                 return;
             }
@@ -413,7 +411,7 @@ impl SubscriptionView {
             self.update_catalog(&state);
             // Copy rechecks the revision while reading the URL and reports a
             // stale record in the originating menu.
-            if !mobile_summary_copy && state.config().saved_revision() != revision {
+            if !summary_copy && state.config().saved_revision() != revision {
                 let lang = i18n::runtime_lang(Some(&state));
                 ui.invoke_show_error_toast(words(lang, "ts", "reasonConfigurationChanged").into());
                 return;
@@ -427,7 +425,7 @@ impl SubscriptionView {
             self.refresh(ui, owner, services);
             return;
         }
-        if self.summary_menu_blocked() || (self.request.is_some() && !mobile_summary_copy) {
+        if self.summary_menu_blocked() || (self.request.is_some() && !summary_copy) {
             return;
         }
         let events = services.subscription_events();
@@ -491,27 +489,38 @@ impl SubscriptionView {
                 }) else {
                     return;
                 };
-                let url = crate::commands::config::project_unlocked_ui_view(|| {
-                    state.config().with_current(|config| {
-                        if state.config().saved_revision() != revision {
-                            return None;
-                        }
+                let Some(privacy) = crate::commands::config::unlocked_ui_stamp() else {
+                    return;
+                };
+                // The durable revision may advance before its cache snapshot is published.
+                let projection = state.config().observe_published_projection(
+                    &mut ConfigPublicationCursor::default(),
+                    |config| {
                         rows(config, "subscriptions")
                             .find(|row| row["id"].as_str() == Some(intent.id.as_str()))
                             .and_then(|row| row["url"].as_str())
                             .map(str::to_owned)
-                    })
-                });
-                let copied = url
-                    .ok()
-                    .flatten()
-                    .is_some_and(|url| super::write_clipboard(&url).is_ok());
+                    },
+                );
+                let copied = match projection {
+                    ConfigPublicationRead::Snapshot {
+                        revision: published,
+                        value: Some(url),
+                    } if published == revision
+                        && state.config().saved_revision() == revision
+                        && !ui.get_privacy_covered()
+                        && crate::commands::config::unlocked_ui_stamp() == Some(privacy) =>
+                    {
+                        super::write_clipboard(&url).is_ok()
+                    }
+                    _ => false,
+                };
                 let lang = i18n::runtime_lang(Some(&state));
                 if copied {
                     if subscription_view_visible(ui) {
                         ui.invoke_show_toast(words(lang, "nodes", "subCopyUrlOk").into());
                     }
-                } else if mobile_summary_copy && subscription_view_visible(ui) {
+                } else if summary_copy && subscription_view_visible(ui) {
                     ui.invoke_show_error_toast(words(lang, "common", "copyFail").into());
                 } else {
                     ui.set_action_feedback(words(lang, "common", "copyFail").into());

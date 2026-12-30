@@ -602,6 +602,48 @@ mod checks {
     }
 
     #[test]
+    fn desktop_subscription_refresh_keeps_read_only_actions_available() {
+        let app = set_up(2, 1060);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_settings_enabled(true);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_scope("sub:one".into());
+        app.set_node_subscription_summary(NodeSubscriptionSummary {
+            id: "one".into(),
+            revision: "7".into(),
+            name: "Sample group".into(),
+            more: "More subscription actions".into(),
+            rename: "Rename".into(),
+            edit_url: "Edit URL".into(),
+            copy_url: "Copy URL".into(),
+            interval: "Update interval".into(),
+            remove: "Delete subscription".into(),
+            remove_with_count: "Remove 19 nodes".into(),
+            busy: true,
+            ..Default::default()
+        });
+        let last = Rc::new(Cell::new(None));
+        let observed = last.clone();
+        app.on_subscription_action(move |action, id, draft, _| {
+            assert_eq!((id.as_str(), draft.revision.as_str()), ("one", "7"));
+            observed.set(Some(action));
+        });
+        let menu = labeled(&app, "More subscription actions");
+        assert_eq!(menu.accessible_expanded(), Some(false));
+        page_press(&app, &menu);
+        assert_eq!(menu.accessible_expanded(), Some(true));
+        for action in ["Rename", "Edit URL", "Remove 19 nodes"] {
+            assert_eq!(labeled(&app, action).accessible_enabled(), Some(false));
+        }
+        tool_press(&app, "Copy URL");
+        assert_eq!(last.take(), Some(SubscriptionAction::CopyUrl));
+        assert_eq!(menu.accessible_expanded(), Some(false));
+        page_press(&app, &menu);
+        tool_press(&app, "Update interval");
+        assert_eq!(app.get_page(), ApplicationPage::Update);
+    }
+
+    #[test]
     fn subscription_group_remove_opens_the_same_revision_confirmation() {
         let app = set_up(2, 1060);
         app.set_page(ApplicationPage::Nodes);
@@ -7874,6 +7916,11 @@ mod checks {
         labeled(&app, "Policy Built-in app · Follow global");
         labeled(&app, "Delete My app").mock_single_click(PointerEventButton::Left);
         assert_eq!(count.get(), 0);
+        for key in [Key::Return, Key::Space] {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressRepeated { text: key.into() });
+        }
+        assert_eq!(count.get(), 0, "key repeat must not confirm a deletion");
         labeled(&app, "Confirm delete My app");
         let policy = labeled(&app, "Policy Built-in app · Follow global");
         policy.mock_single_click(PointerEventButton::Left);

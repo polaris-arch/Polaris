@@ -21,7 +21,6 @@ export component Action inherits Rectangle {
     in property <bool> primary: false;
     in property <bool> filled;
     in property <bool> as-tab;
-    in property <bool> repeat-activation: true;
     in property <bool> accept-click: true;
     in property <bool> dim-disabled: true;
     in property <bool> focus-on-pointer: !root.as-tab;
@@ -122,7 +121,8 @@ export component Action inherits Rectangle {
                 return accept;
             }
             if event.text == Key.Return || event.text == Key.Space || (root.open-on-down && event.text == Key.DownArrow) {
-                if !event.repeat || root.repeat-activation { root.activated(); }
+                // Commands, especially a newly armed confirmation, need a fresh press.
+                if !event.repeat { root.activated(); }
                 return accept;
             }
             return reject;
@@ -170,6 +170,7 @@ export component RowIconAction inherits Action {
 
 export component SheetAction inherits Action {
     in property <bool> sheet-row;
+    in property <length> row-min-height: 48px;
     in property <bool> rtl;
     in property <image> glyph;
     custom-caption: root.sheet-row;
@@ -177,7 +178,7 @@ export component SheetAction inherits Action {
     focus-on-pointer: true;
     states [
         sheet when root.sheet-row: {
-            height: max(48px, row-caption.preferred-height + 12px);
+            height: max(root.row-min-height, row-caption.preferred-height + 12px);
             background: root.pointer-down ? root.ink.action-pressed :
                 root.enabled && root.pointer-over ? root.ink.action-hover : transparent;
             border-width: root.has-keyboard-focus ? 1px : 0px;

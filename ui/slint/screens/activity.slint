@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { ComboBox, SearchField } from "../design-system/controls.slint";
-import { Action, DesktopDockAction, ActionNotice, ApplicationLabels, NoticeAction, PageStatus, PageTab, PageTabs } from "application-pages.slint";
+import { Action, CommandCaption, DesktopDockAction, ActionNotice, ApplicationLabels, NoticeAction, PageStatus, PageTab, PageTabs } from "application-pages.slint";
 import { HomeCardStyle, PageTabCard, SurfaceCard } from "../design-system/surface-card.slint";
 import { ChromeBox, MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Popovers } from "../design-system/popovers.slint";
@@ -215,41 +215,6 @@ export global ActivityOperationsLocales {
 }
 
 // The command glyphs match FloatingActionCommandIcon. The three-dot glyph is reserved for the launcher.
-component ActivityCommandCaption inherits FlexboxLayout {
-    in property <string> caption;
-    in property <string> glyph;
-    in property <color> foreground;
-    in property <float> text-scale;
-    in property <bool> rtl;
-    in property <bool> single-line;
-    padding-left: 4px;
-    padding-right: 4px;
-    spacing: 8px;
-    flex-direction: root.rtl ? row-reverse : row;
-    flex-wrap: no-wrap;
-    alignment: center;
-    cross-axis-alignment: center;
-    Path {
-        width: 16px; height: self.width;
-        viewbox-width: 24; viewbox-height: 24;
-        stroke-width: 1.7px; stroke-line-cap: round;
-        stroke: root.foreground;
-        commands: root.glyph;
-        accessible-role: none;
-    }
-    Text {
-        min-width: 0px;
-        text: root.caption;
-        font-size: 12px * root.text-scale;
-        font-weight: 560;
-        horizontal-alignment: center;
-        color: root.foreground;
-        wrap: root.single-line ? no-wrap : word-wrap;
-        overflow: root.single-line ? elide : clip;
-        accessible-role: none;
-    }
-}
-
 component ConnectionActivitySort inherits HorizontalLayout {
     in property <ConnectionActivityScope> scope;
     in property <ActivityOperationsCopy> operations;
@@ -1066,7 +1031,7 @@ component DesktopActivityAction inherits Action {
     min-width: 0px;
     minimum-action-height: max(32px, 26px * root.text-scale);
     height: root.minimum-action-height;
-    ActivityCommandCaption {
+    CommandCaption {
         single-line: true;
         spacing: 4px;
         caption: root.label;
@@ -1191,7 +1156,7 @@ export component ActivityQuickActions inherits VerticalLayout {
             accessible-expanded: root.searching;
             accessible-label: root.searching ? root.labels.close-search : ApplicationLabels.messages[root.lang].search;
             activated => { if root.searching { root.close-search(); } else { root.searching = true; } }
-            ActivityCommandCaption {
+            CommandCaption {
                 caption: search.accessible-label;
                 glyph: root.searching ? "M6 6l12 12M18 6 6 18" : "M16 16l4 4 M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0";
                 foreground: root.ink.fg; text-scale: root.text-scale; rtl: root.rtl;
@@ -1218,7 +1183,7 @@ export component ActivityQuickActions inherits VerticalLayout {
                 else if !root.sort-descending { root.direction-requested(); }
                 else { root.sort-requested(0); }
             }
-            ActivityCommandCaption {
+            CommandCaption {
                 caption: root.copy.sort;
                 glyph: "M4 6h10M4 12h7M4 18h4M18 5v14m-3-3 3 3 3-3";
                 foreground: root.sort-index > 0 ? root.ink.flow : root.ink.fg;
@@ -1232,7 +1197,7 @@ export component ActivityQuickActions inherits VerticalLayout {
             custom-caption: true;
             accessible-label: root.labels.actions;
             activated => { root.operations-requested(); }
-            ActivityCommandCaption {
+            CommandCaption {
                 caption: root.labels.actions;
                 glyph: "M4 6h16M4 11h16M4 16h6m4 0h.01m3 0h.01m3 0h.01";
                 foreground: root.ink.fg; text-scale: root.text-scale; rtl: root.rtl;
@@ -1320,7 +1285,7 @@ component DesktopLogCommands inherits VerticalLayout {
                     self.current-index = -1;
                     root.requested(operation);
                 }
-                ActivityCommandCaption {
+                CommandCaption {
                     width: max(0px, parent.width - 17px);
                     x: root.rtl ? 17px : 0px;
                     padding-left: 2px; padding-right: 2px; spacing: 4px;

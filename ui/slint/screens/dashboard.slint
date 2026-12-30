@@ -3693,7 +3693,6 @@ export component Dashboard inherits Window {
                                         ]
                                         accessible-label: index == 1 && !self.confirming ? root.routing-resource-reset-all-label : self.label;
                                         accessible-description: self.confirming ? root.routing-resource-reset-impact : "";
-                                        repeat-activation: index != 1;
                                         changed has-keyboard-focus => {
                                             if index == 1 && !self.has-keyboard-focus { root.armed-reset = ""; }
                                         }

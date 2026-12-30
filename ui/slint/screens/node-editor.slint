@@ -409,7 +409,6 @@ export component NodeEditor inherits FocusScope {
         for saving in [root.rtl, !root.rtl]: EditorDialogAction {
             mobile: root.mobile; ink: root.ink; text-scale: root.text-scale;
             // Parse and Import share a focus target, but require separate presses.
-            repeat-activation: false;
             label: saving && footer.visible ? root.model.controls[root.submit-index].label : root.model.close-label;
             primary: saving;
             enabled: !root.model.busy && (!saving || !root.model.block-primary);

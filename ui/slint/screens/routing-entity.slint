@@ -1599,7 +1599,7 @@ export component RoutingEntityEditor inherits MobileSheetFace {
                 }
             }
             if root.adding-custom: VerticalLayout {
-                padding-bottom: 18px;
+                padding-bottom: root.mobile ? SharedDesign.sp-2 : 18px;
                 spacing: root.mobile ? 12px : 22px;
                 if root.mobile && root.draft.application-form.mobile-summary != "": HorizontalLayout {
                     spacing: SharedDesign.sp-2;
@@ -1664,19 +1664,26 @@ export component RoutingEntityEditor inherits MobileSheetFace {
                                 }
                             }
                             methods := VerticalLayout {
-                                x: root.rtl ? 0px : app-icon-badge.width + 12px;
+                                x: root.mobile || root.rtl ? 0px : app-icon-badge.width + 12px;
                                 y: 0px;
-                                width: max(0px, parent.width - app-icon-badge.width - 12px);
+                                width: root.mobile ? parent.width : max(0px, parent.width - app-icon-badge.width - 12px);
                                 height: self.preferred-height;
                                 spacing: SharedDesign.sp-2;
-                                ApplicationFormTabs {
-                                    entries: icon-editor.method-field.choices.labels;
-                                    selected: icon-editor.method-field.selected;
-                                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                                    enabled: !root.busy;
-                                    select(value) => {
-                                        root.draft.fields[icon-editor.method-index].selected = value;
-                                        root.mark-dirty();
+                                // On mobile, only the tabs share the preview row. Hints and inputs use the full line.
+                                HorizontalLayout {
+                                    private property <length> inset: root.mobile ? app-icon-badge.width + SharedDesign.sp-2 : 0px;
+                                    padding-left: root.rtl ? 0px : self.inset;
+                                    padding-right: root.rtl ? self.inset : 0px;
+                                    min-height: root.mobile ? app-icon-badge.height : 0px;
+                                    ApplicationFormTabs {
+                                        entries: icon-editor.method-field.choices.labels;
+                                        selected: icon-editor.method-field.selected;
+                                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                                        enabled: !root.busy;
+                                        select(value) => {
+                                            root.draft.fields[icon-editor.method-index].selected = value;
+                                            root.mark-dirty();
+                                        }
                                     }
                                 }
                                 if icon-editor.method == "letter": FormLabel {
