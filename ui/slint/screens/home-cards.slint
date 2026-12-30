@@ -1170,18 +1170,22 @@ component MobileHomeLatency inherits VerticalLayout {
     private property <int> tone: root.latency == "" ? 0 : root.nodes.current-display-latency-tone;
     callback measure-current-requested(string);
     callback measure-all-requested();
-    FlexboxLayout {
+    measurement-line := FlexboxLayout {
         flex-direction: root.rtl ? row-reverse : row;
-        alignment: space-between;
+        alignment: stretch;
         cross-axis-alignment: center;
-        spacing: 4px;
+        spacing-horizontal: 8px;
         FlexboxLayout {
             flex-direction: root.rtl ? row-reverse : row;
             cross-axis-alignment: center;
-            spacing: 2px;
+            spacing-horizontal: 2px;
+            horizontal-stretch: 1;
+            // Reserve the trailing actions first. Only the info icon may wrap away from the result.
+            preferred-width: max(118px, value-group.preferred-width,
+                root.width - buttons.preferred-width - measurement-line.spacing-horizontal);
+            min-width: 0px;
             max-width: root.width;
-            // The caption and result travel together when the actions need another line.
-            FlexboxLayout {
+            value-group := FlexboxLayout {
                 flex-direction: root.rtl ? row-reverse : row;
                 flex-wrap: no-wrap;
                 cross-axis-alignment: center;
@@ -1218,7 +1222,7 @@ component MobileHomeLatency inherits VerticalLayout {
                 ink: root.ink;
             }
         }
-        FlexboxLayout {
+        buttons := FlexboxLayout {
             flex-direction: root.rtl ? row-reverse : row;
             alignment: end;
             cross-axis-alignment: center;

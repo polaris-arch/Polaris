@@ -83,6 +83,8 @@ pub fn bind(ui: &polaris_slint_desktop_surface::Dashboard, receipt: SlintAppeara
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "android"))]
     let previous_theme = ui.get_appearance().theme;
     #[cfg(target_os = "android")]
+    let previous_rtl = ui.get_rtl();
+    #[cfg(target_os = "android")]
     {
         prefer_android_han(receipt.language);
         let text = |key| super::words(receipt.language, "mobileHome", key).into();
@@ -118,7 +120,7 @@ pub fn bind(ui: &polaris_slint_desktop_surface::Dashboard, receipt: SlintAppeara
     };
     polaris_slint_desktop_surface::appearance::bind(ui, saved_language, receipt.theme);
     #[cfg(target_os = "android")]
-    if ui.get_appearance().theme != previous_theme {
+    if ui.get_appearance().theme != previous_theme || ui.get_rtl() != previous_rtl {
         crate::android_ui::signal_host();
     }
     #[cfg(any(target_os = "macos", target_os = "windows"))]

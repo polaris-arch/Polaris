@@ -1315,6 +1315,37 @@ mod checks {
     }
 
     #[test]
+    fn mobile_home_keeps_the_batch_action_at_the_end_of_a_narrow_card() {
+        use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
+
+        let app = mobile_measurement_home();
+        app.window().set_size(PhysicalSize::new(568, 900));
+        let area = Rect {
+            x: 0.,
+            y: 0.,
+            width: 568.,
+            height: 810.,
+        };
+        binding::set_mobile_home_layout(&app, MobileHomeGeometry::Continuous(area), 1., false)
+            .unwrap();
+        app.set_home(HomeModel {
+            phase: 1,
+            saved_exit_kind: 1,
+            ..Default::default()
+        });
+        let mut details = app.get_home_details();
+        details.analysis.sentinel_latency_reason = "Direct connection".into();
+        app.set_home_details(details);
+        app.set_home_node_controls(HomeNodeControls {
+            all_measurement_notice: "No testable nodes".into(),
+            ..Default::default()
+        });
+        let info = labeled(&app, "Node Latency");
+        let all = labeled(&app, "Test All");
+        assert!(all.absolute_position().x >= info.absolute_position().x + info.size().width);
+    }
+
+    #[test]
     fn mobile_home_does_not_redirect_a_held_measurement_to_another_target() {
         let app = mobile_measurement_home();
         let clicks = Rc::new(Cell::new(0));
