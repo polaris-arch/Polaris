@@ -416,6 +416,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         var phase = Phase.presenting
         var interrupted = false
         var afterDismiss: (() -> Void)?
+        var homeMenuRequest: UInt64?
         var height: CGFloat = 0
         var posture: [CGRect] = []
         var header: NodeSheetHeader?
@@ -1909,6 +1910,10 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 revealIfReady()
             }
             reflectSelectedDestination()
+            if #available(iOS 27.1, *), sheet.afterDismiss == nil, !sheet.interrupted,
+               sheet.homeMenuRequest == generation, polaris_ios_surface_selected_page(id) == 0 {
+                showPageMenu()
+            }
         }
         if dismissImmediately {
             UIView.performWithoutAnimation { dismiss(animated: false, completion: finish) }
@@ -2069,6 +2074,13 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     @available(iOS 27.1, *)
     private func showPageMenu() {
         if let homePopover { homePopover.dismiss(animated: true); return }
+        // Home accepts taps before UIKit releases the outgoing picker.
+        // Present the requested menu as soon as its presenter is free.
+        if let sheet = nodeSheet, returningToPage, presentedViewController != nil, canInteractWithApp,
+           polaris_ios_surface_selected_page(id) == 0 {
+            sheet.homeMenuRequest = generation
+            return
+        }
         guard canPresentPolarisDocument, polaris_ios_surface_destination_allowed(id) else { return }
         if polaris_ios_surface_selected_page(id) == 0, let homeAnchor, homeAnchor.bounds == view.bounds {
             showModePopover(at: homeAnchor.frame)
