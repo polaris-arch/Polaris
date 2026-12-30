@@ -68,6 +68,14 @@ opt-level = 3
 [profile.dev.package."tiny-skia@0.12"]
 opt-level = 3
 
+# Layout and drawing run on the same thread as touch dispatch.
+# Keep debug assertions while optimizing these frame-critical dependencies.
+[profile.dev.package.i-slint-core]
+opt-level = 2
+
+[profile.dev.package.i-slint-renderer-skia]
+opt-level = 2
+
 # 本地依赖补丁和移除条件见 vendor/README.md。
 [patch.crates-io]
 i-slint-core = { path = "vendor/i-slint-core" }
