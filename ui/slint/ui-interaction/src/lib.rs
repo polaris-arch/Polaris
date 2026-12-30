@@ -5442,6 +5442,82 @@ mod checks {
     }
 
     #[test]
+    fn book_connections_keep_labels_and_actions_off_the_hinge_in_both_directions() {
+        use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
+        let app = set_up(1, 951);
+        app.set_external_navigation(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            force_single_column: true,
+            text_scale: 1.,
+            inset_end: 495.,
+            ..Default::default()
+        });
+        let pane = |x, width| Rect {
+            x,
+            y: 0.,
+            width,
+            height: 515.,
+        };
+        binding::set_mobile_home_layout(
+            &app,
+            MobileHomeGeometry::Book {
+                panes: [pane(0., 456.), pane(496., 376.)],
+                qualified_outer_tracks: false,
+            },
+            1.,
+            false,
+        )
+        .unwrap();
+        app.set_connection_activity_enabled(true);
+        app.set_page(ApplicationPage::Connections);
+        app.set_connection_activity_scope(ConnectionActivityScope::Top);
+        app.set_activity_rankings(ActivityRankings {
+            title: "Overview".into(),
+            count_label: "Top count".into(),
+            hosts_title: "Domains".into(),
+            status: PageStatus::Ready,
+            limit: 10,
+            ..Default::default()
+        });
+        assert!(app.get_book_content());
+        assert!(labeled(&app, "Top count 5").absolute_position().x >= 496.);
+        app.set_connection_activity_scope(ConnectionActivityScope::Active);
+        let host = "long-label.example.test.very-long-hostname.example.test";
+        app.set_connections(PageData {
+            status: PageStatus::Ready,
+            rows: [PageRow {
+                id: "flow".into(),
+                title: host.into(),
+                value: "12.34 MiB / 56.78 MiB".into(),
+                action: "Disconnect".into(),
+                ..Default::default()
+            }]
+            .into(),
+            ..Default::default()
+        });
+        let left = |label| {
+            let item = labeled(&app, label);
+            item.absolute_position().x + item.size().width <= 456.
+        };
+        assert!(left(host));
+        assert!(labeled(&app, "Disconnect").absolute_position().x >= 496.);
+        app.set_language(4);
+        assert!(left("Disconnect"));
+        assert!(labeled(&app, host).absolute_position().x >= 496.);
+        app.set_language(1);
+        binding::set_mobile_home_layout(
+            &app,
+            MobileHomeGeometry::Continuous(pane(0., 456.)),
+            1.,
+            false,
+        )
+        .unwrap();
+        assert!(!app.get_book_content());
+        assert!(left(host) && left("Disconnect"));
+    }
+
+    #[test]
     fn mobile_settings_catalogue_uses_the_actual_hinge_and_returns_to_one_pane() {
         use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
 

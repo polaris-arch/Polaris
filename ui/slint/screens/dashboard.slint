@@ -2307,7 +2307,10 @@ export component Dashboard inherits Window {
         !root.viewport.tabletop && min(root.book-left-width, root.book-right-width) >= 15 * root.settings-em;
     private property <bool> nodes-book: root.book-tracks && root.mobile-node-directory;
     private property <bool> traffic-book: root.book-tracks && root.routing-traffic-visible;
-    private property <bool> book-page: root.settings-book || root.nodes-book || root.traffic-book;
+    private property <bool> activity-book: root.book-tracks && root.mobile-activity-tabs &&
+        root.page == ApplicationPage.connections && !root.connection-details-open;
+    private property <bool> book-page: root.settings-book || root.nodes-book || root.traffic-book || root.activity-book;
+    private property <length> action-track: root.rtl ? root.book-left-width : root.book-right-width;
     out property <bool> book-content: root.book-page || root.book-home;
     private property <length> reading-track: root.rtl ? root.book-right-width : root.book-left-width;
     private property <length> page-left: root.book-page ? root.book-columns.left :
@@ -3160,6 +3163,8 @@ export component Dashboard inherits Window {
                             }
                         }
                         if root.mobile-activity-tabs && !root.connection-details-open: MobileActivityTabs {
+                            reading-width: root.activity-book ? root.reading-track : 0px;
+                            action-width: root.activity-book ? root.action-track : 0px;
                             scope: root.connection-activity-scope;
                             logs: root.page == ApplicationPage.logs;
                             overview-label: root.mobile-activity-overview-label;
@@ -3206,6 +3211,7 @@ export component Dashboard inherits Window {
                                 (!root.quick-activity || root.connection-activity-paused || root.connection-activity-sort > 0 ||
                                     root.activity-rule-filter != ""))):
                             ConnectionActivityControls {
+                            reading-width: root.activity-book ? root.reading-track : 0px;
                             enabled: !root.desktop-details;
                             quick-actions: root.quick-activity || root.desktop-connection-table;
                             scope: root.connection-activity-scope;
@@ -3387,6 +3393,7 @@ export component Dashboard inherits Window {
                         if root.page == ApplicationPage.routing && root.traffic-mode.available &&
                             root.traffic-mode.mode != "smart" &&
                             (root.routing-section == RoutingSection.traffic || root.routing-section == RoutingSection.applications): TrafficModeNotice {
+                            reading-width: root.traffic-book ? root.reading-track : 0px;
                             ink: root.ink;
                             rtl: root.rtl;
                             text-scale: max(1, root.viewport.text-scale);
@@ -3398,7 +3405,7 @@ export component Dashboard inherits Window {
                             switch-to-smart => { root.select-traffic-mode("smart"); }
                         }
                         if root.routing-traffic-visible: RegionRoutingCard {
-                            action-width: root.traffic-book ? (root.rtl ? root.book-left-width : root.book-right-width) : 0px;
+                            action-width: root.traffic-book ? root.action-track : 0px;
                             reading-width: root.traffic-book ? root.reading-track : 0px;
                             ink: root.ink;
                             home-card-style: root.viewport.mobile ? mobile : desktop;
@@ -3424,6 +3431,7 @@ export component Dashboard inherits Window {
                             }
                         }
                         if root.routing-manual-note-visible: ActionNotice {
+                            reading-width: root.traffic-book ? root.reading-track : 0px;
                             ink: root.ink;
                             rtl: root.rtl;
                             text-scale: max(1, root.viewport.text-scale);
@@ -3695,6 +3703,8 @@ export component Dashboard inherits Window {
                             }
                         }
                         if root.connection-top-open: ConnectionRankings {
+                            reading-width: root.activity-book ? root.reading-track : 0px;
+                            action-width: root.activity-book ? root.action-track : 0px;
                             mobile: root.viewport.mobile;
                             scroll-reset: root.destination-scroll-reset;
                             bottom-clearance: root.mobile-connection-underlay ? workspace.end-clearance : 0px;
@@ -3889,7 +3899,10 @@ export component Dashboard inherits Window {
                             }
                             scroll-page-top: workspace.absolute-position.y;
                             scroll-page-height: workspace.height;
-                            opposite-inset: root.traffic-book ? max(0px, root.page-content-width - root.reading-track) : 0px;
+                            opposite-inset: root.traffic-book || (root.activity-book && self.data.rows.length == 0) ?
+                                max(0px, root.page-content-width - root.reading-track) : 0px;
+                            connection-reading: root.activity-book ? root.reading-track : 0px;
+                            connection-actions: root.activity-book ? root.action-track : 0px;
                             mobile-traffic: root.mobile-routing-workspace && root.routing-section == RoutingSection.traffic;
                             activity-end-clearance: root.mobile-connection-rows ? workspace.end-clearance : 0px;
                             activity-bottom-edge: workspace.bottom-edge;
@@ -4108,6 +4121,7 @@ export component Dashboard inherits Window {
                             operation-requested(operation) => { root.activity-operation-requested(operation); }
                         }
                         if root.activity-inline-footer: ActivityFooter {
+                            reading-width: root.activity-book ? root.reading-track : 0px;
                             enabled: !root.desktop-details;
                             data: root.activity-paging;
                             show-pagination: !root.log-page;

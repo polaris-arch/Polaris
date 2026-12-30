@@ -304,18 +304,23 @@ export component MobileActivityTabs inherits PageTabCard {
     in property <bool> rtl;
     in property <int> lang;
     in property <float> text-scale: 1;
+    in property <length> reading-width: 0px;
+    in property <length> action-width: 0px;
     callback scope-requested(ConnectionActivityScope);
     callback logs-requested();
     private property <ActivityLabels> copy: ActivityLocales.labels[root.lang];
+    private property <bool> book: root.reading-width > 0px && root.action-width > 0px;
 
     home-card-style: mobile;
     height: max(44px, 33px * root.text-scale) + 3px;
 
     tabs := PageTabs {
-        x: SharedDesign.sp-2 + parent.border-width;
+        property <length> inset: SharedDesign.sp-2 + parent.border-width;
+        property <length> track-width: root.book ? root.reading-width : parent.width;
+        x: self.inset + (root.book && root.rtl ? parent.width - self.track-width : 0px);
         y: 2px;
         height: parent.height - 3px;
-        width: max(0px, parent.width - 2 * self.x);
+        width: max(0px, self.track-width - 2 * self.inset);
         tab-count: 4;
         rtl: root.rtl;
         content-width: max(self.width, segments.min-width);
@@ -389,6 +394,7 @@ export component ConnectionActivityControls inherits Rectangle {
     in property <int> lang;
     in property <Palette> ink: SharedDesign.light;
     in property <bool> rtl;
+    in property <length> reading-width: 0px;
     in property <bool> desktop-layout;
     in property <bool> table-sort;
     in property <ConnectionColumnNavigation> column-navigation;
@@ -407,6 +413,8 @@ export component ConnectionActivityControls inherits Rectangle {
 
     height: controls.preferred-height;
     controls := VerticalLayout {
+        x: root.rtl ? root.width - self.width : 0px;
+        width: root.reading-width > 0px ? min(root.width, root.reading-width) : root.width;
         spacing: SharedDesign.sp-2;
         if root.show-tabs: SurfaceCard {
             ink: root.ink;
@@ -861,6 +869,7 @@ export component ActivityFooter inherits Rectangle {
     in property <bool> compact;
     in property <int> lang;
     in property <bool> rtl;
+    in property <length> reading-width: 0px;
     in property <float> text-scale: 1;
     in property <Palette> ink;
     callback page-requested(int);
@@ -869,6 +878,8 @@ export component ActivityFooter inherits Rectangle {
     private property <length> action-gap: SharedDesign.sp-2;
 
     VerticalLayout {
+        x: root.rtl ? root.width - self.width : 0px;
+        width: root.reading-width > 0px ? min(root.width, root.reading-width) : root.width;
         spacing: SharedDesign.sp-2;
         if root.show-pagination && root.data.pages > 1: HorizontalLayout {
             spacing: SharedDesign.sp-2;
@@ -1748,11 +1759,18 @@ component RankingLine inherits Rectangle {
     in property <Palette> ink;
     in property <bool> rtl;
     in property <float> text-scale;
-    private property <length> count-width: 36px * root.text-scale;
+    in property <length> reading-width: 0px;
+    in property <length> action-width: 0px;
+    private property <bool> book: root.reading-width > 0px && root.action-width > 0px;
+    private property <length> count-width: root.book ?
+        min(root.action-width, 36px * root.text-scale) : 36px * root.text-scale;
     private property <length> mobile-bar-width: max(24px, (root.width - root.count-width) / 3);
-    private property <length> title-width: root.desktop-layout ? min(120px * root.text-scale, root.width * 0.38) :
+    private property <length> book-bar-width: root.reading-width / 3;
+    private property <length> title-width: root.book ? max(0px, root.reading-width - root.book-bar-width - SharedDesign.sp-2) :
+        root.desktop-layout ? min(120px * root.text-scale, root.width * 0.38) :
         max(0px, root.width - root.count-width - root.mobile-bar-width - 2 * SharedDesign.sp-2);
-    private property <length> bar-width: root.desktop-layout ?
+    private property <length> bar-width: root.book ? root.book-bar-width :
+        root.desktop-layout ?
         max(0px, root.width - root.title-width - root.count-width - 3 * SharedDesign.sp-2) : root.mobile-bar-width;
 
     RankingValue {
@@ -1767,7 +1785,8 @@ component RankingLine inherits Rectangle {
         horizontal-alignment: root.rtl ? right : left;
     }
     Rectangle {
-        x: (root.rtl ? root.count-width : root.title-width) + SharedDesign.sp-2;
+        x: root.book && root.rtl ? root.width - root.reading-width :
+            (root.rtl ? root.count-width : root.title-width) + SharedDesign.sp-2;
         y: (root.height - self.height) / 2;
         width: root.bar-width;
         height: 6px;
@@ -1808,6 +1827,9 @@ export component ConnectionRankings inherits Flickable {
     callback limit-requested(int);
 
     in property <bool> mobile;
+    in property <length> reading-width: 0px;
+    in property <length> action-width: 0px;
+    private property <bool> book: root.mobile && root.reading-width > 0px && root.action-width > 0px;
     private property <bool> wide: !root.mobile && self.width >= (root.desktop-layout ? 720px : 610px) * root.text-scale;
     private property <length> row-height: (root.desktop-layout ? 36px : 28px) * root.text-scale;
     private property <length> gap: root.mobile ? 0px : root.desktop-layout ? 14px : SharedDesign.sp-3;
@@ -1816,13 +1838,18 @@ export component ConnectionRankings inherits Flickable {
     // Mobile presents two sections of one card, including on an unfolded screen.
     // The limit selector has a 44px target; the second header is a read-only count.
     private property <length> inset: root.mobile ? 1px : 0px;
-    private property <length> mobile-width: min(root.width, 880px);
+    private property <length> mobile-padding: 14px;
+    private property <length> mobile-width: root.book ? root.width : min(root.width, 880px);
+    // The card and its inner padding consume the outer edge of each track.
+    private property <length> reading-inner: max(0px, root.reading-width - root.inset - root.mobile-padding);
+    private property <length> action-inner: max(0px, root.action-width - root.inset - root.mobile-padding);
     private property <length> empty-height: 48px + 16px * root.text-scale;
     private property <length> mobile-limit-height: 46px;
     private property <length> mobile-count-height: 19px;
     pure function section-height(rows: int, hosts: bool) -> length {
         if root.desktop-layout && rows == 0 { return (hosts ? 95px : 92px) * root.text-scale; }
-        let header = root.mobile ? 2 * 14px + 9px + (hosts ? root.mobile-limit-height : root.mobile-count-height + 1px) : root.card-heading;
+        let header = root.mobile ? 2 * root.mobile-padding + 9px +
+            (hosts ? root.mobile-limit-height : root.mobile-count-height + 1px) : root.card-heading;
         if root.mobile && rows == 0 { return header + root.empty-height; }
         return header + max(1, rows) * root.row-height + max(0, rows - 1) * root.desktop-divider;
     }
@@ -1862,7 +1889,7 @@ export component ConnectionRankings inherits Flickable {
         y: root.inset + (!root.wide && !self.hosts ? root.hosts-height + root.gap : 0px);
         height: self.hosts ? root.hosts-height : root.outbounds-height;
         VerticalLayout {
-            padding: root.mobile ? 14px : desktop-empty ? 17px : root.desktop-layout ? SharedDesign.sp-4 : SharedDesign.sp-3;
+            padding: root.mobile ? root.mobile-padding : desktop-empty ? 17px : root.desktop-layout ? SharedDesign.sp-4 : SharedDesign.sp-3;
             padding-top: self.padding + (root.mobile && !hosts ? 1px : 0px);
             if root.mobile: FlexboxLayout {
                 height: self.preferred-height;
@@ -1881,7 +1908,7 @@ export component ConnectionRankings inherits Flickable {
                     flex-wrap: no-wrap;
                     flex-direction: root.rtl ? row-reverse : row;
                     cross-axis-alignment: center;
-                    max-width: parent.width;
+                    max-width: root.book ? root.reading-inner : parent.width;
                     spacing: 2px;
                     Text {
                         text: hosts ? root.data.hosts-title : root.data.outbounds-title;
@@ -1905,12 +1932,14 @@ export component ConnectionRankings inherits Flickable {
                     data: root.data;
                     mobile: true;
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    states [ book when root.book: { max-width: root.action-inner; } ]
                     limit-requested(limit) => { root.limit-requested(limit); }
                 }
                 if !hosts: RankingCount {
                     label: root.data.limit-label;
                     mobile: true;
                     ink: root.ink; text-scale: root.text-scale;
+                    states [ book when root.book: { max-width: root.action-inner; } ]
                 }
             }
             if !root.mobile: FlexboxLayout {
@@ -1960,16 +1989,21 @@ export component ConnectionRankings inherits Flickable {
                 }
             }
             Rectangle { height: root.mobile ? 9px : desktop-empty ? 12px : root.desktop-layout ? 6px : 0px; }
-            if rows.length == 0: Text {
+            if rows.length == 0: Rectangle {
                 height: root.mobile ? root.empty-height : desktop-empty ? 17px * root.text-scale : root.row-height;
-                vertical-alignment: center;
-                wrap: root.mobile ? word-wrap : no-wrap;
-                text: root.data.status == PageStatus.loading ? root.loading :
-                    root.data.status == PageStatus.unavailable ? root.unavailable :
-                    root.mobile || index == 0 ? root.data.empty : "—";
-                color: root.ink.fg-dim;
-                font-size: (root.mobile ? 14px : desktop-empty ? 11.5px : 13px) * root.text-scale;
-                horizontal-alignment: root.mobile ? center : root.rtl ? right : left;
+                Text {
+                    x: root.book && root.rtl ? parent.width - self.width : 0px;
+                    width: root.book ? root.reading-inner : parent.width;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    wrap: root.mobile ? word-wrap : no-wrap;
+                    text: root.data.status == PageStatus.loading ? root.loading :
+                        root.data.status == PageStatus.unavailable ? root.unavailable :
+                        root.mobile || index == 0 ? root.data.empty : "—";
+                    color: root.ink.fg-dim;
+                    font-size: (root.mobile ? 14px : desktop-empty ? 11.5px : 13px) * root.text-scale;
+                    horizontal-alignment: root.mobile ? center : root.rtl ? right : left;
+                }
             }
             for row[row-index] in rows: VerticalLayout {
                 if row-index > 0: Rectangle {
@@ -1984,6 +2018,8 @@ export component ConnectionRankings inherits Flickable {
                     rtl: root.rtl;
                     height: root.row-height;
                     text-scale: root.text-scale;
+                    reading-width: root.book ? root.reading-inner : 0px;
+                    action-width: root.book ? root.action-inner : 0px;
                 }
             }
         }
