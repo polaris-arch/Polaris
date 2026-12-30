@@ -1146,7 +1146,8 @@ impl NodeView {
             // While stopping, the live generation can outlast its confirmed exit.
             // The saved caption keeps its own decoration, never the old measurement.
             let shown = picker_current == Some(node.id.as_str());
-            if shown || (cfg!(mobile) && picker_current.is_none() && saved_choice) {
+            let saved_fallback = cfg!(mobile) && picker_current.is_none() && saved_choice;
+            if shown || saved_fallback {
                 current_display_name = node.name.as_str().into();
                 current_display_protocol = picker_protocol(&node.protocol);
                 // A confirmed iOS current-exit request can precede the first VPN status.
@@ -1154,7 +1155,7 @@ impl NodeView {
                     && measurable
                     && matches!(measuring, [id] if id == &node.id);
             }
-            if shown || current_display_checking {
+            if shown || (saved_fallback && current_display_checking) {
                 current_block = measurement_block;
                 match measurement.filter(|_| measurable) {
                     _ if checking => {
