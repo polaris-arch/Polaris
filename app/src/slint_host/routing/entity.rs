@@ -640,7 +640,7 @@ fn app_draft(config: &Value, saved: &Value, id: &str, lang: Lang) -> Result<Draf
             read_only: true,
             ..lines(
                 "packageNames",
-                text(&labels["matchProcess"]),
+                text(&catalog["mobileRules"]["seg"]["apps"]),
                 list_text(&initial["packageNames"]),
             )
         });
