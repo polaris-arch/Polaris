@@ -742,6 +742,25 @@ mod checks {
         assert_eq!(menu.accessible_expanded(), Some(true));
     }
 
+    fn append_to_focused_line(app: &Dashboard, suffix: &str) {
+        // On Apple, End scrolls. Slint exposes Command+Right as Control+Right.
+        let apple = cfg!(target_vendor = "apple");
+        let window = app.window();
+        let press = |text| window.dispatch_event(WindowEvent::KeyPressed { text });
+        let release = |text| window.dispatch_event(WindowEvent::KeyReleased { text });
+        if apple {
+            press(Key::Control.into());
+        }
+        let end = if apple { Key::RightArrow } else { Key::End };
+        press(end.into());
+        release(end.into());
+        if apple {
+            release(Key::Control.into());
+        }
+        press(suffix.into());
+        release(suffix.into());
+    }
+
     #[test]
     fn node_import_keyboard_focus_and_escape_use_the_editor_actions() {
         use slint::{ModelRc, VecModel};
@@ -823,13 +842,11 @@ mod checks {
 
         model.show_paste = true;
         app.set_node_editor_model(model.clone());
-        key(Key::End.into());
-        key("y".into());
+        append_to_focused_line(&app, "y");
         assert_eq!(draft.take(), "xy", "the paste view must retain its draft");
 
         app.set_node_import_draft("File contents".into());
-        key(Key::End.into());
-        key("!".into());
+        append_to_focused_line(&app, "!");
         assert_eq!(draft.take(), "File contents!");
 
         app.set_node_editor_model(NodeEditorModel::default());
@@ -1543,6 +1560,50 @@ mod checks {
         app.set_language(4);
         layout(408.);
         assert_eq!(at(0).x - at(6).x, 270.);
+    }
+
+    #[test]
+    fn mobile_home_picker_only_focuses_the_current_exit_on_keyboard_open() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+
+        let app = mobile_measurement_home();
+        app.set_home_node_controls(HomeNodeControls {
+            picker_enabled: true,
+            picker_reveal: 1,
+            choices: slint::ModelRc::new(slint::VecModel::from(vec![NodeRowView {
+                id: "current".into(),
+                name: "Attached Exit".into(),
+                selection_already_current: true,
+                ..Default::default()
+            }])),
+            ..Default::default()
+        });
+        let selected = Rc::new(Cell::new(false));
+        let seen = selected.clone();
+        app.on_home_node_select_requested(move |id| seen.set(id == "current"));
+        let press = |key: Key| {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+            mock_elapsed_time(400);
+        };
+        for label in ["Switch Node", "Attached Exit · Switch Node"] {
+            labeled(&app, label).mock_single_click(PointerEventButton::Left);
+            mock_elapsed_time(400);
+            assert!(app.get_home_picker_open());
+            // Touch leaves the first Tab for the close button.
+            press(Key::Tab);
+            press(Key::Return);
+            assert!(!app.get_home_picker_open());
+            assert!(!selected.get());
+            press(Key::Return);
+            assert!(app.get_home_picker_open());
+            press(Key::Return);
+            assert!(selected.replace(false));
+            press(Key::Escape);
+            assert!(!app.get_home_picker_open());
+        }
     }
 
     #[test]
@@ -8938,13 +8999,7 @@ mod checks {
             .find_first()
             .expect("network scene name field")
             .mock_single_click(PointerEventButton::Left);
-        let keys: [slint::SharedString; 2] = [Key::End.into(), "!".into()];
-        for text in keys {
-            app.window()
-                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-            app.window()
-                .dispatch_event(WindowEvent::KeyReleased { text });
-        }
+        append_to_focused_line(&app, "!");
         let typed = app
             .get_routing_entity_draft()
             .fields

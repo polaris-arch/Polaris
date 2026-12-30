@@ -476,7 +476,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
     in property <HomePickerFocus> picker-focus;
     in property <string> picker-label;
     callback toggle-connection();
-    callback toggle-picker();
+    callback toggle-picker(bool);
 
     changed picker-focus => {
         if root.is-mobile && root.picker-focus == HomePickerFocus.pointer-dismissed {
@@ -562,7 +562,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                     vertical-alignment: center;
                     wrap: word-wrap;
                 }
-                activated => { root.toggle-picker(); }
+                activated => { root.toggle-picker(self.pointer-down); }
             }
         }
         lead := Rectangle {
@@ -653,7 +653,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 ink: root.ink;
                 custom-caption: true;
                 min-width: 0px;
-                activated => { root.toggle-picker(); }
+                activated => { root.toggle-picker(self.pointer-down); }
             }
             notice := Text {
                 x: exit-line.x;
@@ -849,7 +849,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         }
         activated => {
             self.opened-with-focus = self.has-keyboard-focus;
-            root.toggle-picker();
+            root.toggle-picker(self.pointer-down);
         }
         Path {
             x: root.rtl ? 12px : parent.width - 28px;
@@ -1006,7 +1006,7 @@ component HomePickerRow inherits Action {
         (root.data.current-label == "" ? "" : " · " + root.data.current-label) +
         (root.data.saved-label == "" ? "" : " · " + root.data.saved-label);
     accessible-description: root.data.invalid-reason;
-    focus-on-pointer: !root.mobile || !root.explains-block;
+    focus-on-pointer: !root.mobile;
     accessible-checkable: !root.group && !(root.mobile && root.explains-block);
     accessible-checked: root.show-check;
     accessible-expandable: root.group;
@@ -1284,6 +1284,7 @@ export component HomeExitPicker inherits SurfaceCard {
     in property <bool> mobile;
     in property <bool> hosted;
     in property <bool> retiring;
+    in property <bool> opened-by-pointer;
     in property <length> available-height: 430px;
     in property <length> bottom-inset;
     in property <string> close-label;
@@ -1323,7 +1324,7 @@ export component HomeExitPicker inherits SurfaceCard {
     private property <bool> focus-ready;
     Timer {
         interval: 0ms;
-        running: root.mobile && !root.retiring && !root.focus-ready;
+        running: root.mobile && !root.opened-by-pointer && !root.retiring && !root.focus-ready;
         triggered => { root.focus-ready = true; }
     }
     private property <string> block-reason: root.nodes.block-reason;
@@ -2501,7 +2502,7 @@ export component MobileHomeLane inherits Rectangle {
     in property <bool> rtl;
     in property <float> text-scale;
     callback connection-requested(ConnectionAction);
-    callback toggle-picker();
+    callback toggle-picker(bool);
     callback picker-position(ChromeBox);
     callback measure-current-requested(string);
     callback measure-all-requested();
@@ -2567,7 +2568,7 @@ export component MobileHomeLane inherits Rectangle {
                     picker-open: root.picker-open;
                     picker-focus: root.picker-focus;
                     picker-label: root.nodes.ios-read-only ? root.nodes.picker-title : root.copy.switch-node;
-                    toggle-picker => { root.toggle-picker(); }
+                    toggle-picker(pointer) => { root.toggle-picker(pointer); }
                     connection-notice: root.connection-notice;
                     direct-description: root.selected-exit-kind == 1 ? root.details.analysis.direct-description : "";
                     connection-action: root.ios-vpn-recovery.notice == "" &&

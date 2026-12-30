@@ -1364,6 +1364,7 @@ export component Dashboard inherits Window {
     in-out property <bool> home-picker-open;
     out property <int> home-picker-session;
     private property <HomePickerFocus> home-picker-focus;
+    private property <bool> picker-opened-by-pointer;
     private property <bool> home-picker-available: root.home-node-controls.picker-enabled;
     changed home-picker-available => {
         if !root.home-picker-available { root.home-picker-open = false; }
@@ -1430,6 +1431,7 @@ export component Dashboard inherits Window {
                 exit-menu.show();
             }
         } else {
+            root.picker-opened-by-pointer = false;
             root.picker-sheet-height = 0px;
             if root.mobile-exit-visible { root.close-mobile-picker(false); }
             root.picker-opening = 0;
@@ -1488,6 +1490,7 @@ export component Dashboard inherits Window {
                 changed height => { if !self.hosted && root.picker-sheet { root.picker-sheet-height = self.height; } }
                 ink: root.ink;
                 retiring: presentation.retiring;
+                opened-by-pointer: root.picker-opened-by-pointer;
                 nodes: presentation.displayed;
                 copy: root.copy;
                 rtl: root.rtl;
@@ -1515,8 +1518,9 @@ export component Dashboard inherits Window {
     callback home-picker-search-edited(string);
     callback home-picker-group-toggled(string);
     callback home-node-select-requested(string);
-    function toggle-home-picker() {
+    function toggle-home-picker(pointer: bool) {
         if root.home-context-active && root.home-node-controls.picker-enabled {
+            root.picker-opened-by-pointer = pointer;
             root.home-picker-open = !root.home-picker-open;
             if root.home-picker-open {
                 root.home-picker-session += 1;
@@ -4689,7 +4693,7 @@ export component Dashboard inherits Window {
                                     picker-focus: root.home-picker-focus;
                                     picker-label: root.copy.switch-node;
                                     picker-position(box) => { root.exit-anchor = box; }
-                                    toggle-picker => { root.toggle-home-picker(); }
+                                    toggle-picker(pointer) => { root.toggle-home-picker(pointer); }
                                     connection-action: root.home-actions.connection;
                                     connection-label: root.home-actions.connection == ConnectionAction.connect ? root.copy.connect :
                                         root.home-actions.connection == ConnectionAction.disconnect ? root.copy.disconnect :
@@ -5205,7 +5209,7 @@ export component Dashboard inherits Window {
             text-scale: max(1, root.viewport.text-scale);
             connection-requested(action) => { root.connection-requested(action); }
             picker-position(box) => { root.exit-anchor = box; }
-            toggle-picker => { root.toggle-home-picker(); }
+            toggle-picker(pointer) => { root.toggle-home-picker(pointer); }
             measure-current-requested(id) => { root.measure-current-node-requested(id); }
             measure-all-requested => { root.measure-all-nodes-requested(); }
             rule-hit-requested(id) => { root.home-rule-hit-requested(id); }
