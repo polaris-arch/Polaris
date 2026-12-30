@@ -1149,7 +1149,6 @@ export component DesktopConnectionActions inherits VerticalLayout {
 }
 
 export component ActivityQuickActions inherits VerticalLayout {
-    in property <bool> inline-search;
     in property <ActivityPaging> data;
     in property <bool> logs;
     in property <ConnectionActivityScope> scope;
@@ -1178,7 +1177,7 @@ export component ActivityQuickActions inherits VerticalLayout {
         search.focus();
     }
 
-    if !root.inline-search && root.searching: SearchField {
+    if root.searching: SearchField {
         ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         input-font-size: 16px * root.text-scale;
         height: max(44px, 25px * root.text-scale);
@@ -1196,8 +1195,6 @@ export component ActivityQuickActions inherits VerticalLayout {
         flex-direction: root.rtl ? row-reverse : row;
         spacing: 4px;
         search := Action {
-            visible: !root.inline-search;
-            enabled: !root.inline-search;
             width: root.tile-width;
             height: root.tile-height;
             ink: root.ink;
@@ -1240,7 +1237,7 @@ export component ActivityQuickActions inherits VerticalLayout {
             }
         }
         Action {
-            width: root.logs && !root.inline-search ? root.tile-width : root.width;
+            width: root.logs ? root.tile-width : root.width;
             height: root.tile-height;
             ink: root.ink;
             custom-caption: true;

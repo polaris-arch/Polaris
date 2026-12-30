@@ -982,7 +982,7 @@ export component Dashboard inherits Window {
         if root.privacy-covered { return false; }
         if root.quick-actions-open {
             if root.node-search-open { root.dismiss-node-search(); }
-            else if root.activity-operations-open { root.activity-operations-open = false; }
+            else if root.nested-activity-operations { root.nested-activity-operations = false; }
             else { root.quick-actions-open = false; }
             return true;
         }
@@ -1232,7 +1232,8 @@ export component Dashboard inherits Window {
     private property <bool> quick-activity: root.activity-tools-page && (root.quick-actions-open ||
         ((root.launcher-available || (root.native-launcher.w > 0px && root.native-launcher.h > 0px)) &&
             !root.activity-paging.confirmation));
-    private property <bool> activity-operations-open;
+    private property <bool> nested-activity-operations;
+    private property <bool> activity-operations-open: root.inline-log-search || root.nested-activity-operations;
     private property <bool> connection-tools-open: (root.quick-activity || root.desktop-connection-tools) &&
         root.quick-actions-open && !root.log-page;
     private property <bool> operation-panel-open: root.quick-actions-open &&
@@ -1252,7 +1253,10 @@ export component Dashboard inherits Window {
     private property <bool> inline-log-search: root.log-page && root.activity-tools-page &&
         root.native-rail-side != 0 && !root.mobile-navigation.mounted;
     private property <bool> log-tab-search-open;
-    changed inline-log-search => { if !root.inline-log-search { root.log-tab-search-open = false; } }
+    changed inline-log-search => {
+        if root.inline-log-search { root.nested-activity-operations = false; }
+        else { root.log-tab-search-open = false; }
+    }
     private property <bool> log-tools-open: root.inline-log-search ? root.log-tab-search-open :
         root.quick-activity && root.quick-actions-open && root.log-page;
     changed connection-tools-open => {
@@ -1286,7 +1290,7 @@ export component Dashboard inherits Window {
     private property <bool> quick-actions: root.quick-settings || root.quick-home || root.quick-nodes || root.quick-routing || root.quick-activity || root.desktop-connection-tools || root.desktop-application-actions;
     out property <bool> quick-actions-open;
     changed quick-actions-open => {
-        if !root.quick-actions-open { root.activity-operations-open = false; }
+        if !root.quick-actions-open { root.nested-activity-operations = false; }
         if !root.quick-actions-open && root.node-search-open { root.dismiss-node-search(); }
         if !root.quick-actions-open { root.quick-settings-label = ""; }
     }
@@ -4151,7 +4155,7 @@ export component Dashboard inherits Window {
                             source: root.activity-log-source;
                             desktop-menu: !root.viewport.mobile && !root.privacy-covered;
                             show-pagination: true;
-                            show-pagination-controls: !root.quick-activity && !root.external-activity-paging;
+                            show-pagination-controls: (root.inline-log-search || !root.quick-activity) && !root.external-activity-paging;
                             can-export: root.activity-export-enabled;
                             open-label: root.copy.expand-actions;
                             close-label: root.copy.collapse-actions;
@@ -6113,7 +6117,6 @@ export component Dashboard inherits Window {
             }
         }
         if root.quick-activity && !root.activity-operations-open: ActivityQuickActions {
-            inline-search: root.inline-log-search;
             data: root.activity-paging;
             logs: root.log-page;
             scope: root.connection-activity-scope;
@@ -6141,7 +6144,7 @@ export component Dashboard inherits Window {
                 root.activity-sort-direction-requested();
                 root.quick-actions-open = false;
             }
-            operations-requested => { root.activity-operations-open = true; }
+            operations-requested => { root.nested-activity-operations = true; }
             page-requested(direction) => { root.activity-page-requested(direction); }
         }
         if root.quick-activity && root.activity-operations-open: VerticalLayout {
@@ -6150,8 +6153,11 @@ export component Dashboard inherits Window {
                 ink: root.ink; rtl: root.rtl; mobile: true;
                 text-scale: quick-panel.scale;
                 title: ActivityLocales.labels[root.locale-index].actions;
-                close-label: root.copy.back;
-                close-requested => { root.activity-operations-open = false; }
+                close-label: root.inline-log-search ? root.labels.close : root.copy.back;
+                close-requested => {
+                    if root.inline-log-search { root.quick-actions-open = false; }
+                    else { root.nested-activity-operations = false; }
+                }
             }
             if root.log-page: ActivityLogControls {
                 menu: true; mobile: true;
