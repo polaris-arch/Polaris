@@ -1665,6 +1665,7 @@ impl ActivityView {
                                 close,
                                 rate,
                                 observed_ms,
+                                lang,
                             )
                         });
                         if !reconcile_rows(

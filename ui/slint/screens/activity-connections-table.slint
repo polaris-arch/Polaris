@@ -28,6 +28,7 @@ export struct ConnectionTableRow {
     destination: string,
     rule: string,
     route: string,
+    route-tag: string,
     download: string,
     upload: string,
     total: string,
@@ -102,12 +103,12 @@ export component ConnectionDesktopTable inherits SurfaceCard {
     private property <length> table-width: max(list.visible-width, 920px * root.text-scale);
     // Cumulative widths keep the rendered columns and page stops on the same boundaries.
     private property <[ConnectionColumn]> columns: root.ended ?
-        [{sort: 5, end: 54}, {sort: 1, end: 199}, {sort: 2, end: 324},
-         {sort: 3, end: 449}, {sort: 4, end: 574}, {sort: 6, end: 650},
-         {sort: 7, end: 714}, {sort: 8, end: 819}, {sort: 9, end: 920}] :
-        [{sort: 0, end: 28}, {sort: 5, end: 82}, {sort: 1, end: 207},
-         {sort: 2, end: 317}, {sort: 3, end: 427}, {sort: 4, end: 537},
-         {sort: 10, end: 657}, {sort: 6, end: 729}, {sort: 7, end: 791}, {sort: 9, end: 920}];
+        [{sort: 5, end: 57}, {sort: 1, end: 185}, {sort: 2, end: 318},
+         {sort: 3, end: 436}, {sort: 4, end: 553}, {sort: 6, end: 634},
+         {sort: 7, end: 712}, {sort: 8, end: 823}, {sort: 9, end: 920}] :
+        [{sort: 0, end: 30}, {sort: 5, end: 87}, {sort: 1, end: 209},
+         {sort: 2, end: 326}, {sort: 3, end: 428}, {sort: 4, end: 530},
+         {sort: 10, end: 658}, {sort: 6, end: 738}, {sort: 7, end: 816}, {sort: 9, end: 920}];
     private property <length> scroll-range: root.table-width - list.visible-width;
     private property <length> previous-scroll-range;
     private property <ConnectionColumnNavigation> column-navigation: {
@@ -246,10 +247,12 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                     Text {
                         x: root.rtl && parent.sorted ? 14px : 6px;
                         width: max(0px, parent.width - (parent.sorted ? 20px : 12px));
-                        text: root.headings[column.sort];
+                        text: root.headings[column.sort].to-uppercase();
+                        letter-spacing: 0.5px * root.text-scale;
                         color: parent.sorted ? root.ink.flow : root.ink.fg-dim;
                         font-size: 10.5px * root.text-scale;
                         font-weight: 650;
+                        wrap: char-wrap;
                         horizontal-alignment: root.rtl ? right : left;
                         vertical-alignment: center;
                         overflow: elide;
@@ -519,11 +522,34 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                             }
                         }
                     }
-                    if column.sort == 10 && entry.download != "": VerticalLayout {
+                    if column.sort == 5 && entry.transport != "": Rectangle {
+                        property <bool> datagram: entry.transport.to-lowercase() == "udp";
+                        x: root.rtl ? parent.width - self.width - 8px : 8px;
+                        width: min(parent.width - 16px, caption.preferred-width + 16px);
+                        height: 20px * root.text-scale;
+                        border-radius: self.height / 2;
+                        border-width: self.datagram ? 1px : 0px;
+                        border-color: root.ink.line;
+                        background: self.datagram ? transparent : root.ink.surface-2;
+                        caption := ConnectionCellText {
+                            ink: root.ink;
+                            text: entry.transport;
+                            full-text: self.text;
+                            width: max(0px, parent.width - 6px);
+                            color: root.ink.fg-dim;
+                            font-size: 10.5px * root.text-scale;
+                            font-weight: 640;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if column.sort == 10 && entry.download != "": FlexboxLayout {
                         x: 8px;
                         width: max(0px, parent.width - 16px);
-                        height: parent.height;
-                        alignment: center;
+                        height: self.preferred-height;
+                        flex-direction: root.rtl ? row-reverse : row;
+                        flex-wrap: wrap;
+                        spacing: 4px;
                         for rate[index] in [entry.download, entry.upload]: Text {
                             text: rate;
                             color: index == 0 ? root.ink.dn : root.ink.up;
@@ -531,9 +557,9 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                             font-size: 11px * root.text-scale;
                             font-weight: 600;
                             horizontal-alignment: root.rtl ? right : left;
-                            overflow: elide;
                             accessible-role: text;
-                            accessible-label: self.text;
+                            accessible-label: (index == 0 ? SharedDesign.labels[root.lang].traffic-download :
+                                SharedDesign.labels[root.lang].traffic-upload) + " " + self.text;
                         }
                     }
                     if (column.sort == 1 && entry.source != "") ||
@@ -563,21 +589,26 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                             horizontal-alignment: root.rtl ? right : left;
                         }
                     }
-                    if column.sort != 0 && (column.sort != 10 || entry.download == "") &&
+                    if column.sort != 0 && (column.sort != 5 || entry.transport == "") &&
+                        (column.sort != 10 || entry.download == "") &&
                         (column.sort != 1 || entry.source == "") &&
                         (column.sort != 8 || entry.ended-time == ""): ConnectionCellText {
                         ink: root.ink;
                         x: 8px;
                         width: max(0px, parent.width - 16px);
                         text: column.sort == 10 || connection.values[column.sort] == "" ? "—" : connection.values[column.sort];
-                        full-text: column.sort == 9 ? entry.process-path :
-                            column.sort >= 1 && column.sort <= 4 ? self.text : "";
+                        full-text: column.sort == 9 ? entry.process-path : column.sort == 4 ? entry.route-tag :
+                            column.sort >= 1 && column.sort <= 3 ? self.text : "";
                         property <bool> numeric: column.sort == 2 || column.sort == 6 || column.sort == 7 || column.sort == 8;
-                        color: column.sort == 1 ? root.ink.fg : self.numeric ? root.ink.fg-faint : root.ink.fg-dim;
+                        property <bool> named-route: column.sort == 4 && entry.route-tag != "" &&
+                            entry.route-tag != "direct" && entry.route-tag != "block";
+                        color: column.sort == 4 && entry.route-tag == "block" ? root.ink.err :
+                            column.sort == 1 || self.named-route ? root.ink.fg :
+                            self.numeric ? root.ink.fg-faint : root.ink.fg-dim;
                         font-family: self.numeric ? SharedDesign.mono-font : "";
                         font-size: (self.numeric ? 10.5px :
                             column.sort == 3 || column.sort == 4 || column.sort == 9 ? 11px : 12px) * root.text-scale;
-                        font-weight: column.sort == 1 ? 600 : 400;
+                        font-weight: column.sort == 1 || self.named-route ? 600 : 400;
                         horizontal-alignment: root.rtl ? right : left;
                         vertical-alignment: center;
                     }

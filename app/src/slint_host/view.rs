@@ -62,7 +62,6 @@ pub(super) fn can_focus_tailnet(ui: &Dashboard) -> bool {
     !ui.get_privacy_covered()
         && !ui.get_taildrop_open()
         && !ui.get_pending_model().open
-        && !ui.get_builtin_repair_prompt().open
         && !ui.get_node_editor_model().open
         && !ui.get_subscription_editor_open()
         && !ui.get_routing_form_open()

@@ -1166,7 +1166,7 @@ export component Dashboard inherits Window {
         (!root.backup-settings-open || !(root.backup-data.preview || root.backup-data.busy));
     // Pages without a launcher retain their inline controls until a panel opens.
     private property <bool> tools-allowed: !root.pending-visible && !root.pending-model.open &&
-        !root.builtin-repair-prompt.open && !root.vpn-auth-open && !root.privacy-covered;
+        !root.vpn-auth-open && !root.privacy-covered;
     private property <bool> launcher-available: root.viewport.mobile && root.mobile-navigation.mounted &&
         root.mobile-navigation.launcher.w > 0px && root.tools-allowed;
     out property <bool> can-open-home-tools: root.mobile-tab-allowed && root.tools-allowed &&
@@ -1200,7 +1200,7 @@ export component Dashboard inherits Window {
         (root.resource-tools || root.application-catalog-visible);
     private property <bool> desktop-list-launcher: root.desktop-list-layout &&
         !root.routing-form-open && !root.pending-model.open &&
-        !root.builtin-repair-prompt.open && !root.vpn-auth-open && !root.privacy-covered;
+        !root.vpn-auth-open && !root.privacy-covered;
     private property <bool> desktop-application-actions: root.desktop-list-launcher && root.application-catalog-visible;
     private property <bool> direct-add: root.launcher-available && root.routing-add-label != "" &&
         !root.resource-actions && !root.application-actions;
@@ -1560,7 +1560,7 @@ export component Dashboard inherits Window {
     in property <bool> external-node-tools;
     private property <bool> node-search-open;
     out property <bool> can-open-node-tools: root.viewport.mobile && root.page == ApplicationPage.nodes &&
-        !root.node-batch.active && !root.builtin-repair-prompt.open &&
+        !root.node-batch.active &&
         !root.privacy-covered && !root.pending-model.open && !root.vpn-auth-open &&
         !root.node-editor-model.open && !root.mesh-editor-open && !root.subscription-editor-open &&
         !root.taildrop-open && !root.node-identity-conflicted;
@@ -1779,7 +1779,7 @@ export component Dashboard inherits Window {
     private property <int> node-sheet-save-scroll;
     in property <bool> node-sheet-backdrop;
     out property <bool> node-sheet-available: root.viewport.mobile && root.node-dialog-open && !root.privacy-covered &&
-        !root.pending-model.open && !root.vpn-auth-open && !root.builtin-repair-prompt.open;
+        !root.pending-model.open && !root.vpn-auth-open;
     private property <bool> routing-sheet: root.viewport.mobile && root.page == ApplicationPage.routing &&
         root.routing-form-open && !root.privacy-covered && !root.pending-model.open && !root.vpn-auth-open;
     out property <bool> node-sheet-active: root.node-sheet-hosted &&
@@ -2501,8 +2501,7 @@ export component Dashboard inherits Window {
         x: root.absolute-position.x, y: root.absolute-position.y, w: root.width, h: root.height,
     };
     changed sheet-window => { Popovers.sheet-window = root.sheet-window; }
-    out property <bool> popovers-covered: !root.mobile-tab-allowed || root.editor-modal-open || root.desktop-details ||
-        root.builtin-repair-prompt.open;
+    out property <bool> popovers-covered: !root.mobile-tab-allowed || root.editor-modal-open || root.desktop-details;
     // The rail stays in place when dismissing a tool panel clears the page filter.
     public pure function in-desktop-rail(x: length) -> bool {
         return root.has-main-rail && (root.rail-on-right ?

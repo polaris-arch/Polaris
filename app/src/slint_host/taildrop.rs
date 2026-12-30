@@ -313,7 +313,6 @@ impl TaildropView {
             || !ui.window().is_visible()
             || ui.get_page() != ApplicationPage::Nodes
             || ui.get_pending_model().open
-            || ui.get_builtin_repair_prompt().open
             || !ui.get_vpn_auth().ticket.is_empty()
             || self.inbox_open
             || self.pending.is_some()

@@ -10581,6 +10581,14 @@ mod checks {
             ConnectionActivityScope::Active,
             ConnectionActivityScope::Ended,
         ] {
+            // The repair offer occupies its own row, not a modal layer over the table.
+            app.set_builtin_repair_prompt(BuiltinRepairPromptData {
+                open: scope == ConnectionActivityScope::Active,
+                body: "Some built-in routing rules are unavailable.".into(),
+                confirm_label: "Repair".into(),
+                dismiss_label: "Cancel".into(),
+                ..Default::default()
+            });
             app.set_connection_activity_scope(scope);
             app.set_connection_activity_search("example".into());
             app.set_connection_activity_sort(1);

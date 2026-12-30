@@ -1215,7 +1215,6 @@ impl Surface {
             || ui.get_pending_model().open
             || !ui.get_vpn_auth().ticket.is_empty()
             || ui.get_taildrop_open()
-            || ui.get_builtin_repair_prompt().open
         {
             return false;
         }

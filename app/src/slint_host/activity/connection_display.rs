@@ -12,6 +12,12 @@ use polaris_slint_desktop_surface::ConnectionTableRow;
 use polaris_slint_desktop_surface::PageRow;
 use polaris_stats_engine::{created_at_to_rfc3339, ConnectionEntry};
 
+#[cfg(desktop)]
+use crate::{
+    i18n::Lang,
+    slint_host::{home_details::format_bytes, words},
+};
+
 #[derive(Clone, Copy)]
 struct Counters {
     received: u64,
@@ -348,12 +354,25 @@ pub(super) fn table_row(
     close: &str,
     rate: Option<ConnectionRate>,
     observed_ms: u64,
+    lang: Lang,
 ) -> ConnectionTableRow {
     let ended = closed_at
         .and_then(created_at_to_rfc3339)
         .unwrap_or_default();
     let (ended_date, ended_time) = ended.split_once('T').unwrap_or(("", ""));
     let rate = rate.filter(|_| closed_at.is_none());
+    let format_speed = |bytes: u64| format!("{}/s", format_bytes(bytes.into()));
+    let total = if entry.upload.is_some() && entry.download.is_some() {
+        format_bytes(total(entry).into())
+    } else {
+        String::new()
+    };
+    let route_tag = entry.chains.first().map(String::as_str).unwrap_or_default();
+    let route = match route_tag {
+        "direct" => words(lang, "home", "routingDirect"),
+        "block" => words(lang, "home", "routingBlock"),
+        tag => tag,
+    };
     ConnectionTableRow {
         id: entry.id.as_str().into(),
         stamp,
@@ -368,16 +387,17 @@ pub(super) fn table_row(
             .into(),
         destination: destination(entry).into(),
         rule: rule(entry).into(),
-        route: entry.chains.join(" → ").into(),
+        route: route.into(),
+        route_tag: route_tag.into(),
         download: rate
-            .map(|rate| format!("↓ {} B/s", rate.received))
+            .map(|rate| format_speed(rate.received))
             .unwrap_or_default()
             .into(),
         upload: rate
-            .map(|rate| format!("↑ {} B/s", rate.sent))
+            .map(|rate| format_speed(rate.sent))
             .unwrap_or_default()
             .into(),
-        total: traffic(entry).into(),
+        total: total.into(),
         duration: age_ms(entry, closed_at, observed_ms)
             .map(format_age)
             .unwrap_or_default()
@@ -429,13 +449,29 @@ mod tests {
             let rate = rates.directional_rate(&entry);
             let visible = row(entry.clone(), None, "Close", rate, 0);
             assert!(visible.detail.contains("↓ 200 B/s · ↑ 50 B/s"));
-            let table = table_row(&entry, Default::default(), None, "Close", rate, 0);
+            let table = table_row(
+                &entry,
+                Default::default(),
+                None,
+                "Close",
+                rate,
+                0,
+                Lang::EnUS,
+            );
             assert_eq!(table.close, "Close");
-            assert_eq!(table.download, "↓ 200 B/s");
-            assert_eq!(table.upload, "↑ 50 B/s");
+            assert_eq!(table.download, "200 B/s");
+            assert_eq!(table.upload, "50 B/s");
             let closed = row(entry.clone(), Some(1), "Close", rate, 0);
             assert!(!closed.detail.contains("B/s"));
-            let table = table_row(&entry, Default::default(), Some(1), "Close", rate, 0);
+            let table = table_row(
+                &entry,
+                Default::default(),
+                Some(1),
+                "Close",
+                rate,
+                0,
+                Lang::EnUS,
+            );
             assert_eq!(table.close, "");
             assert_eq!(table.download, "");
             assert_eq!(table.upload, "");
@@ -448,6 +484,43 @@ mod tests {
         entry.download = Some(1);
         rates.sample(start + Duration::from_secs(4), [&entry].into_iter());
         assert_eq!(rates.rate(&entry), None);
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn desktop_table_formats_counters_and_localizes_the_first_route_tag() {
+        let mut entry = ConnectionEntry {
+            download: Some(57_542),
+            upload: Some(0),
+            chains: vec!["direct".into(), "fallback".into()],
+            ..Default::default()
+        };
+        let rate = ConnectionRate {
+            received: 32_768,
+            sent: 0,
+            combined: 32_768,
+        };
+        let table = |entry: &ConnectionEntry, rate, lang| {
+            table_row(entry, Default::default(), None, "", rate, 0, lang)
+        };
+        let direct = table(&entry, Some(rate), Lang::EnUS);
+        assert_eq!(direct.route, "Direct");
+        assert_eq!(direct.route_tag, "direct");
+        assert_eq!(direct.download, "32.0 KB/s");
+        assert_eq!(direct.upload, "0 B/s");
+        assert_eq!(direct.total, "56.2 KB");
+
+        entry.chains[0] = "block".into();
+        entry.download = None;
+        let blocked = table(&entry, None, Lang::ZhCN);
+        assert_eq!(blocked.route, "阻断");
+        assert_eq!(blocked.route_tag, "block");
+        assert_eq!(blocked.download, "");
+        assert_eq!(blocked.upload, "");
+        assert_eq!(blocked.total, "");
+
+        entry.chains[0] = "Custom Node".into();
+        assert_eq!(table(&entry, None, Lang::EnUS).route, "Custom Node");
     }
 
     #[test]
@@ -508,7 +581,7 @@ mod tests {
         assert_eq!(process_name(&entry), "Example.EXE");
         #[cfg(desktop)]
         {
-            let table = table_row(&entry, Default::default(), None, "", None, 0);
+            let table = table_row(&entry, Default::default(), None, "", None, 0, Lang::EnUS);
             assert_eq!(table.process, "Example.EXE");
             assert_eq!(table.process_path, r"C:\Apps\Example.EXE");
         }
