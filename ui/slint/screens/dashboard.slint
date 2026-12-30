@@ -14,7 +14,7 @@ import { ActivityDetailsToolbar, ActivityFooter, ActivityLegacyLogNotice, Activi
     ActivityLocales, ActivityPaging, ActivityQuickActions, ActivityRankings, ConnectionActivityControls, ConnectionActivityScope, ConnectionColumnNavigation, DesktopConnectionActions, ConnectionRankings, MobileActivityTabs } from "activity.slint";
 export { ActivityLogArchive, ActivityLogCapture, ActivityOperation, ActivityPaging, ActivityRankings, ActivityRankingRow, ConnectionActivityScope } from "activity.slint";
 import { DesktopNavigationCard, HomeCardStyle, PageTabCard, SurfaceCard } from "../design-system/surface-card.slint";
-import { DialogFocusScope, MobileSheetScrim } from "../design-system/dialog-chrome.slint";
+import { DialogFocusScope, MobileSheetFace, MobileSheetScrim } from "../design-system/dialog-chrome.slint";
 import { MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Popovers, SheetEdge, ActionToast } from "../design-system/popovers.slint";
 import { BuiltinRepairPrompt, BuiltinRepairPromptData } from "builtin-repair-prompt.slint";
@@ -5575,7 +5575,8 @@ export component Dashboard inherits Window {
                     }
                 }
             }
-            if root.category-manager-open: SurfaceCard {
+            if root.category-manager-open: MobileSheetFace {
+                docked: layer.dock-form && layer.form-bottom == root.height;
                 ink: root.ink;
                 home-card-style: root.viewport.mobile ? mobile-sheet : standard;
                 width: layer.dock-form ? min(640px, layer.pane.w) : root.editor-width(layer.pane, 500px);
