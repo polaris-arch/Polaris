@@ -2443,11 +2443,19 @@ export component Dashboard inherits Window {
         max(0px, SharedDesign.sp-3 - root.viewport.inset-bottom) : SharedDesign.sp-3;
     private property <length> mobile-page-top-spacing: root.android-flat-landscape ?
         SharedDesign.sp-2 : SharedDesign.sp-3;
-    // A continuous expanded page shares its outer gutter with the top edge.
-    // Leave hinges, tabletop panes and narrow split windows on their own insets.
-    private property <bool> expanded-page: root.viewport.mobile && !root.viewport.force-single-column &&
-        !root.viewport.tabletop && !root.android-portrait-split &&
-        root.page-width >= (root.mobile-home ? 526px : 600px) * max(1, root.viewport.text-scale);
+    // Home measures the flow inside the window, including a split-screen window.
+    // A physical hinge still owns its tracks.
+    pure function expanded-at(width: length, home: bool) -> bool {
+        let scale = root.viewport.text-scale > 0 ? root.viewport.text-scale : 1;
+        return root.viewport.mobile && !root.viewport.force-single-column && !root.viewport.tabletop &&
+            (home ? width >= 526px * scale : !root.android-portrait-split && width >= 600px * max(1, scale));
+    }
+    private property <bool> expanded-page: root.expanded-at(root.page-width, root.mobile-home);
+    // Home can be measured while a different page owns the current gutters.
+    public pure function home-gutter(width: length, side: int) -> length {
+        let edge = root.expanded-at(width, true) ? SharedDesign.sp-3 : SharedDesign.sp-4;
+        return root.native-rail-side == side ? root.rail-spacing(edge) : edge;
+    }
     private property <bool> wide-node-list: root.mobile-node-directory && root.expanded-page &&
         root.mobile-navigation.normal.dock.w >= root.mobile-navigation.normal.dock.h;
     private property <bool> book-home: root.mobile-home && root.viewport.force-single-column &&
@@ -2459,9 +2467,10 @@ export component Dashboard inherits Window {
          root.width < 526px * max(1, root.viewport.text-scale)) ? SharedDesign.sp-3 : SharedDesign.sp-4;
     // UIKit's own rail includes content padding. The app-drawn phone rail
     // uses the same page gutter as the opposite edge.
-    private property <length> rail-gutter: root.mobile-navigation.mounted ||
-        root.page-inline-gutter > SharedDesign.sp-4 ?
-        root.page-inline-gutter : SharedDesign.sp-2;
+    pure function rail-spacing(edge: length) -> length {
+        return root.mobile-navigation.mounted || edge > SharedDesign.sp-4 ? edge : SharedDesign.sp-2;
+    }
+    private property <length> rail-gutter: root.rail-spacing(root.page-inline-gutter);
     private property <length> left-gutter: root.native-rail-side < 0 ? root.rail-gutter : root.page-inline-gutter;
     private property <length> right-gutter: root.native-rail-side > 0 ? root.rail-gutter : root.page-inline-gutter;
     private property <length> page-content-width: root.page-width - root.left-gutter - root.right-gutter;

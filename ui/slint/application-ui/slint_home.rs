@@ -104,18 +104,44 @@ pub fn set_mobile_home_layout(
         }
         _ => BookColumns::default(),
     });
-    let lanes = match home_adaptive::place_in_viewport(
-        geometry,
-        text_scale,
-        ui.get_language() == 4,
-        active_or_retained,
-    ) {
-        Ok(Some(lanes)) => lanes,
-        result => {
-            ui.set_mobile_home_layout(HomeLayout::default());
-            return result.map(|_| ());
+    // The grid fits and rounds the cards inside the two outer gutters.
+    // Book tracks have already been placed around the physical hinge.
+    let rtl = ui.get_language() == 4;
+    let mut content = geometry;
+    let mut left_edge = 0.;
+    if let MobileHomeGeometry::Continuous(area) = &mut content {
+        left_edge = ui.invoke_home_gutter(area.width, -1);
+        let edges = left_edge + ui.invoke_home_gutter(area.width, 1);
+        if area.width > edges {
+            area.width -= edges;
         }
-    };
+    }
+    let mut lanes =
+        match home_adaptive::place_in_viewport(content, text_scale, rtl, active_or_retained) {
+            Ok(Some(lanes)) => lanes,
+            result => {
+                ui.set_mobile_home_layout(HomeLayout::default());
+                return result.map(|_| ());
+            }
+        };
+
+    // Scrolling and edge blur still cover the entire safe frame.
+    if let MobileHomeGeometry::Continuous(frame) = geometry {
+        match lanes.as_mut_slice() {
+            [only] => only.bounds = frame,
+            [first, second] => {
+                let (left, right) = if rtl {
+                    (second, first)
+                } else {
+                    (first, second)
+                };
+                left.bounds.width += left_edge;
+                right.bounds.x += left_edge;
+                right.bounds.width = frame.x + frame.width - right.bounds.x;
+            }
+            _ => unreachable!(),
+        }
+    }
 
     let current = ui.get_mobile_home_layout();
     let current_lanes = current

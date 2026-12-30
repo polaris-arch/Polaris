@@ -10963,6 +10963,64 @@ mod checks {
     }
 
     #[test]
+    fn mobile_home_uses_the_space_inside_the_page_edges_for_two_columns() {
+        use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
+        use slint::Model;
+
+        let app = set_up(1, 540);
+        let layout = |width: u32, scale| {
+            app.set_viewport(ApplicationViewport {
+                mobile: true,
+                text_scale: scale,
+                ..Default::default()
+            });
+            app.window().set_size(PhysicalSize::new(width, 900));
+            let area = Rect {
+                x: 0.,
+                y: 0.,
+                width: width as f32,
+                height: 810.,
+            };
+            binding::set_mobile_home_layout(
+                &app,
+                MobileHomeGeometry::Continuous(area),
+                scale,
+                false,
+            )
+            .unwrap();
+            app.get_mobile_home_layout().lanes
+        };
+        for (width, scale, count) in [
+            (540, 1., 1),
+            (555, 1., 1),
+            (556, 1., 2),
+            (568, 1., 2),
+            (480, 0.85, 2),
+            (685, 1.25, 1),
+            (686, 1.25, 2),
+        ] {
+            assert_eq!(layout(width, scale).row_count(), count, "width {width}");
+        }
+        app.set_android_portrait_split(true);
+        assert_eq!(layout(560, 1.).row_count(), 2);
+        app.set_android_portrait_split(false);
+
+        // UIKit leaves 8 on the rail side and 12 opposite. Both cards get 260.
+        for (language, side) in [(1, -1), (4, 1)] {
+            app.set_language(language);
+            app.set_native_rail_side(side);
+            let lanes = layout(552, 1.);
+            let first = lanes.row_data(0).unwrap();
+            let second = lanes.row_data(1).unwrap();
+            assert_eq!((first.width, second.width), (268., 272.));
+            assert_eq!(
+                (first.x, second.x),
+                if side < 0 { (0., 280.) } else { (284., 0.) }
+            );
+        }
+    }
+
+    #[test]
     fn mobile_home_breakdown_keeps_keyboard_focus_when_the_opening_lane_resizes() {
         use i_slint_backend_testing::AccessibleRole;
         use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
