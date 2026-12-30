@@ -1880,8 +1880,11 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
            let container = sheet.navigation.presentationController?.containerView {
             container.isHidden = true
             returnNodeSheetContent(sheet)
-            if let exitPicture {
-                view.insertSubview(exitPicture, belowSubview: cover)
+            if let exitPicture, let window = view.window {
+                // The system dimmer briefly outlives the sheet. Keep the inert
+                // card in the same window above it so it never flashes dark.
+                exitPicture.frame = view.convert(exitPicture.frame, to: window)
+                window.addSubview(exitPicture)
                 nodeSheetExitPicture = exitPicture
             }
             view.layoutIfNeeded()
