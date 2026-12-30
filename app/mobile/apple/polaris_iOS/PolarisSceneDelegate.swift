@@ -403,6 +403,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private var pairedPageRows: [PageCommand] = []
     private var settingPageMenu = false
     private var homeMenuPlaced = false
+    private weak var homePopover: UIViewController?
     private var homeAnchor: (bounds: CGRect, frame: CGRect)?
     @MainActor private final class NodeSheet {
         enum Phase: Equatable { case presenting, presented, dismissing }
@@ -649,6 +650,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func invalidateSystemPosture() {
+        homePopover?.dismiss(animated: false)
         detailBack = nil
         metal.systemPostureDidChange()
         view.setNeedsLayout()
@@ -1301,26 +1303,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             }
             if pageMenuNavigation !== navigation || pageMenuItem == nil || pendingCloseAction != nil {
                 clearPageMenuNavigation()
-                let item: UIBarButtonItem
-                if isHome {
-                    // UIKit owns the rail button and its menu, including the dismissal gesture.
-                    let options = UIDeferredMenuElement.uncached { [weak self] complete in
-                        guard let self, canInteractWithApp else { complete([]); return }
-                        let modes = readPageMenuRows().filter { $0.action.kind == "set_traffic_mode" }
-                        complete(modes.map { row in
-                            UIAction(title: row.title, attributes: row.enabled ? [] : .disabled,
-                                     state: row.selected ? .on : .off) { [weak self] _ in
-                                guard let self, canInteractWithApp else { return }
-                                _ = submitPageMenuAction(row.action)
-                            }
-                        })
-                    }
-                    item = UIBarButtonItem(title: title, image: UIImage(systemName: symbol),
-                                           menu: UIMenu(children: [options]))
-                } else {
-                    item = UIBarButtonItem(title: title, image: UIImage(systemName: symbol),
-                        primaryAction: UIAction { [weak self] _ in self?.showPageMenu() })
-                }
+                let item = UIBarButtonItem(title: title, image: UIImage(systemName: symbol),
+                    primaryAction: UIAction { [weak self] _ in self?.showPageMenu() })
                 item.axisBehavior = .verticalPreferred
                 item.isEnabled = false
                 navigation.topViewController?.navigationItem.setRightBarButton(item, animated: false)
@@ -1486,6 +1470,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func clearPageMenuNavigation() {
+        homePopover?.dismiss(animated: false)
         if nativeBack == nil || pageMenuNavigation !== settingsNavigation {
             pageMenuNavigation?.setNavigationBarHidden(true, animated: false)
         }
@@ -1915,9 +1900,59 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         revealIfReady()
     }
 
+    // A bar item's standard UIMenu can put its first command directly over the
+    // launcher. Keep this compact selector on the inside edge, even on a phone.
+    private final class ModePopover: UIViewController, UIPopoverPresentationControllerDelegate {
+        func adaptivePresentationStyle(for controller: UIPresentationController,
+                                       traitCollection: UITraitCollection) -> UIModalPresentationStyle { .none }
+        func adaptivePresentationStyle(for controller: UIPresentationController) -> UIModalPresentationStyle { .none }
+    }
+
+    private func showModePopover(at anchor: CGRect) {
+        let rows = readPageMenuRows().filter { $0.action.kind == "set_traffic_mode" }
+        guard !rows.isEmpty else { return }
+        let menu = ModePopover()
+        menu.modalPresentationStyle = .popover
+        guard let popover = menu.popoverPresentationController else { return }
+        popover.delegate = menu
+        popover.sourceView = view
+        popover.sourceRect = anchor
+        popover.permittedArrowDirections = anchor.midX < view.bounds.midX ? .left : .right
+        popover.passthroughViews = []
+        let stack = UIStackView()
+        stack.axis = .vertical
+        for row in rows {
+            var style = UIButton.Configuration.plain()
+            style.title = row.title
+            style.image = UIImage(systemName: row.selected ? "checkmark.circle.fill" : "circle")
+            style.imagePadding = 10
+            let button = UIButton(configuration: style, primaryAction: UIAction { [weak self, weak menu] _ in
+                guard let self, let menu, homePopover === menu, canInteractWithApp else { return }
+                menu.dismiss(animated: true)
+                _ = submitPageMenuAction(row.action)
+            })
+            button.contentHorizontalAlignment = .leading
+            button.accessibilityLabel = row.title
+            if row.selected { button.accessibilityTraits.insert(.selected) }
+            button.isEnabled = row.enabled
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            stack.addArrangedSubview(button)
+        }
+        menu.view = stack
+        let size = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        menu.preferredContentSize = CGSize(width: max(156, size.width), height: size.height)
+        homePopover = menu
+        present(menu, animated: true)
+    }
+
     @available(iOS 27.1, *)
     private func showPageMenu() {
+        if let homePopover { homePopover.dismiss(animated: true); return }
         guard canPresentPolarisDocument, polaris_ios_surface_destination_allowed(id) else { return }
+        if polaris_ios_surface_selected_page(id) == 0, let homeAnchor, homeAnchor.bounds == view.bounds {
+            showModePopover(at: homeAnchor.frame)
+            return
+        }
         // The grid stays on the page's existing Metal surface. Only editors need a new host.
         if polaris_ios_surface_toggle_page_tools(id) { return }
         let rows = readPageMenuRows()
@@ -2013,6 +2048,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func showCover(retry: Bool = false) {
+        homePopover?.dismiss(animated: false)
         let retry = retry || metal.needsRecovery
         currentMode = .unknown
         metal.waitForNextFrame()
