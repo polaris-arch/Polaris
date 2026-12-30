@@ -1,6 +1,6 @@
 import { TextEdit } from "std-widgets.slint";
 import { ComboBox, FormField } from "../design-system/controls.slint";
-import { Action, RoutingSection } from "application-pages.slint";
+import { Action, RoutingSection, SettingsCommand } from "application-pages.slint";
 import { DesktopSettingTitle } from "desktop-settings.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader } from "editor-dialog.slint";
 import { RoutingTextInput } from "routing-text-input.slint";
@@ -304,6 +304,11 @@ export component RoutingRuleEditor inherits MobileSheetFace {
             preview-delay.stop();
         }
     }
+    function append-condition() {
+        root.modified = true;
+        root.add-condition();
+        root.queue-preview();
+    }
     function update-condition-values(index: int, kind: int, values: string) {
         root.modified = true;
         root.draft.conditions[index] = { kind: kind, values: values, retained-type: "" };
@@ -515,13 +520,20 @@ export component RoutingRuleEditor inherits MobileSheetFace {
             }
             if root.condition-choices(root.draft, -1).indices.length > 0: HorizontalLayout {
                 alignment: root.rtl ? end : start;
-                RowIconAction {
+                if !root.mobile: SettingsCommand {
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    label: root.copy.add-condition;
+                    glyph: "M12 5v14M5 12h14";
+                    enabled: !root.busy;
+                    activated => { root.append-condition(); }
+                }
+                if root.mobile: RowIconAction {
                     ink: root.ink;
                     label: root.copy.add-condition;
                     destructive: false;
                     glyph: @image-url("../design-system/mobile-glyphs/add.svg");
                     enabled: !root.busy;
-                    activated => { root.modified = true; root.add-condition(); root.queue-preview(); }
+                    activated => { root.append-condition(); }
                 }
             }
             if !root.desktop-traffic && root.draft.conditions.length > 1: ComboBox {
