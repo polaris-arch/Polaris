@@ -1247,7 +1247,11 @@ impl NodeView {
                     row.select_directly_with_action = cfg!(desktop);
                 }
             }
-            row.status = status;
+            row.status = if cfg!(desktop) && !measurable {
+                words(lang, "nodes", "speedTestNotApplicable").into()
+            } else {
+                status
+            };
             row.status_tone = status_tone;
             row.measurement_detail = measurement_block.map_or_else(
                 || match measurement {
@@ -1735,7 +1739,7 @@ fn node_row(
         protocol: displayed_node_protocol(&node.protocol).into(),
         transport: node.transport.clone(),
         source: source.into(),
-        endpoint_label: if node.local_only {
+        endpoint_label: if node.local_only && !cfg!(desktop) {
             words(lang, "nodes", "lanOnly")
         } else if node.endpoint && !current {
             words(lang, "nodes", "exitCapableBadge")
@@ -1743,6 +1747,18 @@ fn node_row(
             ""
         }
         .into(),
+        #[cfg(desktop)]
+        lan_only_label: if node.local_only {
+            words(lang, "nodes", "lanOnly").into()
+        } else {
+            SharedString::default()
+        },
+        #[cfg(desktop)]
+        lan_only_detail: if node.local_only {
+            words(lang, "nodes", "lanOnlyHint").into()
+        } else {
+            SharedString::default()
+        },
         current_label: if current {
             words(
                 lang,
@@ -2062,7 +2078,9 @@ mod tests {
         let mut view = NodeView::default();
         view.scope = "all".into();
         view.catalog = SlintSavedNodes::project(&json!({"subscriptions": [], "servers": [
-            {"id":"local", "name":"Local", "address":"127.0.0.1", "port":1080, "protocol":"socks"}
+            {"id":"local", "name":"Local", "address":"127.0.0.1", "port":1080, "protocol":"socks"},
+            {"id":"wg", "name":"Workshop Mesh", "protocol":"wireguard",
+             "wireguardSettings":{"allowInternet":false,"allowedIPs":["198.51.100.0/24"]}}
         ]}));
         view.ios_read_only = true;
         view.display = Some(MeasurementSnapshot {
@@ -2081,6 +2099,21 @@ mod tests {
             );
             assert_eq!(ui.get_node_measure_enabled(), ready);
             assert_eq!(view.measurement_scope(&intent, &ui).is_some(), ready);
+            let wg = ui.get_node_rows().row_data(1).unwrap();
+            assert_eq!(wg.id, "wg");
+            assert_eq!(wg.endpoint_label, "Exit");
+            assert_eq!(wg.lan_only_label, "LAN Only");
+            assert!(!wg.lan_only_detail.is_empty());
+            assert_eq!(wg.transport, "udp · wg");
+            assert_eq!(wg.status, "Not testable");
+            assert!(!wg.measurement_detail.is_empty());
+            assert_eq!(
+                ui.get_node_measurable_ids().row_data(1).as_deref(),
+                Some("")
+            );
+            assert!(view
+                .measurement_scope(&PageIntent::MeasureNode("wg".into()), &ui)
+                .is_none());
         }
     }
 

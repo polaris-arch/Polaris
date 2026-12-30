@@ -56,6 +56,8 @@ export struct NodeRowView {
     status: string,
     current-label: string,
     endpoint-label: string,
+    lan-only-label: string,
+    lan-only-detail: string,
     saved-label: string,
     pending-label: string,
     batch-label: string,
@@ -698,6 +700,9 @@ component NodeEvidenceDetails inherits Rectangle {
     border-radius: 999px;
     border-width: detail-focus.has-focus ? 1px : 0px;
     border-color: root.ink.flow;
+    if !Popovers.mobile && root.detail != "": Tooltip {
+        TooltipLabel { text: root.detail; wrap: word-wrap; }
+    }
     TouchArea {
         mouse-cursor: pointer;
         clicked => { detail-focus.focus(); details.show(); }
@@ -856,6 +861,8 @@ component NodeCardButton inherits TargetAction {
     }
     if root.glyph != NodeToolGlyph.more: NodeToolIcon {
         glyph: root.glyph;
+        tile: true;
+        width: 14px;
         stroke: !root.enabled && root.dim-disabled ? root.ink.fg-faint.with-alpha(0.45) :
             root.highlighted ? root.ink.warn : root.ink.fg-dim;
     }
@@ -912,6 +919,8 @@ component NodeTile inherits SurfaceCard {
         root.desktop-actions-at-side && !root.batch-active ? root.desktop-action-width + 12px : 0px;
     private property <length> mobile-action-rail: root.handset-row && root.tail-width > 0px ? root.edge + root.tail-width : 0px;
     private property <length> copy-x: root.edge + (root.rtl ? root.tail-width : 0px);
+    private property <length> content-width: max(0px, root.width - 2 * root.edge - root.tail-width);
+    private property <length> inline-gap: 10px;
     private property <bool> compact-status: root.handset-row &&
         (root.node-data.invalid-reason == "" || root.confirm-selecting);
     private property <bool> stacked-status: root.handset-row && !root.compact;
@@ -933,6 +942,7 @@ component NodeTile inherits SurfaceCard {
         + (node-data.measurement-detail == "" ? "" : " / " + node-data.measurement-detail)
         + (node-data.current-label == "" ? "" : " / " + node-data.current-label)
         + (node-data.endpoint-label == "" ? "" : " / " + node-data.endpoint-label)
+        + (root.mobile || node-data.lan-only-label == "" ? "" : " / " + node-data.lan-only-label)
         + (node-data.mesh-route-label == "" ? "" : " / " + node-data.mesh-route-label)
         + (node-data.saved-label == "" ? "" : " / " + node-data.saved-label)
         + (node-data.pending-label == "" ? "" : " / " + node-data.pending-label)
@@ -986,23 +996,32 @@ component NodeTile inherits SurfaceCard {
 
     top := Rectangle {
         z: root.batch-active ? 0 : 1;
-        x: root.copy-x;
-        y: root.stacked-status ? 12px : root.handset-row ? 7px : root.compact ? 9px : 13px;
-        width: max(0px, parent.width - 2 * root.edge - root.tail-width);
+        x: root.copy-x + (root.rtl && root.desktop-actions-at-side ? root.content-width - self.width : 0px);
+        y: root.desktop-actions-at-side ? (root.height - self.height) / 2 :
+            root.stacked-status ? 12px : root.handset-row ? 7px : root.compact ? 9px : 13px;
+        width: root.desktop-actions-at-side ?
+            min(root.width * 0.42, max(0px, root.content-width - root.inline-gap - 230px * root.text-scale),
+                self.dot-gutter + node-name.preferred-width +
+                (self.measured-width > 0px ? self.measured-width + self.gap : 0px)) :
+            root.content-width;
         height: (self.status-below ? 43px : 21px) * root.text-scale;
         private property <bool> inline-flag: !root.mobile && root.compact && root.node-data.has-flag;
         private property <length> dot-gutter: root.mobile ? 0px : self.inline-flag ? 42px : 16px;
         private property <length> gap: 8px;
         private property <length> name-floor: min(68px * root.text-scale, self.width / 2);
         private property <length> measured-width: root.node-data.status == "" ? 0px : status-text.preferred-width + 16px;
-        private property <length> pill-width: min(root.handset-row ? self.width * 0.48 : self.width, self.measured-width);
+        private property <length> pill-width: root.desktop-actions-at-side ?
+            min(self.measured-width, max(0px, self.width - self.dot-gutter - self.gap -
+                min(node-name.preferred-width, self.name-floor))) :
+            min(root.handset-row ? self.width * 0.48 : self.width, self.measured-width);
         private property <length> heading-trail: root.mobile && root.confirm-selecting ? confirm-tag.width + self.gap :
             (root.compact-status || root.stacked-status || self.status-below || self.pill-width == 0px ? 0px : self.pill-width + self.gap);
-        private property <bool> status-below: !root.handset-row && self.measured-width > 0px &&
+        private property <bool> status-below: !root.handset-row && !root.desktop-actions-at-side && self.measured-width > 0px &&
             ((root.mobile && root.confirm-selecting) ||
                 self.measured-width + self.name-floor + self.gap + self.dot-gutter > self.width);
         dot := Rectangle {
-            x: root.rtl ? parent.width - self.width : 0px;
+            private property <length> inset: top.inline-flag ? 25px : 0px;
+            x: root.rtl ? parent.width - self.width - self.inset : self.inset;
             y: 10px * root.text-scale - 4px;
             width: 8px;
             height: 8px;
@@ -1013,13 +1032,13 @@ component NodeTile inherits SurfaceCard {
         if top.inline-flag: Image {
             width: 20px;
             height: 14px;
-            x: root.rtl ? parent.width - self.width - 16px : 16px;
+            x: root.rtl ? parent.width - self.width : 0px;
             y: 10px * root.text-scale - 7px;
             source: root.node-data.flag;
             image-fit: contain;
             accessible-role: none;
         }
-        Text {
+        node-name := Text {
             x: root.rtl ? top.heading-trail : top.dot-gutter;
             y: 0px;
             width: max(0px, top.width - top.dot-gutter - top.heading-trail);
@@ -1035,6 +1054,9 @@ component NodeTile inherits SurfaceCard {
             accessible-role: text;
             accessible-id: root.node-data.id + "-name";
             accessible-label: self.text;
+            if !root.mobile && self.preferred-width > self.width: Tooltip {
+                TooltipLabel { text: node-name.text; }
+            }
         }
         confirm-tag := Tag {
             visible: root.mobile && root.confirm-selecting;
@@ -1083,7 +1105,7 @@ component NodeTile inherits SurfaceCard {
                 label: root.node-data.status;
                 detail: root.node-data.measurement-detail;
                 accessible-id: root.node-data.id + "-measurement-detail";
-                available-width: top.width;
+                available-width: root.content-width;
                 ink: root.colors;
                 rtl: root.rtl;
                 text-scale: root.text-scale;
@@ -1096,13 +1118,15 @@ component NodeTile inherits SurfaceCard {
     pills := FlexboxLayout {
         z: root.batch-active ? 0 : 1;
         private property <length> status-space: root.compact-status && !root.stacked-status && top.pill-width > 0px ? top.pill-width + 6px : 0px;
-        x: root.copy-x + (root.rtl ? self.status-space : 0px);
-        y: top.y + top.height + (root.compact ? 4px : 8px);
-        width: max(0px, top.width - self.status-space);
-        height: max(0px, root.height - self.y - 8px -
+        x: root.desktop-actions-at-side ? root.copy-x + (root.rtl ? 0px : top.width + root.inline-gap) :
+            root.copy-x + (root.rtl ? self.status-space : 0px);
+        y: root.desktop-actions-at-side ? 0px : top.y + top.height + (root.compact ? 4px : 8px);
+        width: max(0px, root.desktop-actions-at-side ? root.content-width - top.width - root.inline-gap :
+            top.width - self.status-space);
+        height: root.desktop-actions-at-side ? root.height : max(0px, root.height - self.y - 8px -
             (root.has-actions ? (root.mobile ? root.action-inset - 3px : max(0px, root.action-inset - 3px)) : 0px));
-        cross-axis-alignment: start;
-        cross-axis-line-alignment: start;
+        cross-axis-alignment: root.desktop-actions-at-side ? center : start;
+        cross-axis-line-alignment: root.desktop-actions-at-side ? center : start;
         flex-direction: root.rtl ? row-reverse : row;
         // Let the warning elide before it pushes the protocol below a compact row.
         flex-wrap: root.handset-row && root.node-data.invalid-reason != "" &&
@@ -1186,7 +1210,18 @@ component NodeTile inherits SurfaceCard {
             text-scale: root.text-scale;
             label: root.node-data.endpoint-label;
             tag-id: root.node-data.id + "-endpoint";
-            ink: root.colors.fg-dim; background: root.colors.surface-3;
+            ink: root.mobile ? root.colors.fg-dim : root.colors.ok;
+            background: root.mobile ? root.colors.surface-3 : root.colors.ok-weak;
+        }
+        if !root.mobile && root.node-data.lan-only-label != "": Tag {
+            width: min(pills.width, self.natural-width);
+            text-scale: root.text-scale;
+            label: root.node-data.lan-only-label;
+            tag-id: root.node-data.id + "-lan-only";
+            ink: root.colors.warn; background: root.colors.warn-weak;
+            if root.node-data.lan-only-detail != "": Tooltip {
+                TooltipLabel { text: root.node-data.lan-only-detail; wrap: word-wrap; }
+            }
         }
         if root.node-data.mesh-route-label != "": Tag {
             width: min(pills.width, self.natural-width);
@@ -1199,7 +1234,7 @@ component NodeTile inherits SurfaceCard {
                 label: root.node-data.mesh-route-label;
                 detail: root.node-data.mesh-route-detail;
                 accessible-id: root.node-data.id + "-mesh-route-detail";
-                available-width: top.width;
+                available-width: root.content-width;
                 ink: root.colors;
                 rtl: root.rtl;
                 text-scale: root.text-scale;
@@ -1223,14 +1258,15 @@ component NodeTile inherits SurfaceCard {
         }
         // Keep action and warning tags ahead of the optional transport detail.
         if root.node-data.transport != "" && root.node-data.invalid-reason == "" &&
-            root.node-data.mesh-route-label == "" && root.node-data.batch-label == "": transport-detail := Text {
-            // A wrapped summary would collide with the measurement line.
-            visible: self.y < self.height;
+            (!root.mobile || root.node-data.mesh-route-label == "") && root.node-data.batch-label == "": transport-detail := Text {
+            // Only a handset row has the measurement line below these pills.
+            visible: !root.mobile || self.y < self.height;
             text: root.node-data.transport;
             width: min(pills.width, self.preferred-width);
             horizontal-alignment: root.rtl ? right : left;
-            color: root.colors.fg-dim;
-            font-size: 11px * root.text-scale;
+            color: root.mobile ? root.colors.fg-dim : root.colors.fg-faint;
+            font-family: root.mobile ? "" : SharedDesign.mono-font;
+            font-size: (root.mobile ? 11px : 10.5px) * root.text-scale;
             height: 18px * root.text-scale;
             vertical-alignment: center;
             overflow: elide;
@@ -1340,6 +1376,7 @@ component NodeTile inherits SurfaceCard {
         }
         if root.node-data.desktop-copy-link: NodeCardButton {
             width: root.desktop-icon;
+            target-key: root.node-data.id;
             glyph: NodeToolGlyph.mesh;
             ink: root.colors;
             label: root.labels.desktop-copy-link;
@@ -1347,6 +1384,7 @@ component NodeTile inherits SurfaceCard {
         }
         if root.node-data.desktop-duplicate: NodeCardButton {
             width: root.desktop-icon;
+            target-key: root.node-data.id;
             glyph: NodeToolGlyph.duplicate;
             ink: root.colors;
             label: root.labels.desktop-duplicate;
@@ -1354,6 +1392,7 @@ component NodeTile inherits SurfaceCard {
         }
         if root.node-data.desktop-edit: NodeCardButton {
             width: root.desktop-icon;
+            target-key: root.node-data.id;
             glyph: NodeToolGlyph.create;
             ink: root.colors;
             label: root.labels.desktop-edit;
@@ -1363,6 +1402,7 @@ component NodeTile inherits SurfaceCard {
         }
         if root.desktop-select != "": NodeCardButton {
             width: root.desktop-icon;
+            target-key: root.node-data.id;
             glyph: NodeToolGlyph.select-exit;
             ink: root.colors;
             label: root.desktop-select;
@@ -1372,6 +1412,7 @@ component NodeTile inherits SurfaceCard {
         }
         if root.more-label != "": NodeCardButton {
             width: root.desktop-icon;
+            target-key: root.node-data.id;
             glyph: NodeToolGlyph.more;
             ink: root.colors;
             label: root.more-label;
@@ -1868,10 +1909,10 @@ export component NodesPane inherits Rectangle {
     private property <bool> handset-row: root.mobile &&
         root.tile-width >= max(272px, 2 * (NodeGrid.row-inset + NodeGrid.action-width) + 9 * root.mobile-font-size);
     private property <bool> desktop-inline-list: !root.mobile && root.list-mode && !root.batch.active &&
-        root.tile-width >= 470px * root.text-scale;
-    // Keep a second badge line for route evidence and reserve space below narrow rows for the toolbar.
-    private property <length> tile-height: root.handset-row || root.desktop-inline-list ?
-        ((root.mobile && !list-mode ? 94px : 58px) + (root.has-route-badges ? 22px : 0px)) * root.text-scale :
+        root.tile-width >= 700px * root.text-scale;
+    // Wide desktop rows center up to two metadata lines beside the name; narrower layouts stack.
+    private property <length> tile-height: root.desktop-inline-list ? 46px * root.text-scale :
+        root.handset-row ? ((!list-mode ? 94px : 58px) + (root.has-route-badges ? 22px : 0px)) * root.text-scale :
         ((list-mode ? (large-text-row ? 104px : 74px) : mobile ? 122px : 141px)
         + (((has-route-badges && tile-width < 260px * root.text-scale) ||
             (!list-mode && !mobile && tile-width < 212px * root.text-scale)) ? 22px : 0px)

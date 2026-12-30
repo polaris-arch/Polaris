@@ -84,12 +84,7 @@ const WG: &[Field] = &[
     setting("peerPublicKey", "wg", "pub", Format::Text),
     setting("preSharedKey", "wg", "psk", Format::Secret),
     setting("allowedIPs", "wg", "allowed", Format::Cidrs),
-    setting(
-        "allowInternet",
-        "wg",
-        "allowInternet",
-        Format::Toggle(false),
-    ),
+    setting("allowInternet", "wg", "allowInternet", Format::Toggle(true)),
     setting(
         "alwaysRouteSubnets",
         "wg",
@@ -884,6 +879,46 @@ mod tests {
         json, parse_warp_endpoint, Form, Lang, MeshEdit, MeshFieldKind, MeshProtocol,
         NetworkInterfaceInfo,
     };
+
+    #[test]
+    fn wireguard_form_retains_an_explicit_lan_only_choice() {
+        let mut form = Form::new(7, MeshProtocol::WireGuard, None);
+        assert_eq!(form.text("allowInternet"), "true");
+        form.change("name", "Workshop Mesh");
+        for (key, value) in [
+            ("address", "192.0.2.1"),
+            ("port", "51820"),
+            ("privateKey", "fixture-private"),
+            ("localAddress", "10.0.0.2/32"),
+            ("peerPublicKey", "fixture-peer"),
+        ] {
+            form.change(key, value);
+        }
+        let settings = |draft: &Form| match draft.edit().unwrap() {
+            MeshEdit::Save { settings, .. } => settings,
+            _ => unreachable!(),
+        };
+        assert!(!settings(&form).contains_key("allowInternet"));
+
+        let imported = super::super::wg_quick::parse(
+            "[Interface]\nPrivateKey = fixture-private\nAddress = 10.0.0.2/32\n             [Peer]\nPublicKey = fixture-peer\nEndpoint = 192.0.2.1:51820\n             AllowedIPs = 198.51.100.0/24",
+        )
+        .unwrap();
+        for (key, value) in imported {
+            form.change(key, &value);
+        }
+        assert_eq!(settings(&form)["allowInternet"], false);
+        form.change("allowInternet", "true");
+        assert!(!settings(&form).contains_key("allowInternet"));
+        form.change("allowInternet", "false");
+        assert_eq!(settings(&form)["allowInternet"], false);
+
+        let saved = json!({"id": "wg", "name": "Workshop Mesh", "address": "192.0.2.1",
+            "port": 51820, "wireguardSettings": settings(&form)});
+        let reopened = Form::new(8, MeshProtocol::WireGuard, Some(&saved));
+        assert_eq!(reopened.text("allowInternet"), "false");
+        assert!(!settings(&reopened).contains_key("allowInternet"));
+    }
 
     #[test]
     fn wireguard_can_remove_a_saved_preshared_key_without_revealing_it() {
