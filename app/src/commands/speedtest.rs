@@ -1125,8 +1125,9 @@ pub(crate) struct ResultIdentity {
     pub(crate) binding: Option<BindingVerdict>,
 }
 
+#[cfg(test)]
 impl ResultIdentity {
-    pub(crate) fn to_json(&self) -> Value {
+    fn to_json(&self) -> Value {
         let (context, instance) = match self.instance {
             CoreInstance::Main {
                 generation,

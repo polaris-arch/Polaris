@@ -505,6 +505,11 @@ impl MeasurementLedger {
         latest_candidate(&self.lock().entries, node_id, url_digest).cloned()
     }
 
+    #[cfg(test)]
+    pub(crate) fn entry_for_test(&self, key: &ResultKey) -> Option<LedgerEntry> {
+        self.lock().entries.get(key).cloned()
+    }
+
     /// 被拒的入账次数（运行号或序号不比已有记录新）。
     #[cfg(test)]
     pub(crate) fn rejected_not_newer(&self) -> u64 {

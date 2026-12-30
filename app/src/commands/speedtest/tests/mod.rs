@@ -3450,7 +3450,7 @@ async fn fallback_result_carries_a_system_path_identity() {
     );
 }
 
-/// 出口伴测只入账，节点页仍能读到完整身份与延迟。
+/// 出口伴测保留账本身份，节点页能读到延迟。
 #[test]
 fn companion_result_records_identity_without_an_event() {
     let ledger = Box::leak(Box::new(MeasurementLedger::new()));
@@ -3492,15 +3492,12 @@ fn companion_result_records_identity_without_an_event() {
     let row = &rows["srv"]["system"];
     assert_eq!(row["state"], "success");
     assert_eq!(row["latency"], 66);
-    let identity = row["identity"].as_object().unwrap();
-    for key in IDENTITY_KEYS {
-        assert_eq!(
-            identity.contains_key(key),
-            key != "nodeFingerprint",
-            "{key}"
-        );
-    }
-    assert_eq!(identity.len(), IDENTITY_KEYS.len() + 1);
+    let entry = ledger
+        .entry_for_test(&result_key("srv", &events.identity))
+        .unwrap();
+    let identity = entry.identity.to_json();
+    assert_eq!(row["identity"]["run"], "43");
+    assert_eq!(row["identity"]["seq"], 1);
     assert_eq!(identity["run"], "43");
     assert_eq!(identity["seq"], 1);
     assert_eq!(identity["origin"], "companion");
@@ -3516,11 +3513,12 @@ fn companion_result_records_identity_without_an_event() {
     assert_eq!(identity["metric"], "warm_ttfb_v1");
     assert_eq!(identity["urlDigest"], context.url_digest);
     assert!(identity["measuredAt"].as_u64().is_some_and(|ms| ms > 0));
+    assert_eq!(row["identity"]["measuredAt"], identity["measuredAt"]);
+    assert_eq!(identity["nodeFingerprint"], "running-node");
     assert_eq!(
-        identity["nodeFingerprintDigest"],
-        polaris_updater::sha256_hex(b"running-node")
+        entry.connection_digest.as_deref(),
+        Some("running-connection")
     );
-    assert_eq!(identity["connectionDigest"], "running-connection");
 }
 
 /// 后台逐节点结果只入账，不能触发前台进度或终态。

@@ -305,7 +305,7 @@ fn config_content_digest_matches_the_renderer_shared_golden_bytes() {
 }
 
 #[test]
-fn actual_producer_identity_round_trips_to_the_renderer_golden_without_raw_credentials() {
+fn actual_producer_reaches_the_native_read_without_raw_credentials() {
     use crate::commands::speedtest::{MeasurementEvents, NodeResult, RunEvents, SpeedTestRequest};
     use crate::runtime::node_fingerprints;
     let fixture: Value = serde_json::from_str(&crate::test_support::repo_file(
@@ -360,7 +360,7 @@ fn actual_producer_identity_round_trips_to_the_renderer_golden_without_raw_crede
         .sink(|event, _| panic!("unexpected node event {event}"))
         .result(NodeResult::new("interop", &Ok(40), Some(3), None));
     let entry = ledger.lock().entries.values().next().unwrap().clone();
-    // The raw producer fingerprint stays in the ledger. The UI reads the digest.
+    // The ledger keeps the raw producer fingerprint for validation.
     assert_eq!(
         entry.identity.node_fingerprint.as_deref(),
         fixture["legacyFingerprint"].as_str()
@@ -376,7 +376,7 @@ fn actual_producer_identity_round_trips_to_the_renderer_golden_without_raw_crede
     // Wall time is intentionally the only runtime-generated fixture field.
     rows["interop"]["candidate"]["identity"]["measuredAt"] = json!(1000);
     rows["interop"]["candidate"]["expiresAt"] = json!(2000);
-    assert_eq!(rows, fixture["snapshot"]["rows"]);
+    assert_eq!(rows, fixture["rows"]);
     assert!(!serde_json::to_string(&rows)
         .unwrap()
         .contains("fixture-secret"));

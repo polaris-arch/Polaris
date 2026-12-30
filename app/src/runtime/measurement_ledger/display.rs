@@ -1,10 +1,6 @@
 //! Read-only UI projection of the one measurement ledger. Purpose, instance and URL
 //! remain separate; a numeric event is never an independent source of currentness.
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    OnceLock,
-};
 
 use serde_json::{json, Value};
 
@@ -23,13 +19,6 @@ use crate::runtime::{
     AppRuntime,
 };
 
-static REVISION: AtomicU64 = AtomicU64::new(0);
-static PROCESS: OnceLock<String> = OnceLock::new();
-
-fn process_identity() -> &'static str {
-    PROCESS.get_or_init(|| uuid::Uuid::new_v4().to_string())
-}
-
 fn stale_code(reason: LedgerStale) -> &'static str {
     match reason {
         LedgerStale::Identity(StaleReason::Instance) => "instanceChanged",
@@ -46,24 +35,6 @@ pub(super) struct Skipped {
     pub(super) identity: crate::commands::speedtest::ResultIdentity,
     connection_digest: String,
     ios_measurement_epoch: Option<String>,
-}
-
-/// Display IPC has its own digest-only identity. Existing event and subscription
-/// identity contracts remain unchanged; their credential-bearing legacy string
-/// is never forwarded by this read command.
-fn display_identity(entry: &LedgerEntry) -> Value {
-    let mut identity = entry.identity.to_json();
-    identity
-        .as_object_mut()
-        .expect("identity object")
-        .remove("nodeFingerprint");
-    identity["nodeFingerprintDigest"] = json!(entry
-        .identity
-        .node_fingerprint
-        .as_ref()
-        .map(|value| polaris_updater::sha256_hex(value.as_bytes())));
-    identity["connectionDigest"] = json!(entry.connection_digest);
-    identity
 }
 
 impl MeasurementLedger {
@@ -220,7 +191,12 @@ impl MeasurementLedger {
             let value = json!({
                 "state": state, "reason": reason,
                 "latency": entry.measured.ok(), "failure": entry.measured.err().map(|e|e.to_json()),
-                "identity": display_identity(entry),
+                "identity": {
+                    "run": entry.identity.run.to_string(),
+                    "seq": entry.identity.seq,
+                    "origin": entry.identity.origin.as_str(),
+                    "measuredAt": entry.identity.measured_at,
+                },
                 "disconnected": entry.identity.instance == CoreInstance::Temp,
                 "bindingMismatch": entry.identity.binding == Some(crate::commands::speedtest::BindingVerdict::Mismatch),
                 "expiresAt": entry.identity.measured_at.saturating_add(cap),
@@ -291,6 +267,7 @@ pub(crate) mod native {
     pub(crate) enum Measurement {
         Unmeasured,
         Skipped(String),
+        Paused,
         Unconfirmed,
         Expired,
         Failed { timed_out: bool, expires_at: u64 },
@@ -324,7 +301,19 @@ pub(crate) mod native {
                 Some(record) => observation(Some(record), now),
                 None => match row["notIncluded"].as_str() {
                     Some(reason) => Measurement::Skipped(reason.to_owned()),
-                    None => observation(row.get("candidate"), now),
+                    None => {
+                        let sample = observation(row.get("candidate"), now);
+                        // A pause stops scheduled probes, not the manual result just requested.
+                        let manual = matches!(
+                            sample,
+                            Measurement::Measured { .. } | Measurement::Failed { .. }
+                        ) && row["candidate"]["identity"]["origin"] == "manual";
+                        if row["paused"] == true && !manual {
+                            Measurement::Paused
+                        } else {
+                            sample
+                        }
+                    }
                 },
             };
             // Compare App runs by their sequence; compare native samples by
@@ -438,6 +427,52 @@ pub(crate) mod native {
         }
 
         #[test]
+        fn pause_only_applies_to_scheduled_candidates_without_a_native_owner_or_skip() {
+            let config = json!({"servers":[
+                {"id":"empty","subscriptionId":"sub"}, {"id":"tested","subscriptionId":"sub"},
+                {"id":"skip","subscriptionId":"sub"}, {"id":"native","subscriptionId":"sub"},
+                {"id":"other","subscriptionId":"different"}, {"id":"local"},
+                {"id":"manual","subscriptionId":"sub"}, {"id":"stale","subscriptionId":"sub"}
+            ]});
+            let mut manual = sample(3, 57);
+            manual["identity"]["origin"] = json!("manual");
+            let mut stale = manual.clone();
+            stale["expiresAt"] = json!(500);
+            let mut rows = json!({
+                "tested":{"candidate":sample(1,60),"system":sample(2,32)},
+                "manual":{"candidate":manual}, "stale":{"candidate":stale},
+                "skip":{"notIncluded":"notInPool"}, "native":{"nativeHttp":null}
+            });
+            let mut schedule = json!({"state":"waiting","subscriptions":{"sub":{}}});
+            mark_paused_candidates(&mut rows, &config, &schedule);
+            assert!(rows.get("empty").is_none());
+            schedule["state"] = json!("paused");
+            mark_paused_candidates(&mut rows, &config, &schedule);
+            let snapshot = project(publication(true, rows)).unwrap();
+            let rows = snapshot.rows;
+            assert_eq!(rows.len(), 6);
+            assert!(matches!(
+                rows["manual"].candidate,
+                Measurement::Measured {
+                    milliseconds: 57,
+                    ..
+                }
+            ));
+            assert!(matches!(rows["stale"].candidate, Measurement::Paused));
+            assert!(matches!(rows["empty"].candidate, Measurement::Paused));
+            assert!(matches!(rows["tested"].candidate, Measurement::Paused));
+            assert!(matches!(
+                rows["tested"].current,
+                Measurement::Measured {
+                    milliseconds: 32,
+                    ..
+                }
+            ));
+            assert!(matches!(rows["skip"].candidate, Measurement::Skipped(_)));
+            assert!(matches!(rows["native"].candidate, Measurement::Unmeasured));
+        }
+
+        #[test]
         fn keeps_candidate_and_current_paths_and_never_displays_unconfirmed_latency() {
             let mut crossed_path = sample(6, 41);
             crossed_path["bindingMismatch"] = json!(true);
@@ -472,6 +507,27 @@ pub(crate) mod native {
                 snapshot.rows["three"].candidate,
                 Measurement::Unconfirmed
             ));
+        }
+    }
+}
+
+// A paused subscription can have no sample yet. Keep its current-exit record
+// intact and leave native-owned and explicitly skipped candidates alone.
+fn mark_paused_candidates(rows: &mut Value, config: &Value, schedule: &Value) {
+    if schedule["state"] != "paused" {
+        return;
+    }
+    for server in config["servers"].as_array().into_iter().flatten() {
+        let (Some(id), Some(sub)) = (server["id"].as_str(), server["subscriptionId"].as_str())
+        else {
+            continue;
+        };
+        if !sub.is_empty()
+            && schedule["subscriptions"].get(sub).is_some()
+            && rows[id].get("nativeHttp").is_none()
+            && rows[id].get("notIncluded").is_none()
+        {
+            rows[id]["paused"] = Value::Bool(true);
         }
     }
 }
@@ -522,7 +578,7 @@ pub(super) fn snapshot_for<'a>(
         .as_ref()
         .map(|(_, _, emission, _)| emission.clone())
         .or_else(|| generation.and_then(|generation| proxy.ready_main_emission_digest(generation)));
-    let rows = if let Some((view, connections, periods)) = display_inputs {
+    let mut rows = if let Some((view, connections, periods)) = display_inputs {
         let cap =
             |id: &str, entry: &LedgerEntry| indexed_entry_freshness_cap_ms(&periods, id, entry);
         let mut context = view.read(&cap, ledger, now);
@@ -531,38 +587,32 @@ pub(super) fn snapshot_for<'a>(
         let mut rows = ledger.display_rows(&context, emission_digest.as_deref(), &connections);
         if before.running {
             // One authoritative UI projector; native samples carry distinct provenance.
-            if let Some(native) = proxy
-                .native_measurement_rows(
-                    &config,
-                    now,
-                    emission_digest.as_deref(),
-                    context.fingerprints,
-                    &connections.main,
-                )
-                .as_object()
+            for (id, record) in
+                proxy.native_measurement_rows(&config, now, emission_digest.as_deref())
             {
-                for (id, record) in native {
-                    rows.as_object_mut()
-                        .expect("display rows object")
-                        .entry(id.clone())
-                        .or_insert_with(|| json!({}))["nativeHttp"] = record.clone();
-                }
+                rows.as_object_mut()
+                    .expect("display rows object")
+                    .entry(id)
+                    .or_insert_with(|| json!({}))["nativeHttp"] = record;
             }
         }
         rows
     } else {
         json!({})
     };
-    let (frontend_config_digest, config_version) = {
+    let config_version = {
         let mut frontend = config.as_ref().clone();
         apply_frontend_view(&mut frontend);
         let text = polaris_config_engine::builder::orchestration::stable_stringify_owned(frontend);
-        (
-            polaris_updater::sha256_hex(text.as_bytes()),
-            config_content_hash_from_canonical(&text),
-        )
+        config_content_hash_from_canonical(&text)
     };
-    let schedule = measurement_scheduler::status_for(proxy, scheduler);
+    if before.running {
+        mark_paused_candidates(
+            &mut rows,
+            &config,
+            &measurement_scheduler::status_for(proxy, scheduler),
+        );
+    }
     let after = proxy.status();
     let cold_after = (!after.running)
         .then(|| proxy.ios_measurement_display_context())
@@ -583,14 +633,10 @@ pub(super) fn snapshot_for<'a>(
             || emission_digest
                 == generation.and_then(|generation| proxy.ready_main_emission_digest(generation)));
     let mut snapshot = json!({
-        "schema": "polaris-measurement-display-v1", "process": process_identity(),
-        "revision": REVISION.fetch_add(1, Ordering::AcqRel).to_string(),
         "configVersion": config_version, "consistent": consistent,
-        "frontendConfigDigest": frontend_config_digest,
-        "generation": generation, "startTime": after.start_time,
-        "emissionDigest": emission_digest, "networkEpoch": network, "foregroundEpoch": ledger.foreground_epoch(), "now": now,
-        "schedule": schedule, "rows": if consistent { rows } else { json!({}) },
+        "generation": generation, "now": now,
     });
+    snapshot["rows"] = if consistent { rows } else { json!({}) };
     if let Some((_, epoch, ..)) = cold {
         snapshot["iosMeasurementEpoch"] = json!(epoch);
     }

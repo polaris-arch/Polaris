@@ -1599,6 +1599,10 @@ fn frame(
                 words(lang, "measurement", "notIncluded").into(),
                 TrayLatency::None,
             ),
+            Some(Measurement::Paused) => (
+                words(lang, "measurement", "paused").into(),
+                TrayLatency::None,
+            ),
             Some(Measurement::Unconfirmed) => (
                 words(lang, "measurement", "unavailable").into(),
                 TrayLatency::None,

@@ -1942,6 +1942,7 @@ fn latency(
             "expired"
         }
         Some(Measurement::Skipped(_)) => "notIncluded",
+        Some(Measurement::Paused) => "paused",
         None if !readable => "unavailable",
         Some(Measurement::Unconfirmed) => "unavailable",
         None | Some(Measurement::Unmeasured) => "unmeasured",

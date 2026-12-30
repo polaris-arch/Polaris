@@ -312,8 +312,7 @@ pub(crate) fn plan_subscriptions(
     config: &Value,
     auto_intent: &BTreeSet<String>,
 ) -> BTreeMap<String, SubPlan> {
-    let servers = config.get("servers").and_then(Value::as_array);
-    config
+    let mut plan: BTreeMap<_, _> = config
         .get("subscriptions")
         .and_then(Value::as_array)
         .into_iter()
@@ -327,22 +326,31 @@ pub(crate) fn plan_subscriptions(
             if !enabled && !auto_intent.contains(id) {
                 return None;
             }
-            let members = servers
-                .into_iter()
-                .flatten()
-                .filter(|server| server.get("subscriptionId").and_then(Value::as_str) == Some(id))
-                .filter_map(|server| server.get("id").and_then(Value::as_str))
-                .map(str::to_string)
-                .collect();
             Some((
                 id.to_string(),
                 SubPlan {
                     period_ms: period_ms_of(subscription),
-                    members,
+                    members: Vec::new(),
                 },
             ))
         })
-        .collect()
+        .collect();
+    if plan.is_empty() {
+        return plan;
+    }
+    // One pass preserves each subscription's saved order without rescanning all nodes.
+    for server in config["servers"].as_array().into_iter().flatten() {
+        let Some(sub) = server["subscriptionId"]
+            .as_str()
+            .and_then(|id| plan.get_mut(id))
+        else {
+            continue;
+        };
+        if let Some(id) = server["id"].as_str() {
+            sub.members.push(id.to_owned());
+        }
+    }
+    plan
 }
 
 /// 节点的新鲜期上限：它实际测量间隔的 2 倍，不低于 10 分钟。

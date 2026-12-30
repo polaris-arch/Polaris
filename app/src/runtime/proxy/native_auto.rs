@@ -1546,24 +1546,19 @@ impl ProxyRuntime {
         Some((id, Some(source.clone())))
     }
 
-    /// Native history is projected through the same display IPC as App HTTP
-    /// records. It retains its own metric and never enters the App ranking ledger.
+    /// Native samples share the display with App HTTP results, never the ranking ledger.
     pub(crate) fn native_measurement_rows(
         &self,
         config: &Value,
         now: u64,
         emission_digest: Option<&str>,
-        fingerprints: &BTreeMap<String, String>,
-        connections: &BTreeMap<String, String>,
-    ) -> Value {
+    ) -> serde_json::Map<String, Value> {
         let Ok(typed) = serde_json::from_value::<UserConfig>(config.clone()) else {
-            return json!({});
+            return serde_json::Map::new();
         };
         if !self.core_running() || !typed.auto_select_enabled {
-            return json!({});
+            return serde_json::Map::new();
         }
-        let status = self.native_auto_cached_status();
-        let owned = native_owned_members(config);
         let mut caps: BTreeMap<String, u64> = BTreeMap::new();
         for target in model::referenced_targets(&typed) {
             let cap = model::interval_minutes(&typed, &target) * 60_000;
@@ -1573,40 +1568,34 @@ impl ProxyRuntime {
                     .or_insert(cap);
             }
         }
+        if caps.is_empty() {
+            return serde_json::Map::new();
+        }
+        let status = self.native_auto_cached_status();
         let samples: BTreeMap<&str, &NativeMeasurement> = status
             .native_measurements
             .iter()
             .map(|sample| (sample.server_id.as_str(), sample))
             .collect();
         let mut rows = serde_json::Map::new();
-        for id in owned {
+        for (id, cap) in caps {
             let Some(sample) = samples.get(id.as_str()).copied() else {
                 // Native owns this candidate even before its first real sample.
                 rows.insert(id, Value::Null);
                 continue;
             };
-            let cap = caps.get(&id).copied().unwrap_or(30 * 60_000);
             let measured_at = sample.measured_at;
             let expires_at = measured_at.saturating_add(cap);
             let current = emission_digest.is_some() && now >= measured_at && now <= expires_at;
-            rows.insert(id.clone(),json!({
+            rows.insert(id, json!({
                 "state": if current {"success"} else {"expired"},
                 "reason": if emission_digest.is_none() || now < measured_at {Some("identityUnknown")} else if !current {Some("expired")} else {None},
                 "latency":sample.latency_ms, "failure":null,
                 "disconnected":false,"bindingMismatch":false,"expiresAt":expires_at,
-                "identity":{
-                    "run":measured_at.to_string(),"seq":0,"origin":"nativeAuto","scope":null,
-                    "path":"nativeHttp","metric":"native_http_v1","context":"connected",
-                    "instance":{"kind":"main","generation":status.generation,"startTime":self.status.read().ok().and_then(|status|status.start_time)},
-                    "urlDigest":polaris_updater::sha256_hex(model::test_url(&typed).as_bytes()),
-                    "configDigest":emission_digest,"coreBinarySha256":self.measurement_core_sha256(),
-                    "nodeFingerprintDigest":fingerprints.get(&id).map(|value|polaris_updater::sha256_hex(value.as_bytes())),
-                    "connectionDigest":connections.get(&id),
-                    "networkEpoch":null,"measuredAt":measured_at
-                }
+                "identity":{"measuredAt":measured_at},
             }));
         }
-        Value::Object(rows)
+        rows
     }
 
     /// Project independent measurement frames against current desired identity
