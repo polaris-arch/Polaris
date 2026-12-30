@@ -2003,6 +2003,17 @@ impl ProxyRuntime {
         Ok(())
     }
 
+    /// A config writer or a new provider may also make the old read unavailable.
+    /// Only an explicit Closing for the same observed exit can retain its label.
+    #[cfg(target_os = "ios")]
+    pub(crate) fn ios_observation_closing(&self, epoch: &str) -> bool {
+        self.ios_ready_session.read().is_ok_and(|slot| {
+            slot.as_ref()
+                .and_then(|owner| owner.closing_epoch.as_deref())
+                == Some(epoch)
+        })
+    }
+
     /// Project the actual iOS system tunnel separately from host Ready.
     #[cfg(target_os = "ios")]
     pub(crate) async fn ios_system_vpn_phase(
@@ -2062,6 +2073,9 @@ impl ProxyRuntime {
                         .as_mut()
                         .filter(|owner| owner.has_measurement(&measurement))
                     {
+                        owner.closing_epoch =
+                            matches!(&phase, Some(Ok(IosSystemVpnPhase::Closing)))
+                                .then(|| measurement.epoch().to_owned());
                         owner.measurement = None;
                     }
                 }

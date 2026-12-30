@@ -102,6 +102,7 @@ pub(super) struct NodeView {
     failed_subscriptions: HashMap<String, Value>,
     current_latency_expires_at: Option<u64>,
     measuring: bool,
+    pub(super) starting_current_test: bool,
     measuring_sort_latency: Option<u32>,
     awaiting_snapshot: Vec<String>,
     stoppable: Option<String>,
@@ -381,6 +382,7 @@ impl NodeView {
 
     pub(super) fn finish_measurement(&mut self, requested: Vec<String>) {
         self.measuring = false;
+        self.starting_current_test = false;
         // Discard any read started before the terminal event. Keep the affected
         // labels in progress until the ledger answers, even if its value is unchanged.
         self.cancel_measurement_read();
@@ -1100,6 +1102,7 @@ impl NodeView {
         let mut current_display_name = SharedString::default();
         let mut current_display_latency = SharedString::default();
         let mut current_display_latency_tone = 0;
+        let mut current_display_checking = false;
         let mut current_display_protocol = SharedString::default();
         let now = crate::runtime::subscription_scheduler::now_ms();
         let testing = measuring
@@ -1146,8 +1149,12 @@ impl NodeView {
             if shown || (cfg!(mobile) && picker_current.is_none() && saved_choice) {
                 current_display_name = node.name.as_str().into();
                 current_display_protocol = picker_protocol(&node.protocol);
+                // A confirmed iOS current-exit request can precede the first VPN status.
+                current_display_checking = self.starting_current_test
+                    && measurable
+                    && matches!(measuring, [id] if id == &node.id);
             }
-            if shown {
+            if shown || current_display_checking {
                 current_block = measurement_block;
                 match measurement.filter(|_| measurable) {
                     _ if checking => {
@@ -1556,6 +1563,7 @@ impl NodeView {
             },
             current_display_latency,
             current_display_latency_tone,
+            current_display_checking,
             current_display_protocol,
             tunnel_health: self.tunnel_health.unwrap_or_default().into(),
             measure_all_enabled: if cfg!(desktop) && picker_open {
@@ -2043,12 +2051,12 @@ mod tests {
         let mut view = NodeView::default();
         view.scope = "all".into();
         view.list_sort = NodeListSort::Latency;
-        view.generation = Some(1);
-        view.confirmed = Some("local".into());
-        view.catalog = SlintSavedNodes::project(&json!({"subscriptions": [], "servers": [
-            {"id":"local", "name":"Local", "address":"127.0.0.1", "port":1080, "protocol":"socks"},
-            {"id":"other", "name":"Other", "address":"127.0.0.1", "port":1081, "protocol":"socks"}
-        ]}));
+        view.catalog = SlintSavedNodes::project(
+            &json!({"selectedServerId":"local","subscriptions": [], "servers": [
+                {"id":"local", "name":"Local", "address":"127.0.0.1", "port":1080, "protocol":"socks"},
+                {"id":"other", "name":"Other", "address":"127.0.0.1", "port":1081, "protocol":"socks"}
+            ]}),
+        );
         let sample = |milliseconds| MeasurementSnapshot {
             config_version: String::new(),
             generation: Some(1),
@@ -2091,12 +2099,27 @@ mod tests {
         };
         let first_id = || ui.get_node_rows().row_data(0).unwrap().id;
         let ids = vec!["local".to_owned()];
+        let checking = words(Lang::EnUS, "mobileHome", "latencyChecking");
+        // Only the consented single request may mark the saved choice before connection.
+        view.starting_current_test = true;
+        view.begin_measurement(&ids);
+        for targets in [vec!["other".into()], vec!["local".into(), "other".into()]] {
+            publish(&mut view, &targets);
+            assert!(!ui.get_home_node_controls().current_display_checking);
+        }
+        assert_eq!(publish(&mut view, &ids), checking);
+        assert!(ui.get_home_node_controls().current_display_checking);
+        view.finish_measurement(Vec::new());
+        assert!(!view.starting_current_test);
+
+        view.generation = Some(1);
+        view.confirmed = Some("local".into());
         view.receive_measurements(Some(sample(79)));
         assert_eq!(publish(&mut view, &[]), "79 ms");
-        let checking = words(Lang::EnUS, "mobileHome", "latencyChecking");
         let testing = words(Lang::EnUS, "nodes", "speedTesting");
         publish(&mut view, &ids);
         assert_eq!(row().status, "79 ms");
+        assert!(!ui.get_home_node_controls().current_display_checking);
         let mut viewport = ui.get_viewport();
         viewport.mobile = true;
         ui.set_viewport(viewport);

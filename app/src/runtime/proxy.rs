@@ -1101,6 +1101,8 @@ struct IosMainCustody {
     stop_target: Option<Arc<polaris_ios_services::StopSessionTarget>>,
     stopped: Option<Arc<polaris_ios_services::StoppedSessionReceipt>>,
     measurement: Option<Arc<prerequisite::ColdIosMeasurement>>,
+    // The matching read is revoked before the async Closing status reaches the UI.
+    closing_epoch: Option<String>,
     observed_read_attempt: prerequisite::ObservedIosReadAttempt,
     observed_log_history_read: bool,
 }
@@ -1143,6 +1145,7 @@ impl IosMainCustody {
             stop_target: None,
             stopped: None,
             measurement: None,
+            closing_epoch: None,
             observed_read_attempt: prerequisite::ObservedIosReadAttempt::default(),
             observed_log_history_read: false,
         }

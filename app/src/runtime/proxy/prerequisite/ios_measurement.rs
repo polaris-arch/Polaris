@@ -547,6 +547,7 @@ impl ProxyRuntime {
                         }
                         let candidate = Arc::new(candidate);
                         owner.measurement = Some(Arc::clone(&candidate));
+                        owner.closing_epoch = None;
                         Ok((candidate, true))
                     })
                     .map_err(|_| unknown())?

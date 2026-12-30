@@ -2970,6 +2970,11 @@ impl ProxyRuntime {
         self.gate.is_busy()
     }
 
+    #[cfg(target_os = "ios")]
+    pub(crate) fn core_stop_claimed(&self) -> bool {
+        self.gate.generation_state().1 == Some(LifecycleKind::Stop)
+    }
+
     /// Commit a completed connection snapshot at the same boundary as Core claims.
     pub(crate) fn with_idle_core_generation<T>(
         &self,

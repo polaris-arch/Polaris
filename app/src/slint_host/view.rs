@@ -1131,6 +1131,11 @@ impl View {
         let Some(ids) = self.nodes.borrow().measurement_scope(&intent, ui) else {
             return;
         };
+        #[cfg(target_os = "ios")]
+        {
+            self.nodes.borrow_mut().starting_current_test =
+                plan.allow_start() && matches!(intent, PageIntent::MeasureCurrentNode(_));
+        }
         self.start_node_measurement(ui, ids, plan, false);
         // iOS grants access after the intent's refresh. Publish the busy state
         // before another tap can reach the previous controls.

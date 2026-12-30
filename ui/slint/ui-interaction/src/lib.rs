@@ -1399,7 +1399,29 @@ mod checks {
         assert_eq!(clicks.get(), 2);
         let mut busy = controls("B", "");
         busy.measurement_busy = true;
+        busy.current_display_name = "Attached Exit".into();
+        // While iOS starts its VPN, show this request, never a previous reading
+        // or the progress of a different target.
+        app.set_home(HomeModel {
+            phase: 1,
+            saved_exit_kind: 3,
+            saved_exit_name: "Attached Exit".into(),
+            ..Default::default()
+        });
+        busy.current_display_latency = "72 ms".into();
+        app.set_home_node_controls(busy.clone());
+        labeled(&app, "Node Latency · Not checked");
+        busy.current_display_checking = true;
+        busy.current_display_latency = "Checking".into();
         app.set_home_node_controls(busy);
+        for phase in [1, 2, -1] {
+            app.set_home(HomeModel {
+                phase,
+                ..app.get_home()
+            });
+            labeled(&app, "Node Latency · Checking");
+        }
+        assert!(app.get_node_measurement_progress().is_empty());
         for label in ["Test Current", "Test All"] {
             let action = labeled(&app, label);
             assert_eq!(action.accessible_enabled(), Some(false));
@@ -1470,6 +1492,36 @@ mod checks {
         app.window()
             .dispatch_event(WindowEvent::PointerReleased { position, button });
         assert_eq!(current.get(), 1);
+        // Auto can lose its live exit before Stop settles. The closing label
+        // is cosmetic and grants neither a measurement target nor a reading.
+        app.set_home_details(HomeDetails {
+            closing_name: "Attached Exit".into(),
+            closing_protocol: "SOCKS".into(),
+            ..Default::default()
+        });
+        for phase in [3, -1] {
+            app.set_home(HomeModel {
+                phase,
+                ..Default::default()
+            });
+            labeled(&app, "Attached Exit");
+            labeled(&app, "SOCKS");
+            labeled(&app, "Node Latency · Not checked");
+            assert!(ElementQuery::from_root(&app)
+                .match_accessible_label("Test Current")
+                .find_first()
+                .is_none());
+        }
+        app.set_home(HomeModel {
+            phase: 1,
+            saved_exit_kind: 1,
+            ..Default::default()
+        });
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Attached Exit")
+            .find_first()
+            .is_none());
+        app.set_home_details(HomeDetails::default());
         app.set_home(attached);
         app.set_home_node_controls(controls);
 

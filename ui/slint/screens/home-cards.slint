@@ -68,6 +68,7 @@ export struct HomeNodeControls {
     current-display-address: string,
     current-display-latency: string,
     current-display-latency-tone: int,
+    current-display-checking: bool,
     current-display-protocol: string,
     tunnel-health: string,
     measure-all-enabled: bool,
@@ -132,6 +133,9 @@ export struct HomeDetails {
     host-traffic: PageData,
     host-rule-generation: string,
     doh-notice: HomeDohNotice,
+    closing-name: string,
+    closing-protocol: string,
+    closing-flag: image,
     mobile-connection-notice: string,
     mobile-upload-total: string,
     mobile-download-total: string,
@@ -443,8 +447,10 @@ export component HomeCurrentExitCard inherits SurfaceCard {
     in property <Labels> labels;
     in property <bool> rtl;
     in property <HomeNodeControls> node-details;
+    private property <bool> closing: root.is-mobile && root.details.closing-name != "" &&
+        (root.home.phase < 0 || (root.home.phase == 3 && root.home.exit-kind == 0));
     out property <bool> named-exit: exit-caption.kind == 3;
-    private property <bool> display-current-metadata: root.named-exit &&
+    private property <bool> display-current-metadata: !root.closing && root.named-exit &&
         exit-caption.caption == root.node-details.current-display-name;
     private property <string> address: root.desktop-card && (root.display-current-metadata ||
         ((exit-caption.kind == 1 || exit-caption.kind == 2) && root.node-details.current-display-name == ""))
@@ -453,8 +459,10 @@ export component HomeCurrentExitCard inherits SurfaceCard {
     in property <string> direct-description;
     in property <string> connection-notice;
     in property <float> home-text-scale: 1;
-    private property <string> protocol: root.display-current-metadata ? root.node-details.current-display-protocol : "";
-    out property <string> latency: root.display-current-metadata && (root.desktop-card || root.home.phase == 3)
+    private property <string> protocol: root.closing ? root.details.closing-protocol :
+        root.display-current-metadata ? root.node-details.current-display-protocol : "";
+    out property <string> latency: root.display-current-metadata &&
+        (root.desktop-card || root.home.phase == 3 || root.node-details.current-display-checking)
         ? root.node-details.current-display-latency : "";
     private property <bool> fault: root.home.phase == 0 || root.home.stopped-fault != HomeStoppedFault.none ||
         (root.home.phase == 1 && root.connection-notice != "");
@@ -567,7 +575,8 @@ export component HomeCurrentExitCard inherits SurfaceCard {
         }
         lead := Rectangle {
             private property <bool> observed: root.home.phase == 3 && root.details.exit-flag.width > 0;
-            private property <bool> show-flag: !root.fault && exit-caption.kind == 3 &&
+            private property <bool> show-flag: root.closing ? root.details.closing-flag.width > 0 :
+                !root.fault && exit-caption.kind == 3 &&
                 (self.observed || (root.display-current-metadata && root.node-details.current-display-flag.width > 0));
             private property <length> flag-space: self.show-flag ? 44px : 0px;
             private property <length> idle-height: max(48px, exit-line.preferred-height,
@@ -579,7 +588,8 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 y: (exit-line.height - self.height) / 2;
                 border-radius: 8px;
                 border-color: root.ink.line;
-                artwork: lead.observed ? root.details.exit-flag : root.node-details.current-display-flag;
+                artwork: root.closing ? root.details.closing-flag :
+                    lead.observed ? root.details.exit-flag : root.node-details.current-display-flag;
             }
             exit-line := FlexboxLayout {
                 x: root.rtl ? 52px : lead.flag-space;
@@ -593,10 +603,10 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                     home: root.home;
                     labels: root.labels;
                     show-saved-during-transition: true;
-                    text: root.fault || self.kind == 0 ?
+                    text: root.closing ? root.details.closing-name : root.fault || self.kind == 0 ?
                         (root.home.phase < 0 || root.home.phase == 2 ? "—" : root.labels.home-exit-unconfirmed) :
                         self.kind == 1 ? root.labels.direct-exit : self.kind == 2 ? root.labels.blocked-exit : self.caption;
-                    color: self.kind == 2 ? root.ink.err : root.ink.fg;
+                    color: !root.closing && self.kind == 2 ? root.ink.err : root.ink.fg;
                     font-size: 20px * root.home-text-scale;
                     font-weight: 650;
                     min-width: 0px;

@@ -242,12 +242,23 @@ impl MobileHome {
         let ready_receipt = self.receipt.as_ref().filter(|receipt| {
             !lifecycle_busy || !matches!(receipt.phase, CorePhase::Stopped | CorePhase::Running(_))
         });
+        #[cfg(target_os = "ios")]
+        let mut closing = ((lifecycle_busy || ready_receipt.is_none())
+            && proxy.core_stop_claimed())
+            || ready_receipt.is_some_and(|r| {
+                r.ios_status.ios_system_vpn
+                    == Some(crate::runtime::proxy::IosSystemVpnPhase::Closing)
+            });
         match ready_receipt {
             Some(receipt) => {
                 let exit = if receipt.exit_is_current(&current) {
                     receipt.exit.clone()
                 } else {
                     self.next_read = None;
+                    #[cfg(target_os = "ios")]
+                    if let Some(epoch) = receipt.observed_epoch.as_deref() {
+                        closing |= proxy.ios_observation_closing(epoch);
+                    }
                     ExitLabel::Unknown
                 };
                 if receipt.phase == CorePhase::Stopped {
@@ -281,6 +292,8 @@ impl MobileHome {
             }
             None => {}
         }
+        #[cfg(target_os = "ios")]
+        update_closing_caption(ui, self.home_active && closing);
         self.observe_saved_exit(&current);
         let query = ui.get_home_host_query().trim().to_lowercase();
         if self.host_query != query {
@@ -622,6 +635,33 @@ impl MobileHome {
         self.rendered_activity = candidate;
         ui.set_home_details(details);
     }
+}
+
+// The old model and controls still describe the last frame on screen. Keep
+// only its label and name-derived flag while iOS revokes the tunnel proof.
+#[cfg(target_os = "ios")]
+fn update_closing_caption(ui: &Dashboard, closing: bool) {
+    let mut details = ui.get_home_details();
+    if closing {
+        let previous = ui.get_home();
+        if previous.phase != 3 || previous.exit_kind != 3 || previous.exit_name.is_empty() {
+            return;
+        }
+        let nodes = ui.get_home_node_controls();
+        if previous.exit_name != nodes.current_display_name {
+            return;
+        }
+        details.closing_name = previous.exit_name;
+        details.closing_protocol = nodes.current_display_protocol;
+        details.closing_flag = nodes.current_display_flag;
+    } else if !details.closing_name.is_empty() {
+        details.closing_name = Default::default();
+        details.closing_protocol = Default::default();
+        details.closing_flag = Default::default();
+    } else {
+        return;
+    }
+    ui.set_home_details(details);
 }
 
 fn traffic_now_ms(home: &MobileHome) -> u64 {
