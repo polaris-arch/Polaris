@@ -289,19 +289,34 @@ impl Viewport {
             1 => Some(DockEdge::Right),
             _ => None,
         };
+        let outer_edge = |first: &Rect, last: &Rect| {
+            let right_inset = self.surface.0 as i32 - last.right;
+            if first.left < right_inset || (first.left == right_inset && rtl) {
+                DockEdge::Left
+            } else {
+                DockEdge::Right
+            }
+        };
         // A real book hinge is stronger evidence than the window aspect ratio.
         if self.book_tracks && self.panes.len() == 2 {
-            // Keep a real tile (15 em and its two gutters) on the narrower screen.
+            // Preserve the same outer edge as the open display. Only move away
+            // from a narrow pane when the rail would crowd out a node tile.
             let left = self.panes.iter().min_by_key(|pane| pane.left)?;
             let right = self.panes.iter().max_by_key(|pane| pane.right)?;
-            let remaining = (left.right - left.left) as f32 / scale - SIDE_RAIL_STRIP;
-            let use_right = remaining < 15.0 * 16.0 * self.text_scale + 24.0
-                && right.right - right.left > left.right - left.left;
-            return physical_edge.or(Some(if use_right {
-                DockEdge::Right
-            } else {
-                DockEdge::Left
-            }));
+            let left_width = left.right - left.left;
+            let right_width = right.right - right.left;
+            let remaining = left_width.min(right_width) as f32 / scale - SIDE_RAIL_STRIP;
+            return physical_edge.or_else(|| {
+                if remaining < 15.0 * 16.0 * self.text_scale + 24.0 && left_width != right_width {
+                    Some(if left_width > right_width {
+                        DockEdge::Left
+                    } else {
+                        DockEdge::Right
+                    })
+                } else {
+                    Some(outer_edge(left, right))
+                }
+            });
         }
         // Three screens keep the trailing rail unless rotation supplies its edge.
         if self.panes.len() != 1 || self.book_tracks {
@@ -320,19 +335,7 @@ impl Viewport {
         if available < 320.0 {
             return None;
         }
-        if physical_edge.is_some() {
-            return physical_edge;
-        }
-
-        let left_inset = pane.left;
-        let right_inset = self.surface.0 as i32 - pane.right;
-        Some(
-            if left_inset < right_inset || (left_inset == right_inset && rtl) {
-                DockEdge::Left
-            } else {
-                DockEdge::Right
-            },
-        )
+        physical_edge.or_else(|| Some(outer_edge(&pane, &pane)))
     }
 
     pub fn side_navigation_pane(
@@ -626,17 +629,31 @@ mod tests {
 
     #[test]
     fn book_navigation_uses_a_fitting_outer_edge_before_the_bottom_dock() {
-        for (left, right, edge) in [
-            (390, 410, DockEdge::Left),
-            (660, 680, DockEdge::Left),
-            (120, 140, DockEdge::Right),
-            (270, 290, DockEdge::Right),
+        for (left, right, edge, rtl_edge) in [
+            (390, 410, DockEdge::Right, DockEdge::Left),
+            (660, 680, DockEdge::Left, DockEdge::Left),
+            (120, 140, DockEdge::Right, DockEdge::Right),
+            (270, 290, DockEdge::Right, DockEdge::Right),
         ] {
             for flags in [0, 64] {
                 let mut values = wire(564, &[[7, left, 0, right, 600]]);
                 values[9] = flags;
                 let book = Viewport::read(&values, (800, 600)).unwrap();
                 assert_eq!(book.side_navigation_pane(1., false).unwrap().1, edge);
+                assert_eq!(book.side_navigation_pane(1., true).unwrap().1, rtl_edge);
+            }
+        }
+    }
+
+    #[test]
+    fn half_fold_keeps_the_open_window_rail_on_the_same_side() {
+        for region in [vec![], vec![[3, 1038, 0, 1038, 2152]]] {
+            let mut values = wire(2074, &region);
+            values[1..7].copy_from_slice(&[2076, 2152, 0, 136, 2076, 2074]);
+            values[9] = 80;
+            let window = Viewport::read(&values, (2076, 2152)).unwrap();
+            for (rtl, edge) in [(false, DockEdge::Right), (true, DockEdge::Left)] {
+                assert_eq!(window.side_navigation_pane(2.4375, rtl).unwrap().1, edge);
             }
         }
     }

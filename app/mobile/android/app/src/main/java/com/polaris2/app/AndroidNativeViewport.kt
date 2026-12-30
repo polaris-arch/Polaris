@@ -133,9 +133,13 @@ internal class AndroidNativeViewport(
                     }
                     fold.observe(current, features)
                     observationReady = true
-                    // The tracker can report the new bounds before the surface is laid out.
-                    // Let the existing pre-draw listener read the two together.
-                    decor.postInvalidateOnAnimation()
+                    // A fold can change the usable panes without resizing the window.
+                    // Only defer to pre-draw when the surface is waiting for layout.
+                    if (surface.isLaidOut && !surface.isLayoutRequested && !decor.isLayoutRequested) {
+                        publishFrame(current)
+                    } else {
+                        decor.postInvalidateOnAnimation()
+                    }
                 }
             }
         } else if (observationReady) {
