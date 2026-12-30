@@ -1132,6 +1132,10 @@ impl View {
             return;
         };
         self.start_node_measurement(ui, ids, plan, false);
+        // iOS grants access after the intent's refresh. Publish the busy state
+        // before another tap can reach the previous controls.
+        #[cfg(target_os = "ios")]
+        self.refresh(ui);
     }
 
     fn start_node_measurement(
