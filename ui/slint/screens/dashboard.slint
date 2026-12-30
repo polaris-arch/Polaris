@@ -2414,14 +2414,15 @@ export component Dashboard inherits Window {
         w: max(0px, root.width - root.viewport.inset-start - root.viewport.inset-end),
         h: root.page-bottom - root.page-top,
     });
-    // UIKit supplies a launcher on one physical edge. Its menu belongs on
-    // the adjacent pane, even when the main list is on the reading side.
-    private property <bool> book-launcher: root.book-tracks && root.native-launcher.w > 0px &&
-        root.native-rail-side != 0;
+    // Android keeps the measured rail side even while the keyboard hides the dock.
+    // On iOS the visible native launcher supplies the same information.
+    in property <int> book-rail-side: root.native-launcher.w > 0px ? root.native-rail-side : 0;
+    private property <bool> book-launcher: root.book-tracks && root.book-rail-side != 0;
+    private property <bool> book-node-editor: root.book-launcher && root.node-edit-active && !root.node-sheet-active;
     private property <ChromeBox> node-panel-pane: root.unobscured-dialog-pane({
-        x: !root.book-launcher ? root.page-dialog-pane.x : root.native-rail-side < 0 ?
+        x: !root.book-launcher ? root.page-dialog-pane.x : root.book-rail-side < 0 ?
             root.book-columns.left : root.book-columns.hinge-end,
-        w: !root.book-launcher ? root.page-dialog-pane.w : root.native-rail-side < 0 ?
+        w: !root.book-launcher ? root.page-dialog-pane.w : root.book-rail-side < 0 ?
             root.book-columns.hinge-start - root.book-columns.left : root.book-columns.right - root.book-columns.hinge-end,
         y: root.page-top,
         h: max(0px, (root.pending-height > 0px ? root.pending-top : root.page-bottom) - root.page-top),
@@ -2439,7 +2440,7 @@ export component Dashboard inherits Window {
         return { x: clamp((root.width - 640px) / 2, area.x, area.x + area.w - 640px),
             y: area.y, w: 640px, h: area.h };
     }
-    private property <ChromeBox> option-pane: root.quick-actions-open && root.book-launcher ?
+    private property <ChromeBox> option-pane: root.book-node-editor || (root.quick-actions-open && root.book-launcher) ?
         root.node-panel-pane : root.mobile-settings-split ?
         root.workspace-pane({ x: root.page-left, y: root.page-top, w: root.page-width,
             h: root.page-bottom - root.page-top }) : root.choice-pane;
@@ -2893,7 +2894,7 @@ export component Dashboard inherits Window {
                         batch: root.privacy-covered || root.node-identity-conflicted || root.node-status != PageStatus.ready
                             ? { } : root.node-batch;
                         batch-requested(action, id) => { root.node-editor-requested(action, id, ""); }
-                        quick-actions: root.quick-nodes || (root.launcher-available && root.node-dialog-open);
+                        quick-actions: root.quick-nodes || ((root.launcher-available || root.book-launcher) && root.node-dialog-open);
                         quick-actions-open: root.quick-actions-open;
                         add-label: root.node-identity-conflicted ? "" : root.node-add-label;
                         desktop-add-actions: root.node-desktop-add-actions;
@@ -5293,7 +5294,8 @@ export component Dashboard inherits Window {
                 root.routing-form-open ? "polaris.routing-entity" : "";
             property <bool> hosted-routing: root.node-sheet-hosted && root.routing-sheet;
             property <ChromeBox> pane: self.hosted-routing ? { x: 0px, y: 0px, w: root.width, h: root.height } :
-                root.network-scene-card-open ? root.network-card-body : root.page-dialog-pane;
+                root.network-scene-card-open ? root.network-card-body :
+                root.book-node-editor ? root.node-panel-pane : root.page-dialog-pane;
             property <bool> dock-form: self.hosted-routing || (root.portrait-sheet-form && !root.routing-discard-open);
             // Use the visible pane for the IME, but never reserve the tab bar twice.
             property <length> form-bottom: self.hosted-routing || root.routing-editor-covers-tabs || (root.node-dialog-open && self.dock-form) ? root.height :

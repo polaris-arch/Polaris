@@ -1010,12 +1010,18 @@ fn place_navigation(
     scale: f32,
     rtl: bool,
 ) -> Option<(viewport::Rect, Rect)> {
+    let rail = surface.side_navigation_pane(scale, rtl);
+    // The IME hides the launcher, not the book pane that owns its editor.
+    ui.set_book_rail_side(match rail {
+        Some((_, DockEdge::Left, ..)) => -1,
+        Some((_, DockEdge::Right, ..)) => 1,
+        _ => 0,
+    });
     if surface.keyboard_visible {
         ui.set_mobile_navigation(MobileNavigation::default());
         return None;
     }
     let tabletop_dock = surface.tabletop_navigation_pane(reading, scale);
-    let rail = surface.side_navigation_pane(scale, rtl);
     let navigation_pane = rail
         .map(|(pane, ..)| pane)
         .or(tabletop_dock)

@@ -5444,6 +5444,71 @@ mod checks {
     }
 
     #[test]
+    fn book_node_options_and_editor_stay_on_the_rail_side_even_when_the_ime_hides_it() {
+        let app = set_up(1, 951);
+        app.set_external_navigation(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            force_single_column: true,
+            inset_end: 495.,
+            ..Default::default()
+        });
+        app.set_book_columns(BookColumns {
+            left: 0.,
+            hinge_start: 456.,
+            hinge_end: 496.,
+            right: 872.,
+        });
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_book_rail_side(1);
+        app.set_mobile_navigation(MobileNavigation {
+            mounted: true,
+            bounds: ui_box(496., 0., 455., 515.),
+            launcher: ui_box(887., 64., 48., 48.),
+            ..Default::default()
+        });
+        app.set_node_list_labels(NodeListLabels {
+            sort: "Sort By".into(),
+            sort_action: "Sort".into(),
+            ..Default::default()
+        });
+        app.set_node_list_sort_options(RoutingChoices {
+            ids: slint::ModelRc::from(["name".into(), "lat".into()]),
+            labels: slint::ModelRc::from(["Name".into(), "Latency".into()]),
+        });
+        let check_pane = |label, left, right| {
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(200));
+            let item = labeled(&app, label);
+            let x = item.absolute_position().x;
+            assert!(x >= left && x + item.size().width <= right, "{label}: {x}");
+        };
+        labeled(&app, "Expand quick actions").mock_single_click(PointerEventButton::Left);
+        labeled(&app, "Sort By").mock_single_click(PointerEventButton::Left);
+        check_pane("Latency", 496., 872.);
+        assert!(app.invoke_application_back());
+        assert!(app.invoke_application_back());
+        app.set_node_editor_model(NodeEditorModel {
+            open: true,
+            heading: "Edit node".into(),
+            close_label: "Close".into(),
+            controls: [NodeEditorButton {
+                action: NodeEditorAction::Save,
+                label: "Save node".into(),
+                ..Default::default()
+            }]
+            .into(),
+            ..Default::default()
+        });
+        check_pane("Save node", 496., 872.);
+        app.set_mobile_navigation(MobileNavigation::default());
+        check_pane("Save node", 496., 872.);
+        app.set_book_rail_side(-1);
+        check_pane("Save node", 0., 456.);
+    }
+
+    #[test]
     fn book_cards_respect_the_real_hinge_and_the_list_stays_on_the_reading_side() {
         use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
         let app = set_up(1, 951);
