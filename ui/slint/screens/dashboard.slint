@@ -2439,7 +2439,8 @@ export component Dashboard inherits Window {
         return { x: clamp((root.width - 640px) / 2, area.x, area.x + area.w - 640px),
             y: area.y, w: 640px, h: area.h };
     }
-    private property <ChromeBox> option-pane: root.mobile-settings-split ?
+    private property <ChromeBox> option-pane: root.quick-actions-open && root.book-launcher ?
+        root.node-panel-pane : root.mobile-settings-split ?
         root.workspace-pane({ x: root.page-left, y: root.page-top, w: root.page-width,
             h: root.page-bottom - root.page-top }) : root.choice-pane;
     // A bottom sheet can paint over our own dock. Keep controls inside the
