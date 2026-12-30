@@ -2008,9 +2008,23 @@ mod checks {
             assert_eq!(scope, "auto:subscription:fixture");
             sent.set(sent.get() + 1);
         });
+        app.on_home_node_select_requested(|_| panic!("Auto is not a single node"));
         app.on_node_select_requested(|_| panic!("Auto is a routing scope"));
-        app.set_home_picker_open(true);
-        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let open = || {
+            buttons(&app)
+                .into_iter()
+                .find(|button| {
+                    button
+                        .accessible_label()
+                        .is_some_and(|s| s.starts_with("Switch Node · "))
+                })
+                .expect("home exit selector")
+                .invoke_accessible_default_action();
+            i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+            assert!(app.get_home_picker_open());
+            app.get_home_picker_session()
+        };
+        let original = open();
         labeled(&app, "Auto · Waiting for confirmation").invoke_accessible_default_action();
         assert_eq!(scopes.get(), 1);
         assert!(app.get_home_picker_open());
@@ -2020,6 +2034,28 @@ mod checks {
         app.set_home_node_controls(model);
         labeled(&app, "Auto · Waiting for confirmation").invoke_accessible_default_action();
         assert_eq!(scopes.get(), 1);
+
+        app.set_home_picker_open(false);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let reopened = open();
+        let mut model = app.get_home_node_controls();
+        model.auto_selection_busy = false;
+        app.set_home_node_controls(model);
+        binding::finish_home_auto_selection(&app, original, Ok("Old save"));
+        assert!(
+            app.get_home_picker_open(),
+            "old receipt closed the new picker"
+        );
+        binding::finish_home_auto_selection(&app, original, Err("Old failure"));
+        assert!(app.get_action_feedback().is_empty());
+        binding::finish_home_auto_selection(&app, reopened, Ok(""));
+        assert!(app.get_home_picker_open());
+        binding::finish_home_auto_selection(&app, reopened, Err("Retry"));
+        assert!(app.get_home_picker_open());
+        assert_eq!(app.get_action_feedback(), "Retry");
+        binding::finish_home_auto_selection(&app, reopened, Ok("Saved"));
+        assert!(!app.get_home_picker_open());
+        assert_eq!(app.get_action_feedback(), "Saved");
     }
 
     #[test]

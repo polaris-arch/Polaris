@@ -9,6 +9,26 @@ use polaris_application_ui::{
 };
 use slint::{Model, ModelRc, VecModel};
 
+/// An Auto save may finish after the user dismissed and reopened the picker.
+pub fn finish_home_auto_selection(ui: &Dashboard, session: i32, result: Result<&str, &str>) {
+    if !ui.get_home_context_active()
+        || !ui.get_home_picker_open()
+        || ui.get_home_picker_session() != session
+    {
+        return;
+    }
+    let message = match result {
+        // The saved target changed again while the request was in flight.
+        Ok("") => return,
+        Ok(saved) => {
+            ui.set_home_picker_open(false);
+            saved
+        }
+        Err(error) => error,
+    };
+    ui.set_action_feedback(message.into());
+}
+
 fn exit_fields(label: &ExitLabel) -> (i32, &str) {
     match label {
         ExitLabel::Unknown => (0, ""),

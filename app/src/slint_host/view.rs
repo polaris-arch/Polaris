@@ -1799,6 +1799,7 @@ impl View {
                 };
                 super::nodes::set_auto_scope_busy(ui, true);
                 let scope = ui.get_node_scope().to_string();
+                let picker_session = ui.get_home_picker_session();
                 let request_order = self.node_selection_request.clone();
                 let ticket = request_order.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
                 let owner = self.owner.clone();
@@ -1811,21 +1812,26 @@ impl View {
                     }
                     let _ = weak.upgrade_in_event_loop(move |ui| {
                         super::nodes::set_auto_scope_busy(&ui, false);
-                        let still_here = match page {
-                            ApplicationPage::Home => ui.get_home_context_active(),
-                            ApplicationPage::Nodes => {
-                                ui.get_page() == page && ui.get_node_scope().as_str() == scope
-                            }
-                            _ => false,
-                        };
-                        if still_here
-                            && !ui.get_privacy_covered()
-                            && request_order.load(Ordering::Acquire) == ticket
+                        if ui.get_privacy_covered()
+                            || request_order.load(Ordering::Acquire) != ticket
                         {
-                            if page == ApplicationPage::Home && result.is_ok() {
-                                ui.set_home_picker_open(false);
+                            return;
+                        }
+                        match page {
+                            ApplicationPage::Home => {
+                                polaris_slint_desktop_surface::binding::finish_home_auto_selection(
+                                    &ui,
+                                    picker_session,
+                                    result,
+                                );
                             }
-                            ui.set_action_feedback(result.unwrap_or_else(|error| error).into());
+                            ApplicationPage::Nodes
+                                if ui.get_page() == page
+                                    && ui.get_node_scope().as_str() == scope =>
+                            {
+                                ui.set_action_feedback(result.unwrap_or_else(|error| error).into());
+                            }
+                            _ => {}
                         }
                     });
                 });

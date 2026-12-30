@@ -1361,6 +1361,7 @@ export component Dashboard inherits Window {
     callback android-local-network-dismiss();
     in property <bool> home-rule-filter-enabled;
     in-out property <bool> home-picker-open;
+    out property <int> home-picker-session;
     private property <HomePickerFocus> home-picker-focus;
     private property <bool> home-picker-available: root.home-node-controls.picker-enabled;
     changed home-picker-available => {
@@ -1511,7 +1512,10 @@ export component Dashboard inherits Window {
     function toggle-home-picker() {
         if root.home-context-active && root.home-node-controls.picker-enabled {
             root.home-picker-open = !root.home-picker-open;
-            if root.home-picker-open { root.home-picker-opened(); }
+            if root.home-picker-open {
+                root.home-picker-session += 1;
+                root.home-picker-opened();
+            }
         }
     }
     function select-home-node(id: string) {
