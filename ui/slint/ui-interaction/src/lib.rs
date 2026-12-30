@@ -8291,13 +8291,50 @@ mod checks {
         assert!(save.absolute_position().y + save.size().height <= 515. - 24.);
         assert!(save.absolute_position().y + save.size().height > 431.);
 
-        // UIKit already fits the Metal slot to the sheet and the keyboard.
-        assert!(app.get_node_sheet_height() > 0.);
+        // The natural content height excludes the inset UIKit adds, and must
+        // not shrink a second time when the keyboard reduces the Metal slot.
+        // Deliver Slint's queued content-height change after the last field update.
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let measured = app.get_node_sheet_height();
+        assert!(
+            measured > 0. && measured < 515.,
+            "short DNS form: {measured}"
+        );
         app.set_node_sheet_hosted(true);
         assert!(app.get_node_sheet_active());
         assert_eq!(form.absolute_position().y, 0.);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert_eq!(app.get_node_sheet_height(), measured);
         assert_eq!(form.size().height, 515.);
         assert!(save.absolute_position().y + save.size().height > 515. - 24.);
+        app.window().set_size(PhysicalSize::new(412, 312));
+        assert_eq!(form.size().height, 312.);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert_eq!(app.get_node_sheet_height(), measured);
+        let items = (0..9)
+            .map(|i| RoutingPickerRow {
+                id: format!("item-{i}").into(),
+                label: format!("Example {i}").into(),
+                available: true,
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
+        app.set_routing_picker(RoutingPickerData {
+            ticket: "choose".into(),
+            title: "Select entry".into(),
+            placeholder: "Find".into(),
+            close_label: "Back to form".into(),
+            commit_label: "Apply choices".into(),
+            visible_rows: ModelRc::new(VecModel::from(items)),
+            ..Default::default()
+        });
+        let close = labeled(&app, "Back to form");
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert!(app.get_node_sheet_height() >= measured);
+        assert!(close.absolute_position().y + close.size().height <= 312.);
+        app.set_routing_picker(Default::default());
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert_eq!(app.get_node_sheet_height(), measured);
         app.set_routing_entity_draft(Default::default());
         assert!(!app.get_node_sheet_active());
         assert_eq!(app.get_node_sheet_height(), 0.);

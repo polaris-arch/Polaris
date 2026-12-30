@@ -1236,7 +1236,9 @@ export component PageRows inherits Rectangle {
     in property <length> opposite-inset;
     in property <length> connection-reading;
     in property <length> connection-actions;
-    private property <length> connection-button-limit: 72px * root.text-scale;
+    private property <length> connection-button-limit: 64px * root.text-scale;
+    private property <length> connection-value-limit: max(0px,
+        root.connection-actions - 2 * root.connection-button-limit - 3 * SharedDesign.sp-2);
     private property <bool> split-connection: root.connection-reading > 0px && root.connection-actions > 0px;
     callback scroll-page-by(length);
     callback reordering(bool);
@@ -1726,8 +1728,8 @@ export component PageRows inherits Rectangle {
                         }
                         if root.rtl && !root.rule-list && !root.narrow && row.value != "": Text {
                             states [ book when root.split-connection: {
-                                max-width: max(0px, root.connection-actions - 2 * root.connection-button-limit - 4 * SharedDesign.sp-2);
-                                wrap: char-wrap;
+                                max-width: root.connection-value-limit;
+                                wrap: word-wrap;
                             } ]
                             text: row.value;
                             color: root.ink.fg-dim;
@@ -1923,8 +1925,8 @@ export component PageRows inherits Rectangle {
                         }
                         if !root.rtl && !root.rule-list && !root.narrow && row.value != "": Text {
                             states [ book when root.split-connection: {
-                                max-width: max(0px, root.connection-actions - 2 * root.connection-button-limit - 4 * SharedDesign.sp-2);
-                                wrap: char-wrap;
+                                max-width: root.connection-value-limit;
+                                wrap: word-wrap;
                             } ]
                             text: row.value;
                             color: root.ink.fg-dim;

@@ -1535,8 +1535,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 return false
             }
             updateNodeSheetHeader(sheet)
-            // Routing fills the safe frame. Layout changes already place it in viewDidLayoutSubviews.
-            if sheet.pageIndex != 2 || sheet.height == 0 { placeNodeSheet(sheet, height: height) }
+            // Geometry changes are handled in viewDidLayoutSubviews. Other frames
+            // only need placement when the editor reports a different content height.
+            if sheet.height != height { placeNodeSheet(sheet, height: height) }
             return metal.superview === sheet.card.slot
         }
         guard canShowNodeSheet, view.window?.isKeyWindow == true, presentedViewController == nil else {
@@ -1734,13 +1735,11 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     @available(iOS 27.1, *)
-    private func placeNodeSheet(_ state: NodeSheet, height requestedHeight: CGFloat) {
+    private func placeNodeSheet(_ state: NodeSheet, height: CGFloat) {
         guard let sheet = state.navigation.sheetPresentationController, view.window != nil else { return }
         let safe = view.safeAreaLayoutGuide.layoutFrame
         guard !safe.isEmpty, !safe.isInfinite, view.bounds.contains(safe) else { return }
         let divisions = ActiveReservedViewportRegion.capture(in: view).filter { $0.kind == .division }.map(\.frame)
-        // A picker or the keyboard can change the slot height without resizing the sheet.
-        let height = state.pageIndex == 2 ? safe.height : requestedHeight
         let posture = [view.bounds, safe] + divisions
         let placement = DuoSheetPlacement.resolve(divisions: divisions[...]) {
             if let source = state.source, source.bounds == view.bounds {

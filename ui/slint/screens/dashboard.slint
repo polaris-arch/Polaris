@@ -1682,6 +1682,9 @@ export component Dashboard inherits Window {
         if !root.routing-form-open {
             root.routing-discard-open = false;
             root.routing-row-delete-title = "";
+            root.rule-sheet-height = 0px;
+            root.entity-sheet-height = 0px;
+            root.routing-picker-height = 0px;
         }
     }
     in property <ChromeBox> network-card-pane;
@@ -1742,8 +1745,19 @@ export component Dashboard inherits Window {
     out property <bool> node-sheet-active: root.node-sheet-hosted &&
         (root.node-sheet-available || root.picker-sheet || root.routing-sheet);
     private property <length> node-sheet-content-height;
+    // The native detent follows the editor, not the height of its keyboard-resized slot.
+    // A nested picker can grow, but cannot shrink the form underneath it.
+    private property <length> entity-sheet-height;
+    private property <length> rule-sheet-height;
+    private property <length> routing-picker-height;
+    private property <length> routing-form-height: root.routing-entity-open ? root.entity-sheet-height :
+        root.routing-rule-open ? root.rule-sheet-height : 0px;
+    private property <length> routing-sheet-height: root.routing-picker-open ?
+        max(root.routing-picker-height, root.routing-form-height) : root.category-manager-open ?
+        (root.node-sheet-hosted ? -1px : root.height) : root.routing-form-height;
     // A negative result asks UIKit to wait for the conditional editor's first layout.
-    out property <length> node-sheet-height: root.routing-sheet ? root.height : root.picker-sheet ?
+    out property <length> node-sheet-height: root.routing-sheet ?
+        (root.routing-sheet-height > 0px ? root.routing-sheet-height : -1px) : root.picker-sheet ?
         (root.picker-sheet-height > 0px ? root.picker-sheet-height : -1px) : !root.node-sheet-available ? 0px :
         root.node-sheet-content-height > 0px ? root.node-sheet-content-height : -1px;
     changed node-dialog-open => { if !root.node-dialog-open { root.node-sheet-content-height = 0px; } }
@@ -5385,6 +5399,8 @@ export component Dashboard inherits Window {
                 }
             }
             if root.page == ApplicationPage.routing && root.routing-picker-open: RoutingPicker {
+                init => { root.routing-picker-height = self.preferred-height; }
+                changed preferred-height => { root.routing-picker-height = self.preferred-height; }
                 x: layer.pane.x + (layer.pane.w - self.width) / 2;
                 y: layer.hosted-routing ? 0px : root.editor-top(layer.pane, self.height);
                 width: layer.hosted-routing ? layer.pane.w : root.editor-width(layer.pane, 540px);
@@ -5459,6 +5475,9 @@ export component Dashboard inherits Window {
                 }
             }
             if root.page == ApplicationPage.routing && root.routing-entity-open && !root.removing-row: RoutingEntityEditor {
+                property <length> sheet-height: self.content-height - (self.confirm-discard ? 0px : self.bottom-inset);
+                init => { root.entity-sheet-height = self.sheet-height; }
+                changed sheet-height => { root.entity-sheet-height = self.sheet-height; }
                 visible: !root.routing-picker-open;
                 show-dns-bootstrap: root.routing-entity-draft.kind == RoutingEntityKind.dns-server &&
                     root.routing-dns-needs-bootstrap(root.routing-entity-draft);
@@ -5530,6 +5549,9 @@ export component Dashboard inherits Window {
                 remove => { root.delete-routing-entity(root.routing-entity-draft); }
             }
             if root.routing-rule-editor-active && !root.removing-row: RoutingRuleEditor {
+                property <length> sheet-height: self.content-height - (self.confirm-discard ? 0px : self.bottom-inset);
+                init => { root.rule-sheet-height = self.sheet-height; }
+                changed sheet-height => { root.rule-sheet-height = self.sheet-height; }
                 mobile: root.viewport.mobile;
                 visible: root.routing-rule-editor-active && !root.routing-picker-open && !root.routing-entity-draft.open;
                 x: layer.pane.x + (layer.pane.w - self.width) / 2;

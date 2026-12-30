@@ -64,6 +64,24 @@ export struct RoutingPickerData {
     single-selection: bool,
 }
 
+// Compact the results before the actions leave a short pane. When even
+// one row cannot fit with the controls, the whole form remains reachable.
+component PickerViewport inherits Flickable {
+    in property <length> inset;
+    preferred-height: body.preferred-height;
+    content-width: self.width;
+    content-height: max(self.height, body.min-height);
+    interactive: self.content-height > self.height;
+    body := VerticalLayout {
+        width: root.width;
+        height: root.content-height;
+        alignment: start;
+        padding: root.inset;
+        spacing: SharedDesign.sp-2;
+        @children
+    }
+}
+
 export component RoutingPicker inherits SurfaceCard {
     in property <RoutingPickerData> data;
     in property <bool> inline;
@@ -89,10 +107,8 @@ export component RoutingPicker inherits SurfaceCard {
             shadowless: true;
         }
     ]
-    layout := VerticalLayout {
-        alignment: start;
-        padding: root.inline ? 0px : SharedDesign.sp-3;
-        spacing: SharedDesign.sp-2;
+    layout := PickerViewport {
+        inset: root.inline ? 0px : SharedDesign.sp-3;
         if !root.inline: FormLabel {
             text: root.data.title;
             ink: root.ink;
@@ -218,7 +234,9 @@ export component RoutingPicker inherits SurfaceCard {
                 }
             }
             gallery := ListView {
-                height: min(200px * root.text-scale, root.data.visible-rows.length * self.row-height);
+                min-height: self.row-height;
+                preferred-height: min(200px * root.text-scale, root.data.visible-rows.length * self.row-height);
+                max-height: self.preferred-height;
                 property <length> row-height: 42px * root.text-scale;
                 property <length> offset: -self.content-y;
                 // The page or keyboard can cover part of the list's own viewport.
@@ -275,7 +293,9 @@ export component RoutingPicker inherits SurfaceCard {
         if !root.data.thumbnail-gallery && root.data.visible-rows.length != 0 && (!root.inline || root.inline-ready): ListView {
             property <string> query: root.inline ? root.data.search : "";
             changed query => { self.content-y = 0px; }
-            height: root.inline ? root.inline-rows-height : min(200px, root.data.visible-rows.length * 48px) * root.text-scale;
+            min-height: root.inline ? root.inline-rows-height : 48px * root.text-scale;
+            preferred-height: root.inline ? root.inline-rows-height : min(200px, root.data.visible-rows.length * 48px) * root.text-scale;
+            max-height: self.preferred-height;
             for entry in root.data.visible-rows: VerticalLayout {
                 padding-bottom: root.inline ? 0px : SharedDesign.sp-2;
                 if root.inline: Action {
