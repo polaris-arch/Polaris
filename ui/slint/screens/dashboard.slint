@@ -5630,6 +5630,7 @@ export component Dashboard inherits Window {
     // Mobile tab changes still go through navigate-main and the draft discard prompt.
     if root.viewport.mobile && !root.privacy-covered && !root.node-dialog-open && !root.routing-tabs-covered &&
             root.mobile-navigation.mounted: ApplicationMobileNavigation {
+        reduced-motion: root.reduced-motion;
         navigation: root.mobile-navigation;
         page: root.page;
         home-connected: root.home.phase == 3 && !root.home.waiting-for-network;

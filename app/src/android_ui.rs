@@ -1548,6 +1548,24 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
                         appearance::bind(&ui, saved.resolve());
                     }
                 }
+                if resumed || matches!(event, PollEvent::Main(MainEvent::InitWindow { .. })) {
+                    // Respect Android's system animation setting on startup and return from Settings.
+                    if let Ok(enabled) = JavaVM::singleton().and_then(|vm| {
+                        vm.attach_current_thread_for_scope(|env| {
+                            let animator =
+                                env.find_class(jni_str!("android/animation/ValueAnimator"))?;
+                            env.call_static_method(
+                                &animator,
+                                jni_str!("areAnimatorsEnabled"),
+                                jni_sig!("()Z"),
+                                &[],
+                            )?
+                            .z()
+                        })
+                    }) {
+                        ui.set_reduced_motion(!enabled);
+                    }
+                }
                 if resumed {
                     ui.set_routing_scene_wifi_resume(
                         ui.get_routing_scene_wifi_resume().wrapping_add(1),

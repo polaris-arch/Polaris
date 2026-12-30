@@ -2301,11 +2301,21 @@ export component ApplicationMobileNavigation inherits Rectangle {
         root.page == ApplicationPage.routing ? 2 :
         root.page == ApplicationPage.connections || root.page == ApplicationPage.logs ? 3 :
         root.page == ApplicationPage.home ? 0 : 4;
-    // Animate the choice, not the viewport. A rotation or a change of pane
-    // immediately uses the host's new coordinates, including during a transition.
-    private property <float> tab-position: root.current;
-    animate tab-position { duration: 180ms; easing: cubic-bezier(0.3, 1, 0.5, 1); }
+    in property <bool> reduced-motion;
+    // Animate tab indices so a rotation or a new dock uses the new geometry immediately.
+    private property <float> leading: root.current;
+    private property <float> trailing: root.current;
+    animate leading { duration: root.reduced-motion ? 0ms : 175ms; easing: cubic-bezier(0.22, 0.78, 0.34, 1); }
+    animate trailing { duration: root.reduced-motion ? 0ms : 235ms; easing: cubic-bezier(0.35, 0.36, 0.36, 1); }
+    pure function marker-at(position: float) -> ChromeBox {
+        let from = root.bar.markers[floor(position)];
+        let to = root.bar.markers[ceil(position)];
+        let progress = position - floor(position);
+        return { x: from.x + (to.x - from.x) * progress, y: from.y + (to.y - from.y) * progress,
+            w: from.w, h: from.h };
+    }
     MobileChrome {
+        reduced-motion: root.reduced-motion;
         nav-mounted: root.navigation.mounted;
         backdrop: root.navigation.backdrop;
         nav-label: root.copy.primary-navigation;
@@ -2317,12 +2327,11 @@ export component ApplicationMobileNavigation inherits Rectangle {
         home-status-face: root.home-connected ? root.ink.ok-weak : root.ink.err-weak;
         dock: root.bar.dock;
         marker: {
-            let from = root.bar.markers[floor(root.tab-position)];
-            let to = root.bar.markers[ceil(root.tab-position)];
-            let progress = root.tab-position - floor(root.tab-position);
-            let target = root.bar.markers[root.current];
-            return { x: from.x + (to.x - from.x) * progress,
-                y: from.y + (to.y - from.y) * progress, w: target.w, h: target.h };
+            // Bound the stretch on long jumps and let an interrupted slide reverse in place.
+            let head = root.marker-at(root.leading);
+            let tail = root.marker-at(root.leading + clamp(root.trailing - root.leading, -0.34, 0.34));
+            return { x: min(head.x, tail.x), y: min(head.y, tail.y),
+                w: head.w + abs(head.x - tail.x), h: head.h + abs(head.y - tail.y) };
         }
         glyph-size: root.bar.glyph-size;
         launcher-glyph-size: root.navigation.launcher-glyph-size;
@@ -2350,7 +2359,7 @@ export component ApplicationMobileNavigation inherits Rectangle {
         ];
         ink: { solid-face: root.ink.material-card, rim: root.ink.bg == SharedDesign.dark.bg ?
                 #ffffff1a : #ffffff85, icon: root.ink.fg-faint,
-            active-icon: root.ink.flow-hi, marker: root.ink.fg.with-alpha(0.09), action-icon: root.ink.fg,
+            active-icon: root.ink.flow-hi, marker: root.ink.flow-weak.with-alpha(0.92), action-icon: root.ink.fg,
             shadow: root.ink.bg == SharedDesign.dark.bg ? (root.navigation.backdrop ? #000 : #0006) :
                 root.navigation.backdrop ? #141e2866 : #141e2826 };
         select(destination) => {

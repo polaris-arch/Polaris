@@ -71,14 +71,19 @@ component ChromeHitBox inherits Rectangle {
     accessible-item-selectable: root.is-tab;
     accessible-item-selected: root.selected;
     accessible-action-default => { if root.enabled { root.activated(); } }
-    border-radius: min(self.width, self.height) / 2;
-    background: hit.pressed && !hit.left-target ? root.ink.with-alpha(0.14) : transparent;
+    in property <bool> reduced-motion;
+    if hit.pressed && !hit.left-target: Rectangle {
+        width: root.is-tab ? min(root.width, root.height) - 4px : root.width;
+        height: root.is-tab ? self.width : root.height;
+        border-radius: self.width * (root.is-tab ? 0.34 : 0.5);
+        background: root.ink.with-alpha(0.14);
+    }
     Image {
         accessible-role: none;
         source: root.collapse ? @image-url("mobile-glyphs/back-rtl.svg") : root.glyph;
         transform-rotation: root.collapse ? 90deg : 0deg;
         colorize: root.ink;
-        animate colorize { duration: 120ms; easing: ease-out; }
+        animate colorize { duration: root.reduced-motion ? 0ms : 120ms; easing: ease-out; }
         opacity: root.enabled ? 1 : 0.45;
         width: root.glyph-size;
         height: root.glyph-size;
@@ -145,6 +150,7 @@ export component MobileChrome inherits Rectangle {
     in property <string> nav-label;
     in property <ChromeBox> dock;
     in property <ChromeBox> marker;
+    in property <bool> reduced-motion;
     in property <[MobileTab]> tabs;
     in property <length> glyph-size;
     in property <length> launcher-glyph-size;
@@ -215,7 +221,7 @@ export component MobileChrome inherits Rectangle {
         if root.marker.w > 0px: selection := Rectangle {
             x: root.marker.x - root.dock.x; y: root.marker.y - root.dock.y;
             width: root.marker.w; height: root.marker.h;
-            border-radius: self.width / 2;
+            border-radius: min(self.width, self.height) * 0.34;
             background: root.ink.marker;
         }
         // Destinations keep their slots. Replacing the layout model mid-tap
@@ -233,6 +239,7 @@ export component MobileChrome inherits Rectangle {
                 tab.label + " · " + root.home-status-label : tab.label;
             selected: tab.selected;
             is-tab: true;
+            reduced-motion: root.reduced-motion;
             glyph-size: root.glyph-size;
             ink: tab.selected ? root.ink.active-icon : root.ink.icon;
             glyph: tab.destination == MobileDestination.home ? @image-url("mobile-glyphs/home.svg")
@@ -253,6 +260,7 @@ export component MobileChrome inherits Rectangle {
         accessible-value: root.launcher.detail;
         enabled: root.launcher.enabled;
         collapse: root.launcher.expanded;
+        reduced-motion: root.reduced-motion;
         accessible-expanded: root.launcher.expanded;
         glyph-size: root.launcher-glyph-size;
         ink: root.ink.action-icon;

@@ -4918,6 +4918,69 @@ mod checks {
     }
 
     #[test]
+    fn mobile_tab_indicator_follows_the_active_dock_and_respects_reduced_motion() {
+        let app = set_up(1, 402);
+        app.set_external_navigation(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        let dock = |vertical: bool| {
+            let mut nav = mobile_bottom_navigation(431.);
+            let mut bar = nav.normal.clone();
+            if vertical {
+                bar.dock = ui_box(340., 70., 52., 260.);
+            }
+            bar.markers = slint::ModelRc::new(slint::VecModel::from(
+                (0..5)
+                    .map(|index| {
+                        if vertical {
+                            ui_box(346., 76. + 52. * index as f32, 40., 40.)
+                        } else {
+                            ui_box(21. + 62. * index as f32, 443., 40., 40.)
+                        }
+                    })
+                    .collect::<Vec<_>>(),
+            ));
+            nav.compact = bar.clone();
+            nav.normal = bar;
+            nav
+        };
+        let marker = |ms| {
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(ms));
+            let item = ElementQuery::from_root(&app)
+                .match_id("MobileChrome::selection")
+                .find_first()
+                .unwrap();
+            let xy = item.absolute_position();
+            let size = item.size();
+            (xy.x, xy.y, size.width, size.height)
+        };
+        app.set_mobile_navigation(dock(false));
+        assert_eq!(marker(300), (21., 443., 40., 40.));
+        app.set_page(ApplicationPage::Settings);
+        marker(0);
+        let (x, _, w, h) = marker(75);
+        assert!(
+            x > 21. && x < 269. && w > 40. && w < 62. && h == 40.,
+            "x={x}, w={w}, h={h}"
+        );
+        app.set_page(ApplicationPage::Nodes);
+        marker(0);
+        app.set_mobile_navigation(dock(true));
+        let (x, y, w, h) = marker(60);
+        assert!(
+            x == 346. && w == 40. && y >= 76. && y + h <= 324. && h > 40. && h < 58.,
+            "x={x}, y={y}, w={w}, h={h}"
+        );
+        assert_eq!(marker(250), (346., 128., 40., 40.));
+        app.set_reduced_motion(true);
+        app.set_page(ApplicationPage::Home);
+        assert_eq!(marker(0), (346., 76., 40., 40.));
+    }
+
+    #[test]
     fn mobile_tab_keeps_its_press_when_the_host_republishes_the_dock() {
         use i_slint_core::{input::TouchPhase, lengths::LogicalPoint};
         use slint::platform::InternalEvent;
@@ -5508,15 +5571,34 @@ mod checks {
         assert!(app.get_quick_actions_open());
         labeled(&app, "Sort By").mock_single_click(PointerEventButton::Left);
         check_pane("Latency", 496., 872.);
+        // Dismiss the native popup layer before asking the page to close its menu.
+        app.window().dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Escape.into(),
+        });
+        app.window().dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Escape.into(),
+        });
+        assert!(app.get_quick_actions_open());
         assert!(app.invoke_application_back());
-        assert!(app.invoke_application_back());
+        assert!(!app.get_quick_actions_open());
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
         app.set_node_editor_model(NodeEditorModel {
             open: true,
             heading: "Edit node".into(),
             close_label: "Close".into(),
+            fields: ["name", "protocol", "address", "port"]
+                .map(|key| MeshField {
+                    key: key.into(),
+                    label: key.into(),
+                    kind: MeshFieldKind::Text,
+                    ..Default::default()
+                })
+                .into(),
             controls: [NodeEditorButton {
                 action: NodeEditorAction::Save,
                 label: "Save node".into(),
+                key: "one".into(),
+                primary: true,
                 ..Default::default()
             }]
             .into(),
