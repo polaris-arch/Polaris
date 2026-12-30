@@ -7,6 +7,7 @@ export struct TrayRow {
     name: string,
     detail: string,
     action: string,
+    focus-id: string,
     checked: bool,
     enabled: bool,
     heading: bool,
@@ -90,6 +91,9 @@ component TrayAction inherits Rectangle {
     in property <bool> rtl;
     in property <bool> enabled;
     in property <bool> keyboard-current;
+    out property <string> row-key: root.entry.focus-id == "" ? root.entry.action : root.entry.focus-id;
+    private property <string> pressed-key;
+    changed row-key => { root.pressed-key = ""; }
     private property <bool> control: root.entry.action == "tray_toggle";
     private property <bool> blocked: root.entry.action == "tray_select:__block__";
     private property <bool> highlighted: root.entry.checked && !root.entry.group &&
@@ -191,7 +195,17 @@ component TrayAction inherits Rectangle {
     hit := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => { key.focus(); root.activated(); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.pressed-key = root.row-key;
+            }
+        }
+        clicked => {
+            if root.pressed-key == "" || root.pressed-key != root.row-key { return; }
+            root.pressed-key = "";
+            key.focus();
+            root.activated();
+        }
     }
     key := FocusScope {
         width: 0px;
@@ -199,7 +213,7 @@ component TrayAction inherits Rectangle {
         focus-changed-event => { if self.has-focus { root.focused(); } }
         key-pressed(event) => {
             if event.text == Key.Return || event.text == Key.Space {
-                if !event.repeat { root.activated(); }
+                if !event.repeat && root.enabled && root.keyboard-current { root.activated(); }
                 return accept;
             }
             reject
@@ -216,11 +230,20 @@ export component TrayPresentation inherits Window {
     in-out property <int> proxy-action;
     in property <bool> auto-busy;
     in-out property <int> proxy-action-revision;
-    private property <int> keyboard-index: -1;
+    out property <int> keyboard-index: -1;
+    private property <string> keyboard-key;
+    function clear-row-focus() {
+        root.keyboard-index = -1;
+        root.keyboard-key = "";
+    }
+    function remember-row-focus(index: int, key: string) {
+        root.keyboard-index = index;
+        root.keyboard-key = key;
+    }
     callback keyboard-move(int, int);
     public function reset-menu() {
         root.show-nodes = false;
-        root.keyboard-index = -1;
+        root.clear-row-focus();
         entries.content-y = 0px;
         menu-focus.focus();
     }
@@ -230,7 +253,11 @@ export component TrayPresentation inherits Window {
             if scroll-index >= 0 && scroll-index < root.scroll-count {
                 entries.ensure-row-visible(scroll-index, ScrollBehavior.instant);
             }
-            root.keyboard-index = index;
+            let row = root.rows[index];
+            root.remember-row-focus(index, row.focus-id == "" ? row.action : row.focus-id);
+        } else {
+            root.clear-row-focus();
+            menu-focus.focus();
         }
     }
     private property <bool> effective-dark: root.follow-system-theme
@@ -246,7 +273,7 @@ export component TrayPresentation inherits Window {
     private property <int> scroll-count: root.rows.length - root.scroll-start - (root.has-quit ? 1 : 0);
     function activate(action: string) {
         if action == "@nodes" || action == "@back" {
-            root.keyboard-index = -1;
+            root.clear-row-focus();
             root.show-nodes = action == "@nodes";
             entries.content-y = 0px;
             root.node-pane(root.show-nodes);
@@ -345,6 +372,7 @@ export component TrayPresentation inherits Window {
                         visible: root.frame.description != "";
                         enabled: root.frame.has-exit-ip && description.preferred-width > self.width;
                         focus-on-click: false;
+                        changed has-focus => { if self.has-focus { root.clear-row-focus(); } }
                         min-width: 0px;
                         height: self.visible ? description.preferred-height : 0px;
                         description := Text {
@@ -383,8 +411,8 @@ export component TrayPresentation inherits Window {
                 ink: root.ink;
                 rtl: root.rtl;
                 enabled: self.entry.enabled;
-                keyboard-current: root.keyboard-index == 0;
-                focused => { root.keyboard-index = 0; }
+                keyboard-current: root.keyboard-index == 0 && root.keyboard-key == self.row-key;
+                focused => { root.remember-row-focus(0, self.row-key); }
                 activated => { root.activate(self.entry.action); }
             }
             entries := ListView {
@@ -421,8 +449,9 @@ export component TrayPresentation inherits Window {
                         ink: root.ink;
                         rtl: root.rtl;
                         enabled: self.entry.enabled && !(root.auto-busy && self.entry.auto);
-                        keyboard-current: root.keyboard-index == parent.index && self.enabled;
-                        focused => { root.keyboard-index = parent.index; }
+                        keyboard-current: root.keyboard-index == parent.index &&
+                            root.keyboard-key == self.row-key && self.enabled;
+                        focused => { root.remember-row-focus(parent.index, self.row-key); }
                         activated => {
                             if self.entry.group && !self.entry.checked {
                                 root.expand-group(parent.index, self.absolute-position.y - entries.absolute-position.y, self.height);
@@ -442,8 +471,8 @@ export component TrayPresentation inherits Window {
                 ink: root.ink;
                 rtl: root.rtl;
                 enabled: self.entry.enabled;
-                keyboard-current: root.keyboard-index == root.rows.length - 1;
-                focused => { root.keyboard-index = root.rows.length - 1; }
+                keyboard-current: root.keyboard-index == root.rows.length - 1 && root.keyboard-key == self.row-key;
+                focused => { root.remember-row-focus(root.rows.length - 1, self.row-key); }
                 activated => { root.activate(self.entry.action); }
             }
         }

@@ -217,6 +217,95 @@ fn tray_keeps_quit_and_back_in_view_with_keyboard_and_pointer() {
 }
 
 #[test]
+fn tray_refresh_preserves_the_focused_action_and_retires_a_stale_pointer_press() {
+    use slint::LogicalPosition;
+
+    i_slint_backend_testing::init_no_event_loop();
+    let tray = TrayPresentation::new().unwrap();
+    let frame = |actions: &[&str]| TrayFrame {
+        nodes: ModelRc::new(VecModel::from(
+            actions
+                .iter()
+                .map(|action| TrayRow {
+                    name: (*action).into(),
+                    action: (*action).into(),
+                    enabled: true,
+                    is_node: true,
+                    ..TrayRow::default()
+                })
+                .collect::<Vec<_>>(),
+        )),
+        ..TrayFrame::default()
+    };
+    let selected = Rc::new(RefCell::new(Vec::new()));
+    let recorded = selected.clone();
+    tray.on_action(move |action| recorded.borrow_mut().push(action.to_string()));
+    tray.set_frame(frame(&["tray_select:a", "tray_select:b"]));
+    tray.set_show_nodes(true);
+    let window = tray.window();
+    window.set_size(LogicalSize::new(268., 290.));
+    tray.show().unwrap();
+    let enter = || {
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Return.into(),
+        });
+        window.dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Return.into(),
+        });
+    };
+
+    tray.invoke_focus_menu_row(0);
+    tray.refresh_frame(frame(&["tray_select:b", "tray_select:a"]));
+    assert_eq!(tray.get_keyboard_index(), 1);
+    enter();
+    assert_eq!(*selected.borrow(), ["tray_select:a"]);
+
+    tray.refresh_frame(frame(&["tray_select:b"]));
+    assert_eq!(tray.get_keyboard_index(), -1);
+    enter();
+    assert_eq!(*selected.borrow(), ["tray_select:a"]);
+
+    let row = ElementQuery::from_root(&tray)
+        .match_accessible_label("tray_select:b")
+        .find_first()
+        .unwrap();
+    let position = row.absolute_position();
+    let size = row.size();
+    let position =
+        LogicalPosition::new(position.x + size.width / 2., position.y + size.height / 2.);
+    let button = PointerEventButton::Left;
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    tray.refresh_frame(frame(&["tray_select:a", "tray_select:b"]));
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert_eq!(*selected.borrow(), ["tray_select:a"]);
+
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert_eq!(*selected.borrow(), ["tray_select:a", "tray_select:a"]);
+
+    // The displayed command can also change without moving or changing its action code.
+    let toggle = |command: &str| TrayFrame {
+        nodes: [TrayRow {
+            action: "tray_toggle".into(),
+            name: command.into(),
+            focus_id: command.into(),
+            enabled: true,
+            ..TrayRow::default()
+        }]
+        .into(),
+        ..TrayFrame::default()
+    };
+    tray.refresh_frame(toggle("tray.connect"));
+    tray.invoke_focus_menu_row(0);
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    tray.refresh_frame(toggle("tray.disconnect"));
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert_eq!(tray.get_keyboard_index(), -1);
+    assert_eq!(selected.borrow().len(), 2);
+}
+
+#[test]
 fn tools_can_open_observed_usbip_services_without_any_vpn_endpoints() {
     use slint::{ModelRc, VecModel};
 

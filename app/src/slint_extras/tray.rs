@@ -600,7 +600,7 @@ impl TrayHost {
                                 (owner.runtime.upgrade(), weak.upgrade())
                             {
                                 let lang = (owner.appearance)().lang;
-                                window.set_frame(frame(
+                                window.refresh_frame(frame(
                                     &runtime,
                                     &owner.system_proxy_live,
                                     lang,
@@ -662,7 +662,7 @@ impl TrayHost {
                     {
                         let lang = (owner.appearance)().lang;
                         *notice.borrow_mut() = TrayNotice::Message(key);
-                        window.set_frame(frame(
+                        window.refresh_frame(frame(
                             &runtime,
                             &owner.system_proxy_live,
                             lang,
@@ -1492,6 +1492,7 @@ fn apply_frame(window: &TrayPresentation, next: TrayFrame) {
                     && a.detail == b.detail
                     && a.latency == b.latency
                     && a.action == b.action
+                    && a.focus_id == b.focus_id
                     && a.checked == b.checked
                     && a.enabled == b.enabled
                     && a.heading == b.heading
@@ -1511,7 +1512,7 @@ fn apply_frame(window: &TrayPresentation, next: TrayFrame) {
         || !equal(&previous.menu, &next.menu)
         || !equal(&previous.nodes, &next.nodes)
     {
-        window.set_frame(next);
+        window.refresh_frame(next);
     }
 }
 
@@ -1643,7 +1644,15 @@ fn frame(
         TrayProxyAction::Stop => key::TRAY_DISCONNECT,
         TrayProxyAction::Cancel => key::TRAY_CANCEL_STARTUP,
     };
-    let add = |name, action: &str, enabled| row(text(name), action.to_owned(), enabled, false);
+    let add = |name, action: &str, enabled| {
+        let mut item = row(text(name), action.to_owned(), enabled, false);
+        // These command IDs are reused for opposite actions. The translation
+        // key identifies what was offered independently of the display language.
+        if matches!(action, "tray_toggle" | "tray_speed_test") {
+            item.focus_id = name.into();
+        }
+        item
+    };
     let mut menu = vec![add(
         label,
         "tray_toggle",
@@ -1814,7 +1823,10 @@ fn frame(
         if expanded {
             if group.truncated() {
                 has_management_link = true;
-                nodes.push(add(key::TRAY_MANAGE_IN_MAIN, "tray_manage_nodes", true));
+                nodes.push(TrayRow {
+                    focus_id: format!("tray_manage_nodes:{encoded}").into(),
+                    ..add(key::TRAY_MANAGE_IN_MAIN, "tray_manage_nodes", true)
+                });
             }
             if source.auto.groups.contains(&target) {
                 nodes.extend(auto_group(target));

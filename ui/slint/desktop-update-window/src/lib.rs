@@ -8,9 +8,57 @@ use polaris_updater::popup::{
     PopupAction,
 };
 use serde_json::Value;
-use slint::{ComponentHandle, LogicalSize, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, LogicalSize, Model, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
+
+impl TrayRow {
+    fn focus_key(&self) -> &str {
+        if self.focus_id.is_empty() {
+            self.action.as_str()
+        } else {
+            self.focus_id.as_str()
+        }
+    }
+}
+
+impl TrayPresentation {
+    /// Keep the same enabled action focused when live measurements reorder the menu.
+    pub fn refresh_frame(&self, next: TrayFrame) {
+        let Ok(index) = usize::try_from(self.get_keyboard_index()) else {
+            self.set_frame(next);
+            return;
+        };
+        let previous = self.get_frame();
+        let (old_rows, new_rows) = if self.get_show_nodes() {
+            (&previous.nodes, &next.nodes)
+        } else {
+            (&previous.menu, &next.menu)
+        };
+        let focused_index = old_rows.row_data(index).and_then(|old_row| {
+            let key = old_row.focus_key();
+            let matches = |row: &TrayRow| {
+                !key.is_empty()
+                    && !row.heading
+                    && row.enabled
+                    && !(row.auto && self.get_auto_busy())
+                    && row.focus_key() == key
+            };
+            if new_rows.row_data(index).as_ref().is_some_and(matches) {
+                Some(index)
+            } else {
+                new_rows.iter().position(|row| matches(&row))
+            }
+        });
+        self.set_frame(next);
+        if focused_index != Some(index) {
+            let restored = focused_index
+                .and_then(|index| i32::try_from(index).ok())
+                .unwrap_or(-1);
+            self.invoke_focus_menu_row(restored);
+        }
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refresh {
