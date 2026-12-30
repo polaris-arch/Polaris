@@ -103,7 +103,7 @@ private final class TunnelTrafficMonitor {
         lock.lock(); defer { lock.unlock() }
         guard handler === original else { return false }
         handler = nil
-        encryptedDnsState = 0
+        // A stream gap is not a new DNS observation for this tunnel.
         history.markGap()
         return true
     }
@@ -114,8 +114,9 @@ private final class TunnelTrafficMonitor {
         lock.lock(); defer { lock.unlock() }
         guard handler === source else { return }
         // DNS is independent of traffic counters and the chart cursor.
-        encryptedDnsState = message?.encryptedDnsState ?? 0
-        guard let message, message.trafficAvailable, message.uplinkTotal >= 0, message.downlinkTotal >= 0
+        guard let message else { history.markGap(); return }
+        encryptedDnsState = message.encryptedDnsState
+        guard message.trafficAvailable, message.uplinkTotal >= 0, message.downlinkTotal >= 0
         else { history.markGap(); return }
         let observedAt = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
         history.record(at: time, observedAt: observedAt, upload: UInt64(message.uplinkTotal),
