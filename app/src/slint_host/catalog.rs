@@ -1,4 +1,4 @@
-//! Saved catalog without protocol options, credentials or connection facts.
+//! Saved catalog of display fields without credentials or connection facts.
 use polaris_application_ui::ExitLabel;
 use polaris_config_engine::builder::endpoint_routes::mesh_allows_internet;
 use polaris_config_engine::user_config::{
@@ -102,6 +102,7 @@ pub struct SlintSavedNode {
     pub id: String,
     pub name: String,
     pub protocol: String,
+    pub(super) transport: slint::SharedString,
     pub subscription_id: Option<String>,
     pub(crate) endpoint: bool,
     pub(crate) mesh_routes: bool,
@@ -214,6 +215,39 @@ fn pinned_home_outlet(config: &Value) -> Option<&Value> {
     (!selected["name"].as_str()?.trim().is_empty()).then_some(selected)
 }
 
+// Project the configured transport once. It does not describe the live connection.
+fn transport_label(row: &Value, kind: Option<Protocol>) -> slint::SharedString {
+    use Protocol::*;
+    let label = match kind {
+        Some(Naive) if row["naiveSettings"]["useHttp3"] == true => "h3 · tls",
+        Some(Naive) => "h2 · tls",
+        Some(Wireguard) => "udp · wg",
+        Some(Tailscale) => "",
+        Some(Openconnect) => "enterprise vpn",
+        Some(Tailcat) => "derp · wg",
+        Some(OpenvpnClient) => row["openvpnClientSettings"]["network"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("udp · vpn"),
+        Some(Ikev2Client) if row["ikev2ClientSettings"]["transport"] == "tcp" => "tcp · ipsec",
+        Some(Ikev2Client) => "udp · ipsec",
+        Some(MasqueClient) => match row["masqueClientSettings"]["version"].as_u64() {
+            Some(1) => "h1 · masque",
+            Some(2) => "h2 · masque",
+            _ => "h3 · masque",
+        },
+        _ => {
+            let network = row["network"].as_str().unwrap_or_default();
+            let security = row["security"].as_str().unwrap_or_default();
+            match (network, security) {
+                ("", other) | (other, "") => other,
+                _ => return format!("{network} · {security}").into(),
+            }
+        }
+    };
+    label.into()
+}
+
 fn required(row: &Value, key: &str) -> Option<String> {
     row.get(key)?.as_str().map(str::to_owned)
 }
@@ -265,6 +299,7 @@ impl SlintSavedNodes {
                 custom_endpoint: protocol == "custom"
                     && row["customSettings"]["isEndpoint"] == true,
                 protocol,
+                transport: transport_label(row, kind),
                 subscription_id,
                 endpoint,
                 mesh_routes,
@@ -296,6 +331,29 @@ impl SlintSavedNodes {
 mod tests {
     use super::SlintSavedNodes;
     use serde_json::json;
+
+    #[test]
+    fn catalog_projects_only_the_configured_transport() {
+        let saved = SlintSavedNodes::project(&json!({
+            "subscriptions": [],
+            "servers": [
+                {"id":"a","name":"A","protocol":"socks","network":"tcp","security":"none","password":"secret"},
+                {"id":"b","name":"B","protocol":"masque-client","masqueClientSettings":{"version":2}},
+                {"id":"c","name":"C","protocol":"ikev2-client","ikev2ClientSettings":{"transport":"tcp"}},
+                {"id":"d","name":"D","protocol":"tailscale","network":"tcp"},
+                {"id":"e","name":"E","protocol":"vless","security":"reality"}
+            ]
+        })).unwrap();
+        let labels: Vec<_> = saved
+            .nodes
+            .iter()
+            .map(|node| node.transport.as_str())
+            .collect();
+        assert_eq!(
+            labels,
+            ["tcp · none", "h2 · masque", "tcp · ipsec", "", "reality"]
+        );
+    }
 
     #[test]
     fn group_membership_does_not_grant_an_internet_exit_or_a_measurement_path() {

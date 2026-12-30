@@ -1226,7 +1226,6 @@ impl NodeView {
             let mut row = node_row(display_node, lang, source, current, saved_choice);
             #[cfg(desktop)]
             {
-                row.protocol = displayed_node_protocol(&display_node.protocol).into();
                 row.desktop_copy_link = node.card_actions.copy_link;
                 row.desktop_duplicate = node.card_actions.duplicate;
                 row.desktop_edit = node.card_actions.edit;
@@ -1296,10 +1295,6 @@ impl NodeView {
                 protocols.insert(node.protocol.to_ascii_lowercase());
                 if node_page && matches_filters(node, source) {
                     let mut row = staged_node_row(node, lang, source);
-                    #[cfg(desktop)]
-                    {
-                        row.protocol = displayed_node_protocol(&node.protocol).into();
-                    }
                     row.status = words(lang, "measurement", "notIncluded").into();
                     row.measurement_detail =
                         words(lang, "nodes", "speedTestBlockedStagedOnly").into();
@@ -1715,7 +1710,8 @@ fn node_row(
         flag: flag.unwrap_or_default(),
         id: node.id.as_str().into(),
         name: node.name.as_str().into(),
-        protocol: node.protocol.as_str().into(),
+        protocol: displayed_node_protocol(&node.protocol).into(),
+        transport: node.transport.clone(),
         source: source.into(),
         endpoint_label: if node.local_only {
             words(lang, "nodes", "lanOnly")

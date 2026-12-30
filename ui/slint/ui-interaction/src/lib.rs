@@ -5463,16 +5463,34 @@ mod checks {
         app.set_page(ApplicationPage::Nodes);
         app.set_node_status(PageStatus::Ready);
         app.set_book_rail_side(1);
+        app.set_node_search_enabled(true);
+        app.set_node_add_label("Add node".into());
+        let rail = MobileDock {
+            dock: ui_box(885., 122., 52., 300.),
+            targets: slint::ModelRc::new(slint::VecModel::from(
+                (0..5)
+                    .map(|i| ui_box(885., 122. + i as f32 * 60., 52., 60.))
+                    .collect::<Vec<_>>(),
+            )),
+            ..Default::default()
+        };
         app.set_mobile_navigation(MobileNavigation {
+            compact: rail.clone(),
+            normal: rail,
             mounted: true,
             bounds: ui_box(496., 0., 455., 515.),
             launcher: ui_box(887., 64., 48., 48.),
             ..Default::default()
         });
         app.set_node_list_labels(NodeListLabels {
+            protocol: "Protocol".into(),
             sort: "Sort By".into(),
             sort_action: "Sort".into(),
             ..Default::default()
+        });
+        app.set_node_protocol_options(RoutingChoices {
+            ids: slint::ModelRc::from(["".into(), "wireguard".into()]),
+            labels: slint::ModelRc::from(["All".into(), "WireGuard".into()]),
         });
         app.set_node_list_sort_options(RoutingChoices {
             ids: slint::ModelRc::from(["name".into(), "lat".into()]),
@@ -5484,7 +5502,10 @@ mod checks {
             let x = item.absolute_position().x;
             assert!(x >= left && x + item.size().width <= right, "{label}: {x}");
         };
+        // Let the initial page and posture settle before the first tap.
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(200));
         labeled(&app, "Expand quick actions").mock_single_click(PointerEventButton::Left);
+        assert!(app.get_quick_actions_open());
         labeled(&app, "Sort By").mock_single_click(PointerEventButton::Left);
         check_pane("Latency", 496., 872.);
         assert!(app.invoke_application_back());
@@ -5543,11 +5564,17 @@ mod checks {
             NodeRowView {
                 id: "one".into(),
                 name: "Aster".into(),
+                protocol: "SOCKS".into(),
+                transport: "tcp · none".into(),
+                status: "Not tested".into(),
                 ..Default::default()
             },
             NodeRowView {
                 id: "two".into(),
                 name: "Vega".into(),
+                protocol: "SOCKS".into(),
+                transport: "tcp · none".into(),
+                status: "Not tested".into(),
                 ..Default::default()
             },
         ])));
@@ -5560,6 +5587,12 @@ mod checks {
         assert!(app.get_book_content());
         let (a, b) = positions();
         assert!(a.x < 456. && b.x >= 496. && a.y == b.y, "{a:?} {b:?}");
+        let protocol = labeled(&app, "SOCKS");
+        let status = labeled(&app, "Not tested");
+        assert!(
+            protocol.absolute_position().y + protocol.size().height <= status.absolute_position().y
+        );
+        assert!(status.absolute_position().x < 100.);
         app.set_ts_exit_warning_id("a".into());
         app.set_ts_exit_warning_message("Exit unreachable".into());
         let (warn_a, warn_b) = positions();
