@@ -1656,6 +1656,8 @@ component DesktopNodeAddButton inherits NodeToolButton {
     }
 }
 
+struct GridPosition { columns: int, pitch: length, top: length }
+
 export component NodesPane inherits Rectangle {
     in property <NodePageFocus> restore-focus;
     in property <string> restore-focus-id;
@@ -1856,6 +1858,7 @@ export component NodesPane inherits Rectangle {
         width: root.reading-width;
         height: self.preferred-height;
         spacing: root.section-spacing;
+        @children
         if root.scopes.length == 0: Text {
             text: root.heading;
             color: root.colors.fg;
@@ -2303,27 +2306,27 @@ export component NodesPane inherits Rectangle {
     }
     // Keep the first fully visible node at its old offset across a list/grid
     // switch, a fold, or a change to the number of columns.
-    private property <int> previous-columns;
-    private property <length> previous-pitch;
-    function keep-anchor() {
-        let pitch = root.tile-height + root.tile-gap;
-        let list-offset = root.scroll-page ? min(0px, root.page-scroll-y + root.list-y) : grid.content-y;
-        if root.previous-pitch > 0px && list-offset < 0px && root.reveal-index < 0 {
-            let line = ceil(-list-offset / root.previous-pitch);
-            let offset = list-offset + line * root.previous-pitch;
-            let top = floor(line * root.previous-columns / root.columns) * pitch;
+    private property <GridPosition> grid-position: {
+        columns: root.columns, pitch: root.tile-height + root.tile-gap,
+        top: root.scroll-page ? root.list-y : 0px,
+    };
+    private property <GridPosition> previous-grid;
+    changed grid-position => {
+        let old = root.previous-grid;
+        root.previous-grid = root.grid-position;
+        let list-offset = root.scroll-page ? root.page-scroll-y + old.top : grid.content-y;
+        if old.pitch > 0px && list-offset < 0px && root.reveal-index < 0 {
+            let line = ceil(-list-offset / old.pitch);
+            let offset = list-offset + line * old.pitch;
+            let top = floor(line * old.columns / root.columns) * root.grid-position.pitch;
             if root.scroll-page {
                 root.scroll-page-to(offset - top - root.list-y);
             } else {
                 grid.content-y = clamp(offset - top, grid.height - grid.content-height, 0px);
             }
         }
-        root.previous-columns = root.columns;
-        root.previous-pitch = pitch;
     }
-    init => { root.keep-anchor(); }
-    changed columns => { root.keep-anchor(); }
-    changed tile-height => { root.keep-anchor(); }
+    init => { root.previous-grid = root.grid-position; }
 
     private property <string> located-id;
     locate-timeout := Timer {

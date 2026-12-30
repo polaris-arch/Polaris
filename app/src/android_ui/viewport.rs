@@ -291,7 +291,17 @@ impl Viewport {
         };
         // A real book hinge is stronger evidence than the window aspect ratio.
         if self.book_tracks && self.panes.len() == 2 {
-            return Some(physical_edge.unwrap_or(DockEdge::Left));
+            // Keep a real tile (15 em and its two gutters) on the narrower screen.
+            let left = self.panes.iter().min_by_key(|pane| pane.left)?;
+            let right = self.panes.iter().max_by_key(|pane| pane.right)?;
+            let remaining = (left.right - left.left) as f32 / scale - SIDE_RAIL_STRIP;
+            let use_right = remaining < 15.0 * 16.0 * self.text_scale + 24.0
+                && right.right - right.left > left.right - left.left;
+            return physical_edge.or(Some(if use_right {
+                DockEdge::Right
+            } else {
+                DockEdge::Left
+            }));
         }
         // Three screens keep the trailing rail unless rotation supplies its edge.
         if self.panes.len() != 1 || self.book_tracks {
@@ -333,7 +343,12 @@ impl Viewport {
         let side = self.side_navigation_edge(scale, rtl)?;
         self.rail_on_edge(scale, side).or_else(|| {
             if self.book_tracks && self.panes.len() == 2 && self.portrait_side == 0 {
-                self.rail_on_edge(scale, DockEdge::Right)
+                let other = if side == DockEdge::Left {
+                    DockEdge::Right
+                } else {
+                    DockEdge::Left
+                };
+                self.rail_on_edge(scale, other)
             } else {
                 None
             }
@@ -615,6 +630,7 @@ mod tests {
             (390, 410, DockEdge::Left),
             (660, 680, DockEdge::Left),
             (120, 140, DockEdge::Right),
+            (270, 290, DockEdge::Right),
         ] {
             for flags in [0, 64] {
                 let mut values = wire(564, &[[7, left, 0, right, 600]]);

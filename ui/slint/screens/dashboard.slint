@@ -2830,22 +2830,20 @@ export component Dashboard inherits Window {
                             open-update-settings => { root.navigate-main(ApplicationPage.update); }
                         }
                     }
-                    if root.viewport.mobile && root.page == ApplicationPage.nodes && !root.taildrop-open && !root.mesh-editor-open &&
-                        !root.subscription-editor-open &&
-                        root.ts-exit-warning-id != "" && !root.privacy-covered: ActionNotice {
-                        message: root.ts-exit-warning-message;
-                        ink: root.ink; rtl: root.rtl;
-                        text-scale: max(1, root.viewport.text-scale);
-                        if root.ts-exit-warning-action != "": NoticeAction {
-                            label: root.ts-exit-warning-action;
-                            ink: root.ink;
+                    if root.page == ApplicationPage.nodes && !root.taildrop-open && !root.mesh-editor-open && !root.subscription-editor-open: NodesPane {
+                        if root.viewport.mobile && root.ts-exit-warning-id != "" && !root.privacy-covered: ActionNotice {
+                            message: root.ts-exit-warning-message;
+                            ink: root.ink; rtl: root.rtl;
                             text-scale: max(1, root.viewport.text-scale);
-                            activated => {
-                                root.mesh-action(MeshAction.open-ts-warning, root.ts-exit-warning-id, root.mesh-draft);
+                            if root.ts-exit-warning-action != "": NoticeAction {
+                                label: root.ts-exit-warning-action;
+                                ink: root.ink;
+                                text-scale: max(1, root.viewport.text-scale);
+                                activated => {
+                                    root.mesh-action(MeshAction.open-ts-warning, root.ts-exit-warning-id, root.mesh-draft);
+                                }
                             }
                         }
-                    }
-                    if root.page == ApplicationPage.nodes && !root.taildrop-open && !root.mesh-editor-open && !root.subscription-editor-open: NodesPane {
                         init => { root.mobile-node-content-height = self.minimum-scroll-height; }
                         changed minimum-scroll-height => { root.mobile-node-content-height = self.minimum-scroll-height; }
                         scroll-page: root.mobile-node-directory;
@@ -3400,6 +3398,7 @@ export component Dashboard inherits Window {
                             switch-to-smart => { root.select-traffic-mode("smart"); }
                         }
                         if root.routing-traffic-visible: RegionRoutingCard {
+                            action-width: root.traffic-book ? (root.rtl ? root.book-left-width : root.book-right-width) : 0px;
                             reading-width: root.traffic-book ? root.reading-track : 0px;
                             ink: root.ink;
                             home-card-style: root.viewport.mobile ? mobile : desktop;
@@ -3890,7 +3889,7 @@ export component Dashboard inherits Window {
                             }
                             scroll-page-top: workspace.absolute-position.y;
                             scroll-page-height: workspace.height;
-                            reading-width: root.traffic-book ? root.reading-track : 0px;
+                            opposite-inset: root.traffic-book ? max(0px, root.page-content-width - root.reading-track) : 0px;
                             mobile-traffic: root.mobile-routing-workspace && root.routing-section == RoutingSection.traffic;
                             activity-end-clearance: root.mobile-connection-rows ? workspace.end-clearance : 0px;
                             activity-bottom-edge: workspace.bottom-edge;

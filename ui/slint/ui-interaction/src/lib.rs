@@ -5398,6 +5398,12 @@ mod checks {
         assert!(app.get_book_content());
         let (a, b) = positions();
         assert!(a.x < 456. && b.x >= 496. && a.y == b.y, "{a:?} {b:?}");
+        app.set_ts_exit_warning_id("a".into());
+        app.set_ts_exit_warning_message("Exit unreachable".into());
+        let (warn_a, warn_b) = positions();
+        assert_eq!((warn_a.x, warn_b.x), (a.x, b.x));
+        assert!(warn_a.y > a.y && warn_b.y == warn_a.y);
+        app.set_ts_exit_warning_id("".into());
         app.set_node_preferred_list(true);
         let (a, b) = positions();
         assert!(a.x < 456. && b.x < 456. && a.y < b.y);
@@ -5411,8 +5417,14 @@ mod checks {
         app.set_region_routing(RegionRoutingModel {
             available: true,
             title: "Region".into(),
+            enabled: true,
+            choices: slint::ModelRc::new(slint::VecModel::from(vec!["ir".into()])),
+            choice_labels: slint::ModelRc::new(slint::VecModel::from(vec!["Choice".into()])),
+            reverse_label: "Reverse".into(),
             ..Default::default()
         });
+        assert!(labeled(&app, "Choice").absolute_position().x < 456.);
+        assert!(labeled(&app, "Reverse").absolute_position().x >= 496.);
         let region = ElementQuery::from_root(&app)
             .match_accessible_label("Region")
             .find_all();
