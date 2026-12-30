@@ -202,7 +202,21 @@ impl DesktopExtraPorts {
                 });
             main.or_else(|| loop_.primary_monitor())
                 .or_else(|| loop_.available_monitors().next())
-                .and_then(|monitor| popup_monitor(monitor).physical_popup_position(size))
+                .and_then(|monitor| {
+                    #[cfg(windows)]
+                    {
+                        use slint::winit_030::winit::platform::windows::MonitorHandleExtWindows;
+
+                        let work = windows_work_area(monitor.hmonitor() as _)?;
+                        polaris_updater::popup::placement::physical_popup_position_from_corner(
+                            (f64::from(work.right), f64::from(work.bottom)),
+                            size,
+                            monitor.scale_factor(),
+                        )
+                    }
+                    #[cfg(not(windows))]
+                    popup_monitor(monitor).physical_popup_position(size)
+                })
         });
         Self {
             version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -302,26 +316,28 @@ fn tray_anchor(
 fn tray_work_area(
     icon: polaris_system_integration::tray_overlay::placement::PhysicalRect,
 ) -> Option<polaris_system_integration::tray_overlay::placement::ScreenArea> {
-    use polaris_system_integration::tray_overlay::placement::ScreenArea;
     use windows_sys::Win32::Foundation::POINT;
-    use windows_sys::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-    };
+    use windows_sys::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST};
     let point = POINT {
         x: (icon.x + icon.w / 2.0) as i32,
         y: (icon.y + icon.h / 2.0) as i32,
     };
+    windows_work_area(unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) })
+}
+
+#[cfg(windows)]
+fn windows_work_area(
+    handle: windows_sys::Win32::Graphics::Gdi::HMONITOR,
+) -> Option<polaris_system_integration::tray_overlay::placement::ScreenArea> {
+    use polaris_system_integration::tray_overlay::placement::ScreenArea;
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
+
     let mut monitor = MONITORINFO {
         cbSize: std::mem::size_of::<MONITORINFO>() as u32,
         ..unsafe { std::mem::zeroed() }
     };
-    // The returned handle and the stack MONITORINFO are only borrowed by GetMonitorInfoW.
-    let read = unsafe {
-        GetMonitorInfoW(
-            MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST),
-            &mut monitor,
-        )
-    };
+    // The monitor handle and stack MONITORINFO are only borrowed by GetMonitorInfoW.
+    let read = unsafe { GetMonitorInfoW(handle, &mut monitor) };
     let work = monitor.rcWork;
     let area = ScreenArea {
         left: work.left,

@@ -17,23 +17,33 @@ impl PhysicalPopupMonitor {
     /// Keep the target in desktop pixels for hosts whose native positioning
     /// API would otherwise apply the new window's current scale factor.
     #[must_use]
-    pub fn physical_popup_position(self, (width, height): (u32, u32)) -> Option<(i32, i32)> {
-        if !self.valid_scale() {
-            return None;
-        }
-        let axis = |origin, extent, logical_size| {
-            let inset = (f64::from(logical_size) + f64::from(POPUP_MARGIN)) * self.scale;
-            checked_coordinate(f64::from(origin) + f64::from(extent) - inset.round())
-        };
-        Some((
-            axis(self.left, self.width, width)?,
-            axis(self.top, self.height, height)?,
-        ))
+    pub fn physical_popup_position(self, size: (u32, u32)) -> Option<(i32, i32)> {
+        physical_popup_position_from_corner(
+            (
+                f64::from(self.left) + f64::from(self.width),
+                f64::from(self.top) + f64::from(self.height),
+            ),
+            size,
+            self.scale,
+        )
     }
+}
 
-    fn valid_scale(self) -> bool {
-        self.scale.is_sign_positive() && self.scale.is_normal()
+/// Anchor a logical-size popup inside the bottom-right corner in desktop pixels.
+#[must_use]
+pub fn physical_popup_position_from_corner(
+    (right, bottom): (f64, f64),
+    (width, height): (u32, u32),
+    scale: f64,
+) -> Option<(i32, i32)> {
+    if !scale.is_sign_positive() || !scale.is_normal() {
+        return None;
     }
+    let axis = |edge, logical_size| {
+        let inset = (f64::from(logical_size) + f64::from(POPUP_MARGIN)) * scale;
+        checked_coordinate(edge - inset.round())
+    };
+    Some((axis(right, width)?, axis(bottom, height)?))
 }
 
 /// Inset from the AppKit visible frame in desktop-wide points. Winit's
@@ -121,6 +131,21 @@ mod tests {
             ..monitor
         };
         assert_eq!(overflowing.physical_popup_position((380, 184)), None);
+    }
+
+    #[test]
+    fn windows_uses_the_target_work_area_for_the_update_popup() {
+        let popup_size = (380, 184);
+        // Win180: the bottom taskbar reserves 48 physical pixels.
+        assert_eq!(
+            physical_popup_position_from_corner((2560.0, 1392.0), popup_size, 1.0),
+            Some((2164, 1192)),
+        );
+        // A secondary screen left of the primary with a right-hand taskbar and 125% DPI.
+        assert_eq!(
+            physical_popup_position_from_corner((-48.0, 1080.0), popup_size, 1.25),
+            Some((-543, 830)),
+        );
     }
 
     #[test]
