@@ -717,6 +717,26 @@ mod checks {
         assert_eq!(confirm.accessible_enabled(), Some(false));
         confirm.invoke_accessible_default_action();
         assert_eq!(prepare.get(), 1);
+
+        // Closing the confirmation without a pointer restores the originating menu button.
+        let weak = app.as_weak();
+        app.on_subscription_action(move |action, _, _, _| {
+            assert_eq!(action, SubscriptionAction::Close);
+            let app = weak.unwrap();
+            app.set_subscription_editor_open(false);
+            app.set_subscription_draft(SubscriptionDraft::default());
+        });
+        labeled(&app, "Close confirmation").invoke_accessible_default_action();
+        assert!(!app.get_subscription_editor_open());
+        let menu = labeled(&app, "More subscription actions");
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(1);
+        app.window().dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Return.into(),
+        });
+        app.window().dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Return.into(),
+        });
+        assert_eq!(menu.accessible_expanded(), Some(true));
     }
 
     #[test]

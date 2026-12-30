@@ -1178,11 +1178,11 @@ impl NodeView {
                     group_names[picker_group],
                     current,
                     saved_choice,
+                    desktop_flag(picker_node),
                 );
                 picker.protocol = picker_protocol(&picker_node.protocol);
                 picker.selection_already_current = picker_current == Some(node.id.as_str());
                 picker.saved_label = saved_label(saved_choice);
-                picker.has_flag &= cfg!(desktop);
                 // A measurement of the current exit is not a candidate measurement,
                 // even when both rows refer to the same saved node.
                 let candidate = measurement_row.map(|row| &row.candidate);
@@ -1223,7 +1223,14 @@ impl NodeView {
                 continue;
             }
             let (tailnet_label, tailnet_live) = self.tailnet_badges.label(&node.id, lang);
-            let mut row = node_row(display_node, lang, source, current, saved_choice);
+            let mut row = node_row(
+                display_node,
+                lang,
+                source,
+                current,
+                saved_choice,
+                card_flag(display_node, sub),
+            );
             #[cfg(desktop)]
             {
                 row.desktop_copy_link = node.card_actions.copy_link;
@@ -1283,9 +1290,8 @@ impl NodeView {
                 if cfg!(mobile) && picker_open && self.home_picker.matching(&picker_query, node) {
                     // Draft rows are visible only. Switching still checks the saved revision,
                     // and the measurable IDs are collected from saved nodes above.
-                    let mut picker = staged_node_row(node, lang, source);
+                    let mut picker = staged_node_row(node, lang, source, None);
                     picker.protocol = picker_protocol(&node.protocol);
-                    picker.has_flag = false;
                     picker_groups[group].push((picker, None));
                 }
                 if !in_scope(sub, group) {
@@ -1294,7 +1300,7 @@ impl NodeView {
                 active_group_has_nodes = true;
                 protocols.insert(node.protocol.to_ascii_lowercase());
                 if node_page && matches_filters(node, source) {
-                    let mut row = staged_node_row(node, lang, source);
+                    let mut row = staged_node_row(node, lang, source, card_flag(node, sub));
                     row.status = words(lang, "measurement", "notIncluded").into();
                     row.measurement_detail =
                         words(lang, "nodes", "speedTestBlockedStagedOnly").into();
@@ -1697,14 +1703,30 @@ fn address_matches(config: &Value, query: &str) -> HashSet<String> {
         .collect()
 }
 
+fn desktop_flag(node: &SlintSavedNode) -> Option<slint::Image> {
+    if cfg!(desktop) {
+        node_flag(&node.name)
+    } else {
+        None
+    }
+}
+
+// The picker shows flags by name. Cards exclude mesh nodes and the local mesh group.
+fn card_flag(node: &SlintSavedNode, subscription: Option<&str>) -> Option<slint::Image> {
+    if node.mesh_routes || (node.endpoint && subscription.is_none()) {
+        return None;
+    }
+    desktop_flag(node)
+}
+
 fn node_row(
     node: &SlintSavedNode,
     lang: Lang,
     source: &str,
     current: bool,
     saved_choice: bool,
+    flag: Option<slint::Image>,
 ) -> NodeRowView {
-    let flag = node_flag(&node.name);
     NodeRowView {
         has_flag: flag.is_some(),
         flag: flag.unwrap_or_default(),
@@ -1746,8 +1768,13 @@ fn node_row(
     }
 }
 
-fn staged_node_row(node: &SlintSavedNode, lang: Lang, source: &str) -> NodeRowView {
-    let mut row = node_row(node, lang, source, false, false);
+fn staged_node_row(
+    node: &SlintSavedNode,
+    lang: Lang,
+    source: &str,
+    flag: Option<slint::Image>,
+) -> NodeRowView {
+    let mut row = node_row(node, lang, source, false, false, flag);
     row.pending_label = words(lang, "home", "stagedOnlyBadge").into();
     row
 }
@@ -2138,7 +2165,7 @@ mod tests {
             "subscriptions": [],
             "servers": [
                 {"id":"kept", "name":"Madrid", "address":"edited.example", "protocol":"wireguard"},
-                {"id":"added", "name":"Rome", "address":"new.example", "protocol":"tailscale"}
+                {"id":"added", "name":"🇮🇹 Rome", "address":"new.example", "protocol":"tailscale"}
             ]
         });
         let effective_nodes = SlintSavedNodes::project(&effective).unwrap();
@@ -2160,8 +2187,9 @@ mod tests {
         picker.address_hits = None;
         assert!(picker.matching("tailscale", added));
 
-        let row = staged_node_row(added, Lang::EnUS, "Mesh");
+        let row = staged_node_row(added, Lang::EnUS, "Mesh", card_flag(added, None));
         assert_eq!(row.id.as_str(), "added");
+        assert!(!row.has_flag);
         assert_eq!(
             row.pending_label.as_str(),
             words(Lang::EnUS, "home", "stagedOnlyBadge")
@@ -2169,6 +2197,28 @@ mod tests {
         assert!(!row.confirmed_runtime_exit);
         assert!(!row.selection_already_current);
         assert!(row.saved_label.is_empty());
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn endpoint_flags_follow_the_card_group_without_changing_the_home_picker() {
+        let saved = SlintSavedNodes::project(&json!({
+            "subscriptions": [],
+            "servers": [
+                {"id":"ts","name":"🇯🇵 Tokyo","protocol":"tailscale"},
+                {"id":"oc","name":"🇯🇵 Tokyo","protocol":"openconnect"},
+                {"id":"proxy","name":"🇯🇵 Tokyo","protocol":"socks"}
+            ]
+        }))
+        .unwrap();
+        let [mesh, endpoint, proxy] = &saved.nodes[..] else {
+            panic!()
+        };
+        assert!(desktop_flag(mesh).is_some());
+        assert!(card_flag(mesh, Some("sub")).is_none());
+        assert!(card_flag(endpoint, None).is_none());
+        assert!(card_flag(endpoint, Some("sub")).is_some());
+        assert!(card_flag(proxy, None).is_some());
     }
 
     #[test]

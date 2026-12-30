@@ -143,6 +143,10 @@ export component SubscriptionEditor inherits SubscriptionSurface {
     changed list-visible => { if root.list-visible && !root.restore-list-focus { root.focus(); } }
     focus-on-click: false;
     focus-on-tab-navigation: false;
+    function close-editor(pointer: bool) {
+        if pointer { root.requested(SubscriptionAction.close, "", root.draft, -1); }
+        else { root.escaped(SubscriptionAction.close, root.draft.id, root.draft); }
+    }
     key-pressed(event) => {
         if event.text == Key.Escape {
             if event.repeat || root.model.busy { return accept; }
@@ -155,7 +159,7 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                 root.restore-list-focus = true;
                 root.escaped(SubscriptionAction.leave-form, root.draft.id, root.draft);
             } else {
-                root.escaped(SubscriptionAction.close, root.draft.id, root.draft);
+                root.close-editor(false);
             }
             return accept;
         }
@@ -476,7 +480,7 @@ export component SubscriptionEditor inherits SubscriptionSurface {
                     enabled: !root.model.busy;
                     text-scale: root.text-scale; elide: true;
                     init => { if !root.model.requires-replacement { self.focus(); } }
-                    activated => { root.requested(SubscriptionAction.close, "", root.draft, -1); }
+                    activated => { root.close-editor(self.pointer-down); }
                 }
             }
             if root.model.confirm-discard: VerticalLayout {
@@ -520,7 +524,7 @@ export component SubscriptionEditor inherits SubscriptionSurface {
             if !root.draft.open: Action {
                 ink: root.ink; label: root.model.close;
                 text-scale: root.text-scale; elide: true;
-                activated => { root.requested(SubscriptionAction.close, "", root.draft, -1); }
+                activated => { root.close-editor(self.pointer-down); }
             }
         }
     }
