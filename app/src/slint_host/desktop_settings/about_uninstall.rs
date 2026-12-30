@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -62,10 +61,9 @@ impl UninstallView {
         }
         let state = self.state.clone();
         let owner = product.clone();
-        let was_suspended = product
-            .geometry_writes_suspended
-            .swap(true, Ordering::AcqRel);
+        let was_suspended = product.geometry_writes.set_suspended(true);
         drop(product.executor.spawn(async move {
+            owner.geometry_writes.drain().await;
             let serial = super::lock_autostart().await;
             let receipt = uninstall_desktop(&owner, cache_dir, super::UninstallAutostart).await;
             drop(serial);
@@ -74,9 +72,7 @@ impl UninstallView {
                 .as_ref()
                 .is_none_or(|(report, ready)| !report.requires_exit && ready.is_none())
             {
-                owner
-                    .geometry_writes_suspended
-                    .store(was_suspended, Ordering::Release);
+                owner.geometry_writes.set_suspended(was_suspended);
             }
             let mut exit = false;
             {

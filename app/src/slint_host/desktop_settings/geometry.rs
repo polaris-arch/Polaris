@@ -3,8 +3,7 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use polaris_slint_desktop_surface::Dashboard;
@@ -25,12 +24,131 @@ struct Geometry {
     position: Option<(i32, i32)>,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Preferences {
+    geometry: Option<Geometry>,
+    sidebar: Option<bool>,
+}
+
+#[derive(Default)]
+struct SaveState {
+    latest: Preferences,
+    saved: Preferences,
+    running: bool,
+    suspended: bool,
+}
+
+// Owned by the desktop session, including the time between window mounts.
+// Never hold the state lock across a file operation.
+pub(crate) struct WindowWrites {
+    path: PathBuf,
+    state: Mutex<SaveState>,
+    idle: tokio::sync::Notify,
+}
+
+impl WindowWrites {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        let saved = match read_file(&path) {
+            Ok(state) => Preferences {
+                geometry: read_main(&state),
+                sidebar: state["sidebarCollapsed"].as_bool(),
+            },
+            Err(error) => {
+                log::warn!("could not read desktop window state: {error}");
+                Preferences::default()
+            }
+        };
+        Self {
+            path,
+            state: Mutex::new(SaveState {
+                saved,
+                latest: saved,
+                ..Default::default()
+            }),
+            idle: tokio::sync::Notify::new(),
+        }
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, SaveState> {
+        self.state.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    fn enqueue(self: &Arc<Self>, geometry: Option<Geometry>, sidebar: Option<bool>) {
+        let mut state = self.state();
+        if state.suspended {
+            return;
+        }
+        if let Some(mut snapshot) = geometry {
+            snapshot.position = snapshot
+                .position
+                .or_else(|| state.latest.geometry.and_then(|g| g.position));
+            state.latest.geometry = Some(snapshot);
+        }
+        if sidebar.is_some() {
+            state.latest.sidebar = sidebar;
+        }
+        if !state.running && state.latest != state.saved {
+            state.running = true;
+            let writer = self.clone();
+            drop(tokio::task::spawn_blocking(move || writer.persist()));
+        }
+    }
+
+    fn persist(&self) {
+        let mut state = self.state();
+        while state.latest != state.saved {
+            let next = state.latest;
+            let saved = state.saved;
+            drop(state);
+            let result = save_file(
+                &self.path,
+                next.geometry.filter(|_| next.geometry != saved.geometry),
+                next.sidebar.filter(|_| next.sidebar != saved.sidebar),
+            );
+            if let Err(error) = &result {
+                log::warn!("could not save desktop window state: {error}");
+            }
+            state = self.state();
+            if result.is_err() {
+                // Leave failed changes dirty. Retry on a new event, never spin.
+                if next == state.latest {
+                    break;
+                }
+            } else {
+                state.saved = next;
+            }
+        }
+        state.running = false;
+        self.idle.notify_waiters();
+    }
+
+    pub(super) fn set_suspended(&self, suspended: bool) -> bool {
+        std::mem::replace(&mut self.state().suspended, suspended)
+    }
+
+    pub(crate) async fn finish(self: &Arc<Self>) {
+        self.drain().await;
+        // A failed write may be the last event of this session. Retry once, unless uninstalled.
+        self.enqueue(None, None);
+        self.drain().await;
+    }
+
+    // Only profile removal and the end of the event loop need durable completion.
+    pub(crate) async fn drain(&self) {
+        loop {
+            let idle = self.idle.notified();
+            if !self.state().running {
+                return;
+            }
+            idle.await;
+        }
+    }
+}
+
 pub(crate) struct WindowGeometry {
     owner: Weak<AppRuntime>,
-    writes_suspended: Arc<AtomicBool>,
-    path: PathBuf,
+    writes: Arc<WindowWrites>,
     restore: Cell<Option<Geometry>>,
-    last_saved: Cell<Option<Geometry>>,
     pending: Cell<Option<Geometry>>,
     pending_sidebar: Cell<Option<bool>>,
     timer: Timer,
@@ -40,34 +158,20 @@ impl WindowGeometry {
     pub(crate) fn new(
         ui: &Dashboard,
         owner: &Arc<AppRuntime>,
-        writes_suspended: Arc<AtomicBool>,
+        writes: Arc<WindowWrites>,
     ) -> Rc<Self> {
-        let path = owner
-            .config()
-            .dir()
-            .join(crate::desktop_profile_transfer::WINDOW_STATE_FILENAME);
         ui.set_mac_sidebar(cfg!(target_os = "macos"));
-        let saved = match read_file(&path) {
-            Ok(state) => {
-                // As with the original local preference, the sidebar is independent of window size.
-                ui.set_sidebar_collapsed(state["sidebarCollapsed"].as_bool().unwrap_or(false));
-                read_main(&state).filter(|_| remembers_window(owner))
-            }
-            Err(error) => {
-                log::warn!("could not read desktop window state: {error}");
-                None
-            }
-        };
+        let latest = writes.state().latest;
+        ui.set_sidebar_collapsed(latest.sidebar.unwrap_or(false));
+        let saved = latest.geometry.filter(|_| remembers_window(owner));
         if let Some(saved) = saved {
             ui.window()
                 .set_size(PhysicalSize::new(saved.size.0, saved.size.1));
         }
         let geometry = Rc::new(Self {
             owner: Arc::downgrade(owner),
-            writes_suspended,
-            path,
+            writes,
             restore: Cell::new(saved.filter(|saved| saved.position.is_some())),
-            last_saved: Cell::new(saved),
             pending: Cell::new(None),
             pending_sidebar: Cell::new(None),
             timer: Timer::default(),
@@ -146,16 +250,11 @@ impl WindowGeometry {
         else {
             return;
         };
-        let old_position = self.last_saved.get().and_then(|saved| saved.position);
-        let snapshot = Geometry {
-            position: observed.position.or(old_position),
-            ..observed
-        };
-        self.pending.set(Some(snapshot));
+        self.pending.set(Some(observed));
         self.schedule_save();
     }
 
-    // Coalesce both preferences after the animation. Unmount flushes them immediately.
+    // Coalesce both preferences after the animation. Unmount hands off the final snapshot immediately.
     fn schedule_save(self: &Rc<Self>) {
         let geometry = Rc::downgrade(self);
         self.timer.start(
@@ -171,23 +270,13 @@ impl WindowGeometry {
 
     pub(crate) fn flush(&self) {
         let collapsed = self.pending_sidebar.take();
-        let geometry = self.pending.take().filter(|snapshot| {
-            self.last_saved.get() != Some(*snapshot)
-                && self
-                    .owner
-                    .upgrade()
-                    .is_some_and(|owner| remembers_window(&owner))
+        let geometry = self.pending.take().filter(|_| {
+            self.owner
+                .upgrade()
+                .is_some_and(|owner| remembers_window(&owner))
         });
-        // A delayed resize, toggle or final unmount must not recreate the profile during uninstall.
-        if (geometry.is_none() && collapsed.is_none())
-            || self.writes_suspended.load(Ordering::Acquire)
-        {
-            return;
-        }
-        if let Err(error) = save_file(&self.path, geometry, collapsed) {
-            log::warn!("could not save desktop window state: {error}");
-        } else if geometry.is_some() {
-            self.last_saved.set(geometry);
+        if geometry.is_some() || collapsed.is_some() {
+            self.writes.enqueue(geometry, collapsed);
         }
     }
 }
@@ -336,6 +425,52 @@ mod tests {
         let saved = read_file(&path).unwrap();
         assert_eq!(read_main(&saved), Some(geometry));
         assert_eq!(saved["sidebarCollapsed"], false);
+    }
+
+    #[tokio::test]
+    async fn exit_retries_an_unsaved_sidebar_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window-state.json");
+        let writes = Arc::new(WindowWrites::new(path.clone()));
+        std::fs::create_dir(&path).unwrap();
+        writes.enqueue(None, Some(true));
+        writes.drain().await;
+        assert_eq!(writes.state().saved.sidebar, None);
+        std::fs::remove_dir(&path).unwrap();
+        writes.finish().await;
+        assert_eq!(read_file(&path).unwrap()["sidebarCollapsed"], true);
+    }
+
+    #[tokio::test]
+    async fn window_snapshots_coalesce_across_remounts_and_stop_before_removal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window-state.json");
+        let writes = Arc::new(WindowWrites::new(path.clone()));
+        let first = Geometry {
+            size: (980, 760),
+            position: Some((24, 48)),
+        };
+        let last = Geometry {
+            size: (1200, 760),
+            position: None,
+        };
+        writes.enqueue(Some(first), Some(true));
+        writes.enqueue(Some(last), None);
+        writes.enqueue(None, Some(false));
+        let restored = Geometry {
+            position: first.position,
+            ..last
+        };
+        assert_eq!(writes.state().latest.geometry, Some(restored));
+        writes.set_suspended(true);
+        writes.drain().await;
+        let state = read_file(&path).unwrap();
+        assert_eq!(read_main(&state), Some(restored));
+        assert_eq!(state["sidebarCollapsed"], false);
+        std::fs::remove_file(&path).unwrap();
+        writes.enqueue(Some(first), None);
+        writes.finish().await;
+        assert!(!path.exists());
     }
 
     #[test]

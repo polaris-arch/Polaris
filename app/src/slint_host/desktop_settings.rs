@@ -216,7 +216,7 @@ pub(crate) fn open(link: AboutLink) -> Result<(), String> {
 }
 
 mod geometry;
-pub(crate) use geometry::WindowGeometry;
+pub(crate) use geometry::{WindowGeometry, WindowWrites};
 
 mod about_uninstall;
 pub(crate) use about_uninstall::UninstallView;

@@ -143,7 +143,7 @@ pub(crate) struct Product {
     pub(crate) graphics: graphics::GraphicsStartup,
     recall: Recall,
     restart: Arc<Mutex<Option<RestartLaunch>>>,
-    pub(crate) geometry_writes_suspended: Arc<AtomicBool>,
+    pub(crate) geometry_writes: Arc<super::desktop_settings::WindowWrites>,
     pub(super) previous_profile: Option<desktop_profile_transfer::StartupProfileNotice>,
     pub(crate) uninstall: super::desktop_settings::UninstallView,
     pub(crate) helper_settings: super::desktop_settings::HelperView,
@@ -494,6 +494,10 @@ fn primary(
     let (runtime, cleanup) = permit
         .start_product(workspace, executor.handle())?
         .into_parts();
+    let window_path = runtime
+        .config()
+        .dir()
+        .join(crate::desktop_profile_transfer::WINDOW_STATE_FILENAME);
     let product = Product {
         runtime: Arc::new(runtime),
         cleanup: Arc::new(cleanup),
@@ -501,13 +505,14 @@ fn primary(
         graphics,
         recall,
         restart,
-        geometry_writes_suspended: Arc::default(),
+        geometry_writes: Arc::new(super::desktop_settings::WindowWrites::new(window_path)),
         previous_profile,
         uninstall: Default::default(),
         helper_settings: Default::default(),
     };
     executor.block_on(product.runtime.proxy.recover_system_proxy_on_startup());
     let result = mount(&product, inbox, silent);
+    executor.block_on(product.geometry_writes.finish());
     // A native loop can terminate without a close request (external quit,
     // initialization failure). All paths converge on the same exit owner.
     let cleanup = if product.cleanup.is_finished() {
@@ -599,7 +604,7 @@ impl DesktopWindows {
         let geometry = super::desktop_settings::WindowGeometry::new(
             &ui,
             &product.runtime,
-            product.geometry_writes_suspended.clone(),
+            product.geometry_writes.clone(),
         );
         let binding = super::bind_desktop(
             &ui,
