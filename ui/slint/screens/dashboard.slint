@@ -708,6 +708,7 @@ export component Dashboard inherits Window {
     in property <bool> android-portrait-split;
     in property <bool> android-landscape-window;
     in property <bool> android-layout-pending;
+    in property <bool> animate-mobile-sheets;
     in-out property <ApplicationPage> page;
     private property <bool> on-settings-route: root.page == ApplicationPage.settings ||
         root.page == ApplicationPage.about || root.page == ApplicationPage.update;
@@ -1389,26 +1390,41 @@ export component Dashboard inherits Window {
             if root.mobile-exit-visible { exit-menu.close(); }
         }
     }
-    function dismiss-mobile-home-picker() {
+    public function dismiss-mobile-home-picker() -> bool {
+        if !root.home-route-active || !exit-menu.is-open { return false; }
         exit-menu.close();
         root.home-picker-focus = HomePickerFocus.pointer-dismissed;
+        return true;
     }
     exit-menu := PopupWindow {
         x: 0px; y: 0px;
         width: root.width; height: root.height;
         close-policy: close-on-click-outside;
-        Rectangle {
+        presentation := Rectangle {
+            property <length> bottom: max(root.sheet-edge.bottom, root.exit-pane.y + root.exit-pane.h);
+            property <bool> docked: self.bottom == root.height;
+            property <float> opening: 0;
+            init => { self.opening = 1; }
+            animate opening {
+                duration: root.animate-mobile-sheets && !root.reduced-motion ? (self.docked ? 380ms : 240ms) : 0ms;
+                easing: cubic-bezier(0.32, 0.72, 0, 1);
+            }
             background: root.node-sheet-hosted ? root.ink.surface : transparent;
             if !root.node-sheet-hosted: MobileSheetScrim {
                 ink: root.ink;
                 blur: root.mobile-navigation.backdrop;
+                opacity: presentation.opening;
             }
             TouchArea { clicked => { root.dismiss-mobile-home-picker(); } }
             HomeExitPicker {
-                property <length> sheet-bottom: max(root.sheet-edge.bottom, root.exit-pane.y + root.exit-pane.h);
+                property <length> sheet-bottom: presentation.bottom;
                 width: root.node-sheet-hosted ? parent.width : min(640px, root.exit-pane.w);
                 x: root.node-sheet-hosted ? 0px : root.exit-pane.x + (root.exit-pane.w - self.width) / 2;
-                y: root.node-sheet-hosted ? 0px : self.sheet-bottom - self.height;
+                y: root.node-sheet-hosted ? 0px : self.sheet-bottom - self.height * (presentation.docked ? presentation.opening : 1);
+                opacity: presentation.docked ? 1 : presentation.opening;
+                transform-scale: presentation.docked ? 1 : 0.94 + 0.06 * presentation.opening;
+                border-bottom-left-radius: presentation.docked ? 0px : self.border-radius;
+                border-bottom-right-radius: self.border-bottom-left-radius;
                 mobile: true;
                 hosted: root.node-sheet-hosted;
                 bottom-inset: root.node-sheet-hosted ? 0px : root.sheet-edge.safe-inset;

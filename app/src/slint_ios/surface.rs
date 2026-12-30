@@ -1064,10 +1064,7 @@ impl Surface {
         if super::polaris_ios_privacy_locked() || !self.dashboard.get_node_sheet_active() {
             return false;
         }
-        // VoiceOver dismisses the top choice list before its UIKit host.
-        let window = WindowInner::from_pub(&self.adapter.window);
-        if !window.active_popups().is_empty() {
-            window.close_top_popup();
+        if crate::slint_host::dismiss_mobile_popup(&self.dashboard) {
             return true;
         }
         if self.dashboard.get_page() == ApplicationPage::Routing {

@@ -177,6 +177,31 @@ use polaris_slint_desktop_surface::{MobileSettingAction, MobileSettingRow};
 use serde_json::Value;
 use std::sync::OnceLock;
 
+// System Back and a native sheet's close button dismiss one layer.
+// Home owns the launcher's focus. Let it close the picker after any submenus.
+#[cfg(mobile)]
+pub(crate) fn dismiss_mobile_popup(ui: &polaris_slint_desktop_surface::Dashboard) -> bool {
+    use i_slint_core::window::{WindowInner, WindowKind};
+    use slint::ComponentHandle;
+
+    let window = WindowInner::from_pub(ui.window());
+    let (id, single) = {
+        let stack = window.active_popups();
+        let mut layers = stack
+            .iter()
+            .rev()
+            .filter(|p| !matches!(p.window_kind, WindowKind::ToolTip));
+        let Some(top) = layers.next() else {
+            return false;
+        };
+        (top.popup_id, layers.next().is_none())
+    };
+    if !single || !ui.invoke_dismiss_mobile_home_picker() {
+        window.close_popup(id);
+    }
+    true
+}
+
 fn relative_update(lang: Lang, time: u64, now: u64) -> String {
     let minutes = now.saturating_sub(time) / 60_000;
     let hours = minutes / 60;

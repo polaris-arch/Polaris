@@ -23,7 +23,6 @@ use std::{
     time::Duration,
 };
 
-use i_slint_core::window::{WindowInner, WindowKind};
 use jni::{
     jni_sig, jni_str,
     objects::{JClass, JIntArray, JObject, JString},
@@ -1614,21 +1613,12 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
                 && foreground.get()
                 && receipts.prepared.get().is_some()
                 && host.privacy_ticket().ok() == Some(back_ticket);
-            if back_requested {
-                // Embedded Slint popups sit above the page and own the first Back.
-                let window = WindowInner::from_pub(ui.window());
-                let popup = window
-                    .active_popups()
-                    .iter()
-                    .rev()
-                    .find(|p| !matches!(p.window_kind, WindowKind::ToolTip))
-                    .map(|p| p.popup_id);
-                if let Some(id) = popup {
-                    window.close_popup(id);
-                } else if !ui.invoke_application_back() {
-                    if let Err(error) = host.background_from_root(back_ticket) {
-                        log::error!("Android root Back failed: {error}");
-                    }
+            if back_requested
+                && !crate::slint_host::dismiss_mobile_popup(&ui)
+                && !ui.invoke_application_back()
+            {
+                if let Err(error) = host.background_from_root(back_ticket) {
+                    log::error!("Android root Back failed: {error}");
                 }
             }
             let accepts_taildrop = !back_requested
@@ -1684,6 +1674,7 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
     // Prefer Android's regular sans face before fontique's wider Roboto Flex.
     ui.set_platform_font_family("Roboto".into());
     ui.set_external_navigation(true);
+    ui.set_animate_mobile_sheets(true);
     ui.apply_privacy_cover(true);
     clear_window(&ui, &receipts, 0);
     bind_privacy(&ui, &executor, &host, privacy);
