@@ -2287,6 +2287,7 @@
     "subRefreshUnchanged": "اشتراک تغییری نکرد",
     "subRename": "تغییر نام",
     "subUpdateFailed": "به‌روزرسانی ناموفق بود",
+    "subUpdateFailedShort": "خطا",
     "subUpdating": "در حال به‌روزرسانی",
     "subUpdatingReconciling": "در حال همگام‌سازی نودها…",
     "subUpdatingFetching": "در حال دریافت…",

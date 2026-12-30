@@ -2287,6 +2287,7 @@
     "subRefreshUnchanged": "Подписка не изменилась",
     "subRename": "Переименовать",
     "subUpdateFailed": "Ошибка обновления",
+    "subUpdateFailedShort": "Сбой",
     "subUpdating": "Обновление",
     "subUpdatingReconciling": "Сверка узлов…",
     "subUpdatingFetching": "Загрузка…",

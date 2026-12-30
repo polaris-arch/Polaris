@@ -1738,6 +1738,43 @@ mod checks {
     }
 
     #[test]
+    fn narrow_subscription_keeps_the_full_failure_label_and_fits_the_badge() {
+        let app = set_up(3, 320);
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.5,
+            ..Default::default()
+        });
+        let title = "Subscription with a long name";
+        let failure = "Subscription update failed, try again later";
+        app.set_node_scopes(
+            [NodeScope {
+                id: "sub:team".into(),
+                label: title.into(),
+                count: "12".into(),
+                failure: failure.into(),
+                failure_short: "Failed".into(),
+                ..Default::default()
+            }]
+            .into(),
+        );
+        for lang in [3, 4] {
+            app.set_language(lang);
+            i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+            let tab = labeled(&app, &format!("{title}  12 · {failure}"));
+            let badge = ElementQuery::from_root(&app)
+                .match_id("NodesPane::notice")
+                .find_first()
+                .expect("visible failure badge");
+            let offset = badge.absolute_position().x - tab.absolute_position().x;
+            assert!(badge.size().width > 0. && badge.size().width <= tab.size().width / 2.);
+            assert!(offset >= 0. && offset + badge.size().width <= tab.size().width);
+        }
+    }
+
+    #[test]
     fn node_group_paging_returns_focus_to_each_edge_without_selecting_it() {
         use i_slint_backend_testing::testing_backend::mock_elapsed_time;
         use slint::{ModelRc, VecModel};

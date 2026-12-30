@@ -869,6 +869,7 @@ impl NodeView {
             };
             if let Some(frame) = self.failed_subscriptions.get(&s.id) {
                 scope.failure = words(lang, "nodes", "subUpdateFailed").into();
+                scope.failure_short = words(lang, "nodes", "subUpdateFailedShort").into();
                 scope.failure_detail = super::subscriptions::failure_detail(lang, frame).into();
             }
             scope

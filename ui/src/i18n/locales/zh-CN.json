@@ -2634,6 +2634,7 @@
     "subRefreshUnchanged": "订阅未变化",
     "subRename": "重命名",
     "subUpdateFailed": "更新失败",
+    "subUpdateFailedShort": "失败",
     "subUpdating": "更新中",
     "subUpdatingReconciling": "整理节点…",
     "subUpdatingFetching": "拉取中…",

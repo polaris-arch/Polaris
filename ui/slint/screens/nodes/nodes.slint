@@ -1962,8 +1962,16 @@ export component NodesPane inherits Rectangle {
                             height: notice.preferred-height + 4px;
                             border-radius: self.height / 2;
                             background: root.colors.err-weak;
-                            notice := Text {
+                            // Leave room for the name and count even with longer translations.
+                            full := Text {
+                                visible: false;
                                 text: scope-tab.scope.failure;
+                                font-size: notice.font-size;
+                                accessible-role: none;
+                            }
+                            notice := Text {
+                                text: root.mobile && full.preferred-width + 12px > scope-tab.caption-limit / 2
+                                    && scope-tab.scope.failure-short != "" ? scope-tab.scope.failure-short : scope-tab.scope.failure;
                                 font-size: 11px * root.text-scale;
                                 color: root.colors.err;
                                 accessible-role: none;
