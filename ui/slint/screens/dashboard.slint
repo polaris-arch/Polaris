@@ -1564,7 +1564,7 @@ export component Dashboard inherits Window {
         sorts: root.node-list-sort-options, sort: root.node-list-sort
     };
     private property <length> node-font: 16px * max(1, root.viewport.text-scale);
-    private property <int> node-mobile-columns: NodeGrid.columns(root.page-content-width,
+    private property <int> node-mobile-columns: root.nodes-book ? 2 : NodeGrid.columns(root.page-content-width,
         root.viewport.force-single-column || root.android-portrait-split ? 1 :
         root.viewport.mobile-column-cap > 0 ? root.viewport.mobile-column-cap : 3,
         root.viewport.tabletop, root.node-font, root.node-font);
@@ -2302,10 +2302,18 @@ export component Dashboard inherits Window {
     private property <bool> settings-book: root.mobile-settings && root.viewport.force-single-column &&
         !root.viewport.tabletop && root.book-left-width >= (root.rtl ? 20 : 12) * root.settings-em &&
         root.book-right-width >= (root.rtl ? 12 : 20) * root.settings-em;
-    private property <length> page-left: root.settings-book ? root.book-columns.left :
+    // Only widen consumers which place their contents on measured tracks.
+    private property <bool> book-tracks: root.viewport.mobile && root.viewport.force-single-column &&
+        !root.viewport.tabletop && min(root.book-left-width, root.book-right-width) >= 15 * root.settings-em;
+    private property <bool> nodes-book: root.book-tracks && root.mobile-node-directory;
+    private property <bool> traffic-book: root.book-tracks && root.routing-traffic-visible;
+    private property <bool> book-page: root.settings-book || root.nodes-book || root.traffic-book;
+    out property <bool> book-content: root.book-page || root.book-home;
+    private property <length> reading-track: root.rtl ? root.book-right-width : root.book-left-width;
+    private property <length> page-left: root.book-page ? root.book-columns.left :
         root.rtl ? root.viewport.inset-end : root.viewport.inset-start;
     private property <length> page-top: root.viewport.inset-top;
-    private property <length> page-right: root.settings-book ? root.book-columns.right :
+    private property <length> page-right: root.book-page ? root.book-columns.right :
         root.width - (root.rtl ? root.viewport.inset-start : root.viewport.inset-end);
     private property <length> page-bottom: root.height - root.viewport.inset-bottom;
     private property <length> page-width: max(0px, root.page-right - root.page-left);
@@ -2330,7 +2338,7 @@ export component Dashboard inherits Window {
         root.book-columns.hinge-end > 0px && root.mobile-home-layout.lanes.length == 2;
     private property <length> page-inline-gutter: root.wide-node-list ?
         max(SharedDesign.sp-3, (root.page-width - 800px) / 2) : root.expanded-page ||
-        root.settings-book || root.book-home ||
+        root.book-content ||
         (root.android-portrait-split && root.settings-open && root.page == ApplicationPage.settings &&
          root.width < 526px * max(1, root.viewport.text-scale)) ? SharedDesign.sp-3 : SharedDesign.sp-4;
     // UIKit's own rail includes content padding. The app-drawn phone rail
@@ -2359,7 +2367,7 @@ export component Dashboard inherits Window {
     private property <bool> settings-header: !root.settings-rail && (!root.mobile-settings || root.show-settings-back);
     private property <length> settings-heading-height;
     private property <length> settings-catalogue-width: root.settings-book ?
-        (root.rtl ? root.book-right-width : root.book-left-width) : root.ios-inner-portrait ?
+        root.reading-track : root.ios-inner-portrait ?
         12 * root.settings-em : min(root.page-content-width * 0.25, 16 * root.settings-em) *
         (root.width > root.height ? 2 / 3 : 1);
     private property <length> settings-detail-inset: !root.mobile-settings-split ? 0px :
@@ -2388,7 +2396,7 @@ export component Dashboard inherits Window {
         h: root.page-bottom - root.page-top,
     });
     private property <ChromeBox> node-panel-pane: root.unobscured-dialog-pane({
-        x: root.page-left, y: root.page-top, w: root.page-width,
+        x: root.page-dialog-pane.x, y: root.page-top, w: root.page-dialog-pane.w,
         h: max(0px, (root.pending-height > 0px ? root.pending-top : root.page-bottom) - root.page-top),
     });
     // Center wide sheets on the window unless the camera or rail would cover them.
@@ -2405,7 +2413,8 @@ export component Dashboard inherits Window {
             y: area.y, w: 640px, h: area.h };
     }
     private property <ChromeBox> option-pane: root.mobile-settings-split ?
-        root.workspace-pane(root.page-dialog-pane) : root.choice-pane;
+        root.workspace-pane({ x: root.page-left, y: root.page-top, w: root.page-width,
+            h: root.page-bottom - root.page-top }) : root.choice-pane;
     // A bottom sheet can paint over our own dock. Keep controls inside the
     // system safe area and never extend across a keyboard or physical split.
     private property <SheetEdge> sheet-edge: {
@@ -2915,8 +2924,10 @@ export component Dashboard inherits Window {
                             root.node-empty == "" ? root.copy.node-empty : root.node-empty;
                         preferred-list: root.node-preferred-list;
                         mobile: root.viewport.mobile;
-                        force-single-column: root.viewport.force-single-column || root.android-portrait-split;
+                        force-single-column: !root.nodes-book && (root.viewport.force-single-column || root.android-portrait-split);
                         mobile-columns: root.node-mobile-columns;
+                        book-left-width: root.nodes-book ? root.book-left-width : 0px;
+                        book-right-width: root.nodes-book ? root.book-right-width : 0px;
                         mobile-font-size: root.node-font;
                         scopes: root.node-identity-conflicted ? [] : root.node-scopes;
                         auto-choices: root.node-status == PageStatus.ready && !root.node-identity-conflicted ? root.node-auto-choices : [];
@@ -3093,10 +3104,11 @@ export component Dashboard inherits Window {
                             height: max(44px, 33px * max(1, root.viewport.text-scale)) +
                                 (root.viewport.mobile ? 3px : SharedDesign.sp-2);
                             sections := PageTabs {
-                                x: root.viewport.mobile ? 9px : 4px;
+                                property <length> inset: root.viewport.mobile ? 9px : 4px;
+                                x: root.rtl ? parent.width - self.width - self.inset : self.inset;
                                 y: root.viewport.mobile ? 2px : 0px;
                                 height: parent.height - (root.viewport.mobile ? 3px : 0px);
-                                width: max(0px, parent.width - 2 * self.x);
+                                width: max(0px, (root.traffic-book ? root.reading-track : parent.width) - 2 * self.inset);
                                 tab-count: root.routing-sections.length;
                                 rtl: root.rtl;
                                 content-width: max(self.width, segments.preferred-width);
@@ -3388,6 +3400,7 @@ export component Dashboard inherits Window {
                             switch-to-smart => { root.select-traffic-mode("smart"); }
                         }
                         if root.routing-traffic-visible: RegionRoutingCard {
+                            reading-width: root.traffic-book ? root.reading-track : 0px;
                             ink: root.ink;
                             home-card-style: root.viewport.mobile ? mobile : desktop;
                             init => { root.routing-region-height = self.height; }
@@ -3877,6 +3890,7 @@ export component Dashboard inherits Window {
                             }
                             scroll-page-top: workspace.absolute-position.y;
                             scroll-page-height: workspace.height;
+                            reading-width: root.traffic-book ? root.reading-track : 0px;
                             mobile-traffic: root.mobile-routing-workspace && root.routing-section == RoutingSection.traffic;
                             activity-end-clearance: root.mobile-connection-rows ? workspace.end-clearance : 0px;
                             activity-bottom-edge: workspace.bottom-edge;
@@ -5109,9 +5123,9 @@ export component Dashboard inherits Window {
     // in that page and use the same receipt in either mobile host.
     mobile-pending-footer := Flickable {
         visible: root.pending-height > 0px;
-        x: root.page-left + root.left-gutter;
+        x: root.page-dialog-pane.x + root.left-gutter;
         y: root.pending-top;
-        width: max(0px, root.page-content-width);
+        width: max(0px, root.page-dialog-pane.w - root.left-gutter - root.right-gutter);
         height: root.pending-height;
         content-width: self.width;
         content-height: max(self.height, pending-footer-layout.height);

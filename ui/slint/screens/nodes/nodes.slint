@@ -272,6 +272,8 @@ component SubscriptionSummaryCard inherits SurfaceCard {
     in property <bool> rtl;
     in property <float> scale;
     in property <bool> mobile;
+    in property <length> book-left-width;
+    in property <length> book-right-width;
     in property <bool> interval-available;
     in property <string> info-close-label;
     in property <string> menu-title;
@@ -284,8 +286,10 @@ component SubscriptionSummaryCard inherits SurfaceCard {
     accessible-id: "polaris.nodes.subscription";
     accessible-label: root.data.name;
     background: root.mobile ? root.ink.surface : root.ink.material-card;
-    border-color: root.mobile ? root.ink.line : root.ink.card-surface-edge;
+    border-color: root.mobile && !root.book ? root.ink.line : root.ink.card-surface-edge;
     border-radius: root.mobile ? SharedDesign.r-lg : SharedDesign.r;
+    private property <bool> book: root.book-left-width > 0px && root.book-right-width > 0px;
+    private property <length> book-status-width: max(0px, root.book-left-width - SharedDesign.sp-2);
     private property <color> status-ink: root.data.status-tone == 1 ? root.ink.warn :
         root.data.status-tone == 2 ? root.ink.ok : root.ink.fg-dim;
 
@@ -296,10 +300,11 @@ component SubscriptionSummaryCard inherits SurfaceCard {
         spacing: SharedDesign.sp-2;
         HorizontalLayout {
             cross-axis-alignment: center;
-            spacing: SharedDesign.sp-2;
+            spacing: root.book ? 0px : SharedDesign.sp-2;
             if root.mobile: FlexboxLayout {
-                layout-order: root.rtl ? 1 : 0;
-                min-width: 0px;
+                layout-order: !root.book && root.rtl ? 1 : 0;
+                min-width: root.book ? root.book-status-width : 0px;
+                max-width: root.book ? root.book-status-width : root.width;
                 horizontal-stretch: 1;
                 flex-direction: root.rtl ? row-reverse : row;
                 flex-wrap: no-wrap;
@@ -390,11 +395,17 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                     }
                 }
             }
+            // Keep status physically left and actions physically right in either label direction.
+            if root.book: Rectangle {
+                layout-order: 1;
+                width: max(0px, root.width - root.book-left-width - root.book-right-width);
+                height: 0px;
+            }
             HorizontalLayout {
-                layout-order: root.rtl ? 0 : 1;
-                alignment: !root.mobile ? stretch : root.rtl ? end : start;
+                layout-order: root.book ? 2 : root.rtl ? 0 : 1;
+                alignment: !root.mobile ? stretch : root.book || root.rtl ? end : start;
                 spacing: root.mobile ? SharedDesign.sp-2 : 4px;
-                horizontal-stretch: 0;
+                horizontal-stretch: root.book ? 1 : 0;
                 for position in (root.mobile ? 2 : 4): item := HorizontalLayout {
                     property <int> index: root.rtl ? (root.mobile ? 1 : 3) - position : position;
                     property <bool> more: self.index == (root.mobile ? 1 : 3);
@@ -501,24 +512,32 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                 }
             }
         }
-        if root.mobile && (root.data.quota != "" || root.data.expiry != ""): VerticalLayout {
-            spacing: 4px;
-            SubscriptionSummaryCaption {
-                ink: root.ink; rtl: root.rtl; scale: root.scale;
-                text: root.data.quota == "" ? root.data.expiry : root.data.expiry == "" ?
-                    root.data.quota : root.data.quota + " · " + root.data.expiry;
-                color: root.data.usage-warn ? root.ink.warn : root.ink.fg-dim;
-            }
-            if root.data.quota != "": Rectangle {
-                height: 4px;
-                background: root.ink.line;
-                border-radius: 2px;
-                Rectangle {
-                    width: parent.width * root.data.ratio;
-                    x: root.rtl ? parent.width - self.width : 0px;
-                    height: 100%;
+        if root.mobile && (root.data.quota != "" || root.data.expiry != ""): Rectangle {
+            height: usage.preferred-height;
+            usage := VerticalLayout {
+                x: root.book && root.rtl ? parent.width - self.width : 0px;
+                y: 0px;
+                width: root.book ? max(0px, (root.rtl ? root.book-right-width : root.book-left-width) -
+                    SharedDesign.sp-2) : parent.width;
+                height: self.preferred-height;
+                spacing: 4px;
+                SubscriptionSummaryCaption {
+                    ink: root.ink; rtl: root.rtl; scale: root.scale;
+                    text: root.data.quota == "" ? root.data.expiry : root.data.expiry == "" ?
+                        root.data.quota : root.data.quota + " · " + root.data.expiry;
+                    color: root.data.usage-warn ? root.ink.warn : root.ink.fg-dim;
+                }
+                if root.data.quota != "": Rectangle {
+                    height: 4px;
+                    background: root.ink.line;
                     border-radius: 2px;
-                    background: root.data.usage-warn ? root.ink.warn : root.ink.flow;
+                    Rectangle {
+                        width: parent.width * root.data.ratio;
+                        x: root.rtl ? parent.width - self.width : 0px;
+                        height: 100%;
+                        border-radius: 2px;
+                        background: root.data.usage-warn ? root.ink.warn : root.ink.flow;
+                    }
                 }
             }
         }
@@ -837,6 +856,7 @@ component NodeTile inherits SurfaceCard {
     in property <bool> rtl;
     in property <bool> compact;
     in property <bool> mobile;
+    in property <bool> book-card;
     in property <bool> handset-row;
     in property <bool> dark;
     in property <float> text-scale: 1;
@@ -902,12 +922,13 @@ component NodeTile inherits SurfaceCard {
         + (node-data.batch-label == "" ? "" : " / " + node-data.batch-label);
 
     background: root.confirm-selecting ? root.colors.warn-weak :
-        compact && (node-data.confirmed-runtime-exit || root.batch-checked)
+        (compact || root.book-card) && (node-data.confirmed-runtime-exit || root.batch-checked)
         ? (node-data.confirmed-runtime-exit ? colors.flow-weak : colors.surface-2)
         : colors.material-card;
     border-width: compact ? 0px : 1px;
     border-color: root.confirm-selecting ? root.colors.warn : node-data.confirmed-runtime-exit ?
-        colors.flow : (dark ? colors.line.with-alpha(0.78) : colors.line.with-alpha(0.55));
+        colors.flow : root.book-card && !root.batch-checked ? colors.card-surface-edge :
+        (dark ? colors.line.with-alpha(0.78) : colors.line.with-alpha(0.55));
     border-radius: compact ? 0px : mobile ? SharedDesign.r-md : SharedDesign.r;
     clip: true;
 
@@ -926,7 +947,7 @@ component NodeTile inherits SurfaceCard {
         background: root.colors.hair;
     }
 
-    if root.compact && (root.node-data.confirmed-runtime-exit || root.batch-checked): Rectangle {
+    if (root.compact || root.book-card) && (root.node-data.confirmed-runtime-exit || root.batch-checked): Rectangle {
         x: root.rtl ? parent.width - self.width : 0;
         y: 0;
         width: 3px;
@@ -1672,6 +1693,8 @@ export component NodesPane inherits Rectangle {
     // never infers a hinge or a portrait software split from width alone.
     in property <bool> force-single-column;
     in property <int> mobile-columns: 1;
+    in property <length> book-left-width;
+    in property <length> book-right-width;
     in property <bool> compact-section-gap;
     in property <length> mobile-font-size: 16px;
     private property <float> text-scale: max(1, root.mobile-font-size / 16px);
@@ -1779,13 +1802,21 @@ export component NodesPane inherits Rectangle {
     preferred-width: 760px;
     preferred-height: 460px;
     private property <Palette> colors: self.dark ? SharedDesign.dark : SharedDesign.light;
-    private property <length> grid-width: self.width;
+    private property <bool> book: root.mobile && root.book-left-width > 0px && root.book-right-width > 0px;
+    private property <bool> book-grid: root.book && root.columns == 2;
+    private property <length> reading-width: !root.book ? root.width :
+        root.right-to-left ? root.book-right-width : root.book-left-width;
+    private property <length> reading-x: root.book && root.right-to-left ? root.width - root.reading-width : 0px;
+    private property <length> section-spacing: root.book ? SharedDesign.sp-2 + 2px : SharedDesign.sp-2;
+    private property <length> grid-width: root.list-mode ? root.reading-width : self.width;
     private property <length> card-gap: NodeGrid.gap;
     out property <bool> list-mode: preferred-list || (mobile && mobile-columns == 1);
     out property <int> columns: list-mode || force-single-column ? 1 : mobile ? mobile-columns
         : grid-width <= 470px ? 1 : max(1, floor((grid-width + card-gap) / (200px + card-gap)));
-    private property <length> tile-gap: list-mode ? 0px : card-gap;
-    private property <length> tile-width: max(0px, (grid-width - (columns - 1) * tile-gap) / columns);
+    private property <length> tile-gap: list-mode ? 0px : root.book-grid ? root.section-spacing : card-gap;
+    // Use the narrower safe track when sizing both tiles of a row.
+    private property <length> tile-width: root.book-grid ? min(root.book-left-width, root.book-right-width) :
+        max(0px, (grid-width - (columns - 1) * tile-gap) / columns);
     private property <bool> large-text-row: root.text-scale > 1 && root.tile-width < 350px * root.text-scale;
     private property <length> tile-action-height: max(root.mobile ? NodeGrid.action-width : 32px, 16px * root.text-scale + 12px);
     // Only the node text scales. Both trailing icon buttons keep their touch width.
@@ -1808,7 +1839,7 @@ export component NodesPane inherits Rectangle {
     private property <length> grid-bottom: root.desktop-tools ? root.launcher-size : 0px;
     private property <length> rows-height: rows.length == 0 ? 0px
         : ceil(rows.length / columns) * (tile-height + tile-gap) - tile-gap;
-    private property <length> list-y: header.height + (root.compact-section-gap ? 10px :
+    private property <length> list-y: header-end.y + header-end.height + (root.book ? root.section-spacing : root.compact-section-gap ? 10px :
         root.mobile ? SharedDesign.sp-3 : SharedDesign.sp-4);
     private property <length> ready-empty-height;
     private property <length> loading-empty-height;
@@ -1819,12 +1850,12 @@ export component NodesPane inherits Rectangle {
     if root.select-label != "": TouchArea {
         clicked => { root.reset-confirmation(); }
     }
-    header := VerticalLayout {
-        x: 0px;
+    header-start := VerticalLayout {
+        x: root.reading-x;
         y: 0px;
-        width: root.grid-width;
+        width: root.reading-width;
         height: self.preferred-height;
-        spacing: SharedDesign.sp-2;
+        spacing: root.section-spacing;
         if root.scopes.length == 0: Text {
             text: root.heading;
             color: root.colors.fg;
@@ -2027,13 +2058,22 @@ export component NodesPane inherits Rectangle {
                 }
             }
         }
+    }
+    subscription-slot := VerticalLayout {
+        x: 0px;
+        y: header-start.height + (header-start.height > 0px && self.height > 0px ? root.section-spacing : 0px);
+        width: root.width;
+        height: self.preferred-height;
         if root.subscription-summary.id != "": SubscriptionSummaryCard {
+            width: root.width;
             menu-opening => { root.reset-confirmation(); }
             restore-focus: root.restore-focus-id == root.subscription-summary.id ? root.restore-focus : NodePageFocus.none;
             focus-restored => { root.focus-restored(); }
             data: root.subscription-summary;
             ink: root.colors; rtl: root.right-to-left; scale: max(1, root.mobile-font-size / 16px);
             mobile: root.mobile;
+            book-left-width: root.book-left-width;
+            book-right-width: root.book-right-width;
             interval-available: root.subscription-interval-available;
             info-close-label: root.subscription-info-close-label;
             menu-title: root.subscription-label;
@@ -2042,6 +2082,14 @@ export component NodesPane inherits Rectangle {
                 if root.active-scope == "sub:" + root.subscription-summary.id { root.subscription-update-settings(); }
             }
         }
+    }
+    header-end := VerticalLayout {
+        x: root.reading-x;
+        y: subscription-slot.y + subscription-slot.height +
+            (subscription-slot.y + subscription-slot.height > 0px && self.height > 0px ? root.section-spacing : 0px);
+        width: root.reading-width;
+        height: self.preferred-height;
+        spacing: root.section-spacing;
         if root.active-scope == "mesh" && root.tunnel-health != "": Text {
             text: root.tunnel-health;
             color: root.colors.warn;
@@ -2186,9 +2234,9 @@ export component NodesPane inherits Rectangle {
     }
 
     if root.empty-ready && root.rows.length == 0 && root.empty-message != "": SurfaceCard {
-        x: 0px;
+        x: root.reading-x;
         y: root.list-y;
-        width: root.grid-width;
+        width: root.reading-width;
         height: max(root.empty-height, empty-content.preferred-height);
         init => { root.ready-empty-height = self.height; }
         changed height => { root.ready-empty-height = self.height; }
@@ -2235,9 +2283,9 @@ export component NodesPane inherits Rectangle {
         }
     }
     if !root.empty-ready && root.rows.length == 0 && root.empty-message != "": Rectangle {
-        x: 0px;
+        x: root.reading-x;
         y: root.list-y;
-        width: root.grid-width;
+        width: root.reading-width;
         height: max(64px, content.preferred-height + 2 * SharedDesign.sp-3);
         init => { root.loading-empty-height = self.height; }
         changed height => { root.loading-empty-height = self.height; }
@@ -2299,7 +2347,7 @@ export component NodesPane inherits Rectangle {
     }
     Rectangle {
         visible: root.rows.length > 0;
-        x: 0px;
+        x: root.list-mode ? root.reading-x : 0px;
         y: root.list-y;
         width: root.grid-width;
         height: root.list-mode ? min(max(0px, root.height - self.y - root.grid-bottom), root.rows-height + 2px)
@@ -2319,16 +2367,20 @@ export component NodesPane inherits Rectangle {
             content-height: max(self.height, root.rows-height);
             interactive: !root.scroll-page;
             for row[index] in root.rows: NodeTile {
-                x: (root.right-to-left ? root.columns - 1 - Math.mod(index, root.columns) : Math.mod(index, root.columns))
+                property <bool> left-track: (Math.mod(index, root.columns) == 0) != root.right-to-left;
+                x: root.book-grid ? (self.left-track ? 0px : root.width - root.book-right-width) :
+                    (root.right-to-left ? root.columns - 1 - Math.mod(index, root.columns) : Math.mod(index, root.columns))
                     * (root.tile-width + root.tile-gap);
                 y: floor(index / root.columns) * (root.tile-height + root.tile-gap);
-                width: root.list-mode ? root.grid-width - 2px : root.tile-width;
+                width: root.list-mode ? root.grid-width - 2px : root.book-grid ?
+                    (self.left-track ? root.book-left-width : root.book-right-width) : root.tile-width;
                 height: root.tile-height;
                 node-data: row;
                 located: root.located-id != "" && row.id == root.located-id;
                 colors: root.colors;
                 rtl: root.right-to-left;
                 compact: root.list-mode;
+                book-card: root.book-grid;
                 handset-row: root.handset-row;
                 desktop-actions-at-side: root.desktop-inline-list;
                 mobile: root.mobile;

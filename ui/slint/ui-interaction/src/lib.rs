@@ -5347,6 +5347,89 @@ mod checks {
     }
 
     #[test]
+    fn book_cards_respect_the_real_hinge_and_the_list_stays_on_the_reading_side() {
+        use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
+        let app = set_up(1, 951);
+        app.set_external_navigation(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            force_single_column: true,
+            inset_end: 495.,
+            mobile_column_cap: 1,
+            ..Default::default()
+        });
+        let pane = |x, width| Rect {
+            x,
+            y: 0.,
+            width,
+            height: 515.,
+        };
+        binding::set_mobile_home_layout(
+            &app,
+            MobileHomeGeometry::Book {
+                panes: [pane(0., 456.), pane(496., 376.)],
+                qualified_outer_tracks: false,
+            },
+            1.,
+            false,
+        )
+        .unwrap();
+        app.set_page(ApplicationPage::Nodes);
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_rows(slint::ModelRc::new(slint::VecModel::from(vec![
+            NodeRowView {
+                id: "one".into(),
+                name: "Aster".into(),
+                ..Default::default()
+            },
+            NodeRowView {
+                id: "two".into(),
+                name: "Vega".into(),
+                ..Default::default()
+            },
+        ])));
+        let positions = || {
+            (
+                labeled(&app, "Aster").absolute_position(),
+                labeled(&app, "Vega").absolute_position(),
+            )
+        };
+        assert!(app.get_book_content());
+        let (a, b) = positions();
+        assert!(a.x < 456. && b.x >= 496. && a.y == b.y, "{a:?} {b:?}");
+        app.set_node_preferred_list(true);
+        let (a, b) = positions();
+        assert!(a.x < 456. && b.x < 456. && a.y < b.y);
+        app.set_node_preferred_list(false);
+        app.set_language(4);
+        let (a, b) = positions();
+        assert!(a.x >= 496. && b.x < 456. && a.y == b.y);
+        app.set_language(1);
+        app.set_page(ApplicationPage::Routing);
+        app.set_routing_section(RoutingSection::Traffic);
+        app.set_region_routing(RegionRoutingModel {
+            available: true,
+            title: "Region".into(),
+            ..Default::default()
+        });
+        let region = ElementQuery::from_root(&app)
+            .match_accessible_label("Region")
+            .find_all();
+        assert!(region.iter().any(|item| item.absolute_position().x < 456.));
+        assert!(region.iter().any(|item| item.absolute_position().x >= 496.));
+        binding::set_mobile_home_layout(
+            &app,
+            MobileHomeGeometry::Continuous(pane(0., 456.)),
+            1.,
+            false,
+        )
+        .unwrap();
+        assert!(!app.get_book_content());
+        assert!(labeled(&app, "Region").absolute_position().x < 456.);
+    }
+
+    #[test]
     fn mobile_settings_catalogue_uses_the_actual_hinge_and_returns_to_one_pane() {
         use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
 
@@ -10046,10 +10129,7 @@ mod checks {
         labeled(&app, "Close search").invoke_accessible_default_action();
         assert!(host_field().is_none());
 
-        let open_ranking = || {
-            let left_card = labeled(&app, "Current connection");
-            let left_y = left_card.absolute_position().y;
-            // The chart and composition precede the hosts card in the right lane.
+        let scroll_trailing = |portion: f32| {
             let lane = app.get_mobile_home_layout().lanes.row_data(1).unwrap();
             app.window().dispatch_event(WindowEvent::PointerScrolled {
                 position: LogicalPosition::new(
@@ -10057,8 +10137,15 @@ mod checks {
                     lane.y + lane.height / 2.0,
                 ),
                 delta_x: 0.0,
-                delta_y: -lane.height / 2.0,
+                delta_y: portion * lane.height,
             });
+        };
+        let open_ranking = || {
+            // Returning from the host search retains the shared page offset.
+            scroll_trailing(2.);
+            let left_card = labeled(&app, "Current connection");
+            let left_y = left_card.absolute_position().y;
+            scroll_trailing(-0.5);
             // A scroll on the trailing screen moves both lanes, without moving a card across the hinge.
             assert!(left_card.absolute_position().y < left_y);
             assert!(left_card.absolute_position().x + left_card.size().width <= 344.);

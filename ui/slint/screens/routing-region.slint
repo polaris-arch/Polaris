@@ -89,6 +89,7 @@ export component RoutingPriorityFlow inherits SurfaceCard {
     in property <[string]> steps;
     in property <string> description;
     in property <bool> dns-priority;
+    in property <length> reading-width;
     in property <bool> dense-chips;
     in property <bool> rtl;
     in property <float> text-scale: 1;
@@ -105,7 +106,8 @@ export component RoutingPriorityFlow inherits SurfaceCard {
     accessible-role: groupbox;
     accessible-label: root.description;
     chain := FlexboxLayout {
-        x: 0px; y: 0px; width: parent.width;
+        x: root.rtl ? parent.width - self.width : 0px; y: 0px;
+        width: root.reading-width > 0px ? root.reading-width : parent.width;
         padding: root.compact && root.dns-priority ? 4px : 9px;
         padding-left: root.mobile-route ? 11px : root.compact ? 2px : 14px;
         padding-right: self.padding-left;
@@ -158,6 +160,7 @@ export component RoutingPriorityFlow inherits SurfaceCard {
 
 export component RegionRoutingCard inherits SurfaceCard {
     in property <RegionRoutingModel> model;
+    in property <length> reading-width;
     in property <string> feedback;
     in property <bool> dense-priority-chips: true;
     in property <bool> blur-sheet;
@@ -217,6 +220,7 @@ export component RegionRoutingCard inherits SurfaceCard {
         }
         if root.model.priority.length > 0: RoutingPriorityFlow {
             steps: root.model.priority;
+            reading-width: max(0px, root.reading-width - 2 * contents.padding);
             description: root.model.priority-description;
             dense-chips: root.dense-priority-chips;
             ink: root.ink;

@@ -1232,6 +1232,7 @@ export component PageRows inherits Rectangle {
     in property <bool> rule-list;
     in property <bool> mobile-list;
     in property <bool> mobile-traffic;
+    in property <length> reading-width;
     callback scroll-page-by(length);
     callback reordering(bool);
     in property <length> scroll-page-top;
@@ -1334,6 +1335,8 @@ export component PageRows inherits Rectangle {
         border-radius: SharedDesign.r-md;
     }
     row-layout := VerticalLayout {
+        x: root.rtl ? root.width - self.width : 0px;
+        width: root.reading-width > 0px ? root.reading-width : root.width;
         padding: root.measure-log-viewport ? root.log-padding : root.desktop-rules ? 13px :
             root.routing-list && !root.dns-cards ? SharedDesign.sp-3 : 0px;
         padding-top: root.desktop-rules ? 10px : root.mobile-traffic ? 9px : self.padding;

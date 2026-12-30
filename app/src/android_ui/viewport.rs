@@ -289,8 +289,11 @@ impl Viewport {
             1 => Some(DockEdge::Right),
             _ => None,
         };
-        // A separating hinge may leave two or three usable panes when unfolded.
-        // Portrait has no rotation-derived side, so use the outer trailing edge.
+        // A real book hinge is stronger evidence than the window aspect ratio.
+        if self.book_tracks && self.panes.len() == 2 {
+            return Some(physical_edge.unwrap_or(DockEdge::Left));
+        }
+        // Three screens keep the trailing rail unless rotation supplies its edge.
         if self.panes.len() != 1 || self.book_tracks {
             return physical_edge.or(self.prefers_side_navigation.then_some(if rtl {
                 DockEdge::Left
@@ -328,6 +331,16 @@ impl Viewport {
         rtl: bool,
     ) -> Option<(Rect, DockEdge, f32, f32, f32)> {
         let side = self.side_navigation_edge(scale, rtl)?;
+        self.rail_on_edge(scale, side).or_else(|| {
+            if self.book_tracks && self.panes.len() == 2 && self.portrait_side == 0 {
+                self.rail_on_edge(scale, DockEdge::Right)
+            } else {
+                None
+            }
+        })
+    }
+
+    fn rail_on_edge(&self, scale: f32, side: DockEdge) -> Option<(Rect, DockEdge, f32, f32, f32)> {
         let outer_edge = |pane: &Rect| {
             if side == DockEdge::Left {
                 -pane.left
@@ -594,6 +607,22 @@ mod tests {
         values[9] |= 32;
         let landscape = Viewport::read(&values, (800, 430)).unwrap();
         assert!(landscape.landscape_window);
+    }
+
+    #[test]
+    fn book_navigation_uses_a_fitting_outer_edge_before_the_bottom_dock() {
+        for (left, right, edge) in [
+            (390, 410, DockEdge::Left),
+            (660, 680, DockEdge::Left),
+            (120, 140, DockEdge::Right),
+        ] {
+            for flags in [0, 64] {
+                let mut values = wire(564, &[[7, left, 0, right, 600]]);
+                values[9] = flags;
+                let book = Viewport::read(&values, (800, 600)).unwrap();
+                assert_eq!(book.side_navigation_pane(1., false).unwrap().1, edge);
+            }
+        }
     }
 
     #[test]

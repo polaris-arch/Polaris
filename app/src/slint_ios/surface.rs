@@ -841,7 +841,7 @@ impl Surface {
         {
             std::slice::from_ref(&viewport.network_card)
         } else if scope.is_none()
-            && self.dashboard.get_page() == ApplicationPage::Home
+            && self.dashboard.get_book_content()
             && book
                 .iter()
                 .all(|pane| pane.width > 0.0 && pane.height > 0.0)
