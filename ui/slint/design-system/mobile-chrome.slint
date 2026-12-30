@@ -123,6 +123,8 @@ component ChromeHitBox inherits Rectangle {
     }
 }
 
+struct DockShadow { w: length, h: length, tint: color }
+
 export component MobileChrome inherits Rectangle {
     in property <bool> nav-mounted;
     in property <bool> backdrop;
@@ -164,19 +166,20 @@ export component MobileChrome inherits Rectangle {
         // A shadow cast from a transparent rim bleeds inward over the blurred page.
         // Scale the rounded ends to the button diameter and stretch only the straight sides.
         Image {
-            // Skia tracks the requested size even when the nine-slice SVG raster size is unchanged.
-            private property <ChromeBox> requested-size: { w: parent.width, h: parent.height };
-            private property <ChromeBox> shadow-size;
-            init => { self.shadow-size = self.requested-size; }
-            changed requested-size => { self.shadow-size = self.requested-size; }
-            private property <length> diameter: min(self.shadow-size.w, self.shadow-size.h);
+            // Skia caches the tinted nine-slice per Image. A page change can dirty the
+            // host palette and geometry without changing the actual shadow.
+            private property <DockShadow> requested: { w: parent.width, h: parent.height, tint: root.ink.shadow };
+            private property <DockShadow> shadow;
+            init => { self.shadow = self.requested; }
+            changed requested => { self.shadow = self.requested; }
+            private property <length> diameter: min(self.shadow.w, self.shadow.h);
             private property <float> scale: self.diameter > 0px ? self.diameter / 52px : 1;
             visible: root.backdrop && self.diameter > 0px;
-            width: self.shadow-size.w / self.scale + 24px;
-            height: self.shadow-size.h / self.scale + 24px;
+            width: self.shadow.w / self.scale + 24px;
+            height: self.shadow.h / self.scale + 24px;
             transform-scale: self.scale;
             source: @image-url("dock-lift.svg", nine-slice(38));
-            colorize: root.ink.shadow;
+            colorize: self.shadow.tint;
             accessible-role: none;
         }
         Rectangle {
