@@ -1208,17 +1208,16 @@ component NodeTile inherits SurfaceCard {
         }
         // Keep action and warning tags ahead of the optional transport detail.
         if root.node-data.transport != "" && root.node-data.invalid-reason == "" &&
-            root.node-data.mesh-route-label == "" && root.node-data.batch-label == "": Text {
+            root.node-data.mesh-route-label == "" && root.node-data.batch-label == "": transport-detail := Text {
+            // A wrapped summary would collide with the measurement line.
+            visible: self.y < self.height;
             text: root.node-data.transport;
-            preferred-width: 0px;
-            horizontal-stretch: 1;
+            width: min(pills.width, self.preferred-width);
             horizontal-alignment: root.rtl ? right : left;
             color: root.colors.fg-dim;
             font-size: 11px * root.text-scale;
             height: 18px * root.text-scale;
             vertical-alignment: center;
-            min-width: 0px;
-            max-width: pills.width;
             overflow: elide;
             accessible-role: none;
         }

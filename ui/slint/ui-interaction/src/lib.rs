@@ -5670,6 +5670,15 @@ mod checks {
         let (a, b) = positions();
         assert!(a.x < 456. && b.x >= 496. && a.y == b.y, "{a:?} {b:?}");
         let protocol = labeled(&app, "SOCKS");
+        let detail = ElementQuery::from_root(&app)
+            .match_id("NodeTile::transport-detail")
+            .find_first()
+            .expect("visible transport next to protocol");
+        assert!(detail.size().width > 0.);
+        assert!(
+            detail.absolute_position().x >= protocol.absolute_position().x + protocol.size().width
+        );
+        assert_eq!(detail.absolute_position().y, protocol.absolute_position().y);
         let status = labeled(&app, "Not tested");
         assert!(
             protocol.absolute_position().y + protocol.size().height <= status.absolute_position().y
