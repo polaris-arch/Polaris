@@ -5543,6 +5543,7 @@ export component Dashboard inherits Window {
                 }
             }
             if root.page == ApplicationPage.routing && root.routing-picker-open: RoutingPicker {
+                hosted-sheet: layer.hosted-routing;
                 init => { root.routing-picker-height = self.preferred-height; }
                 changed preferred-height => { root.routing-picker-height = self.preferred-height; }
                 x: layer.pane.x + (layer.pane.w - self.width) / 2;
@@ -5592,6 +5593,7 @@ export component Dashboard inherits Window {
                 }
             }
             if root.category-manager-open: MobileSheetFace {
+                hosted-sheet: layer.hosted-routing;
                 docked: layer.dock-form && layer.form-bottom == root.height;
                 ink: root.ink;
                 home-card-style: root.viewport.mobile ? mobile-sheet : standard;
@@ -5620,6 +5622,7 @@ export component Dashboard inherits Window {
                 }
             }
             if root.page == ApplicationPage.routing && root.routing-entity-open && !root.removing-row: RoutingEntityEditor {
+                hosted-sheet: layer.hosted-routing;
                 property <length> sheet-height: self.content-height - (self.confirm-discard ? 0px : self.bottom-inset);
                 init => { root.entity-sheet-height = self.sheet-height; }
                 changed sheet-height => { root.entity-sheet-height = self.sheet-height; }
@@ -5694,6 +5697,7 @@ export component Dashboard inherits Window {
                 remove => { root.delete-routing-entity(root.routing-entity-draft); }
             }
             if root.routing-rule-editor-active && !root.removing-row: RoutingRuleEditor {
+                hosted-sheet: layer.hosted-routing;
                 property <length> sheet-height: self.content-height - (self.confirm-discard ? 0px : self.bottom-inset);
                 init => { root.rule-sheet-height = self.sheet-height; }
                 changed sheet-height => { root.rule-sheet-height = self.sheet-height; }
