@@ -497,7 +497,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
 
     private var canSelectDestination: Bool {
         guard let window = view.window else { return false }
-        return canInteractWithApp && presentedViewController == nil
+        return canInteractWithApp && pageAcceptsInput
             && ViewportGeometry.keyboardVisibleBottom(in: view.bounds,
                 keyboardFrame: view.convert(window.keyboardLayoutGuide.layoutFrame, from: window)) == view.bounds.height
             && polaris_ios_surface_destination_allowed(id)
@@ -633,7 +633,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         metal.onFailure = { [weak self] in self?.surfaceFailed() }
         metal.contentAdmission = { [weak self] in
             guard let self else { return false }
-            return self.pendingNodeSheet == nil && (self.presentedViewController == nil || self.nodeSheetAcceptsInput)
+            return self.pageAcceptsInput || self.nodeSheetAcceptsInput
         }
         moveContent(to: pages.first)
     }
@@ -907,7 +907,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     /// Settings navigation. Show its native destination without asking Rust
     /// to navigate again and resetting that page's focus or selection.
     private func reflectSelectedDestination() {
-        guard canInteractWithApp, !reflectingDestination, nodeSheet == nil else { return }
+        guard canInteractWithApp, !reflectingDestination, nodeSheet == nil || returningToPage else { return }
         // Slint owns the compact dock and the phone rail. Changing a hidden
         // UIKit tab detaches the Metal view in the middle of presenting a frame.
         if metal.compactDock, isTabBarHidden, metal.window != nil { return }
@@ -929,7 +929,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
 
     private func moveContent(to controller: UIViewController?) {
         guard let page = controller?.view, metal.superview !== page else { return }
-        clearNodeSheetExitPicture()
+        if controller !== pages.first { clearNodeSheetExitPicture() }
         metal.finishComposition()
         dockedKeyboardBottom.isActive = false
         NSLayoutConstraint.deactivate(contentConstraints)
@@ -1180,7 +1180,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private func updateTabAccessibility() {
         // The vertical rail lives outside tabBar. A UIKit sheet has its own
         // presentation container; a Slint dialog lives in the selected page.
-        let presenting = cover.isHidden && nodeSheet != nil
+        let presenting = cover.isHidden && nodeSheet != nil && !returningToPage
         if view.accessibilityElementsHidden != presenting { view.accessibilityElementsHidden = presenting }
         let scope: UIView?
         if !cover.isHidden {
@@ -1510,6 +1510,24 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         return (try? JSONDecoder().decode([PageCommand].self, from: data)) ?? []
     }
 
+    // UIKit keeps a dismissed form sheet registered briefly after the
+    // presentation container is hidden. Only the remounted page can take input.
+    private var returningToPage: Bool {
+        guard let sheet = nodeSheet, !sheet.interrupted, sheet.phase == .dismissing,
+              sheet.pageIndex == 0, metal.superview !== sheet.card.slot else { return false }
+        return presentedViewController == nil || (presentedViewController === sheet.navigation &&
+            sheet.navigation.presentationController?.containerView?.isHidden == true)
+    }
+
+    private var pageAcceptsInput: Bool {
+        guard pendingNodeSheet == nil,
+              nodeSheet == nil ? presentedViewController == nil : returningToPage
+        else { return false }
+        // On Duo, Slint can request a new sheet one frame before UIKit
+        // presents it. A negative height means layout is still pending.
+        return !hasDuoHinge || polaris_ios_surface_node_sheet_height(id) == 0
+    }
+
     private var nodeSheetAcceptsInput: Bool {
         guard let sheet = nodeSheet, sheet.phase == .presented, !sheet.interrupted else { return false }
         return canInteractWithApp && readyFrame && metal.superview === sheet.card.slot
@@ -1524,7 +1542,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         guard #available(iOS 27.1, *), hasDuoHinge || nodeSheet != nil || pendingNodeSheet != nil || restoreNodeSheet else {
             return true
         }
-        let press = metal.takePressOrigin()
+        // Keep the new press until UIKit can use it to choose the correct pane.
+        let press = nodeSheet?.phase == .dismissing ? nil : metal.takePressOrigin()
         if let style = nodePagePictureStyle, style != view.traitCollection.userInterfaceStyle {
             nodePagePicture?.subviews.first?.removeFromSuperview()
             nodePagePictureStyle = nil
@@ -1536,15 +1555,17 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 return false
             }
             if sheet.phase == .dismissing {
-                guard let page = pages[sheet.pageIndex].viewIfLoaded else { return false }
-                return metal.superview === page
+                // A second tap can request a new sheet while UIKit finishes
+                // dismissing the first. Do not paint it inline on the page.
+                return returningToPage && polaris_ios_surface_node_sheet_height(id) == 0
             }
             let height = hasDuoHinge ? CGFloat(polaris_ios_surface_node_sheet_height(id)) : 0
             if height == -1 { return metal.superview === sheet.card.slot }
             guard height.isFinite, height > 0 else {
                 restoreNodeSheet = false
                 dismissNodeSheet(sheet)
-                return false
+                // The remounted page can use this display-link tick.
+                return returningToPage
             }
             updateNodeSheetHeader(sheet)
             // Geometry changes are handled in viewDidLayoutSubviews. Other frames
@@ -1661,7 +1682,10 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         card.close = { [weak self, weak sheet] in
             guard let self, let sheet, nodeSheet === sheet, nodeSheetAcceptsInput else { return }
             metal.finishComposition()
-            _ = polaris_ios_surface_cancel_node_sheet(id)
+            if polaris_ios_surface_cancel_node_sheet(id), picker,
+               polaris_ios_surface_node_sheet_height(id) == 0 {
+                dismissNodeSheet(sheet)
+            }
         }
         card.appearing = { [weak self, weak sheet] in
             guard let self, let sheet, nodeSheet === sheet, !sheet.interrupted else { return }
@@ -1841,7 +1865,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let exitPicture = dismissImmediately && !motionReduced ? captureNodeSheetExit(sheet) : nil
 
         sheet.phase = .dismissing
-        var canMoveContentNow = dismissImmediately
         // The keyboard guide can collapse the editor slot during dismissal.
         // Keep its last frame on the moving card, outside the clipped slot.
         if !dismissImmediately, !sheet.interrupted, metal.superview === sheet.card.slot,
@@ -1850,36 +1873,44 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             picture.isUserInteractionEnabled = false
             picture.accessibilityElementsHidden = true
             sheet.card.view.addSubview(picture)
-            canMoveContentNow = returnsHome
         }
         metal.finishComposition()
         metal.canReceiveInput = false
-        if canMoveContentNow { returnNodeSheetContent(sheet) }
-        if let exitPicture, !sheet.interrupted, canInteractWithApp {
-            // UIKit removes the modal in the same turn. Keep just its visible
-            // card above the page while leaving the real page available to hit-test.
-            view.insertSubview(exitPicture, belowSubview: cover)
-            nodeSheetExitPicture = exitPicture
+        if dismissImmediately, !sheet.interrupted, canInteractWithApp,
+           let container = sheet.navigation.presentationController?.containerView {
+            container.isHidden = true
+            returnNodeSheetContent(sheet)
+            if let exitPicture {
+                view.insertSubview(exitPicture, belowSubview: cover)
+                nodeSheetExitPicture = exitPicture
+            }
+            view.layoutIfNeeded()
+            metal.layoutIfNeeded()
         }
-        dismiss(animated: !sheet.interrupted && !dismissImmediately) { [weak self, weak sheet] in
+        let finish: () -> Void = { [weak self, weak sheet] in
             guard let self, let sheet, nodeSheet === sheet else { return }
             nodeSheet = nil
             defer { sheet.afterDismiss?() }
             guard id != 0 else { return }
             if metal.superview === sheet.card.slot {
                 returnNodeSheetContent(sheet)
-            } else if readyFrame {
+            } else {
                 clearNodePagePicture()
+                revealIfReady()
             }
             reflectSelectedDestination()
-            if readyFrame { revealIfReady() }
-            if let exitPicture, nodeSheetExitPicture === exitPicture {
-                UIView.animate(withDuration: 0.24, delay: 0, options: [.curveLinear, .allowUserInteraction]) {
-                    exitPicture.transform = CGAffineTransform(translationX: 0, y: 24)
-                    exitPicture.alpha = 0
-                } completion: { _ in
-                    exitPicture.removeFromSuperview()
-                }
+        }
+        if dismissImmediately {
+            UIView.performWithoutAnimation { dismiss(animated: false, completion: finish) }
+        } else {
+            dismiss(animated: !sheet.interrupted, completion: finish)
+        }
+        if let exitPicture, nodeSheetExitPicture === exitPicture {
+            UIView.animate(withDuration: 0.24, delay: 0, options: [.curveLinear, .allowUserInteraction]) {
+                exitPicture.transform = CGAffineTransform(translationX: 0, y: 24)
+                exitPicture.alpha = 0
+            } completion: { _ in
+                exitPicture.removeFromSuperview()
             }
         }
     }
@@ -1887,8 +1918,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private func returnNodeSheetContent(_ sheet: NodeSheet) {
         polaris_ios_surface_set_node_sheet(id, false, false, false)
         metal.waitForNextFrame()
-        metal.removeFromSuperview()
-        metal.frame = .zero
+        // Reparent directly within the same window so the existing Metal
+        // surface only needs its geometry and hit map refreshed.
         moveContent(to: pages[sheet.pageIndex])
         if let picture = nodePagePicture { picture.superview?.bringSubviewToFront(picture) }
     }
@@ -1946,9 +1977,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func firstContentFrame() {
-        if let sheet = nodeSheet {
-            // Keep the backdrop until UIKit drops the modal. The home frame can
-            // submit early, while input and accessibility still belong to the card.
+        if let sheet = nodeSheet, !returningToPage {
             guard sheet.phase != .dismissing else { return }
             if metal.superview === sheet.card.slot && !sheet.interrupted {
                 sheet.transitionCover.removeFromSuperview()
@@ -2181,7 +2210,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         guard active, protectedDataAvailable, readyFrame, currentMode != .unknown,
               currentMode != .open || (!restoreNodeSheet && !polaris_ios_privacy_locked()) else { return }
         cover.isHidden = true
-        metal.canReceiveInput = nodeSheet == nil || nodeSheetAcceptsInput
+        metal.canReceiveInput = nodeSheet == nil || nodeSheetAcceptsInput || returningToPage
         let open = currentMode == .open
         tabBar.isUserInteractionEnabled = open
         updatePageCommands()
