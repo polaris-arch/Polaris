@@ -9775,8 +9775,12 @@ mod checks {
         assert!(commands.absolute_position().x >= 496.);
         assert!(commands.absolute_position().x + commands.size().width <= 884.);
         commands.invoke_accessible_default_action();
-        mock_elapsed_time(0);
-        assert!(has_pause());
+        mock_elapsed_time(180);
+        let request = Rc::new(Cell::new(None));
+        let sent = request.clone();
+        app.on_activity_operation_requested(move |op| sent.set(Some(op)));
+        page_press(&app, &labeled(&app, "Pause Follow"));
+        assert_eq!(request.take(), Some(ActivityOperation::ToggleLogFollow));
         assert!(app.invoke_toggle_page_tools("".into()));
         mock_elapsed_time(0);
         assert!(!has_pause());

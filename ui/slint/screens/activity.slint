@@ -877,7 +877,8 @@ export component ActivityFooter inherits Rectangle {
     private property <ActivityOperationsCopy> copy: ActivityOperationsLocales.copies[root.lang];
     private property <length> action-gap: SharedDesign.sp-2;
 
-    VerticalLayout {
+    preferred-height: actions.preferred-height;
+    actions := VerticalLayout {
         x: root.rtl ? root.width - self.width : 0px;
         width: root.reading-width > 0px ? min(root.width, root.reading-width) : root.width;
         spacing: SharedDesign.sp-2;
