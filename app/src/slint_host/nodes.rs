@@ -20,7 +20,7 @@ use crate::{
     commands::config::{config_version, overlay_runtime_staged_settings, project_unlocked_ui_view},
     i18n::Lang,
     runtime::{
-        measurement_ledger::display::native::{Measurement, MeasurementSnapshot},
+        measurement_ledger::display::native::{Measurement, MeasurementSnapshot, NodeMeasurements},
         view_preferences::{compare_nodes, NodeSort},
         AppRuntime,
     },
@@ -102,6 +102,7 @@ pub(super) struct NodeView {
     failed_subscriptions: HashMap<String, Value>,
     current_latency_expires_at: Option<u64>,
     measuring: bool,
+    measuring_sort_latency: Option<u32>,
     awaiting_snapshot: Vec<String>,
     stoppable: Option<String>,
     all_measurable: Vec<String>,
@@ -221,6 +222,7 @@ impl NodeView {
 
     pub(super) fn release(&mut self) {
         self.cancel_measurement_read();
+        self.measuring_sort_latency = None;
         self.dirty |= !self.awaiting_snapshot.is_empty();
         self.awaiting_snapshot = Vec::new();
         self.tailnet_badges.clear();
@@ -359,8 +361,20 @@ impl NodeView {
         })
     }
 
-    pub(super) fn begin_measurement(&mut self) {
+    pub(super) fn begin_measurement(&mut self, requested: &[String]) {
         self.measuring = true;
+        // A periodic read can see a new sample before even the first busy frame.
+        self.measuring_sort_latency = match requested {
+            [id] => {
+                let current = self.confirmed.as_ref() == Some(id);
+                let value = self.display.as_ref().and_then(|d| d.rows.get(id));
+                fresh_latency_ms(
+                    value.map(|row| row_reading(row, current)),
+                    crate::runtime::subscription_scheduler::now_ms(),
+                )
+            }
+            _ => None,
+        };
         self.awaiting_snapshot = Vec::new();
         self.dirty = true;
     }
@@ -1101,13 +1115,7 @@ impl NodeView {
             let current = self.confirmed.as_ref() == Some(&node.id);
             let saved_choice = saved.saved_exit_id.as_ref() == Some(&node.id);
             let measurement_row = self.display.as_ref().and_then(|v| v.rows.get(&node.id));
-            let measurement = measurement_row.map(|row| {
-                if current {
-                    &row.current
-                } else {
-                    &row.candidate
-                }
-            });
+            let measurement = measurement_row.map(|row| row_reading(row, current));
             let measurement_block = node.measurement_block_reason(self.generation.is_some());
             let measurable = measurement_block.is_none();
             // An attached iOS tunnel may only prove the current exit. Even its row in
@@ -1131,7 +1139,7 @@ impl NodeView {
             } else {
                 (words(lang, "measurement", "notIncluded").into(), 0)
             };
-            let latency_ms = fresh_latency_ms(measurement.filter(|_| measurable), now);
+            let mut latency_ms = fresh_latency_ms(measurement.filter(|_| measurable), now);
             // While stopping, the live generation can outlast its confirmed exit.
             // The saved caption keeps its own decoration, never the old measurement.
             let shown = picker_current == Some(node.id.as_str());
@@ -1251,7 +1259,8 @@ impl NodeView {
                 }
             }
             if single_mobile_test && checking {
-                // Keep sorting by the last sample while the new one is in flight.
+                // Move the row only when its new value is also visible.
+                latency_ms = self.measuring_sort_latency;
                 row.status = words(lang, "nodes", "speedTesting").into();
             } else {
                 row.status = if cfg!(desktop) && !measurable {
@@ -1869,6 +1878,14 @@ fn picker_protocol(protocol: &str) -> SharedString {
     }
 }
 
+fn row_reading(row: &NodeMeasurements, current: bool) -> &Measurement {
+    if current {
+        &row.current
+    } else {
+        &row.candidate
+    }
+}
+
 fn fresh_latency_ms(value: Option<&Measurement>, now: u64) -> Option<u32> {
     match value {
         Some(Measurement::Measured {
@@ -2018,7 +2035,6 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn measurement_waits_for_the_new_ledger_without_redisplaying_the_old_sample() {
-        use crate::runtime::measurement_ledger::display::native::NodeMeasurements;
         i_slint_backend_testing::init_no_event_loop();
         let ui = Dashboard::new().unwrap();
         let dir = crate::test_support::TestDir::new("node-reading-");
@@ -2026,25 +2042,39 @@ mod tests {
         runtime.config().load_full().unwrap();
         let mut view = NodeView::default();
         view.scope = "all".into();
+        view.list_sort = NodeListSort::Latency;
         view.generation = Some(1);
         view.confirmed = Some("local".into());
         view.catalog = SlintSavedNodes::project(&json!({"subscriptions": [], "servers": [
-            {"id":"local", "name":"Local", "address":"127.0.0.1", "port":1080, "protocol":"socks"}
+            {"id":"local", "name":"Local", "address":"127.0.0.1", "port":1080, "protocol":"socks"},
+            {"id":"other", "name":"Other", "address":"127.0.0.1", "port":1081, "protocol":"socks"}
         ]}));
         let sample = |milliseconds| MeasurementSnapshot {
             config_version: String::new(),
             generation: Some(1),
             ios_epoch: None,
-            rows: BTreeMap::from([(
-                "local".into(),
-                NodeMeasurements {
-                    candidate: Measurement::Unmeasured,
-                    current: Measurement::Measured {
-                        milliseconds,
-                        expires_at: u64::MAX,
+            rows: BTreeMap::from([
+                (
+                    "local".into(),
+                    NodeMeasurements {
+                        candidate: Measurement::Unmeasured,
+                        current: Measurement::Measured {
+                            milliseconds,
+                            expires_at: u64::MAX,
+                        },
                     },
-                },
-            )]),
+                ),
+                (
+                    "other".into(),
+                    NodeMeasurements {
+                        candidate: Measurement::Measured {
+                            milliseconds: 120,
+                            expires_at: u64::MAX,
+                        },
+                        current: Measurement::Unmeasured,
+                    },
+                ),
+            ]),
         };
         let publish = |view: &mut NodeView, ids: &[String]| {
             view.publish(&ui, &runtime, Lang::EnUS, &MeshEvidenceView::default(), ids);
@@ -2053,7 +2083,13 @@ mod tests {
                 .to_string()
         };
         ui.set_page(ApplicationPage::Nodes);
-        let row = || ui.get_node_rows().row_data(0).unwrap();
+        let row = || {
+            ui.get_node_rows()
+                .iter()
+                .find(|row| row.id.as_str() == "local")
+                .unwrap()
+        };
+        let first_id = || ui.get_node_rows().row_data(0).unwrap().id;
         let ids = vec!["local".to_owned()];
         view.receive_measurements(Some(sample(79)));
         assert_eq!(publish(&mut view, &[]), "79 ms");
@@ -2068,24 +2104,30 @@ mod tests {
             publish(&mut view, &targets);
             assert_eq!(row().status, "79 ms");
         }
-        for ms in [160, 160] {
-            view.begin_measurement();
+        for first_before_test in ["local", "other"] {
+            assert_eq!(first_id(), first_before_test);
+            view.begin_measurement(&ids);
+            // The probe pool can persist the new value before the first busy frame.
+            view.receive_measurements(Some(sample(160)));
             assert_eq!(publish(&mut view, &ids), checking);
             assert_eq!(row().status, testing);
             assert_eq!(row().status_tone, 0);
+            assert_eq!(first_id(), first_before_test);
             view.pending_selection = Some(Arc::new(HashSet::from(["local".to_string()])));
             view.finish_measurement(ids.clone());
             assert!(view.pending_selection.is_some());
             assert_eq!(publish(&mut view, &[]), checking);
             assert_eq!(row().status, testing);
+            assert_eq!(first_id(), first_before_test);
             view.dirty = false;
-            view.receive_measurements(Some(sample(ms)));
+            view.receive_measurements(Some(sample(160)));
             assert!(view.dirty);
             assert_eq!(publish(&mut view, &[]), "160 ms");
             assert_eq!(row().status, "160 ms");
             assert_eq!(row().status_tone, 2);
+            assert_eq!(first_id(), "other");
         }
-        view.begin_measurement();
+        view.begin_measurement(&ids);
         publish(&mut view, &ids);
         view.finish_measurement(Vec::new());
         publish(&mut view, &[]);

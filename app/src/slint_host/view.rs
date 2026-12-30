@@ -1161,7 +1161,7 @@ impl View {
             requested: ids.clone(),
             recovery,
         }));
-        self.nodes.borrow_mut().begin_measurement();
+        self.nodes.borrow_mut().begin_measurement(&ids);
         let owner = self.owner.clone();
         self.executor.spawn(async move {
             let receipt = actions::measure_nodes(&runtime(&owner), ids, plan, progress).await;
