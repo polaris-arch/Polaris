@@ -2318,6 +2318,7 @@ export component RoutingEntityEditor inherits MobileSheetFace {
                                     accessible-label: (self.down ? root.move-down-label : root.move-up-label) + " " + member.label;
                                     enabled: !root.busy && (self.down ? row + 1 < field.members.length : row > 0);
                                     width: root.mobile ? 44px : 34px;
+                                    minimum-action-height: root.mobile ? 44px : 32px;
                                     activated => { root.edit-member(index, self.down ? DnsMemberAction.down : DnsMemberAction.up, row); }
                                 }
                                 RowIconAction {

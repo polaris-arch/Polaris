@@ -531,6 +531,7 @@ impl Surface {
     }
 
     pub(super) fn set_reduced_motion(&self, reduced: bool) {
+        self.dashboard.set_reduced_motion(reduced);
         WindowInner::from_pub(&self.adapter.window)
             .context()
             .set_motion_preference(if reduced {
@@ -1066,6 +1067,9 @@ impl Surface {
         if !window.active_popups().is_empty() {
             window.close_top_popup();
             return true;
+        }
+        if self.dashboard.get_page() == ApplicationPage::Routing {
+            return self.dashboard.invoke_application_back();
         }
         self.dashboard.invoke_escape_node_dialog()
     }

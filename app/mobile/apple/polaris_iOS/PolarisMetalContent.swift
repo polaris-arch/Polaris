@@ -873,7 +873,7 @@ final class PolarisMetalContent: UIView {
             // Let the usual display-link tick handle readiness and UIKit callbacks.
             // A top-inset change can draw before the display link sees the sheet request.
             let pageBehindEditor = tracksSheetPresses && pageContent != nil &&
-                polaris_ios_surface_selected_page(attachment) == 1 &&
+                polaris_ios_surface_selected_page(attachment) != 0 &&
                 polaris_ios_surface_node_sheet_height(attachment) != 0
             mountedFrameOutcome = polaris_ios_surface_frame(attachment, epoch, pageBehindEditor)
         }

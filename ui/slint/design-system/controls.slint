@@ -379,7 +379,7 @@ export component OptionPanel inherits Rectangle {
     }
     sheet := Rectangle {
         private property <length> top: Popovers.mobile ? heading.height + 8px : root.desktop-inset;
-        private property <length> bottom: Popovers.mobile ? 12px + Popovers.sheet-edge.safe-inset : root.desktop-inset;
+        private property <length> bottom: Popovers.mobile ? SharedDesign.sp-2 + Popovers.sheet-edge.safe-inset : root.desktop-inset;
         width: Popovers.mobile ? Popovers.mobile-options-width : root.width;
         height: Popovers.mobile ? min(Popovers.pane.h * 0.82 + Popovers.sheet-edge.safe-inset,
             self.top + root.options-height + self.bottom) : root.height;

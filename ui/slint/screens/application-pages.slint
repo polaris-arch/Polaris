@@ -496,6 +496,7 @@ component RuleRowActions inherits Rectangle {
             root.mobile ? root.more-label : root.duplicate-label;
         enabled: root.enabled;
         width: root.mobile ? 44px : 34px;
+        minimum-action-height: root.mobile ? 44px : 32px;
         x: root.rtl ? root.width - self.width : 0px;
         ink: root.ink;
         text-scale: root.text-scale;
@@ -1190,6 +1191,7 @@ component PageRowEditAction inherits Action {
     private property <length> icon-width: Popovers.mobile ? 44px : 32px;
     min-width: root.icon-only ? root.icon-width : root.elide ? 44px : root.label-preferred-width;
     preferred-width: root.icon-only ? root.icon-width : root.label-preferred-width;
+    minimum-action-height: root.icon-width;
     if root.icon-only: Image {
         width: 16px; height: self.width;
         source: @image-url("nodes/subscription-glyphs/edit.svg");
@@ -2258,7 +2260,7 @@ export component ApplicationMobileNavigation inherits Rectangle {
     // Animate the choice, not the viewport. A rotation or a change of pane
     // immediately uses the host's new coordinates, including during a transition.
     private property <float> tab-position: root.current;
-    animate tab-position { duration: 270ms; easing: cubic-bezier(0.3, 1, 0.5, 1); }
+    animate tab-position { duration: 180ms; easing: cubic-bezier(0.3, 1, 0.5, 1); }
     MobileChrome {
         nav-mounted: root.navigation.mounted;
         backdrop: root.navigation.backdrop;
@@ -2330,8 +2332,9 @@ export component MobileActionPanel inherits FocusScope {
     callback dismiss();
     callback background-pressed();
     focus-on-tab-navigation: false;
+    in property <bool> reduced-motion;
     private property <float> opening: 0;
-    animate opening { duration: 150ms; easing: ease-out; }
+    animate opening { duration: root.reduced-motion ? 0ms : 150ms; easing: ease-out; }
     init => {
         root.opening = 1;
         if root.keyboard-dismiss { first.focus(); }
@@ -2373,16 +2376,24 @@ export component MobileActionPanel inherits FocusScope {
         clicked => { root.dismiss(); }
     }
     first := FocusScope { width: 0px; height: 0px; focus-on-click: false; }
-    panel := SurfaceCard {
+    panel := Rectangle {
         accessible-role: groupbox;
         accessible-label: root.label;
-        ink: root.ink;
         opacity: root.opening;
-        background: root.ink.panel;
-        border-color: root.ink.panel-edge;
-        drop-shadow-offset-y: Popovers.mobile ? 1px : 3px;
-        drop-shadow-blur: Popovers.mobile ? 3px : 12px;
-        drop-shadow-color: Popovers.mobile ? root.ink.desktop-card-shadow : #02040833;
+        // Expand only the material. Search, accessibility and hit targets keep their final bounds.
+        SurfaceCard {
+            ink: root.ink;
+            transform-origin: {
+                x: clamp(root.anchor.x + root.anchor.w / 2 - panel.x, 0px, self.width),
+                y: clamp(root.anchor.y + root.anchor.h / 2 - panel.y, 0px, self.height),
+            };
+            transform-scale: Popovers.mobile && !root.reduced-motion ? 0.94 + 0.06 * root.opening : 1;
+            background: root.ink.panel;
+            border-color: root.ink.panel-edge;
+            drop-shadow-offset-y: Popovers.mobile ? 1px : 3px;
+            drop-shadow-blur: Popovers.mobile ? 3px : 12px;
+            drop-shadow-color: Popovers.mobile ? root.ink.desktop-card-shadow : #02040833;
+        }
         width: max(0px, min(root.panel-width, root.area.w - (root.side ? root.anchor.w + root.gap : 0px) - 2 * root.gap));
         height: max(0px, min(body.preferred-height, (root.side ? root.area.h :
             min(root.menu-bottom - root.area.y, root.area.h)) - 2 * root.gap));

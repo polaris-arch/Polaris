@@ -350,6 +350,9 @@ private struct PageCommand: Decodable, Equatable {
     struct Action: Codable, Equatable {
         let kind: String
         let id: String?
+        let revision: String?
+        let version: String?
+        let stage: String?
         let list: String?
         let visit: Int32?
         let index: Int32?
@@ -372,6 +375,7 @@ private struct PageCommand: Decodable, Equatable {
     let title: String
     let detail: String
     let enabled: Bool
+    let selected: Bool
 }
 
 @MainActor
@@ -399,6 +403,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private var pairedPageRows: [PageCommand] = []
     private var settingPageMenu = false
     private var homeMenuPlaced = false
+    private var homeAnchor: (bounds: CGRect, frame: CGRect)?
     @MainActor private final class NodeSheet {
         enum Phase: Equatable { case presenting, presented, dismissing }
 
@@ -1116,10 +1121,15 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         if polaris_ios_surface_settings_back(id) { updateSettingsBack() }
     }
 
+    private var allowsDetailBack: Bool {
+        if presentedViewController == nil { return canInteractWithApp }
+        return nodeSheet?.pageIndex == 2 && nodeSheetAcceptsInput
+    }
+
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard gestureRecognizer === detailBackGesture else { return true }
         detailBack = nil
-        guard canInteractWithApp, presentedViewController == nil,
+        guard allowsDetailBack,
               let epoch = metal.detailBackStartEpoch(at: touch.location(in: metal)) else { return false }
         let scope = polaris_ios_surface_detail_back_scope(id)
         guard scope != 0 else { return false }
@@ -1145,7 +1155,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             detailBack = nil
             let offset = gesture.translation(in: metal)
             let inward = language == 4 ? -offset.x : offset.x
-            guard let back, canInteractWithApp, presentedViewController == nil, metal.detailBackEpoch == back.epoch,
+            guard let back, allowsDetailBack, metal.detailBackEpoch == back.epoch,
                   inward >= 72, inward >= 1.5 * abs(offset.y),
                   polaris_ios_surface_detail_back(id, back.scope) else { return }
             reflectSelectedDestination()
@@ -1219,7 +1229,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let menuReady = polaris_ios_page_menu_available(id)
         defer {
             let source = visibleLauncher ?
-                pageMenuItem?.frame(in: view) ?? tab(forIdentifier: Self.pageMenuIdentifier)?.frame(in: view) : nil
+                homeAnchor?.frame ?? pageMenuItem?.frame(in: view) ?? tab(forIdentifier: Self.pageMenuIdentifier)?.frame(in: view) : nil
             let rect = source.map { metal.convert($0, from: view) } ?? .zero
             let anchor = PolarisSlintRect(x: Float(rect.minX), y: Float(rect.minY),
                                          width: Float(rect.width), height: Float(rect.height))
@@ -1291,8 +1301,26 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             }
             if pageMenuNavigation !== navigation || pageMenuItem == nil || pendingCloseAction != nil {
                 clearPageMenuNavigation()
-                let item = UIBarButtonItem(title: title, image: UIImage(systemName: symbol),
-                                           primaryAction: UIAction { [weak self] _ in self?.showPageMenu() })
+                let item: UIBarButtonItem
+                if isHome {
+                    // UIKit owns the rail button and its menu, including the dismissal gesture.
+                    let options = UIDeferredMenuElement.uncached { [weak self] complete in
+                        guard let self, canInteractWithApp else { complete([]); return }
+                        let modes = readPageMenuRows().filter { $0.action.kind == "set_traffic_mode" }
+                        complete(modes.map { row in
+                            UIAction(title: row.title, attributes: row.enabled ? [] : .disabled,
+                                     state: row.selected ? .on : .off) { [weak self] _ in
+                                guard let self, canInteractWithApp else { return }
+                                _ = submitPageMenuAction(row.action)
+                            }
+                        })
+                    }
+                    item = UIBarButtonItem(title: title, image: UIImage(systemName: symbol),
+                                           menu: UIMenu(children: [options]))
+                } else {
+                    item = UIBarButtonItem(title: title, image: UIImage(systemName: symbol),
+                        primaryAction: UIAction { [weak self] _ in self?.showPageMenu() })
+                }
                 item.axisBehavior = .verticalPreferred
                 item.isEnabled = false
                 navigation.topViewController?.navigationItem.setRightBarButton(item, animated: false)
@@ -1306,10 +1334,15 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 pageMenuItem?.image = UIImage(systemName: symbol)
             }
             pageMenuItem?.accessibilityLabel = title
-            let frame = pageMenuItem?.frame(in: page) ?? .zero
+            var frame = pageMenuItem?.frame(in: page) ?? .zero
+            // UIKit can temporarily hide the bar item while dismissing its menu.
+            if isHome, frame.isEmpty, let previous = homeAnchor, previous.bounds == view.bounds {
+                frame = page.convert(previous.frame, from: view)
+            }
             let visible = navigation.navigationBar.window === window && !frame.isEmpty &&
                 !frame.isInfinite && window.bounds.contains(window.convert(frame, from: page)) &&
                 !regions.contains(where: { $0.frame.intersects(frame) })
+            homeAnchor = isHome && visible ? (view.bounds, view.convert(frame, from: page)) : nil
             let enabled = visible && (appSettings || menuReady) && (add?.enabled ?? true)
             if pageMenuItem?.isEnabled != enabled { pageMenuItem?.isEnabled = enabled }
             visibleLauncher = visible
@@ -1459,6 +1492,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         pageMenuNavigation?.topViewController?.navigationItem.setRightBarButtonItems(nil, animated: false)
         pageMenuNavigation = nil
         pageMenuItem = nil
+        homeAnchor = nil
         if pendingCloseAction != nil { _ = polaris_ios_surface_set_pending_close(id, nil) }
         pendingCloseAction = nil
         pairedPageItems.removeAll()
@@ -1515,7 +1549,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 return false
             }
             updateNodeSheetHeader(sheet)
-            placeNodeSheet(sheet, height: height)
+            // Routing fills the safe frame. Layout changes already place it in viewDidLayoutSubviews.
+            if sheet.pageIndex != 2 || sheet.height == 0 { placeNodeSheet(sheet, height: height) }
             return metal.superview === sheet.card.slot
         }
         guard canShowNodeSheet, view.window?.isKeyWindow == true, presentedViewController == nil else {
@@ -1523,7 +1558,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             return true
         }
         let pageIndex = Int(polaris_ios_surface_selected_page(id))
-        guard hasDuoHinge, pageIndex == 0 || pageIndex == 1, pages.indices.contains(pageIndex),
+        guard hasDuoHinge, (0...2).contains(pageIndex), pages.indices.contains(pageIndex),
               let page = pages[pageIndex].viewIfLoaded, metal.superview === page else {
             discardPendingNodeSheet()
             finishNodeSheetRestore()
@@ -1537,10 +1572,11 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
         if pendingNodeSheet == nil {
             let source = press.map { (bounds: view.bounds, x: view.convert($0, from: view.window).x) }
+                ?? pageMenuItem?.frame(in: view).map { (bounds: view.bounds, x: $0.midX) }
             pendingNodeSheet = NodeSheet(pageIndex: pageIndex, source: source)
             // Render the current layout without the menu before UIKit moves our one Metal view.
-            metal.needsNodeBackdrop = pageIndex == 1 && !restoreNodeSheet
-        } else if !readyFrame && pageIndex == 1 && !restoreNodeSheet {
+            metal.needsNodeBackdrop = pageIndex != 0 && !restoreNodeSheet
+        } else if !readyFrame && pageIndex != 0 && !restoreNodeSheet {
             // Metal reset the frame for a new layout. Keep the request, not the old picture.
             clearNodePagePicture()
             metal.needsNodeBackdrop = true
@@ -1559,7 +1595,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         picture.clipsToBounds = true
         picture.isUserInteractionEnabled = false
         picture.accessibilityElementsHidden = true
-        if !restoreNodeSheet, let snapshot = metal.snapshotView(afterScreenUpdates: pageIndex == 1) {
+        if !restoreNodeSheet, let snapshot = metal.snapshotView(afterScreenUpdates: pageIndex != 0) {
             snapshot.frame = picture.bounds
             picture.addSubview(snapshot)
             nodePagePictureStyle = view.traitCollection.userInterfaceStyle
@@ -1596,6 +1632,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             let reply = Reply()
             polaris_ios_home_picker_title(id, UInt(bitPattern: Unmanaged.passUnretained(reply).toOpaque()), Reply.textResult)
             card.navigationItem.title = reply.text
+        } else if sheet.pageIndex == 2 {
+            // The live routing editor owns its toolbar, nested picker and draft confirmation.
+            navigation.setNavigationBarHidden(true, animated: false)
         } else {
             sheet.closeButton = close
             sheet.cancelButton = UIBarButtonItem(image: UIImage(systemName: "xmark"),
@@ -1709,11 +1748,13 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     @available(iOS 27.1, *)
-    private func placeNodeSheet(_ state: NodeSheet, height: CGFloat) {
+    private func placeNodeSheet(_ state: NodeSheet, height requestedHeight: CGFloat) {
         guard let sheet = state.navigation.sheetPresentationController, view.window != nil else { return }
         let safe = view.safeAreaLayoutGuide.layoutFrame
         guard !safe.isEmpty, !safe.isInfinite, view.bounds.contains(safe) else { return }
         let divisions = ActiveReservedViewportRegion.capture(in: view).filter { $0.kind == .division }.map(\.frame)
+        // A picker or the keyboard can change the slot height without resizing the sheet.
+        let height = state.pageIndex == 2 ? safe.height : requestedHeight
         let posture = [view.bounds, safe] + divisions
         let placement = DuoSheetPlacement.resolve(divisions: divisions[...]) {
             if let source = state.source, source.bounds == view.bounds {

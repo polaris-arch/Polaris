@@ -71,10 +71,8 @@ component ChromeHitBox inherits Rectangle {
     accessible-item-selectable: root.is-tab;
     accessible-item-selected: root.selected;
     accessible-action-default => { if root.enabled { root.activated(); } }
-    // Acknowledge contact locally. Only a release inside the target navigates.
     border-radius: min(self.width, self.height) / 2;
-    background: hit.pressed && hit.mouse-x >= 0px && hit.mouse-x < self.width
-        && hit.mouse-y >= 0px && hit.mouse-y < self.height ? root.ink.with-alpha(0.14) : transparent;
+    background: hit.pressed && !hit.left-target ? root.ink.with-alpha(0.14) : transparent;
     Image {
         accessible-role: none;
         source: root.collapse ? @image-url("mobile-glyphs/back-rtl.svg") : root.glyph;
@@ -108,7 +106,23 @@ component ChromeHitBox inherits Rectangle {
             commands: root.badge == MobileHomeBadge.connected ? "M2 5 L4 7 L8 3" : "M5 2 V5.8 M5 7 V8";
         }
     }
-    hit := TouchArea { enabled: root.enabled; clicked => { focus.focus(); root.activated(); } }
+    hit := TouchArea {
+        enabled: root.enabled;
+        // Re-entering a tab or the launcher must not re-arm a cancelled tap.
+        property <bool> left-target;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                self.left-target = false;
+            }
+        }
+        moved => {
+            if self.mouse-x < 0px || self.mouse-x >= self.width ||
+               self.mouse-y < 0px || self.mouse-y >= self.height {
+                self.left-target = true;
+            }
+        }
+        clicked => { if !self.left-target { focus.focus(); root.activated(); } }
+    }
     forward-focus: focus;
     focus := FocusScope {
         enabled: root.enabled;
@@ -158,11 +172,14 @@ export component MobileChrome inherits Rectangle {
         border-radius: min(self.width, self.height) / 2;
         backdrop-blur: root.backdrop ? 12px : 0px;
         border-width: 1px;
-        border-color: root.ink.rim;
+        border-color: root.backdrop ? @linear-gradient(170deg,
+            root.ink.rim.with-alpha(0.68), root.ink.rim.with-alpha(0.12) 36%,
+            root.ink.rim.with-alpha(0.06) 65%, root.ink.rim.with-alpha(0.40)) : root.ink.rim;
         drop-shadow-offset-y: 4px;
         drop-shadow-blur: 9px;
         drop-shadow-color: root.backdrop ? transparent : root.ink.shadow;
-        background: root.backdrop ? transparent : root.ink.solid-face;
+        background: root.backdrop ? @linear-gradient(180deg,
+            #ffffff26, #ffffff08 25%, transparent 54%, #ffffff04 80%, #ffffff16) : root.ink.solid-face;
         // A shadow cast from a transparent rim bleeds inward over the blurred page.
         // Scale the rounded ends to the button diameter and stretch only the straight sides.
         Image {

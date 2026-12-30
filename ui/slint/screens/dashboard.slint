@@ -673,6 +673,7 @@ export component Dashboard inherits Window {
         : !root.backup-data.preview ? 1 : root.backup-data.discarding ? 4 : root.backup-data.confirming ? 3 : 2;
     in property <bool> full-navigation;
     in property <bool> external-navigation;
+    in property <bool> reduced-motion;
     // On iOS the editor owns the whole window, including the tab row.
     in property <bool> routing-editor-covers-tabs;
     in property <bool> external-activity-paging;
@@ -946,7 +947,9 @@ export component Dashboard inherits Window {
             root.destination-scroll-reset += 1;
         }
     }
+    private property <bool> entering-page;
     changed page => {
+        root.entering-page = root.viewport.mobile && !root.reduced-motion && !root.privacy-covered && !root.node-sheet-hosted;
         root.quick-actions-open = false;
         root.routing-resource-policy-open = false;
         root.node-focus-trigger = NodePageFocus.none;
@@ -1159,9 +1162,9 @@ export component Dashboard inherits Window {
         !root.builtin-repair-prompt.open && !root.vpn-auth-open && !root.privacy-covered;
     private property <bool> launcher-available: root.viewport.mobile && root.mobile-navigation.mounted &&
         root.mobile-navigation.launcher.w > 0px && root.tools-allowed;
-    private property <bool> quick-home: (root.launcher-available || root.external-home-routing) &&
-        root.tools-allowed && root.mobile-home && root.traffic-mode.available &&
-        !root.home-picker-open && root.home-breakdown-lane < 0 && root.home-rule-lane < 0;
+    out property <bool> can-open-home-tools: root.mobile-tab-allowed && root.tools-allowed &&
+        root.mobile-home && root.traffic-mode.available && root.home-breakdown-lane < 0 && root.home-rule-lane < 0;
+    private property <bool> quick-home: root.can-open-home-tools && (root.launcher-available || root.external-home-routing);
     // The IME can unmount the dock while its panel still owns the focused field.
     private property <bool> quick-nodes: root.can-open-node-tools &&
         (root.launcher-available || root.quick-actions-open) &&
@@ -1227,10 +1230,12 @@ export component Dashboard inherits Window {
     private property <bool> activity-operations-open;
     private property <bool> connection-tools-open: (root.quick-activity || root.desktop-connection-tools) &&
         root.quick-actions-open && !root.log-page;
-    private property <bool> desktop-connection-tools-open: root.desktop-connection-tools && root.quick-actions-open;
-    changed desktop-connection-tools-open => {
-        if !root.desktop-connection-tools-open && root.activity-paging.confirmation {
-            root.activity-operation-requested(ActivityOperation.cancel-connection-action);
+    private property <bool> operation-panel-open: root.quick-actions-open &&
+        (root.desktop-connection-tools || (root.quick-activity && root.activity-operations-open));
+    changed operation-panel-open => {
+        if !root.operation-panel-open && root.activity-paging.confirmation {
+            root.activity-operation-requested(root.activity-paging.confirm-operation == ActivityOperation.clear-logs ?
+                ActivityOperation.cancel-log-clear : ActivityOperation.cancel-connection-action);
         }
     }
     changed desktop-connection-tools => {
@@ -1685,7 +1690,7 @@ export component Dashboard inherits Window {
         root.routing-section == RoutingSection.networks && root.routing-entity-open &&
         root.routing-entity-draft.kind == RoutingEntityKind.network &&
         !root.routing-rule-draft.open && !root.routing-picker-open && !root.privacy-covered;
-    out property <bool> network-scene-card-open: root.editing-mobile-scene &&
+    out property <bool> network-scene-card-open: !root.node-sheet-hosted && root.editing-mobile-scene &&
         root.network-card-body.w > 2 * SharedDesign.sp-3 &&
         root.network-card-body.h > 2 * SharedDesign.sp-3;
     out property <bool> network-scene-card-command: root.network-scene-card-open &&
@@ -1732,10 +1737,13 @@ export component Dashboard inherits Window {
     in property <bool> node-sheet-backdrop;
     out property <bool> node-sheet-available: root.viewport.mobile && root.node-dialog-open && !root.privacy-covered &&
         !root.pending-model.open && !root.vpn-auth-open && !root.builtin-repair-prompt.open;
-    out property <bool> node-sheet-active: root.node-sheet-hosted && (root.node-sheet-available || root.picker-sheet);
+    private property <bool> routing-sheet: root.viewport.mobile && root.page == ApplicationPage.routing &&
+        root.routing-form-open && !root.privacy-covered && !root.pending-model.open && !root.vpn-auth-open;
+    out property <bool> node-sheet-active: root.node-sheet-hosted &&
+        (root.node-sheet-available || root.picker-sheet || root.routing-sheet);
     private property <length> node-sheet-content-height;
     // A negative result asks UIKit to wait for the conditional editor's first layout.
-    out property <length> node-sheet-height: root.picker-sheet ?
+    out property <length> node-sheet-height: root.routing-sheet ? root.height : root.picker-sheet ?
         (root.picker-sheet-height > 0px ? root.picker-sheet-height : -1px) : !root.node-sheet-available ? 0px :
         root.node-sheet-content-height > 0px ? root.node-sheet-content-height : -1px;
     changed node-dialog-open => { if !root.node-dialog-open { root.node-sheet-content-height = 0px; } }
@@ -2373,8 +2381,11 @@ export component Dashboard inherits Window {
         root.pending-visible && !root.editing-mobile-scene && root.page-width > 0px ?
         min(root.pending-preferred-height, max(0px, root.pending-bottom - root.page-top) / 2) : 0px;
     private property <length> pending-top: root.pending-bottom - root.pending-height;
+    // The settings catalogue may span a hinge. A modal stays in the host's reading pane.
     private property <ChromeBox> page-dialog-pane: root.unobscured-dialog-pane({
-        x: root.page-left, y: root.page-top, w: root.page-width, h: root.page-bottom - root.page-top,
+        x: root.rtl ? root.viewport.inset-end : root.viewport.inset-start, y: root.page-top,
+        w: max(0px, root.width - root.viewport.inset-start - root.viewport.inset-end),
+        h: root.page-bottom - root.page-top,
     });
     private property <ChromeBox> node-panel-pane: root.unobscured-dialog-pane({
         x: root.page-left, y: root.page-top, w: root.page-width,
@@ -4940,10 +4951,9 @@ export component Dashboard inherits Window {
     }
     if root.mobile-home && root.home-context-active: overview := Flickable {
         property <HomeLayout> layout: root.mobile-home-layout;
-        // The native host sets force-single-column for physical panes even
-        // when the Home planner places one column in each pane.
-        property <bool> shared: layout.lanes.length == 2 && !root.viewport.force-single-column
-            && !root.viewport.tabletop;
+        // The planner already splits a book along its hinge. Both reading lanes
+        // share one scroll offset while each keeps its own clip and edge effect.
+        property <bool> shared: layout.lanes.length == 2 && !root.viewport.tabletop;
         property <ChromeBox> first: self.shared ? root.home-lane-frame(self.layout.lanes[0]) : {};
         property <ChromeBox> second: self.shared ? root.home-lane-frame(self.layout.lanes[1]) : {};
         property <length> first-overflow;
@@ -5203,8 +5213,17 @@ export component Dashboard inherits Window {
         }
     }
 
+    // Fade the new page in without keeping the old page or compositing a second render target.
+    if root.entering-page: Rectangle {
+        private property <float> cover: 0.30;
+        init => { self.cover = 0; }
+        animate cover { duration: 180ms; easing: ease-out; }
+        changed cover => { if self.cover == 0 { root.entering-page = false; } }
+        background: root.ink.bg.with-alpha(self.cover);
+        accessible-role: none;
+    }
     if root.editor-modal-open && !root.privacy-covered: ModalScrim {
-        visible: !(root.node-sheet-backdrop && root.node-sheet-available);
+        visible: !(root.node-sheet-backdrop && (root.node-sheet-available || root.routing-sheet));
         x: 0px; y: 0px; width: root.width; height: root.height;
         background: root.node-sheet-active ? root.ink.surface : root.viewport.mobile ? transparent : #0006;
         backdrop-blur: root.viewport.mobile || root.node-sheet-active ? 0px : 2px;
@@ -5219,15 +5238,17 @@ export component Dashboard inherits Window {
             accessible-role: groupbox;
             accessible-id: root.node-sheet-available ? "polaris.node-editor" :
                 root.routing-form-open ? "polaris.routing-entity" : "";
-            property <ChromeBox> pane: root.network-scene-card-open ? root.network-card-body : root.page-dialog-pane;
-            property <bool> dock-form: root.portrait-sheet-form && !root.routing-discard-open;
+            property <bool> hosted-routing: root.node-sheet-hosted && root.routing-sheet;
+            property <ChromeBox> pane: self.hosted-routing ? { x: 0px, y: 0px, w: root.width, h: root.height } :
+                root.network-scene-card-open ? root.network-card-body : root.page-dialog-pane;
+            property <bool> dock-form: self.hosted-routing || (root.portrait-sheet-form && !root.routing-discard-open);
             // Use the visible pane for the IME, but never reserve the tab bar twice.
-            property <length> form-bottom: root.routing-editor-covers-tabs || (root.node-dialog-open && self.dock-form) ? root.height :
+            property <length> form-bottom: self.hosted-routing || root.routing-editor-covers-tabs || (root.node-dialog-open && self.dock-form) ? root.height :
                 max(root.sheet-edge.bottom, self.pane.y + self.pane.h);
-            property <length> form-top: max(self.pane.y, self.form-bottom < root.height || self.form-bottom < 320px ?
+            property <length> form-top: self.hosted-routing ? 0px : max(self.pane.y, self.form-bottom < root.height || self.form-bottom < 320px ?
                 SharedDesign.sp-3 : clamp(self.form-bottom * 0.14, 56px, 96px));
             property <length> form-height: max(0px, self.form-bottom - self.form-top);
-            property <length> form-inset: self.dock-form ? max(root.system-bottom-inset, root.sheet-edge.safe-inset) : 0px;
+            property <length> form-inset: self.dock-form && !self.hosted-routing ? max(root.system-bottom-inset, root.sheet-edge.safe-inset) : 0px;
             property <EditorLayer> active-editor: root.pending-model.open || root.vpn-auth-open ?
                 EditorLayer.closed : root.editor-layer;
             // The discard form already focuses its safe action when it mounts.
@@ -5322,7 +5343,6 @@ export component Dashboard inherits Window {
                     mobile: root.viewport.mobile;
                     docked: self.bottom-sheet;
                     native-sheet: root.node-sheet-active;
-                    native-rail: root.node-sheet-active && root.native-rail-side != 0;
                     rtl: root.rtl;
                     text-scale: max(1, root.viewport.text-scale);
                     model: root.node-editor-model;
@@ -5339,9 +5359,9 @@ export component Dashboard inherits Window {
             }
             if root.page == ApplicationPage.routing && root.routing-picker-open: RoutingPicker {
                 x: layer.pane.x + (layer.pane.w - self.width) / 2;
-                y: root.editor-top(layer.pane, self.height);
-                width: root.editor-width(layer.pane, 540px);
-                height: root.editor-height(layer.pane, self.preferred-height);
+                y: layer.hosted-routing ? 0px : root.editor-top(layer.pane, self.height);
+                width: layer.hosted-routing ? layer.pane.w : root.editor-width(layer.pane, 540px);
+                height: layer.hosted-routing ? layer.pane.h : root.editor-height(layer.pane, self.preferred-height);
                 data: root.routing-picker;
                 ink: root.ink;
                 home-card-style: root.viewport.mobile ? HomeCardStyle.mobile-sheet : HomeCardStyle.standard;
@@ -5589,6 +5609,7 @@ export component Dashboard inherits Window {
         }
     }
     if root.quick-actions-open && root.quick-actions: quick-panel := MobileActionPanel {
+        reduced-motion: root.reduced-motion;
         accessible-id: "polaris.page-tools";
         accessible-role: groupbox;
         // The compact iPhone capsule sits closer to the edge. Keep the

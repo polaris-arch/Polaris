@@ -123,7 +123,6 @@ export component NodeEditor inherits FocusScope {
     in property <bool> docked;
     in property <bool> compact-form;
     in property <bool> native-sheet;
-    in property <bool> native-rail;
     in property <length> menu-inset: SharedDesign.sp-4;
     in property <length> bottom-inset;
     in property <NodeEditorModel> model;
@@ -216,8 +215,7 @@ export component NodeEditor inherits FocusScope {
             padding-left: root.mobile-menu ? root.menu-inset : root.mobile ? 15px : 17px;
             padding-right: self.padding-left;
             padding-top: root.mobile-menu || root.compact-form ? 4px : root.mobile-node-form ? 6px : root.mobile ? 12px : 16px;
-            padding-bottom: root.mobile-menu ?
-                (root.native-rail ? SharedDesign.sp-2 : root.menu-inset) + root.bottom-inset + self.padding-top : self.padding-top;
+            padding-bottom: root.mobile-menu ? SharedDesign.sp-2 + root.bottom-inset : self.padding-top;
             alignment: start;
             spacing: root.mobile-menu ? SharedDesign.sp-2 : root.compact-form || root.mobile-paste ? 4px :
                 root.mobile-node-form ? 6px : 14px;

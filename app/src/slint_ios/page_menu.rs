@@ -18,6 +18,12 @@ enum ActivityList {
 #[derive(Clone, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Action {
+    SetTrafficMode {
+        id: String,
+        revision: String,
+        version: String,
+        stage: String,
+    },
     AddRouting {
         id: String,
     },
@@ -47,11 +53,12 @@ struct Row {
     title: String,
     detail: String,
     enabled: bool,
+    selected: bool,
 }
 
 fn home_page(ui: &Dashboard) -> bool {
     let mode = ui.get_traffic_mode();
-    !ui.get_home_picker_open() && mode.available && mode.labels.row_count() == 3
+    ui.get_can_open_home_tools() && mode.labels.row_count() == 3
 }
 
 fn routing_add_target(section: RoutingSection, dns: DnsWorkspace) -> &'static str {
@@ -148,6 +155,7 @@ fn rows(ui: &Dashboard, lang: Lang) -> Vec<Row> {
             title: pending.cancel.to_string(),
             detail: String::new(),
             enabled: true,
+            selected: false,
         }];
     }
     if ui.get_network_scene_card_command() {
@@ -169,11 +177,32 @@ fn rows(ui: &Dashboard, lang: Lang) -> Vec<Row> {
             enabled: enabled && !title.is_empty(),
             title: title.to_string(),
             detail: String::new(),
+            selected: false,
         })
         .collect();
     }
     if !available(ui) {
         return Vec::new();
+    }
+    if ui.get_page() == ApplicationPage::Home {
+        let mode = ui.get_traffic_mode();
+        let enabled = ui.get_traffic_mode_writes_enabled() && !ui.get_routing_edit_busy();
+        return ["smart", "global", "direct"]
+            .into_iter()
+            .zip(mode.labels.iter())
+            .map(|(id, title)| Row {
+                action: Action::SetTrafficMode {
+                    id: id.into(),
+                    revision: mode.saved_revision.to_string(),
+                    version: mode.saved_version.to_string(),
+                    stage: mode.staged_revision.to_string(),
+                },
+                title: title.to_string(),
+                detail: String::new(),
+                enabled,
+                selected: mode.mode.as_str() == id,
+            })
+            .collect();
     }
     let mut rows = Vec::new();
     let mut add = |action, title: String, detail, enabled| {
@@ -182,6 +211,7 @@ fn rows(ui: &Dashboard, lang: Lang) -> Vec<Row> {
             title,
             detail,
             enabled,
+            selected: false,
         });
     };
     match ui.get_page() {
@@ -260,6 +290,7 @@ pub(super) fn perform(ui: &Dashboard, encoded: &str) -> bool {
         return false;
     }
     match requested {
+        Action::SetTrafficMode { id, .. } => ui.invoke_select_traffic_mode(id.into()),
         Action::AddRouting { .. } => ui.invoke_add_routing_entry(),
         Action::Page { direction, .. } => ui.invoke_activity_page_requested(direction),
         Action::DismissDetails { .. } => ui.invoke_activity_dismiss_details_requested(),

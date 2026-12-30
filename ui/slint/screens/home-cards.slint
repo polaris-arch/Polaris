@@ -1292,7 +1292,8 @@ export component HomeExitPicker inherits SurfaceCard {
         max(root.mobile ? 44px : 32px, 25px * root.text-scale) + root.gap : 0px;
     private property <length> footer-height: root.mobile ? 0px : max(32px, 23px * root.text-scale) + root.gap;
     private property <length> row-height: max(root.mobile ? 48px : 35px, 19px * root.text-scale + 10px);
-    private property <length> fixed-height: root.top-inset + root.inset + root.bottom-inset +
+    private property <length> bottom-padding: (root.mobile ? SharedDesign.sp-2 : root.inset) + root.bottom-inset;
+    private property <length> fixed-height: root.top-inset + root.bottom-padding +
         root.header-height + root.toolbar-height + root.footer-height;
     private property <int> reveal-index: root.nodes.picker-reveal - 1;
     private property <int> choice-count: root.nodes.choices.length;
@@ -1358,7 +1359,7 @@ export component HomeExitPicker inherits SurfaceCard {
     VerticalLayout {
         padding: root.inset;
         padding-top: root.top-inset;
-        padding-bottom: root.inset + root.bottom-inset;
+        padding-bottom: root.bottom-padding;
 
         if root.mobile && !root.hosted: Rectangle {
             height: root.header-height;

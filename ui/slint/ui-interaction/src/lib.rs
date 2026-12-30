@@ -4850,6 +4850,11 @@ mod checks {
         touch(TouchPhase::Ended, 399.);
         assert_eq!(app.get_page(), ApplicationPage::Home);
         touch(TouchPhase::Started, 490.);
+        touch(TouchPhase::Moved, 422.);
+        touch(TouchPhase::Moved, 490.);
+        touch(TouchPhase::Ended, 490.);
+        assert_eq!(app.get_page(), ApplicationPage::Home);
+        touch(TouchPhase::Started, 490.);
         touch(TouchPhase::Cancelled, 490.);
         assert_eq!(app.get_page(), ApplicationPage::Home);
         for movement in [0., 36.] {
@@ -6120,7 +6125,13 @@ mod checks {
             (1, "Move Up", "Move Down", -1),
         ] {
             let trigger = labeled(&app, &format!("More Rule {index}"));
-            trigger.mock_single_click(PointerEventButton::Left);
+            let pos = trigger.absolute_position();
+            let size = trigger.size();
+            assert!(size.width >= 44.0 && size.height >= 44.0);
+            desktop_press(
+                &app,
+                LogicalPosition::new(pos.x + size.width / 2., pos.y + 2.),
+            );
             assert_eq!(labeled(&app, disabled).accessible_enabled(), Some(false));
             let target = labeled(&app, enabled);
             assert_eq!(target.accessible_enabled(), Some(true));
@@ -8108,7 +8119,17 @@ mod checks {
         assert!((form.absolute_position().y + form.size().height - 515.).abs() < 1.);
         assert!(save.absolute_position().y + save.size().height <= 515. - 24.);
         assert!(save.absolute_position().y + save.size().height > 431.);
+
+        // UIKit already fits the Metal slot to the sheet and the keyboard.
+        assert!(app.get_node_sheet_height() > 0.);
+        app.set_node_sheet_hosted(true);
+        assert!(app.get_node_sheet_active());
+        assert_eq!(form.absolute_position().y, 0.);
+        assert_eq!(form.size().height, 515.);
+        assert!(save.absolute_position().y + save.size().height > 515. - 24.);
         app.set_routing_entity_draft(Default::default());
+        assert!(!app.get_node_sheet_active());
+        assert_eq!(app.get_node_sheet_height(), 0.);
         assert!(app.get_mobile_tab_allowed());
     }
 
@@ -10038,7 +10059,9 @@ mod checks {
                 delta_x: 0.0,
                 delta_y: -lane.height / 2.0,
             });
-            assert_eq!(left_card.absolute_position().y, left_y);
+            // A scroll on the trailing screen moves both lanes, without moving a card across the hinge.
+            assert!(left_card.absolute_position().y < left_y);
+            assert!(left_card.absolute_position().x + left_card.size().width <= 344.);
             let open = labeled(&app, "View All (6)");
             assert!(open.absolute_position().x >= 370.0);
             open.invoke_accessible_default_action();

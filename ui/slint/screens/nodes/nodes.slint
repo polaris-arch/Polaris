@@ -194,7 +194,7 @@ component SubscriptionSummaryMenu inherits Action {
         sheet := Rectangle {
             property <ChromeBox> area: Popovers.mobile-sheet(Popovers.mobile-overlay({}));
             property <length> header-height: root.mobile ? heading.height : 0px;
-            property <length> bottom-inset: root.mobile ? SharedDesign.sp-4 + Popovers.sheet-edge.safe-inset : 0px;
+            property <length> bottom-inset: root.mobile ? SharedDesign.sp-2 + Popovers.sheet-edge.safe-inset : 0px;
             x: root.mobile ? self.area.x + (self.area.w - self.width) / 2 : 0px;
             y: root.mobile ? self.area.y + self.area.h - self.height : 0px;
             width: root.mobile ? min(640px, self.area.w) : parent.width;
@@ -297,13 +297,28 @@ component SubscriptionSummaryCard inherits SurfaceCard {
         HorizontalLayout {
             cross-axis-alignment: center;
             spacing: SharedDesign.sp-2;
-            if root.mobile: SubscriptionSummaryCaption {
+            if root.mobile: FlexboxLayout {
                 layout-order: root.rtl ? 1 : 0;
-                ink: root.ink; rtl: root.rtl; scale: root.scale;
-                text: root.data.name + "\u{00a0}·\u{00a0}" + root.data.node-count;
-                font-weight: 600;
                 min-width: 0px;
                 horizontal-stretch: 1;
+                flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                cross-axis-alignment: center;
+                SubscriptionSummaryCaption {
+                    ink: root.ink; rtl: root.rtl; scale: root.scale;
+                    text: root.data.status-tone == 1 || root.data.refreshed == "" ?
+                        root.data.status : root.data.refreshed;
+                    color: root.data.status-tone == 1 ? root.ink.warn : root.ink.fg-dim;
+                    min-width: 0px;
+                }
+                if root.data.hint != "" || root.data.failure != "": MobileInfo {
+                    ink: root.ink; rtl: root.rtl; text-scale: root.scale;
+                    title: root.data.status;
+                    detail: root.data.failure == "" ? root.data.hint : root.data.hint == "" ?
+                        root.data.failure : root.data.failure + "\n" + root.data.hint;
+                    close-label: root.info-close-label;
+                    blur-sheet: Popovers.backdrop;
+                }
             }
             if !root.mobile: FlexboxLayout {
                 layout-order: root.rtl ? 1 : 0;
@@ -486,41 +501,15 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                 }
             }
         }
-        if root.mobile && root.data.status != "": FlexboxLayout {
-            flex-direction: root.rtl ? row-reverse : row;
-            flex-wrap: no-wrap;
-            cross-axis-alignment: center;
+        if root.mobile && (root.data.quota != "" || root.data.expiry != ""): VerticalLayout {
+            spacing: 4px;
             SubscriptionSummaryCaption {
                 ink: root.ink; rtl: root.rtl; scale: root.scale;
-                text: root.data.status;
-                color: root.data.status-tone == 1 ? root.ink.warn : root.data.status-tone == 2 ? root.ink.ok : root.ink.fg;
-                min-width: 0px;
+                text: root.data.quota == "" ? root.data.expiry : root.data.expiry == "" ?
+                    root.data.quota : root.data.quota + " · " + root.data.expiry;
+                color: root.data.usage-warn ? root.ink.warn : root.ink.fg-dim;
             }
-            if root.data.hint != "": MobileInfo {
-                ink: root.ink;
-                rtl: root.rtl;
-                text-scale: root.scale;
-                title: root.data.status;
-                detail: root.data.hint;
-                close-label: root.info-close-label;
-                blur-sheet: Popovers.backdrop;
-            }
-        }
-        if root.mobile && (root.data.refreshed != "" || root.data.expiry != ""): SubscriptionSummaryCaption {
-            ink: root.ink; rtl: root.rtl; scale: root.scale;
-            text: root.data.refreshed != "" && root.data.expiry != "" ?
-                root.data.refreshed + " · " + root.data.expiry :
-                root.data.refreshed != "" ? root.data.refreshed : root.data.expiry;
-            color: root.ink.fg-dim;
-        }
-        if root.mobile && root.data.quota != "": VerticalLayout {
-            spacing: SharedDesign.sp-2;
-            SubscriptionSummaryCaption {
-                ink: root.ink; rtl: root.rtl; scale: root.scale;
-                text: root.data.quota;
-                color: root.data.usage-warn ? root.ink.warn : root.ink.fg;
-            }
-            Rectangle {
+            if root.data.quota != "": Rectangle {
                 height: 4px;
                 background: root.ink.line;
                 border-radius: 2px;
@@ -532,10 +521,6 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                     background: root.data.usage-warn ? root.ink.warn : root.ink.flow;
                 }
             }
-        }
-        if root.mobile && root.data.failure != "": SubscriptionSummaryCaption {
-            ink: root.ink; rtl: root.rtl; scale: root.scale;
-            text: root.data.failure; color: root.ink.warn;
         }
         if !root.mobile && (root.data.refreshed != "" || root.data.quota != "" || root.data.expiry != ""): FlexboxLayout {
             height: 16px * root.scale;
