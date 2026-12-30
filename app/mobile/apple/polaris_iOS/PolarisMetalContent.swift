@@ -516,6 +516,7 @@ final class PolarisMetalContent: UIView {
     var needsNodeBackdrop = false
     var onFirstFrame: (() -> Void)?
     var onFrame: (() -> Void)?
+    var onReduceMotion: (() -> Void)?
     var onFailure: (() -> Void)?
     var canReceiveInput = false { didSet { updateWindowFocus() } }
     var contentAdmission: (() -> Bool)?
@@ -717,7 +718,9 @@ final class PolarisMetalContent: UIView {
 
     @objc private func updateMotionPreference(_ notification: Notification? = nil) {
         guard active, attachment != 0 else { return }
-        polaris_ios_surface_set_reduced_motion(attachment, UIAccessibility.isReduceMotionEnabled)
+        let reduced = UIAccessibility.isReduceMotionEnabled
+        if reduced { onReduceMotion?() }
+        polaris_ios_surface_set_reduced_motion(attachment, reduced)
     }
 
     @objc private func transparencyChanged(_ notification: Notification) {

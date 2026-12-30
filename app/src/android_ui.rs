@@ -1563,6 +1563,7 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
                         })
                     }) {
                         ui.set_reduced_motion(!enabled);
+                        polaris_slint_desktop_surface::appearance::set_reduced_motion(!enabled);
                     }
                 }
                 if resumed {

@@ -630,6 +630,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         metal.shouldDrawContent = { [weak self] in self?.prepareNodeSheetFrame() ?? false }
         metal.onFirstFrame = { [weak self] in self?.firstContentFrame() }
         metal.onFrame = { [weak self] in self?.framePresented() }
+        metal.onReduceMotion = { [weak self] in self?.clearNodeSheetExitPicture() }
         metal.onFailure = { [weak self] in self?.surfaceFailed() }
         metal.contentAdmission = { [weak self] in
             guard let self else { return false }

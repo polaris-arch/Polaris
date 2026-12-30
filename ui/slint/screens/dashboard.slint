@@ -950,6 +950,7 @@ export component Dashboard inherits Window {
         }
     }
     private property <bool> entering-page;
+    changed reduced-motion => { if root.reduced-motion { root.entering-page = false; } }
     changed page => {
         root.entering-page = root.viewport.mobile && !root.reduced-motion && !root.privacy-covered && !root.node-sheet-hosted;
         root.quick-actions-open = false;
@@ -1402,7 +1403,12 @@ export component Dashboard inherits Window {
             root.release-picker-picture();
         }
     }
-    changed picker-can-animate => { if !root.picker-can-animate { root.finish-picker-exit(); } }
+    changed picker-can-animate => {
+        if !root.picker-can-animate {
+            root.finish-picker-exit();
+            if root.home-picker-open { root.picker-opening = 1; }
+        }
+    }
     changed width => { root.finish-picker-exit(); }
     changed height => { root.finish-picker-exit(); }
     function close-mobile-picker(released: bool) {
@@ -5363,7 +5369,7 @@ export component Dashboard inherits Window {
     }
 
     // Fade the new page in without keeping the old page or compositing a second render target.
-    if root.entering-page: Rectangle {
+    if root.entering-page: page-cover := Rectangle {
         private property <float> cover: 0.30;
         init => { self.cover = 0; }
         animate cover { duration: 180ms; easing: ease-out; }

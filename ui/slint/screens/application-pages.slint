@@ -2394,6 +2394,7 @@ export component ApplicationMobileNavigation inherits Rectangle {
         home-status-face: root.home-connected ? root.ink.ok-weak : root.ink.err-weak;
         dock: root.bar.dock;
         marker: {
+            if root.reduced-motion { return root.bar.markers[root.current]; }
             // Bound the stretch on long jumps and let an interrupted slide reverse in place.
             let head = root.marker-at(root.leading);
             let tail = root.marker-at(root.leading + clamp(root.trailing - root.leading, -0.34, 0.34));
@@ -2455,6 +2456,7 @@ export component MobileActionPanel inherits FocusScope {
     in property <bool> reduced-motion;
     private property <float> opening: 0;
     animate opening { duration: root.reduced-motion ? 0ms : 150ms; easing: ease-out; }
+    changed reduced-motion => { if root.reduced-motion { root.opening = 1; } }
     init => {
         root.opening = 1;
         if root.keyboard-dismiss { first.focus(); }

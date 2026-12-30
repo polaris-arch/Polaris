@@ -1680,6 +1680,26 @@ mod checks {
             mock_elapsed_time(1_000);
             assert!(second.upgrade().is_none());
         }
+
+        app.set_page(ApplicationPage::Home);
+        app.set_reduced_motion(false);
+        mock_elapsed_time(1_000);
+        let sheet = open(center(&labeled(&app, "Attached Exit · Switch Node")));
+        let sort_y = || center(&labeled(&app, "Sort exits")).y;
+        let start = sort_y();
+        mock_elapsed_time(50);
+        let moving = sort_y();
+        app.set_reduced_motion(true);
+        mock_elapsed_time(0);
+        let stopped = sort_y();
+        assert!(
+            start > moving && moving > stopped,
+            "{start} → {moving} → {stopped}"
+        );
+        mock_elapsed_time(400);
+        assert_eq!(stopped, sort_y());
+        assert!(app.invoke_dismiss_mobile_home_picker());
+        assert_dismissed(&sheet, true);
     }
 
     #[test]
@@ -5236,8 +5256,17 @@ mod checks {
             x == 346. && w == 40. && y >= 76. && y + h <= 324. && h > 40. && h < 58.,
             "x={x}, y={y}, w={w}, h={h}"
         );
-        assert_eq!(marker(250), (346., 128., 40., 40.));
+        let page_fading = || {
+            ElementQuery::from_root(&app)
+                .match_id("Dashboard::page-cover")
+                .find_first()
+                .is_some()
+        };
+        assert!(page_fading());
         app.set_reduced_motion(true);
+        assert_eq!(marker(0), (346., 128., 40., 40.));
+        assert!(!page_fading());
+        assert_eq!(marker(250), (346., 128., 40., 40.));
         app.set_page(ApplicationPage::Home);
         assert_eq!(marker(0), (346., 76., 40., 40.));
     }
