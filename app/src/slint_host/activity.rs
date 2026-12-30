@@ -1928,7 +1928,6 @@ impl ActivityView {
         #[cfg(desktop)]
         {
             paging.archive = archive;
-            paging.log_scroll_label = words(lang, "logs", "scrollToBottom").into();
             paging.log_follow_label = words(lang, "logs", "follow").into();
             let hint = if paging.log_paused {
                 "followTipOff"
@@ -1950,6 +1949,7 @@ impl ActivityView {
         paging.log_count = total as i32;
         paging.log_lines_unit = lines_unit.into();
         paging.log_live_label = words(lang, "logs", "liveStream").into();
+        paging.log_scroll_label = words(lang, "logs", "scrollToBottom").into();
         paging.log_pending = pending as i32;
         paging.log_controls_available = true;
         paging.log_redacted = redacted;

@@ -263,6 +263,10 @@ component ConnectionActivitySort inherits HorizontalLayout {
 export component MobileActivityTabs inherits PageTabCard {
     in property <ConnectionActivityScope> scope;
     in property <bool> logs;
+    in property <bool> inline-search;
+    in-out property <bool> search-open;
+    in property <string> query;
+    callback search-edited(string);
     in property <string> overview-label;
     in property <string> logs-label;
     in property <string> connections-label;
@@ -275,14 +279,16 @@ export component MobileActivityTabs inherits PageTabCard {
     callback logs-requested();
     private property <ActivityLabels> copy: ActivityLocales.labels[root.lang];
     private property <bool> book: root.reading-width > 0px && root.action-width > 0px;
+    private property <length> search-space: root.inline-search ? 44px : 0px;
 
     home-card-style: mobile;
     height: max(44px, 33px * root.text-scale) + 3px;
 
     tabs := PageTabs {
+        visible: !root.search-open || root.book;
         property <length> inset: SharedDesign.sp-2 + parent.border-width;
-        property <length> track-width: root.book ? root.reading-width : parent.width;
-        x: self.inset + (root.book && root.rtl ? parent.width - self.track-width : 0px);
+        property <length> track-width: root.book ? root.reading-width : parent.width - root.search-space;
+        x: self.inset + (root.rtl ? parent.width - self.track-width : 0px);
         y: 2px;
         height: parent.height - 3px;
         width: max(0px, self.track-width - 2 * self.inset);
@@ -321,6 +327,44 @@ export component MobileActivityTabs inherits PageTabCard {
                     else { root.scope-requested(self.target); }
                 }
             }
+        }
+    }
+    if root.inline-search: toggle := Action {
+        x: root.rtl ? tabs.inset : root.width - self.width - tabs.inset;
+        y: tabs.y;
+        width: root.search-space;
+        height: tabs.height;
+        ink: root.ink;
+        as-tab: true;
+        custom-caption: true;
+        horizontal-label-padding: 0px;
+        accessible-expanded: root.search-open;
+        accessible-label: root.search-open ? root.copy.close-search : ActivityOperationsLocales.copies[root.lang].search-logs;
+        activated => { root.search-open = !root.search-open; }
+        changed accessible-expanded => { if !root.search-open { self.focus(); } }
+        Image {
+            width: 18px; height: self.width;
+            source: root.search-open ? @image-url("../design-system/mobile-glyphs/close.svg") :
+                @image-url("../design-system/mobile-glyphs/search.svg");
+            colorize: root.ink.fg-dim;
+            accessible-role: none;
+        }
+    }
+    if root.inline-search && root.search-open: SearchField {
+        width: max(0px, (root.book ? root.action-width : root.width) - root.search-space - 2 * tabs.inset);
+        x: root.rtl ? root.search-space + tabs.inset : root.width - self.width - root.search-space - tabs.inset;
+        y: tabs.y;
+        height: tabs.height;
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+        input-font-size: 16px * root.text-scale;
+        placeholder-text: ActivityOperationsLocales.copies[root.lang].search-logs;
+        accessible-label: self.placeholder-text;
+        text: root.query;
+        init => { self.focus(); }
+        edited(value) => { root.search-edited(value); }
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.search-open = false; return accept; }
+            return reject;
         }
     }
 }
@@ -712,6 +756,7 @@ component LogResultFilters inherits FlexboxLayout {
 }
 
 export component ActivityLogControls inherits SurfaceCard {
+    in property <bool> inline-search;
     in property <bool> notice-only;
     in property <bool> menu;
     in-out property <string> search;
@@ -742,7 +787,7 @@ export component ActivityLogControls inherits SurfaceCard {
             capture: root.capture; ink: root.ink; rtl: root.rtl; mobile: root.mobile; text-scale: root.text-scale;
             requested(value) => { root.capture-requested(value); }
         }
-        if !root.notice-only && !root.menu: SearchField {
+        if !root.notice-only && !root.menu && !root.inline-search: SearchField {
             ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
             placeholder-text: root.copy.search-logs;
             accessible-label: root.copy.search-logs;
@@ -886,10 +931,11 @@ export component ActivityFooter inherits Rectangle {
                 text-scale: root.text-scale;
                 activated => { root.pause-requested(); }
             }
-            if root.logs && root.data.log-controls-available: HorizontalLayout {
+            if root.logs && root.data.log-controls-available &&
+                (root.mobile-menu || !root.data.log-paused || root.data.log-redact-label != ""): HorizontalLayout {
                 spacing: root.action-gap;
                 horizontal-stretch: root.compact ? 0 : 1;
-                ActivityOperationButton {
+                if root.mobile-menu || !root.data.log-paused: ActivityOperationButton {
                     menu-width: root.data.log-redact-label != "" ? root.half : root.menu-width;
                     private property <string> caption: root.data.log-paused ? root.copy.resume-logs : root.copy.pause-logs;
                     label: root.data.log-paused && root.data.log-pending > 0 ?
@@ -1103,6 +1149,7 @@ export component DesktopConnectionActions inherits VerticalLayout {
 }
 
 export component ActivityQuickActions inherits VerticalLayout {
+    in property <bool> inline-search;
     in property <ActivityPaging> data;
     in property <bool> logs;
     in property <ConnectionActivityScope> scope;
@@ -1131,7 +1178,7 @@ export component ActivityQuickActions inherits VerticalLayout {
         search.focus();
     }
 
-    if root.searching: SearchField {
+    if !root.inline-search && root.searching: SearchField {
         ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
         input-font-size: 16px * root.text-scale;
         height: max(44px, 25px * root.text-scale);
@@ -1149,6 +1196,8 @@ export component ActivityQuickActions inherits VerticalLayout {
         flex-direction: root.rtl ? row-reverse : row;
         spacing: 4px;
         search := Action {
+            visible: !root.inline-search;
+            enabled: !root.inline-search;
             width: root.tile-width;
             height: root.tile-height;
             ink: root.ink;
@@ -1191,7 +1240,7 @@ export component ActivityQuickActions inherits VerticalLayout {
             }
         }
         Action {
-            width: root.logs ? root.tile-width : root.width;
+            width: root.logs && !root.inline-search ? root.tile-width : root.width;
             height: root.tile-height;
             ink: root.ink;
             custom-caption: true;
@@ -1364,6 +1413,7 @@ component DesktopLogCommands inherits VerticalLayout {
 }
 
 export component ActivityLogDock inherits Rectangle {
+    in property <bool> mobile-jump;
     in property <ActivityPaging> data;
     in-out property <string> search;
     in property <int> level;
@@ -1406,14 +1456,15 @@ export component ActivityLogDock inherits Rectangle {
         padding-right: root.rtl ? 0px : root.launcher-space;
         spacing-horizontal: root.desktop-menu ? SharedDesign.sp-3 : SharedDesign.sp-2;
         spacing-vertical: SharedDesign.sp-2;
-        if root.data.log-controls-available && (root.desktop-menu || !root.data.log-paused) &&
+        if root.data.log-controls-available &&
             root.data.log-live-label != "": HorizontalLayout {
             spacing: root.desktop-menu ? 7px : 5px;
             Rectangle {
                 width: root.desktop-menu ? 11px : 6px;
                 height: self.width;
                 border-radius: self.width / 2;
-                background: root.desktop-menu ? root.ink.ok.with-alpha(0.16) : root.ink.ok;
+                background: root.desktop-menu ? root.ink.ok.with-alpha(0.16) :
+                    root.data.log-paused ? root.ink.fg-faint : root.ink.ok;
                 vertical-stretch: 0;
                 if root.desktop-menu: Rectangle {
                     width: 7px;
@@ -1453,9 +1504,11 @@ export component ActivityLogDock inherits Rectangle {
             }
         }
         // The open tools menu owns follow while searching. Dismissing it clears the query.
-        if root.desktop-menu && root.data.log-controls-available && root.data.log-paused && !root.menu-open: resume := Action {
-            label: root.data.log-scroll-label != "" ? root.data.log-scroll-label : root.copy.resume-logs;
+        if (root.desktop-menu || root.mobile-jump) && root.data.log-controls-available && root.data.log-paused && !root.menu-open: resume := Action {
+            property <string> title: root.data.log-scroll-label != "" ? root.data.log-scroll-label : root.copy.resume-logs;
+            label: root.mobile-jump && root.data.log-pending > 0 ? "\{self.title} (\{root.data.log-pending})" : self.title;
             accessible-description: root.data.log-follow-hint;
+            minimum-action-height: root.mobile-jump ? 44px : 32px;
             ink: root.ink;
             text-scale: root.text-scale;
             horizontal-label-padding: 42px;

@@ -1069,6 +1069,10 @@ export component Dashboard inherits Window {
             return true;
         }
         if root.page == ApplicationPage.logs && root.viewport.mobile {
+            if root.log-tab-search-open {
+                root.log-tab-search-open = false;
+                return true;
+            }
             root.page = ApplicationPage.connections;
             return true;
         }
@@ -1244,7 +1248,13 @@ export component Dashboard inherits Window {
             root.quick-actions-open = false;
         }
     }
-    private property <bool> log-tools-open: root.quick-activity && root.quick-actions-open && root.log-page;
+    // UIKit replaces the launcher with page arrows on long logs. Search stays with the tabs.
+    private property <bool> inline-log-search: root.log-page && root.activity-tools-page &&
+        root.native-rail-side != 0 && !root.mobile-navigation.mounted;
+    private property <bool> log-tab-search-open;
+    changed inline-log-search => { if !root.inline-log-search { root.log-tab-search-open = false; } }
+    private property <bool> log-tools-open: root.inline-log-search ? root.log-tab-search-open :
+        root.quick-activity && root.quick-actions-open && root.log-page;
     changed connection-tools-open => {
         if !root.connection-tools-open && root.connection-activity-search != "" {
             root.connection-activity-search = "";
@@ -3190,6 +3200,13 @@ export component Dashboard inherits Window {
                             }
                         }
                         if root.mobile-activity-tabs && !root.connection-details-open: MobileActivityTabs {
+                            inline-search: root.inline-log-search;
+                            search-open <=> root.log-tab-search-open;
+                            query: root.activity-log-search;
+                            search-edited(value) => {
+                                root.activity-log-search = value;
+                                root.activity-log-search-edited(value);
+                            }
                             reading-width: root.activity-book ? root.reading-track : 0px;
                             action-width: root.activity-book ? root.action-track : 0px;
                             scope: root.connection-activity-scope;
@@ -3304,6 +3321,7 @@ export component Dashboard inherits Window {
                             operation-requested(operation) => { root.activity-operation-requested(operation); }
                         }
                         if root.log-toolbar-visible: ActivityLogControls {
+                            inline-search: root.inline-log-search;
                             notice-only: root.quick-activity;
                             init => { root.log-toolbar-height = self.height; }
                             changed height => { root.log-toolbar-height = self.height; }
@@ -4123,6 +4141,7 @@ export component Dashboard inherits Window {
                             }
                         }
                         if root.log-page: ActivityLogDock {
+                            mobile-jump: root.activity-tools-page && !root.quick-actions-open;
                             min-width: workspace.body-width;
                             init => { root.log-dock-height = self.height; }
                             changed height => { root.log-dock-height = self.height; }
@@ -6094,6 +6113,7 @@ export component Dashboard inherits Window {
             }
         }
         if root.quick-activity && !root.activity-operations-open: ActivityQuickActions {
+            inline-search: root.inline-log-search;
             data: root.activity-paging;
             logs: root.log-page;
             scope: root.connection-activity-scope;

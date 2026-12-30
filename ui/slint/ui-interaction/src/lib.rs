@@ -10115,6 +10115,18 @@ mod checks {
         mock_elapsed_time(0);
         assert!(app.get_book_content());
         assert!(!has_pause());
+        let search = labeled(&app, "Search logs…");
+        assert_eq!(search.accessible_expanded(), Some(false));
+        assert!(search.absolute_position().x >= 496.);
+        assert!(search.absolute_position().x + search.size().width <= 884.);
+        page_press(&app, &search);
+        mock_elapsed_time(0);
+        assert_eq!(search.accessible_expanded(), Some(true));
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "k".into() });
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "k".into() });
+        assert_eq!(app.get_activity_log_search(), "k");
         assert!(app.invoke_toggle_page_tools("".into()));
         mock_elapsed_time(180);
         let commands = labeled(&app, "Actions");
@@ -10130,7 +10142,45 @@ mod checks {
         assert!(app.invoke_toggle_page_tools("".into()));
         mock_elapsed_time(0);
         assert!(!has_pause());
+        assert_eq!(app.get_activity_log_search(), "k");
+        assert!(app.invoke_application_back());
+        mock_elapsed_time(0);
+        assert_eq!(app.get_page(), ApplicationPage::Logs);
+        assert!(app.get_activity_log_search().is_empty());
+        assert_eq!(search.accessible_expanded(), Some(false));
+        let mut paging = app.get_activity_paging();
+        paging.log_paused = true;
+        paging.log_scroll_label = "Scroll to bottom".into();
+        paging.log_pending = 13;
+        app.set_activity_paging(paging);
+        mock_elapsed_time(0);
+        page_press(&app, &labeled(&app, "Scroll to bottom (13)"));
+        assert_eq!(request.take(), Some(ActivityOperation::ToggleLogFollow));
+        let mut paging = app.get_activity_paging();
+        paging.pages = 3;
+        app.set_activity_paging(paging);
+        page_press(&app, &search);
+        mock_elapsed_time(0);
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "m".into() });
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "m".into() });
+        app.set_external_activity_paging(true);
         app.set_native_launcher(Default::default());
+        mock_elapsed_time(0);
+        labeled(&app, "Scroll to bottom (13)");
+        assert_eq!(app.get_activity_log_search(), "m");
+        assert_eq!(search.accessible_expanded(), Some(true));
+        assert_eq!(
+            ElementQuery::from_root(&app)
+                .match_accessible_label("Search logs…")
+                .find_all()
+                .len(),
+            1
+        );
+        let mut paging = app.get_activity_paging();
+        paging.log_paused = false;
+        app.set_activity_paging(paging);
         mock_elapsed_time(0);
         assert!(has_pause());
     }
