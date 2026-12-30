@@ -2433,16 +2433,8 @@ fn project(
         automatic,
         true,
     );
-    let mut network_rows = vec![takeover_row(view, lang, platform)];
-    let desktop_auto_select = if mobile {
-        network_rows.push(auto_select);
-        None
-    } else {
-        Some(auto_select)
-    };
-    let [interfaces_group, network_group, advanced_group, tun_group, dns_group, node_resolver_group, browser_doh_group, bypass_group] = [
+    let [interfaces_group, advanced_group, tun_group, dns_group, node_resolver_group, browser_doh_group, bypass_group] = [
         state.interfaces.group(lang, view),
-        group(text(&["settings", "nav", "network"]), network_rows),
         group(
             text(&["settings", "network", "advancedTraffic"]),
             vec![
@@ -2594,12 +2586,16 @@ fn project(
             },
         ]);
     }
-    groups.extend([
-        network_group,
-        advanced_group,
-        dns_group,
-        node_resolver_group,
-    ]);
+    let desktop_auto_select = if mobile {
+        groups.push(group(
+            text(&["settings", "nav", "network"]),
+            vec![takeover_row(view, lang, platform), auto_select],
+        ));
+        None
+    } else {
+        Some(auto_select)
+    };
+    groups.extend([advanced_group, dns_group, node_resolver_group]);
     if mobile {
         groups.push(group_in(
             Section::Dns,
@@ -3207,8 +3203,15 @@ mod tests {
                 let dns_supported = matches!(platform, Platform::Mac | Platform::Linux);
                 let model = project(&saved, Lang::EnUS, platform, &State::default(), &[]);
 
-                let takeover = row(&model, Field::Takeover).unwrap();
                 if !matches!(platform, Platform::Android | Platform::Ios) {
+                    assert!(row(&model, Field::Takeover).is_none());
+                    assert!(model.takeover.kind == Kind::Summary);
+                    assert_eq!(
+                        model.takeover.value.as_str(),
+                        words(Lang::EnUS, &["settings", "tun", "switchOnHome"])
+                    );
+                    let takeover = takeover_row(&saved, Lang::EnUS, platform);
+                    assert!(takeover.enabled && takeover.kind == Kind::Choice);
                     let kinds = ["tun", "systemProxy", "manual"];
                     let index = takeover.selection as usize;
                     assert_eq!(saved["proxyModeType"], kinds[index]);
@@ -3222,6 +3225,7 @@ mod tests {
                     assert!(matches!(result, Ok(true)));
                     assert_eq!(selected["proxyModeType"], kinds[next]);
                 } else {
+                    let takeover = row(&model, Field::Takeover).unwrap();
                     assert!(takeover.kind == Kind::Summary);
                     assert!(takeover.title.contains("TUN"));
                     let mut selected = saved.clone();
