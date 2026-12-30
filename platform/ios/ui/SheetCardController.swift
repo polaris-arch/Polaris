@@ -2,7 +2,7 @@ import UIKit
 
 /// The native page menu sits below its navigation bar and above the keyboard.
 @MainActor
-final class SheetCardController: UIViewController {
+final class SheetCardController: UIViewController, UIGestureRecognizerDelegate {
     let slot = UIView()
     var appearing: (() -> Void)?
     var close: (() -> Void)?
@@ -13,6 +13,14 @@ final class SheetCardController: UIViewController {
         slot.clipsToBounds = true
         slot.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(slot)
+        // Let Slint handle vertical drags without the sheet cancelling its touch stream.
+        // The recognizer only arbitrates with UIKit. TouchView still sends every sample.
+        let scroll = UIPanGestureRecognizer(target: nil, action: nil)
+        scroll.maximumNumberOfTouches = 1
+        scroll.cancelsTouchesInView = false
+        scroll.delaysTouchesEnded = false
+        scroll.delegate = self
+        slot.addGestureRecognizer(scroll)
         view.keyboardLayoutGuide.usesBottomSafeArea = false
         // With native controls the bar takes a column beside the body. The
         // node editor renders its own header and uses the entire card.
@@ -25,6 +33,20 @@ final class SheetCardController: UIViewController {
             slot.centerXAnchor.constraint(equalTo: ownHeader ? view.centerXAnchor : view.safeAreaLayoutGuide.centerXAnchor),
             width, pageWidth,
         ])
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard touch.type == .direct else { return false }
+        // Native bars are outside the slot. With a Slint header, leave the first
+        // touch target inside the safe area available for system pull-to-dismiss.
+        guard navigationController?.isNavigationBarHidden == true else { return true }
+        return touch.location(in: slot).y >= slot.safeAreaLayoutGuide.layoutFrame.minY + 44
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+        let velocity = pan.velocity(in: slot)
+        return abs(velocity.y) > abs(velocity.x)
     }
 
     override func accessibilityPerformEscape() -> Bool {
