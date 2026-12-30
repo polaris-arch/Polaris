@@ -836,12 +836,14 @@ impl Surface {
             }
             body.height = bounds.y + bounds.h - body.y;
         }
+        // Page tools can open beside the rail, opposite the reading pane.
+        // The scope still limits both traversal and actions to the menu.
         let panes = if scope == Some("polaris.routing-entity")
             && self.dashboard.get_network_scene_card_open()
         {
             std::slice::from_ref(&viewport.network_card)
-        } else if scope.is_none()
-            && self.dashboard.get_book_content()
+        } else if (scope == Some("polaris.page-tools")
+            || (scope.is_none() && self.dashboard.get_book_content()))
             && book
                 .iter()
                 .all(|pane| pane.width > 0.0 && pane.height > 0.0)
