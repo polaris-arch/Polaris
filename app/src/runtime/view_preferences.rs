@@ -110,31 +110,46 @@ pub(crate) fn compare_nodes(
 }
 
 fn name_order(left: &str, right: &str) -> Ordering {
-    let mut left = left.chars().flat_map(char::to_lowercase).peekable();
-    let mut right = right.chars().flat_map(char::to_lowercase).peekable();
+    // Skip a shared label or flag, stopping before the first digit.
+    // A shared UTF-8 byte prefix can end in the middle of a character.
+    let prefix = left
+        .bytes()
+        .zip(right.bytes())
+        .take_while(|(a, b)| a == b && !a.is_ascii_digit())
+        .count();
+    let start = left.floor_char_boundary(prefix);
+    let mut left = left[start..]
+        .chars()
+        .flat_map(char::to_lowercase)
+        .peekable();
+    let mut right = right[start..]
+        .chars()
+        .flat_map(char::to_lowercase)
+        .peekable();
     loop {
-        let order = match (left.peek(), right.peek()) {
+        match (left.peek(), right.peek()) {
             (Some(a), Some(b)) if a.is_ascii_digit() && b.is_ascii_digit() => {
-                let a = left
-                    .clone()
-                    .take_while(char::is_ascii_digit)
-                    .skip_while(|digit| *digit == '0');
-                let b = right
-                    .clone()
-                    .take_while(char::is_ascii_digit)
-                    .skip_while(|digit| *digit == '0');
-                while left.next_if(char::is_ascii_digit).is_some() {}
-                while right.next_if(char::is_ascii_digit).is_some() {}
-                a.clone()
-                    .count()
-                    .cmp(&b.clone().count())
-                    .then_with(|| a.cmp(b))
+                // Compare significant lengths first, then the first differing digit.
+                while left.next_if_eq(&'0').is_some() {}
+                while right.next_if_eq(&'0').is_some() {}
+                let mut order = Ordering::Equal;
+                loop {
+                    match (
+                        left.next_if(char::is_ascii_digit),
+                        right.next_if(char::is_ascii_digit),
+                    ) {
+                        (Some(a), Some(b)) => order = order.then(a.cmp(&b)),
+                        (None, None) if order.is_eq() => break,
+                        (None, None) => return order,
+                        (a, b) => return a.cmp(&b),
+                    }
+                }
             }
-            (Some(_), Some(_)) => left.next().cmp(&right.next()),
-            _ => return left.next().cmp(&right.next()),
-        };
-        if !order.is_eq() {
-            return order;
+            (Some(a), Some(b)) if a == b => {
+                left.next();
+                right.next();
+            }
+            (a, b) => return a.cmp(&b),
         }
     }
 }
@@ -142,6 +157,15 @@ fn name_order(left: &str, right: &str) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn name_order_preserves_whole_numbers_and_unicode_prefixes() {
+        assert_eq!(name_order("🇯🇵 东京19", "🇯🇵 东京101"), Ordering::Less);
+        assert_eq!(name_order("香港002-a", "香港2-A"), Ordering::Equal);
+        assert_eq!(name_order("香港0a", "香港0b"), Ordering::Less);
+        assert_eq!(name_order("東京", "東亭"), Ordering::Less);
+        assert_eq!(name_order("İ02", "i\u{307}2"), Ordering::Equal);
+    }
 
     #[test]
     fn legacy_sort_keeps_addresses_private_and_display_choices_survive() {
