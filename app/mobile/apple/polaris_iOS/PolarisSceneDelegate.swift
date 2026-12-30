@@ -433,6 +433,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private var nodeSheet: NodeSheet? {
         didSet { updateTabAccessibility() }
     }
+    private weak var nodeSheetExitPicture: UIView?
     private var nodePagePicture: UIView?
     private var nodePagePictureStyle: UIUserInterfaceStyle?
     private weak var nodePageVeil: UIVisualEffectView?
@@ -649,7 +650,13 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         updatePageCommands()
     }
 
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        clearNodeSheetExitPicture()
+    }
+
     private func invalidateSystemPosture() {
+        clearNodeSheetExitPicture()
         homeAnchor = nil
         homePopover?.dismiss(animated: false)
         detailBack = nil
@@ -783,6 +790,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     func suspend(background: Bool = false) {
+        clearNodeSheetExitPicture()
         detailBack = nil
         if nodeSheetAcceptsInput { metal.finishComposition() }
         if background {
@@ -921,6 +929,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
 
     private func moveContent(to controller: UIViewController?) {
         guard let page = controller?.view, metal.superview !== page else { return }
+        clearNodeSheetExitPicture()
         metal.finishComposition()
         dockedKeyboardBottom.isActive = false
         NSLayoutConstraint.deactivate(contentConstraints)
@@ -1526,7 +1535,10 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 interruptNodeSheet()
                 return false
             }
-            guard sheet.phase != .dismissing else { return false }
+            if sheet.phase == .dismissing {
+                guard let page = pages[sheet.pageIndex].viewIfLoaded else { return false }
+                return metal.superview === page
+            }
             let height = hasDuoHinge ? CGFloat(polaris_ios_surface_node_sheet_height(id)) : 0
             if height == -1 { return metal.superview === sheet.card.slot }
             guard height.isFinite, height > 0 else {
@@ -1598,6 +1610,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
 
     @available(iOS 27.1, *)
     private func showNodeSheet(_ sheet: NodeSheet, height: CGFloat) {
+        clearNodeSheetExitPicture()
         let card = sheet.card
         let navigation = sheet.navigation
         navigation.modalPresentationStyle = .formSheet
@@ -1799,6 +1812,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func interruptNodeSheet() {
+        clearNodeSheetExitPicture()
         metal.needsNodeBackdrop = false
         if pendingNodeSheet != nil || nodeSheet.map({ $0.phase != .dismissing }) == true {
             restoreNodeSheet = true
@@ -1818,36 +1832,86 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
 
     private func dismissNodeSheet(_ sheet: NodeSheet) {
         guard sheet.phase == .presented else { return }
+        let returnsHome = sheet.pageIndex == 0 && hasDuoHinge && nodeSheetAcceptsInput
+            && polaris_ios_surface_node_sheet_height(id) == 0
+        let motionReduced = UIAccessibility.isReduceMotionEnabled
+        // UIKit owns a drag that's still in progress. Once it hands dismissal
+        // back to us, a missing picture must not prolong the modal input barrier.
+        let dismissImmediately = returnsHome && (motionReduced || sheet.navigation.transitionCoordinator == nil)
+        let exitPicture = dismissImmediately && !motionReduced ? captureNodeSheetExit(sheet) : nil
+
         sheet.phase = .dismissing
+        var canMoveContentNow = dismissImmediately
         // The keyboard guide can collapse the editor slot during dismissal.
         // Keep its last frame on the moving card, outside the clipped slot.
-        if !sheet.interrupted, metal.superview === sheet.card.slot,
+        if !dismissImmediately, !sheet.interrupted, metal.superview === sheet.card.slot,
            let picture = metal.snapshotView(afterScreenUpdates: false) {
             picture.frame = metal.convert(metal.bounds, to: sheet.card.view)
             picture.isUserInteractionEnabled = false
             picture.accessibilityElementsHidden = true
             sheet.card.view.addSubview(picture)
+            canMoveContentNow = returnsHome
         }
         metal.finishComposition()
         metal.canReceiveInput = false
-        dismiss(animated: !sheet.interrupted) { [weak self, weak sheet] in
+        if canMoveContentNow { returnNodeSheetContent(sheet) }
+        if let exitPicture, !sheet.interrupted, canInteractWithApp {
+            // UIKit removes the modal in the same turn. Keep just its visible
+            // card above the page while leaving the real page available to hit-test.
+            view.insertSubview(exitPicture, belowSubview: cover)
+            nodeSheetExitPicture = exitPicture
+        }
+        dismiss(animated: !sheet.interrupted && !dismissImmediately) { [weak self, weak sheet] in
             guard let self, let sheet, nodeSheet === sheet else { return }
             nodeSheet = nil
             defer { sheet.afterDismiss?() }
             guard id != 0 else { return }
-            guard metal.superview === sheet.card.slot else {
+            if metal.superview === sheet.card.slot {
+                returnNodeSheetContent(sheet)
+            } else if readyFrame {
                 clearNodePagePicture()
-                revealIfReady()
-                return
             }
-            polaris_ios_surface_set_node_sheet(id, false, false, false)
-            metal.waitForNextFrame()
-            metal.removeFromSuperview()
-            metal.frame = .zero
-            moveContent(to: pages[sheet.pageIndex])
-            if let picture = nodePagePicture { picture.superview?.bringSubviewToFront(picture) }
             reflectSelectedDestination()
+            if readyFrame { revealIfReady() }
+            if let exitPicture, nodeSheetExitPicture === exitPicture {
+                UIView.animate(withDuration: 0.24, delay: 0, options: [.curveLinear, .allowUserInteraction]) {
+                    exitPicture.transform = CGAffineTransform(translationX: 0, y: 24)
+                    exitPicture.alpha = 0
+                } completion: { _ in
+                    exitPicture.removeFromSuperview()
+                }
+            }
         }
+    }
+
+    private func returnNodeSheetContent(_ sheet: NodeSheet) {
+        polaris_ios_surface_set_node_sheet(id, false, false, false)
+        metal.waitForNextFrame()
+        metal.removeFromSuperview()
+        metal.frame = .zero
+        moveContent(to: pages[sheet.pageIndex])
+        if let picture = nodePagePicture { picture.superview?.bringSubviewToFront(picture) }
+    }
+
+    private func captureNodeSheetExit(_ sheet: NodeSheet) -> UIView? {
+        guard let card = sheet.navigation.viewIfLoaded, let window = view.window,
+              card.window === window else { return nil }
+        let frame = card.convert(card.bounds, to: view)
+        guard !frame.isEmpty, !frame.isInfinite, view.bounds.contains(frame),
+              frame.width < view.bounds.width || frame.height < view.bounds.height,
+              let picture = card.snapshotView(afterScreenUpdates: false) else { return nil }
+        picture.frame = frame
+        picture.layer.cornerRadius = sheet.navigation.sheetPresentationController?.preferredCornerRadius ?? 0
+        picture.layer.cornerCurve = .continuous
+        picture.clipsToBounds = true
+        picture.isUserInteractionEnabled = false
+        picture.accessibilityElementsHidden = true
+        return picture
+    }
+
+    private func clearNodeSheetExitPicture() {
+        nodeSheetExitPicture?.removeFromSuperview()
+        nodeSheetExitPicture = nil
     }
 
     private func refreshNodePageBlur() {
@@ -1883,6 +1947,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
 
     private func firstContentFrame() {
         if let sheet = nodeSheet {
+            // Keep the backdrop until UIKit drops the modal. The home frame can
+            // submit early, while input and accessibility still belong to the card.
+            guard sheet.phase != .dismissing else { return }
             if metal.superview === sheet.card.slot && !sheet.interrupted {
                 sheet.transitionCover.removeFromSuperview()
                 restoreNodeSheet = false

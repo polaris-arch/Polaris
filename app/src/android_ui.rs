@@ -1674,7 +1674,7 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
     // Prefer Android's regular sans face before fontique's wider Roboto Flex.
     ui.set_platform_font_family("Roboto".into());
     ui.set_external_navigation(true);
-    ui.set_animate_mobile_sheets(true);
+    polaris_slint_desktop_surface::picker_exit::install(&ui);
     ui.apply_privacy_cover(true);
     clear_window(&ui, &receipts, 0);
     bind_privacy(&ui, &executor, &host, privacy);

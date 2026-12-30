@@ -1283,6 +1283,7 @@ export component HomeExitPicker inherits SurfaceCard {
     in property <bool> rtl;
     in property <bool> mobile;
     in property <bool> hosted;
+    in property <bool> retiring;
     in property <length> available-height: 430px;
     in property <length> bottom-inset;
     in property <string> close-label;
@@ -1322,7 +1323,7 @@ export component HomeExitPicker inherits SurfaceCard {
     private property <bool> focus-ready;
     Timer {
         interval: 0ms;
-        running: root.mobile && !root.focus-ready;
+        running: root.mobile && !root.retiring && !root.focus-ready;
         triggered => { root.focus-ready = true; }
     }
     private property <string> block-reason: root.nodes.block-reason;
@@ -1419,7 +1420,7 @@ export component HomeExitPicker inherits SurfaceCard {
                 border-width: self.has-keyboard-focus ? 1px : 0px;
                 background: transparent;
                 property <bool> ready: root.focus-ready;
-                changed ready => { if self.ready && root.reveal-index < 0 { self.focus(); } }
+                changed ready => { if self.ready && !root.retiring && root.reveal-index < 0 { self.focus(); } }
                 activated => { root.dismiss(self.pointer-down); }
             }
             Rectangle { y: root.heading; height: 1px; background: root.ink.hair; }
@@ -1542,7 +1543,7 @@ export component HomeExitPicker inherits SurfaceCard {
                     !root.nodes.auto-selection-busy);
                 property <bool> ready: root.focus-ready;
                 function focus-current() {
-                    if self.ready && root.initial-focus-pending && self.enabled && !self.explains-block &&
+                    if self.ready && !root.retiring && root.initial-focus-pending && self.enabled && !self.explains-block &&
                         (root.reveal-index == index || (root.reveal-index < 0 &&
                             (node.selection-already-current || node.confirmed-runtime-exit))) {
                         root.initial-focus-pending = false;

@@ -256,6 +256,7 @@ impl Surface {
         NEXT_ADAPTER.with(|slot| slot.borrow_mut().take());
         let dashboard = dashboard?;
         dashboard.set_external_navigation(true);
+        polaris_slint_desktop_surface::picker_exit::install(&dashboard);
         dashboard.set_routing_editor_covers_tabs(true);
         // Include the chip border in both axes, including wrapped lines.
         dashboard.set_dense_priority_chips(false);

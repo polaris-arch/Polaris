@@ -3,6 +3,9 @@
 #[cfg(test)]
 use checks::{ActivityOperation, ApplicationPage, Dashboard};
 #[cfg(test)]
+#[path = "../../desktop-surface/src/picker_exit.rs"]
+mod picker_exit;
+#[cfg(test)]
 #[path = "../../desktop-surface/src/window/tools.rs"]
 mod tools;
 
@@ -1540,6 +1543,143 @@ mod checks {
         app.set_language(4);
         layout(408.);
         assert_eq!(at(0).x - at(6).x, 270.);
+    }
+
+    #[test]
+    fn mobile_home_picker_releases_input_while_the_sheet_retires() {
+        use i_slint_backend_testing::{testing_backend::mock_elapsed_time, AccessibleRole};
+        use i_slint_core::{
+            item_tree::{ItemTreeRc, ItemTreeWeak},
+            window::{PopupWindowLocation, WindowInner},
+        };
+
+        let app = mobile_measurement_home();
+        crate::picker_exit::install(&app);
+        app.set_external_navigation(true);
+        app.set_mobile_navigation(mobile_bottom_navigation(431.));
+        app.set_home_node_controls(HomeNodeControls {
+            picker_enabled: true,
+            picker_search_label: "Search exits".into(),
+            sort_label: "Sort exits".into(),
+            latency_label: "Latency".into(),
+            ..Default::default()
+        });
+        let sorted = Rc::new(Cell::new(false));
+        let result = sorted.clone();
+        app.on_node_sort_requested(move |_| result.set(true));
+        let edited = Rc::new(Cell::new(0));
+        let edits = edited.clone();
+        app.on_home_picker_search_edited(move |_| edits.set(edits.get() + 1));
+        let window = app.window();
+        let inner = WindowInner::from_pub(window);
+        let center = |control: &ElementHandle| {
+            let at = control.absolute_position();
+            let size = control.size();
+            LogicalPosition::new(at.x + size.width / 2., at.y + size.height / 2.)
+        };
+        let click = |position| {
+            let button = PointerEventButton::Left;
+            window.dispatch_event(WindowEvent::PointerMoved { position });
+            window.dispatch_event(WindowEvent::PointerPressed { position, button });
+            window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        };
+        let rendered_on_top = |tree: &ItemTreeWeak| {
+            inner.draw_contents(|items, _| {
+                items
+                    .last()
+                    .is_some_and(|(top, _)| ItemTreeWeak::ptr_eq(tree, top))
+            }) == Some(true)
+        };
+        let open = |launcher| {
+            click(launcher);
+            mock_elapsed_time(0);
+            assert!(app.get_home_picker_open());
+            let tree = {
+                let popups = inner.active_popups();
+                let [popup] = &*popups else {
+                    panic!("reopening must yield exactly one interactive picker");
+                };
+                assert!(matches!(
+                    &popup.location,
+                    PopupWindowLocation::ChildWindow(_)
+                ));
+                ItemTreeRc::downgrade(&popup.component)
+            };
+            assert!(rendered_on_top(&tree));
+            tree
+        };
+        let assert_dismissed = |tree: &ItemTreeWeak, reduced_motion: bool| {
+            assert!(inner.active_popups().is_empty());
+            mock_elapsed_time(0);
+            assert!(!app.get_home_picker_open());
+            assert_eq!(rendered_on_top(tree), !reduced_motion);
+            assert_eq!(tree.upgrade().is_some(), !reduced_motion);
+        };
+
+        for reduced_motion in [false, true] {
+            app.set_page(ApplicationPage::Home);
+            app.set_reduced_motion(reduced_motion);
+            mock_elapsed_time(1_000);
+            let launcher = center(&labeled(&app, "Attached Exit · Switch Node"));
+            let nodes_tab = ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::Tab)
+                .match_accessible_label("Nodes")
+                .find_first()
+                .expect("Nodes tab on the home dock");
+            let nodes = center(&nodes_tab);
+            let scrim = LogicalPosition::new(window.size().width as f32 / 2., 1.);
+
+            // Back can interrupt a held action. Neither its release nor subsequent
+            // keystrokes belong to the departing search panel.
+            let held = open(launcher);
+            mock_elapsed_time(400);
+            let position = center(&labeled(&app, "Sort exits"));
+            let button = PointerEventButton::Left;
+            window.dispatch_event(WindowEvent::PointerPressed { position, button });
+            assert!(app.invoke_dismiss_mobile_home_picker());
+            assert_dismissed(&held, reduced_motion);
+            window.dispatch_event(WindowEvent::PointerReleased { position, button });
+            assert!(!sorted.get());
+            mock_elapsed_time(250);
+            assert!(held.upgrade().is_none());
+
+            let search = open(launcher);
+            mock_elapsed_time(400);
+            click(center(&labeled(&app, "Search exits")));
+            let type_key = || {
+                window.dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
+                window.dispatch_event(WindowEvent::KeyReleased { text: "x".into() });
+            };
+            type_key();
+            let before = edited.get();
+            assert!(before > 0);
+            assert!(app.invoke_dismiss_mobile_home_picker());
+            assert_dismissed(&search, reduced_motion);
+            type_key();
+            assert_eq!(edited.get(), before);
+
+            let first = open(launcher);
+            mock_elapsed_time(400);
+            click(scrim);
+            assert_dismissed(&first, reduced_motion);
+            assert_eq!(app.get_page(), ApplicationPage::Home);
+
+            // Reopen at the original position while the old sheet can still paint.
+            let second = open(launcher);
+            assert!(first.upgrade().is_none());
+            mock_elapsed_time(400);
+
+            // Android Back invokes the same dismissal before falling through to navigation.
+            assert!(app.invoke_dismiss_mobile_home_picker());
+            assert_dismissed(&second, reduced_motion);
+            assert_eq!(app.get_page(), ApplicationPage::Home);
+            click(nodes);
+            assert_eq!(app.get_page(), ApplicationPage::Nodes);
+            assert!(inner.active_popups().is_empty());
+
+            mock_elapsed_time(1_000);
+            assert!(second.upgrade().is_none());
+        }
     }
 
     #[test]

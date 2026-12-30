@@ -19,4 +19,6 @@ mod policy {
 
 pub mod appearance;
 pub mod pages;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub mod picker_exit;
 pub mod window;
