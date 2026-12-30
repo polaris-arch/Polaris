@@ -1170,6 +1170,14 @@ component MobileHomeLatency inherits VerticalLayout {
     private property <int> tone: root.latency == "" ? 0 : root.nodes.current-display-latency-tone;
     callback measure-current-requested(string);
     callback measure-all-requested();
+    // Reserve the other label too so switching to Stop cannot move either target.
+    alternate := Text {
+        visible: false;
+        height: 0px;
+        text: root.nodes.stoppable-run == "" ? root.nodes.stop-label : root.copy.measure-all-nodes;
+        font-size: 12px * root.text-scale;
+        accessible-role: none;
+    }
     measurement-line := FlexboxLayout {
         flex-direction: root.rtl ? row-reverse : row;
         alignment: stretch;
@@ -1224,6 +1232,7 @@ component MobileHomeLatency inherits VerticalLayout {
         }
         buttons := FlexboxLayout {
             flex-direction: root.rtl ? row-reverse : row;
+            spacing-horizontal: 2px;
             alignment: end;
             cross-axis-alignment: center;
             horizontal-stretch: 1;
@@ -1259,8 +1268,10 @@ component MobileHomeLatency inherits VerticalLayout {
                     label-size: 12px;
                     label-weight: 400;
                     min-width: 44px;
-                    preferred-width: self.label-preferred-width;
+                    preferred-width: current ? self.label-preferred-width :
+                        max(self.label-preferred-width, alternate.preferred-width + 2 * self.horizontal-label-padding);
                     max-width: root.width;
+                    focus-on-pointer: false;
                     label: button.label;
                     horizontal-label-padding: 5px;
                     text-scale: root.text-scale;
@@ -1294,8 +1305,8 @@ export component HomeExitPicker inherits SurfaceCard {
     in property <string> close-label;
     callback dismiss(bool);
     callback manage-nodes();
-    callback selected(string);
-    callback auto-selected(string);
+    callback selected(string, bool);
+    callback auto-selected(string, bool);
     callback measure-all-requested();
     callback sort-requested(bool);
     callback search-edited(string);
@@ -1577,8 +1588,8 @@ export component HomeExitPicker inherits SurfaceCard {
                         root.group-focus-to-restore = !root.mobile && self.has-keyboard-focus ? node.id : "";
                         root.group-toggled(node.id);
                     }
-                    else if node.auto-choice { root.auto-selected(node.id); }
-                    else { root.selected(node.id); }
+                    else if node.auto-choice { root.auto-selected(node.id, self.pointer-down); }
+                    else { root.selected(node.id, self.pointer-down); }
                 }
             }
         }

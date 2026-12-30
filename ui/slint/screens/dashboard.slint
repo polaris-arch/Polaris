@@ -1365,6 +1365,7 @@ export component Dashboard inherits Window {
     out property <int> home-picker-session;
     private property <HomePickerFocus> home-picker-focus;
     private property <bool> picker-opened-by-pointer;
+    private property <bool> picker-choice-by-pointer;
     private property <bool> home-picker-available: root.home-node-controls.picker-enabled;
     changed home-picker-available => {
         if !root.home-picker-available { root.home-picker-open = false; }
@@ -1426,6 +1427,7 @@ export component Dashboard inherits Window {
         if root.home-picker-open {
             root.finish-picker-exit();
             root.home-picker-focus = HomePickerFocus.normal;
+            root.picker-choice-by-pointer = false;
             if root.mobile-home {
                 root.picker-opening = 1;
                 exit-menu.show();
@@ -1433,7 +1435,11 @@ export component Dashboard inherits Window {
         } else {
             root.picker-opened-by-pointer = false;
             root.picker-sheet-height = 0px;
-            if root.mobile-exit-visible { root.close-mobile-picker(false); }
+            if root.mobile-exit-visible {
+                root.close-mobile-picker(false);
+                // Auto closes only after the save. Let the popup restore focus first.
+                if root.picker-choice-by-pointer { root.home-picker-focus = HomePickerFocus.pointer-dismissed; }
+            }
             root.picker-opening = 0;
         }
     }
@@ -1504,8 +1510,14 @@ export component Dashboard inherits Window {
                     exit-menu.close();
                     root.navigate-main(ApplicationPage.nodes);
                 }
-                selected(id) => { root.select-home-node(id); }
-                auto-selected(id) => { root.auto-scope-requested(ApplicationPage.home, id); }
+                selected(id, pointer) => {
+                    root.picker-choice-by-pointer = pointer;
+                    root.select-home-node(id);
+                }
+                auto-selected(id, pointer) => {
+                    root.picker-choice-by-pointer = pointer;
+                    root.auto-scope-requested(ApplicationPage.home, id);
+                }
                 measure-all-requested => { root.measure-all-nodes-requested(); }
                 sort-requested(value) => { root.node-sort-requested(value); }
                 search-edited(query) => { root.home-picker-search-edited(query); }
@@ -5342,8 +5354,8 @@ export component Dashboard inherits Window {
                 root.home-picker-open = false;
                 root.navigate-main(ApplicationPage.nodes);
             }
-            selected(id) => { root.select-home-node(id); }
-            auto-selected(id) => { root.auto-scope-requested(ApplicationPage.home, id); }
+            selected(id, pointer) => { root.select-home-node(id); }
+            auto-selected(id, pointer) => { root.auto-scope-requested(ApplicationPage.home, id); }
             measure-all-requested => { root.measure-all-nodes-requested(); }
             sort-requested(value) => { root.node-sort-requested(value); }
             search-edited(query) => { root.home-picker-search-edited(query); }

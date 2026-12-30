@@ -1381,7 +1381,15 @@ mod checks {
         };
         app.set_home_node_controls(controls("A", ""));
         hold("Test Current", controls("B", ""));
+        let bounds = |label: &str| {
+            let button = labeled(&app, label);
+            (button.absolute_position(), button.size())
+        };
+        let current_bounds = bounds("Test Current");
+        let batch_bounds = bounds("Test All");
         app.set_home_node_controls(controls("B", "7"));
+        assert_eq!(bounds("Test Current"), current_bounds);
+        assert_eq!(bounds("Stop"), batch_bounds);
         hold("Stop", controls("B", "8"));
         hold("Stop", controls("B", ""));
         assert_eq!(clicks.get(), 0);
@@ -1634,6 +1642,18 @@ mod checks {
             assert!(selected.replace(false));
             press(Key::Escape);
             assert!(!app.get_home_picker_open());
+
+            labeled(&app, label).mock_single_click(PointerEventButton::Left);
+            mock_elapsed_time(400);
+            labeled(&app, "Attached Exit").mock_single_click(PointerEventButton::Left);
+            assert!(selected.replace(false));
+            app.set_home_picker_open(false);
+            mock_elapsed_time(400);
+            press(Key::Return);
+            assert!(
+                !app.get_home_picker_open(),
+                "touch selection refocused {label}"
+            );
         }
     }
 
