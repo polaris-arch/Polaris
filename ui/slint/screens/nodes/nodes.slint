@@ -486,7 +486,7 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                                 root.data.id, root.data.revision, item.refresh ? NodePageFocus.none : NodePageFocus.subscription-edit);
                         }
                     }
-                    if item.more: SubscriptionSummaryMenu {
+                    if item.more: menu-trigger := SubscriptionSummaryMenu {
                         data: root.data;
                         ink: root.ink;
                         label: root.data.more;
@@ -511,9 +511,12 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                         interval-available: root.interval-available;
                         title: root.menu-title;
                         close-label: root.info-close-label;
-                        init => {
-                            if self.enabled && root.restore-focus == NodePageFocus.subscription-menu {
-                                self.focus();
+                        // Restore focus after the editor releases its old focus scope.
+                        Timer {
+                            interval: 1ms;
+                            running: menu-trigger.enabled && root.restore-focus == NodePageFocus.subscription-menu;
+                            triggered => {
+                                menu-trigger.focus();
                                 root.focus-restored();
                             }
                         }

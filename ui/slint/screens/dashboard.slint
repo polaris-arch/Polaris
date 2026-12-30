@@ -1085,7 +1085,8 @@ export component Dashboard inherits Window {
             return true;
         }
         if root.home-picker-open {
-            root.home-picker-open = false;
+            if root.mobile-home { root.dismiss-mobile-home-picker(); }
+            else { root.home-picker-open = false; }
             return true;
         }
         if root.mobile-home && root.home-host-search-open {
@@ -1388,6 +1389,10 @@ export component Dashboard inherits Window {
             if root.mobile-exit-visible { exit-menu.close(); }
         }
     }
+    function dismiss-mobile-home-picker() {
+        exit-menu.close();
+        root.home-picker-focus = HomePickerFocus.pointer-dismissed;
+    }
     exit-menu := PopupWindow {
         x: 0px; y: 0px;
         width: root.width; height: root.height;
@@ -1398,7 +1403,7 @@ export component Dashboard inherits Window {
                 ink: root.ink;
                 blur: root.mobile-navigation.backdrop;
             }
-            TouchArea { clicked => { exit-menu.close(); } }
+            TouchArea { clicked => { root.dismiss-mobile-home-picker(); } }
             HomeExitPicker {
                 property <length> sheet-bottom: max(root.sheet-edge.bottom, root.exit-pane.y + root.exit-pane.h);
                 width: root.node-sheet-hosted ? parent.width : min(640px, root.exit-pane.w);
@@ -1420,7 +1425,10 @@ export component Dashboard inherits Window {
                 rtl: root.rtl;
                 close-label: root.home-details.analysis.close;
                 text-scale: max(1, root.viewport.text-scale);
-                dismiss => { exit-menu.close(); }
+                dismiss(pointer) => {
+                    if pointer { root.dismiss-mobile-home-picker(); }
+                    else { exit-menu.close(); }
+                }
                 manage-nodes => {
                     exit-menu.close();
                     root.navigate-main(ApplicationPage.nodes);
@@ -5107,6 +5115,7 @@ export component Dashboard inherits Window {
             nodes: root.home-node-controls;
             measurement-progress: root.node-measurement-progress;
             picker-open: root.home-picker-open;
+            picker-focus: root.home-picker-focus;
             network-check-enabled: root.home-network-check-enabled;
             network-check-busy: root.home-network-check-busy;
             network-check-cooling: root.home-network-check-cooling;

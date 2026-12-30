@@ -476,6 +476,13 @@ export component HomeCurrentExitCard inherits SurfaceCard {
     in property <string> picker-label;
     callback toggle-connection();
     callback toggle-picker();
+
+    changed picker-focus => {
+        if root.is-mobile && root.picker-focus == HomePickerFocus.pointer-dismissed {
+            picker-action.clear-focus();
+            exit-picker-action.clear-focus();
+        }
+    }
     callback picker-position(ChromeBox);
     private property <bool> can-toggle: root.connection-action != ConnectionAction.unavailable;
     private property <length> connection-slot: root.can-toggle ? 52px : 0px;
@@ -630,7 +637,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                     }
                 }
             }
-            Action {
+            exit-picker-action := Action {
                 label: root.picker-label;
                 accessible-label: mobile-exit.text + " · " + root.picker-label;
                 enabled: root.picker-enabled;
@@ -1278,7 +1285,7 @@ export component HomeExitPicker inherits SurfaceCard {
     in property <length> available-height: 430px;
     in property <length> bottom-inset;
     in property <string> close-label;
-    callback dismiss();
+    callback dismiss(bool);
     callback manage-nodes();
     callback selected(string);
     callback auto-selected(string);
@@ -1308,7 +1315,14 @@ export component HomeExitPicker inherits SurfaceCard {
     private property <int> choice-count: root.nodes.choices.length;
     private property <int> opening-group: -1;
     private property <int> collapsed-count;
+    // Let PopupWindow save its launcher's focus before the first row takes it.
     private property <bool> initial-focus-pending: root.mobile;
+    private property <bool> focus-ready;
+    Timer {
+        interval: 0ms;
+        running: root.mobile && !root.focus-ready;
+        triggered => { root.focus-ready = true; }
+    }
     private property <string> block-reason: root.nodes.block-reason;
     private property <string> block-caption;
     private property <length> usable-height: max(0px, root.height - root.bottom-inset);
@@ -1402,8 +1416,9 @@ export component HomeExitPicker inherits SurfaceCard {
                 }
                 border-width: self.has-keyboard-focus ? 1px : 0px;
                 background: transparent;
-                init => { if root.reveal-index < 0 { self.focus(); } }
-                activated => { root.dismiss(); }
+                property <bool> ready: root.focus-ready;
+                changed ready => { if self.ready && root.reveal-index < 0 { self.focus(); } }
+                activated => { root.dismiss(self.pointer-down); }
             }
             Rectangle { y: root.heading; height: 1px; background: root.ink.hair; }
         }
@@ -1523,14 +1538,17 @@ export component HomeExitPicker inherits SurfaceCard {
                 enabled: (root.mobile && self.explains-block) || (node.group-heading ? !root.nodes.picker-searching :
                     !root.nodes.ios-read-only && node.id != "" && node.invalid-reason == "" &&
                     !root.nodes.auto-selection-busy);
-                init => {
-                    if root.initial-focus-pending && self.enabled && !self.explains-block &&
+                property <bool> ready: root.focus-ready;
+                function focus-current() {
+                    if self.ready && root.initial-focus-pending && self.enabled && !self.explains-block &&
                         (root.reveal-index == index || (root.reveal-index < 0 &&
                             (node.selection-already-current || node.confirmed-runtime-exit))) {
                         root.initial-focus-pending = false;
                         self.focus();
                     }
                 }
+                init => { self.focus-current(); }
+                changed ready => { self.focus-current(); }
                 activated => {
                     if self.explains-block {
                         if root.mobile {
@@ -2452,6 +2470,7 @@ export component MobileHomeLane inherits Rectangle {
     in property <HomeCard> restore-breakdown-focus;
     in property <HomeNodeControls> nodes;
     in property <bool> picker-open;
+    in property <HomePickerFocus> picker-focus;
     in property <bool> network-check-enabled;
     in property <bool> network-check-busy;
     in property <bool> network-check-cooling;
@@ -2534,6 +2553,7 @@ export component MobileHomeLane inherits Rectangle {
                     details: root.details;
                     picker-enabled: root.nodes.picker-enabled;
                     picker-open: root.picker-open;
+                    picker-focus: root.picker-focus;
                     picker-label: root.nodes.ios-read-only ? root.nodes.picker-title : root.copy.switch-node;
                     toggle-picker => { root.toggle-picker(); }
                     connection-notice: root.connection-notice;

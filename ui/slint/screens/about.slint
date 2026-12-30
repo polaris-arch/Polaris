@@ -46,6 +46,26 @@ component AboutAction inherits Action {
     }
 }
 
+component MobileAboutAction inherits AboutAction {
+    custom-caption: self.width < self.label-preferred-width;
+    height: max(44px * root.text-scale, self.custom-caption ? link-label.preferred-height + 12px : 0px);
+
+    link-label := Text {
+        visible: root.custom-caption;
+        x: root.rtl ? 12px : 28px;
+        y: (parent.height - self.height) / 2;
+        width: max(0px, parent.width - 40px);
+        height: self.preferred-height;
+        text: root.label;
+        font-size: root.label-size * root.text-scale;
+        font-weight: root.label-weight;
+        color: root.caption-ink;
+        horizontal-alignment: root.rtl ? right : left;
+        wrap: word-wrap;
+        accessible-role: none;
+    }
+}
+
 export component AboutSettings inherits VerticalLayout {
     in property <Labels> labels;
     in property <Palette> ink;
@@ -211,7 +231,7 @@ export component AboutSettings inherits VerticalLayout {
                 flex-direction: root.rtl ? row-reverse : row;
                 alignment: center;
                 spacing: SharedDesign.sp-2;
-                for index in root.license-start: AboutAction {
+                for index in root.license-start: MobileAboutAction {
                     private property <AboutLinkRow> link-data: root.mobile-links[index];
                     fitting-width: root.width - 2 * SharedDesign.sp-3;
                     label: self.link-data.label;
@@ -220,7 +240,6 @@ export component AboutSettings inherits VerticalLayout {
                     ink: root.ink;
                     rtl: root.rtl;
                     text-scale: root.text-scale;
-                    height: 44px * root.text-scale;
                     activated => { root.link-requested(self.link-data.link); }
                 }
             }
@@ -274,7 +293,7 @@ export component AboutSettings inherits VerticalLayout {
             FlexboxLayout {
                 flex-direction: root.rtl ? row-reverse : row;
                 spacing: SharedDesign.sp-2;
-                for index in root.mobile-links.length - root.license-start: AboutAction {
+                for index in root.mobile-links.length - root.license-start: MobileAboutAction {
                     private property <AboutLinkRow> link-data: root.mobile-links[root.license-start + index];
                     fitting-width: root.width - 2 * SharedDesign.sp-3;
                     label: self.link-data.label;
@@ -283,7 +302,6 @@ export component AboutSettings inherits VerticalLayout {
                     ink: root.ink;
                     rtl: root.rtl;
                     text-scale: root.text-scale;
-                    height: 44px * root.text-scale;
                     activated => { root.link-requested(self.link-data.link); }
                 }
             }

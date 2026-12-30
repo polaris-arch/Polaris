@@ -1,4 +1,4 @@
-import { Action, ActionNotice, NoticeAction, SavedChoice, SavedSwitch } from "application-pages.slint";
+import { ActionNotice, NoticeAction, SavedChoice, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 import { DesktopSettingRule } from "desktop-settings.slint";
@@ -110,11 +110,13 @@ export component AndroidUpdateSettings inherits SurfaceCard {
                 activated => { root.requested(button.action, false); }
             }
         }
-        for button in (root.model.confirmation != "" ? [] : root.model.buttons): Action {
+        for button in (root.model.confirmation != "" ? [] : root.model.buttons): WrappingSettingsAction {
             ink: root.ink;
             label: button.label;
             text-scale: root.text-scale;
-            height: max(48px, 44px * root.text-scale);
+            wrap-label: self.width < self.label-preferred-width - self.horizontal-label-padding;
+            height: max(48px, 44px * root.text-scale,
+                self.wrap-label ? self.wrapped-label-height + 12px : 0px);
             elide: true;
             min-width: 0px;
             enabled: !root.model.busy || button.action == AndroidUpdateAction.toggle-progress;

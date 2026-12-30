@@ -1,7 +1,16 @@
-import { Button, LineEdit } from "std-widgets.slint";
+import { FormField } from "../design-system/controls.slint";
+import { WrappingSettingsAction } from "application-pages.slint";
 import { Popovers } from "../design-system/popovers.slint";
 import { ChromeBox } from "../design-system/mobile-chrome.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
+
+component PrivacyAction inherits WrappingSettingsAction {
+    text-scale: Popovers.scale;
+    minimum-action-height: 44px;
+    min-width: 0px;
+    border-color: root.has-keyboard-focus ? root.ink.fg : root.primary ? root.ink.flow : root.ink.action-edge;
+    height: max(root.minimum-action-height, root.wrapped-label-height + 12px);
+}
 
 export component PrivacyCurtain inherits Rectangle {
     in property <ChromeBox> content-pane: { x: 0px, y: 0px, w: root.width, h: root.height };
@@ -63,7 +72,7 @@ export component PrivacyCurtain inherits Rectangle {
             Text {
                 text: root.titles[root.locale];
                 color: root.ink.fg;
-                font-size: 22px;
+                font-size: 22px * Popovers.scale;
                 font-weight: 600;
                 horizontal-alignment: center;
                 wrap: word-wrap;
@@ -71,34 +80,47 @@ export component PrivacyCurtain inherits Rectangle {
             if root.password-enabled: Text {
                 text: root.instructions[root.locale];
                 color: root.ink.fg-dim;
+                font-size: 14px * Popovers.scale;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
-            if root.password-enabled: HorizontalLayout {
+            if root.password-enabled: FlexboxLayout {
+                width: max(0px, root.content-pane.w - 2 * SharedDesign.sp-4);
+                height: self.preferred-height;
                 alignment: center;
+                flex-direction: root.locale == 4 ? row-reverse : row;
+                cross-axis-alignment: start;
+                padding-bottom: SharedDesign.sp-2;
                 spacing: SharedDesign.sp-2;
-                LineEdit {
-                    height: 44px;
-                    max-width: 250px;
+                FormField {
+                    width: min(parent.width, Popovers.mobile ? 168px * Popovers.scale : 250px);
+                    height: max(44px, self.min-height);
+                    ink: root.ink;
+                    rtl: root.locale == 4;
                     text <=> root.password;
-                    input-type: InputType.password;
+                    masked: true;
                     placeholder-text: root.passwords[root.locale];
                     accessible-label: root.passwords[root.locale];
                     accepted => { root.submit(); }
                 }
-                Button {
-                    height: 44px;
-                    text: root.unlocks[root.locale];
+                PrivacyAction {
+                    width: min(self.label-preferred-width, parent.width);
+                    ink: root.ink;
+                    primary: self.enabled;
+                    filled: self.enabled;
+                    label: root.unlocks[root.locale];
                     enabled: root.password != "";
-                    clicked => { root.submit(); }
+                    activated => { root.submit(); }
                 }
             }
             if root.system-enabled || root.system-retry != "": FlexboxLayout {
                 x: SharedDesign.sp-4;
                 width: max(0px, root.content-pane.w - 2 * SharedDesign.sp-4);
+                height: self.preferred-height;
                 alignment: center;
                 flex-direction: root.locale == 4 ? row-reverse : row;
                 cross-axis-alignment: center;
+                padding-bottom: SharedDesign.sp-2;
                 spacing: SharedDesign.sp-2;
                 if root.system-enabled && !root.password-enabled: Text {
                     text: root.system-instructions[root.locale];
@@ -108,17 +130,20 @@ export component PrivacyCurtain inherits Rectangle {
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
-                Button {
-                    height: 44px;
-                    text: root.system-enabled
+                PrivacyAction {
+                    width: min(self.label-preferred-width, parent.width);
+                    ink: root.ink;
+                    primary: root.system-enabled;
+                    filled: root.system-enabled;
+                    label: root.system-enabled
                         ? (root.system-label != "" ? root.system-label : root.unlocks[root.locale])
                         : root.system-retry;
-                    clicked => { root.system-requested(); }
+                    activated => { root.system-requested(); }
                 }
             }
             // Keep the unlock controls in place when a short error appears.
             Text {
-                text: root.feedback;
+                text: root.feedback == "" ? " " : root.feedback;
                 min-height: (Popovers.mobile ? 18px : 14px) * Popovers.scale;
                 font-size: (Popovers.mobile ? 12px : 11.5px) * Popovers.scale;
                 color: root.ink.err;

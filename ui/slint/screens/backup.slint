@@ -179,7 +179,7 @@ export component BackupSettings inherits VerticalLayout {
                     color: root.ink.fg;
                     font-size: 14px * root.text-scale;
                     font-weight: 600;
-                    wrap: char-wrap;
+                    wrap: root.data.confirming || root.data.discarding ? word-wrap : char-wrap;
                 }
                 if root.data.discarding || root.data.warning != "": Notice {
                     message: root.data.discarding ? root.copy.discard-message : root.data.warning;
@@ -314,7 +314,7 @@ export component BackupSettings inherits VerticalLayout {
                         width: parent.compact-buttons ? min(parent.width, self.label-preferred-width)
                             : parent.side-by-side ? parent.first-width : parent.width;
                         elide: true;
-                        wrap-label: parent.compact-buttons;
+                        wrap-label: self.glyph == "";
                         enabled: (root.data.discarding || root.data.can-submit) && !root.data.busy;
                         activated => {
                             root.requested(root.data.discarding ? BackupAction.confirm-discard
@@ -335,7 +335,7 @@ export component BackupSettings inherits VerticalLayout {
                         width: parent.compact-buttons ? min(parent.width, self.label-preferred-width)
                             : parent.side-by-side ? parent.room - parent.first-width : parent.width;
                         elide: true;
-                        wrap-label: parent.compact-buttons;
+                        wrap-label: self.glyph == "";
                         enabled: !root.data.busy;
                         activated => { root.requested(root.data.preview ? BackupAction.cancel : BackupAction.pick); }
                     }
