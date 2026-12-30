@@ -1727,6 +1727,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         navigation.view.semanticContentAttribute = view.semanticContentAttribute
         card.view.backgroundColor = Self.nodeSheetFill
         card.pageWidth.constant = 560
+        card.readingPane = { [weak metal] in metal?.readingPane }
         card.close = { [weak self, weak sheet] in
             guard let self, let sheet, nodeSheet === sheet, nodeSheetAcceptsInput else { return }
             metal.finishComposition()

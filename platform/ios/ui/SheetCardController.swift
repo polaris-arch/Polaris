@@ -4,6 +4,7 @@ import UIKit
 @MainActor
 final class SheetCardController: UIViewController, UIGestureRecognizerDelegate {
     let slot = UIView()
+    var readingPane: (() -> CGRect?)?
     var appearing: (() -> Void)?
     var close: (() -> Void)?
     private(set) lazy var pageWidth = slot.widthAnchor.constraint(lessThanOrEqualToConstant: 0)
@@ -37,10 +38,12 @@ final class SheetCardController: UIViewController, UIGestureRecognizerDelegate {
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard touch.type == .direct else { return false }
-        // Native bars are outside the slot. With a Slint header, leave the first
-        // touch target inside the safe area available for system pull-to-dismiss.
+        // Native bars sit outside the slot. Slint places its header inside the
+        // reading pane, which can start below the hinge even with no safe inset.
         guard navigationController?.isNavigationBarHidden == true else { return true }
-        return touch.location(in: slot).y >= slot.safeAreaLayoutGuide.layoutFrame.minY + 44
+        guard let pane = readingPane?() else { return false }
+        let point = touch.location(in: slot)
+        return pane.contains(point) && point.y >= pane.minY + 44
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {

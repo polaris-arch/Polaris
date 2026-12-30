@@ -692,6 +692,8 @@ final class PolarisMetalContent: UIView {
         return handled
     }
 
+    var readingPane: CGRect? { geometry?.body }
+
     var detailBackEpoch: UInt64? {
         canUseContent && !textInput.isEditing && keyboardOcclusion.isEmpty ? epoch : nil
     }
