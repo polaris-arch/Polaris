@@ -1234,11 +1234,17 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
 
     private func updatePageMenu() {
         guard #available(iOS 27.1, *), !settingPageMenu else { return }
+        let route = polaris_ios_surface_selected_page(id)
+        let isHome = route == 0
+        // The picker borrows the Metal view, not the page's routing button.
+        // Keep its placement until the page is back to avoid a frame of inline controls.
+        if isHome, hasDuoHinge, homeMenuPlaced, canInteractWithApp,
+           (nodeSheet?.pageIndex == 0 && !returningToPage) || polaris_ios_surface_node_sheet_height(id) != 0 {
+            return
+        }
         settingPageMenu = true
         var visibleLauncher = false
         var placedNetworkCard = false
-        let route = polaris_ios_surface_selected_page(id)
-        let isHome = route == 0
         let menuReady = polaris_ios_page_menu_available(id)
         defer {
             let source = visibleLauncher ?
