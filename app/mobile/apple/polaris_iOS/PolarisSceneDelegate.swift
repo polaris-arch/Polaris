@@ -650,6 +650,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func invalidateSystemPosture() {
+        homeAnchor = nil
         homePopover?.dismiss(animated: false)
         detailBack = nil
         metal.systemPostureDidChange()
@@ -1320,7 +1321,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             pageMenuItem?.accessibilityLabel = title
             var frame = pageMenuItem?.frame(in: page) ?? .zero
             // UIKit can temporarily hide the bar item while dismissing its menu.
-            if isHome, frame.isEmpty, let previous = homeAnchor, previous.bounds == view.bounds {
+            if isHome, frame.isEmpty, homePopover != nil, let previous = homeAnchor, previous.bounds == view.bounds {
                 frame = page.convert(previous.frame, from: view)
             }
             let visible = navigation.navigationBar.window === window && !frame.isEmpty &&
@@ -1909,8 +1910,6 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     }
 
     private func showModePopover(at anchor: CGRect) {
-        let rows = readPageMenuRows().filter { $0.action.kind == "set_traffic_mode" }
-        guard !rows.isEmpty else { return }
         let menu = ModePopover()
         menu.modalPresentationStyle = .popover
         guard let popover = menu.popoverPresentationController else { return }
@@ -1919,7 +1918,22 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         popover.sourceRect = anchor
         popover.permittedArrowDirections = anchor.midX < view.bounds.midX ? .left : .right
         popover.passthroughViews = []
-        let stack = UIStackView()
+        let divisions = ActiveReservedViewportRegion.capture(in: view).filter { $0.kind == .division }
+        if !divisions.isEmpty, let pane = ViewportGeometry.contentPanes(in: view.bounds, avoiding: divisions,
+            leftToRight: true).panes.first(where: { $0.contains(anchor) }) {
+            popover.popoverLayoutMargins = UIEdgeInsets(top: pane.minY, left: pane.minX,
+                bottom: view.bounds.maxY - pane.maxY, right: view.bounds.maxX - pane.maxX)
+        }
+        guard populateModes(menu) else { return }
+        homePopover = menu
+        present(menu, animated: true)
+    }
+
+    private func populateModes(_ menu: ModePopover) -> Bool {
+        let rows = readPageMenuRows().filter { $0.action.kind == "set_traffic_mode" }
+        guard !rows.isEmpty else { return false }
+        let stack = menu.viewIfLoaded as? UIStackView ?? UIStackView()
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         stack.axis = .vertical
         for row in rows {
             var style = UIButton.Configuration.plain()
@@ -1928,8 +1942,11 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             style.imagePadding = 10
             let button = UIButton(configuration: style, primaryAction: UIAction { [weak self, weak menu] _ in
                 guard let self, let menu, homePopover === menu, canInteractWithApp else { return }
-                menu.dismiss(animated: true)
-                _ = submitPageMenuAction(row.action)
+                // A configuration refresh invalidates the old action. Require a
+                // fresh tap on the new choices instead of replaying it.
+                if submitPageMenuAction(row.action) || !populateModes(menu) {
+                    menu.dismiss(animated: true)
+                }
             })
             button.contentHorizontalAlignment = .leading
             button.accessibilityLabel = row.title
@@ -1938,11 +1955,10 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
             stack.addArrangedSubview(button)
         }
-        menu.view = stack
+        if menu.viewIfLoaded !== stack { menu.view = stack }
         let size = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         menu.preferredContentSize = CGSize(width: max(156, size.width), height: size.height)
-        homePopover = menu
-        present(menu, animated: true)
+        return true
     }
 
     @available(iOS 27.1, *)
