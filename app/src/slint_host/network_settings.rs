@@ -3660,10 +3660,28 @@ mod tests {
         assert_eq!(add.entries.row_count(), 1);
         let draft = add.entries.row_data(0).unwrap();
         assert!(draft.is_new && draft.value.is_empty());
-        assert!(rows
+        let custom = rows
             .iter()
-            .any(|row| row.field == Field::NodeResolverEdit
-                && row.value == "https://1.1.1.1/dns-query"));
+            .find(|row| row.field == Field::NodeResolverEdit)
+            .unwrap();
+        assert_eq!(custom.value, "https://1.1.1.1/dns-query");
+
+        // An invalid edit must not change the target announced for deletion.
+        let edit = NetworkSettingsIntent {
+            entry_id: custom.entry_id.to_string(),
+            submit: false,
+            ..request(Field::NodeResolverEdit, "invalid")
+        };
+        let revision = state.snapshot.clone().unwrap();
+        assert!(state.prepare_edit(edit, revision).is_none());
+        for mobile in [false, true] {
+            let edited = node_resolvers::rows(&saved, Lang::EnUS, &state, mobile)
+                .into_iter()
+                .find(|row| row.field == Field::NodeResolverEdit)
+                .unwrap();
+            assert_eq!(edited.value, "invalid");
+            assert_eq!(edited.saved_value, custom.value);
+        }
     }
 
     #[test]

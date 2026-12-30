@@ -6414,10 +6414,19 @@ mod checks {
 
     #[test]
     fn desktop_custom_dns_discard_does_not_submit_the_focused_draft() {
-        let app = set_up(1, 1060);
+        check_custom_dns_discard(false);
+    }
+
+    #[test]
+    fn mobile_custom_dns_discard_does_not_submit_the_focused_draft() {
+        check_custom_dns_discard(true);
+    }
+
+    fn check_custom_dns_discard(mobile: bool) {
+        let app = set_up(1, if mobile { 390 } else { 1060 });
         app.set_full_navigation(true);
         app.set_settings_enabled(true);
-        app.set_desktop_settings_enabled(true);
+        app.set_desktop_settings_enabled(!mobile);
         let title = "Add Custom DNS";
         app.set_network_settings_data(NetworkSettingsModel {
             groups: slint::ModelRc::new(slint::VecModel::from(vec![NetworkSettingGroup {
@@ -6445,7 +6454,16 @@ mod checks {
                 requests.borrow_mut().push((field, action, index));
             }
         });
-        labeled(&app, "Settings").invoke_accessible_default_action();
+        if mobile {
+            app.set_viewport(ApplicationViewport {
+                mobile: true,
+                text_scale: 1.0,
+                ..Default::default()
+            });
+            app.set_page(ApplicationPage::Settings);
+        } else {
+            labeled(&app, "Settings").invoke_accessible_default_action();
+        }
         buttons(&app)
             .into_iter()
             .find(|item| item.accessible_label().as_deref() == Some("DNS"))
@@ -6459,6 +6477,9 @@ mod checks {
         let cancel = labeled(&app, &format!("Cancel · {title} · 1"));
         assert_eq!(cancel.size().height, input.size().height);
         assert_eq!(cancel.size().width, input.size().height);
+        if mobile {
+            assert_eq!(cancel.size().width, 44.);
+        }
         cancel.mock_single_click(PointerEventButton::Left);
         assert_eq!(
             *events.borrow(),

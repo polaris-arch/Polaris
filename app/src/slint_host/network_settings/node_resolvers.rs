@@ -249,6 +249,7 @@ pub(super) fn rows(config: &Value, lang: Lang, state: &State, mobile: bool) -> V
             entry_id: id.into(),
             title: text(&["settings", "dns", "enableCustomDoh"]).into(),
             value: value.into(),
+            saved_value: spec.into(),
             enabled: true,
             checked: !builtin_shadow && selected(id),
             selection_enabled: !builtin_shadow && (selected(id) || upstream.is_some()),

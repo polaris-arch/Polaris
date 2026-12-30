@@ -317,8 +317,8 @@ component NetworkListLine inherits VerticalLayout {
             accepted => { root.save(); }
             changed has-focus => { if !self.has-focus { root.save(); } }
         }
-        if !root.mobile: RowIconAction {
-            minimum-action-height: input.min-height;
+        RowIconAction {
+            minimum-action-height: root.mobile ? max(44px, input.min-height) : input.min-height;
             layout-order: root.rtl ? -1 : 0;
             // Keep the input focused until the draft is cancelled. Blur would save it.
             focus-on-pointer: false;
@@ -328,16 +328,6 @@ component NetworkListLine inherits VerticalLayout {
             ink: root.ink;
             label: root.action-label;
             accessible-label: self.label + " · " + root.title;
-            enabled: root.enabled;
-            activated => { root.remove-or-cancel(); }
-        }
-        if root.mobile: Action {
-            ink: root.ink;
-            text-scale: root.text-scale;
-            label: root.action-label;
-            accessible-label: self.label + " · " + root.title;
-            elide: true;
-            preferred-width: self.label-preferred-width;
             enabled: root.enabled;
             activated => { root.remove-or-cancel(); }
         }
@@ -884,18 +874,10 @@ component NetworkSettingControl inherits VerticalLayout {
         || root.data.kind == NetworkSettingKind.resolver: HorizontalLayout {
         alignment: root.rtl ? start : end;
         spacing: SharedDesign.sp-2;
-        if !root.mobile && root.data.remove-label != "": RowIconAction {
+        if root.data.remove-label != "": RowIconAction {
             ink: root.ink;
             label: root.data.remove-label;
-            accessible-label: self.label + " · " + root.data.value;
-            enabled: !root.busy;
-            activated => { root.requested(NetworkSettingField.node-resolver-delete, "", true, false); }
-        }
-        if root.mobile && root.data.remove-label != "": Action {
-            ink: root.ink;
-            label: root.data.remove-label;
-            text-scale: root.text-scale;
-            elide: true;
+            accessible-label: self.label + " · " + root.data.saved-value;
             enabled: !root.busy;
             activated => { root.requested(NetworkSettingField.node-resolver-delete, "", true, false); }
         }
