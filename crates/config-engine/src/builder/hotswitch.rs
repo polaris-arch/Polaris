@@ -21,8 +21,9 @@ use crate::builder::mesh_mode::{
     mode_candidates, selected_is_mode_candidate, selected_mode, DASHBOARD_SELECTOR, MESH_DIRECT,
 };
 use crate::builder::orchestration::{config_generation_norm, server_fingerprint};
-use crate::builder::route::mesh_selected_exit_falls_back_to_direct;
+use crate::builder::route::{blocks_proxy_quic, mesh_selected_exit_falls_back_to_direct};
 use crate::user_config::app_config::UserConfig;
+use crate::user_config::auto_select::{pin, AutoSelectTarget};
 use crate::user_config::dns_constants::{
     is_block_selection, is_direct_selection, DIRECT_TAG, PROXY_SELECTOR_TAG,
 };
@@ -153,6 +154,38 @@ fn sel_only_forces_subnets(s: Option<&ServerConfig>) -> bool {
     }
 }
 
+/// A direct exit changes which rules get UDP/443 rejects. A selector PUT alone
+/// cannot change those rules. An active Auto group does not use its seed as a fixed exit.
+pub fn direct_quic_exit(config: &UserConfig, id: Option<&str>) -> bool {
+    if id.is_none() || !blocks_proxy_quic(config) {
+        return false;
+    }
+    is_direct_selection(id)
+        || config.servers.iter().any(|server| {
+            Some(server.id.as_str()) == id
+                && server.protocol == Protocol::Custom
+                && server.detour.is_none()
+                && server.custom_settings.as_ref().is_some_and(|settings| {
+                    settings.is_endpoint != Some(true)
+                        && crate::user_config::protocol_settings::custom_outbound_type(
+                            &settings.outbound,
+                        ) == Some("direct")
+                })
+        })
+}
+
+fn direct_quic_home(config: &UserConfig) -> bool {
+    if let Some(intent) = config
+        .selection_intent
+        .as_ref()
+        .filter(|intent| intent.mode == "auto")
+    {
+        return !config.auto_select_enabled
+            && direct_quic_exit(config, pin(config, &intent.target));
+    }
+    direct_quic_exit(config, config.selected_server_id.as_deref())
+}
+
 /// 热切换规划：判 `new` 相对 `old` 能否走 clash_api 热切换，并产出需 PUT 的 selector 列表。
 ///
 /// - norm(old) === norm(new) 是前提（targetServerId/selectedServerId 已移出 norm → 改这俩值不翻转 norm）。
@@ -183,10 +216,14 @@ pub fn plan_hot_switch(old: &UserConfig, new: &UserConfig, deps: &HotSwitchDeps)
         return HotSwitchPlan::none();
     }
 
+    if direct_quic_home(old) != direct_quic_home(new) {
+        return HotSwitchPlan::none();
+    }
+
     let mut puts: Vec<HotSwitchPut> = Vec::new();
     let mut global_changed = false;
 
-    // 全局节点变化（含切到/切出 direct 哨兵：memberTag=direct，direct 恒是 proxy-selector 成员→可热切不重启）。
+    // 全局节点变化（路由不变时，direct 也是可直接切换的成员）。
     // Polaris: old.selectedServerId !== newConfig.selectedServerId && newConfig.selectedServerId
     if new.selection_intent.is_none()
         && old.selected_server_id != new.selected_server_id
@@ -372,8 +409,8 @@ fn plan_rule_hot_switch(
     let visit = |rule_key: &str,
                  old_target: Option<&str>,
                  new_target: Option<&str>,
-                 old_auto: Option<&crate::user_config::auto_select::AutoSelectTarget>,
-                 new_auto: Option<&crate::user_config::auto_select::AutoSelectTarget>,
+                 old_auto: Option<&AutoSelectTarget>,
+                 new_auto: Option<&AutoSelectTarget>,
                  puts: &mut Vec<HotSwitchPut>|
      -> bool {
         if old_target == new_target && old_auto == new_auto {
@@ -423,6 +460,22 @@ fn plan_rule_hot_switch(
                 None => PROXY_SELECTOR_TAG.to_string(),
             }
         };
+        // Rule targets are excluded from the generation norm. Let the caller
+        // request a route apply instead of treating this change as a no-op.
+        let direct = |cfg: &UserConfig, member: &str, id, group: Option<&AutoSelectTarget>| {
+            if member == PROXY_SELECTOR_TAG {
+                return direct_quic_home(cfg);
+            }
+            match group {
+                Some(scope) => !cfg.auto_select_enabled && direct_quic_exit(cfg, pin(cfg, scope)),
+                None => direct_quic_exit(cfg, id),
+            }
+        };
+        if direct(old, &old_member_tag, old_target, old_auto)
+            != direct(new, &member_tag, new_target, new_auto)
+        {
+            return false;
+        }
         puts.push(HotSwitchPut {
             selector_tag: entry.selector_tag.clone(),
             member_tag, // 上游 `memberTag || 'proxy-selector'`（此处已非空，等价）

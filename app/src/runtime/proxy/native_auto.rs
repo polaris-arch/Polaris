@@ -3,6 +3,7 @@
 use super::{runtime_config::api_handoff::ApiRelayEpoch, ProxyRuntime};
 use crate::runtime::config::Decision;
 use polaris_config_engine::builder::helpers::PROBE_POOL_SELECTOR_TAG_PREFIX;
+use polaris_config_engine::builder::hotswitch::direct_quic_exit;
 use polaris_config_engine::user_config::{
     auto_select::{self as model, AutoSelectPin, AutoSelectTarget},
     UserConfig,
@@ -714,7 +715,7 @@ impl ProxyRuntime {
         {
             return Err("AUTO_SELECT_SCOPE_EMPTY".into());
         }
-        if running {
+        let runtime = if running {
             let running = self
                 .current_config_snapshot()
                 .ok_or("AUTO_SELECT_NO_ACTUAL_EXIT")?;
@@ -739,7 +740,10 @@ impl ProxyRuntime {
             {
                 return Err("AUTO_SELECT_REQUIRES_APPLY".into());
             }
-        }
+            Some(runtime)
+        } else {
+            None
+        };
         let mut next = original.clone();
         next["autoSelectEnabled"] = json!(enabled);
         if running && !self.runtime_physical_targets_ready(&next) {
@@ -749,7 +753,7 @@ impl ProxyRuntime {
         let mut previous = Vec::new();
         let mut puts = Vec::new();
         let mut needs_restart = false;
-        if !targets.is_empty() && running {
+        if let Some(runtime) = runtime.filter(|_| !targets.is_empty()) {
             let api = self.management_api().await;
             let groups = self
                 .native_read_groups(&api)
@@ -815,6 +819,17 @@ impl ProxyRuntime {
                     }
                     puts.push((wrapper, native));
                 }
+            }
+            // A fixed direct pin and a URLTest group need different UDP/443 rules.
+            if runtime.auto_select_enabled != enabled {
+                let fixed = if enabled {
+                    &runtime.auto_select_pins
+                } else {
+                    &pins
+                };
+                needs_restart |= targets
+                    .iter()
+                    .any(|target| direct_quic_exit(&runtime, model::pin_from(fixed, target)));
             }
             next["autoSelectPins"] =
                 serde_json::to_value(&pins).map_err(|error| error.to_string())?;
@@ -954,8 +969,10 @@ impl ProxyRuntime {
                         Decision::Skip(())
                     }
                 });
-                self.restore_native_wrappers(generation, new_intent, &previous)
-                    .await;
+                if !previous.is_empty() && !needs_restart {
+                    self.restore_native_wrappers(generation, new_intent, &previous)
+                        .await;
+                }
                 return Err("AUTO_SELECT_SWITCH_FAILED".into());
             }
             apply_outcome = match outcome.expect("claimed mode projection") {
@@ -1016,16 +1033,14 @@ impl ProxyRuntime {
                 .current_config_snapshot()
                 .as_ref()
                 .is_some_and(|running| polaris_store::auto_select::target(running).is_some());
-        let mut existing = None;
         let current = self.with_native_projection_claim(generation, intent, || {
             let mut pending = self
                 .pending_force_restart
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            existing = pending.as_mut().map(|(id, config, source)| {
-                if matches!(source, super::ForceRestartSource::Confirmed { .. }) {
-                    return *id;
-                }
+            if let Some((_, config, source)) = pending.as_mut().filter(|(_, _, source)| {
+                !matches!(source, super::ForceRestartSource::Confirmed { .. })
+            }) {
                 config["autoSelectEnabled"] = projected["autoSelectEnabled"].clone();
                 config["autoSelectPins"] = projected["autoSelectPins"].clone();
                 // OFF also makes the default concrete. Do not let a queued,
@@ -1038,8 +1053,7 @@ impl ProxyRuntime {
                         intent_generation: intent,
                     };
                 }
-                *id
-            });
+            }
             drop(pending);
             if !restart {
                 self.commit_coex_current_config(projected.clone());
@@ -1051,7 +1065,6 @@ impl ProxyRuntime {
         if restart {
             // Reusing an old queued identifier is not authorization for this
             // new Auto projection to restart the core.
-            let _ = existing;
             return Some(self.defer_selected_projection(projected, generation, intent));
         }
         Some(super::SwitchOutcome::HotSwitched)
@@ -1091,6 +1104,7 @@ impl ProxyRuntime {
                 .as_ref()
                 .is_some_and(|running| polaris_store::auto_select::target(running).is_none());
         let mut expects_wrapper = false;
+        let mut apply_routes = false;
         if started_running {
             let runtime: UserConfig =
                 serde_json::from_value(projected.clone().ok_or("AUTO_SELECT_NO_ACTUAL_EXIT")?)
@@ -1099,6 +1113,8 @@ impl ProxyRuntime {
                 return Err("AUTO_SELECT_BUSY".into());
             }
             expects_wrapper = model::referenced_targets(&runtime).contains(&target);
+            apply_routes = projected.as_ref().is_some_and(blocked_runtime_exit)
+                || direct_quic_exit(&runtime, runtime.effective_selected_server_id());
             let requested = model::eligible_members(&typed, &target);
             if model::eligible_members(&runtime, &target) != requested {
                 return Err("AUTO_SELECT_REQUIRES_APPLY".into());
@@ -1176,7 +1192,10 @@ impl ProxyRuntime {
             if !present && expects_wrapper {
                 return Err("AUTO_SELECT_SWITCH_FAILED".into());
             }
-            if present {
+            // A group used by another rule can already exist even though the
+            // home exit still has a different set of static reject rules.
+            apply_routes &= present;
+            if present && !apply_routes {
                 let updates = vec![
                     (wrapper.clone(), native),
                     ("proxy-selector".into(), wrapper),
@@ -1295,6 +1314,7 @@ impl ProxyRuntime {
                 ));
             }
         };
+        let mut pending = false;
         if let Some(projected) = projected.as_ref().filter(|_| started_running) {
             if attested {
                 if !self.with_native_projection_claim(started_generation, generation, || {
@@ -1335,13 +1355,37 @@ impl ProxyRuntime {
                     self.finish_logical_exit_disconnect(captured, started_generation, generation)
                         .await;
                 }
+            } else if apply_routes {
+                let owner = super::runtime_config::StagedSaveOwner {
+                    generation: started_generation,
+                    intent: generation,
+                    revision,
+                };
+                let result = Box::pin(self.apply_selected_runtime_candidate(
+                    projected.clone(),
+                    &written,
+                    owner,
+                ))
+                .await;
+                pending = Self::runtime_result_outcome(&result)
+                    != super::SwitchOutcome::HotSwitched
+                    || self
+                        .current_config_snapshot()
+                        .as_ref()
+                        .and_then(polaris_store::auto_select::target)
+                        != Some(target);
             } else {
                 // New reference adds native outbounds; request only explicit Apply.
                 self.defer_selected_projection(projected, started_generation, generation);
+                pending = true;
             }
             let _ = &serial;
         }
-        Ok(self.native_auto_status().await)
+        let mut status = self.native_auto_status().await;
+        if pending {
+            status.apply_outcome = Some("pending");
+        }
+        Ok(status)
     }
     /// Pin a clean existing node through the existing hot-switch executor.
     /// Auto and a concrete node are different logical exits, including equal TCP leaves.
@@ -1362,7 +1406,7 @@ impl ProxyRuntime {
         polaris_store::auto_select::target(&running)?;
         let typed: UserConfig = serde_json::from_value(projected.clone()).ok()?;
         // Mode transitions and split-only mesh exits retain their existing planner.
-        if selected_mode(&typed) != NORMAL {
+        if selected_mode(&typed) != NORMAL || direct_quic_exit(&typed, Some(server_id)) {
             return None;
         }
         if !self.runtime_physical_targets_ready(projected) {

@@ -239,7 +239,7 @@ fn u8_logical_rules_wrap_and_udp443_pairs_carry_env() {
     };
     let cfg = config(json!({
         "blockQuic": true,
-        // udp443 配对只在「有节点」时生成（`block_proxy_quic` 的前提）。
+        "selectedServerId": "s1",
         "servers": [{"id": "s1", "name": "HK", "protocol": "vless",
             "address": "hk.example.com", "port": 443, "uuid": "u", "security": "tls"}],
         "networkProfiles": [profile("np", &["Office"])],
@@ -275,6 +275,50 @@ fn u8_logical_rules_wrap_and_udp443_pairs_carry_env() {
             "默认规则与其 udp443 配对都带环境项：{rule}"
         );
     }
+
+    // The same network constraints survive a switch to direct. A pinned
+    // proxy still needs its UDP/443 pair, including the SSID condition.
+    let mut direct = cfg;
+    direct.selected_server_id = Some("__direct__".into());
+    let routes = generate(&direct, "linux");
+    for id in ["land", "lor", "plain"] {
+        let name = format!("{id}.example");
+        let before = rules_mentioning(&out, "route", &name);
+        let after = rules_mentioning(&routes, "route", &name);
+        assert_eq!(after, [before[1]]);
+    }
+    direct.traffic_rules.as_mut().unwrap()[2]
+        .effects
+        .as_mut()
+        .unwrap()
+        .route
+        .as_mut()
+        .unwrap()
+        .target_server_id = Some("s1".into());
+    let pinned = generate(&direct, "linux");
+    assert_eq!(
+        rules_mentioning(&pinned, "route", "plain.example"),
+        rules_mentioning(&out, "route", "plain.example")
+    );
+    assert_eq!(
+        rules_mentioning(&pinned, "route", "lor.example"),
+        rules_mentioning(&routes, "route", "lor.example")
+    );
+
+    // A malformed upstream also removes the pinned child. Its selector now
+    // follows the home exit again, without changing the saved rule.
+    direct.servers.push(
+        serde_json::from_value(json!({
+            "id":"bad", "protocol":"custom", "name":"bad", "address":"bad.example", "port":443
+        }))
+        .unwrap(),
+    );
+    direct.servers[0].detour = Some("bad".into());
+    let pruned = generate(&direct, "linux");
+    assert_eq!(
+        rules_mentioning(&pruned, "route", "plain.example"),
+        rules_mentioning(&routes, "route", "plain.example")
+    );
 }
 
 // ── U9 ─────────────────────────────────────────────────────────────────────────

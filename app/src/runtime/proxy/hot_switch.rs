@@ -22,8 +22,8 @@ use tokio::sync::MutexGuard as AsyncMutexGuard;
 use polaris_config_engine::builder::custom_rule_files::build_custom_rule_files;
 use polaris_config_engine::builder::helpers::ServerLike;
 use polaris_config_engine::builder::hotswitch::{
-    can_skip_restart_for_added_unreferenced, plan_hot_switch, resolve_global_exit_tag,
-    HotSwitchDeps, HotSwitchPut, RuleTargetEntry,
+    can_skip_restart_for_added_unreferenced, direct_quic_exit, plan_hot_switch,
+    resolve_global_exit_tag, HotSwitchDeps, HotSwitchPut, RuleTargetEntry,
 };
 use polaris_config_engine::builder::mesh_mode::{
     dashboard_mode_selector, has_compiled_modes, selected_mode, DASHBOARD_SELECTOR, MESH_DIRECT,
@@ -2606,6 +2606,17 @@ impl ProxyRuntime {
         if current_server_fingerprints(&disk).get(target_id) != Some(&running_fingerprint) {
             return SelectorReconcileOutcome::NotEligible;
         }
+        let Ok(runtime) = serde_json::from_value::<UserConfig>(reconciled_runtime.clone()) else {
+            return SelectorReconcileOutcome::NotEligible;
+        };
+        // Reconciliation only writes a selector. Never acknowledge a change to
+        // static reject rules without applying the new routes.
+        let old = runtime.effective_selected_server_id();
+        if is_block_selection(old)
+            || direct_quic_exit(&runtime, old) != direct_quic_exit(&runtime, Some(target_id))
+        {
+            return SelectorReconcileOutcome::NotEligible;
+        }
         let Some(runtime_object) = reconciled_runtime.as_object_mut() else {
             return SelectorReconcileOutcome::NotEligible;
         };
@@ -2613,9 +2624,6 @@ impl ProxyRuntime {
             "selectedServerId".to_string(),
             Value::String(target_id.to_string()),
         );
-        let Ok(_) = serde_json::from_value::<UserConfig>(reconciled_runtime.clone()) else {
-            return SelectorReconcileOutcome::NotEligible;
-        };
         if !self.runtime_physical_targets_ready(&reconciled_runtime) {
             return SelectorReconcileOutcome::NotEligible;
         }

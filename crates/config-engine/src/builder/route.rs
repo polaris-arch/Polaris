@@ -130,6 +130,7 @@ pub struct RouteConfigDeps<'a> {
     pub probe_pool_ports: Vec<u16>,
     pub lan_resolver_for_dns: Option<String>,
     pub pending_endpoints: &'a [crate::singbox::Endpoint],
+    pub outbounds: &'a [crate::singbox::Outbound],
     pub tun_addresses: Option<&'a [String]>,
     pub log: fn(LogLevel, &str),
     pub on_degraded: fn(),
@@ -177,6 +178,12 @@ pub(crate) fn traffic_rule_is_built(
                     .is_some_and(|route| route.enabled && route.destination_resolution.is_some())
             }))
             || (proxy_mode_str(config) == "smart" && rule.route_action().is_some()))
+}
+
+pub(super) fn blocks_proxy_quic(config: &UserConfig) -> bool {
+    config.block_quic == Some(true)
+        && config.proxy_mode != ProxyMode::Direct
+        && !config.servers.is_empty()
 }
 
 /// Core 将同层 rule_set 内外的目的端口按 OR 合并。规则集、复合条件和已有的
@@ -307,12 +314,11 @@ pub fn build_route_config_with_report(
         }
     }
 
-    // 主代理出站统一走 selector(proxy-selector)：热切换即改 selector 指向、路由无需重生成。
+    // 主代理出站统一走 selector。仅在路由规则不变时，切换成员才足够。
     // 常量取自 dns_constants 单一真值——与 outbounds.rs 的生成方、hotswitch.rs 的 PUT 消费方同源。
     let selected_server_tag = PROXY_SELECTOR_TAG;
 
-    // 出口选中阻断哨兵（proxy-selector 的 default = block）。只用于管理面豁免判据，**不改 user_exit_tag**：
-    // 阻断必须经由 selector 表达（改成直写 block 就退化成不可热切、且切出阻断也要重启）。
+    // 阻断由下方的规则改写表达，不能把占位的 direct 成员当成实际出口。
     let exit_is_block = is_block_selection(config.effective_selected_server_id());
 
     // D4/D7：主节点是「关外网组网节点」时，「→代理」的用户出口整体回退 direct。
@@ -329,18 +335,32 @@ pub fn build_route_config_with_report(
         );
     }
 
-    // blockQuic（节点无关）：开启时对"将走代理"的 QUIC(UDP443) 执行 reject，逼浏览器回退 TCP。
-    let block_proxy_quic =
-        config.block_quic == Some(true) && proxy_mode != "direct" && !config.servers.is_empty();
-
-    // 给定域名匹配器，返回应配对的 udp443 reject 规则（smart 模式放在每条 →代理 规则之前），否则 None。
-    let proxy_udp_reject_for = |matcher: RouteRule| -> Option<RouteRule> {
-        if block_proxy_quic {
-            Some(udp443_reject_rule(matcher))
-        } else {
-            None
+    // Use the final members after detour pruning. The builder emits leaves,
+    // Auto wrappers, home and rule selectors in that order. A removed rule
+    // target follows home, even when the saved rule still names a node.
+    let block_quic = blocks_proxy_quic(config);
+    let mut direct_tags = BTreeSet::new();
+    if block_quic {
+        direct_tags.insert("direct");
+        for outbound in deps.outbounds {
+            // The block selector has a placeholder direct member only.
+            if exit_is_block && outbound.tag == PROXY_SELECTOR_TAG {
+                continue;
+            }
+            let direct = match outbound.type_field.as_str() {
+                "direct" => outbound.detour.is_none(),
+                "selector" => outbound
+                    .default
+                    .as_deref()
+                    .is_some_and(|tag| direct_tags.contains(tag)),
+                _ => false,
+            };
+            if direct {
+                direct_tags.insert(outbound.tag.as_str());
+            }
         }
-    };
+    }
+    let block_for = |tag: &str| block_quic && !direct_tags.contains(tag);
 
     // Keep the saved policy, but emit STUN handling only for effective TUN takeover.
     let webrtc_leak = if tun {
@@ -794,16 +814,9 @@ pub fn build_route_config_with_report(
 
         // 走代理的自定义规则同样要配对 udp443 reject。逐条插入：
         for cr in &custom_rules {
-            // 阻断规则迁到 `action:"reject"` 后已无 outbound（`apply_rule_action` 是自定义规则
-            // outbound 的唯一产地），故此处**不再**排 `"block"` 字面量 —— 留着只会让人以为
-            // 规则还能指向 block 出站。`action != "route"` 这一项已把 reject 规则挡在外面。
-            let is_proxy_out = cr.action.as_deref() == Some("route")
-                && cr
-                    .outbound
-                    .as_deref()
-                    .map(|o| o != "direct")
-                    .unwrap_or(false);
-            if is_proxy_out && block_proxy_quic {
+            if cr.action.as_deref() == Some("route")
+                && cr.outbound.as_deref().is_some_and(block_for)
+            {
                 rules.push(udp443_reject_rule(RouteRule {
                     action: None,
                     outbound: None,
@@ -850,9 +863,7 @@ pub fn build_route_config_with_report(
             // `no_drop:true` 只给阻断腿（关掉 50 次/30s 泛洪降级，与 legacy `block` 出站等价；
             // 判据见 `singbox::RouteRule::no_drop`）。route 腿带上它是无意义字段，故按 action 分。
             let app_no_drop = matches!(app_rule.action, RuleAction::Block).then_some(true);
-            // 「出站是代理」直接判枚举：此前由 outbound 字面量反推（`!= direct && != block`），
-            // 迁移后 Block 已无 outbound，反推会把它误判成代理 ⇒ 给阻断规则白配一条 udp443 reject。
-            let app_out_is_proxy = matches!(app_rule.action, RuleAction::Proxy);
+            let block_app_quic = outbound.as_deref().is_some_and(block_for);
 
             // a. 按应用身份的规则（最精准）。匹配键随平台走，判据唯一产地 [`app_owner_leg`]。
             let owner_matcher = match owner_leg {
@@ -872,10 +883,8 @@ pub fn build_route_config_with_report(
                 }),
             };
             if let Some(matcher) = owner_matcher {
-                if app_out_is_proxy {
-                    if let Some(r) = proxy_udp_reject_for(matcher.clone()) {
-                        rules.push(r);
-                    }
+                if block_app_quic {
+                    rules.push(udp443_reject_rule(matcher.clone()));
                 }
                 rules.push(RouteRule {
                     action: Some(rule_action.to_string()),
@@ -895,13 +904,11 @@ pub fn build_route_config_with_report(
             }
 
             if !rule_sets.is_empty() {
-                if app_out_is_proxy {
-                    if let Some(r) = proxy_udp_reject_for(RouteRule {
+                if block_app_quic {
+                    rules.push(udp443_reject_rule(RouteRule {
                         rule_set: Some(OneOrMany::Many(rule_sets.clone())),
                         ..empty_matcher()
-                    }) {
-                        rules.push(r);
-                    }
+                    }));
                 }
                 rules.push(RouteRule {
                     rule_set: Some(OneOrMany::Many(rule_sets)),
@@ -1350,10 +1357,6 @@ pub fn build_route_config_with_report(
         } else {
             user_exit_tag
         };
-        // 「→代理」的那一侧才在其前配对「代理向 UDP reject」（exitFallback 回退 direct 时不配对）。
-        let foreign_to_proxy = !region.reverse;
-        let local_to_proxy = region.reverse;
-
         // 海外/Google 一类。Google 关键词兜底对所有地区一致。
         let google_keywords = vec![
             "google".to_string(),
@@ -1364,13 +1367,11 @@ pub fn build_route_config_with_report(
             "googlevideo".to_string(),
         ];
         // 海外侧。
-        if foreign_to_proxy && !exit_fallback {
-            if let Some(r) = proxy_udp_reject_for(RouteRule {
+        if block_for(foreign_out) {
+            rules.push(udp443_reject_rule(RouteRule {
                 domain_keyword: Some(google_keywords.clone()),
                 ..empty_matcher()
-            }) {
-                rules.push(r);
-            }
+            }));
         }
         rules.push(RouteRule {
             domain_keyword: Some(google_keywords),
@@ -1379,13 +1380,11 @@ pub fn build_route_config_with_report(
             ..empty_matcher()
         });
         for tag in &foreign_geo {
-            if foreign_to_proxy && !exit_fallback {
-                if let Some(r) = proxy_udp_reject_for(RouteRule {
+            if block_for(foreign_out) {
+                rules.push(udp443_reject_rule(RouteRule {
                     rule_set: Some(OneOrMany::One(tag.clone())),
                     ..empty_matcher()
-                }) {
-                    rules.push(r);
-                }
+                }));
             }
             rules.push(RouteRule {
                 rule_set: Some(OneOrMany::One(tag.clone())),
@@ -1398,13 +1397,11 @@ pub fn build_route_config_with_report(
         // 本地侧（geosite + geoip）。
         if let Some(local) = &local_geo {
             for tag in &local.geosite {
-                if local_to_proxy && !exit_fallback {
-                    if let Some(r) = proxy_udp_reject_for(RouteRule {
+                if block_for(local_out) {
+                    rules.push(udp443_reject_rule(RouteRule {
                         rule_set: Some(OneOrMany::One(tag.clone())),
                         ..empty_matcher()
-                    }) {
-                        rules.push(r);
-                    }
+                    }));
                 }
                 rules.push(RouteRule {
                     rule_set: Some(OneOrMany::One(tag.clone())),
@@ -1414,13 +1411,11 @@ pub fn build_route_config_with_report(
                 });
             }
             for tag in &local.geoip {
-                if local_to_proxy && !exit_fallback {
-                    if let Some(r) = proxy_udp_reject_for(RouteRule {
+                if block_for(local_out) {
+                    rules.push(udp443_reject_rule(RouteRule {
                         rule_set: Some(OneOrMany::One(tag.clone())),
                         ..empty_matcher()
-                    }) {
-                        rules.push(r);
-                    }
+                    }));
                 }
                 rules.push(RouteRule {
                     rule_set: Some(OneOrMany::One(tag.clone())),
@@ -1658,7 +1653,11 @@ pub fn build_route_config_with_report(
     }
 
     // 规则集剪枝可能改变默认出口。只拦截最终落到代理的剩余 UDP/443。
-    if block_proxy_quic && route_config.final_outbound.as_deref() == Some(PROXY_SELECTOR_TAG) {
+    if route_config
+        .final_outbound
+        .as_deref()
+        .is_some_and(block_for)
+    {
         rules.push(udp443_reject_rule(empty_matcher()));
     }
 

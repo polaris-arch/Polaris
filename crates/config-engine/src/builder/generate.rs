@@ -790,6 +790,7 @@ fn generate_base_config(
         probe_pool_ports: deps.probe_pool_ports.clone(),
         lan_resolver_for_dns: dns_deps.lan_resolver_for_dns.filter(|_| has_lan_dns),
         pending_endpoints: &pending_endpoints,
+        outbounds: &outbounds_result.outbounds,
         tun_addresses: inbounds
             .iter()
             .find(|inbound| inbound.type_field == "tun" && !native_host)

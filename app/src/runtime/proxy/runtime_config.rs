@@ -5031,6 +5031,9 @@ impl ProxyRuntime {
         desired: &Value,
         owner: StagedSaveOwner,
     ) -> RuntimeApplyResult {
+        // Selecting an Auto scope can replace routes, but does not grant
+        // permission to restart if a delayed transaction fails.
+        let auto_rebuild = polaris_store::auto_select::target(&candidate).is_none();
         let feedback = desired["selectedServerId"]
             .as_str()
             .and_then(|id| self.executing_automatic_selection(id, owner.revision))
@@ -5043,7 +5046,7 @@ impl ProxyRuntime {
             Some(desired),
             Some(owner),
             false,
-            true,
+            auto_rebuild,
             feedback,
         ))
         .await

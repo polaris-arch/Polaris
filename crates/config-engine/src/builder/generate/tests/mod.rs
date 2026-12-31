@@ -75,6 +75,58 @@ fn base_config() -> UserConfig {
 }
 
 #[test]
+fn quic_reject_tracks_the_emitted_default_after_pruning() {
+    use crate::user_config::auto_select::{AutoSelectPin, AutoSelectTarget, SelectionIntent};
+    use crate::user_config::protocol_settings::CustomSettings;
+    let mut cfg = base_config();
+    cfg.block_quic = Some(true);
+    cfg.proxy_mode_type = ProxyModeType::Tun;
+    let mut deps = deps_default();
+    deps.is_valid_srs_fn = |_| true;
+    let fallback = serde_json::json!({"action":"reject", "network":["udp"], "port":[443]});
+    let check = |cfg: &UserConfig, deps: &GenerateConfigDeps, expected| {
+        let graph = generate_sing_box_config(cfg, &BTreeMap::new(), deps).unwrap();
+        let rules = serde_json::to_value(graph.route.unwrap().rules).unwrap();
+        assert_eq!(
+            rules.as_array().unwrap().contains(&fallback),
+            expected,
+            "{}",
+            deps.platform
+        );
+    };
+    for platform in ["darwin", "win32", "linux", "android", "ios"] {
+        deps.platform = platform.into();
+        cfg.selected_server_id = Some("s1".into());
+        check(&cfg, &deps, true);
+        cfg.selected_server_id = Some("__direct__".into());
+        check(&cfg, &deps, false);
+    }
+    deps.platform = "linux".into();
+    // No usable member survives the outbound gate.
+    cfg.selected_server_id = Some("s1".into());
+    cfg.servers[0].protocol = Protocol::Custom;
+    check(&cfg, &deps, false);
+    cfg.servers[0].custom_settings = Some(CustomSettings {
+        outbound: serde_json::json!({"type":"direct"}),
+        is_endpoint: None,
+        secret_keys: None,
+    });
+    check(&cfg, &deps, false);
+
+    // Paused Auto uses the last confirmed pin, through its group selector.
+    cfg.auto_select_enabled = false;
+    cfg.selection_intent = Some(SelectionIntent {
+        mode: "auto".into(),
+        target: AutoSelectTarget::Global,
+    });
+    cfg.auto_select_pins = vec![AutoSelectPin {
+        target: AutoSelectTarget::Global,
+        server_id: "s1".into(),
+    }];
+    check(&cfg, &deps, false);
+}
+
+#[test]
 fn tun_ipv6_answer_preference_only_changes_the_dns_policy() {
     let mut config = base_config();
     config.proxy_mode_type = ProxyModeType::Tun;

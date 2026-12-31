@@ -226,6 +226,21 @@ fn android_proxy_pick_pairs_udp443_reject_on_package_name() {
     assert_eq!(pair["action"], "reject");
     assert_eq!(str_list(&pair["network"]), ["udp"]);
 
+    for (pick, expected) in [("proxy", 2), ("follow", 1)] {
+        let mut cfg = config_for(&fx, vec![pick_rule(&fx, pick)], true);
+        cfg.selected_server_id = Some("__direct__".into());
+        let direct = generate(&cfg, "android");
+        let matching: Vec<_> = rules(&direct)
+            .iter()
+            .filter(|rule| str_list(&rule["package_name"]) == [TG_PACKAGE])
+            .collect();
+        assert_eq!(matching.len(), expected);
+        assert_eq!(matching.last().unwrap()["action"], "route");
+        if pick == "proxy" {
+            assert_eq!(matching[0], pair);
+        }
+    }
+
     // 反面：阻断档不配对（它自己就是 reject）。
     let out = generate(
         &config_for(&fx, vec![pick_rule(&fx, "block")], true),

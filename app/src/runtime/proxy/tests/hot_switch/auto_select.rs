@@ -935,6 +935,59 @@ async fn native_status_observes_runtime_and_rejects_stop_or_old_generation() {
 }
 
 #[tokio::test]
+async fn native_existing_auto_group_does_not_replace_direct_or_block_routes_by_put() {
+    for (id, block_quic) in [("__direct__", true), ("__block__", false)] {
+        // The subscription wrapper already exists for an independent rule.
+        let (rt, _dir, sink, mut config) = native_fixture(None, true);
+        config["selectedServerId"] = id.into();
+        config["proxyMode"] = "smart".into();
+        config["blockQuic"] = block_quic.into();
+        let applied = running(&rt, &config);
+        *rt.startup_snapshot.write().unwrap() = Some(applied.clone());
+        {
+            let mut groups = sink.native_groups.lock().unwrap();
+            let proxy = groups
+                .as_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|group| group.tag == PROXY_SELECTOR_TAG)
+                .unwrap();
+            proxy.selected = "direct".into();
+            proxy.items.push(GroupItem {
+                tag: "direct".into(),
+                ..Default::default()
+            });
+        }
+        let status = rt
+            .native_auto_select_default(subscription_target())
+            .await
+            .unwrap();
+        assert_eq!(status.apply_outcome, Some("pending"));
+        assert!(sink.calls().is_empty());
+        assert_eq!(rt.current_config_snapshot().unwrap(), applied);
+        assert_eq!(
+            polaris_store::auto_select::target(&rt.config.current().unwrap()),
+            Some(subscription_target())
+        );
+        rt.gate.bump_generation();
+    }
+}
+
+#[tokio::test]
+async fn native_freezing_direct_pin_waits_for_matching_quic_routes() {
+    let (rt, _dir, sink, mut config) = native_fixture(Some(AutoSelectTarget::Global), false);
+    config["blockQuic"] = true.into();
+    config["servers"][0]["protocol"] = "custom".into();
+    config["servers"][0]["customSettings"] = serde_json::json!({"outbound":{"type":"direct"}});
+    let applied = running(&rt, &config);
+    let status = rt.native_auto_set_enabled(false).await.unwrap();
+    assert_eq!(status.apply_outcome, Some("deferred"));
+    assert!(sink.calls().is_empty());
+    assert_eq!(rt.current_config_snapshot().unwrap(), applied);
+    assert_eq!(rt.config.current().unwrap()["autoSelectEnabled"], false);
+}
+
+#[tokio::test]
 async fn native_default_same_reference_is_noop_and_independent_rule_group_is_preserved() {
     let (rt, _dir, sink, mut desired) = native_fixture(Some(AutoSelectTarget::Global), true);
     desired["selectedServerId"] = serde_json::json!("node-c");

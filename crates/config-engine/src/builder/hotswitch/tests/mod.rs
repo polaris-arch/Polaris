@@ -248,6 +248,27 @@ fn plan_global_switch_to_direct() {
 }
 
 #[test]
+fn quic_policy_changes_require_routes_but_proxy_to_proxy_still_switches_in_place() {
+    let (deps, _) = setup_rule_deps();
+    let mut proxy = base_config();
+    proxy.block_quic = Some(true);
+    proxy.custom_rules = vec![ext_rule("r1", None)];
+    let mut direct = proxy.clone();
+    direct.selected_server_id = Some("__direct__".into());
+    for (from, to) in [(&proxy, &direct), (&direct, &proxy)] {
+        assert_eq!(plan_hot_switch(from, to, &deps).kind, HotSwitchKind::None);
+    }
+    let mut pinned = direct.clone();
+    pinned.custom_rules = vec![ext_rule("r1", Some(NODE_A))];
+    for (from, to) in [(&direct, &pinned), (&pinned, &direct)] {
+        assert!(plan_hot_switch(from, to, &deps).must_restart);
+    }
+    let mut other = pinned.clone();
+    other.custom_rules = vec![ext_rule("r1", Some(NODE_B))];
+    assert_eq!(plan_hot_switch(&pinned, &other, &deps).puts.len(), 1);
+}
+
+#[test]
 fn plan_global_switch_no_norm_change_is_none() {
     // norm 不等（结构变）→ none。
     let old = base_config();

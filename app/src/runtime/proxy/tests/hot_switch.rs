@@ -317,6 +317,58 @@ async fn entering_and_leaving_block_restart_only_the_running_projection() {
 }
 
 #[tokio::test]
+async fn quic_route_changes_cannot_be_attested_by_a_selector_put() {
+    for (old, new) in [
+        ("node-a", DIRECT_SERVER_ID),
+        (DIRECT_SERVER_ID, "node-a"),
+        ("ts-mesh", DIRECT_SERVER_ID),
+        (DIRECT_SERVER_ID, "ts-mesh"),
+    ] {
+        let (rt, _dir, sink, mut running) = explicit_selection_fixture();
+        let dual = old == "ts-mesh" || new == "ts-mesh";
+        if dual {
+            running = config_with_nodes(old, &[mesh_only_ts_node("ts-mesh", "TS Mesh")]);
+            running["singboxDashboard"] = true.into();
+        }
+        running["proxyMode"] = "smart".into();
+        running["selectedServerId"] = old.into();
+        running["blockQuic"] = true.into();
+        rt.config.save_full(&running).unwrap();
+        let running = rt.config.current().unwrap();
+        mark_running_with_named_snapshot(&rt, &running);
+        cover_running_binding_roots(&rt, &running);
+        if dual {
+            let mut snapshot = rt.switch_snapshot.write().unwrap();
+            let snapshot = snapshot.as_mut().unwrap();
+            snapshot.mesh_mode_ready = true;
+            snapshot.dashboard_mode_selector = true;
+        }
+        *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+        let mut desired = running.clone();
+        desired["selectedServerId"] = new.into();
+        rt.config.save_full(&desired).unwrap();
+        let intent = rt.register_selector_intent();
+
+        let api = AttestingManagementApi::new("direct");
+        assert_eq!(
+            rt.reconcile_persisted_selector_with_api(rt.core_generation(), intent, &api)
+                .await,
+            SelectorReconcileOutcome::NotEligible
+        );
+        assert!(api.puts.lock().unwrap().is_empty());
+        assert_eq!(
+            rt.switch_selected_server_if_current(new, intent)
+                .await
+                .unwrap(),
+            Some(SwitchOutcome::Pending)
+        );
+        assert!(sink.calls().is_empty());
+        assert_eq!(rt.current_config_snapshot().unwrap(), running);
+        rt.gate.bump_generation();
+    }
+}
+
+#[tokio::test]
 async fn already_blocked_requires_ready_startup_proof_before_applied_receipt() {
     for has_startup_proof in [true, false] {
         let (rt, _dir, sink, _) = explicit_selection_fixture();
@@ -751,6 +803,11 @@ async fn android_dual_mode_ts_switches_both_directions_without_core_generation_c
         let (rt, _dir) = test_runtime();
         let mut running = config_with_nodes(old, &[ts.clone(), warp.clone()]);
         running["proxyMode"] = serde_json::json!("smart");
+        // With UDP/443 blocking on, a switch to direct also needs a route apply.
+        // This case exercises the selector-only path and its readback.
+        if old == DIRECT_SERVER_ID || new == DIRECT_SERVER_ID {
+            running["blockQuic"] = false.into();
+        }
         running["singboxDashboard"] = serde_json::json!(true);
         running["subscriptionProxyPolicy"] = serde_json::json!("follow");
         rt.config.save_full(&running).unwrap();
@@ -1295,6 +1352,11 @@ async fn failed_mode_or_selector_readback_rolls_back_without_false_hot_switch_re
         let (rt, _dir) = test_runtime();
         let mut running = config_with_nodes(old, std::slice::from_ref(&ts));
         running["proxyMode"] = serde_json::json!("smart");
+        // With UDP/443 blocking on, a switch to direct also needs a route apply.
+        // This case exercises the selector-only path and its readback.
+        if old == DIRECT_SERVER_ID || new == DIRECT_SERVER_ID {
+            running["blockQuic"] = false.into();
+        }
         running["singboxDashboard"] = serde_json::json!(true);
         rt.config.save_full(&running).unwrap();
         let running = rt.config.current().unwrap();
@@ -1717,8 +1779,13 @@ async fn manual_hot_switch_closes_captured_connections_only_after_readback() {
 }
 
 #[tokio::test]
-async fn explicit_direct_sentinel_is_a_clean_runtime_member() {
-    let (rt, _dir, sink, running) = explicit_selection_fixture();
+async fn explicit_direct_sentinel_is_a_clean_runtime_member_without_quic_blocking() {
+    let (rt, _dir, sink, mut running) = explicit_selection_fixture();
+    running["blockQuic"] = false.into();
+    rt.config.save_full(&running).unwrap();
+    let running = rt.config.current().unwrap();
+    mark_running_with_snapshot(&rt, &running);
+    *rt.startup_snapshot.write().unwrap() = Some(running.clone());
     let mut disk = running;
     disk["selectedServerId"] = serde_json::json!(DIRECT_SERVER_ID);
     rt.config.save_full(&disk).unwrap();
