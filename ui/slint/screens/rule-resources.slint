@@ -106,7 +106,8 @@ export component RuleResourceList inherits Rectangle {
 
     private property <[RoutingResourceRow]> rows: root.source == 1 ? root.data.builtin :
         root.source == 2 ? root.data.external : root.data.all;
-    private property <bool> populated: root.data.status == PageStatus.ready && root.rows.length > 0;
+    private property <bool> inspecting: root.data.status == PageStatus.loading && root.data.all.length > 0;
+    private property <bool> populated: (root.data.status == PageStatus.ready || root.inspecting) && root.rows.length > 0;
     private property <bool> compact: root.mobile || root.width < 600px * root.text-scale;
     private property <length> size-width: 92px * root.text-scale;
     private property <length> updated-width: root.width > 780px * root.text-scale ? 144px * root.text-scale : 0px;
@@ -124,16 +125,16 @@ export component RuleResourceList inherits Rectangle {
     state-card := SurfaceCard {
         visible: !root.populated;
         y: 0px;
-        height: max(root.data.status == PageStatus.ready ? (root.mobile ? 70px : 132px) : 46px,
+        height: max(root.data.status == PageStatus.ready || root.inspecting ? (root.mobile ? 70px : 132px) : 46px,
             state-text.preferred-height + 24px);
         ink: root.ink;
         home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
         state-text := ResourceText {
             width: max(0px, parent.width - 24px);
-            text: root.data.status == PageStatus.loading ? root.loading :
+            text: root.data.status == PageStatus.loading && !root.inspecting ? root.loading :
                 root.data.status == PageStatus.unavailable ? root.load-error : root.data.empty;
             color: root.ink.fg-dim;
-            font-size: (!root.mobile && root.data.status == PageStatus.ready ? 16px : 13px) * root.text-scale;
+            font-size: (!root.mobile && (root.data.status == PageStatus.ready || root.inspecting) ? 16px : 13px) * root.text-scale;
             horizontal-alignment: center;
             overflow: clip;
             wrap: word-wrap;
@@ -267,8 +268,8 @@ export component RuleResourceList inherits Rectangle {
                                 spacing: root.mobile ? 4px : 7px;
                                 Action {
                                     ink: root.ink;
-                                    enabled: root.allow-edit;
-                                    accessible-label: !root.allow-edit ? entry.title :
+                                    enabled: root.allow-edit && !root.inspecting;
+                                    accessible-label: !self.enabled ? entry.title :
                                         (entry.builtin ? root.reset-label : root.edit-label) + " · " + entry.title;
                                     min-width: 0px;
                                     preferred-width: max(root.target-size, title.preferred-width + (root.mobile ? 4px : 0px));
@@ -301,7 +302,7 @@ export component RuleResourceList inherits Rectangle {
                                         accessible-label: self.text;
                                     }
                                 }
-                                if entry.builtin || entry.reference-count > 0: ResourceReferences {
+                                if !root.inspecting && (entry.builtin || entry.reference-count > 0): ResourceReferences {
                                     title: entry.title;
                                     builtin: entry.builtin;
                                     count: entry.reference-count;
@@ -313,7 +314,7 @@ export component RuleResourceList inherits Rectangle {
                                     mobile: root.mobile;
                                     rtl: root.rtl;
                                 }
-                                if !entry.builtin && entry.reference-count == 0: Rectangle {
+                                if !root.inspecting && !entry.builtin && entry.reference-count == 0: Rectangle {
                                     width: root.mobile ? 34px : 20px;
                                     height: 16px;
                                     border-radius: self.height / 2;
@@ -323,7 +324,7 @@ export component RuleResourceList inherits Rectangle {
                                     accessible-label: entry.references;
                                     Rectangle { width: 5px; height: 1px; background: root.ink.fg-faint; }
                                 }
-                                if !root.compact && !entry.available: ResourceText {
+                                if !root.compact && !root.inspecting && !entry.available: ResourceText {
                                     rtl: root.rtl;
                                     text: root.unavailable-label;
                                     color: root.ink.warn;
@@ -334,15 +335,15 @@ export component RuleResourceList inherits Rectangle {
                                 flex-direction: root.rtl ? row-reverse : FlexboxLayoutDirection.row;
                                 spacing-horizontal: 11px;
                                 spacing-vertical: 2px;
-                                for value[index] in [entry.available ? entry.size : root.unavailable-label, entry.updated]: ResourceText {
+                                for value[index] in [entry.available || root.inspecting ? entry.size : root.unavailable-label, entry.updated]: ResourceText {
                                     rtl: root.rtl;
                                     width: min(body.width, self.preferred-width);
                                     wrap: word-wrap;
                                     overflow: clip;
-                                    text: root.columns.length > index + 1 && (index > 0 || entry.available) ?
+                                    text: root.inspecting ? "—" : root.columns.length > index + 1 && (index > 0 || entry.available) ?
                                         root.columns[index + 1] + " " + value : value;
                                     font-size: 12px * root.text-scale;
-                                    color: index == 0 && !entry.available ? root.ink.warn : root.ink.fg-dim;
+                                    color: index == 0 && !root.inspecting && !entry.available ? root.ink.warn : root.ink.fg-dim;
                                 }
                             }
                         }
@@ -372,6 +373,7 @@ export component RuleResourceList inherits Rectangle {
                             spacing: root.mobile ? 2px : 6px;
                             for index in (root.allow-update ? 1 : 0) + (root.allow-edit && !entry.builtin ? 1 : 0): Action {
                                 private property <bool> remove: !root.allow-update || index > 0;
+                                enabled: !root.inspecting;
                                 ink: root.ink;
                                 width: root.target-size;
                                 height: root.target-size;

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use polaris_config_engine::user_config::{
     auto_select::{pin_from, AutoSelectPin},
-    builtin_geo_rulesets::builtin_geo_rulesets,
+    builtin_geo_rulesets::{builtin_geo_rulesets, builtin_id_for, GeoCategory},
     network_profile::{is_valid_wifi_ssid, NetworkProfile},
     proxy_mode::ProxyModeType,
     rule::{
@@ -282,6 +282,8 @@ pub(crate) fn publish(
         && prior.staged_revision == pages.staged_revision
     {
         pages.resources = prior.resources;
+    } else {
+        pages.resources = configured_resource_page(ui, display, lang);
     }
     application::publish(ui, &saved, display, owner, process_limited);
     region::publish(ui, display, owner);
@@ -1359,6 +1361,103 @@ fn resource_reference_text(
     (preview.into(), details.into(), reference_model(groups))
 }
 
+// During file inspection the current draft already determines names, origins
+// and grouping. No file access, reference scans or last-version rows here.
+fn configured_resource_page(ui: &Dashboard, config: &Value, lang: Lang) -> RoutingResourcePage {
+    let external = ui.invoke_routing_text(RoutingText::ResourceExternal);
+    let builtin = ui.invoke_routing_text(RoutingText::ResourceBuiltin);
+    let mut entries = Vec::new();
+    for resource in config["ruleResources"].as_array().into_iter().flatten() {
+        let (Some(id), Some(title), Some(category)) = (
+            resource["id"].as_str(),
+            resource["name"].as_str(),
+            resource["category"].as_str(),
+        ) else {
+            return RoutingResourcePage {
+                status: PageStatus::Loading,
+                ..Default::default()
+            };
+        };
+        entries.push((
+            category.to_owned(),
+            RoutingResourceRow {
+                id: id.into(),
+                title: title.into(),
+                origin: external.clone(),
+                ..Default::default()
+            },
+        ));
+    }
+    for rule in builtin_geo_rulesets() {
+        let category = match rule.category {
+            GeoCategory::Geosite => "geosite",
+            GeoCategory::Geoip => "geoip",
+        };
+        entries.push((
+            category.to_owned(),
+            RoutingResourceRow {
+                id: builtin_id_for(&rule.tag).into(),
+                title: rule.tag.into(),
+                builtin: true,
+                origin: builtin.clone(),
+                ..Default::default()
+            },
+        ));
+    }
+    resource_page(ui, lang, entries, PageStatus::Loading)
+}
+
+fn resource_page(
+    ui: &Dashboard,
+    lang: Lang,
+    mut entries: Vec<(String, RoutingResourceRow)>,
+    status: PageStatus,
+) -> RoutingResourcePage {
+    let mobile = ui.get_viewport().mobile;
+    if !mobile {
+        entries.sort_by_cached_key(|(_, row)| row.title.to_lowercase());
+    }
+    let rows = |filter: Option<bool>| {
+        // First occurrence after filtering determines card order. Mobile
+        // combines categories with the same display label (including lite).
+        let mut groups: Vec<(&str, Vec<RoutingResourceRow>)> = Vec::new();
+        for (category, row) in &entries {
+            if filter.is_some_and(|builtin| row.builtin != builtin) {
+                continue;
+            }
+            let label = match category.as_str() {
+                "geoip" | "geoip-lite" => "GeoIP",
+                "geosite" | "geosite-lite" => "Geosite",
+                _ => super::words(lang, "resources", "categoryCustom"),
+            };
+            let key = if mobile { label } else { category.as_str() };
+            if let Some((_, group)) = groups.iter_mut().find(|(name, _)| *name == key) {
+                group.push(row.clone());
+            } else {
+                let mut first = row.clone();
+                first.group = label.into();
+                groups.push((key, vec![first]));
+            }
+        }
+        let mut rows = Vec::new();
+        for (_, mut group) in groups {
+            let count = group.len();
+            group[0].group_count = count as i32;
+            group[count - 1].group_end = true;
+            rows.append(&mut group);
+        }
+        ModelRc::new(VecModel::from(rows))
+    };
+    RoutingResourcePage {
+        status,
+        empty: ui.invoke_routing_text(RoutingText::ResourcesEmpty),
+        all: rows(None),
+        builtin: rows(Some(true)),
+        external: rows(Some(false)),
+        ..Default::default()
+    }
+}
+
 pub(crate) fn publish_resources(
     ui: &Dashboard,
     owner: &AppRuntime,
@@ -1396,15 +1495,12 @@ pub(crate) fn publish_resources(
         ))
     };
     current.resources = match receipt.library {
-        Some(Some(mut items)) => {
+        Some(Some(items)) => {
             let t = |key| ui.invoke_routing_text(key);
             let builtin = t(RoutingText::ResourceBuiltin);
             let external = t(RoutingText::ResourceExternal);
             let reference_count = t(RoutingText::ResourceReferences);
             let mobile = ui.get_viewport().mobile;
-            if !mobile {
-                items.sort_by_cached_key(|item| item.resource.name.to_lowercase());
-            }
             let mut entries = Vec::with_capacity(items.len());
             let now = now_ms();
             for item in items {
@@ -1435,45 +1531,7 @@ pub(crate) fn publish_resources(
                 };
                 entries.push((item.resource.category, row));
             }
-            let rows = |filter: Option<bool>| {
-                // First occurrence after filtering determines card order. Mobile
-                // combines categories with the same display label (including lite).
-                let mut groups: Vec<(&str, Vec<RoutingResourceRow>)> = Vec::new();
-                for (category, row) in &entries {
-                    if filter.is_some_and(|builtin| row.builtin != builtin) {
-                        continue;
-                    }
-                    let label = match category.as_str() {
-                        "geoip" | "geoip-lite" => "GeoIP",
-                        "geosite" | "geosite-lite" => "Geosite",
-                        _ => super::words(lang, "resources", "categoryCustom"),
-                    };
-                    let key = if mobile { label } else { category.as_str() };
-                    if let Some((_, group)) = groups.iter_mut().find(|(name, _)| *name == key) {
-                        group.push(row.clone());
-                    } else {
-                        let mut first = row.clone();
-                        first.group = label.into();
-                        groups.push((key, vec![first]));
-                    }
-                }
-                let mut rows = Vec::new();
-                for (_, mut group) in groups {
-                    let count = group.len();
-                    group[0].group_count = count as i32;
-                    group[count - 1].group_end = true;
-                    rows.append(&mut group);
-                }
-                ModelRc::new(VecModel::from(rows))
-            };
-            RoutingResourcePage {
-                status: PageStatus::Ready,
-                empty: t(RoutingText::ResourcesEmpty),
-                all: rows(None),
-                builtin: rows(Some(true)),
-                external: rows(Some(false)),
-                ..Default::default()
-            }
+            resource_page(ui, lang, entries, PageStatus::Ready)
         }
         Some(None) => RoutingResourcePage::default(),
         None => current.resources,
@@ -1486,8 +1544,7 @@ pub(crate) fn publish_resources(
         return false;
     }
     retain_page_rows(&prior, &mut current);
-    if prior.resources.status == PageStatus::Ready && current.resources.status == PageStatus::Ready
-    {
+    if current.resources.status == PageStatus::Ready {
         for (old, new) in [
             (&prior.resources.all, &mut current.resources.all),
             (&prior.resources.builtin, &mut current.resources.builtin),
@@ -1559,6 +1616,41 @@ mod tests {
     use super::*;
     use serde_json::json;
     use slint::Model;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn configured_resource_rows_have_the_final_grouping_before_inspection() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = Dashboard::new().unwrap();
+        let cfg = json!({"ruleResources":[
+            {"id":"z","name":"Zulu","category":"geosite-lite"},
+            {"id":"a","name":"alpha","category":"geosite-lite"}
+        ]});
+        let page = configured_resource_page(&ui, &cfg, Lang::EnUS);
+        assert_eq!(page.status, PageStatus::Loading);
+        assert_eq!(page.all.row_count(), builtin_geo_rulesets().len() + 2);
+        assert_eq!(page.external.row_data(0).unwrap().id, "a");
+        assert_eq!(page.external.row_data(1).unwrap().id, "z");
+        assert_eq!(page.all.row_data(0).unwrap().group_count, 2);
+        assert!(page
+            .builtin
+            .iter()
+            .all(|r| r.builtin && !r.available && r.size.is_empty()));
+        ui.set_viewport(polaris_slint_desktop_surface::ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        let page = configured_resource_page(&ui, &cfg, Lang::EnUS);
+        assert_eq!(page.external.row_data(0).unwrap().id, "z");
+        assert_eq!(
+            page.all.row_data(0).unwrap().group_count,
+            page.builtin.row_data(0).unwrap().group_count + 2
+        );
+        assert_eq!(
+            page.all.row_data(2).unwrap().id,
+            builtin_id_for("geosite-cn")
+        );
+    }
 
     #[test]
     fn routing_refresh_keeps_the_model_only_for_the_same_ordered_ids() {

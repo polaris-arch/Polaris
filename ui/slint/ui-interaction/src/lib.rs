@@ -9315,8 +9315,34 @@ mod checks {
         assert_eq!(received.get(), 1);
     }
 
-    fn wifi_editor(width: u32, height: u32) -> Dashboard {
+    fn scene_fields(app: &Dashboard, name: &str) {
         use slint::{Model, ModelRc, VecModel};
+
+        let mut draft = app.get_routing_entity_draft();
+        draft.fields = ModelRc::new(VecModel::from(vec![
+            draft.fields.row_data(0).unwrap(),
+            RoutingEntityField {
+                id: "enabled".into(),
+                label: "Enabled".into(),
+                kind: RoutingFieldKind::Toggle,
+                checked: true,
+                visibility_field: -1,
+                ..Default::default()
+            },
+            RoutingEntityField {
+                id: "ssids".into(),
+                label: "Wi-Fi names".into(),
+                kind: RoutingFieldKind::WifiNames,
+                wifi_names: VecModel::from_slice(&[name.into()]),
+                visibility_field: -1,
+                ..Default::default()
+            },
+        ]));
+        app.set_routing_entity_draft(draft);
+    }
+
+    fn wifi_editor(width: u32, height: u32) -> Dashboard {
+        use slint::VecModel;
 
         let app = set_up(1, width);
         app.window().set_size(PhysicalSize::new(width, height));
@@ -9325,19 +9351,7 @@ mod checks {
             ..Default::default()
         });
         open_scene_editor(&app);
-        let mut draft = app.get_routing_entity_draft();
-        draft.fields = ModelRc::new(VecModel::from(vec![
-            draft.fields.row_data(0).unwrap(),
-            RoutingEntityField {
-                id: "ssids".into(),
-                label: "Wi-Fi names".into(),
-                kind: RoutingFieldKind::WifiNames,
-                wifi_names: VecModel::from_slice(&["office".into()]),
-                visibility_field: -1,
-                ..Default::default()
-            },
-        ]));
-        app.set_routing_entity_draft(draft);
+        scene_fields(&app, "office");
         app.on_routing_wifi_options(|wifi, _| RoutingWifiOptions {
             connected: VecModel::from_slice(&[RoutingMemberChoice {
                 id: " Lab ".into(),
@@ -9358,6 +9372,40 @@ mod checks {
             ..Default::default()
         });
         app
+    }
+
+    #[test]
+    fn scene_permission_reply_does_not_move_editable_fields() {
+        let app = set_up(1, 390);
+        app.window().set_size(PhysicalSize::new(390, 850));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            ..Default::default()
+        });
+        open_scene_editor(&app);
+        scene_fields(&app, "office");
+        let positions = || {
+            i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+            ["Scene name", "Enabled", "Wi-Fi names", "Save"]
+                .map(|label| labeled(&app, label).absolute_position())
+        };
+        app.set_routing_wifi(RoutingWifiModel {
+            messages: slint::ModelRc::from(["Reading Wi-Fi".into()]),
+            busy: true,
+            ..Default::default()
+        });
+        let before = positions();
+        app.set_routing_wifi(RoutingWifiModel {
+            messages: slint::ModelRc::from([
+                "Precise location permission is required to read this network.".into(),
+                "You can enter a Wi-Fi name manually.".into(),
+            ]),
+            refresh_label: "Refresh".into(),
+            permission_label: "Grant permission".into(),
+            ..Default::default()
+        });
+        assert_eq!(positions(), before);
+        assert!(labeled(&app, "Grant permission").absolute_position().y > before[2].y);
     }
 
     #[test]
@@ -9399,7 +9447,7 @@ mod checks {
             assert_eq!(
                 draft
                     .fields
-                    .row_data(1)
+                    .row_data(2)
                     .unwrap()
                     .wifi_names
                     .row_data(0)
@@ -9437,7 +9485,7 @@ mod checks {
     #[test]
     fn scene_overlap_warning_tracks_the_live_ssid_and_enabled_switch() {
         use i_slint_backend_testing::AccessibleRole;
-        use slint::{Model, ModelExt, ModelRc, VecModel};
+        use slint::{Model, ModelExt};
 
         let app = set_up(1, 390);
         app.set_viewport(ApplicationViewport {
@@ -9452,27 +9500,7 @@ mod checks {
             }
         });
         open_scene_editor(&app);
-        let mut draft = app.get_routing_entity_draft();
-        draft.fields = ModelRc::new(VecModel::from(vec![
-            draft.fields.row_data(0).unwrap(),
-            RoutingEntityField {
-                id: "ssids".into(),
-                label: "Wi-Fi names".into(),
-                kind: RoutingFieldKind::WifiNames,
-                wifi_names: VecModel::from_slice(&["".into()]),
-                visibility_field: -1,
-                ..Default::default()
-            },
-            RoutingEntityField {
-                id: "enabled".into(),
-                label: "Enabled".into(),
-                kind: RoutingFieldKind::Toggle,
-                checked: true,
-                visibility_field: -1,
-                ..Default::default()
-            },
-        ]));
-        app.set_routing_entity_draft(draft);
+        scene_fields(&app, "");
         let warning = || {
             ElementQuery::from_root(&app)
                 .match_accessible_label("Lab is shared")
@@ -9494,18 +9522,7 @@ mod checks {
         edit("lab");
         assert!(!warning());
         edit("Lab");
-        // The overlap warning and the mobile touch targets can push the
-        // switch below the scrollport. Reveal it before sending a real tap.
-        let field = labeled(&app, "Scene name").absolute_position();
-        let save = labeled(&app, "Save");
-        let save_at = save.absolute_position();
-        app.window().dispatch_event(WindowEvent::PointerScrolled {
-            position: LogicalPosition::new(field.x - 4.0, field.y + 8.0),
-            delta_x: 0.0,
-            delta_y: -515.0,
-        });
-        i_slint_backend_testing::testing_backend::mock_elapsed_time(250);
-        assert_eq!(save.absolute_position(), save_at);
+        let save_at = labeled(&app, "Save").absolute_position();
         let enabled = ElementQuery::from_root(&app)
             .match_accessible_role(AccessibleRole::Switch)
             .match_accessible_label("Enabled")
@@ -9516,7 +9533,7 @@ mod checks {
         assert!(hit_y > 0.0 && hit_y < save_at.y);
         enabled.mock_single_click(PointerEventButton::Left);
         let draft = app.get_routing_entity_draft();
-        assert!(!draft.fields.row_data(2).unwrap().checked);
+        assert!(!draft.fields.row_data(1).unwrap().checked);
         assert_eq!(enabled.accessible_checked(), Some(false));
         assert!(!warning());
     }
@@ -10404,12 +10421,29 @@ mod checks {
             rule_status: "Automatic update every 48 hours".into(),
             ..Default::default()
         });
+        let builtin = RoutingResourceRow {
+            id: "builtin".into(),
+            builtin: true,
+            title: "Bundled sample".into(),
+            ..Default::default()
+        };
+        let external = RoutingResourceRow {
+            id: "outside".into(),
+            title: "External sample".into(),
+            ..Default::default()
+        };
+        let list = |rows| ModelRc::new(VecModel::from(rows));
+        app.set_routing_resource_loading("Inspecting files".into());
+        app.set_resource_refresh_enabled(true);
         app.set_routing_pages(RoutingPages {
             saved_revision: "1".into(),
             resource_count: 2,
             builtin_resource_count: 1,
             resources: RoutingResourcePage {
                 status: PageStatus::Loading,
+                all: list(vec![builtin.clone(), external.clone()]),
+                builtin: list(vec![builtin.clone()]),
+                external: list(vec![external.clone()]),
                 ..Default::default()
             },
             ..Default::default()
@@ -10431,15 +10465,19 @@ mod checks {
             })
         };
         let before_inspection = source_tabs();
-        let builtin = RoutingResourceRow {
-            title: "Bundled sample".into(),
-            ..Default::default()
+        let row_positions = || {
+            ["Bundled sample", "External sample"]
+                .map(|label| labeled(&app, label).absolute_position())
         };
-        let external = RoutingResourceRow {
-            title: "External sample".into(),
-            ..Default::default()
-        };
-        let list = |rows| ModelRc::new(VecModel::from(rows));
+        let names_at = row_positions();
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Inspecting files")
+            .find_first()
+            .is_none());
+        assert_eq!(
+            labeled(&app, "External sample").accessible_enabled(),
+            Some(false)
+        );
         app.set_routing_pages(RoutingPages {
             resources: RoutingResourcePage {
                 status: PageStatus::Ready,
@@ -10453,6 +10491,7 @@ mod checks {
 
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         assert_eq!(source_tabs(), before_inspection);
+        assert_eq!(row_positions(), names_at);
         assert_eq!(all.accessible_description().as_deref(), Some("2"));
         assert_eq!(builtin_tab.accessible_description().as_deref(), Some("1"));
         let external = labeled(&app, "External resources");

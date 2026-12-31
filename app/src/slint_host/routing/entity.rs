@@ -538,12 +538,12 @@ fn network_draft(config: &Value, id: &str, lang: Lang) -> Result<Draft, &'static
         .into(),
         fields: vec![
             field("name", text(&labels["name"]), name),
+            toggle("enabled", text(&labels["enabled"]), enabled),
             RoutingEntityField {
                 kind: RoutingFieldKind::WifiNames,
                 wifi_names: ModelRc::new(VecModel::from(wifi_names)),
                 ..field("ssids", text(&labels["ssids"]), "")
             },
-            toggle("enabled", text(&labels["enabled"]), enabled),
         ],
         delete_allowed: true,
         delete_notice: if references > 0 {

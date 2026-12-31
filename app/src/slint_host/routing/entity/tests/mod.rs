@@ -91,7 +91,9 @@ fn network_scene_draft_and_save_keep_each_wifi_name_literal() {
         "match": { "ssids": names }
     }] });
     let draft = network_draft(&config, "office", Lang::EnUS).unwrap();
-    let wifi = &draft.fields[1].wifi_names;
+    assert_eq!(draft.fields[1].id, "enabled");
+    assert_eq!(draft.fields[2].id, "ssids");
+    let wifi = &draft.fields[2].wifi_names;
     assert!(wifi
         .iter()
         .map(|name| name.to_string())
