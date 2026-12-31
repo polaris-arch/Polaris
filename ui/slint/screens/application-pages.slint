@@ -2369,11 +2369,13 @@ export component ApplicationMobileNavigation inherits Rectangle {
         root.page == ApplicationPage.connections || root.page == ApplicationPage.logs ? 3 :
         root.page == ApplicationPage.home ? 0 : 4;
     in property <bool> reduced-motion;
-    // Animate tab indices so a rotation or a new dock uses the new geometry immediately.
+    // Move the center at a steady speed. Only the edges stretch, even on a long jump.
+    // Index space keeps the current progress when the host moves or mirrors the dock.
+    private property <float> center: root.current;
     private property <float> leading: root.current;
-    private property <float> trailing: root.current;
-    animate leading { duration: root.reduced-motion ? 0ms : 175ms; easing: cubic-bezier(0.22, 0.78, 0.34, 1); }
-    animate trailing { duration: root.reduced-motion ? 0ms : 235ms; easing: cubic-bezier(0.35, 0.36, 0.36, 1); }
+    private property <duration> slide-duration: root.reduced-motion ? 0ms : 210ms;
+    animate center { duration: root.slide-duration; easing: linear; }
+    animate leading { duration: root.slide-duration; easing: cubic-bezier(0.33, 0.5, 0.67, 0.83); }
     pure function marker-at(position: float) -> ChromeBox {
         let from = root.bar.markers[floor(position)];
         let to = root.bar.markers[ceil(position)];
@@ -2393,13 +2395,14 @@ export component ApplicationMobileNavigation inherits Rectangle {
         home-status-ink: root.home-connected ? root.ink.ok : root.ink.err;
         home-status-face: root.home-connected ? root.ink.ok-weak : root.ink.err-weak;
         dock: root.bar.dock;
+        marker-index: root.reduced-motion ? root.current : root.center;
         marker: {
             if root.reduced-motion { return root.bar.markers[root.current]; }
-            // Bound the stretch on long jumps and let an interrupted slide reverse in place.
-            let head = root.marker-at(root.leading);
-            let tail = root.marker-at(root.leading + clamp(root.trailing - root.leading, -0.34, 0.34));
-            return { x: min(head.x, tail.x), y: min(head.y, tail.y),
-                w: head.w + abs(head.x - tail.x), h: head.h + abs(head.y - tail.y) };
+            let half-stretch = min(abs(root.leading - root.center), 0.17);
+            let a = root.marker-at(root.center - half-stretch);
+            let b = root.marker-at(root.center + half-stretch);
+            return { x: min(a.x, b.x), y: min(a.y, b.y),
+                w: a.w + abs(a.x - b.x), h: a.h + abs(a.y - b.y) };
         }
         glyph-size: root.bar.glyph-size;
         launcher-glyph-size: root.navigation.launcher-glyph-size;

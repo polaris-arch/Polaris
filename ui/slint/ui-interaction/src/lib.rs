@@ -5405,6 +5405,26 @@ mod checks {
         };
         app.set_mobile_navigation(dock(false));
         assert_eq!(marker(300), (21., 443., 40., 40.));
+        // A tap on the third tab changes the page once. The highlight must still
+        // travel through the second tab instead of covering the gap in one frame.
+        let position = LogicalPosition::new(165., 463.);
+        let button = PointerEventButton::Left;
+        app.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        app.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        assert_eq!(app.get_page(), ApplicationPage::Routing);
+        marker(0);
+        let mut center = 41.;
+        for _ in 0..6 {
+            let (x, _, w, _) = marker(16);
+            let next = x + w / 2.;
+            assert!(next > center && next - center < 20., "{center} → {next}");
+            center = next;
+        }
+        assert!((center - 103.).abs() < 10.);
+        assert_eq!(app.get_page(), ApplicationPage::Routing);
+        assert_eq!(marker(150), (145., 443., 40., 40.));
         app.set_page(ApplicationPage::Settings);
         marker(0);
         let (x, _, w, h) = marker(75);

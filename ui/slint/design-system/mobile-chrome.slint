@@ -83,7 +83,7 @@ component ChromeHitBox inherits Rectangle {
         source: root.collapse ? @image-url("mobile-glyphs/back-rtl.svg") : root.glyph;
         transform-rotation: root.collapse ? 90deg : 0deg;
         colorize: root.ink;
-        animate colorize { duration: root.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+        animate colorize { duration: root.is-tab || root.reduced-motion ? 0ms : 120ms; easing: ease-out; }
         opacity: root.enabled ? 1 : 0.45;
         width: root.glyph-size;
         height: root.glyph-size;
@@ -150,6 +150,7 @@ export component MobileChrome inherits Rectangle {
     in property <string> nav-label;
     in property <ChromeBox> dock;
     in property <ChromeBox> marker;
+    in property <float> marker-index;
     in property <bool> reduced-motion;
     in property <[MobileTab]> tabs;
     in property <length> glyph-size;
@@ -241,7 +242,8 @@ export component MobileChrome inherits Rectangle {
             is-tab: true;
             reduced-motion: root.reduced-motion;
             glyph-size: root.glyph-size;
-            ink: tab.selected ? root.ink.active-icon : root.ink.icon;
+            // Tint follows the moving highlight. Only the destination is selected.
+            ink: root.ink.icon.mix(root.ink.active-icon, min(1, abs(root.marker-index - index)));
             glyph: tab.destination == MobileDestination.home ? @image-url("mobile-glyphs/home.svg")
                 : tab.destination == MobileDestination.nodes ? @image-url("mobile-glyphs/nodes.svg")
                 : tab.destination == MobileDestination.rules ? @image-url("mobile-glyphs/rules.svg")
