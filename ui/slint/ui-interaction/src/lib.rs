@@ -10415,14 +10415,14 @@ mod checks {
             ..Default::default()
         });
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        // With wider fonts the last tab is outside the clipped row. Find each tab
+        // while visible and compare the same scrolled viewport across inspection.
+        let all = labeled(&app, "All resource sources");
+        let builtin_tab = labeled(&app, "Built-in resources");
+        scroll_row_right(&app, &all);
+        let external_tab = labeled(&app, "External resources");
         let source_tabs = || {
-            [
-                "All resource sources",
-                "Built-in resources",
-                "External resources",
-            ]
-            .map(|name| {
-                let tab = labeled(&app, name);
+            [&all, &builtin_tab, &external_tab].map(|tab| {
                 (
                     tab.accessible_description(),
                     tab.absolute_position(),
@@ -10453,9 +10453,8 @@ mod checks {
 
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         assert_eq!(source_tabs(), before_inspection);
-        let all = labeled(&app, "All resource sources");
         assert_eq!(all.accessible_description().as_deref(), Some("2"));
-        scroll_row_right(&app, &all);
+        assert_eq!(builtin_tab.accessible_description().as_deref(), Some("1"));
         let external = labeled(&app, "External resources");
         assert_eq!(external.accessible_description().as_deref(), Some("1"));
         external.invoke_accessible_default_action();
