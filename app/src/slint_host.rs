@@ -61,6 +61,46 @@ mod notifications;
 
 use crate::runtime::{self, AppRuntime};
 
+/// Only reuse controls when their actions still address the same items.
+fn retain_rows_by<T: Clone + PartialEq + 'static>(
+    current: &slint::ModelRc<T>,
+    next: &mut slint::ModelRc<T>,
+    same_item: impl Fn(&T, &T) -> bool,
+) {
+    use slint::Model;
+    if current != next
+        && current.row_count() == next.row_count()
+        && current
+            .iter()
+            .zip(next.iter())
+            .all(|(old, new)| same_item(&old, &new))
+    {
+        retain_rows(current, next);
+    }
+}
+
+/// Keep Slint repeaters mounted while values change. Callers with actionable
+/// rows must first check that the same item still owns each position.
+pub(crate) fn retain_rows<T: Clone + PartialEq + 'static>(
+    current: &slint::ModelRc<T>,
+    next: &mut slint::ModelRc<T>,
+) {
+    use slint::{Model, VecModel};
+
+    if current == next || current.row_count() != next.row_count() {
+        return;
+    }
+    let Some(rows) = current.as_any().downcast_ref::<VecModel<T>>() else {
+        return;
+    };
+    for (i, value) in next.iter().enumerate() {
+        if rows.row_data(i).as_ref() != Some(&value) {
+            rows.set_row_data(i, value);
+        }
+    }
+    *next = current.clone();
+}
+
 pub(crate) fn prepare_profile(
     config_dir: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -231,6 +271,25 @@ pub(crate) fn words(lang: Lang, section: &str, key: &str) -> &'static str {
     locale_catalog(lang)[section][key].as_str().unwrap_or("")
 }
 
+pub(crate) fn publish_system_settings_rows(
+    ui: &polaris_slint_desktop_surface::Dashboard,
+    section: i32,
+    rows: Vec<MobileSettingRow>,
+) {
+    use slint::{ModelRc, VecModel};
+
+    let current = ui.get_mobile_system_settings_rows();
+    let mut next = ModelRc::new(VecModel::from(rows));
+    if ui.get_mobile_system_settings_section() != section {
+        ui.set_mobile_system_settings_section(section);
+    } else {
+        retain_rows_by(&current, &mut next, |a, b| a.action == b.action);
+    }
+    if current != next {
+        ui.set_mobile_system_settings_rows(next);
+    }
+}
+
 // The toggle owns first-time setup. When the lock is off, the only
 // independent password action is clearing an existing credential.
 pub(crate) fn privacy_password_row(
@@ -269,6 +328,43 @@ pub(crate) fn write_clipboard(text: &str) -> Result<(), String> {
     (platform.clipboard_text(DefaultClipboard).as_deref() == Some(text))
         .then_some(())
         .ok_or_else(|| "system clipboard did not confirm the copy".into())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn system_settings_updates_keep_rows_for_the_same_actions_and_section() {
+    use polaris_slint_desktop_surface::Dashboard;
+    use slint::Model;
+
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = Dashboard::new().unwrap();
+    let mut row = MobileSettingRow {
+        action: MobileSettingAction::PrivacyToggle,
+        switch: true,
+        ..Default::default()
+    };
+    publish_system_settings_rows(&ui, 0, vec![row.clone()]);
+    let first = ui.get_mobile_system_settings_rows();
+
+    row.checked = true;
+    publish_system_settings_rows(&ui, 0, vec![row.clone()]);
+    assert!(first == ui.get_mobile_system_settings_rows());
+    assert!(first.row_data(0).unwrap().checked);
+
+    row.action = MobileSettingAction::PrivacyRetry;
+    row.switch = false;
+    publish_system_settings_rows(&ui, 0, vec![row.clone()]);
+    let retry = ui.get_mobile_system_settings_rows();
+    assert!(first != retry);
+    assert_eq!(
+        retry.row_data(0).unwrap().action,
+        MobileSettingAction::PrivacyRetry
+    );
+
+    row.section = 3;
+    publish_system_settings_rows(&ui, 3, vec![row]);
+    assert_eq!(ui.get_mobile_system_settings_section(), 3);
+    assert!(retry != ui.get_mobile_system_settings_rows());
 }
 
 #[test]

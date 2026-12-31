@@ -1,8 +1,12 @@
 //! Device-local settings shown by the common mobile settings pane.
 mod privacy;
-use crate::{commands::config, i18n, ios_product, slint_host::locale_catalog};
+use crate::{
+    commands::config,
+    i18n, ios_product,
+    slint_host::{locale_catalog, publish_system_settings_rows},
+};
 use polaris_slint_desktop_surface::{Dashboard, MobileSettingAction as Action, MobileSettingRow};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::ComponentHandle;
 use std::{
     cell::Cell,
     ffi::{c_char, CStr},
@@ -410,8 +414,7 @@ fn render(ui: &Dashboard, state: Preference) {
     for row in &mut rows {
         row.section = section as i32;
     }
-    ui.set_mobile_system_settings_section(section as i32);
-    ui.set_mobile_system_settings_rows(ModelRc::new(VecModel::from(rows)));
+    publish_system_settings_rows(ui, section as i32, rows);
     ui.set_mobile_system_settings_editor(editor);
 }
 

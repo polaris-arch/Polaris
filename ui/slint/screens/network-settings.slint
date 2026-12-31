@@ -68,6 +68,7 @@ export struct NetworkSettingRow {
     enabled: bool,
     checked: bool,
     choices: [string],
+    options-pending: bool,
     selection: int,
     preset-label: string,
     preset-values: [string],
@@ -420,6 +421,12 @@ component NetworkSettingControl inherits VerticalLayout {
         || root.data.preset-values.length > 0;
     private property <bool> resolver-segments: !root.mobile &&
         root.data.field == NetworkSettingField.node-resolver-mode && root.data.choices.length == 2;
+    // The mobile options sheet sizes its own rows. Receiving more options must
+    // not resize the closed trigger or wrap its neighbouring title.
+    private property <bool> mobile-async-choice: root.mobile && (
+        root.data.field == NetworkSettingField.utls-policy ||
+        root.data.field == NetworkSettingField.direct-interface ||
+        root.data.field == NetworkSettingField.proxy-interface);
     private property <length> edit-width: root.data.kind == NetworkSettingKind.toggle ? 40px
         : root.resolver-segments ? max(164px * root.text-scale, 2 * sample.preferred-width + 52px)
         : root.data.kind == NetworkSettingKind.choice ? max(94px * root.text-scale, sample.preferred-width + 42px)
@@ -469,10 +476,14 @@ component NetworkSettingControl inherits VerticalLayout {
         height: self.visible ? max(row-content.preferred-height, root.mobile && (root.simple-control
             || root.data.kind == NetworkSettingKind.lines) ? 44px : 0px) : 0px;
 
-        // Measure all choices so opening a compact selector does not clip a longer unselected option.
         sample := VerticalLayout {
             visible: false;
-            for label in root.data.choices: Text {
+            if root.mobile-async-choice: Text {
+                text: root.data.selection >= 0 && root.data.selection < root.data.choices.length
+                    ? root.data.choices[root.data.selection] : "";
+                font-size: 14px * root.text-scale;
+            }
+            for label in (root.mobile-async-choice ? [] : root.data.choices): Text {
                 text: label;
                 font-size: 14px * root.text-scale;
             }
@@ -739,6 +750,7 @@ component NetworkSettingControl inherits VerticalLayout {
                     min-width: 0px;
                     model: root.data.choices;
                     saved: root.data.selection;
+                    options-pending: root.data.options-pending && !root.busy;
                     accessible-label: root.data.title;
                     enabled: root.data.enabled && !root.busy;
                     requested(index) => {

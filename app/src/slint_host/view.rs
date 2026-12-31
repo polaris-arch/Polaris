@@ -442,29 +442,37 @@ impl View {
                 view.intent(&ui, intent);
             }
         });
+        let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
+        ui.on_settings_pane_changed(move || {
+            if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {
+                let visible = !ui.get_privacy_covered()
+                    && ui.window().is_visible()
+                    && !ui.window().is_minimized();
+                view.network_settings.refresh(&ui, visible);
+                if ui.get_network_settings_open() {
+                    view.mesh.borrow_mut().refresh_observations(
+                        &ui,
+                        &view.owner,
+                        &view.executor,
+                        visible,
+                    );
+                }
+                if ui.get_backup_settings_open() {
+                    view.refresh_backup(&ui, visible);
+                }
+                #[cfg(target_os = "android")]
+                if ui.get_show_general_settings() {
+                    view.android_update.borrow_mut().refresh(
+                        &ui,
+                        &view.owner,
+                        &view.executor,
+                        visible,
+                    );
+                }
+            }
+        });
         #[cfg(mobile)]
         {
-            let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
-            ui.on_mobile_preference_changed(move || {
-                if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {
-                    let visible = !ui.get_privacy_covered()
-                        && ui.window().is_visible()
-                        && !ui.window().is_minimized();
-                    view.network_settings.refresh(&ui, visible);
-                    if ui.get_backup_settings_open() {
-                        view.refresh_backup(&ui, visible);
-                    }
-                    #[cfg(target_os = "android")]
-                    if ui.get_show_general_settings() {
-                        view.android_update.borrow_mut().refresh(
-                            &ui,
-                            &view.owner,
-                            &view.executor,
-                            visible,
-                        );
-                    }
-                }
-            });
             let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
             ui.on_mobile_about_link_requested(move |link| {
                 if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {

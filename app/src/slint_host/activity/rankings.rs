@@ -1,8 +1,9 @@
 use polaris_slint_desktop_surface::{ActivityRankingRow, ActivityRankings};
 use polaris_stats_engine::{ConnectionsAggregate, TOPOLOGY_OTHERS_KEY};
+use slint::{Model, ModelRc, VecModel};
 
 use crate::i18n::Lang;
-use crate::slint_host::{home_details::ActivityRead, locale_catalog, words};
+use crate::slint_host::{home_details::ActivityRead, locale_catalog, retain_rows, words};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Session {
@@ -12,6 +13,7 @@ pub(super) enum Session {
 }
 
 pub(super) fn data(
+    current: &ActivityRankings,
     activity: ActivityRead<Option<ConnectionsAggregate>>,
     limit: usize,
     lang: Lang,
@@ -91,9 +93,21 @@ pub(super) fn data(
             empty
         }
         .into(),
-        hosts: slint::ModelRc::new(slint::VecModel::from(hosts)),
-        outbounds: slint::ModelRc::new(slint::VecModel::from(outbounds)),
+        hosts: ranking_rows(&current.hosts, hosts),
+        outbounds: ranking_rows(&current.outbounds, outbounds),
     }
+}
+
+fn ranking_rows(
+    current: &ModelRc<ActivityRankingRow>,
+    rows: Vec<ActivityRankingRow>,
+) -> ModelRc<ActivityRankingRow> {
+    if current.iter().eq(rows.iter().cloned()) {
+        return current.clone();
+    }
+    let mut next = ModelRc::new(VecModel::from(rows));
+    retain_rows(current, &mut next);
+    next
 }
 
 fn row(title: String, count: u32, greatest: u32, direct: bool) -> ActivityRankingRow {
@@ -110,11 +124,16 @@ mod tests {
     use super::*;
     use polaris_slint_desktop_surface::PageStatus;
     use polaris_stats_engine::{ConnectionAggHost, ConnectionAggOutbound};
-    use slint::Model;
 
     #[test]
     fn ranking_terminal_states_have_no_rows_and_explain_the_snapshot_limit() {
-        let overview = data(ActivityRead::TooLarge, 10, Lang::EnUS, true);
+        let overview = data(
+            &Default::default(),
+            ActivityRead::TooLarge,
+            10,
+            Lang::EnUS,
+            true,
+        );
         assert_eq!(overview.title, "Overview");
         assert_eq!(overview.hosts_title, "Connections by Host");
         assert_eq!(overview.status, PageStatus::Ready);
@@ -124,7 +143,7 @@ mod tests {
         );
         assert_eq!(overview.hosts.row_count(), 0);
         assert_eq!(overview.outbounds.row_count(), 0);
-        let unavailable = data(ActivityRead::Unavailable, 10, Lang::EnUS, false);
+        let unavailable = data(&overview, ActivityRead::Unavailable, 10, Lang::EnUS, false);
         assert_eq!(unavailable.status, PageStatus::Unavailable);
         assert_eq!(unavailable.hosts.row_count(), 0);
     }
@@ -144,16 +163,18 @@ mod tests {
             recent: false,
         })
         .collect();
+        let mut aggregate = ConnectionsAggregate {
+            total: 129,
+            hosts,
+            outbounds: vec![ConnectionAggOutbound {
+                name: "Direct".into(),
+                count: 129,
+            }],
+            at: 0,
+        };
         let model = data(
-            ActivityRead::Ready(Some(ConnectionsAggregate {
-                total: 129,
-                hosts,
-                outbounds: vec![ConnectionAggOutbound {
-                    name: "Direct".into(),
-                    count: 129,
-                }],
-                at: 0,
-            })),
+            &Default::default(),
+            ActivityRead::Ready(Some(aggregate.clone())),
             5,
             Lang::EnUS,
             false,
@@ -163,5 +184,25 @@ mod tests {
         assert_eq!(rows[0].title.as_str(), "first.example");
         assert_eq!(rows[1].ratio, 0.5);
         assert!(model.outbounds.row_data(0).unwrap().direct);
+
+        let repeated = data(
+            &model,
+            ActivityRead::Ready(Some(aggregate.clone())),
+            5,
+            Lang::EnUS,
+            false,
+        );
+        assert!(repeated.hosts == model.hosts && repeated.outbounds == model.outbounds);
+
+        aggregate.hosts[2].count += 1;
+        let updated = data(
+            &repeated,
+            ActivityRead::Ready(Some(aggregate)),
+            5,
+            Lang::EnUS,
+            false,
+        );
+        assert!(updated.hosts == model.hosts);
+        assert_eq!(updated.hosts.row_data(0).unwrap().count, 7);
     }
 }

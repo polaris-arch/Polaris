@@ -1,4 +1,4 @@
-//! Read the published network scenes and the existing Core canary observations.
+//! Match the visible routing draft to the existing Core canary observations.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -32,11 +32,21 @@ use {
 #[derive(Clone, Copy, Eq, PartialEq)]
 struct Stamp {
     saved: u64,
+    staged: u64,
     generation: u64,
     matches: u64,
     language: Lang,
     #[cfg(target_os = "android")]
     wifi_resume: i32,
+}
+
+impl Stamp {
+    fn same_source(self, next: Self) -> bool {
+        Self {
+            matches: next.matches,
+            ..self
+        } == next
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -75,13 +85,16 @@ impl SceneStatusView {
             && (matches!(section, RoutingSection::Traffic | RoutingSection::Networks)
                 || section == RoutingSection::Dns
                     && ui.get_routing_dns_workspace() == DnsWorkspace::Rules);
-        let next = active.then(|| Stamp {
-            saved: owner.config().saved_revision(),
-            generation: owner.proxy().core_generation(),
-            matches: match_revision(),
-            language: runtime_lang(Some(owner)),
-            #[cfg(target_os = "android")]
-            wifi_resume: ui.get_routing_scene_wifi_resume(),
+        let next = active.then(|| ui.get_routing_pages()).and_then(|pages| {
+            Some(Stamp {
+                saved: pages.saved_revision.parse().ok()?,
+                staged: pages.staged_revision.parse().ok()?,
+                generation: owner.proxy().core_generation(),
+                matches: match_revision(),
+                language: runtime_lang(Some(owner)),
+                #[cfg(target_os = "android")]
+                wifi_resume: ui.get_routing_scene_wifi_resume(),
+            })
         });
         if self.stamp != next {
             #[cfg(target_os = "android")]
@@ -92,33 +105,47 @@ impl SceneStatusView {
                     ui.set_routing_scene_wifi_permission(Default::default());
                 }
             }
-            self.stamp = next;
+            let previous = self.stamp.take();
             if let Some(pending) = self.pending.take() {
                 pending.abort();
             }
-            ui.set_routing_scene_statuses(Default::default());
-            if let Some(stamp) = next {
-                if let Some((saved, revision)) = owner.config().published_config() {
-                    if revision == stamp.saved {
-                        publish(ui, stamp, &saved, &[]);
-                        if saved["networkProfiles"].as_array().is_some_and(|rows| {
-                            rows.iter().any(|row| {
-                                row["enabled"] != false
-                                    && row["match"]["ssids"]
-                                        .as_array()
-                                        .is_some_and(|values| !values.is_empty())
-                            })
-                        }) {
-                            let owner = owner.clone();
-                            self.pending = Some(executor.spawn(async move {
-                                let probes = read_runtime_network_profiles(&owner, &saved)
-                                    .await
-                                    .unwrap_or_default();
-                                (saved, probes)
-                            }));
-                        }
-                    }
-                }
+            let Some(stamp) = next else {
+                ui.set_routing_scene_statuses(Default::default());
+                return;
+            };
+            let Some((saved, revision)) = owner.config().published_config() else {
+                return;
+            };
+            let Ok((draft, staged)) = super::effective_routing_snapshot(owner, &saved) else {
+                return;
+            };
+            if revision != stamp.saved || staged != stamp.staged {
+                return;
+            }
+            self.stamp = Some(stamp);
+            let display = draft.unwrap_or(saved);
+            let needs_probe = display["networkProfiles"].as_array().is_some_and(|rows| {
+                rows.iter().any(|row| {
+                    row["enabled"] != false
+                        && row["match"]["ssids"]
+                            .as_array()
+                            .is_some_and(|values| !values.is_empty())
+                })
+            });
+            // A new observation for the same source can replace the old one
+            // directly. Do not briefly publish "unknown" between observations.
+            if !needs_probe || !previous.is_some_and(|prior| prior.same_source(stamp)) {
+                publish(ui, stamp, &display, &[]);
+            }
+            if needs_probe {
+                let owner = owner.clone();
+                self.pending = Some(executor.spawn(async move {
+                    // The runtime compares both profile ID and the exact SSID set.
+                    let probes = read_runtime_network_profiles(&owner, &display)
+                        .await
+                        .unwrap_or_default();
+                    (display, probes)
+                }));
             }
         }
         let Some(stamp) = self.stamp else { return };
@@ -127,12 +154,12 @@ impl SceneStatusView {
         };
         if let Some(result) = pending.now_or_never() {
             self.pending = None;
-            if let Ok((saved, probes)) = result {
+            if let Ok((display, probes)) = result {
                 if owner.config().saved_revision() == stamp.saved
                     && owner.proxy().core_generation() == stamp.generation
                     && match_revision() == stamp.matches
                 {
-                    publish(ui, stamp, &saved, &probes);
+                    publish(ui, stamp, &display, &probes);
                     #[cfg(target_os = "android")]
                     self.observe_wifi_permission(ui, stamp, &probes);
                 }
@@ -242,13 +269,15 @@ impl Drop for SceneStatusView {
     }
 }
 
-fn publish(ui: &Dashboard, stamp: Stamp, saved: &Value, probes: &[ResolvedProbe]) {
+fn publish(ui: &Dashboard, stamp: Stamp, display: &Value, probes: &[ResolvedProbe]) {
     let pages = ui.get_routing_pages();
     let revision = stamp.saved.to_string();
-    if pages.saved_revision.as_str() != revision {
+    if pages.saved_revision.as_str() != revision
+        || pages.staged_revision != stamp.staged.to_string()
+    {
         return;
     }
-    let profiles = scene_profiles(saved);
+    let profiles = scene_profiles(display);
     let by_id: HashMap<_, _> = profiles
         .iter()
         .map(|profile| (profile.id.as_str(), profile))
@@ -285,7 +314,7 @@ fn publish(ui: &Dashboard, stamp: Stamp, saved: &Value, probes: &[ResolvedProbe]
         }
     });
     let rules = |page: PageData, plane: &str| {
-        let profiles: HashMap<_, _> = configured_rules_in_order(saved, plane)
+        let profiles: HashMap<_, _> = configured_rules_in_order(display, plane)
             .into_iter()
             .flatten()
             .filter_map(|rule| Some((rule["id"].as_str()?, rule["networkProfileId"].as_str()?)))
@@ -441,6 +470,30 @@ mod tests {
             "id": id, "name": id, "enabled": enabled, "match": { "ssids": names }
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn only_a_new_observation_keeps_the_previous_badge_until_readback() {
+        let original = Stamp {
+            saved: 1,
+            staged: 3,
+            generation: 4,
+            matches: 10,
+            language: Lang::EnUS,
+            #[cfg(target_os = "android")]
+            wifi_resume: 0,
+        };
+        let next = Stamp {
+            matches: 11,
+            ..original
+        };
+        assert!(original.same_source(next));
+        assert!(!original.same_source(Stamp { staged: 4, ..next }));
+        assert!(!original.same_source(Stamp { saved: 2, ..next }));
+        assert!(!original.same_source(Stamp {
+            generation: 5,
+            ..next
+        }));
     }
 
     #[test]

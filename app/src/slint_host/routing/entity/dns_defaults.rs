@@ -41,7 +41,11 @@ pub(in crate::slint_host::routing) fn publish(ui: &Dashboard, config: &Value, ow
             fields.push(field);
         }
     }
-    ui.set_routing_dns_defaults(ModelRc::new(VecModel::from(fields)));
+    let mut next = ModelRc::new(VecModel::from(fields));
+    super::super::retain_identified_rows(&ui.get_routing_dns_defaults(), &mut next, |field| {
+        &field.id
+    });
+    ui.set_routing_dns_defaults(next);
 }
 
 fn selected(config: &Value, field: &str) -> String {

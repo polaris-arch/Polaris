@@ -264,7 +264,7 @@ impl BackupView {
                 self.feedback = None;
                 ui.invoke_show_toast(std::mem::take(&mut data.feedback));
             }
-            ui.set_backup_data(data);
+            Self::publish(ui, data);
             self.dirty = false;
         }
     }
@@ -438,10 +438,20 @@ impl BackupView {
         self.publish_edit(ui);
     }
 
+    fn publish(ui: &Dashboard, mut data: BackupModel) {
+        let current = ui.get_backup_data();
+        if current.preview == data.preview {
+            super::retain_rows_by(&current.choices, &mut data.choices, |a, b| a.id == b.id);
+        }
+        if current != data {
+            ui.set_backup_data(data);
+        }
+    }
+
     fn publish_edit(&mut self, ui: &Dashboard) {
         self.dirty = true;
         if let Some(lang) = self.rendered_language {
-            ui.set_backup_data(self.model(lang));
+            Self::publish(ui, self.model(lang));
             self.dirty = false;
         }
     }

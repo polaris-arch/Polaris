@@ -147,6 +147,17 @@ impl View {
         let current = view["utlsPolicy"].as_str().unwrap_or("follow");
         let (options, mut status) = self.options(lang);
         let index = options.iter().position(|(value, _)| value == current);
+        let title = words(lang, &["settings", "utls", "label"]);
+        let description = words(lang, &["settings", "utls", "description"]);
+        #[cfg(mobile)]
+        if self.document.is_none() && self.pending.is_some() {
+            return super::pending_choice(
+                Field::UtlsPolicy,
+                title,
+                description,
+                index.map_or(current, |i| options[i].1.as_str()),
+            );
+        }
         if index.is_none() {
             if !status.is_empty() {
                 status.push(' ');
@@ -164,8 +175,8 @@ impl View {
             .collect::<Vec<_>>();
         let row = choice_row(
             Field::UtlsPolicy,
-            words(lang, &["settings", "utls", "label"]),
-            words(lang, &["settings", "utls", "description"]),
+            title,
+            description,
             index.map_or(-1, |index| index as i32),
             &labels,
             true,
@@ -210,10 +221,6 @@ impl View {
         #[cfg(mobile)]
         let inventory = self.inventory();
         let status = if inventory.is_none() {
-            #[cfg(mobile)]
-            if self.pending.is_some() {
-                return (options(lang, inventory), String::new());
-            }
             text(lang, "unavailable")
         } else if cfg!(desktop) {
             text(lang, "selectedSupport")

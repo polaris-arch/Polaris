@@ -276,6 +276,7 @@ pub(crate) fn publish(
     pages.saved_version = config_version(&saved).into();
     pages.staged_revision = staged_revision.to_string().into();
     let prior = ui.get_routing_pages();
+    retain_page_rows(&prior, &mut pages);
     if prior.saved_revision == pages.saved_revision
         && prior.saved_version == pages.saved_version
         && prior.staged_revision == pages.staged_revision
@@ -359,6 +360,28 @@ impl Copy {
             RuleAction::Proxy => self.proxy.clone(),
             RuleAction::Direct => self.direct.clone(),
             RuleAction::Block => self.block.clone(),
+        }
+    }
+}
+
+fn retain_identified_rows<T: Clone + PartialEq + 'static>(
+    current: &ModelRc<T>,
+    next: &mut ModelRc<T>,
+    id: impl Fn(&T) -> &SharedString,
+) {
+    super::retain_rows_by(current, next, |old, new| id(old) == id(new));
+}
+
+fn retain_page_rows(current: &RoutingPages, next: &mut RoutingPages) {
+    for (old, new) in [
+        (&current.traffic, &mut next.traffic),
+        (&current.dns, &mut next.dns),
+        (&current.dns_servers, &mut next.dns_servers),
+        (&current.dns_groups, &mut next.dns_groups),
+        (&current.networks, &mut next.networks),
+    ] {
+        if old.status == PageStatus::Ready && new.status == PageStatus::Ready {
+            retain_identified_rows(&old.rows, &mut new.rows, |row| &row.id);
         }
     }
 }
@@ -1350,7 +1373,8 @@ pub(crate) fn publish_resources(
         return false;
     }
     let lang = runtime_lang(Some(owner));
-    let mut current = ui.get_routing_pages();
+    let prior = ui.get_routing_pages();
+    let mut current = prior.clone();
     if current.saved_revision != receipt.revision.to_string()
         || current.saved_version != receipt.version
         || current.staged_revision != receipt.staged_revision.to_string()
@@ -1460,6 +1484,25 @@ pub(crate) fn publish_resources(
     {
         return false;
     }
+    retain_page_rows(&prior, &mut current);
+    if prior.resources.status == PageStatus::Ready && current.resources.status == PageStatus::Ready
+    {
+        for (old, new) in [
+            (&prior.resources.all, &mut current.resources.all),
+            (&prior.resources.builtin, &mut current.resources.builtin),
+            (&prior.resources.external, &mut current.resources.external),
+        ] {
+            retain_identified_rows(old, new, |row| &row.id);
+        }
+    }
+    super::retain_rows(
+        &prior.resources.missing_traffic,
+        &mut current.resources.missing_traffic,
+    );
+    super::retain_rows(
+        &prior.resources.missing_dns,
+        &mut current.resources.missing_dns,
+    );
     ui.set_routing_pages(current);
     true
 }
@@ -1515,6 +1558,35 @@ mod tests {
     use super::*;
     use serde_json::json;
     use slint::Model;
+
+    #[test]
+    fn routing_refresh_keeps_the_model_only_for_the_same_ordered_ids() {
+        let row = |id: &str, title: &str| PageRow {
+            id: id.into(),
+            title: title.into(),
+            ..Default::default()
+        };
+        let current = ModelRc::new(VecModel::from(vec![
+            row("one", "First"),
+            row("two", "Second"),
+        ]));
+        let mut next = ModelRc::new(VecModel::from(vec![
+            row("one", "Renamed"),
+            row("two", "Second"),
+        ]));
+        retain_identified_rows(&current, &mut next, |row| &row.id);
+        assert_eq!(next, current);
+        assert_eq!(current.row_data(0).unwrap().title, "Renamed");
+
+        let mut reordered = ModelRc::new(VecModel::from(vec![
+            row("two", "Second"),
+            row("one", "First"),
+        ]));
+        retain_identified_rows(&current, &mut reordered, |row| &row.id);
+        assert_ne!(reordered, current);
+        assert_eq!(current.row_data(0).unwrap().id, "one");
+        assert_eq!(reordered.row_data(0).unwrap().id, "two");
+    }
 
     #[test]
     fn only_enabled_rules_with_a_missing_dependency_get_a_warning() {

@@ -1488,7 +1488,15 @@ impl NodeView {
             None if scope.is_empty() => words(lang, "nodes", "noTestableNodes"),
             None => "",
         };
-        ui.set_home_node_controls(HomeNodeControls {
+        let current_controls = ui.get_home_node_controls();
+        let mut choices = ModelRc::new(VecModel::from(choices));
+        if picker_open {
+            retain_node_rows(&current_controls.choices, &mut choices);
+        } else if current_controls.choices.iter().eq(choices.iter()) {
+            // A dismissed mobile picker can still draw the previous model while retiring.
+            choices = current_controls.choices.clone();
+        }
+        let controls = HomeNodeControls {
             sort_label: if picker_toolbar { sort_label } else { "" }.into(),
             sort_latency,
             // An observed iOS tunnel may expose its catalog without granting exit writes.
@@ -1529,7 +1537,7 @@ impl NodeView {
             all_measurement_notice: measurement_notice(&self.all_measurable).into(),
             group_measurement_notice: measurement_notice(&self.group_measurable).into(),
             picker_reveal: picker_reveal.map_or(0, |index| (index + 1) as i32),
-            choices: ModelRc::new(VecModel::from(choices)),
+            choices,
             current_measurable_id,
             current_display_flag: if cfg!(mobile) && !current_display_name.is_empty() {
                 node_flag(&current_display_name)
@@ -1581,8 +1589,11 @@ impl NodeView {
                 words(lang, "nodes", "testGroup")
             }
             .into(),
-            auto_selection_busy: ui.get_home_node_controls().auto_selection_busy,
-        });
+            auto_selection_busy: current_controls.auto_selection_busy,
+        };
+        if current_controls != controls {
+            ui.set_home_node_controls(controls);
+        }
         // Keep an active filter visible even after changing to a group that
         // contains no nodes of that protocol.
         if !self.protocol_filter.is_empty() {
@@ -1671,7 +1682,12 @@ impl NodeView {
             None
         };
         ui.set_node_has_route_badges(rows.iter().any(|row| !row.mesh_route_label.is_empty()));
-        ui.set_node_rows(ModelRc::new(VecModel::from(rows)));
+        let current_rows = ui.get_node_rows();
+        let mut rows = ModelRc::new(VecModel::from(rows));
+        retain_node_rows(&current_rows, &mut rows);
+        if current_rows != rows {
+            ui.set_node_rows(rows);
+        }
         if let Some(index) = reveal {
             ui.set_node_reveal_index(index as i32);
         }
@@ -1693,6 +1709,13 @@ impl Drop for NodeView {
     fn drop(&mut self) {
         self.release();
     }
+}
+
+fn retain_node_rows(current: &ModelRc<NodeRowView>, next: &mut ModelRc<NodeRowView>) {
+    // The picker mixes concrete nodes, group headings and automatic choices.
+    super::retain_rows_by(current, next, |a, b| {
+        a.id == b.id && a.group_heading == b.group_heading && a.auto_choice == b.auto_choice
+    });
 }
 
 fn choices_model(ids: Vec<SharedString>, labels: Vec<SharedString>) -> RoutingChoices {
@@ -1982,6 +2005,35 @@ mod tests {
     }
 
     #[test]
+    fn node_row_refresh_preserves_instances_only_for_the_same_rows_in_order() {
+        let heading = NodeRowView {
+            id: "mesh".into(),
+            group_heading: true,
+            ..Default::default()
+        };
+        let node = NodeRowView {
+            id: "mesh".into(),
+            status: "79 ms".into(),
+            ..Default::default()
+        };
+        let current = ModelRc::new(VecModel::from(vec![heading.clone(), node.clone()]));
+        let updated = NodeRowView {
+            status: "95 ms".into(),
+            ..node
+        };
+        let mut next = ModelRc::new(VecModel::from(vec![heading.clone(), updated.clone()]));
+        retain_node_rows(&current, &mut next);
+        assert_eq!(current, next);
+        assert_eq!(current.row_data(1).unwrap().status, "95 ms");
+
+        let mut reordered = ModelRc::new(VecModel::from(vec![updated, heading]));
+        retain_node_rows(&current, &mut reordered);
+        assert_ne!(current, reordered);
+        assert!(current.row_data(0).unwrap().group_heading);
+        assert!(!reordered.row_data(0).unwrap().group_heading);
+    }
+
+    #[test]
     fn home_picker_searches_the_saved_node_and_preserves_group_choices() {
         assert!(!HomePicker::toolbar_visible(7, false));
         assert!(HomePicker::toolbar_visible(8, false));
@@ -2131,6 +2183,7 @@ mod tests {
         }
         for first_before_test in ["local", "other"] {
             assert_eq!(first_id(), first_before_test);
+            let published = ui.get_node_rows();
             view.begin_measurement(&ids);
             // The probe pool can persist the new value before the first busy frame.
             view.receive_measurements(Some(sample(160)));
@@ -2138,6 +2191,7 @@ mod tests {
             assert_eq!(row().status, testing);
             assert_eq!(row().status_tone, 0);
             assert_eq!(first_id(), first_before_test);
+            assert_eq!(ui.get_node_rows(), published);
             view.pending_selection = Some(Arc::new(HashSet::from(["local".to_string()])));
             view.finish_measurement(ids.clone());
             assert!(view.pending_selection.is_some());

@@ -507,6 +507,10 @@ export component DevicePicker inherits Action {
 // One value and one selection callback. On mobile, put the option card in
 // the active pane instead of asking a desktop popup to fit below the field.
 export component ComboBox inherits Rectangle {
+    // Keep the saved caption in place while reading available options. The
+    // disabled arrow and accessibility state still indicate a pending menu.
+    in property <bool> options-pending;
+    private property <bool> show-caption: root.enabled || root.options-pending;
     in property <bool> pin-first-option;
     in property <bool> custom-caption;
     in property <Palette> ink: SharedDesign.light;
@@ -536,8 +540,8 @@ export component ComboBox inherits Rectangle {
     horizontal-stretch: 1;
     border-radius: SharedDesign.r-sm;
     border-width: root.has-focus ? 1.5px : 1px;
-    border-color: root.has-focus ? root.ink.flow : !root.enabled ? root.ink.line : root.ink.control-edge;
-    background: root.enabled ? root.ink.material-trigger : root.ink.surface-2;
+    border-color: root.has-focus ? root.ink.flow : root.show-caption ? root.ink.control-edge : root.ink.line;
+    background: root.show-caption ? root.ink.material-trigger : root.ink.surface-2;
     forward-focus: keys;
     accessible-role: combobox;
     accessible-enabled: root.enabled;
@@ -579,7 +583,7 @@ export component ComboBox inherits Rectangle {
         x: root.rtl ? 28px : root.inset;
         width: max(0px, root.width - root.inset - 28px);
         text: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
-        color: root.enabled ? root.ink.fg : root.ink.fg-faint;
+        color: root.show-caption ? root.ink.fg : root.ink.fg-faint;
         horizontal-alignment: root.rtl ? right : left;
         vertical-alignment: center;
         font-size: 13px * Popovers.scale;
@@ -600,7 +604,7 @@ export component ComboBox inherits Rectangle {
         x: root.rtl ? 7px : parent.width - self.width - 7px;
         width: 15px; height: self.width;
         source: @image-url("mobile-glyphs/back-rtl.svg");
-        colorize: root.ink.fg-dim;
+        colorize: root.options-pending ? root.ink.fg-faint : root.ink.fg-dim;
         transform-rotation: menu.is-open ? -90deg : 90deg;
         accessible-role: none;
     }

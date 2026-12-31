@@ -3040,7 +3040,13 @@ mod checks {
         app.set_settings_enabled(true);
         app.set_full_navigation(true);
         labeled(&app, "Settings").invoke_accessible_default_action();
+        let entered = Rc::new(Cell::new(None));
+        let (seen, weak) = (entered.clone(), app.as_weak());
+        app.on_settings_pane_changed(move || {
+            seen.set(Some(weak.unwrap().get_selected_setting()));
+        });
         labeled(&app, "Network").invoke_accessible_default_action();
+        assert_eq!(entered.get(), Some(SettingsPane::Network));
 
         let has_dashboard = || {
             ElementQuery::from_root(&app)
@@ -6496,7 +6502,7 @@ mod checks {
         app.set_backup_enabled(true);
         let entered = Rc::new(Cell::new(None));
         let (seen, weak) = (entered.clone(), app.as_weak());
-        app.on_mobile_preference_changed(move || {
+        app.on_settings_pane_changed(move || {
             seen.set(Some(weak.unwrap().get_selected_setting()));
         });
         for (label, pane) in [
@@ -7354,6 +7360,63 @@ mod checks {
                 );
             }
         }
+    }
+
+    #[test]
+    fn mobile_network_options_arrive_without_resizing_the_selected_control() {
+        let app = set_up(1, 390);
+        app.set_full_navigation(true);
+        app.set_settings_enabled(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.0,
+            ..Default::default()
+        });
+        // The window has already received its mobile viewport before the user
+        // enters settings. Flush that change separately from the options reply.
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let mut row = NetworkSettingRow {
+            kind: NetworkSettingKind::Choice,
+            field: NetworkSettingField::UtlsPolicy,
+            title: "Global uTLS Fingerprint".into(),
+            options_pending: true,
+            choices: slint::ModelRc::new(slint::VecModel::from(vec!["Follow".into()])),
+            ..Default::default()
+        };
+        let rows = Rc::new(slint::VecModel::from(vec![row.clone()]));
+        app.set_network_settings_data(NetworkSettingsModel {
+            groups: slint::ModelRc::new(slint::VecModel::from(vec![NetworkSettingGroup {
+                section: NetworkSettingsSection::Network,
+                rows: rows.clone().into(),
+                ..Default::default()
+            }])),
+            ..Default::default()
+        });
+        app.set_page(ApplicationPage::Settings);
+        labeled(&app, "Network").invoke_accessible_default_action();
+        let choice = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label("Global uTLS Fingerprint")
+                .find_all()
+                .into_iter()
+                .find(|el| el.accessible_value().as_deref() == Some("Follow"))
+                .unwrap()
+        };
+        let before = choice();
+        assert_eq!(before.accessible_enabled(), Some(false));
+        assert_eq!(before.size().height, 40.0);
+        let bounds = (before.absolute_position(), before.size());
+        row.enabled = true;
+        row.options_pending = false;
+        row.choices = slint::ModelRc::new(slint::VecModel::from(vec![
+            "Follow".into(),
+            "An unselected profile with a longer name".into(),
+        ]));
+        slint::Model::set_row_data(&*rows, 0, row);
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let refreshed = choice();
+        assert_eq!(refreshed.accessible_enabled(), Some(true));
+        assert_eq!((refreshed.absolute_position(), refreshed.size()), bounds);
     }
 
     #[test]

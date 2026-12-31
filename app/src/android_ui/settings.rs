@@ -4,13 +4,13 @@ use crate::{
     i18n::{self, Lang},
     response::ApiResponse,
     runtime::{proxy::android_bridge as android, AppRuntime},
-    slint_host::locale_catalog,
+    slint_host::{locale_catalog, publish_system_settings_rows},
 };
 use polaris_slint_desktop_surface::{
     ApplicationPage, Dashboard, MobileCredentialEditor, MobileSettingAction as Action,
     MobileSettingRow,
 };
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::ComponentHandle;
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -789,19 +789,7 @@ fn paint(ui: &Dashboard, state: &State, section: Section, lang: Lang, ready: boo
         true,
     ));
     rows.retain(|row| row.section == section as i32);
-    let current = ui.get_mobile_system_settings_rows();
-    if ui.get_mobile_system_settings_section() == section as i32
-        && current.row_count() == rows.len()
-    {
-        for (i, row) in rows.into_iter().enumerate() {
-            if current.row_data(i).as_ref() != Some(&row) {
-                current.set_row_data(i, row);
-            }
-        }
-    } else {
-        ui.set_mobile_system_settings_section(section as i32);
-        ui.set_mobile_system_settings_rows(ModelRc::new(VecModel::from(rows)));
-    }
+    publish_system_settings_rows(ui, section as i32, rows);
 
     let editor = state
         .editor

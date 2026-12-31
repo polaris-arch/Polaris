@@ -50,6 +50,17 @@ use form::Form;
 
 type Label = (&'static str, &'static str);
 
+fn retain_editor_models(current: &MeshModel, next: &mut MeshModel) {
+    super::retain_rows_by(&current.tunnels, &mut next.tunnels, |a, b| a.id == b.id);
+    let (current, next) = (&current.ts_exits, &mut next.ts_exits);
+    if current.context == next.context {
+        super::retain_rows_by(&current.rows, &mut next.rows, |a, b| a.value == b.value);
+        super::retain_rows_by(&current.status_rows, &mut next.status_rows, |a, b| {
+            a.label == b.label
+        });
+    }
+}
+
 #[derive(Default)]
 pub(super) struct MeshView {
     evidence: super::mesh_evidence::MeshEvidenceView,
@@ -416,7 +427,12 @@ impl MeshView {
                 }
             }
         }
-        ui.set_mesh_model(self.model(&state, lang));
+        let current = ui.get_mesh_model();
+        let mut next = self.model(&state, lang);
+        retain_editor_models(&current, &mut next);
+        if current != next {
+            ui.set_mesh_model(next);
+        }
     }
 
     pub(super) fn intent(
@@ -2064,6 +2080,50 @@ fn credential_login_effects(lang: Lang) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mesh_refresh_preserves_tunnel_and_peer_rows_for_the_same_edit() {
+        use polaris_slint_desktop_surface::{TsExitChoice, TsStatusRow};
+
+        let projection = |context: &str, selected, peers: &str| {
+            let mut model = MeshModel {
+                tunnels: ModelRc::new(VecModel::from(vec![MeshRow {
+                    id: "openconnect".into(),
+                    ..Default::default()
+                }])),
+                ..Default::default()
+            };
+            model.ts_exits.context = context.into();
+            model.ts_exits.rows = ModelRc::new(VecModel::from(vec![TsExitChoice {
+                value: "100.64.0.4".into(),
+                selected,
+                ..Default::default()
+            }]));
+            model.ts_exits.status_rows = ModelRc::new(VecModel::from(vec![TsStatusRow {
+                label: "Peers".into(),
+                value: peers.into(),
+            }]));
+            model
+        };
+
+        let current = projection("1:mesh", false, "1/2");
+        let mut next = projection("1:mesh", true, "2/2");
+        retain_editor_models(&current, &mut next);
+        assert_eq!(current.tunnels, next.tunnels);
+        assert_eq!(current.ts_exits.rows, next.ts_exits.rows);
+        assert_eq!(current.ts_exits.status_rows, next.ts_exits.status_rows);
+        assert!(current.ts_exits.rows.row_data(0).unwrap().selected);
+        assert_eq!(
+            current.ts_exits.status_rows.row_data(0).unwrap().value,
+            "2/2"
+        );
+
+        let mut other = projection("1:other", false, "1/2");
+        retain_editor_models(&current, &mut other);
+        assert_ne!(current.ts_exits.rows, other.ts_exits.rows);
+        assert_ne!(current.ts_exits.status_rows, other.ts_exits.status_rows);
+        assert!(current.ts_exits.rows.row_data(0).unwrap().selected);
+    }
 
     fn login_attempt() -> Login {
         Login {

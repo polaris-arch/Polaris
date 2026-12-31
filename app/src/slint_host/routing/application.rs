@@ -773,7 +773,20 @@ fn publish_filter(ui: &Dashboard) {
     ui.set_application_catalog_search_empty(
         groups.is_empty() && !query.is_empty() && catalog.total > 0,
     );
-    ui.set_application_catalog_groups(model(groups));
+    let previous = ui.get_application_catalog_groups();
+    let mut next = model(groups);
+    // Rows inside each group are indexed by position in the Slint grid.
+    super::super::retain_rows_by(&previous, &mut next, |old, new| {
+        old.id == new.id
+            && old
+                .rows
+                .iter()
+                .map(|r| r.row.id)
+                .eq(new.rows.iter().map(|r| r.row.id))
+    });
+    if next != previous {
+        ui.set_application_catalog_groups(next);
+    }
 }
 
 // This is a presentation preference. Persist it independently from any rule draft

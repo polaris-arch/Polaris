@@ -1328,12 +1328,17 @@ impl ActivityView {
         } else {
             super::home_details::ActivityRead::Unavailable
         };
-        ui.set_activity_rankings(rankings::data(
+        let current = ui.get_activity_rankings();
+        let next = rankings::data(
+            &current,
             activity,
             self.top_limit.unwrap_or(10),
             runtime_lang(Some(owner)),
             cfg!(mobile),
-        ));
+        );
+        if current != next {
+            ui.set_activity_rankings(next);
+        }
         top
     }
 

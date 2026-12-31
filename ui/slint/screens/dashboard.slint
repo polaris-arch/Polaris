@@ -887,10 +887,10 @@ export component Dashboard inherits Window {
         return true;
     }
 
-    callback mobile-preference-changed();
+    callback settings-pane-changed();
     function choose-setting(pane: SettingsPane) {
         if root.mobile-system-settings-editor.active || root.selected-setting == pane || !root.leave-setting() { return; }
-        let within-settings = root.mobile-settings && root.page == ApplicationPage.settings;
+        let within-settings = root.page == ApplicationPage.settings;
         root.preference-page = pane;
         root.page = pane == SettingsPane.update ? ApplicationPage.update :
             pane == SettingsPane.about ? ApplicationPage.about : ApplicationPage.settings;
@@ -904,7 +904,7 @@ export component Dashboard inherits Window {
         // from the completed selection, before the next periodic refresh.
         if within-settings && root.page == ApplicationPage.settings {
             root.mobile-system-settings-context();
-            root.mobile-preference-changed();
+            root.settings-pane-changed();
         }
     }
     in property <NetworkSettingsModel> network-settings-data;
@@ -4394,7 +4394,7 @@ export component Dashboard inherits Window {
                                 label: self.network ? root.copy.settings-network : root.labels.display;
                                 primary: root.network-settings-open == self.network;
                                 ink: root.ink;
-                                activated => { root.network-settings-open = self.network; }
+                                activated => { root.choose-setting(self.network ? SettingsPane.network : SettingsPane.display); }
                             }
                         }
                         if root.show-display-settings: DisplaySettings {

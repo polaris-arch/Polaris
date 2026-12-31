@@ -2884,6 +2884,15 @@ fn toggle_row(field: Field, title: &str, description: &str, checked: bool, enabl
     }
 }
 
+/// The stored value is known before the platform supplies valid choices.
+#[cfg(mobile)]
+fn pending_choice(field: Field, title: &str, description: &str, caption: &str) -> Row {
+    Row {
+        options_pending: true,
+        ..choice_row(field, title, description, 0, &[caption], false)
+    }
+}
+
 fn choice_row(
     field: Field,
     title: &str,

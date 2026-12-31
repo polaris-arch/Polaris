@@ -47,7 +47,7 @@ use crate::runtime::{
 };
 use crate::slint_desktop::{projection::observe_rate, SlintDesktopHost};
 use crate::slint_host::connection_display::{self, ConnectionRates};
-use crate::slint_host::ActivityRead;
+use crate::slint_host::{retain_rows, ActivityRead};
 use log_projection::{visible_log_tail, LocalLogs, LogLine, LogRows};
 
 thread_local! {
@@ -2497,6 +2497,7 @@ impl DashboardHost {
                 frame.status_is_error = true;
             }
             Message::Ready(reading) => {
+                let current = window.get_frame();
                 frame.can_close_all = matches!(page, 0 | 1);
                 if page == tools::PAGE {
                     if let Some(outbounds) = reading.tool_outbounds.as_deref() {
@@ -2614,6 +2615,7 @@ impl DashboardHost {
                     frame.copy_logs = text("common", "copy");
                     frame.save_logs = text("common", "save");
                     Self::render_log_rows(window, lang, &reading, &mut frame);
+                    retain_log_rows(&current.log_rows, &mut frame.log_rows);
                 }
                 if reading.rows.is_empty() && matches!(page, 0 | 1) {
                     frame.empty = if !window.get_connection_search().trim().is_empty() {
@@ -2644,8 +2646,22 @@ impl DashboardHost {
                 frame.modes = choice_model(&reading.modes);
                 if let Some(overview) = reading.overview.as_ref() {
                     apply_overview(&mut frame, lang, overview);
+                    retain_rows(&current.overview_identity, &mut frame.overview_identity);
+                    retain_rows(&current.overview_status, &mut frame.overview_status);
+                    retain_rows(
+                        &current.overview_connections,
+                        &mut frame.overview_connections,
+                    );
                 }
-                let rows = ModelRc::new(VecModel::from(
+                let previous_rows = match page {
+                    0 => &current.connections_rows,
+                    1 => &current.history_rows,
+                    2 => &current.outbound_rows,
+                    3 => &current.rules_rows,
+                    _ => return Self::publish_frame(window, lang, dark, frame),
+                };
+                let rows = dashboard_rows(
+                    previous_rows,
                     reading
                         .rows
                         .iter()
@@ -2710,8 +2726,9 @@ impl DashboardHost {
                                     .collect::<Vec<_>>(),
                             )),
                         })
-                        .collect::<Vec<_>>(),
-                ));
+                        .collect(),
+                    matches!(page, 0 | 1),
+                );
                 match page {
                     0 => frame.connections_rows = rows,
                     1 => frame.history_rows = rows,
@@ -2721,8 +2738,14 @@ impl DashboardHost {
                 }
             }
         }
+        Self::publish_frame(window, lang, dark, frame);
+    }
+
+    fn publish_frame(window: &SingBoxDashboard, lang: Lang, dark: bool, frame: DashboardFrame) {
         Self::apply_chrome(window, lang, dark);
-        window.set_frame(frame);
+        if window.get_frame() != frame {
+            window.set_frame(frame);
+        }
     }
 
     fn render_log_rows(
@@ -3079,6 +3102,52 @@ fn apply_overview(frame: &mut DashboardFrame, lang: Lang, overview: &OverviewRea
     ]));
     frame.overview_upload = detail("totalUpload", status.total_upload.map(byte_text));
     frame.overview_download = detail("totalDownload", status.total_download.map(byte_text));
+}
+
+fn dashboard_rows(
+    current: &ModelRc<DashboardRow>,
+    mut rows: Vec<DashboardRow>,
+    connections: bool,
+) -> ModelRc<DashboardRow> {
+    // Keep a pressed or focused control attached to the same connection or group.
+    if current.row_count() != rows.len()
+        || !current.iter().zip(&rows).all(|(old, next)| {
+            if connections {
+                old.connection_details_id == next.connection_details_id
+            } else {
+                old.title == next.title
+            }
+        })
+    {
+        return ModelRc::new(VecModel::from(rows));
+    }
+
+    for (old, next) in current.iter().zip(&mut rows) {
+        if old.details.iter().eq(next.details.iter()) {
+            next.details = old.details;
+        }
+        if old.choices.iter().eq(next.choices.iter()) {
+            next.choices = old.choices;
+        }
+        if old.samples.iter().eq(next.samples.iter()) {
+            next.samples = old.samples;
+        }
+    }
+    let mut next = ModelRc::new(VecModel::from(rows));
+    retain_rows(current, &mut next);
+    next
+}
+
+fn retain_log_rows(current: &ModelRc<DashboardRow>, next: &mut ModelRc<DashboardRow>) {
+    let count = current.row_count();
+    if next.row_count() > count && current.iter().eq(next.iter().take(count)) {
+        if let Some(rows) = current.as_any().downcast_ref::<VecModel<DashboardRow>>() {
+            rows.extend(next.iter().skip(count));
+            *next = current.clone();
+            return;
+        }
+    }
+    retain_rows(current, next);
 }
 
 fn choice_model(choices: &[String]) -> ModelRc<SharedString> {
@@ -3931,6 +4000,70 @@ mod connection_view_tests {
 #[cfg(test)]
 mod log_filter_tests {
     use super::*;
+
+    #[test]
+    fn dashboard_connection_refresh_retains_rows_with_the_same_identity() {
+        let row = |id: &str, value: &str| DashboardRow {
+            connection_details_id: id.into(),
+            value: value.into(),
+            details: ModelRc::new(VecModel::from(vec![DashboardDetail {
+                label: "Host".into(),
+                value: id.into(),
+            }])),
+            ..Default::default()
+        };
+        let current = dashboard_rows(
+            &ModelRc::default(),
+            vec![row("first", "1"), row("second", "2")],
+            true,
+        );
+        let initial_details = current.row_data(0).unwrap().details;
+        let updated = dashboard_rows(&current, vec![row("first", "3"), row("second", "2")], true);
+        assert!(updated == current);
+        let first = updated.row_data(0).unwrap();
+        assert_eq!(first.value.as_str(), "3");
+        assert!(first.details == initial_details);
+
+        let reordered = dashboard_rows(&current, vec![row("second", "2"), row("first", "3")], true);
+        assert!(reordered != current);
+        assert_eq!(
+            reordered
+                .row_data(0)
+                .unwrap()
+                .connection_details_id
+                .as_str(),
+            "second"
+        );
+        assert_eq!(
+            current.row_data(0).unwrap().connection_details_id.as_str(),
+            "first"
+        );
+    }
+
+    #[test]
+    fn dashboard_log_append_and_rollover_keep_the_presented_model() {
+        let logs = |lines: &[&str]| {
+            ModelRc::new(VecModel::from(
+                lines
+                    .iter()
+                    .map(|line| DashboardRow {
+                        title: (*line).into(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>(),
+            ))
+        };
+        let current = logs(&["first"]);
+        let mut appended = logs(&["first", "second"]);
+        retain_log_rows(&current, &mut appended);
+        assert!(appended == current);
+        assert_eq!(current.row_count(), 2);
+        let mut rolled = logs(&["second", "third"]);
+        retain_log_rows(&current, &mut rolled);
+        assert!(rolled == current);
+        assert_eq!(current.row_data(0).unwrap().title.as_str(), "second");
+        assert_eq!(current.row_data(1).unwrap().title.as_str(), "third");
+    }
 
     #[test]
     fn dashboard_log_limit_applies_after_filtering_and_leaves_all_matches_for_export() {

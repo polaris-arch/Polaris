@@ -665,7 +665,9 @@ fn publish_rows(ui: &Dashboard, mut picker: RoutingPickerData) {
                     row.source != RoutingPickerSource::All && matches_picker_search(&row, &search)
                 }));
     }
-    picker.visible_rows = ModelRc::new(VecModel::from(rows));
+    let mut next = ModelRc::new(VecModel::from(rows));
+    super::retain_identified_rows(&picker.visible_rows, &mut next, |row| &row.id);
+    picker.visible_rows = next;
     ui.set_routing_picker(picker);
 }
 

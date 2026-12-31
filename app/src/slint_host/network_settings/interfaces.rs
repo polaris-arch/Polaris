@@ -119,10 +119,20 @@ impl View {
                 .unwrap_or_default()
                 .trim();
             let index = options.iter().position(|(value, _)| value == name);
+            let (title, description) = (text(lang, title), text(lang, description));
+            #[cfg(mobile)]
+            if self.read.is_none() {
+                return super::pending_choice(
+                    field,
+                    title,
+                    description,
+                    index.map_or(name, |i| labels[i]),
+                );
+            }
             let row = choice_row(
                 field,
-                text(lang, title),
-                text(lang, description),
+                title,
+                description,
                 index.map_or(-1, |index| index as i32),
                 &labels,
                 self.read.is_some(),

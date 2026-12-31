@@ -1,7 +1,6 @@
 //! Desktop settings use the same credential editor and writer as the iOS scene.
 use std::{
     future::ready,
-    rc::Rc,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
@@ -9,7 +8,7 @@ use std::{
 };
 
 use polaris_slint_desktop_surface::Dashboard;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::ComponentHandle;
 use tokio::runtime::Handle;
 
 use crate::{
@@ -18,7 +17,7 @@ use crate::{
     runtime::AppRuntime,
     slint_host::{
         privacy_settings::{self, Operation, PrivacySettings},
-        words,
+        publish_system_settings_rows, words,
     },
 };
 
@@ -146,6 +145,6 @@ fn render(ui: &Dashboard, runtime: &AppRuntime, settings: &Settings) {
             .unwrap_or_default()
             .into(),
     );
-    ui.set_mobile_system_settings_rows(ModelRc::from(Rc::new(VecModel::from(state.rows(lang)))));
+    publish_system_settings_rows(ui, 0, state.rows(lang));
     ui.set_mobile_system_settings_editor(state.editor(lang));
 }
