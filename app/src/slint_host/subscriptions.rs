@@ -360,20 +360,21 @@ impl SubscriptionView {
                 || ui.get_node_identity_conflicted()
                 || !ui.get_subscription_editor_available()
                 || ui.get_subscription_editor_open()
-                || self.request.is_some()
-                || self.creating.is_some()
             {
                 return;
             }
+            if self.request.is_some() || self.creating.is_some() {
+                let lang = i18n::runtime_lang(Some(&state));
+                ui.invoke_show_toast(words(lang, "nodes", "subUpdating").into());
+                return;
+            }
             self.feedback = None;
-            self.open_form(
-                ui,
-                &state,
-                executor,
-                "",
-                SubscriptionEntry::AddFromNodes,
-                None,
-            );
+            self.open_form(ui, &state, executor, &intent, None);
+            if let Some((group, key)) = self.feedback.take() {
+                let lang = i18n::runtime_lang(Some(&state));
+                ui.invoke_show_error_toast(words(lang, group, key).into());
+                return;
+            }
             ui.set_subscription_editor_open(true);
             self.refresh(ui, owner, services);
             return;
@@ -459,7 +460,7 @@ impl SubscriptionView {
         self.feedback = None;
         match intent.action {
             SubscriptionAction::Add => {
-                self.open_form(ui, &state, executor, "", SubscriptionEntry::Standard, None);
+                self.open_form(ui, &state, executor, &intent, None);
             }
             SubscriptionAction::Edit
             | SubscriptionAction::EditName
@@ -467,13 +468,7 @@ impl SubscriptionView {
             | SubscriptionAction::PrepareRemoval
                 if !intent.id.is_empty() =>
             {
-                let entry = match intent.action {
-                    SubscriptionAction::EditName => SubscriptionEntry::Name,
-                    SubscriptionAction::EditUrl => SubscriptionEntry::Url,
-                    SubscriptionAction::PrepareRemoval => SubscriptionEntry::Removal,
-                    _ => SubscriptionEntry::Standard,
-                };
-                self.open_form(ui, &state, executor, &intent.id, entry, summary_revision);
+                self.open_form(ui, &state, executor, &intent, summary_revision);
                 ui.set_subscription_editor_open(true);
             }
             SubscriptionAction::Preview => self.start_preview(ui, owner, executor, intent.draft),
@@ -817,10 +812,17 @@ impl SubscriptionView {
         ui: &Dashboard,
         state: &AppRuntime,
         executor: &Handle,
-        id: &str,
-        entry: SubscriptionEntry,
+        intent: &SubscriptionIntent,
         expected_revision: Option<u64>,
     ) {
+        let (id, entry) = match intent.action {
+            SubscriptionAction::OpenAdd => ("", SubscriptionEntry::AddFromNodes),
+            SubscriptionAction::Add => ("", SubscriptionEntry::Standard),
+            SubscriptionAction::EditName => (intent.id.as_str(), SubscriptionEntry::Name),
+            SubscriptionAction::EditUrl => (intent.id.as_str(), SubscriptionEntry::Url),
+            SubscriptionAction::PrepareRemoval => (intent.id.as_str(), SubscriptionEntry::Removal),
+            _ => (intent.id.as_str(), SubscriptionEntry::Standard),
+        };
         let lang = i18n::runtime_lang(Some(state));
         let mut cursor = ConfigPublicationCursor::default();
         let projection = state
@@ -906,7 +908,12 @@ impl SubscriptionView {
             if entry != SubscriptionEntry::Removal {
                 form.interfaces.start(executor);
             }
-            ui.set_subscription_draft(form.saved.clone());
+            let mut draft = form.saved.clone();
+            if entry == SubscriptionEntry::AddFromNodes {
+                // Keep pasted text editable and unsaved until the user submits.
+                draft.url = intent.draft.url.clone();
+            }
+            ui.set_subscription_draft(draft);
             self.form = Some(form);
         } else {
             self.feedback = Some(("common", "configLoadFail"));

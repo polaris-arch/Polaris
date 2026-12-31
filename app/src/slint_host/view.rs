@@ -1740,6 +1740,9 @@ impl View {
             return;
         }
         if let PageIntent::Subscription(intent) = intent {
+            let from_nodes = intent.action
+                == polaris_slint_desktop_surface::SubscriptionAction::OpenAdd
+                && !ui.get_subscription_editor_open();
             self.subscriptions.borrow_mut().intent(
                 ui,
                 &self.owner,
@@ -1747,6 +1750,11 @@ impl View {
                 &self.services,
                 intent,
             );
+            // A refresh can keep the subscription editor busy. Keep the paste
+            // buffer until the destination has accepted the handoff.
+            if from_nodes && ui.get_subscription_editor_open() {
+                self.node_editor.borrow_mut().clear(ui);
+            }
             return;
         }
         if let PageIntent::Backup(intent) = intent {

@@ -49,7 +49,7 @@ use polaris_slint_desktop_surface::ConnectionAction;
 use polaris_slint_desktop_surface::{
     pages::{MeshIntent, NodeEditorIntent, PageIntent, SubscriptionIntent, TaildropIntent},
     ApplicationPage, Dashboard, MeshAction, NodeEditorAction as Action, NodeEditorButton as Button,
-    NodeEditorModel as Model, SubscriptionAction, TaildropAction,
+    NodeEditorModel as Model, SubscriptionAction, SubscriptionDraft, TaildropAction,
 };
 use schema::label;
 use serde_json::Value;
@@ -425,7 +425,7 @@ impl NodeEditor {
         true
     }
 
-    fn clear(&mut self, ui: &Dashboard) {
+    pub(super) fn clear(&mut self, ui: &Dashboard) {
         *self = Self::default();
         ui.set_node_editor_model(Model::default());
         ui.set_node_batch(Default::default());
@@ -984,14 +984,34 @@ impl NodeEditor {
                 }
             }
         }
-        // The desktop submenu is presentation only. Enter the same Add state
-        // just for dispatch, after all the usual owner and privacy checks.
+        // The desktop submenu is presentation only. A direct subscription
+        // command must not leave a synthetic Add page behind if it is busy.
         let desktop_add = cfg!(desktop)
             && intent.key == "desktop-add-menu"
             && self.page.is_none()
             && self.batch.is_none()
             && add_entries(ui.get_subscription_editor_available())
                 .any(|(offered, _, _)| action == offered);
+        if action == Action::AddSubscription
+            && (desktop_add
+                || matches!(self.page, Some(Screen::Add))
+                || (matches!(self.page, Some(Screen::Paste))
+                    && !self.confirm_discard
+                    && self.import_format == ImportFormat::SubscriptionLink))
+            && ui.get_subscription_editor_available()
+        {
+            // The text may have changed since the URL was first recognized.
+            let mut draft = SubscriptionDraft::default();
+            if matches!(self.page, Some(Screen::Paste)) {
+                draft.url = ui.get_node_import_draft().trim().into();
+            }
+            return Some(PageIntent::Subscription(SubscriptionIntent {
+                action: SubscriptionAction::OpenAdd,
+                id: String::new(),
+                draft,
+                replacement: None,
+            }));
+        }
         if desktop_add {
             self.page = Some(Screen::Add);
         }
@@ -1001,21 +1021,6 @@ impl NodeEditor {
                 action: MeshAction::Open,
                 id: String::new(),
                 draft: Default::default(),
-            }));
-        }
-        if action == Action::AddSubscription
-            && (matches!(self.page, Some(Screen::Add))
-                || (matches!(self.page, Some(Screen::Paste))
-                    && !self.confirm_discard
-                    && self.import_format == ImportFormat::SubscriptionLink))
-            && ui.get_subscription_editor_available()
-        {
-            self.clear(ui);
-            return Some(PageIntent::Subscription(SubscriptionIntent {
-                action: SubscriptionAction::OpenAdd,
-                id: String::new(),
-                draft: Default::default(),
-                replacement: None,
             }));
         }
         if action == Action::More
@@ -1233,7 +1238,7 @@ impl NodeEditor {
                     }
                     Some(Screen::Form(editor)) => return Ok(editor.change(key, &value)),
                     Some(Screen::Paste) if key == "import-draft" => {
-                        let format = ImportFormat::detect(&value, cfg!(desktop));
+                        let format = ImportFormat::detect(&value, true);
                         if self.import_format == format {
                             return Ok(false);
                         }
@@ -1798,7 +1803,7 @@ async fn import_reveals_the_group_after_releasing_the_editor() {
                 key: key.into(),
                 value: value.into(),
             },
-        );
+        )
     };
     let save_preference = |silent| {
         let mut config = owner.config().load_full().unwrap();
@@ -1858,6 +1863,22 @@ async fn import_reveals_the_group_after_releasing_the_editor() {
     assert_eq!(scope.borrow().as_str(), "manual");
     // A completed import uses the shared toast, without a persistent feedback row.
     assert!(ui.get_action_feedback().is_empty());
+
+    // A second valid link keeps the same format. Pass the latest text and
+    // retain it until the subscription editor accepts the request.
+    ui.set_subscription_editor_available(true);
+    send(Action::Add, "", "");
+    send(Action::ImportNodes, "", "");
+    let url = "https://example.test/feed?a=%2B&b=2";
+    for value in ["https://example.test/old", &format!("  {url}\r\n")] {
+        ui.set_node_import_draft(value.into());
+        send(Action::Change, "import-draft", value);
+    }
+    let Some(PageIntent::Subscription(add)) = send(Action::AddSubscription, "", "") else {
+        panic!("missing subscription intent");
+    };
+    assert_eq!(add.draft.url, url);
+    assert!(ui.get_node_editor_model().show_paste);
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -2002,7 +2023,7 @@ mod import_presentation_tests {
     }
 
     #[test]
-    fn desktop_paste_hints_offer_subscription_for_a_single_bare_http_url() {
+    fn paste_offers_subscription_for_a_single_bare_http_url() {
         let url = "  HTTPS://example.test/profile?token=fixture\n";
         let format = ImportFormat::detect(url, true);
         assert!(matches!(format, ImportFormat::SubscriptionLink));
