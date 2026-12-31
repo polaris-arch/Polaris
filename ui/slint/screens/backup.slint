@@ -390,19 +390,21 @@ export component BackupSettings inherits VerticalLayout {
                         rtl: root.rtl;
                     }
                 }
-                if root.data.system-backup.available: SavedSwitch {
+                SavedSwitch {
+                    visible: root.data.system-backup.available;
                     settings-track: true;
                     saved: root.data.system-backup.checked;
                     ink: root.ink;
                     rtl: root.rtl;
                     accessible-label: root.copy.system-title;
-                    enabled: !root.data.busy && !root.data.system-backup.pending;
+                    accessible-description: root.data.system-backup.pending ? root.copy.busy : root.copy.system-description;
+                    enabled: root.data.system-backup.available && !root.data.busy && !root.data.system-backup.pending;
                     requested => { root.requested(BackupAction.toggle-system-backup); }
                 }
             }
-            if root.data.system-backup.pending || root.data.system-backup.error != "": BackupLabel {
-                text: root.data.system-backup.pending ? root.copy.busy : root.data.system-backup.error;
-                color: root.data.system-backup.pending ? root.ink.fg-dim : root.ink.warn;
+            if root.data.system-backup.error != "": BackupLabel {
+                text: root.data.system-backup.error;
+                color: root.ink.warn;
                 font-size: 13px * root.text-scale;
                 rtl: root.rtl;
             }

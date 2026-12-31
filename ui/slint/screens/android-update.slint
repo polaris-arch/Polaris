@@ -4,7 +4,7 @@ import { SurfaceCard } from "../design-system/surface-card.slint";
 import { DesktopSettingRule } from "desktop-settings.slint";
 
 export enum AndroidUpdateAction {
-    check, download, install, confirm, cancel, reinstall, releases, skip,
+    check, download, install, confirm, cancel, reinstall, skip,
     auto-check, auto-download, testing, toggle-progress, dismiss,
 }
 export struct AndroidUpdateButton { action: AndroidUpdateAction, label: string }
@@ -110,7 +110,7 @@ export component AndroidUpdateSettings inherits SurfaceCard {
                 activated => { root.requested(button.action, false); }
             }
         }
-        for button in (root.model.confirmation != "" ? [] : root.model.buttons): WrappingSettingsAction {
+        for button[index] in (root.model.confirmation != "" ? [] : root.model.buttons): WrappingSettingsAction {
             ink: root.ink;
             label: button.label;
             text-scale: root.text-scale;
@@ -121,8 +121,15 @@ export component AndroidUpdateSettings inherits SurfaceCard {
             min-width: 0px;
             enabled: !root.model.busy || button.action == AndroidUpdateAction.toggle-progress;
             primary: button.action == AndroidUpdateAction.download || button.action == AndroidUpdateAction.install
-                || button.action == AndroidUpdateAction.confirm;
+                || (index == 0 && button.action == AndroidUpdateAction.check);
             filled: self.primary;
+            states [
+                redownload when button.action == AndroidUpdateAction.reinstall && self.enabled: {
+                    label-color: root.ink.warn;
+                    background: root.ink.warn-weak;
+                    border-color: self.has-keyboard-focus ? root.ink.flow : root.ink.warn.with-alpha(0.5);
+                }
+            ]
             activated => { root.requested(button.action, false); }
         }
         for preference[index] in (root.model.general-preferences ? [] : root.model.preferences): VerticalLayout {

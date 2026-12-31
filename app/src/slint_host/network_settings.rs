@@ -2924,13 +2924,24 @@ fn refresh_groups(current: &NetworkSettingsModel, next: &mut NetworkSettingsMode
                             row.entries.set_row_data(k, new);
                         }
                     }
-                    item.entries = row.entries;
+                    item.entries = row.entries.clone();
                 }
-                group.rows.set_row_data(j, item);
+                if row.field == item.field && row.choices.iter().eq(item.choices.iter()) {
+                    item.choices = row.choices.clone();
+                }
+                if row.field == item.field && row.preset_values.iter().eq(item.preset_values.iter())
+                {
+                    item.preset_values = row.preset_values.clone();
+                }
+                if row != item {
+                    group.rows.set_row_data(j, item);
+                }
             }
-            update.rows = group.rows;
+            update.rows = group.rows.clone();
         }
-        current.groups.set_row_data(i, update);
+        if group != update {
+            current.groups.set_row_data(i, update);
+        }
     }
     next.groups = current.groups.clone();
 }

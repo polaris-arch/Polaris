@@ -34,6 +34,11 @@ struct Artifact {
     info: Value,
 }
 
+enum Confirmation {
+    Redownload,
+    Install(Artifact),
+}
+
 #[derive(Clone, Copy)]
 struct Preferences {
     auto_check: bool,
@@ -61,7 +66,6 @@ enum Job {
     Reinstall,
     Permission,
     Install,
-    Releases,
     Skip,
 }
 
@@ -74,7 +78,6 @@ enum ResultFrame {
     NoCurrentRelease,
     Permission(Artifact, Result<ApkInstallPermissionResponse, String>),
     Install(Artifact, Option<ApiResponse<Value>>),
-    Releases(bool),
     Skip(bool),
 }
 
@@ -86,7 +89,7 @@ pub(super) struct AndroidUpdateView {
     manual_check: bool,
     preference_job: Option<(Action, oneshot::Receiver<bool>)>,
     preference_problem: Option<Action>,
-    confirmation: Option<Artifact>,
+    confirmation: Option<Confirmation>,
     permission_for_page: bool,
     progress_hidden: bool,
     authorized: Option<Artifact>,
@@ -156,7 +159,8 @@ impl AndroidUpdateView {
         if self.installed.as_ref() != artifact.as_ref() {
             self.installed = None;
         }
-        if self.confirmation.is_some() && self.confirmation.as_ref() != artifact.as_ref() {
+        if matches!(&self.confirmation, Some(Confirmation::Install(selected)) if Some(selected) != artifact.as_ref())
+        {
             self.confirmation = None;
             self.notice = Some(("settings.update.updateTrustRequired", true));
         }
@@ -307,6 +311,16 @@ impl AndroidUpdateView {
             return;
         }
         self.notice = None;
+        let action = match (action, &self.confirmation) {
+            (Action::Reinstall, None) => {
+                self.confirmation = Some(Confirmation::Redownload);
+                return;
+            }
+            (Action::Confirm, Some(Confirmation::Redownload)) => Action::Reinstall,
+            (Action::Confirm, Some(Confirmation::Install(_))) => action,
+            (_, Some(_)) => return,
+            _ => action,
+        };
         let runtime = owner.clone();
         match action {
             Action::Check | Action::Reinstall => {
@@ -365,11 +379,13 @@ impl AndroidUpdateView {
                 });
             }
             Action::Install => {
-                self.confirmation = self.matching_artifact(&progress, skipped.as_deref());
+                self.confirmation = self
+                    .matching_artifact(&progress, skipped.as_deref())
+                    .map(Confirmation::Install);
                 self.installed = None;
             }
             Action::Confirm => {
-                let Some(selected) = self.confirmation.take() else {
+                let Some(Confirmation::Install(selected)) = self.confirmation.take() else {
                     return;
                 };
                 if self
@@ -385,9 +401,6 @@ impl AndroidUpdateView {
                     ResultFrame::Permission(selected, request_apk_install_permission().await)
                 });
             }
-            Action::Releases => self.start(executor, Job::Releases, async move {
-                ResultFrame::Releases(crate::android_ui::open_update_releases().await.is_ok())
-            }),
             Action::Skip => {
                 let Some(version) = self.manifest.as_ref().and_then(version).map(str::to_owned)
                 else {
@@ -521,11 +534,6 @@ impl AndroidUpdateView {
                     self.notice = Some(("mobileSettings.update.installHandoffFailed", true));
                 }
             }
-            ResultFrame::Releases(opened) => {
-                if !opened {
-                    self.notice = Some(("mobileSettings.about.openLinkFailed", true));
-                }
-            }
             ResultFrame::Skip(skipped) => {
                 if skipped {
                     self.checked = false;
@@ -587,8 +595,14 @@ impl AndroidUpdateView {
                     .filter(|_| downloading)
             })
             .or_else(|| self.manifest.as_ref().and_then(version));
-        if confirm.is_some() {
-            push(Action::Confirm, "settings.update.advisory.continue");
+        if let Some(prompt) = confirm {
+            push(
+                Action::Confirm,
+                match prompt {
+                    Confirmation::Redownload => "settings.update.download",
+                    Confirmation::Install(_) => "settings.update.advisory.continue",
+                },
+            );
             push(Action::Cancel, "common.cancel");
         } else if progress_active {
             push(
@@ -610,7 +624,6 @@ impl AndroidUpdateView {
             if self.manifest.as_ref().and_then(version).is_some() {
                 push(Action::Skip, "settings.update.bannerSkip");
             }
-            push(Action::Releases, "mobileSettings.update.openReleases");
         }
         let (status, problem) = if self.progress_hidden && progress_active {
             (t("settings.update.backgroundProgress").to_owned(), false)
@@ -677,8 +690,11 @@ impl AndroidUpdateView {
             problem,
             busy: running.is_some() || downloading || self.authorized.is_some(),
             confirmation: confirm
-                .map(|asset| {
-                    t("settings.update.advisory.title").replace("{{version}}", &asset.version)
+                .map(|prompt| match prompt {
+                    Confirmation::Redownload => t("settings.update.reinstallCurrentTip").to_owned(),
+                    Confirmation::Install(asset) => {
+                        t("settings.update.advisory.title").replace("{{version}}", &asset.version)
+                    }
                 })
                 .unwrap_or_default()
                 .into(),
@@ -904,9 +920,13 @@ mod tests {
         assert!(!downloadable(&info));
         let buttons = view.project(Lang::EnUS, &Value::Null, None).buttons;
         assert!(buttons.iter().any(|button| button.action == Action::Check));
-        assert!(buttons
-            .iter()
-            .any(|button| button.action == Action::Releases));
+        assert_eq!(
+            buttons
+                .iter()
+                .map(|button| button.action)
+                .collect::<Vec<_>>(),
+            [Action::Check, Action::Reinstall, Action::Skip]
+        );
         assert!(!buttons
             .iter()
             .any(|button| button.action == Action::Download));

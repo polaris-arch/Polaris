@@ -20,6 +20,7 @@ export struct MobileSettingRow {
     description: string,
     control: string,
     switch: bool,
+    pending: bool,
     checked: bool,
     enabled: bool,
     error: string,
@@ -82,6 +83,7 @@ component PreferenceControl inherits HorizontalLayout {
 
     horizontal-stretch: 0;
     if root.data.switch: SavedSwitch {
+        visible: !root.data.pending;
         ink: root.ink; rtl: root.rtl;
         settings-track: true;
         trailing: Popovers.mobile;

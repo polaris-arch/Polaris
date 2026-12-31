@@ -682,11 +682,6 @@ pub(crate) async fn open_auth_url(url: &str) -> Result<(), CommandError> {
     open_browser_url(&url).await
 }
 
-pub(crate) async fn open_update_releases() -> Result<(), CommandError> {
-    let (owner, repo) = polaris_updater::github::APP_UPDATE_REPO;
-    open_browser_url(&format!("https://github.com/{owner}/{repo}/releases")).await
-}
-
 pub(crate) async fn open_browser_url(url: &str) -> Result<(), CommandError> {
     let host = active_host().ok_or(CommandError::ActivityUnavailable)?;
     reply::invoke((), |id, _| {

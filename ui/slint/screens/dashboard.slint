@@ -887,8 +887,10 @@ export component Dashboard inherits Window {
         return true;
     }
 
+    callback mobile-preference-changed();
     function choose-setting(pane: SettingsPane) {
         if root.mobile-system-settings-editor.active || root.selected-setting == pane || !root.leave-setting() { return; }
+        let within-settings = root.mobile-settings && root.page == ApplicationPage.settings;
         root.preference-page = pane;
         root.page = pane == SettingsPane.update ? ApplicationPage.update :
             pane == SettingsPane.about ? ApplicationPage.about : ApplicationPage.settings;
@@ -898,6 +900,12 @@ export component Dashboard inherits Window {
             root.desktop-settings-requested(DesktopSettingsAction.open-helper, false, "");
         }
         workspace.content-y = 0px;
+        // These child routes do not fire page-changed. Publish their first frame
+        // from the completed selection, before the next periodic refresh.
+        if within-settings && root.page == ApplicationPage.settings {
+            root.mobile-system-settings-context();
+            root.mobile-preference-changed();
+        }
     }
     in property <NetworkSettingsModel> network-settings-data;
     private property <bool> dashboard-settings-visible: root.show-network-settings &&
@@ -4045,6 +4053,8 @@ export component Dashboard inherits Window {
                             rule-list: self.routing-list && (root.routing-section == RoutingSection.traffic ||
                                 (root.routing-section == RoutingSection.dns && root.routing-dns-workspace == DnsWorkspace.rules));
                             mobile-list: root.viewport.mobile;
+                            connection-cards: root.viewport.mobile && root.page == ApplicationPage.connections &&
+                                root.connection-activity-enabled && !root.connection-details-open;
                             reordering(active) => { workspace.reordering-rule = active; }
                             scroll-page-by(delta) => {
                                 workspace.content-y = clamp(workspace.content-y + delta, workspace.height - workspace.content-height, 0px);

@@ -10,7 +10,7 @@ use polaris_slint_desktop_surface::{
     ApplicationPage, Dashboard, MobileCredentialEditor, MobileSettingAction as Action,
     MobileSettingRow,
 };
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -29,7 +29,7 @@ enum Section {
     Display = 3,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Snapshot {
     auto_connect: Option<bool>,
     orientation: Option<bool>,
@@ -42,7 +42,7 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    async fn read(runtime: &AppRuntime, section: Section) -> Self {
+    async fn read(self, runtime: &AppRuntime, section: Section) -> Self {
         match section {
             Section::General => {
                 let (boot, availability) = tokio::join!(
@@ -68,7 +68,7 @@ impl Snapshot {
                         privacy_auth::Availability::NoCredential => Some(false),
                         privacy_auth::Availability::Environment => None,
                     },
-                    ..Self::default()
+                    ..self
                 }
             }
             Section::Display => Self {
@@ -77,11 +77,11 @@ impl Snapshot {
                     .config()
                     .with_current(|saved| saved["desktopNotifications"].as_bool().unwrap_or(true))
                     .ok(),
-                ..Self::default()
+                ..self
             },
             Section::Network => Self {
                 wifi: android::wifi_scene_permission().await.ok(),
-                ..Self::default()
+                ..self
             },
         }
     }
@@ -191,12 +191,14 @@ impl Settings {
             state.ticket = None;
             state.editor = None;
             state.feedback = None;
-            state.snapshot = Snapshot::default();
             state.observed = false;
             state.core_log = None;
             state.dirty = true;
         }
         let Some(section) = section else {
+            if ui.get_privacy_covered() || !ui.get_settings_open() {
+                state.snapshot = Snapshot::default();
+            }
             if state.dirty {
                 ui.set_mobile_system_settings_editor(MobileCredentialEditor::default());
                 state.dirty = false;
@@ -242,9 +244,12 @@ impl Settings {
         state.dirty = true;
         let sender = self.sender.clone();
         let host = self.host.clone();
+        // Keep the other panes' last values for display while this pane reloads.
+        // Only a fresh response enables changes on the current visit.
+        let previous = state.snapshot;
         self.executor.spawn(async move {
             let failure = task.await.err();
-            let state = Snapshot::read(runtime, origin).await;
+            let state = previous.read(runtime, origin).await;
             let _ = sender.send(Reply {
                 state,
                 action,
@@ -284,7 +289,7 @@ impl Settings {
             self.sync(ui);
             return;
         }
-        if state.busy || !self.host.settings_ready().unwrap_or(false) {
+        if state.busy || !state.observed || !self.host.settings_ready().unwrap_or(false) {
             return;
         }
         let snapshot = &state.snapshot;
@@ -597,7 +602,7 @@ fn text(lang: Lang, path: &[&str]) -> &'static str {
 }
 
 fn paint(ui: &Dashboard, state: &State, section: Section, lang: Lang, ready: bool) {
-    let ready = ready && !state.busy;
+    let ready = ready && !state.busy && state.observed;
     let snapshot = &state.snapshot;
     let general = |key| text(lang, &["settings", "general", key]);
     let display = |key| text(lang, &["mobileSettings", "display", key]);
@@ -639,6 +644,7 @@ fn paint(ui: &Dashboard, state: &State, section: Section, lang: Lang, ready: boo
             title: title.into(),
             description: description.into(),
             switch: true,
+            pending: actual.is_none() && !state.observed,
             checked: actual.unwrap_or(false),
             enabled: ready && actual.is_some(),
             error: error(action, actual.is_none(), unknown).into(),
@@ -783,8 +789,19 @@ fn paint(ui: &Dashboard, state: &State, section: Section, lang: Lang, ready: boo
         true,
     ));
     rows.retain(|row| row.section == section as i32);
-    ui.set_mobile_system_settings_section(section as i32);
-    ui.set_mobile_system_settings_rows(ModelRc::new(VecModel::from(rows)));
+    let current = ui.get_mobile_system_settings_rows();
+    if ui.get_mobile_system_settings_section() == section as i32
+        && current.row_count() == rows.len()
+    {
+        for (i, row) in rows.into_iter().enumerate() {
+            if current.row_data(i).as_ref() != Some(&row) {
+                current.set_row_data(i, row);
+            }
+        }
+    } else {
+        ui.set_mobile_system_settings_section(section as i32);
+        ui.set_mobile_system_settings_rows(ModelRc::new(VecModel::from(rows)));
+    }
 
     let editor = state
         .editor

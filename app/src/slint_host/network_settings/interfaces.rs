@@ -22,8 +22,10 @@ pub(super) struct View {
 impl View {
     pub(super) fn leave(&mut self) {
         self.visit = self.visit.wrapping_add(1);
-        self.requested = None;
-        self.read = None;
+        self.pending = None;
+        if self.read.as_ref().is_some_and(Result::is_err) {
+            self.read = None;
+        }
     }
 
     pub(super) fn refresh(&mut self, network: Option<u64>, executor: &Handle) -> bool {
@@ -32,7 +34,11 @@ impl View {
             network,
         };
         let mut changed = false;
-        if self.requested != Some(scope) {
+        // Revalidate on every visit, but don't blank a settled selection on
+        // the same network. An unknown or changed network has no such proof.
+        if self.requested != Some(scope)
+            && (network.is_none() || self.requested.and_then(|s| s.network) != network)
+        {
             changed = self.read.take().is_some();
         }
         if let Some((requested, receiver)) = self.pending.as_mut() {

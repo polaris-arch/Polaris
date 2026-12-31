@@ -6494,6 +6494,11 @@ mod checks {
 
         app.window().set_size(PhysicalSize::new(923, 760));
         app.set_backup_enabled(true);
+        let entered = Rc::new(Cell::new(None));
+        let (seen, weak) = (entered.clone(), app.as_weak());
+        app.on_mobile_preference_changed(move || {
+            seen.set(Some(weak.unwrap().get_selected_setting()));
+        });
         for (label, pane) in [
             ("General", SettingsPane::General),
             ("Appearance", SettingsPane::Display),
@@ -6502,9 +6507,15 @@ mod checks {
             ("TUN", SettingsPane::Tun),
             ("Update", SettingsPane::Update),
             ("Backup", SettingsPane::Backup),
+            ("General", SettingsPane::General),
             ("About", SettingsPane::About),
         ] {
+            entered.set(None);
             category(label).invoke_accessible_default_action();
+            if app.get_page() == ApplicationPage::Settings {
+                // Same-page transitions must notify the host before the first paint.
+                assert_eq!(entered.get(), Some(pane), "{label}");
+            }
             assert!(app.get_mobile_settings_pushed(), "{label}");
             assert_eq!(app.get_selected_setting(), pane);
             assert_eq!(
@@ -6519,6 +6530,50 @@ mod checks {
             .match_accessible_label("Helper")
             .find_first()
             .is_none());
+    }
+
+    #[test]
+    fn android_update_confirmation_does_not_install_or_download_on_back() {
+        let app = set_up(1, 390);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_settings_enabled(true);
+        app.set_page(ApplicationPage::Update);
+        let button = |action, label: &str| AndroidUpdateButton {
+            action,
+            label: label.into(),
+        };
+        use AndroidUpdateAction as A;
+        app.set_android_update(AndroidUpdateModel {
+            enabled: true,
+            buttons: [
+                button(A::Check, "Check now"),
+                button(A::Reinstall, "Download again"),
+            ]
+            .into(),
+            ..Default::default()
+        });
+        let requested = Rc::new(Cell::new(None));
+        let seen = requested.clone();
+        app.on_android_update_requested(move |action, _| seen.set(Some(action)));
+        labeled(&app, "Check now").invoke_accessible_default_action();
+        assert_eq!(requested.take(), Some(A::Check));
+        labeled(&app, "Download again").invoke_accessible_default_action();
+        assert_eq!(requested.take(), Some(A::Reinstall));
+        app.set_android_update(AndroidUpdateModel {
+            enabled: true,
+            confirmation: "Redownload the current version?".into(),
+            buttons: [button(A::Confirm, "Download"), button(A::Cancel, "Cancel")].into(),
+            ..Default::default()
+        });
+        assert!(app.invoke_application_back());
+        assert_eq!(requested.take(), Some(A::Cancel));
+        assert_eq!(app.get_page(), ApplicationPage::Update);
+        labeled(&app, "Download").invoke_accessible_default_action();
+        assert_eq!(requested.take(), Some(A::Confirm));
     }
 
     #[test]

@@ -58,14 +58,21 @@ pub(super) struct View {
 impl View {
     pub(super) fn leave(&mut self) {
         self.visit = self.visit.wrapping_add(1);
-        self.requested = None;
-        self.document = None;
+        self.pending = None;
     }
 
     pub(super) fn refresh(&mut self, owner: &Owner, executor: &Handle) -> bool {
         let scope = Scope::read(owner, self.visit);
         let mut changed = false;
-        if self.requested.as_ref() != Some(&scope) {
+        // A new visit rechecks the profiles. Only a different running Core
+        // invalidates the last complete menu before the reply arrives.
+        if self.requested.as_ref().is_some_and(|last| {
+            scope
+                != Scope {
+                    visit: self.visit,
+                    ..last.clone()
+                }
+        }) {
             changed = self.document.take().is_some();
         }
         if let Some((requested, receiver)) = self.pending.as_mut() {
@@ -128,10 +135,6 @@ impl View {
             enabled: document.enabled,
             profiles: &document.profiles,
         })
-    }
-
-    fn pending(&self) -> bool {
-        self.pending.is_some()
     }
 
     fn same_runtime(&self, owner: &AppRuntime) -> bool {
@@ -208,8 +211,8 @@ impl View {
         let inventory = self.inventory();
         let status = if inventory.is_none() {
             #[cfg(mobile)]
-            if self.pending() {
-                return (options(lang, inventory), text(lang, "loading").into());
+            if self.pending.is_some() {
+                return (options(lang, inventory), String::new());
             }
             text(lang, "unavailable")
         } else if cfg!(desktop) {

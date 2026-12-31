@@ -1297,6 +1297,8 @@ export component PageRows inherits Rectangle {
     in property <[DnsReferences]> dns-references;
     private property <bool> dns-cards: root.mobile-list && root.dns-resources &&
         root.data.status == PageStatus.ready && root.data.rows.length > 0;
+    in property <bool> connection-cards;
+    private property <bool> separate-cards: root.dns-cards || root.connection-cards;
     in property <bool> routing-list;
     in property <bool> rule-list;
     in property <bool> mobile-list;
@@ -1653,10 +1655,10 @@ export component PageRows inherits Rectangle {
                     // The last virtual item carries the same clearance as the page.
                     // Keep its painted row and hit targets above the dock at the end.
                     property <length> end-padding: index + 1 == root.data.rows.length ? root.activity-end-clearance : 0px;
-                    property <length> card-gap: root.dns-cards && index > 0 ? SharedDesign.sp-2 : 0px;
+                    property <length> card-gap: root.separate-cards && index > 0 ? SharedDesign.sp-2 : 0px;
                     height: root.measure-log-viewport ? log-row.preferred-height :
                         max(root.dns-cards ? 108px : 0px, list-row.preferred-height) + self.card-gap + self.end-padding;
-                    background: root.routing-list || root.measure-log-viewport || self.end-padding > 0px
+                    background: root.routing-list || root.connection-cards || root.measure-log-viewport
                         ? transparent : root.ink.surface;
                     // A non-interactive Flickable still takes wheel events.
                     if root.page-scroll: TouchArea {
@@ -1665,19 +1667,11 @@ export component PageRows inherits Rectangle {
                             return accept;
                         }
                     }
-                    if row-container.end-padding > 0px: Rectangle {
-                        y: 0px;
-                        height: list-row.preferred-height;
-                        background: root.ink.surface;
-                    }
-                    if root.dns-cards: SurfaceCard {
+                    if root.separate-cards: SurfaceCard {
                         y: row-container.card-gap;
                         height: list-row.height;
                         ink: root.ink;
                         home-card-style: mobile;
-                        background: root.ink.material-card;
-                        border-radius: SharedDesign.r-md;
-                        border-color: root.ink.card-surface-edge;
                     }
                     if root.routing-list && !root.dns-cards && index > 0: Rectangle {
                         y: 0px;
@@ -1708,9 +1702,9 @@ export component PageRows inherits Rectangle {
                         visible: !root.measure-log-viewport;
                         y: row-container.card-gap;
                         height: parent.height - row-container.end-padding - row-container.card-gap;
-                        padding: root.dns-cards ? SharedDesign.sp-4 : SharedDesign.sp-2;
-                        padding-top: root.routing-list ? SharedDesign.sp-3 : SharedDesign.sp-2;
-                        padding-bottom: root.routing-list ? SharedDesign.sp-3 : SharedDesign.sp-2;
+                        padding: root.dns-cards ? SharedDesign.sp-4 : root.connection-cards ? SharedDesign.sp-3 : SharedDesign.sp-2;
+                        padding-top: root.routing-list || root.connection-cards ? SharedDesign.sp-3 : SharedDesign.sp-2;
+                        padding-bottom: root.routing-list || root.connection-cards ? SharedDesign.sp-3 : SharedDesign.sp-2;
                         spacing: SharedDesign.sp-2;
                         if root.rtl && (row-container.can-duplicate || row-container.has-grip || row-container.edit-in-menu || row-container.can-delete): RuleRowActions {
                             source: row-container.duplicate-source; duplicate-label: root.rule-duplicate-label;

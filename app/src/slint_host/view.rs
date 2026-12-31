@@ -445,6 +445,27 @@ impl View {
         #[cfg(mobile)]
         {
             let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
+            ui.on_mobile_preference_changed(move || {
+                if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {
+                    let visible = !ui.get_privacy_covered()
+                        && ui.window().is_visible()
+                        && !ui.window().is_minimized();
+                    view.network_settings.refresh(&ui, visible);
+                    if ui.get_backup_settings_open() {
+                        view.refresh_backup(&ui, visible);
+                    }
+                    #[cfg(target_os = "android")]
+                    if ui.get_show_general_settings() {
+                        view.android_update.borrow_mut().refresh(
+                            &ui,
+                            &view.owner,
+                            &view.executor,
+                            visible,
+                        );
+                    }
+                }
+            });
+            let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
             ui.on_mobile_about_link_requested(move |link| {
                 if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {
                     view.mobile_about
@@ -618,6 +639,17 @@ impl View {
         })
     }
 
+    fn refresh_backup(&self, ui: &Dashboard, visible: bool) {
+        self.backup.borrow_mut().refresh(
+            ui,
+            &self.owner,
+            visible,
+            #[cfg(target_os = "android")]
+            &self.executor,
+            &self.services,
+        );
+    }
+
     fn refresh(&self, ui: &Dashboard) {
         let owner = runtime(&self.owner);
         #[cfg(desktop)]
@@ -650,14 +682,7 @@ impl View {
             .refresh(ui, &owner, &self.executor);
         #[cfg(desktop)]
         self.desktop_settings.refresh(ui);
-        self.backup.borrow_mut().refresh(
-            ui,
-            &self.owner,
-            visible,
-            #[cfg(target_os = "android")]
-            &self.executor,
-            &self.services,
-        );
+        self.refresh_backup(ui, visible);
         let lang = i18n::runtime_lang(Some(&owner));
         #[cfg(mobile)]
         self.mobile_about.borrow_mut().refresh(ui, visible, lang);
@@ -1910,13 +1935,11 @@ impl View {
                 )
             }
             #[cfg(target_os = "android")]
-            PageIntent::AndroidUpdate(action, enabled) => self.android_update.borrow_mut().intent(
-                ui,
-                &self.owner,
-                &self.executor,
-                action,
-                enabled,
-            ),
+            PageIntent::AndroidUpdate(action, enabled) => {
+                let mut update = self.android_update.borrow_mut();
+                update.intent(ui, &self.owner, &self.executor, action, enabled);
+                update.refresh(ui, &self.owner, &self.executor, ui.window().is_visible());
+            }
             #[cfg(desktop)]
             PageIntent::DesktopSettings(intent) => self.desktop_settings.intent(ui, intent),
             intent @ (PageIntent::CheckNetwork
