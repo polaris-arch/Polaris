@@ -586,10 +586,20 @@ impl View {
         });
         let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
         ui.on_routing_section_changed(move |section| {
-            if section == RoutingSection::Resources {
-                if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {
+            let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) else {
+                return;
+            };
+            if section != RoutingSection::Applications {
+                routing::release_catalog_if_loaded(&ui);
+                if section == RoutingSection::Resources {
                     view.read_resources(&ui);
                 }
+            } else if ui.get_page() == ApplicationPage::Routing
+                && !ui.get_privacy_covered()
+                && !ui.get_application_catalog().ready
+            {
+                let owner = runtime(&view.owner);
+                routing::publish(&ui, &owner, &owner.proxy().status(), false);
             }
         });
         routing::bind_application_catalog(ui, &view.owner, &view.executor);
@@ -622,14 +632,7 @@ impl View {
         let window_revealed = self.page.get().is_none() && visible;
         let changed_page = self.page.replace(visible.then_some(page)) != Some(page);
         if visible && changed_page && page != ApplicationPage::Routing {
-            let mut catalog = ui.get_application_catalog();
-            if catalog.ready {
-                // Drop both sets of icon rows, keeping category IDs for the mobile filter reset.
-                catalog.groups = Default::default();
-                catalog.ready = false;
-                ui.set_application_catalog_groups(Default::default());
-                ui.set_application_catalog(catalog);
-            }
+            routing::release_catalog_if_loaded(ui);
         }
         self.network_settings.refresh(ui, visible);
         #[cfg(desktop)]

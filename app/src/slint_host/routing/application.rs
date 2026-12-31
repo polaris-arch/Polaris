@@ -2,19 +2,20 @@
 pub(super) mod categories;
 
 use categories::Categories;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use polaris_config_engine::user_config::{
-    app_rules_preset::{all_presets_dto, get_app_preset_dto, AppPresetDto},
+    app_rules_preset::{all_presets_dto, builtin_preset_count, is_builtin_preset, AppPresetDto},
     proxy_mode::ProxyModeType,
     CustomAppPreset,
 };
 use polaris_helper_proto::Platform;
 use polaris_slint_desktop_surface::{
     ApplicationCatalog, ApplicationCatalogGroup, ApplicationCatalogRow, ApplicationMatch,
-    CategoryAction, CategoryCopy, Dashboard, PageRow, PolicyChoice, PolicyGroup, RoutingAppBadge,
-    RoutingSelectedCondition,
+    ApplicationPage, CategoryAction, CategoryCopy, Dashboard, PageRow, PolicyChoice, PolicyGroup,
+    RoutingAppBadge, RoutingSection, RoutingSelectedCondition,
 };
+use serde::Deserialize;
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelExt, ModelRc, SharedString, VecModel};
 
@@ -60,6 +61,25 @@ pub(super) fn match_note(platform: Platform, process_limited: bool, lang: Lang) 
     }
 }
 
+pub(in crate::slint_host) fn release_catalog_if_loaded(ui: &Dashboard) {
+    let catalog = ui.get_application_catalog();
+    if catalog.ready {
+        release_catalog(ui, catalog.total);
+    }
+}
+
+fn release_catalog(ui: &Dashboard, total: i32) {
+    // Keep category IDs for the mobile filter reset, but release the icons,
+    // filtered rows and the full node list used by the policy picker.
+    ui.set_application_catalog_groups(ModelRc::default());
+    ui.set_application_catalog_search_empty(false);
+    ui.set_application_catalog(ApplicationCatalog {
+        total,
+        categories: ui.get_application_catalog().categories,
+        ..Default::default()
+    });
+}
+
 pub(super) fn publish(
     ui: &Dashboard,
     saved: &Value,
@@ -71,13 +91,27 @@ pub(super) fn publish(
     let mobile = matches!(platform, Platform::Android | Platform::Ios);
     let lang = runtime_lang(Some(owner));
     let t = |key| words(lang, "appPolicy", key);
-    let builtins = all_presets_dto();
+    let mut seen = HashSet::new();
     let custom = config["customAppPresets"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|row| serde_json::from_value::<CustomAppPreset>(row.clone()).ok())
-        .collect::<Vec<_>>();
+        .filter_map(|row| CustomAppPreset::deserialize(row).ok())
+        .filter(|preset| {
+            // Match the first definition used for editing and routing, even
+            // when an older backup contains two definitions for one ID.
+            !is_builtin_preset(&preset.id)
+                && seen.insert(preset.id.clone())
+                && (!mobile || has_local_match(platform, preset))
+        });
+    // Other routing tabs only display the count. Defer disk icon reads, policy
+    // choices and row models until the application directory is visible.
+    if ui.get_page() != ApplicationPage::Routing
+        || ui.get_routing_section() != RoutingSection::Applications
+    {
+        release_catalog(ui, (builtin_preset_count() + custom.count()) as i32);
+        return;
+    }
     let preferences = Categories::read(saved);
     let mut by_category = HashMap::<String, Vec<ApplicationCatalogRow>>::new();
     for id in preferences.ids() {
@@ -85,32 +119,32 @@ pub(super) fn publish(
     }
     let (policy_groups, group_by_policy) = policy_choices(saved, lang);
     let mut counts = [0; 4];
-    let rules = config["appRules"].as_array().into_iter().flatten();
+    let mut rules = HashMap::new();
+    for row in config["appRules"].as_array().into_iter().flatten() {
+        if let Some(id) = row["appId"].as_str() {
+            rules.entry(id).or_insert(row);
+        }
+    }
+    let saved_ids: HashSet<_> = saved["customAppPresets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row["id"].as_str())
+        .collect();
     let edit = ui.get_routing_rule_copy().edit;
     let mut total = 0;
     let mut has_enabled_process_rule = false;
-    let presets =
-        builtins
-            .iter()
-            .map(|preset| (preset.clone(), true))
-            .chain(custom.iter().filter_map(|preset| {
-                if builtins.iter().any(|builtin| builtin.id == preset.id) {
-                    return None;
-                }
-                if mobile && !has_local_match(platform, preset) {
-                    return None;
-                }
-                get_app_preset_dto(&preset.id, &custom).map(|preset| (preset, false))
-            }));
+    let presets = all_presets_dto()
+        .into_iter()
+        .map(|preset| (preset, true))
+        .chain(custom.map(|preset| (AppPresetDto::from(&preset), false)));
     for (preset, builtin) in presets {
         let group = preferences
             .category(&preset.id, &preset.category)
             .to_owned();
         let category = preferences.label(lang, &group);
         let rows = by_category.entry(group.clone()).or_default();
-        let rule = rules
-            .clone()
-            .find(|rule| rule["appId"].as_str() == Some(preset.id.as_str()));
+        let rule = rules.get(preset.id.as_str()).copied();
         if !preset.process_names.is_empty() && rule.is_some_and(|rule| rule["enabled"] == true) {
             has_enabled_process_rule = true;
         }
@@ -125,12 +159,7 @@ pub(super) fn publish(
         );
         entry.row.action = edit.clone();
         entry.row.value = policy_label(config, rule, lang);
-        entry.badge.policy_editable = builtin
-            || saved["customAppPresets"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|row| row["id"].as_str() == Some(entry.badge.id.as_str()));
+        entry.badge.policy_editable = builtin || saved_ids.contains(entry.badge.id.as_str());
         let enabled = rule.is_none_or(|r| r["enabled"] != false);
         let id = if enabled {
             policy_id(rule)
@@ -269,6 +298,17 @@ pub(super) fn publish(
         }
         .into(),
     });
+    let category = ui.get_application_catalog_category();
+    let categories = ui.get_application_catalog().categories;
+    let index = categories
+        .ids
+        .iter()
+        .position(|id| id == category)
+        .unwrap_or(0);
+    if index == 0 && !category.is_empty() {
+        ui.set_application_catalog_category("".into());
+    }
+    ui.set_application_catalog_category_index(index as i32);
     publish_filter(ui);
 }
 
@@ -836,6 +876,43 @@ fn model<T: Clone + 'static>(values: Vec<T>) -> ModelRc<T> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn routing_tab_count_matches_the_directory_without_loading_other_tabs_icons() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = Dashboard::new().unwrap();
+        let dir = crate::test_support::TestDir::new("routing-catalog-");
+        let owner = AppRuntime::new(dir.to_path_buf()).unwrap();
+        let mut config = owner.config().load_full().unwrap();
+        config["customAppPresets"] = json!([
+            {"id":"custom-one", "name":"Editor", "emoji":"", "processNames":["editor"]},
+            {"id":"custom-one", "name":"Other", "emoji":"", "processNames":["other"]},
+            {"id":"youtube", "name":"Duplicate", "emoji":""},
+            {"id":"missing-name"}
+        ]);
+        ui.set_page(ApplicationPage::Routing);
+        let show = |section| {
+            ui.set_routing_section(section);
+            publish(&ui, &config, &config, &owner, false);
+            ui.get_application_catalog()
+        };
+        let initial = show(RoutingSection::Traffic);
+        assert_eq!(initial.total as usize, builtin_preset_count() + 1);
+        assert!(!initial.ready && initial.groups.row_count() == 0);
+        ui.set_application_catalog_query("editor".into());
+        let loaded = show(RoutingSection::Applications);
+        assert!(loaded.ready);
+        assert_eq!(loaded.total, initial.total);
+        let matches = ui.get_application_catalog_groups();
+        assert_eq!(matches.row_count(), 1);
+        assert_eq!(matches.row_data(0).unwrap().rows.row_count(), 1);
+        let hidden = show(RoutingSection::Dns);
+        assert_eq!(hidden.total, initial.total);
+        assert!(!hidden.ready);
+        assert_eq!(hidden.policy_groups.row_count(), 0);
+        assert_eq!(ui.get_application_catalog_groups().row_count(), 0);
+    }
 
     #[test]
     fn application_catalog_sorts_groups_and_rows_in_the_ui_language() {

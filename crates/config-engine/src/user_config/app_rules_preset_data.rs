@@ -2,11 +2,8 @@
 //
 // 配置生成与应用选择共用这里的预设数据。
 //
-// 为何 UI 列（labelKey/emoji/iconUrl）也在这里 —— 不违背「UI 层不进 config-engine」：
-//   ① 它们是**表内数据**不是 UI 逻辑（先例：`category` 早已在此，且注释自认「后端不消费」）。
-//   ② **按列切表 = 加一条预设要改两个语言的两个文件**，正是本表要消灭的漂移形态。
-//   ③ 真实边界由**类型**守住，不由文件守住：路由生成消费的 `AppPreset` **不含** UI 列
-//      （`all_presets()` 投影），UI 列只走 `all_presets_dto()` → `AppPresetDto`。builder 零污染。
+// 展示字段（labelKey/emoji/iconUrl）与匹配字段共用同一行。路由生成使用 `AppPreset`，
+// 展示字段经 `AppPresetDto` 提供给需要它的调用方。
 // 详见 ~/docs/polaris/design/polaris-dialog-layer-and-governance.md §3.2。
 
 /// Qure Color 彩色图标集基址。上游 `QURE_BASE`。
@@ -286,28 +283,22 @@ const PRESETS_RAW: &[PresetRaw] = &[
     },
 ];
 
-/// 路由生成投影：`Vec<AppPreset>`（**不含 UI 列** —— builder 消费面零污染）。
-pub(crate) fn all_presets() -> Vec<AppPreset> {
-    PRESETS_RAW
-        .iter()
-        .map(|r| AppPreset {
+impl From<&PresetRaw> for AppPreset {
+    fn from(r: &PresetRaw) -> Self {
+        Self {
             id: r.id.to_string(),
             geosite_tags: r.geosite_tags.iter().map(|s| s.to_string()).collect(),
             geoip_tags: r.geoip_tags.iter().map(|s| s.to_string()).collect(),
             process_names: r.process_names.iter().map(|s| s.to_string()).collect(),
             package_names: r.package_names.iter().map(|s| s.to_string()).collect(),
             category: r.category.to_string(),
-        })
-        .collect()
+        }
+    }
 }
 
-/// 全列投影：`Vec<AppPresetDto>`（含 UI 列）—— `app_presets_list` command 下发前端。
-///
-/// Android 应用策略的匹配摘要使用与实际路由相同的包名。
-pub fn all_presets_dto() -> Vec<AppPresetDto> {
-    PRESETS_RAW
-        .iter()
-        .map(|r| AppPresetDto {
+impl From<&PresetRaw> for AppPresetDto {
+    fn from(r: &PresetRaw) -> Self {
+        Self {
             id: r.id.to_string(),
             label_key: r.label_key.to_string(),
             emoji: r.emoji.to_string(),
@@ -317,6 +308,17 @@ pub fn all_presets_dto() -> Vec<AppPresetDto> {
             process_names: r.process_names.iter().map(|s| s.to_string()).collect(),
             package_names: r.package_names.iter().map(|s| s.to_string()).collect(),
             category: r.category.to_string(),
-        })
-        .collect()
+        }
+    }
+}
+
+/// 按表顺序投影全部内置路由预设。
+#[cfg(test)]
+fn all_presets() -> Vec<AppPreset> {
+    PRESETS_RAW.iter().map(AppPreset::from).collect()
+}
+
+/// 按表顺序投影全部内置预设，含展示信息。
+pub fn all_presets_dto() -> Vec<AppPresetDto> {
+    PRESETS_RAW.iter().map(AppPresetDto::from).collect()
 }

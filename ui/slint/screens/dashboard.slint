@@ -3298,7 +3298,7 @@ export component Dashboard inherits Window {
                                         property <bool> ready: self.section == RoutingSection.resources ?
                                             (root.routing-pages.resources.status == PageStatus.ready ||
                                                 (root.viewport.mobile && root.routing-pages.saved-revision != "")) :
-                                            self.section == RoutingSection.applications ? root.application-catalog.ready :
+                                            self.section == RoutingSection.applications ? root.routing-pages.saved-revision != "" :
                                             self.page-data.status == PageStatus.ready;
                                         label: self.ready ?
                                             self.title + "  " + "\{self.count}" : self.title;

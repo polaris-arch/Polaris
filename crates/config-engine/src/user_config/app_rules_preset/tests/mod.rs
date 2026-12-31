@@ -109,6 +109,7 @@ fn android_exclude_packages_of(custom: &[CustomAppPreset]) -> Vec<String> {
 
 #[test]
 fn get_unknown_returns_none() {
+    assert!(!is_builtin_preset("nonexistent"));
     assert!(get_app_preset("nonexistent", &[]).is_none());
 }
 
@@ -159,7 +160,7 @@ fn seed_drops_offline_preset() {
 
 #[test]
 fn dto_keys_are_camel_case_contract() {
-    // DTO 键名是跨语言契约（前端 AppPreset interface）。
+    // 固定预设序列化的键名。
     let dto = &all_presets_dto()[0];
     let json = serde_json::to_value(dto).expect("DTO 序列化");
     let obj = json.as_object().expect("DTO 应为对象");
@@ -178,7 +179,7 @@ fn dto_keys_are_camel_case_contract() {
             "packageNames",
             "processNames"
         ],
-        "DTO 键名与前端 AppPreset interface 漂移"
+        "DTO 序列化键名发生变化"
     );
 }
 
@@ -188,9 +189,13 @@ fn dto_and_routing_projection_share_one_table() {
     let routing = all_presets();
     let dto = all_presets_dto();
     assert_eq!(routing.len(), 16, "内置预设 16 条");
+    assert_eq!(builtin_preset_count(), routing.len());
     assert_eq!(routing.len(), dto.len(), "两投影条数不一致 → 数据源分裂");
     for (r, d) in routing.iter().zip(dto.iter()) {
         assert_eq!(r.id, d.id, "两投影 id 序列不一致 → 数据源分裂");
+        assert!(is_builtin_preset(&r.id));
+        assert_eq!(get_app_preset(&r.id, &[]).as_ref(), Some(r));
+        assert_eq!(get_app_preset_dto(&d.id, &[]).as_ref(), Some(d));
         assert_eq!(r.geosite_tags, d.geosite_tags);
         assert_eq!(r.geoip_tags, d.geoip_tags);
         assert_eq!(r.package_names, d.package_names);
@@ -260,6 +265,10 @@ fn dto_lookup_builtin_wins_and_custom_keeps_real_category() {
     let p = get_app_preset_dto("youtube", &shadow).unwrap();
     assert_eq!(p.label_key, "youtube");
     assert_eq!(p.geosite_tags, vec!["youtube".to_string()]);
+    assert_eq!(
+        get_app_preset("youtube", &shadow),
+        get_app_preset("youtube", &[])
+    );
 
     // 自定义：labelKey 取 name，category 取真值（非 get_app_preset 那个 "tools" 占位）。
     let custom = vec![CustomAppPreset {
@@ -274,6 +283,8 @@ fn dto_lookup_builtin_wins_and_custom_keeps_real_category() {
         category: Some("game".into()),
     }];
     let p = get_app_preset_dto("custom-foo", &custom).unwrap();
+    assert!(!is_builtin_preset("custom-foo"));
+    assert_eq!(p, AppPresetDto::from(&custom[0]));
     assert_eq!(p.label_key, "我的 Foo");
     assert_eq!(
         p.category, "game",

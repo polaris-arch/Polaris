@@ -3,7 +3,10 @@
 use std::collections::BTreeSet;
 
 use polaris_config_engine::user_config::{
-    all_presets_dto, network_profile::is_valid_wifi_ssid, rule_validate::validate_rule_value,
+    all_presets_dto,
+    app_rules_preset::{get_app_preset_dto, is_builtin_preset as is_builtin_app},
+    network_profile::is_valid_wifi_ssid,
+    rule_validate::validate_rule_value,
     CustomAppPreset,
 };
 use polaris_helper_proto::Platform;
@@ -813,7 +816,7 @@ fn apply_application(
             if selected.is_empty()
                 || find(config, "appRules", "appId", selected).is_some()
                 || (find(config, "customAppPresets", "id", selected).is_none()
-                    && !all_presets_dto().iter().any(|preset| preset.id == selected))
+                    && !is_builtin_app(selected))
             {
                 return Err(INVALID);
             }
@@ -931,10 +934,6 @@ fn apply_application(
     replace(config, "appRules", "appId", &id, Some(app)).map(|changed| changed || preset_changed)
 }
 
-fn is_builtin_app(id: &str) -> bool {
-    !id.is_empty() && all_presets_dto().iter().any(|preset| preset.id == id)
-}
-
 struct FieldValues<'a>(&'a [(String, String)]);
 
 impl<'a> FieldValues<'a> {
@@ -1029,9 +1028,7 @@ pub(super) fn builtin_preset_label<'a>(catalog: &'a Value, key: &'a str) -> &'a 
 }
 
 pub(super) fn app_preset_label(id: &str, lang: Lang) -> Option<String> {
-    let preset = all_presets_dto()
-        .into_iter()
-        .find(|preset| preset.id == id)?;
+    let preset = get_app_preset_dto(id, &[])?;
     Some(builtin_preset_label(locale_catalog(lang), &preset.label_key).into())
 }
 

@@ -58,7 +58,7 @@ mod picker;
 mod region;
 mod repair_notice;
 mod scene_status;
-pub(super) use application::attach as bind_application_catalog;
+pub(super) use application::{attach as bind_application_catalog, release_catalog_if_loaded};
 pub(super) use editor::save_rule_conditions;
 pub(crate) use editor::{
     begin_rule_edit, delete_rule, move_rule, preview_rule, reselect_placement, save_rule,
@@ -283,17 +283,6 @@ pub(crate) fn publish(
         pages.resources = prior.resources;
     }
     application::publish(ui, &saved, display, owner, process_limited);
-    let category = ui.get_application_catalog_category();
-    let categories = ui.get_application_catalog().categories;
-    let index = categories
-        .ids
-        .iter()
-        .position(|id| id == category)
-        .unwrap_or(0);
-    if index == 0 && !category.is_empty() {
-        ui.set_application_catalog_category("".into());
-    }
-    ui.set_application_catalog_category_index(index as i32);
     region::publish(ui, display, owner);
     region::publish_mode(
         ui,
