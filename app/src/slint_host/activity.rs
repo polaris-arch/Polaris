@@ -1069,13 +1069,17 @@ impl ActivityView {
         if self.scope != scope {
             self.scope = scope;
             self.exact_rule = None;
+            // Speed is a delta for the live connection, not for a tab. Keep the
+            // counters across tab switches, but never sample across a pause.
+            if self.paused {
+                self.rates = Default::default();
+            }
             // Desktop keeps the user's pause choice, never the previous tab's rows.
             if cfg!(mobile) {
                 self.paused = false;
             }
             self.frozen = None;
             self.listed_ids.clear();
-            self.rates = Default::default();
             self.sort = 0;
             self.descending = false;
             self.rewind();
@@ -1481,7 +1485,7 @@ impl ActivityView {
                 self.activity.take();
                 let rows = self.frozen.as_ref().map(|frozen| {
                     self.select_connections(
-                        frozen.entries.iter().rev().map(|entry| (entry, None)),
+                        frozen.entries.iter().map(|entry| (entry, None)),
                         frozen
                             .close_generation
                             .filter(|generation| close_generation == Some(*generation)),
@@ -1512,7 +1516,7 @@ impl ActivityView {
                 project_active(owner, status.main_generation, |table| {
                     self.rates.sample(Instant::now(), table.active_entries());
                     self.select_connections(
-                        table.active_entries().rev().map(|entry| (entry, None)),
+                        table.active_entries().map(|entry| (entry, None)),
                         close_generation,
                         observed_ms,
                     )
@@ -1806,6 +1810,14 @@ impl ActivityView {
         let mut filtered: Vec<_> = all
             .filter(|(entry, _)| self.matches_filter(entry))
             .collect();
+        if self.scope == ConnectionActivityScope::Active {
+            // The stats table promotes each counter update for eviction. Display
+            // connections in creation order, including ties in user-selected sorts.
+            // Starts are fixed-width UTC timestamps from the stats engine.
+            filtered.sort_unstable_by(|(a, _), (b, _)| {
+                a.start.cmp(&b.start).then_with(|| a.id.cmp(&b.id))
+            });
+        }
         if self.sort == 7 {
             filtered.sort_by_cached_key(|(entry, ended)| {
                 let age = connection_display::age_ms(entry, *ended, observed_ms).unwrap_or(0);
@@ -2833,6 +2845,59 @@ mod page_tests {
         }
         view.invalidate_connection_session();
         assert!(!view.paused);
+    }
+
+    #[test]
+    fn active_rows_ignore_counter_recency_even_when_sort_values_tie() {
+        let entry = |id: &str, time: i64| ConnectionEntry {
+            id: id.into(),
+            start: created_at_to_rfc3339(time),
+            ..Default::default()
+        };
+        let a = entry("a", 1_800_000_000);
+        let b = entry("b", 1_800_000_000);
+        let later = entry("0", 1_800_000_001);
+        for sort in [0, 6] {
+            let view = ActivityView {
+                scope: ConnectionActivityScope::Active,
+                sort,
+                ..Default::default()
+            };
+            for input in [[&b, &a, &later], [&later, &a, &b]] {
+                let rows = view.select_connections(input.map(|entry| (entry, None)), None, 0);
+                let ids: Vec<_> = rows
+                    .entries
+                    .iter()
+                    .map(|(entry, _)| entry.id.as_str())
+                    .collect();
+                assert_eq!(ids, ["a", "b", "0"]);
+            }
+        }
+    }
+
+    #[test]
+    fn returning_to_active_keeps_rate_samples_only_for_the_same_live_session() {
+        let mut view = ActivityView {
+            scope: ConnectionActivityScope::Active,
+            ..Default::default()
+        };
+        let mut entry = ConnectionEntry {
+            id: "live".into(),
+            start: Some("first".into()),
+            download: Some(100),
+            upload: Some(0),
+            ..Default::default()
+        };
+        let start = Instant::now();
+        view.rates.sample(start, std::iter::once(&entry));
+        view.set_scope(ConnectionActivityScope::Ended);
+        view.set_scope(ConnectionActivityScope::Active);
+        entry.download = Some(500);
+        view.rates
+            .sample(start + Duration::from_secs(2), std::iter::once(&entry));
+        assert_eq!(view.rates.rate(&entry), Some(200));
+        view.invalidate_connection_session();
+        assert_eq!(view.rates.rate(&entry), None);
     }
 
     #[test]

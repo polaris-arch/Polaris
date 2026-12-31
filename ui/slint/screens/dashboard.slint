@@ -3666,11 +3666,15 @@ export component Dashboard inherits Window {
                                     if root.routing-resource-source-labels.length > 0: RoutingResourceTabs {
                                         available-width: max(0px, workspace.width - 2 * resource-controls.padding-left);
                                         labels: root.routing-resource-source-labels;
-                                        counts: [
-                                            root.routing-pages.resources.status == PageStatus.ready ? root.routing-pages.resources.all.length : -1,
-                                            root.routing-pages.resources.status == PageStatus.ready ? root.routing-pages.resources.builtin.length : -1,
-                                            root.routing-pages.resources.status == PageStatus.ready ? root.routing-pages.resources.external.length : -1,
-                                        ];
+                                        counts: root.routing-pages.resources.status == PageStatus.ready ? [
+                                            root.routing-pages.resources.all.length,
+                                            root.routing-pages.resources.builtin.length,
+                                            root.routing-pages.resources.external.length,
+                                        ] : root.routing-pages.saved-revision != "" ? [
+                                            root.routing-pages.resource-count,
+                                            root.routing-pages.builtin-resource-count,
+                                            root.routing-pages.resource-count - root.routing-pages.builtin-resource-count,
+                                        ] : [-1, -1, -1];
                                         group-label: root.routing-resource-source-label;
                                         selected: root.routing-resource-source;
                                         select(value) => {

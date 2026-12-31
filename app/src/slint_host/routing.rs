@@ -1009,6 +1009,7 @@ fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) ->
     };
     let (servers, dns_server_references) = dns_entities("dnsServers", true);
     let (groups, dns_group_references) = dns_entities("dnsServerGroups", false);
+    let builtin_count = builtin_geo_rulesets().len();
     let mut needs_resources = false;
     RoutingPages {
         traffic: page(
@@ -1035,9 +1036,9 @@ fn project(saved: &Value, effective: Option<&Value>, copy: &Copy, lang: Lang) ->
         rules_need_resources: needs_resources,
         missing_resource_tip: super::words(lang, "rules", "resourceMissingTip").into(),
         open_resources_label: super::words(lang, "appAdd", "gotoResources").into(),
-        // Count configured rows for the tab without opening every rule file.
-        resource_count: (builtin_geo_rulesets().len()
-            + config["ruleResources"].as_array().map_or(0, Vec::len))
+        // Source tabs count configured entries, not the files that passed inspection.
+        builtin_resource_count: builtin_count as i32,
+        resource_count: (builtin_count + config["ruleResources"].as_array().map_or(0, Vec::len))
             as i32,
         resources: RoutingResourcePage {
             status: PageStatus::Loading,
@@ -1774,6 +1775,7 @@ mod tests {
         };
         let pages = project(&config, None, &copy, Lang::EnUS);
         assert_eq!(pages.resource_count as usize, builtin_geo_rulesets().len());
+        assert_eq!(pages.builtin_resource_count, pages.resource_count);
         assert_eq!(pages.resources.status, PageStatus::Loading);
         assert!(!pages.rules_need_resources);
         let node = pages.traffic.rows.row_data(0).unwrap();
@@ -1873,6 +1875,7 @@ mod tests {
             pages.resource_count as usize,
             builtin_geo_rulesets().len() + 1
         );
+        assert_eq!(pages.resource_count - pages.builtin_resource_count, 1);
         let auto = pages.traffic.rows.row_data(1).unwrap();
         assert!(auto.detail.ends_with("Node East"));
         assert!(!auto.checked);

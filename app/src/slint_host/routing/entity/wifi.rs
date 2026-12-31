@@ -61,7 +61,10 @@ pub(in crate::slint_host) fn attach(ui: &Dashboard, owner: Owner, executor: Hand
         let lang = runtime_lang(Some(&owner));
         ui.set_routing_wifi(RoutingWifiModel {
             busy: true,
-            messages: if action == RoutingWifiAction::Settings {
+            // Only the first read needs a placeholder. Refreshing the same draft
+            // must not collapse a multi-line permission hint under the user's hand.
+            messages: if action == RoutingWifiAction::Settings || !previous.refresh_label.is_empty()
+            {
                 previous.messages.clone()
             } else {
                 model([words(lang, "common", "loading")])

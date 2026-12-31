@@ -10404,6 +10404,33 @@ mod checks {
             rule_status: "Automatic update every 48 hours".into(),
             ..Default::default()
         });
+        app.set_routing_pages(RoutingPages {
+            saved_revision: "1".into(),
+            resource_count: 2,
+            builtin_resource_count: 1,
+            resources: RoutingResourcePage {
+                status: PageStatus::Loading,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        let source_tabs = || {
+            [
+                "All resource sources",
+                "Built-in resources",
+                "External resources",
+            ]
+            .map(|name| {
+                let tab = labeled(&app, name);
+                (
+                    tab.accessible_description(),
+                    tab.absolute_position(),
+                    tab.size(),
+                )
+            })
+        };
+        let before_inspection = source_tabs();
         let builtin = RoutingResourceRow {
             title: "Bundled sample".into(),
             ..Default::default()
@@ -10424,6 +10451,8 @@ mod checks {
             ..Default::default()
         });
 
+        i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
+        assert_eq!(source_tabs(), before_inspection);
         let all = labeled(&app, "All resource sources");
         assert_eq!(all.accessible_description().as_deref(), Some("2"));
         scroll_row_right(&app, &all);

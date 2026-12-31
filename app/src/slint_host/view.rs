@@ -621,6 +621,12 @@ impl View {
             if section != RoutingSection::Applications {
                 routing::release_catalog_if_loaded(&ui);
                 if section == RoutingSection::Resources {
+                    // The section can change without a page change. Publish the policy
+                    // with the tabs rather than waiting for the next periodic refresh.
+                    let lang = i18n::runtime_lang(Some(view.owner.as_ref()));
+                    view.subscription_settings
+                        .borrow_mut()
+                        .refresh(&ui, &view.owner, lang);
                     view.read_resources(&ui);
                 }
             } else if ui.get_page() == ApplicationPage::Routing
