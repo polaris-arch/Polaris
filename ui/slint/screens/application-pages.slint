@@ -1208,7 +1208,7 @@ component LogResultLine inherits Rectangle {
 }
 
 export component ActivityEmptyContent inherits VerticalLayout {
-    in property <bool> mobile-connections;
+    in property <bool> mobile-list;
     in property <string> label;
     in property <string> hint;
     in property <bool> search;
@@ -1234,23 +1234,44 @@ export component ActivityEmptyContent inherits VerticalLayout {
     }
     Text {
         text: root.label;
-        color: root.mobile-connections ? root.ink.fg-dim : root.ink.fg;
-        font-size: (root.mobile-connections ? 14px : 13px) * root.text-scale;
-        font-weight: root.mobile-connections ? 400 : 600;
+        color: root.mobile-list ? root.ink.fg-dim : root.ink.fg;
+        font-size: (root.mobile-list ? 14px : 13px) * root.text-scale;
+        font-weight: root.mobile-list ? 400 : 600;
         horizontal-alignment: center;
         wrap: word-wrap;
         accessible-role: text;
         accessible-label: self.text;
     }
-    Text {
+    if root.hint != "": Text {
         text: root.hint;
         color: root.ink.fg-faint;
         font-size: 11.5px * root.text-scale;
-        line-height-factor: root.mobile-connections ? 1.2 : 1;
+        line-height-factor: root.mobile-list ? 1.2 : 1;
         horizontal-alignment: center;
         wrap: word-wrap;
         accessible-role: text;
         accessible-label: self.text;
+    }
+}
+
+// Standalone empty lists use the same frame as active and ended connections.
+export component MobileEmptyCard inherits SurfaceCard {
+    in property <length> content-minimum;
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> search;
+    in property <float> text-scale: 1;
+    home-card-style: mobile;
+    shadowless: true;
+    height: max(root.content-minimum + content.padding-top + content.padding-bottom +
+        2 * root.border-width, content.preferred-height);
+    content := ActivityEmptyContent {
+        mobile-list: true;
+        label: root.label;
+        hint: root.hint;
+        search: root.search;
+        ink: root.ink;
+        text-scale: root.text-scale;
     }
 }
 
@@ -1322,6 +1343,7 @@ export component PageRows inherits Rectangle {
     in property <bool> centered-empty-inbox;
     private property <bool> centered-empty: root.centered-empty-height > 0px &&
         root.data.status == PageStatus.ready && root.data.rows.length == 0;
+    private property <bool> mobile-empty-list: root.centered-empty && root.mobile-list && !root.rule-list;
     private property <bool> desktop-rules: root.rule-list && !root.mobile-list;
     in property <string> rule-direct;
     in property <string> rule-proxy;
@@ -1397,7 +1419,7 @@ export component PageRows inherits Rectangle {
     max-height: root.routing-list || (root.activity-empty && !root.measure-log-viewport)
         ? row-layout.preferred-height : 1000000px;
 
-    if root.routing-list && !root.dns-cards: SurfaceCard {
+    if root.routing-list && !root.dns-cards && !root.mobile-empty-list: SurfaceCard {
         ink: root.ink;
         private property <bool> empty-scene: root.centered-empty && root.centered-empty-inbox && !root.rule-list;
         home-card-style: root.mobile-list ? mobile : self.empty-scene ? standard : desktop;
@@ -1413,7 +1435,7 @@ export component PageRows inherits Rectangle {
     }
     row-layout := VerticalLayout {
         padding: root.measure-log-viewport ? root.log-padding : root.desktop-rules ? 13px :
-            root.routing-list && !root.dns-cards ? SharedDesign.sp-3 : 0px;
+            root.routing-list && !root.dns-cards && !root.mobile-empty-list ? SharedDesign.sp-3 : 0px;
         padding-top: root.desktop-rules ? 10px : root.mobile-traffic ? 9px : self.padding;
         padding-bottom: root.desktop-rules || root.mobile-traffic ? 1px : self.padding;
         // Preserve the automatic row layout height that drives the outer scrollport.
@@ -1431,7 +1453,7 @@ export component PageRows inherits Rectangle {
             horizontal-alignment: root.rtl ? right : left;
             wrap: word-wrap;
         }
-        if root.centered-empty: empty-box := VerticalLayout {
+        if root.centered-empty && !root.mobile-empty-list: empty-box := VerticalLayout {
             private property <bool> rule-hint: root.rule-list && root.centered-empty-inbox;
             min-height: max(0px, root.centered-empty-height - (root.rule-list ? 0px : 2 * row-layout.padding));
             padding-bottom: root.centered-empty-inbox ? SharedDesign.sp-4 : 0px;
@@ -1462,20 +1484,13 @@ export component PageRows inherits Rectangle {
                 }
             }
         }
-        if root.activity-empty && !root.measure-log-viewport: SurfaceCard {
+        if root.mobile-empty-list || (root.activity-empty && !root.measure-log-viewport): MobileEmptyCard {
             ink: root.ink;
-            home-card-style: mobile;
-            shadowless: true;
-            // The mobile minimum covers the content, excluding padding and the rim.
-            min-height: max(root.activity-empty-height + empty-content.padding-top +
-                empty-content.padding-bottom + 2 * self.border-width, empty-content.preferred-height);
-            empty-content := ActivityEmptyContent {
-                mobile-connections: true;
-                label: root.data.empty;
-                hint: root.activity-empty-hint;
-                search: root.activity-empty-search;
-                ink: root.ink; text-scale: root.text-scale;
-            }
+            content-minimum: root.activity-empty-height;
+            label: root.data.empty;
+            hint: root.activity-empty-hint;
+            search: root.activity-empty && root.activity-empty-search;
+            text-scale: root.text-scale;
         }
         if !root.activity-empty && !root.centered-empty && !root.measure-log-viewport &&
             (root.data.status != PageStatus.ready || root.data.rows.length == 0): Text {

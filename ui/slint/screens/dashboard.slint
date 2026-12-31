@@ -1744,8 +1744,8 @@ export component Dashboard inherits Window {
     private property <bool> routing-dns-defaults-visible: root.routing-dns-rules-visible && root.routing-dns-defaults.length > 0;
     out property <bool> desktop-dns-protection-visible:
         root.routing-dns-rules-visible && !root.viewport.mobile;
-    private property <length> desktop-empty-height: clamp(root.height * 0.28, 132px, 218px);
-    private property <length> routing-inbox-empty-height: root.viewport.mobile ? 70px : root.desktop-empty-height;
+    private property <length> empty-list-height: clamp(root.height * 0.28, 132px, 218px);
+    private property <length> routing-inbox-empty-height: root.viewport.mobile ? 70px : root.empty-list-height;
     private property <PageData> active-rule-page: root.routing-section == RoutingSection.dns ?
         root.routing-pages.dns : root.routing-pages.traffic;
     private property <length> dns-protection-height;
@@ -3067,7 +3067,7 @@ export component Dashboard inherits Window {
                         }
                         subscription-update-settings => { root.navigate-main(ApplicationPage.update); }
                         scope-summary: root.node-identity-conflicted ? "" : root.node-summary;
-                        empty-height: root.viewport.mobile ? 158px : root.desktop-empty-height;
+                        empty-height: root.empty-list-height;
                         tunnel-health: root.node-identity-conflicted ? "" : root.home-node-controls.tunnel-health;
                         rows: root.node-status == PageStatus.ready && !root.node-identity-conflicted ? root.node-rows : [];
                         has-route-badges: root.node-has-route-badges;
@@ -3915,7 +3915,7 @@ export component Dashboard inherits Window {
                             }
                             ink: root.ink; rtl: root.rtl; text-scale: max(1, root.viewport.text-scale);
                             mobile: root.viewport.mobile;
-                            search-empty-height: root.desktop-empty-height;
+                            search-empty-height: root.empty-list-height;
                             mobile-column-cap: max(1, root.viewport.mobile-column-cap);
                             landscape-cards: root.android-flat-landscape ||
                                 ((root.native-rail-side != 0 || (root.expanded-page && root.mobile-navigation.mounted &&
@@ -3977,6 +3977,7 @@ export component Dashboard inherits Window {
                         }
                         if root.page == ApplicationPage.routing && root.routing-section == RoutingSection.resources: RuleResourceList {
                             data: root.routing-pages.resources;
+                            empty-height: root.empty-list-height;
                             source: root.routing-resource-source;
                             scroll-reset: root.destination-scroll-reset;
                             ink: root.ink;
@@ -4134,8 +4135,7 @@ export component Dashboard inherits Window {
                                     root.connection-activity-enabled && !root.connection-details-open)
                                 ? root.activity-paging.empty-hint : "";
                             activity-empty-search: root.activity-paging.empty-search;
-                            activity-empty-height: self.measure-log-viewport && !root.viewport.mobile ?
-                                clamp(root.height * 0.28, 132px, 218px) : root.desktop-empty-height;
+                            activity-empty-height: root.empty-list-height;
                             log-viewport-capacity-changed(capacity) => {
                                 root.measured-log-viewport-capacity = capacity;
                             }

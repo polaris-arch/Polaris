@@ -9539,6 +9539,79 @@ mod checks {
     }
 
     #[test]
+    fn mobile_empty_lists_match_ended_connections_after_rotation() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        let app = set_up(1, 411);
+        app.set_external_navigation(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_connection_activity_enabled(true);
+        app.set_connection_activity_scope(ConnectionActivityScope::Ended);
+        app.set_activity_paging(ActivityPaging {
+            empty_hint: "Closed connections appear here".into(),
+            ..Default::default()
+        });
+        app.set_connections(PageData {
+            status: PageStatus::Ready,
+            empty: "No ended connections".into(),
+            ..Default::default()
+        });
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_empty("No nodes".into());
+        let mut pages = app.get_routing_pages();
+        pages.networks.status = PageStatus::Ready;
+        pages.networks.empty = "No scenes".into();
+        pages.dns_servers.status = PageStatus::Ready;
+        pages.dns_servers.empty = "No DNS servers".into();
+        pages.resources.status = PageStatus::Ready;
+        pages.resources.empty = "No external resources".into();
+        app.set_routing_pages(pages);
+        app.set_application_catalog(ApplicationCatalog {
+            ready: true,
+            empty_label: "No matching applications".into(),
+            ..Default::default()
+        });
+        let card = |label: &str| {
+            mock_elapsed_time(0);
+            labeled(&app, label);
+            let cards = ElementQuery::from_root(&app)
+                .match_type_name("MobileEmptyCard")
+                .find_all();
+            assert_eq!(cards.len(), 1, "{label}");
+            cards[0].size()
+        };
+        for (width, height, expected) in [(411, 923, 250.), (923, 411, 164.)] {
+            app.window().set_size(PhysicalSize::new(width, height));
+            // Pixel rotates to a side rail. A wide window with a bottom dock
+            // deliberately caps the node directory at its reading width.
+            let mut nav = mobile_bottom_navigation(height as f32 - 84.);
+            if width > height {
+                nav.normal.dock = ui_box(864., 120., 52., 250.);
+                nav.compact = nav.normal.clone();
+            }
+            app.set_mobile_navigation(nav);
+            app.set_page(ApplicationPage::Connections);
+            let ended = card("No ended connections");
+            assert!((ended.height - expected).abs() <= 1., "{ended:?}");
+            app.set_page(ApplicationPage::Nodes);
+            assert_eq!(card("No nodes"), ended);
+            app.set_page(ApplicationPage::Routing);
+            app.set_routing_section(RoutingSection::Networks);
+            assert_eq!(card("No scenes"), ended);
+            app.set_routing_section(RoutingSection::Dns);
+            app.set_routing_dns_workspace(DnsWorkspace::Servers);
+            assert_eq!(card("No DNS servers"), ended);
+            app.set_routing_section(RoutingSection::Applications);
+            assert_eq!(card("No matching applications"), ended);
+            app.set_routing_section(RoutingSection::Resources);
+            assert_eq!(card("No external resources"), ended);
+        }
+    }
+
+    #[test]
     fn scene_list_permission_is_explicit_and_hides_under_the_editor() {
         let app = set_up(1, 390);
         app.set_viewport(ApplicationViewport {

@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Action, ChromeBox, PageStatus, ResourceReferences, RoutingResourcePage, RoutingResourceRow } from "application-pages.slint";
+import { Action, ChromeBox, MobileEmptyCard, PageStatus, ResourceReferences, RoutingResourcePage, RoutingResourceRow } from "application-pages.slint";
 import { MobileScrollEdges } from "../design-system/mobile-chrome.slint";
 import { Popovers } from "../design-system/popovers.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
@@ -80,6 +80,7 @@ export component ResourceQuickAction inherits Rectangle {
 }
 
 export component RuleResourceList inherits Rectangle {
+    in property <length> empty-height;
     in property <RoutingResourcePage> data;
     in property <int> source;
     in property <int> scroll-reset;
@@ -117,15 +118,24 @@ export component RuleResourceList inherits Rectangle {
 
     horizontal-stretch: 1;
     vertical-stretch: root.populated ? 1 : 0;
-    min-height: root.populated ? 96px : state-card.height;
-    max-height: root.populated ? 1000000px : state-card.height;
+    private property <length> blank-height: empty-card.visible ? empty-card.height : state-card.height;
+    min-height: root.populated ? 96px : root.blank-height;
+    max-height: root.populated ? 1000000px : root.blank-height;
     changed source => { list.content-y = 0px; }
     changed scroll-reset => { list.content-y = 0px; }
 
-    state-card := SurfaceCard {
-        visible: !root.populated;
+    empty-card := MobileEmptyCard {
+        visible: root.mobile && !root.populated && (root.data.status == PageStatus.ready || root.inspecting);
         y: 0px;
-        height: max(root.data.status == PageStatus.ready || root.inspecting ? (root.mobile ? 70px : 132px) : 46px,
+        content-minimum: root.empty-height;
+        label: root.data.empty;
+        text-scale: root.text-scale;
+        ink: root.ink;
+    }
+    state-card := SurfaceCard {
+        visible: !root.populated && !empty-card.visible;
+        y: 0px;
+        height: max(root.data.status == PageStatus.ready || root.inspecting ? 132px : 46px,
             state-text.preferred-height + 24px);
         ink: root.ink;
         home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;

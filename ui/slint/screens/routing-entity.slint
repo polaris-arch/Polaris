@@ -1,7 +1,7 @@
 import { TooltipLabel } from "../design-system/tooltip.slint";
 import { CheckBox, ComboBox, FormField, OptionPanel, OptionAction } from "../design-system/controls.slint";
 import { ScrollView, TextEdit } from "std-widgets.slint";
-import { Action, ActionNotice, ActivityEmptyContent, NoticeAction, PageBadge, PageRow, PageTab, PageTabs, RoutingAppBadge, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
+import { Action, ActionNotice, ActivityEmptyContent, MobileEmptyCard, NoticeAction, PageBadge, PageRow, PageTab, PageTabs, RoutingAppBadge, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
 import { DesktopSettingHelp } from "desktop-settings.slint";
 import { EditorDialogAction, EditorDialogFooter, EditorDialogHeader, MobileInfo } from "editor-dialog.slint";
 import { FormLabel, RoutingChoices, RoutingDiscardConfirmation } from "routing-editor.slint";
@@ -904,14 +904,22 @@ export component ApplicationEntries inherits VerticalLayout {
             activated => { root.switch-to-tun(); }
         }
     }
-    if root.groups.length == 0: SurfaceCard {
+    if root.groups.length == 0 && root.mobile: MobileEmptyCard {
         ink: root.ink;
-        home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
+        content-minimum: root.search-empty-height;
+        text-scale: root.text-scale;
+        label: root.catalog.empty-label;
+        search: root.search-empty;
+        hint: root.search-empty ? root.catalog.empty-search-hint : "";
+    }
+    if root.groups.length == 0 && !root.mobile: SurfaceCard {
+        ink: root.ink;
+        home-card-style: HomeCardStyle.desktop;
         background: root.search-empty ? root.ink.material-card : transparent;
-        border-width: root.search-empty || root.mobile ? 1px : 0px;
+        border-width: root.search-empty ? 1px : 0px;
         shadowless: true;
         height: root.search-empty ? max(root.search-empty-height, search-content.preferred-height) :
-            max(root.mobile ? 70px : 80px * root.text-scale, empty-label.preferred-height + 2 * SharedDesign.sp-3);
+            max(80px * root.text-scale, empty-label.preferred-height + 2 * SharedDesign.sp-3);
         search-content := ActivityEmptyContent {
             visible: root.search-empty;
             label: root.catalog.empty-label;

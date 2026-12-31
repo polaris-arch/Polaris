@@ -3,7 +3,7 @@ import { CheckBox, ComboBox, SearchField } from "../../design-system/controls.sl
 // Read-only P140-oriented projection. Widths are logical pixels.
 import { ScrollView } from "std-widgets.slint";
 import { RoutingChoices } from "../routing-editor.slint";
-import { Action, DesktopDockAction, ActionNotice, NoticeAction, NodeScope, CountedPageTab, PageTabs, ViewSwitch } from "../application-pages.slint";
+import { Action, DesktopDockAction, ActionNotice, MobileEmptyCard, NoticeAction, NodeScope, CountedPageTab, PageTabs, ViewSwitch } from "../application-pages.slint";
 import { NodeEditorAction } from "../node-editor.slint";
 import { MobileInfo } from "../editor-dialog.slint";
 import { SubscriptionAction } from "../subscription-editor.slint";
@@ -2328,26 +2328,40 @@ export component NodesPane inherits Rectangle {
         }
     }
 
-    if root.empty-ready && root.rows.length == 0 && root.empty-message != "": SurfaceCard {
+    private property <bool> show-empty-list: root.empty-ready && root.rows.length == 0 && root.empty-message != "";
+    if root.show-empty-list && root.mobile: MobileEmptyCard {
+        x: root.reading-x;
+        y: root.list-y;
+        width: root.reading-width;
+        content-minimum: root.empty-height;
+        ink: root.colors;
+        text-scale: root.text-scale;
+        label: root.empty-message;
+        search: root.filtered;
+        hint: root.filtered ? root.tools.labels.empty-search-hint : "";
+        init => { root.ready-empty-height = self.height; }
+        changed height => { root.ready-empty-height = self.height; }
+    }
+    if root.show-empty-list && !root.mobile: SurfaceCard {
         x: root.reading-x;
         y: root.list-y;
         width: root.reading-width;
         height: max(root.empty-height, empty-content.preferred-height);
         init => { root.ready-empty-height = self.height; }
         changed height => { root.ready-empty-height = self.height; }
-        home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
+        home-card-style: HomeCardStyle.desktop;
         shadowless: true;
         border-color: root.colors.card-surface-edge;
-        border-radius: root.mobile ? SharedDesign.r-md : SharedDesign.r;
+        border-radius: SharedDesign.r;
         ink: root.colors;
         empty-content := VerticalLayout {
-            private property <bool> desktop-inbox: !root.mobile && !root.filtered;
+            private property <bool> desktop-inbox: !root.filtered;
             padding-left: 12px;
             padding-right: 12px;
             padding-top: 15px;
             padding-bottom: self.padding-top + (self.desktop-inbox ? SharedDesign.sp-4 : 0px);
             alignment: center;
-            spacing: root.mobile || self.desktop-inbox ? SharedDesign.sp-2 : 5px;
+            spacing: self.desktop-inbox ? SharedDesign.sp-2 : 5px;
             Rectangle {
                 height: 28px;
                 Image {
