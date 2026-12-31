@@ -3155,6 +3155,7 @@ fn incoming_plan_effects_require_known_scope_and_consistent_explicit_policy() {
     for class in [
         "connections using the changed OpenConnect endpoint",
         "connections using the changed VPN endpoint",
+        "connections using the changed Tor outbound",
     ] {
         let mut endpoint = plan.clone();
         endpoint.impacts[0].update_class = daemon::RuntimeUpdateClass::AffectedReconnect as i32;
@@ -3166,6 +3167,24 @@ fn incoming_plan_effects_require_known_scope_and_consistent_explicit_policy() {
         endpoint.impacts[0].reconnect_required = false;
         assert!(!runtime_plan_impacts_supported(&endpoint));
     }
+    let mut selection = plan.clone();
+    selection.impact_confirmation_required = false;
+    selection.impacts[0] = daemon::RuntimeImpact {
+        effective_path: "outbounds.proxy-selector".into(),
+        update_class: daemon::RuntimeUpdateClass::LocalReplace as i32,
+        affected_session_classes: vec![
+            "internal TCP connections on a changed leaf".into(),
+            "internal UDP associations on a changed leaf".into(),
+            "inbound TCP connections on a changed leaf".into(),
+            "inbound UDP associations on a changed leaf".into(),
+        ],
+        ..Default::default()
+    };
+    assert!(runtime_plan_impacts_supported(&selection));
+    assert!(!runtime_plan_needs_local_confirmation(&selection, false));
+    selection.impacts[0].update_class = daemon::RuntimeUpdateClass::InPlace as i32;
+    assert!(!runtime_plan_impacts_supported(&selection));
+
     let mut bad = plan.clone();
     bad.impacts[0].update_class = 999;
     assert!(!runtime_plan_impacts_supported(&bad));
@@ -7774,6 +7793,9 @@ async fn pool_graph_guarded_selection_never_restores_against_a_new_graph() {
         }]);
         raw["proxyMode"] = json!("global");
         raw["proxyModeType"] = json!("manual");
+        // Probe a selector-only change. With QUIC blocking, leaving direct also
+        // changes the route graph and never reaches the guarded selector RPC.
+        raw["blockQuic"] = json!(false);
         raw["interruptConnectionsOnSwitch"] = json!(false);
         runtime.config.save_full(&raw).unwrap();
         let mut pending = ts_pending_raw_fixture(&runtime, raw.clone());

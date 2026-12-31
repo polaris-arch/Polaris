@@ -2751,6 +2751,7 @@ fn runtime_impact_scope_requires_confirmation(impact: &daemon::RuntimeImpact) ->
                 | "dashboard updater"
                 | "connections using the changed OpenConnect endpoint"
                 | "connections using the changed VPN endpoint"
+                | "connections using the changed Tor outbound"
         )
     })
 }
@@ -2765,6 +2766,18 @@ fn android_writer_advisory_unavailable(plan: &daemon::RuntimeConfigPlan, tag: &s
         && error.message == UNAVAILABLE)
 }
 
+// A selector replacement can retire connections to its old leaf. Core reports
+// this as LOCAL_REPLACE, separately from endpoint or listener reconnections.
+pub(crate) fn selector_retirement_session(class: &str) -> bool {
+    matches!(
+        class,
+        "internal TCP connections on a changed leaf"
+            | "internal UDP associations on a changed leaf"
+            | "inbound TCP connections on a changed leaf"
+            | "inbound UDP associations on a changed leaf"
+    )
+}
+
 fn runtime_plan_impacts_supported(plan: &daemon::RuntimeConfigPlan) -> bool {
     const KNOWN_SESSIONS: &[&str] = &[
         "new admissions",
@@ -2776,6 +2789,7 @@ fn runtime_plan_impacts_supported(plan: &daemon::RuntimeConfigPlan) -> bool {
         "affected UDP associations",
         "connections using the changed OpenConnect endpoint",
         "connections using the changed VPN endpoint",
+        "connections using the changed Tor outbound",
         "existing TUN TCP flows",
         "existing TUN UDP associations",
         "new TLS admissions",
@@ -2799,10 +2813,14 @@ fn runtime_plan_impacts_supported(plan: &daemon::RuntimeConfigPlan) -> bool {
                 && runtime_impact_scope_requires_confirmation(impact)
                 && !impact.reconnect_required
                 && impact.update_class != 3)
-            || impact
-                .affected_session_classes
-                .iter()
-                .any(|class| !KNOWN_SESSIONS.contains(&class.as_str()))
+            || impact.affected_session_classes.iter().any(|class| {
+                if selector_retirement_session(class) {
+                    impact.update_class != daemon::RuntimeUpdateClass::LocalReplace as i32
+                        || impact.reconnect_required
+                } else {
+                    !KNOWN_SESSIONS.contains(&class.as_str())
+                }
+            })
             || (plan.applicable
                 && (impact.reconnect_required || impact.update_class == 3)
                 && !impact.affected_session_classes.iter().any(|class| {
@@ -2815,6 +2833,7 @@ fn runtime_plan_impacts_supported(plan: &daemon::RuntimeConfigPlan) -> bool {
                             | "affected UDP associations"
                             | "connections using the changed OpenConnect endpoint"
                             | "connections using the changed VPN endpoint"
+                            | "connections using the changed Tor outbound"
                             | "existing TUN TCP flows"
                             | "existing TUN UDP associations"
                             | "dependent listener handoff"

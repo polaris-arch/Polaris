@@ -19,7 +19,9 @@ use crate::{
     i18n::{self, Lang},
     runtime::{
         proxy::{
-            runtime_config::{host_effects::HostEffectKind, RuntimeApplyResult},
+            runtime_config::{
+                host_effects::HostEffectKind, selector_retirement_session, RuntimeApplyResult,
+            },
             PendingChangesSummary, PendingReadback, PendingRestartExpectation, PendingRestartState,
         },
         AppRuntime,
@@ -1077,6 +1079,8 @@ fn disclosed_session(class: &str) -> Option<(&'static str, bool)> {
         "dashboard updater" => ("impactApplyDashboard", true),
         "connections using the changed OpenConnect endpoint" => ("impactApplyOpenConnect", true),
         "connections using the changed VPN endpoint" => ("impactApplyVpnEndpoint", true),
+        "connections using the changed Tor outbound" => ("impactApplyTor", true),
+        class if selector_retirement_session(class) => ("impactApplySelector", false),
         "new admissions" => ("impactApplyNewAdmissions", false),
         "log emissions" => ("impactApplyLogEmissions", false),
         "new TLS admissions" | "captured provider consumers" => ("impactApplyTlsConsumers", false),
