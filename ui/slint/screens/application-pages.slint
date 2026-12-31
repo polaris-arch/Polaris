@@ -2429,11 +2429,11 @@ export component ApplicationMobileNavigation inherits Rectangle {
         launcher-restored => { root.launcher-restored(); }
         launch => { root.launch(); }
         tabs: [
-            { destination: MobileDestination.home, label: root.labels.home, target: root.bar.targets[0], selected: root.current == 0 },
-            { destination: MobileDestination.nodes, label: root.copy.nodes, target: root.bar.targets[1], selected: root.current == 1 },
-            { destination: MobileDestination.rules, label: root.labels.routing, target: root.bar.targets[2], selected: root.current == 2 },
-            { destination: MobileDestination.connections, label: root.labels.connections, target: root.bar.targets[3], selected: root.current == 3 },
-            { destination: MobileDestination.settings, label: root.labels.settings, target: root.bar.targets[4], selected: root.current == 4 },
+            { destination: MobileDestination.home, label: root.labels.mobile-nav-home, target: root.bar.targets[0], selected: root.current == 0 },
+            { destination: MobileDestination.nodes, label: root.labels.mobile-nav-nodes, target: root.bar.targets[1], selected: root.current == 1 },
+            { destination: MobileDestination.rules, label: root.labels.mobile-nav-rules, target: root.bar.targets[2], selected: root.current == 2 },
+            { destination: MobileDestination.connections, label: root.labels.mobile-nav-connections, target: root.bar.targets[3], selected: root.current == 3 },
+            { destination: MobileDestination.settings, label: root.labels.mobile-nav-settings, target: root.bar.targets[4], selected: root.current == 4 },
         ];
         ink: { solid-face: root.ink.material-card, rim: root.ink.bg == SharedDesign.dark.bg ?
                 #ffffff1a : #ffffff85, icon: root.ink.fg-faint,

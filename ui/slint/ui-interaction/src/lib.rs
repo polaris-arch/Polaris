@@ -5462,6 +5462,34 @@ mod checks {
     }
 
     #[test]
+    fn mobile_tabs_announce_mobile_destinations_instead_of_desktop_sections() {
+        use i_slint_backend_testing::AccessibleRole;
+        let app = set_up(0, 402);
+        app.set_external_navigation(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_mobile_navigation(mobile_bottom_navigation(431.));
+        for (lang, home, rules) in [
+            (0, "首页", "分流"),
+            (2, "首頁", "分流"),
+            (3, "Главная", "Маршруты"),
+        ] {
+            app.set_language(lang);
+            for (label, selected) in [(home, true), (rules, false)] {
+                let tab = ElementQuery::from_root(&app)
+                    .match_accessible_role(AccessibleRole::Tab)
+                    .match_accessible_label(label)
+                    .find_first()
+                    .unwrap_or_else(|| panic!("missing mobile tab {label}"));
+                assert_eq!(tab.accessible_item_selected(), Some(selected));
+            }
+        }
+    }
+
+    #[test]
     fn mobile_page_entry_moves_the_destination_without_delaying_navigation() {
         use i_slint_backend_testing::testing_backend::mock_elapsed_time;
         let app = set_up(1, 402);
