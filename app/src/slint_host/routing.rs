@@ -22,7 +22,7 @@ use polaris_slint_desktop_surface::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-use slint::{Model, ModelRc, SharedString, VecModel};
+use slint::{ModelRc, SharedString, VecModel};
 
 use crate::{
     commands::{
@@ -1514,6 +1514,7 @@ pub(crate) async fn refresh_resource(
 mod tests {
     use super::*;
     use serde_json::json;
+    use slint::Model;
 
     #[test]
     fn only_enabled_rules_with_a_missing_dependency_get_a_warning() {
