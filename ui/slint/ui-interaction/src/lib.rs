@@ -5462,6 +5462,60 @@ mod checks {
     }
 
     #[test]
+    fn mobile_page_entry_moves_the_destination_without_delaying_navigation() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        let app = set_up(1, 402);
+        app.set_external_navigation(true);
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_mobile_navigation(mobile_bottom_navigation(431.));
+        app.set_node_status(PageStatus::Ready);
+        app.set_node_empty("No nodes".into());
+        let x = |ms| {
+            mock_elapsed_time(ms);
+            labeled(&app, "No nodes").absolute_position().x
+        };
+        let tap = |x| {
+            let position = LogicalPosition::new(x, 463.);
+            let button = PointerEventButton::Left;
+            app.window()
+                .dispatch_event(WindowEvent::PointerPressed { position, button });
+            app.window()
+                .dispatch_event(WindowEvent::PointerReleased { position, button });
+        };
+        mock_elapsed_time(300);
+        tap(103.);
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+        let start = x(0);
+        let middle = x(70);
+        let settled = x(120);
+        assert!(
+            start > middle && middle > settled,
+            "{start} {middle} {settled}"
+        );
+        assert_eq!(x(100), settled);
+        tap(165.);
+        assert_eq!(app.get_page(), ApplicationPage::Routing);
+        mock_elapsed_time(32);
+        tap(103.);
+        assert_eq!(app.get_page(), ApplicationPage::Nodes);
+        let back = x(0);
+        let returning = x(70);
+        assert!(
+            back < returning && returning < settled,
+            "{back} {returning}"
+        );
+        app.set_reduced_motion(true);
+        assert_eq!(x(0), settled);
+        tap(165.);
+        tap(103.);
+        assert_eq!(x(0), settled);
+    }
+
+    #[test]
     fn mobile_tab_keeps_its_press_when_the_host_republishes_the_dock() {
         use i_slint_core::{input::TouchPhase, lengths::LogicalPoint};
         use slint::platform::InternalEvent;

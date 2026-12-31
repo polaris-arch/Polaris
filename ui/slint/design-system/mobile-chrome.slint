@@ -147,6 +147,7 @@ struct DockShadow { w: length, h: length, tint: color }
 export component MobileChrome inherits Rectangle {
     in property <bool> nav-mounted;
     in property <bool> backdrop;
+    in property <bool> dark;
     in property <string> nav-label;
     in property <ChromeBox> dock;
     in property <ChromeBox> marker;
@@ -179,14 +180,17 @@ export component MobileChrome inherits Rectangle {
         border-radius: min(self.width, self.height) / 2;
         backdrop-blur: root.backdrop ? 12px : 0px;
         border-width: 1px;
-        border-color: root.backdrop ? @linear-gradient(170deg,
-            root.ink.rim.with-alpha(0.68), root.ink.rim.with-alpha(0.12) 36%,
-            root.ink.rim.with-alpha(0.06) 65%, root.ink.rim.with-alpha(0.40)) : root.ink.rim;
+        border-color: !root.backdrop ? root.ink.rim : @linear-gradient(170deg,
+            root.ink.rim.with-alpha(root.dark ? 0.32 : 0.52), root.ink.rim.with-alpha(0.10) 38%,
+            root.ink.rim.with-alpha(0.07) 64%, root.ink.rim.with-alpha(root.dark ? 0.20 : 0.30));
         drop-shadow-offset-y: 4px;
         drop-shadow-blur: 9px;
         drop-shadow-color: root.backdrop ? transparent : root.ink.shadow;
-        background: root.backdrop ? @linear-gradient(180deg,
-            #ffffff26, #ffffff08 25%, transparent 54%, #ffffff04 80%, #ffffff16) : root.ink.solid-face;
+        // Broad reflections on dark glass. A cool lower edge defines the light
+        // surface against white cards without adding a second shadow or blur.
+        background: !root.backdrop ? root.ink.solid-face : root.dark ?
+            @linear-gradient(180deg, #ffffff14, #ffffff07 30%, #ffffff02 55%, #ffffff0c) :
+            @linear-gradient(180deg, #ffffff82, #ffffff4d 34%, #f3f8ff30 68%, #8199b51a);
         // A shadow cast from a transparent rim bleeds inward over the blurred page.
         // Scale the rounded ends to the button diameter and stretch only the straight sides.
         Image {
@@ -212,7 +216,7 @@ export component MobileChrome inherits Rectangle {
             width: parent.width + 1px; height: parent.height + 1px;
             border-radius: parent.border-radius + 0.5px;
             border-width: 0.5px;
-            border-color: root.ink.action-icon.with-alpha(0.14);
+            border-color: root.ink.action-icon.with-alpha(root.dark ? 0.09 : 0.12);
         }
     }
     if root.nav-mounted: nav-face := Rectangle {

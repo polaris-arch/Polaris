@@ -2373,10 +2373,7 @@ export component ApplicationMobileNavigation inherits Rectangle {
     callback navigate(ApplicationPage);
     private property <MobileDock> bar: root.launcher-label != "" ?
         root.navigation.compact : root.navigation.normal;
-    private property <int> current: root.page == ApplicationPage.nodes ? 1 :
-        root.page == ApplicationPage.routing ? 2 :
-        root.page == ApplicationPage.connections || root.page == ApplicationPage.logs ? 3 :
-        root.page == ApplicationPage.home ? 0 : 4;
+    in property <int> current;
     in property <bool> reduced-motion;
     // Move the center at a steady speed. Only the edges stretch, even on a long jump.
     // Index space keeps the current progress when the host moves or mirrors the dock.
@@ -2393,6 +2390,7 @@ export component ApplicationMobileNavigation inherits Rectangle {
             w: from.w, h: from.h };
     }
     MobileChrome {
+        dark: root.ink.bg == SharedDesign.dark.bg;
         reduced-motion: root.reduced-motion;
         nav-mounted: root.navigation.mounted;
         backdrop: root.navigation.backdrop;

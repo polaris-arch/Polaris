@@ -689,6 +689,7 @@ export component Dashboard inherits Window {
     private property <bool> vpn-auth-open: root.vpn-auth.ticket != "" && !root.privacy-covered;
     changed privacy-covered => {
         if root.privacy-covered {
+            root.entering-page = false;
             Popovers.toast-message = "";
             toast-expiry.stop();
             root.quick-actions-open = false;
@@ -883,7 +884,9 @@ export component Dashboard inherits Window {
             root.preference-page = SettingsPane.catalogue;
             root.network-settings-open = false;
         }
+        let previous = root.mobile-tab;
         root.page = target;
+        root.start-page-entry(root.mobile-tab - previous);
         return true;
     }
 
@@ -905,6 +908,9 @@ export component Dashboard inherits Window {
         if within-settings && root.page == ApplicationPage.settings {
             root.mobile-system-settings-context();
             root.settings-pane-changed();
+        }
+        if !root.mobile-settings-split {
+            root.start-page-entry(pane == SettingsPane.catalogue ? -1 : 1);
         }
     }
     in property <NetworkSettingsModel> network-settings-data;
@@ -957,10 +963,29 @@ export component Dashboard inherits Window {
             root.destination-scroll-reset += 1;
         }
     }
+    private property <int> mobile-tab: root.page == ApplicationPage.nodes ? 1 :
+        root.page == ApplicationPage.routing ? 2 :
+        root.page == ApplicationPage.connections || root.page == ApplicationPage.logs ? 3 :
+        root.page == ApplicationPage.home ? 0 : 4;
+    // Only the arriving content moves. Keep the dock, hit targets and sheet anchors live.
     private property <bool> entering-page;
+    private property <duration> entry-start;
+    private property <length> entry-from;
+    private property <float> entry-left: root.entering-page ?
+        clamp(1 - (animation-tick() - root.entry-start) / 180ms, 0, 1) : 0;
+    private property <length> page-offset: root.book-content ? 0px :
+        root.entry-from * root.entry-left * root.entry-left;
+    function start-page-entry(direction: int) {
+        if !root.viewport.mobile || root.reduced-motion || root.privacy-covered || root.node-sheet-hosted { return; }
+        root.entry-from = clamp(direction, -1, 1) * (root.rtl ? -8px : 8px);
+        root.entry-start = animation-tick();
+        root.entering-page = true;
+    }
+    changed entry-left => { if root.entry-left == 0 { root.entering-page = false; } }
     changed reduced-motion => { if root.reduced-motion { root.entering-page = false; } }
     changed page => {
-        root.entering-page = root.viewport.mobile && !root.reduced-motion && !root.privacy-covered && !root.node-sheet-hosted;
+        // Programmatic redirects have no tap direction.
+        if !root.entering-page { root.start-page-entry(0); }
         root.quick-actions-open = false;
         root.routing-resource-policy-open = false;
         root.node-focus-trigger = NodePageFocus.none;
@@ -2711,7 +2736,7 @@ export component Dashboard inherits Window {
     }
 
     app := VerticalLayout {
-        x: 0px;
+        x: root.page-offset;
         y: 0px;
         width: root.width;
         height: root.height;
@@ -5181,7 +5206,7 @@ export component Dashboard inherits Window {
             scroll-reset: overview.scroll-reset;
             shared-scroll: overview.shared;
             shared-offset: overview.content-y;
-            x: self.frame.x - overview.x;
+            x: self.frame.x - overview.x + root.page-offset;
             // Keep each safe clip fixed while the main Flickable moves both card lists.
             y: self.frame.y - overview.y - overview.content-y;
             width: self.frame.w;
@@ -5408,13 +5433,9 @@ export component Dashboard inherits Window {
         }
     }
 
-    // Fade the new page in without keeping the old page or compositing a second render target.
+    // Reuse the page background instead of retaining the old scene or a full-screen texture.
     if root.entering-page: page-cover := Rectangle {
-        private property <float> cover: 0.30;
-        init => { self.cover = 0; }
-        animate cover { duration: 180ms; easing: ease-out; }
-        changed cover => { if self.cover == 0 { root.entering-page = false; } }
-        background: root.ink.bg.with-alpha(self.cover);
+        background: root.ink.bg.with-alpha(0.24 * root.entry-left);
         accessible-role: none;
     }
     if root.editor-modal-open && !root.privacy-covered: ModalScrim {
@@ -5780,6 +5801,7 @@ export component Dashboard inherits Window {
     if root.viewport.mobile && !root.privacy-covered && !root.node-dialog-open && !root.routing-tabs-covered &&
             root.mobile-navigation.mounted: ApplicationMobileNavigation {
         reduced-motion: root.reduced-motion;
+        current: root.mobile-tab;
         navigation: root.mobile-navigation;
         page: root.page;
         home-connected: root.home.phase == 3 && !root.home.waiting-for-network;
