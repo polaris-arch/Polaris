@@ -155,79 +155,59 @@ impl Product {
     }
 
     pub(crate) fn focus_vpn_auth(&self, key: VpnChallengeKey) -> bool {
-        let allowed = project_unlocked_ui_view(|| Ok::<_, ()>(Some(key.is_current(&self.runtime))))
-            .ok()
-            .flatten()
-            .unwrap_or(false);
-        if self.cleanup.is_committed() || !allowed {
-            return false;
-        }
-        let mut accepted = false;
-        on_main_windows(|windows| {
-            if windows.mount(false).is_ok() {
-                accepted = windows
-                    .mounted
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|mounted| mounted._binding.focus_vpn_auth(&mounted.ui, &key));
-                if accepted {
-                    windows.reveal(None);
-                }
-            }
-        });
-        accepted
+        self.focus_main(
+            || key.is_current(&self.runtime),
+            |mounted| mounted._binding.focus_vpn_auth(&mounted.ui, &key),
+        )
     }
 
     pub(crate) fn focus_tailscale(&self, id: &str, generation: u64) -> bool {
-        let allowed = project_unlocked_ui_view(|| {
-            Ok::<_, ()>(Some(
+        self.focus_main(
+            || {
                 self.runtime.proxy().core_generation() == generation
-                    && self.runtime.proxy().management_target_for(id).is_some(),
-            ))
-        })
-        .ok()
-        .flatten()
-        .unwrap_or(false);
-        if self.cleanup.is_committed() || !allowed {
-            return false;
-        }
-        let mut accepted = false;
-        on_main_windows(|windows| {
-            if windows.mount(false).is_ok() {
-                accepted = windows.mounted.borrow().as_ref().is_some_and(|mounted| {
-                    mounted
-                        ._binding
-                        .focus_tailscale(&mounted.ui, id, generation)
-                });
-                if accepted {
-                    windows.reveal(None);
-                }
-            }
-        });
-        accepted
+                    && self.runtime.proxy().management_target_for(id).is_some()
+            },
+            |mounted| {
+                mounted
+                    ._binding
+                    .focus_tailscale(&mounted.ui, id, generation)
+            },
+        )
     }
 
     pub(crate) fn focus_taildrop(&self, id: &str, generation: u64, peer: Option<&str>) -> bool {
-        let allowed = project_unlocked_ui_view(|| {
-            Ok::<_, ()>(Some(self.runtime.proxy().core_generation() == generation))
-        })
-        .ok()
-        .flatten()
-        .unwrap_or(false);
-        if self.cleanup.is_committed() || !allowed {
+        self.focus_main(
+            || self.runtime.proxy().core_generation() == generation,
+            |mounted| {
+                mounted
+                    ._binding
+                    .focus_taildrop(&mounted.ui, id, generation, peer)
+            },
+        )
+    }
+
+    fn focus_main(
+        &self,
+        eligible: impl FnOnce() -> bool,
+        focus: impl FnOnce(&MountedWindow) -> bool,
+    ) -> bool {
+        let allowed = project_unlocked_ui_view(|| Ok::<_, ()>(Some(eligible())));
+        if self.cleanup.is_committed() || allowed != Ok(Some(true)) {
             return false;
         }
         let mut accepted = false;
         on_main_windows(|windows| {
-            if windows.mount(false).is_ok() {
-                accepted = windows.mounted.borrow().as_ref().is_some_and(|mounted| {
-                    mounted
-                        ._binding
-                        .focus_taildrop(&mounted.ui, id, generation, peer)
-                });
-                if accepted {
-                    windows.reveal(None);
-                }
+            let newly_mounted = windows.mounted.borrow().is_none();
+            if newly_mounted && windows.mount(false).is_err() {
+                return;
+            }
+            accepted = windows.mounted.borrow().as_ref().is_some_and(focus);
+            if accepted {
+                windows.reveal(None);
+            } else if newly_mounted {
+                // The target can disappear after the Dashboard snapshot. Undo
+                // only our hidden mount, leaving any pre-existing editor alone.
+                windows.release_main(false);
             }
         });
         accepted

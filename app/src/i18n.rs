@@ -5,7 +5,7 @@
 //! Keep diagnostic details in logs, and map errors to localized messages here.
 
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 
 use serde_json::Value;
 
@@ -139,6 +139,7 @@ impl UiLanguageChoice {
 #[cfg(target_os = "macos")]
 fn mac_system_languages() -> &'static [String] {
     use objc2_foundation::{NSArray, NSGlobalDomain, NSString, NSUserDefaults};
+    use std::sync::LazyLock;
 
     static LANGUAGES: LazyLock<Vec<String>> = LazyLock::new(|| {
         // SAFETY: NSGlobalDomain is Foundation's immutable preference domain name.
@@ -234,19 +235,12 @@ fn flatten(json: &str, lang: Lang) -> Catalog {
     out
 }
 
-/// 五份文案表（首次取用时解析一次）。
-static CATALOGS: LazyLock<HashMap<&'static str, Catalog>> = LazyLock::new(|| {
-    SUPPORTED
-        .into_iter()
-        .map(|l| (l.code(), flatten(l.catalog_json(), l)))
-        .collect()
-});
+// Keep only the languages actually requested by the tray and system dialogs.
+static CATALOGS: [OnceLock<Catalog>; SUPPORTED.len()] =
+    [const { OnceLock::new() }; SUPPORTED.len()];
 
-/// 取某语种的文案表。语种恒在表内（由 [`SUPPORTED`] 构造），故 `expect` 不可达。
 fn catalog(lang: Lang) -> &'static Catalog {
-    CATALOGS
-        .get(lang.code())
-        .expect("CATALOGS 由 SUPPORTED 构造，不可能缺项")
+    CATALOGS[lang as usize].get_or_init(|| flatten(lang.catalog_json(), lang))
 }
 
 /// 取文案。回落链 `lang → en-US → 键名`（理由见模块文档「回落链」一节）。
