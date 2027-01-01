@@ -110,12 +110,11 @@
     "diagnosticsCopyFailed": "Could not copy diagnostics. Try again.",
     "restoreOfflineAction": "Restore TUN Components Offline",
     "coreAdmissionSupportHint": "Check for an update and install a version of Polaris that supports this environment. Then try connecting with TUN again.",
-    "closeHelperPage": "Close Helper Page",
     "coreUnavailableDesc": "Polaris could not confirm that the components needed for TUN are available. Check again. If the issue persists, open Diagnostics.",
     "upgradeTunDesc": "TUN cannot start right now. Disconnect connections managed by the helper before upgrading. Approve the upgrade if your system prompts you.",
     "statusTunNotReady": "TUN is not ready",
-    "restoreTunDesc": "Choose Restore TUN Components Offline, then try connecting with TUN again.",
-    "checkOrRestoreAction": "Check or Restore TUN Components",
+    "restoreTunDesc": "Restore TUN components offline, then try connecting again. You may be asked for administrator approval.",
+    "restoreIfNeededAction": "Restore TUN if Needed (May Require Admin Approval)",
     "uninstallRisk": "Uninstalling requires administrator approval and may interrupt connections managed by the helper. Reinstall the helper before using TUN again."
   },
   "proxy": {

@@ -584,7 +584,7 @@ component ApplicationEntry inherits Rectangle {
                             text: root.item.row.title;
                             color: root.ink.fg;
                             font-size: (root.mobile ? 13px : 12.5px) * root.text-scale;
-                            font-weight: root.desktop-list ? 600 : root.desktop-card ? 620 : 650;
+                            font-weight: root.mobile ? 650 : 400;
                             horizontal-alignment: root.rtl ? right : left;
                             overflow: elide;
                             accessible-role: none;
@@ -993,7 +993,7 @@ export component ApplicationEntries inherits VerticalLayout {
                                 text: group.label;
                                 color: root.desktop-list ? root.ink.fg : root.ink.fg-dim;
                                 font-size: (!root.mobile ? 11.5px : 13px) * root.text-scale;
-                                font-weight: !root.mobile ? 680 : 650;
+                                font-weight: root.mobile ? 650 : 600;
                                 letter-spacing: !root.mobile ? self.font-size * 0.01 : 0px;
                                 accessible-role: text;
                                 accessible-label: group.label + " " + group.rows.length;
@@ -1007,7 +1007,7 @@ export component ApplicationEntries inherits VerticalLayout {
                                     text: group.rows.length;
                                     color: !root.mobile ? root.ink.fg-faint : root.ink.fg-dim;
                                     font-size: (!root.mobile ? 10px : 11px) * root.text-scale;
-                                    font-weight: !root.mobile ? 640 : 400;
+                                    font-weight: 400;
                                     horizontal-alignment: center; vertical-alignment: center;
                                 }
                             }

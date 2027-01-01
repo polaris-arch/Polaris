@@ -120,7 +120,7 @@ export component WrappingSettingsAction inherits SettingsCommand {
         width: max(0px, root.width - root.horizontal-label-padding);
         color: root.caption-ink;
         font-size: 13px * root.text-scale;
-        font-weight: root.filled || root.primary ? 620 : 520;
+        font-weight: root.label-weight;
         wrap: word-wrap;
         horizontal-alignment: center;
         accessible-role: none;
@@ -244,6 +244,7 @@ export component CountedPageTab inherits PageTab {
     in property <string> detail;
     in property <length> trailing-inset: 10px;
     in property <length> caption-limit: content.preferred-width;
+    touch-layout: root.mobile;
     compact-tab-marker: root.mobile;
     custom-caption: true;
     marker-left: content.padding-left;
@@ -271,7 +272,7 @@ export component CountedPageTab inherits PageTab {
             min-width: 0px;
             overflow: elide;
             font-size: (root.mobile ? 13px : 12.5px) * root.text-scale;
-            font-weight: root.mobile ? SharedDesign.mobile-semibold : 560;
+            font-weight: root.label-weight;
             color: content.color;
             accessible-role: none;
         }
@@ -288,7 +289,6 @@ export component CountedPageTab inherits PageTab {
             text: root.rtl ? root.tab-count + " ·" : "· " + root.tab-count;
             min-width: self.preferred-width;
             font-size: 12px * root.text-scale;
-            font-weight: 560;
             color: root.primary ? root.ink.fg-dim : root.ink.fg-faint;
             accessible-role: none;
         }
@@ -1236,7 +1236,7 @@ export component ActivityEmptyContent inherits VerticalLayout {
         text: root.label;
         color: root.mobile-list ? root.ink.fg-dim : root.ink.fg;
         font-size: (root.mobile-list ? 14px : 13px) * root.text-scale;
-        font-weight: root.mobile-list ? 400 : 600;
+        font-weight: 400;
         horizontal-alignment: center;
         wrap: word-wrap;
         accessible-role: text;

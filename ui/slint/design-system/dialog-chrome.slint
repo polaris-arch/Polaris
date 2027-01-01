@@ -25,7 +25,8 @@ export component Action inherits Rectangle {
     in property <bool> dim-disabled: true;
     in property <bool> focus-on-pointer: !root.as-tab;
     in property <bool> compact-tab-marker;
-    in property <length> marker-left: Popovers.mobile ? 10px : 11px;
+    in property <bool> touch-layout: Popovers.mobile;
+    in property <length> marker-left: root.touch-layout ? 10px : 11px;
     in property <length> marker-right: root.marker-left;
     in property <color> marker-color: root.ink.flow;
     in property <bool> flat-marker-base;
@@ -42,7 +43,9 @@ export component Action inherits Rectangle {
     in property <color> label-color: root.ink.fg;
     in property <length> label-size: root.disclosure ? 15px : 13px;
     in property <length> minimum-action-height: 32px;
-    in property <int> label-weight: root.as-tab && Popovers.mobile ? SharedDesign.mobile-semibold : root.filled || root.primary ? 620 : 520;
+    in property <int> label-weight: root.touch-layout
+        ? (root.as-tab ? SharedDesign.mobile-semibold : root.filled || root.primary ? 620 : 520)
+        : (root.as-tab ? 500 : root.filled || root.primary ? 600 : 400);
     out property <length> label-preferred-width: caption.preferred-width + 2 * root.horizontal-label-padding;
     callback activated;
     in property <bool> open-on-down;

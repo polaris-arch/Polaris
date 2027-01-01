@@ -141,6 +141,58 @@ fn helper_recovery_shortcuts_follow_the_observed_problem() {
 }
 
 #[test]
+fn ready_helper_separates_status_and_optional_maintenance() {
+    use slint::Model;
+    use Action::*;
+
+    for platform in [Platform::Mac, Platform::Win, Platform::Linux] {
+        let helper = HelperView::default();
+        let available = Status {
+            ready: true,
+            upgradeable: false,
+            version: Some(3),
+            ..legacy()
+        };
+        let now = Instant::now();
+        let command = |action| helper.0.lock().unwrap().command(action, platform, now);
+        assert!(matches!(command(OpenHelper), Some(Operation::Read)));
+        helper
+            .0
+            .lock()
+            .unwrap()
+            .complete(Operation::Read, None, Some(available.clone()));
+        for lang in [Lang::ZhCN, Lang::ZhTW, Lang::EnUS, Lang::Ru, Lang::Fa] {
+            let model = helper.model(lang, platform);
+            assert!(model.detail.is_empty() && !model.ready_hint.is_empty());
+            assert!(!model.maintenance.is_empty());
+            assert_eq!(model.actions.row_count(), 1);
+            assert_eq!(model.actions.row_data(0).unwrap().action, ReadHelper);
+            assert_eq!(model.uninstall.action, UninstallHelper);
+            assert!(!model.uninstall.checked && !model.uninstall.detail.is_empty());
+        }
+        assert!(command(UninstallHelper).is_none());
+        let armed = helper.model(Lang::EnUS, platform);
+        assert!(armed.uninstall.checked && !armed.uninstall.detail.is_empty());
+        assert!(matches!(command(ReadHelper), Some(Operation::Read)));
+        helper.0.lock().unwrap().complete(
+            Operation::Read,
+            None,
+            Some(Status {
+                ready: false,
+                ..available
+            }),
+        );
+        let offline = helper.model(Lang::EnUS, platform);
+        assert!(offline.ready_hint.is_empty() && offline.maintenance.is_empty());
+        assert!(!offline.uninstall.checked && !offline.detail.is_empty());
+        assert!(offline
+            .actions
+            .iter()
+            .any(|row| row.action == InstallHelper && row.checked));
+    }
+}
+
+#[test]
 fn helper_diagnostics_compare_observed_and_expected_identity_in_place() {
     use slint::Model;
 
@@ -299,14 +351,10 @@ fn partial_cleanup_survives_absent_status_and_cancelled_retry_until_success() {
                 Lang::EnUS,
                 Some(Code::PartialCleanup)
             )));
-        assert_eq!(
-            model
-                .actions
-                .iter()
-                .map(|row| row.action)
-                .collect::<Vec<_>>(),
-            [ReadHelper, UninstallHelper]
-        );
+        assert_eq!(model.actions.row_count(), 1);
+        assert_eq!(model.actions.row_data(0).unwrap().action, ReadHelper);
+        assert_eq!(model.uninstall.action, UninstallHelper);
+        assert!(!model.uninstall.label.is_empty());
     };
 
     assert!(command(UninstallHelper).is_none());

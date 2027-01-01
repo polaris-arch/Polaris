@@ -538,7 +538,6 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                             width: max(0px, parent.width - 6px);
                             color: root.ink.fg-dim;
                             font-size: 10.5px * root.text-scale;
-                            font-weight: 640;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
@@ -576,7 +575,6 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                             color: column.sort == 1 ? root.ink.fg : root.ink.fg-dim;
                             font-family: column.sort == 1 ? "" : SharedDesign.mono-font;
                             font-size: (column.sort == 1 ? 12px : 10.5px) * root.text-scale;
-                            font-weight: column.sort == 1 ? 600 : 400;
                             horizontal-alignment: root.rtl ? right : left;
                         }
                         ConnectionCellText {
@@ -608,7 +606,6 @@ export component ConnectionDesktopTable inherits SurfaceCard {
                         font-family: self.numeric ? SharedDesign.mono-font : "";
                         font-size: (self.numeric ? 10.5px :
                             column.sort == 3 || column.sort == 4 || column.sort == 9 ? 11px : 12px) * root.text-scale;
-                        font-weight: column.sort == 1 || self.named-route ? 600 : 400;
                         horizontal-alignment: root.rtl ? right : left;
                         vertical-alignment: center;
                     }

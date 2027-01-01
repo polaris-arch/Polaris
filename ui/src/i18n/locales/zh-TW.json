@@ -110,12 +110,11 @@
     "diagnosticsCopyFailed": "未能複製診斷資訊，請重試。",
     "restoreOfflineAction": "離線復原 TUN 元件",
     "coreAdmissionSupportHint": "請到「更新」檢查更新，安裝支援此環境的 Polaris 版本後，再試 TUN 連線。",
-    "closeHelperPage": "關閉助手頁面",
     "coreUnavailableDesc": "尚未確認 TUN 所需的元件可用。請重新檢查；若狀態不變，請展開診斷資訊。",
     "upgradeTunDesc": "TUN 暫時無法啟動。請先中斷助手管理的連線，再升級助手。若系統要求，請授予管理員權限。",
     "statusTunNotReady": "TUN 尚未就緒",
-    "restoreTunDesc": "請選擇「離線復原 TUN 元件」，完成後再試 TUN 連線。",
-    "checkOrRestoreAction": "檢查或復原 TUN 元件",
+    "restoreTunDesc": "離線復原 TUN 元件後，請重試連線。系統可能要求管理員授權。",
+    "restoreIfNeededAction": "視需要復原 TUN 元件（可能需授權）",
     "uninstallRisk": "解除安裝需要管理員授權，並可能中斷助手管理的連線。再次使用 TUN 前需重新安裝助手。"
   },
   "proxy": {

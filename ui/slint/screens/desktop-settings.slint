@@ -1,4 +1,4 @@
-import { Action, ActionNotice, NoticeAction, SavedChoice, SavedSwitch } from "application-pages.slint";
+import { Action, ActionNotice, NoticeAction, SavedChoice, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { Notice, SurfaceCard } from "../design-system/surface-card.slint";
 
@@ -27,7 +27,9 @@ export struct DesktopHelperSettings {
     visible: bool,
     busy: bool,
     title: string,
-    back: string,
+    ready-hint: string,
+    maintenance: string,
+    uninstall: DesktopSettingsToggle,
     status: string,
     detail: string,
     feedback: string,
@@ -184,7 +186,7 @@ export component DesktopSettingsHeading inherits VerticalLayout {
         min-height: 30px * root.text-scale;
         color: root.ink.fg;
         font-size: 13px * root.text-scale;
-        font-weight: 650;
+        font-weight: 600;
         horizontal-alignment: root.rtl ? right : left;
         vertical-alignment: center;
         wrap: word-wrap;
@@ -246,7 +248,6 @@ export component DesktopSettingTitle inherits VerticalLayout {
     in property <string> label;
     in property <string> detail;
     in property <bool> mobile;
-    in property <int> label-weight: root.mobile ? 500 : 600;
     in property <Palette> ink;
     in property <bool> rtl;
     in property <float> text-scale: 1;
@@ -278,7 +279,7 @@ export component DesktopSettingTitle inherits VerticalLayout {
                 horizontal-stretch: 1;
                 color: root.ink.fg;
                 font-size: (root.mobile ? 14px : 13px) * root.text-scale;
-                font-weight: root.label-weight;
+                font-weight: root.mobile ? 500 : 400;
                 horizontal-alignment: root.rtl ? right : left;
                 vertical-alignment: center;
                 wrap: word-wrap;
@@ -330,7 +331,7 @@ export component DesktopChoiceSetting inherits Rectangle {
             Text {
                 text: label;
                 font-size: 13px * root.text-scale;
-                font-weight: 620;
+                font-weight: 600;
             }
         }
     }
@@ -421,7 +422,6 @@ export component SwitchSetting inherits HorizontalLayout {
     in property <bool> rtl;
     in property <bool> enabled;
     in property <bool> compact;
-    in property <int> label-weight: 600;
     in property <float> text-scale: 1;
     callback requested(bool);
     min-height: (root.compact ? 40px : 42px) * root.text-scale;
@@ -435,7 +435,6 @@ export component SwitchSetting inherits HorizontalLayout {
         requested(value) => { root.requested(value); }
     }
     if root.compact: DesktopSettingTitle {
-        label-weight: root.label-weight;
         label: root.item.label; detail: root.item.detail; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
     }
     if !root.compact: PreferenceCopy { label: root.item.label; detail: root.item.detail; ink: root.ink; rtl: root.rtl; }
@@ -534,6 +533,7 @@ component DesktopHelperPane inherits VerticalLayout {
     in property <bool> rtl;
     in property <float> text-scale: 1;
     private property <bool> details;
+    private property <bool> hint-open;
     private property <color> status-color: root.settings.status-tone == 1 ? root.ink.flow :
         root.settings.status-tone == 2 ? root.ink.ok :
         root.settings.status-tone == 3 ? root.ink.warn : root.ink.fg-dim;
@@ -574,7 +574,7 @@ component DesktopHelperPane inherits VerticalLayout {
                         spacing: 2px;
                         ServiceCopy {
                             text: root.settings.title; color: root.ink.fg; rtl: root.rtl;
-                            font-size: 14px * root.text-scale; font-weight: 650;
+                            font-size: 14px * root.text-scale; font-weight: 600;
                         }
                         if root.settings.subtitle != "": ServiceCopy {
                             text: root.settings.subtitle; color: root.ink.fg-dim;
@@ -613,8 +613,20 @@ component DesktopHelperPane inherits VerticalLayout {
                             }
                             ServiceCopy {
                                 text: root.settings.status; color: root.status-color; rtl: root.rtl;
-                                font-size: 13px * root.text-scale; font-weight: 650;
+                                font-size: 13px * root.text-scale; font-weight: 600;
                             }
+                            if root.settings.ready-hint != "": DesktopSettingHelp {
+                                setting-label: root.settings.status;
+                                detail: root.settings.ready-hint;
+                                ink: root.ink; text-scale: root.text-scale;
+                                expanded: root.hint-open;
+                                toggled => { root.hint-open = !root.hint-open; }
+                                dismissed => { root.hint-open = false; }
+                            }
+                        }
+                        if root.hint-open && root.settings.ready-hint != "": ServiceCopy {
+                            text: root.settings.ready-hint; color: root.ink.fg-dim;
+                            rtl: root.rtl; text-scale: root.text-scale;
                         }
                         if root.settings.detail != "" && !root.settings.admission-warning: ServiceCopy {
                             text: root.settings.detail; color: root.ink.fg-dim; rtl: root.rtl;
@@ -652,23 +664,41 @@ component DesktopHelperPane inherits VerticalLayout {
                     flex-direction: root.rtl ? row-reverse : row;
                     spacing: SharedDesign.sp-2;
                     for item in root.settings.actions: ServiceButton {
-                        ink: item.action == DesktopSettingsAction.uninstall-helper ?
-                            SharedDesign.destructive(root.ink) : root.ink;
+                        ink: root.ink;
                         label: item.label;
                         accessible-description: item.action == DesktopSettingsAction.install-helper
                             || item.action == DesktopSettingsAction.repair-helper
                             || item.action == DesktopSettingsAction.confirm-helper-migration
-                            || item.action == DesktopSettingsAction.uninstall-helper
                             ? root.settings.detail : item.detail;
                         text-scale: root.text-scale;
                         primary: item.checked;
                         enabled: !root.settings.busy && !item.disabled;
                         activated => { root.request(item.action); }
                     }
-                    if root.settings.back != "": ServiceButton {
-                        label: root.settings.back; ink: root.ink; text-scale: root.text-scale;
-                        activated => { root.request(DesktopSettingsAction.close-helper); }
+                    // Keep the same focus target when the model changes to confirm removal.
+                    remove := ServiceButton {
+                        visible: root.settings.uninstall.label != "";
+                        enabled: self.visible && !root.settings.busy;
+                        label: root.settings.uninstall.label;
+                        accessible-description: root.settings.uninstall.detail;
+                        ink: SharedDesign.destructive(root.ink);
+                        text-scale: root.text-scale;
+                        primary: root.settings.uninstall.checked;
+                        states [
+                            confirming when self.primary && self.has-keyboard-focus: {
+                                border-width: 2px;
+                                border-color: root.ink.fg;
+                            }
+                        ]
+                        if !remove.primary && !remove.has-keyboard-focus: Tooltip {
+                            Text { text: root.settings.uninstall.detail; width: 270px; wrap: word-wrap; }
+                        }
+                        activated => { root.request(DesktopSettingsAction.uninstall-helper); }
                     }
+                }
+                if remove.visible && (remove.has-keyboard-focus || remove.primary): Notice {
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    message: root.settings.uninstall.detail;
                 }
                 if root.settings.observations.length > 0 || root.settings.copy-diagnostics != "": HorizontalLayout {
                     alignment: root.rtl ? end : start;
@@ -691,8 +721,19 @@ component DesktopHelperPane inherits VerticalLayout {
                             text-scale: root.text-scale;
                         }
                     }
-                    if root.settings.copy-diagnostics != "": HorizontalLayout {
-                        alignment: root.rtl ? end : start;
+                    if root.settings.copy-diagnostics != "": FlexboxLayout {
+                        flex-direction: root.rtl ? row-reverse : row;
+                        spacing: SharedDesign.sp-2;
+                        if root.settings.maintenance != "": WrappingSettingsAction {
+                            label: root.settings.maintenance;
+                            rtl: root.rtl;
+                            width: min(parent.width, self.label-preferred-width);
+                            height: max(32px, self.wrapped-label-height + 12px);
+                            elide: true;
+                            ink: root.ink; text-scale: root.text-scale;
+                            enabled: !root.settings.busy;
+                            activated => { root.request(DesktopSettingsAction.install-helper); }
+                        }
                         ServiceButton {
                             label: root.settings.copy-diagnostics;
                             ink: root.ink; text-scale: root.text-scale;
@@ -710,7 +751,6 @@ export component DesktopDisplaySettings inherits VerticalLayout {
     in property <bool> display;
     in property <bool> general;
     in property <length> general-row-height: 41px;
-    in property <int> general-label-weight: 600;
     private property <length> startup-first-height: (root.general-row-height - 1px) * root.text-scale;
     in property <DesktopSettingsModel> preferences;
     in property <Palette> ink;
@@ -745,7 +785,6 @@ export component DesktopDisplaySettings inherits VerticalLayout {
                 ink: root.ink;
                 rtl: root.rtl;
                 compact: true;
-                label-weight: root.general-label-weight;
                 text-scale: root.text-scale;
                 enabled: !root.preferences.busy;
                 requested(enabled) => { root.request(DesktopSettingsAction.auto-start, enabled, ""); }
@@ -775,7 +814,6 @@ export component DesktopDisplaySettings inherits VerticalLayout {
             for item in root.preferences.general-choices: VerticalLayout {
                 DesktopSettingRule { ink: root.ink; }
                 SwitchSetting {
-                    label-weight: root.general-label-weight;
                     item: item; ink: root.ink; rtl: root.rtl; compact: true; text-scale: root.text-scale;
                     min-height: root.general-row-height * root.text-scale;
                     enabled: root.preferences.ready && !root.preferences.busy && !item.disabled;
@@ -928,7 +966,7 @@ component CoreInfoCard inherits SurfaceCard {
         spacing: SharedDesign.sp-2;
         ServiceCopy {
             text: root.info.title; color: root.ink.fg; rtl: root.rtl;
-            font-size: 14px * root.text-scale; font-weight: 650;
+            font-size: 14px * root.text-scale; font-weight: 600;
         }
         if root.info.warning != "" && root.info.reinstall == "" && root.info.update == "": Rectangle {
             height: warning.preferred-height;
@@ -940,7 +978,7 @@ component CoreInfoCard inherits SurfaceCard {
                 padding: SharedDesign.sp-2;
                 ServiceCopy {
                     text: root.info.warning; color: root.ink.warn; rtl: root.rtl;
-                    font-size: 13px * root.text-scale; font-weight: 650;
+                    font-size: 13px * root.text-scale; font-weight: 600;
                 }
             }
         }
@@ -1045,7 +1083,7 @@ export component DesktopUpdateSettings inherits VerticalLayout {
             spacing: SharedDesign.sp-2;
             ServiceCopy {
                 text: root.preferences.app-version-heading; color: root.ink.fg; rtl: root.rtl;
-                font-size: 14px * root.text-scale; font-weight: 650;
+                font-size: 14px * root.text-scale; font-weight: 600;
             }
             Rectangle {
                 height: version-row.preferred-height;
@@ -1073,7 +1111,7 @@ export component DesktopUpdateSettings inherits VerticalLayout {
                         ServiceCopy {
                             text: "\u{2066}" + root.preferences.version + "\u{2069}";
                             color: root.ink.fg; rtl: root.rtl;
-                            font-size: 16px * root.text-scale; font-weight: 650; horizontal-stretch: 1;
+                            font-size: 16px * root.text-scale; font-weight: 600; horizontal-stretch: 1;
                         }
                     }
                     reinstall-current := ServiceButton {
@@ -1108,7 +1146,7 @@ export component DesktopUpdateSettings inherits VerticalLayout {
                         text: root.transfer.status;
                         color: root.transfer.status-failed ? root.ink.err : root.ink.fg;
                         rtl: root.rtl;
-                        font-size: 13px * root.text-scale; font-weight: 650;
+                        font-size: 13px * root.text-scale; font-weight: 600;
                     }
                     if root.transfer.detail != "": ServiceCopy {
                         text: root.transfer.detail;

@@ -105,7 +105,7 @@ component BackupChoice inherits Rectangle {
                 color: root.enabled ? root.ink.fg : root.ink.fg-dim;
                 rtl: root.rtl;
                 font-size: 13px * root.text-scale;
-                font-weight: 600;
+                font-weight: root.mobile ? 600 : 400;
                 accessible-role: none;
             }
             if root.choice-data.detail != "": BackupLabel {

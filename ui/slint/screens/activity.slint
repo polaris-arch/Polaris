@@ -455,7 +455,7 @@ export component ConnectionActivityControls inherits Rectangle {
                             ConnectionActivityScope.ended : self.ordinal == tabs.tab-count - 2 ?
                             ConnectionActivityScope.active : ConnectionActivityScope.top;
                         ink: root.desktop-layout ? SharedDesign.tab-ink(root.ink) : root.ink;
-                        states [ desktop when root.desktop-layout: { label-size: 12.5px; label-weight: 680; } ]
+                        states [ desktop when root.desktop-layout: { label-size: 12.5px; } ]
                         label: self.target == ConnectionActivityScope.active ? root.copy.active :
                             self.target == ConnectionActivityScope.top ? root.top-label : root.copy.ended;
                         primary: root.scope == self.target;
@@ -1722,7 +1722,7 @@ component RankingLimit inherits Rectangle {
             height: root.desktop-layout ? 32px * root.text-scale - 6px : 44px * root.text-scale;
             horizontal-label-padding: root.desktop-layout ? 10px : 12px;
             ink: root.mobile || root.desktop-layout ? SharedDesign.tab-ink(root.ink) : root.ink;
-            states [ desktop when root.desktop-layout: { label-size: 11.5px; label-weight: self.primary ? 660 : 560; } ]
+            states [ desktop when root.desktop-layout: { label-size: 11.5px; } ]
             text-scale: root.text-scale;
             activated => { root.limit-requested(self.limit); }
         }
@@ -1798,7 +1798,6 @@ component RankingLine inherits Rectangle {
         ink: root.ink;
         scale: root.text-scale;
         font-size: (root.desktop-layout ? 13px : 12px) * root.text-scale;
-        font-weight: root.desktop-layout ? 600 : 400;
         horizontal-alignment: root.rtl ? right : left;
     }
     Rectangle {

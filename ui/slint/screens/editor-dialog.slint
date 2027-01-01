@@ -32,6 +32,7 @@ export component EditorDialogFooter inherits Rectangle {
 
 export component EditorDialogAction inherits Action {
     in property <bool> mobile;
+    touch-layout: root.mobile;
     elide: true;
     height: max(root.mobile ? 48px : 37px, 25px * root.text-scale);
     horizontal-stretch: root.mobile ? 1 : 0;

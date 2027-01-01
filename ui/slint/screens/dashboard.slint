@@ -745,7 +745,6 @@ export component Dashboard inherits Window {
     in property <DesktopSettingsModel> desktop-preferences;
     private property <length> desktop-preferences-height;
     private property <length> general-row-height: root.mac-sidebar ? 42px : 41px;
-    private property <int> general-label-weight: root.mac-sidebar ? 500 : 600;
     private property <length> desktop-update-height: 290px;
     in property <DesktopUpdateTransfer> desktop-update-transfer;
     in property <DesktopUpdateBanner> desktop-update-banner;
@@ -3520,7 +3519,7 @@ export component Dashboard inherits Window {
                                             vertical-alignment: center;
                                             wrap: word-wrap;
                                             font-size: (root.viewport.mobile ? 13px : 12.5px) * dns-tab.text-scale;
-                                            font-weight: root.viewport.mobile ? (dns-tab.primary ? 620 : 520) : 680;
+                                            font-weight: root.viewport.mobile ? (dns-tab.primary ? 620 : 520) : dns-tab.label-weight;
                                             color: root.viewport.mobile ? (dns-tab.primary ? root.ink.flow : root.ink.fg) :
                                                 dns-tab.primary ? root.ink.flow-hi : root.ink.fg-dim;
                                             accessible-role: none;
@@ -3530,7 +3529,7 @@ export component Dashboard inherits Window {
                                             layout-order: root.rtl ? -1 - part : 1 + part;
                                             vertical-alignment: center;
                                             font-size: 12px * dns-tab.text-scale;
-                                            font-weight: 560;
+                                            font-weight: 400;
                                             color: dns-tab.primary ? root.ink.fg-dim : root.ink.fg-faint;
                                             accessible-role: none;
                                         }
@@ -4541,7 +4540,6 @@ export component Dashboard inherits Window {
                         if !root.backup-settings-open && !root.about-open && !root.network-settings-open && root.desktop-settings-available: DesktopDisplaySettings {
                             general: root.show-general-settings;
                             general-row-height: root.general-row-height;
-                            general-label-weight: root.general-label-weight;
                             display: root.show-display-settings;
                             init => { root.desktop-preferences-height = self.preferred-height; }
                             changed preferred-height => { root.desktop-preferences-height = self.preferred-height; }
@@ -4554,7 +4552,6 @@ export component Dashboard inherits Window {
                         }
                         if root.desktop-privacy-settings: MobileSettingsPane {
                             desktop-layout: true;
-                            desktop-label-weight: root.general-label-weight;
                             init => { root.mobile-system-settings-height = self.height; }
                             changed height => { root.mobile-system-settings-height = self.height; }
                             rows: root.desktop-privacy-rows ? root.mobile-system-settings-rows : [];
@@ -4571,7 +4568,6 @@ export component Dashboard inherits Window {
                                 SwitchSetting {
                                     item: item; ink: root.ink; rtl: root.rtl;
                                     compact: true;
-                                    label-weight: root.general-label-weight;
                                     min-height: root.general-row-height * self.text-scale;
                                     text-scale: max(1, root.viewport.text-scale);
                                     enabled: root.desktop-preferences.ready && !root.desktop-preferences.busy && !item.disabled;

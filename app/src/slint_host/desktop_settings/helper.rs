@@ -371,7 +371,6 @@ impl HelperView {
             title: text("title"),
             subtitle: text("daemonDesc"),
             diagnostics_title: text("diagnosticsTitle"),
-            back: text("closeHelperPage"),
             visible: state.open,
             busy: state.busy,
             feedback: if state.cleanup_pending() {
@@ -452,7 +451,7 @@ impl HelperView {
                 } else if status.ready {
                     model.status = text("statusInstalled");
                     model.status_tone = 2;
-                    model.detail = text("pageSub");
+                    model.ready_hint = text("pageSub");
                 } else if status.installed {
                     model.status = text("statusTunNotReady");
                     model.detail = text("restoreTunDesc");
@@ -467,16 +466,10 @@ impl HelperView {
                         action(RepairHelper, "repairAction", true);
                     } else if status.upgradeable {
                         action(InstallHelper, "upgradeHelperAction", true);
+                    } else if status.installed && status.ready {
+                        model.maintenance = text("restoreIfNeededAction");
                     } else if status.installed {
-                        action(
-                            InstallHelper,
-                            if status.ready {
-                                "checkOrRestoreAction"
-                            } else {
-                                "restoreOfflineAction"
-                            },
-                            false,
-                        );
+                        action(InstallHelper, "restoreOfflineAction", true);
                     } else {
                         action(InstallHelper, "installAction", true);
                     }
@@ -487,22 +480,18 @@ impl HelperView {
             }
             action(ReadHelper, "recheck", false);
             if state.may_uninstall() {
-                let risk = text("uninstallRisk");
-                model.detail = if model.detail.is_empty() {
-                    risk
-                } else {
-                    format!("{}\n{risk}", model.detail).into()
-                };
                 let armed = state.uninstall_until.is_some();
-                action(
-                    UninstallHelper,
-                    if armed {
+                model.uninstall = Row {
+                    action: UninstallHelper,
+                    label: text(if armed {
                         "uninstallConfirmAgain"
                     } else {
                         "uninstall"
-                    },
-                    armed,
-                );
+                    }),
+                    detail: text("uninstallRisk"),
+                    checked: armed,
+                    ..Row::default()
+                };
             }
             if !state.cleanup_pending() {
                 if let Some(status) = &state.status {

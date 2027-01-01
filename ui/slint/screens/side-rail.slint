@@ -90,7 +90,7 @@ component RailButton inherits Rectangle {
         font-family: root.brand ? SharedDesign.display-font : "";
         font-size: root.brand ? 17px : 13px;
         letter-spacing: root.brand ? 0.17px : 0px;
-        font-weight: root.selected ? 640 : root.brand ? 600 : 500;
+        font-weight: root.selected || root.brand ? 600 : 400;
         wrap: root.brand ? no-wrap : word-wrap;
     }
     if root.brand: Image {
