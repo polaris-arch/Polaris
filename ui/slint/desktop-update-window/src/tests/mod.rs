@@ -136,8 +136,20 @@ fn tray_keeps_quit_and_back_in_view_with_keyboard_and_pointer() {
             status: "Polaris".into(),
             description: "Network".into(),
             menu: ModelRc::new(VecModel::from(menu)),
-            nodes: ModelRc::new(VecModel::from(nodes)),
             ..TrayFrame::default()
+        });
+        let nodes = ModelRc::new(VecModel::from(nodes));
+        let weak = tray.as_weak();
+        tray.on_node_pane(move |visible| {
+            let tray = weak.unwrap();
+            assert_eq!(visible, tray.get_show_nodes());
+            let mut frame = tray.get_frame();
+            frame.nodes = if visible {
+                nodes.clone()
+            } else {
+                ModelRc::default()
+            };
+            tray.refresh_frame(frame);
         });
         tray.set_dark(dark);
         tray.set_rtl(rtl);

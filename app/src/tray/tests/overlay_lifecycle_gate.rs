@@ -24,7 +24,6 @@ fn native_tray_reseeds_before_show_and_retires_hidden_reads_before_reuse() {
     let park = dismiss.find("Some(ParkedTray {").unwrap();
     assert!(retire < stop && stop < hide && hide < park);
     assert!(tray.contains(r#"config["keepTrayMenuWarm"]"#));
-    assert!(tray.contains("parked.hidden_at.elapsed() >= Duration::from_secs(120)"));
     assert!(!tray.contains("autoLightweightMode"));
 }
 

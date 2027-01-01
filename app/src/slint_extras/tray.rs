@@ -293,9 +293,6 @@ impl TrayNodesView {
     }
 
     fn group_is_open(&self, target: &AutoSelectTarget, default_open: bool) -> bool {
-        if !self.showing_nodes {
-            return default_open;
-        }
         *self
             .expanded
             .borrow_mut()
@@ -439,8 +436,6 @@ impl TrayHost {
         {
             return Ok(());
         }
-        #[cfg(any(target_os = "macos", windows))]
-        self.expire_parked_presentation();
         let runtime = self.runtime.upgrade().ok_or("application has stopped")?;
         let appearance = (self.appearance)();
         let lang = appearance.lang;
@@ -700,38 +695,14 @@ impl TrayHost {
                     }
                 }
             });
-            window.on_node_pane({
-                let nodes = nodes.clone();
-                let weak = feedback.clone();
-                let host = self.clone();
-                move |visible| {
-                    if let (Some(runtime), Some(window)) = (host.runtime.upgrade(), weak.upgrade())
-                    {
-                        nodes.borrow_mut().poll(
-                            &runtime,
-                            &host.executor,
-                            visible,
-                            window.get_frame().menu.iter().any(|row| row.is_node),
-                            false,
-                        );
-                    }
-                }
-            });
-            window.show().map_err(|error| error.to_string())?;
-            let scope = Cell::new(None);
-            self.refresh_system_proxy(&runtime, &scope);
-            #[cfg(target_os = "macos")]
-            let outside_click = OutsideClick::install(feedback.clone());
             let host = self.clone();
             let weak = feedback.clone();
-            let timer = Timer::default();
             let node_reads = nodes.clone();
-            let timer_notice = notice.clone();
-            timer.start(TimerMode::Repeated, Duration::from_millis(400), move || {
+            let current_notice = notice.clone();
+            let refresh = move || {
                 if let (Some(runtime), Some(window)) = (host.runtime.upgrade(), weak.upgrade()) {
                     let appearance = (host.appearance)();
                     let lang = appearance.lang;
-                    host.refresh_system_proxy(&runtime, &scope);
                     window.set_dark(appearance.dark);
                     window.set_follow_system_theme(appearance.follows_system_theme());
                     window.set_rtl(lang == Lang::Fa);
@@ -749,12 +720,31 @@ impl TrayHost {
                             &host.system_proxy_live,
                             lang,
                             checking.get(),
-                            &timer_notice.borrow().display(lang),
+                            &current_notice.borrow().display(lang),
                             window.get_proxy_action(),
                             Some(&node_reads.borrow()),
                         ),
                     );
                 }
+            };
+            // The pane change is synchronous, including keyboard activation. Don't
+            // wait for the next status tick to provide the first row.
+            window.on_node_pane({
+                let refresh = refresh.clone();
+                move |_| refresh()
+            });
+            window.show().map_err(|error| error.to_string())?;
+            let scope = Cell::new(None);
+            self.refresh_system_proxy(&runtime, &scope);
+            #[cfg(target_os = "macos")]
+            let outside_click = OutsideClick::install(feedback.clone());
+            let timer = Timer::default();
+            let host = self.clone();
+            timer.start(TimerMode::Repeated, Duration::from_millis(400), move || {
+                if let Some(runtime) = host.runtime.upgrade() {
+                    host.refresh_system_proxy(&runtime, &scope);
+                }
+                refresh();
             });
             OPEN.with_borrow_mut(|open| {
                 *open = Some(OpenTray {
@@ -808,14 +798,16 @@ impl TrayHost {
         let warm = self.keeps_presentation_warm();
         let before = previous.replace(Some(warm));
         if !warm {
-            if before == Some(true) {
-                PARKED.with_borrow_mut(|parked| {
-                    if let Some(parked) = parked.as_mut() {
-                        parked.hidden_at = Instant::now();
+            // Reuse quick reopens. Only retire an idle menu on the regular tray
+            // tick, never tear it down and recreate it during the same click.
+            PARKED.with_borrow_mut(|parked| {
+                parked.take_if(|menu| {
+                    if before == Some(true) {
+                        menu.hidden_at = Instant::now();
                     }
-                });
-            }
-            self.expire_parked_presentation();
+                    menu.hidden_at.elapsed() >= Duration::from_secs(10)
+                })
+            });
             return;
         }
         if before == Some(true)
@@ -839,18 +831,6 @@ impl TrayHost {
                 });
             }
             Err(error) => log::debug!("could not prepare the hidden tray presentation: {error}"),
-        }
-    }
-
-    #[cfg(any(target_os = "macos", windows))]
-    fn expire_parked_presentation(&self) {
-        let expired = PARKED.with_borrow(|parked| {
-            parked
-                .as_ref()
-                .is_some_and(|parked| parked.hidden_at.elapsed() >= Duration::from_secs(120))
-        });
-        if expired && !self.keeps_presentation_warm() {
-            PARKED.with_borrow_mut(|parked| parked.take());
         }
     }
 
@@ -1739,6 +1719,29 @@ fn frame(
         add(key::TRAY_LIGHTWEIGHT, "tray_lightweight", true),
         add(key::TRAY_QUIT, "tray_quit", true),
     ]);
+    let (label, tone) = match state.tray_icon_state() {
+        TrayState::Idle => (key::TRAY_STATUS_DISCONNECTED, 0),
+        TrayState::Connected if system_proxy_live.degraded(&status) => {
+            (key::TRAY_STATUS_PROXY_INACTIVE, 3)
+        }
+        TrayState::Connected => (key::TRAY_STATUS_CONNECTED, 1),
+        TrayState::Connecting => (key::TRAY_STATUS_CONNECTING, 2),
+        TrayState::Error => (key::TRAY_STATUS_ERROR, 3),
+    };
+    let mut result = TrayFrame {
+        status: text(label).into(),
+        tone,
+        description: description.into(),
+        has_exit_ip,
+        notice: notice.into(),
+        menu: ModelRc::new(VecModel::from(menu)),
+        nodes: ModelRc::default(),
+    };
+    // Keep the tray itself warm without decoding flags and projecting every
+    // expanded group while only the top-level menu is visible.
+    let Some(node_view) = node_view.filter(|view| view.showing_nodes) else {
+        return result;
+    };
     let can_block = source.mode != "direct";
     let mut block = row(
         text(key::TRAY_BLOCKED),
@@ -1812,9 +1815,7 @@ fn frame(
             .nodes
             .iter()
             .any(|node| selected == Some(node.id.as_str()));
-        let expanded = node_view.map_or(default_open, |view| {
-            view.group_is_open(&target, default_open)
-        });
+        let expanded = node_view.group_is_open(&target, default_open);
         let Some(encoded) = serde_json::to_string(&target).ok() else {
             continue;
         };
@@ -1860,29 +1861,39 @@ fn frame(
     if !has_management_link {
         nodes.push(add(key::TRAY_MANAGE_IN_MAIN, "tray_manage_nodes", true));
     }
-    let (status, tone) = match state.tray_icon_state() {
-        TrayState::Idle => (key::TRAY_STATUS_DISCONNECTED, 0),
-        TrayState::Connected if system_proxy_live.degraded(&status) => {
-            (key::TRAY_STATUS_PROXY_INACTIVE, 3)
-        }
-        TrayState::Connected => (key::TRAY_STATUS_CONNECTED, 1),
-        TrayState::Connecting => (key::TRAY_STATUS_CONNECTING, 2),
-        TrayState::Error => (key::TRAY_STATUS_ERROR, 3),
-    };
-    TrayFrame {
-        status: text(status).into(),
-        tone,
-        description: description.into(),
-        has_exit_ip,
-        notice: notice.into(),
-        menu: ModelRc::new(VecModel::from(menu)),
-        nodes: ModelRc::new(VecModel::from(nodes)),
-    }
+    result.nodes = ModelRc::new(VecModel::from(nodes));
+    result
 }
 
 #[cfg(test)]
 mod presentation_tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn tray_only_projects_full_node_rows_while_the_pane_is_open() {
+        let dir = crate::test_support::TestDir::new("tray-node-pane-");
+        let runtime = AppRuntime::new(dir.to_path_buf()).unwrap();
+        let mut config = runtime.config().load_full().unwrap();
+        config["servers"] = serde_json::json!([{
+            "id": "local", "name": "Local", "address": "127.0.0.1",
+            "port": 1080, "protocol": "socks"
+        }]);
+        config["selectedServerId"] = "local".into();
+        runtime.config().save_full(&config).unwrap();
+        let live = SystemProxyLive::default();
+        let render =
+            |view: &TrayNodesView| frame(&runtime, &live, Lang::EnUS, false, "", 0, Some(view));
+        let mut view = TrayNodesView::default();
+        for open in [false, true, false, true] {
+            view.set_node_pane(open);
+            let projected = render(&view);
+            let selected = |r: TrayRow| r.is_node && r.checked && r.name == "Local";
+            assert!(projected.menu.iter().any(selected));
+            assert_eq!(projected.nodes.row_count() > 0, open);
+            assert_eq!(projected.nodes.iter().any(selected), open);
+        }
+    }
 
     #[test]
     fn native_tray_keeps_group_choices_and_seeds_only_new_groups() {
