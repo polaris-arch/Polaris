@@ -88,7 +88,18 @@ internal abstract class BuildTask : DefaultTask() {
                 workingDir(workspace)
                 commandLine("cargo", "build", "--locked", "--package", "polaris", "--lib",
                     "--target", target, "--message-format=json-render-diagnostics")
-                if (release) args("--release")
+                if (release) {
+                    args("--release")
+                } else {
+                    // Keep the generated Slint view small without optimizing the app runtime.
+                    // Android already strips DWARF when linking the native library.
+                    val surface = "profile.dev.package.polaris-slint-desktop-surface"
+                    args(
+                        "--config", "$surface.opt-level=1",
+                        "--config", "$surface.debug=0",
+                        "--config", "$surface.codegen-units=128",
+                    )
+                }
                 if (buildEnvironment.environmentVariable("POLARIS_ANDROID_CARGO_NO_DEFAULT_FEATURES").orNull == "1") {
                     args("--no-default-features")
                 }
