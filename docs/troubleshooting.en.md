@@ -12,12 +12,14 @@ Download packages from [GitHub Releases](https://github.com/polaris-arch/Polaris
 
 ## Blank or distorted desktop window
 
-Open **Settings → Display → Graphics Compatibility**. Change one setting at a time, quit Polaris completely and reopen it.
+On **Windows and Linux**, turn off **Hardware Acceleration** in **Settings → Display → Graphics Compatibility**. Quit Polaris completely and reopen it to check whether software rendering helps.
 
-- **Linux and Windows** can use Skia software rendering. Turn off **Hardware Acceleration**.
-- **macOS and Windows 11 with Mica** can use a solid background. Turn off **Window Effects** and check the result.
+**If the window is blank or unresponsive**, quit Polaris and back up the `config.json` file listed below. Change one top-level setting at a time. Leave all other settings intact.
 
-**If you cannot use the window**, quit Polaris and back up your existing `config.json`. Set `"hardwareAcceleration": false` or `"windowEffects": false` at the top level for the applicable platform. Keep the other settings intact.
+- On macOS and Windows 11 with Mica support, set `"windowEffects": false` to use a solid background.
+- On Windows and Linux, set `"hardwareAcceleration": false` to use software rendering.
+
+Save the file and reopen Polaris. To restore the default, quit the app, set the value you changed to `true` and reopen it.
 
 | Platform | Path |
 |---|---|

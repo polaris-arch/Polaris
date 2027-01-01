@@ -7,7 +7,7 @@ export enum DesktopSettingsAction {
     auto-start, retry-auto-start, check-updates-on-start, download-updates, update-channel,
     releases, issues, license, notice, dismiss-update-banner, skip-update-banner,
     install-update, confirm-install, cancel-install, clear-manual-handoff, update-releases, redownload-current, download-offered-update, toggle-update-progress,
-    copy-core-diagnostics, hardware-acceleration, window-effects, review-graphics-restart,
+    copy-core-diagnostics, hardware-acceleration, review-graphics-restart,
     confirm-graphics-restart, later-graphics-restart,
     uninstall, close-behavior, auto-lightweight,
     open-helper, close-helper, read-helper, install-helper, repair-helper, review-helper-migration,
@@ -47,7 +47,7 @@ export struct DesktopHelperSettings {
 
 export struct DesktopGraphicsSettings {
     title: string,
-    choices: [DesktopSettingsToggle],
+    acceleration: DesktopSettingsToggle,
     restart-pending: bool,
     reviewing: bool,
     restart-title: string,
@@ -869,7 +869,7 @@ export component DesktopDisplaySettings inherits VerticalLayout {
             }
         }
     }
-    if !root.preferences.helper.visible && root.display && root.preferences.graphics.choices.length > 0: SurfaceCard {
+    if !root.preferences.helper.visible && root.display && root.preferences.graphics.title != "": SurfaceCard {
         home-card-style: desktop;
         height: graphics-content.preferred-height;
         ink: root.ink;
@@ -879,14 +879,12 @@ export component DesktopDisplaySettings inherits VerticalLayout {
                 label: root.preferences.graphics.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 padding-bottom: 4px;
             }
-            for item[index] in root.preferences.graphics.choices: VerticalLayout {
-                if index > 0: DesktopSettingRule { ink: root.ink; }
-                SwitchSetting {
-                    item: item; ink: root.ink; rtl: root.rtl; compact: true; text-scale: root.text-scale;
-                    min-height: 41px * root.text-scale;
-                    enabled: root.preferences.ready && !root.preferences.busy;
-                    requested(value) => { root.request(item.action, value, ""); }
-                }
+            SwitchSetting {
+                item: root.preferences.graphics.acceleration;
+                ink: root.ink; rtl: root.rtl; compact: true; text-scale: root.text-scale;
+                min-height: 41px * root.text-scale;
+                enabled: root.preferences.ready && !root.preferences.busy;
+                requested(value) => { root.request(self.item.action, value, ""); }
             }
             if root.preferences.graphics.restart-pending: VerticalLayout {
                 spacing: SharedDesign.sp-2;

@@ -328,11 +328,7 @@ impl DesktopSettingsView {
                 Route::Preferences,
                 Operation::Save(Preference::HardwareAcceleration(intent.enabled)),
             ),
-            WindowEffects if self.product.graphics.supports_material => (
-                Route::Preferences,
-                Operation::Save(Preference::WindowEffects(intent.enabled)),
-            ),
-            HardwareAcceleration | WindowEffects => return,
+            HardwareAcceleration => return,
             ReviewGraphicsRestart | LaterGraphicsRestart if active == Route::Preferences => {
                 let Ok(mut state) = self.state.lock() else {
                     return;
@@ -492,7 +488,7 @@ impl DesktopSettingsView {
         let state = self.state.clone();
         let opens_review = matches!(
             &operation,
-            Operation::Save(Preference::HardwareAcceleration(_) | Preference::WindowEffects(_))
+            Operation::Save(Preference::HardwareAcceleration(_))
         );
         drop(self.executor.spawn(async move {
             let (feedback, observation) = perform(&product, operation).await;
@@ -515,7 +511,7 @@ impl DesktopSettingsView {
 
     fn has_graphics_changes(&self) -> bool {
         read(&self.owner)
-            .is_ok_and(|saved| self.product.graphics.pending(saved.graphics) != (false, false))
+            .is_ok_and(|saved| self.product.graphics.acceleration_changed(saved.graphics))
     }
 }
 
@@ -539,9 +535,7 @@ async fn perform(
                 crate::commands::config::project_unlocked_ui_view(|| Ok::<_, ()>(read(owner).ok()))
                     .ok()
                     .flatten()
-                    .is_some_and(|saved| {
-                        product.graphics.pending(saved.graphics) != (false, false)
-                    });
+                    .is_some_and(|saved| product.graphics.acceleration_changed(saved.graphics));
             let failure = if allowed {
                 product
                     .restart()
@@ -771,44 +765,22 @@ fn graphics_model(snapshot: &Snapshot) -> DesktopGraphicsSettings {
     else {
         return model;
     };
-    let (hardware_changed, effects_changed) = snapshot.graphics.pending(saved);
-    let mut choices = Vec::new();
-    let hardware_label = text("settings.general.hardwareAcceleration");
-    let effects_label = text("settings.general.windowEffects");
-    if snapshot.graphics.supports_acceleration {
-        choices.push(DesktopSettingsToggle {
-            action: Action::HardwareAcceleration,
-            label: hardware_label.into(),
-            detail: text("settings.general.hardwareAccelerationDesc").into(),
-            checked: saved.hardware_acceleration,
-            disabled: false,
-        });
+    if !snapshot.graphics.supports_acceleration {
+        return model;
     }
-    if snapshot.graphics.supports_material {
-        choices.push(DesktopSettingsToggle {
-            action: Action::WindowEffects,
-            label: effects_label.into(),
-            detail: text(if cfg!(target_os = "windows") {
-                "settings.general.windowEffectsDescWin"
-            } else {
-                "settings.general.windowEffectsDescMac"
-            })
-            .into(),
-            checked: saved.window_effects,
-            disabled: false,
-        });
-    }
+    let label = text("settings.general.hardwareAcceleration");
     model.title = text("settings.general.groupGraphics").into();
-    model.choices = ModelRc::new(VecModel::from(choices));
-    model.restart_pending = hardware_changed || effects_changed;
+    model.acceleration = DesktopSettingsToggle {
+        action: Action::HardwareAcceleration,
+        label: label.into(),
+        detail: text("settings.general.hardwareAccelerationDesc").into(),
+        checked: saved.hardware_acceleration,
+        disabled: false,
+    };
+    model.restart_pending = snapshot.graphics.acceleration_changed(saved);
     model.reviewing = model.restart_pending && snapshot.review_graphics_restart;
     if model.restart_pending {
-        let modified = match (hardware_changed, effects_changed) {
-            (true, true) => format!("{hardware_label}, {effects_label}"),
-            (true, false) => hardware_label.into(),
-            _ => effects_label.into(),
-        };
-        let mut detail = text("settings.restartApp.message").replace("{{items}}", &modified);
+        let mut detail = text("settings.restartApp.message").replace("{{items}}", label);
         detail.push('\n');
         detail.push_str(text("settings.restartApp.persistNote"));
         if snapshot.proxy_running {

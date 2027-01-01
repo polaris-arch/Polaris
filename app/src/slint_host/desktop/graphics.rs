@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct GraphicsPreferences {
     pub(crate) hardware_acceleration: bool,
-    pub(crate) window_effects: bool,
+    // An existing opt-out still works when a blank window prevents using Settings.
+    window_effects: bool,
 }
 
 impl GraphicsPreferences {
@@ -28,7 +29,7 @@ impl GraphicsPreferences {
 pub(crate) struct GraphicsStartup {
     pub(crate) preferences: GraphicsPreferences,
     pub(crate) supports_acceleration: bool,
-    pub(crate) supports_material: bool,
+    supports_material: bool,
 }
 
 impl GraphicsStartup {
@@ -43,12 +44,9 @@ impl GraphicsStartup {
         }
     }
 
-    pub(crate) fn pending(self, saved: GraphicsPreferences) -> (bool, bool) {
-        (
-            self.supports_acceleration
-                && self.preferences.hardware_acceleration != saved.hardware_acceleration,
-            self.supports_material && self.preferences.window_effects != saved.window_effects,
-        )
+    pub(crate) fn acceleration_changed(self, saved: GraphicsPreferences) -> bool {
+        self.supports_acceleration
+            && self.preferences.hardware_acceleration != saved.hardware_acceleration
     }
 
     pub(super) fn renderer_name(self) -> &'static str {
@@ -289,26 +287,26 @@ mod tests {
         };
         assert_eq!(normal.renderer_name(), "skia");
         assert!(normal.wants_material());
-        assert_eq!(normal.pending(disabled), (true, false));
-        assert_eq!(normal.pending(material), (false, false));
+        assert!(normal.acceleration_changed(disabled));
+        assert!(!normal.acceleration_changed(material));
 
         let mac = GraphicsStartup {
             supports_acceleration: false,
             ..windows
         };
         assert_eq!(mac.renderer_name(), "skia");
-        assert_eq!(mac.pending(material), (false, false));
+        assert!(!mac.acceleration_changed(material));
         let linux = GraphicsStartup {
             supports_material: false,
             ..normal
         };
         assert!(!linux.wants_material());
-        assert_eq!(
-            linux.pending(GraphicsPreferences {
-                window_effects: false,
-                ..material
-            }),
-            (false, false)
-        );
+        let solid = GraphicsPreferences::from_config(&serde_json::json!({"windowEffects": false}));
+        assert!(!normal.acceleration_changed(solid));
+        assert!(!GraphicsStartup {
+            preferences: solid,
+            ..normal
+        }
+        .wants_material());
     }
 }

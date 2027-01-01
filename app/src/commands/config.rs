@@ -447,7 +447,6 @@ fn is_app_patch_key(key: &str) -> bool {
             | "keepTrayMenuWarm"
             | "rememberWindowSize"
             | "hardwareAcceleration"
-            | "windowEffects"
             | "autoCheckUpdate"
             | "autoDownloadUpdate"
             | "appUpdateChannel"

@@ -12,12 +12,14 @@
 
 ## 桌面窗口空白或显示异常
 
-打开 **设置 → 显示 → 图形兼容**。每次只改一项，完全退出 Polaris 后重新打开。
+**Windows 和 Linux** 可在「设置 → 显示 → 图形兼容」关闭「硬件加速」。完全退出 Polaris 后重新打开，检查软件渲染是否正常。
 
-- **Linux 和 Windows** 可关闭「硬件加速」，让 Skia 使用软件渲染。
-- **macOS 和支持 Mica 的 Windows 11** 可关闭「窗口特效」，检查纯色背景下是否仍有异常。
+**窗口空白或无法操作时**，先完全退出 Polaris，备份下表中的 `config.json`。在文件最外层一次只改一项，保留其他设置。
 
-**如果窗口无法操作**，先退出 Polaris，备份现有的 `config.json`。在文件最外层设置 `"hardwareAcceleration": false` 或 `"windowEffects": false`，按平台选择对应项，保留其他内容。
+- macOS 和支持 Mica 的 Windows 11 可设置 `"windowEffects": false`，改用纯色背景。
+- Windows 和 Linux 可设置 `"hardwareAcceleration": false`，改用软件渲染。
+
+保存后重新打开 Polaris。若要恢复默认效果，退出应用后将改过的值设回 `true`，再重新打开。
 
 | 平台 | 路径 |
 |---|---|

@@ -12,12 +12,14 @@
 
 ## 桌面視窗空白或畫面異常
 
-開啟 **設定 → 顯示 → 圖形相容**。每次只調整一項，完全結束 Polaris 後再開啟。
+**Windows 和 Linux** 可在「設定 → 顯示 → 圖形相容」關閉「硬體加速」。完全結束 Polaris 後再開啟，檢查軟體轉譯是否正常。
 
-- **Linux 和 Windows** 可關閉「硬體加速」，讓 Skia 使用軟體轉譯。
-- **macOS 和支援 Mica 的 Windows 11** 可關閉「視窗特效」，檢查純色背景下是否仍有異常。
+**視窗空白或無法操作時**，請先完全結束 Polaris，備份下表中的 `config.json`。每次只修改檔案最外層的一個項目，保留其他設定。
 
-**如果無法操作視窗**，先結束 Polaris，備份現有的 `config.json`。依平台在檔案最外層設定 `"hardwareAcceleration": false` 或 `"windowEffects": false`，保留其他內容。
+- macOS 與支援 Mica 的 Windows 11 可設定 `"windowEffects": false`，改用純色背景。
+- Windows 和 Linux 可設定 `"hardwareAcceleration": false`，改用軟體轉譯。
+
+儲存後重新開啟 Polaris。若要還原預設效果，請結束應用程式，將改過的值設回 `true`，再重新開啟。
 
 | 平台 | 路徑 |
 |---|---|
