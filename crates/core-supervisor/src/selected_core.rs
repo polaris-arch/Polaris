@@ -193,9 +193,13 @@ pub fn formal_provider_fingerprint(
     if row.get("providerFingerprint").is_some() || row.get("providerIdentity").is_some() {
         return Err("CORE_BUNDLE_MISMATCH: unverified upstream producer identity".into());
     }
-    let mut bytes = b"polaris-upstream-native-installation-v1\0".to_vec();
-    bytes.extend_from_slice(raw.as_bytes());
-    Ok(sha256_hex(&bytes))
+    // Keep the domain prefix without copying the entire bundled license inventory.
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::new()
+        .chain_update(b"polaris-upstream-native-installation-v1\0")
+        .chain_update(raw.as_bytes())
+        .finalize();
+    Ok(crate::admitted_payload::lowercase_hex(&digest))
 }
 
 pub fn selected_id(platform: &str) -> Result<CoreId, String> {
