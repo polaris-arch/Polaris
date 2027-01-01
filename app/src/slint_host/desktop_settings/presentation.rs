@@ -239,7 +239,10 @@ impl DesktopSettingsView {
             return;
         };
         state.auto_start_revision = state.auto_start_revision.wrapping_add(1);
-        state.auto_start = AutoStart::Reading;
+        // Keep the last OS observation visible while rechecking it on re-entry.
+        if state.auto_start == AutoStart::Unavailable {
+            state.auto_start = AutoStart::Reading;
+        }
         let revision = state.auto_start_revision;
         drop(state);
         let state = self.state.clone();

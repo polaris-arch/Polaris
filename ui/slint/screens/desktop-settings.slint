@@ -749,6 +749,34 @@ component DesktopHelperPane inherits VerticalLayout {
     }
 }
 
+// Reserve the switch slot without implying that an unread system setting is off.
+component AutoStartStatus inherits VerticalLayout {
+    alignment: center;
+    in property <DesktopSettingsModel> preferences;
+    in property <Palette> ink;
+    in property <float> text-scale;
+    callback retry();
+    horizontal-stretch: 0;
+    if root.preferences.auto-start-status == -2: Text {
+        width: 36px;
+        text: "…";
+        font-size: 13px * root.text-scale;
+        color: root.ink.fg-dim;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: text;
+        accessible-label: root.preferences.auto-start-label + " " + root.preferences.loading;
+    }
+    if root.preferences.auto-start-status == -1: Action {
+        label: root.preferences.retry;
+        accessible-description: root.preferences.auto-start-label + " " + root.preferences.unavailable;
+        enabled: !root.preferences.busy;
+        ink: root.ink;
+        text-scale: root.text-scale;
+        activated => { root.retry(); }
+    }
+}
+
 export component DesktopDisplaySettings inherits VerticalLayout {
     in property <bool> display;
     in property <bool> general;
@@ -794,23 +822,14 @@ export component DesktopDisplaySettings inherits VerticalLayout {
             if root.preferences.auto-start-status < 0: HorizontalLayout {
                 min-height: root.startup-first-height;
                 spacing: SharedDesign.sp-2;
-                if root.rtl && root.preferences.auto-start-status == -1 && !root.preferences.busy: Action {
-                    label: root.preferences.retry;
-                    ink: root.ink;
-                    text-scale: root.text-scale;
-                    activated => { root.request(DesktopSettingsAction.retry-auto-start, false, ""); }
-                }
-                PreferenceCopy {
+                DesktopSettingTitle {
                     label: root.preferences.auto-start-label;
-                    detail: root.preferences.auto-start-status == -1 ? root.preferences.unavailable : root.preferences.loading;
-                    ink: root.ink;
-                    rtl: root.rtl;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 }
-                if !root.rtl && root.preferences.auto-start-status == -1 && !root.preferences.busy: Action {
-                    label: root.preferences.retry;
-                    ink: root.ink;
-                    text-scale: root.text-scale;
-                    activated => { root.request(DesktopSettingsAction.retry-auto-start, false, ""); }
+                AutoStartStatus {
+                    layout-order: root.rtl ? -1 : 0;
+                    preferences: root.preferences; ink: root.ink; text-scale: root.text-scale;
+                    retry => { root.request(DesktopSettingsAction.retry-auto-start, false, ""); }
                 }
             }
             for item in root.preferences.general-choices: VerticalLayout {
