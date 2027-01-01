@@ -23,9 +23,7 @@ The window tests exercise a real `PopupSession` and the same
 `DisplayFrame::project`, `BoundPopupView::seed_frame` and `apply_frame` paths
 as the desktop host. Their test transport performs no transfer or install.
 
-[The frozen visual reference](baselines/dev-1964c385-popup.json) records 15
-RGB roles per theme and five window sizes. It lists the source blobs and
-line ranges at `1964c385bdae9e1d159bddef2051531254289c12`. The explicit
-and automatic light roles matched at extraction. Compare against this
-reference when changing the window. Native monitor, font and focus checks
-still require the target window manager.
+The popup tests check the displayed size for each update phase and follow
+a theme change on the same window. The current colors live in
+[PopupInk](popup.slint). Check native monitor placement, fonts and focus on
+the target window manager.

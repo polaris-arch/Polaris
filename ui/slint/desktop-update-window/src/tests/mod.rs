@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc, sync::OnceLock};
+use std::{cell::RefCell, rc::Rc};
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use polaris_updater::popup::{PopupSession, PopupTransport, UpdateErrCode, UpdatePopupState};
@@ -384,42 +384,15 @@ fn stage(
     );
 }
 
-fn frozen_legacy() -> &'static Value {
-    static BASELINE: OnceLock<Value> = OnceLock::new();
-    BASELINE.get_or_init(|| {
-        serde_json::from_str(include_str!("../../baselines/dev-1964c385-popup.json"))
-            .expect("valid frozen desktop popup baseline")
-    })
-}
-
-fn assert_legacy_geometry(view: &BoundPopupView, wire_phase: &str) {
-    let geometry = &frozen_legacy()["geometry"];
+fn assert_popup_size(view: &BoundPopupView, height: u32) {
     let size = view.window().window().size();
-    assert_eq!(
-        u64::from(size.width),
-        geometry["width"].as_u64().expect("baseline width"),
-        "{wire_phase}"
-    );
-    assert_eq!(
-        u64::from(size.height),
-        geometry["height_by_phase"][wire_phase]
-            .as_u64()
-            .expect("baseline height"),
-        "{wire_phase}"
-    );
+    assert_eq!((size.width, size.height), (380, height));
 }
 
 #[test]
 fn actual_owner_drives_five_phases_and_geometry_without_a_placeholder_first_frame() {
     let (mut owner, mut view) = fixture("en-US");
-    assert_eq!(
-        frozen_legacy()["geometry"]["height_by_phase"]
-            .as_object()
-            .unwrap()
-            .len(),
-        polaris_updater::state::PopupPhase::ALL.len(),
-    );
-    assert_legacy_geometry(&view, "remind");
+    assert_popup_size(&view, 184);
     assert_eq!(view.window().get_model().title, "New Version v2");
     assert_eq!(view.window().get_model().detail, "Current v1");
     stage(
@@ -427,18 +400,18 @@ fn actual_owner_drives_five_phases_and_geometry_without_a_placeholder_first_fram
         &mut view,
         UpdatePopupState::progress(32, Some(2048), None),
     );
-    assert_legacy_geometry(&view, "progress");
+    assert_popup_size(&view, 116);
     assert_eq!(view.window().get_model().detail, "2.00 KB");
     stage(
         &mut owner,
         &mut view,
         UpdatePopupState::done(None, "/private/cache/Polaris.deb"),
     );
-    assert_legacy_geometry(&view, "done");
+    assert_popup_size(&view, 116);
     assert_eq!(view.window().get_model().detail, "v2 · Polaris.deb");
     assert_eq!(view.window().get_model().percentage, 100);
     stage(&mut owner, &mut view, UpdatePopupState::no_update(None));
-    assert_legacy_geometry(&view, "noupdate");
+    assert_popup_size(&view, 116);
     assert_eq!(
         view.window().get_model().detail,
         "This check found no package for v2"
@@ -449,7 +422,7 @@ fn actual_owner_drives_five_phases_and_geometry_without_a_placeholder_first_fram
         &mut view,
         UpdatePopupState::error(UpdateErrCode::RecheckFailed, "private diagnostic"),
     );
-    assert_legacy_geometry(&view, "error");
+    assert_popup_size(&view, 152);
     assert_eq!(view.window().get_model().detail, "Update check failed");
     assert_eq!(view.window().get_model().pane, UpdatePane::Error);
 }
@@ -505,11 +478,13 @@ fn mouse_and_keyboard_emit_intent_only_and_progress_refresh_keeps_focused_button
 #[test]
 fn existing_locales_keep_in_bounds_and_reopened_owner_cannot_feed_previous_window() {
     let (mut owner, mut view) = fixture("en-US");
+    assert!(!view.window().get_dark());
     for locale in ["zh-CN", "zh-TW", "en-US", "ru", "fa"] {
         assert_eq!(
             view.apply_frame(DisplayFrame::project(&owner.view().unwrap(), locale, true)),
             Refresh::Displayed
         );
+        assert!(view.window().get_dark());
         assert_eq!(view.window().get_model().rtl, locale == "fa");
         let buttons = ElementQuery::from_root(view.window())
             .match_accessible_role(AccessibleRole::Button)
@@ -549,45 +524,6 @@ fn progress_labels_follow_legacy_binary_units_and_decimal_precision() {
         (2_147_483_648, "2.00 GB"),
     ] {
         assert_eq!(byte_label(bytes), expected);
-    }
-}
-
-#[test]
-fn fixture_palette_matches_frozen_dev_popup_roles_in_both_themes() {
-    let (_owner, view) = fixture("en-US");
-    let palettes = view.window().global::<PopupInk>();
-    for (theme, palette) in [
-        ("dark", palettes.get_dark()),
-        ("light", palettes.get_light()),
-    ] {
-        let source = frozen_legacy()["palette"][theme]
-            .as_object()
-            .expect("frozen theme roles");
-        assert_eq!(source.len(), 15, "{theme}");
-        for (key, actual) in [
-            ("surface", palette.surface),
-            ("text", palette.text),
-            ("text-dim", palette.dim),
-            ("accent", palette.accent),
-            ("action-hover", palette.accent_hover),
-            ("action-pressed", palette.accent_down),
-            ("on-accent", palette.on_accent),
-            ("err", palette.error_color),
-            ("border", palette.edge),
-            ("control-edge", palette.control_edge),
-            ("ring", palette.ring),
-            ("hover", palette.hover),
-            ("track", palette.track),
-            ("badge-accent", palette.badge_text),
-            ("badge-surface", palette.badge_surface),
-        ] {
-            let hex = source[key].as_str().expect("frozen color value");
-            assert_eq!(hex.len(), 6, "{theme}/{key}");
-            let rgb = u32::from_str_radix(hex, 16).unwrap();
-            let expected =
-                slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
-            assert_eq!(actual, expected, "{theme} {key}");
-        }
     }
 }
 

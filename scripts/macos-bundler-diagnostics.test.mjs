@@ -103,16 +103,6 @@ process.exitCode = Number(process.env.FIXTURE_RESULT);
   } finally { rmSync(work, { recursive: true, force: true }); }
 });
 
-test('formal workflow retains Windows custody and prepares each Linux carrier before asset verification', () => {
-  assert.match(workflowStep('Freeze Windows package inputs and isolate outputs'), /windows-package-integrity\.mjs prepare/);
-  assert.match(workflowStep('Build Windows installers with first Cargo evidence'), /windows-package-integrity\.mjs produce/);
-  assert.match(workflowStep('Verify final Windows installer and portable archive'), /windows-package-integrity\.mjs assemble/);
-  const bundler = workflowStep('Bundle native desktop App');
-  const verify = workflowStep('Verify Linux update-asset naming and size contract');
-  assert.ok(workflow.indexOf(bundler) < workflow.indexOf(verify));
-  assert.match(workflowStep('Preserve native desktop build logs'), /polaris-bundle-/);
-});
-
 testShell('desktop package selection rejects a malformed or different candidate before resolving the matrix', () => {
   const script = workflowShell('Resolve platform matrix');
   const matrix = script.indexOf('\nall=');

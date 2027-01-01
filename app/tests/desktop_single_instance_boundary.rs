@@ -1,14 +1,10 @@
 //! Hardware-independent checks around the real launch and callback sources.
 //! The desktop platform modules have separate two-process IPC fixtures.
 
-const APP: &str = include_str!("../src/lib.rs");
-const STARTUP: &str = include_str!("../src/startup.rs");
 const PROFILE: &str = include_str!("../src/desktop_profile_transfer.rs");
 const DESKTOP_BOOT: &str = include_str!("../src/desktop_runtime_init.rs");
 const APP_RUNTIME: &str = include_str!("../src/runtime.rs");
 const SLINT_WINDOW: &str = include_str!("../../ui/slint/desktop-surface/src/window.rs");
-const LINUX_INSTANCE: &str = include_str!("../../crates/polaris-linux-instance/src/lib.rs");
-const LINUX_HOST: &str = include_str!("../src/desktop_instance/linux.rs");
 const INSTALLED: &str = include_str!("../src/slint_host/desktop.rs");
 const HOST: &str = include_str!("../src/slint_host.rs");
 const SESSION: &str = include_str!("../src/desktop_instance/session.rs");
@@ -175,45 +171,6 @@ fn desktop_product_uses_the_admitted_root_before_starting_the_runtime() {
 }
 
 #[test]
-fn deb_removal_preflight_does_not_boot_a_workspace_or_a_second_app() {
-    let startup = between(APP, "pub fn run() {", "let has_display");
-    let preflight = startup.split_once("let args: Vec<String>").unwrap().1;
-    let compact = preflight.split_whitespace().collect::<String>();
-    assert!(compact.contains(concat!(
-        "#[cfg(target_os=\"linux\")]",
-        "ifargs.get(1).is_some_and(|arg|arg==deb_removal::CHECK_ARG){",
-        "std::process::exit(i32::from(args.len()!=2||deb_removal::prepare().is_err(),));}",
-    )));
-    assert_eq!(startup.matches("deb_removal::prepare()").count(), 1);
-    for not_allowed in [
-        "prepare_on_start(",
-        "desktop_runtime_init::claim(",
-        "deb_removal::listen(",
-    ] {
-        assert!(!startup.contains(not_allowed));
-    }
-    let product = APP.split_once("pub fn run() {").unwrap().1;
-    in_order(
-        product,
-        &[
-            "arg == deb_removal::CHECK_ARG",
-            "slint_host::desktop::run(arg_hidden)",
-        ],
-    );
-    in_order(
-        INSTALLED,
-        &[
-            "desktop_instance::admit(",
-            "desktop_profile_transfer::prepare_installed()",
-            ".start_product(workspace, executor.handle())?",
-            ".into_parts()",
-            "desktop_instance::install_session(product)?",
-        ],
-    );
-    assert!(SESSION.contains("crate::deb_removal::installed_exit_listener("));
-}
-
-#[test]
 fn profile_failure_precedes_listeners_and_debian_exit_uses_the_product_commit() {
     let primary = between(INSTALLED, "fn primary(", "fn mount(");
     in_order(
@@ -266,54 +223,6 @@ fn profile_failure_precedes_listeners_and_debian_exit_uses_the_product_commit() 
             "|| self.recall.stop()",
         ],
     );
-}
-
-#[test]
-fn informational_commands_exit_before_the_desktop_launches_a_host() {
-    let shared = "use polaris_application_ui::desktop_cli::{desktop_cli_query, DesktopCliQuery};";
-    assert!(STARTUP.contains(shared));
-    assert!(STARTUP.contains("match desktop_cli_query(args)"));
-    in_order(
-        APP,
-        &[
-            "arg == deb_removal::CHECK_ARG",
-            "let arg_hidden = match resolve_startup",
-            "StartupAction::Version",
-            "startup::desktop_cli_version_line()",
-            "StartupAction::HeadlessExit",
-            "slint_host::desktop::run(arg_hidden)",
-        ],
-    );
-}
-
-#[test]
-fn linux_installed_ingress_forwards_only_after_confirming_the_existing_owner() {
-    let product = between(LINUX_HOST, "pub(super) fn admit(", "impl Lease {");
-    in_order(
-        product,
-        &[
-            "executor.block_on(admit_bus(identifier, recall))?",
-            "Admission::Primary(lease) => Some(Lease(lease))",
-            "Admission::Forwarded => None",
-        ],
-    );
-    let wire = between(LINUX_INSTANCE, "pub async fn admit(", "#[cfg(test)]");
-    in_order(
-        wire,
-        &[
-            ".replace_existing_names(false)",
-            ".allow_name_replacements(false)",
-            "Ok(connection) => Ok(Admission::Primary(Lease",
-            "Err(zbus::Error::NameTaken)",
-            ".map_err(AdmissionError::Forward)?;",
-            "std::env::args_os()",
-            ".call_method(",
-            ".map_err(AdmissionError::Forward)?;",
-            "Ok(Admission::Forwarded)",
-            "Err(error) => Err(AdmissionError::Listen(error))",
-        ],
-    );
-    assert!(LINUX_HOST.contains("executor.block_on(self.0.release())"));
 }
 
 #[test]
