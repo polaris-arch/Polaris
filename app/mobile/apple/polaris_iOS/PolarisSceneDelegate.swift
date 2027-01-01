@@ -116,7 +116,7 @@ final class PolarisSceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidEnterBackground(_ scene: UIScene) {
         guard scene === connectedScene else { return }
-        content?.suspend(background: true)
+        content?.enterBackground()
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
@@ -790,6 +790,12 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         }
         metal.setActive(true)
         readPrivacy()
+    }
+
+    func enterBackground() {
+        suspend(background: true)
+        // A disconnect also tears down input, but only UIKit confirms background entry.
+        polaris_ios_scene_activity(id, 3)
     }
 
     func suspend(background: Bool = false) {

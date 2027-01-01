@@ -137,6 +137,7 @@ typedef struct {
 PolarisSlintAppearance polaris_ios_surface_appearance(uint64_t attachment);
 uint8_t polaris_ios_saved_theme(void);
 uint8_t polaris_ios_language(void);
+// 0 resign active, 1 prepare foreground, 2 active, 3 did enter background (diagnostics).
 void polaris_ios_scene_activity(uint64_t attachment, uint8_t phase);
 void polaris_ios_privacy_bind(uint64_t attachment, uintptr_t context,
                               void (*_Nonnull submit)(uintptr_t, bool, const uint8_t *_Nullable, size_t));

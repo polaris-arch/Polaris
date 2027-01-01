@@ -114,6 +114,17 @@ fn counters() -> Option<String> {
     ))
 }
 
+// Sample on the UIKit transition. A queued task may only run after resuming.
+#[cfg(target_os = "ios")]
+pub(crate) fn record_ios_scene(scene: &str) {
+    if log::max_level() >= log::LevelFilter::Debug && super::session_diagnostic_enabled() {
+        log::debug!(
+            "app_memory scope=process os=ios scene={scene} {}",
+            counters().unwrap_or_else(|| "memory=unavailable".into())
+        );
+    }
+}
+
 #[cfg(target_os = "ios")]
 fn counters() -> Option<String> {
     extern "C" {

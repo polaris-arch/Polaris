@@ -742,7 +742,9 @@ extern "C" fn polaris_ios_scene_activity(id: u64, phase: u8) {
             ACTIVE_ATTACHMENT.store(id, Ordering::Release);
             owner.stats.set_ios_stats_foreground(true);
             product.set_foreground(true);
+            crate::logging::memory::record_ios_scene("active");
         }
+        3 => crate::logging::memory::record_ios_scene("background"),
         _ => {}
     }
 }
