@@ -78,6 +78,7 @@ opt-level = 2
 
 # 本地依赖补丁和移除条件见 vendor/README.md。
 [patch.crates-io]
+i-slint-renderer-skia = { path = "vendor/i-slint-renderer-skia" }
 i-slint-core = { path = "vendor/i-slint-core" }
 os_info = { path = "vendor/os_info" }
 wreq-util = { path = "vendor/wreq-util" }
