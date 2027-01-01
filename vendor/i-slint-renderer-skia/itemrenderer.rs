@@ -14,7 +14,10 @@ use i_slint_core::item_rendering::{
     BorderRectLayout, CachedRenderingData, ItemCache, ItemRenderer, ItemRendererFeatures,
     LayerRenderer, RenderImage, RenderText,
 };
-use i_slint_core::items::{ImageFit, ImageRendering, ItemRc, Layer, Opacity, RenderingResult};
+use i_slint_core::items::{
+    BackdropBlur, ImageFit, ImageRendering, ItemRc, ItemRef, Layer, Opacity, Rectangle,
+    RenderingResult,
+};
 use i_slint_core::lengths::{
     LogicalBorderRadius, LogicalPoint, LogicalPx, LogicalRect, LogicalSize, LogicalVector,
     PhysicalPx, RectLengths, ScaleFactor, SizeLengths, logical_size_from_api,
@@ -29,6 +32,7 @@ pub type SkiaBoxShadowCache = BoxShadowCache<skia_safe::Image>;
 #[derive(Clone, Copy)]
 struct RenderState {
     alpha: f32,
+    unclipped_root: bool,
     transform: i_slint_core::lengths::ItemTransform,
 }
 
@@ -71,6 +75,7 @@ impl<'a> SkiaItemRenderer<'a> {
             state_stack: Vec::new(),
             current_state: RenderState {
                 alpha: 1.0,
+                unclipped_root: true,
                 transform: i_slint_core::lengths::ItemTransform::identity(),
             },
             image_cache,
@@ -104,6 +109,65 @@ impl<'a> SkiaItemRenderer<'a> {
     /// A transform that tilts the rectangle turns those edges into stair steps instead.
     fn needs_anti_alias(&self) -> bool {
         !self.canvas.local_to_device_as_3x3().preserves_axis_alignment()
+    }
+
+    // A fading scrim is a backdrop followed by one plain fill. Tint the
+    // filtered layer before restoring it, instead of copying the screen twice.
+    fn try_fading_scrim(&mut self, group: &ItemRc, size: LogicalSize, alpha: f32) -> Option<()> {
+        use skia_safe::Contains;
+        let blur_item = group.first_child()?;
+        let backdrop = ItemRef::downcast_pin::<BackdropBlur>(blur_item.borrow())?;
+        let fill_item = blur_item.next_sibling()?;
+        let fill = ItemRef::downcast_pin::<Rectangle>(fill_item.borrow())?;
+        let area = LogicalRect::from_size(size);
+        // A partial layer would sample a different neighborhood at its edges.
+        let screen = skia_safe::IRect::from_size(self.canvas.base_layer_size());
+        let bounds = to_skia_rect(&(area * self.scale_factor));
+        if blur_item.first_child().is_some()
+            || fill_item.next_sibling().is_some()
+            || fill_item.first_child().is_some()
+            || !self.canvas.is_clip_rect()
+            || self.canvas.device_clip_bounds()? != screen
+            || !bounds.with_offset(self.translation_origin()?).contains(screen)
+            || blur_item.geometry() != area
+            || fill_item.geometry() != area
+            || backdrop.logical_border_radius() != Default::default()
+            || self.current_state.alpha != 1.
+        {
+            return None;
+        }
+
+        self.paint_backdrop(backdrop, size, alpha, |r| {
+            r.draw_rectangle(fill, &fill_item, size, &fill.cached_rendering_data);
+        })
+    }
+
+    fn paint_backdrop(
+        &mut self,
+        backdrop_blur: Pin<&BackdropBlur>,
+        size: LogicalSize,
+        alpha: f32,
+        paint_contents: impl FnOnce(&mut Self),
+    ) -> Option<()> {
+        let sigma = (backdrop_blur.blur() * self.scale_factor).get();
+        if sigma <= 0. {
+            return None;
+        }
+        let bounds = to_skia_rect(&PhysicalRect::from_size(size * self.scale_factor));
+        // Skia reads the backdrop around the bounds too, see `BackdropBlur::bounding_rect`.
+        let filter = skia_safe::image_filters::blur((sigma, sigma), None, None, None)?;
+        self.save_state();
+        self.combine_clip(LogicalRect::from_size(size), backdrop_blur.logical_border_radius());
+        let paint = Self::backdrop_layer_paint(alpha);
+        let layer = skia_safe::canvas::SaveLayerRec::default()
+            .bounds(&bounds)
+            .backdrop(&filter)
+            .paint(&paint);
+        self.canvas.save_layer(&layer);
+        paint_contents(self);
+        self.canvas.restore();
+        self.restore_state();
+        Some(())
     }
 
     fn render_drop_shadow_image(
@@ -942,34 +1006,17 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
 
     fn draw_backdrop_blur(
         &mut self,
-        backdrop_blur: Pin<&i_slint_core::items::BackdropBlur>,
+        backdrop_blur: Pin<&BackdropBlur>,
         _self_rc: &ItemRc,
         size: LogicalSize,
     ) {
-        let sigma = (backdrop_blur.blur() * self.scale_factor).get();
-        if sigma <= 0. {
-            return;
-        }
-        let bounds = to_skia_rect(&PhysicalRect::from_size(size * self.scale_factor));
-        // Skia reads the backdrop around the bounds too, see `BackdropBlur::bounding_rect`.
-        let Some(filter) = skia_safe::image_filters::blur((sigma, sigma), None, None, None) else {
-            return;
-        };
-        self.canvas.save();
-        self.combine_clip(LogicalRect::from_size(size), backdrop_blur.logical_border_radius());
-        let paint = Self::backdrop_layer_paint(self.current_state.alpha);
-        let layer = skia_safe::canvas::SaveLayerRec::default()
-            .bounds(&bounds)
-            .backdrop(&filter)
-            .paint(&paint);
-        self.canvas.save_layer(&layer);
-        self.canvas.restore();
-        self.canvas.restore();
+        let _ = self.paint_backdrop(backdrop_blur, size, self.current_state.alpha, |_| {});
     }
 
     fn combine_clip(&mut self, rect: LogicalRect, radius: LogicalBorderRadius) -> bool {
         let rounded_rect =
             to_skia_rrect(&(rect * self.scale_factor), &(radius * self.scale_factor));
+        self.current_state.unclipped_root = false;
         self.canvas.clip_rrect(rounded_rect, None, true);
         self.canvas.local_clip_bounds().is_some()
     }
@@ -1091,10 +1138,17 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
         &mut self,
         opacity_item: Pin<&Opacity>,
         item_rc: &ItemRc,
-        _size: LogicalSize,
+        size: LogicalSize,
     ) -> RenderingResult {
         let opacity = opacity_item.opacity();
         if Opacity::need_layer(item_rc, opacity) {
+            if self.current_state.unclipped_root
+                && opacity_item.wraps_backdrop_blur()
+                && self.try_fading_scrim(item_rc, size, opacity).is_some()
+            {
+                return RenderingResult::ContinueRenderingWithoutChildren;
+            }
+
             let window_adapter = WindowInner::from_pub(self.window).window_adapter();
             let bounds;
             let mut layer = skia_safe::canvas::SaveLayerRec::default();
@@ -1120,6 +1174,7 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
             self.canvas.save_layer(&layer.paint(&paint));
             self.state_stack.push(self.current_state);
             self.current_state.alpha = 1.0;
+            self.current_state.unclipped_root = false;
 
             i_slint_core::item_rendering::render_item_children(
                 self,
@@ -1193,6 +1248,7 @@ impl<'a> LayerRenderer<'a> for SkiaItemRenderer<'a> {
             self.text_layout_cache,
             self.box_shadow_cache,
         );
+        sub_renderer.current_state.unclipped_root = false;
         sub_renderer.translate(-bounding_rect.origin.to_vector());
 
         i_slint_core::item_rendering::render_item_children(
