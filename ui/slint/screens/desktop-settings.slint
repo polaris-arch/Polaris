@@ -547,6 +547,8 @@ component DesktopHelperPane inherits VerticalLayout {
         height: helper-content.preferred-height;
 
         helper-content := VerticalLayout {
+            x: 0px;
+            width: parent.width;
             HorizontalLayout {
                 padding-top: 16px;
                 padding-bottom: 16px;
