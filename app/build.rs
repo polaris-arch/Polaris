@@ -27,6 +27,8 @@ fn main() {
         // compatible with 16 KB devices, for both debug and release builds.
         println!("cargo:rustc-link-arg-cdylib=-Wl,-z,max-page-size=16384");
         println!("cargo:rustc-link-arg-cdylib=-Wl,-z,common-page-size=16384");
+        // Android packed relocations work on API 23+. RELR requires API 28.
+        println!("cargo:rustc-link-arg-cdylib=-Wl,--pack-dyn-relocs=android");
     }
     // rustls draws TLS keys and nonces from getrandom; a
     // `--cfg getrandom_backend=...` in RUSTFLAGS would silently move them off the OS CSPRNG.
