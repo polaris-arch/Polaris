@@ -307,10 +307,23 @@ fn device_descriptor_from_settings<'a>(
 }
 
 fn default_device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
+    let limits = adapter.limits();
+    // DX12 allocates its shader-visible descriptor heap at device creation.
+    // Skia uses native D3D12 for drawing and wgpu for presentation. Leave room
+    // for bindings without reserving the adapter's entire heap for a warm tray.
+    #[cfg(target_family = "windows")]
+    let limits = if adapter.get_info().backend == wgpu::Backend::Dx12 {
+        wgpu::Limits {
+            max_non_sampler_bindings: limits.max_non_sampler_bindings.min(16_384),
+            ..limits
+        }
+    } else {
+        limits
+    };
     wgpu::DeviceDescriptor {
         label: None,
         required_features: adapter.features() - wgpu::Features::all_experimental_mask(),
-        required_limits: adapter.limits(),
+        required_limits: limits,
         experimental_features: wgpu::ExperimentalFeatures::disabled(),
         memory_hints: wgpu::MemoryHints::MemoryUsage,
         trace: wgpu::Trace::default(),

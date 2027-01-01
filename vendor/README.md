@@ -7,7 +7,7 @@
 | crate@版本 | 改了什么 | 上游进展 | 何时可删 |
 | --- | --- | --- | --- |
 | i-slint-renderer-skia@1.19.1 | 普通半透明控件组按子项绘制范围分配临时图层，包含阴影和变换。背景模糊沿用原合成路径。macOS 读取字体集合失败时，优先复用名称和字体头均匹配的系统字型，避免每种字重常驻一份完整字体。移除未使用的 scoped-tls-hkt，补入上游包遗漏的 [1 像素测试图](https://github.com/slint-ui/slint/blob/v1.19.1/tests/screenshots/cases/image/tiny-1x1.png)，仅测试引用 | [Slint 字体缓存](https://github.com/slint-ui/slint/blob/v1.19.1/internal/renderers/skia/font_cache.rs) 会把集合成员拆成独立字体 | 上游支持按内容分配透明图层后，复核移动首页及浮窗。上游可直接复用集合字型后，复核中文多字重与自定义字体回退。逐项移除对应补丁 |
-| i-slint-core@1.19.1 | 回植单指取消修复。双指接管时取消原按压，手势结束后不再为剩余手指合成点击 | 单指取消见 [Slint #14876](https://github.com/slint-ui/slint/issues/14876) 和 [#14881](https://github.com/slint-ui/slint/pull/14881)。双指处理为本地修正 | 升级后分别复验系统取消、双指按下和缩放。移除上游已覆盖的部分 |
+| i-slint-core@1.19.1 | 回植单指取消修复。双指接管时取消原按压，手势结束后不再为剩余手指合成点击。Windows 默认 DX12 设备最多预留 16,384 个非采样器绑定，减少托盘预热时的显存和内存占用。显式设备配置不变 | 单指取消见 [Slint #14876](https://github.com/slint-ui/slint/issues/14876) 和 [#14881](https://github.com/slint-ui/slint/pull/14881)。双指处理和 DX12 预留为本地修正 | 升级后分别复验系统取消、双指按下和缩放。若 wgpu 改为按需分配，或 Slint 可直接配置预留量，复核托盘首开与主窗唤回后移除对应补丁 |
 | os_info@3.15.0 | nix 0.31 改 0.32，windows-sys 0.61 改 0.101，代码不用改 | stanislav-tkach/os_info#448、#450（未合并） | 3.15.0 之后首个允许 nix 0.32 和 windows-sys 0.101 的版本 |
 | wreq-util@0.2.1 | brotli 8 改 9（连带 brotli-decompressor、alloc-* 合成一份），代码不用改 | 0x676e67/wreq-util#113 已合并，等 0.2.2 发布（#114） | wreq-util 0.2.2 |
 | auto-launch@0.6.1 | dirs 6 改 7，Windows 上 windows-registry `>=0.5, <=0.6` 改 0.101，代码不用改 | 未见 | 0.6.1 之后首个依赖 dirs 7 和 windows-registry 0.101 的版本 |
