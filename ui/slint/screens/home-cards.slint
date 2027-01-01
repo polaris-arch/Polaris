@@ -1498,7 +1498,9 @@ export component HomeExitPicker inherits SurfaceCard {
                     accessible-role: none;
                 }
                 border-width: self.has-keyboard-focus ? 1px : 0px;
-                background: transparent;
+                background: self.pointer-down && self.pointer-x >= 0px && self.pointer-x < self.width
+                    && self.pointer-y >= 0px && self.pointer-y < self.height
+                    ? root.ink.action-pressed : transparent;
                 property <bool> ready: root.focus-ready;
                 changed ready => { if self.ready && !root.retiring && root.reveal-index < 0 { self.focus(); } }
                 activated => { root.dismiss(self.pointer-down); }
