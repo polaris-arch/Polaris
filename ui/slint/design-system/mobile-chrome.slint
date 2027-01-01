@@ -175,20 +175,28 @@ export component MobileChrome inherits Rectangle {
     // Keep both shadow images mounted when the host updates the geometry or hides the launcher.
     for index in 2: Rectangle {
         private property <ChromeBox> box: index == 0 ? root.dock : root.launcher-box;
+        private property <bool> rail: self.height > self.width;
         x: self.box.x; y: self.box.y; width: self.box.w; height: self.box.h;
         visible: root.nav-mounted && self.width > 0px && (index == 0 || root.has-launcher);
         border-radius: min(self.width, self.height) / 2;
         backdrop-blur: root.backdrop ? 12px : 0px;
         border-width: 1px;
-        border-color: !root.backdrop ? root.ink.rim : @linear-gradient(170deg,
-            root.ink.rim.with-alpha(root.dark ? 0.32 : 0.52), root.ink.rim.with-alpha(0.10) 38%,
-            root.ink.rim.with-alpha(0.07) 64%, root.ink.rim.with-alpha(root.dark ? 0.20 : 0.30));
+        // Soften the longer edges of a side rail. The round launcher keeps its top light.
+        private property <float> rim-strength: self.rail ? 0.6 : 1;
+        border-color: !root.backdrop ? root.ink.rim : @linear-gradient(self.rail ? 180deg : 170deg,
+            root.ink.rim.with-alpha((root.dark ? 0.32 : 0.52) * self.rim-strength),
+            root.ink.rim.with-alpha(0.10 * self.rim-strength) 38%,
+            root.ink.rim.with-alpha(0.07 * self.rim-strength) 64%,
+            root.ink.rim.with-alpha((root.dark ? 0.20 : 0.30) * self.rim-strength));
         drop-shadow-offset-y: 4px;
         drop-shadow-blur: 9px;
         drop-shadow-color: root.backdrop ? transparent : root.ink.shadow;
         // Broad reflections on dark glass. A cool lower edge defines the light
         // surface against white cards without adding a second shadow or blur.
-        background: !root.backdrop ? root.ink.solid-face : root.dark ?
+        background: !root.backdrop ? root.ink.solid-face : self.rail ?
+            @linear-gradient(90deg, root.dark ? #ffffff0c : #ffffff52,
+                root.dark ? #ffffff03 : #f9fbff32 50%, root.dark ? #ffffff09 : #d5e1ef2e) :
+            root.dark ?
             @linear-gradient(180deg, #ffffff14, #ffffff07 30%, #ffffff02 55%, #ffffff0c) :
             @linear-gradient(180deg, #ffffff82, #ffffff4d 34%, #f3f8ff30 68%, #8199b51a);
         // A shadow cast from a transparent rim bleeds inward over the blurred page.
