@@ -1,0 +1,92 @@
+// All dimensions are logical pixels inside a single safe reading surface.
+// A book uses two of these surfaces with a common vertical scroll offset.
+export component MobileHomeGrid inherits Rectangle {
+    in property <length> available;
+    in property <length> window-width;
+    in property <length> window-height;
+    in property <length> current-min;
+    in property <length> network-min;
+    in property <float> text-scale;
+    in property <bool> rtl;
+    in property <bool> book;
+    in property <bool> tabletop;
+    in property <bool> inner-portrait;
+
+    out property <bool> single: !book && (tabletop || root.width < 530px * text-scale);
+    out property <bool> short-landscape: !single && !book && window-width > window-height && window-height < 484px;
+    out property <bool> ribbons: short-landscape && root.width < 666px * text-scale;
+    private property <bool> panels: short-landscape && !ribbons;
+    private property <bool> portrait: !book && !single && (inner-portrait ||
+        (window-height > window-width * 1.12 && window-height >= 910px && root.width >= 630px * text-scale));
+    private property <bool> wide: !single && !book && !portrait && !short-landscape && root.width >= 730px * text-scale;
+    private property <bool> paired: !single && !book && !portrait && !wide && !short-landscape;
+    private property <bool> stacked: book || wide || portrait;
+    out property <length> gap: ribbons ? 6px : short-landscape || window-width < 385px ? 9px :
+        window-width < 1000px ? 10px : 12px;
+
+    // Widths do not depend on the measured text heights. A long notice can grow
+    // a whole row without making its own wrapping root.width change.
+    private property <length> row-space: max(0px, root.width - gap);
+    private property <length> columns: max(0px, row-space - gap);
+    // Seven 44px service targets fit on one row when the graph can still
+    // keep its labels. Reserve this width even before the first network check.
+    private property <length> service-row: 7 * 44px + 6px + 2 * (short-landscape ? 10px : 14px);
+    out property <length> current-width: single || book ? root.width :
+        panels ? max(246px * text-scale, columns * 0.34, min(service-row, columns - out-width - 248px * text-scale)) :
+        ribbons ? max(236px * text-scale, row-space * 0.45, min(service-row, row-space - 248px * text-scale)) :
+        wide ? row-space * 5 / 12 : portrait ? max(row-space * 5.25 / 12, min(service-row, row-space - 282px * text-scale)) : row-space * 0.47;
+    out property <length> network-width: current-width;
+    out property <length> trend-width: single || book ? root.width :
+        panels ? columns - current-width - out-width : row-space - current-width;
+    out property <length> out-width: single ? root.width : panels ? max(150px * text-scale, columns * 0.23) :
+        wide ? columns * 0.25 : row-space / 2;
+    out property <length> rule-width: wide ? columns * 3.45 / 12 : out-width;
+    out property <length> top-width: single || portrait || book ? root.width :
+        wide ? columns - out-width - rule-width : trend-width;
+
+    // The logical start is mirrored once, including the narrow summary strips.
+    public pure function start(offset: length, span: length) -> length {
+        return root.rtl ? root.width - span - offset : offset;
+    }
+    out property <length> trend-start: single || book ? 0px : current-width + gap;
+    out property <length> out-start: panels ? root.width - out-width : 0px;
+    out property <length> rule-start: single ? 0px : panels ? out-start : out-width + gap;
+    out property <length> top-start: wide ? root.width - top-width : paired || short-landscape ? trend-start : 0px;
+
+    // Vertical minima come from the live controls, not from the VPN state
+    // or the number of active connections. A short window can always scroll.
+    private property <length> graph-min: (short-landscape ? 124px : 220px) * text-scale;
+    private property <length> metric-min: (ribbons ? 120px : short-landscape ? 124px : 200px) * text-scale;
+    private property <length> strip: 48px * text-scale;
+    private property <length> free: max(0px, available - gap - (ribbons || paired || portrait ? gap : 0px));
+    private property <length> stacked-min: max(current-min + network-min + gap, 294px * text-scale + gap);
+    private property <length> upper: single ? current-min : stacked ?
+        max(stacked-min, free * (portrait ? (inner-portrait ? 1.34 / 3.38 : 1.21 / 3.21) :
+            book ? 1.15 / 2.15 : 1.13 / 2.13)) :
+        max(current-min, graph-min, ribbons ? (free - strip) * 1.09 / 2.09 :
+            paired ? free * 0.94 / 2.98 : free / 2);
+    private property <length> rest: max(0px, free - upper);
+    private property <length> middle: single ? network-min : paired ?
+        max(network-min, metric-min, rest * 1.04 / 2.04) : portrait ?
+        max(metric-min, rest / (inner-portrait ? 2.04 : 2)) : max(network-min, metric-min, rest - (ribbons ? strip : 0px));
+
+    out property <length> current-height: stacked ?
+        clamp((upper - gap) / 2, current-min, upper - gap - network-min) : upper;
+    out property <length> network-y: current-height + gap;
+    out property <length> network-height: stacked ? upper - network-y : middle;
+    out property <length> trend-y: single ? network-y + network-height + gap : 0px;
+    out property <length> trend-height: single ? graph-min : upper;
+
+    out property <length> out-y: single ? trend-y + trend-height + gap : panels ? 0px :
+        (ribbons || paired ? network-y + network-height : upper) + gap;
+    out property <length> out-height: single ? 220px * text-scale : panels ? upper :
+        ribbons ? strip : paired ? max(metric-min, rest - middle) :
+        portrait ? middle : max(metric-min, rest);
+    out property <length> rule-y: single ? out-y + out-height + gap : panels ? network-y : out-y;
+    out property <length> rule-height: panels ? network-height : out-height;
+    out property <length> top-y: single || portrait ? rule-y + rule-height + gap :
+        stacked ? out-y : network-y;
+    out property <length> top-height: single ? 220px * text-scale : portrait ?
+        max(metric-min, rest - middle) : stacked ? out-height : network-height;
+    height: max(top-y + top-height, rule-y + rule-height);
+}

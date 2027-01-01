@@ -1,31 +1,25 @@
-# Mobile Home lane contract
+# Mobile Home layout
 
-[`home_adaptive::plan`](src/home_adaptive.rs) places six cards from `READING_ORDER`
-in lanes using the safe geometry supplied by the host. The caller selects
-`Inactive` or `ActiveOrRetained`. The latter can preserve placement during an
-iOS VPN recheck and carries no proof of connectivity.
+The host provides window-local rectangles in logical pixels after navigation and
+safe insets. [place_in_viewport](src/home_adaptive.rs) validates them in reading
+order. A continuous window and three adjoining flat panes each supply one
+reading surface. A book supplies two safe surfaces when both fit. An uncertain
+fold uses only a reported safe pane.
 
-- Use actual logical content size after rails, safe insets and occlusion.
-  On an uninterrupted surface the current-App cutoff is `2 × 16.25em +
-  actual gap`; the first lane rounds in logical pixels and the following
-  lane absorbs the remainder. Short landscape keeps all six cards, places
-  Rule Hits (and Traffic Composition only in the active arrangement) in
-  the first lane, and never pads a lane with a fabricated issue card.
-- The Rust book planner has a separate `18em`
-  book cutoff and accepts pre-qualified outer reading tracks from the
-  shell. The host supplies physical pane identities in logical reading
-  order (including RTL) and qualifies those tracks. Never broaden a safe
-  pane across an unknown hinge. With no proven safe pane, the plan waits
-  rather than assigning cards to blocked space.
-- Home is capped at the current App's two lanes, using outer tracks on a
-  confirmed three-pane book. Navigation changes may affect usable geometry,
-  but must not invent a third content column, change card semantics, or add
-  a new connection view. Keep the existing Host Traffic TOP and connection
-  actions unchanged.
-- Pending/apply, write feedback, notices, and nav are not additional cards.
-  They keep their existing owners and do not alter card counts or lane
-  assignment. Controls inside the Current card remain part of that card.
+[MobileHomeGrid](../screens/mobile-home-grid.slint) sizes the six cards from
+available space, text scale and the measured controls. The connection state
+and number of active requests do not change their positions. The grid mirrors
+horizontal positions for right-to-left text. On short landscape screens the two
+distribution cards can collapse to strips that open the full details.
 
-Run `cargo test --locked --offline --manifest-path ui/slint/application-ui/Cargo.toml`
-to check the planning rules. Check native reading and focus order, scroll reach
-and pending actions on the target device with measured pane bounds.
+[Dashboard](../screens/dashboard.slint) links the scrolling of book panes.
+Tabletop keeps the list in the upper pane, extends scrolling under the status
+area and uses the lower pane for actions. The trend and rankings use the
+existing Home subscription. The ranking fills its card from the top and
+opens the full searchable list on demand.
+
+Run the application and interaction tests from the repository root.
+
+```sh
+cargo test --manifest-path ui/slint/Cargo.toml --locked --offline -p polaris-application-ui -p polaris-slint-ui-interaction --lib
+```

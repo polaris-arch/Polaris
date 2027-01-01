@@ -911,7 +911,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     /// to navigate again and resetting that page's focus or selection.
     private func reflectSelectedDestination() {
         guard canInteractWithApp, !reflectingDestination, nodeSheet == nil || returningToPage else { return }
-        // Slint owns the compact dock and the phone rail. Changing a hidden
+        // Slint owns the compact dock and the app rail. Changing a hidden
         // UIKit tab detaches the Metal view in the middle of presenting a frame.
         if metal.compactDock, isTabBarHidden, metal.window != nil { return }
         let route = Int(polaris_ios_surface_selected_page(id))
@@ -989,10 +989,15 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                 }
             }
         }
-        let compact = (ordinaryPhone && bounds.width < 600 && bounds.height >= bounds.width) || phoneRailSide != 0
+        let appNavigationRail = ViewportGeometry.appNavigationRail(in: bounds,
+            tablet: traitCollection.userInterfaceIdiom == .pad,
+            compactPhone: ordinaryPhone && bounds.width < 600 && bounds.height >= bounds.width,
+            phoneRailSide: phoneRailSide)
+        let compact = appNavigationRail != nil
+        let railSide = appNavigationRail ?? 0
         if isTabBarHidden != compact { setTabBarHidden(compact, animated: false) }
         metal.compactDock = compact
-        metal.phoneRailSide = phoneRailSide
+        metal.appRailSide = railSide
         let safe = page.safeAreaLayoutGuide.layoutFrame
         var unobscured = safe
         if #available(iOS 27.0, *), let source = contentLayoutGuide.owningView, source.window === window {
@@ -1016,8 +1021,8 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         // UIKit can temporarily report an empty guide during a fold or tab
         // move. Wait for attached geometry before replacing these constraints.
         guard !unobscured.isEmpty, !unobscured.isInfinite else { return }
-        // The phone rail sits opposite the sensor housing. UIKit mirrors the
-        // side inset, but the rail already reserves its own strip and margin.
+        // The phone rail reserves its own strip opposite the sensor housing.
+        // The iPad rail stays inside the window's measured safe area.
         if phoneRailSide != 0 {
             let left = phoneRailSide < 0 ? page.bounds.minX : unobscured.minX
             let right = phoneRailSide > 0 ? page.bounds.maxX : unobscured.maxX
@@ -1025,9 +1030,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
                                 width: right - left, height: unobscured.height)
         }
         metal.pageContent = unobscured
-        // A phone rail lives inside Slint. Center sheets on the entire window,
-        // while pageContent keeps the rail and reading pane clear of the camera.
-        let surface = phoneRailSide == 0 ? unobscured : page.bounds
+        // Center sheets on the entire window while keeping the app rail and
+        // reading pane clear of system occlusion.
+        let surface = railSide == 0 ? unobscured : page.bounds
         let offsets = [(guideLeft, surface.minX - safe.minX),
                        (guideRight, surface.maxX - safe.maxX)]
         for (constraint, offset) in offsets where constraint?.constant != offset {
@@ -1273,7 +1278,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let appSettings = pageCommands && !metal.compactDock && canOpenAppSettings
         // Establish where the Home selector belongs before its live options arrive.
         // The first frame containing modes must already know who draws the control.
-        guard metal.phoneRailSide == 0, contentIsUnlocked, cover.isHidden || isHome,
+        guard metal.appRailSide == 0, contentIsUnlocked, cover.isHidden || isHome,
               appSettings || menuReady || (isHome && pageCommands),
               let navigation = selectedTab?.viewController as? UINavigationController,
               let page = navigation.topViewController?.viewIfLoaded, let window = page.window,

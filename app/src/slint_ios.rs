@@ -184,6 +184,7 @@ struct Viewport {
     scale: f32,
     text_scale: f32,
     body: UIKitRect,
+    tabletop_home: UIKitRect,
     book_first: UIKitRect,
     book_second: UIKitRect,
     network_card: UIKitRect,
@@ -235,7 +236,11 @@ impl Viewport {
     }
 
     fn home(self) -> MobileHomeGeometry {
-        if self.book_first.width > 0.0 && self.book_second.width > 0.0 {
+        if self.tabletop_home.width > 0.0 && self.tabletop_home.height > 0.0 {
+            MobileHomeGeometry::UnconfirmedFold {
+                safe_pane: Some(self.tabletop_home.area()),
+            }
+        } else if self.book_first.width > 0.0 && self.book_second.width > 0.0 {
             MobileHomeGeometry::Book {
                 panes: [self.book_first.area(), self.book_second.area()],
                 qualified_outer_tracks: false,

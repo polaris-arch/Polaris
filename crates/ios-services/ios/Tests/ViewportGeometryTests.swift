@@ -22,6 +22,13 @@ struct ViewportGeometryTests {
             frame: CGRect(x: 0, y: 390, width: 900, height: 0))
         let above = ViewportGeometry.contentPanes(in: bounds, avoiding: [crossHinge], leftToRight: true)
         precondition(!above.verticalDivision && above.reading?.maxY == 390)
+        let tabletop = ActiveReservedViewportRegion(kind: .division,
+            frame: CGRect(x: 0, y: 340, width: 900, height: 0))
+        let upper = ViewportGeometry.upperTabletopPane(in: bounds, above: tabletop.frame,
+            avoiding: [tabletop], leftToRight: true)
+        precondition(upper == CGRect(x: 40, y: 80, width: 800, height: 260))
+        precondition(ViewportGeometry.upperTabletopPane(in: bounds, above: .zero,
+            avoiding: [], leftToRight: true) == nil)
         let upperFold = ActiveReservedViewportRegion(kind: .division,
             frame: CGRect(x: 0, y: 340, width: 900, height: 20))
         let keyboard = ActiveReservedViewportRegion(kind: .occlusion,
@@ -42,5 +49,14 @@ struct ViewportGeometryTests {
         precondition(ViewportGeometry.keyboardVisibleBottom(in: bounds, keyboardFrame: .null) == 600)
         precondition(ViewportGeometry.keyboardVisibleBottom(in: bounds,
             keyboardFrame: CGRect(x: 40, y: 20, width: 800, height: 800)) == 0)
+        let tall = CGRect(x: 0, y: 0, width: 592, height: 834)
+        precondition(ViewportGeometry.appNavigationRail(in: bounds, tablet: true,
+            compactPhone: false, phoneRailSide: 0) == 1)
+        precondition(ViewportGeometry.appNavigationRail(in: tall, tablet: true,
+            compactPhone: false, phoneRailSide: 0) == 0)
+        precondition(ViewportGeometry.appNavigationRail(in: tall, tablet: false,
+            compactPhone: false, phoneRailSide: 0) == nil)
+        precondition(ViewportGeometry.appNavigationRail(in: bounds, tablet: false,
+            compactPhone: false, phoneRailSide: -1) == -1)
     }
 }

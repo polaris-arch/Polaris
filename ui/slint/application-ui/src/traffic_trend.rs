@@ -1,9 +1,9 @@
 //! View-local projection of already measured native rates. No polling clock,
 //! rate calculation, Core subscription, wall clock, or persisted history.
 use crate::{CorePhase, CoreRun, RateSample};
-use std::{collections::VecDeque, fmt::Write};
+use std::{collections::VecDeque, fmt::Write, sync::Arc};
 
-pub const WINDOW_MS: u64 = 60_000; // Home traffic-buffer.ts
+pub const WINDOW_MS: u64 = 60_000;
 pub const MAX_SAMPLE_GAP_MS: u64 = 2_000;
 const MAX_POINTS: usize = 256; // Bound the view even if delivery gets unusually dense.
 const WIDTH: f64 = 300.0;
@@ -19,7 +19,7 @@ pub struct TrafficTrend {
     points: VecDeque<Point>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Point {
     at: u64,
     up: u64,
@@ -34,6 +34,45 @@ pub struct TrafficTrendView {
     /// A shared scale, wider than u64 because a readable ceiling may exceed the largest rate.
     pub scale_max_bps: u128,
     pub current: Option<CurrentRates>,
+    pub(crate) window: TrafficWindow,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TrafficWindow {
+    end_ms: u64,
+    points: Arc<[Point]>,
+}
+
+impl TrafficWindow {
+    /// One position per second including both ends. Only a requested position is formatted.
+    pub fn reading_count(&self) -> usize {
+        if self.points.is_empty() {
+            0
+        } else {
+            (WINDOW_MS / 1000 + 1) as usize
+        }
+    }
+
+    pub fn reading(&self, position: usize) -> Option<(f32, String, String)> {
+        let age_ms = (WINDOW_MS / 1000).checked_sub(position as u64)? * 1000;
+        let upper = self
+            .points
+            .partition_point(|point| self.end_ms - point.at > age_ms);
+        let point = [upper.checked_sub(1), Some(upper)]
+            .into_iter()
+            .flatten()
+            .filter_map(|index| self.points.get(index))
+            .min_by_key(|point| (self.end_ms - point.at).abs_diff(age_ms))?;
+        let actual_age_ms = self.end_ms - point.at;
+        if actual_age_ms.abs_diff(age_ms) > 500 {
+            return None;
+        }
+        Some((
+            (WINDOW_MS - actual_age_ms) as f32 / WINDOW_MS as f32,
+            crate::display_rate(u128::from(point.up)),
+            crate::display_rate(u128::from(point.down)),
+        ))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,6 +189,14 @@ impl TrafficTrend {
     /// The display time must be in the native observation's monotonic domain.
     /// It only moves the viewport/expiry forward; it never synthesizes a rate.
     pub fn view(&self, display_end_ms: u64) -> TrafficTrendView {
+        self.view_with_window(display_end_ms, false)
+    }
+
+    pub(crate) fn view_with_window(
+        &self,
+        display_end_ms: u64,
+        include_window: bool,
+    ) -> TrafficTrendView {
         let end = display_end_ms.max(self.latest_at_ms.unwrap_or_default());
         let points: Vec<_> = self
             .points
@@ -186,6 +233,14 @@ impl TrafficTrend {
             download_path: down,
             scale_max_bps: max,
             current,
+            window: if include_window && !points.is_empty() {
+                TrafficWindow {
+                    end_ms: end,
+                    points: points.into(),
+                }
+            } else {
+                TrafficWindow::default()
+            },
         }
     }
 }
@@ -278,6 +333,37 @@ mod tests {
         assert_eq!(zero.scale_max_bps, 1024);
         assert!(zero.download_path.starts_with("M 295.00 100.00"));
         assert!(zero.download_path.ends_with("300.00 100.00"));
+    }
+
+    #[test]
+    fn mobile_reading_uses_observed_points_and_leaves_gaps_empty() {
+        let mut state = running();
+        state.observe_rates(sample(1_000, Some((1, 2_048))));
+        state.observe_rates(sample(2_250, Some((0, 0))));
+        state.observe_rates(sample(3_000, None));
+        state.observe_rates(sample(5_000, Some((4, 8))));
+        let view = state.view_with_window(5_000, true);
+        assert_eq!(view.window.reading_count(), 61);
+        assert_eq!(
+            view.window.reading(56),
+            Some((56.0 / 60.0, "1 B/s".into(), "2.00 KB/s".into()))
+        );
+        assert_eq!(
+            view.window.reading(57),
+            Some((57.25 / 60.0, "0 B/s".into(), "0 B/s".into()))
+        );
+        assert_eq!(view.window.reading(58), None);
+        assert_eq!(view.window.reading(59), None);
+        assert_eq!(
+            view.window.reading(60),
+            Some((1.0, "4 B/s".into(), "8 B/s".into()))
+        );
+        assert_eq!(view.window.reading(61), None);
+        assert_eq!(state.view(5_000).window.reading_count(), 0);
+        assert_eq!(
+            state.view_with_window(65_001, true).window.reading_count(),
+            0
+        );
     }
 
     #[test]

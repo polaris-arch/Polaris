@@ -28,6 +28,7 @@ typedef struct {
     float scale;
     float text_scale;
     PolarisSlintRect body;
+    PolarisSlintRect tabletop_home;
     PolarisSlintRect book_first;
     PolarisSlintRect book_second;
     PolarisSlintRect network_card;

@@ -1193,10 +1193,6 @@ mod checks {
                 lanes: slint::ModelRc::new(slint::VecModel::from(vec![HomeLaneView {
                     width,
                     height: 510.0,
-                    cards: slint::ModelRc::new(slint::VecModel::from(vec![
-                        HomeCard::Current,
-                        HomeCard::UnlockDetection,
-                    ])),
                     ..Default::default()
                 }])),
             });
@@ -1302,7 +1298,6 @@ mod checks {
                 y: 16.0,
                 width: 370.0,
                 height: 460.0,
-                cards: slint::ModelRc::new(slint::VecModel::from(vec![HomeCard::Current])),
             }])),
         });
         app.set_home(HomeModel {
@@ -1326,8 +1321,7 @@ mod checks {
             width: 568.,
             height: 810.,
         };
-        binding::set_mobile_home_layout(&app, MobileHomeGeometry::Continuous(area), 1., false)
-            .unwrap();
+        binding::set_mobile_home_layout(&app, MobileHomeGeometry::Continuous(area), 1.).unwrap();
         app.set_home(HomeModel {
             phase: 1,
             saved_exit_kind: 1,
@@ -1340,7 +1334,7 @@ mod checks {
             all_measurement_notice: "No testable nodes".into(),
             ..Default::default()
         });
-        let info = labeled(&app, "Node Latency");
+        let info = labeled(&app, "Node Latency · Not checked");
         let all = labeled(&app, "Test All");
         assert!(all.absolute_position().x >= info.absolute_position().x + info.size().width);
     }
@@ -1375,26 +1369,35 @@ mod checks {
                 .dispatch_event(WindowEvent::PointerMoved { position });
             app.window()
                 .dispatch_event(WindowEvent::PointerPressed { position, button });
-            app.set_home_node_controls(next);
+            binding::publish_home_controls(&app, next);
             app.window()
                 .dispatch_event(WindowEvent::PointerReleased { position, button });
         };
         app.set_home_node_controls(controls("A", ""));
-        hold("Test Current", controls("B", ""));
+        hold(
+            "Test Current · Node Latency · Not checked",
+            controls("B", ""),
+        );
         let bounds = |label: &str| {
             let button = labeled(&app, label);
             (button.absolute_position(), button.size())
         };
-        let current_bounds = bounds("Test Current");
+        let current_bounds = bounds("Test Current · Node Latency · Not checked");
         let batch_bounds = bounds("Test All");
         app.set_home_node_controls(controls("B", "7"));
-        assert_eq!(bounds("Test Current"), current_bounds);
+        assert_eq!(
+            bounds("Test Current · Node Latency · Not checked"),
+            current_bounds
+        );
         assert_eq!(bounds("Stop"), batch_bounds);
         hold("Stop", controls("B", "8"));
         hold("Stop", controls("B", ""));
         assert_eq!(clicks.get(), 0);
 
-        hold("Test Current", controls("B", ""));
+        hold(
+            "Test Current · Node Latency · Not checked",
+            controls("B", ""),
+        );
         hold("Test All", controls("B", ""));
         assert_eq!(clicks.get(), 2);
         let mut busy = controls("B", "");
@@ -1410,7 +1413,7 @@ mod checks {
         });
         busy.current_display_latency = "72 ms".into();
         app.set_home_node_controls(busy.clone());
-        labeled(&app, "Node Latency · Not checked");
+        labeled(&app, "Test Current · Node Latency · Not checked");
         busy.current_display_checking = true;
         busy.current_display_latency = "Checking".into();
         app.set_home_node_controls(busy);
@@ -1419,10 +1422,10 @@ mod checks {
                 phase,
                 ..app.get_home()
             });
-            labeled(&app, "Node Latency · Checking");
+            labeled(&app, "Test Current · Node Latency · Checking");
         }
         assert!(app.get_node_measurement_progress().is_empty());
-        for label in ["Test Current", "Test All"] {
+        for label in ["Test Current · Node Latency · Checking", "Test All"] {
             let action = labeled(&app, label);
             assert_eq!(action.accessible_enabled(), Some(false));
             action.invoke_accessible_default_action();
@@ -1447,7 +1450,8 @@ mod checks {
         app.on_measure_all_nodes_requested(|| panic!("no node pool is available"));
         app.on_home_node_select_requested(|_| panic!("the observed tunnel has no exit write"));
         app.on_network_check_requested(|| panic!("current measurement is not a network check"));
-        labeled(&app, "Test Current").invoke_accessible_default_action();
+        labeled(&app, "Test Current · Node Latency · Not checked")
+            .invoke_accessible_default_action();
         assert_eq!(current.get(), 1);
         assert!(!app.get_home_picker_open());
         let all = labeled(&app, "Test All");
@@ -1462,7 +1466,7 @@ mod checks {
             measure_all_enabled: true,
             ..controls.clone()
         });
-        let button = labeled(&app, "Test Current");
+        let button = labeled(&app, "Test Current · Node Latency · Not checked");
         let pos = button.absolute_position();
         let position = LogicalPosition::new(
             pos.x + button.size().width / 2.,
@@ -1485,7 +1489,7 @@ mod checks {
                 saved_exit_name: "Attached Exit".into(),
                 ..Default::default()
             });
-            for name in ["Test Current", "Test All"] {
+            for name in ["Test Current · Node Latency · Not checked", "Test All"] {
                 assert_eq!(labeled(&app, name).accessible_enabled(), Some(false));
             }
         }
@@ -1508,7 +1512,7 @@ mod checks {
             labeled(&app, "SOCKS");
             labeled(&app, "Node Latency · Not checked");
             assert!(ElementQuery::from_root(&app)
-                .match_accessible_label("Test Current")
+                .match_accessible_label("Test Current · Node Latency · Not checked")
                 .find_first()
                 .is_none());
         }
@@ -1584,9 +1588,8 @@ mod checks {
         details.mobile_connection_notice = "Waiting for the VPN".into();
         app.set_home_details(details);
         for (label, description) in [
-            ("Test Current", "Waiting for the VPN"),
             ("Test All", "No testable nodes"),
-            ("Node Latency", "Waiting for the VPN"),
+            ("Node Latency · Not checked", "Waiting for the VPN"),
         ] {
             let reason = labeled(&app, label);
             assert_eq!(
@@ -1629,7 +1632,6 @@ mod checks {
                 lanes: [HomeLaneView {
                     width,
                     height: 510.0,
-                    cards: [HomeCard::UnlockDetection].into(),
                     ..Default::default()
                 }]
                 .into(),
@@ -1639,8 +1641,10 @@ mod checks {
         let cell = |index| labeled(&app, &format!("Service {index} · Idle"));
         let at = |index| cell(index).absolute_position();
         layout(408.);
-        assert_eq!(cell(0).size(), slint::LogicalSize::new(44., 44.));
-        assert_eq!(at(6).x - at(0).x, 270.);
+        let pitch = cell(0).size().width + 1.;
+        assert!(pitch >= 45.);
+        assert_eq!(cell(0).size().height, 44.);
+        assert!((at(6).x - at(0).x - 6. * pitch).abs() < 1.);
         assert_eq!(at(6).y, at(0).y);
         layout(345.);
         assert_eq!(at(5).y, at(0).y);
@@ -1650,7 +1654,7 @@ mod checks {
         labeled(&app, "Dismiss details").invoke_accessible_default_action();
         app.set_language(4);
         layout(408.);
-        assert_eq!(at(0).x - at(6).x, 270.);
+        assert!((at(0).x - at(6).x - 6. * pitch).abs() < 1.);
     }
 
     #[test]
@@ -1873,23 +1877,22 @@ mod checks {
             mobile: true,
             ..Default::default()
         });
-        let set_lanes = |left_card, right_card| {
-            let lane = |x, card| HomeLaneView {
+        let set_lanes = |leading, trailing| {
+            let lane = |x| HomeLaneView {
                 x,
                 y: 16.0,
                 width: 330.0,
                 height: 440.0,
-                cards: slint::ModelRc::new(slint::VecModel::from(vec![card])),
             };
             app.set_mobile_home_layout(HomeLayout {
                 ready: true,
                 lanes: slint::ModelRc::new(slint::VecModel::from(vec![
-                    lane(14.0, left_card),
-                    lane(370.0, right_card),
+                    lane(leading),
+                    lane(trailing),
                 ])),
             });
         };
-        set_lanes(HomeCard::Current, HomeCard::TrafficChart);
+        set_lanes(14., 370.);
         let controls = HomeNodeControls {
             picker_enabled: true,
             picker_search_label: "Search nodes…".into(),
@@ -1922,7 +1925,7 @@ mod checks {
         assert!(original.absolute_position().x + original.size().width <= 344.0);
         original.set_accessible_value("  PaRis");
         assert!(app.get_home_node_controls().picker_searching);
-        set_lanes(HomeCard::TrafficChart, HomeCard::Current);
+        set_lanes(370., 14.);
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
         let rebuilt = labeled(&app, "Search nodes…");
         assert!(rebuilt.absolute_position().x >= 370.0);
@@ -4139,10 +4142,9 @@ mod checks {
 
     #[test]
     fn shared_home_cards_can_use_separate_qualified_panes_without_new_state() {
-        use polaris_application_ui::home_adaptive::{
-            plan, Arrangement, Card, Geometry, Placement, Plan, SafeArea, SafePane,
-        };
         use polaris_application_ui::{
+            home_adaptive::{place_in_viewport, MobileHomeGeometry},
+            mobile_chrome::Rect,
             CorePhase, CoreRun, ExitLabel, HomeApplicationState, RateSample,
         };
 
@@ -4150,52 +4152,27 @@ mod checks {
         let window = HomeCardsInSafePanes::new().unwrap();
         window.window().set_size(PhysicalSize::new(740, 420));
         window.show().unwrap();
-        let panes = [
-            SafePane {
-                id: 1,
-                area: SafeArea {
-                    inline: 330.0,
-                    block: 380.0,
-                },
+        let pane = |x, width| Rect {
+            x,
+            y: 0.,
+            width,
+            height: 380.,
+        };
+        let panes = place_in_viewport(
+            MobileHomeGeometry::Book {
+                panes: [pane(14., 330.), pane(370., 340.)],
+                qualified_outer_tracks: true,
             },
-            SafePane {
-                id: 2,
-                area: SafeArea {
-                    inline: 340.0,
-                    block: 380.0,
-                },
-            },
-        ];
-        let geometry = Geometry::Book {
-            panes,
-            qualified_outer_tracks: true,
+            1.,
+            false,
+        )
+        .unwrap();
+        let slot = |r: Rect| PaneSlot {
+            left: r.x,
+            span: r.width,
         };
-        let Plan::Ready { lanes, .. } = plan(geometry, 16.0, 12.0, Arrangement::Inactive).unwrap()
-        else {
-            panic!("qualified fold must have Home lanes");
-        };
-        let pane_for = |card| {
-            let lane = lanes
-                .iter()
-                .find(|lane| lane.cards.contains(&card))
-                .unwrap();
-            let Placement::Pane { id } = lane.placement else {
-                panic!("a qualified fold card must not straddle the fold");
-            };
-            match id {
-                1 => PaneSlot {
-                    left: 14.0,
-                    span: panes[0].area.inline,
-                },
-                2 => PaneSlot {
-                    left: 370.0,
-                    span: panes[1].area.inline,
-                },
-                _ => panic!("unknown safe pane"),
-            }
-        };
-        window.set_exit(pane_for(Card::Current));
-        window.set_trend(pane_for(Card::TrafficChart));
+        window.set_exit(slot(panes[0]));
+        window.set_trend(slot(panes[1]));
         let mut state = HomeApplicationState::default();
         state.observe_core(
             CorePhase::Running(CoreRun {
@@ -6200,7 +6177,6 @@ mod checks {
                 qualified_outer_tracks: false,
             },
             1.,
-            false,
         )
         .unwrap();
         app.set_page(ApplicationPage::Nodes);
@@ -6279,13 +6255,8 @@ mod checks {
             .find_all();
         assert!(region.iter().any(|item| item.absolute_position().x < 456.));
         assert!(region.iter().any(|item| item.absolute_position().x >= 496.));
-        binding::set_mobile_home_layout(
-            &app,
-            MobileHomeGeometry::Continuous(pane(0., 456.)),
-            1.,
-            false,
-        )
-        .unwrap();
+        binding::set_mobile_home_layout(&app, MobileHomeGeometry::Continuous(pane(0., 456.)), 1.)
+            .unwrap();
         assert!(!app.get_book_content());
         assert!(labeled(&app, "Region").absolute_position().x < 456.);
     }
@@ -6315,7 +6286,6 @@ mod checks {
                 qualified_outer_tracks: false,
             },
             1.,
-            false,
         )
         .unwrap();
         app.set_connection_activity_enabled(true);
@@ -6355,13 +6325,8 @@ mod checks {
         assert!(left("Disconnect"));
         assert!(labeled(&app, host).absolute_position().x >= 496.);
         app.set_language(1);
-        binding::set_mobile_home_layout(
-            &app,
-            MobileHomeGeometry::Continuous(pane(0., 456.)),
-            1.,
-            false,
-        )
-        .unwrap();
+        binding::set_mobile_home_layout(&app, MobileHomeGeometry::Continuous(pane(0., 456.)), 1.)
+            .unwrap();
         assert!(!app.get_book_content());
         assert!(left(host) && left("Disconnect"));
     }
@@ -6391,7 +6356,7 @@ mod checks {
             panes: [first, pane(496., 376.)],
             qualified_outer_tracks: false,
         };
-        binding::set_mobile_home_layout(&app, book, 1., false).unwrap();
+        binding::set_mobile_home_layout(&app, book, 1.).unwrap();
         app.set_page(ApplicationPage::Settings);
         assert!(app.get_show_general_settings());
         assert!(app.get_mobile_settings_index());
@@ -6400,8 +6365,7 @@ mod checks {
         assert_eq!(row.size().width, 430.);
         row.mock_single_click(PointerEventButton::Left);
         assert!(app.get_show_display_settings());
-        binding::set_mobile_home_layout(&app, MobileHomeGeometry::Continuous(first), 1., false)
-            .unwrap();
+        binding::set_mobile_home_layout(&app, MobileHomeGeometry::Continuous(first), 1.).unwrap();
         assert!(app.get_mobile_settings_pushed());
         assert!(app.get_show_display_settings());
     }
@@ -7763,7 +7727,6 @@ mod checks {
             lanes: [HomeLaneView {
                 width: 370.0,
                 height: 490.0,
-                cards: [HomeCard::Current, HomeCard::UnlockDetection].into(),
                 ..Default::default()
             }]
             .into(),
@@ -7821,7 +7784,6 @@ mod checks {
         let primary = HomeLaneView {
             width: 370.0,
             height: 490.0,
-            cards: [HomeCard::Current, HomeCard::TrafficChart].into(),
             ..Default::default()
         };
         app.set_mobile_home_layout(HomeLayout {
@@ -7859,7 +7821,6 @@ mod checks {
                     x: 390.0,
                     width: 370.0,
                     height: 370.0,
-                    cards: [HomeCard::UnlockDetection].into(),
                     ..Default::default()
                 },
             ]
@@ -11456,61 +11417,282 @@ mod checks {
     }
 
     #[test]
-    fn mobile_home_uses_the_space_inside_the_page_edges_for_two_columns() {
+    fn mobile_home_grid_keeps_all_six_cards_inside_the_window_and_in_reading_order() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
         use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
-        use slint::Model;
 
-        let app = set_up(1, 540);
-        let layout = |width: u32, scale| {
+        let app = set_up(1, 412);
+        let layout = |w, h, scale| {
+            app.window().set_size(PhysicalSize::new(w, h));
             app.set_viewport(ApplicationViewport {
                 mobile: true,
                 text_scale: scale,
                 ..Default::default()
             });
-            app.window().set_size(PhysicalSize::new(width, 900));
-            let area = Rect {
-                x: 0.,
-                y: 0.,
-                width: width as f32,
-                height: 810.,
-            };
             binding::set_mobile_home_layout(
                 &app,
-                MobileHomeGeometry::Continuous(area),
+                MobileHomeGeometry::Continuous(Rect {
+                    x: 0.,
+                    y: 0.,
+                    // The side rail and safe margins are outside the reading surface.
+                    width: if h < 484 { w as f32 - 78. } else { w as f32 },
+                    height: h as f32,
+                }),
                 scale,
-                false,
             )
             .unwrap();
-            app.get_mobile_home_layout().lanes
+            mock_elapsed_time(0);
+            let bounds = |id: &str| {
+                let item = ElementHandle::find_by_element_id(&app, id)
+                    .next()
+                    .unwrap_or_else(|| panic!("{id}"));
+                let p = item.absolute_position();
+                let size = item.size();
+                (p.x, p.y, p.x + size.width, p.y + size.height)
+            };
+            let mut cards = vec![
+                bounds("MobileHomeLane::current-block"),
+                bounds("MobileHomeLane::network-block"),
+                bounds("MobileHomeLane::trend-card"),
+            ];
+            let summaries = |shift: f32| {
+                ElementHandle::find_by_element_id(&app, "MobileHomeLane::metric")
+                    .map(|item| {
+                        let p = item.absolute_position();
+                        let y = p.y + shift;
+                        (p.x, y, p.x + item.size().width, y + item.size().height)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let mut visible = summaries(0.);
+            if visible.len() < 3 {
+                // Items wholly outside the scroll clip are absent from the test tree.
+                // Keep the chart partially visible as the coordinate reference.
+                let scroll = |dy| {
+                    app.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: LogicalPosition::new(120., 180.),
+                        delta_x: 0.,
+                        delta_y: dy,
+                    });
+                    mock_elapsed_time(0);
+                };
+                scroll(44. - cards[2].3);
+                let shift = cards[2].1 - bounds("MobileHomeLane::trend-card").1;
+                visible = summaries(shift);
+                scroll(shift + 10.);
+            }
+            cards.extend(visible);
+            assert_eq!(cards.len(), 6, "{w} × {h} {cards:?}");
+            for (i, &(l, t, r, b)) in cards.iter().enumerate() {
+                assert!(
+                    l >= 0.
+                        && t >= 0.
+                        && r <= if h < 484 {
+                            w as f32 - 77.9
+                        } else {
+                            w as f32 + 0.1
+                        }
+                        && l < r
+                        && t < b,
+                    "{w}×{h} {cards:?}"
+                );
+                for &(x, y, end, bottom) in &cards[..i] {
+                    assert!(
+                        end <= l || bottom <= t || x >= r || y >= b,
+                        "{w}×{h} {cards:?}"
+                    );
+                }
+            }
+            cards
         };
-        for (width, scale, count) in [
-            (540, 1., 1),
-            (555, 1., 1),
-            (556, 1., 2),
-            (568, 1., 2),
-            (480, 0.85, 2),
-            (685, 1.25, 1),
-            (686, 1.25, 2),
+        for (w, h) in [(375, 812), (412, 872), (466, 678), (540, 900)] {
+            let cards = layout(w, h, 1.);
+            assert!(cards.windows(2).all(|pair| pair[0].3 < pair[1].1));
+        }
+        let large = layout(670, 900, 1.3);
+        assert!(large[0].3 < large[2].1);
+        for (w, h) in [
+            (912, 412),
+            (736, 360),
+            (824, 758),
+            (1194, 810),
+            (951, 669),
+            (669, 951),
+            (834, 1194),
+            (592, 834),
+            (1194, 834),
+            (1024, 1366),
         ] {
-            assert_eq!(layout(width, scale).row_count(), count, "width {width}");
-        }
-        app.set_android_portrait_split(true);
-        assert_eq!(layout(560, 1.).row_count(), 2);
-        app.set_android_portrait_split(false);
-
-        // UIKit leaves 8 on the rail side and 12 opposite. Both cards get 260.
-        for (language, side) in [(1, -1), (4, 1)] {
-            app.set_language(language);
-            app.set_native_rail_side(side);
-            let lanes = layout(552, 1.);
-            let first = lanes.row_data(0).unwrap();
-            let second = lanes.row_data(1).unwrap();
-            assert_eq!((first.width, second.width), (268., 272.));
-            assert_eq!(
-                (first.x, second.x),
-                if side < 0 { (0., 280.) } else { (284., 0.) }
+            let first = layout(w, h, 1.);
+            let [current, network, chart, outbound, rules, top] = first[..] else {
+                unreachable!()
+            };
+            assert!(
+                current.2 < chart.0 && current.1 == chart.1 && current.3 < network.1,
+                "{w} {first:?}"
             );
+            if h < 484 {
+                assert!(chart.3 < top.1 && network.1 == top.1);
+                if w >= 800 {
+                    assert!(chart.2 < outbound.0 && rules.1 == top.1);
+                } else {
+                    assert!(top.3 < rules.1 && outbound.2 < rules.0);
+                }
+            } else if w >= 730 && w > h {
+                assert!(outbound.2 < rules.0 && rules.2 < top.0 && top.1 > chart.3);
+            } else if w >= 660 && h >= 910 {
+                assert!(top.1 > outbound.3 && top.0 == current.0);
+            }
+            app.set_home(HomeModel {
+                phase: 3,
+                ..Default::default()
+            });
+            assert_eq!(first, layout(w, h, 1.), "state must not reflow the grid");
+            app.set_home(HomeModel {
+                phase: 1,
+                ..Default::default()
+            });
         }
+        app.set_language(4);
+        let rtl = layout(912, 412, 1.);
+        assert!(rtl[0].0 > rtl[2].2 && rtl[2].0 > rtl[3].2);
+    }
+
+    #[test]
+    fn mobile_rank_starts_at_the_top_and_only_uses_the_rows_that_fit() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
+        let app = set_up(1, 1120);
+        app.window().set_size(PhysicalSize::new(1120, 840));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        binding::set_mobile_home_layout(
+            &app,
+            MobileHomeGeometry::Continuous(Rect {
+                x: 0.,
+                y: 0.,
+                width: 1120.,
+                height: 840.,
+            }),
+            1.,
+        )
+        .unwrap();
+        let mut origin = None;
+        for count in [1, 4, 6, 50, 1] {
+            app.set_home_details(HomeDetails {
+                analysis: HomeAnalysisCopy {
+                    search_hosts: "Find hosts".into(),
+                    hosts_count: count,
+                    hosts_more: "Show full list".into(),
+                    ..Default::default()
+                },
+                host_traffic: PageData {
+                    status: PageStatus::Ready,
+                    rows: slint::ModelRc::new(slint::VecModel::from(
+                        (1..=count)
+                            .map(|n| PageRow {
+                                title: format!("host-{n}.example").into(),
+                                ..Default::default()
+                            })
+                            .collect::<Vec<_>>(),
+                    )),
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+            mock_elapsed_time(0);
+            let first = labeled(&app, "host-1.example").absolute_position();
+            assert_eq!(*origin.get_or_insert(first), first);
+            let last_shown = labeled(&app, &format!("host-{}.example", count.min(6)));
+            assert!(last_shown.absolute_position().y >= first.y);
+            assert!(last_shown.absolute_position().y + last_shown.size().height <= 840.);
+            if count == 50 {
+                assert!(ElementQuery::from_root(&app)
+                    .match_accessible_label("host-50.example")
+                    .find_first()
+                    .is_none());
+                let more = buttons(&app).into_iter().find(|b| {
+                    b.accessible_label()
+                        .is_some_and(|v| v.contains("Show full list"))
+                });
+                assert!(more.is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn tabletop_scroll_reaches_the_status_area_and_keeps_actions_below_the_fold() {
+        use i_slint_backend_testing::testing_backend::mock_elapsed_time;
+        use polaris_application_ui::{home_adaptive::MobileHomeGeometry, mobile_chrome::Rect};
+
+        let app = set_up(1, 892);
+        app.window().set_size(PhysicalSize::new(892, 880));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            tabletop: true,
+            text_scale: 1.,
+            force_single_column: true,
+            ..Default::default()
+        });
+        app.set_mobile_navigation(MobileNavigation {
+            top_fade: ui_box(0., 0., 892., 70.),
+            ..Default::default()
+        });
+        app.set_tabletop_action_pane(ui_box(12., 450., 868., 370.));
+        app.set_home_details(HomeDetails {
+            analysis: HomeAnalysisCopy {
+                close: "Close detail".into(),
+                search_hosts: "Find a host".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        binding::set_mobile_home_layout(
+            &app,
+            MobileHomeGeometry::Continuous(Rect {
+                x: 0.,
+                y: 46.,
+                width: 892.,
+                height: 384.,
+            }),
+            1.,
+        )
+        .unwrap();
+        mock_elapsed_time(0);
+        let scroll = ElementHandle::find_by_element_id(&app, "MobileHomeLane::cards-scroll")
+            .next()
+            .expect("upper pane");
+        assert_eq!(scroll.absolute_position().y, 0.);
+        assert_eq!(scroll.size().height, 430.);
+        let current = labeled(&app, "Current connection");
+        assert!(current.absolute_position().y >= 46.);
+        let network = ElementHandle::find_by_element_id(&app, "MobileHomeLane::network-block")
+            .next()
+            .expect("network check stays below current connection");
+        assert!(network.size().height > 0. && network.absolute_position().y < 430.);
+        let swipe = |dy| {
+            app.window().dispatch_event(WindowEvent::PointerScrolled {
+                position: LogicalPosition::new(345., 195.),
+                delta_x: 0.,
+                delta_y: dy,
+            })
+        };
+        swipe(-40.);
+        assert!(current.absolute_position().y < 46.);
+        swipe(-1500.);
+        let open = labeled(&app, "Find a host");
+        let top = open.absolute_position().y;
+        assert!(top >= 0. && top + open.size().height <= 430.);
+        open.invoke_accessible_default_action();
+        mock_elapsed_time(0);
+        let close = labeled(&app, "Close detail");
+        assert!(close.absolute_position().y >= 450.);
+        assert_eq!(top, open.absolute_position().y);
+        assert!(app.invoke_application_back());
+        assert_eq!(app.get_page(), ApplicationPage::Home);
     }
 
     #[test]
@@ -11539,7 +11721,6 @@ mod checks {
                     qualified_outer_tracks: true,
                 },
                 1.0,
-                false,
             )
             .unwrap();
             i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
@@ -11549,8 +11730,8 @@ mod checks {
             analysis: HomeAnalysisCopy {
                 close: "Close".into(),
                 search_hosts: "Search hosts".into(),
-                close_search: "Close search".into(),
                 hosts_more: "View All (6)".into(),
+                hosts_count: 6,
                 ..Default::default()
             },
             host_traffic: PageData {
@@ -11575,9 +11756,19 @@ mod checks {
                 .match_accessible_label("Search hosts")
                 .find_first()
         };
-        labeled(&app, "Search hosts").invoke_accessible_default_action();
+        let ranking_button = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::Button)
+                .match_predicate(|item| {
+                    item.accessible_label()
+                        .is_some_and(|v| v.starts_with("Search hosts"))
+                })
+                .find_first()
+                .expect("ranking search action")
+        };
+        ranking_button().invoke_accessible_default_action();
         assert!(host_field().is_some());
-        labeled(&app, "Close search").invoke_accessible_default_action();
+        labeled(&app, "Close").invoke_accessible_default_action();
         assert!(host_field().is_none());
 
         let scroll_trailing = |portion: f32| {
@@ -11600,7 +11791,7 @@ mod checks {
             // A scroll on the trailing screen moves both lanes, without moving a card across the hinge.
             assert!(left_card.absolute_position().y < left_y);
             assert!(left_card.absolute_position().x + left_card.size().width <= 344.);
-            let open = labeled(&app, "View All (6)");
+            let open = ranking_button();
             assert!(open.absolute_position().x >= 370.0);
             open.invoke_accessible_default_action();
         };
@@ -11642,6 +11833,7 @@ mod checks {
             .find_first()
             .is_none());
 
+        assert!(app.get_home_host_query().is_empty());
         // Closing the search dismisses the IME and restores the available height.
         resize_lanes(440.0);
         open_ranking();
@@ -11655,7 +11847,6 @@ mod checks {
             &app,
             MobileHomeGeometry::Continuous(pane(14.0, 440.0)),
             1.0,
-            false,
         )
         .unwrap();
         i_slint_backend_testing::testing_backend::mock_elapsed_time(0);
@@ -11663,9 +11854,8 @@ mod checks {
             .match_accessible_label("Close")
             .find_first()
             .is_none());
-        // The ranking closed, but the same filter remains editable on the card.
-        assert_eq!(app.get_home_host_query(), "ab");
-        assert!(app.invoke_application_back());
+        // Closing the ranking also clears its filter. No hidden query can
+        // restrict the home card or consume a second back gesture.
         assert!(app.get_home_host_query().is_empty());
         assert!(host_field().is_none());
     }

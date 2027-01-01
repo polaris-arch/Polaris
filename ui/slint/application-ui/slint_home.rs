@@ -1,13 +1,28 @@
 // Thin adapter reused by the application and the no-display renderer tests.
 use super::{
-    BookColumns, Dashboard, HomeCard, HomeLaneView, HomeLayout, HomeModel,
-    HomeStoppedFault as ViewFault,
+    BookColumns, Dashboard, HomeLaneView, HomeLayout, HomeModel, HomeStoppedFault as ViewFault,
 };
 use polaris_application_ui::{
     home_adaptive::{self, MobileHomeGeometry},
     ExitLabel, HomeStoppedFault, HomeViewModel, PendingApplication, PhaseLabel,
 };
 use slint::{Model, ModelRc, VecModel};
+
+/// A scrollable home may still be holding the initial press for pan detection.
+/// Cancel it before changing the target, even if the button hasn't seen it yet.
+pub fn publish_home_controls(ui: &Dashboard, next: super::HomeNodeControls) {
+    use slint::ComponentHandle;
+    if ui.get_viewport().mobile && ui.get_home_context_active() && !ui.get_home_picker_open() {
+        let previous = ui.get_home_node_controls();
+        if previous.current_measurable_id != next.current_measurable_id
+            || previous.stoppable_run != next.stoppable_run
+        {
+            ui.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerExited);
+        }
+    }
+    ui.set_home_node_controls(next);
+}
 
 /// An Auto save may finish after the user dismissed and reopened the picker.
 pub fn finish_home_auto_selection(ui: &Dashboard, session: i32, result: Result<&str, &str>) {
@@ -39,6 +54,31 @@ fn exit_fields(label: &ExitLabel) -> (i32, &str) {
 }
 
 pub fn model(view: &HomeViewModel) -> HomeModel {
+    struct TrafficReadings(polaris_application_ui::traffic_trend::TrafficWindow);
+    impl Model for TrafficReadings {
+        type Data = super::TrafficReading;
+
+        fn row_count(&self) -> usize {
+            self.0.reading_count()
+        }
+
+        fn row_data(&self, row: usize) -> Option<Self::Data> {
+            (row < self.row_count()).then(|| {
+                self.0
+                    .reading(row)
+                    .map_or_else(Self::Data::default, |(position, up, down)| Self::Data {
+                        position,
+                        upload: up.into(),
+                        download: down.into(),
+                    })
+            })
+        }
+
+        fn model_tracker(&self) -> &dyn slint::ModelTracker {
+            &()
+        }
+    }
+
     let (exit_kind, exit_name) = exit_fields(&view.exit);
     let (saved_exit_kind, saved_exit_name) = exit_fields(&view.saved_stopped_exit);
     let (pending_kind, pending_nodes) = match view.pending {
@@ -82,6 +122,11 @@ pub fn model(view: &HomeViewModel) -> HomeModel {
             .as_deref()
             .unwrap_or_default()
             .into(),
+        traffic_readings: if view.traffic_window.reading_count() == 0 {
+            ModelRc::default()
+        } else {
+            ModelRc::new(TrafficReadings(view.traffic_window.clone()))
+        },
     }
 }
 
@@ -89,7 +134,6 @@ pub fn set_mobile_home_layout(
     ui: &Dashboard,
     geometry: MobileHomeGeometry,
     text_scale: f32,
-    active_or_retained: bool,
 ) -> Result<(), home_adaptive::InvalidGeometry> {
     // Share the host's physical hinge edges with Settings, before Home's own column policy.
     ui.set_book_columns(match geometry {
@@ -104,99 +148,35 @@ pub fn set_mobile_home_layout(
         }
         _ => BookColumns::default(),
     });
-    // The grid fits and rounds the cards inside the two outer gutters.
-    // Book tracks have already been placed around the physical hinge.
-    let rtl = ui.get_language() == 4;
-    let mut content = geometry;
-    let mut left_edge = 0.;
-    if let MobileHomeGeometry::Continuous(area) = &mut content {
-        left_edge = ui.invoke_home_gutter(area.width, -1);
-        let edges = left_edge + ui.invoke_home_gutter(area.width, 1);
-        if area.width > edges {
-            area.width -= edges;
+    let panes = match home_adaptive::place_in_viewport(geometry, text_scale, ui.get_rtl()) {
+        Ok(panes) if !panes.is_empty() => panes,
+        result => {
+            ui.set_mobile_home_layout(HomeLayout::default());
+            return result.map(|_| ());
         }
-    }
-    let mut lanes =
-        match home_adaptive::place_in_viewport(content, text_scale, rtl, active_or_retained) {
-            Ok(Some(lanes)) => lanes,
-            result => {
-                ui.set_mobile_home_layout(HomeLayout::default());
-                return result.map(|_| ());
-            }
-        };
-
-    // Scrolling and edge blur still cover the entire safe frame.
-    if let MobileHomeGeometry::Continuous(frame) = geometry {
-        match lanes.as_mut_slice() {
-            [only] => only.bounds = frame,
-            [first, second] => {
-                let (left, right) = if rtl {
-                    (second, first)
-                } else {
-                    (first, second)
-                };
-                left.bounds.width += left_edge;
-                right.bounds.x += left_edge;
-                right.bounds.width = frame.x + frame.width - right.bounds.x;
-            }
-            _ => unreachable!(),
-        }
-    }
-
+    };
     let current = ui.get_mobile_home_layout();
-    let current_lanes = current
+    let lanes = panes.into_iter().map(|r| HomeLaneView {
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+    });
+    if let Some(model) = current
         .lanes
         .as_any()
         .downcast_ref::<VecModel<HomeLaneView>>()
-        .filter(|model| {
-            current.ready
-                && model.row_count() == lanes.len()
-                && model.iter().zip(&lanes).all(|(view, lane)| {
-                    view.cards
-                        .iter()
-                        .eq(lane.cards.iter().copied().map(home_card))
-                })
-        });
-    if let Some(model) = current_lanes {
-        // An IME or system bar can resize a lane without changing its card ownership.
-        // Update its row in place so the current drill-in and focused input stay mounted.
-        for (index, (mut view, lane)) in model.iter().zip(lanes).enumerate() {
-            view.x = lane.bounds.x;
-            view.y = lane.bounds.y;
-            view.width = lane.bounds.width;
-            view.height = lane.bounds.height;
+        .filter(|m| current.ready && m.row_count() == lanes.len())
+    {
+        // Keep the ranking search mounted while the keyboard changes the safe height.
+        for (index, view) in lanes.enumerate() {
             model.set_row_data(index, view);
         }
-        return Ok(());
+    } else {
+        ui.set_mobile_home_layout(HomeLayout {
+            ready: true,
+            lanes: ModelRc::new(VecModel::from(lanes.collect::<Vec<_>>())),
+        });
     }
-
-    let lanes: Vec<_> = lanes
-        .into_iter()
-        .map(|lane| HomeLaneView {
-            x: lane.bounds.x,
-            y: lane.bounds.y,
-            width: lane.bounds.width,
-            height: lane.bounds.height,
-            cards: ModelRc::new(VecModel::from(
-                lane.cards.into_iter().map(home_card).collect::<Vec<_>>(),
-            )),
-        })
-        .collect();
-    ui.set_mobile_home_layout(HomeLayout {
-        ready: true,
-        lanes: ModelRc::new(VecModel::from(lanes)),
-    });
     Ok(())
-}
-
-fn home_card(card: home_adaptive::Card) -> HomeCard {
-    use home_adaptive::Card;
-    match card {
-        Card::Current => HomeCard::Current,
-        Card::UnlockDetection => HomeCard::UnlockDetection,
-        Card::TrafficChart => HomeCard::TrafficChart,
-        Card::TrafficComposition => HomeCard::TrafficComposition,
-        Card::RuleHits => HomeCard::RuleHits,
-        Card::HostTrafficTop => HomeCard::HostTrafficTop,
-    }
 }

@@ -15,7 +15,7 @@ use i_slint_core::{
 };
 use i_slint_renderer_skia::{SkiaRenderer, SkiaSharedContext};
 use polaris_application_ui::mobile_chrome::{
-    bottom_dock, ios_phone_side_dock, ChromeBacking, DockEdge, Rect,
+    bottom_dock, ios_side_dock, ChromeBacking, DockEdge, Rect,
 };
 use polaris_slint_desktop_surface::{
     pages, ApplicationPage, ChromeBox, Dashboard, MobileNavigation, NodeEditorAction,
@@ -199,7 +199,7 @@ pub(super) struct Surface {
     dashboard: Dashboard,
     adapter: Rc<Adapter>,
     epoch: RefCell<ViewportEpoch>,
-    layout: Cell<Option<(super::Viewport, bool)>>,
+    layout: Cell<Option<super::Viewport>>,
     keyboard: Cell<UIKitRect>,
     accessibility: super::accessibility::Accessibility,
 }
@@ -351,7 +351,7 @@ impl Surface {
                         } else {
                             DockEdge::Right
                         };
-                        ios_phone_side_dock(safe, edge).map(|(reading, dock)| {
+                        ios_side_dock(safe, edge).map(|(reading, dock)| {
                             viewport.body.x = reading.x;
                             viewport.body.width = reading.width;
                             fades = fades.map(|fade| {
@@ -390,7 +390,7 @@ impl Surface {
                     backing,
                     fades,
                 )
-                .map_err(|_| PlatformError::from("invalid iOS phone dock"))?;
+                .map_err(|_| PlatformError::from("invalid iOS dock"))?;
             } else {
                 let [top_fade, bottom_fade] = fades.map(|fade| {
                     fade.map(|r| ChromeBox {
@@ -426,12 +426,19 @@ impl Surface {
                 .set_ios_inner_portrait(viewport.inner_portrait);
             self.dashboard.set_viewport(viewport.application());
             let card = viewport.network_card;
-            self.dashboard.set_network_card_pane(ChromeBox {
+            let card = ChromeBox {
                 x: card.x,
                 y: card.y,
                 w: card.width,
                 h: card.height,
-            });
+            };
+            self.dashboard.set_network_card_pane(card.clone());
+            self.dashboard
+                .set_tabletop_action_pane(if viewport.tabletop {
+                    card
+                } else {
+                    ChromeBox::default()
+                });
             self.update_home_layout(viewport);
 
             Ok(())
@@ -450,6 +457,7 @@ impl Surface {
         if self.epoch.borrow_mut().retire(epoch) {
             self.layout.set(None);
             self.dashboard.set_network_card_pane(Default::default());
+            self.dashboard.set_tabletop_action_pane(Default::default());
             self.set_network_card_actions(false);
             self.adapter
                 .window
@@ -476,11 +484,6 @@ impl Surface {
             && !self.adapter.window.has_active_animations()
         {
             return FrameOutcome::Skipped;
-        }
-        if let Some((viewport, active_or_retained)) = self.layout.get() {
-            if active_or_retained != self.home_retains_active_space() {
-                self.update_home_layout(viewport);
-            }
         }
         // This is a paint-only pass. The editor stays mounted with its original focus and draft.
         if node_backdrop {
@@ -510,20 +513,9 @@ impl Surface {
         self.epoch.borrow_mut().record(epoch, outcome)
     }
 
-    fn home_retains_active_space(&self) -> bool {
-        self.dashboard.get_home().phase == 3
-            || polaris_ios_services::observed_running() == Some(true)
-    }
-
     fn update_home_layout(&self, viewport: super::Viewport) {
-        let active = self.home_retains_active_space();
-        match pages::set_mobile_home_layout(
-            &self.dashboard,
-            viewport.home(),
-            viewport.text_scale,
-            active,
-        ) {
-            Ok(()) => self.layout.set(Some((viewport, active))),
+        match pages::set_mobile_home_layout(&self.dashboard, viewport.home(), viewport.text_scale) {
+            Ok(()) => self.layout.set(Some(viewport)),
             Err(error) => {
                 self.layout.set(None);
                 log::warn!("Polaris iOS Home geometry unavailable: {error:?}");
@@ -821,8 +813,9 @@ impl Surface {
         } else {
             None
         };
-        let (viewport, _) = self.layout.get()?;
+        let viewport = self.layout.get()?;
         let book = [viewport.book_first, viewport.book_second];
+        let tabletop = [viewport.tabletop_home, viewport.network_card];
         let mut body = viewport.body;
         // Include the side strip or bottom row that was reserved out of the
         // reading pane. The touch surface already includes those controls.
@@ -843,6 +836,11 @@ impl Surface {
             && self.dashboard.get_network_scene_card_open()
         {
             std::slice::from_ref(&viewport.network_card)
+        } else if self.dashboard.get_page() == ApplicationPage::Home
+            && viewport.tabletop_home.height > 0.0
+            && viewport.tabletop_home.width > 0.0
+        {
+            &tabletop[..]
         } else if (scope == Some("polaris.page-tools")
             || (scope.is_none() && self.dashboard.get_book_content()))
             && book

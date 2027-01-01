@@ -370,7 +370,7 @@ impl MobileHome {
             }
         }
         let now_ms = traffic_now_ms(self);
-        if let Some(view) = self.view.view_since_at(&mut self.cursor, now_ms) {
+        if let Some(view) = self.view.view_mobile_since_at(&mut self.cursor, now_ms) {
             ui.set_home(binding::model(&view));
         }
         let can_reset = ui.get_home().pending_kind != 0;
@@ -622,7 +622,10 @@ impl MobileHome {
                     status: polaris_slint_desktop_surface::PageStatus::Loading,
                     ..Default::default()
                 };
-                details.analysis.hosts_preview = "".into();
+                details.analysis.hosts_count = 0;
+                details.analysis.hosts_more = Default::default();
+                details.analysis.host_shares = Default::default();
+                details.analysis.host_preview_totals = Default::default();
                 details.analysis.hosts_ranked = "".into();
             }
         } else {

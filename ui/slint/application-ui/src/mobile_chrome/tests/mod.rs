@@ -176,7 +176,7 @@ fn ios_landscape_uses_the_physical_safe_edge_and_keeps_a_separate_launcher() {
         (DockEdge::Left, 78.0, 142.0),
         (DockEdge::Right, 830.0, 62.0),
     ] {
-        let (reading, normal) = ios_phone_side_dock(safe, edge).unwrap();
+        let (reading, normal) = ios_side_dock(safe, edge).unwrap();
         assert_eq!(reading, rect(reading_x, 12.0, 752.0, 407.0));
         assert_eq!(normal, rect(expected_x, 163.0, 48.0, 256.0));
         for rtl in [false, true] {
@@ -193,11 +193,21 @@ fn ios_landscape_uses_the_physical_safe_edge_and_keeps_a_separate_launcher() {
         }
     }
     let small = rect(0., 0., 384., 320.);
-    let (reading, _) = ios_phone_side_dock(small, DockEdge::Right).unwrap();
+    let (reading, _) = ios_side_dock(small, DockEdge::Right).unwrap();
     assert_eq!(reading.width, 320.);
+    // A short floating iPad window still keeps its rail to the right.
+    let narrow = rect(0., 0., 350., 320.);
+    let (reading, dock) = ios_side_dock(narrow, DockEdge::Right).unwrap();
+    assert_eq!(reading.width, 286.);
+    assert!(dock_targets(DockEdge::Right, dock, false)
+        .into_iter()
+        .all(|tab| {
+            let tab = tab.unwrap();
+            narrow.contains(tab) && tab.x >= reading.right() && tab.height >= NAVIGATION_TAP
+        }));
     // A docked keyboard can take the available height without rotating the window.
     let short = rect(safe.x, safe.y, safe.width, 210.0);
-    assert_eq!(ios_phone_side_dock(short, DockEdge::Left), None);
+    assert_eq!(ios_side_dock(short, DockEdge::Left), None);
 }
 
 #[test]

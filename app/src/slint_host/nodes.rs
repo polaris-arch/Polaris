@@ -33,8 +33,8 @@ use polaris_config_engine::{
     },
 };
 use polaris_slint_desktop_surface::{
-    pages::PageIntent, ApplicationPage, Dashboard, HomeNodeControls, NodeListLabels, NodeRowView,
-    NodeScope, PageStatus, RoutingChoices,
+    binding::publish_home_controls, pages::PageIntent, ApplicationPage, Dashboard,
+    HomeNodeControls, NodeListLabels, NodeRowView, NodeScope, PageStatus, RoutingChoices,
 };
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -854,12 +854,15 @@ impl NodeView {
             ui.set_node_list_sort(0);
             ui.set_node_protocol_filter(0);
             self.auto_choices.clear();
-            ui.set_home_node_controls(HomeNodeControls {
-                auto_selection_busy: ui.get_home_node_controls().auto_selection_busy,
-                all_measurement_notice: words(lang, "measurement", "unavailable").into(),
-                group_measurement_notice: words(lang, "measurement", "unavailable").into(),
-                ..Default::default()
-            });
+            publish_home_controls(
+                ui,
+                HomeNodeControls {
+                    auto_selection_busy: ui.get_home_node_controls().auto_selection_busy,
+                    all_measurement_notice: words(lang, "measurement", "unavailable").into(),
+                    group_measurement_notice: words(lang, "measurement", "unavailable").into(),
+                    ..Default::default()
+                },
+            );
             return;
         };
         let scope_labels = &locale_catalog(lang)["autoSelect"]["scopeLabels"];
@@ -1592,7 +1595,7 @@ impl NodeView {
             auto_selection_busy: current_controls.auto_selection_busy,
         };
         if current_controls != controls {
-            ui.set_home_node_controls(controls);
+            publish_home_controls(ui, controls);
         }
         // Keep an active filter visible even after changing to a group that
         // contains no nodes of that protocol.

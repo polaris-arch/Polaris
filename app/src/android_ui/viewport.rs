@@ -14,7 +14,6 @@ pub(super) struct HomeLayoutInput {
     pub geometry: MobileHomeGeometry,
     pub text_scale: f32,
     pub rtl: bool,
-    pub running: bool,
 }
 
 impl HomeLayoutInput {
@@ -263,17 +262,25 @@ impl Viewport {
             && available_width >= 320.0
     }
 
+    fn tabletop_lower_panes(&self, reading: Rect) -> impl Iterator<Item = Rect> + '_ {
+        self.panes.iter().copied().filter(move |pane| {
+            self.tabletop_hinge
+                .is_some_and(|hinge| reading.bottom <= hinge.top && pane.top >= hinge.bottom)
+        })
+    }
+
+    pub fn tabletop_action_pane(&self, reading: Rect) -> Option<Rect> {
+        self.tabletop_lower_panes(reading)
+            .max_by_key(|pane| pane.area())
+    }
+
     pub fn tabletop_navigation_pane(&self, reading: Rect, scale: f32) -> Option<Rect> {
-        let hinge = self.tabletop_hinge?;
-        if self.keyboard_visible || reading.bottom > hinge.top {
+        if self.keyboard_visible {
             return None;
         }
-        self.panes
-            .iter()
-            .copied()
+        self.tabletop_lower_panes(reading)
             .filter(|pane| {
-                pane.top >= hinge.bottom
-                    && (pane.right - pane.left) as f32 / scale >= 320.0
+                (pane.right - pane.left) as f32 / scale >= 320.0
                     && (pane.bottom - pane.top) as f32 / scale
                         >= 3.0 * NAVIGATION_TAP + NAVIGATION_MARGIN
             })
@@ -398,7 +405,7 @@ impl Viewport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use polaris_application_ui::{home_adaptive, mobile_chrome};
+    use polaris_application_ui::mobile_chrome;
 
     fn wire(safe_bottom: i32, regions: &[[i32; 5]]) -> Vec<i32> {
         let mut values = vec![
@@ -420,47 +427,38 @@ mod tests {
     }
 
     #[test]
-    fn home_lane_publication_distinguishes_state_changes_from_service_wakes() {
+    fn home_layout_only_republishes_when_the_viewport_changes() {
         let geometry = MobileHomeGeometry::Continuous(mobile_chrome::Rect {
             x: 0.0,
             y: 24.0,
             width: 640.0,
             height: 480.0,
         });
-        let disconnected = HomeLayoutInput {
+        let initial = HomeLayoutInput {
             geometry,
-            text_scale: 1.0,
+            text_scale: 1.,
             rtl: false,
-            running: false,
-        };
-        let connected = HomeLayoutInput {
-            running: true,
-            ..disconnected
         };
         let last = Cell::default();
-        for (input, lane) in [(disconnected, 1), (connected, 0), (disconnected, 1)] {
+        for input in [
+            initial,
+            HomeLayoutInput {
+                text_scale: 1.25,
+                ..initial
+            },
+            HomeLayoutInput {
+                geometry: MobileHomeGeometry::UnconfirmedFold { safe_pane: None },
+                ..initial
+            },
+            initial,
+            HomeLayoutInput {
+                rtl: true,
+                ..initial
+            },
+        ] {
             assert!(input.should_publish(&last));
-            let lanes = home_adaptive::place_in_viewport(input.geometry, 1.0, false, input.running)
-                .unwrap()
-                .unwrap();
-            assert!(lanes[lane]
-                .cards
-                .contains(&home_adaptive::Card::TrafficComposition));
             assert!(!input.should_publish(&last));
         }
-        let no_geometry = HomeLayoutInput {
-            geometry: MobileHomeGeometry::UnconfirmedFold { safe_pane: None },
-            ..disconnected
-        };
-        assert!(no_geometry.should_publish(&last));
-        assert!(!no_geometry.should_publish(&last));
-        assert!(disconnected.should_publish(&last));
-        let right_to_left = HomeLayoutInput {
-            rtl: true,
-            ..disconnected
-        };
-        assert!(right_to_left.should_publish(&last));
-        assert!(!right_to_left.should_publish(&last));
     }
 
     #[test]
@@ -505,6 +503,9 @@ mod tests {
         let lower = projected.tabletop_navigation_pane(reading, 1.0).unwrap();
         assert_eq!(lower.top, 304);
         assert_eq!(lower.bottom, 444);
+        assert_eq!(projected.tabletop_action_pane(reading), Some(lower));
+        assert_eq!(projected.paint_pane(reading).top, 0);
+        assert_eq!(projected.paint_pane(reading).bottom, reading.bottom);
         assert!(projected.tabletop_navigation_pane(lower, 1.0).is_none());
         assert!(projected.tabletop_navigation_pane(reading, 2.0).is_none());
 
@@ -519,6 +520,7 @@ mod tests {
         assert!(projected.keyboard_visible);
         assert_eq!(reading.bottom, 298);
         assert!(projected.tabletop_navigation_pane(reading, 1.0).is_none());
+        assert_eq!(projected.tabletop_action_pane(reading), Some(lower));
 
         let mut crease = wire(444, &[[2, 0, 304, 800, 304]]);
         crease[9] = 2;

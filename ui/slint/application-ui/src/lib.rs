@@ -260,6 +260,23 @@ impl HomeApplicationState {
     /// Use the same runtime clock as the source. Advancing the display does
     /// not insert samples, talk to the runtime, or change the active lease.
     pub fn view_since_at(&self, cursor: &mut HomeViewCursor, now_ms: u64) -> Option<HomeViewModel> {
+        self.view_since_at_with_window(cursor, now_ms, false)
+    }
+
+    pub fn view_mobile_since_at(
+        &self,
+        cursor: &mut HomeViewCursor,
+        now_ms: u64,
+    ) -> Option<HomeViewModel> {
+        self.view_since_at_with_window(cursor, now_ms, true)
+    }
+
+    fn view_since_at_with_window(
+        &self,
+        cursor: &mut HomeViewCursor,
+        now_ms: u64,
+        include_window: bool,
+    ) -> Option<HomeViewModel> {
         let key = (
             self.view_revision,
             self.traffic.clock_key(now_ms),
@@ -269,16 +286,16 @@ impl HomeApplicationState {
             return None;
         }
         cursor.last = Some(key);
-        Some(self.view_at(now_ms))
+        Some(self.view_at(now_ms, include_window))
     }
 
     /// The latest receipt at its source timestamp, useful for frozen fixtures.
     pub fn view(&self) -> HomeViewModel {
-        self.view_at(0)
+        self.view_at(0, false)
     }
 
-    fn view_at(&self, now_ms: u64) -> HomeViewModel {
-        let trend = self.traffic.view(now_ms);
+    fn view_at(&self, now_ms: u64, include_window: bool) -> HomeViewModel {
+        let trend = self.traffic.view_with_window(now_ms, include_window);
         let traffic_axis_upper = (!trend.upload_path.is_empty() || !trend.download_path.is_empty())
             .then(|| display_rate(trend.scale_max_bps));
         HomeViewModel {
@@ -300,6 +317,7 @@ impl HomeApplicationState {
             upload_path: trend.upload_path,
             download_path: trend.download_path,
             traffic_axis_upper,
+            traffic_window: trend.window,
         }
     }
 }
@@ -379,6 +397,7 @@ pub struct HomeViewModel {
     pub download_path: String,
     /// Same window/scale as the paths. None is not a measured axis.
     pub traffic_axis_upper: Option<String>,
+    pub traffic_window: traffic_trend::TrafficWindow,
 }
 
 #[cfg(test)]

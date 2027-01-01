@@ -35,7 +35,7 @@ use polaris_application_ui::mobile_chrome::{
 };
 use polaris_slint_desktop_surface::{
     pages::{self, MobileHomeGeometry},
-    AppearanceTheme, ApplicationViewport, Dashboard, MobileNavigation,
+    AppearanceTheme, ApplicationViewport, ChromeBox, Dashboard, MobileNavigation,
 };
 use slint::{
     android::{
@@ -918,23 +918,16 @@ impl WindowPublication {
         })
     }
 
-    fn publish_home_layout(
-        &self,
-        ui: &Dashboard,
-        geometry: MobileHomeGeometry,
-        text_scale: f32,
-        running: bool,
-    ) {
+    fn publish_home_layout(&self, ui: &Dashboard, geometry: MobileHomeGeometry, text_scale: f32) {
         let input = viewport::HomeLayoutInput {
             geometry,
             text_scale,
             rtl: ui.get_rtl(),
-            running,
         };
         if !input.should_publish(&self.home_layout) {
             return;
         }
-        if let Err(error) = pages::set_mobile_home_layout(ui, geometry, text_scale, running) {
+        if let Err(error) = pages::set_mobile_home_layout(ui, geometry, text_scale) {
             log::warn!("Android Home window geometry rejected: {error:?}");
         }
     }
@@ -1106,9 +1099,9 @@ fn clear_window(ui: &Dashboard, publication: &WindowPublication, physical_height
         ui,
         MobileHomeGeometry::UnconfirmedFold { safe_pane: None },
         1.0,
-        false,
     );
     ui.set_mobile_navigation(MobileNavigation::default());
+    ui.set_tabletop_action_pane(ChromeBox::default());
     ui.set_android_portrait_split(false);
     ui.set_android_landscape_window(false);
     ui.set_viewport(ApplicationViewport {
@@ -1168,6 +1161,29 @@ fn apply_window(
         return Ok(());
     };
     let navigation_inset = place_navigation(ui, &viewport, pane, scale, rtl);
+    ui.set_tabletop_action_pane(viewport.tabletop_action_pane(pane).map_or_else(
+        ChromeBox::default,
+        |lower| {
+            let lower = physical_to_logical(lower, scale);
+            let navigation = ui.get_mobile_navigation();
+            let dock = navigation.normal.dock;
+            let bottom = if navigation.mounted
+                && dock.y >= lower.y
+                && dock.x < lower.x + lower.width
+                && dock.x + dock.w > lower.x
+            {
+                (lower.y + lower.height).min(dock.y)
+            } else {
+                lower.y + lower.height
+            };
+            ChromeBox {
+                x: lower.x,
+                y: lower.y,
+                w: lower.width,
+                h: bottom - lower.y,
+            }
+        },
+    ));
     let content = |pane| match navigation_inset {
         Some((docked, reduced)) if pane == docked => reduced,
         _ => physical_to_logical(pane, scale),
@@ -1206,12 +1222,7 @@ fn apply_window(
             safe_pane: Some(page),
         },
     };
-    receipts.publish_home_layout(
-        ui,
-        home_geometry,
-        viewport.text_scale,
-        runtime.proxy().status().running,
-    );
+    receipts.publish_home_layout(ui, home_geometry, viewport.text_scale);
     let Ok(secured) = runtime
         .config()
         .with_shell_preferences(|saved| saved.auto_privacy_mode)

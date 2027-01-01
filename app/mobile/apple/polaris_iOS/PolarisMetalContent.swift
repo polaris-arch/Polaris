@@ -481,6 +481,7 @@ final class PolarisMetalContent: UIView {
         let railSide: Int8
         let blur: Bool
         let body: CGRect
+        let tabletopHome: CGRect
         let book: [CGRect]
         let networkCard: CGRect
         let blocked: [CGRect]
@@ -523,7 +524,7 @@ final class PolarisMetalContent: UIView {
     // In the page's coordinates. A system sheet already fits its own safe area.
     var pageContent: CGRect?
     var compactDock = false
-    var phoneRailSide: Int8 = 0
+    var appRailSide: Int8 = 0
     var sheetCoversTabBar = false
     var tracksSheetPresses = false
     private var pressOrigin: CGPoint?
@@ -756,16 +757,16 @@ final class PolarisMetalContent: UIView {
         let frame = viewport.bounds
         let safeFrame = convert(window.safeAreaLayoutGuide.layoutFrame, from: window)
         let safeBottom = max(0, frame.maxY - safeFrame.maxY)
-        let dock = compactDock && pageContent != nil && (phoneRailSide != 0 || frame.maxY >= safeFrame.maxY)
+        let dock = compactDock && pageContent != nil && (appRailSide != 0 || frame.maxY >= safeFrame.maxY)
         var content = pageContent.map { frame.intersection(convert($0, from: superview)) } ?? frame
         // The compact capsule and its companion share one edge. Include the
         // lower part in hit testing, without moving a keyboard or sheet inset.
-        if dock && phoneRailSide == 0 && content.maxY >= safeFrame.maxY {
+        if dock && appRailSide == 0 && content.maxY >= safeFrame.maxY {
             content.size.height = frame.maxY - max(8, safeBottom - 12) - content.minY
         }
         guard !content.isEmpty else { return nil }
         let leftToRight = effectiveUserInterfaceLayoutDirection != .rightToLeft
-        var railSide = dock ? phoneRailSide : 0
+        var railSide = dock ? appRailSide : 0
         if #available(iOS 27.1, *), !compactDock {
             let edge = traitCollection.verticalBarEdge
             if edge == .leading || edge == .trailing {
@@ -777,6 +778,9 @@ final class PolarisMetalContent: UIView {
         let horizontalFold = DuoSheetPlacement.horizontalFold(in: divisions.map(\.frame)[...])
         let layout = ViewportGeometry.contentPanes(in: content, avoiding: regions, leftToRight: leftToRight)
         guard let body = layout.reading else { return nil }
+        let tabletopHome = horizontalFold.flatMap {
+            ViewportGeometry.upperTabletopPane(in: content, above: $0, avoiding: regions, leftToRight: leftToRight)
+        } ?? .zero
         let bookPanes = layout.verticalDivision && horizontalFold == nil && layout.panes.count == 2 ? layout.panes : []
         var networkCard = CGRect.zero
         if #available(iOS 27.1, *), !divisions.isEmpty {
@@ -807,7 +811,8 @@ final class PolarisMetalContent: UIView {
         return Geometry(window: ObjectIdentifier(window), frame: frame, content: content,
                         safeBottom: safeBottom, compactDock: dock, innerPortrait: innerPortrait,
                         railSide: railSide,
-                        blur: !UIAccessibility.isReduceTransparencyEnabled, body: body, book: bookPanes,
+                        blur: !UIAccessibility.isReduceTransparencyEnabled, body: body,
+                        tabletopHome: tabletopHome, book: bookPanes,
                         networkCard: networkCard,
                         blocked: regions.map(\.frame), leftToRight: leftToRight, scale: scene.screen.scale,
                         textScale: UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traitCollection) / 17,
@@ -850,7 +855,13 @@ final class PolarisMetalContent: UIView {
         // top edge still fades even when there is no safe-area inset.
         let topInset = Float(wanted.content.minY - wanted.frame.minY)
         let topFade: Float
-        if wanted.railSide != 0 {
+        if !wanted.tabletopHome.isEmpty {
+            // Home starts below the status items. Its scrolling clip can
+            // extend to the window edge while the lower pane keeps its guide.
+            let safeTop = Float(wanted.tabletopHome.minY - wanted.frame.minY)
+            topFade = safeTop > 0 ? min(24 + max(safeTop, 16),
+                                       Float(wanted.tabletopHome.maxY - wanted.frame.minY)) : 0
+        } else if wanted.railSide != 0 {
             topFade = 36 + 1.5 * topInset
         } else if wanted.compactDock && topInset > 0 {
             topFade = 24 + max(topInset, 16)
@@ -859,6 +870,7 @@ final class PolarisMetalContent: UIView {
         }
         let viewport = PolarisSlintViewport(width: Float(size.width), height: Float(size.height),
             scale: Float(wanted.scale), text_scale: Float(wanted.textScale), body: logical(wanted.body),
+            tabletop_home: logical(wanted.tabletopHome),
             book_first: logical(wanted.book.first ?? .zero), book_second: logical(wanted.book.last ?? .zero),
             network_card: logical(wanted.networkCard),
             top_fade_height: topFade,

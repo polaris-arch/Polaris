@@ -56,6 +56,22 @@ struct ActiveReservedViewportRegion: Equatable {
 }
 
 enum ViewportGeometry {
+    /// nil lets UIKit place its own navigation; zero is the app's bottom dock.
+    static func appNavigationRail(in bounds: CGRect, tablet: Bool, compactPhone: Bool,
+                                  phoneRailSide: Int8) -> Int8? {
+        if tablet { return bounds.width > bounds.height ? 1 : 0 }
+        return compactPhone || phoneRailSide != 0 ? phoneRailSide : nil
+    }
+
+    static func upperTabletopPane(in frame: CGRect, above fold: CGRect,
+                                  avoiding regions: [ActiveReservedViewportRegion],
+                                  leftToRight: Bool) -> CGRect? {
+        let height = min(frame.maxY, fold.minY) - frame.minY
+        guard height > 0 else { return nil }
+        let upper = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height)
+        return contentPanes(in: upper, avoiding: regions, leftToRight: leftToRight).reading
+    }
+
     static func contentPanes(in frame: CGRect, avoiding regions: [ActiveReservedViewportRegion],
                              leftToRight: Bool) -> (panes: [CGRect], reading: CGRect?, verticalDivision: Bool) {
         var panes = [frame]

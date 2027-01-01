@@ -1,3 +1,4 @@
+import { MobileHomeGrid } from "mobile-home-grid.slint";
 import { TooltipLabel } from "../design-system/tooltip.slint";
 import { TrafficModeModel, TrafficModeSelector } from "routing-region.slint";
 import { MobileInfo } from "editor-dialog.slint";
@@ -9,9 +10,15 @@ import { NodeRowView } from "nodes/nodes.slint";
 import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
 import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint";
 import { Popovers } from "../design-system/popovers.slint";
-import { Action, ActionNotice, NoticeAction, ChromeBox, PageBadge, ApplicationCopy, ConnectionAction, HomeActions, PageData, PageRows, PageStatus } from "application-pages.slint";
+import { Action, ActionNotice, NoticeAction, ChromeBox, PageBadge, ApplicationCopy, ConnectionAction, HomeActions, PageData, PageRow, PageRows, PageStatus } from "application-pages.slint";
 
 export enum HomeStoppedFault { none, generic, helper-registration }
+
+export struct TrafficReading {
+    position: float,
+    upload: string,
+    download: string,
+}
 
 // Rust publishes one coherent view snapshot; no raw runtime or config state.
 export struct HomeModel {
@@ -30,6 +37,7 @@ export struct HomeModel {
     upload-path: string,
     download-path: string,
     traffic-axis-upper: string,
+    traffic-readings: [TrafficReading],
 }
 
 export component ExitCaption inherits Text {
@@ -100,9 +108,13 @@ export struct HomeAnalysisCopy {
     rules-more: string,
     hosts-more: string,
     search-hosts: string,
-    close-search: string,
-    hosts-preview: string,
+    hosts-count: int,
     hosts-ranked: string,
+    host-preview-totals: [string],
+    host-shares: [float],
+    outbounds-total: string,
+    outbound-shares: [float],
+    rule-shares: [float],
     close: string,
     back: string,
 }
@@ -164,16 +176,18 @@ component ServiceStrip inherits Rectangle {
     in property <Palette> ink;
     in property <bool> rtl;
     in property <bool> mobile;
+    in property <bool> short-landscape;
     in property <float> text-scale: 1;
     in property <string> checked-at;
     in property <string> close-label;
     // Keep the first three AI services together even in a narrow split pane.
-    private property <length> pitch: 45px;
-    private property <int> columns: max(1, floor((root.width + 1px) / root.pitch));
+    private property <length> row-height: 44px;
+    private property <int> columns: max(1, min(root.services.length, floor((root.width + 1px) / (root.row-height + 1px))));
+    private property <length> pitch: (root.width + 1px) / root.columns;
     private property <int> compact-lead: root.columns < min(3, root.services.length) ? min(3, root.services.length) : 0;
     private property <int> rows: (root.compact-lead > 0 ? 1 : 0) +
         ceil((root.services.length - root.compact-lead) / root.columns);
-    height: root.mobile ? max(0px, root.rows * root.pitch - 1px) : 38px;
+    height: root.mobile ? max(0px, root.rows * (root.row-height + 1px) - 1px) : 38px;
     // The desktop row scales the tiles, dots and intervening spaces together.
     private property <length> desktop-width: max(1px, root.services.length * 58px - 9px +
         (root.services.length > 3 ? 29px : 0px));
@@ -203,10 +217,10 @@ component ServiceStrip inherits Rectangle {
         property <string> description: self.caption + (service.reason == "" ? "" : " · " + service.reason);
         x: root.rtl ? root.width - self.width - self.offset : self.offset;
         y: root.mobile && !self.lead ? (floor(self.slot / root.columns) +
-            (root.compact-lead > 0 ? 1 : 0)) * root.pitch : 0px;
+            (root.compact-lead > 0 ? 1 : 0)) * (root.row-height + 1px) : 0px;
         width: !root.mobile ? 49px * root.desktop-scale : self.lead ?
             max(0px, (root.width + 1px) / root.compact-lead - 1px) : min(root.width, root.pitch - 1px);
-        height: root.mobile ? root.pitch - 1px : root.height;
+        height: root.mobile ? root.row-height : root.height;
         if !root.mobile && i == 3: Rectangle {
             x: root.rtl ? parent.width + 19px * root.desktop-scale : -19px * root.desktop-scale;
             width: 1px;
@@ -224,7 +238,7 @@ component ServiceStrip inherits Rectangle {
             opacity: service-cell.muted ? 0.62 : 1;
             PageBadge {
                 x: (parent.width - self.width) / 2;
-                width: max(0px, min(28px, parent.width - 6px));
+                width: max(0px, min(root.short-landscape ? 25px : 30px, parent.width - 6px));
                 height: self.width;
                 badge: { id: service.id };
                 image-override: service.muted-icon;
@@ -301,7 +315,8 @@ component ServiceStrip inherits Rectangle {
             height: parent.height;
             min-width: 0px;
             custom-caption: true;
-            background: transparent;
+            background: self.pointer-down ? root.ink.action-pressed.with-alpha(0.4) : transparent;
+            border-width: self.has-keyboard-focus ? 2px : 0px;
             border-color: self.has-keyboard-focus ? root.ink.flow : transparent;
             ink: root.ink;
             accessible-label: service-cell.caption;
@@ -433,7 +448,7 @@ component HomeStatusPill inherits Rectangle {
 component MobileHomeTextAction inherits TargetAction {
     border-width: self.has-keyboard-focus ? 2px : 0px;
     border-color: root.ink.flow;
-    background: transparent;
+    background: self.pointer-down ? root.ink.action-pressed : transparent;
     height: max(44px, 32px * root.text-scale);
     min-width: 0px;
     opacity: self.enabled || !self.dim-disabled ? 1 : 0.75;
@@ -446,6 +461,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
     in property <HomeModel> home;
     in property <Labels> labels;
     in property <bool> rtl;
+    in property <bool> short-landscape;
     in property <HomeNodeControls> node-details;
     private property <bool> closing: root.is-mobile && root.details.closing-name != "" &&
         (root.home.phase < 0 || (root.home.phase == 3 && root.home.exit-kind == 0));
@@ -508,18 +524,20 @@ export component HomeCurrentExitCard inherits SurfaceCard {
     private property <length> text-slot: root.trailing + (exit-latency.visible ? exit-latency.width + 6px : 0px);
     private property <length> selector-y: root.desktop-card ? 42px : 0px;
     private property <length> selector-h: root.desktop-card ? 60px : 76px;
-    height: root.is-mobile ? mobile-body.preferred-height : root.desktop-card ? 194px : root.selector-h;
+    min-height: root.is-mobile ? max(root.short-landscape ? 0px : 148px, mobile-body.preferred-height)
+        : root.desktop-card ? 194px : root.selector-h;
+    preferred-height: self.min-height;
+    vertical-stretch: root.is-mobile ? 1 : 0;
     accessible-role: groupbox;
     accessible-label: root.title;
     mobile-body := VerticalLayout {
         visible: root.is-mobile;
         width: parent.width;
-        height: self.preferred-height;
-        padding: SharedDesign.sp-4;
-        // A short notice borrows equally from both insets, keeping power centered.
-        private property <length> notice-inset: min(7px, (lead.height - lead.idle-height) / 2);
-        padding-top: SharedDesign.sp-3 - self.notice-inset;
-        padding-bottom: SharedDesign.sp-2 - self.notice-inset;
+        height: root.is-mobile ? root.height : self.preferred-height;
+        padding: root.short-landscape ? 10px : 14px;
+        padding-top: root.short-landscape ? 4px : 8px;
+        padding-bottom: root.short-landscape ? 2px : 8px;
+        alignment: space-between;
         header := Rectangle {
             property <bool> stacked: heading.width + SharedDesign.sp-2 + picker-action.width > self.width;
             height: self.stacked ? heading.height + SharedDesign.sp-2 + picker-action.height :
@@ -531,7 +549,7 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 height: self.preferred-height;
                 text: root.title;
                 color: root.ink.fg;
-                font-size: 16px * root.home-text-scale;
+                font-size: (root.short-landscape ? 14px : 16px) * root.home-text-scale;
                 font-weight: 650;
                 wrap: word-wrap;
                 accessible-role: none;
@@ -545,10 +563,12 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 ink: root.ink;
                 text-scale: root.home-text-scale;
                 custom-caption: true;
-                // Size from the visible caption when the VPN observation changes it.
-                width: min(header.width, picker-caption.preferred-width + 32px);
+                // Keep the translated action when the pane is too narrow for its icon.
+                private property <bool> show-icon: header.width >= 260px * root.home-text-scale;
+                private property <length> caption-inset: self.show-icon ? 28px : 4px;
+                width: min(header.width, max(44px, picker-caption.preferred-width + self.caption-inset + 4px));
                 height: max(44px, 32px * root.home-text-scale, picker-caption.preferred-height);
-                Path {
+                if picker-action.show-icon: Path {
                     x: root.rtl ? parent.width - self.width - 4px : 4px;
                     width: 18px;
                     height: self.width;
@@ -559,11 +579,11 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                     commands: "M4.5 4 H19.5 Q21 4 21 5.5 V9.5 Q21 11 19.5 11 H4.5 Q3 11 3 9.5 V5.5 Q3 4 4.5 4 Z M4.5 13 H19.5 Q21 13 21 14.5 V18.5 Q21 20 19.5 20 H4.5 Q3 20 3 18.5 V14.5 Q3 13 4.5 13 Z M7 7.5 h.01 M7 16.5 h.01";
                 }
                 picker-caption := Text {
-                    x: root.rtl ? 4px : 28px;
-                    width: max(0px, parent.width - 32px);
+                    x: root.rtl ? 4px : picker-action.caption-inset;
+                    width: max(0px, parent.width - picker-action.caption-inset - 4px);
                     height: parent.height;
                     text: root.picker-label;
-                    font-size: 13px * root.home-text-scale;
+                    font-size: (root.short-landscape ? 12px : 13px) * root.home-text-scale;
                     font-weight: 500;
                     color: root.picker-enabled ? root.ink.fg-dim : root.ink.fg-faint;
                     horizontal-alignment: root.rtl ? right : left;
@@ -578,43 +598,50 @@ export component HomeCurrentExitCard inherits SurfaceCard {
             private property <bool> show-flag: root.closing ? root.details.closing-flag.width > 0 :
                 !root.fault && exit-caption.kind == 3 &&
                 (self.observed || (root.display-current-metadata && root.node-details.current-display-flag.width > 0));
-            private property <length> flag-space: self.show-flag ? 44px : 0px;
-            private property <length> idle-height: max(48px, exit-line.preferred-height,
-                (self.width < 260px * root.home-text-scale ? 56px : 34px) * root.home-text-scale + 4px);
             height: exit-line.height + notice.height;
-            if lead.show-flag: HomeFlag {
-                width: 34px; height: self.width;
-                x: root.rtl ? parent.width - self.width : 0px;
-                y: (exit-line.height - self.height) / 2;
-                border-radius: 8px;
-                border-color: root.ink.line;
-                artwork: root.closing ? root.details.closing-flag :
-                    lead.observed ? root.details.exit-flag : root.node-details.current-display-flag;
-            }
             exit-line := FlexboxLayout {
-                x: root.rtl ? 52px : lead.flag-space;
+                x: root.rtl ? 52px : 0px;
                 y: 0px;
-                width: max(0px, parent.width - 52px - lead.flag-space);
-                height: max(44px, self.preferred-height, lead.idle-height - notice.height);
+                width: max(0px, parent.width - 52px);
+                height: max(44px, self.preferred-height,
+                    (root.short-landscape ? 44px : 64px) - notice.height);
                 flex-direction: root.rtl ? row-reverse : row;
                 cross-axis-alignment: center;
-                spacing: 6px;
-                mobile-exit := ExitCaption {
-                    home: root.home;
-                    labels: root.labels;
-                    show-saved-during-transition: true;
-                    text: root.closing ? root.details.closing-name : root.fault || self.kind == 0 ?
-                        (root.home.phase < 0 || root.home.phase == 2 ? "—" : root.labels.home-exit-unconfirmed) :
-                        self.kind == 1 ? root.labels.direct-exit : self.kind == 2 ? root.labels.blocked-exit : self.caption;
-                    color: !root.closing && self.kind == 2 ? root.ink.err : root.ink.fg;
-                    font-size: 20px * root.home-text-scale;
-                    font-weight: 650;
+                spacing-horizontal: 6px;
+                spacing-vertical: 2px;
+                FlexboxLayout {
+                    flex-direction: root.rtl ? row-reverse : row;
+                    cross-axis-alignment: center;
+                    flex-wrap: no-wrap;
+                    spacing: 6px;
                     min-width: 0px;
                     max-width: exit-line.width;
-                    horizontal-alignment: root.rtl ? right : left;
-                    overflow: elide;
-                    accessible-role: text;
-                    accessible-label: self.text;
+                    if lead.show-flag: HomeFlag {
+                        width: root.short-landscape ? 23px : 26px;
+                        height: self.width * 2 / 3;
+                        border-radius: 4px;
+                        border-color: root.ink.line;
+                        artwork: root.closing ? root.details.closing-flag :
+                            lead.observed ? root.details.exit-flag : root.node-details.current-display-flag;
+                    }
+                    mobile-exit := ExitCaption {
+                        home: root.home;
+                        labels: root.labels;
+                        show-saved-during-transition: true;
+                        text: root.closing ? root.details.closing-name : root.fault || self.kind == 0 ?
+                            (root.home.phase < 0 || root.home.phase == 2 ? "—" : root.labels.home-exit-unconfirmed) :
+                            self.kind == 1 ? root.labels.direct-exit : self.kind == 2 ? root.labels.blocked-exit : self.caption;
+                        color: !root.closing && self.kind == 2 ? root.ink.err : root.ink.fg;
+                        font-size: (root.short-landscape ? 16px : 19px) * root.home-text-scale;
+                        font-weight: 650;
+                        min-width: 0px;
+                        max-width: max(0px, exit-line.width -
+                            (lead.show-flag ? (root.short-landscape ? 29px : 32px) : 0px));
+                        horizontal-alignment: root.rtl ? right : left;
+                        overflow: elide;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                    }
                 }
                 // Keep the route description or protocol with its status on narrow screens.
                 FlexboxLayout {
@@ -648,23 +675,6 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                     }
                 }
             }
-            exit-picker-action := Action {
-                label: root.picker-label;
-                accessible-label: mobile-exit.text + " · " + root.picker-label;
-                enabled: root.picker-enabled;
-                x: root.rtl ? 52px : 0px;
-                width: exit-line.width + lead.flag-space;
-                y: 0px;
-                height: exit-line.height;
-                background: transparent;
-                border-width: self.has-keyboard-focus ? 2px : 0px;
-                border-color: root.ink.flow;
-                accessible-expanded: root.picker-open;
-                ink: root.ink;
-                custom-caption: true;
-                min-width: 0px;
-                activated => { root.toggle-picker(self.pointer-down); }
-            }
             notice := Text {
                 x: exit-line.x;
                 y: exit-line.height;
@@ -679,21 +689,48 @@ export component HomeCurrentExitCard inherits SurfaceCard {
                 accessible-role: text;
                 accessible-label: self.text;
             }
+            exit-picker-action := Action {
+                label: root.picker-label;
+                accessible-label: mobile-exit.text + " · " + root.picker-label;
+                enabled: root.picker-enabled;
+                x: root.rtl ? 52px : 0px;
+                width: exit-line.width;
+                y: 0px;
+                height: exit-line.height;
+                background: self.pointer-down ? root.ink.action-pressed.with-alpha(0.4) : transparent;
+                border-width: self.has-keyboard-focus ? 2px : 0px;
+                border-color: root.ink.flow;
+                accessible-expanded: root.picker-open;
+                ink: root.ink;
+                custom-caption: true;
+                min-width: 0px;
+                activated => { root.toggle-picker(self.pointer-down); }
+            }
             Action {
                 label: root.connection-label;
                 enabled: root.can-toggle;
                 custom-caption: true;
                 x: root.rtl ? 0px : parent.width - self.width;
+                y: (parent.height - self.height) / 2;
                 width: 44px;
                 height: self.width;
                 ink: root.ink;
                 border-radius: SharedDesign.r;
                 border-color: self.has-keyboard-focus ? root.ink.flow :
-                    root.connection-action == ConnectionAction.disconnect ? root.ink.ok.with-alpha(0.38) : root.ink.line;
-                background: root.fault || root.stop-glyph ? root.phase-fill : root.ink.surface-2;
-                HomePowerGlyph {
-                    stop: root.stop-glyph;
-                    colorize: root.fault || root.stop-glyph ? root.phase-ink : root.ink.fg;
+                    root.connection-action == ConnectionAction.disconnect ? root.ink.flow : root.ink.line;
+                background: self.pointer-down ? root.ink.action-pressed :
+                    root.connection-action == ConnectionAction.disconnect ? root.ink.flow :
+                    root.fault || root.stop-glyph ? root.phase-fill : root.ink.surface-2;
+                Image {
+                    width: 22px;
+                    height: self.width;
+                    source: root.connection-action == ConnectionAction.cancel-connect ?
+                        @image-url("../design-system/mobile-glyphs/stop.svg") :
+                        @image-url("../design-system/mobile-glyphs/power-outline.svg");
+                    colorize: parent.pointer-down ? root.ink.fg :
+                        root.connection-action == ConnectionAction.disconnect ? root.ink.on-flow :
+                        root.fault || root.stop-glyph ? root.phase-ink : root.ink.fg;
+                    accessible-role: none;
                 }
                 opacity: self.enabled ? 1 : 0.62;
                 activated => { root.toggle-connection(); }
@@ -1165,6 +1202,7 @@ component HomePickerRow inherits Action {
 
 component MobileHomeLatency inherits VerticalLayout {
     in property <bool> rtl;
+    in property <bool> short-landscape;
     in property <HomeNodeControls> nodes;
     in property <Labels> labels;
     in property <ApplicationCopy> copy;
@@ -1178,125 +1216,141 @@ component MobileHomeLatency inherits VerticalLayout {
     in property <bool> checking;
     private property <string> value: root.latency == "" ? root.labels.home-not-checked : root.latency;
     private property <int> tone: root.latency == "" ? 0 : root.nodes.current-display-latency-tone;
+    private property <bool> show-reason: !root.checking && root.reason != "";
+    private property <bool> current-available: !root.checking && root.nodes.current-measurable-id != "";
+    private property <bool> stop: root.nodes.stoppable-run != "";
+    private property <string> all-label: root.stop ? root.nodes.stop-label : root.copy.measure-all-nodes;
+    private property <string> all-reason: root.stop || root.checking ? "" : root.nodes.all-measurement-notice;
+    private property <length> label-size: 12px;
     callback measure-current-requested(string);
     callback measure-all-requested();
     // Reserve the other label too so switching to Stop cannot move either target.
     alternate := Text {
         visible: false;
         height: 0px;
-        text: root.nodes.stoppable-run == "" ? root.nodes.stop-label : root.copy.measure-all-nodes;
-        font-size: 12px * root.text-scale;
+        text: root.stop ? root.copy.measure-all-nodes : root.nodes.stop-label;
+        font-size: root.label-size * root.text-scale;
         accessible-role: none;
     }
-    measurement-line := FlexboxLayout {
-        flex-direction: root.rtl ? row-reverse : row;
-        alignment: stretch;
-        cross-axis-alignment: center;
-        spacing-horizontal: 8px;
-        FlexboxLayout {
-            flex-direction: root.rtl ? row-reverse : row;
-            cross-axis-alignment: center;
-            spacing-horizontal: 2px;
+    HorizontalLayout {
+        spacing: root.short-landscape ? 4px : 8px;
+        summary := Rectangle {
+            layout-order: root.rtl ? 1 : 0;
             horizontal-stretch: 1;
-            // Reserve the trailing actions first. Only the info icon may wrap away from the result.
-            preferred-width: max(118px, value-group.preferred-width,
-                root.width - buttons.preferred-width - measurement-line.spacing-horizontal);
+            property <string> caption: root.labels.home-node-latency + " · " + root.value;
+            property <length> icon-slot: root.show-reason || root.current-available ? 19px : 0px;
+            height: max(44px, 32px * root.text-scale);
             min-width: 0px;
             max-width: root.width;
-            value-group := FlexboxLayout {
+            preferred-width: max(44px, latency-label.preferred-width + 3px + latency-value.preferred-width + self.icon-slot);
+            if !root.show-reason && !root.show-current: Rectangle {
+                accessible-role: text;
+                accessible-label: summary.caption;
+            }
+            reading := FlexboxLayout {
+                x: root.rtl ? parent.width - self.width : 0px;
+                width: max(0px, min(parent.width, summary.preferred-width) - summary.icon-slot);
                 flex-direction: root.rtl ? row-reverse : row;
                 flex-wrap: no-wrap;
                 cross-axis-alignment: center;
-                spacing: 3px;
-                max-width: root.width;
-                accessible-role: text;
-                accessible-label: root.labels.home-node-latency + " · " + root.value;
-                Text {
+                spacing-horizontal: 3px;
+                accessible-role: none;
+                latency-label := Text {
                     text: root.labels.home-node-latency + " ·";
                     color: root.ink.fg-dim;
-                    font-size: 12px * root.text-scale;
+                    font-size: root.label-size * root.text-scale;
                     min-width: 0px;
+                    max-width: max(0px, root.width - summary.icon-slot);
                     overflow: elide;
                     accessible-role: none;
                 }
-                Text {
+                latency-value := Text {
                     text: root.value;
                     color: root.tone == 1 ? root.ink.ok : root.tone == 2 ? root.ink.warn :
                         root.tone == 3 ? root.ink.flow-hi : root.tone == 4 ? root.ink.err : root.ink.fg-dim;
-                    font-size: 12px * root.text-scale;
-                    max-width: root.width;
+                    font-size: root.label-size * root.text-scale;
+                    font-weight: 600;
+                    max-width: max(0px, root.width - summary.icon-slot);
                     overflow: elide;
                     accessible-role: none;
                 }
             }
-            if !root.checking && root.reason != "": MobileInfo {
+            if root.show-reason: MobileInfo {
                 title: root.labels.home-node-latency;
                 detail: root.reason;
                 close-label: root.close-label;
                 blur-sheet: root.blur-sheet;
                 text-scale: root.text-scale;
                 rtl: root.rtl;
-                icon-inset: 6px;
                 ink: root.ink;
+                background: self.expanded ? root.ink.flow-weak.with-alpha(0.45) : transparent;
+                width: min(parent.width, summary.preferred-width);
+                x: root.rtl ? parent.width - self.width : 0px;
+                height: parent.height;
+                icon-inset: max(0px, self.width - 18px);
+                accessible-label: summary.caption;
+            }
+            if !root.show-reason && root.show-current: MobileHomeTextAction {
+                width: min(parent.width, summary.preferred-width);
+                x: root.rtl ? parent.width - self.width : 0px;
+                height: parent.height;
+                label: root.copy.measure-current-node;
+                accessible-label: self.label + " · " + summary.caption;
+                target-key: root.nodes.current-measurable-id;
+                custom-caption: true;
+                focus-on-pointer: false;
+                enabled: root.current-available && !root.nodes.measurement-busy;
+                ink: root.ink;
+                background: self.pointer-down ? root.ink.action-pressed.with-alpha(0.4) : transparent;
+                activated => { root.measure-current-requested(root.nodes.current-measurable-id); }
+                if root.current-available: Image {
+                    x: root.rtl ? 0px : parent.width - self.width;
+                    width: 14px;
+                    height: self.width;
+                    source: @image-url("nodes/subscription-glyphs/refresh.svg");
+                    colorize: root.ink.flow-hi;
+                    accessible-role: none;
+                }
             }
         }
-        buttons := FlexboxLayout {
-            flex-direction: root.rtl ? row-reverse : row;
-            spacing-horizontal: 2px;
-            alignment: end;
-            cross-axis-alignment: center;
-            horizontal-stretch: 1;
+        if root.all-reason != "": MobileInfo {
+            layout-order: root.rtl ? 0 : 1;
+            title: root.all-label;
+            label: root.all-label;
+            detail: root.all-reason;
+            enabled: !root.nodes.measurement-busy;
+            label-color: root.ink.fg-dim;
+            label-size: root.label-size;
+            label-weight: 400;
+            elide: true;
+            width: min(root.width / 2, max(44px, self.label-preferred-width));
+            horizontal-label-padding: 5px;
+            close-label: root.close-label;
+            blur-sheet: root.blur-sheet;
+            rtl: root.rtl;
+            text-scale: root.text-scale;
+            ink: root.ink;
+        }
+        if root.all-reason == "": MobileHomeTextAction {
+            layout-order: root.rtl ? 0 : 1;
+            horizontal-stretch: 0;
+            ink: root.ink;
+            label-color: root.ink.flow-hi;
+            label-size: root.label-size;
+            label-weight: 500;
+            min-width: min(root.width / 2, max(44px, self.label-preferred-width, alternate.preferred-width + 2 * self.horizontal-label-padding));
+            preferred-width: self.min-width;
             max-width: root.width;
-            // Keep the two hit targets distinct if the current exit changes mid-press.
-            for current in [true, false]: button := HorizontalLayout {
-                horizontal-stretch: 0;
-                property <bool> shown: !current || root.show-current;
-                property <bool> stop: !current && root.nodes.stoppable-run != "";
-                property <string> label: current ? root.copy.measure-current-node : self.stop ?
-                    root.nodes.stop-label : root.copy.measure-all-nodes;
-                property <string> blocked: self.stop || root.checking ? "" : current ?
-                    root.reason : root.nodes.all-measurement-notice;
-                if button.shown && button.blocked != "": MobileInfo {
-                    title: button.label;
-                    label: button.label;
-                    // The action explains why the test is unavailable. Keep its sheet at full contrast.
-                    label-color: root.ink.bg == SharedDesign.dark.bg ? #808080 : #777777;
-                    label-size: 12px;
-                    label-weight: 400;
-                    detail: button.blocked;
-                    ink: root.ink; rtl: root.rtl;
-                    text-scale: root.text-scale;
-                    close-label: root.close-label;
-                    blur-sheet: root.blur-sheet;
-                    horizontal-label-padding: 5px;
-                    min-width: 44px;
-                    enabled: !root.nodes.measurement-busy;
-                }
-                if button.shown && button.blocked == "": MobileHomeTextAction {
-                    ink: root.ink;
-                    label-color: root.ink.flow-hi;
-                    label-size: 12px;
-                    label-weight: 400;
-                    min-width: 44px;
-                    preferred-width: current ? self.label-preferred-width :
-                        max(self.label-preferred-width, alternate.preferred-width + 2 * self.horizontal-label-padding);
-                    max-width: root.width;
-                    focus-on-pointer: false;
-                    label: button.label;
-                    horizontal-label-padding: 5px;
-                    text-scale: root.text-scale;
-                    target-key: current ? root.nodes.current-measurable-id : root.nodes.stoppable-run;
-                    property <bool> available: !root.checking &&
-                        (current ? root.nodes.current-measurable-id != "" : root.nodes.measure-all-enabled);
-                    enabled: button.stop || (self.available && !root.nodes.measurement-busy);
-                    // Recording a result temporarily blocks a second tap, not the capability.
-                    dim-disabled: !self.available;
-                    activated => {
-                        if current { root.measure-current-requested(root.nodes.current-measurable-id); }
-                        else { root.measure-all-requested(); }
-                    }
-                }
-            }
+            focus-on-pointer: false;
+            label: root.all-label;
+            horizontal-label-padding: 5px;
+            text-scale: root.text-scale;
+            target-key: root.nodes.stoppable-run;
+            property <bool> available: !root.checking && root.nodes.measure-all-enabled;
+            enabled: root.stop || (self.available && !root.nodes.measurement-busy);
+            // Recording a result temporarily blocks a second tap, not the capability.
+            dim-disabled: !self.available;
+            activated => { root.measure-all-requested(); }
         }
     }
 }
@@ -1725,30 +1779,140 @@ export component TrafficRates inherits FlexboxLayout {
     in property <bool> rtl;
     in property <length> size: 14px;
     in property <bool> named;
+    in property <bool> show-names;
+    in property <bool> compact;
     in property <bool> status-bar;
     // RTL reverses the inline order below. Keep download first when the two rates wrap.
     flex-wrap: !root.named ? no-wrap : root.rtl ? wrap-reverse : wrap;
-    spacing-horizontal: root.status-bar ? 6px : root.named ? 14px : SharedDesign.sp-4;
-    spacing-vertical: 4px;
+    spacing-horizontal: root.status-bar ? 6px : root.named && root.compact ? 8px : SharedDesign.sp-4;
+    spacing-vertical: root.compact ? 2px : 4px;
     cross-axis-alignment: center;
     alignment: root.rtl ? end : start;
-    for index in 2: Text {
-        private property <bool> down: (index == 0) != (root.named && root.rtl);
+    for index in (root.named ? 0 : 2): Text {
+        private property <bool> down: index == 0;
         private property <string> direction: self.down ? root.labels.traffic-download : root.labels.traffic-upload;
         private property <string> rate: self.down ? root.home.download : root.home.upload;
         private property <string> value: self.rate == "" ? "—" : self.rate;
-        text: (self.down ? "↓ " : "↑ ") + (root.named ? self.direction + " " : "") + self.value;
+        text: (self.down ? "↓ " : "↑ ") + self.value;
         vertical-alignment: center;
-        horizontal-alignment: root.named && root.rtl ? right : left;
-        wrap: root.named ? word-wrap : no-wrap;
-        // Only the English direction labels are covered by the bundled display face.
-        font-family: root.status-bar ? SharedDesign.mono-font :
-            root.named && Popovers.language != 1 ? "" : SharedDesign.display-font;
+        font-family: root.status-bar ? SharedDesign.mono-font : SharedDesign.display-font;
         font-weight: root.status-bar ? 600 : 500;
         color: root.status-bar && self.value == "—" ? root.ink.fg-dim : self.down ? root.ink.dn : root.ink.up;
         font-size: root.size;
         accessible-role: text;
         accessible-label: self.direction + " " + self.value;
+    }
+    for index in (root.named ? 2 : 0): rate := HorizontalLayout {
+        private property <bool> down: (index == 0) != root.rtl;
+        private property <string> direction: self.down ? root.labels.traffic-download : root.labels.traffic-upload;
+        private property <string> measured: self.down ? root.home.download : root.home.upload;
+        private property <string> value: self.measured == "" ? "—" : self.measured;
+        private property <color> tone: self.down ? root.ink.dn : root.ink.up;
+        spacing: 4px;
+        Text {
+            text: (rate.down ? "↓" : "↑") + (root.show-names ? " " + rate.direction : "");
+            color: rate.tone;
+            font-size: root.size * 0.72;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        Text {
+            text: rate.value;
+            color: rate.tone;
+            font-family: SharedDesign.display-font;
+            font-size: root.size;
+            font-weight: 600;
+            vertical-alignment: center;
+            accessible-role: text;
+            accessible-label: rate.direction + " " + self.text;
+        }
+    }
+}
+
+component TrafficScrubber inherits FocusScope {
+    in property <[TrafficReading]> readings;
+    in property <length> axis-width;
+    in property <Palette> ink;
+    in property <Labels> labels;
+    in property <float> text-scale;
+    private property <int> end: root.readings.length - 1;
+    private property <int> pinned: -1;
+    private property <int> dragging: -1;
+    private property <int> selected: root.dragging >= 0 ? root.dragging : root.pinned;
+    private property <TrafficReading> reading: root.selected >= 0 ? root.readings[root.selected] : {};
+    private property <length> marker-x: root.width * (root.reading.download != "" ?
+        root.reading.position : root.selected / root.end);
+    private property <string> sample-time: "\{root.selected - root.end}s";
+    private property <string> rates: root.reading.download == "" ? root.labels.traffic-no-samples :
+        "↓ \{root.reading.download}   ↑ \{root.reading.upload}";
+
+    pure function position(x: length) -> int {
+        return round(clamp(x / max(1px, root.width), 0, 1) * root.end);
+    }
+    function step(delta: int) {
+        root.pinned = clamp((root.pinned >= 0 ? root.pinned : root.end) + delta, 0, root.end);
+    }
+    accessible-role: slider;
+    accessible-label: root.labels.traffic-chart + " · " + root.labels.traffic-window;
+    accessible-value: root.selected < 0 ? root.labels.traffic-window : root.sample-time + " · " +
+        (root.reading.download == "" ? root.labels.traffic-no-samples :
+        "\{root.labels.traffic-download} \{root.reading.download}, \{root.labels.traffic-upload} \{root.reading.upload}");
+    accessible-value-minimum: -root.end;
+    accessible-value-maximum: 0;
+    accessible-value-step: 1;
+    accessible-action-increment => { root.step(1); }
+    accessible-action-decrement => { root.step(-1); }
+    key-pressed(event) => {
+        if event.text == Key.LeftArrow { root.step(-1); return accept; }
+        if event.text == Key.RightArrow { root.step(1); return accept; }
+        if event.text == Key.Escape && root.pinned >= 0 { root.pinned = -1; return accept; }
+        return reject;
+    }
+
+    if root.selected >= 0: Rectangle {
+        x: clamp(root.marker-x - self.width / 2, -root.axis-width, parent.width - self.width);
+        y: 0px;
+        width: 1px;
+        height: parent.height;
+        background: root.ink.fg-faint.with-alpha(0.58);
+    }
+    if root.selected >= 0: Rectangle {
+        x: clamp(root.marker-x - self.width / 2, 0px, parent.width - self.width);
+        y: 0px;
+        width: min(parent.width + root.axis-width, readout.preferred-width + 12px);
+        height: readout.preferred-height + 4px;
+        border-radius: SharedDesign.r-sm;
+        background: root.ink.surface-2;
+        border-width: 1px;
+        border-color: root.ink.card-surface-edge;
+        readout := Text {
+            width: max(0px, parent.width - 12px);
+            text: "\{root.sample-time} · \{root.rates}";
+            color: root.ink.fg;
+            font-size: 11px * min(1.25, root.text-scale);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            accessible-role: none;
+        }
+    }
+    TouchArea {
+        moved => {
+            if self.pressed && abs(self.mouse-x - self.pressed-x) > max(4px, abs(self.mouse-y - self.pressed-y)) {
+                root.dragging = root.position(self.mouse-x);
+            }
+        }
+        clicked => {
+            if root.dragging >= 0 || abs(self.mouse-y - self.pressed-y) < 8px {
+                root.pinned = root.position(self.mouse-x);
+                root.focus();
+            }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.cancel || event.kind == PointerEventKind.up {
+                root.dragging = -1;
+            }
+        }
     }
 }
 
@@ -1760,11 +1924,15 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
     in property <string> download-total;
     in property <string> title: root.labels.traffic-chart;
     in property <float> text-scale: 1;
+    in property <bool> short-landscape;
     private property <bool> is-mobile: root.home-card-style == mobile;
+    private property <bool> compact: root.is-mobile && root.short-landscape;
+    private property <bool> narrow: root.compact && root.width < 224px * root.text-scale;
+    private property <length> caption-size: (root.narrow ? 10px : root.compact ? 11px : 12px) * root.text-scale;
     vertical-stretch: 1;
-    min-height: 168px;
-    private property <length> time-axis-height: 13px;
-    private property <length> mobile-axis-width: 62px * min(1.25, root.text-scale);
+    min-height: root.compact ? 124px : 168px;
+    private property <length> time-axis-height: root.compact ? 12px : 13px;
+    private property <length> mobile-axis-width: (root.compact ? 54px : 62px) * min(1.25, root.text-scale);
     private property <bool> has-axis: root.home.traffic-axis-upper != ""
         && (root.home.upload-path != "" || root.home.download-path != "");
     VerticalLayout {
@@ -1772,10 +1940,11 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
         y: 0px;
         width: parent.width;
         height: parent.height;
-        padding: root.is-mobile ? SharedDesign.sp-3 + root.border-width : SharedDesign.sp-3;
-        padding-left: root.is-mobile ? SharedDesign.sp-4 : self.padding;
+        padding: root.is-mobile ? (root.compact ? SharedDesign.sp-2 : SharedDesign.sp-3) +
+            root.border-width : SharedDesign.sp-3;
+        padding-left: root.is-mobile ? (root.compact ? 10px : SharedDesign.sp-4) : self.padding;
         padding-right: self.padding-left;
-        spacing: SharedDesign.sp-2;
+        spacing: root.compact ? 4px : SharedDesign.sp-2;
         if !root.is-mobile: HorizontalLayout {
             alignment: root.rtl ? end : start;
             Text { text: root.title; color: root.ink.fg; font-size: 15px; font-weight: 600; }
@@ -1788,18 +1957,18 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
             Text {
                 text: root.title;
                 color: root.ink.fg;
-                font-size: 16px * root.text-scale;
+                font-size: (root.compact ? 14px : 16px) * root.text-scale;
                 font-weight: 650;
                 wrap: word-wrap;
             }
             Text {
-                text: root.labels.traffic-window;
+                text: root.narrow ? "60s" : root.labels.traffic-window;
                 color: root.ink.fg-faint;
-                font-size: 12px * root.text-scale;
+                font-size: root.caption-size;
                 horizontal-alignment: root.rtl ? left : right;
                 wrap: word-wrap;
                 accessible-role: text;
-                accessible-label: self.text;
+                accessible-label: root.labels.traffic-window;
             }
         }
         if root.is-mobile: TrafficRates {
@@ -1808,13 +1977,15 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
             labels: root.labels;
             rtl: root.rtl;
             named: true;
-            size: 14px * root.text-scale;
-            min-height: 18px * root.text-scale;
+            show-names: root.width >= (262px + 2 * SharedDesign.sp-4) * root.text-scale;
+            compact: root.compact;
+            size: root.compact ? clamp(root.width * 0.062, 12px * root.text-scale, 16px * root.text-scale) :
+                20px * root.text-scale;
         }
         chart-area := Rectangle {
             vertical-stretch: 1;
             HorizontalLayout {
-                spacing: SharedDesign.sp-2;
+                spacing: root.compact ? 4px : SharedDesign.sp-2;
                 if root.is-mobile || root.has-axis: VerticalLayout {
                     alignment: space-between;
                     // Keep the plot in place when the first or last sample changes axis visibility.
@@ -1824,7 +1995,7 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
                     for label in (root.has-axis ? [root.home.traffic-axis-upper, "0"] : []): rate-tick := Text {
                         text: label;
                         font-family: SharedDesign.mono-font;
-                        font-size: 11px * min(1.25, root.text-scale);
+                        font-size: (root.compact ? 10px : 11px) * min(1.25, root.text-scale);
                         color: root.ink.fg-faint;
                         overflow: elide;
                         accessible-role: none;
@@ -1832,8 +2003,8 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
                 }
                 plot := Rectangle {
                     horizontal-stretch: 1;
-                    clip: true;
-                    if root.has-axis: Rectangle {
+                    clip: !root.is-mobile;
+                    if root.has-axis && !root.is-mobile: Rectangle {
                         for fraction in [0.0, 0.33, 0.66, 1.0]: Rectangle {
                             x: 0px;
                             y: max(0px, parent.height - self.height) * fraction;
@@ -1842,21 +2013,39 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
                             opacity: 0.55;
                         }
                     }
+                    if root.has-axis && root.is-mobile: Path {
+                        viewbox-width: 300;
+                        viewbox-height: 100;
+                        fit: fill;
+                        stroke: root.ink.hair;
+                        stroke-width: 1px;
+                        stroke-dash-array: [3px, 4px];
+                        commands: "M 0 1 H 300 M 0 33 H 300 M 0 66 H 300 M 0 99 H 300";
+                    }
                     if root.home.upload-path != "": actual-upload := Path {
                         viewbox-width: 300;
                         viewbox-height: 100;
                         fit: fill;
+                        clip: root.is-mobile;
                         stroke: root.ink.up;
-                        stroke-width: 1.5px;
+                        stroke-width: root.is-mobile ? 2px : 1.5px;
                         commands: root.home.upload-path;
                     }
                     if root.home.download-path != "": actual-download := Path {
                         viewbox-width: 300;
                         viewbox-height: 100;
                         fit: fill;
+                        clip: root.is-mobile;
                         stroke: root.ink.dn;
-                        stroke-width: 1.5px;
+                        stroke-width: root.is-mobile ? 2px : 1.5px;
                         commands: root.home.download-path;
+                    }
+                    if root.is-mobile && root.has-axis && root.home.traffic-readings.length > 1: TrafficScrubber {
+                        readings: root.home.traffic-readings;
+                        axis-width: plot.x;
+                        ink: root.ink;
+                        labels: root.labels;
+                        text-scale: root.text-scale;
                     }
                 }
             }
@@ -1867,34 +2056,61 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
                 accessible-role: image;
                 accessible-label: "\{root.labels.traffic-chart} · \{root.labels.traffic-window} · 0 B/s – \{root.home.traffic-axis-upper}";
             }
-            if root.home.upload-path == "" && root.home.download-path == "": flow-empty := Text {
-                // Mobile omits the empty time row. Keep its space below the label.
+            if root.home.upload-path == "" && root.home.download-path == "": VerticalLayout {
                 y: 0px;
-                height: max(0px, parent.height - (root.is-mobile ? root.time-axis-height : 0px));
-                text: root.labels.traffic-no-samples;
-                accessible-role: text;
-                accessible-label: self.text;
-                color: root.is-mobile ? root.ink.fg-faint : root.ink.fg-dim;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                font-size: (root.is-mobile ? 13px : 12px) * root.text-scale;
-                wrap: word-wrap;
+                height: parent.height;
+                spacing: 4px;
+                alignment: center;
+                if root.is-mobile && !root.compact: Rectangle {
+                    height: 38px;
+                    Path {
+                        width: 50px;
+                        height: 38px;
+                        viewbox-width: 56;
+                        viewbox-height: 42;
+                        stroke: root.home.waiting-for-network ? root.ink.flow : root.ink.fg-faint;
+                        stroke-width: 2px;
+                        opacity: 0.65;
+                        commands: "M 4 33 H 52 M 8 29 V 11";
+                    }
+                    Path {
+                        width: 50px;
+                        height: 38px;
+                        viewbox-width: 56;
+                        viewbox-height: 42;
+                        stroke: root.home.waiting-for-network ? root.ink.flow : root.ink.fg-faint;
+                        stroke-width: 2px;
+                        stroke-dash-array: [3px, 4px];
+                        opacity: 0.65;
+                        commands: "M 13 24 H 20 L 25 14 L 32 27 L 37 20 H 47";
+                    }
+                }
+                flow-empty := Text {
+                    text: root.is-mobile && root.home.waiting-for-network ? root.labels.waiting-for-network :
+                        root.labels.traffic-no-samples;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    color: root.is-mobile ? root.ink.fg-faint : root.ink.fg-dim;
+                    horizontal-alignment: center;
+                    font-size: root.is-mobile ? root.caption-size : 12px * root.text-scale;
+                    wrap: word-wrap;
+                }
             }
         }
-        if !root.is-mobile || root.has-axis: Rectangle {
+        Rectangle {
             height: root.time-axis-height;
             // Zero marks the end of the window in the native monotonic clock.
             if root.has-axis: time-axis := Rectangle {
                 x: plot.x;
                 width: plot.width;
-                property <[string]> ticks: self.width < 144px ? ["-60s", "-30s", "0s"] :
+                property <[string]> ticks: root.compact || self.width < 144px ? ["-60s", "-30s", "0s"] :
                     ["-60s", "-45s", "-30s", "-15s", "0s"];
                 for label[index] in time-axis.ticks: time-tick := Text {
                     x: clamp(parent.width * index / (time-axis.ticks.length - 1) - self.width / 2, 0px, parent.width - self.width);
                     y: 0px;
                     text: label;
                     font-family: SharedDesign.mono-font;
-                    font-size: 11px;
+                    font-size: root.compact ? 10px : 11px;
                     color: root.ink.fg-faint;
                     accessible-role: none;
                 }
@@ -1907,21 +2123,25 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
         if root.is-mobile: FlexboxLayout {
             flex-direction: root.rtl ? row-reverse : row;
             cross-axis-alignment: center;
-            spacing-horizontal: SharedDesign.sp-3;
-            spacing-vertical: 4px;
+            spacing-horizontal: root.narrow ? 5px : root.compact ? 8px : SharedDesign.sp-3;
+            spacing-vertical: root.compact ? 2px : 4px;
             Text {
                 text: root.labels.home-session-total;
                 color: root.ink.fg-dim;
-                font-size: 12px * root.text-scale;
+                font-size: root.caption-size;
                 overflow: elide;
             }
             for down in [true, false]: Text {
-                text: (down ? root.labels.traffic-download : root.labels.traffic-upload) + " " +
-                    (self.total == "" ? "—" : self.total);
                 private property <string> total: down ? root.download-total : root.upload-total;
+                private property <string> direction: down ? root.labels.traffic-download : root.labels.traffic-upload;
+                private property <string> value: self.total == "" ? "—" : self.total;
+                text: (root.compact || root.width < 270px ? (down ? "↓" : "↑") : self.direction) +
+                    " " + self.value;
                 color: down ? root.ink.dn : root.ink.up;
-                font-size: 12px * root.text-scale;
+                font-size: root.caption-size;
                 overflow: elide;
+                accessible-role: text;
+                accessible-label: "\{root.labels.home-session-total} · \{self.direction} \{self.value}";
             }
         }
         if !root.is-mobile: TrafficRates {
@@ -1935,13 +2155,12 @@ export component HomeTrafficTrendCard inherits SurfaceCard {
 
 // Lane positions are resolved from real, logical-pixel safe panes in Rust.
 // This view never derives fold posture from dimensions or claims VPN state.
-export enum HomeCard { current, unlock-detection, traffic-chart, traffic-composition, rule-hits, host-traffic-top }
+export enum HomeCard { current, traffic-composition, rule-hits, host-traffic-top }
 export struct HomeLaneView {
     x: length,
     y: length,
     width: length,
     height: length,
-    cards: [HomeCard],
 }
 export struct HomeLayout {
     ready: bool,
@@ -1958,6 +2177,7 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
     in property <bool> cooling;
     in property <string> notice;
     in property <bool> rtl;
+    in property <bool> short-landscape;
     in property <float> text-scale;
     private property <bool> has-ip: root.details.detection.rows.length > 0 &&
         root.details.detection.rows[0].id == "exit-ip";
@@ -1965,29 +2185,36 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
         root.busy ? root.labels.home-checking : root.labels.home-not-checked;
     callback requested();
     home-card-style: mobile;
-    height: content.preferred-height;
+    min-height: max(root.short-landscape ? 0px : 132px, content.preferred-height);
+    preferred-height: self.min-height;
+    vertical-stretch: 1;
     accessible-role: groupbox;
     accessible-label: root.copy.network-check;
 
     content := VerticalLayout {
-        padding: SharedDesign.sp-4;
-        padding-top: 13px;
-        padding-bottom: SharedDesign.sp-3;
-        spacing: SharedDesign.sp-2;
+        padding: root.short-landscape ? 10px : 14px;
+        padding-top: root.short-landscape ? 4px : 8px;
+        padding-bottom: root.short-landscape ? 2px : 8px;
+        spacing: root.short-landscape ? 3px : 5px;
+        alignment: space-between;
         FlexboxLayout {
             flex-direction: root.rtl ? row-reverse : row;
             cross-axis-alignment: center;
             alignment: space-between;
-            spacing: SharedDesign.sp-2;
+            spacing-horizontal: 4px;
             FlexboxLayout {
                 flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
                 cross-axis-alignment: center;
+                max-width: content.width - 2 * content.padding;
                 Text {
                     text: root.copy.network-check;
                     color: root.ink.fg;
-                    font-size: 16px * root.text-scale;
+                    font-size: (root.short-landscape ? 14px : 16px) * root.text-scale;
                     font-weight: 650;
-                    overflow: elide;
+                    min-width: 0px;
+                    max-width: max(0px, content.width - 2 * content.padding - 44px);
+                    wrap: word-wrap;
                     accessible-role: none;
                 }
                 MobileInfo {
@@ -1998,33 +2225,22 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
                     blur-sheet: root.blur-sheet;
                     text-scale: root.text-scale;
                     rtl: root.rtl;
-                    icon-inset: 4px;
+                    icon-inset: 5px;
                 }
             }
-            FlexboxLayout {
-                flex-direction: root.rtl ? row-reverse : row;
-                cross-axis-alignment: center;
-                max-width: max(0px, root.width - 2 * SharedDesign.sp-4);
-                if root.details.last-check != "": Text {
-                    text: root.details.last-check;
-                    color: root.ink.fg-dim;
-                    font-size: 12px * root.text-scale;
-                    overflow: elide;
-                }
-                MobileHomeTextAction {
-                    ink: { flow: root.ink.flow-hi, fg-faint: root.ink.fg-faint };
-                    enabled: root.enabled && !root.busy && !root.cooling;
-                    primary: true;
-                    label-weight: 400;
-                    horizontal-label-padding: 8px;
-                    min-width: 44px;
-                    label: root.busy ? root.labels.home-checking : root.copy.check-now;
-                    accessible-description: root.notice;
-                    text-scale: root.text-scale;
-                    preferred-width: self.label-preferred-width;
-                    max-width: max(0px, root.width - 2 * SharedDesign.sp-4);
-                    activated => { root.requested(); }
-                }
+            MobileHomeTextAction {
+                ink: root.ink;
+                enabled: root.enabled && !root.busy && !root.cooling;
+                label-color: root.ink.flow-hi;
+                label-weight: 500;
+                horizontal-label-padding: 8px;
+                min-width: 44px;
+                label: root.busy ? root.labels.home-checking : root.copy.check-now;
+                accessible-description: root.notice;
+                text-scale: root.text-scale;
+                preferred-width: self.label-preferred-width;
+                max-width: max(0px, content.width - 2 * content.padding);
+                activated => { root.requested(); }
             }
         }
         FlexboxLayout {
@@ -2035,7 +2251,7 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
                 text: root.labels.home-exit-ip;
                 color: root.ink.fg-dim;
                 font-size: 13px * root.text-scale;
-                max-width: max(0px, root.width - 2 * SharedDesign.sp-4);
+                max-width: max(0px, content.width - 2 * content.padding);
                 overflow: elide;
             }
             Text {
@@ -2043,7 +2259,7 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
                 color: root.ink.fg;
                 font-family: SharedDesign.mono-font;
                 font-size: 13px * root.text-scale;
-                max-width: max(0px, root.width - 2 * SharedDesign.sp-4);
+                max-width: max(0px, content.width - 2 * content.padding);
                 wrap: root.has-ip ? char-wrap : no-wrap;
                 overflow: root.has-ip ? clip : elide;
             }
@@ -2059,7 +2275,8 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
                     text: root.details.detection.rows[0].value;
                     color: root.ink.fg;
                     font-size: 13px * root.text-scale;
-                    max-width: max(0px, root.width - 2 * SharedDesign.sp-4 - (root.details.exit-flag.width > 0 ? 25px : 0px));
+                    max-width: max(0px, content.width - 2 * content.padding -
+                        (root.details.exit-flag.width > 0 ? 25px : 0px));
                     overflow: elide;
                 }
             }
@@ -2067,7 +2284,14 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
                 text: root.labels.direct-exit;
                 color: root.ink.fg-dim;
                 font-size: 13px * root.text-scale;
-                max-width: max(0px, root.width - 2 * SharedDesign.sp-4);
+                max-width: max(0px, content.width - 2 * content.padding);
+                overflow: elide;
+            }
+            if root.details.last-check != "": Text {
+                text: root.details.last-check;
+                color: root.ink.fg-dim;
+                font-size: 12px * root.text-scale;
+                max-width: max(0px, content.width - 2 * content.padding);
                 overflow: elide;
             }
         }
@@ -2080,6 +2304,7 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
         }
         if root.details.services.length > 0: ServiceStrip {
             mobile: true;
+            short-landscape: root.short-landscape;
             blur-sheet: root.blur-sheet;
             services: root.details.services;
             ink: root.ink;
@@ -2093,101 +2318,377 @@ component MobileHomeNetworkCheck inherits SurfaceCard {
     }
 }
 
-component MobileHostHeading inherits VerticalLayout {
+component MobileHostHeading inherits Rectangle {
     in property <HomeAnalysisCopy> analysis;
     in property <string> title;
+    in property <string> preview;
+    in property <int> shown;
     in property <bool> show-more;
     in property <bool> restore-focus;
     in property <Palette> ink;
     in property <bool> rtl;
     in property <float> text-scale;
-    in-out property <bool> searching;
-    in-out property <string> query;
     callback more();
-    spacing: SharedDesign.sp-2;
+    private property <string> counts: root.analysis.hosts-count > 0 ?
+        "\{root.shown} / \{root.analysis.hosts-count}" : "";
 
-    function close-search() {
-        root.query = "";
-        root.searching = false;
-    }
-    changed searching => { if !root.searching { toggle.focus(); } }
-    changed restore-focus => { if root.restore-focus && !root.show-more { toggle.focus(); } }
+    changed restore-focus => { if root.restore-focus { search.focus(); } }
 
-    FlexboxLayout {
-        flex-direction: root.rtl ? row-reverse : row;
-        alignment: space-between;
-        cross-axis-alignment: center;
-        spacing: 6px;
-        Text {
-            text: root.title;
-            color: root.ink.fg;
-            font-size: 16px * root.text-scale;
-            font-weight: 650;
-            width: min(self.preferred-width, max(0px, root.width - 50px));
-            horizontal-alignment: root.rtl ? right : left;
-            wrap: word-wrap;
-            accessible-role: none;
+    HorizontalLayout {
+        spacing: 4px;
+        VerticalLayout {
+            layout-order: root.rtl ? 1 : 0;
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.title;
+                color: root.ink.fg;
+                font-size: 16px * root.text-scale;
+                font-weight: 650;
+                horizontal-alignment: root.rtl ? right : left;
+                overflow: elide;
+            }
+            if root.preview != "": Text {
+                text: root.preview;
+                color: root.ink.fg-dim;
+                font-size: 11px * root.text-scale;
+                horizontal-alignment: root.rtl ? right : left;
+                overflow: elide;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
         }
-        toggle := MobileHomeTextAction {
-            width: 44px;
+        search := Action {
+            layout-order: root.rtl ? 0 : 1;
+            width: min(max(44px, caption.preferred-width + 12px), max(44px, root.width * 0.47));
+            minimum-action-height: 44px;
+            height: parent.height;
+            horizontal-stretch: 0;
+            custom-caption: true;
+            elide: true;
             ink: root.ink;
             enabled: root.analysis.search-hosts != "";
-            label: root.searching ? root.analysis.close-search : root.analysis.search-hosts;
-            accessible-expanded: root.searching;
-            custom-caption: true;
-            background: root.searching ? root.ink.flow-weak : transparent;
-            activated => {
-                if root.searching { root.close-search(); }
-                else { root.searching = true; }
-            }
-            Image {
-                width: 20px;
-                height: self.width;
-                source: root.searching ? @image-url("../design-system/mobile-glyphs/close.svg")
-                    : @image-url("../design-system/mobile-glyphs/search.svg");
-                colorize: root.searching ? root.ink.flow : root.ink.fg-dim;
-                accessible-role: none;
-            }
-        }
-        if root.searching: SearchField {
-            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-            preferred-width: min(240px, root.width);
-            height: max(44px, 25px * self.text-scale);
-            input-font-size: 16px * self.text-scale;
-            text <=> root.query;
-            placeholder-text: root.analysis.search-hosts;
-            accessible-label: root.analysis.search-hosts;
-            init => { if root.query == "" { self.focus(); } }
-            key-pressed(event) => {
-                if event.text == Key.Escape { root.close-search(); return accept; }
-                return reject;
+            background: self.pointer-down ? root.ink.action-pressed :
+                self.pointer-over ? root.ink.action-hover : transparent;
+            border-color: self.has-keyboard-focus ? root.ink.flow : transparent;
+            label: root.analysis.search-hosts + (root.show-more ? " · " + root.analysis.hosts-more : "") +
+                (root.counts == "" ? "" : " · " + root.counts);
+            activated => { root.more(); }
+            caption := HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: 4px;
+                alignment: center;
+                Text {
+                    visible: self.text != "";
+                    layout-order: root.rtl ? 1 : 0;
+                    text: root.width >= 172px && root.show-more ? root.counts : "";
+                    color: root.ink.fg-dim;
+                    font-size: 11px * root.text-scale;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+                Rectangle {
+                    layout-order: root.rtl ? 0 : 1;
+                    width: 18px;
+                    Image {
+                        height: self.width;
+                        width: parent.width;
+                        source: @image-url("../design-system/mobile-glyphs/search.svg");
+                        colorize: root.ink.fg-dim;
+                        accessible-role: none;
+                    }
+                }
             }
         }
     }
-    if root.analysis.hosts-preview != "" || root.show-more: HorizontalLayout {
-        spacing: SharedDesign.sp-2;
-        if root.analysis.hosts-preview != "": Text {
-            text: root.analysis.hosts-preview;
-            font-size: 13px * root.text-scale;
+}
+
+component MobileStatisticRow inherits Rectangle {
+    in property <PageRow> item;
+    in property <int> rank;
+    in property <color> swatch;
+    in property <float> share;
+    in property <bool> gauge;
+    in property <bool> actionable;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <float> text-scale;
+    callback activated(string);
+    private property <string> caption: root.item.title +
+        (root.item.value == "" ? "" : " · " + root.item.value);
+    if !root.actionable: Rectangle {
+        accessible-role: text;
+        accessible-label: root.caption;
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        if root.rank > 0: Text {
+            layout-order: root.rtl ? 3 : 0;
+            width: max(self.preferred-width, 16px);
+            text: "\{root.rank}";
             color: root.ink.fg-dim;
+            font-size: 11px * root.text-scale;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        if root.rank == 0: Rectangle {
+            layout-order: root.rtl ? 3 : 0;
+            width: 8px;
+            Rectangle {
+                height: self.width;
+                background: root.swatch;
+                border-radius: 2px;
+            }
+        }
+        Text {
+            layout-order: root.rtl ? 2 : 1;
+            horizontal-stretch: 1;
+            text: root.item.title;
+            color: root.ink.fg;
+            font-size: 13px * root.text-scale;
             horizontal-alignment: root.rtl ? right : left;
             vertical-alignment: center;
-            wrap: word-wrap;
-            min-width: 0px;
+            overflow: elide;
+            accessible-role: none;
+        }
+        if root.gauge: Rectangle {
+            layout-order: root.rtl ? 1 : 2;
+            width: root.width * 0.22;
+            Rectangle {
+                height: 4px;
+                background: root.ink.surface-2;
+                border-radius: 2px;
+                Rectangle {
+                    x: root.rtl ? parent.width - self.width : 0px;
+                    width: parent.width * root.share;
+                    height: parent.height;
+                    background: root.ink.flow.with-alpha(0.68);
+                    border-radius: parent.border-radius;
+                }
+            }
+        }
+        Text {
+            layout-order: root.rtl ? 0 : 3;
+            text: root.item.value;
+            width: root.gauge ? max(58px * root.text-scale, self.preferred-width) : self.preferred-width;
+            horizontal-alignment: root.rtl ? left : right;
+            color: root.ink.fg-dim;
+            font-size: 12px * root.text-scale;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    if root.actionable: TargetAction {
+        width: root.width;
+        height: root.height;
+        target-key: root.item.id;
+        elide: true;
+        label: root.caption;
+        custom-caption: true;
+        ink: root.ink;
+        background: self.pointer-down ? root.ink.action-pressed.with-alpha(0.42) : transparent;
+        border-color: self.has-keyboard-focus ? root.ink.flow : transparent;
+        activated => { root.activated(root.item.id); }
+    }
+}
+
+export component MobileHomeDataCard inherits SurfaceCard {
+    in property <HomeCard> kind;
+    in property <HomeDetails> details;
+    in property <ApplicationCopy> copy;
+    in property <bool> short-landscape;
+    in property <bool> ribbon;
+    in property <bool> rtl;
+    in property <float> text-scale: 1;
+    in property <bool> row-actions;
+    in property <bool> restore-action-focus;
+    callback activated();
+    callback row-requested(string);
+    home-card-style: mobile;
+
+    private property <bool> hosts: root.kind == HomeCard.host-traffic-top;
+    private property <bool> rules: root.kind == HomeCard.rule-hits;
+    private property <PageData> data: root.hosts ? root.details.host-traffic :
+        root.rules ? root.details.rule-hits : root.details.composition;
+    private property <[float]> distribution: root.rules ? root.details.analysis.rule-shares : root.details.analysis.outbound-shares;
+    private property <string> title: root.hosts ? root.copy.host-traffic : root.rules ? root.copy.rule-hits : root.copy.outbound-distribution;
+    private property <bool> populated: root.data.status == PageStatus.ready && root.data.rows.length > 0;
+    private property <string> empty-message: root.data.status == PageStatus.loading ? root.copy.loading :
+        root.data.status == PageStatus.unavailable ? root.copy.activity-unavailable : root.data.empty;
+    private property <string> detail-label: root.rules ? root.details.analysis.rules-more : root.details.analysis.outbounds-more;
+    private property <length> inset: root.short-landscape || root.ribbon ? 6px : 9px;
+    private property <length> side: root.short-landscape || root.ribbon ? 10px : 14px;
+    private property <length> heading-height: root.ribbon ? max(24px, 20px * root.text-scale) : max(44px, 34px * root.text-scale);
+    private property <length> bar-height: root.populated && !root.hosts && root.distribution.length > 0 ? (root.ribbon ? 5px : 7px) : 0px;
+    private property <length> body-top: root.inset + root.heading-height + 2px +
+        (root.bar-height > 0px ? root.bar-height + 4px : 0px);
+    private property <length> row-height: max(root.short-landscape && root.height < 165px ? 26px : 30px,
+        max(22px * root.text-scale, row-font.preferred-height + 6px));
+    out property <int> visible-rows: root.populated && !root.ribbon ?
+        max(0, min(root.data.rows.length, floor((root.height - root.body-top - root.inset) / root.row-height))) : 0;
+    preferred-height: root.ribbon ? max(48px, root.body-top + root.inset) :
+        max(220px, root.body-top + root.inset + 3 * root.row-height);
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    clip: true;
+
+    pure function color-for(index: int) -> color {
+        let colors = [root.ink.flow, root.ink.aurora, root.ink.up, root.ink.warn, root.ink.fg-dim];
+        return colors[Math.mod(index, colors.length)];
+    }
+
+    row-font := Text {
+        visible: false;
+        text: root.title;
+        font-size: 13px * root.text-scale;
+        accessible-role: none;
+    }
+
+    if root.hosts: MobileHostHeading {
+        x: root.side;
+        y: root.inset;
+        width: max(0px, root.width - 2 * root.side);
+        height: root.heading-height;
+        title: root.title;
+        analysis: root.details.analysis;
+        shown: root.visible-rows;
+        preview: root.visible-rows > 0 && root.visible-rows <= root.details.analysis.host-preview-totals.length ?
+            root.details.analysis.host-preview-totals[root.visible-rows - 1] : "";
+        show-more: root.visible-rows < root.details.analysis.hosts-count && root.details.analysis.hosts-more != "";
+        restore-focus: root.restore-action-focus;
+        ink: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+        more => { root.activated(); }
+    }
+
+    if !root.hosts: HorizontalLayout {
+        x: root.side;
+        y: root.inset;
+        width: max(0px, root.width - 2 * root.side);
+        height: root.heading-height;
+        spacing: 6px;
+        Text {
+            layout-order: root.rtl ? 2 : 0;
+            text: root.title;
+            color: root.ink.fg;
+            font-size: (root.ribbon ? 14px : 16px) * root.text-scale;
+            font-weight: 650;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+        Text {
+            layout-order: 1;
+            text: root.ribbon ? (root.populated ? root.data.rows[0].title + " · " + root.data.rows[0].value : root.empty-message) :
+                root.populated && !root.rules ? root.details.analysis.outbounds-total : "";
+            color: root.ink.fg-dim;
+            font-size: 12px * root.text-scale;
+            horizontal-alignment: root.rtl ? left : right;
+            vertical-alignment: center;
+            overflow: elide;
             horizontal-stretch: 1;
             accessible-role: text;
             accessible-label: self.text;
         }
-        if root.show-more: MobileHomeTextAction {
-            in property <bool> restore: root.restore-focus;
-            changed restore => { if self.restore { self.focus(); } }
-            ink: root.ink;
-            text-scale: root.text-scale;
-            label: root.analysis.hosts-more;
-            layout-order: root.rtl ? -1 : 1;
-            width: min(self.label-preferred-width, root.width * 0.6);
-            primary: true;
-            activated => { root.more(); }
+        if root.populated && root.detail-label != "": Rectangle {
+            layout-order: root.rtl ? 0 : 2;
+            width: 14px;
+            Image {
+                source: root.rtl ? @image-url("../design-system/mobile-glyphs/back.svg") :
+                    @image-url("../design-system/mobile-glyphs/back-rtl.svg");
+                width: parent.width;
+                height: self.width;
+                colorize: root.ink.fg-dim;
+                accessible-role: none;
+            }
+        }
+    }
+
+    if root.bar-height > 0px: Rectangle {
+        x: root.side;
+        y: root.inset + root.heading-height + 2px;
+        width: max(0px, root.width - 2 * root.side);
+        height: root.bar-height;
+        clip: true;
+        border-radius: 3px;
+        HorizontalLayout {
+            for part[index] in root.distribution: Rectangle {
+                layout-order: root.rtl ? -index : index;
+                width: parent.width * part;
+                background: root.color-for(index);
+            }
+        }
+    }
+
+    if !root.hosts && root.populated && root.detail-label != "": Action {
+        y: root.ribbon ? 0px : root.inset;
+        width: root.width;
+        height: root.ribbon ? root.height : root.heading-height;
+        label: root.title + " · " + root.detail-label;
+        elide: true;
+        custom-caption: true;
+        ink: root.ink;
+        background: self.pointer-down ? root.ink.action-pressed.with-alpha(0.42) : transparent;
+        border-color: self.has-keyboard-focus ? root.ink.flow : transparent;
+        in property <bool> restore-focus: root.restore-action-focus;
+        changed restore-focus => { if self.restore-focus { self.focus(); } }
+        activated => { root.activated(); }
+    }
+
+    if !root.populated && !root.ribbon: VerticalLayout {
+        x: root.side;
+        y: root.body-top;
+        width: max(0px, root.width - 2 * root.side);
+        height: max(0px, root.height - root.body-top - root.inset);
+        alignment: center;
+        spacing: 8px;
+        if self.height >= empty-text.preferred-height + 52px: Rectangle {
+            height: 40px;
+            Path {
+                width: 50px;
+                height: parent.height;
+                viewbox-width: 56;
+                viewbox-height: 42;
+                commands: root.hosts ? "M10 8v26h37M17 14h24M17 21h15M17 28h8" :
+                    root.rules ? "M18 10h26M18 21h19M18 32h13M9 10h1M9 21h1M9 32h1M39 30a5 5 0 1 0 10 0a5 5 0 1 0-10 0M48 34l4 4" :
+                    "M13 21a14 14 0 1 0 28 0a14 14 0 1 0-28 0M27 7v14h14M27 21L17 31M32 3a19 19 0 0 1 13 13";
+                stroke: root.ink.fg-dim.with-alpha(0.55);
+                stroke-width: 2px;
+                stroke-line-cap: round;
+            }
+        }
+        empty-text := Text {
+            text: root.empty-message;
+            color: root.ink.fg-dim;
+            font-size: 13px * root.text-scale;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+    }
+
+    for index in root.visible-rows: MobileStatisticRow {
+        x: root.side;
+        y: root.body-top + index * root.row-height;
+        width: max(0px, root.width - 2 * root.side);
+        height: root.row-height;
+        item: root.data.rows[index];
+        rank: root.hosts ? index + 1 : 0;
+        swatch: root.color-for(index);
+        share: root.hosts && index < root.details.analysis.host-shares.length ? root.details.analysis.host-shares[index] : 0;
+        gauge: root.hosts && root.width >= 346px && root.details.analysis.host-shares.length > 0;
+        actionable: (root.row-actions && self.item.id != "") || (!root.hosts && root.detail-label != "");
+        ink: root.ink;
+        rtl: root.rtl;
+        text-scale: root.text-scale;
+        activated(id) => {
+            if root.row-actions && id != "" { root.row-requested(id); }
+            else { root.activated(); }
         }
     }
 }
@@ -2199,15 +2700,11 @@ export component HomeDataCard inherits SurfaceCard {
     in property <string> unavailable;
     in property <bool> rtl;
     in property <float> text-scale;
-    in property <string> action-label;
-    in property <bool> action-enabled: true;
     in property <string> action-notice;
     in property <bool> row-actions;
     in property <bool> mobile-hosts;
     in property <bool> flat;
     in property <int> preview-rows;
-    in property <bool> restore-action-focus;
-    callback activated();
     callback row-requested(string);
     height: card-body.preferred-height;
     states [ borderless when root.flat: { border-width: 0px; } ]
@@ -2215,48 +2712,15 @@ export component HomeDataCard inherits SurfaceCard {
     accessible-label: root.title;
     card-body := VerticalLayout {
         padding: SharedDesign.sp-3;
-        padding-top: root.home-card-style == mobile ? self.padding + root.border-width : self.padding;
-        padding-left: root.home-card-style == mobile ? SharedDesign.sp-4 : self.padding;
-        padding-right: self.padding-left;
         spacing: SharedDesign.sp-2;
-        @children
-        if !root.mobile-hosts && (root.title != "" || root.action-label != ""): HorizontalLayout {
-            spacing: SharedDesign.sp-2;
-            if root.action-label != "" && root.rtl: Action {
-                in property <bool> restore-focus: root.restore-action-focus;
-                changed restore-focus => { if self.restore-focus { self.focus(); } }
-                label: root.action-label;
-                preferred-width: self.label-preferred-width;
-                horizontal-stretch: 0;
-                max-width: self.label-preferred-width;
-                elide: true;
-                ink: root.ink;
-                enabled: root.action-enabled;
-                activated => { root.activated(); }
-            }
-            Text {
-                text: root.title;
-                color: root.ink.fg;
-                font-size: (root.home-card-style == mobile ? 16px : 15px) * root.text-scale;
-                font-weight: root.home-card-style == mobile ? 650 : 600;
-                vertical-alignment: center;
-                horizontal-alignment: root.rtl ? right : left;
-                horizontal-stretch: 1;
-                wrap: word-wrap;
-                accessible-role: none;
-            }
-            if root.action-label != "" && !root.rtl: Action {
-                in property <bool> restore-focus: root.restore-action-focus;
-                changed restore-focus => { if self.restore-focus { self.focus(); } }
-                label: root.action-label;
-                preferred-width: self.label-preferred-width;
-                horizontal-stretch: 0;
-                max-width: self.label-preferred-width;
-                elide: true;
-                ink: root.ink;
-                enabled: root.action-enabled;
-                activated => { root.activated(); }
-            }
+        if root.title != "": Text {
+            text: root.title;
+            color: root.ink.fg;
+            font-size: 15px * root.text-scale;
+            font-weight: 600;
+            horizontal-alignment: root.rtl ? right : left;
+            wrap: word-wrap;
+            accessible-role: none;
         }
         if root.action-notice != "": Text {
             text: root.action-notice;
@@ -2280,7 +2744,7 @@ export component HomeDataCard inherits SurfaceCard {
             horizontal-alignment: root.rtl ? right : left;
             wrap: word-wrap;
         }
-        if root.data.status == PageStatus.ready && (root.home-card-style != mobile || root.data.rows.length > 0): VerticalLayout {
+        if root.data.status == PageStatus.ready: VerticalLayout {
             for row[index] in root.data.rows: VerticalLayout {
                 if root.preview-rows <= 0 || index < root.preview-rows: Rectangle {
                     height: max(details-row.preferred-height + SharedDesign.sp-2,
@@ -2466,7 +2930,16 @@ export component HomeBreakdown inherits FocusScope {
 }
 
 export component MobileHomeLane inherits Rectangle {
-    in property <length> viewport-width: root.width;
+    in property <length> window-width;
+    in property <length> window-height;
+    in property <bool> inner-portrait;
+    in property <bool> tabletop;
+    in property <bool> trailing;
+    private property <bool> controls: !root.trailing;
+    // Keep the graph aligned with the controls when the leading pane wraps.
+    in property <length> leading-minimum;
+    out property <length> controls-minimum: current-block.preferred-height + network-block.preferred-height;
+    private property <bool> traffic: !root.shared-scroll || root.trailing;
     in property <length> left-gutter;
     in property <length> right-gutter;
     in property <length> top-spacing: SharedDesign.sp-3;
@@ -2489,7 +2962,6 @@ export component MobileHomeLane inherits Rectangle {
     in property <LocalNetworkNotice> notice;
     callback open-network-settings();
     callback dismiss-network-notice();
-    in property <[HomeCard]> cards;
     in property <HomeModel> home;
     in property <HomeActions> actions;
     in property <TrafficModeModel> traffic-mode;
@@ -2499,8 +2971,6 @@ export component MobileHomeLane inherits Rectangle {
         (!root.external-routing || root.traffic-mode.reverse-badge != "");
     callback traffic-mode-requested(string);
     in property <HomeDetails> details;
-    in-out property <bool> host-search-open;
-    in-out property <string> host-query;
     callback open-breakdown(HomeCard);
     in property <bool> expanded-here: false;
     in property <bool> host-rule-enabled;
@@ -2545,13 +3015,12 @@ export component MobileHomeLane inherits Rectangle {
             y: root.shared-scroll ? root.shared-offset : 0px;
             width: parent.width;
             height: max(cards-scroll.content-height, self.preferred-height);
-            padding-top: floor((root.top-spacing + root.top-underlay) / 1phx) * 1phx;
-            padding-bottom: root.end-gap + root.dock-underlay;
+            padding-top: floor(((grid.ribbons ? min(6px, root.top-spacing) : root.top-spacing) + root.top-underlay) / 1phx) * 1phx;
+            padding-bottom: (grid.ribbons ? min(6px, root.end-gap) : root.end-gap) + root.dock-underlay;
             padding-left: root.left-gutter;
             padding-right: root.right-gutter;
             alignment: start;
-            // Use the same physical strokes as the two adjacent cards.
-            spacing: SharedDesign.sp-2 + 2 * max(1, floor(1px / 1phx)) * 1phx;
+            spacing: grid.gap;
             if root.show-network-notice: ActionNotice {
                 ink: root.ink;
                 rtl: root.rtl;
@@ -2569,115 +3038,161 @@ export component MobileHomeLane inherits Rectangle {
                 }
             }
             @children
-            for card in root.cards: card-slot := VerticalLayout {
-                property <bool> show-reconnect: card == HomeCard.current &&
-                    root.ios-vpn-recovery.notice == "" && root.actions.connection == ConnectionAction.reconnect;
-                spacing: card == HomeCard.current && (root.show-routing || self.show-reconnect) ? SharedDesign.sp-2 : 0px;
-                if card == HomeCard.current: exit-card := HomeCurrentExitCard {
-                    // Follow the lane that actually owns the current exit after a fold or rotation.
-                    property <ChromeBox> pane: { x: root.absolute-position.x,
-                        y: root.absolute-position.y + root.top-underlay, w: root.width,
-                        h: root.height - root.dock-underlay - root.top-underlay };
-                    init => { root.picker-position(self.pane); }
-                    changed pane => { root.picker-position(self.pane); }
-                    home-card-style: mobile;
-                    home-text-scale: root.text-scale;
-                    labels: root.labels;
-                    title: root.copy.current-connection;
-                    ink: root.ink;
-                    rtl: root.rtl;
-                    home: root.home;
-                    node-details: root.nodes;
-                    details: root.details;
-                    picker-enabled: root.nodes.picker-enabled;
-                    picker-open: root.picker-open;
-                    picker-focus: root.picker-focus;
-                    picker-label: root.nodes.ios-read-only ? root.nodes.picker-title : root.copy.switch-node;
-                    toggle-picker(pointer) => { root.toggle-picker(pointer); }
-                    connection-notice: root.connection-notice;
-                    direct-description: root.selected-exit-kind == 1 ? root.details.analysis.direct-description : "";
-                    connection-action: root.ios-vpn-recovery.notice == "" &&
-                        root.actions.connection != ConnectionAction.reconnect ? root.actions.connection
-                        : ConnectionAction.unavailable;
-                    connection-label: root.actions.connection == ConnectionAction.disconnect ? root.copy.disconnect :
-                        root.actions.connection == ConnectionAction.cancel-connect ? root.copy.cancel-connect : root.copy.connect;
-                    toggle-connection => { root.connection-requested(root.actions.connection); }
-                    if root.show-ios-vpn-recovery && root.ios-vpn-recovery.action != IosVpnRecoveryAction.unavailable: FlexboxLayout {
-                        flex-direction: root.rtl ? row-reverse : row;
-                        spacing: SharedDesign.sp-2;
-                        for remove in (root.ios-vpn-recovery.action == IosVpnRecoveryAction.recover ? [false, true] : [false]): NoticeAction {
-                            label: remove ? root.ios-vpn-recovery.remove : root.ios-vpn-recovery.proceed;
+            grid := MobileHomeGrid {
+                available: max(0px, root.height - lane.padding-top - lane.padding-bottom);
+                window-width: root.window-width;
+                window-height: root.window-height;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+                inner-portrait: root.inner-portrait;
+                tabletop: root.tabletop;
+                book: root.shared-scroll;
+                current-min: root.trailing ? root.leading-minimum : current-block.preferred-height;
+                network-min: network-block.preferred-height;
+
+                current-block := VerticalLayout {
+                    y: 0px;
+                    x: grid.start(0px, self.width);
+                    width: grid.current-width;
+                    height: grid.current-height;
+                    property <bool> show-reconnect: root.ios-vpn-recovery.notice == "" &&
+                        root.actions.connection == ConnectionAction.reconnect;
+                    spacing: root.show-routing || self.show-reconnect ? SharedDesign.sp-2 : 0px;
+                    if root.controls: exit-card := HomeCurrentExitCard {
+                        // Follow the lane that actually owns the current exit after a fold or rotation.
+                        property <ChromeBox> pane: { x: root.absolute-position.x,
+                            y: root.absolute-position.y + root.top-underlay, w: root.width,
+                            h: root.height - root.dock-underlay - root.top-underlay };
+                        init => { root.picker-position(self.pane); }
+                        changed pane => { root.picker-position(self.pane); }
+                        home-card-style: mobile;
+                        short-landscape: grid.short-landscape;
+                        home-text-scale: root.text-scale;
+                        labels: root.labels;
+                        title: root.copy.current-connection;
+                        ink: root.ink;
+                        rtl: root.rtl;
+                        home: root.home;
+                        node-details: root.nodes;
+                        details: root.details;
+                        picker-enabled: root.nodes.picker-enabled;
+                        picker-open: root.picker-open;
+                        picker-focus: root.picker-focus;
+                        picker-label: root.nodes.ios-read-only ? root.nodes.picker-title : root.copy.switch-node;
+                        toggle-picker(pointer) => { root.toggle-picker(pointer); }
+                        connection-notice: root.connection-notice;
+                        direct-description: root.selected-exit-kind == 1 ? root.details.analysis.direct-description : "";
+                        connection-action: root.ios-vpn-recovery.notice == "" &&
+                            root.actions.connection != ConnectionAction.reconnect ? root.actions.connection
+                            : ConnectionAction.unavailable;
+                        connection-label: root.actions.connection == ConnectionAction.disconnect ? root.copy.disconnect :
+                            root.actions.connection == ConnectionAction.cancel-connect ? root.copy.cancel-connect : root.copy.connect;
+                        toggle-connection => { root.connection-requested(root.actions.connection); }
+                        if root.show-ios-vpn-recovery && root.ios-vpn-recovery.action != IosVpnRecoveryAction.unavailable: FlexboxLayout {
+                            flex-direction: root.rtl ? row-reverse : row;
+                            spacing: SharedDesign.sp-2;
+                            for remove in (root.ios-vpn-recovery.action == IosVpnRecoveryAction.recover ? [false, true] : [false]): NoticeAction {
+                                label: remove ? root.ios-vpn-recovery.remove : root.ios-vpn-recovery.proceed;
+                                ink: root.ink;
+                                text-scale: root.text-scale;
+                                primary: !remove;
+                                enabled: !root.ios-vpn-recovery.busy;
+                                activated => { root.ios-vpn-recovery-requested(remove ?
+                                    IosVpnRecoveryAction.remove-profile : root.ios-vpn-recovery.action); }
+                            }
+                        }
+                        if current-block.show-reconnect: Action {
+                            label: root.copy.reconnect-in-app;
+                            filled: true;
                             ink: root.ink;
                             text-scale: root.text-scale;
-                            primary: !remove;
-                            enabled: !root.ios-vpn-recovery.busy;
-                            activated => { root.ios-vpn-recovery-requested(remove ?
-                                IosVpnRecoveryAction.remove-profile : root.ios-vpn-recovery.action); }
+                            height: max(44px, 32px * root.text-scale);
+                            primary: true;
+                            elide: true;
+                            activated => { root.connection-requested(ConnectionAction.reconnect); }
+                        }
+                        if root.home.phase == 3 && root.nodes.tunnel-health != "": HomeTunnelHealth {
+                            text: root.nodes.tunnel-health;
+                            ink: root.ink;
+                            rtl: root.rtl;
+                            text-scale: root.text-scale;
+                        }
+                        MobileHomeLatency {
+                            short-landscape: grid.short-landscape;
+                            show-current: exit-card.named-exit || root.nodes.current-measurable-id != "";
+                            latency: exit-card.latency;
+                            checking: root.home.phase < 0 || root.home.phase == 2;
+                            reason: (root.selected-exit-kind == 1 || root.selected-exit-kind == 2) ?
+                                root.details.analysis.sentinel-latency-reason : root.nodes.current-measurement-notice;
+                            close-label: root.details.analysis.close;
+                            blur-sheet: root.blur-edges;
+                            ink: root.ink;
+                            rtl: root.rtl;
+                            nodes: root.nodes;
+                            labels: root.labels;
+                            copy: root.copy;
+                            text-scale: root.text-scale;
+                            measure-current-requested(id) => { root.measure-current-requested(id); }
+                            measure-all-requested => { root.measure-all-requested(); }
+                        }
+                        if root.feedback != "" && root.feedback != root.connection-notice: Text {
+                            text: root.feedback;
+                            color: root.feedback-ok ? root.ink.ok : root.ink.warn;
+                            font-size: 13px * root.text-scale;
+                            horizontal-alignment: root.rtl ? right : left;
+                            wrap: word-wrap;
+                            accessible-role: text;
+                            accessible-label: self.text;
+                        }
+                        if root.measurement-progress != "": Text {
+                            text: root.measurement-progress;
+                            color: root.ink.fg;
+                            font-size: 13px * root.text-scale;
+                            horizontal-alignment: root.rtl ? right : left;
+                            wrap: word-wrap;
+                            accessible-role: text;
+                            accessible-label: self.text;
                         }
                     }
-                    if card-slot.show-reconnect: Action {
-                        label: root.copy.reconnect-in-app;
-                        filled: true;
-                        ink: root.ink;
-                        text-scale: root.text-scale;
-                        height: max(44px, 32px * root.text-scale);
-                        primary: true;
-                        elide: true;
-                        activated => { root.connection-requested(ConnectionAction.reconnect); }
-                    }
-                    if root.home.phase == 3 && root.nodes.tunnel-health != "": HomeTunnelHealth {
-                        text: root.nodes.tunnel-health;
+                    if root.controls && root.show-routing: TrafficModeSelector {
+                        home-card-style: mobile;
+                        model: root.traffic-mode;
+                        controls-visible: !root.external-routing;
                         ink: root.ink;
                         rtl: root.rtl;
                         text-scale: root.text-scale;
+                        busy: root.traffic-mode-busy;
+                        requested(mode) => { root.traffic-mode-requested(mode); }
                     }
-                    MobileHomeLatency {
-                        show-current: exit-card.named-exit || root.nodes.current-measurable-id != "";
-                        latency: exit-card.latency;
-                        checking: root.home.phase < 0 || root.home.phase == 2;
-                        reason: (root.selected-exit-kind == 1 || root.selected-exit-kind == 2) ?
-                            root.details.analysis.sentinel-latency-reason : root.nodes.current-measurement-notice;
-                        close-label: root.details.analysis.close;
+                }
+                network-block := VerticalLayout {
+                    x: grid.start(0px, self.width);
+                    width: grid.network-width;
+                    y: grid.network-y;
+                    height: grid.network-height;
+                    if root.controls: MobileHomeNetworkCheck {
+                        short-landscape: grid.short-landscape;
                         blur-sheet: root.blur-edges;
-                        ink: root.ink;
-                        rtl: root.rtl;
-                        nodes: root.nodes;
+                        direct-route: root.selected-exit-kind == 1;
+                        details: root.details;
                         labels: root.labels;
                         copy: root.copy;
+                        enabled: root.network-check-enabled;
+                        busy: root.network-check-busy;
+                        cooling: root.network-check-cooling;
+                        notice: root.network-check-notice;
+                        ink: root.ink;
+                        rtl: root.rtl;
                         text-scale: root.text-scale;
-                        measure-current-requested(id) => { root.measure-current-requested(id); }
-                        measure-all-requested => { root.measure-all-requested(); }
-                    }
-                    if root.feedback != "" && root.feedback != root.connection-notice: Text {
-                        text: root.feedback;
-                        color: root.feedback-ok ? root.ink.ok : root.ink.warn;
-                        font-size: 13px * root.text-scale;
-                        horizontal-alignment: root.rtl ? right : left;
-                        wrap: word-wrap;
-                        accessible-role: text;
-                        accessible-label: self.text;
-                    }
-                    if root.measurement-progress != "": Text {
-                        text: root.measurement-progress;
-                        color: root.ink.fg;
-                        font-size: 13px * root.text-scale;
-                        horizontal-alignment: root.rtl ? right : left;
-                        wrap: word-wrap;
-                        accessible-role: text;
-                        accessible-label: self.text;
+                        requested => { root.network-check-requested(); }
                     }
                 }
-                if card == HomeCard.current && root.show-routing: TrafficModeSelector {
-                    home-card-style: mobile;
-                    model: root.traffic-mode;
-                    controls-visible: !root.external-routing;
-                    ink: root.ink;
-                    rtl: root.rtl;
-                    text-scale: root.text-scale;
-                    busy: root.traffic-mode-busy;
-                    requested(mode) => { root.traffic-mode-requested(mode); }
-                }
-                if card == HomeCard.traffic-chart: HomeTrafficTrendCard {
+                if root.traffic: trend-card := HomeTrafficTrendCard {
+                    x: grid.start(grid.trend-start, self.width);
+                    y: grid.trend-y;
+                    width: grid.trend-width;
+                    height: grid.trend-height;
+                    short-landscape: grid.short-landscape;
                     home-card-style: mobile;
                     labels: root.labels;
                     title: root.labels.traffic-chart;
@@ -2687,61 +3202,34 @@ export component MobileHomeLane inherits Rectangle {
                     text-scale: root.text-scale;
                     upload-total: root.details.mobile-upload-total;
                     download-total: root.details.mobile-download-total;
-                    // Keep the plot at 24vw (5.5–6.5 rem) even in a two-lane
-                    // window. Its footprint stays the same before the first sample.
-                    // Reserve the same snapped stroke that separates the totals from the plot.
-                    height: 70px + self.border-width + 60px * root.text-scale +
-                        clamp(root.viewport-width * 0.24, 88px * root.text-scale, 104px * root.text-scale);
                 }
-                if card == HomeCard.unlock-detection: MobileHomeNetworkCheck {
-                    blur-sheet: root.blur-edges;
-                    direct-route: root.selected-exit-kind == 1;
-                    details: root.details;
-                    labels: root.labels;
-                    copy: root.copy;
-                    enabled: root.network-check-enabled;
-                    busy: root.network-check-busy;
-                    cooling: root.network-check-cooling;
-                    notice: root.network-check-notice;
-                    ink: root.ink;
-                    rtl: root.rtl;
-                    text-scale: root.text-scale;
-                    requested => { root.network-check-requested(); }
-                }
-                if card != HomeCard.current && card != HomeCard.traffic-chart && card != HomeCard.unlock-detection: HomeDataCard {
-                    home-card-style: mobile;
-                    ink: root.ink;
-                    rtl: root.rtl;
-                    text-scale: root.text-scale;
-                    title: card == HomeCard.traffic-composition ? root.copy.outbound-distribution :
-                        card == HomeCard.rule-hits ? root.copy.rule-hits : root.copy.host-traffic;
-                    data: card == HomeCard.traffic-composition ? root.details.composition :
-                        card == HomeCard.rule-hits ? root.details.rule-hits : root.details.host-traffic;
-                    loading: root.copy.loading;
-                    unavailable: root.copy.activity-unavailable;
-                    action-label: card == HomeCard.traffic-composition ? root.details.analysis.outbounds-more :
-                        card == HomeCard.rule-hits ? root.details.analysis.rules-more : "";
-                    preview-rows: card == HomeCard.traffic-composition ? 3 : 5;
-                    restore-action-focus: card == root.restore-breakdown-focus;
-                    mobile-hosts: card == HomeCard.host-traffic-top;
-                    if card == HomeCard.host-traffic-top: MobileHostHeading {
-                        title: root.copy.host-traffic;
-                        analysis: root.details.analysis;
-                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                        show-more: root.details.host-traffic.rows.length > parent.preview-rows
-                            && root.details.analysis.hosts-more != "";
-                        restore-focus: card == root.restore-breakdown-focus;
-                        searching <=> root.host-search-open;
-                        query <=> root.host-query;
-                        more => { root.open-breakdown(card); }
+                for card in [HomeCard.traffic-composition, HomeCard.rule-hits, HomeCard.host-traffic-top]: metric := Rectangle {
+                    private property <bool> top: card == HomeCard.host-traffic-top;
+                    private property <bool> rule: card == HomeCard.rule-hits;
+                    x: grid.start(self.top ? grid.top-start : self.rule ? grid.rule-start : grid.out-start, self.width);
+                    y: self.top ? grid.top-y : self.rule ? grid.rule-y : grid.out-y;
+                    width: self.top ? grid.top-width : self.rule ? grid.rule-width : grid.out-width;
+                    height: self.top ? grid.top-height : self.rule ? grid.rule-height : grid.out-height;
+                    if (self.top ? root.traffic : root.controls): MobileHomeDataCard {
+                        width: parent.width;
+                        height: parent.height;
+                        kind: card;
+                        details: root.details;
+                        copy: root.copy;
+                        ink: root.ink;
+                        rtl: root.rtl;
+                        text-scale: root.text-scale;
+                        short-landscape: grid.short-landscape;
+                        ribbon: grid.ribbons && !parent.top;
+                        restore-action-focus: card == root.restore-breakdown-focus;
+                        row-actions: (parent.rule && root.rule-filter-enabled) ||
+                            (parent.top && root.host-rule-enabled);
+                        row-requested(id) => {
+                            if card == HomeCard.host-traffic-top { root.host-rule-requested(id); }
+                            else { root.rule-hit-requested(id); }
+                        }
+                        activated => { root.open-breakdown(card); }
                     }
-                    row-actions: (card == HomeCard.rule-hits && root.rule-filter-enabled) ||
-                        (card == HomeCard.host-traffic-top && root.host-rule-enabled);
-                    row-requested(id) => {
-                        if card == HomeCard.host-traffic-top { root.host-rule-requested(id); }
-                        else { root.rule-hit-requested(id); }
-                    }
-                    activated => { root.open-breakdown(card); }
                 }
             }
         }

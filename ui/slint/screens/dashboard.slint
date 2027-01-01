@@ -950,7 +950,6 @@ export component Dashboard inherits Window {
             root.home-picker-open = false;
             root.dismiss-home-rule-plan();
             root.dismiss-home-breakdown();
-            root.home-host-search-open = false;
             root.home-host-query = "";
             root.home-flow-query = "";
         }
@@ -1125,11 +1124,6 @@ export component Dashboard inherits Window {
             else { root.home-picker-open = false; }
             return true;
         }
-        if root.mobile-home && root.home-host-search-open {
-            root.home-host-search-open = false;
-            root.home-host-query = "";
-            return true;
-        }
         if root.page != ApplicationPage.home {
             root.page = ApplicationPage.home;
             return true;
@@ -1171,7 +1165,8 @@ export component Dashboard inherits Window {
         // At zero native inset only a flush home lane paints to the top.
         // Inset lists use this edge for layout clearance as well as paint.
         if top && !root.mobile-navigation.mounted && root.page-top == 0px &&
-            (!root.mobile-home || y != 0px) { return {}; }
+            (!root.mobile-home || (y != 0px && !root.viewport.tabletop)) { return {}; }
+        if root.viewport.tabletop && !root.mobile-home && !root.mobile-navigation.mounted && top { return {}; }
         let edge = top ? root.mobile-navigation.top-fade : root.mobile-navigation.bottom-fade;
         if root.allow-scroll-underlay && edge.h > 0px && edge.w > 0px && edge.y <= y &&
             edge.y + edge.h >= y && edge.x < x + w && edge.x + edge.w > x {
@@ -1349,7 +1344,6 @@ export component Dashboard inherits Window {
     changed home-flow-rule-enabled => {
         if !root.home-flow-rule-enabled { root.dismiss-home-rule-plan(); }
     }
-    private property <bool> home-host-search-open;
     in-out property <string> home-host-query;
     in-out property <PageData> home-rule-plan;
     callback home-host-rule-requested(string);
@@ -1373,7 +1367,7 @@ export component Dashboard inherits Window {
     function dismiss-home-breakdown() {
         if root.home-breakdown-lane >= 0 {
             if root.home-breakdown-kind == HomeCard.host-traffic-top && root.home-host-query != "" {
-                root.home-host-search-open = true;
+                root.home-host-query = "";
             }
             root.home-breakdown-lane = -1;
             root.restore-home-breakdown-focus = root.home-breakdown-kind;
@@ -1405,7 +1399,8 @@ export component Dashboard inherits Window {
     }
     private property <ChromeBox> exit-anchor;
     // A two-column layout on a continuous screen is still one presentation surface.
-    private property <ChromeBox> exit-pane: root.viewport.force-single-column || root.viewport.tabletop ?
+    private property <ChromeBox> exit-pane: root.home-lower-pane ? root.lower-home-actions :
+        root.viewport.force-single-column || root.viewport.tabletop ?
         root.unobscured-dialog-pane(root.exit-anchor) : root.choice-pane;
     private property <bool> picker-over-launcher;
     private property <ChromeBox> exit-position: Popovers.place-with-gap(root.exit-anchor, max(280px, root.exit-anchor.w),
@@ -1831,6 +1826,10 @@ export component Dashboard inherits Window {
         }
     }
     in property <ChromeBox> network-card-pane;
+    in property <ChromeBox> tabletop-action-pane;
+    private property <bool> home-lower-pane: root.viewport.tabletop &&
+        root.tabletop-action-pane.w > 0px && root.tabletop-action-pane.h > 0px;
+    private property <ChromeBox> lower-home-actions: root.unobscured-dialog-pane(root.tabletop-action-pane);
     in property <bool> external-network-card-actions;
     private property <bool> editing-mobile-scene: root.viewport.mobile && root.page == ApplicationPage.routing &&
         root.routing-section == RoutingSection.networks && root.routing-entity-open &&
@@ -2496,11 +2495,6 @@ export component Dashboard inherits Window {
             (home ? width >= 526px * scale : !root.android-portrait-split && width >= 600px * max(1, scale));
     }
     private property <bool> expanded-page: root.expanded-at(root.page-width, root.mobile-home);
-    // Home can be measured while a different page owns the current gutters.
-    public pure function home-gutter(width: length, side: int) -> length {
-        let edge = root.expanded-at(width, true) ? SharedDesign.sp-3 : SharedDesign.sp-4;
-        return root.native-rail-side == side ? root.rail-spacing(edge) : edge;
-    }
     private property <bool> wide-node-list: root.mobile-node-directory && root.expanded-page &&
         root.mobile-navigation.normal.dock.w >= root.mobile-navigation.normal.dock.h;
     private property <bool> book-home: root.mobile-home && root.viewport.force-single-column &&
@@ -2662,8 +2656,12 @@ export component Dashboard inherits Window {
     private property <bool> home-show-scroll-edges: root.home-breakdown-lane < 0 && root.home-rule-lane < 0;
 
     pure function home-scroll-edge(lane: HomeLaneView, top: bool) -> ChromeBox {
-        return root.home-show-scroll-edges
-            ? root.scroll-edge(lane.x, lane.width, top ? lane.y : lane.y + lane.height, top) : {};
+        if !root.home-show-scroll-edges && !root.home-lower-pane { return {}; }
+        if !top && root.viewport.tabletop && root.allow-scroll-underlay {
+            let thickness = min(24px, lane.height);
+            return { x: lane.x, y: lane.y + lane.height - thickness, w: lane.width, h: thickness };
+        }
+        return root.scroll-edge(lane.x, lane.width, top ? lane.y : lane.y + lane.height, top);
     }
 
     pure function home-lane-frame(lane: HomeLaneView) -> ChromeBox {
@@ -5170,11 +5168,12 @@ export component Dashboard inherits Window {
     }
     if root.mobile-home && root.home-context-active: overview := Flickable {
         property <HomeLayout> layout: root.mobile-home-layout;
-        // The planner already splits a book along its hinge. Both reading lanes
+        // Only a real book has separate reading surfaces. The two panes
         // share one scroll offset while each keeps its own clip and edge effect.
         property <bool> shared: layout.lanes.length == 2 && !root.viewport.tabletop;
         property <ChromeBox> first: self.shared ? root.home-lane-frame(self.layout.lanes[0]) : {};
         property <ChromeBox> second: self.shared ? root.home-lane-frame(self.layout.lanes[1]) : {};
+        property <length> first-controls;
         property <length> first-overflow;
         property <length> second-overflow;
         property <length> overflow: self.shared ? max(self.first-overflow, self.second-overflow) : 0px;
@@ -5198,9 +5197,13 @@ export component Dashboard inherits Window {
 
         for lane[index] in overview.layout.lanes: MobileHomeLane {
             private property <ChromeBox> frame: root.home-lane-frame(lane);
-            // Continuous tracks already include their gap. Physical panes end at the hinge.
+            // Opposite sides of a book have their own inside gutter.
             private property <length> inner-gutter: root.book-home ? SharedDesign.sp-3 : 0px;
-            viewport-width: root.width;
+            window-width: root.width;
+            window-height: root.height;
+            tabletop: root.viewport.tabletop;
+            inner-portrait: root.ios-inner-portrait;
+            trailing: index == 1;
             left-gutter: index == (root.rtl ? overview.layout.lanes.length - 1 : 0) ? root.left-gutter : self.inner-gutter;
             right-gutter: index == (root.rtl ? 0 : overview.layout.lanes.length - 1) ? root.right-gutter : self.inner-gutter;
             scroll-reset: overview.scroll-reset;
@@ -5218,9 +5221,15 @@ export component Dashboard inherits Window {
             top-underlay: lane.y - self.frame.y;
             dock-underlay: self.bottom-edge.h > 0px ? self.bottom-edge.y + self.bottom-edge.h - lane.y - lane.height : 0px;
             blur-edges: root.mobile-navigation.backdrop;
-            init => { overview.report-overflow(index, self.scroll-overflow); }
+            leading-minimum: self.trailing ? overview.first-controls : 0px;
+            init => {
+                overview.report-overflow(index, self.scroll-overflow);
+                if index == 0 { overview.first-controls = self.controls-minimum; }
+            }
+            changed controls-minimum => {
+                if index == 0 { overview.first-controls = self.controls-minimum; }
+            }
             changed scroll-overflow => { overview.report-overflow(index, self.scroll-overflow); }
-            cards: lane.cards;
             show-ios-vpn-recovery: index == 0 && root.ios-vpn-recovery.notice != "";
             ios-vpn-recovery: root.ios-vpn-recovery;
             ios-vpn-recovery-requested(action) => { root.ios-vpn-recovery-requested(action); }
@@ -5235,12 +5244,10 @@ export component Dashboard inherits Window {
             home: root.home;
             actions: root.home-actions;
             details: root.home-details;
-            expanded-here: root.home-breakdown-lane == index;
-            choosing-rule: root.home-rule-lane == index && root.home-rule-plan.rows.length > 0;
+            expanded-here: !root.home-lower-pane && root.home-breakdown-lane == index;
+            choosing-rule: !root.home-lower-pane && root.home-rule-lane == index && root.home-rule-plan.rows.length > 0;
             host-rule-enabled: root.home-host-rule-enabled;
             restore-breakdown-focus: root.restore-home-breakdown-focus;
-            host-search-open <=> root.home-host-search-open;
-            host-query <=> root.home-host-query;
             open-breakdown(kind) => {
                 root.restore-home-breakdown-focus = HomeCard.current;
                 root.home-breakdown-kind = kind;
@@ -5287,10 +5294,11 @@ export component Dashboard inherits Window {
     }
     if root.mobile-home && root.home-context-active && !root.home-show-scroll-edges: Rectangle {
         for lane[index] in root.mobile-home-layout.lanes: Rectangle {
-            x: lane.x;
-            y: lane.y;
-            width: lane.width;
-            height: root.home-lane-height(lane.x, lane.y, lane.width, lane.height);
+            x: root.home-lower-pane ? root.lower-home-actions.x : lane.x;
+            y: root.home-lower-pane ? root.lower-home-actions.y : lane.y;
+            width: root.home-lower-pane ? root.lower-home-actions.w : lane.width;
+            height: root.home-lower-pane ? root.lower-home-actions.h :
+                root.home-lane-height(lane.x, lane.y, lane.width, lane.height);
             clip: true;
             property <bool> expanded: root.home-breakdown-lane == index;
             property <bool> choosing-rule: root.home-rule-lane == index && root.home-rule-plan.rows.length > 0;

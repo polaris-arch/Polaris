@@ -95,8 +95,6 @@ pub(super) fn manual_check_in_cooldown(owner: &AppRuntime) -> bool {
 }
 
 const HOST_RANK_LIMIT: usize = 50;
-#[cfg(mobile)]
-const HOST_PREVIEW_ROWS: usize = 5;
 
 #[cfg(desktop)]
 #[derive(Default)]
@@ -340,7 +338,6 @@ impl ActivityRead<ActivitySummary> {
             direct_description: words(lang, "home", "directExitAddr").into(),
             sentinel_latency_reason: words(lang, "nodes", "speedTestSentinelExit").into(),
             close: words(lang, "common", "close").into(),
-            close_search: words(lang, "common", "closeSearch").into(),
             back: words(lang, "mobileRules", "back").into(),
             search_hosts: words(lang, "home", "searchTopology").into(),
             ..Default::default()
@@ -360,34 +357,73 @@ impl ActivityRead<ActivitySummary> {
         };
         copy.outbounds_more = more(summary.composition.len()).into();
         copy.rules_more = more(summary.rules.len()).into();
-        if summary.hosts.len() > HOST_PREVIEW_ROWS {
-            copy.hosts_more = if summary.host_count > summary.hosts.len() {
-                text("hostTrafficViewTop", summary.hosts.len()).into()
-            } else {
-                more(summary.hosts.len()).into()
-            };
+        let outbound_total = sum_traffic(&summary.composition);
+        if let Some(total) = outbound_total {
+            if !summary.composition.is_empty() {
+                copy.outbounds_total = format_bytes(total).into();
+            }
+            if total > 0 {
+                copy.outbound_shares = ModelRc::new(VecModel::from(
+                    summary
+                        .composition
+                        .iter()
+                        .map(|(_, bytes)| chart_share(bytes.unwrap_or_default(), total))
+                        .collect::<Vec<_>>(),
+                ));
+            }
         }
-        let host_count = |shown: usize| {
-            words(lang, "mobileHome", "hostTrafficCount")
-                .replace("{{shown}}", &shown.to_string())
-                .replace("{{total}}", &summary.host_count.to_string())
-        };
+        let rule_total: u128 = summary
+            .rules
+            .iter()
+            .map(|(_, count)| u128::from(*count))
+            .sum();
+        if rule_total > 0 {
+            copy.rule_shares = ModelRc::new(VecModel::from(
+                summary
+                    .rules
+                    .iter()
+                    .map(|(_, count)| chart_share(u128::from(*count), rule_total))
+                    .collect::<Vec<_>>(),
+            ));
+        }
         if summary.host_count > 0 {
-            let shown = summary.hosts.len().min(HOST_PREVIEW_ROWS);
-            let total = summary.hosts[..shown]
-                .iter()
-                .try_fold(0u128, |total, (_, bytes)| {
-                    bytes.map(|bytes| total.saturating_add(bytes))
-                })
-                .map(format_bytes)
-                .unwrap_or_else(|| "—".into());
-            copy.hosts_preview = format!(
-                "{} · {} {total}",
-                host_count(shown),
-                words(lang, "mobileHome", "listedHostsTotal")
-            )
-            .into();
-            copy.hosts_ranked = host_count(summary.hosts.len()).into();
+            let ranked = summary.hosts.len();
+            copy.hosts_count = summary.host_count as i32;
+            copy.hosts_more = if summary.host_count > ranked {
+                text("hostTrafficViewTop", ranked).into()
+            } else {
+                more(ranked).into()
+            };
+            copy.hosts_ranked = words(lang, "mobileHome", "hostTrafficCount")
+                .replace("{{shown}}", &ranked.to_string())
+                .replace("{{total}}", &summary.host_count.to_string())
+                .into();
+            let largest = summary
+                .hosts
+                .first()
+                .and_then(|(_, bytes)| *bytes)
+                .unwrap_or(0);
+            copy.host_shares = ModelRc::new(VecModel::from(
+                summary
+                    .hosts
+                    .iter()
+                    .map(|(_, bytes)| chart_share(bytes.unwrap_or_default(), largest))
+                    .collect::<Vec<_>>(),
+            ));
+            let listed_traffic = words(lang, "mobileHome", "listedHostsTotal");
+            copy.host_preview_totals = ModelRc::new(VecModel::from(
+                summary
+                    .hosts
+                    .iter()
+                    .scan(Some(0u128), |total, (_, bytes)| {
+                        *total = total
+                            .zip(*bytes)
+                            .map(|(sum, bytes)| sum.saturating_add(bytes));
+                        let shown = total.map(format_bytes).unwrap_or_else(|| "—".into());
+                        Some(format!("{listed_traffic} {shown}").into())
+                    })
+                    .collect::<Vec<_>>(),
+            ));
         }
         copy
     }
@@ -484,12 +520,7 @@ impl ActivitySummary {
     }
 
     pub(super) fn pages(&self, lang: Lang) -> [PageData; 3] {
-        let group_total = self
-            .composition
-            .iter()
-            .try_fold(0u128, |total, (_, bytes)| {
-                bytes.map(|bytes| total.saturating_add(bytes))
-            });
+        let group_total = sum_traffic(&self.composition);
         let composition = page_rows(
             lang,
             self.composition.iter().map(|(outbound, bytes)| {
@@ -546,6 +577,21 @@ impl ActivitySummary {
             )),
         };
         [composition, rule_hits, host_traffic]
+    }
+}
+
+fn sum_traffic(rows: &[(String, Option<u128>)]) -> Option<u128> {
+    rows.iter().try_fold(0u128, |total, (_, bytes)| {
+        bytes.map(|bytes| total.saturating_add(bytes))
+    })
+}
+
+#[cfg(mobile)]
+fn chart_share(value: u128, total: u128) -> f32 {
+    if total == 0 {
+        0.0
+    } else {
+        (value as f64 / total as f64) as f32
     }
 }
 

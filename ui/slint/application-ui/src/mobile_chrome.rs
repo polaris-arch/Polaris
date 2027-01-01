@@ -85,18 +85,18 @@ pub fn bottom_dock(mut bounds: Rect, compact: bool, end_margin: f32) -> (Rect, R
     (bounds, dock)
 }
 
-/// Place the flat iPhone's landscape capsule on the resolved physical edge.
+/// Place the iOS landscape capsule on the resolved physical edge.
 /// `bounds` already excludes system chrome. The reading pane reserves the rail's strip.
-pub fn ios_phone_side_dock(bounds: Rect, edge: DockEdge) -> Option<(Rect, Rect)> {
+pub fn ios_side_dock(bounds: Rect, edge: DockEdge) -> Option<(Rect, Rect)> {
     let width = 48.0;
-    // Keep the regular 16 pt edge on wide phones. Shrink it before taking
-    // space from the 320 pt reading column on smaller landscape windows.
+    // Keep the regular 16 pt edge on wide windows. Shrink the gutter before
+    // reducing the reading width in a narrow landscape window.
     let margin = ((bounds.width - 320.0 - width) / 2.0).clamp(NAVIGATION_MARGIN, 16.0);
     let strip = width + 2.0 * margin;
     let height = bounds
         .height
         .min(NAVIGATION_TABS as f32 * width + (NAVIGATION_TABS - 1) as f32 * 4.0);
-    if height < NAVIGATION_TABS as f32 * NAVIGATION_TAP || bounds.width < 320.0 + strip {
+    if height < NAVIGATION_TABS as f32 * NAVIGATION_TAP || bounds.width <= strip {
         return None;
     }
     let mut reading = bounds;
