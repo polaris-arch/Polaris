@@ -2418,6 +2418,37 @@ fn project(
         });
     }
     let tun_details = (!mobile).then(|| tun_rows.split_off(tun_options_end));
+    let tun_bypass = (!mobile).then(|| {
+        let title = text(&["settings", "tun", "routeExcludeFold"]);
+        let Some(row) = bypass_rows
+            .iter()
+            .find(|row| row.field == Field::BypassList)
+        else {
+            return Row {
+                field: Field::BypassList,
+                kind: Kind::Summary,
+                title: title.into(),
+                notice: text(&["settings", "advanced", "bypassLANOffNote"]).into(),
+                notice_box: true,
+                ..Default::default()
+            };
+        };
+        let hint = if platform == Platform::Win {
+            "routeExcludeHint"
+        } else {
+            "directRouteHint"
+        };
+        Row {
+            title: title.into(),
+            description: format!(
+                "{} {}",
+                text(&["settings", "tun", hint]),
+                text(&["settings", "tun", "sharedListHint"]),
+            )
+            .into(),
+            ..row.clone()
+        }
+    });
     let automatic = auto_select_enabled(view);
     let auto_select = toggle_row(
         Field::AutoSelect,
@@ -2500,45 +2531,19 @@ fn project(
             text(&["settings", "dns", "browserDohTitle"]),
             browser_rows,
         ),
-        NetworkSettingGroup {
-            tun_bypass_title: if mobile {
-                ""
+        group_in(
+            if mobile {
+                Section::Tun
             } else {
-                text(&["settings", "tun", "routeExcludeBlock"])
-            }
-            .into(),
-            tun_bypass_label: text(&["settings", "tun", "routeExcludeFold"]).into(),
-            tun_bypass_help: if mobile {
-                Default::default()
-            } else {
-                format!(
-                    "{} {}{}",
-                    text(&["settings", "tun", "routeExcludeHint"]),
-                    text(&["settings", "tun", "sharedListBold"]),
-                    text(&["settings", "tun", "sharedListRest"]),
-                )
-                .into()
+                Section::Network
             },
-            tun_bypass_off_note: if !mobile && !bypass {
-                text(&["settings", "advanced", "bypassLANOffNote"])
+            text(if mobile {
+                &["settings", "tun", "bypassLanBlock"]
             } else {
-                ""
-            }
-            .into(),
-            ..group_in(
-                if mobile {
-                    Section::Tun
-                } else {
-                    Section::Network
-                },
-                text(if mobile {
-                    &["settings", "tun", "bypassLanBlock"]
-                } else {
-                    &["settings", "network", "systemProxyBlock"]
-                }),
-                bypass_rows,
-            )
-        },
+                &["settings", "network", "systemProxyBlock"]
+            }),
+            bypass_rows,
+        ),
     ];
     let mut groups = vec![interfaces_group];
     if !mobile {
@@ -2567,7 +2572,12 @@ fn project(
     groups.extend([tun_group, bypass_group]);
     if let Some(mut details) = tun_details {
         let advanced = details.split_off(1);
-        groups.push(group_in(Section::Tun, "", details));
+        details.extend(tun_bypass);
+        groups.push(group_in(
+            Section::Tun,
+            text(&["settings", "tun", "routeExcludeBlock"]),
+            details,
+        ));
         groups.push(NetworkSettingGroup {
             show_mesh_evidence: true,
             ..group_in(Section::Tun, "", advanced)

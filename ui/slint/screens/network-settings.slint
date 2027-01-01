@@ -1,3 +1,4 @@
+import { TooltipLabel } from "../design-system/tooltip.slint";
 import { MobileInfo } from "editor-dialog.slint";
 import { TextEdit } from "std-widgets.slint";
 import { FormField } from "../design-system/controls.slint";
@@ -79,10 +80,6 @@ export struct NetworkSettingGroup {
     title: string,
     rows: [NetworkSettingRow],
     show-mesh-evidence: bool,
-    tun-bypass-title: string,
-    tun-bypass-label: string,
-    tun-bypass-help: string,
-    tun-bypass-off-note: string,
 }
 
 export struct NetworkSettingsModel {
@@ -268,6 +265,10 @@ component NetworkListLine inherits VerticalLayout {
     in property <bool> enabled;
     in property <bool> mobile;
     in property <int> focus-request;
+    in property <length> paired-width;
+    out property <bool> can-pair: root.paired-width > 0px && !root.data.is-new &&
+        saved-size.preferred-width <= min(180px * root.text-scale,
+            root.paired-width - row-action.min-width - SharedDesign.sp-2 - 42px);
     callback requested(NetworkListAction, string);
     private property <string> value: root.data.value;
     private property <bool> finished;
@@ -305,6 +306,15 @@ component NetworkListLine inherits VerticalLayout {
             horizontal-stretch: 1;
             enabled: root.enabled;
             accessible-label: root.title;
+            saved-size := Text {
+                visible: false;
+                accessible-role: none;
+                text: root.mobile ? "" : root.data.saved;
+                font-size: input.input-font-size;
+            }
+            if !root.mobile && !input.has-focus && saved-size.preferred-width > input.width - 22px: Rectangle {
+                Tooltip { TooltipLabel { text: root.value; limit: 380px; } }
+            }
             edited(text) => {
                 root.finished = false;
                 root.requested(NetworkListAction.edit, text);
@@ -320,7 +330,7 @@ component NetworkListLine inherits VerticalLayout {
             accepted => { root.save(); }
             changed has-focus => { if !self.has-focus { root.save(); } }
         }
-        RowIconAction {
+        row-action := RowIconAction {
             minimum-action-height: root.mobile ? max(44px, input.min-height) : input.min-height;
             layout-order: root.rtl ? -1 : 0;
             // Keep the input focused until the draft is cancelled. Blur would save it.
@@ -358,23 +368,22 @@ component NetworkSettingControl inherits VerticalLayout {
     in property <bool> mobile;
     in property <bool> divider;
     in property <NetworkSettingsModel> settings;
-    in property <string> list-title: root.data.title;
-    in property <string> list-detail: root.data.description;
     in property <bool> list-has-help;
+    in property <bool> adaptive-list;
     callback requested(NetworkSettingField, string, bool, bool);
     callback list-requested(NetworkListAction, int, string);
     private property <bool> confirming-clear: root.data.field == NetworkSettingField.clear-system-proxy
         && root.settings.confirmation-at-clear-proxy;
     private property <bool> list-expanded: root.has-new;
     private property <bool> list-help-open;
-    private property <bool> show-list-help: root.list-has-help && root.list-detail != "";
+    private property <bool> show-list-help: root.list-has-help && root.data.description != "";
     private property <bool> import-open;
     private property <bool> resolver-add: root.data.field == NetworkSettingField.node-resolver-add;
     private property <bool> desktop-resolver-tier: !root.mobile && root.data.field == NetworkSettingField.node-resolver-mode
         && root.data.kind == NetworkSettingKind.summary;
     private property <bool> resolver-builtin: root.data.field == NetworkSettingField.node-resolver-pool
         && root.data.value != "";
-    private property <bool> list-visible: root.list-expanded || root.resolver-add;
+    private property <bool> list-visible: root.visible && (root.list-expanded || root.resolver-add);
     private property <int> focus-request;
     private property <NetworkSettingField> active-field: root.data.field;
     changed active-field => {
@@ -403,7 +412,7 @@ component NetworkSettingControl inherits VerticalLayout {
     private property <bool> show-title: root.data.title != "" && root.data.kind != NetworkSettingKind.resolver
         && root.data.kind != NetworkSettingKind.lines && !root.confirming-clear;
     private property <bool> inline-help: root.show-title && root.data.kind != NetworkSettingKind.summary;
-    private property <bool> show-description: !root.inline-help && root.list-detail != "" && !root.confirming-clear
+    private property <bool> show-description: !root.inline-help && root.data.description != "" && !root.confirming-clear
         && (root.data.kind != NetworkSettingKind.lines || !root.data.enabled ||
             (root.show-list-help ? root.list-help-open :
                 root.resolver-add ? root.has-new || root.import-open : root.list-expanded));
@@ -554,11 +563,12 @@ component NetworkSettingControl inherits VerticalLayout {
                     flex-wrap: no-wrap;
                     cross-axis-alignment: center;
                     Action {
-                        label: root.list-title + " (\{root.data.entries.length - (root.has-new ? 1 : 0)})";
+                        label: root.data.title + " (\{root.data.entries.length - (root.has-new ? 1 : 0)})";
                         elide: true;
                         custom-caption: root.show-list-help;
+                        label-size: root.list-has-help ? 13px : 15px;
                         width: max(44px, parent.width - (root.show-list-help ? 24px * root.text-scale : 0px));
-                        accessible-description: root.list-detail;
+                        accessible-description: root.data.description;
                         accessible-expanded: root.list-expanded;
                         disclosure: true;
                         disclosure-rtl: root.rtl;
@@ -584,8 +594,8 @@ component NetworkSettingControl inherits VerticalLayout {
                         }
                     }
                     if root.show-list-help: DesktopSettingHelp {
-                        setting-label: root.list-title;
-                        detail: root.list-detail;
+                        setting-label: root.data.title;
+                        detail: root.data.description;
                         expanded: root.list-help-open;
                         ink: root.ink;
                         text-scale: root.text-scale;
@@ -594,7 +604,7 @@ component NetworkSettingControl inherits VerticalLayout {
                     }
                 }
                 if root.show-description: SettingCopy {
-                    text: root.list-detail;
+                    text: root.data.description;
                     palette: root.ink;
                     rtl: root.rtl;
                     text-scale: root.text-scale;
@@ -824,19 +834,31 @@ component NetworkSettingControl inherits VerticalLayout {
     }
     if root.data.kind == NetworkSettingKind.lines && root.list-visible: VerticalLayout {
         spacing: SharedDesign.sp-2;
-        for entry[i] in root.data.entries: NetworkListLine {
-            settings: root.settings;
-            data: entry;
-            placeholder: !root.resolver-add ? "" : root.mobile ?
-                "https://1.1.1.1/dns-query" : "https://223.5.5.5/dns-query";
-            title: root.data.title + " · \{i + 1}";
-            ink: root.ink;
-            rtl: root.rtl;
-            text-scale: root.text-scale;
-            enabled: root.visible && root.data.enabled && !root.busy;
-            mobile: root.mobile;
-            focus-request: root.focus-request;
-            requested(action, value) => { root.list-requested(action, i, value); }
+        FlexboxLayout {
+            private property <bool> two-columns: root.adaptive-list && root.text-scale <= 1.2 &&
+                self.width >= 456px * root.text-scale + SharedDesign.sp-2;
+            property <length> paired-width: self.two-columns ? (self.width - self.spacing) / 2 : 0px;
+            min-width: 0px;
+            spacing: SharedDesign.sp-2;
+            flex-direction: root.adaptive-list ? (root.rtl ? row-reverse : row) : column;
+            flex-wrap: root.adaptive-list ? wrap : no-wrap;
+            cross-axis-alignment: start;
+            for entry[i] in root.data.entries: NetworkListLine {
+                width: self.can-pair ? parent.paired-width : parent.width;
+                paired-width: parent.paired-width;
+                settings: root.settings;
+                data: entry;
+                placeholder: !root.resolver-add ? "" : root.mobile ?
+                    "https://1.1.1.1/dns-query" : "https://223.5.5.5/dns-query";
+                title: root.data.title + " · \{i + 1}";
+                ink: root.ink;
+                rtl: root.rtl;
+                text-scale: root.text-scale;
+                enabled: root.visible && root.data.enabled && !root.busy;
+                mobile: root.mobile;
+                focus-request: root.focus-request;
+                requested(action, value) => { root.list-requested(action, i, value); }
+            }
         }
         if root.data.enabled: FlexboxLayout {
             flex-direction: root.rtl ? row-reverse : row;
@@ -1012,9 +1034,8 @@ export component NetworkSettingsPane inherits VerticalLayout {
         }
     }
     for group in root.data.groups: slot := VerticalLayout {
-        private property <bool> tun-bypass: root.section == NetworkSettingsSection.tun && group.tun-bypass-title != "";
-        private property <string> title: self.tun-bypass ? group.tun-bypass-title : group.title;
-        visible: root.all-sections || root.section == group.section || self.tun-bypass;
+        private property <bool> desktop-tun: !root.mobile && root.section == NetworkSettingsSection.tun;
+        visible: root.all-sections || root.section == group.section;
         padding-bottom: self.visible && !root.all-sections ?
             (root.mobile ? SharedDesign.sp-3 : SharedDesign.sp-4) : 0px;
         height: self.visible ? group-content.preferred-height + self.padding-bottom : 0px;
@@ -1023,17 +1044,20 @@ export component NetworkSettingsPane inherits VerticalLayout {
             home-card-style: root.mobile ? HomeCardStyle.mobile : HomeCardStyle.desktop;
             border-radius: root.mobile ? SharedDesign.r-md : SharedDesign.r;
             group-content := VerticalLayout {
+                // The card supplies the width. Wrapped rows only determine its height.
+                x: 0px;
+                width: parent.width;
                 padding: root.mobile ? SharedDesign.sp-3 : 18px;
                 padding-top: root.mobile ? SharedDesign.sp-3 : 12px;
                 padding-bottom: root.mobile ? SharedDesign.sp-3 : 8px;
-                if !root.mobile && slot.title != "": DesktopSettingsHeading {
-                    label: slot.title;
+                if !root.mobile && group.title != "": DesktopSettingsHeading {
+                    label: group.title;
                     ink: root.ink;
                     rtl: root.rtl;
                     text-scale: root.text-scale;
                 }
-                if root.mobile && slot.title != "": SettingCopy {
-                    text: slot.title;
+                if root.mobile && group.title != "": SettingCopy {
+                    text: group.title;
                     palette: root.ink;
                     color: root.ink.fg;
                     font-size: 15px * root.text-scale;
@@ -1041,13 +1065,14 @@ export component NetworkSettingsPane inherits VerticalLayout {
                     text-scale: root.text-scale;
                 }
                 for field[index] in group.rows: NetworkSettingControl {
-                    visible: slot.visible && (!slot.tun-bypass || field.field == NetworkSettingField.bypass-list);
+                    visible: slot.visible && !(root.all-sections && !root.mobile &&
+                        group.section == NetworkSettingsSection.tun && field.field == NetworkSettingField.bypass-list);
                     height: self.visible ? self.preferred-height : 0px;
                     dns-details-open <=> root.dns-details-open;
                     data: field;
-                    list-title: slot.tun-bypass ? group.tun-bypass-label : field.title;
-                    list-detail: slot.tun-bypass ? group.tun-bypass-help : field.description;
-                    list-has-help: !root.mobile && root.section == NetworkSettingsSection.tun;
+                    list-has-help: slot.desktop-tun;
+                    adaptive-list: slot.desktop-tun && (field.field == NetworkSettingField.inbound ||
+                        field.field == NetworkSettingField.bypass-list || field.field == NetworkSettingField.neighbor-domains);
                     ink: root.ink;
                     rtl: root.rtl;
                     text-scale: root.text-scale;
@@ -1056,7 +1081,7 @@ export component NetworkSettingsPane inherits VerticalLayout {
                     busy: root.data.busy;
                     settings: root.data;
                     mobile: root.mobile;
-                    divider: !slot.tun-bypass && index > 0 &&
+                    divider: index > 0 &&
                         field.field != NetworkSettingField.bypass-list &&
                         field.field != NetworkSettingField.fake-ip-exceptions &&
                         field.field != NetworkSettingField.browser-doh-list &&
@@ -1065,15 +1090,9 @@ export component NetworkSettingsPane inherits VerticalLayout {
                     requested(field, value, submit, discard) => { root.requested(field, self.data.entry-id, value, submit, discard); }
                     list-requested(action, index, value) => { root.list-requested(self.data.field, action, index, value); }
                 }
-                if slot.tun-bypass && group.tun-bypass-off-note != "": Notice {
-                    message: group.tun-bypass-off-note;
-                    type-size: 13px * root.text-scale;
-                    ink: root.ink;
-                    rtl: root.rtl;
-                    text-scale: root.text-scale;
-                }
                 if group.show-mesh-evidence: MeshEvidence {
                     model: root.route-evidence;
+                    desktop-tun-heading: slot.desktop-tun;
                     ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                     refresh-requested => { root.refresh-mesh-evidence(); }
                 }

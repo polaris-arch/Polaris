@@ -44,6 +44,7 @@ export component MeshEvidence inherits VerticalLayout {
     in property <bool> rtl;
     in property <float> text-scale: 1;
     in property <string> server-id;
+    in property <bool> desktop-tun-heading;
     private property <string> expanded;
     callback refresh-requested();
 
@@ -60,7 +61,10 @@ export component MeshEvidence inherits VerticalLayout {
             horizontal-stretch: self.show-title ? 1 : 0;
             if self.show-title: EvidenceText {
                 text: root.model.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                font-size: 15px * root.text-scale;
+                font-size: (root.desktop-tun-heading ? 13px : 15px) * root.text-scale;
+                font-weight: root.desktop-tun-heading ? 600 : 400;
+                min-width: 0px;
+                vertical-alignment: center;
             }
             if !self.show-title: RowIconAction {
                 label: root.model.refresh-label;
