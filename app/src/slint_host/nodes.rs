@@ -1120,8 +1120,6 @@ impl NodeView {
             });
             let current = self.confirmed.as_ref() == Some(&node.id);
             let saved_choice = saved.saved_exit_id.as_ref() == Some(&node.id);
-            let measurement_row = self.display.as_ref().and_then(|v| v.rows.get(&node.id));
-            let measurement = measurement_row.map(|row| row_reading(row, current));
             let measurement_block = node.measurement_block_reason(self.generation.is_some());
             let measurable = measurement_block.is_none();
             // An attached iOS tunnel may only prove the current exit. Even its row in
@@ -1140,12 +1138,15 @@ impl NodeView {
             {
                 current_measurable_id = node.id.as_str().into();
             }
-            let (status, status_tone) = if measurable {
-                latency(measurement, self.display.is_some(), now, lang)
-            } else {
-                (words(lang, "measurement", "notIncluded").into(), 0)
+            // Counting a group or a test scope doesn't need a reading or a formatted label.
+            let measurement_row = || self.display.as_ref()?.rows.get(&node.id);
+            let status = |reading| {
+                if measurable {
+                    latency(reading, self.display.is_some(), now, lang)
+                } else {
+                    (words(lang, "measurement", "notIncluded").into(), 0)
+                }
             };
-            let mut latency_ms = fresh_latency_ms(measurement.filter(|_| measurable), now);
             // While stopping, the live generation can outlast its confirmed exit.
             // The saved caption keeps its own decoration, never the old measurement.
             let shown = picker_current == Some(node.id.as_str());
@@ -1160,7 +1161,10 @@ impl NodeView {
             }
             if shown || (saved_fallback && current_display_checking) {
                 current_block = measurement_block;
-                match measurement.filter(|_| measurable) {
+                let reading = measurement_row()
+                    .map(|row| row_reading(row, current))
+                    .filter(|_| measurable);
+                match reading {
                     _ if checking => {
                         current_display_latency =
                             words(lang, "mobileHome", "latencyChecking").into();
@@ -1169,16 +1173,18 @@ impl NodeView {
                         Measurement::Measured { expires_at, .. }
                         | Measurement::Failed { expires_at, .. },
                     ) if *expires_at > now => {
-                        current_display_latency = status.clone();
+                        let (label, tone) = status(reading);
+                        current_display_latency = label;
                         // Home distinguishes slow but successful replies from failures.
-                        current_display_latency_tone = if latency_ms.is_some_and(|ms| ms >= 300) {
-                            2
-                        } else {
-                            status_tone
-                        };
+                        current_display_latency_tone =
+                            if fresh_latency_ms(reading, now).is_some_and(|ms| ms >= 300) {
+                                2
+                            } else {
+                                tone
+                            };
                         self.current_latency_expires_at = Some(*expires_at);
                     }
-                    _ if cfg!(desktop) => current_display_latency = status.clone(),
+                    _ if cfg!(desktop) => current_display_latency = status(reading).0,
                     _ => {}
                 }
             }
@@ -1207,13 +1213,11 @@ impl NodeView {
                 picker.saved_label = saved_label(saved_choice);
                 // A measurement of the current exit is not a candidate measurement,
                 // even when both rows refer to the same saved node.
-                let candidate = measurement_row.map(|row| &row.candidate);
+                let candidate = measurement_row().map(|row| &row.candidate);
                 let (candidate_status, candidate_tone) = if checking {
                     (words(lang, "mobileHome", "latencyChecking").into(), 0)
-                } else if measurable {
-                    latency(candidate, self.display.is_some(), now, lang)
                 } else {
-                    (words(lang, "measurement", "notIncluded").into(), 0)
+                    status(candidate)
                 };
                 picker.status = candidate_status;
                 picker.status_tone = candidate_tone;
@@ -1269,17 +1273,17 @@ impl NodeView {
                     row.select_directly_with_action = cfg!(desktop);
                 }
             }
-            if single_mobile_test && checking {
+            let latency_ms = if single_mobile_test && checking {
                 // Move the row only when its new value is also visible.
-                latency_ms = self.measuring_sort_latency;
                 row.status = words(lang, "nodes", "speedTesting").into();
+                self.measuring_sort_latency
             } else {
-                row.status = if cfg!(desktop) && !measurable {
-                    words(lang, "nodes", "speedTestNotApplicable").into()
+                let measurement = measurement_row().map(|row| row_reading(row, current));
+                (row.status, row.status_tone) = if cfg!(desktop) && !measurable {
+                    (words(lang, "nodes", "speedTestNotApplicable").into(), 0)
                 } else {
-                    status
+                    status(measurement)
                 };
-                row.status_tone = status_tone;
                 row.measurement_detail = measurement_block.map_or_else(
                     || match measurement {
                         Some(Measurement::Skipped(reason)) => {
@@ -1289,7 +1293,8 @@ impl NodeView {
                     },
                     |key| words(lang, "nodes", key).into(),
                 );
-            }
+                fresh_latency_ms(measurement.filter(|_| measurable), now)
+            };
             if display_node.mesh_routes {
                 let evidence = route_evidence.filter(|_| {
                     !staged.as_ref().is_some_and(|mask| {
