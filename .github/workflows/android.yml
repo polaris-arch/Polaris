@@ -108,77 +108,9 @@ concurrency:
 
 jobs:
 
-  # ══════════════════════════════════════════════════════════════════════════════
-  # release-profile 验证腿 —— 无正式密钥、不会分发的产物证据路径
-  # ══════════════════════════════════════════════════════════════════════════════
-  #
-  # ── 为什么必须有它（三件今天完全没有观测面的事）──
-  #
-  # ① **R8 实际读取的规则**。输入包括入库的 `proguard-rules.pro`、`libbox.aar` 内的
-  #    `proguard.txt` 和其他 AAR 的 consumer 规则。源码可检查规则声明。
-  #    AGP 合并后的实际生效规则从 `mapping/<variant>/configuration.txt` 取证。
-  # ② **mapping.txt 的保全**。`-keepattributes SourceFile,LineNumberTable` 只开了取证入口的
-  #    一半：拿到 logcat 里的 `at f.a.b(SourceFile:118)` 之后，要把它翻回真实类名/方法名，
-  #    靠的是 mapping.txt。而它今天只存在于构建机的 `app/build/` 下 —— clean 一次、换台机器，
-  #    那条崩溃就**永远还原不出来**（重构一版也没用：R8 输入一变，映射就对不上）。
-  #    所以它必须离开构建机，成为 artifact。
-  # ③ **APK 实际内容**。release profile 仍可能在资源、原生库或 16 KiB alignment 上退化；
-  #    `verify-apk.mjs` 必须对本次 R8 产物开箱，而不能用源码静态检查替代。
-  #
-  # ── 为什么走逃生门出**未签名**包 ──
-  # 签名秘密按裁定只经环境变量、密钥库在仓外（`~/.polaris/android/release.jks`）。仓库虽已配置
-  # 正式发布 secret，这条未分发验证腿仍刻意不读取它们，不能为了产物检查扩大私钥接触面。
-  # `-PpolarisAllowUnsigned=true` 是为 CI 产物验证准备的显式逃生门：它换来
-  # `app-arm64-release-unsigned.apk`，文件名本身就写着没签名。
-  # 它只认命令行实参（见 build.gradle.kts 的 `gradle.startParameter.projectProperties`），
-  # 所以这一行不会把逃生门留给后面任何一次构建。
-  #
-  # 🔴 代价要说清：这条腿因此对**签名**零信息量。它守的是 release-profile 产物与 R8 那一层
-  #    （configuration.txt / seeds.txt）；签名有效性由下面 `release-apk` 的 apksigner 步负责，
-  #    两条腿的判据不能互相冒充。
-  #
-  # 两个构建共用相同的组件交接。materialize-android 已核对原件、回执与落盘字节。
-  #
-  # ── 构建权重：发行构型 vs 风险门轻量构型（2026-10-08）──
-  #
-  # 背景（Release Risk 上的实测）：本腿墙钟 18–30 分钟，其中 `Build unsigned release-profile
-  # validation APK` 一步约 9–11 分钟。那一步每次都 `cargo clean -p polaris` 后重编应用 crate，而根
-  # `Cargo.toml` 的 `lto = "fat"` + `codegen-units = 1` 把全部 crate 的 bitcode 在链接期合成一个
-  # 单线程优化单元 —— 这一段不可缓存。
-  # 而本腿要回答的三件事（上面 ①②③：R8 吃进了什么 / mapping 保全 / APK 实际内容）没有一件
-  # 取决于 Rust 侧的优化强度。
-  #
-  # 做法与 package.yml 的 `Select installer build weight` 步**同一机制、同一取值**：仅当调用方传
-  # `light_build: true` 时，向 GITHUB_ENV 写 `CARGO_PROFILE_RELEASE_LTO=off` 与
-  # `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`；`strip`、`debug-assertions`、`panic` 等其余键不碰。
-  #   [选 环境变量覆盖：profile 名仍是 release ⇒ 产物仍在 `target/aarch64-linux-android/release/`，
-  #    下面按路径取 SO 的断言、`Finished … release … profile` 那根针、gradle 的 `arm64Release`
-  #    变体与 R8 一行不用改；选型的另一半理由（不选自定义 profile）见 package.yml 那一步的头注]
-  #   [不选 只跳过 Rust 重编 / 复用缓存里的旧 SO：本腿的前提是「SO 来自本次 checkout」
-  #    （`-nt "$marker"` 与 `source=$(git rev-parse HEAD)` 守着），复用旧 SO 等于把这条前提拆掉]
-  #
-  # 🔴 这是一条**绕开源码门的新路径**（`release_escape_hatches.rs` 只读 `Cargo.toml`，环境变量
-  #    覆盖它看不见），所以那一步自己带闸，fail-closed 三条，任一命中即红：
-  #      ① 进入该步时环境里已有任何 `CARGO_PROFILE_*`（不管是谁设的）—— 发布腿也查；
-  #      ② 轻量构型落在 tag ref 上（tag = 发布语义）；
-  #      ③ 轻量构型与 `publish_release` 同传（轻量产物不得被签名、不得进 release）。
-  #    `release-apk` 只在 `publish_release` 为真时跑 ⇒ 在那条腿上「轻量」必然撞 ③，写入不可达。
-  #
-  # 轻量构型下本腿各判据是否仍成立（逐条看过，2026-10-08）：
-  #   · 16 KiB 页对齐 —— 来自 `app/build.rs` 的 `-Wl,-z,max-page-size=16384` 链接参数
-  #     （libbox.so / libc++_shared.so 不经 cargo），与 LTO 无关，成立；
-  #   · 符号剥离 —— `strip = "symbols"` 未被覆盖，`.cargo/config.toml` 的 `-C strip=debuginfo` 与
-  #     gradle 的 release native strip 任务都不看 LTO；`verify-apk.mjs` 按 ELF 节区判，成立；
-  #   · 暂存 JNI 库与本次 Rust 产物逐字对拍；
-  #   · R8（mapping / usage / seeds / configuration、`assert-r8-evidence.mjs`）——
-  #     输入是 Java/Kotlin 字节码与 keep 规则，Rust 构型不在其输入里，成立；
-  #   · libbox 收据（`mobile-core/mobile-consumption.mjs android`）—— 判 libbox 来源与随包一致性，成立；
-  #   · 体积 —— Android 侧**没有体积上限门**（`verify-apk.mjs` 刻意按节区与死字节比值判，理由在其
-  #     判据 ⑥ 的注释）。
-  # 风险门从此**不验**的一件事：Android target 上 fat LTO 链接本身能否成功、以及 fat LTO 产物的
-  # 运行期形态。本腿的三条既定目的里没有它，但它此前是本腿顺带覆盖的；现在只在两处暴露：
-  # tag 上的 `release-apk`（同一组产物判据在签名包上原样再跑一遍），与手动 dispatch 本 workflow
-  # （无输入 ⇒ 发行构型）。故发 tag 前若动过 Rust 依赖 / 链接参数，先手动 dispatch 一次本 workflow。
+  # Validate unsigned arm64 APK contents, R8 output and native unit tests together.
+  # The release job checks signed packages instead. Only risk checks may relax
+  # Rust LTO and codegen units. Keep the release profile and APK checks intact.
   release_check:
     name: 未分发 release-profile 产物验证
     # 发布调用由 signed job 覆盖同一组产物判据，不并行构建 unsigned APK。
@@ -345,8 +277,7 @@ jobs:
             --work "$POLARIS_ANDROID_CONSUME" --cache "$POLARIS_ANDROID_CACHE" \
             --go "$POLARIS_ANDROID_GO" --javap "$POLARIS_ANDROID_JDK/bin/javap" --readelf "$POLARIS_ANDROID_READELF"
 
-      # 本腿使用正式 Gradle 构建图，只产出未分发的未签名验证包。
-      - name: Build unsigned release-profile validation APK
+      - name: Validate unsigned release APK and native host tests
         shell: bash
         env:
           ANDROID_NDK_HOME: ${{ env.NDK_RUST }}
@@ -354,58 +285,26 @@ jobs:
           ANDROID_NDK_ROOT: ${{ env.NDK_RUST }}
         run: |
           set -euo pipefail
-          # Stage this checkout's release Rust library before the signing guard runs.
-          cargo clean -p polaris --target aarch64-linux-android --release
-          marker="$RUNNER_TEMP/release-stage1-start"
-          touch "$marker"
-          stage1_log="$RUNNER_TEMP/release-stage1.log"
-          bash app/mobile/android/gradlew --project-dir app/mobile/android \
-            :app:rustBuildArm64Release -PtargetList=aarch64 -ParchList=arm64 -PabiList=arm64-v8a \
-            --max-workers=2 --no-daemon 2>&1 | tee "$stage1_log"
-          if node scripts/build-android-apk.mjs --apk --split-per-abi --target aarch64 --ci >>"$stage1_log" 2>&1; then
-            echo '::error::unsigned release validation stage1 unexpectedly bypassed the signing guard'
+          # Validate the normal CLI refusal before opting in for this Gradle invocation.
+          guard_log="$RUNNER_TEMP/signing-guard.log"
+          if node scripts/build-android-apk.mjs --apk --split-per-abi --target aarch64 --ci >"$guard_log" 2>&1; then
+            echo '::error::release build accepted missing signing credentials'
             exit 1
           fi
-          if ! grep -Fq 'Android release 签名凭据缺失 —— 拒绝静默产出未签名包。' "$stage1_log"; then
-            tail -80 "$stage1_log"
-            echo '::error::release Rust build did not reach the expected signing-only refusal'
+          if ! grep -Fq 'Android release 签名凭据缺失 —— 拒绝静默产出未签名包。' "$guard_log"; then
+            tail -80 "$guard_log"
+            echo '::error::unexpected failure before the signing guard'
             exit 1
           fi
-          so=target/aarch64-linux-android/release/libpolaris_lib.so
-          jni=app/mobile/android/app/build/generated/polarisJni/release/arm64-v8a
-          [ -s "$so" ] && [ "$so" -nt "$marker" ] \
-            || { echo '::error::fresh release Rust SO missing'; exit 1; }
-          cmp -s "$jni/libpolaris_lib.so" "$so" \
-            || { echo '::error::staged JNI library differs from this release SO'; exit 1; }
-          [ -s "$jni/libc++_shared.so" ] || { echo '::error::libc++_shared.so missing'; exit 1; }
-          echo "source=$(git rev-parse HEAD) release_so=$(sha256sum "$so" | cut -d' ' -f1)"
 
-          # The exact Rust task above is already complete. Run Gradle itself so -P is a
-          # command-line project property; never put the unsigned hatch in env/properties.
+          # mergeArm64ReleaseJniLibFolders already depends on the Rust build.
           bash app/mobile/android/gradlew --project-dir app/mobile/android \
-            :app:assembleArm64Release -PpolarisAllowUnsigned=true \
-            -x :app:rustBuildArm64Release --max-workers=2 --no-daemon
-
-          for f in "$jni/libpolaris_lib.so" "$jni/libc++_shared.so"; do
-            [ -s "$f" ] || { echo "::error::missing staged native library $f"; exit 1; }
-          done
-
-      # Run native host and VPN tests against the same generated Gradle/AAR inputs.
-      # The clean task removes prior variant reports.
-      - name: Verify Android native host, network observation and admission
-        shell: bash
-        env:
-          ANDROID_NDK_HOME: ${{ env.NDK_RUST }}
-          NDK_HOME: ${{ env.NDK_RUST }}
-          ANDROID_NDK_ROOT: ${{ env.NDK_RUST }}
-        run: |
-          set -euo pipefail
-          bash app/mobile/android/gradlew --project-dir app/mobile/android \
-            :app:cleanTestArm64ReleaseUnitTest :app:testArm64ReleaseUnitTest \
+            :app:assembleArm64Release :app:testArm64ReleaseUnitTest \
             --tests com.polaris2.app.vpn.DefaultNetworkObservationTest \
             --tests com.polaris2.app.vpn.NetworkMonitorSessionTest \
             --tests com.polaris2.app.vpn.LoadedLibboxIdentityTest \
             --tests com.polaris2.app.vpn.AndroidNativeAdmissionTest \
+            --tests com.polaris2.app.vpn.AndroidNativeValidationTest \
             --tests com.polaris2.app.vpn.AndroidNativeMainControlsTest \
             --tests com.polaris2.app.vpn.MainNativeAdmissionWiringTest \
             --tests com.polaris2.app.vpn.RuntimeProtocolAdmissionTest \
@@ -414,7 +313,8 @@ jobs:
             --tests com.polaris2.app.QuickConnectHandoffTest \
             --tests com.polaris2.app.vpn.ServiceNotificationEpochTest \
             --tests com.polaris2.app.vpn.LocalNetworkPermissionTest \
-            -PpolarisAllowUnsigned=true -x :app:rustBuildArm64Release --max-workers=2 --no-daemon
+            -PtargetList=aarch64 -ParchList=arm64 -PabiList=arm64-v8a \
+            -PpolarisAllowUnsigned=true --max-workers=2 --no-daemon 2>&1 | tee "$RUNNER_TEMP/release-validation.log"
 
       # 先留存再判定：configuration.txt 的断言万一红了，mapping 也已经拿到手，
       # 不用为了取证再构一版（而重构一版的 R8 输入已经变了，映射对不上）。
@@ -429,10 +329,8 @@ jobs:
             app/mobile/android/app/build/outputs/mapping/arm64Release/seeds.txt
             app/mobile/android/app/build/outputs/mapping/arm64Release/configuration.txt
             app/mobile/android/app/build/test-results/testArm64ReleaseUnitTest/TEST-com.polaris2.app.*.xml
-            ${{ runner.temp }}/release-stage1.log
-          # Preserve the first Rust/CLI/Gradle stage output even on failure.
-          # APK/R8/S5 gates still validate their own required evidence independently.
-          # No evidence at all is an error; a stage1 log alone never proves R8/S5 passed.
+            ${{ runner.temp }}/signing-guard.log
+            ${{ runner.temp }}/release-validation.log
           if-no-files-found: error
           retention-days: 90
 

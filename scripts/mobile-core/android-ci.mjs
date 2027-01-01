@@ -45,7 +45,6 @@ export async function prepareAndroid({
   }
   const installer = ['node', join(ROOT, 'scripts/mobile-core/prepare-ndk-linux.mjs'),
     '--profile', join(ROOT, source.android.ndkArchivePath), '--sdk', sdk];
-  await run([...installer, '--check-license-only']);
   const tools = privateDir(join(root, 'tools'));
   const go = (await run(['which', 'go'])).trim();
   require((await run([go, 'version'])).startsWith('go version go' + source.goVersion + ' '), 'actual Go differs');

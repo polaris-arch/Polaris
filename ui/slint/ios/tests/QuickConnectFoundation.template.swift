@@ -76,6 +76,10 @@ struct FixtureMain {
 
         PolarisSceneDelegate.activeContent = receiver
         NativeFixture.produce(connect: true, reason: "cold")
+        receiver.readyFrame = true
+        receiver.deliverQuickConnect()
+        precondition(receiver.launches == 0)
+        receiver.readyFrame = false
         receiver.deliverQuickConnect()
         receiver.canInteractWithApp = true
         receiver.deliverQuickConnect()

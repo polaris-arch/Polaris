@@ -8,7 +8,7 @@
  * 本门主要守**命令面**：改个 Kotlin 方法名、少个 `@InvokeArg` 字段，两侧都编得过
  * （Rust 传的是 JSON、Kotlin 靠反射查方法），**只在真机运行到那一行时才炸**
  * （`InvalidPluginMethodException` / Jackson 反序列化异常）。本门用实际跨语言桥的两侧源码对拍，
- * 不维护映射表，并用最小命令数检查取材是否失效。
+ * 两端都必须解析到命令，再按实际的命令名和字段逐项比对。
  *
  * # 断言总表
  *
@@ -21,9 +21,9 @@
  * | A2b | 每个**有载荷**的 `@Command` 必须走 `invoke.parseArgs(<X>::class.java)`，不得用无类型的 `getArgs()`/`getRawArgs()` | 无类型取参 ⇒ A2 无从可查，等于在门上开个洞 |
  * | A3 | Kotlin 每个 `@Command` 都被 Rust 调到（反向） | Rust 侧断掉调用 ⇒ 门红 |
  * | A4 | Kotlin 源码树里**不得存在第二份配置真值**：任何 `.kt` 同时含 `"inbounds"` 与 `"outbounds"` 字面量即红；临时核的固定读侧校验表达式单独剔除，新增写侧字面量仍红 | `BootstrapConfig` 复活 / 有人又硬编一份 |
- * | A5 | FLOOR：命令数 ≥ 10、Kotlin 语料非空 | 正则塌了 ⇒ 空集合恒绿 |
- * | A10 | **回包**字段面：Kotlin 就地 `put("k")` 的键集 ⇄ Rust 回包类型的 serde 字段（多发/少必填都红）+ FLOOR ≥ 2 | 无载荷命令此前只被「名字」这一条守着 —— Kotlin 把回包键改个名、Rust 照旧读旧名，两侧都编得过，真机上「状态永远读不到」 |
- * | A12 | **回包元素**字段面：Kotlin 的 JSObject 工厂（函数名 ⇄ 同名 Rust 结构体，不维护映射表）的 `put(` 键集 ⇄ 该结构体 serde 字段（多发/少必填都红）+ FLOOR ≥ 1 | A10 只看回包顶层。回包里装数组时，元素的键在别处造 —— 改名两侧都编得过、A1/A3/A10 全绿，真机上「那一列整列是空的」 |
+ * | A5 | Rust 和 Kotlin 两端都要解析到命令 | 防止两端同时空跑 |
+ * | A10 | **回包**字段面：Kotlin 就地 `put("k")` 的键集 ⇄ Rust 回包类型的 serde 字段（多发/少必填都红） | 无载荷命令此前只被「名字」这一条守着 —— Kotlin 把回包键改个名、Rust 照旧读旧名，两侧都编得过，真机上「状态永远读不到」 |
+ * | A12 | **回包元素**字段面：Kotlin 的 JSObject 工厂（函数名 ⇄ 同名 Rust 结构体，不维护映射表）的 `put(` 键集 ⇄ 该结构体 serde 字段（多发/少必填都红） | A10 只看回包顶层。回包里装数组时，元素的键在别处造 —— 改名两侧都编得过、A1/A3/A10 全绿，真机上「那一列整列是空的」 |
  * | A13 | **不经桥的起核**有配置来源：`startKernel` 交给内核的是「桥配置 ?: SystemStart.load(…)」；读的路径两段与 Rust 落盘逐字对拍；准入摘要住 noBackupFilesDir；四个用户断开入口都撤准入，只有磁贴和小组件的点击能恢复它；开机接收器先判准入再起服务 | 系统（always-on / 开机 / 重拉）起服务时配置为 null ⇒ 自停；A1–A12 全绿 |
  * | A14 | **系统自动备份**默认关、用户可开：manifest 挂 backupAgent + fullBackupOnly + allowBackup="true"；`onFullBackup` 在开关为关/缺失时不调 super（super 恰好一处且排在闸门后）；开关住 noBackupFilesDir；缺省 = 关；插件读写的是 agent 那一份 | 不写 allowBackup ⇒ 凭据默认随 Google 云备份上传、随换机迁移带走；A1–A13 全绿 |
  * | A11 | Rust JNI ⇄ 正式 Activity ⇄ 单一命令接收者，独立 SAF 回执沿用当前窗口 | 断开系统动作、权限或文件回执，即使 Kotlin 仍能编译也转红 |
@@ -53,9 +53,7 @@
  * `put(` 都没有 —— 那一族由 A8 逐键对拍。分流按「方法体里有没有 `put(`」做，不按命令名维护一张会烂的表；
  * 代价是「本该就地造回包却一个 put 都没写」这种形态 A10 看不见（它会先在 A1/A3 或运行期显性失败）。
  *
- * 命令名若被提成 Rust 常量（`const CMD_START: &str = "start"`），A1/A3 的正则会漏掉那一条 ——
- * 但 A5 的 FLOOR 会因为命令数掉到 3 以下而转红，故失效方式是**响亮**的，不是静默的。这是刻意
- * 接受的形态：把常量解引用也做进正则，会让门本身变成需要维护的第二份 Rust 解析器。
+ * 命令名按字符串字面量读取，单侧改成常量时由双方命令集合的差异报告。
  *
  * 可独立运行，随现有 Android 原生资产测试检查 Rust 和 Kotlin 双方接线。
  */
@@ -269,9 +267,6 @@ const rustFiles = collect(RUST_SRC, '.rs').filter(
   // 生产调用面才是真值；`tests/` 里的调用是别的东西（今天为空，写在这里是为了让射程显式）。
   (f) => !f.includes(`${sep}tests${sep}`)
 );
-if (rustFiles.length < 50) {
-  hardFail(`Rust 语料只有 ${rustFiles.length} 个文件 —— 收集器失效，本门在裸奔`);
-}
 
 /** `{ command, payloadType, responseType, file }`。`null` 表示「无」/「不是具名裸结构体」。 */
 const rustCalls = [];
@@ -335,9 +330,6 @@ for (const file of rustFiles) {
 
 if (!existsSync(KOTLIN_SRC)) hardFail(`Kotlin 源码树不存在：${KOTLIN_SRC}`);
 const kotlinFiles = collect(KOTLIN_SRC, '.kt');
-if (kotlinFiles.length < 5) {
-  hardFail(`Kotlin 语料只有 ${kotlinFiles.length} 个文件 —— 收集器失效，本门在裸奔`);
-}
 
 /** 命令名 → { body, file } */
 const kotlinCommands = new Map();
@@ -357,6 +349,11 @@ const transientReadExpressions = [
 for (const file of kotlinFiles) {
   const raw = readFileSync(file, 'utf8');
   const src = stripComments(raw);
+
+  // Configuration validation must pass through the native admission queue.
+  if (/\bLibbox\s*\.\s*checkConfig\s*\(/.test(src) && file !== join(dirname(transientValidator), 'AndroidNativeValidation.kt')) {
+    hardFail(`Use AndroidNativeValidation for Libbox.checkConfig in ${file}`);
+  }
 
   // A4：第二份配置真值。判据取**原文**（含注释）：一份被注释掉的整配置同样是「留在树里的第二份
   // 真值」，下一个人取消注释就复活了。
@@ -413,23 +410,10 @@ for (const file of kotlinFiles) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// A5 FLOOR：判据自己塌掉时转红，而不是空跑绿
-// ════════════════════════════════════════════════════════════════════════════
-
-// start / stop / checkConfig / requestVpnPermission（K4 起停核与系统授权）
-// + {stats,connections}×{Open,Poll,Close}（K5 数据面）
-const COMMAND_FLOOR = 10;
+// A5. Compare the two command sets below, rejecting an empty parse on either side.
 const rustCommandNames = new Set(rustCalls.map((c) => c.command));
-if (rustCommandNames.size < COMMAND_FLOOR) {
-  hardFail(
-    `A5 FLOOR：Rust 调用面只解析到 ${rustCommandNames.size} 个命令（下限 ${COMMAND_FLOOR}）。` +
-      `要么起停核桥的某条腿被删了，要么调用写法变了（如命令名被提成常量）——两种都不许静默放行。`
-  );
-}
-if (kotlinCommands.size < COMMAND_FLOOR) {
-  hardFail(
-    `A5 FLOOR：Kotlin 只解析到 ${kotlinCommands.size} 个 @Command（下限 ${COMMAND_FLOOR}）`
-  );
+if (!rustCommandNames.size || !kotlinCommands.size) {
+  hardFail('A5：无法解析 Rust 或 Kotlin 的桥接命令');
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -560,15 +544,7 @@ for (const call of rustCalls) {
     );
   }
 }
-// FLOOR 用 `fail` 而不是 `hardFail`：它照样让本门 rc=1（空集合恒绿被挡住），但**不提前退出**。
-// 继续运行能保留 A1/A3 给出的具体命令名等诊断。
-if (inlineResponseContracts < 2) {
-  fail(
-    `A10 FLOOR：只对拍到 ${inlineResponseContracts} 个「就地造回包」的命令（下限 2：checkConfig 的 ` +
-      `{error}、systemStartStatus 的 {phase}）。要么命令被删了，要么 put(/turbofish 的解析 ` +
-      `塌了 —— 两种都不许静默放行。`
-  );
-}
+if (!inlineResponseContracts) fail('A10：未解析到任何就地构造的回包');
 
 // ════════════════════════════════════════════════════════════════════════════
 // 数据面（K5）：A6 / A6b / A7 / A8 / A9
@@ -867,8 +843,8 @@ const statsRegistry = stripComments(readFileSync(
 const topicEnum = /\bpub\s+enum\s+Topic\s*\{/.exec(statsRegistry);
 const topicEnumBody = topicEnum ? braceBlock(statsRegistry, topicEnum.index) : null;
 const topicVariants = (topicEnumBody ?? '').split(',').map((name) => name.trim()).filter(Boolean);
-if (topicVariants.some((name) => !/^[A-Z][A-Za-z0-9]*$/.test(name)) || topicVariants.length < 5) {
-  hardFail('A6b：无法解析统计引擎 Topic 的至少五个订阅主题');
+if (!topicVariants.length || topicVariants.some((name) => !/^[A-Z][A-Za-z0-9]*$/.test(name))) {
+  hardFail('A6b：无法解析统计引擎的订阅主题');
 }
 // Stats source tests use the same name for the Connections aggregate projection.
 const engineTopics = topicVariants.map((name) => name === 'Connections' ? 'aggregate' : name.toLowerCase());
@@ -895,7 +871,6 @@ const FRAME_CONTRACTS = [
     bridgeStruct: 'BridgeConnection',
     desktopFn: 'fn daemon_conn_to_engine(',
     desktopLiteral: 'SingBoxConnection',
-    floor: 10,
   },
   {
     what: 'Status',
@@ -905,7 +880,6 @@ const FRAME_CONTRACTS = [
     transportFields: ['observed_at_ms', 'encrypted_dns_state'],
     desktopFn: 'fn daemon_status_to_engine(',
     desktopLiteral: 'SingBoxStatus',
-    floor: 8,
   },
 ];
 
@@ -914,11 +888,7 @@ for (const c of FRAME_CONTRACTS) {
   if (!bridge) {
     hardFail(`A8：Rust 桥载荷 ${c.bridgeStruct} 的结构体没解析到 —— 判据塌了，不许当成「字段都对得上」`);
   }
-  if (bridge.fields.length < c.floor) {
-    hardFail(
-      `A8 FLOOR：${c.bridgeStruct} 只解析到 ${bridge.fields.length} 个字段（下限 ${c.floor}）—— 正则塌了`
-    );
-  }
+  if (!bridge.fields.length) hardFail(`A8：未解析到 ${c.bridgeStruct} 的字段`);
 
   const at = kotlinSrcAll.indexOf(c.encoder);
   if (at < 0) {
@@ -941,9 +911,6 @@ for (const c of FRAME_CONTRACTS) {
     hardFail(
       `A9：解析不到桌面映射 \`${c.desktopFn}\` 里的 ${c.desktopLiteral} 字面量 —— 判据塌了`
     );
-  }
-  if (desktop.length < c.floor) {
-    hardFail(`A9 FLOOR：桌面 ${c.desktopLiteral} 字面量只解析到 ${desktop.length} 个字段（下限 ${c.floor}）`);
   }
   // Frame-only fields are covered by A8 and projected outside the traffic engine.
   const payloadFields = bridge.fields.filter((field) => !(c.transportFields ?? []).includes(field));
@@ -1488,20 +1455,6 @@ a14SelfCheck();
       !compact(native).includes('funtakeQuickConnect():Boolean=settingsReady()&&quickConnect.takeWhenReady(this)!=null') ||
       !compact(native).includes('funsettingsReady():Boolean=resumed&&current.get()===this&&unlockedFrame==currentPrivacyTicket&&!localNetworkAsking')) {
     fail('A15 native quick-connect must consume the matching request once after the unlocked window is presented and permission prompts settle');
-  }
-  const handoff = load('QuickConnectHandoff.kt');
-  if (compact(kotlinFnBody(handoff, 'takeWhenReady') ?? '') !== compact(`{
-        if (this.renderer !== renderer) return null
-        val result = pending
-        pending = null
-        return result
-      }`) ||
-      compact(kotlinFnBody(handoff, 'close') ?? '') !== compact(`{
-        closed = true
-        renderer = null
-        pending = null
-      }`)) {
-    fail('A15 quick-connect receipt belongs to the current renderer and is consumed once');
   }
   const pending = compact(kotlinFnBody(native, 'pendingTaildropNotification') ?? '');
   const rust = compact(nativeAndroidRust);

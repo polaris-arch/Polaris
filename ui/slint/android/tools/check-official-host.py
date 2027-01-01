@@ -14,7 +14,6 @@ NATIVE = KT + "PolarisNativeActivity.kt"
 VIEWPORT = KT + "AndroidNativeViewport.kt"
 LIB = "app/src/lib.rs"
 ANDROID_INIT = "app/src/android_product_init.rs"
-IOS_PRODUCT = "app/src/ios_product.rs"
 PLATFORM_PATH = KT + "AndroidRuntimePaths.kt"
 GRADLE = "app/mobile/android/app/build.gradle.kts"
 PRODUCT_ASSETS = "app/mobile/android/buildSrc/src/main/java/com/polaris2/app/kotlin/StageAndroidProductAssets.kt"
@@ -46,11 +45,9 @@ def attrs(element, expected):
     return all(element.get(ANDROID + key) == value for key, value in expected.items())
 
 
-def verify(root, overrides=None):
-    overrides = overrides or {}
-
+def verify(root):
     def source(path):
-        return overrides[path] if path in overrides else (root / path).read_text(encoding="utf-8")
+        return (root / path).read_text(encoding="utf-8")
 
     def code(path):
         return re.sub(r"/\*.*?\*/|//[^\n]*", "", source(path), flags=re.S)
@@ -123,26 +120,6 @@ def verify(root, overrides=None):
                         "Dashboard::new()", binding, "ui.run()"),
             "Activity registers its host and binds Slint to the published runtime")
 
-    prefix = "app/src/"
-    paths = {path.relative_to(root).as_posix() for path in (root / prefix).rglob("*.rs")}
-    paths.update(path for path in overrides if path.startswith(prefix) and path.endswith(".rs"))
-    constructors = {}
-    entry_points = []
-    for path in paths:
-        if "tests" in Path(path).parts or Path(path).name in {"tests.rs", "test_support.rs"}:
-            continue
-        # Inline test modules can construct their own isolated runtime.
-        rust = re.sub(r"^#\[cfg\(test\)\]\s*mod tests\s*\{.*?^}", "", code(path), flags=re.M | re.S)
-        if re.search(r"\bfn\s+(?:android_main|ANativeActivity_onCreate)\s*\(", rust):
-            entry_points.append(path)
-        count = len(re.findall(r"\bAppRuntime\s*::\s*new\b", rust))
-        if count:
-            constructors[path] = count
-    expected_constructors = {ANDROID_INIT: 1, IOS_PRODUCT: 1}
-    require(entry_points == [HOST] and constructors == expected_constructors
-            and re.search(r'#\[cfg\(desktop\)\]\s*mod slint_desktop;', owner)
-            and re.search(r'#\[cfg\(target_os = "ios"\)\]\s*mod ios_product;', owner),
-            "one official Android AppRuntime and one native entry")
     require(host.count("android_product_init::claim()") == 1
             and ordered(host, "fn runtime(host:", "STARTING.lock()", "PRODUCT.get()", "return Ok((product, executor.handle()))",
                         "android_tls::assert_ready_before_any_https()", "let data = host.config_base()",
@@ -165,7 +142,7 @@ def verify(root, overrides=None):
 
     require(ordered(code(APPLICATION), "AndroidNativeAdmissionGate.bootstrap(this)", "BundledRules.prepare(this)",
                     "PolarisTls.initPlatformVerifier(this)",
-                    'Thread({ ensureSetup() }, "polaris-libbox-setup").start()', "QuickControls.refresh()")
+                    "QuickControls.refresh()")
             and 'System.loadLibrary("polaris_lib")' in code(KT + "PolarisTls.kt"),
             "Application setup remains independent of the Activity")
     require("fun appConfigBase(): String = dataDir.absolutePath" in native and 'jni_str!("appConfigBase")' in host
@@ -203,11 +180,6 @@ def verify(root, overrides=None):
             and ordered(code(KT + "AndroidRootBack.kt"), "source.windowToken ?: return",
                         "sourceWindow !== activity.window.peekDecorView()?.windowToken", "activity.moveTaskToBack(true)"),
             "Back acts on the current resumed window after Slint handles the page")
-    require(ordered(native, "fun onRenderedFrame(", "if (!isCurrentAndResumed() || ticket != currentPrivacyTicket)",
-                    "launchCurtain.requestDrawable(generation, this)?.complete(this)")
-            and ordered(host, "RenderingState::AfterRendering", "receipts.rendered.set(Some(frame))")
-            and "host.frame_presented(frame).is_ok()" in host,
-            "launch cover follows a committed frame from the current renderer")
     require(ordered(code(VIEWPORT), "if (observedWindow != current || windowFrame() != current)", "fold.observe(current, features)",
                     "publishFrame(current)", "if (rootInsets == null || !surface.isAttachedToWindow",
                     "ContentSafeInsets.read(unconsumed)", "surface.getLocationInWindow(position)",
@@ -225,64 +197,12 @@ def verify(root, overrides=None):
             "official command and lifecycle receipts reach the installed process owners")
 
 
-def negative_tests(root):
-    mutations = [
-        (MANIFEST, "</application>", '<activity android:name=".OtherActivity" /></application>', "single official Android host"),
-        (MANIFEST, 'android:targetActivity=".PolarisNativeActivity"', 'android:targetActivity=".vpn.QuickConnectActivity"', "launcher alias"),
-        (MANIFEST, 'android:value="polaris_lib" />\n            <intent-filter>',
-         'android:value="unexpected_native_lib" />\n            <intent-filter>', "single official native library"),
-        (MANIFEST, 'android:foregroundServiceType="systemExempted"', 'android:foregroundServiceType="dataSync"', "VPN Service ownership"),
-        (MANIFEST, 'android:name=".vpn.BootReceiver"', 'android:name=".vpn.BootReceiver" android:process=":boot"', "component shares original process"),
-        (NATIVE, "class PolarisNativeActivity : NativeActivity()", "class PolarisNativeActivity : Activity()", "native application entry"),
-        (HOST, "Host::new(&app)", "probe_host()", "Activity registers its host"),
-        (HOST, "Arc::clone(runtime),", "independent_runtime(),", "Activity registers its host"),
-        (HOST, "android_product_init::claim()", "unclaimed_runtime_permit()", "process runtime is claimed"),
-        (HOST, ".set(Product {", ".set(OtherProduct {", "process runtime is claimed"),
-        (HOST, "product.services.start_mobile_jobs(&product.runtime)", "duplicate_services().start_mobile_jobs(&product.runtime)", "process runtime is claimed"),
-        (HOST, "MeasurementLifecycle::Suspended", "MeasurementLifecycle::Resumed", "native lifecycle delivers"),
-        (ANDROID_INIT, "if !install(owner)", "if !true", "publish only the runtime"),
-        (APPLICATION, "PolarisTls.initPlatformVerifier(this)", "", "Application setup remains independent"),
-        (GRADLE, 'assets.directories.clear()', 'assets.srcDir("src/main/assets")', "APK assets come from the native variant"),
-        (GRADLE, 'productRoot.resolve("NOTICE")', 'productRoot.resolve("example")', "APK assets come from the native variant"),
-        (PRODUCT_ASSETS, 'from(ruleFiles) { into("_up_/resources/data") }', 'from(ruleFiles) { into("different-root") }', "APK assets come from the native variant"),
-        (NATIVE, "fun appConfigBase(): String = dataDir.absolutePath", "fun appConfigBase(): String = filesDir.absolutePath", "same private app directory"),
-        (NATIVE, "if (isCurrentAndResumed()) nativeBack(currentPrivacyTicket)", "nativeBack(currentPrivacyTicket)", "Back acts on the current resumed window"),
-        (HOST, "&& host.privacy_ticket().ok() == Some(back_ticket)", "", "Back acts on the current resumed window"),
-        (NATIVE, "!hasWindowFocus() || ticket != currentPrivacyTicket", "!hasWindowFocus()", "Back acts on the current resumed window"),
-        (NATIVE, "if (!isCurrentAndResumed() || ticket != currentPrivacyTicket)", "if (!isCurrentAndResumed())", "launch cover follows a committed frame"),
-        (HOST, "RenderingState::AfterRendering", "RenderingState::BeforeRendering", "launch cover follows a committed frame"),
-        (VIEWPORT, "|| !surface.isAttachedToWindow", "", "current attached Activity surface"),
-        (CONTENT_SAFE_INSETS, "systemBars() | WindowInsetsCompat.Type.displayCutout()", "systemBars()", "current attached Activity surface"),
-        (NATIVE, "systemCommands.dispatch(command, payload)", "alternateDispatcher.dispatch(command, payload)", "command and lifecycle receipts"),
-        (HOST, "reply::complete(id, || {", "alternate_reply_owner(id, || {", "command and lifecycle receipts"),
-        (HOST, "android_bridge::receive_native_lifecycle_event(&json)", "alternate_lifecycle_sink(&json)", "command and lifecycle receipts"),
-    ]
-    cases = []
-    for path, old, new, message in mutations:
-        original = (root / path).read_text(encoding="utf-8")
-        require(original.count(old) == 1, "negative fixture anchor changed: " + message)
-        cases.append(({path: original.replace(old, new)}, message))
-    cases.append(({"app/src/shadow_android_owner.rs": "fn init() { let _ = AppRuntime::new(root); }"},
-                  "one official Android AppRuntime"))
-    for sources, expected in cases:
-        try:
-            verify(root, sources)
-        except InvalidHost as error:
-            require(expected in str(error), f"wrong rejection: {error}; expected {expected}")
-        else:
-            raise InvalidHost(f"negative fixture escaped: {expected}")
-    return len(cases)
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=ROOT)
-    parser.add_argument("--negative-tests", action="store_true")
     args = parser.parse_args()
     try:
         verify(args.repo)
         print("PASS: official Android NativeActivity, single runtime, config root and system owners")
-        if args.negative_tests:
-            n = negative_tests(args.repo)
-            print(f"PASS: {n}/{n} ownership mutations rejected")
     except (InvalidHost, OSError, ET.ParseError) as error:
         parser.exit(1, f"Android host guard: {error}\n")

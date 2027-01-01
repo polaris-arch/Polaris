@@ -71,7 +71,6 @@ test('hosted Android preparation emits one bound handoff and halts on preparatio
     const preparation = prepareAndroid({
       env, home: fixture.path, observeCapacity: () => ({ jobCap: 1 }), report: row => observations.push(row.phase),
       run: async ([program, ...args], options) => {
-        if (program === 'node' && args.includes('--check-license-only')) return '';
         if (program === 'which' && args[0] === 'go') return go;
         if (program === go && args[0] === 'version') return 'go version go' + source.goVersion + ' linux/amd64';
         if (program === go && args[0] === 'install') {

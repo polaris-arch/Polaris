@@ -12,6 +12,6 @@ From the repository root, run the existing receipt fixture with Node and a Swift
 node ui/slint/ios/tests/quick-connect-receipt.mjs
 ~~~
 
-The driver verifies the formal project, scene, and Rust entry points. The Foundation fixture compiles the actual volatile receipt and runs the exact intent producer and scene receiver bodies. It uses an inert Rust callback to check cold and hot delivery, the privacy and frame gates, duplicate delivery, the newest pending receipt, a deferred result, scene replacement, and a fresh process. Use `--source-only` to check the formal anchors on hosts without Swift.
+The driver checks the scene and Rust entry points. The Apple build verifies target membership. The Foundation fixture compiles the actual volatile receipt and runs the exact intent producer and scene receiver bodies. It uses an inert Rust callback to check cold and hot delivery, the privacy and frame gates, duplicate delivery, the newest pending receipt, a deferred result, scene replacement, and a fresh process.
 
 For AppIntent registration, visible frames, system privacy, VPN authorization and extension delivery, use a [signed build](../../../docs/ios-source-build.md) on a device. The Foundation fixture covers the handoff logic only.

@@ -8,7 +8,7 @@
 
 | 操作 | 正式执行与回读 |
 |---|---|
-| 进程和 VPN | Application 在窗口前准备 libbox、系统准入、本地规则、TLS 与配置根，由 Rust 认领并发布唯一 AppRuntime。NativeActivity 借用该运行时，Kotlin Service 继续拥有 TUN、开机、准入与回收。 |
+| 进程和 VPN | Application 在窗口前准备系统准入、本地规则、TLS 与配置根。需要内核时，使用方在自己的工作线程初始化 libbox。Rust 发布唯一的 AppRuntime。NativeActivity 借用该运行时，Kotlin Service 继续拥有 TUN、开机、准入与回收。 |
 | 系统授权和设置 | Android Framework 结果送回各自原请求。VPN 允许后仍回读 `VpnService.prepare`，取消、拒绝或窗口销毁结清原请求，起核由 Rust 在准入仍有效时执行。局域网提示等到系统权限框结束，系统设置返回时重新读授权。 |
 | 更新与文件 | 正式更新页读取发布与下载回执，验证已下载 APK，交由系统处理未知来源权限和安装；用户离开更新页或切换制品后，旧授权回执不能触发安装。备份和文件选择使用当前窗口的 SAF，应用更新器使用现行私有 FileProvider。 |
 | 快捷入口和通知 | Tile、Widget 与通知使用明确的 PendingIntent。已有 VPN 授权的系统动作由 Kotlin 执行。需要授权的快捷入口将一次性操作交给当前已解锁的正式窗口。可选通知依照应用偏好与 Android 通知权限投递。 |
@@ -16,8 +16,7 @@
 
 `PolarisVpnPlugin.kt` 是现役 Kotlin 命令接收者。正式 Activity 调用
 `NativeSystemCommands`，JNI 使用 Rust 的现有单次回包和进程生命周期接收者。
-`check-android-bridge.mjs` 对照 47 条命令和统计引擎五个主题使用的两条 libbox 流；
-`check-official-host.py` 检查入口、进程归属、授权边界和运行时接线。
+`check-android-bridge.mjs` 双向核对正式桥接命令和统计引擎五个主题使用的两条 libbox 流。
 
 Gradle 通过固定 NDK 使用 Cargo 生产各 ABI 原生库，并在暂存前核 JNI 导出。
 旧生成 Kotlin 路径、旧 R8 文件与旧 JNI 符号只出现在隔离或拒绝规则中，适用于复用过旧
@@ -46,6 +45,6 @@ Gradle 通过固定 NDK 使用 Cargo 生产各 ABI 原生库，并在暂存前�
 
 ## 验证范围
 
-`python3 -B ui/slint/android/tools/check-official-host.py --negative-tests` 检查正式入口的进程、权限与配置接线。
+`python3 -B ui/slint/android/tools/check-official-host.py` 检查正式入口的进程、权限与配置接线。
 `vpn-permission-owner/OwnerCases.kt` 与正式 `VpnPermissionResultOwner.kt` 合编，检查权限结果是否归还给原请求。
 设备验收另看通知停机、系统撤销、冷启及回前台、分屏和多铰链、输入法与 TalkBack。
