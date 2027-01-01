@@ -1222,7 +1222,9 @@ mod checks {
         });
         assert_eq!(show_notice(""), first);
         let center_y = |item: &ElementHandle| item.absolute_position().y + item.size().height / 2.;
-        assert_eq!(center_y(&labeled(&app, "出口未确认")), center_y(&power));
+        // Pixel-aligned glyph boxes can be odd in height next to the 44px button.
+        let offset = center_y(&labeled(&app, "出口未确认")) - center_y(&power);
+        assert!(offset.abs() <= 0.5, "exit label off center by {offset}px");
         let notice = "无法确认连接已就绪，请检查连接后重试。";
         assert_eq!(show_notice(notice), first);
         assert_eq!(power.absolute_position().y, power_y);
