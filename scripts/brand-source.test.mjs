@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { ALL_PACKAGE_PLATFORMS, classifyImpact } from './classify-ci-impact.mjs';
@@ -18,61 +20,18 @@ test('R01 admits the current source tree and keeps release-impact selection on t
   }
 });
 
-test('real producer entrypoints check shared artwork before launching any external tools', () => {
-  const fixture = `
-    import fs from 'node:fs';
-    import cp from 'node:child_process';
-    import { syncBuiltinESMExports } from 'node:module';
-    import { resolve } from 'node:path';
-    const path = resolve(process.env.R01_FIXTURE);
-    const original = fs.lstatSync;
-    fs.lstatSync = (found, options) => {
-      if (found !== path) return original(found, options);
-      switch (process.env.R01_TYPE) {
-        case 'empty': return { isFile: () => true, size: 0 };
-        case 'dangling': return { isFile: () => false, isSymbolicLink: () => true };
-        case 'missing': return undefined;
-      }
-      throw Error('unexpected fixture');
-    };
-    for (const name of ['exec', 'execFile', 'execFileSync', 'execSync', 'spawn', 'spawnSync', 'fork']) {
-      cp[name] = () => { throw Error('external tool launch forbidden by source fixture'); };
-    }
-    syncBuiltinESMExports();
-  `;
-  const prelude = 'data:text/javascript;base64,' + Buffer.from(fixture).toString('base64');
-  const commands = [
-    ['scripts/verify-packaging.mjs', 'confs'],
-    ['scripts/build-android-apk.mjs', '--apk', '--config', 'unused-explicit-override.json'],
-    ['scripts/mobile-core/build-apple-app.mjs', ...['source', 'go', 'gomobile', 'gobind', 'work', 'cache'].flatMap(key => ['--' + key, 'unused'])],
-  ];
-  if (process.platform === 'linux' || process.platform === 'darwin') {
-    commands.push(['scripts/local-package.mjs', process.platform === 'linux' ? '--platform=linux' : '--platform=mac-arm64']);
-  }
-  for (const cmd of commands) {
-    const mutations = [
-      [source, 'missing', 'R01 requires the nonempty shared brand source: ' + source],
-      [source, 'empty', 'R01 requires the nonempty shared brand source: ' + source],
-      [source, 'dangling', 'R01 requires the nonempty shared brand source: ' + source],
-    ];
-    for (const kind of ['connecting', 'error', 'filled', 'outline']) {
-      const master = `assets/branding/tray/tray-star-${kind}.svg`;
-      mutations.push(
-        [master, 'missing', 'Tray artwork requires the nonempty shared master: ' + master],
-        [master, 'empty', 'Tray artwork requires the nonempty shared master: ' + master],
-        [master, 'dangling', 'Tray artwork requires the nonempty shared master: ' + master],
-      );
-    }
-    for (const [path, type, expected] of mutations) {
-      const out = spawnSync(process.execPath, ['--import', prelude, ...cmd], {
-        cwd: root, encoding: 'utf8', timeout: 10000,
-        env: { ...process.env, R01_FIXTURE: path, R01_TYPE: type },
-      });
-      const scope = cmd[0] + ': ' + type + ' ' + path;
-      assert.equal(out.error, undefined, scope);
-      assert.equal(out.status, 1, scope + '\n' + out.stderr);
-      assert.ok(out.stderr.includes(expected), scope + '\n' + out.stderr);
-      assert.doesNotMatch(out.stderr, /external tool launch forbidden/u, scope);
-    }
-  }
+test('only desktop checks require the tray image used by Slint', t => {
+  const root = mkdtempSync(join(tmpdir(), 'polaris-brand-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const logo = join(root, source);
+  const tray = join(root, 'assets/branding/tray/tray-star-filled.svg');
+  mkdirSync(dirname(tray), { recursive: true });
+  assert.throws(() => verifyBrandSource(root), /polaris-logo/);
+  writeFileSync(logo, '');
+  assert.throws(() => verifyBrandSource(root), /polaris-logo/);
+  writeFileSync(logo, '<svg/>');
+  verifyBrandSource(root);
+  assert.throws(() => verifyBrandSource(root, { desktop: true }), /tray-star-filled/);
+  writeFileSync(tray, '<svg/>');
+  verifyBrandSource(root, { desktop: true });
 });

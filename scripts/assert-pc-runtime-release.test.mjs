@@ -47,8 +47,10 @@ test('native package inputs select the platforms that consume them', () => {
   const all = ALL_PACKAGE_PLATFORMS;
   const cases = [
     { platforms: all, android: true, paths: ['app/src/slint_host/actions.rs',
+      'vendor/i-slint-renderer-skia/itemrenderer.rs', 'vendor/i-slint-core/Cargo.toml',
       'ui/slint/application-ui/src/lib.rs', 'ui/src/domain/flag-art.json', 'ui/src/domain/flag-regions.json'] },
-    { platforms: all, android: false, paths: ['app/src/slint_desktop.rs', 'scripts/prepare-core-identity.mjs'] },
+    { platforms: all, android: false, paths: ['app/src/slint_desktop.rs',
+      'assets/branding/tray/tray-star-filled.svg', 'scripts/prepare-core-identity.mjs'] },
     { platforms: ['windows'], android: false, paths: ['scripts/build-windows-nsis.mjs',
       'packaging/windows/installer-version.nsh'] },
     { platforms: [], android: true, paths: ['app/src/android_ui.rs'] },

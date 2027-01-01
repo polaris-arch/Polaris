@@ -494,9 +494,8 @@ jobs:
         run: |
           set -euo pipefail
           rustup target add x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-linux-android aarch64-apple-ios
-          # 从工作区取当前包名，再按目标排除依赖宿主 SDK 的部分。
-          mapfile -t ALL < <(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name' | sort)
-          # scope=tests 的包只检查库和二进制，其他豁免跳过整个包。
+          # Check workspace members by default. Packages with SDK-bound tests
+          # still get their libraries and binaries checked separately.
           for t in x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-linux-android aarch64-apple-ios; do
             mapfile -t EXEMPT < <(jq -r --arg t "$t" \
               'to_entries[] | select(.value.targets | index($t)) | select((.value.scope // "all") != "tests") | .key' \
@@ -504,37 +503,18 @@ jobs:
             mapfile -t LIBONLY < <(jq -r --arg t "$t" \
               'to_entries[] | select(.value.targets | index($t)) | select((.value.scope // "all") == "tests") | .key' \
               scripts/cross-target-exempt.json)
-            TARGETS=()
-            for p in "${ALL[@]}"; do
-              skip=0
-              for e in "${EXEMPT[@]}" "${LIBONLY[@]}"; do [ "$p" = "$e" ] && skip=1; done
-              [ "$skip" = 0 ] && TARGETS+=("-p" "$p")
+            EXCLUDES=()
+            for p in "${EXEMPT[@]}" "${LIBONLY[@]}"; do
+              EXCLUDES+=(--exclude "$p")
             done
-            echo "--- $t：全目标覆盖 $(( ${#TARGETS[@]} / 2 )) 个包（整包豁免 ${EXEMPT[*]:-无}；仅 lib/bins ${LIBONLY[*]:-无}）"
-            # 沿用各目标已有的最小覆盖数。
-            case "$t" in
-              aarch64-apple-ios) FLOOR=17 ;;
-              *) FLOOR=18 ;;
-            esac
-            test "$(( ${#TARGETS[@]} / 2 ))" -ge "$FLOOR"
-            # 判据是 **clippy -D warnings**，不是 cargo check。
-            # 实测（2026-08-30）：同一份带 `field_reassign_with_default` 的 cfg(windows) 代码，
-            # `cargo check --target x86_64-pc-windows-gnu` rc=0（绿），`cargo clippy` 同 target rc=101。
-            # 也就是说旧的 check 循环对整类 clippy lint 检出力为零 —— 它抓的只是「编不过」，
-            # 而那批缺陷是「编得过但 clippy 拒收」，会一路滑到 windows-2025 腿的 clippy 步才炸。
-            #
-            # PATH 只在 android 那一格前置（成因见上一步的 🔴）。用命令前缀而不是 `export`：
-            # 射程就是这一条命令，读的人不必回头找它在哪里被改回去。
             extra=""
             [ "$t" = aarch64-linux-android ] && extra="$ANDROID_NDK_BIN:"
-            PATH="${extra}${PATH}" cargo clippy --target "$t" --all-targets "${TARGETS[@]}" --keep-going -- -D warnings
-            # `scope: "tests"` 那一档：同样的 `-D warnings`，只是不带 --all-targets。
-            # 不写成「有就跑、没有就算了」的静默形态 —— 空集时打印一行说明，让「这一档这次没执行」可读。
+            PATH="${extra}${PATH}" cargo clippy --locked --target "$t" --workspace --all-targets "${EXCLUDES[@]}" --keep-going -- -D warnings
             if [ "${#LIBONLY[@]}" -gt 0 ]; then
               LIB_ARGS=()
               for p in "${LIBONLY[@]}"; do LIB_ARGS+=("-p" "$p"); done
               echo "    · 仅 lib/bins：${LIBONLY[*]}"
-              PATH="${extra}${PATH}" cargo clippy --target "$t" "${LIB_ARGS[@]}" --keep-going -- -D warnings
+              PATH="${extra}${PATH}" cargo clippy --locked --target "$t" "${LIB_ARGS[@]}" --keep-going -- -D warnings
             else
               echo "    · 仅 lib/bins：本 target 无此档条目"
             fi

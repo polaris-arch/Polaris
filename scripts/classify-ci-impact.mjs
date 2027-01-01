@@ -207,6 +207,9 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: NO_LEG,
     why: 'APK 腿本体：工具链、libbox、原生构建及开箱验证的入口。',
   },
+  'assets/branding/tray/': DESKTOP_PACKAGE('桌面 Slint 托盘图标。'),
+  'vendor/i-slint-core/': SHARED_APP_PACKAGE('共享 Slint 运行时。'),
+  'vendor/i-slint-renderer-skia/': SHARED_APP_PACKAGE('共享 Skia 渲染器。'),
   'vendor/os_info/': {
     kernel: false,
     platforms: ALL,
@@ -796,7 +799,6 @@ const SHARED_PACKAGE_PATHS = new Set([
   'NOTICE',
   'THIRD-PARTY-LICENSES.md',
   'scripts/classify-ci-impact.mjs',
-  'scripts/gate-node-test.mjs',
   // package.yml 的 `Install protoc` 步骤真跑它（钉扎常量与版本依据的唯一真值）；
   // 它挂了整条打包链就编不出 singbox-grpc。2026-08-30 前它不在任何表里 = 同一 fail-open。
   'scripts/fetch-protoc.mjs',
@@ -901,7 +903,7 @@ export function classifyImpact(rawPaths, { forceFull = false } = {}) {
   if (forceFull) addAll();
 
   for (const path of paths) {
-    // 契约测试由 gate-node-test 直接执行，不改动打包脚本本身。
+    // Release Risk 直接执行契约测试，单改测试无需打包。
     if (/^scripts\/(?:[^/]+\/)?[^/]+\.test\.mjs$/.test(path)) continue;
     // ── 登记根内：表说了算，没登记就 fail-closed ──
     const scope = lookupScope(path);
@@ -929,7 +931,7 @@ export function classifyImpact(rawPaths, { forceFull = false } = {}) {
       addAll();
       continue;
     }
-    if (SHARED_PACKAGE_PATHS.has(path) || /^assets\/branding\/(?:apps|tray)\/[^/]+\.svg$/.test(path)) {
+    if (SHARED_PACKAGE_PATHS.has(path) || /^assets\/branding\/apps\/[^/]+\.svg$/.test(path)) {
       addAll();
       continue;
     }

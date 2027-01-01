@@ -78,7 +78,8 @@ jobs:
 
       - name: Check shared brand and tray artwork
         if: steps.copy.outputs.only != 'true'
-        run: node --input-type=module -e 'import { verifyBrandSource } from "./scripts/brand-source.mjs"; verifyBrandSource(process.cwd())'
+        run: |
+          node --input-type=module -e 'import { verifyBrandSource } from "./scripts/brand-source.mjs"; verifyBrandSource(process.cwd(), { desktop: true })'
 
       - name: Third-party licenses up to date
         if: steps.copy.outputs.only != 'true'

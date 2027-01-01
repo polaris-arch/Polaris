@@ -284,8 +284,7 @@ authenticate a signer.
 
 ## Source checks in CI
 
-Formal output controls run in Release Risk through the shared
-`scripts/gate-node-test.mjs` entry. This source-only gate does not compile native
+Release Risk runs the script tests with the built-in Node test runner. This source-only gate does not compile native
 output, sign/install Apps or publish mobile assets. Running it cannot establish
 component or App acceptance. Actual results belong in separate original receipts
 rather than the input declarations.

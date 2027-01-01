@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { readDesktopAppVersion } from './lib/desktop-app-version.mjs';
 import { copyPackagingSource, writeFormalAssets } from './lib/formal-package-fixtures.mjs';
 import { fileURLToPath } from 'node:url';
 import { assetNames, assetMatches, verifyAbiNames, verifyAndroidDigests } from './release-assets.mjs';
@@ -65,11 +66,13 @@ test('final manifest binds all three APKs to their fixed previously verified SHA
 test('Linux complete packaging gate rejects old names, stale versions, extra files, missing APK and stale sums', { skip: process.platform !== 'linux' }, () => {
   const directory = mkdtempSync(join(tmpdir(), 'polaris-release-contract-'));
   try {
-    const source=join(directory,'source');copyPackagingSource(fileURLToPath(new URL('../',import.meta.url)),source);
-    const assets=join(directory,'assets');mkdirSync(assets);
-    const env=writeFormalAssets(assets,expected);
-    const originals=new Map(expected.map(n=>[n,readFileSync(join(assets,n))]));
-    const sums = expected.map((name) => `${digest(readFileSync(join(assets, name)))}  ${name}`).join('\n') + '\n';
+    const source = join(directory, 'source');
+    copyPackagingSource(fileURLToPath(new URL('../', import.meta.url)), source);
+    const names = assetNames(readDesktopAppVersion(source), 'release-all');
+    const assets = join(directory, 'assets');
+    const env = writeFormalAssets(assets, names);
+    const originals = new Map(names.map(name => [name, readFileSync(join(assets, name))]));
+    const sums = names.map(name => `${digest(originals.get(name))}  ${name}`).join('\n') + '\n';
     writeFileSync(join(assets, 'SHA256SUMS'), sums);
     const run = () => spawnSync(process.execPath, [join(source,'scripts/verify-packaging.mjs'), 'assets', '--label', 'release-all', '--dir', assets], { encoding: 'utf8',env });
     const good = run();
@@ -79,12 +82,12 @@ test('Linux complete packaging gate rejects old names, stale versions, extra fil
       assert.equal(run().status, 1, extra);
       rmSync(join(assets, extra));
     }
-    for (const name of expected.slice(6)) {
+    for (const name of names.slice(6)) {
       rmSync(join(assets, name));
       assert.equal(run().status, 1, name);
       writeFileSync(join(assets, name), originals.get(name));
     }
-    writeFileSync(join(assets, expected[8]), 'tampered APK bytes');
+    writeFileSync(join(assets, names[8]), 'tampered APK bytes');
     assert.equal(run().status, 1);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

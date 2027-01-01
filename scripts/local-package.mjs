@@ -87,7 +87,7 @@ async function main() {
   if (process.argv.length !== 3 || leg?.host !== process.platform) {
     throw Error('Usage: --platform=linux|win on a Linux host, --platform=mac-arm64 on a macOS host');
   }
-  verifyBrandSource(root);
+  verifyBrandSource(root, { desktop: true });
   const bundleConfig = JSON.parse(readFileSync(join(root, 'app/product.json'), 'utf8'));
   verifyDesktopAppVersion(readDesktopAppVersion(root), bundleConfig);
   const env = { ...process.env, CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16' };

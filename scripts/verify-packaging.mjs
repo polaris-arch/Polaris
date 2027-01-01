@@ -2098,7 +2098,7 @@ async function runMode() {
   if (mode === 'confs') {
     try {
       const { verifyBrandSource } = await import('./brand-source.mjs');
-      verifyBrandSource(ROOT);
+      verifyBrandSource(ROOT, { desktop: true });
     } catch (error) { fail(error.message); return; }
   }
   const manifest = readJson(join(APP_CRATE, 'core-manifest.json'));

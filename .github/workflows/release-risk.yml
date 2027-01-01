@@ -132,7 +132,7 @@ jobs:
 
       - name: Test release contracts
         if: steps.impact.outputs.locales_only != 'true'
-        run: node scripts/gate-node-test.mjs
+        run: node --test scripts/*.test.mjs scripts/*/*.test.mjs
 
   preflight:
     name: static packaging gate
