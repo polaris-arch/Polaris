@@ -181,13 +181,18 @@ export component MobileChrome inherits Rectangle {
         border-radius: min(self.width, self.height) / 2;
         backdrop-blur: root.backdrop ? 12px : 0px;
         border-width: 1px;
-        // Soften the longer edges of a side rail. The round launcher keeps its top light.
-        private property <float> rim-strength: self.rail ? 0.6 : 1;
-        border-color: !root.backdrop ? root.ink.rim : @linear-gradient(self.rail ? 180deg : 170deg,
-            root.ink.rim.with-alpha((root.dark ? 0.32 : 0.52) * self.rim-strength),
-            root.ink.rim.with-alpha(0.10 * self.rim-strength) 38%,
-            root.ink.rim.with-alpha(0.07 * self.rim-strength) 64%,
-            root.ink.rim.with-alpha((root.dark ? 0.20 : 0.30) * self.rim-strength));
+        // A continuous glint down the rail avoids fading both long sides into the page.
+        border-color: !root.backdrop ? root.ink.rim : self.rail ?
+            @linear-gradient(180deg,
+                root.ink.rim.with-alpha(root.dark ? 0.19 : 0.31),
+                root.dark ? #ffffff20 : #92afcd20 38%,
+                root.dark ? #ffffff1a : #8ca8c41a 68%,
+                root.ink.rim.with-alpha(root.dark ? 0.12 : 0.18)) :
+            @linear-gradient(170deg,
+                root.ink.rim.with-alpha(root.dark ? 0.32 : 0.52),
+                root.ink.rim.with-alpha(0.10) 38%,
+                root.ink.rim.with-alpha(0.07) 64%,
+                root.ink.rim.with-alpha(root.dark ? 0.20 : 0.30));
         drop-shadow-offset-y: 4px;
         drop-shadow-blur: 9px;
         drop-shadow-color: root.backdrop ? transparent : root.ink.shadow;
