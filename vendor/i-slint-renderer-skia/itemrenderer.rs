@@ -1095,12 +1095,24 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
     ) -> RenderingResult {
         let opacity = opacity_item.opacity();
         if Opacity::need_layer(item_rc, opacity) {
+            let window_adapter = WindowInner::from_pub(self.window).window_adapter();
+            let bounds;
             let mut layer = skia_safe::canvas::SaveLayerRec::default();
             let paint = if opacity_item.wraps_backdrop_blur() {
                 // Skia's backdrop filter only reads the layer it's drawn into.
                 layer = layer.flags(skia_safe::canvas::SaveLayerFlags::INIT_WITH_PREVIOUS);
                 Self::backdrop_layer_paint(opacity)
             } else {
+                // Bound the temporary layer by its content, including shadows and
+                // transformed descendants. The item's own size can exclude overflow.
+                let content = i_slint_core::properties::evaluate_no_tracking(|| {
+                    i_slint_core::item_rendering::item_children_bounding_rect(
+                        item_rc,
+                        &window_adapter,
+                    )
+                });
+                bounds = to_skia_rect(&(content * self.scale_factor));
+                layer = layer.bounds(&bounds);
                 let mut paint = skia_safe::Paint::default();
                 paint.set_alpha_f(opacity);
                 paint
@@ -1108,8 +1120,6 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
             self.canvas.save_layer(&layer.paint(&paint));
             self.state_stack.push(self.current_state);
             self.current_state.alpha = 1.0;
-
-            let window_adapter = WindowInner::from_pub(self.window).window_adapter();
 
             i_slint_core::item_rendering::render_item_children(
                 self,
