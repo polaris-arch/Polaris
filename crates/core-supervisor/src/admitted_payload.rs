@@ -198,7 +198,7 @@ impl SelectedPolicy {
         let id = manifest
             .id(sha256_hex)
             .map_err(|e| AdmissionError::new(AdmissionErrorKind::Mismatch, e))?;
-        let contract: serde_json::Value = serde_json::from_str(
+        let contract = polaris_helper_proto::core_manifest::release_metadata(
             selected_core::selected_contract()
                 .map_err(|e| AdmissionError::new(AdmissionErrorKind::Mismatch, e))?,
         )

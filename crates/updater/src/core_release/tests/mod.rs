@@ -30,10 +30,13 @@ fn contract_fixture(version: &str) -> Value {
 
 #[test]
 fn current_selection_admits_the_compiled_contract_identity() {
-    let contract: Value = serde_json::from_str(&polaris_source_probe::repo_file!(
-        "scripts/desktop-core/release-contract.json"
-    ))
-    .unwrap();
+    let raw = polaris_source_probe::repo_file!("scripts/desktop-core/release-contract.json");
+    let mut contract: Value = serde_json::from_str(&raw).unwrap();
+    contract.as_object_mut().unwrap().remove("legalFiles");
+    assert_eq!(
+        polaris_helper_proto::core_manifest::release_metadata(&raw).unwrap(),
+        contract
+    );
     assert_ne!(contract["sourceCommit"], contract["sourceTree"]);
     assert_eq!(
         desktop_release_identity(&selection()),

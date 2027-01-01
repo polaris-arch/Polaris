@@ -52,18 +52,20 @@ pub(crate) const TUN_PROXY_IPV4_ONLY: &str = "tun-proxy-ipv4-only-v1";
 /// Startup has no live API yet. Only use fields declared by the exact bundled source.
 pub(crate) fn selected_runtime_capabilities() -> Option<Vec<String>> {
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    let raw = super::core_version::MOBILE_SOURCE_CONTRACT;
+    let mut contract: serde_json::Value =
+        serde_json::from_str(super::core_version::MOBILE_SOURCE_CONTRACT).ok()?;
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let raw = polaris_core_supervisor::selected_core::selected_contract().ok()?;
-    let mut contract: serde_json::Value = serde_json::from_str(raw).ok()?;
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
+    let mut contract = {
         let platform = current_platform().ok()?;
         selected_manifest(platform).ok()?;
-        if contract["sourceCommit"].as_str()? != selected_source_commit(platform).ok()? {
+        let source = selected_source_commit(platform).ok()?;
+        let raw = polaris_core_supervisor::selected_core::selected_contract().ok()?;
+        let metadata = polaris_helper_proto::core_manifest::release_metadata(raw).ok()?;
+        if metadata["sourceCommit"].as_str()? != source {
             return None;
         }
-    }
+        metadata
+    };
     serde_json::from_value(contract["sourcePolicy"]["runtimeCapabilities"].take()).ok()
 }
 #[cfg(test)]

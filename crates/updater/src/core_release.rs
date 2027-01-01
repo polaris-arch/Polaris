@@ -20,7 +20,7 @@ fn desktop_release_identity_from_contract(
     {
         return None;
     }
-    let contract: Value = serde_json::from_str(raw).ok()?;
+    let contract = polaris_helper_proto::core_manifest::release_metadata(raw).ok()?;
     let version = contract["version"].as_str()?;
     if contract["schema"] != "polaris-upstream-native-release-consumer-v1"
         || contract["providerContract"] != "polaris-upstream-native-release-v1"

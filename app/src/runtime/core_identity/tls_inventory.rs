@@ -133,7 +133,8 @@ fn directory_for(
         return Err(reject());
     }
     let catalog: Catalog = serde_json::from_str(raw).map_err(|_| reject())?;
-    let contract: Value = serde_json::from_str(contract_raw).map_err(|_| reject())?;
+    let contract = polaris_helper_proto::core_manifest::release_metadata(contract_raw)
+        .map_err(|_| reject())?;
     let row = &contract["platforms"][platform];
     let core: CorePin = serde_json::from_value(row["core"].clone()).map_err(|_| reject())?;
     let target = match platform {

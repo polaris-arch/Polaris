@@ -3,6 +3,21 @@
 use crate::{core_payload, Platform};
 use serde::{Deserialize, Serialize};
 
+/// Read identity fields without materializing the bundled license texts.
+/// Always use the original contract bytes for hashing and verification.
+pub fn release_metadata(raw: &str) -> serde_json::Result<serde_json::Value> {
+    #[derive(Deserialize)]
+    struct Metadata {
+        #[serde(default, rename = "legalFiles")]
+        _licenses: serde::de::IgnoredAny,
+        #[serde(flatten)]
+        fields: serde_json::Map<String, serde_json::Value>,
+    }
+    Ok(serde_json::Value::Object(
+        serde_json::from_str::<Metadata>(raw)?.fields,
+    ))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CoreId(String);
 

@@ -48,6 +48,15 @@ fn selected_source_is_compiled_not_a_runtime_environment_override() {
             selected_source_commit("win").unwrap(),
             formal["platforms"]["win"]["sourceCommit"].as_str().unwrap()
         );
+        #[cfg(desktop)]
+        if COMPILED_INSTALLATION == br#"{"schema":"polaris-formal-desktop-unavailable-v1"}"# {
+            assert!(selected_runtime_capabilities().is_none());
+        } else {
+            assert_eq!(
+                serde_json::json!(selected_runtime_capabilities()),
+                formal["sourcePolicy"]["runtimeCapabilities"]
+            );
+        }
     }
 }
 

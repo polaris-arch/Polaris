@@ -1,6 +1,6 @@
 //! Read-only compiled selection. Returned manifests are inputs, never execution authority.
 use crate::admitted_payload::sha256_hex;
-use polaris_helper_proto::core_manifest::{CoreFile, CoreId, CoreManifest};
+use polaris_helper_proto::core_manifest::{release_metadata, CoreFile, CoreId, CoreManifest};
 #[cfg(all(feature = "formal-selection", feature = "local-development-selection"))]
 compile_error!("FormalSelection and LocalDevelopmentSelection are mutually exclusive");
 #[cfg(not(any(feature = "formal-selection", feature = "local-development-selection")))]
@@ -60,8 +60,8 @@ pub const COMPILED_INSTALLATION: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/selected-core-manifest.json"));
 
 fn formal_source_commit(platform: &str) -> Result<String, String> {
-    let contract: serde_json::Value =
-        serde_json::from_str(RELEASE_CONTRACT).map_err(|_| "invalid compiled source contract")?;
+    let contract =
+        release_metadata(RELEASE_CONTRACT).map_err(|_| "invalid compiled source contract")?;
     let source = contract["platforms"][platform]["sourceCommit"]
         .as_str()
         .ok_or("missing compiled source identity")?;
@@ -143,7 +143,7 @@ pub fn selected_manifest(platform: &str) -> Result<CoreManifest, String> {
 }
 
 pub fn formal_manifest(platform: &str) -> Result<CoreManifest, String> {
-    let contract: serde_json::Value = serde_json::from_str(RELEASE_CONTRACT)
+    let contract = release_metadata(RELEASE_CONTRACT)
         .map_err(|_| "CORE_BUNDLE_MISMATCH: invalid compiled identity")?;
     let row = &contract["platforms"][platform];
     let read_file = |value: &serde_json::Value| -> Result<CoreFile, String> {
