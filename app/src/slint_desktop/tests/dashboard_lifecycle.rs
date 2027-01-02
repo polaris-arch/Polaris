@@ -46,12 +46,14 @@ pub(super) fn dashboard_recall_reattaches_one_runtime_and_terminal_exit_closes_i
     recall();
 
     let ui = Dashboard::new()?;
+    let presentations = Rc::new(Cell::new(0));
     let close = || {
         ui.window()
             .dispatch_event_with_result(WindowEvent::CloseRequested)
     };
     let bind = || {
         let close_allowed = close_allowed.clone();
+        let presentations = presentations.clone();
         WindowPlacement::bind(
             &ui,
             RuntimeStatus {
@@ -60,6 +62,10 @@ pub(super) fn dashboard_recall_reattaches_one_runtime_and_terminal_exit_closes_i
             },
             state.clone(),
             &ingress,
+            move |ui| {
+                assert!(!ui.window().is_visible());
+                presentations.set(presentations.get() + 1);
+            },
             move || {
                 if close_allowed.get() {
                     CloseRequestResponse::HideWindow
@@ -75,7 +81,9 @@ pub(super) fn dashboard_recall_reattaches_one_runtime_and_terminal_exit_closes_i
         "a second placement cannot replace the live target"
     );
     assert!(!ui.window().is_visible());
+    assert_eq!(presentations.get(), 0);
     dispatch_wakes()?;
+    assert_eq!(presentations.get(), 1);
     assert!(
         ui.window().is_visible(),
         "the pre-window recall was delivered"
@@ -99,6 +107,7 @@ pub(super) fn dashboard_recall_reattaches_one_runtime_and_terminal_exit_closes_i
     );
     dispatch_wakes()?;
     assert!(!ui.window().is_minimized());
+    assert_eq!(presentations.get(), 1);
     assert!(host.attach_stats(executor.handle()).is_err());
 
     close_allowed.set(true);
@@ -121,6 +130,7 @@ pub(super) fn dashboard_recall_reattaches_one_runtime_and_terminal_exit_closes_i
     dispatch_wakes()?;
     assert!(ui.window().is_visible());
     assert_eq!(ui.get_home().pending_nodes, 2);
+    assert_eq!(presentations.get(), 2);
     assert_eq!(
         host.status_viewers(),
         1,
@@ -158,6 +168,7 @@ pub(super) fn dashboard_recall_reattaches_one_runtime_and_terminal_exit_closes_i
         "terminal exit wins over queued recall"
     );
     assert!(!reattached.is_refresh_scheduled());
+    assert_eq!(presentations.get(), 3);
     assert!(!inbox.offer(), "terminal exit stops accepting recalls");
     drop(reattached);
     drop(ui);
@@ -218,6 +229,7 @@ fn dashboard_discards_replaced_run_before_more_delivery() -> Result<(), Box<dyn 
         Status(generation.clone()),
         Arc::new(Mutex::new(state)),
         &ingress,
+        |_| {},
         || CloseRequestResponse::HideWindow,
     )?;
     ui.show()?;

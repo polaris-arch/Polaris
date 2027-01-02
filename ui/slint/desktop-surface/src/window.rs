@@ -367,6 +367,7 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
         status: S,
         state: Arc<Mutex<HomeApplicationState>>,
         ingress: &WindowIngress,
+        before_show: impl Fn(&Dashboard) + 'static,
         close_action: impl Fn() -> CloseRequestResponse + 'static,
     ) -> Result<Self, String> {
         let wake = ingress.wake.clone();
@@ -475,11 +476,22 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
             if waking && pending_attachment.is_showing() {
                 // Publish the current Rust model before showing the existing component.
                 let was_hidden = !ui.window().is_visible();
+                if was_hidden {
+                    before_show(&ui);
+                    // Exit can commit on the runtime thread during projection.
+                    if wake.0.gate.is_closed() {
+                        pending_attachment.reset();
+                        return;
+                    }
+                }
                 let result = show_recalled_main(&ui);
                 pending_attachment.finish_show(result.is_ok() && tick_lease.borrow().is_none());
                 if let Err(error) = result {
                     eprintln!("desktop recall could not show the existing window: {error}");
                     if was_hidden {
+                        // Slint keeps a visible reference even if the native show failed.
+                        // Drop it so the page refresh releases its activity subscription.
+                        let _ = ui.hide();
                         if let Some(view) = tick_lease.borrow_mut().take() {
                             view.set_visible(false);
                         }

@@ -107,6 +107,12 @@ impl ApplicationBinding {
 
 #[cfg(desktop)]
 impl ApplicationBinding {
+    // Winit can draw inside show(), before the window is marked visible.
+    pub(super) fn before_show(&self) -> impl Fn(&Dashboard) + Clone + 'static {
+        let view = self._view.clone();
+        move |ui| view.refresh(ui, true)
+    }
+
     pub(super) fn focus_taildrop(
         &self,
         ui: &Dashboard,
@@ -610,7 +616,7 @@ impl View {
             if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {
                 ui.set_action_feedback("".into());
                 ui.set_region_routing_feedback("".into());
-                view.refresh(&ui);
+                view.refresh(&ui, false);
             }
         });
         let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
@@ -643,7 +649,7 @@ impl View {
         let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
         timer.start(TimerMode::Repeated, Duration::from_millis(250), move || {
             if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {
-                view.refresh(&ui);
+                view.refresh(&ui, false);
                 memory.observe(&ui, &view);
             }
         });
@@ -664,13 +670,13 @@ impl View {
         );
     }
 
-    fn refresh(&self, ui: &Dashboard) {
+    fn refresh(&self, ui: &Dashboard, presenting: bool) {
         let owner = runtime(&self.owner);
         #[cfg(desktop)]
         super::privacy::refresh(ui, &owner, &self.executor, &self.extras);
         let page = ui.get_page();
-        let visible =
-            !ui.get_privacy_covered() && ui.window().is_visible() && !ui.window().is_minimized();
+        let visible = !ui.get_privacy_covered()
+            && (presenting || (ui.window().is_visible() && !ui.window().is_minimized()));
         ui.set_routing_icon_gallery_visible(visible);
         self.vpn_auth.borrow_mut().refresh(ui, &self.owner, visible);
         ui.set_routing_wifi_visible(visible);
@@ -1182,7 +1188,7 @@ impl View {
         // iOS grants access after the intent's refresh. Publish the busy state
         // before another tap can reach the previous controls.
         #[cfg(target_os = "ios")]
-        self.refresh(ui);
+        self.refresh(ui, false);
     }
 
     fn start_node_measurement(
@@ -1824,7 +1830,7 @@ impl View {
                         HomePickerIntent::ToggleGroup(id) => nodes.toggle_home_picker_group(&id),
                     }
                 }
-                self.refresh(ui);
+                self.refresh(ui, false);
             }
             return;
         }
@@ -2331,7 +2337,7 @@ impl View {
                 });
             }
         }
-        self.refresh(ui);
+        self.refresh(ui, false);
     }
 }
 

@@ -599,6 +599,7 @@ impl DesktopWindows {
         let weak = ui.as_weak();
         let force_hide = Rc::new(Cell::new(false));
         let hiding = force_hide.clone();
+        let before_show = binding.before_show();
         let placement = WindowPlacement::bind(
             &ui,
             RuntimeStatus {
@@ -607,6 +608,7 @@ impl DesktopWindows {
             },
             self.state.clone(),
             &self.ingress,
+            before_show.clone(),
             move || {
                 if hiding.get() {
                     CloseRequestResponse::HideWindow
@@ -619,6 +621,7 @@ impl DesktopWindows {
             },
         )?;
         if show {
+            before_show(&ui);
             ui.show()?;
             material.presented(&ui, false);
         }
