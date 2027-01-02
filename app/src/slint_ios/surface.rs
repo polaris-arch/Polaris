@@ -473,6 +473,7 @@ impl Surface {
             metal_available: bool,
             sheet_phase: u8,
             sheet_page: i32,
+            page_container: bool,
             page_snapshot: bool,
             transition_picture: bool,
             exit_picture: bool,
@@ -502,8 +503,8 @@ impl Surface {
             };
             let _ = write!(
                 line,
-                " ui_sheet={phase} ui_page={} ui_page_snapshot={} ui_transition_picture={} ui_exit_picture={}",
-                host.sheet_page, host.page_snapshot, host.transition_picture, host.exit_picture
+                " ui_sheet={phase} ui_page={} ui_page_container={} ui_page_snapshot={} ui_transition_picture={} ui_exit_picture={}",
+                host.sheet_page, host.page_container, host.page_snapshot, host.transition_picture, host.exit_picture
             );
             if host.metal_available {
                 let _ = write!(line, " metal_allocated_b={}", host.metal_allocated_bytes);

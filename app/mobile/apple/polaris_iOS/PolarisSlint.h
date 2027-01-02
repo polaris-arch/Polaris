@@ -153,6 +153,7 @@ typedef struct {
     bool metal_available;
     uint8_t sheet_phase;
     int32_t sheet_page;
+    bool page_container;
     bool page_snapshot;
     bool transition_picture;
     bool exit_picture;

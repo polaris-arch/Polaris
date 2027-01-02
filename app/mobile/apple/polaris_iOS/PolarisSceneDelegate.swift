@@ -469,7 +469,9 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             metal_available: allocated != nil,
             sheet_phase: phase,
             sheet_page: Int32((nodeSheet ?? pendingNodeSheet)?.pageIndex ?? -1),
-            page_snapshot: nodePageVeil != nil,
+            // A restored sheet or a theme change can leave only the page fill.
+            page_container: nodePagePicture != nil,
+            page_snapshot: nodePagePicture?.subviews.isEmpty == false,
             transition_picture: nodeSheet?.transitionCover.subviews.isEmpty == false,
             exit_picture: nodeSheetExitPicture != nil || nodeSheet?.dismissalPicture != nil
         )
