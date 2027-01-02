@@ -69,12 +69,28 @@ pub(super) fn can_focus_tailnet(ui: &Dashboard) -> bool {
 }
 
 pub(crate) struct ApplicationBinding {
-    _timer: Timer,
     _view: Rc<View>,
 }
 
 #[cfg(target_os = "android")]
 impl ApplicationBinding {
+    pub(crate) fn set_android_started(&self, started: bool) {
+        let view = &self._view;
+        if view.refresh_timer.running() == started {
+            return;
+        }
+        if crate::logging::session_diagnostic_enabled() {
+            log::debug!("android activity page_refresh={started}");
+        }
+        if started {
+            view.refresh_timer.restart();
+        } else {
+            view.refresh_timer.stop();
+            view.mobile_home.borrow_mut().park_for_background();
+            view.activity.borrow_mut().park_reads();
+        }
+    }
+
     pub(crate) fn focus_taildrop_notification(
         &self,
         ui: &Dashboard,
@@ -154,6 +170,7 @@ impl ApplicationBinding {
 }
 
 struct View {
+    refresh_timer: Timer,
     owner: Owner,
     executor: Handle,
     publication: RefCell<ConfigPublicationCursor>,
@@ -349,6 +366,7 @@ impl View {
         #[cfg(mobile)]
         super::mobile_home::reset_details(ui, &owner);
         let view = Rc::new(Self {
+            refresh_timer: Timer::default(),
             network_settings: super::network_settings::NetworkSettingsView::new(
                 owner.clone(),
                 executor.clone(),
@@ -644,19 +662,16 @@ impl View {
             }
         });
         routing::bind_application_catalog(ui, &view.owner, &view.executor);
-        let timer = Timer::default();
         let mut memory = MemoryProbe::default();
         let (target, weak) = (Rc::downgrade(&view), ui.as_weak());
-        timer.start(TimerMode::Repeated, Duration::from_millis(250), move || {
-            if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {
-                view.refresh(&ui, false);
-                memory.observe(&ui, &view);
-            }
-        });
-        Ok(ApplicationBinding {
-            _timer: timer,
-            _view: view,
-        })
+        view.refresh_timer
+            .start(TimerMode::Repeated, Duration::from_millis(250), move || {
+                if let (Some(view), Some(ui)) = (target.upgrade(), weak.upgrade()) {
+                    view.refresh(&ui, false);
+                    memory.observe(&ui, &view);
+                }
+            });
+        Ok(ApplicationBinding { _view: view })
     }
 
     fn refresh_backup(&self, ui: &Dashboard, visible: bool) {
@@ -671,6 +686,12 @@ impl View {
     }
 
     fn refresh(&self, ui: &Dashboard, presenting: bool) {
+        // An asynchronous page change can arrive after ON_STOP. It must not
+        // reattach the window's subscriptions while the timer is stopped.
+        #[cfg(target_os = "android")]
+        if !self.refresh_timer.running() {
+            return;
+        }
         let owner = runtime(&self.owner);
         #[cfg(desktop)]
         super::privacy::refresh(ui, &owner, &self.executor, &self.extras);

@@ -1162,6 +1162,11 @@ impl ActivityView {
         true
     }
 
+    pub(super) fn park_reads(&mut self) {
+        self.activity.take();
+        self.next_read = None;
+    }
+
     fn invalidate_close(&mut self) {
         self.can_close_all = false;
         self.close_generation = None;
@@ -1211,8 +1216,7 @@ impl ActivityView {
                 Some(ApplicationPage::Logs) => ui.set_logs(PageData::default()),
                 _ => {}
             }
-            self.activity.take();
-            self.next_read = None;
+            self.park_reads();
             self.privacy = None;
             self.core_generation = None;
             #[cfg(target_os = "ios")]
@@ -2832,6 +2836,12 @@ mod page_tests {
             close_generation: Some(7),
             ..Default::default()
         };
+        // Leaving the screen parks the reader but must not navigate away
+        // from the paused connection or its open details.
+        view.park_reads();
+        assert!(view.paused && view.frozen.is_some());
+        assert_eq!(view.details.as_ref().unwrap().0, "old");
+        assert_eq!(view.listed_ids, ["old"]);
         for scope in [
             ConnectionActivityScope::Ended,
             ConnectionActivityScope::Top,

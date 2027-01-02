@@ -427,6 +427,18 @@ impl MobileHome {
         ui.set_home_details(details);
     }
 
+    #[cfg(target_os = "android")]
+    pub(super) fn park_for_background(&mut self) {
+        self.park_stats();
+        self.next_read = None;
+        // Keep the last displayed values, but never authorize a new shortcut
+        // from an observation made before the activity left the screen.
+        self.visibility_epoch = self.visibility_epoch.wrapping_add(1);
+        if let Some(receipt) = &mut self.receipt {
+            receipt.quick_connect = None;
+        }
+    }
+
     fn park_stats(&mut self) {
         if let Some(stats) = self.stats.as_ref() {
             stats.set_visible(false);
