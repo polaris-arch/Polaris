@@ -1879,8 +1879,14 @@ mod presentation_tests {
             "id": "local", "name": "Local", "address": "127.0.0.1",
             "port": 1080, "protocol": "socks"
         }]);
-        config["selectedServerId"] = "local".into();
         runtime.config().save_full(&config).unwrap();
+        crate::commands::server::server_switch_core(
+            runtime.config(),
+            "local",
+            |_| Ok(()),
+            || runtime.proxy().register_selector_intent(),
+        )
+        .unwrap();
         let live = SystemProxyLive::default();
         let render =
             |view: &TrayNodesView| frame(&runtime, &live, Lang::EnUS, false, "", 0, Some(view));
