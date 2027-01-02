@@ -214,6 +214,9 @@ pub(crate) fn bind_desktop(
     services: super::services::Services,
     geometry: Rc<super::desktop_settings::WindowGeometry>,
 ) -> Result<ApplicationBinding, String> {
+    // Home projects the takeover controls before the first settings refresh.
+    // This is a host capability, including on a newly rebuilt tray window.
+    ui.set_desktop_settings_enabled(true);
     let binding = View::attach(
         ui,
         product.runtime.clone(),

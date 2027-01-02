@@ -118,9 +118,6 @@ impl DesktopSettingsView {
     }
 
     pub(crate) fn refresh(&self, ui: &Dashboard) {
-        if !ui.get_desktop_settings_enabled() {
-            ui.set_desktop_settings_enabled(true);
-        }
         let route = route(ui);
         let Ok(mut state) = self.state.lock() else {
             return;
