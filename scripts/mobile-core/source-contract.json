@@ -5,9 +5,9 @@
   "repository": "polaris-arch/sing-box-polaris",
   "repositoryId": 1421657509,
   "sourceURL": "https://github.com/polaris-arch/sing-box-polaris",
-  "version": "1.15.0-polaris-beta.1.dev.8",
-  "sourceCommit": "c252bd3549db956eeecdb9b8f369f33e47b72ad6",
-  "sourceTree": "198b14a8289eb91b51547e47082b58bb5b97cc7a",
+  "version": "1.15.0-polaris-beta.1.dev.9",
+  "sourceCommit": "c298372ac1ea3bcbc6becd8f7aaf698389a370d4",
+  "sourceTree": "783dd1c303f0d7bcfa441c1501eee1979bb94a4d",
   "goModule": "github.com/sagernet/sing-box",
   "sourceOverlay": 0,
   "patches": [],
@@ -62,7 +62,7 @@
       "ts_omit_synology",
       "ts_omit_bird"
     ],
-    "outputName": "polaris-box-1.15.0-polaris-beta.1.dev.8-android.aar",
+    "outputName": "polaris-box-1.15.0-polaris-beta.1.dev.9-android.aar",
     "javaPackage": "io.nekohasekai",
     "libname": "box",
     "legacyAPI21Enabled": false
@@ -109,7 +109,7 @@
     ],
     "libname": "box",
     "frameworkName": "Libbox.xcframework",
-    "outputName": "polaris-box-1.15.0-polaris-beta.1.dev.8-ios-xcframework.zip",
+    "outputName": "polaris-box-1.15.0-polaris-beta.1.dev.9-ios-xcframework.zip",
     "linkage": "static; build-time verified App and PacketTunnel link",
     "macOSTvOSIncluded": false
   },
@@ -123,8 +123,8 @@
   },
   "sourcePolicy": {
     "schema": "polaris-reviewed-kernel-source-v4",
-    "sourceCommit": "c252bd3549db956eeecdb9b8f369f33e47b72ad6",
-    "sourceTree": "198b14a8289eb91b51547e47082b58bb5b97cc7a",
+    "sourceCommit": "c298372ac1ea3bcbc6becd8f7aaf698389a370d4",
+    "sourceTree": "783dd1c303f0d7bcfa441c1501eee1979bb94a4d",
     "goVersion": "1.27.5",
     "runtimeCapabilities": [
       "predefined-neighbor-server-v1",
