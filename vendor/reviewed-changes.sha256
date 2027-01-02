@@ -19,7 +19,7 @@ e88a2b1e3296f92182f55e273797671e0ee173f29c95e5cb5b2ff9807ecb2064  vendor/i-slint
 82897179088e1aa244ce102aceccd600d4a760a63d84d27431c06f1069496cd8  vendor/i-slint-renderer-skia/build.rs
 dea98e8d2bcc51912cc235aafcdc5b2903bf5ff7d3d47529bccbc6b68149c640  vendor/i-slint-renderer-skia/cached_image.rs
 2014d9ddfa28be8dce1c65f7309e7368b9b01520ef49a4212b415cc84e8ca535  vendor/i-slint-renderer-skia/font_cache.rs
-4803940d4139ebb04e69ca68dfa4cd62c04caf65388196bed93245c68bcb9e2d  vendor/i-slint-renderer-skia/itemrenderer.rs
+d7d2cb5c7439c84853529561973868b839e0914e8450badc80581dbcc093eb1a  vendor/i-slint-renderer-skia/itemrenderer.rs
 e901908360701e409caf54611be8c9203e4a4478b9e0edce97b2d281f62e5f83  vendor/i-slint-renderer-skia/lib.rs
 f13e683d2311969872891a66b4ed344805d7507341f31c32851c08d53da300db  vendor/i-slint-renderer-skia/tests/tiny-1x1.png
 a09a82276d183b9a87f55c118dc69541f82fb0135f57e3415ac03e5cc8b2db1c  vendor/i-slint-renderer-skia/tray-dx12/D3D12MemAlloc.h

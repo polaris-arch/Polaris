@@ -36,6 +36,19 @@ struct RenderState {
     transform: i_slint_core::lengths::ItemTransform,
 }
 
+#[cfg(target_os = "ios")]
+std::thread_local! {
+    static FUSED_SCRIMS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(target_os = "ios")]
+impl crate::SkiaRenderer {
+    /// Successful backdrop and fill fusions on this render thread, across frames.
+    pub fn fused_scrims_on_thread() -> u64 {
+        FUSED_SCRIMS.get()
+    }
+}
+
 pub struct SkiaItemRenderer<'a> {
     pub canvas: &'a skia_safe::Canvas,
     pub scale_factor: ScaleFactor,
@@ -1146,6 +1159,8 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
                 && opacity_item.wraps_backdrop_blur()
                 && self.try_fading_scrim(item_rc, size, opacity).is_some()
             {
+                #[cfg(target_os = "ios")]
+                FUSED_SCRIMS.set(FUSED_SCRIMS.get().wrapping_add(1));
                 return RenderingResult::ContinueRenderingWithoutChildren;
             }
 

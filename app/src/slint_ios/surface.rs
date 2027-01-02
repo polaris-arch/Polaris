@@ -7,6 +7,7 @@ use super::{
 use i_slint_core::{
     animations::Instant,
     input::{InternalKeyEvent, KeyEventType, TouchPhase},
+    item_tree::{ItemTreeRc, ItemTreeWeak},
     items::InputType,
     lengths::LogicalPoint,
     renderer::DrawOutcome,
@@ -200,6 +201,7 @@ pub(super) struct Surface {
     adapter: Rc<Adapter>,
     epoch: RefCell<ViewportEpoch>,
     last_picker: Cell<Option<(i32, bool, bool, bool)>>,
+    picker_overlay: RefCell<Option<(i32, ItemTreeWeak)>>,
     layout: Cell<Option<super::Viewport>>,
     keyboard: Cell<UIKitRect>,
     accessibility: super::accessibility::Accessibility,
@@ -257,7 +259,20 @@ impl Surface {
         NEXT_ADAPTER.with(|slot| slot.borrow_mut().take());
         let dashboard = dashboard?;
         dashboard.set_external_navigation(true);
-        polaris_slint_desktop_surface::picker_exit::install(&dashboard);
+        polaris_slint_desktop_surface::picker_exit::install_with_observer(
+            &dashboard,
+            |session, sheet| {
+                if log::max_level() >= log::LevelFilter::Debug
+                    && crate::logging::session_diagnostic_enabled()
+                {
+                    super::with_surface(super::active_attachment(), |surface| {
+                        surface
+                            .picker_overlay
+                            .replace(Some((session, ItemTreeRc::downgrade(sheet))));
+                    });
+                }
+            },
+        );
         dashboard.set_routing_editor_covers_tabs(true);
         // Include the chip border in both axes, including wrapped lines.
         dashboard.set_dense_priority_chips(false);
@@ -275,6 +290,7 @@ impl Surface {
             adapter,
             epoch: RefCell::new(ViewportEpoch::default()),
             last_picker: Cell::default(),
+            picker_overlay: RefCell::default(),
             layout: Cell::new(None),
             keyboard: Cell::new(UIKitRect::default()),
             accessibility: Default::default(),
@@ -487,6 +503,26 @@ impl Surface {
         let mut line = format!(
             "surface_epoch={epoch} picker_session={session} picker_open={open} picker_exiting={exiting} sheet_hosted={hosted}"
         );
+        let popups = WindowInner::from_pub(&self.adapter.window)
+            .active_popups()
+            .len();
+        let _ = write!(
+            line,
+            " active_popups={popups} thread_fused_scrims={}",
+            SkiaRenderer::fused_scrims_on_thread()
+        );
+        // The timer and UIKit snapshot do not describe ownership of the Slint
+        // overlay. Report the observed session even if another picker opened.
+        if let Some((observed, tree)) = self.picker_overlay.borrow_mut().as_mut() {
+            let alive = tree.upgrade().is_some();
+            if !alive {
+                *tree = ItemTreeWeak::default();
+            }
+            let _ = write!(
+                line,
+                " picker_overlay_session={observed} picker_overlay_alive={alive}"
+            );
+        }
         let mut host = RenderMemory::default();
         // SAFETY: Surface is UIKit-thread-only. The host verifies the attachment
         // and writes a value synchronously without retaining the pointer.

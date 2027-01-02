@@ -2,12 +2,18 @@
 use crate::Dashboard;
 use i_slint_core::{
     input::FocusReason,
-    item_tree::ParentItemTraversalMode,
+    item_tree::{ItemTreeRc, ParentItemTraversalMode},
     window::{PopupWindowLocation, WindowInner},
 };
 use slint::ComponentHandle;
 
 pub fn install(ui: &Dashboard) {
+    install_with_observer(ui, |_, _| {});
+}
+
+/// Observe the actual outgoing sheet after the window accepts it, before the
+/// input popup closes. Observers must not keep a strong reference to the sheet.
+pub fn install_with_observer(ui: &Dashboard, retained: impl Fn(i32, &ItemTreeRc) + 'static) {
     ui.set_animate_mobile_sheets(true);
     let weak = ui.as_weak();
     ui.on_retain_picker_picture(move |released| {
@@ -42,7 +48,11 @@ pub fn install(ui: &Dashboard) {
                 window.set_focus_item(&item, false, FocusReason::PopupActivation);
             }
         }
-        window.add_overlay(&sheet).is_ok()
+        if window.add_overlay(&sheet).is_err() {
+            return false;
+        }
+        retained(ui.get_home_picker_session(), &sheet);
+        true
     });
     let weak = ui.as_weak();
     ui.on_release_picker_picture(move || {
