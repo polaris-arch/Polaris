@@ -1164,6 +1164,8 @@ impl ActivityView {
 
     pub(super) fn park_reads(&mut self) {
         self.activity.take();
+        // A pre-stop log-level query must neither publish nor delay a fresh read.
+        self.capture = Default::default();
         self.next_read = None;
         self.confirmation = None;
         self.invalidate_close();
@@ -1229,7 +1231,6 @@ impl ActivityView {
             self.frozen = None;
             self.rates = Default::default();
             self.log_display = Default::default();
-            self.capture = Default::default();
             self.listed_ids.clear();
             self.rewind();
             ui.set_connection_details(PageData::default());

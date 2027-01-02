@@ -165,6 +165,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parking_activity_rejects_late_log_level_and_allows_an_immediate_read() {
+        let mut view = super::super::ActivityView::default();
+        let (send, receive) = oneshot::channel();
+        view.capture.probe = Some(receive);
+        view.capture.next_read = Some(Instant::now() + RETRY_INTERVAL);
+        view.park_reads();
+        assert!(send.send(Ok("trace".into())).is_err());
+        assert!(view.capture.next_read.is_none());
+    }
+
+    #[test]
     fn runtime_level_feedback_distinguishes_staged_from_saved_drift() {
         let lang = Lang::EnUS;
         let actual = Ok("trace".into());
