@@ -379,8 +379,10 @@ impl PolarisLogger {
             record.target(),
             message
         );
-        // stderr：开发态 / 终端启动时直接可见。
-        eprintln!("{line}");
+        // The debugger can disconnect before the app exits. A broken pipe must
+        // not abort a native callback or prevent file and in-app logging.
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr().lock(), "{line}");
         // 文件：核日志与 app 日志分开，各自 current + `.1` 两代、每代 5MiB。写失败一律吞。
         let file = if record.target() == SING_BOX_TARGET {
             &self.core_file
